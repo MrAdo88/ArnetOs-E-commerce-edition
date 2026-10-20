@@ -1,0 +1,16 @@
+#!/bin/sh
+# ISO kleiner maken: grote pakketten die een ondernemer op een pc/laptop niet nodig heeft.
+set -e
+
+# Extra lettertypes (zeldzame schriften, uitgebreide CJK). De basis (fonts-noto-core,
+# fonts-noto-cjk) blijft staan.
+# Firmware voor serverhardware (datacenter-netwerkkaarten, Nvidia Tesla-rekenkaarten).
+apt-get purge -y \
+	fonts-noto \
+	fonts-noto-extra \
+	fonts-noto-cjk-extra \
+	fonts-noto-ui-extra \
+	fonts-noto-unhinted \
+	firmware-netronome \
+	firmware-marvell-prestera \
+	firmware-nvidia-tesla-535-gsp

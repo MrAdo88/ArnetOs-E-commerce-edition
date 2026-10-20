@@ -174,11 +174,11 @@ def main():
 
     # Installer (Calamares)
     render(icon, CALAMARES / "logo.png", 256, 256)
-    write(tmp / "banner.svg", banner(1000, 200))
-    render(tmp / "banner.svg", CALAMARES / "welcome.png", 1000, 200)
+    write(tmp / "banner.svg", banner(740, 200))
+    render(tmp / "banner.svg", CALAMARES / "welcome.png", 740, 200)
 
     # Opstartanimatie (Plymouth 'spinner'-thema toont watermark.png)
-    render(tmp / "banner.svg", CHROOT / "usr/share/arnet-os/plymouth-watermark.png", 500, 100)
+    render(tmp / "banner.svg", CHROOT / "usr/share/arnet-os/plymouth-watermark.png", 370, 100)
 
     # Bootmenu van de live-ISO (live-build zet dit om naar splash.png)
     write(CONFIG / "bootloaders/splash.svg", boot_splash())

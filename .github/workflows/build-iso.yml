@@ -47,10 +47,15 @@ jobs:
           # GitHub staat maximaal 2 GB per bestand toe; grotere ISO's worden in delen gesplitst.
           if [ "$(stat -c %s "$iso")" -gt 2000000000 ]; then
             split -b 1900M -d "$iso" "$iso.part"
-            assets="$(ls "$iso".part*) $iso.sha256"
-            note="De ISO is in delen gesplitst. Voeg ze samen — Windows (cmd): copy /b $iso.part00+$iso.part01 $iso — macOS/Linux: cat $iso.part* > $iso"
+            parts="$(ls "$iso".part*)"
+            assets="$parts $iso.sha256"
+            joined="$(echo $parts | tr ' ' '+')"
+            note="De ISO is in delen gesplitst. Download alle delen en voeg ze samen.
+          - Windows (Opdrachtprompt): copy /b $joined $iso
+          - macOS/Linux: cat $iso.part* > $iso
+          Daarna testen volgens docs/FASE-1-TESTEN.md"
           else
             assets="$iso $iso.sha256"
             note="Testhandleiding: docs/FASE-1-TESTEN.md"
           fi
-          gh release create "$tag" $assets --prerelease --title "ARNET OS $tag" --notes "$note"
+          gh release create "$tag" $assets --target "$GITHUB_SHA" --prerelease --title "ARNET OS $tag" --notes "$note"

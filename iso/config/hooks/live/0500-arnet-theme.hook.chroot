@@ -96,7 +96,11 @@ WallpaperPlugin=org.kde.image
 Image=file:///usr/share/wallpapers/ARNETLockScreen/
 EOF
 
-# 5. Opstartanimatie: Plymouth 'spinner' met ARNET-logo
+# 5. Opstartanimatie: Plymouth 'spinner' met ARNET-logo. Debians initramfs-hook kopieert
+#    bij elke update het Debian-logo als watermerk; dat bestand leiden we om naar ons logo.
+WATERMARK=/usr/share/desktop-base/debian-logos/logo-text-version-64.png
+dpkg-divert --quiet --local --rename --divert "$WATERMARK.debian" --add "$WATERMARK"
+cp /usr/share/arnet-os/plymouth-watermark.png "$WATERMARK"
 cp /usr/share/arnet-os/plymouth-watermark.png /usr/share/plymouth/themes/spinner/watermark.png
 plymouth-set-default-theme spinner
 
@@ -116,6 +120,15 @@ HOME_URL="https://github.com/MrAdo88/ArnetOs-E-commerce-edition"
 SUPPORT_URL="https://github.com/MrAdo88/ArnetOs-E-commerce-edition/issues"
 BUG_REPORT_URL="https://github.com/MrAdo88/ArnetOs-E-commerce-edition/issues"
 EOF
+# /etc/os-release is een losse kopie: live-build leidt die tijdens het bouwen tijdelijk om
+# (.debootstrap) en haalt die omleiding achteraf weg. Wij nemen hem over met een blijvende
+# omleiding, zodat Debian-updates de naam niet terugzetten.
+if dpkg-divert --list /etc/os-release | grep -q os-release.debootstrap; then
+	dpkg-divert --quiet --local --remove --no-rename /etc/os-release
+fi
+dpkg-divert --quiet --local --no-rename --divert /etc/os-release.debian --add /etc/os-release
+rm -f /etc/os-release
+ln -s ../usr/lib/os-release /etc/os-release
 
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 update-initramfs -u -k all

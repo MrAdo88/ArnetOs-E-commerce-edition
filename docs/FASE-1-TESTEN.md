@@ -4,6 +4,19 @@ Je hebt nodig: een pc met minimaal 8 GB RAM en 50 GB vrije schijfruimte,
 [VirtualBox](https://www.virtualbox.org/wiki/Downloads) (gratis) en het ISO-bestand
 `arnet-os-0.1-amd64.hybrid.iso`.
 
+## 0. ISO downloaden
+
+1. Ga op GitHub naar je repository → rechts **Releases** → de nieuwste versie.
+2. De ISO is groter dan 2 GB (de maximale bestandsgrootte op GitHub) en staat daarom in
+   **twee delen**: `...iso.part00` en `...iso.part01`. Download beide plus het `.sha256`-bestand.
+3. Voeg de delen samen tot één bestand:
+   - **Windows** (Opdrachtprompt, in je map Downloads):
+     `copy /b arnet-os-0.1-amd64.hybrid.iso.part00+arnet-os-0.1-amd64.hybrid.iso.part01 arnet-os-0.1-amd64.hybrid.iso`
+   - **macOS/Linux**: `cat arnet-os-0.1-amd64.hybrid.iso.part* > arnet-os-0.1-amd64.hybrid.iso`
+
+Een nieuwe ISO bouwen: GitHub → **Actions** → **ISO bouwen** → **Run workflow**
+(duurt ongeveer 1–1,5 uur), of maak een tag die met `v` begint.
+
 ## 1. Controleer het ISO-bestand (aanrader)
 
 Naast de ISO staat een `.sha256`-bestand. Zo controleer je dat de download niet
@@ -20,10 +33,11 @@ De code die je ziet moet gelijk zijn aan die in het `.sha256`-bestand.
 2. Naam: `ARNET OS`. ISO-image: kies het ARNET-bestand.
    Type: **Linux**, versie: **Debian (64-bit)**.
    Vink **"Onbeheerde installatie overslaan"** aan (Skip Unattended Installation).
-3. Geheugen: **4096 MB** (8192 als je pc 16 GB heeft). Processors: **2** of meer.
+3. Geheugen: minimaal **4096 MB**, liever **8192 MB** (de live-modus draait helemaal in het
+   geheugen). Processors: **2** of meer.
 4. Harde schijf: **40 GB**.
 5. Na aanmaken → **Instellingen → Beeldscherm**: videogeheugen **128 MB**,
-   grafische controller **VMSVGA**.
+   grafische controller **VMSVGA**, **3D-versnelling uit**.
 6. Optioneel: **Instellingen → Systeem → "EFI inschakelen"** om de UEFI-opstart te
    testen (moderne pc's starten zo op).
 
@@ -31,9 +45,11 @@ De code die je ziet moet gelijk zijn aan die in het `.sha256`-bestand.
 
 Start de VM. Controleer en vink af:
 
-- [ ] Bootmenu toont het ARNET-logo en **"ARNET OS starten"**
+- [ ] Bootmenu toont het ARNET-logo en **"ARNET OS starten"**; na 10 seconden start het vanzelf
 - [ ] Tijdens het opstarten verschijnt het ARNET-logo (geen Debian-logo)
-- [ ] Je komt automatisch op het bureaublad (gebruiker `arnet`, wachtwoord `live`)
+- [ ] Je komt automatisch op het bureaublad (gebruiker `arnet`, wachtwoord `live`).
+      In een VM kan dit 1–3 minuten duren.
+- [ ] Het welkomstvenster van KDE noemt **ARNET OS** (niet Debian)
 - [ ] Donkere ARNET-achtergrond (paars/teal met logo rechtsonder)
 - [ ] Startmenu (linksonder) heeft het ARNET-icoon
 - [ ] Taakbalk bevat: Firefox, Bestanden, Kdenlive, OBS, LibreOffice Calc, Terminal
