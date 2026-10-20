@@ -87,12 +87,23 @@ export function SettingsPage() {
   const { backend, settings, reloadSettings } = useApp();
   const [form, setForm] = useState<Settings | null>(settings);
   const [secrets, setSecrets] = useState<SecretStatus[]>([]);
+  const [keyringError, setKeyringError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Feedback>(null);
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const loadSecrets = () => backend.secretStatus().then(setSecrets).catch(() => setSecrets([]));
+  const loadSecrets = () =>
+    backend
+      .secretStatus()
+      .then((s) => {
+        setSecrets(s);
+        setKeyringError(null);
+      })
+      .catch((e) => {
+        setSecrets([]);
+        setKeyringError(errorText(e));
+      });
 
   useEffect(() => setForm(settings), [settings]);
   useEffect(() => {
@@ -143,6 +154,15 @@ export function SettingsPage() {
 
   return (
     <div className="stack narrow">
+      {keyringError && (
+        <div className="card warning" role="alert">
+          <strong>De systeem-keyring is niet bereikbaar</strong>
+          <span className="muted">
+            API-sleutels kunnen daardoor nu niet veilig worden opgeslagen. Log uit en weer in, of start de computer
+            opnieuw. Technische melding: {keyringError}
+          </span>
+        </div>
+      )}
       <section className="card">
         <h2>AI-aanbieder</h2>
         <p className="muted">Kies welke AI de agents gebruiken. Je kunt later altijd wisselen.</p>

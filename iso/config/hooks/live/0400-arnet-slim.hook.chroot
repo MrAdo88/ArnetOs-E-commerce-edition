@@ -5,7 +5,9 @@ set -e
 # Extra lettertypes (zeldzame schriften, uitgebreide CJK). De basis (fonts-noto-core,
 # fonts-noto-cjk) blijft staan.
 # Firmware voor serverhardware (datacenter-netwerkkaarten, Nvidia Tesla-rekenkaarten).
+# KDE-welkomstvenster: het ARNET Command Center is het welkomstscherm van ARNET OS.
 apt-get purge -y \
+	plasma-welcome \
 	fonts-noto \
 	fonts-noto-extra \
 	fonts-noto-cjk-extra \

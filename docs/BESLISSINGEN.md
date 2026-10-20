@@ -16,6 +16,9 @@ zodat de geschiedenis zichtbaar blijft.
 | B7 | 2026-10-20 | Installer: **Calamares** (grafisch), niet de Debian-installer. | Eenvoudig voor beginners, makkelijk in ARNET-stijl te zetten. |
 | B8 | 2026-10-20 | Systeem identificeert zich als ARNET OS, maar houdt `ID=debian`. | Software van derden (bijv. installatiescripts) herkent het systeem dan nog als Debian. |
 | B9 | 2026-10-20 | Command Center wordt een **Tauri**-desktop-app (was O5). | Veel kleiner en lichter dan Electron; gebruikt de webweergave van het systeem. |
+| B10 | 2026-10-20 | Systeem-keyring voor API-sleutels: **GNOME Keyring** (Secret Service), niet KWallet. | Wordt bij inloggen met wachtwoord automatisch aangemaakt en ontgrendeld (PAM) — geen extra wachtwoord. KWallet vroeg om een technische wizard (standaard GPG) en een tweede wachtwoord. |
+| B11 | 2026-10-20 | Het Command Center is het welkomstscherm: opent bij inloggen, staat vooraan in de taakbalk. KDE-welkomstvenster verwijderd. | Eén duidelijk startpunt voor de gebruiker. |
+| B12 | 2026-10-20 | Vaste bestanden per gebruiker: `~/.config/arnet-os/instellingen.json`, `~/.config/arnet-os/noodstop.json`, `~/.local/share/arnet-os/actielogboek.jsonl`. De agent-runtime (Fase 3) **moet** `noodstop.json` lezen vóór elke actie en logt in hetzelfde logboek. | Eén bron van waarheid voor noodstop en logboek. |
 
 ## Open (wacht op akkoord founder)
 

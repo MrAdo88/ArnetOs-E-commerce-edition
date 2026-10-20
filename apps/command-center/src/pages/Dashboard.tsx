@@ -30,11 +30,12 @@ export function Dashboard() {
   const { backend, settings, stop, navigate } = useApp();
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [secrets, setSecrets] = useState<SecretStatus[] | null>(null);
+  const [keyringError, setKeyringError] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     backend.checkOllama().then(setOllama).catch((e) => setError(errorText(e)));
-    backend.secretStatus().then(setSecrets).catch((e) => setError(errorText(e)));
+    backend.secretStatus().then(setSecrets).catch(() => setKeyringError(true));
   }, [backend]);
 
   if (!settings) return <p className="muted">Laden…</p>;
@@ -46,9 +47,11 @@ export function Dashboard() {
   const aiNote =
     provider === "ollama"
       ? ollama?.message ?? "Controleren…"
-      : aiReady
-        ? "API-sleutel staat in de keyring"
-        : "Nog geen API-sleutel ingesteld";
+      : keyringError
+        ? "Systeem-keyring niet bereikbaar"
+        : aiReady
+          ? "API-sleutel staat in de keyring"
+          : "Nog geen API-sleutel ingesteld";
   const supabaseReady = settings.supabase_url !== "" && keyStored("supabase_anon_key");
 
   const k = demoKpis;

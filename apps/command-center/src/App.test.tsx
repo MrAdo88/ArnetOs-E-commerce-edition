@@ -80,6 +80,18 @@ describe("Command Center", () => {
     expect((await backend.readLog(1))[0].detail).toBe("AI-aanbieder: ollama → openai");
   });
 
+  it("legt uit wat er mis is als de keyring niet bereikbaar is", async () => {
+    const backend = createMockBackend();
+    backend.secretStatus = async () => {
+      throw "org.freedesktop.secrets was not provided";
+    };
+    render(<App backend={backend} />);
+    expect(await screen.findByText("Systeemstatus")).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    nav("Instellingen");
+    expect(await screen.findByText("De systeem-keyring is niet bereikbaar")).toBeTruthy();
+  });
+
   it("weigert een Supabase-adres zonder https", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

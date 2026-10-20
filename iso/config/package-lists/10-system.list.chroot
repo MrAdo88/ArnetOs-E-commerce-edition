@@ -15,6 +15,10 @@ curl
 git
 ufw
 
+# Systeem-keyring voor API-sleutels (Secret Service); ontgrendelt bij inloggen via PAM
+gnome-keyring
+libpam-gnome-keyring
+
 # Firmware en microcode (wifi, grafische kaarten, processors)
 firmware-linux-free
 firmware-linux-nonfree

@@ -1,0 +1,5 @@
+# ARNET OS gebruikt GNOME Keyring als systeem-keyring (Secret Service): dat wordt bij het
+# inloggen automatisch met het gebruikerswachtwoord ontgrendeld. KWallet laat die rol dus
+# vrij, zodat er nooit twee keyrings om dezelfde taak strijden.
+[org.freedesktop.secrets]
+apiEnabled=false
