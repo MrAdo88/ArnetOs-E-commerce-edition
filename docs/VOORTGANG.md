@@ -15,7 +15,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Taken buiten Claude (founder)
 
-- [ ] Nieuw Supabase-project `arnet-os` aanmaken, niet in Frankfurt (zie `FASE-0-AUDIT.md` §3) — nodig vóór Fase 2
+- [x] Nieuw Supabase-project `arnet-os` aangemaakt in Paris (B14)
+- [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 
 ## Fase 1 — wat is getest (door Claude, in QEMU zonder hardwareversnelling)
 
