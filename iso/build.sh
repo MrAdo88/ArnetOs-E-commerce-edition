@@ -23,6 +23,12 @@ if [ -n "$missing" ]; then
 	exit 1
 fi
 
+if ! ls config/packages.chroot/arnet-command-center_*.deb >/dev/null 2>&1; then
+	echo "Fout: het ARNET Command Center-pakket ontbreekt." >&2
+	echo "Bouw het eerst (zonder sudo): ./apps/command-center/build-deb.sh" >&2
+	exit 1
+fi
+
 if [ "$1" = "--clean" ]; then
 	lb clean --purge
 fi

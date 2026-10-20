@@ -68,6 +68,7 @@ for (var p = 0; p < arnetPanels.length; p++) {
     for (var t = 0; t < tasks.length; t++) {
         tasks[t].currentConfigGroup = ["General"];
         tasks[t].writeConfig("launchers", [
+            "applications:arnet-command-center.desktop",
             "applications:firefox-esr.desktop",
             "applications:org.kde.dolphin.desktop",
             "applications:org.kde.kdenlive.desktop",

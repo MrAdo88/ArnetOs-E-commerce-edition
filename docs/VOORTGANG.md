@@ -5,8 +5,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Fase | Onderdeel | Status |
 |---|---|---|
 | 0 | Audit repo, database en bouwomgeving | ✅ |
-| 1 | Basis-ISO: Debian + ARNET-thema + apps, boot in VM | ✅ gebouwd en opstarttest geslaagd — wacht op jouw test + akkoord |
-| 2 | Command Center als desktop-app | ⏳ |
+| 1 | Basis-ISO: Debian + ARNET-thema + apps, boot in VM | ✅ gebouwd en opstarttest geslaagd — PR #1, wacht op merge + jouw test |
+| 2 | Command Center als desktop-app (Tauri) | ✅ gebouwd en getest — wacht op jouw test + akkoord |
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ⏳ |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ⏳ |
 | 5 | Executive Assistant + WhatsApp-meldingen | ⏳ |
@@ -38,3 +38,17 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 Bekende beperking: zonder hardwareversnelling crasht het bureaublad in QEMU met
 `-cpu max` (fout in de software-3D-emulatie). Met een gewone CPU-instelling niet; in
 VirtualBox/op echte hardware speelt dit naar verwachting niet.
+
+## Fase 2 — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 8 interfacetests (navigatie, noodstop, sleutel opslaan, aanbieder kiezen, keyring-fout, https-controle) | Vitest | ✅ |
+| 12 Rust-tests (instellingen, noodstop, logboek, sleutelnamen, Ollama/Supabase-verbindingstests) | cargo test | ✅ |
+| Keyring: opslaan → lezen → verwijderen, ook bij een **gloednieuwe** keyring (wachtwoordvraag) | GNOME Keyring | ✅ |
+| Echte app: noodstop schrijft `noodstop.json` + logregel; sleutel komt in keyring, niet in bestanden of logboek | Xvfb + xdotool | ✅ |
+| In ARNET OS: app opent vanzelf, staat vooraan in taakbalk, geen KDE-welkomstvenster | QEMU | ✅ |
+| In ARNET OS: API-sleutel opslaan via Instellingen (incl. keyring aanmaken) | QEMU | ✅ |
+| Supabase-verbinding met een echt project | — | ❌ **niet getest** — wacht op jouw nieuwe project |
+| Na installatie: keyring automatisch ontgrendeld met inlogwachtwoord (PAM) | — | ❌ **niet getest** — standaard Debian-gedrag; test jij |
+| Bouw via GitHub Actions | — | ❌ **nog niet getest** (na merge van PR #1) |

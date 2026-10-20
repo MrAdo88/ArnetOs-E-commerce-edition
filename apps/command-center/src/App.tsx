@@ -1,0 +1,120 @@
+import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import { Bot, CheckCircle2, LayoutDashboard, ScrollText, Settings as SettingsIcon } from "lucide-react";
+import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
+import type { EmergencyStop, Settings } from "./lib/types";
+import { EmergencyButton } from "./components/EmergencyButton";
+import { Dashboard } from "./pages/Dashboard";
+import { Agents } from "./pages/Agents";
+import { Approvals } from "./pages/Approvals";
+import { ActionLog } from "./pages/ActionLog";
+import { SettingsPage } from "./pages/SettingsPage";
+import { formatDateTime } from "./lib/format";
+
+export type Page = "dashboard" | "agents" | "approvals" | "log" | "settings";
+
+const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "agents", label: "Agents", icon: Bot },
+  { id: "approvals", label: "Goedkeuringen", icon: CheckCircle2 },
+  { id: "log", label: "Actielogboek", icon: ScrollText },
+  { id: "settings", label: "Instellingen", icon: SettingsIcon },
+];
+
+interface AppState {
+  backend: Backend;
+  settings: Settings | null;
+  reloadSettings: () => Promise<void>;
+  stop: EmergencyStop | null;
+  setStop: (stop: EmergencyStop) => void;
+  navigate: (page: Page) => void;
+}
+
+const AppContext = createContext<AppState | null>(null);
+
+export function useApp(): AppState {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error("useApp buiten App gebruikt");
+  return ctx;
+}
+
+export function App({ backend = defaultBackend }: { backend?: Backend }) {
+  const [page, setPage] = useState<Page>("dashboard");
+  const [settings, setSettings] = useState<Settings | null>(null);
+  const [stop, setStop] = useState<EmergencyStop | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const reloadSettings = useCallback(async () => {
+    setSettings(await backend.getSettings());
+  }, [backend]);
+
+  useEffect(() => {
+    Promise.all([backend.getSettings(), backend.getEmergencyStop()])
+      .then(([s, e]) => {
+        setSettings(s);
+        setStop(e);
+      })
+      .catch((e) => setError(errorText(e)));
+  }, [backend]);
+
+  const state: AppState = { backend, settings, reloadSettings, stop, setStop, navigate: setPage };
+
+  return (
+    <AppContext.Provider value={state}>
+      <div className="shell">
+        <aside className="sidebar">
+          <div className="brand">
+            <img src="/logo.svg" alt="" width={36} height={36} />
+            <div>
+              <div className="brand-name">ARNET</div>
+              <div className="brand-sub">Command Center</div>
+            </div>
+          </div>
+          <nav>
+            {NAV.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                className={`nav-item${page === id ? " active" : ""}`}
+                onClick={() => setPage(id)}
+                aria-current={page === id ? "page" : undefined}
+              >
+                <Icon size={18} aria-hidden />
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="sidebar-foot">ARNET OS 0.1 · Fase 2</div>
+        </aside>
+
+        <main className="main">
+          <header className="topbar">
+            <h1>{NAV.find((n) => n.id === page)?.label}</h1>
+            <div className="topbar-right">
+              {settings?.demo_mode && <span className="badge demo">Demo-modus</span>}
+              <EmergencyButton />
+            </div>
+          </header>
+
+          {stop?.active && (
+            <div className="stop-banner" role="alert">
+              <strong>Noodstop actief</strong> sinds {stop.since ? formatDateTime(stop.since) : "onbekend"} — alle
+              agents zijn gepauzeerd. Reden: {stop.reason}
+            </div>
+          )}
+          {error && (
+            <div className="error-banner" role="alert">
+              {error}
+            </div>
+          )}
+
+          <div className="content">
+            {page === "dashboard" && <Dashboard />}
+            {page === "agents" && <Agents />}
+            {page === "approvals" && <Approvals />}
+            {page === "log" && <ActionLog />}
+            {page === "settings" && <SettingsPage />}
+          </div>
+        </main>
+      </div>
+    </AppContext.Provider>
+  );
+}

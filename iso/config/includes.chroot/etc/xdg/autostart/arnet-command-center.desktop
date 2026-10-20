@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ARNET Command Center
+Comment=Opent het ARNET Command Center bij het inloggen
+Exec=arnet-command-center
+Icon=arnet-command-center
+Terminal=false
+X-KDE-autostart-phase=2
