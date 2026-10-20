@@ -15,6 +15,7 @@ zodat de geschiedenis zichtbaar blijft.
 | B6 | 2026-10-20 | Desktop: **KDE Plasma** (was O2). | Eigen thema, launcher en dashboard eenvoudig; vertrouwd voor Windows-gebruikers. |
 | B7 | 2026-10-20 | Installer: **Calamares** (grafisch), niet de Debian-installer. | Eenvoudig voor beginners, makkelijk in ARNET-stijl te zetten. |
 | B8 | 2026-10-20 | Systeem identificeert zich als ARNET OS, maar houdt `ID=debian`. | Software van derden (bijv. installatiescripts) herkent het systeem dan nog als Debian. |
+| B9 | 2026-10-20 | Command Center wordt een **Tauri**-desktop-app (was O5). | Veel kleiner en lichter dan Electron; gebruikt de webweergave van het systeem. |
 
 ## Open (wacht op akkoord founder)
 
@@ -22,6 +23,5 @@ zodat de geschiedenis zichtbaar blijft.
 |---|---|---|
 | O3 | Supabase-regio voor het nieuwe project | **West EU (Paris)** of **West EU (Ireland)** — dichtbij NL, niet Frankfurt. |
 | O4 | Waar draait de data van de agents? | Lokaal op de pc (werkt offline met Ollama) + Supabase voor account/synchronisatie. Beslissen vóór Fase 3. |
-| O5 | Desktop-app: Tauri of Electron? | **Tauri** — veel kleiner en lichter. Beslissen vóór Fase 2. |
 | O6 | DaVinci Resolve | Mag niet in de ISO (gesloten licentie). Later een hulpscript dat de officiële installer van de gebruiker zelf installeert. |
 | O7 | Akaunting / Invoice Ninja | Zijn webapplicaties (server-software), geen bureaubladprogramma's. Inbouwen samen met de boekhoud-/facturatie-agents (Fase 6). |
