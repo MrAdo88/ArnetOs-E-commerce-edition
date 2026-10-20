@@ -32,3 +32,10 @@ iso/config/hooks/normal/
 iso/config/hooks/live/0010-disable-kexec-tools.hook.chroot
 iso/config/hooks/live/0050-disable-sysvinit-tmpfs.hook.chroot
 iso/config/package-lists/live.list.chroot
+
+# ARNET Command Center: bouwresultaten
+apps/command-center/node_modules/
+apps/command-center/dist/
+apps/command-center/src-tauri/target/
+apps/command-center/src-tauri/gen/
+iso/config/packages.chroot/

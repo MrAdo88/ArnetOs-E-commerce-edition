@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Rechten van het hoofdvenster: alleen de eigen ARNET-opdrachten en basisfuncties.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,289 @@
+//! Lokale opslag van het Command Center: instellingen, noodstop en actielogboek.
+//!
+//! Bestanden (per gebruiker):
+//!   ~/.config/arnet-os/instellingen.json   — instellingen zonder geheimen
+//!   ~/.config/arnet-os/noodstop.json       — noodstop; de agent-runtime MOET dit lezen
+//!   ~/.local/share/arnet-os/actielogboek.jsonl — één regel per actie, alleen toevoegen
+
+use serde::{Deserialize, Serialize};
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+
+pub const AI_PROVIDERS: [&str; 3] = ["ollama", "openai", "anthropic"];
+
+#[derive(Clone)]
+pub struct Paths {
+    pub config_dir: PathBuf,
+    pub data_dir: PathBuf,
+}
+
+impl Paths {
+    pub fn for_user() -> Result<Self, String> {
+        let config = dirs::config_dir().ok_or("Geen configuratiemap gevonden")?;
+        let data = dirs::data_dir().ok_or("Geen gegevensmap gevonden")?;
+        Ok(Self {
+            config_dir: config.join("arnet-os"),
+            data_dir: data.join("arnet-os"),
+        })
+    }
+
+    fn settings_file(&self) -> PathBuf {
+        self.config_dir.join("instellingen.json")
+    }
+
+    fn emergency_file(&self) -> PathBuf {
+        self.config_dir.join("noodstop.json")
+    }
+
+    fn log_file(&self) -> PathBuf {
+        self.data_dir.join("actielogboek.jsonl")
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub ai_provider: String,
+    pub ollama_url: String,
+    pub supabase_url: String,
+    pub demo_mode: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            ai_provider: "ollama".into(),
+            ollama_url: "http://localhost:11434".into(),
+            supabase_url: String::new(),
+            demo_mode: true,
+        }
+    }
+}
+
+impl Settings {
+    pub fn validate(&self) -> Result<(), String> {
+        if !AI_PROVIDERS.contains(&self.ai_provider.as_str()) {
+            return Err(format!("Onbekende AI-aanbieder: {}", self.ai_provider));
+        }
+        if !(self.ollama_url.starts_with("http://") || self.ollama_url.starts_with("https://")) {
+            return Err("Ollama-adres moet beginnen met http:// of https://".into());
+        }
+        if !self.supabase_url.is_empty() && !self.supabase_url.starts_with("https://") {
+            return Err("Supabase-adres moet beginnen met https://".into());
+        }
+        Ok(())
+    }
+
+    /// Beschrijft per veld wat er veranderd is, voor het actielogboek.
+    pub fn diff(&self, new: &Settings) -> Vec<String> {
+        let mut changes = Vec::new();
+        let mut cmp = |name: &str, old: String, new: String| {
+            if old != new {
+                changes.push(format!("{name}: {} → {}", show(&old), show(&new)));
+            }
+        };
+        cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
+        cmp("Ollama-adres", self.ollama_url.clone(), new.ollama_url.clone());
+        cmp("Supabase-adres", self.supabase_url.clone(), new.supabase_url.clone());
+        cmp("Demo-modus", onoff(self.demo_mode), onoff(new.demo_mode));
+        changes
+    }
+}
+
+fn show(value: &str) -> String {
+    if value.is_empty() { "(leeg)".into() } else { value.into() }
+}
+
+fn onoff(value: bool) -> String {
+    if value { "aan".into() } else { "uit".into() }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct EmergencyStop {
+    pub active: bool,
+    pub since: Option<String>,
+    pub reason: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LogEntry {
+    pub time: String,
+    pub actor: String,
+    pub action: String,
+    pub detail: String,
+}
+
+pub fn now() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, String> {
+    match fs::read_to_string(path) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} is beschadigd: {e}", path.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(format!("Kan {} niet lezen: {e}", path.display())),
+    }
+}
+
+/// Schrijft eerst naar een tijdelijk bestand en hernoemt dan, zodat een lezer
+/// (bijv. de agent-runtime) nooit een half geschreven bestand ziet.
+fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    let dir = path.parent().ok_or("Ongeldig pad")?;
+    fs::create_dir_all(dir).map_err(|e| format!("Kan {} niet aanmaken: {e}", dir.display()))?;
+    let tmp = path.with_extension("tmp");
+    let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
+    fs::write(&tmp, text).map_err(|e| format!("Kan {} niet schrijven: {e}", tmp.display()))?;
+    fs::rename(&tmp, path).map_err(|e| format!("Kan {} niet opslaan: {e}", path.display()))
+}
+
+pub fn load_settings(paths: &Paths) -> Result<Settings, String> {
+    read_json(&paths.settings_file())
+}
+
+/// Slaat instellingen op en logt elke wijziging. Geeft de gewijzigde velden terug.
+pub fn save_settings(paths: &Paths, new: &Settings) -> Result<Vec<String>, String> {
+    new.validate()?;
+    let old = load_settings(paths)?;
+    let changes = old.diff(new);
+    write_json(&paths.settings_file(), new)?;
+    for change in &changes {
+        append_log(paths, "gebruiker", "Instelling gewijzigd", change)?;
+    }
+    Ok(changes)
+}
+
+pub fn load_emergency_stop(paths: &Paths) -> Result<EmergencyStop, String> {
+    read_json(&paths.emergency_file())
+}
+
+pub fn set_emergency_stop(paths: &Paths, active: bool, reason: &str) -> Result<EmergencyStop, String> {
+    let reason = reason.trim();
+    let state = if active {
+        EmergencyStop {
+            active: true,
+            since: Some(now()),
+            reason: Some(if reason.is_empty() { "Geen reden opgegeven".into() } else { reason.into() }),
+        }
+    } else {
+        EmergencyStop::default()
+    };
+    write_json(&paths.emergency_file(), &state)?;
+    let (action, detail) = if active {
+        ("Noodstop geactiveerd", state.reason.clone().unwrap_or_default())
+    } else {
+        ("Noodstop opgeheven", if reason.is_empty() { String::new() } else { reason.into() })
+    };
+    append_log(paths, "gebruiker", action, &detail)?;
+    Ok(state)
+}
+
+pub fn append_log(paths: &Paths, actor: &str, action: &str, detail: &str) -> Result<(), String> {
+    fs::create_dir_all(&paths.data_dir)
+        .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
+    let entry = LogEntry {
+        time: now(),
+        actor: actor.into(),
+        action: action.into(),
+        detail: detail.into(),
+    };
+    let line = serde_json::to_string(&entry).map_err(|e| e.to_string())?;
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(paths.log_file())
+        .map_err(|e| format!("Kan actielogboek niet openen: {e}"))?;
+    writeln!(file, "{line}").map_err(|e| format!("Kan niet naar actielogboek schrijven: {e}"))
+}
+
+/// De laatste `limit` regels, nieuwste eerst. Onleesbare regels worden overgeslagen.
+pub fn read_log(paths: &Paths, limit: usize) -> Result<Vec<LogEntry>, String> {
+    let file = match fs::File::open(paths.log_file()) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(format!("Kan actielogboek niet lezen: {e}")),
+    };
+    let mut entries: Vec<LogEntry> = BufReader::new(file)
+        .lines()
+        .map_while(Result::ok)
+        .filter_map(|line| serde_json::from_str(&line).ok())
+        .collect();
+    entries.reverse();
+    entries.truncate(limit);
+    Ok(entries)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_paths() -> (tempfile::TempDir, Paths) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config_dir: dir.path().join("config"),
+            data_dir: dir.path().join("data"),
+        };
+        (dir, paths)
+    }
+
+    #[test]
+    fn defaults_when_nothing_saved() {
+        let (_d, paths) = temp_paths();
+        assert_eq!(load_settings(&paths).unwrap(), Settings::default());
+        assert!(!load_emergency_stop(&paths).unwrap().active);
+        assert!(read_log(&paths, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn settings_round_trip_and_changes_are_logged() {
+        let (_d, paths) = temp_paths();
+        let new = Settings { ai_provider: "anthropic".into(), demo_mode: false, ..Settings::default() };
+        let changes = save_settings(&paths, &new).unwrap();
+        assert_eq!(changes, vec!["AI-aanbieder: ollama → anthropic", "Demo-modus: aan → uit"]);
+        assert_eq!(load_settings(&paths).unwrap(), new);
+        let log = read_log(&paths, 10).unwrap();
+        assert_eq!(log.len(), 2);
+        assert_eq!(log[0].detail, "Demo-modus: aan → uit");
+        // Nogmaals hetzelfde opslaan levert geen nieuwe logregels op.
+        assert!(save_settings(&paths, &new).unwrap().is_empty());
+        assert_eq!(read_log(&paths, 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn invalid_settings_are_rejected() {
+        let (_d, paths) = temp_paths();
+        let bad_provider = Settings { ai_provider: "onbekend".into(), ..Settings::default() };
+        assert!(save_settings(&paths, &bad_provider).is_err());
+        let http_supabase = Settings { supabase_url: "http://x.supabase.co".into(), ..Settings::default() };
+        assert!(save_settings(&paths, &http_supabase).is_err());
+        assert!(read_log(&paths, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn emergency_stop_is_persisted_and_logged() {
+        let (_d, paths) = temp_paths();
+        let state = set_emergency_stop(&paths, true, "  Advertentiebudget loopt uit de hand ").unwrap();
+        assert!(state.active);
+        assert_eq!(state.reason.as_deref(), Some("Advertentiebudget loopt uit de hand"));
+        assert_eq!(load_emergency_stop(&paths).unwrap(), state);
+
+        set_emergency_stop(&paths, false, "").unwrap();
+        assert!(!load_emergency_stop(&paths).unwrap().active);
+
+        let log = read_log(&paths, 10).unwrap();
+        assert_eq!(log[0].action, "Noodstop opgeheven");
+        assert_eq!(log[1].action, "Noodstop geactiveerd");
+    }
+
+    #[test]
+    fn log_limit_returns_newest_first_and_skips_corrupt_lines() {
+        let (_d, paths) = temp_paths();
+        for i in 0..5 {
+            append_log(&paths, "test", "Actie", &i.to_string()).unwrap();
+        }
+        let mut f = OpenOptions::new().append(true).open(paths.log_file()).unwrap();
+        writeln!(f, "geen json").unwrap();
+        let log = read_log(&paths, 3).unwrap();
+        assert_eq!(log.iter().map(|e| e.detail.as_str()).collect::<Vec<_>>(), ["4", "3", "2"]);
+    }
+}

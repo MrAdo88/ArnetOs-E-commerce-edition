@@ -1,0 +1,28 @@
+[package]
+name = "arnet-command-center"
+version = "0.1.0"
+description = "ARNET Command Center"
+authors = ["ARNET OS"]
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "arnet_command_center_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dirs = "6"
+# Systeem-keyring (Secret Service: KWallet/GNOME Keyring), zonder OpenSSL
+keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+# HTTP voor verbindingstests (Ollama, Supabase), met rustls i.p.v. OpenSSL
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+
+[dev-dependencies]
+tempfile = "3"
