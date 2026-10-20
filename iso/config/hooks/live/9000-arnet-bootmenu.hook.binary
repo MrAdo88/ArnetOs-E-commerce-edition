@@ -1,0 +1,14 @@
+#!/bin/sh
+# Bootmenu-teksten van de live-ISO vervangen (draait in de map 'binary').
+set -e
+
+for f in boot/grub/grub.cfg isolinux/live.cfg isolinux/menu.cfg; do
+	[ -f "$f" ] || continue
+	sed -i -e 's/Live system (autodetect)/ARNET OS starten/' \
+	       -e 's/Live system (\([^)]*\) fail-safe mode)/ARNET OS starten (veilige modus)/' \
+	       -e 's/Live system (\([^)]*\))/ARNET OS starten/' \
+	       -e 's/\^Live system/^ARNET OS starten/' \
+	       -e 's/menu title Boot menu/menu title ARNET OS/' \
+	       -e 's/Utilities\.\.\./Hulpmiddelen.../' \
+	       "$f"
+done

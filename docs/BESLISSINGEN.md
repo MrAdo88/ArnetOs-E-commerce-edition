@@ -11,13 +11,17 @@ zodat de geschiedenis zichtbaar blijft.
 | B2 | 2026-10-20 | Command Center wordt **nieuw gebouwd** in deze repo (geen hergebruik van Business OS-code). | Volgt uit B1. |
 | B3 | 2026-10-20 | Eigen, **nieuw** Supabase-project in het account van de founder. Niet het bestaande project in Frankfurt en niet in regio Frankfurt. | Frankfurt-project is in gebruik door een ander AI-project. |
 | B4 | 2026-10-20 | ISO bouwen met **live-build**. | Volledig scriptbaar, reproduceerbaar, zelfde aanpak als Kali Linux. |
+| B5 | 2026-10-20 | Basis: **Debian 13 "trixie"** (was O1). | live-build is een Debian-tool; Kali draait ook op Debian; geen Snap. |
+| B6 | 2026-10-20 | Desktop: **KDE Plasma** (was O2). | Eigen thema, launcher en dashboard eenvoudig; vertrouwd voor Windows-gebruikers. |
+| B7 | 2026-10-20 | Installer: **Calamares** (grafisch), niet de Debian-installer. | Eenvoudig voor beginners, makkelijk in ARNET-stijl te zetten. |
+| B8 | 2026-10-20 | Systeem identificeert zich als ARNET OS, maar houdt `ID=debian`. | Software van derden (bijv. installatiescripts) herkent het systeem dan nog als Debian. |
 
 ## Open (wacht op akkoord founder)
 
 | # | Vraag | Advies |
 |---|---|---|
-| O1 | Basis: Debian 13 of Ubuntu LTS? | **Debian 13 "trixie"** — live-build is een Debian-tool, Kali draait op Debian, geen Snap. |
-| O2 | Desktop: KDE Plasma of GNOME? | **KDE Plasma** — makkelijker eigen thema, launcher en dashboard; vertrouwd voor Windows-gebruikers. |
 | O3 | Supabase-regio voor het nieuwe project | **West EU (Paris)** of **West EU (Ireland)** — dichtbij NL, niet Frankfurt. |
 | O4 | Waar draait de data van de agents? | Lokaal op de pc (werkt offline met Ollama) + Supabase voor account/synchronisatie. Beslissen vóór Fase 3. |
 | O5 | Desktop-app: Tauri of Electron? | **Tauri** — veel kleiner en lichter. Beslissen vóór Fase 2. |
+| O6 | DaVinci Resolve | Mag niet in de ISO (gesloten licentie). Later een hulpscript dat de officiële installer van de gebruiker zelf installeert. |
+| O7 | Akaunting / Invoice Ninja | Zijn webapplicaties (server-software), geen bureaubladprogramma's. Inbouwen samen met de boekhoud-/facturatie-agents (Fase 6). |

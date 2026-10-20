@@ -1,0 +1,34 @@
+# live-build: tijdelijke bouwmappen en uitvoer
+iso/.build/
+iso/cache/
+iso/chroot/
+iso/binary/
+iso/local/
+iso/out/
+iso/*.iso
+iso/*.contents
+iso/*.files
+iso/*.packages
+iso/*.zsync
+iso/build.log
+iso/chroot.*
+iso/binary.*
+iso/config/binary
+iso/config/bootstrap
+iso/config/chroot
+iso/config/common
+iso/config/source
+
+# Gegenereerd door branding/generate.py
+iso/config/bootloaders/splash.svg
+iso/config/includes.chroot/usr/share/desktop-base/
+iso/config/includes.chroot/usr/share/icons/
+iso/config/includes.chroot/usr/share/arnet-os/
+iso/config/includes.chroot/etc/calamares/branding/arnet/*.png
+branding/.tmp/
+
+# Standaardbestanden die `lb config` zelf aanmaakt
+iso/config/hooks/normal/
+iso/config/hooks/live/0010-disable-kexec-tools.hook.chroot
+iso/config/hooks/live/0050-disable-sysvinit-tmpfs.hook.chroot
+iso/config/package-lists/live.list.chroot

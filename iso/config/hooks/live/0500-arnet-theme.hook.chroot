@@ -1,0 +1,121 @@
+#!/bin/sh
+# ARNET-huisstijl activeren: achtergrond, inlogscherm, kleuren, paneel, opstartlogo.
+set -e
+
+THEME=/usr/share/desktop-base/arnet-theme
+
+# 1. Debian-thema-mechanisme laten wijzen naar het ARNET-thema
+#    (achtergrond, vergrendelscherm, inlogscherm en GRUB volgen 'active-theme').
+update-alternatives --install /usr/share/desktop-base/active-theme desktop-theme "$THEME" 100
+update-alternatives --set desktop-theme "$THEME"
+ln -sfn "$THEME/wallpaper" /usr/share/wallpapers/ARNET
+ln -sfn "$THEME/lockscreen" /usr/share/wallpapers/ARNETLockScreen
+
+# 2. Kleurenschema 'ARNET Dark': Breeze Dark met ARNET-violet als accentkleur
+sed -e 's/^Name=.*/Name=ARNET Dark/' \
+    -e 's/61,174,233/124,92,255/g' \
+    /usr/share/color-schemes/BreezeDark.colors > /usr/share/color-schemes/ArnetDark.colors
+
+# 3. Eigen 'Look and Feel' op basis van Debians versie
+LNF=/usr/share/plasma/look-and-feel
+rm -rf "$LNF/org.arnet.desktop"
+cp -a "$LNF/org.debian.desktop" "$LNF/org.arnet.desktop"
+sed -i -e 's/"Id": "org.debian.desktop"/"Id": "org.arnet.desktop"/' \
+       -e 's/"Name": "Debian Breeze"/"Name": "ARNET"/' \
+       -e 's/"Description": "[^"]*"/"Description": "ARNET OS-huisstijl"/' \
+       "$LNF/org.arnet.desktop/metadata.json"
+cat > "$LNF/org.arnet.desktop/contents/defaults" <<'EOF'
+[kdeglobals][KDE]
+widgetStyle=Breeze
+
+[kdeglobals][General]
+ColorScheme=ArnetDark
+
+[kdeglobals][Icons]
+Theme=breeze-dark
+
+[plasmarc][Theme]
+name=breeze-dark
+
+[Wallpaper]
+Image=ARNET
+
+[kcminputrc][Mouse]
+cursorTheme=breeze_cursors
+
+[kwinrc][org.kde.kdecoration2]
+library=org.kde.breeze
+theme=Breeze
+
+[KSplash]
+Theme=org.kde.Breeze
+EOF
+cat >> "$LNF/org.arnet.desktop/contents/layouts/org.kde.plasma.desktop-layout.js" <<'EOF'
+
+// --- ARNET OS ---
+for (var d = 0; d < desktopsArray.length; d++) {
+    desktopsArray[d].currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
+    desktopsArray[d].writeConfig("Image", "file:///usr/share/wallpapers/ARNET/");
+}
+var arnetPanels = panels();
+for (var p = 0; p < arnetPanels.length; p++) {
+    var menus = arnetPanels[p].widgets("org.kde.plasma.kickoff");
+    for (var m = 0; m < menus.length; m++) {
+        menus[m].currentConfigGroup = ["General"];
+        menus[m].writeConfig("icon", "arnet-os");
+    }
+    var tasks = arnetPanels[p].widgets("org.kde.plasma.icontasks");
+    for (var t = 0; t < tasks.length; t++) {
+        tasks[t].currentConfigGroup = ["General"];
+        tasks[t].writeConfig("launchers", [
+            "applications:firefox-esr.desktop",
+            "applications:org.kde.dolphin.desktop",
+            "applications:org.kde.kdenlive.desktop",
+            "applications:com.obsproject.Studio.desktop",
+            "applications:libreoffice-calc.desktop",
+            "applications:org.kde.konsole.desktop"
+        ]);
+    }
+}
+EOF
+
+# 4. Systeembrede KDE-standaarden (/etc/xdg gaat vóór Debians eigen instellingen)
+{
+    printf '[KDE]\nLookAndFeelPackage=org.arnet.desktop\nwidgetStyle=Breeze\n\n'
+    printf '[Icons]\nTheme=breeze-dark\n\n'
+    # Kleuren direct meegeven, zodat programma's ze ook zonder 'toepassen' gebruiken
+    sed -e '/^\[General\]/,/^\[/{/^\[General\]/d;/^\[/!d}' /usr/share/color-schemes/ArnetDark.colors
+    printf '\n[General]\nColorScheme=ArnetDark\nBrowserApplication=firefox-esr.desktop\n'
+} > /etc/xdg/kdeglobals
+printf '[Theme]\nname=breeze-dark\n' > /etc/xdg/plasmarc
+cat > /etc/xdg/kscreenlockerrc <<'EOF'
+[Greeter]
+WallpaperPlugin=org.kde.image
+
+[Greeter][Wallpaper][org.kde.image][General]
+Image=file:///usr/share/wallpapers/ARNETLockScreen/
+EOF
+
+# 5. Opstartanimatie: Plymouth 'spinner' met ARNET-logo
+cp /usr/share/arnet-os/plymouth-watermark.png /usr/share/plymouth/themes/spinner/watermark.png
+plymouth-set-default-theme spinner
+
+# 6. Systeemnaam (os-release) — blijft ID=debian voor compatibiliteit met software
+dpkg-divert --quiet --local --no-rename --divert /usr/lib/os-release.debian --add /usr/lib/os-release
+cat > /usr/lib/os-release <<'EOF'
+PRETTY_NAME="ARNET OS 0.1 E-commerce Edition"
+NAME="ARNET OS"
+VERSION_ID="13"
+VERSION="0.1 (Debian 13 trixie)"
+VERSION_CODENAME=trixie
+ID=debian
+VARIANT="E-commerce Edition"
+VARIANT_ID=arnet-ecommerce
+LOGO=arnet-os
+HOME_URL="https://github.com/MrAdo88/ArnetOs-E-commerce-edition"
+SUPPORT_URL="https://github.com/MrAdo88/ArnetOs-E-commerce-edition/issues"
+BUG_REPORT_URL="https://github.com/MrAdo88/ArnetOs-E-commerce-edition/issues"
+EOF
+
+gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
+update-initramfs -u -k all

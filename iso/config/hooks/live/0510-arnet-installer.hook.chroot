@@ -1,0 +1,13 @@
+#!/bin/sh
+# Installer (Calamares) omzetten naar ARNET OS.
+set -e
+
+sed -i 's/^branding: .*/branding: arnet/' /etc/calamares/settings.conf
+
+DESKTOP=/usr/share/applications/calamares-install-debian.desktop
+sed -i -e 's/^Name=.*/Name=ARNET OS installeren/' \
+       -e 's/^Comment=.*/Comment=Installeer ARNET OS op deze computer/' \
+       -e 's/^Icon=.*/Icon=arnet-os/' \
+       "$DESKTOP"
+# Vertaalde namen weghalen, anders toont KDE in het Nederlands alsnog 'Debian installeren'
+sed -i '/^Name\[/d; /^Comment\[/d; /^GenericName\[/d' "$DESKTOP"

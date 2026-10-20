@@ -1,0 +1,40 @@
+---
+# Huisstijl van de ARNET OS-installer (Calamares).
+# logo.png en welcome.png worden gemaakt door branding/generate.py.
+componentName:   arnet
+
+welcomeStyleCalamares: true
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 900px,620px
+windowPlacement: center
+
+strings:
+    productName:         ARNET OS E-commerce Edition
+    shortProductName:    ARNET OS
+    version:             0.1
+    shortVersion:        0.1
+    versionedName:       ARNET OS 0.1
+    shortVersionedName:  ARNET OS 0.1
+    bootloaderEntryName: ARNET OS
+    productUrl:          https://github.com/MrAdo88/ArnetOs-E-commerce-edition
+    supportUrl:          https://github.com/MrAdo88/ArnetOs-E-commerce-edition/issues
+    knownIssuesUrl:      https://github.com/MrAdo88/ArnetOs-E-commerce-edition/issues
+    releaseNotesUrl:     https://github.com/MrAdo88/ArnetOs-E-commerce-edition
+
+sidebar: widget
+navigation: widget
+
+images:
+    productLogo:         "logo.png"
+    productIcon:         "logo.png"
+    productWelcome:      "welcome.png"
+
+slideshow:               "show.qml"
+slideshowAPI: 2
+
+style:
+   SidebarBackground:        "#0E1530"
+   SidebarText:              "#F5F7FF"
+   SidebarTextCurrent:       "#14E0B5"
+   SidebarBackgroundCurrent: "#1B2550"
