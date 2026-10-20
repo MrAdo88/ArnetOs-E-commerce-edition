@@ -1,0 +1,44 @@
+{
+  "policies": {
+    "DisableTelemetry": true,
+    "DisableFirefoxStudies": true,
+    "DisplayBookmarksToolbar": "always",
+    "NoDefaultBookmarks": true,
+    "ManagedBookmarks": [
+      { "toplevel_name": "ARNET" },
+      {
+        "name": "Shopify",
+        "children": [
+          { "name": "Shopify Admin", "url": "https://admin.shopify.com/" },
+          { "name": "Shopify Partners", "url": "https://partners.shopify.com/" },
+          { "name": "Shopify App Store", "url": "https://apps.shopify.com/" },
+          { "name": "Shopify Help Center", "url": "https://help.shopify.com/" }
+        ]
+      },
+      {
+        "name": "Advertenties",
+        "children": [
+          { "name": "Meta Ads Manager", "url": "https://adsmanager.facebook.com/" },
+          { "name": "Meta Business Suite", "url": "https://business.facebook.com/" },
+          { "name": "Google Ads", "url": "https://ads.google.com/" },
+          { "name": "Google Merchant Center", "url": "https://merchants.google.com/" },
+          { "name": "TikTok Ads Manager", "url": "https://ads.tiktok.com/" }
+        ]
+      },
+      {
+        "name": "Analyse",
+        "children": [
+          { "name": "Google Analytics", "url": "https://analytics.google.com/" },
+          { "name": "Google Search Console", "url": "https://search.google.com/search-console" }
+        ]
+      },
+      {
+        "name": "Ondernemen NL",
+        "children": [
+          { "name": "Belastingdienst Ondernemers", "url": "https://www.belastingdienst.nl/wps/wcm/connect/nl/ondernemers/ondernemers" },
+          { "name": "KVK", "url": "https://www.kvk.nl/" }
+        ]
+      }
+    ]
+  }
+}

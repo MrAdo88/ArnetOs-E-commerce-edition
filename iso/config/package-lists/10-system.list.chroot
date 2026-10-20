@@ -1,0 +1,36 @@
+# Basissysteem: live-omgeving, hardware-ondersteuning, netwerk, geluid
+live-boot
+live-config
+live-config-systemd
+sudo
+locales
+keyboard-configuration
+console-setup
+network-manager
+pipewire-audio
+wireplumber
+plymouth
+plymouth-themes
+curl
+git
+ufw
+
+# Firmware en microcode (wifi, grafische kaarten, processors)
+firmware-linux-free
+firmware-linux-nonfree
+firmware-misc-nonfree
+firmware-iwlwifi
+firmware-realtek
+firmware-atheros
+intel-microcode
+amd64-microcode
+
+# Ondersteuning voor virtuele machines
+spice-vdagent
+qemu-guest-agent
+
+# Lettertypes (Inter = ARNET-huisstijl)
+fonts-inter
+fonts-noto-core
+fonts-noto-color-emoji
+fonts-dejavu-core

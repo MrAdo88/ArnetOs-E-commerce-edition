@@ -1,1 +1,47 @@
-# ArnetOs-E-commerce-edition
+# ARNET OS — E-commerce Edition
+
+Een installeerbaar besturingssysteem voor online ondernemers: webshop-eigenaren,
+Shopify-verkopers, dropshippers, video-editors, streamers en contentmakers.
+Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
+
+> Status: **Fase 1** — eerste opstartbare ISO (Debian 13 + KDE Plasma + ARNET-thema +
+> voorgeïnstalleerde apps). Nog geen Command Center of agents.
+> Zie [`docs/VOORTGANG.md`](docs/VOORTGANG.md) voor de actuele stand.
+
+![ARNET OS bureaublad](docs/img/welkom.png)
+
+## ISO bouwen
+
+```sh
+sudo ./iso/build.sh            # op Debian 13; uitvoer in iso/out/
+./iso/test-boot.sh iso/out/arnet-os-0.1-amd64.hybrid.iso   # automatische opstarttest
+```
+
+Of zonder eigen Linux-pc: GitHub → **Actions** → **ISO bouwen** → **Run workflow**.
+Testen in VirtualBox: [`docs/FASE-1-TESTEN.md`](docs/FASE-1-TESTEN.md).
+
+## Geplande mappenstructuur
+
+Mappen worden pas aangemaakt in de fase waarin ze echt gevuld worden.
+
+| Map | Inhoud | Fase |
+|---|---|---|
+| `iso/` | live-build configuratie: pakketlijsten, thema, installer ✅ | 1 |
+| `branding/` | generator voor logo, achtergronden, bootscherm ✅ | 1 |
+| `apps/command-center/` | ARNET Command Center (desktop-app) | 2 |
+| `runtime/` | agent-runtime (systemd-dienst), CEO-agent, goedkeuringen, logboek | 3 |
+| `agents/` | specialistische agents als losse modules | 4–6 |
+| `supabase/` | databaseschema als migraties (geen sleutels) | 2–3 |
+| `docs/` | beslissingen, voortgang, handleidingen | doorlopend |
+
+## Documentatie
+
+- [`docs/VOORTGANG.md`](docs/VOORTGANG.md) — voortgangschecklist per fase
+- [`docs/BESLISSINGEN.md`](docs/BESLISSINGEN.md) — genomen en openstaande beslissingen
+- [`docs/FASE-0-AUDIT.md`](docs/FASE-0-AUDIT.md) — auditrapport Fase 0
+- [`docs/FASE-1-TESTEN.md`](docs/FASE-1-TESTEN.md) — ISO downloaden en testen in VirtualBox
+
+## Veiligheid
+
+API-sleutels, wachtwoorden en tokens komen **nooit** in deze repository.
+Ze worden lokaal versleuteld opgeslagen in de systeem-keyring.

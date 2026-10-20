@@ -1,0 +1,61 @@
+# Bouwt de ARNET OS-ISO op GitHub en zet hem als download bij "Releases".
+# Starten: tabblad Actions → "ISO bouwen" → "Run workflow".
+name: ISO bouwen
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Schijfruimte vrijmaken
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          df -h /
+
+      - name: Bouwtools installeren (live-build uit Debian 13)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xorriso squashfs-tools cpio mtools dosfstools wget librsvg2-bin fonts-inter python3
+          cd "$RUNNER_TEMP"
+          wget -q https://deb.debian.org/debian/pool/main/l/live-build/live-build_20250505+deb13u1_all.deb
+          wget -q https://deb.debian.org/debian/pool/main/d/debootstrap/debootstrap_1.0.141_all.deb
+          wget -q https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb
+          sudo dpkg -i --force-confnew ./*.deb || sudo apt-get -f install -y -qq
+
+      - name: ISO bouwen
+        run: sudo ./iso/build.sh
+
+      - name: Publiceren als release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd iso/out
+          sudo chown "$(id -u)" ./*
+          iso=$(ls *.iso)
+          tag="${GITHUB_REF_NAME}"
+          case "$GITHUB_REF" in refs/tags/*) ;; *) tag="build-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}" ;; esac
+          # GitHub staat maximaal 2 GB per bestand toe; grotere ISO's worden in delen gesplitst.
+          if [ "$(stat -c %s "$iso")" -gt 2000000000 ]; then
+            split -b 1900M -d "$iso" "$iso.part"
+            parts="$(ls "$iso".part*)"
+            assets="$parts $iso.sha256"
+            joined="$(echo $parts | tr ' ' '+')"
+            note="De ISO is in delen gesplitst. Download alle delen en voeg ze samen.
+          - Windows (Opdrachtprompt): copy /b $joined $iso
+          - macOS/Linux: cat $iso.part* > $iso
+          Daarna testen volgens docs/FASE-1-TESTEN.md"
+          else
+            assets="$iso $iso.sha256"
+            note="Testhandleiding: docs/FASE-1-TESTEN.md"
+          fi
+          gh release create "$tag" $assets --target "$GITHUB_SHA" --prerelease --title "ARNET OS $tag" --notes "$note"

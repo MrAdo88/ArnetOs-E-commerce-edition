@@ -1,0 +1,36 @@
+# KDE Plasma-bureaublad
+kde-plasma-desktop
+sddm
+sddm-theme-debian-breeze
+kde-config-sddm
+plasma-nm
+plasma-pa
+kscreen
+powerdevil
+bluedevil
+systemsettings
+kinfocenter
+plasma-systemmonitor
+xdg-desktop-portal-kde
+breeze-gtk-theme
+kde-config-gtk-style
+
+# Basisprogramma's
+konsole
+dolphin
+kate
+ark
+okular
+gwenview
+kde-spectacle
+kcalc
+partitionmanager
+
+# Software-winkel (Debian-pakketten + Flatpak)
+plasma-discover
+plasma-discover-backend-flatpak
+flatpak
+
+# Browser
+firefox-esr
+firefox-esr-l10n-nl
