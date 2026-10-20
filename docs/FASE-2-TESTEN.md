@@ -29,9 +29,11 @@ via het eerste icoon in de taakbalk of via het startmenu → **ARNET Command Cen
 ### API-sleutel (veilig opslaan)
 - [ ] **Instellingen** → kies **Claude (Anthropic)** of **OpenAI**
 - [ ] Plak een sleutel (een nepsleutel zoals `sk-test-123` is prima) → **Opslaan**
-- [ ] *Alleen in de live-modus:* er verschijnt eenmalig een venster om een wachtwoord voor
-      de keyring te kiezen. Kies een wachtwoord. (Na installatie gebeurt dit automatisch
-      met je inlogwachtwoord.)
+- [ ] *Alleen in de live-modus of bij automatisch inloggen:* er verschijnt eenmalig een venster
+      "Choose password for new keyring" voor de keyring **ARNET OS**. Kies een wachtwoord en klik
+      **Doorgaan**. (Na installatie met een gewone login gebeurt dit automatisch met je
+      inlogwachtwoord.) Klik je **Annuleren**, dan meldt het Command Center netjes dat het
+      aanmaken is geannuleerd.
 - [ ] Het label wordt **Opgeslagen** en het invoerveld is weer leeg — de sleutel wordt nooit teruggetoond
 - [ ] **Actielogboek** toont "Sleutel opgeslagen in keyring" — zonder de sleutel zelf
 - [ ] Klik op het prullenbakje → label wordt weer **Niet ingesteld**

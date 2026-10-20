@@ -63,6 +63,7 @@ name = "arnet-command-center"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "dbus-secret-service",
  "dirs 6.0.0",
  "keyring",
  "serde",

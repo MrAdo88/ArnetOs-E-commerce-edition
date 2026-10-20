@@ -1,9 +1,10 @@
-//! API-sleutels in de systeem-keyring (Secret Service: KWallet of GNOME Keyring).
+//! API-sleutels in de systeem-keyring (Secret Service; in ARNET OS: GNOME Keyring).
 //!
 //! De gebruikersinterface kan sleutels alleen opslaan, verwijderen en zien óf ze bestaan.
 //! De waarde zelf gaat nooit terug naar de interface; alleen de Rust-kant leest hem
 //! wanneer een verbinding getest of (later) een agent gestart wordt.
 
+use dbus_secret_service::{EncryptionType, Error as SsError, SecretService};
 use serde::Serialize;
 
 const SERVICE: &str = "arnet-os";
@@ -34,6 +35,36 @@ pub fn validate_value(value: &str) -> Result<&str, String> {
     Ok(value)
 }
 
+/// Bestaat er al een standaard-keyring? Na inloggen met een wachtwoord maakt PAM die
+/// automatisch aan; bij automatisch inloggen (of de live-modus) nog niet.
+fn default_collection_exists() -> Result<bool, String> {
+    let ss = SecretService::connect(EncryptionType::Dh).map_err(unreachable)?;
+    match ss.get_default_collection() {
+        Ok(_) => Ok(true),
+        Err(SsError::NoResult) => Ok(false),
+        Err(e) => Err(unreachable(e)),
+    }
+}
+
+/// Maakt de standaard-keyring aan als die ontbreekt. De keyring vraagt de gebruiker
+/// dan zelf om een wachtwoord; de app ziet dat wachtwoord nooit.
+fn ensure_default_collection() -> Result<(), String> {
+    let ss = SecretService::connect(EncryptionType::Dh).map_err(unreachable)?;
+    match ss.get_default_collection() {
+        Ok(_) => Ok(()),
+        Err(SsError::NoResult) => match ss.create_collection("ARNET OS", "default") {
+            Ok(_) => Ok(()),
+            Err(SsError::Prompt) => Err("Het aanmaken van de keyring is geannuleerd".into()),
+            Err(e) => Err(format!("Kon geen keyring aanmaken: {e}")),
+        },
+        Err(e) => Err(unreachable(e)),
+    }
+}
+
+fn unreachable(e: SsError) -> String {
+    format!("Keyring niet bereikbaar: {e}")
+}
+
 fn entry(name: &str) -> Result<keyring::Entry, String> {
     label(name)?;
     keyring::Entry::new(SERVICE, name).map_err(|e| format!("Keyring niet beschikbaar: {e}"))
@@ -41,13 +72,19 @@ fn entry(name: &str) -> Result<keyring::Entry, String> {
 
 pub fn set(name: &str, value: &str) -> Result<(), String> {
     let value = validate_value(value)?;
-    entry(name)?
+    let entry = entry(name)?;
+    ensure_default_collection()?;
+    entry
         .set_password(value)
         .map_err(|e| format!("Opslaan in de keyring is mislukt: {e}"))
 }
 
 pub fn get(name: &str) -> Result<Option<String>, String> {
-    match entry(name)?.get_password() {
+    let entry = entry(name)?;
+    if !default_collection_exists()? {
+        return Ok(None);
+    }
+    match entry.get_password() {
         Ok(v) => Ok(Some(v)),
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(format!("Lezen uit de keyring is mislukt: {e}")),
@@ -55,7 +92,11 @@ pub fn get(name: &str) -> Result<Option<String>, String> {
 }
 
 pub fn delete(name: &str) -> Result<(), String> {
-    match entry(name)?.delete_credential() {
+    let entry = entry(name)?;
+    if !default_collection_exists()? {
+        return Ok(());
+    }
+    match entry.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(format!("Verwijderen uit de keyring is mislukt: {e}")),
     }
@@ -89,6 +130,7 @@ mod tests {
 
     /// Vereist een draaiende Secret Service. Draaien met:
     /// dbus-run-session -- sh -c 'echo test | gnome-keyring-daemon --unlock --components=secrets && cargo test -- --ignored'
+    /// Zonder bestaande keyring vraagt de Secret Service eerst om een wachtwoord voor een nieuwe.
     #[test]
     #[ignore]
     fn keyring_round_trip() {
