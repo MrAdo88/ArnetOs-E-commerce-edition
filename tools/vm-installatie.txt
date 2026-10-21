@@ -1,0 +1,86 @@
+# Volledige installatietest: ARNET OS installeren met Calamares, opnieuw opstarten vanaf de schijf,
+# inloggen en controleren. Uitgevoerd door tools/vm-bediening.py (zie daar de betekenis van de stappen).
+# Testgebruiker: "Test Gebruiker", wachtwoord arnettest123 (alleen in deze wegwerp-VM).
+
+# --- 1. Live-sessie vanaf de ISO ---
+start cd
+zoek "Dashboard" 420
+foto live-bureaublad
+
+# --- 2. Installer starten via KRunner (Alt+F2) ---
+toets alt-f2
+wacht 4
+typ ARNET OS installeren
+wacht 4
+foto krunner
+toets ret
+als "Wachtwoord" 25 :: typ live\n
+zoek "Volgende" 120
+foto welkom
+klik "Volgende"
+
+# Locatie en toetsenbord: standaard laten
+wacht 5
+foto locatie
+klik "Volgende"
+wacht 5
+foto toetsenbord
+klik "Volgende"
+
+# --- 3. Partities: hele (lege) schijf gebruiken ---
+klik "Schijf wissen" 60
+wacht 3
+foto partities
+klik "Volgende"
+
+# --- 4. Gebruiker ---
+klik "Wat is je naam" 60 0 32
+typ Test Gebruiker
+wacht 1
+klik "Kies een wachtwoord" 10 0 32
+typ arnettest123
+toets tab
+typ arnettest123
+wacht 2
+foto gebruiker
+klik "Volgende"
+
+# --- 5. Samenvatting en installeren ---
+wacht 5
+foto samenvatting
+als "Installeer" 10 :: klik "Installeer" 5
+als "Nu installeren" 15 :: klik "Nu installeren" 5
+wacht 60
+foto bezig-1
+wacht 240
+foto bezig-2
+zoek "gedaan" 2700
+foto klaar
+stop
+
+# --- 6. Opstarten vanaf de schijf ---
+start schijf
+wacht 90
+foto inlogscherm
+typ arnettest123\n
+zoek "Dashboard" 300
+wacht 20
+foto command-center
+
+# --- 7. Controles in Konsole ---
+toets alt-f2
+wacht 4
+typ konsole\n
+wacht 10
+typ clear; grep PRETTY /etc/os-release; echo agentd=$(systemctl --user is-active arnet-agentd); echo keyring=$(pgrep -c gnome-keyring); echo autolock=$(kreadconfig6 --file kscreenlockerrc --group Daemon --key Autolock --default true); ls /usr/lib/arnet-os/whisper; df -h / | tail -1\n
+wacht 5
+foto controles
+typ exit\n
+wacht 3
+
+# --- 8. Startmenu (gebruikersfoto) ---
+toets meta_l
+wacht 4
+foto startmenu
+toets esc
+stop

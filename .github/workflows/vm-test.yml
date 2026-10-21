@@ -61,3 +61,41 @@ jobs:
         with:
           name: vm-schermafbeeldingen
           path: shots-*
+
+  # Volledige installatie met Calamares, daarna opstarten vanaf de schijf en controleren.
+  installatie:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Hardwareversnelling (KVM) en hulpmiddelen
+        run: |
+          ls -l /dev/kvm || { echo "Geen KVM op deze server"; exit 1; }
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf imagemagick tesseract-ocr
+
+      - name: ISO downloaden
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || 'build-20261021-12' }}
+        run: |
+          mkdir -p iso-test && cd iso-test
+          gh release download "$TAG" -p '*.iso.part*' -p '*.sha256'
+          cat *.iso.part* > "$(basename *.sha256 .sha256)"
+          rm *.iso.part*
+          sha256sum -c *.sha256
+
+      - name: Installeren en controleren
+        run: mkdir -p installatie && python3 tools/vm-bediening.py iso-test/*.iso tools/vm-installatie.txt installatie 2>&1 | tee installatie/verloop.log
+
+      - name: Schermafbeeldingen in branch vm-installatie zetten
+        if: always()
+        run: |
+          mkdir -p /tmp/res && cp installatie/*.png installatie/*.log /tmp/res/ 2>/dev/null || true
+          rm -f /tmp/res/kijk.png /tmp/res/ocr.png
+          git config user.name "ARNET VM-test"; git config user.email "vm-test@users.noreply.github.com"
+          git checkout --orphan vm-installatie
+          git rm -rq --cached . && git clean -fdq -e iso-test -e installatie
+          cp /tmp/res/* . && git add ./*.png ./*.log && git commit -qm "Installatietest ${{ github.run_id }}" && git push -f origin vm-installatie
