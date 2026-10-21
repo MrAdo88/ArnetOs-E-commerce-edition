@@ -189,9 +189,9 @@ export function Dropshipping() {
                       {l.url && (
                         <>
                           {" "}
-                          <a className="link" href={l.url} target="_blank" rel="noreferrer noopener">
+                          <button className="link" onClick={() => void backend.openLink(l.url!)}>
                             <ExternalLink size={14} aria-hidden className="inline-icon" /> Openen
-                          </a>
+                          </button>
                         </>
                       )}
                     </li>

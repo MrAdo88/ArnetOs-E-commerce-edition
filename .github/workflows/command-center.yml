@@ -3,10 +3,10 @@ name: Command Center en agents testen
 
 on:
   pull_request:
-    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".github/workflows/command-center.yml"]
+    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", ".github/workflows/command-center.yml"]
   push:
     branches: [main]
-    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".github/workflows/command-center.yml"]
+    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", ".github/workflows/command-center.yml"]
 
 jobs:
   test:
@@ -44,3 +44,12 @@ jobs:
       - name: Rust-kant Command Center
         working-directory: apps/command-center/src-tauri
         run: cargo test
+
+      - name: Beveiligingscontrole (bekende lekken in onderdelen)
+        working-directory: .
+        run: |
+          cargo install cargo-audit --locked --quiet
+          for lock in crates/arnet-core/Cargo.lock runtime/Cargo.lock apps/command-center/src-tauri/Cargo.lock; do
+            cargo audit --file "$lock"
+          done
+          (cd apps/command-center && npm audit --omit=dev)

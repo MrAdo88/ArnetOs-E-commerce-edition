@@ -3,6 +3,7 @@
 mod net;
 
 use arnet_core::agents::{self, Agent, Platform};
+use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
 use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
 use arnet_core::ceo::{self, Briefing};
@@ -717,6 +718,44 @@ async fn subtitles_make(path: String, burn: bool) -> Result<SubtitleResult, Stri
     .await
 }
 
+/// Back-up maken: de gebruiker kiest waar het bestand komt (bijv. een USB-stick).
+#[tauri::command]
+async fn backup_create(app: tauri::AppHandle, password: String) -> Result<Option<BackupInfo>, String> {
+    let p = paths()?;
+    blocking(move || {
+        let name = format!("arnet-backup-{}.{}", db::today(), backup::EXTENSION);
+        let picked = app.dialog().file().set_title("Back-up opslaan").set_file_name(&name).add_filter("ARNET-back-up", &[backup::EXTENSION]).blocking_save_file();
+        let Some(dest) = picked.and_then(|f| f.into_path().ok()) else { return Ok(None) };
+        let dest = if dest.extension().is_some_and(|e| e == backup::EXTENSION) { dest } else { dest.with_extension(backup::EXTENSION) };
+        backup::create(&db::open(&p)?, &p, &password, &dest).map(Some)
+    })
+    .await
+}
+
+/// Back-up terugzetten (alleen met de noodstop aan). Geeft de datum van de back-up.
+#[tauri::command]
+async fn backup_restore(app: tauri::AppHandle, password: String) -> Result<Option<String>, String> {
+    let p = paths()?;
+    blocking(move || {
+        let picked = app.dialog().file().set_title("Back-up kiezen").add_filter("ARNET-back-up", &[backup::EXTENSION]).blocking_pick_file();
+        let Some(file) = picked.and_then(|f| f.into_path().ok()) else { return Ok(None) };
+        backup::restore(&mut db::open(&p)?, &p, &password, &file).map(Some)
+    })
+    .await
+}
+
+/// Opent een webadres/// Opent een webadres (bijv. de productpagina van een leverancier) in de standaardbrowser,
+/// nooit binnen het Command Center zelf. Alleen https/http.
+#[tauri::command]
+fn open_link(url: String) -> Result<(), String> {
+    let ok = (url.starts_with("https://") || url.starts_with("http://")) && !url.chars().any(|c| c.is_whitespace() || c.is_control());
+    if !ok {
+        return Err("Alleen webadressen (https://…) kunnen geopend worden".into());
+    }
+    std::process::Command::new("xdg-open").arg(&url).spawn().map_err(|e| format!("Openen lukte niet: {e}"))?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -800,6 +839,9 @@ pub fn run() {
             subtitles_status,
             subtitles_download,
             subtitles_make,
+            open_link,
+            backup_create,
+            backup_restore,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

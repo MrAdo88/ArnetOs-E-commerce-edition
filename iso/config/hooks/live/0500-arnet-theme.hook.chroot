@@ -131,7 +131,15 @@ dpkg-divert --quiet --local --no-rename --divert /etc/os-release.debian --add /e
 rm -f /etc/os-release
 ln -s ../usr/lib/os-release /etc/os-release
 
-# 7. Agent-runtime voor iedere gebruiker automatisch starten (systemd --user)
+# 7. Standaard gebruikersfoto (startmenu, inlogscherm): ARNET-logo in plaats van het Debian-logo.
+#    Debian levert die via /etc/skel; met een blijvende omleiding zetten updates hem niet terug.
+for FACE in /etc/skel/.face /etc/skel/.face.icon /usr/share/sddm/faces/.face.icon; do
+	[ -e "$FACE" ] || [ -L "$FACE" ] || continue
+	dpkg-divert --quiet --local --rename --divert "$FACE.debian" --add "$FACE"
+	cp /usr/share/icons/hicolor/256x256/apps/arnet-os.png "$FACE"
+done
+
+# 8. Agent-runtime voor iedere gebruiker automatisch starten (systemd --user)
 systemctl --global enable arnet-agentd.service
 
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
