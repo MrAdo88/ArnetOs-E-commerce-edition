@@ -398,7 +398,7 @@ pub fn seo_issues(conn: &Connection) -> Result<Vec<SeoIssue>, String> {
     for (id, title, desc, seo_title, seo_desc, media, missing_alt) in rows {
         let mut issues = Vec::new();
         let len = title.chars().count();
-        if len < 15 {
+        if len < 20 {
             issues.push(format!("Productnaam is kort ({len} tekens); 20–70 tekens met een duidelijke omschrijving werkt beter in Google"));
         } else if len > 70 {
             issues.push(format!("Productnaam is lang ({len} tekens); Google toont ongeveer 60–70 tekens"));
@@ -631,6 +631,7 @@ pub mod tests {
         let issues = seo_issues(&conn).unwrap();
         assert_eq!(issues.len(), 2, "de gearchiveerde hoes telt niet mee");
         let hoes = issues.iter().find(|i| i.title == "Bamboe telefoonhoes").unwrap();
+        assert!(hoes.issues.iter().any(|t| t.starts_with("Productnaam is kort (19 tekens)")));
         assert!(hoes.issues.iter().any(|t| t.starts_with("Beschrijving is kort (9 tekens)")));
         assert!(hoes.issues.iter().any(|t| t.starts_with("Geen SEO-titel")));
         assert!(hoes.issues.iter().any(|t| t.starts_with("1 afbeelding(en) zonder omschrijving")));

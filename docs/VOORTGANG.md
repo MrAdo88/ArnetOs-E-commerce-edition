@@ -10,7 +10,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice gebouwd en getest · daarna Marketing, Dropshipping, Video, Stream |
+| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 gebouwd en getest · daarna Dropshipping, Video, Stream |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
 ## Taken buiten Claude (founder)
@@ -136,6 +136,15 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 22 interfacetests, nieuw: instellen, ophalen, concept aanpassen, versturen → goedkeuren → beantwoord | Vitest | ✅ |
 | Echte app + runtime met nagebootste inbox (3 mails) en test-mailserver: runtime las vanzelf 2 klantvragen (nieuwsbrief overgeslagen), juist ingedeeld (Bestelstatus, Klacht); concept aangepast → Versturen → **geen e-mail** → Goedkeuren → antwoord verstuurd als "Re: …" met In-Reply-To, met precies de aangepaste tekst. Mailbox kreeg alleen LOGIN/EXAMINE/UID SEARCH/UID FETCH (BODY.PEEK)/LOGOUT — **0 wijzigende opdrachten**. Verbeterd: concept bij een onbekend bestelnummer vraagt niet opnieuw om het nummer | Xvfb + IMAP/SMTP op localhost | ✅ |
 | Met je echte mailbox (Gmail/Outlook) | — | ❌ **niet getest** — vraagt jouw e-mailgegevens |
+
+## Fase 6e (Marketing, stap 1) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 119 kerntests, waarvan 7 nieuw: account-ID controleren, **Meta alleen lezen** (nagebootste Meta-server: alleen GET, sleutel in de header en nooit in het adres), geen vervolgpagina naar een vreemde server, foutmelding bij een verlopen sleutel, adviesregels (pauzeren onder ROAS 1, hooguit +20% vanaf ROAS 3, niets bij weinig uitgaven of een gepauzeerde campagne, één keer per dag), melding met "alleen advies", SEO-controle op de Shopify-gegevens, concepten zonder verzonnen korting | cargo test | ✅ |
+| 23 interfacetests, nieuw: koppelen, ophalen, advies, waarschuwing zonder accountlimiet, SEO-punten, post en nieuwsbrief | Vitest | ✅ |
+| Echte app + runtime met een nagebootste Meta-server en nagebootste winkel: sleutel via Instellingen in de keyring; runtime las vanzelf het account (3 verzoeken, **alle 3 GET**, met sleutel in de header), gaf 2 adviezen (pauzeren Zomeractie, verhogen Bamboe retargeting van €5 naar hooguit €6) en toonde ze als bureaubladmelding; Marketing-pagina, SEO-punten en social-mediapost gecontroleerd. Verbeterd: een productnaam wordt nu vanaf minder dan 20 tekens als kort gemeld (zoals de tekst zegt) | Xvfb + nep-servers op localhost | ✅ |
+| Met je echte Meta-advertentieaccount | — | ❌ **niet getest** — vraagt jouw sleutel met alleen `ads_read` |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

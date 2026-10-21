@@ -889,7 +889,7 @@ export function createMockBackend(): Backend {
     async marketingSeo() {
       if (!shopSynced) return [];
       return [
-        { product_id: "1", title: "Bamboe telefoonhoes", issues: ["Beschrijving is kort (9 tekens); schrijf minstens 150 tekens over gebruik, materiaal en maten", "Geen SEO-titel ingesteld (Google gebruikt dan de productnaam)"] },
+        { product_id: "1", title: "Bamboe telefoonhoes", issues: ["Productnaam is kort (19 tekens); 20–70 tekens met een duidelijke omschrijving werkt beter in Google", "Beschrijving is kort (9 tekens); schrijf minstens 150 tekens over gebruik, materiaal en maten", "Geen SEO-titel ingesteld (Google gebruikt dan de productnaam)"] },
         { product_id: "2", title: "Yogamat Pro", issues: ["Productnaam is kort (11 tekens); 20–70 tekens met een duidelijke omschrijving werkt beter in Google"] },
       ];
     },
