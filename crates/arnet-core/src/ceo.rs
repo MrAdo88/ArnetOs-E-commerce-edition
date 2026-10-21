@@ -82,12 +82,15 @@ fn facts(conn: &Connection) -> Result<Vec<String>, String> {
     if let (Some(name), Some(_)) = (&shop.shop_name, &shop.last_sync) {
         lines.push(format!(
             "Webshop {name}: omzet vandaag {}, bestellingen vandaag {}",
-            euro(shop.revenue_today_cents),
+            crate::db::money(shop.revenue_today_cents, shop.currency.as_deref().unwrap_or("EUR")),
             shop.orders_today
         ));
         if !shop.low_stock.is_empty() {
             lines.push(format!("Bijna uitverkocht: {}", shop.low_stock.join(", ")));
         }
+    }
+    if let Some(r) = crate::finance::latest_report(conn)?.filter(|r| r.day == crate::db::today()) {
+        lines.push(format!("Finance: {}", r.text));
     }
     for a in all.iter().filter(|a| a.signal.is_some()) {
         lines.push(format!("Waarschuwing: {}", a.signal.as_deref().unwrap_or_default()));

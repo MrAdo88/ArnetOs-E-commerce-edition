@@ -8,6 +8,7 @@ use crate::approvals::{self, Request, ACTIE, UITGAVE};
 use crate::ceo::{self, CEO};
 use crate::db::err;
 use crate::demo::{self, Outcome};
+use crate::finance;
 use crate::notify;
 use crate::shopify;
 use crate::store::{append_log, emergency_active, load_settings, Paths, Settings};
@@ -57,6 +58,8 @@ pub struct Report {
     pub demo_task: Option<i64>,
     pub signals: usize,
     pub briefing: bool,
+    /// Financieel dagoverzicht gemaakt in deze ronde.
+    pub finance_report: bool,
     /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
     pub notified: usize,
 }
@@ -147,6 +150,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         guard(paths)?;
         report.shopify = Some(shopify_step(conn, paths, &settings));
     }
+
+    // 2b. Finance-agent: één keer per dag het financiële overzicht (rekent alleen, betaalt niets).
+    guard(paths)?;
+    report.finance_report = finance::daily_report(conn, paths)?.is_some();
 
     // 3. Demo: de CEO-agent deelt een nieuwe taak uit.
     if settings.demo_mode && demo_due(conn, opts)? && approvals::pending_count(conn)? < opts.max_pending {

@@ -7,6 +7,7 @@ use arnet_core::approvals::{self, Approval};
 use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
+use arnet_core::finance::{self, Overview, Report};
 use arnet_core::notify::{self, ChannelResult, Notification};
 use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
@@ -217,6 +218,23 @@ async fn send_test_notification() -> Result<Vec<ChannelResult>, String> {
     .await
 }
 
+// --- Finance-agent (Fase 6) ---
+
+#[tauri::command]
+fn finance_overview() -> Result<Overview, String> {
+    finance::overview(&conn()?)
+}
+
+#[tauri::command]
+fn finance_set_cost(product_id: String, cost_cents: Option<Cents>) -> Result<(), String> {
+    finance::set_cost(&conn()?, &paths()?, &product_id, cost_cents)
+}
+
+#[tauri::command]
+fn finance_latest_report() -> Result<Option<Report>, String> {
+    finance::latest_report(&conn()?)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -248,6 +266,9 @@ pub fn run() {
             shopify_orders,
             list_notifications,
             send_test_notification,
+            finance_overview,
+            finance_set_cost,
+            finance_latest_report,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

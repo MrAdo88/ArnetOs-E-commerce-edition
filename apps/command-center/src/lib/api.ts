@@ -2,6 +2,7 @@
 // nep-backend in het geheugen gebruikt, zodat de interface zonder app te bekijken is.
 
 import { invoke } from "@tauri-apps/api/core";
+import { formatCents } from "./format";
 import type {
   Agent,
   Approval,
@@ -10,6 +11,8 @@ import type {
   ChannelResult,
   CheckResult,
   EmergencyStop,
+  FinanceOverview,
+  FinanceReport,
   LogEntry,
   Notification,
   Platform,
@@ -52,6 +55,9 @@ export interface Backend {
   shopifyOrders(limit: number): Promise<ShopOrder[]>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
+  financeOverview(): Promise<FinanceOverview>;
+  financeSetCost(productId: string, costCents: number | null): Promise<void>;
+  financeLatestReport(): Promise<FinanceReport | null>;
 }
 
 export const tauriBackend: Backend = {
@@ -83,6 +89,9 @@ export const tauriBackend: Backend = {
   shopifyOrders: (limit) => invoke("shopify_orders", { limit }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
+  financeOverview: () => invoke("finance_overview"),
+  financeSetCost: (productId, costCents) => invoke("finance_set_cost", { productId, costCents }),
+  financeLatestReport: () => invoke("finance_latest_report"),
 };
 
 const SECRET_LABELS: Record<SecretName, string> = {
@@ -117,6 +126,59 @@ export function createMockBackend(): Backend {
     notify_briefing: true,
   };
   let shopSynced = false;
+  const costs = new Map<string, number>();
+  const financeOverview = (): FinanceOverview => {
+    const days = Array.from({ length: 30 }, (_, i) => {
+      const d = new Date();
+      d.setDate(d.getDate() - (29 - i));
+      return { day: d.toISOString().slice(0, 10), revenue_cents: 0, orders: 0, spend_cents: 0 };
+    });
+    if (!shopSynced) {
+      return {
+        currency: "EUR",
+        last_sync: null,
+        days,
+        revenue_cents: 0,
+        orders: 0,
+        spend_cents: 0,
+        gross_profit_cents: null,
+        products: [],
+        products_without_cost: 0,
+        forecast: { avg_daily_cents: 0, next_7_cents: 0, next_30_cents: 0, trend_pct: null },
+      };
+    }
+    days[28].revenue_cents = 10000;
+    days[28].orders = 1;
+    days[29].revenue_cents = 4990;
+    days[29].orders = 1;
+    const lines = [
+      { product_id: "1", title: "Bamboe telefoonhoes", units: 2, revenue_cents: 4990 },
+      { product_id: "2", title: "Yogamat Pro", units: 2, revenue_cents: 7800 },
+    ];
+    const products = lines.map((l) => {
+      const cost = costs.get(l.product_id) ?? null;
+      const profit = cost === null ? null : l.revenue_cents - cost * l.units;
+      return {
+        ...l,
+        cost_cents: cost,
+        profit_cents: profit,
+        margin_pct: profit === null ? null : Math.trunc((profit * 100) / l.revenue_cents),
+      };
+    });
+    const known = products.filter((p) => p.profit_cents !== null);
+    return {
+      currency: "EUR",
+      last_sync: now(),
+      days,
+      revenue_cents: 14990,
+      orders: 2,
+      spend_cents: 0,
+      gross_profit_cents: known.length ? known.reduce((sum, p) => sum + (p.profit_cents ?? 0), 0) : null,
+      products,
+      products_without_cost: products.length - known.length,
+      forecast: { avg_daily_cents: 714, next_7_cents: 4998, next_30_cents: 21420, trend_pct: null },
+    };
+  };
   const notifications: Notification[] = [
     {
       id: 1,
@@ -176,6 +238,7 @@ export function createMockBackend(): Backend {
   const agents: Agent[] = [
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "assistent", name: "Executive Assistant", role: "Briefings en meldingen via WhatsApp en het bureaublad", phase: 5, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "finance", name: "Finance", role: "Cashflow, winst per product en prognoses", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "shopify", name: "Shopify", role: "Producten, voorraad en bestellingen (alleen lezen)", phase: 4, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "marketing", name: "Marketing", role: "Advertenties en campagnes", phase: 6, auto_limit_cents: 0, hard_limit_cents: 10_000, kpi: { ...kpi(), done: 3, open: 1 }, signal: null },
     {
@@ -358,6 +421,26 @@ export function createMockBackend(): Backend {
       if (!results.length) throw "Er is geen kanaal ingesteld: vul je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan";
       append("Testmelding verstuurd", results.map((r) => `${r.channel}: gelukt`).join("; "));
       return results;
+    },
+    async financeOverview() {
+      return financeOverview();
+    },
+    async financeSetCost(productId, costCents) {
+      if (!shopSynced) throw "Onbekend product — haal eerst de winkelgegevens op";
+      if (costCents !== null && costCents < 0) throw "De inkoopprijs kan niet negatief zijn";
+      const title = shopProducts.find((p) => p.id === productId)?.title ?? productId;
+      if (costCents === null) {
+        costs.delete(productId);
+        append("Inkoopprijs gewist", title);
+      } else {
+        costs.set(productId, costCents);
+        append("Inkoopprijs ingesteld", `${title}: ${formatCents(costCents)} per stuk`);
+      }
+    },
+    async financeLatestReport() {
+      return shopSynced
+        ? { day: now().slice(0, 10), text: "Gisteren: omzet €100,00 uit 1 bestelling(en). Prognose komende 30 dagen: €214,20.", created_at: now() }
+        : null;
     },
     async shopifyOrders() {
       return shopSynced

@@ -3,7 +3,7 @@ import { Cpu, Database, OctagonX, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { demoKpis } from "../lib/demo";
-import { budgetPercent, formatCents, formatDateTime, formatEuro } from "../lib/format";
+import { budgetPercent, formatDateTime, formatEuro, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { CheckResult, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 
@@ -35,12 +35,13 @@ function Bars({ values, labels, format }: { values: number[]; labels: string[]; 
 }
 
 function ShopToday({ s }: { s: ShopSummary }) {
+  const money = (c: number) => formatMoney(c, s.currency);
   return (
     <div className="grid two">
       <div className="card">
         <div className="card-label">Omzet vandaag · {s.shop_name}</div>
-        <div className="kpi">{formatCents(s.revenue_today_cents)}</div>
-        <Bars values={s.revenue_last_7_days} labels={lastSevenDays()} format={formatCents} />
+        <div className="kpi">{money(s.revenue_today_cents)}</div>
+        <Bars values={s.revenue_last_7_days} labels={lastSevenDays()} format={money} />
         <div className="card-note">Bijgewerkt {s.last_sync ? formatDateTime(s.last_sync) : "–"}</div>
       </div>
       <div className="card">
