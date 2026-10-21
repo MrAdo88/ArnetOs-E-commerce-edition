@@ -23,6 +23,7 @@ function CostInput({ product, onSaved }: { product: ProductProfit; onSaved: () =
     }
     try {
       await backend.financeSetCost(product.product_id!, cents);
+      setValue(centsToInput(cents));
       setError(null);
       onSaved();
     } catch (e) {

@@ -283,7 +283,7 @@ describe("Command Center", () => {
     fireEvent.change(screen.getByLabelText("Inkoopprijs Yogamat Pro"), { target: { value: "15" } });
     nav("Opslaan");
     expect(await screen.findByText("61%")).toBeTruthy();
-    expect((screen.getByLabelText("Inkoopprijs Yogamat Pro") as HTMLInputElement).value).toBe("15,00");
+    await waitFor(() => expect((screen.getByLabelText("Inkoopprijs Yogamat Pro") as HTMLInputElement).value).toBe("15,00"));
     expect(screen.getByText("Marge 61% · 1 zonder inkoopprijs")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "abc" } });
