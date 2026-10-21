@@ -17,25 +17,22 @@ toets ret
 als "Wachtwoord" 25 :: typ live\n
 zoek "Volgende" 120
 foto welkom
-klik "Volgende"
-
-# Locatie en toetsenbord: standaard laten
-wacht 5
+# Steeds opnieuw op Volgende klikken tot de volgende pagina er echt staat
+klik-tot "Volgende" "Regio"
 foto locatie
-klik "Volgende"
-wacht 5
+klik-tot "Volgende" "Keyboard model"
 foto toetsenbord
-klik "Volgende"
 
 # --- 3. Partities: hele (lege) schijf gebruiken ---
+klik-tot "Volgende" "Wis schijf"
 # keuzerondje links van "Wis schijf"
-klik "Wis schijf" 60 -110 0
+klik "Wis schijf" 10 -110 0
 wacht 3
 foto partities
-klik "Volgende"
 
 # --- 4. Gebruiker ---
-klik "naam" 60 0 32
+klik-tot "Volgende" "naam"
+klik "naam" 10 0 32
 typ Test Gebruiker
 wacht 1
 klik "wachtwoord" 10 0 32
@@ -46,11 +43,11 @@ wacht 2
 foto gebruiker
 klik "Volgende"
 
-# --- 5. Samenvatting en installeren ---
-wacht 5
+# --- 5. Samenvatting en installeren (de knop onderaan; "Installeer" staat ook in de zijbalk) ---
+wacht 8
 foto samenvatting
-als "Installeer" 10 :: klik "Installeer" 5
-als "Nu installeren" 15 :: klik "Nu installeren" 5
+klik-laatste "Installeer" 20
+als "Nu installeren" 20 :: klik "Nu installeren" 5
 wacht 60
 foto bezig-1
 wacht 240

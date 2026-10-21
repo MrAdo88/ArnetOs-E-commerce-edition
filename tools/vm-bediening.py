@@ -11,6 +11,8 @@ Stappen (één per regel, # is commentaar):
     foto <naam>              schermafbeelding opslaan als <naam>.png
     zoek <tekst> [sec]       wachten tot <tekst> op het scherm staat (anders: fout)
     klik <tekst> [sec] [dx dy]   op <tekst> klikken (eventueel verschoven met dx,dy pixels)
+    klik-laatste <tekst> [sec]   op de onderste plek waar <tekst> staat klikken (knoppen onderaan)
+    klik-tot <tekst> <doel> [sec]  op <tekst> blijven klikken tot <doel> op het scherm staat
     klikxy <x> <y>           op een plek klikken
     toets <a-b-c>            toetscombinatie, bijv. alt-f2, ret, tab, meta_l
     typ <tekst>              tekst typen (\\n = Enter)
@@ -140,11 +142,12 @@ def norm(s):
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
-def find(text):
-    """Midden van de eerste plek waar <tekst> (één of meer woorden) staat, of None."""
+def find_all(text):
+    """Middens van alle plekken waar <tekst> (één of meer woorden) staat, van boven naar onder."""
     want = [norm(w) for w in text.split() if norm(w)]
     png = os.path.join(OUT, "kijk.png")
     screenshot(png)
+    found = []
     for line in ocr_words(png):
         n = [norm(w[0]) for w in line]
         for i in range(len(n) - len(want) + 1):
@@ -154,16 +157,22 @@ def find(text):
                 y0 = min(p[2] for p in part)
                 x1 = max(p[1] + p[3] for p in part)
                 y1 = max(p[2] + p[4] for p in part)
-                return ((x0 + x1) // 2, (y0 + y1) // 2)
-    return None
+                found.append(((x0 + x1) // 2, (y0 + y1) // 2))
+    return sorted(found, key=lambda p: (p[1], p[0]))
 
 
-def wait_for(text, secs):
+def find(text):
+    """Midden van de bovenste plek waar <tekst> staat, of None."""
+    found = find_all(text)
+    return found[0] if found else None
+
+
+def wait_for(text, secs, last=False):
     end = time.time() + secs
     while True:
-        pos = find(text)
-        if pos or time.time() > end:
-            return pos
+        found = find_all(text)
+        if found or time.time() > end:
+            return (found[-1] if last else found[0]) if found else None
         time.sleep(3)
 
 
@@ -239,6 +248,20 @@ def run(line):
             fail(f"'{rest[0]}' niet gezien")
         dx, dy = (int(rest[2]), int(rest[3])) if len(rest) > 3 else (0, 0)
         click(pos[0] + dx, pos[1] + dy)
+    elif cmd == "klik-laatste":
+        pos = wait_for(rest[0], float(rest[1]) if len(rest) > 1 else 60, last=True)
+        if not pos:
+            fail(f"'{rest[0]}' niet gezien")
+        click(*pos)
+    elif cmd == "klik-tot":
+        end = time.time() + (float(rest[2]) if len(rest) > 2 else 90)
+        while not find(rest[1]):
+            if time.time() > end:
+                fail(f"na klikken op '{rest[0]}' verscheen '{rest[1]}' niet")
+            pos = find(rest[0])
+            if pos:
+                click(*pos)
+            time.sleep(5)
     elif cmd == "klikxy":
         click(int(rest[0]), int(rest[1]))
     elif cmd == "toets":
