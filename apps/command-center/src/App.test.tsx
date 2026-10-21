@@ -46,6 +46,26 @@ describe("Command Center", () => {
     expect(screen.getByText(/Nog geen briefing/)).toBeTruthy();
   });
 
+  it("toont per editie alleen de eigen pagina's en agents", async () => {
+    render(<App backend={createMockBackend("creators")} />);
+    expect(await screen.findByText("Creators Edition")).toBeTruthy();
+    const menu = screen.getByRole("navigation");
+    for (const name of ["Video", "Livestream", "Facturen", "Goedkeuringen", "Actielogboek", "Instellingen"]) {
+      expect(within(menu).getByRole("button", { name: new RegExp(name) })).toBeTruthy();
+    }
+    for (const name of ["Webshop", "Dropshipping", "Klantenservice"]) {
+      expect(within(menu).queryByRole("button", { name })).toBeNull();
+    }
+    nav("Agents");
+    expect(await screen.findByText("Stream-assistent")).toBeTruthy();
+    expect(screen.queryByText("Dropshipping")).toBeNull();
+    cleanup();
+
+    render(<App backend={createMockBackend()} />);
+    expect(await screen.findByText("E-commerce Edition")).toBeTruthy();
+    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Webshop" })).toBeTruthy();
+  });
+
   it("noodstop vraagt bevestiging, toont banner en komt in het logboek", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

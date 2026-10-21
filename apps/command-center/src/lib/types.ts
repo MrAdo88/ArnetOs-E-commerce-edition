@@ -643,3 +643,14 @@ export interface BackupInfo {
   size_bytes: number;
   created_at: string;
 }
+
+/** Welke ARNET OS-editie er draait (uit /etc/arnet-os/editie). */
+export interface Edition {
+  id: string;
+  name: string;
+  version: string;
+  /** Pagina's in het menu, in volgorde */
+  pages: string[];
+  /** Agents die deze editie toont */
+  agents: string[];
+}

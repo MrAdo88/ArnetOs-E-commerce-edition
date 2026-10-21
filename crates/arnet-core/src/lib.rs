@@ -9,6 +9,7 @@ pub mod ceo;
 pub mod db;
 pub mod demo;
 pub mod dropshipping;
+pub mod edition;
 pub mod facturatie;
 pub mod finance;
 pub mod klantenservice;

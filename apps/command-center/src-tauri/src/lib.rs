@@ -10,6 +10,7 @@ use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
 use arnet_core::dropshipping::{self, OpenOrder, ProductCheck, PurchaseList, Supplier};
+use arnet_core::edition::{self, Edition};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
 use arnet_core::klantenservice::{self, SupportMessage};
@@ -107,7 +108,13 @@ async fn test_supabase() -> Result<net::CheckResult, String> {
 
 #[tauri::command]
 fn list_agents() -> Result<Vec<Agent>, String> {
-    agents::list(&conn()?)
+    let edition = edition::current();
+    Ok(agents::list(&conn()?)?.into_iter().filter(|a| edition.shows_agent(&a.id)).collect())
+}
+
+#[tauri::command]
+fn get_edition() -> Edition {
+    edition::current()
 }
 
 #[tauri::command]
@@ -761,6 +768,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
+            get_edition,
             get_settings,
             save_settings,
             secret_status,

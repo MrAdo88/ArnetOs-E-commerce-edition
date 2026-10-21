@@ -9,7 +9,7 @@ ene repository; per editie bouwt GitHub een eigen ISO.
 |---|---|
 | Debian 13, KDE Plasma, installer (Calamares), ARNET-huisstijl | Naam (bijv. "E-commerce Edition") |
 | Command Center: goedkeuringen, uitgavenlimieten, noodstop, actielogboek, sleutelbos, back-up, updates | Extra programma's |
-| CEO-agent en Executive Assistant (meldingen) | Later: welke agents en pagina's in het Command Center staan (Fase 8.2) |
+| CEO-agent en Executive Assistant (meldingen) | Welke pagina's en agents het Command Center toont |
 | Firefox, LibreOffice, bestandsbeheer, terminal | Later: eigen kleuren en achtergrond, onboarding |
 
 ## Waar het staat
@@ -26,6 +26,20 @@ iso/edities/<editie>/pakketten.list.chroot   extra programma's van de editie
 - de systeemnaam (`PRETTY_NAME="ARNET OS 1.0 E-commerce Edition"`);
 - de teksten van de installer en het bootmenu;
 - de ISO-naam, bijvoorbeeld `arnet-os-1.0-e-commerce-amd64.hybrid.iso`.
+
+## Het Command Center per editie
+
+Het Command Center leest `/etc/arnet-os/editie` en toont alleen de pagina's en agents van die editie.
+Onderaan in de zijbalk staat welke editie het is. Goedkeuringen, Actielogboek, Instellingen en de
+noodstop zitten in **elke** editie.
+
+| Editie | Niet in het menu |
+|---|---|
+| E-commerce | — (alles) |
+| Creators | Webshop, Klantenservice, Dropshipping (en de agents Shopify, Klantenservice, Dropshipping) |
+
+De profielen staan in `crates/arnet-core/src/edition.rs`. Ontbreekt het bestand, dan is het de
+E-commerce Edition; een onbekende editie toont alles.
 
 ## Een ISO bouwen
 
