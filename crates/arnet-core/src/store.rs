@@ -104,6 +104,13 @@ pub struct Settings {
     /// Marketingconcepten met AI laten schrijven (kost geld bij OpenAI/Claude; gratis met Ollama).
     pub marketing_ai: bool,
     pub notify_marketing: bool,
+    /// Dropshipping: melding als een betaalde bestelling zoveel dagen niet besteld/verzonden is.
+    pub dropship_stale_days: i64,
+    /// Dropshipping: waarschuwing onder deze marge (procent van de prijs zonder btw).
+    pub dropship_min_margin_pct: i64,
+    /// Levertijd die de winkel klanten belooft (werkdagen niet meegeteld: gewone dagen).
+    pub promised_delivery_days: i64,
+    pub notify_dropship: bool,
 }
 
 impl Default for Settings {
@@ -144,6 +151,10 @@ impl Default for Settings {
             meta_ad_account_id: String::new(),
             marketing_ai: false,
             notify_marketing: true,
+            dropship_stale_days: 2,
+            dropship_min_margin_pct: 15,
+            promised_delivery_days: 10,
+            notify_dropship: true,
         }
     }
 }
@@ -179,6 +190,15 @@ impl Settings {
         }
         if !self.meta_ad_account_id.is_empty() && crate::marketing::normalize_account(&self.meta_ad_account_id).is_none() {
             return Err("Ongeldig advertentieaccount: gebruik het nummer uit Meta Advertentiebeheer, bijv. act_1234567890".into());
+        }
+        if !(1..=30).contains(&self.dropship_stale_days) {
+            return Err("Het aantal dagen voor een stilliggende bestelling moet tussen 1 en 30 liggen".into());
+        }
+        if !(0..=90).contains(&self.dropship_min_margin_pct) {
+            return Err("De minimale marge moet tussen 0 en 90 procent liggen".into());
+        }
+        if !(1..=90).contains(&self.promised_delivery_days) {
+            return Err("De beloofde levertijd moet tussen 1 en 90 dagen liggen".into());
         }
         if self.imap_host.chars().any(|c| c.is_whitespace() || c == '/') {
             return Err("Ongeldige server voor inkomende e-mail".into());
@@ -235,6 +255,10 @@ impl Settings {
         cmp("Meta-advertentieaccount", self.meta_ad_account_id.clone(), new.meta_ad_account_id.clone());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
         cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));
+        cmp("Dropshipping: bestelling stil na (dagen)", self.dropship_stale_days.to_string(), new.dropship_stale_days.to_string());
+        cmp("Dropshipping: minimale marge (%)", self.dropship_min_margin_pct.to_string(), new.dropship_min_margin_pct.to_string());
+        cmp("Beloofde levertijd (dagen)", self.promised_delivery_days.to_string(), new.promised_delivery_days.to_string());
+        cmp("Melding: dropshipping", onoff(self.notify_dropship), onoff(new.notify_dropship));
         changes
     }
 }

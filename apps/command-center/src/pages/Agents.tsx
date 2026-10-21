@@ -79,6 +79,13 @@ function AgentBadge({ agent }: { agent: Agent }) {
       <span className="badge ok">Actief · SEO en concepten</span>
     );
   }
+  if (agent.id === "dropshipping") {
+    return settings?.shopify_shop ? (
+      <span className="badge ok">Actief · bewaakt, bestelt niets</span>
+    ) : (
+      <span className="badge off">Wacht op webshop</span>
+    );
+  }
   if (agent.id === "facturatie") return <span className="badge ok">Actief · verstuurt alleen na goedkeuring</span>;
   if (agent.id === "boekhouding") return <span className="badge ok">Actief · boekt alleen</span>;
   if (agent.id === "finance") {

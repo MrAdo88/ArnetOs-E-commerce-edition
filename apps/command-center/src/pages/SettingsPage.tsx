@@ -21,7 +21,7 @@ type Feedback = { ok: boolean; text: string } | null;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 const EVENTS: {
-  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax" | "notify_support" | "notify_marketing";
+  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax" | "notify_support" | "notify_marketing" | "notify_dropship";
   label: string;
 }[] = [
   { key: "notify_approvals", label: "Goedkeuring nodig" },
@@ -32,6 +32,7 @@ const EVENTS: {
   { key: "notify_tax", label: "Herinnering btw-aangifte" },
   { key: "notify_support", label: "Nieuwe klantvraag" },
   { key: "notify_marketing", label: "Advertentie-advies" },
+  { key: "notify_dropship", label: "Bestelling ligt stil (dropshipping)" },
 ];
 
 function Message({ feedback }: { feedback: Feedback }) {
@@ -545,6 +546,46 @@ export function SettingsPage() {
             </span>
           </span>
         </label>
+      </section>
+
+      <section className="card">
+        <h2>Dropshipping</h2>
+        <p className="muted">
+          De Dropshipping-agent bestelt niets: hij waarschuwt als een betaalde bestelling stil ligt, als een marge te laag is
+          of als een leverancier trager is dan wat je klanten belooft.
+        </p>
+        <div className="form-grid">
+          <label className="field">
+            <span>Melding als een bestelling zoveel dagen niet besteld is</span>
+            <input
+              type="number"
+              min={1}
+              max={30}
+              value={form.dropship_stale_days}
+              onChange={(e) => update("dropship_stale_days", Number(e.target.value))}
+            />
+          </label>
+          <label className="field">
+            <span>Waarschuwing onder deze marge (%)</span>
+            <input
+              type="number"
+              min={0}
+              max={90}
+              value={form.dropship_min_margin_pct}
+              onChange={(e) => update("dropship_min_margin_pct", Number(e.target.value))}
+            />
+          </label>
+          <label className="field">
+            <span>Levertijd die je klanten belooft (dagen)</span>
+            <input
+              type="number"
+              min={1}
+              max={90}
+              value={form.promised_delivery_days}
+              onChange={(e) => update("promised_delivery_days", Number(e.target.value))}
+            />
+          </label>
+        </div>
       </section>
 
       <section className="card">

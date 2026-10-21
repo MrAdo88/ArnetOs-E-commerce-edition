@@ -481,4 +481,54 @@ describe("Command Center", () => {
     nav("Agents");
     expect(await screen.findByText("Actief · alleen lezen en advies")).toBeTruthy();
   });
+
+  it("Dropshipping: leverancier, marge, inkooplijst en zelf besteld aanvinken", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Dropshipping");
+    expect(await screen.findByText(/Er zijn nog geen winkelgegevens/)).toBeTruthy();
+
+    nav("Instellingen");
+    fireEvent.change(await screen.findByPlaceholderText(/jouwwinkel/), { target: { value: "testwinkel" } });
+    nav("Instellingen opslaan");
+    await screen.findByText(/Opgeslagen/);
+    nav("Webshop");
+    nav("Nu ophalen");
+    await screen.findByText("Bamboe telefoonhoes");
+
+    nav("Dropshipping");
+    expect(await screen.findByText(/nog niet bij de leverancier besteld/)).toBeTruthy();
+    expect(screen.getByText("Ligt stil")).toBeTruthy();
+    expect(screen.getByText("Zonder leverancier")).toBeTruthy();
+    expect(screen.getAllByText("Geen leverancier ingevuld").length).toBe(2);
+
+    // Inkoopprijs (Financiën) en leverancier invullen.
+    nav("Financiën");
+    fireEvent.change(await screen.findByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "19" } });
+    nav("Opslaan");
+    await waitFor(() => expect((screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes") as HTMLInputElement).value).toBe("19,00"));
+    nav("Dropshipping");
+    fireEvent.click(await screen.findByRole("button", { name: "Leverancier Bamboe telefoonhoes" }));
+    fireEvent.change(screen.getByLabelText("Leverancier"), { target: { value: "AliExpress" } });
+    fireEvent.change(screen.getByLabelText("Link naar het product"), { target: { value: "javascript:alert(1)" } });
+    fireEvent.change(screen.getByLabelText("Verzendkosten per stuk"), { target: { value: "2,50" } });
+    fireEvent.change(screen.getByLabelText("Levertijd (dagen)"), { target: { value: "14" } });
+    nav("Opslaan");
+    expect(await screen.findByText(/De link moet beginnen met https/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Link naar het product"), { target: { value: "https://aliexpress.com/item/1" } });
+    nav("Opslaan");
+    expect(await screen.findByText(/Verlies van €0,88 per stuk/)).toBeTruthy();
+    expect(screen.getByText(/Levertijd 14 dagen is langer dan de 10 dagen/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "AliExpress" })).toBeTruthy();
+
+    // Zelf besteld → niet meer op de inkooplijst, geen waarschuwing.
+    fireEvent.change(screen.getByLabelText("Bestelnummer leverancier #1004"), { target: { value: "AE-123" } });
+    nav("Besteld");
+    expect(await screen.findByText("Besteld bij leverancier")).toBeTruthy();
+    expect(screen.getByText("Niets te bestellen.")).toBeTruthy();
+    expect(screen.queryByText(/nog niet bij de leverancier besteld/)).toBeNull();
+
+    nav("Agents");
+    expect(await screen.findByText("Actief · bewaakt, bestelt niets")).toBeTruthy();
+  });
 });

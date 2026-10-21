@@ -14,6 +14,11 @@ import type {
   VatOverview,
   Briefing,
   Concept,
+  DropshipOrders,
+  OpenOrder,
+  ProductCheck,
+  PurchaseList,
+  Supplier,
   MarketingOverview,
   SeoIssue,
   ChannelResult,
@@ -97,6 +102,10 @@ export interface Backend {
   marketingSeo(): Promise<SeoIssue[]>;
   marketingSyncNow(): Promise<MarketingOverview>;
   marketingConcept(productId: string, kind: "social" | "email"): Promise<Concept>;
+  dropshipProducts(): Promise<ProductCheck[]>;
+  dropshipOrders(): Promise<DropshipOrders>;
+  dropshipSetSupplier(productId: string, supplier: Supplier | null): Promise<void>;
+  dropshipMarkOrdered(orderId: string, ordered: boolean, note: string): Promise<void>;
 }
 
 export const tauriBackend: Backend = {
@@ -157,6 +166,10 @@ export const tauriBackend: Backend = {
   marketingSeo: () => invoke("marketing_seo"),
   marketingSyncNow: () => invoke("marketing_sync_now"),
   marketingConcept: (productId, kind) => invoke("marketing_concept", { productId, kind }),
+  dropshipProducts: () => invoke("dropship_products"),
+  dropshipOrders: () => invoke("dropship_orders"),
+  dropshipSetSupplier: (productId, supplier) => invoke("dropship_set_supplier", { productId, supplier }),
+  dropshipMarkOrdered: (orderId, ordered, note) => invoke("dropship_mark_ordered", { orderId, ordered, note }),
 };
 
 /** Totalen van een factuur, zoals facturatie.rs ze berekent. */
@@ -249,6 +262,34 @@ export function createMockBackend(): Backend {
     meta_ad_account_id: "",
     marketing_ai: false,
     notify_marketing: true,
+    dropship_stale_days: 2,
+    dropship_min_margin_pct: 15,
+    promised_delivery_days: 10,
+    notify_dropship: true,
+  };
+  const suppliers = new Map<string, Supplier>();
+  const orderedAt = new Map<string, { at: string; note: string }>();
+  /** Voorbeeld: betaalde bestelling van 3 dagen geleden die nog verzonden moet worden. */
+  const openOrderCreated = new Date(Date.now() - 3 * 86_400_000).toISOString();
+  const dropshipOrders = (): OpenOrder[] => {
+    if (!shopSynced) return [];
+    const s = suppliers.get("1");
+    const o = orderedAt.get("1004");
+    const state = o ? "besteld" : 3 >= settings.dropship_stale_days ? "stil" : "nog_bestellen";
+    return [
+      {
+        id: "1004",
+        name: "#1004",
+        created_at: openOrderCreated,
+        age_days: 3,
+        fulfillment_status: "UNFULFILLED",
+        lines: [{ product_id: "1", title: "Bamboe telefoonhoes", sku: "BTH-01", quantity: 2, supplier: s?.supplier ?? null, url: s?.url || null, cost_cents: costs.get("1") ?? null }],
+        ordered_at: o?.at ?? null,
+        note: o?.note ?? "",
+        state,
+        warning: state === "stil" ? "Bestelling #1004 is 3 dagen geleden betaald en nog niet bij de leverancier besteld" : null,
+      },
+    ];
   };
   let adsSynced = false;
   const marketingOverview = (): MarketingOverview => {
@@ -910,6 +951,67 @@ export function createMockBackend(): Backend {
       return kind === "social"
         ? { kind, subject: null, source: "sjabloon", text: `✨ ${p.title} ✨\n\nNieuw bij ${company}.${price}${stock}\n\nBestel via de link in onze bio.\n\n#${p.title.replace(/[^\p{L}\p{N}]/gu, "")} #webshop #shoplocal` }
         : { kind, subject: `Ontdek ${p.title}`, source: "sjabloon", text: `Hoi!\n\nWe laten je graag kennismaken met ${p.title}.${price}${stock}\n\nBekijk het in onze webshop.\n\nGroet,\n${company}` };
+    },
+    async dropshipProducts() {
+      if (!shopSynced) return [];
+      return shopProducts
+        .filter((p) => p.status === "ACTIVE")
+        .map((p): ProductCheck => {
+          const supplier = suppliers.get(p.id) ?? null;
+          const cost = costs.get(p.id) ?? null;
+          const issues: string[] = [];
+          if (!supplier) issues.push("Geen leverancier ingevuld");
+          if (cost === null) issues.push("Geen inkoopprijs ingevuld");
+          let margin: number | null = null;
+          let pct: number | null = null;
+          if (p.price_cents !== null && cost !== null) {
+            const exVat = Math.round((p.price_cents * 100) / 121);
+            margin = exVat - cost - (supplier?.shipping_cents ?? 0);
+            pct = Math.round((margin * 100) / exVat);
+            if (margin < 0) issues.push(`Verlies van €${(-margin / 100).toFixed(2).replace(".", ",")} per stuk — verhoog de prijs of zoek een goedkopere leverancier`);
+            else if (pct < settings.dropship_min_margin_pct) issues.push(`Lage marge: ${pct}% (minder dan ${settings.dropship_min_margin_pct}%)`);
+          }
+          if (supplier?.lead_days && supplier.lead_days > settings.promised_delivery_days)
+            issues.push(`Levertijd ${supplier.lead_days} dagen is langer dan de ${settings.promised_delivery_days} dagen die je klanten belooft — pas je winkeltekst aan of kies een snellere leverancier`);
+          return { product_id: p.id, title: p.title, price_cents: p.price_cents, cost_cents: cost, supplier, ad_cost_cents: null, margin_cents: margin, margin_pct: pct, issues };
+        });
+    },
+    async dropshipOrders() {
+      const orders = dropshipOrders();
+      const lists: PurchaseList[] = [];
+      for (const o of orders.filter((x) => !x.ordered_at))
+        for (const l of o.lines) {
+          let list = lists.find((x) => x.supplier === l.supplier);
+          if (!list) lists.push((list = { supplier: l.supplier, lines: [], total_cents: 0 }));
+          list.total_cents += (l.cost_cents ?? 0) * l.quantity;
+          list.lines.push({ title: l.title, sku: l.sku, quantity: l.quantity, url: l.url, cost_cents: l.cost_cents, orders: [o.name] });
+        }
+      return { orders, purchase_lists: lists };
+    },
+    async dropshipSetSupplier(productId, supplier) {
+      const p = shopSynced ? shopProducts.find((x) => x.id === productId) : undefined;
+      if (!p) throw "Onbekend product — haal eerst de winkelgegevens op";
+      if (!supplier) {
+        suppliers.delete(productId);
+        append("Leverancier gewist", p.title);
+        return;
+      }
+      const name = supplier.supplier.trim();
+      if (!name) throw "Vul de naam van de leverancier in (hooguit 80 tekens)";
+      if (supplier.url && !/^https?:\/\/\S+$/.test(supplier.url.trim())) throw "De link moet beginnen met https:// (of laat hem leeg)";
+      if (supplier.lead_days !== null && (supplier.lead_days < 1 || supplier.lead_days > 90)) throw "Levertijd moet tussen 1 en 90 dagen liggen";
+      suppliers.set(productId, { ...supplier, supplier: name, url: supplier.url.trim() });
+      append("Leverancier ingesteld", `${p.title}: ${name}, verzending €${(supplier.shipping_cents / 100).toFixed(2).replace(".", ",")}${supplier.lead_days ? `, levertijd ${supplier.lead_days} dagen` : ""}`);
+    },
+    async dropshipMarkOrdered(orderId, ordered, note) {
+      if (!shopSynced || orderId !== "1004") throw "Onbekende bestelling — haal eerst de winkelgegevens op";
+      if (ordered) {
+        orderedAt.set(orderId, { at: now(), note: note.trim() });
+        append("Besteld bij leverancier", `#1004${note.trim() ? ` (${note.trim()})` : ""}`);
+      } else {
+        orderedAt.delete(orderId);
+        append("Bestelling bij leverancier teruggezet", "#1004");
+      }
     },
     async shopifyOrders() {
       return shopSynced
