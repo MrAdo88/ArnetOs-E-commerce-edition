@@ -5,9 +5,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Fase | Onderdeel | Status |
 |---|---|---|
 | 0 | Audit repo, database en bouwomgeving | ✅ |
-| 1 | Basis-ISO: Debian + ARNET-thema + apps, boot in VM | ✅ gebouwd en opstarttest geslaagd — PR #1, wacht op merge + jouw test |
-| 2 | Command Center als desktop-app (Tauri) | ✅ gebouwd en getest — wacht op jouw test + akkoord |
-| 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ⏳ |
+| 1 | Basis-ISO: Debian + ARNET-thema + apps, boot in VM | ✅ samengevoegd (PR #1) — wacht op jouw VirtualBox-test |
+| 2 | Command Center als desktop-app (Tauri) | ✅ samengevoegd (PR #2) |
+| 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ gebouwd en getest — wacht op jouw test + akkoord |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ⏳ |
 | 5 | Executive Assistant + WhatsApp-meldingen | ⏳ |
 | 6 | Overige agents, één voor één | ⏳ |
@@ -16,6 +16,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 ## Taken buiten Claude (founder)
 
 - [x] Nieuw Supabase-project `arnet-os` aangemaakt in Paris (B14)
+- [ ] ISO testen in VirtualBox (Fase 1–3), vooral een **volledige installatie**
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 
 ## Fase 1 — wat is getest (door Claude, in QEMU zonder hardwareversnelling)
@@ -53,3 +54,14 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | Supabase-verbinding met een echt project | — | ❌ **niet getest** — wacht op jouw nieuwe project |
 | Na installatie: keyring automatisch ontgrendeld met inlogwachtwoord (PAM) | — | ❌ **niet getest** — standaard Debian-gedrag; test jij |
 | Bouw via GitHub Actions | — | ❌ **nog niet getest** (na merge van PR #1) |
+
+## Fase 3 — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 45 kerntests: database, limieten (automatisch/hard, agent/platform), goedkeuren/afwijzen/dubbel beslissen, noodstop vóór elke actie, demo-scenario, CEO-signalen, briefing (AI + vaste tekst), AI-aanbieders tegen testserver | cargo test | ✅ |
+| 13 interfacetests (goedkeuren, taken, limieten, CEO-waarschuwing, demogegevens wissen, euro-invoer) + 5 app-tests | Vitest / cargo | ✅ |
+| Runtime + echte app samen: goedkeuren → uitgevoerd (demo); €30 na €80 bij harde limiet €100 → **geblokkeerd**; noodstop → 15 s lang geen enkele actie | Xvfb | ✅ |
+| In ARNET OS: `arnet-agentd` start vanzelf bij inloggen (systemd), dashboard "Actief", briefing, goedkeuren → uitgevoerd (demo) | QEMU | ✅ |
+| Briefing met echte AI (Ollama/OpenAI/Claude) | — | ❌ **niet getest** — alleen tegen een nagebootste server; geen echte sleutel/Ollama |
+| Na installatie op schijf | — | ❌ **niet getest** |

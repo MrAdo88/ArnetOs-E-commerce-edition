@@ -1,0 +1,14 @@
+# ARNET OS agent-runtime — draait per gebruiker (systemd --user), start bij het inloggen.
+[Unit]
+Description=ARNET OS agent-runtime
+Documentation=https://github.com/MrAdo88/ArnetOs-E-commerce-edition
+
+[Service]
+ExecStart=/usr/bin/arnet-agentd
+Restart=on-failure
+RestartSec=10
+# Agents hebben geen beheerdersrechten nodig.
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

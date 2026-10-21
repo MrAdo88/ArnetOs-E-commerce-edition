@@ -131,5 +131,8 @@ dpkg-divert --quiet --local --no-rename --divert /etc/os-release.debian --add /e
 rm -f /etc/os-release
 ln -s ../usr/lib/os-release /etc/os-release
 
+# 7. Agent-runtime voor iedere gebruiker automatisch starten (systemd --user)
+systemctl --global enable arnet-agentd.service
+
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 update-initramfs -u -k all

@@ -1,9 +1,11 @@
-//! Lokale opslag van het Command Center: instellingen, noodstop en actielogboek.
+//! Lokale opslag van ARNET OS: instellingen, noodstop en actielogboek.
 //!
 //! Bestanden (per gebruiker):
 //!   ~/.config/arnet-os/instellingen.json   — instellingen zonder geheimen
 //!   ~/.config/arnet-os/noodstop.json       — noodstop; de agent-runtime MOET dit lezen
 //!   ~/.local/share/arnet-os/actielogboek.jsonl — één regel per actie, alleen toevoegen
+//!   ~/.local/share/arnet-os/arnet.db       — taken, goedkeuringen, agents (SQLite)
+//!   ~/.local/share/arnet-os/runtime.json   — hartslag van de agent-runtime
 
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -28,16 +30,24 @@ impl Paths {
         })
     }
 
-    fn settings_file(&self) -> PathBuf {
+    pub fn settings_file(&self) -> PathBuf {
         self.config_dir.join("instellingen.json")
     }
 
-    fn emergency_file(&self) -> PathBuf {
+    pub fn emergency_file(&self) -> PathBuf {
         self.config_dir.join("noodstop.json")
     }
 
-    fn log_file(&self) -> PathBuf {
+    pub fn log_file(&self) -> PathBuf {
         self.data_dir.join("actielogboek.jsonl")
+    }
+
+    pub fn db_file(&self) -> PathBuf {
+        self.data_dir.join("arnet.db")
+    }
+
+    pub fn runtime_file(&self) -> PathBuf {
+        self.data_dir.join("runtime.json")
     }
 }
 
@@ -45,6 +55,8 @@ impl Paths {
 #[serde(default)]
 pub struct Settings {
     pub ai_provider: String,
+    /// Leeg = standaardmodel van de aanbieder (zie `ai::default_model`).
+    pub ai_model: String,
     pub ollama_url: String,
     pub supabase_url: String,
     pub demo_mode: bool,
@@ -54,6 +66,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             ai_provider: "ollama".into(),
+            ai_model: String::new(),
             ollama_url: "http://localhost:11434".into(),
             supabase_url: String::new(),
             demo_mode: true,
@@ -68,6 +81,9 @@ impl Settings {
         }
         if !(self.ollama_url.starts_with("http://") || self.ollama_url.starts_with("https://")) {
             return Err("Ollama-adres moet beginnen met http:// of https://".into());
+        }
+        if self.ai_model.len() > 100 || self.ai_model.chars().any(char::is_whitespace) {
+            return Err("Ongeldige modelnaam".into());
         }
         if !self.supabase_url.is_empty() && !self.supabase_url.starts_with("https://") {
             return Err("Supabase-adres moet beginnen met https://".into());
@@ -84,6 +100,7 @@ impl Settings {
             }
         };
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
+        cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
         cmp("Ollama-adres", self.ollama_url.clone(), new.ollama_url.clone());
         cmp("Supabase-adres", self.supabase_url.clone(), new.supabase_url.clone());
         cmp("Demo-modus", onoff(self.demo_mode), onoff(new.demo_mode));
@@ -155,6 +172,12 @@ pub fn save_settings(paths: &Paths, new: &Settings) -> Result<Vec<String>, Strin
 
 pub fn load_emergency_stop(paths: &Paths) -> Result<EmergencyStop, String> {
     read_json(&paths.emergency_file())
+}
+
+/// Staat de noodstop aan? Bij een onleesbaar bestand geldt de noodstop als AAN:
+/// bij twijfel mogen agents niets doen.
+pub fn emergency_active(paths: &Paths) -> bool {
+    load_emergency_stop(paths).map(|s| s.active).unwrap_or(true)
 }
 
 pub fn set_emergency_stop(paths: &Paths, active: bool, reason: &str) -> Result<EmergencyStop, String> {
@@ -257,6 +280,15 @@ mod tests {
         let http_supabase = Settings { supabase_url: "http://x.supabase.co".into(), ..Settings::default() };
         assert!(save_settings(&paths, &http_supabase).is_err());
         assert!(read_log(&paths, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn corrupt_emergency_file_counts_as_active() {
+        let (_d, paths) = temp_paths();
+        assert!(!emergency_active(&paths));
+        fs::create_dir_all(&paths.config_dir).unwrap();
+        fs::write(paths.emergency_file(), "{kapot").unwrap();
+        assert!(emergency_active(&paths));
     }
 
     #[test]

@@ -1,42 +1,126 @@
+import { useCallback, useState } from "react";
+import { Check, X } from "lucide-react";
 import { useApp } from "../App";
-import { demoApprovals } from "../lib/demo";
-import { formatEuro } from "../lib/format";
+import { errorText } from "../lib/api";
+import { formatCents, formatDateTime } from "../lib/format";
+import { usePolled } from "../lib/hooks";
+import { APPROVAL_STATUS } from "../lib/labels";
+import type { Approval } from "../lib/types";
+
+function Amount({ a }: { a: Approval }) {
+  if (a.amount_cents === null) return null;
+  const what = a.kind === "uitgave" ? "Uitgave" : "Bedrag";
+  return (
+    <div className="card-note">
+      {what}: <strong>{formatCents(a.amount_cents)}</strong>
+      {a.platform_label && <> · {a.platform_label}</>}
+    </div>
+  );
+}
 
 export function Approvals() {
-  const { settings } = useApp();
+  const { backend, stop, onChange } = useApp();
+  const load = useCallback(() => backend.listApprovals(null, 100), [backend]);
+  const { data, error, reload } = usePolled(load);
+  const [busy, setBusy] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const decide = async (a: Approval, approve: boolean) => {
+    setBusy(a.id);
+    setFeedback(null);
+    try {
+      const result = await backend.decideApproval(a.id, approve);
+      setFeedback(
+        result.status === "geblokkeerd"
+          ? { ok: false, text: `Geblokkeerd: ${result.reason}` }
+          : { ok: true, text: `${approve ? "Goedgekeurd" : "Afgewezen"}: ${a.title}` },
+      );
+      await reload();
+      onChange();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const waiting = data?.filter((a) => a.status === "wacht") ?? [];
+  const history = data?.filter((a) => a.status !== "wacht") ?? [];
 
   return (
     <div className="stack">
       <p className="lead">
-        Hier keur je acties van agents goed of af: geld uitgeven, facturen versturen, prijzen wijzigen. Het
-        goedkeuringssysteem wordt in Fase 3 gebouwd; tot die tijd zijn de knoppen uitgeschakeld.
+        Agents vragen hier toestemming voor acties met geld. Uitgaven binnen de automatische limiet van een agent gaan
+        vanzelf door; harde limieten worden nooit overschreden, ook niet als je goedkeurt. In demo-modus wordt niets echt
+        uitgevoerd.
       </p>
-      {settings?.demo_mode ? (
-        demoApprovals.map((a) => (
-          <div key={a.id} className="card approval">
-            <div>
-              <div className="approval-head">
-                <span className="badge demo">Voorbeeld</span>
-                <span className="muted">{a.agent}-agent</span>
-              </div>
-              <h3>{a.title}</h3>
-              <p className="muted">{a.detail}</p>
-              {a.amount !== undefined && (
-                <div className="card-note">Extra uitgave: {formatEuro(a.amount)} per dag</div>
-              )}
+      {stop?.active && (
+        <div className="card warning">
+          De noodstop staat aan: wat je nu goedkeurt, wordt pas uitgevoerd als je de agents hervat.
+        </div>
+      )}
+      {error && <div className="error-banner">{error}</div>}
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+
+      <h2 className="section-title">Wacht op jou ({waiting.length})</h2>
+      {data && waiting.length === 0 && <div className="card empty">Er wachten geen acties op je goedkeuring.</div>}
+      {waiting.map((a) => (
+        <div key={a.id} className="card approval">
+          <div>
+            <div className="approval-head">
+              <span className="muted">{a.agent_name}-agent</span>
+              <span className="muted">{formatDateTime(a.created_at)}</span>
             </div>
-            <div className="approval-actions">
-              <button className="btn ghost" disabled title="Beschikbaar vanaf Fase 3">
-                Afwijzen
-              </button>
-              <button className="btn primary" disabled title="Beschikbaar vanaf Fase 3">
-                Goedkeuren
-              </button>
-            </div>
+            <h3>{a.title}</h3>
+            <p className="muted">{a.detail}</p>
+            <Amount a={a} />
           </div>
-        ))
-      ) : (
-        <div className="card empty">Er wachten geen acties op je goedkeuring.</div>
+          <div className="approval-actions">
+            <button className="btn ghost" disabled={busy === a.id} onClick={() => decide(a, false)}>
+              <X size={16} aria-hidden /> Afwijzen
+            </button>
+            <button className="btn primary" disabled={busy === a.id} onClick={() => decide(a, true)}>
+              <Check size={16} aria-hidden /> Goedkeuren
+            </button>
+          </div>
+        </div>
+      ))}
+
+      {history.length > 0 && (
+        <>
+          <h2 className="section-title">Eerder afgehandeld</h2>
+          <table className="log-table">
+            <thead>
+              <tr>
+                <th>Tijd</th>
+                <th>Agent</th>
+                <th>Actie</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {history.map((a) => (
+                <tr key={a.id}>
+                  <td className="nowrap">{formatDateTime(a.decided_at ?? a.created_at)}</td>
+                  <td>{a.agent_name}</td>
+                  <td>
+                    {a.title}
+                    {a.amount_cents !== null && <span className="muted"> · {formatCents(a.amount_cents)}</span>}
+                    {a.reason && <div className="card-note">{a.reason}</div>}
+                  </td>
+                  <td>
+                    <span className={`badge ${APPROVAL_STATUS[a.status].tone}`}>{APPROVAL_STATUS[a.status].label}</span>
+                    {a.executed_at && <div className="card-note">Uitgevoerd (demo)</div>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
       )}
     </div>
   );

@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { Cpu, Database, OctagonX, Server } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { Cpu, Database, OctagonX, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import { demoApprovals, demoKpis } from "../lib/demo";
-import { budgetPercent, formatEuro } from "../lib/format";
-import type { CheckResult, SecretStatus } from "../lib/types";
+import { demoKpis } from "../lib/demo";
+import { budgetPercent, formatDateTime, formatEuro } from "../lib/format";
+import { usePolled } from "../lib/hooks";
+import type { CheckResult, RuntimeInfo, SecretStatus } from "../lib/types";
 
 const PROVIDER_NAMES = { ollama: "Ollama (lokaal)", openai: "OpenAI", anthropic: "Claude (Anthropic)" };
 const DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
@@ -26,12 +27,29 @@ function StatusCard(props: { icon: typeof Cpu; title: string; value: string; not
   );
 }
 
+function runtimeCard(info: RuntimeInfo | null): { value: string; note: string; tone: Tone } {
+  if (!info) return { value: "Controleren…", note: "", tone: "off" };
+  const s = info.status;
+  if (!info.alive || !s) {
+    return {
+      value: "Draait niet",
+      note: s ? `Laatst actief ${formatDateTime(s.last_tick)}` : "Nog nooit gestart",
+      tone: "warn",
+    };
+  }
+  if (s.paused) return { value: "Gepauzeerd", note: "Door de noodstop", tone: "danger" };
+  if (s.last_error) return { value: "Draait, met fout", note: s.last_error, tone: "warn" };
+  return { value: "Actief", note: s.demo_mode ? "Demo-modus: er wordt niets echt uitgevoerd" : "Agents werken", tone: "ok" };
+}
+
 export function Dashboard() {
-  const { backend, settings, stop, navigate } = useApp();
+  const { backend, settings, stop, navigate, pendingApprovals } = useApp();
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [secrets, setSecrets] = useState<SecretStatus[] | null>(null);
   const [keyringError, setKeyringError] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const runtime = usePolled(useCallback(() => backend.runtimeStatus(), [backend]));
+  const briefing = usePolled(useCallback(() => backend.latestBriefing(), [backend]), 30000);
 
   useEffect(() => {
     backend.checkOllama().then(setOllama).catch((e) => setError(errorText(e)));
@@ -53,6 +71,7 @@ export function Dashboard() {
           ? "API-sleutel staat in de keyring"
           : "Nog geen API-sleutel ingesteld";
   const supabaseReady = settings.supabase_url !== "" && keyStored("supabase_anon_key");
+  const rt = runtimeCard(runtime.data);
 
   const k = demoKpis;
   const maxDay = Math.max(...k.revenueLast7Days);
@@ -65,13 +84,7 @@ export function Dashboard() {
       <section>
         <h2 className="section-title">Systeemstatus</h2>
         <div className="grid four">
-          <StatusCard
-            icon={Cpu}
-            title="AI-aanbieder"
-            value={PROVIDER_NAMES[provider]}
-            note={aiNote}
-            tone={aiReady ? "ok" : "warn"}
-          />
+          <StatusCard icon={Cpu} title="AI-aanbieder" value={PROVIDER_NAMES[provider]} note={aiNote} tone={aiReady ? "ok" : "warn"} />
           <StatusCard
             icon={Database}
             title="Database (Supabase)"
@@ -79,13 +92,7 @@ export function Dashboard() {
             note={supabaseReady ? "Test de verbinding bij Instellingen" : "Koppel je project bij Instellingen"}
             tone={supabaseReady ? "ok" : "off"}
           />
-          <StatusCard
-            icon={Server}
-            title="Agent-runtime"
-            value="Nog niet geïnstalleerd"
-            note="Komt in Fase 3"
-            tone="off"
-          />
+          <StatusCard icon={Server} title="Agent-runtime" value={rt.value} note={rt.note} tone={rt.tone} />
           <StatusCard
             icon={OctagonX}
             title="Noodstop"
@@ -96,12 +103,36 @@ export function Dashboard() {
         </div>
       </section>
 
+      <section className="grid two">
+        <div className="card briefing">
+          <div className="card-label">
+            <Sparkles size={14} aria-hidden /> Briefing van de CEO-agent
+          </div>
+          {briefing.data ? (
+            <>
+              <p className="briefing-text">{briefing.data.text}</p>
+              <div className="card-note">
+                {formatDateTime(briefing.data.created_at)} ·{" "}
+                {briefing.data.source === "sjabloon" ? "vaste tekst (geen AI beschikbaar)" : `geschreven met ${briefing.data.source.replace("ai:", "")}`}
+              </div>
+            </>
+          ) : (
+            <p className="muted">Nog geen briefing. De CEO-agent maakt er elke dag één zodra de agent-runtime draait.</p>
+          )}
+        </div>
+        <button className="card card-button" onClick={() => navigate("approvals")}>
+          <div className="card-label">Wacht op jouw goedkeuring</div>
+          <div className="kpi">{pendingApprovals ?? "–"}</div>
+          <div className="card-note">Bekijk goedkeuringen →</div>
+        </button>
+      </section>
+
       <section>
         <h2 className="section-title">
           Bedrijf vandaag {settings.demo_mode && <span className="badge demo">Voorbeeldcijfers</span>}
         </h2>
         {settings.demo_mode ? (
-          <div className="grid three">
+          <div className="grid two">
             <div className="card">
               <div className="card-label">Omzet vandaag</div>
               <div className="kpi">{formatEuro(k.revenueToday)}</div>
@@ -126,11 +157,6 @@ export function Dashboard() {
               </div>
               <div className="card-note">{adPct}% van het dagbudget gebruikt</div>
             </div>
-            <button className="card card-button" onClick={() => navigate("approvals")}>
-              <div className="card-label">Wacht op jouw goedkeuring</div>
-              <div className="kpi">{demoApprovals.length}</div>
-              <div className="card-note">Bekijk goedkeuringen →</div>
-            </button>
           </div>
         ) : (
           <div className="card empty">

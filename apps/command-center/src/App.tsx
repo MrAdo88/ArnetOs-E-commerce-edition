@@ -1,20 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bot, CheckCircle2, LayoutDashboard, ScrollText, Settings as SettingsIcon } from "lucide-react";
+import { Bot, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
 import { Dashboard } from "./pages/Dashboard";
 import { Agents } from "./pages/Agents";
+import { Tasks } from "./pages/Tasks";
 import { Approvals } from "./pages/Approvals";
 import { ActionLog } from "./pages/ActionLog";
 import { SettingsPage } from "./pages/SettingsPage";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "agents" | "approvals" | "log" | "settings";
+export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "agents", label: "Agents", icon: Bot },
+  { id: "tasks", label: "Taken", icon: ListChecks },
   { id: "approvals", label: "Goedkeuringen", icon: CheckCircle2 },
   { id: "log", label: "Actielogboek", icon: ScrollText },
   { id: "settings", label: "Instellingen", icon: SettingsIcon },
@@ -27,6 +29,10 @@ interface AppState {
   stop: EmergencyStop | null;
   setStop: (stop: EmergencyStop) => void;
   navigate: (page: Page) => void;
+  /** Aantal goedkeuringen dat op de gebruiker wacht (ververst automatisch). */
+  pendingApprovals: number | null;
+  /** Na een actie: tellers direct verversen. */
+  onChange: () => void;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -42,6 +48,20 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [stop, setStop] = useState<EmergencyStop | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pendingApprovals, setPending] = useState<number | null>(null);
+
+  const refreshPending = useCallback(() => {
+    backend
+      .listApprovals("wacht", 1000)
+      .then((list) => setPending(list.length))
+      .catch(() => setPending(null));
+  }, [backend]);
+
+  useEffect(() => {
+    refreshPending();
+    const id = setInterval(refreshPending, 5000);
+    return () => clearInterval(id);
+  }, [refreshPending]);
 
   const reloadSettings = useCallback(async () => {
     setSettings(await backend.getSettings());
@@ -56,7 +76,16 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
       .catch((e) => setError(errorText(e)));
   }, [backend]);
 
-  const state: AppState = { backend, settings, reloadSettings, stop, setStop, navigate: setPage };
+  const state: AppState = {
+    backend,
+    settings,
+    reloadSettings,
+    stop,
+    setStop,
+    navigate: setPage,
+    pendingApprovals,
+    onChange: refreshPending,
+  };
 
   return (
     <AppContext.Provider value={state}>
@@ -79,10 +108,15 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
               >
                 <Icon size={18} aria-hidden />
                 {label}
+                {id === "approvals" && pendingApprovals ? (
+                  <span className="nav-count" aria-label={`${pendingApprovals} wachtend`}>
+                    {pendingApprovals}
+                  </span>
+                ) : null}
               </button>
             ))}
           </nav>
-          <div className="sidebar-foot">ARNET OS 0.1 · Fase 2</div>
+          <div className="sidebar-foot">ARNET OS 0.1 · Fase 3</div>
         </aside>
 
         <main className="main">
@@ -109,6 +143,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           <div className="content">
             {page === "dashboard" && <Dashboard />}
             {page === "agents" && <Agents />}
+            {page === "tasks" && <Tasks />}
             {page === "approvals" && <Approvals />}
             {page === "log" && <ActionLog />}
             {page === "settings" && <SettingsPage />}

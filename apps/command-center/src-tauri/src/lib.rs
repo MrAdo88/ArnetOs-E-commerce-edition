@@ -1,13 +1,24 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod net;
-mod secrets;
-mod store;
 
-use store::{EmergencyStop, LogEntry, Paths, Settings};
+use arnet_core::agents::{self, Agent, Platform};
+use arnet_core::approvals::{self, Approval};
+use arnet_core::ceo::{self, Briefing};
+use arnet_core::db::{self, Cents};
+use arnet_core::runtime::{self, RuntimeStatus};
+use arnet_core::secrets;
+use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
+use arnet_core::tasks::{self, Task};
+use rusqlite::Connection;
+use serde::Serialize;
 
 fn paths() -> Result<Paths, String> {
     Paths::for_user()
+}
+
+fn conn() -> Result<Connection, String> {
+    db::open(&paths()?)
 }
 
 /// Voert blokkerend werk (netwerk, keyring) uit buiten de hoofdthread,
@@ -78,6 +89,65 @@ async fn test_supabase() -> Result<net::CheckResult, String> {
     .await
 }
 
+// --- Agents, taken en goedkeuringen (Fase 3) ---
+
+#[tauri::command]
+fn list_agents() -> Result<Vec<Agent>, String> {
+    agents::list(&conn()?)
+}
+
+#[tauri::command]
+fn set_agent_limits(agent_id: String, auto_limit_cents: Cents, hard_limit_cents: Option<Cents>) -> Result<Agent, String> {
+    agents::set_limits(&conn()?, &paths()?, &agent_id, auto_limit_cents, hard_limit_cents)
+}
+
+#[tauri::command]
+fn list_platforms() -> Result<Vec<Platform>, String> {
+    agents::platforms(&conn()?)
+}
+
+#[tauri::command]
+fn set_platform_limit(platform: String, hard_limit_cents: Option<Cents>) -> Result<(), String> {
+    agents::set_platform_limit(&conn()?, &paths()?, &platform, hard_limit_cents)
+}
+
+#[tauri::command]
+fn list_tasks(limit: usize) -> Result<Vec<Task>, String> {
+    tasks::list(&conn()?, limit.min(1000))
+}
+
+#[tauri::command]
+fn list_approvals(status: Option<String>, limit: usize) -> Result<Vec<Approval>, String> {
+    approvals::list(&conn()?, status.as_deref(), limit.min(1000))
+}
+
+#[tauri::command]
+fn decide_approval(id: i64, approve: bool) -> Result<Approval, String> {
+    approvals::decide(&conn()?, &paths()?, id, approve, "gebruiker")
+}
+
+#[derive(Serialize)]
+struct RuntimeInfo {
+    alive: bool,
+    status: Option<RuntimeStatus>,
+}
+
+#[tauri::command]
+fn runtime_status() -> Result<RuntimeInfo, String> {
+    let status = runtime::read_status(&paths()?);
+    Ok(RuntimeInfo { alive: status.as_ref().is_some_and(runtime::is_alive), status })
+}
+
+#[tauri::command]
+fn latest_briefing() -> Result<Option<Briefing>, String> {
+    ceo::latest_briefing(&conn()?)
+}
+
+#[tauri::command]
+fn clear_demo() -> Result<(), String> {
+    runtime::clear_demo(&conn()?, &paths()?)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -92,6 +162,16 @@ pub fn run() {
             read_log,
             check_ollama,
             test_supabase,
+            list_agents,
+            set_agent_limits,
+            list_platforms,
+            set_platform_limit,
+            list_tasks,
+            list_approvals,
+            decide_approval,
+            runtime_status,
+            latest_briefing,
+            clear_demo,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");
