@@ -8,6 +8,7 @@ use crate::approvals::{self, Request, ACTIE, UITGAVE};
 use crate::ceo::{self, CEO};
 use crate::db::err;
 use crate::demo::{self, Outcome};
+use crate::notify;
 use crate::shopify;
 use crate::store::{append_log, emergency_active, load_settings, Paths, Settings};
 use crate::tasks;
@@ -56,6 +57,8 @@ pub struct Report {
     pub demo_task: Option<i64>,
     pub signals: usize,
     pub briefing: bool,
+    /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
+    pub notified: usize,
 }
 
 pub struct Options {
@@ -66,11 +69,19 @@ pub struct Options {
     /// Elke zoveel minuten de winkelgegevens uit Shopify lezen.
     pub shopify_interval_mins: i64,
     pub endpoints: Endpoints,
+    /// Programma voor bureaubladmeldingen.
+    pub desktop_program: String,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { demo_interval_secs: 120, max_pending: 5, shopify_interval_mins: 15, endpoints: Endpoints::default() }
+        Self {
+            demo_interval_secs: 120,
+            max_pending: 5,
+            shopify_interval_mins: 15,
+            endpoints: Endpoints::default(),
+            desktop_program: notify::DESKTOP_PROGRAM.into(),
+        }
     }
 }
 
@@ -148,6 +159,15 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     report.signals = ceo::evaluate(conn, paths)?.len();
     guard(paths)?;
     report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
+
+    // 5. Executive Assistant: meldingen verzamelen en (gebundeld) versturen.
+    let channels = notify::channels(&settings, &opts.endpoints.callmebot, &opts.desktop_program)?;
+    if channels.any() {
+        guard(paths)?;
+        notify::collect(conn, &settings)?;
+        guard(paths)?;
+        report.notified = notify::deliver(conn, paths, &settings, &channels)?.sent;
+    }
     Ok(())
 }
 
@@ -233,8 +253,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         // Geen AI bereikbaar in tests: de briefing gebruikt de vaste tekst.
-        save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() }).unwrap();
-        let opts = Options { demo_interval_secs: 0, max_pending: 5, shopify_interval_mins: 15, endpoints: Endpoints::default() };
+        // Bureaubladmeldingen via `true`: lukt altijd, zonder echt scherm.
+        save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, ..Settings::default() }).unwrap();
+        let opts = Options { demo_interval_secs: 0, max_pending: 5, desktop_program: "true".into(), ..Options::default() };
         (d, p, open_in_memory().unwrap(), opts)
     }
 
@@ -367,6 +388,28 @@ mod tests {
         set_emergency_stop(&p, true, "test").unwrap();
         let r = tick(&conn, &p, &opts).unwrap();
         assert!(r.paused && r.shopify.is_none());
+    }
+
+    #[test]
+    fn assistant_notifies_waiting_approval_and_pauses_with_emergency_stop() {
+        let (_d, p, conn, opts) = setup();
+        let r1 = tick(&conn, &p, &opts).unwrap(); // voorraad + briefing
+        assert_eq!(r1.notified, 1, "briefing gemeld");
+        tick(&conn, &p, &opts).unwrap(); // Meta Ads €30 → wacht; nog geen 10 min na vorige melding
+        let queued = notify::list(&conn, 10).unwrap();
+        assert!(queued.iter().any(|n| n.status == "wacht" && n.text.starts_with("Goedkeuring nodig — Marketing")), "{queued:?}");
+        // Noodstop: de assistent verstuurt niets.
+        set_emergency_stop(&p, true, "test").unwrap();
+        assert_eq!(tick(&conn, &p, &opts).unwrap().notified, 0);
+    }
+
+    #[test]
+    fn assistant_without_channels_does_nothing() {
+        let (_d, p, conn, opts) = setup();
+        let s = Settings { notify_desktop: false, ..load_settings(&p).unwrap() };
+        save_settings(&p, &s).unwrap();
+        tick(&conn, &p, &opts).unwrap();
+        assert!(notify::list(&conn, 10).unwrap().is_empty());
     }
 
     #[test]

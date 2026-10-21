@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { KeyRound, PlugZap, Save, Trash2 } from "lucide-react";
+import { BellRing, KeyRound, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AiProvider, CheckResult, SecretName, SecretStatus, Settings } from "../lib/types";
@@ -17,6 +17,16 @@ const PROVIDERS: { id: AiProvider; label: string; note: string }[] = [
 ];
 
 type Feedback = { ok: boolean; text: string } | null;
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+
+const EVENTS: { key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing"; label: string }[] = [
+  { key: "notify_approvals", label: "Goedkeuring nodig" },
+  { key: "notify_budget", label: "Budget bijna op of uitgave geblokkeerd" },
+  { key: "notify_sales", label: "Omzet gisteren flink lager" },
+  { key: "notify_stock", label: "Producten bijna uitverkocht" },
+  { key: "notify_briefing", label: "Dagelijkse briefing van de CEO-agent" },
+];
 
 function Message({ feedback }: { feedback: Feedback }) {
   if (!feedback) return null;
@@ -98,6 +108,7 @@ export function SettingsPage() {
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
+  const [notifyResult, setNotifyResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cleared, setCleared] = useState<Feedback>(null);
@@ -167,6 +178,24 @@ export function SettingsPage() {
       }
     } catch (e) {
       setShop({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const testNotification = async () => {
+    setBusy(true);
+    setNotifyResult(null);
+    try {
+      if (await save()) {
+        const results = await backend.sendTestNotification();
+        setNotifyResult({
+          ok: results.every((r) => r.ok),
+          text: results.map((r) => `${r.channel}: ${r.ok ? "gelukt" : r.message}`).join(" · "),
+        });
+      }
+    } catch (e) {
+      setNotifyResult({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }
@@ -309,6 +338,80 @@ export function SettingsPage() {
           <PlugZap size={16} aria-hidden /> Verbinding testen
         </button>
         <Message feedback={shop} />
+      </section>
+
+      <section className="card">
+        <h2>Meldingen (Executive Assistant)</h2>
+        <p className="muted">
+          De assistent stuurt jou een bericht als er iets gebeurt. Meerdere meldingen worden gebundeld (hooguit één
+          bericht per 10 minuten, maximaal 20 per dag). Tijdens de stille uren wacht hij tot de ochtend. Hij kan zelf
+          niets goedkeuren of uitgeven.
+        </p>
+        <label className="toggle">
+          <input type="checkbox" checked={form.notify_desktop} onChange={(e) => choose("notify_desktop", e.target.checked)} />
+          <span>
+            <strong>Meldingen op het bureaublad</strong>
+            <span className="muted block">Een pop-up rechtsonder op deze computer. Gratis en zonder internet.</span>
+          </span>
+        </label>
+
+        <label className="field">
+          <span>Je WhatsApp-nummer (met landcode)</span>
+          <input
+            placeholder="+31612345678"
+            autoComplete="off"
+            value={form.whatsapp_phone}
+            onChange={(e) => update("whatsapp_phone", e.target.value.replace(/[\s()-]/g, ""))}
+          />
+        </label>
+        {secret("callmebot_api_key") && <SecretField status={secret("callmebot_api_key")!} onChanged={loadSecrets} />}
+        <details>
+          <summary className="muted">Hoe krijg ik een CallMeBot-sleutel? (gratis, eenmalig)</summary>
+          <ol className="steps">
+            <li>
+              Open <code>callmebot.com/blog/free-api-whatsapp-messages</code> en sla het WhatsApp-nummer van de bot op in
+              je contacten.
+            </li>
+            <li>
+              Stuur de bot via WhatsApp: <code>I allow callmebot to send me messages</code>
+            </li>
+            <li>Je krijgt binnen een paar minuten een API-sleutel terug. Plak die hierboven en klik Opslaan.</li>
+          </ol>
+          <p className="muted">
+            CallMeBot is een gratis dienst voor persoonlijk gebruik: berichten gaan alleen naar je eigen nummer. De
+            berichttekst gaat via hun server.
+          </p>
+        </details>
+
+        <div className="row">
+          <span className="field-label">Stille uren van</span>
+          <select aria-label="Stille uren van" value={form.quiet_from} onChange={(e) => choose("quiet_from", Number(e.target.value))}>
+            {HOURS.map((h) => (
+              <option key={h} value={h}>{`${h}:00`}</option>
+            ))}
+          </select>
+          <span className="field-label">tot</span>
+          <select aria-label="Stille uren tot" value={form.quiet_until} onChange={(e) => choose("quiet_until", Number(e.target.value))}>
+            {HOURS.map((h) => (
+              <option key={h} value={h}>{`${h}:00`}</option>
+            ))}
+          </select>
+          {form.quiet_from === form.quiet_until && <span className="muted">(geen stille uren)</span>}
+        </div>
+
+        <div className="checks" role="group" aria-label="Waarover wil je een melding?">
+          {EVENTS.map((ev) => (
+            <label key={ev.key}>
+              <input type="checkbox" checked={form[ev.key]} onChange={(e) => choose(ev.key, e.target.checked)} />
+              {ev.label}
+            </label>
+          ))}
+        </div>
+
+        <button className="btn ghost" disabled={busy} onClick={testNotification}>
+          <BellRing size={16} aria-hidden /> Testbericht sturen
+        </button>
+        <Message feedback={notifyResult} />
       </section>
 
       <section className="card">

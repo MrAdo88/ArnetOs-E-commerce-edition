@@ -1,0 +1,587 @@
+//! Executive Assistant: meldingen via WhatsApp (CallMeBot) en het bureaublad.
+//!
+//! Werkwijze per ronde van de agent-runtime:
+//!   1. `collect` zet nieuwe gebeurtenissen in de wachtrij (tabel `notifications`).
+//!      Elke gebeurtenis heeft een vaste sleutel, zodat niets twee keer gemeld wordt.
+//!   2. `deliver` bundelt wat wacht tot één bericht en verstuurt dat — niet tijdens de
+//!      stille uren, niet vaker dan eens per `MIN_GAP_MINS` en hooguit `MAX_PER_DAY` per dag.
+//!
+//! De assistent stuurt alleen berichten naar de eigen gebruiker. Hij kan niets goedkeuren,
+//! uitgeven of wijzigen, en net als alle agents doet hij niets tijdens de noodstop.
+
+use crate::agents;
+use crate::approvals::{self, GEBLOKKEERD, WACHT};
+use crate::ceo;
+use crate::db::{err, euro, today, Cents};
+use crate::secrets;
+use crate::shopify;
+use crate::store::{append_log, mask, now, Paths, Settings};
+use crate::tasks;
+use chrono::{Local, Timelike};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Serialize;
+use std::process::Command;
+use std::time::Duration;
+
+pub const ASSISTANT: &str = "Executive Assistant";
+pub const CALLMEBOT_URL: &str = "https://api.callmebot.com";
+pub const DESKTOP_PROGRAM: &str = "notify-send";
+/// Minimale tijd tussen twee berichten.
+pub const MIN_GAP_MINS: i64 = 10;
+/// Nooit meer berichten per dag dan dit (beschermt tegen een stortvloed).
+pub const MAX_PER_DAY: i64 = 20;
+/// Zoveel meldingen passen in één bericht; de rest gaat mee met het volgende.
+pub const MAX_PER_MESSAGE: usize = 8;
+/// Na zoveel mislukte pogingen geeft de assistent een melding op.
+pub const MAX_ATTEMPTS: i64 = 5;
+/// Budgetmelding vanaf dit percentage van de harde daglimiet.
+pub const BUDGET_WARN_PCT: i64 = 80;
+/// Omzetdaling: gisteren minder dan dit percentage van het gemiddelde van de 5 dagen ervoor.
+pub const SALES_DROP_PCT: i64 = 70;
+/// Geen omzetmelding als het gemiddelde lager is dan dit (te weinig om iets over te zeggen).
+pub const SALES_MIN_AVG: Cents = 1_000;
+
+/// Waarlangs de assistent berichten verstuurt.
+#[derive(Clone, Debug, Default)]
+pub struct Channels {
+    pub whatsapp: Option<WhatsApp>,
+    /// Programma voor bureaubladmeldingen (normaal `DESKTOP_PROGRAM`).
+    pub desktop: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct WhatsApp {
+    pub base: String,
+    pub phone: String,
+    pub api_key: String,
+}
+
+impl Channels {
+    pub fn any(&self) -> bool {
+        self.whatsapp.is_some() || self.desktop.is_some()
+    }
+}
+
+/// Kanalen volgens de instellingen. WhatsApp alleen met nummer én sleutel in de keyring.
+pub fn channels(settings: &Settings, callmebot_base: &str, desktop_program: &str) -> Result<Channels, String> {
+    let whatsapp = if settings.whatsapp_phone.is_empty() {
+        None
+    } else {
+        secrets::get("callmebot_api_key")?.map(|api_key| WhatsApp {
+            base: callmebot_base.into(),
+            phone: normalize_phone(&settings.whatsapp_phone).unwrap_or_default(),
+            api_key,
+        })
+    };
+    let desktop = settings.notify_desktop.then(|| desktop_program.to_string());
+    Ok(Channels { whatsapp, desktop })
+}
+
+/// "+31 6 1234 5678" → "+31612345678". Landcode verplicht.
+pub fn normalize_phone(input: &str) -> Result<String, String> {
+    let compact: String = input.chars().filter(|c| !matches!(c, ' ' | '-' | '(' | ')')).collect();
+    let digits = compact.strip_prefix('+').ok_or("WhatsApp-nummer moet beginnen met + en de landcode, bijv. +31612345678")?;
+    if !(8..=15).contains(&digits.len()) || !digits.chars().all(|c| c.is_ascii_digit()) {
+        return Err("Ongeldig WhatsApp-nummer: gebruik + en de landcode, bijv. +31612345678".into());
+    }
+    Ok(compact)
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Notification {
+    pub id: i64,
+    pub kind: String,
+    pub text: String,
+    pub created_at: String,
+    /// wacht | verstuurd | mislukt | vervallen
+    pub status: String,
+    pub sent_at: Option<String>,
+    pub channels: Option<String>,
+    pub attempts: i64,
+    pub error: Option<String>,
+}
+
+fn row(r: &rusqlite::Row) -> rusqlite::Result<Notification> {
+    Ok(Notification {
+        id: r.get(0)?,
+        kind: r.get(1)?,
+        text: r.get(2)?,
+        created_at: r.get(3)?,
+        status: r.get(4)?,
+        sent_at: r.get(5)?,
+        channels: r.get(6)?,
+        attempts: r.get(7)?,
+        error: r.get(8)?,
+    })
+}
+
+const COLUMNS: &str = "id, kind, text, created_at, status, sent_at, channels, attempts, error";
+
+pub fn list(conn: &Connection, limit: usize) -> Result<Vec<Notification>, String> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM notifications ORDER BY id DESC LIMIT ?1")).map_err(err)?;
+    let rows = stmt.query_map([limit as i64], row).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+fn pending(conn: &Connection) -> Result<Vec<Notification>, String> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM notifications WHERE status = 'wacht' ORDER BY id")).map_err(err)?;
+    let rows = stmt.query_map([], row).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+/// Zet een melding in de wachtrij. Bestaat de sleutel al, dan gebeurt er niets.
+/// Geeft true terug als de melding nieuw is.
+pub fn enqueue(conn: &Connection, kind: &str, key: &str, text: &str) -> Result<bool, String> {
+    let n = conn
+        .execute(
+            "INSERT OR IGNORE INTO notifications (kind, dedup_key, text, created_at) VALUES (?1, ?2, ?3, ?4)",
+            params![kind, key, text, now()],
+        )
+        .map_err(err)?;
+    Ok(n == 1)
+}
+
+/// Zoekt nieuwe gebeurtenissen en zet ze in de wachtrij. Geeft het aantal nieuwe meldingen.
+pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> {
+    let day = today();
+    let mut new = 0;
+    let mut add = |kind: &str, key: String, text: String| -> Result<(), String> {
+        if enqueue(conn, kind, &key, &text)? {
+            new += 1;
+        }
+        Ok(())
+    };
+
+    if settings.notify_approvals {
+        for a in approvals::list(conn, Some(WACHT), 100)? {
+            let amount = a.amount_cents.map(|c| format!(" ({})", euro(c))).unwrap_or_default();
+            let demo = if tasks::get(conn, a.task_id)?.demo { " [demo]" } else { "" };
+            add("goedkeuring", format!("goedkeuring:{}", a.id), format!("Goedkeuring nodig — {}: {}{amount}{demo}", a.agent_name, a.title))?;
+        }
+    }
+
+    if settings.notify_budget {
+        for a in approvals::list(conn, Some(GEBLOKKEERD), 100)? {
+            if !a.created_at.starts_with(&day) && !a.decided_at.as_deref().unwrap_or("").starts_with(&day) {
+                continue; // Alleen blokkades van vandaag.
+            }
+            let why = a.reason.as_deref().unwrap_or("harde limiet bereikt");
+            add("budget", format!("geblokkeerd:{}", a.id), format!("Uitgave geblokkeerd — {}: {} ({why})", a.agent_name, a.title))?;
+        }
+        for ag in agents::list(conn)? {
+            if let Some(limit) = ag.hard_limit_cents.filter(|l| *l > 0) {
+                if let Some(text) = budget_text(&ag.name, ag.kpi.spent_today_cents, limit) {
+                    add("budget", format!("budget:{}:{day}", ag.id), text)?;
+                }
+            }
+        }
+        for p in agents::platforms(conn)? {
+            if let Some(limit) = p.hard_limit_cents.filter(|l| *l > 0) {
+                if let Some(text) = budget_text(&p.label, p.spent_today_cents, limit) {
+                    add("budget", format!("budget-platform:{}:{day}", p.platform), text)?;
+                }
+            }
+        }
+    }
+
+    let shop = shopify::summary(conn)?;
+    if shop.last_sync.is_some() {
+        if settings.notify_sales {
+            if let Some(text) = sales_drop_text(&shop.revenue_last_7_days) {
+                add("omzet", format!("omzet:{day}"), text)?;
+            }
+        }
+        if settings.notify_stock && !shop.low_stock.is_empty() {
+            add("voorraad", format!("voorraad:{day}"), format!("Bijna uitverkocht: {}", shop.low_stock.join(", ")))?;
+        }
+    }
+
+    if settings.notify_briefing {
+        if let Some(b) = ceo::latest_briefing(conn)?.filter(|b| b.day == day) {
+            add("briefing", format!("briefing:{day}"), format!("Briefing van de CEO-agent:\n{}", b.text))?;
+        }
+    }
+    Ok(new)
+}
+
+fn budget_text(name: &str, spent: Cents, limit: Cents) -> Option<String> {
+    let pct = spent * 100 / limit;
+    (pct >= BUDGET_WARN_PCT).then(|| format!("Budget {name}: {} van {} vandaag gebruikt ({pct}%)", euro(spent), euro(limit)))
+}
+
+/// `days`: omzet van de laatste 7 dagen, oudste eerst, de laatste is vandaag.
+/// Vergelijkt gisteren met het gemiddelde van de 5 dagen daarvoor.
+pub fn sales_drop_text(days: &[Cents]) -> Option<String> {
+    if days.len() != 7 {
+        return None;
+    }
+    let yesterday = days[5];
+    let avg = days[..5].iter().sum::<Cents>() / 5;
+    if avg < SALES_MIN_AVG || yesterday * 100 >= avg * SALES_DROP_PCT {
+        return None;
+    }
+    let drop = 100 - yesterday * 100 / avg;
+    Some(format!("Omzet gisteren {} — {drop}% lager dan gemiddeld ({} per dag)", euro(yesterday), euro(avg)))
+}
+
+/// Valt dit uur binnen de stille uren? Ook over middernacht heen (bijv. 22 → 8).
+pub fn in_quiet_hours(settings: &Settings, hour: u8) -> bool {
+    let (from, until) = (settings.quiet_from, settings.quiet_until);
+    if from == until {
+        false
+    } else if from < until {
+        (from..until).contains(&hour)
+    } else {
+        hour >= from || hour < until
+    }
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Delivery {
+    pub sent: usize,
+    /// Waarom er niets verstuurd is (stille uren, te kort geleden, daglimiet).
+    pub waiting: Option<&'static str>,
+}
+
+/// Verstuurt wat in de wachtrij staat als één gebundeld bericht.
+pub fn deliver(conn: &Connection, paths: &Paths, settings: &Settings, ch: &Channels) -> Result<Delivery, String> {
+    deliver_at(conn, paths, settings, ch, Local::now().hour() as u8)
+}
+
+pub fn deliver_at(conn: &Connection, paths: &Paths, settings: &Settings, ch: &Channels, hour: u8) -> Result<Delivery, String> {
+    expire_decided(conn)?;
+    let queue = pending(conn)?;
+    if queue.is_empty() || !ch.any() {
+        return Ok(Delivery::default());
+    }
+    if in_quiet_hours(settings, hour) {
+        return Ok(Delivery { sent: 0, waiting: Some("stille uren") });
+    }
+    if let Some(last) = last_sent(conn)? {
+        let last = chrono::DateTime::parse_from_rfc3339(&last).map_err(|e| e.to_string())?;
+        if (chrono::Utc::now() - last.with_timezone(&chrono::Utc)).num_minutes() < MIN_GAP_MINS {
+            return Ok(Delivery { sent: 0, waiting: Some("te kort na het vorige bericht") });
+        }
+    }
+    if batches_today(conn)? >= MAX_PER_DAY {
+        return Ok(Delivery { sent: 0, waiting: Some("daglimiet bereikt") });
+    }
+
+    let batch: Vec<&Notification> = queue.iter().take(MAX_PER_MESSAGE).collect();
+    let rest = queue.len() - batch.len();
+    let body = compose(&batch, rest);
+    let title = if batch.len() == 1 { "ARNET OS".to_string() } else { format!("ARNET OS — {} meldingen", batch.len()) };
+
+    let results = send(ch, &title, &body);
+    let ok: Vec<&str> = results.iter().filter(|r| r.ok).map(|r| r.channel).collect();
+    let errors: Vec<String> = results.iter().filter(|r| !r.ok).map(|r| format!("{}: {}", r.channel, r.message)).collect();
+    let error = (!errors.is_empty()).then(|| errors.join("; "));
+    let ids: Vec<i64> = batch.iter().map(|n| n.id).collect();
+
+    if ok.is_empty() {
+        for id in &ids {
+            conn.execute(
+                "UPDATE notifications SET attempts = attempts + 1, error = ?2,
+                 status = CASE WHEN attempts + 1 >= ?3 THEN 'mislukt' ELSE status END WHERE id = ?1",
+                params![id, error, MAX_ATTEMPTS],
+            )
+            .map_err(err)?;
+        }
+        append_log(paths, ASSISTANT, "Melding versturen mislukt", error.as_deref().unwrap_or(""))?;
+        return Ok(Delivery::default());
+    }
+
+    let sent_at = now();
+    let via = ok.join(", ");
+    for id in &ids {
+        conn.execute(
+            "UPDATE notifications SET status = 'verstuurd', sent_at = ?2, channels = ?3, attempts = attempts + 1, error = ?4 WHERE id = ?1",
+            params![id, sent_at, via, error],
+        )
+        .map_err(err)?;
+    }
+    let mut detail = format!("{} melding(en) via {via}", ids.len());
+    if let Some(e) = &error {
+        detail.push_str(&format!(" (mislukt: {e})"));
+    }
+    append_log(paths, ASSISTANT, "Melding verstuurd", &detail)?;
+    Ok(Delivery { sent: ids.len(), waiting: None })
+}
+
+/// Goedkeuringen die al beslist zijn terwijl de melding nog wachtte, hoeven niet meer gemeld.
+fn expire_decided(conn: &Connection) -> Result<(), String> {
+    conn.execute(
+        "UPDATE notifications SET status = 'vervallen', error = 'Al beslist voordat de melding verstuurd werd'
+         WHERE status = 'wacht' AND kind = 'goedkeuring'
+           AND CAST(substr(dedup_key, length('goedkeuring:') + 1) AS INTEGER)
+               IN (SELECT id FROM approvals WHERE status != ?1)",
+        [WACHT],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+fn compose(batch: &[&Notification], rest: usize) -> String {
+    let mut lines: Vec<String> = if batch.len() == 1 {
+        vec![batch[0].text.clone()]
+    } else {
+        batch.iter().map(|n| format!("• {}", n.text)).collect()
+    };
+    if rest > 0 {
+        lines.push(format!("…en nog {rest} in het volgende bericht."));
+    }
+    lines.push("Bekijk en beslis in het ARNET Command Center.".into());
+    lines.join("\n")
+}
+
+fn last_sent(conn: &Connection) -> Result<Option<String>, String> {
+    conn.query_row("SELECT MAX(sent_at) FROM notifications WHERE status = 'verstuurd'", [], |r| r.get(0))
+        .optional()
+        .map_err(err)
+        .map(Option::flatten)
+}
+
+/// Aantal verstuurde berichten (bundels) vandaag.
+fn batches_today(conn: &Connection) -> Result<i64, String> {
+    let since = Local::now()
+        .date_naive()
+        .and_hms_opt(0, 0, 0)
+        .and_then(|d| d.and_local_timezone(Local).single())
+        .map(|d| d.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .unwrap_or_default();
+    conn.query_row("SELECT COUNT(DISTINCT sent_at) FROM notifications WHERE status = 'verstuurd' AND sent_at >= ?1", [since], |r| r.get(0))
+        .map_err(err)
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ChannelResult {
+    pub channel: &'static str,
+    pub ok: bool,
+    pub message: String,
+}
+
+fn send(ch: &Channels, title: &str, body: &str) -> Vec<ChannelResult> {
+    let mut results = Vec::new();
+    if let Some(w) = &ch.whatsapp {
+        let r = send_whatsapp(w, &format!("*{title}*\n{body}"));
+        results.push(ChannelResult { channel: "WhatsApp", ok: r.is_ok(), message: r.err().unwrap_or_else(|| "Verstuurd".into()) });
+    }
+    if let Some(program) = &ch.desktop {
+        let r = send_desktop(program, title, body);
+        results.push(ChannelResult { channel: "bureaublad", ok: r.is_ok(), message: r.err().unwrap_or_else(|| "Getoond".into()) });
+    }
+    results
+}
+
+/// Stuurt meteen een testbericht (ook tijdens stille uren) en meldt per kanaal of het lukte.
+pub fn send_test(paths: &Paths, ch: &Channels) -> Result<Vec<ChannelResult>, String> {
+    if !ch.any() {
+        return Err("Er is geen kanaal ingesteld: vul je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan".into());
+    }
+    let results = send(ch, "ARNET OS", "Testbericht: meldingen van de Executive Assistant werken.");
+    let summary: Vec<String> = results.iter().map(|r| format!("{}: {}", r.channel, if r.ok { "gelukt" } else { &r.message })).collect();
+    append_log(paths, "gebruiker", "Testmelding verstuurd", &summary.join("; "))?;
+    Ok(results)
+}
+
+/// WhatsApp via CallMeBot: een simpele GET met nummer, tekst en sleutel.
+pub fn send_whatsapp(w: &WhatsApp, text: &str) -> Result<(), String> {
+    let resp = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .get(&format!("{}/whatsapp.php", w.base.trim_end_matches('/')))
+        .query("phone", &w.phone)
+        .query("text", text)
+        .query("apikey", &w.api_key)
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::Status(code, _) => format!("CallMeBot gaf foutcode {code}"),
+            ureq::Error::Transport(t) => format!("CallMeBot is niet bereikbaar — controleer je internet (technisch: {})", t.kind()),
+        })?;
+    // CallMeBot antwoordt ook bij fouten met een 2xx-code (bijv. 203); de tekst zegt wat er gebeurde.
+    let body = resp.into_string().unwrap_or_default().to_lowercase();
+    if body.contains("queued") || body.contains("message sent") {
+        return Ok(());
+    }
+    if body.contains("apikey is invalid") || body.contains("invalid apikey") {
+        return Err(format!("CallMeBot weigert de sleutel voor {} — controleer nummer en API-sleutel", mask(&w.phone)));
+    }
+    if body.contains("error") {
+        return Err("CallMeBot kon het bericht niet versturen (probeer het later opnieuw)".into());
+    }
+    Ok(())
+}
+
+pub fn send_desktop(program: &str, title: &str, body: &str) -> Result<(), String> {
+    let status = Command::new(program)
+        .args(["--app-name=ARNET OS", "--icon=arnet-command-center", title, body])
+        .status()
+        .map_err(|e| format!("Bureaubladmelding niet mogelijk: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Bureaubladmelding niet mogelijk".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::approvals::{Request, UITGAVE};
+    use crate::db::open_in_memory;
+    use crate::store::{read_log, Settings};
+
+    fn setup() -> (tempfile::TempDir, Paths, Connection) {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        (d, p, open_in_memory().unwrap())
+    }
+
+    fn desktop(ok: bool) -> Channels {
+        Channels { whatsapp: None, desktop: Some(if ok { "true" } else { "false" }.into()) }
+    }
+
+    fn spend(conn: &Connection, p: &Paths, cents: Cents) -> approvals::Approval {
+        let t = tasks::create(conn, "marketing", "Campagne", "", true).unwrap();
+        let req = Request { task_id: t.id, agent_id: "marketing", kind: UITGAVE, title: "Meta Ads verhogen", detail: "", amount_cents: Some(cents), platform: Some("meta_ads") };
+        approvals::request(conn, p, req).unwrap()
+    }
+
+    #[test]
+    fn phone_numbers_need_a_country_code() {
+        assert_eq!(normalize_phone("+31 6 1234 5678").unwrap(), "+31612345678");
+        assert!(normalize_phone("0612345678").is_err());
+        assert!(normalize_phone("+31abc").is_err());
+        assert_eq!(mask("+31612345678"), "+316•••••678");
+    }
+
+    #[test]
+    fn quiet_hours_also_over_midnight() {
+        let s = Settings::default(); // 22 → 8
+        assert!(in_quiet_hours(&s, 23) && in_quiet_hours(&s, 3) && !in_quiet_hours(&s, 8) && !in_quiet_hours(&s, 21));
+        let day = Settings { quiet_from: 12, quiet_until: 13, ..Settings::default() };
+        assert!(in_quiet_hours(&day, 12) && !in_quiet_hours(&day, 13));
+        let none = Settings { quiet_from: 0, quiet_until: 0, ..Settings::default() };
+        assert!(!in_quiet_hours(&none, 3));
+    }
+
+    #[test]
+    fn approvals_are_notified_once_and_respect_settings() {
+        let (_d, p, conn) = setup();
+        spend(&conn, &p, 3_000);
+        assert_eq!(collect(&conn, &Settings::default()).unwrap(), 1);
+        assert_eq!(collect(&conn, &Settings::default()).unwrap(), 0, "niet twee keer");
+        let n = list(&conn, 10).unwrap().remove(0);
+        assert_eq!(n.text, "Goedkeuring nodig — Marketing: Meta Ads verhogen (€30,00) [demo]");
+
+        let (_d2, p2, conn2) = setup();
+        spend(&conn2, &p2, 3_000);
+        let off = Settings { notify_approvals: false, ..Settings::default() };
+        assert_eq!(collect(&conn2, &off).unwrap(), 0);
+    }
+
+    #[test]
+    fn budget_warning_and_blocked_spending() {
+        let (_d, p, conn) = setup();
+        agents::set_limits(&conn, &p, "marketing", 10_000, Some(10_000)).unwrap();
+        spend(&conn, &p, 8_500); // automatisch goedgekeurd: 85% van €100
+        spend(&conn, &p, 5_000); // boven de harde limiet → geblokkeerd
+        collect(&conn, &Settings { notify_approvals: false, ..Settings::default() }).unwrap();
+        let texts: Vec<String> = list(&conn, 10).unwrap().into_iter().map(|n| n.text).collect();
+        assert!(texts.iter().any(|t| t == "Budget Marketing: €85,00 van €100,00 vandaag gebruikt (85%)"), "{texts:?}");
+        assert!(texts.iter().any(|t| t.starts_with("Uitgave geblokkeerd — Marketing: Meta Ads verhogen")), "{texts:?}");
+    }
+
+    #[test]
+    fn sales_drop_compares_yesterday_with_previous_days() {
+        assert_eq!(
+            sales_drop_text(&[10_000, 10_000, 10_000, 10_000, 10_000, 5_000, 0]).as_deref(),
+            Some("Omzet gisteren €50,00 — 50% lager dan gemiddeld (€100,00 per dag)")
+        );
+        assert!(sales_drop_text(&[10_000, 10_000, 10_000, 10_000, 10_000, 8_000, 0]).is_none(), "20% lager: geen melding");
+        assert!(sales_drop_text(&[500, 500, 500, 500, 500, 0, 0]).is_none(), "te weinig omzet om iets te zeggen");
+    }
+
+    #[test]
+    fn briefing_of_today_is_sent_once() {
+        let (_d, p, conn) = setup();
+        let s = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        ceo::daily_briefing(&conn, &p, &s, &crate::ai::Endpoints::default()).unwrap();
+        assert_eq!(collect(&conn, &s).unwrap(), 1);
+        assert!(list(&conn, 1).unwrap()[0].text.starts_with("Briefing van de CEO-agent:\n"));
+        assert_eq!(collect(&conn, &s).unwrap(), 0);
+    }
+
+    #[test]
+    fn delivery_bundles_waits_and_logs() {
+        let (_d, p, conn) = setup();
+        let s = Settings::default();
+        for i in 0..3 {
+            enqueue(&conn, "test", &format!("k{i}"), &format!("Melding {i}")).unwrap();
+        }
+        // Stille uren: alles blijft wachten.
+        assert_eq!(deliver_at(&conn, &p, &s, &desktop(true), 23).unwrap().waiting, Some("stille uren"));
+        // Overdag: één bundel met alle drie.
+        assert_eq!(deliver_at(&conn, &p, &s, &desktop(true), 10).unwrap().sent, 3);
+        assert!(list(&conn, 10).unwrap().iter().all(|n| n.status == "verstuurd" && n.channels.as_deref() == Some("bureaublad")));
+        assert!(read_log(&p, 10).unwrap().iter().any(|e| e.actor == ASSISTANT && e.detail == "3 melding(en) via bureaublad"));
+        // Direct daarna: wachten (minimaal 10 minuten tussen berichten).
+        enqueue(&conn, "test", "k9", "Nog een").unwrap();
+        assert_eq!(deliver_at(&conn, &p, &s, &desktop(true), 10).unwrap().waiting, Some("te kort na het vorige bericht"));
+    }
+
+    #[test]
+    fn approval_decided_before_sending_is_not_notified() {
+        let (_d, p, conn) = setup();
+        let a = spend(&conn, &p, 3_000);
+        collect(&conn, &Settings::default()).unwrap();
+        approvals::decide(&conn, &p, a.id, false, "gebruiker").unwrap();
+        assert_eq!(deliver_at(&conn, &p, &Settings::default(), &desktop(true), 10).unwrap().sent, 0);
+        assert_eq!(list(&conn, 1).unwrap()[0].status, "vervallen");
+    }
+
+    #[test]
+    fn failed_delivery_is_retried_then_given_up() {
+        let (_d, p, conn) = setup();
+        let s = Settings::default();
+        enqueue(&conn, "test", "k", "Melding").unwrap();
+        for _ in 0..MAX_ATTEMPTS {
+            assert_eq!(deliver_at(&conn, &p, &s, &desktop(false), 10).unwrap().sent, 0);
+        }
+        let n = list(&conn, 1).unwrap().remove(0);
+        assert_eq!((n.status.as_str(), n.attempts), ("mislukt", MAX_ATTEMPTS));
+        assert!(read_log(&p, 10).unwrap().iter().any(|e| e.action == "Melding versturen mislukt"));
+    }
+
+    #[test]
+    fn whatsapp_via_callmebot_without_leaking_the_key() {
+        let (_d, p, conn) = setup();
+        let (url, h) = crate::ai::tests::serve(vec![("200 OK", "Message queued. You will receive it in a few seconds.".into())]);
+        let ch = Channels { whatsapp: Some(WhatsApp { base: url, phone: "+31612345678".into(), api_key: "geheim123".into() }), desktop: None };
+        enqueue(&conn, "test", "k", "Goedkeuring nodig — Marketing: Meta Ads (€30,00)").unwrap();
+        assert_eq!(deliver_at(&conn, &p, &Settings::default(), &ch, 10).unwrap().sent, 1);
+        let req = h.join().unwrap().remove(0);
+        assert!(req.starts_with("GET /whatsapp.php?phone=%2B31612345678&text=*ARNET+OS*%0AGoedkeuring+nodig"), "{req}");
+        assert!(req.contains("apikey=geheim123"));
+        let log = std::fs::read_to_string(p.log_file()).unwrap();
+        assert!(!log.contains("geheim123") && !log.contains("+31612345678"), "sleutel en volledig nummer nooit in het logboek");
+    }
+
+    #[test]
+    fn whatsapp_invalid_key_is_explained() {
+        let body = "Message to: +31612345678 Text to send: hoi APIKey is invalid. Please create a new one or contact support if you lost it.";
+        let (url, h) = crate::ai::tests::serve(vec![("203 Non-Authoritative Information", body.into())]);
+        let w = WhatsApp { base: url, phone: "+31612345678".into(), api_key: "x".into() };
+        let e = send_whatsapp(&w, "hoi").unwrap_err();
+        h.join().unwrap();
+        assert!(e.contains("weigert de sleutel") && e.contains("+316•••••678"), "{e}");
+    }
+
+    #[test]
+    fn test_message_reports_per_channel() {
+        let (_d, p, _conn) = setup();
+        assert!(send_test(&p, &Channels::default()).is_err());
+        let r = send_test(&p, &desktop(true)).unwrap();
+        assert_eq!(r, vec![ChannelResult { channel: "bureaublad", ok: true, message: "Getoond".into() }]);
+    }
+}

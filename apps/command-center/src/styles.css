@@ -703,3 +703,43 @@ details summary {
   cursor: pointer;
   margin: 8px 0;
 }
+
+select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--text);
+  font: inherit;
+}
+
+.checks {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 6px 16px;
+  margin: 8px 0 12px;
+}
+
+.checks label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.checks input {
+  accent-color: var(--violet);
+}
+
+.steps {
+  margin: 6px 0 10px;
+  padding-left: 20px;
+  color: var(--muted);
+}
+
+.steps li {
+  margin: 4px 0;
+}
+
+.pre-line {
+  white-space: pre-line;
+}

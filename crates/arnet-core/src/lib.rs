@@ -6,6 +6,7 @@ pub mod approvals;
 pub mod ceo;
 pub mod db;
 pub mod demo;
+pub mod notify;
 pub mod runtime;
 pub mod secrets;
 pub mod shopify;

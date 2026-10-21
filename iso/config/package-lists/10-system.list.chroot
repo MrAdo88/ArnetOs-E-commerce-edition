@@ -19,6 +19,9 @@ ufw
 gnome-keyring
 libpam-gnome-keyring
 
+# Bureaubladmeldingen van de Executive Assistant (notify-send)
+libnotify-bin
+
 # Firmware en microcode (wifi, grafische kaarten, processors)
 firmware-linux-free
 firmware-linux-nonfree

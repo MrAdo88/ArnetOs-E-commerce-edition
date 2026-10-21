@@ -64,6 +64,18 @@ pub struct Settings {
     pub shopify_shop: String,
     /// Client-ID van de Dev Dashboard-app (niet geheim; het secret staat in de keyring).
     pub shopify_client_id: String,
+    /// Eigen WhatsApp-nummer met landcode, bijv. "+31612345678" (leeg = geen WhatsApp).
+    pub whatsapp_phone: String,
+    pub notify_desktop: bool,
+    /// Stille uren (lokale tijd): van `quiet_from` tot `quiet_until` geen meldingen.
+    /// Gelijk = geen stille uren.
+    pub quiet_from: u8,
+    pub quiet_until: u8,
+    pub notify_approvals: bool,
+    pub notify_budget: bool,
+    pub notify_sales: bool,
+    pub notify_stock: bool,
+    pub notify_briefing: bool,
 }
 
 impl Default for Settings {
@@ -76,6 +88,15 @@ impl Default for Settings {
             demo_mode: true,
             shopify_shop: String::new(),
             shopify_client_id: String::new(),
+            whatsapp_phone: String::new(),
+            notify_desktop: true,
+            quiet_from: 22,
+            quiet_until: 8,
+            notify_approvals: true,
+            notify_budget: true,
+            notify_sales: true,
+            notify_stock: true,
+            notify_briefing: true,
         }
     }
 }
@@ -96,6 +117,12 @@ impl Settings {
         }
         if self.shopify_client_id.len() > 200 || self.shopify_client_id.chars().any(char::is_whitespace) {
             return Err("Ongeldig Shopify Client-ID".into());
+        }
+        if !self.whatsapp_phone.is_empty() {
+            crate::notify::normalize_phone(&self.whatsapp_phone)?;
+        }
+        if self.quiet_from > 23 || self.quiet_until > 23 {
+            return Err("Stille uren moeten tussen 0 en 23 liggen".into());
         }
         if !self.supabase_url.is_empty() && !self.supabase_url.starts_with("https://") {
             return Err("Supabase-adres moet beginnen met https://".into());
@@ -118,12 +145,34 @@ impl Settings {
         cmp("Demo-modus", onoff(self.demo_mode), onoff(new.demo_mode));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
+        cmp("WhatsApp-nummer", mask(&self.whatsapp_phone), mask(&new.whatsapp_phone));
+        cmp("Bureaubladmeldingen", onoff(self.notify_desktop), onoff(new.notify_desktop));
+        cmp("Stille uren", quiet(self), quiet(new));
+        cmp("Melding: goedkeuringen", onoff(self.notify_approvals), onoff(new.notify_approvals));
+        cmp("Melding: budgetten", onoff(self.notify_budget), onoff(new.notify_budget));
+        cmp("Melding: omzetdaling", onoff(self.notify_sales), onoff(new.notify_sales));
+        cmp("Melding: voorraad", onoff(self.notify_stock), onoff(new.notify_stock));
+        cmp("Melding: briefing", onoff(self.notify_briefing), onoff(new.notify_briefing));
         changes
     }
 }
 
 fn show(value: &str) -> String {
     if value.is_empty() { "(leeg)".into() } else { value.into() }
+}
+
+/// Telefoonnummer in het logboek alleen gedeeltelijk tonen: +316•••••678.
+pub fn mask(phone: &str) -> String {
+    let chars: Vec<char> = phone.chars().collect();
+    if chars.len() <= 7 {
+        return phone.into();
+    }
+    let hidden = chars.len() - 7;
+    format!("{}{}{}", chars[..4].iter().collect::<String>(), "•".repeat(hidden), chars[chars.len() - 3..].iter().collect::<String>())
+}
+
+fn quiet(s: &Settings) -> String {
+    if s.quiet_from == s.quiet_until { "geen".into() } else { format!("{}:00–{}:00", s.quiet_from, s.quiet_until) }
 }
 
 fn onoff(value: bool) -> String {

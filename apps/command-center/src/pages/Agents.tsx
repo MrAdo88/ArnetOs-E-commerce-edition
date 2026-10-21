@@ -57,6 +57,14 @@ function LimitEditor({ agent, onDone }: { agent: Agent; onDone: () => void }) {
 
 function AgentBadge({ agent }: { agent: Agent }) {
   const { settings } = useApp();
+  if (agent.id === "assistent") {
+    const channels = [settings?.whatsapp_phone && "WhatsApp", settings?.notify_desktop && "bureaublad"].filter(Boolean);
+    return channels.length ? (
+      <span className="badge ok">Actief · {channels.join(" + ")}</span>
+    ) : (
+      <span className="badge off">Geen meldingskanaal</span>
+    );
+  }
   if (agent.id === "shopify") {
     return settings?.shopify_shop ? (
       <span className="badge ok">Actief · alleen lezen</span>

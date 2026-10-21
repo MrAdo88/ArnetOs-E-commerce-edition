@@ -24,11 +24,13 @@ pub fn default_model(provider: &str) -> Option<&'static str> {
 pub struct Endpoints {
     pub anthropic: String,
     pub openai: String,
+    /// WhatsApp-meldingen (Executive Assistant).
+    pub callmebot: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into() }
+        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into() }
     }
 }
 
