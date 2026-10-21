@@ -9,8 +9,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 2 | Command Center als desktop-app (Tauri) | ✅ samengevoegd (PR #2) |
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
-| 5 | Executive Assistant + WhatsApp-meldingen | 🔄 gebouwd en getest — wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | ⏳ |
+| 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
+| 6 | Overige agents, één voor één | 🔄 Finance gebouwd en getest; daarna Boekhouding, Facturatie, Klantenservice, Marketing, Dropshipping, Video, Stream |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
 ## Taken buiten Claude (founder)
@@ -93,6 +93,16 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | Echte CallMeBot-server met een nep-sleutel → "CallMeBot weigert de sleutel voor +316•••••000" | ARNET-code via doorgeefserver | ✅ |
 | In ARNET OS (nieuwe ISO): runtime stuurt vanzelf de briefing als KDE-melding (08:30), bundelt daarna 3 goedkeuringen in één melding met ARNET-logo (08:40, precies 10 minuten later); menu "Meldingen" toont de geschiedenis | QEMU | ✅ |
 | Een echt WhatsApp-bericht ontvangen | — | ❌ **niet getest** — wacht op jouw CallMeBot-sleutel |
+
+## Fase 6a (Finance) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 78 kerntests, waarvan 6 nieuw: omzet zonder geannuleerde bestellingen, winst en marge per product met eigen inkoopprijs (ook wissen, negatief en onbekend product geweigerd), alleen échte goedgekeurde uitgaven, prognose + trend, dagoverzicht één keer per dag als echte taak, bedragen in winkelvaluta | cargo test | ✅ |
+| Database van Fase 5 wordt bijgewerkt (v4) zonder gegevensverlies | cargo test | ✅ |
+| Nieuwe Shopify-opvraag met orderregels geaccepteerd door de echte winkel `arnet-test` (kosten 80 van max. 1000) | curl, alleen lezen | ✅ |
+| 19 interfacetests, nieuw: Financiën zonder winkel → koppelen → inkoopprijs invullen → winst en marge 61%; ongeldige invoer; agent "Actief · rekent alleen"; logboek; bedragen in US$ | Vitest | ✅ |
+| Winst met échte verkopen | — | ❌ **niet getest** — de testwinkel heeft nog geen producten en bestellingen |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

@@ -7,7 +7,8 @@ Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
 > Status: **Fase 5** — opstartbare ISO met het ARNET Command Center, de agent-runtime, de
 > CEO-agent met taken, goedkeuringen en uitgavenlimieten (demo-modus), de **Shopify-agent**
 > die je winkel **alleen leest** en de **Executive Assistant** die je meldingen stuurt via
-> WhatsApp en het bureaublad.
+> WhatsApp en het bureaublad. Fase 6 (overige agents) is begonnen met de **Finance-agent**:
+> omzet, winst per product, uitgaven en een prognose.
 > Zie [`docs/VOORTGANG.md`](docs/VOORTGANG.md) voor de actuele stand.
 
 ![ARNET Command Center](docs/img/command-center-dashboard.png)
@@ -48,6 +49,7 @@ Mappen worden pas aangemaakt in de fase waarin ze echt gevuld worden.
 - [`docs/FASE-3-TESTEN.md`](docs/FASE-3-TESTEN.md) — agents, goedkeuringen en limieten testen
 - [`docs/FASE-4-TESTEN.md`](docs/FASE-4-TESTEN.md) — Shopify-winkel koppelen (alleen lezen)
 - [`docs/FASE-5-TESTEN.md`](docs/FASE-5-TESTEN.md) — meldingen via WhatsApp en bureaublad
+- [`docs/FASE-6-FINANCE.md`](docs/FASE-6-FINANCE.md) — de Finance-agent: winst per product en prognose
 - [`apps/command-center/README.md`](apps/command-center/README.md) — technische uitleg Command Center
 
 ## Veiligheid
