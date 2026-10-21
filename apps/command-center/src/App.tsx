@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, BookOpen, Bot, FileText, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, BookOpen, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -14,9 +14,10 @@ import { Notifications } from "./pages/Notifications";
 import { Finance } from "./pages/Finance";
 import { Bookkeeping } from "./pages/Bookkeeping";
 import { Invoices } from "./pages/Invoices";
+import { Support } from "./pages/Support";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "invoices" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "invoices" | "support" | "notifications" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -27,6 +28,7 @@ const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "finance", label: "Financiën", icon: Wallet },
   { id: "bookkeeping", label: "Boekhouding", icon: BookOpen },
   { id: "invoices", label: "Facturen", icon: FileText },
+  { id: "support", label: "Klantenservice", icon: Headphones },
   { id: "notifications", label: "Meldingen", icon: Bell },
   { id: "log", label: "Actielogboek", icon: ScrollText },
   { id: "settings", label: "Instellingen", icon: SettingsIcon },
@@ -159,6 +161,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "finance" && <Finance />}
             {page === "bookkeeping" && <Bookkeeping />}
             {page === "invoices" && <Invoices />}
+            {page === "support" && <Support />}
             {page === "notifications" && <Notifications />}
             {page === "log" && <ActionLog />}
             {page === "settings" && <SettingsPage />}

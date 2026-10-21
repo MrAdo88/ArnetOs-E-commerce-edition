@@ -292,6 +292,8 @@ pub struct Mail {
     pub to: String,
     pub subject: String,
     pub body: String,
+    /// Message-ID van het bericht waarop dit een antwoord is (houdt het gesprek bij elkaar).
+    pub in_reply_to: Option<String>,
     pub attachment_name: String,
     pub attachment: Vec<u8>,
 }
@@ -443,6 +445,7 @@ fn invoice_mail(settings: &Settings, inv: &Invoice, number: &str, due: &str, pdf
             settings.company_name,
             settings.company_name
         ),
+        in_reply_to: None,
         attachment_name: format!("factuur-{number}.pdf"),
         attachment: pdf,
     }
@@ -604,11 +607,11 @@ pub fn smtp_send(cfg: &Smtp, mail: &Mail) -> Result<(), String> {
         let pdf = ContentType::parse("application/pdf").map_err(|e| e.to_string())?;
         parts = parts.singlepart(Attachment::new(mail.attachment_name.clone()).body(mail.attachment.clone(), pdf));
     }
-    let message = Message::builder()
-        .from(from.clone())
-        .reply_to(from)
-        .to(to)
-        .subject(&mail.subject)
+    let mut builder = Message::builder().from(from.clone()).reply_to(from).to(to).subject(&mail.subject);
+    if let Some(id) = &mail.in_reply_to {
+        builder = builder.in_reply_to(id.clone()).references(id.clone());
+    }
+    let message = builder
         .multipart(parts)
         .map_err(|e| format!("E-mail opbouwen mislukt: {e}"))?;
 

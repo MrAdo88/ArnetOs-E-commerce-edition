@@ -232,6 +232,39 @@ CREATE TABLE invoice_lines (
 CREATE INDEX invoice_lines_invoice ON invoice_lines (invoice_id);
 ";
 
+/// Fase 6 (Klantenservice): gelezen klantmails en conceptantwoorden.
+const SCHEMA_V7: &str = "
+CREATE TABLE support_messages (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    message_key   TEXT NOT NULL UNIQUE,
+    message_id    TEXT,
+    from_addr     TEXT NOT NULL,
+    from_name     TEXT NOT NULL DEFAULT '',
+    subject       TEXT NOT NULL,
+    received_at   TEXT NOT NULL,
+    body          TEXT NOT NULL,
+    category      TEXT NOT NULL,
+    order_ref     TEXT,
+    status        TEXT NOT NULL,
+    draft         TEXT NOT NULL DEFAULT '',
+    draft_source  TEXT,
+    approval_id   INTEGER,
+    task_id       INTEGER,
+    replied_at    TEXT,
+    error         TEXT,
+    created_at    TEXT NOT NULL
+);
+CREATE INDEX support_messages_status ON support_messages (status);
+
+CREATE TABLE support_state (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    uidvalidity  INTEGER,
+    last_uid     INTEGER NOT NULL DEFAULT 0,
+    last_check   TEXT,
+    last_error   TEXT
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -277,6 +310,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 6 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V6} PRAGMA user_version = 6; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 7 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V7} PRAGMA user_version = 7; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -377,7 +414,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (6, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (7, 1, 5000, 0));
     }
 
     #[test]

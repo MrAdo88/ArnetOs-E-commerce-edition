@@ -10,6 +10,7 @@ use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
+use arnet_core::klantenservice::{self, SupportMessage};
 use arnet_core::notify::{self, ChannelResult, Notification};
 use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
@@ -356,12 +357,84 @@ async fn smtp_test() -> Result<String, String> {
             to: settings.company_email.clone(),
             subject: "Testbericht van ARNET OS".into(),
             body: "Je e-mailinstellingen werken: ARNET OS kan facturen versturen.\n".into(),
+            in_reply_to: None,
             attachment_name: String::new(),
             attachment: Vec::new(),
         };
         facturatie::smtp_send(&facturatie::Smtp::from_settings(&settings, password.as_deref()), &mail)?;
         store::append_log(&p, "gebruiker", "Test-e-mail verstuurd", &settings.company_email)?;
         Ok(format!("Testbericht verstuurd naar {}", settings.company_email))
+    })
+    .await
+}
+
+// --- Klantenservice-agent (Fase 6) ---
+
+#[derive(Serialize)]
+struct SupportStatus {
+    configured: bool,
+    last_error: Option<String>,
+}
+
+#[tauri::command]
+fn support_list() -> Result<Vec<SupportMessage>, String> {
+    klantenservice::list(&conn()?, 200)
+}
+
+#[tauri::command]
+fn support_status() -> Result<SupportStatus, String> {
+    let settings = store::load_settings(&paths()?)?;
+    Ok(SupportStatus { configured: klantenservice::is_configured(&settings), last_error: klantenservice::last_error(&conn()?)? })
+}
+
+/// Nu meteen de inbox bekijken (alleen lezen); normaal doet de agent dit elke 5 minuten.
+#[tauri::command]
+async fn support_check_now() -> Result<usize, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    if !klantenservice::is_configured(&settings) {
+        return Err("Zet Klantenservice aan en vul de server voor inkomende e-mail in bij Instellingen".into());
+    }
+    blocking(move || {
+        let c = db::open(&p)?;
+        let (validity, last_uid) = c
+            .query_row("SELECT uidvalidity, last_uid FROM support_state WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap_or((None, 0));
+        let password = secrets::get("smtp_password")?;
+        let result = klantenservice::fetch_new(&settings, password.as_deref(), validity, last_uid)
+            .and_then(|(v, raw)| klantenservice::store_new(&c, &settings, &Endpoints::default(), v, &raw));
+        match result {
+            Ok(n) => {
+                store::append_log(&p, "gebruiker", "Klantmails gelezen (handmatig)", &format!("{n} nieuw"))?;
+                Ok(n)
+            }
+            Err(e) => {
+                klantenservice::record_error(&c, &e)?;
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+fn support_save_draft(id: i64, text: String) -> Result<(), String> {
+    klantenservice::save_draft(&conn()?, id, &text)
+}
+
+#[tauri::command]
+fn support_ignore(id: i64) -> Result<(), String> {
+    klantenservice::ignore(&conn()?, &paths()?, id)
+}
+
+/// Vraagt goedkeuring om het antwoord te versturen; de agent-runtime verstuurt pas na "Goedkeuren".
+#[tauri::command]
+async fn support_request_reply(id: i64, text: String) -> Result<Approval, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let stored = secrets::get("smtp_password")?.is_some();
+        klantenservice::request_reply(&db::open(&p)?, &p, &settings, stored, id, &text)
     })
     .await
 }
@@ -416,6 +489,12 @@ pub fn run() {
             invoice_missing_settings,
             invoice_preview,
             smtp_test,
+            support_list,
+            support_status,
+            support_check_now,
+            support_save_draft,
+            support_ignore,
+            support_request_reply,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

@@ -10,6 +10,7 @@ use crate::ceo::{self, CEO};
 use crate::db::err;
 use crate::demo::{self, Outcome};
 use crate::facturatie;
+use crate::klantenservice;
 use crate::finance;
 use crate::notify;
 use crate::shopify;
@@ -64,6 +65,8 @@ pub struct Report {
     pub finance_report: bool,
     /// Aantal nieuwe boekingen van de Boekhouding-agent.
     pub booked: usize,
+    /// Klantmails gelezen in deze ronde: Some(Ok(nieuw)) of Some(Err).
+    pub support: Option<Result<usize, String>>,
     /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
     pub notified: usize,
 }
@@ -142,12 +145,13 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         let task = tasks::get(conn, a.task_id)?;
         if !task.demo {
             // Echte uitvoering: per agent. Facturatie verstuurt goedgekeurde facturen en herinneringen.
-            if a.agent_id == facturatie::AGENT_ID {
-                let send = |m: &facturatie::Mail| send_mail(&settings, m);
-                if facturatie::execute(conn, paths, &settings, &a, &send)? {
-                    report.executed += 1;
-                }
-            }
+            let send = |m: &facturatie::Mail| send_mail(&settings, m);
+            let done = match a.agent_id.as_str() {
+                facturatie::AGENT_ID => facturatie::execute(conn, paths, &settings, &a, &send)?,
+                klantenservice::AGENT_ID => klantenservice::execute(conn, paths, &a, &send)?,
+                _ => false,
+            };
+            report.executed += done as usize;
             continue;
         }
         approvals::mark_executed(conn, a.id)?;
@@ -159,6 +163,13 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // 1b. Facturatie-agent: afgewezen verzendingen terug naar concept, herinneringen aanvragen.
     guard(paths)?;
     facturatie::step(conn, paths)?;
+
+    // 1c. Klantenservice-agent: nieuwe klantmails lezen (alleen lezen) en concepten schrijven.
+    guard(paths)?;
+    klantenservice::revert_rejected(conn)?;
+    if klantenservice::is_configured(&settings) && klantenservice::check_due(conn)? {
+        report.support = Some(support_step(conn, paths, &settings, &opts.endpoints));
+    }
 
     // 2. Shopify-agent: winkelgegevens lezen (echt, alleen lezen).
     if shopify::is_configured(&settings) && shopify::sync_due(conn, opts.shopify_interval_mins)? {
@@ -205,6 +216,34 @@ fn send_mail(settings: &Settings, mail: &facturatie::Mail) -> Result<(), String>
         return Err("Sla eerst het wachtwoord van je e-mail op (Instellingen → Facturen)".into());
     }
     facturatie::smtp_send(&facturatie::Smtp::from_settings(settings, password.as_deref()), mail)
+}
+
+/// Eén leesronde van de Klantenservice-agent. Een fout stopt de runtime niet.
+fn support_step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &crate::ai::Endpoints) -> Result<usize, String> {
+    let local = settings.imap_host == "127.0.0.1" || settings.imap_host == "localhost";
+    let result = (|| {
+        let password = if local { None } else { crate::secrets::get("smtp_password")? };
+        let (uidvalidity, last_uid) = conn
+            .query_row("SELECT uidvalidity, last_uid FROM support_state WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap_or((None, 0));
+        let (validity, raw) = klantenservice::fetch_new(settings, password.as_deref(), uidvalidity, last_uid)?;
+        klantenservice::store_new(conn, settings, endpoints, validity, &raw)
+    })();
+    match result {
+        Ok(0) => Ok(0),
+        Ok(n) => {
+            let task = tasks::create(conn, klantenservice::AGENT_ID, "Klantmails lezen", "Nieuwe klantvragen met een conceptantwoord", false)?;
+            let text = format!("{n} nieuwe klantvraag/vragen, conceptantwoorden klaar om te controleren");
+            tasks::set_status(conn, task.id, tasks::KLAAR, Some(&text))?;
+            append_log(paths, &task.agent_name, "Klantmails gelezen", &text)?;
+            Ok(n)
+        }
+        Err(e) => {
+            klantenservice::record_error(conn, &e)?;
+            append_log(paths, "Klantenservice", "Klantmails lezen mislukt", &e)?;
+            Err(e)
+        }
+    }
 }
 
 /// Eén leesronde van de Shopify-agent. Een fout stopt de runtime niet: de taak mislukt,
@@ -450,6 +489,40 @@ mod tests {
         assert_eq!(tick(&conn, &p, &opts).unwrap().executed, 1);
         assert!(h.join().unwrap()[0].contains("To: klant@example.nl"));
         assert_eq!(facturatie::get(&conn, inv.id).unwrap().status, facturatie::VERSTUURD);
+    }
+
+    #[test]
+    fn support_mail_is_read_and_reply_sent_only_after_approval() {
+        let (_d, p, conn, opts) = setup();
+        let raw = vec![(3, klantenservice::tests::mail("Jan <jan@klant.nl>", "Waar is #1001?", "Hoi", ""))];
+        let (imap_port, _log) = klantenservice::tests::imap_server(raw);
+        let (smtp_port, smtp) = crate::facturatie::tests::smtp_server(1);
+        let s = Settings {
+            demo_mode: false,
+            support_enabled: true,
+            imap_host: "127.0.0.1".into(),
+            imap_port,
+            smtp_port,
+            ollama_url: "http://127.0.0.1:9".into(),
+            quiet_from: 0,
+            quiet_until: 0,
+            notify_desktop: false,
+            ..crate::facturatie::tests::company()
+        };
+        save_settings(&p, &s).unwrap();
+        let r = tick(&conn, &p, &opts).unwrap();
+        assert_eq!(r.support, Some(Ok(1)));
+        let m = klantenservice::list(&conn, 1).unwrap().remove(0);
+        assert_eq!(m.status, klantenservice::CONCEPT);
+        assert!(tick(&conn, &p, &opts).unwrap().support.is_none(), "pas over 5 minuten weer");
+
+        let a = klantenservice::request_reply(&conn, &p, &s, false, m.id, "Beste Jan,\n\nWe zoeken het uit.").unwrap();
+        assert_eq!(tick(&conn, &p, &opts).unwrap().executed, 0, "niets zonder goedkeuring");
+        approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        assert_eq!(tick(&conn, &p, &opts).unwrap().executed, 1);
+        let sent = smtp.join().unwrap().remove(0);
+        assert!(sent.contains("To: jan@klant.nl") && sent.contains("Subject: Re: Waar is #1001?") && sent.contains("In-Reply-To: <abc-"), "{sent}");
+        assert_eq!(klantenservice::get(&conn, m.id).unwrap().status, klantenservice::BEANTWOORD);
     }
 
     #[test]

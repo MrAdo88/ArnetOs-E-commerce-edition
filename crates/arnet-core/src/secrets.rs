@@ -17,7 +17,7 @@ pub const SECRETS: [(&str, &str); 7] = [
     ("shopify_client_secret", "Shopify Client-secret"),
     ("shopify_access_token", "Shopify Admin API-sleutel (oude custom app)"),
     ("callmebot_api_key", "CallMeBot API-sleutel (WhatsApp)"),
-    ("smtp_password", "Wachtwoord e-mail (SMTP)"),
+    ("smtp_password", "Wachtwoord e-mail"),
 ];
 
 pub fn label(name: &str) -> Result<&'static str, String> {
