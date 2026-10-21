@@ -79,6 +79,13 @@ fn main() {
         let _ = append_log(&paths, "Agent-runtime", "Gestart", &format!("Versie {}", status.version));
     }
 
+    // Stream-assistent: de Twitch-chat meelezen (alleen lezen) in een eigen draad; die luistert
+    // zelf naar de noodstop en naar het ingestelde kanaal.
+    if !args.once {
+        let chat_paths = paths.clone();
+        std::thread::spawn(move || arnet_core::stream::chat_supervisor(&chat_paths, arnet_core::stream::TWITCH_CHAT_URL));
+    }
+
     let opts = Options { demo_interval_secs: args.demo_interval, ..Options::default() };
     let mut conn = None;
     let mut was_paused = false;

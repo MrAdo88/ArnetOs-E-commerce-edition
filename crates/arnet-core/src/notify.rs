@@ -212,6 +212,15 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    if settings.notify_stream {
+        for (key, text) in crate::stream::reminders(conn)? {
+            add("livestream", key, text)?;
+        }
+        if let Some((key, text)) = crate::stream::obs_alert(conn)? {
+            add("livestream", key, text)?;
+        }
+    }
+
     if settings.notify_dropship {
         for (key, text) in crate::dropshipping::alerts(conn, settings)? {
             add("dropshipping", key, text)?;

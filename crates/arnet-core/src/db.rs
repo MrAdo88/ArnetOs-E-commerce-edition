@@ -265,6 +265,60 @@ CREATE TABLE support_state (
 );
 ";
 
+/// Fase 6 (Stream): planning, momenten tijdens een opname, OBS-status en meegelezen chat.
+const SCHEMA_V11: &str = "
+CREATE TABLE streams (
+    id             INTEGER PRIMARY KEY,
+    title          TEXT NOT NULL,
+    platform       TEXT NOT NULL,
+    starts_at      TEXT NOT NULL,
+    duration_mins  INTEGER NOT NULL,
+    notes          TEXT NOT NULL DEFAULT '',
+    checklist      TEXT NOT NULL,
+    created_at     TEXT NOT NULL
+);
+
+CREATE TABLE stream_markers (
+    id           INTEGER PRIMARY KEY,
+    session      TEXT NOT NULL,
+    offset_secs  REAL NOT NULL,
+    at           TEXT NOT NULL,
+    label        TEXT NOT NULL DEFAULT '',
+    clip_path    TEXT
+);
+
+CREATE TABLE obs_state (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    connected     INTEGER NOT NULL DEFAULT 0,
+    streaming     INTEGER NOT NULL DEFAULT 0,
+    recording     INTEGER NOT NULL DEFAULT 0,
+    stream_secs   REAL NOT NULL DEFAULT 0,
+    record_secs   REAL NOT NULL DEFAULT 0,
+    dropped_pct   REAL NOT NULL DEFAULT 0,
+    congestion    REAL NOT NULL DEFAULT 0,
+    record_dir    TEXT,
+    session       TEXT,
+    last_check    TEXT,
+    last_error    TEXT
+);
+
+CREATE TABLE stream_chat (
+    id        INTEGER PRIMARY KEY,
+    channel   TEXT NOT NULL,
+    user      TEXT NOT NULL,
+    text      TEXT NOT NULL,
+    kind      TEXT NOT NULL,
+    at        TEXT NOT NULL
+);
+
+CREATE TABLE chat_state (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    channel       TEXT,
+    connected_at  TEXT,
+    last_error    TEXT
+);
+";
+
 /// Fase 6 (Video): adressen van productfoto's in Shopify (voor productvideo's).
 const SCHEMA_V10: &str = "
 CREATE TABLE shopify_product_images (
@@ -409,6 +463,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V10} PRAGMA user_version = 10; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 11 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V11} PRAGMA user_version = 11; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -507,7 +565,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (10, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (11, 1, 5000, 0));
     }
 
     #[test]

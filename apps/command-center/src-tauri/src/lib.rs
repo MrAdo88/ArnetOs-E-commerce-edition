@@ -18,6 +18,7 @@ use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
 use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
 use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
+use arnet_core::stream::{self, Chat, NewStream, ObsStatus, PlannedStream, Session};
 use arnet_core::tasks::{self, Task};
 use arnet_core::video::{self, VideoFile, VideoResult};
 use tauri_plugin_dialog::DialogExt;
@@ -580,6 +581,105 @@ fn video_open(path: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Serialize)]
+struct StreamOverview {
+    obs: ObsStatus,
+    upcoming: Vec<PlannedStream>,
+    sessions: Vec<Session>,
+    chat: Chat,
+}
+
+#[tauri::command]
+fn stream_overview() -> Result<StreamOverview, String> {
+    let c = conn()?;
+    let settings = store::load_settings(&paths()?)?;
+    Ok(StreamOverview {
+        obs: stream::stored_obs(&c, &settings)?,
+        upcoming: stream::upcoming(&c)?,
+        sessions: stream::sessions(&c, 10)?,
+        chat: stream::chat(&c, 100)?,
+    })
+}
+
+#[tauri::command]
+fn stream_plan(stream: NewStream) -> Result<PlannedStream, String> {
+    stream::plan(&conn()?, &paths()?, &stream)
+}
+
+#[tauri::command]
+fn stream_set_check(id: i64, index: usize, done: bool) -> Result<(), String> {
+    stream::set_check(&conn()?, id, index, done)
+}
+
+#[tauri::command]
+fn stream_delete(id: i64) -> Result<(), String> {
+    stream::delete(&conn()?, &paths()?, id)
+}
+
+/// Concepttitel en -beschrijving, met het best verkochte product van de laatste 30 dagen.
+#[tauri::command]
+fn stream_concept(id: i64) -> Result<(String, String), String> {
+    let c = conn()?;
+    let s = stream::upcoming(&c)?.into_iter().find(|s| s.id == id).ok_or("Onbekende stream")?;
+    let top: Option<(String, Option<Cents>)> = c
+        .query_row(
+            "SELECT l.title, p.price_cents FROM shopify_order_lines l LEFT JOIN shopify_products p ON p.id = l.product_id
+             WHERE l.product_id IS NOT NULL GROUP BY l.product_id ORDER BY SUM(l.quantity) DESC LIMIT 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .ok();
+    Ok(stream::concept(&s, &store::load_settings(&paths()?)?, top.as_ref().map(|(t, p)| (t.as_str(), *p))))
+}
+
+/// OBS nu meteen lezen (zelfde als de runtime doet).
+#[tauri::command]
+async fn stream_obs_check() -> Result<ObsStatus, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let password = secrets::get("obs_password")?;
+        stream::poll_obs(&db::open(&p)?, &settings, password.as_deref())
+    })
+    .await
+}
+
+/// Markeert het huidige moment in de lopende OBS-opname.
+#[tauri::command]
+async fn stream_mark(label: String) -> Result<stream::Marker, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    if !settings.obs_enabled {
+        return Err("Zet eerst OBS meelezen aan bij Instellingen → Livestream".into());
+    }
+    blocking(move || {
+        let c = db::open(&p)?;
+        let password = secrets::get("obs_password")?;
+        let status = stream::poll_obs(&c, &settings, password.as_deref())?;
+        stream::add_marker(&c, &p, &status, &label)
+    })
+    .await
+}
+
+/// Clips van de gemarkeerde momenten. Zonder pad zoekt ARNET de opname in de OBS-opnamemap.
+#[tauri::command]
+async fn stream_make_clips(session: String, path: Option<String>) -> Result<Vec<VideoResult>, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        let recording = match path {
+            Some(path) => std::path::PathBuf::from(path),
+            None => stream::stored_obs(&c, &settings)?
+                .record_dir
+                .and_then(|d| stream::find_recording(std::path::Path::new(&d), &session))
+                .ok_or("De opname is niet gevonden — kies het bestand zelf")?,
+        };
+        stream::make_clips(&c, &p, video::FFMPEG, &session, &recording, &video::default_output_dir())
+    })
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -652,6 +752,14 @@ pub fn run() {
             video_remove_silences,
             video_shorts,
             video_open,
+            stream_overview,
+            stream_plan,
+            stream_set_check,
+            stream_delete,
+            stream_concept,
+            stream_obs_check,
+            stream_mark,
+            stream_make_clips,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

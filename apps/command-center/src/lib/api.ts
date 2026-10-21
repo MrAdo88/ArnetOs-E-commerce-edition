@@ -14,6 +14,11 @@ import type {
   VatOverview,
   Briefing,
   Concept,
+  NewStream,
+  ObsStatus,
+  PlannedStream,
+  StreamMarker,
+  StreamOverview,
   VideoFile,
   VideoResult,
   VideoStatus,
@@ -116,6 +121,14 @@ export interface Backend {
   videoRemoveSilences(path: string): Promise<VideoResult>;
   videoShorts(path: string): Promise<VideoResult[]>;
   videoOpen(path: string | null): Promise<void>;
+  streamOverview(): Promise<StreamOverview>;
+  streamPlan(stream: NewStream): Promise<PlannedStream>;
+  streamSetCheck(id: number, index: number, done: boolean): Promise<void>;
+  streamDelete(id: number): Promise<void>;
+  streamConcept(id: number): Promise<[string, string]>;
+  streamObsCheck(): Promise<ObsStatus>;
+  streamMark(label: string): Promise<StreamMarker>;
+  streamMakeClips(session: string, path: string | null): Promise<VideoResult[]>;
 }
 
 export const tauriBackend: Backend = {
@@ -187,6 +200,14 @@ export const tauriBackend: Backend = {
   videoRemoveSilences: (path) => invoke("video_remove_silences", { path }),
   videoShorts: (path) => invoke("video_shorts", { path }),
   videoOpen: (path) => invoke("video_open", { path }),
+  streamOverview: () => invoke("stream_overview"),
+  streamPlan: (stream) => invoke("stream_plan", { stream }),
+  streamSetCheck: (id, index, done) => invoke("stream_set_check", { id, index, done }),
+  streamDelete: (id) => invoke("stream_delete", { id }),
+  streamConcept: (id) => invoke("stream_concept", { id }),
+  streamObsCheck: () => invoke("stream_obs_check"),
+  streamMark: (label) => invoke("stream_mark", { label }),
+  streamMakeClips: (session, path) => invoke("stream_make_clips", { session, path }),
 };
 
 /** Totalen van een factuur, zoals facturatie.rs ze berekent. */
@@ -236,6 +257,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   shopify_access_token: "Shopify Admin API-sleutel (oude custom app)",
   callmebot_api_key: "CallMeBot API-sleutel (WhatsApp)",
   smtp_password: "Wachtwoord e-mail",
+  obs_password: "OBS WebSocket-wachtwoord",
   meta_access_token: "Meta-toegangssleutel (alleen lezen)",
 };
 
@@ -283,7 +305,49 @@ export function createMockBackend(): Backend {
     dropship_min_margin_pct: 15,
     promised_delivery_days: 10,
     notify_dropship: true,
+    obs_enabled: false,
+    obs_url: "ws://127.0.0.1:4455",
+    twitch_channel: "",
+    notify_stream: true,
   };
+  const CHECKLIST = [
+    "Licht en camera getest",
+    "Microfoon getest",
+    "Producten klaar om te laten zien",
+    "Link naar de winkel in de beschrijving",
+    "Telefoon op stil",
+    "OBS: opnemen staat aan (nodig voor clips)",
+  ];
+  const streams: PlannedStream[] = [];
+  const markers: StreamMarker[] = [];
+  /** Nep-OBS: na "Nu controleren" is OBS verbonden en neemt al 95 seconden op. */
+  let obsChecked = false;
+  const SESSION = "2026-10-21T18:00:00Z";
+  const obsStatus = (): ObsStatus => {
+    const on = settings.obs_enabled && obsChecked;
+    return {
+      enabled: settings.obs_enabled,
+      connected: on,
+      streaming: on,
+      recording: on,
+      stream_secs: on ? 600 : 0,
+      record_secs: on ? 95 + markers.length * 30 : 0,
+      dropped_pct: 0,
+      congestion: 0,
+      record_dir: on ? "/home/gebruiker/Video's" : null,
+      session: on ? SESSION : null,
+      last_check: on ? now() : null,
+      last_error: settings.obs_enabled && !obsChecked ? null : null,
+    };
+  };
+  const chatMessages = () =>
+    settings.twitch_channel
+      ? [
+          { id: 3, user: "spambot", text: "FREE FOLLOWERS www.spam.xyz", kind: "spam" as const, at: now() },
+          { id: 2, user: "jan", text: "Hoeveel kost de yogamat?", kind: "vraag" as const, at: now() },
+          { id: 1, user: "els", text: "mooie kleur!", kind: "normaal" as const, at: now() },
+        ]
+      : [];
   const VIDEO_DIR = "/home/gebruiker/Video's/ARNET";
   const videos: VideoFile[] = [];
   const addVideo = (name: string) => {
@@ -491,6 +555,7 @@ export function createMockBackend(): Backend {
       signal: "Dropshipping onderpresteert: 75% van de taken mislukt (3 van 4).",
     },
     { id: "video", name: "Video-editing", role: "Knippen, ondertitels en shorts/reels uit lange video's", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "stream", name: "Stream-assistent", role: "Planning, chatmoderatie en clips", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
   ];
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
   const tasks: Task[] = [
@@ -1068,6 +1133,67 @@ export function createMockBackend(): Backend {
       return parts.map((v, i) => ({ path: v.path, seconds: i === 0 ? 60 : 35, detail: "", caption: null }));
     },
     async videoOpen() {},
+    async streamOverview() {
+      const sessions = markers.length ? [{ session: SESSION, markers: [...markers] }] : [];
+      return {
+        obs: obsStatus(),
+        upcoming: [...streams].sort((a, b) => a.starts_at.localeCompare(b.starts_at)),
+        sessions,
+        chat: { channel: settings.twitch_channel || null, connected_at: settings.twitch_channel ? now() : null, last_error: null, messages: chatMessages() },
+      };
+    },
+    async streamPlan(s) {
+      if (!s.title.trim()) throw "Vul een titel in (hooguit 100 tekens)";
+      const t = new Date(s.starts_at);
+      if (Number.isNaN(t.getTime())) throw "Vul een geldige datum en tijd in";
+      if (s.duration_mins < 10 || s.duration_mins > 720) throw "Duur moet tussen 10 en 720 minuten liggen";
+      const p: PlannedStream = { id: streams.length + 1, ...s, title: s.title.trim(), starts_at: t.toISOString(), checklist: CHECKLIST.map((text) => ({ text, done: false })) };
+      streams.push(p);
+      append("Livestream gepland", `${p.title} (${s.platform}, ${s.starts_at})`);
+      return p;
+    },
+    async streamSetCheck(id, index, done) {
+      const s = streams.find((x) => x.id === id);
+      if (!s || !s.checklist[index]) throw "Onbekend punt op de checklist";
+      s.checklist[index].done = done;
+    },
+    async streamDelete(id) {
+      const i = streams.findIndex((x) => x.id === id);
+      if (i < 0) throw "Onbekende stream";
+      append("Livestream geschrapt", streams[i].title);
+      streams.splice(i, 1);
+    },
+    async streamConcept(id) {
+      const s = streams.find((x) => x.id === id);
+      if (!s) throw "Onbekende stream";
+      const shop = settings.company_name || "onze webshop";
+      return [`🔴 LIVE: ${s.title}`, `Kom live kijken bij ${shop}!\n\nStel je vragen in de chat — we beantwoorden ze live.\n\nBestellen? De link naar de winkel staat hieronder.`];
+    },
+    async streamObsCheck() {
+      if (!settings.obs_enabled) throw "Zet eerst OBS meelezen aan bij Instellingen → Livestream";
+      obsChecked = true;
+      return obsStatus();
+    },
+    async streamMark(label) {
+      const st = obsStatus();
+      if (!settings.obs_enabled) throw "Zet eerst OBS meelezen aan bij Instellingen → Livestream";
+      if (!st.recording) throw "OBS neemt nu niet op — markeren werkt alleen tijdens een opname";
+      const m: StreamMarker = { id: markers.length + 1, session: SESSION, offset_secs: st.record_secs, at: now(), label: label.trim(), clip_path: null };
+      markers.push(m);
+      append("Moment gemarkeerd", `${Math.floor(m.offset_secs / 60)}:${String(Math.floor(m.offset_secs % 60)).padStart(2, "0")} in de opname`, "Stream-assistent");
+      return m;
+    },
+    async streamMakeClips(session) {
+      const todo = markers.filter((m) => m.session === session && !m.clip_path);
+      if (!todo.length) throw "Alle momenten van deze stream hebben al een clip";
+      const out = todo.map((m, i) => {
+        m.clip_path = `${VIDEO_DIR}/opname-clips/moment-${String(i + 1).padStart(2, "0")}.mp4`;
+        addVideo(`moment-${String(i + 1).padStart(2, "0")}.mp4`);
+        return { path: m.clip_path, seconds: 45, detail: m.label, caption: null };
+      });
+      append("Clips gemaakt", `${out.length} clip(s)`, "Stream-assistent");
+      return out;
+    },
     async shopifyOrders() {
       return shopSynced
         ? [{ id: "1", name: "#1001", created_at: now(), financial_status: "PAID", cancelled: false, total_cents: 4990 }]

@@ -79,6 +79,13 @@ function AgentBadge({ agent }: { agent: Agent }) {
       <span className="badge ok">Actief · SEO en concepten</span>
     );
   }
+  if (agent.id === "stream") {
+    return settings?.obs_enabled || settings?.twitch_channel ? (
+      <span className="badge ok">Actief · kijkt en leest mee, doet niets namens jou</span>
+    ) : (
+      <span className="badge ok">Actief · planning en clips</span>
+    );
+  }
   if (agent.id === "video") return <span className="badge ok">Actief · maakt video's op deze pc, plaatst niets</span>;
   if (agent.id === "dropshipping") {
     return settings?.shopify_shop ? (
