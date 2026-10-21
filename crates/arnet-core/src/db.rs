@@ -265,6 +265,54 @@ CREATE TABLE support_state (
 );
 ";
 
+/// Fase 6 (Marketing): SEO-gegevens van producten en advertentiecijfers van Meta (alleen lezen).
+const SCHEMA_V8: &str = "
+ALTER TABLE shopify_products ADD COLUMN description_len INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shopify_products ADD COLUMN seo_title TEXT;
+ALTER TABLE shopify_products ADD COLUMN seo_description TEXT;
+ALTER TABLE shopify_products ADD COLUMN media_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shopify_products ADD COLUMN media_missing_alt INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE ad_account (
+    id               INTEGER PRIMARY KEY CHECK (id = 1),
+    account_id       TEXT,
+    name             TEXT,
+    currency         TEXT,
+    spend_cap_cents  INTEGER,
+    last_sync        TEXT,
+    last_attempt     TEXT,
+    last_error       TEXT
+);
+
+CREATE TABLE ad_campaigns (
+    id                  TEXT PRIMARY KEY,
+    name                TEXT NOT NULL,
+    status              TEXT NOT NULL,
+    daily_budget_cents  INTEGER
+);
+
+CREATE TABLE ad_insights (
+    day                   TEXT NOT NULL,
+    campaign_id           TEXT NOT NULL,
+    campaign_name         TEXT NOT NULL,
+    spend_cents           INTEGER NOT NULL,
+    impressions           INTEGER NOT NULL,
+    clicks                INTEGER NOT NULL,
+    purchases             INTEGER NOT NULL,
+    purchase_value_cents  INTEGER NOT NULL,
+    PRIMARY KEY (day, campaign_id)
+);
+
+CREATE TABLE marketing_advice (
+    day          TEXT NOT NULL,
+    campaign_id  TEXT NOT NULL,
+    kind         TEXT NOT NULL,
+    text         TEXT NOT NULL,
+    created_at   TEXT NOT NULL,
+    PRIMARY KEY (day, campaign_id, kind)
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -314,6 +362,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 7 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V7} PRAGMA user_version = 7; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 8 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V8} PRAGMA user_version = 8; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -414,7 +466,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (7, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (8, 1, 5000, 0));
     }
 
     #[test]

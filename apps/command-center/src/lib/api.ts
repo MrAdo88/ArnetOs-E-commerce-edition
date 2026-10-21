@@ -13,6 +13,9 @@ import type {
   VatCode,
   VatOverview,
   Briefing,
+  Concept,
+  MarketingOverview,
+  SeoIssue,
   ChannelResult,
   CheckResult,
   EmergencyStop,
@@ -90,6 +93,10 @@ export interface Backend {
   supportSaveDraft(id: number, text: string): Promise<void>;
   supportIgnore(id: number): Promise<void>;
   supportRequestReply(id: number, text: string): Promise<Approval>;
+  marketingOverview(): Promise<MarketingOverview>;
+  marketingSeo(): Promise<SeoIssue[]>;
+  marketingSyncNow(): Promise<MarketingOverview>;
+  marketingConcept(productId: string, kind: "social" | "email"): Promise<Concept>;
 }
 
 export const tauriBackend: Backend = {
@@ -146,6 +153,10 @@ export const tauriBackend: Backend = {
   supportSaveDraft: (id, text) => invoke("support_save_draft", { id, text }),
   supportIgnore: (id) => invoke("support_ignore", { id }),
   supportRequestReply: (id, text) => invoke("support_request_reply", { id, text }),
+  marketingOverview: () => invoke("marketing_overview"),
+  marketingSeo: () => invoke("marketing_seo"),
+  marketingSyncNow: () => invoke("marketing_sync_now"),
+  marketingConcept: (productId, kind) => invoke("marketing_concept", { productId, kind }),
 };
 
 /** Totalen van een factuur, zoals facturatie.rs ze berekent. */
@@ -195,6 +206,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   shopify_access_token: "Shopify Admin API-sleutel (oude custom app)",
   callmebot_api_key: "CallMeBot API-sleutel (WhatsApp)",
   smtp_password: "Wachtwoord e-mail",
+  meta_access_token: "Meta-toegangssleutel (alleen lezen)",
 };
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
@@ -234,6 +246,29 @@ export function createMockBackend(): Backend {
     imap_port: 993,
     support_ai: false,
     notify_support: true,
+    meta_ad_account_id: "",
+    marketing_ai: false,
+    notify_marketing: true,
+  };
+  let adsSynced = false;
+  const marketingOverview = (): MarketingOverview => {
+    if (!adsSynced) return { account: null, campaigns: [], spend_cents: 0, value_cents: 0, store_revenue_cents: null, blended_roas: null, advice: [] };
+    const campaigns = [
+      { id: "c2", name: "Bamboe retargeting", status: "ACTIVE", daily_budget_cents: 500, spend_cents: 2550, clicks: 35, purchases: 4, value_cents: 9980, roas: 9980 / 2550 },
+      { id: "c1", name: "Zomeractie", status: "ACTIVE", daily_budget_cents: 1000, spend_cents: 2500, clicks: 60, purchases: 1, value_cents: 995, roas: 995 / 2500 },
+    ];
+    return {
+      account: { account_id: settings.meta_ad_account_id, name: "Testadvertenties", currency: "EUR", spend_cap_cents: null, last_sync: now(), last_error: null },
+      campaigns,
+      spend_cents: 5050,
+      value_cents: 10975,
+      store_revenue_cents: shopSynced ? 4990 : null,
+      blended_roas: shopSynced ? 4990 / 5050 : null,
+      advice: [
+        { campaign_id: "c1", kind: "pauzeren", text: 'Campagne "Zomeractie" kostte €25,00 en leverde €9,95 op in 7 dagen (ROAS 0,4). Overweeg te pauzeren of de advertentie aan te passen.' },
+        { campaign_id: "c2", kind: "verhogen", text: 'Campagne "Bamboe retargeting" leverde €99,80 op voor €25,50 (ROAS 3,9). Overweeg het budget met hooguit 20% te verhogen (dagbudget van €5,00 naar hooguit €6,00).' },
+      ],
+    };
   };
   const support: SupportMessage[] = [];
   const supportApprovals = new Map<number, number>();
@@ -847,6 +882,34 @@ export function createMockBackend(): Backend {
       supportApprovals.set(a.id, m.id);
       append("Goedkeuring gevraagd", a.title, "Klantenservice");
       return a;
+    },
+    async marketingOverview() {
+      return marketingOverview();
+    },
+    async marketingSeo() {
+      if (!shopSynced) return [];
+      return [
+        { product_id: "1", title: "Bamboe telefoonhoes", issues: ["Productnaam is kort (19 tekens); 20–70 tekens met een duidelijke omschrijving werkt beter in Google", "Beschrijving is kort (9 tekens); schrijf minstens 150 tekens over gebruik, materiaal en maten", "Geen SEO-titel ingesteld (Google gebruikt dan de productnaam)"] },
+        { product_id: "2", title: "Yogamat Pro", issues: ["Productnaam is kort (11 tekens); 20–70 tekens met een duidelijke omschrijving werkt beter in Google"] },
+      ];
+    },
+    async marketingSyncNow() {
+      if (!/^(act_)?\d{5,20}$/.test(settings.meta_ad_account_id.trim())) throw "Vul eerst het Meta-advertentieaccount in bij Instellingen → Marketing";
+      if (!secrets.has("meta_access_token")) throw "Sla eerst de Meta-toegangssleutel op bij Instellingen → Marketing";
+      adsSynced = true;
+      append("Advertentiecijfers gelezen (handmatig)", "Testadvertenties: 2 campagnes");
+      return marketingOverview();
+    },
+    async marketingConcept(productId, kind) {
+      const p = shopSynced ? shopProducts.find((x) => x.id === productId) : undefined;
+      if (!p) throw "Onbekend product — haal eerst de winkelgegevens op";
+      const company = settings.company_name || "onze webshop";
+      const price = p.price_cents !== null ? ` Nu voor ${formatCents(p.price_cents)}.` : "";
+      const stock = p.inventory !== null && p.inventory >= 1 && p.inventory <= 5 ? ` Op = op: nog maar ${p.inventory} op voorraad!` : "";
+      append("Marketingconcept gemaakt", `${kind === "social" ? "Post" : "E-mail"} voor ${p.title} (sjabloon)`);
+      return kind === "social"
+        ? { kind, subject: null, source: "sjabloon", text: `✨ ${p.title} ✨\n\nNieuw bij ${company}.${price}${stock}\n\nBestel via de link in onze bio.\n\n#${p.title.replace(/[^\p{L}\p{N}]/gu, "")} #webshop #shoplocal` }
+        : { kind, subject: `Ontdek ${p.title}`, source: "sjabloon", text: `Hoi!\n\nWe laten je graag kennismaken met ${p.title}.${price}${stock}\n\nBekijk het in onze webshop.\n\nGroet,\n${company}` };
     },
     async shopifyOrders() {
       return shopSynced

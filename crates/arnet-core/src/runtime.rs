@@ -11,6 +11,7 @@ use crate::db::err;
 use crate::demo::{self, Outcome};
 use crate::facturatie;
 use crate::klantenservice;
+use crate::marketing;
 use crate::finance;
 use crate::notify;
 use crate::shopify;
@@ -67,6 +68,8 @@ pub struct Report {
     pub booked: usize,
     /// Klantmails gelezen in deze ronde: Some(Ok(nieuw)) of Some(Err).
     pub support: Option<Result<usize, String>>,
+    /// Advertentiecijfers gelezen in deze ronde: Some(Ok(aantal adviezen)) of Some(Err).
+    pub marketing: Option<Result<usize, String>>,
     /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
     pub notified: usize,
 }
@@ -185,6 +188,12 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     report.booked = boekhouding::book(conn, paths)?;
 
+    // 2d. Marketing-agent: advertentiecijfers lezen (alleen lezen) en advies geven (verandert niets).
+    if marketing::is_configured(&settings) && marketing::sync_due(conn)? {
+        guard(paths)?;
+        report.marketing = Some(marketing_step(conn, paths, &settings, &opts.endpoints.meta));
+    }
+
     // 3. Demo: de CEO-agent deelt een nieuwe taak uit.
     if settings.demo_mode && demo_due(conn, opts)? && approvals::pending_count(conn)? < opts.max_pending {
         guard(paths)?;
@@ -241,6 +250,22 @@ fn support_step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints
         Err(e) => {
             klantenservice::record_error(conn, &e)?;
             append_log(paths, "Klantenservice", "Klantmails lezen mislukt", &e)?;
+            Err(e)
+        }
+    }
+}
+
+/// Eén leesronde van de Marketing-agent (alleen GET-verzoeken). Een fout stopt de runtime niet.
+fn marketing_step(conn: &Connection, paths: &Paths, settings: &Settings, base: &str) -> Result<usize, String> {
+    marketing::mark_attempt(conn)?;
+    let result = crate::secrets::get("meta_access_token")
+        .and_then(|t| t.ok_or_else(|| "Sla eerst de Meta-toegangssleutel op (Instellingen → Marketing)".to_string()))
+        .and_then(|token| marketing::sync(conn, base, &marketing::normalize_account(&settings.meta_ad_account_id).unwrap_or_default(), &token));
+    match result {
+        Ok(_) => marketing::advise(conn, paths),
+        Err(e) => {
+            marketing::record_error(conn, &e)?;
+            append_log(paths, "Marketing", "Advertentiecijfers lezen mislukt", &e)?;
             Err(e)
         }
     }

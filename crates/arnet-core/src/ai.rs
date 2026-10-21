@@ -26,11 +26,13 @@ pub struct Endpoints {
     pub openai: String,
     /// WhatsApp-meldingen (Executive Assistant).
     pub callmebot: String,
+    /// Meta Graph API (Marketing-agent, alleen lezen).
+    pub meta: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into() }
+        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into(), meta: crate::marketing::META_URL.into() }
     }
 }
 
