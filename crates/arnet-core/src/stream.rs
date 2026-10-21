@@ -250,13 +250,17 @@ pub fn obs_alert(conn: &Connection) -> Result<Option<(String, String)>, String> 
         .optional()
         .map_err(err)?;
     Ok(row.and_then(|(streaming, dropped, congestion)| {
-        (streaming && (dropped >= DROPPED_WARN_PCT || congestion >= 0.8)).then(|| {
+        let problem = if dropped >= DROPPED_WARN_PCT {
+            format!("{:.0}% van de beelden valt weg", dropped)
+        } else if congestion >= 0.8 {
+            "je internetverbinding is overbelast".to_string()
+        } else {
+            return None;
+        };
+        streaming.then(|| {
             (
                 format!("obs:{}", chrono::Local::now().format("%Y%m%d%H")),
-                format!(
-                    "Je livestream hapert: {:.0}% van de beelden valt weg. Verlaag de bitrate in OBS of gebruik een kabel in plaats van wifi.",
-                    dropped.max(congestion * 100.0)
-                ),
+                format!("Je livestream hapert: {problem}. Verlaag de bitrate in OBS of gebruik een kabel in plaats van wifi."),
             )
         })
     }))
@@ -784,6 +788,11 @@ mod tests {
 
         let (key, text) = obs_alert(&conn).unwrap().unwrap();
         assert!(key.starts_with("obs:") && text.contains("8% van de beelden valt weg"));
+        conn.execute("UPDATE obs_state SET dropped_pct = 1, congestion = 0.9", []).unwrap();
+        assert!(obs_alert(&conn).unwrap().unwrap().1.contains("internetverbinding is overbelast"));
+        conn.execute("UPDATE obs_state SET congestion = 0.1", []).unwrap();
+        assert!(obs_alert(&conn).unwrap().is_none());
+        conn.execute("UPDATE obs_state SET dropped_pct = 8", []).unwrap();
 
         let m = add_marker(&conn, &p, &stored_obs(&conn, &s).unwrap(), "Unboxing").unwrap();
         assert_eq!(m.offset_secs, 95.0);

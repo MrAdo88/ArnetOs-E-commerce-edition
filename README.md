@@ -15,7 +15,8 @@ Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
 > Meta-advertenties lezen en advies geven, SEO-controle en concepten voor social media en e-mail,
 > en de **Dropshipping-agent** (stap 1): openstaande bestellingen, inkooplijst per leverancier en
 > marge- en levertijdcontrole, en de **Video-agent** (stap 1): productvideo's uit je productfoto's,
-> stiltes wegknippen en shorts maken, allemaal op je eigen pc.
+> stiltes wegknippen en shorts maken, allemaal op je eigen pc, en de **Stream-assistent** (stap 1):
+> livestreams plannen, meekijken met OBS, momenten markeren en clips maken, en de Twitch-chat meelezen.
 > Zie [`docs/VOORTGANG.md`](docs/VOORTGANG.md) voor de actuele stand.
 
 ![ARNET Command Center](docs/img/command-center-dashboard.png)
@@ -63,6 +64,7 @@ Mappen worden pas aangemaakt in de fase waarin ze echt gevuld worden.
 - [`docs/FASE-6-MARKETING.md`](docs/FASE-6-MARKETING.md) — de Marketing-agent: advertenties lezen, advies, SEO en concepten
 - [`docs/FASE-6-DROPSHIPPING.md`](docs/FASE-6-DROPSHIPPING.md) — de Dropshipping-agent: bestellingen, leveranciers en marges
 - [`docs/FASE-6-VIDEO.md`](docs/FASE-6-VIDEO.md) — de Video-agent: productvideo's, stiltes wegknippen en shorts
+- [`docs/FASE-6-LIVESTREAM.md`](docs/FASE-6-LIVESTREAM.md) — de Stream-assistent: planning, OBS, clips en chat
 - [`apps/command-center/README.md`](apps/command-center/README.md) — technische uitleg Command Center
 
 ## Veiligheid
