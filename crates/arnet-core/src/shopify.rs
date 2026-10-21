@@ -143,7 +143,7 @@ const PRODUCTS_QUERY: &str = "query Producten($after: String) {
       priceRangeV2 { minVariantPrice { amount } }
       description(truncateAt: 2000)
       seo { title description }
-      media(first: 10) { nodes { alt } } }
+      media(first: 10) { nodes { alt ... on MediaImage { image { url } } } } }
   }
 }";
 
@@ -231,6 +231,7 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
 
     let tx = conn.unchecked_transaction().map_err(err)?;
     tx.execute("DELETE FROM shopify_products", []).map_err(err)?;
+    tx.execute("DELETE FROM shopify_product_images", []).map_err(err)?;
     tx.execute("DELETE FROM shopify_orders", []).map_err(err)?;
     tx.execute("DELETE FROM shopify_order_lines", []).map_err(err)?;
     for p in &products {
@@ -254,6 +255,14 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
             ],
         )
         .map_err(err)?;
+        let urls = media.iter().filter_map(|m| m["image"]["url"].as_str()).filter(|u| u.starts_with("https://"));
+        for (pos, url) in urls.enumerate() {
+            tx.execute(
+                "INSERT INTO shopify_product_images (product_id, position, url) VALUES (?1, ?2, ?3)",
+                params![p["id"].as_str().unwrap_or_default(), pos as i64, url],
+            )
+            .map_err(err)?;
+        }
     }
     for o in &orders {
         let created = o["createdAt"].as_str().unwrap_or_default();
@@ -481,7 +490,7 @@ pub mod tests {
     pub fn products_body() -> String {
         json!({"data": {"products": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
             {"id": "gid://shopify/Product/1", "title": "Bamboe telefoonhoes", "status": "ACTIVE", "totalInventory": 3, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "24.95"}},
-             "description": "Duurzaam.", "seo": {"title": null, "description": null}, "media": {"nodes": [{"alt": ""}, {"alt": "Hoes van bamboe"}]}},
+             "description": "Duurzaam.", "seo": {"title": null, "description": null}, "media": {"nodes": [{"alt": "", "image": {"url": "https://cdn.shopify.com/s/files/1/hoes-1.jpg"}}, {"alt": "Hoes van bamboe", "image": {"url": "https://cdn.shopify.com/s/files/1/hoes-2.jpg"}}]}},
             {"id": "gid://shopify/Product/2", "title": "Yogamat Pro", "status": "ACTIVE", "totalInventory": 40, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "39.0"}},
              "description": "Een stevige, antislip yogamat van natuurrubber, 6 mm dik, met draagband. Ideaal voor thuis en in de studio, makkelijk schoon te maken.",
              "seo": {"title": "Yogamat Pro – antislip natuurrubber", "description": "Stevige antislip yogamat van natuurrubber, 6 mm, met draagband."},

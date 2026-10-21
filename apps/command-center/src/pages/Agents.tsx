@@ -79,6 +79,7 @@ function AgentBadge({ agent }: { agent: Agent }) {
       <span className="badge ok">Actief · SEO en concepten</span>
     );
   }
+  if (agent.id === "video") return <span className="badge ok">Actief · maakt video's op deze pc, plaatst niets</span>;
   if (agent.id === "dropshipping") {
     return settings?.shopify_shop ? (
       <span className="badge ok">Actief · bewaakt, bestelt niets</span>

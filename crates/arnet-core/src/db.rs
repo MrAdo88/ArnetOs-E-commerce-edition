@@ -265,6 +265,16 @@ CREATE TABLE support_state (
 );
 ";
 
+/// Fase 6 (Video): adressen van productfoto's in Shopify (voor productvideo's).
+const SCHEMA_V10: &str = "
+CREATE TABLE shopify_product_images (
+    product_id  TEXT NOT NULL,
+    position    INTEGER NOT NULL,
+    url         TEXT NOT NULL,
+    PRIMARY KEY (product_id, position)
+);
+";
+
 /// Fase 6 (Dropshipping): verzendstatus van bestellingen, leveranciers per product en
 /// wanneer de gebruiker een bestelling bij de leverancier heeft geplaatst.
 const SCHEMA_V9: &str = "
@@ -395,6 +405,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V9} PRAGMA user_version = 9; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 10 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V10} PRAGMA user_version = 10; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -493,7 +507,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (9, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (10, 1, 5000, 0));
     }
 
     #[test]
