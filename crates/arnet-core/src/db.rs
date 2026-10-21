@@ -225,6 +225,29 @@ mod tests {
     }
 
     #[test]
+    fn phase3_database_is_upgraded_without_losing_data() {
+        // Zoals een database uit Fase 3 eruitzag: alleen schema 1, met een taak en een aangepaste limiet.
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!("{SCHEMA_V1} PRAGMA user_version = 1;")).unwrap();
+        seed(&conn).unwrap();
+        conn.execute("UPDATE agents SET auto_limit_cents = 5000 WHERE id = 'marketing'", []).unwrap();
+        conn.execute(
+            "INSERT INTO tasks (agent_id, title, detail, status, demo, created_at, updated_at) \
+             VALUES ('ceo', 'Oude taak', '', 'klaar', 1, '2026-10-20T10:00:00', '2026-10-20T10:00:00')",
+            [],
+        )
+        .unwrap();
+
+        let conn = prepare(conn).unwrap();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let tasks: i64 = conn.query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0)).unwrap();
+        let limit: i64 =
+            conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
+        let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
+        assert_eq!((version, tasks, limit, products), (2, 1, 5000, 0));
+    }
+
+    #[test]
     fn euro_formatting() {
         assert_eq!(euro(123_456), "€1234,56");
         assert_eq!(euro(5), "€0,05");

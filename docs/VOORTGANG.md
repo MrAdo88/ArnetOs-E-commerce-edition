@@ -71,7 +71,7 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 
 | Test | Waar | Resultaat |
 |---|---|---|
-| 57 kerntests, waarvan 12 nieuw voor Shopify: winkelnaam controleren, Client-ID/secret omwisselen voor een toegangssleutel, producten en bestellingen lezen (ook meerdere pagina's), bijna-uitverkocht, omzet vandaag, foutmeldingen, **wijzigingen geweigerd vóór verzending**, runtime haalt elk kwartier op, CEO-briefing met winkelcijfers | cargo test tegen een nagebootste Shopify-server | ✅ |
+| 58 kerntests, waarvan 13 nieuw voor Shopify: winkelnaam controleren, Client-ID/secret omwisselen voor een toegangssleutel, producten en bestellingen lezen (ook meerdere pagina's), bijna-uitverkocht, omzet vandaag, foutmeldingen, **wijzigingen geweigerd vóór verzending**, runtime haalt elk kwartier op, CEO-briefing met winkelcijfers | cargo test tegen een nagebootste Shopify-server | ✅ |
 | 14 interfacetests, nieuw: winkel koppelen → verbinding testen → agent "Actief · alleen lezen" → Nu ophalen → producten, "Bijna op", bestellingen → dashboard "Echte winkelcijfers" → logboek | Vitest | ✅ |
 | Database van Fase 3 wordt automatisch bijgewerkt (nieuwe tabellen) zonder gegevensverlies | cargo test | ✅ |
 | Met een **echte** Shopify-winkel | — | ❌ **niet getest** — wacht op jouw dev-store + Dev Dashboard-app |
