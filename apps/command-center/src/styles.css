@@ -754,3 +754,32 @@ select {
   padding: 6px 10px;
   font-size: 13px;
 }
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 0 12px;
+}
+
+.form-grid .wide {
+  grid-column: span 2;
+}
+
+.form-grid input {
+  min-width: 0;
+}
+
+input[type="date"] {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--text);
+  font: inherit;
+  color-scheme: dark;
+}
+
+.log-table.compact td,
+.log-table.compact th {
+  padding: 6px 8px;
+}

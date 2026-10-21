@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, Bot, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, BookOpen, Bot, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -12,9 +12,10 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { Webshop } from "./pages/Webshop";
 import { Notifications } from "./pages/Notifications";
 import { Finance } from "./pages/Finance";
+import { Bookkeeping } from "./pages/Bookkeeping";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "notifications" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -23,6 +24,7 @@ const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "approvals", label: "Goedkeuringen", icon: CheckCircle2 },
   { id: "webshop", label: "Webshop", icon: Store },
   { id: "finance", label: "Financiën", icon: Wallet },
+  { id: "bookkeeping", label: "Boekhouding", icon: BookOpen },
   { id: "notifications", label: "Meldingen", icon: Bell },
   { id: "log", label: "Actielogboek", icon: ScrollText },
   { id: "settings", label: "Instellingen", icon: SettingsIcon },
@@ -153,6 +155,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "approvals" && <Approvals />}
             {page === "webshop" && <Webshop />}
             {page === "finance" && <Finance />}
+            {page === "bookkeeping" && <Bookkeeping />}
             {page === "notifications" && <Notifications />}
             {page === "log" && <ActionLog />}
             {page === "settings" && <SettingsPage />}

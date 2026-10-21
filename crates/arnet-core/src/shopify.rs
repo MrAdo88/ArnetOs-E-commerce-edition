@@ -149,6 +149,8 @@ const ORDERS_QUERY: &str = "query Bestellingen($after: String, $q: String) {
     pageInfo { hasNextPage endCursor }
     nodes { id name createdAt displayFinancialStatus cancelledAt
       totalPriceSet { shopMoney { amount } }
+      totalTaxSet { shopMoney { amount } }
+      taxLines { ratePercentage priceSet { shopMoney { amount } } }
       lineItems(first: 20) { nodes { title quantity product { id }
         discountedTotalSet { shopMoney { amount } } } } }
   }
@@ -247,7 +249,8 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
             .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
             .unwrap_or_default();
         tx.execute(
-            "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents, tax_cents, tax_lines)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             params![
                 o["id"].as_str().unwrap_or_default(),
                 o["name"].as_str().unwrap_or_default(),
@@ -256,6 +259,8 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
                 o["displayFinancialStatus"].as_str().unwrap_or_default(),
                 !o["cancelledAt"].is_null(),
                 o["totalPriceSet"]["shopMoney"]["amount"].as_str().and_then(parse_money).unwrap_or(0),
+                o["totalTaxSet"]["shopMoney"]["amount"].as_str().and_then(parse_money).unwrap_or(0),
+                tax_lines(&o["taxLines"]),
             ],
         )
         .map_err(err)?;
@@ -282,6 +287,22 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
     tx.commit().map_err(err)?;
 
     Ok(SyncReport { low_stock: low_stock(conn)?.into_iter().map(|p| p.title).collect(), shop, products: products.len(), orders: orders.len() })
+}
+
+/// Btw-regels van een bestelling als "tarief:centen;…", bijv. "21:1234;9:56".
+/// Tarieven worden afgerond op hele procenten (Shopify geeft bijv. 21.0).
+fn tax_lines(lines: &Value) -> String {
+    lines
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|l| {
+            let rate = l["ratePercentage"].as_f64()?.round() as i64;
+            let cents = l["priceSet"]["shopMoney"]["amount"].as_str().and_then(parse_money)?;
+            Some(format!("{rate}:{cents}"))
+        })
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 pub fn record_error(conn: &Connection, error: &str) -> Result<(), String> {
@@ -456,10 +477,12 @@ pub mod tests {
         let yesterday = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
         json!({"data": {"orders": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
             {"id": "gid://shopify/Order/3", "name": "#1003", "createdAt": now, "displayFinancialStatus": "PAID", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "49.90"}},
+             "totalTaxSet": {"shopMoney": {"amount": "8.66"}}, "taxLines": [{"ratePercentage": 21.0, "priceSet": {"shopMoney": {"amount": "8.66"}}}],
              "lineItems": {"nodes": [{"title": "Bamboe telefoonhoes", "quantity": 2, "product": {"id": "gid://shopify/Product/1"}, "discountedTotalSet": {"shopMoney": {"amount": "49.90"}}}]}},
             {"id": "gid://shopify/Order/2", "name": "#1002", "createdAt": now, "displayFinancialStatus": "REFUNDED", "cancelledAt": now, "totalPriceSet": {"shopMoney": {"amount": "20.00"}},
              "lineItems": {"nodes": [{"title": "Yogamat Pro", "quantity": 1, "product": {"id": "gid://shopify/Product/2"}, "discountedTotalSet": {"shopMoney": {"amount": "20.00"}}}]}},
             {"id": "gid://shopify/Order/1", "name": "#1001", "createdAt": yesterday, "displayFinancialStatus": "PAID", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "100"}},
+             "totalTaxSet": {"shopMoney": {"amount": "15.35"}}, "taxLines": [{"ratePercentage": 21.0, "priceSet": {"shopMoney": {"amount": "13.54"}}}, {"ratePercentage": 9.0, "priceSet": {"shopMoney": {"amount": "1.81"}}}],
              "lineItems": {"nodes": [
                 {"title": "Yogamat Pro", "quantity": 2, "product": {"id": "gid://shopify/Product/2"}, "discountedTotalSet": {"shopMoney": {"amount": "78.00"}}},
                 {"title": "Verzending cadeaubon", "quantity": 1, "product": null, "discountedTotalSet": {"shopMoney": {"amount": "22.00"}}}]}}

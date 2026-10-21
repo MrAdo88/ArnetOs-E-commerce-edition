@@ -17,6 +17,7 @@ export interface Settings {
   notify_sales: boolean;
   notify_stock: boolean;
   notify_briefing: boolean;
+  notify_tax: boolean;
 }
 
 export type SecretName =
@@ -243,4 +244,66 @@ export interface FinanceReport {
   day: string;
   text: string;
   created_at: string;
+}
+
+// --- Fase 6: Boekhouding-agent ---
+
+export type VatCode = "hoog" | "laag" | "nul" | "buitenland" | "verlegd" | "geen";
+export type TxKind = "inkomst" | "uitgave";
+
+export interface Transaction {
+  id: number;
+  day: string;
+  kind: TxKind;
+  category: string;
+  description: string;
+  gross_cents: number;
+  vat_cents: number;
+  vat_code: VatCode;
+  currency: string;
+  source: "shopify" | "agent" | "handmatig";
+}
+
+export interface VatLine {
+  base_cents: number;
+  vat_cents: number;
+}
+
+export interface CategoryTotal {
+  kind: TxKind;
+  category: string;
+  gross_cents: number;
+  count: number;
+}
+
+export interface VatOverview {
+  quarter: string;
+  from: string;
+  until: string;
+  deadline: string;
+  r1a: VatLine;
+  r1b: VatLine;
+  r1e: VatLine;
+  foreign: VatLine;
+  r4b: VatLine;
+  r5b: number;
+  payable_cents: number;
+  categories: CategoryTotal[];
+  unchecked_expenses: number;
+  other_currency: number;
+  other_currency_code: string | null;
+}
+
+export interface ManualEntry {
+  day: string;
+  kind: TxKind;
+  description: string;
+  gross_cents: number;
+  vat_code: VatCode;
+  category: string;
+}
+
+export interface BookkeepingMeta {
+  quarters: string[];
+  categories: string[];
 }

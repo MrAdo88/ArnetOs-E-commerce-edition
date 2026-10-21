@@ -76,6 +76,8 @@ pub struct Settings {
     pub notify_sales: bool,
     pub notify_stock: bool,
     pub notify_briefing: bool,
+    /// Herinnering aan de btw-aangifte (maand na elk kwartaal).
+    pub notify_tax: bool,
 }
 
 impl Default for Settings {
@@ -97,6 +99,7 @@ impl Default for Settings {
             notify_sales: true,
             notify_stock: true,
             notify_briefing: true,
+            notify_tax: true,
         }
     }
 }
@@ -153,6 +156,7 @@ impl Settings {
         cmp("Melding: omzetdaling", onoff(self.notify_sales), onoff(new.notify_sales));
         cmp("Melding: voorraad", onoff(self.notify_stock), onoff(new.notify_stock));
         cmp("Melding: briefing", onoff(self.notify_briefing), onoff(new.notify_briefing));
+        cmp("Melding: btw-aangifte", onoff(self.notify_tax), onoff(new.notify_tax));
         changes
     }
 }

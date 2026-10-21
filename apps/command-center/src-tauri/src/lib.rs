@@ -4,6 +4,7 @@ mod net;
 
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::approvals::{self, Approval};
+use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
 use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
@@ -235,6 +236,56 @@ fn finance_latest_report() -> Result<Option<Report>, String> {
     finance::latest_report(&conn()?)
 }
 
+// --- Boekhouding-agent (Fase 6) ---
+
+#[derive(Serialize)]
+struct BookkeepingMeta {
+    quarters: Vec<String>,
+    categories: Vec<&'static str>,
+}
+
+#[tauri::command]
+fn bookkeeping_meta() -> BookkeepingMeta {
+    BookkeepingMeta { quarters: boekhouding::recent_quarters(), categories: boekhouding::CATEGORIES.to_vec() }
+}
+
+#[tauri::command]
+fn bookkeeping_overview(quarter: String) -> Result<VatOverview, String> {
+    boekhouding::vat_overview(&conn()?, &quarter)
+}
+
+#[tauri::command]
+fn bookkeeping_transactions(quarter: String) -> Result<Vec<Transaction>, String> {
+    boekhouding::transactions(&conn()?, &quarter)
+}
+
+#[tauri::command]
+fn bookkeeping_add(entry: Manual) -> Result<(), String> {
+    boekhouding::add_manual(&conn()?, &paths()?, &entry)
+}
+
+#[tauri::command]
+fn bookkeeping_delete(id: i64) -> Result<(), String> {
+    boekhouding::delete_manual(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn bookkeeping_set_category(id: i64, category: String) -> Result<(), String> {
+    boekhouding::set_category(&conn()?, &paths()?, id, &category)
+}
+
+/// Schrijft het kwartaaloverzicht als CSV naar ~/Documenten/ARNET en geeft het pad terug.
+#[tauri::command]
+fn bookkeeping_export(quarter: String) -> Result<String, String> {
+    let path = boekhouding::export_csv(&conn()?, &paths()?, &quarter, &boekhouding::default_export_dir())?;
+    Ok(path.display().to_string())
+}
+
+#[tauri::command]
+fn bookkeeping_suggest(description: String, kind: String) -> &'static str {
+    boekhouding::suggest_category(&description, &kind)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -269,6 +320,14 @@ pub fn run() {
             finance_overview,
             finance_set_cost,
             finance_latest_report,
+            bookkeeping_meta,
+            bookkeeping_overview,
+            bookkeeping_transactions,
+            bookkeeping_add,
+            bookkeeping_delete,
+            bookkeeping_set_category,
+            bookkeeping_export,
+            bookkeeping_suggest,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");
