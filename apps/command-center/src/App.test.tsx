@@ -608,4 +608,25 @@ describe("Command Center", () => {
     nav("Agents");
     expect(await screen.findByText("Actief · kijkt en leest mee, doet niets namens jou")).toBeTruthy();
   });
+
+  it("Back-up: maken met wachtwoord, terugzetten alleen met noodstop", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+    const pw = await screen.findByLabelText("Wachtwoord back-up");
+    fireEvent.change(pw, { target: { value: "geheim-wachtwoord" } });
+    fireEvent.change(screen.getByLabelText("Wachtwoord back-up herhalen"), { target: { value: "anders" } });
+    fireEvent.click(screen.getByRole("button", { name: /Back-up maken/ }));
+    expect(await screen.findByText("De twee wachtwoorden zijn niet gelijk")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Wachtwoord back-up herhalen"), { target: { value: "geheim-wachtwoord" } });
+    fireEvent.click(screen.getByRole("button", { name: /Back-up maken/ }));
+    expect(await screen.findByText(/Back-up opgeslagen: .*\.arnetbak/)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Wachtwoord back-up"), { target: { value: "geheim-wachtwoord" } });
+    fireEvent.click(screen.getByRole("button", { name: /Terugzetten/ }));
+    expect(await screen.findByText(/Zet eerst de noodstop aan/)).toBeTruthy();
+
+    nav("Actielogboek");
+    expect(await screen.findByText("Back-up gemaakt")).toBeTruthy();
+  });
 });

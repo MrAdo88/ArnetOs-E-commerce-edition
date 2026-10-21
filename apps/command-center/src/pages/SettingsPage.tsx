@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BellRing, KeyRound, PlugZap, Save, Trash2 } from "lucide-react";
+import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AiProvider, CheckResult, SecretName, SecretStatus, Settings } from "../lib/types";
@@ -17,6 +17,77 @@ const PROVIDERS: { id: AiProvider; label: string; note: string }[] = [
 ];
 
 type Feedback = { ok: boolean; text: string } | null;
+
+function BackupCard() {
+  const { backend, reloadSettings } = useApp();
+  const [password, setPassword] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async (f: () => Promise<string | null>) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const text = await f();
+      if (text) setFeedback({ ok: true, text });
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const create = () =>
+    run(async () => {
+      if (password !== repeat) throw "De twee wachtwoorden zijn niet gelijk";
+      const info = await backend.backupCreate(password);
+      if (!info) return null;
+      setPassword("");
+      setRepeat("");
+      return `Back-up opgeslagen: ${info.path}`;
+    });
+
+  const restore = () =>
+    run(async () => {
+      const date = await backend.backupRestore(password);
+      if (!date) return null;
+      setPassword("");
+      await reloadSettings();
+      return "Back-up teruggezet. Vul je API-sleutels opnieuw in en zet daarna de noodstop uit.";
+    });
+
+  return (
+    <section className="card">
+      <h2>Back-up</h2>
+      <p className="muted">
+        Eén versleuteld bestand met je database, instellingen en actielogboek, beveiligd met een wachtwoord dat je zelf kiest.
+        Bewaar het op een USB-stick of externe schijf. API-sleutels en wachtwoorden gaan er bewust niet in. Zonder het
+        wachtwoord kan niemand de back-up openen, ook jij niet: schrijf het op.
+      </p>
+      <div className="form-grid">
+        <label className="field">
+          <span>Wachtwoord back-up (minstens 10 tekens)</span>
+          <input aria-label="Wachtwoord back-up" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Wachtwoord nog een keer (bij maken)</span>
+          <input aria-label="Wachtwoord back-up herhalen" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+        </label>
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy || !password} onClick={create}>
+          <HardDriveDownload size={16} aria-hidden /> Back-up maken…
+        </button>
+        <button className="btn ghost" disabled={busy || !password} onClick={restore}>
+          <ArchiveRestore size={16} aria-hidden /> Terugzetten…
+        </button>
+      </div>
+      <p className="muted">Terugzetten kan alleen met de noodstop aan, zodat geen agent tussendoor iets doet.</p>
+      <Message feedback={feedback} />
+    </section>
+  );
+}
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
@@ -652,6 +723,8 @@ export function SettingsPage() {
           </span>
         </label>
       </section>
+
+      <BackupCard />
 
       <section className="card">
         <h2>Algemeen</h2>

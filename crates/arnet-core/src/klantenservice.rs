@@ -221,13 +221,45 @@ pub fn parse(key: &str, raw: &[u8], own_address: &str) -> Option<Incoming> {
 pub type RawMessages = Vec<(u32, Vec<u8>)>;
 
 /// Haalt nieuwe berichten op (alleen lezen). Geeft de UIDVALIDITY van de inbox en de ruwe berichten.
+/// Verbinding met de mailbox: altijd versleuteld (TLS, poort 993), behalve met een testserver op
+/// deze pc zelf.
+fn imap_stream(host: &str, port: u16) -> Result<Box<dyn ReadWrite>, String> {
+    use std::net::{TcpStream, ToSocketAddrs};
+    use std::time::Duration;
+    let unreachable = |e: &dyn std::fmt::Display| format!("Mailbox niet bereikbaar ({host}:{port}): {e}");
+    let addr = (host, port).to_socket_addrs().map_err(|e| unreachable(&e))?.next().ok_or_else(|| unreachable(&"adres niet gevonden"))?;
+    let tcp = TcpStream::connect_timeout(&addr, Duration::from_secs(20)).map_err(|e| unreachable(&e))?;
+    tcp.set_read_timeout(Some(Duration::from_secs(60))).map_err(|e| unreachable(&e))?;
+    if host == "127.0.0.1" || host == "localhost" {
+        return Ok(Box::new(tcp));
+    }
+    if port == 143 {
+        return Err("Gebruik de versleutelde poort 993 voor inkomende e-mail (poort 143 is onversleuteld)".into());
+    }
+    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    Ok(Box::new(tls_stream(tcp, host, roots).map_err(|e| unreachable(&e))?))
+}
+
+/// TLS over een bestaande verbinding, met de certificaatcontrole van rustls.
+fn tls_stream(tcp: std::net::TcpStream, host: &str, roots: rustls::RootCertStore) -> Result<rustls::StreamOwned<rustls::ClientConnection, std::net::TcpStream>, String> {
+    let config = rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .map_err(|e| e.to_string())?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name = rustls::pki_types::ServerName::try_from(host.to_string()).map_err(|_| format!("Ongeldige servernaam: {host}"))?;
+    let tls = rustls::ClientConnection::new(std::sync::Arc::new(config), name).map_err(|e| e.to_string())?;
+    Ok(rustls::StreamOwned::new(tls, tcp))
+}
+
+trait ReadWrite: std::io::Read + std::io::Write + Send {}
+impl<T: std::io::Read + std::io::Write + Send> ReadWrite for T {}
+
 pub fn fetch_new(settings: &Settings, password: Option<&str>, uidvalidity: Option<u32>, last_uid: u32) -> Result<(u32, RawMessages), String> {
-    use imap::ConnectionMode;
-    let local = settings.imap_host == "127.0.0.1" || settings.imap_host == "localhost";
-    let mode = if local { ConnectionMode::Plaintext } else { ConnectionMode::AutoTls };
-    let client = imap::ClientBuilder::new(settings.imap_host.as_str(), settings.imap_port)
-        .mode(mode)
-        .connect()
+    let stream = imap_stream(&settings.imap_host, settings.imap_port)?;
+    let mut client = imap::Client::new(stream);
+    client
+        .read_greeting()
         .map_err(|e| format!("Mailbox niet bereikbaar ({}:{}): {e}", settings.imap_host, settings.imap_port))?;
     let mut session = client
         .login(&settings.smtp_username, password.unwrap_or_default())
@@ -644,5 +676,53 @@ pub mod tests {
         assert_eq!(get(&conn, id).unwrap().status, CONCEPT);
         ignore(&conn, &p, id).unwrap();
         assert_eq!(get(&conn, id).unwrap().status, GENEGEERD);
+    }
+
+    /// De versleutelde mailboxverbinding: TLS-handdruk, certificaatcontrole en de begroeting van de
+    /// mailbox. Een server met een onbekend certificaat wordt geweigerd.
+    #[test]
+    fn imap_over_tls_checks_the_certificate() {
+        use std::io::{Read, Write};
+        let cert = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).unwrap();
+        let der = cert.cert.der().clone();
+        let key = rustls::pki_types::PrivateKeyDer::Pkcs8(cert.key_pair.serialize_der().into());
+        let server_config = std::sync::Arc::new(
+            rustls::ServerConfig::builder_with_provider(std::sync::Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(vec![der.clone()], key)
+                .unwrap(),
+        );
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        std::thread::spawn(move || {
+            for tcp in listener.incoming().take(2).flatten() {
+                let server_config = server_config.clone();
+                std::thread::spawn(move || {
+                    let conn = rustls::ServerConnection::new(server_config).unwrap();
+                    let mut tls = rustls::StreamOwned::new(conn, tcp);
+                    if tls.write_all(b"* OK ARNET-testmailbox klaar\r\n").is_ok() {
+                        let mut buf = [0u8; 64];
+                        let _ = tls.read(&mut buf);
+                    }
+                });
+            }
+        });
+
+        let mut trusted = rustls::RootCertStore::empty();
+        trusted.add(der).unwrap();
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut client = imap::Client::new(tls_stream(tcp, "localhost", trusted).unwrap());
+        let greeting = client.read_greeting().unwrap();
+        assert!(String::from_utf8_lossy(&greeting).contains("ARNET-testmailbox klaar"));
+
+        // Zelfde server, maar het certificaat wordt niet vertrouwd (zoals bij een nep-server).
+        drop(client);
+        let tcp = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        tcp.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+        let mut client = imap::Client::new(tls_stream(tcp, "localhost", rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() }).unwrap());
+        assert!(client.read_greeting().is_err(), "onbekend certificaat moet geweigerd worden");
+        assert!(imap_stream("example.invalid", 143).is_err());
     }
 }

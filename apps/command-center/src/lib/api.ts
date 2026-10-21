@@ -13,6 +13,7 @@ import type {
   VatCode,
   VatOverview,
   Briefing,
+  BackupInfo,
   Concept,
   NewStream,
   ObsStatus,
@@ -121,6 +122,9 @@ export interface Backend {
   videoRemoveSilences(path: string): Promise<VideoResult>;
   videoShorts(path: string): Promise<VideoResult[]>;
   videoOpen(path: string | null): Promise<void>;
+  openLink(url: string): Promise<void>;
+  backupCreate(password: string): Promise<BackupInfo | null>;
+  backupRestore(password: string): Promise<string | null>;
   streamOverview(): Promise<StreamOverview>;
   streamPlan(stream: NewStream): Promise<PlannedStream>;
   streamSetCheck(id: number, index: number, done: boolean): Promise<void>;
@@ -200,6 +204,9 @@ export const tauriBackend: Backend = {
   videoRemoveSilences: (path) => invoke("video_remove_silences", { path }),
   videoShorts: (path) => invoke("video_shorts", { path }),
   videoOpen: (path) => invoke("video_open", { path }),
+  openLink: (url) => invoke("open_link", { url }),
+  backupCreate: (password) => invoke("backup_create", { password }),
+  backupRestore: (password) => invoke("backup_restore", { password }),
   streamOverview: () => invoke("stream_overview"),
   streamPlan: (stream) => invoke("stream_plan", { stream }),
   streamSetCheck: (id, index, done) => invoke("stream_set_check", { id, index, done }),
@@ -1133,6 +1140,21 @@ export function createMockBackend(): Backend {
       return parts.map((v, i) => ({ path: v.path, seconds: i === 0 ? 60 : 35, detail: "", caption: null }));
     },
     async videoOpen() {},
+    async backupCreate(password) {
+      if (password.length < 10) throw "Kies een wachtwoord van minstens 10 tekens";
+      const path = `/home/gebruiker/arnet-backup-${now().slice(0, 10)}.arnetbak`;
+      append("Back-up gemaakt", `${path} (versleuteld, zonder API-sleutels)`);
+      return { path, size_bytes: 48_211, created_at: now() };
+    },
+    async backupRestore(password) {
+      if (!stop.active) throw "Zet eerst de noodstop aan, zodat geen agent iets doet tijdens het terugzetten";
+      if (password.length < 10) throw "Verkeerd wachtwoord, of het bestand is beschadigd";
+      append("Back-up teruggezet", "arnet-backup.arnetbak. Vul je API-sleutels opnieuw in bij Instellingen.");
+      return now();
+    },
+    async openLink(url) {
+      if (!/^https?:\/\/\S+$/.test(url)) throw "Alleen webadressen (https://…) kunnen geopend worden";
+    },
     async streamOverview() {
       const sessions = markers.length ? [{ session: SESSION, markers: [...markers] }] : [];
       return {

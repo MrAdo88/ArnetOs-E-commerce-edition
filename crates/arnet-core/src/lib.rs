@@ -3,6 +3,7 @@
 pub mod agents;
 pub mod ai;
 pub mod approvals;
+pub mod backup;
 pub mod boekhouding;
 pub mod ceo;
 pub mod db;

@@ -11,7 +11,7 @@ serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 dirs = "6"
 # Lokale database (B13); 'bundled' bouwt SQLite mee, zodat er geen systeembibliotheek nodig is
-rusqlite = { version = "0.40", features = ["bundled"] }
+rusqlite = { version = "0.40", features = ["bundled", "backup"] }
 # Systeem-keyring (Secret Service, in ARNET OS: GNOME Keyring), zonder OpenSSL
 keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
 # Rechtstreeks, om een standaard-keyring aan te maken als die nog niet bestaat
@@ -20,12 +20,24 @@ dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls-tls", "hostname"] }
 printpdf = "0.7"
-imap = { version = "3.0.0-alpha.15", default-features = false, features = ["rustls-tls"] }
+# IMAP zonder eigen TLS: de versleutelde verbinding maken we zelf met de actuele rustls (0.23),
+# zodat er geen verouderde TLS-bibliotheek meer in ARNET zit.
+imap = { version = "3.0.0-alpha.15", default-features = false }
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
 mail-parser = "0.11"
 # Stream-agent: OBS (ws://, eigen pc) en Twitch-chat (wss://), wachtwoord-hash voor OBS
 tungstenite = { version = "0.28", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 sha2 = "0.10"
 base64 = "0.22"
+# Versleutelde back-up: Argon2id + XChaCha20-Poly1305 (RustCrypto)
+argon2 = "0.5"
+chacha20poly1305 = "0.10"
+rand_core = { version = "0.6", features = ["getrandom"] }
 # Tijdelijke map voor productfoto's en tekstbestanden bij het maken van video's
 tempfile = "3"
 
+
+[dev-dependencies]
+# Testcertificaten voor de versleutelde mailboxverbinding
+rcgen = "0.13"

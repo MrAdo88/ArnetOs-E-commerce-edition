@@ -1,0 +1,17 @@
+#!/bin/sh
+# ARNET OS, alleen in de live-sessie (vanaf USB/dvd): het scherm niet automatisch vergrendelen.
+# Op een geïnstalleerde pc blijft de schermvergrendeling gewoon aan (veiliger).
+# live-config voert dit eenmalig uit bij het opstarten, nadat de live-gebruiker is aangemaakt.
+
+USERNAME=$(sed -n 's/.*username=\([^ ]*\).*/\1/p' /proc/cmdline)
+USERNAME=${USERNAME:-user}
+HOME_DIR=$(getent passwd "$USERNAME" | cut -d: -f6)
+[ -n "$HOME_DIR" ] && [ -d "$HOME_DIR" ] || exit 0
+
+mkdir -p "$HOME_DIR/.config"
+cat > "$HOME_DIR/.config/kscreenlockerrc" <<'CONF'
+[Daemon]
+Autolock=false
+LockOnResume=false
+CONF
+chown -R "$USERNAME:" "$HOME_DIR/.config"
