@@ -43,9 +43,29 @@ Bijwerken kan in **Kdenlive** of **Shotcut**. Die zitten allebei in ARNET OS.
 
 Het verwerken duurt ongeveer even lang als de video zelf. Op een oudere pc kan het langer duren.
 
+## Ondertitels
+
+![Ondertitels](img/fase6-ondertitels.png)
+
+whisper.cpp luistert op je eigen pc naar de video en schrijft Nederlandse ondertitels. De video gaat
+nergens heen.
+
+1. Open **Video** → **Ondertitels**. Klik bij **Basis (148 MB)** op **Downloaden**. Dat hoeft maar
+   één keer. ARNET controleert het bestand met een controlesom.
+   - Wil je betere herkenning van Nederlands? Kies **Nauwkeurig (488 MB)**. Die is wel ongeveer drie
+     keer zo traag.
+2. Laat **Ook een video maken met de ondertitels in beeld** aan als je de ondertitels in het beeld
+   wilt. Dat is handig voor TikTok en Reels, waar veel mensen zonder geluid kijken.
+3. Klik op **Video kiezen…** en kies je opname. Het duurt ongeveer even lang als de video zelf.
+4. Je krijgt:
+   - een ondertitelbestand (`.srt`) voor YouTube;
+   - een video `…-ondertiteld.mp4`;
+   - de uitgeschreven tekst, handig voor een beschrijving of blog.
+
+Controleer de ondertitels altijd even. Namen en merknamen gaan weleens mis. Een `.srt` kun je openen
+en verbeteren met elke teksteditor, of met **Kdenlive**.
+
 ## Wat nog niet kan
 
-- **Ondertitels**: dat komt in de volgende stap, met whisper.cpp. Dat is gratis en draait op je eigen
-  pc. De eerste keer is een download van ongeveer 150 MB nodig.
-- Automatisch de beste stukken kiezen voor shorts. Dat kan pas met ondertitels.
+- Automatisch de beste stukken kiezen voor shorts.
 - Plaatsen op sociale media (stap 2, alleen met goedkeuring).
