@@ -160,7 +160,7 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 
 | Test | Waar | Resultaat |
 |---|---|---|
-| 133 kerntests, waarvan 7 nieuw: bestandsnamen (ook "../../etc"), tekst afbreken, stiltes → knippunten met marge, verkeerde bestanden geweigerd, product zonder foto's, foto-adressen uit Shopify (alleen https), **echte FFmpeg**: productvideo 1080×1920 met geluidsspoor (ook met een productnaam vol rare tekens), stiltes wegknippen (6 s → 4 s), nooit overschrijven, shorts 1080×1920 | cargo test | ✅ |
+| 132 kerntests, waarvan 7 nieuw: bestandsnamen (ook "../../etc"), tekst afbreken, stiltes → knippunten met marge, verkeerde bestanden geweigerd, product zonder foto's, foto-adressen uit Shopify (alleen https), **echte FFmpeg**: productvideo 1080×1920 met geluidsspoor (ook met een productnaam vol rare tekens), stiltes wegknippen (6 s → 4 s), nooit overschrijven, shorts 1080×1920 | cargo test | ✅ |
 | Productvideo bekeken (beelden uit de video): titel, prijs en slotbeeld goed leesbaar | FFmpeg | ✅ |
 | 25 interfacetests, nieuw: productvideo + tekst, stiltes, shorts, logboek | Vitest | ✅ |
 | Echte app: video gekozen via de bestandskiezer van het systeem (filter "Video"); stiltes wegknippen van een opname van 75 s met 7 s stilte → 69 s; shorts → 2 staande stukken (60 s en 9 s, 1080×1920); lijst en logboek bijgewerkt | Xvfb | ✅ |
