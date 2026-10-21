@@ -1,0 +1,17 @@
+# Bekende meldingen die ARNET bewust accepteert, met de reden (zie docs/BEVEILIGING.md).
+# Elke nieuwe melding laat de controle in CI falen.
+[advisories]
+ignore = [
+    # lopdf (via printpdf 0.7): stack overflow bij het LEZEN van kwaadaardige PDF's.
+    # ARNET schrijft alleen PDF's (facturen) en leest nooit een PDF in.
+    "RUSTSEC-2026-0187",
+    # Alleen "niet meer onderhouden", geen bekend lek:
+    "RUSTSEC-2026-0192", # ttf-parser (via printpdf, lettertype voor facturen)
+    "RUSTSEC-2026-0370", # zvariant (via de keyring-koppeling met D-Bus)
+    "RUSTSEC-2026-0371", # zbus_names (idem)
+    "RUSTSEC-2026-0372", # zvariant_derive (idem)
+    "RUSTSEC-2024-0370", # proc-macro-error (alleen tijdens het bouwen, via Tauri)
+    # glib (via Tauri/GTK): fout in VariantStrIter, een functie die ARNET niet gebruikt.
+    # Wordt opgelost zodra Tauri een nieuwere gtk-rs gebruikt.
+    "RUSTSEC-2024-0429",
+]

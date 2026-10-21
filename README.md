@@ -52,6 +52,7 @@ Mappen worden pas aangemaakt in de fase waarin ze echt gevuld worden.
 - [`docs/VOORTGANG.md`](docs/VOORTGANG.md) — voortgangschecklist per fase
 - [`docs/BESLISSINGEN.md`](docs/BESLISSINGEN.md) — genomen en openstaande beslissingen
 - [`docs/FASE-0-AUDIT.md`](docs/FASE-0-AUDIT.md) — auditrapport Fase 0
+- [`docs/HANDLEIDING.md`](docs/HANDLEIDING.md) — **de handleiding**: installeren, eerste keer instellen, de agents, veiligheid, back-up en problemen oplossen
 - [`docs/FASE-1-TESTEN.md`](docs/FASE-1-TESTEN.md) — ISO downloaden en testen in VirtualBox
 - [`docs/FASE-2-TESTEN.md`](docs/FASE-2-TESTEN.md) — het Command Center testen
 - [`docs/FASE-3-TESTEN.md`](docs/FASE-3-TESTEN.md) — agents, goedkeuringen en limieten testen
