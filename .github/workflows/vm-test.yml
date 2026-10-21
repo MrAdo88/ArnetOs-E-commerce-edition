@@ -88,7 +88,7 @@ jobs:
           sha256sum -c *.sha256
 
       - name: Installeren en controleren
-        run: mkdir -p installatie && python3 tools/vm-bediening.py iso-test/*.iso tools/vm-installatie.txt installatie 2>&1 | tee installatie/verloop.log
+        run: set -o pipefail; mkdir -p installatie && python3 tools/vm-bediening.py iso-test/*.iso tools/vm-installatie.txt installatie 2>&1 | tee installatie/verloop.log
 
       - name: Schermafbeeldingen in branch vm-installatie zetten
         if: always()

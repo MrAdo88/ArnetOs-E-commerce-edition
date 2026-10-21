@@ -176,6 +176,10 @@ def click(x, y):
     for down in (True, False):
         qmp.cmd("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": "left"}}])
         time.sleep(0.1)
+    # Muis daarna weg (bovenaan in het midden): zolang de muis op een melding staat, blijft die staan.
+    time.sleep(0.3)
+    away = [{"type": "abs", "data": {"axis": "x", "value": 16384}}, {"type": "abs", "data": {"axis": "y", "value": 200}}]
+    qmp.cmd("input-send-event", events=away)
 
 
 SHIFTED = {'_': 'minus', ':': 'semicolon', '|': 'backslash', '>': 'dot', '<': 'comma', '&': '7', '"': 'apostrophe',
