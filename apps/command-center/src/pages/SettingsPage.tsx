@@ -21,7 +21,7 @@ type Feedback = { ok: boolean; text: string } | null;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 const EVENTS: {
-  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax" | "notify_support";
+  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax" | "notify_support" | "notify_marketing";
   label: string;
 }[] = [
   { key: "notify_approvals", label: "Goedkeuring nodig" },
@@ -31,6 +31,7 @@ const EVENTS: {
   { key: "notify_briefing", label: "Dagelijkse briefing van de CEO-agent" },
   { key: "notify_tax", label: "Herinnering btw-aangifte" },
   { key: "notify_support", label: "Nieuwe klantvraag" },
+  { key: "notify_marketing", label: "Advertentie-advies" },
 ];
 
 function Message({ feedback }: { feedback: Feedback }) {
@@ -541,6 +542,36 @@ export function SettingsPage() {
             <span className="muted block">
               Gratis met Ollama. Met OpenAI of Claude kost elk concept een klein bedrag bij die aanbieder. Uit: een vaste,
               nette tekst per soort vraag.
+            </span>
+          </span>
+        </label>
+      </section>
+
+      <section className="card">
+        <h2>Marketing (Meta-advertenties)</h2>
+        <p className="muted">
+          De Marketing-agent leest je advertentiecijfers en geeft advies. Hij kan geen geld uitgeven en niets aanpassen. Maak
+          in Meta (business.facebook.com → Bedrijfsinstellingen → Systeemgebruikers) een sleutel met <strong>alleen</strong>{" "}
+          het recht <code>ads_read</code>.
+        </p>
+        <div className="form-grid">
+          <label className="field wide">
+            <span>Advertentieaccount-ID</span>
+            <input
+              placeholder="act_1234567890"
+              value={form.meta_ad_account_id}
+              onChange={(e) => update("meta_ad_account_id", e.target.value.trim())}
+            />
+          </label>
+        </div>
+        {secret("meta_access_token") && <SecretField status={secret("meta_access_token")!} onChanged={loadSecrets} />}
+        <label className="toggle">
+          <input type="checkbox" checked={form.marketing_ai} onChange={(e) => choose("marketing_ai", e.target.checked)} />
+          <span>
+            <strong>Concepten met AI schrijven</strong>
+            <span className="muted block">
+              Gratis met Ollama. Met OpenAI of Claude kost elk concept een klein bedrag bij die aanbieder. Uit: een vaste
+              tekst.
             </span>
           </span>
         </label>

@@ -441,4 +441,44 @@ describe("Command Center", () => {
     nav("Agents");
     expect(await screen.findByText("Actief · antwoordt alleen na goedkeuring")).toBeTruthy();
   });
+
+  it("Marketing: alleen lezen, advies, SEO-controle en concepten", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Marketing");
+    expect(await screen.findByText(/Nog geen Meta-advertentieaccount gekoppeld/)).toBeTruthy();
+    nav("Nu ophalen");
+    expect(await screen.findByText(/Vul eerst het Meta-advertentieaccount in/)).toBeTruthy();
+
+    nav("Koppelen bij Instellingen");
+    fireEvent.change(await screen.findByPlaceholderText(/jouwwinkel/), { target: { value: "testwinkel" } });
+    fireEvent.change(screen.getByLabelText("Advertentieaccount-ID"), { target: { value: "act_1234567" } });
+    fireEvent.change(screen.getByLabelText("Meta-toegangssleutel (alleen lezen)"), { target: { value: "EAAB-test" } });
+    const key = screen.getByLabelText("Meta-toegangssleutel (alleen lezen)").closest(".secret-field") as HTMLElement;
+    fireEvent.click(within(key).getByRole("button", { name: "Opslaan" }));
+    await within(key).findByText("Veilig opgeslagen in de systeem-keyring");
+    nav("Instellingen opslaan");
+    await screen.findByText(/Opgeslagen/);
+    nav("Webshop");
+    nav("Nu ophalen");
+    await screen.findByText("Bamboe telefoonhoes");
+
+    nav("Marketing");
+    nav("Nu ophalen");
+    expect(await screen.findByText("2 campagne(s) gelezen")).toBeTruthy();
+    expect(screen.getByText(/Overweeg te pauzeren/)).toBeTruthy();
+    expect(screen.getByText(/hooguit 20% te verhogen/)).toBeTruthy();
+    expect(screen.getByText(/geen uitgavenlimiet op je advertentieaccount/)).toBeTruthy();
+    expect(screen.getByText(/Beschrijving is kort/)).toBeTruthy();
+
+    nav("Social-mediapost");
+    const text = (await screen.findByLabelText("Concepttekst")) as HTMLTextAreaElement;
+    expect(text.value).toContain("Bamboe telefoonhoes");
+    expect(text.value).toContain("nog maar 3 op voorraad");
+    nav("Nieuwsbrief");
+    expect(await screen.findByText("Ontdek Bamboe telefoonhoes")).toBeTruthy();
+
+    nav("Agents");
+    expect(await screen.findByText("Actief · alleen lezen en advies")).toBeTruthy();
+  });
 });

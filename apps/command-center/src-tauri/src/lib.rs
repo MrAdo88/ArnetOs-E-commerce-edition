@@ -11,6 +11,7 @@ use arnet_core::db::{self, Cents};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
 use arnet_core::klantenservice::{self, SupportMessage};
+use arnet_core::marketing::{self, Concept, SeoIssue};
 use arnet_core::notify::{self, ChannelResult, Notification};
 use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
@@ -439,6 +440,50 @@ async fn support_request_reply(id: i64, text: String) -> Result<Approval, String
     .await
 }
 
+#[tauri::command]
+fn marketing_overview() -> Result<marketing::Overview, String> {
+    marketing::overview(&conn()?)
+}
+
+#[tauri::command]
+fn marketing_seo() -> Result<Vec<SeoIssue>, String> {
+    marketing::seo_issues(&conn()?)
+}
+
+/// Nu meteen de advertentiecijfers lezen (alleen lezen); normaal doet de agent dit elk uur.
+#[tauri::command]
+async fn marketing_sync_now() -> Result<marketing::Overview, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    let account = marketing::normalize_account(&settings.meta_ad_account_id)
+        .ok_or("Vul eerst het Meta-advertentieaccount in bij Instellingen → Marketing")?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        let token = secrets::get("meta_access_token")?.ok_or("Sla eerst de Meta-toegangssleutel op bij Instellingen → Marketing")?;
+        marketing::mark_attempt(&c)?;
+        match marketing::sync(&c, &Endpoints::default().meta, &account, &token) {
+            Ok(r) => {
+                store::append_log(&p, "gebruiker", "Advertentiecijfers gelezen (handmatig)", &format!("{}: {} campagnes", r.account_name, r.campaigns))?;
+                marketing::advise(&c, &p)?;
+                marketing::overview(&c)
+            }
+            Err(e) => {
+                marketing::record_error(&c, &e)?;
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
+/// Concepttekst voor een product; de gebruiker plaatst of verstuurt die zelf.
+#[tauri::command]
+async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || marketing::concept(&db::open(&p)?, &p, &settings, &Endpoints::default(), &product_id, &kind)).await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -495,6 +540,10 @@ pub fn run() {
             support_save_draft,
             support_ignore,
             support_request_reply,
+            marketing_overview,
+            marketing_seo,
+            marketing_sync_now,
+            marketing_concept,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

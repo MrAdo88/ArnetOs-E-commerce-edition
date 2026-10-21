@@ -33,6 +33,9 @@ export interface Settings {
   imap_port: number;
   support_ai: boolean;
   notify_support: boolean;
+  meta_ad_account_id: string;
+  marketing_ai: boolean;
+  notify_marketing: boolean;
 }
 
 export type SecretName =
@@ -42,7 +45,8 @@ export type SecretName =
   | "shopify_client_secret"
   | "shopify_access_token"
   | "callmebot_api_key"
-  | "smtp_password";
+  | "smtp_password"
+  | "meta_access_token";
 
 export interface SecretStatus {
   name: SecretName;
@@ -391,4 +395,55 @@ export interface SupportMessage {
 export interface SupportState {
   configured: boolean;
   last_error: string | null;
+}
+
+export interface AdAccount {
+  account_id: string | null;
+  name: string | null;
+  currency: string;
+  /** Uitgavenlimiet op het advertentieaccount zelf (null = geen). */
+  spend_cap_cents: number | null;
+  last_sync: string | null;
+  last_error: string | null;
+}
+
+export interface CampaignStats {
+  id: string;
+  name: string;
+  status: string;
+  daily_budget_cents: number | null;
+  spend_cents: number;
+  clicks: number;
+  purchases: number;
+  value_cents: number;
+  roas: number | null;
+}
+
+export interface Advice {
+  campaign_id: string;
+  kind: "pauzeren" | "verhogen";
+  text: string;
+}
+
+export interface MarketingOverview {
+  account: AdAccount | null;
+  campaigns: CampaignStats[];
+  spend_cents: number;
+  value_cents: number;
+  store_revenue_cents: number | null;
+  blended_roas: number | null;
+  advice: Advice[];
+}
+
+export interface SeoIssue {
+  product_id: string;
+  title: string;
+  issues: string[];
+}
+
+export interface Concept {
+  kind: "social" | "email";
+  subject: string | null;
+  text: string;
+  source: string;
 }

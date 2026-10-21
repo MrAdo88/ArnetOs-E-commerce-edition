@@ -135,11 +135,15 @@ pub fn graphql(base: &str, token: &str, query: &str, variables: Value) -> Result
 
 const SHOP_QUERY: &str = "query { shop { name currencyCode myshopifyDomain } }";
 
+// 50 producten met tot 10 media per pagina houdt de querykosten laag (gemeten: 65 van max. 1000).
 const PRODUCTS_QUERY: &str = "query Producten($after: String) {
-  products(first: 100, after: $after, sortKey: TITLE) {
+  products(first: 50, after: $after, sortKey: TITLE) {
     pageInfo { hasNextPage endCursor }
     nodes { id title status totalInventory tracksInventory
-      priceRangeV2 { minVariantPrice { amount } } }
+      priceRangeV2 { minVariantPrice { amount } }
+      description(truncateAt: 2000)
+      seo { title description }
+      media(first: 10) { nodes { alt } } }
   }
 }";
 
@@ -221,7 +225,7 @@ pub struct SyncReport {
 /// in de lokale database. Schrijft NIETS naar Shopify.
 pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, String> {
     let shop = shop_info(base, token)?;
-    let products = paged(base, token, PRODUCTS_QUERY, "products", json!({}), 20)?;
+    let products = paged(base, token, PRODUCTS_QUERY, "products", json!({}), 40)?;
     let since = (chrono::Local::now() - chrono::Duration::days(30)).format("%Y-%m-%d").to_string();
     let orders = paged(base, token, ORDERS_QUERY, "orders", json!({ "q": format!("created_at:>={since}") }), 80)?;
 
@@ -230,8 +234,11 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
     tx.execute("DELETE FROM shopify_orders", []).map_err(err)?;
     tx.execute("DELETE FROM shopify_order_lines", []).map_err(err)?;
     for p in &products {
+        let media = p["media"]["nodes"].as_array().cloned().unwrap_or_default();
         tx.execute(
-            "INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO shopify_products
+             (id, title, status, inventory, tracks_inventory, price_cents, description_len, seo_title, seo_description, media_count, media_missing_alt)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 p["id"].as_str().unwrap_or_default(),
                 p["title"].as_str().unwrap_or_default(),
@@ -239,6 +246,11 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
                 p["totalInventory"].as_i64(),
                 p["tracksInventory"].as_bool().unwrap_or(false),
                 p["priceRangeV2"]["minVariantPrice"]["amount"].as_str().and_then(parse_money),
+                p["description"].as_str().map(|d| d.trim().chars().count()).unwrap_or(0) as i64,
+                p["seo"]["title"].as_str().filter(|t| !t.trim().is_empty()),
+                p["seo"]["description"].as_str().filter(|t| !t.trim().is_empty()),
+                media.len() as i64,
+                media.iter().filter(|m| !m["alt"].as_str().is_some_and(|a| !a.trim().is_empty())).count() as i64,
             ],
         )
         .map_err(err)?;
@@ -465,8 +477,12 @@ pub mod tests {
 
     pub fn products_body() -> String {
         json!({"data": {"products": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
-            {"id": "gid://shopify/Product/1", "title": "Bamboe telefoonhoes", "status": "ACTIVE", "totalInventory": 3, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "24.95"}}},
-            {"id": "gid://shopify/Product/2", "title": "Yogamat Pro", "status": "ACTIVE", "totalInventory": 40, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "39.0"}}},
+            {"id": "gid://shopify/Product/1", "title": "Bamboe telefoonhoes", "status": "ACTIVE", "totalInventory": 3, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "24.95"}},
+             "description": "Duurzaam.", "seo": {"title": null, "description": null}, "media": {"nodes": [{"alt": ""}, {"alt": "Hoes van bamboe"}]}},
+            {"id": "gid://shopify/Product/2", "title": "Yogamat Pro", "status": "ACTIVE", "totalInventory": 40, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "39.0"}},
+             "description": "Een stevige, antislip yogamat van natuurrubber, 6 mm dik, met draagband. Ideaal voor thuis en in de studio, makkelijk schoon te maken.",
+             "seo": {"title": "Yogamat Pro – antislip natuurrubber", "description": "Stevige antislip yogamat van natuurrubber, 6 mm, met draagband."},
+             "media": {"nodes": [{"alt": "Yogamat Pro opgerold"}]}},
             {"id": "gid://shopify/Product/3", "title": "Oude hoes", "status": "ARCHIVED", "totalInventory": 0, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "9.95"}}}
         ]}}})
         .to_string()

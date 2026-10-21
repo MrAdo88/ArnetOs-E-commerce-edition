@@ -99,6 +99,11 @@ pub struct Settings {
     /// Conceptantwoorden met AI laten schrijven (kost geld bij OpenAI/Claude; gratis met Ollama).
     pub support_ai: bool,
     pub notify_support: bool,
+    /// Meta-advertentieaccount, bijv. "act_1234567890" (leeg = niet gekoppeld). Alleen lezen.
+    pub meta_ad_account_id: String,
+    /// Marketingconcepten met AI laten schrijven (kost geld bij OpenAI/Claude; gratis met Ollama).
+    pub marketing_ai: bool,
+    pub notify_marketing: bool,
 }
 
 impl Default for Settings {
@@ -136,6 +141,9 @@ impl Default for Settings {
             imap_port: 993,
             support_ai: false,
             notify_support: true,
+            meta_ad_account_id: String::new(),
+            marketing_ai: false,
+            notify_marketing: true,
         }
     }
 }
@@ -168,6 +176,9 @@ impl Settings {
         }
         if !(1..=90).contains(&self.invoice_payment_days) {
             return Err("Betaaltermijn moet tussen 1 en 90 dagen liggen".into());
+        }
+        if !self.meta_ad_account_id.is_empty() && crate::marketing::normalize_account(&self.meta_ad_account_id).is_none() {
+            return Err("Ongeldig advertentieaccount: gebruik het nummer uit Meta Advertentiebeheer, bijv. act_1234567890".into());
         }
         if self.imap_host.chars().any(|c| c.is_whitespace() || c == '/') {
             return Err("Ongeldige server voor inkomende e-mail".into());
@@ -221,6 +232,9 @@ impl Settings {
         cmp("Server inkomende e-mail", format!("{}:{}", self.imap_host, self.imap_port), format!("{}:{}", new.imap_host, new.imap_port));
         cmp("Klantenservice met AI", onoff(self.support_ai), onoff(new.support_ai));
         cmp("Melding: klantvragen", onoff(self.notify_support), onoff(new.notify_support));
+        cmp("Meta-advertentieaccount", self.meta_ad_account_id.clone(), new.meta_ad_account_id.clone());
+        cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
+        cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));
         changes
     }
 }

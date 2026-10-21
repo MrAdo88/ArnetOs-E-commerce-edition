@@ -212,6 +212,16 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    if settings.notify_marketing {
+        let mut stmt = conn.prepare("SELECT campaign_id, text FROM marketing_advice WHERE day = ?1").map_err(err)?;
+        let day = crate::db::today();
+        let rows: Vec<(String, String)> =
+            stmt.query_map([&day], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        for (campaign, text) in rows {
+            add("advertentie", format!("advies:{day}:{campaign}"), format!("{text} (alleen advies — aanpassen doe je zelf in Meta)"))?;
+        }
+    }
+
     if settings.notify_tax {
         if let Some((key, text)) = crate::boekhouding::reminder(conn)? {
             add("btw", key, text)?;

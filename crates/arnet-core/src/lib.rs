@@ -10,6 +10,7 @@ pub mod demo;
 pub mod facturatie;
 pub mod finance;
 pub mod klantenservice;
+pub mod marketing;
 pub mod notify;
 pub mod runtime;
 pub mod secrets;
