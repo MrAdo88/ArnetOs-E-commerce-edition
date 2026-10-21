@@ -8,6 +8,7 @@ use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
 use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
+use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
 use arnet_core::notify::{self, ChannelResult, Notification};
 use arnet_core::runtime::{self, RuntimeStatus};
@@ -286,6 +287,85 @@ fn bookkeeping_suggest(description: String, kind: String) -> &'static str {
     boekhouding::suggest_category(&description, &kind)
 }
 
+// --- Facturatie-agent (Fase 6) ---
+
+#[tauri::command]
+fn invoices_list() -> Result<Vec<Invoice>, String> {
+    facturatie::list(&conn()?, 200)
+}
+
+#[tauri::command]
+fn invoice_create(invoice: NewInvoice) -> Result<Invoice, String> {
+    facturatie::create_concept(&conn()?, &paths()?, &invoice)
+}
+
+#[tauri::command]
+fn invoice_delete(id: i64) -> Result<(), String> {
+    facturatie::delete_concept(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn invoice_mark_paid(id: i64) -> Result<(), String> {
+    facturatie::mark_paid(&conn()?, &paths()?, id)
+}
+
+/// Vraagt goedkeuring om te versturen; de agent-runtime verstuurt pas na "Goedkeuren".
+#[tauri::command]
+async fn invoice_request_send(id: i64) -> Result<Approval, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let stored = secrets::get("smtp_password")?.is_some();
+        facturatie::request_send(&db::open(&p)?, &p, &settings, stored, id)
+    })
+    .await
+}
+
+/// Wat ontbreekt er nog bij Instellingen om facturen te kunnen versturen?
+#[tauri::command]
+async fn invoice_missing_settings() -> Result<Vec<&'static str>, String> {
+    let settings = store::load_settings(&paths()?)?;
+    blocking(move || Ok(facturatie::missing_settings(&settings, secrets::get("smtp_password")?.is_some()))).await
+}
+
+/// Voorbeeld als PDF in ~/Documenten/ARNET/facturen; geeft het pad terug.
+#[tauri::command]
+fn invoice_preview(id: i64) -> Result<String, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    let inv = facturatie::get(&conn()?, id)?;
+    let number = inv.number.clone().unwrap_or_else(|| "CONCEPT".into());
+    let issue = inv.issue_date.clone().unwrap_or_else(db::today);
+    let due = inv.due_date.clone().unwrap_or_else(|| issue.clone());
+    let bytes = facturatie::pdf(&settings, &inv, &number, &issue, &due)?;
+    let dir = boekhouding::default_export_dir().join("facturen");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("factuur-{}-{}.pdf", number, inv.id));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
+/// Testmail naar het eigen bedrijfsadres, om de e-mailinstellingen te controleren.
+#[tauri::command]
+async fn smtp_test() -> Result<String, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let password = secrets::get("smtp_password")?;
+        let mail = facturatie::Mail {
+            to: settings.company_email.clone(),
+            subject: "Testbericht van ARNET OS".into(),
+            body: "Je e-mailinstellingen werken: ARNET OS kan facturen versturen.\n".into(),
+            attachment_name: String::new(),
+            attachment: Vec::new(),
+        };
+        facturatie::smtp_send(&facturatie::Smtp::from_settings(&settings, password.as_deref()), &mail)?;
+        store::append_log(&p, "gebruiker", "Test-e-mail verstuurd", &settings.company_email)?;
+        Ok(format!("Testbericht verstuurd naar {}", settings.company_email))
+    })
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -328,6 +408,14 @@ pub fn run() {
             bookkeeping_set_category,
             bookkeeping_export,
             bookkeeping_suggest,
+            invoices_list,
+            invoice_create,
+            invoice_delete,
+            invoice_mark_paid,
+            invoice_request_send,
+            invoice_missing_settings,
+            invoice_preview,
+            smtp_test,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

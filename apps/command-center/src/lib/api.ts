@@ -18,7 +18,10 @@ import type {
   EmergencyStop,
   FinanceOverview,
   FinanceReport,
+  Invoice,
+  InvoiceLine,
   LogEntry,
+  NewInvoice,
   Notification,
   Platform,
   RuntimeInfo,
@@ -71,6 +74,14 @@ export interface Backend {
   bookkeepingSetCategory(id: number, category: string): Promise<void>;
   bookkeepingExport(quarter: string): Promise<string>;
   bookkeepingSuggest(description: string, kind: string): Promise<string>;
+  invoicesList(): Promise<Invoice[]>;
+  invoiceCreate(invoice: NewInvoice): Promise<Invoice>;
+  invoiceDelete(id: number): Promise<void>;
+  invoiceMarkPaid(id: number): Promise<void>;
+  invoiceRequestSend(id: number): Promise<Approval>;
+  invoiceMissingSettings(): Promise<string[]>;
+  invoicePreview(id: number): Promise<string>;
+  smtpTest(): Promise<string>;
 }
 
 export const tauriBackend: Backend = {
@@ -113,7 +124,29 @@ export const tauriBackend: Backend = {
   bookkeepingSetCategory: (id, category) => invoke("bookkeeping_set_category", { id, category }),
   bookkeepingExport: (quarter) => invoke("bookkeeping_export", { quarter }),
   bookkeepingSuggest: (description, kind) => invoke("bookkeeping_suggest", { description, kind }),
+  invoicesList: () => invoke("invoices_list"),
+  invoiceCreate: (invoice) => invoke("invoice_create", { invoice }),
+  invoiceDelete: (id) => invoke("invoice_delete", { id }),
+  invoiceMarkPaid: (id) => invoke("invoice_mark_paid", { id }),
+  invoiceRequestSend: (id) => invoke("invoice_request_send", { id }),
+  invoiceMissingSettings: () => invoke("invoice_missing_settings"),
+  invoicePreview: (id) => invoke("invoice_preview", { id }),
+  smtpTest: () => invoke("smtp_test"),
 };
+
+/** Totalen van een factuur, zoals facturatie.rs ze berekent. */
+export function invoiceTotals(lines: InvoiceLine[]) {
+  const rate = { hoog: 21, laag: 9, nul: 0 } as const;
+  const vat: [string, number, number][] = [];
+  (["hoog", "laag", "nul"] as const).forEach((code) => {
+    const ls = lines.filter((l) => l.vat_code === code);
+    if (!ls.length) return;
+    const base = ls.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
+    vat.push([code, base, Math.round((base * rate[code]) / 100)]);
+  });
+  const net = lines.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
+  return { net_cents: net, vat, total_cents: net + vat.reduce((s, v) => s + v[2], 0) };
+}
 
 /** Kwartaal van een datum, bijv. "2026-Q4" (zelfde als de Rust-kant). */
 export function quarterOf(day: string): string {
@@ -147,6 +180,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   shopify_client_secret: "Shopify Client-secret",
   shopify_access_token: "Shopify Admin API-sleutel (oude custom app)",
   callmebot_api_key: "CallMeBot API-sleutel (WhatsApp)",
+  smtp_password: "Wachtwoord e-mail (SMTP)",
 };
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
@@ -171,6 +205,30 @@ export function createMockBackend(): Backend {
     notify_stock: true,
     notify_briefing: true,
     notify_tax: true,
+    company_name: "",
+    company_address: "",
+    company_kvk: "",
+    company_vat_id: "",
+    company_iban: "",
+    company_email: "",
+    invoice_payment_days: 14,
+    smtp_host: "",
+    smtp_port: 587,
+    smtp_username: "",
+  };
+  const invoices: Invoice[] = [];
+  /** Goedkeuring → factuur. In de echte app verstuurt de agent-runtime na goedkeuren. */
+  const invoiceApprovals = new Map<number, number>();
+  const missing = () => {
+    const m: string[] = [];
+    if (!settings.company_name) m.push("bedrijfsnaam");
+    if (!settings.company_address) m.push("adres");
+    if (!settings.company_kvk) m.push("KvK-nummer");
+    if (!settings.company_vat_id) m.push("btw-nummer");
+    if (!settings.company_iban) m.push("IBAN");
+    if (!settings.company_email) m.push("e-mailadres");
+    if (!settings.smtp_host || !settings.smtp_username || !secrets.has("smtp_password")) m.push("e-mailserver (SMTP)");
+    return m;
   };
   let shopSynced = false;
   const costs = new Map<string, number>();
@@ -294,6 +352,7 @@ export function createMockBackend(): Backend {
   const agents: Agent[] = [
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "assistent", name: "Executive Assistant", role: "Briefings en meldingen via WhatsApp en het bureaublad", phase: 5, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "facturatie", name: "Facturatie", role: "Facturen maken, versturen en herinneringen", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "boekhouding", name: "Boekhouding", role: "Transacties categoriseren en btw-overzicht NL/EU", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "finance", name: "Finance", role: "Cashflow, winst per product en prognoses", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "shopify", name: "Shopify", role: "Producten, voorraad en bestellingen (alleen lezen)", phase: 4, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -438,6 +497,18 @@ export function createMockBackend(): Backend {
       const t = tasks.find((x) => x.id === a.task_id);
       if (t) t.status = approve ? "bezig" : "afgewezen";
       append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
+      const inv = invoices.find((x) => x.id === invoiceApprovals.get(a.id));
+      if (inv && approve) {
+        const sent = invoices.filter((x) => x.number).length;
+        inv.number = `${new Date().getFullYear()}-${String(sent + 1).padStart(4, "0")}`;
+        inv.status = "verstuurd";
+        inv.issue_date = now().slice(0, 10);
+        inv.sent_at = now();
+        append("Factuur verstuurd", `Factuur ${inv.number} aan ${inv.customer_email}`, "Facturatie");
+      } else if (inv) {
+        inv.status = "concept";
+        inv.error = "Versturen afgewezen";
+      }
       return { ...a };
     },
     async runtimeStatus() {
@@ -594,6 +665,86 @@ export function createMockBackend(): Backend {
       if (/shopify|abonnement|software|hosting/.test(d)) return "Software & abonnementen";
       if (/meta|facebook|google ads|tiktok|advertentie/.test(d)) return "Advertenties";
       return "Overige kosten";
+    },
+    async invoicesList() {
+      return [...invoices].reverse();
+    },
+    async invoiceCreate(inv) {
+      if (!inv.customer_name.trim()) throw "Vul de naam van de klant in";
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(inv.customer_email.trim())) throw "Ongeldig e-mailadres van de klant";
+      if (!inv.lines.length) throw "Een factuur heeft 1 tot 50 regels";
+      if (inv.lines.some((l) => !l.description.trim())) throw "Elke regel heeft een omschrijving nodig (max. 120 tekens)";
+      if (inv.lines.some((l) => l.unit_cents <= 0)) throw "De prijs moet groter zijn dan 0";
+      const created: Invoice = {
+        id: invoices.length + 1,
+        number: null,
+        ...inv,
+        issue_date: null,
+        due_date: null,
+        status: "concept",
+        sent_at: null,
+        paid_at: null,
+        reminders: 0,
+        error: null,
+        created_at: now(),
+        totals: invoiceTotals(inv.lines),
+      };
+      invoices.push(created);
+      append("Conceptfactuur gemaakt", `${inv.customer_name} — ${formatCents(created.totals.total_cents)}`);
+      return created;
+    },
+    async invoiceDelete(id) {
+      const i = invoices.findIndex((x) => x.id === id && x.status === "concept");
+      if (i < 0) throw "Alleen concepten kunnen verwijderd worden; een verstuurde factuur blijft bewaard";
+      append("Conceptfactuur verwijderd", invoices[i].customer_name);
+      invoices.splice(i, 1);
+    },
+    async invoiceMarkPaid(id) {
+      const inv = invoices.find((x) => x.id === id);
+      if (!inv || inv.status !== "verstuurd") throw "Alleen een verstuurde factuur kan als betaald gemarkeerd worden";
+      inv.status = "betaald";
+      inv.paid_at = now();
+      append("Factuur betaald", inv.number ?? "");
+    },
+    async invoiceRequestSend(id) {
+      const m = missing();
+      if (m.length) throw `Vul eerst bij Instellingen in: ${m.join(", ")}`;
+      const inv = invoices.find((x) => x.id === id);
+      if (!inv || inv.status !== "concept") throw "Deze factuur is al verstuurd of wacht op goedkeuring";
+      inv.status = "wacht";
+      const a: Approval = {
+        id: approvals.length + 100,
+        task_id: 0,
+        agent_id: "facturatie",
+        agent_name: "Facturatie",
+        kind: "actie",
+        title: `Factuur versturen aan ${inv.customer_name} (${inv.customer_email})`,
+        detail: "",
+        amount_cents: inv.totals.total_cents,
+        platform: null,
+        platform_label: null,
+        status: "wacht",
+        reason: null,
+        created_at: now(),
+        decided_at: null,
+        decided_by: null,
+        executed_at: null,
+      };
+      approvals.unshift(a);
+      invoiceApprovals.set(a.id, inv.id);
+      append("Goedkeuring gevraagd", a.title, "Facturatie");
+      return a;
+    },
+    async invoiceMissingSettings() {
+      return missing();
+    },
+    async invoicePreview(id) {
+      return `/home/arnet/Documenten/ARNET/facturen/factuur-CONCEPT-${id}.pdf`;
+    },
+    async smtpTest() {
+      if (missing().includes("e-mailserver (SMTP)")) throw "Vul eerst de e-mailserver, gebruikersnaam en het wachtwoord in";
+      append("Test-e-mail verstuurd", settings.company_email);
+      return `Testbericht verstuurd naar ${settings.company_email}`;
     },
     async shopifyOrders() {
       return shopSynced

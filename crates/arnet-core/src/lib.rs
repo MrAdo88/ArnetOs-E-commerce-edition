@@ -7,6 +7,7 @@ pub mod boekhouding;
 pub mod ceo;
 pub mod db;
 pub mod demo;
+pub mod facturatie;
 pub mod finance;
 pub mod notify;
 pub mod runtime;

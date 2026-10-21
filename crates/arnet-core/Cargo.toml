@@ -18,6 +18,8 @@ keyring = { version = "3", default-features = false, features = ["sync-secret-se
 dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 # HTTP voor AI-aanbieders, met rustls i.p.v. OpenSSL
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls-tls", "hostname"] }
+printpdf = "0.7"
 
 [dev-dependencies]
 tempfile = "3"

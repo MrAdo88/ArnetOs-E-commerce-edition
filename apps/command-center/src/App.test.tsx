@@ -330,4 +330,67 @@ describe("Command Center", () => {
     expect(screen.getByText("Btw-overzicht geëxporteerd")).toBeTruthy();
     expect(screen.getByText("Boeking verwijderd")).toBeTruthy();
   });
+
+  it("Facturatie: concept, ontbrekende gegevens, goedkeuring en versturen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Facturen");
+    expect(await screen.findByText(/ontbreekt nog: bedrijfsnaam/)).toBeTruthy();
+
+    fireEvent.change(screen.getByPlaceholderText("Naam of bedrijf"), { target: { value: "Bakkerij De Vries" } });
+    fireEvent.change(screen.getByPlaceholderText("klant@voorbeeld.nl"), { target: { value: "info@devries.nl" } });
+    fireEvent.change(screen.getByLabelText("Omschrijving regel 1"), { target: { value: "Webshop-advies" } });
+    fireEvent.change(screen.getByLabelText("Aantal regel 1"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Prijs regel 1"), { target: { value: "75" } });
+    expect(screen.getByText(/Totaal € 181,50/)).toBeTruthy();
+    nav("Regel toevoegen");
+    fireEvent.change(screen.getByLabelText("Omschrijving regel 2"), { target: { value: "Kookboek" } });
+    fireEvent.change(screen.getByLabelText("Prijs regel 2"), { target: { value: "20" } });
+    fireEvent.change(screen.getByLabelText("Btw regel 2"), { target: { value: "laag" } });
+    expect(screen.getByText(/Totaal € 203,30/)).toBeTruthy();
+    nav("Concept opslaan");
+    expect(await screen.findByText(/Concept opgeslagen/)).toBeTruthy();
+    expect(await screen.findByText("concept")).toBeTruthy();
+
+    nav("Versturen");
+    expect(await screen.findByText(/Vul eerst bij Instellingen in: bedrijfsnaam/)).toBeTruthy();
+
+    // Bedrijfsgegevens en e-mail invullen.
+    nav("Vul dit in bij Instellingen");
+    await screen.findByLabelText("Wachtwoord e-mail (SMTP)");
+    const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill("Bedrijfsnaam", "Arnet Test BV");
+    fill("KvK-nummer", "12345678");
+    fill("Btw-nummer", "NL123456789B01");
+    fill("IBAN", "NL91 ABNA 0417 1643 00");
+    fill("E-mailadres (afzender)", "facturen@arnet-test.nl");
+    fill("Adres", "Keizersgracht 1\n1015 AA Amsterdam");
+    fill("E-mailserver", "smtp.gmail.com");
+    fill("Gebruikersnaam", "facturen@arnet-test.nl");
+    fill("Wachtwoord e-mail (SMTP)", "app-wachtwoord");
+    const pw = screen.getByLabelText("Wachtwoord e-mail (SMTP)").closest(".secret-field") as HTMLElement;
+    fireEvent.click(within(pw).getByRole("button", { name: "Opslaan" }));
+    await within(pw).findByText("Veilig opgeslagen in de systeem-keyring");
+    nav("Test-e-mail naar mezelf sturen");
+    expect(await screen.findByText("Testbericht verstuurd naar facturen@arnet-test.nl")).toBeTruthy();
+
+    // Versturen vraagt goedkeuring; pas na goedkeuren wordt hij verstuurd.
+    nav("Facturen");
+    await screen.findByText("Bakkerij De Vries");
+    await waitFor(() => expect(screen.queryByText(/ontbreekt nog/)).toBeNull());
+    nav("Versturen");
+    expect(await screen.findByText("Wacht op goedkeuring")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Goedkeuringen/ }));
+    expect(await screen.findByText(/Factuur versturen aan Bakkerij De Vries/)).toBeTruthy();
+    const card = screen.getByText(/Factuur versturen aan Bakkerij De Vries/).closest(".card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Goedkeuren" }));
+    await screen.findByText(/Goedgekeurd: Factuur versturen/);
+
+    nav("Facturen");
+    expect(await screen.findByText(`${new Date().getFullYear()}-0001`)).toBeTruthy();
+    expect(screen.getByText("Verstuurd")).toBeTruthy();
+    nav("Betaald");
+    expect(await screen.findByText("Gemarkeerd als betaald")).toBeTruthy();
+  });
 });
