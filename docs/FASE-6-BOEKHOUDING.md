@@ -6,6 +6,10 @@ De Boekhouding-agent houdt een **kasboek** bij op je eigen computer en maakt per
 > **Belangrijk:** de agent **boekt alleen**. Hij dient **nooit** zelf een aangifte in en betaalt
 > niets. Het overzicht is een hulpmiddel: laat het bij twijfel controleren door je boekhouder.
 
+![Boekhouding met voorbeeldgegevens](img/fase6-boekhouding.png)
+
+*Schermafbeelding met voorbeeldgegevens (nep-winkel met 39 bestellingen), niet je eigen winkel.*
+
 ## Wat wordt er vanzelf geboekt?
 
 | Bron | Hoe |
@@ -41,7 +45,8 @@ boekingen zie je wel in het kasboek, maar niet in het btw-overzicht. Zet de wink
 (Shopify-admin → Settings → Store details) als je het overzicht wilt testen met je winkel.
 
 **Exporteer voor je boekhouder (CSV)** zet alle boekingen en het overzicht in
-`~/Documenten/ARNET/arnet-btw-<kwartaal>.csv` (te openen in LibreOffice Calc of Excel).
+`~/Documenten/ARNET/arnet-btw-<kwartaal>.csv` (of `~/ARNET/` als er geen documentenmap is), te
+openen in LibreOffice Calc of Excel.
 
 In de maand na elk kwartaal stuurt de Executive Assistant een herinnering, bijvoorbeeld
 "Btw-aangifte 2026-Q3 moet uiterlijk 31-10-2026 binnen zijn". Uitzetten kan bij
@@ -56,7 +61,7 @@ In de maand na elk kwartaal stuurt de Executive Assistant een herinnering, bijvo
 - [ ] Bij een inkomst kun je geen "btw verlegd" kiezen
 - [ ] Wijzig de categorie van een boeking → het overzicht per categorie past zich aan
 - [ ] Verwijder een eigen boeking (prullenbak); boekingen uit Shopify kun je niet verwijderen
-- [ ] **Exporteer (CSV)** → het bestand staat in `Documenten/ARNET` en opent in LibreOffice
+- [ ] **Exporteer (CSV)** → het bestand staat in `Documenten/ARNET` (het pad staat onder de knop) en opent in LibreOffice
 - [ ] Testbestellingen in je winkel → na **Webshop → Nu ophalen** staan ze bij Boekhouding
       (bron "Shopify"); **Taken** toont "Transacties boeken"
 - [ ] **Agents → Boekhouding** toont **Actief · boekt alleen**

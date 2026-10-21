@@ -148,7 +148,16 @@ pub fn split_order(total: Cents, tax_lines: &str) -> Vec<(&'static str, Cents, C
     }
     let booked: Cents = parts.iter().map(|p| p.1).sum();
     let rest = total - booked;
-    if rest > 1 || parts.is_empty() {
+    // Shopify rondt btw af op centen; terugrekenen naar het bedrag zonder btw kan daardoor per
+    // regel ongeveer 100/tarief cent afwijken (21% → 4 cent, 9% → 11 cent). Zo'n klein verschil
+    // hoort bij het btw-deel; pas daarboven is het echt onbelast (bijv. verzendkosten zonder btw).
+    let tolerance: Cents = tax_lines
+        .split(';')
+        .filter_map(|l| l.split_once(':')?.0.parse::<Cents>().ok())
+        .filter(|r| *r > 0)
+        .map(|r| 100 / r + 1)
+        .sum();
+    if rest.abs() > tolerance || parts.is_empty() {
         parts.push((NUL, rest, 0));
     } else if let Some(first) = parts.first_mut() {
         first.1 += rest; // afrondingsverschil van een cent
@@ -644,8 +653,12 @@ mod tests {
     fn orders_are_split_per_vat_rate() {
         // €49,90 met €8,66 btw (21%) → één deel hoog.
         assert_eq!(split_order(4_990, "21:866"), vec![(HOOG, 4_990, 866)]);
-        // €100 met 21% (€13,54) en 9% (€1,81); de 6 cent die overblijft heeft geen btw.
-        assert_eq!(split_order(10_000, "21:1354;9:181"), vec![(HOOG, 7_802, 1_354), (LAAG, 2_192, 181), (NUL, 6, 0)]);
+        // €100 met 21% (€13,54) en 9% (€1,81); 6 cent afrondingsverschil hoort bij het btw-deel.
+        assert_eq!(split_order(10_000, "21:1354;9:181"), vec![(HOOG, 7_808, 1_354), (LAAG, 2_192, 181)]);
+        // €24,95 met €4,33 btw: terugrekenen geeft €24,95 — geen 0%-deel.
+        assert_eq!(split_order(2_495, "21:433"), vec![(HOOG, 2_495, 433)]);
+        // Echt onbelaste verzendkosten (€4,95) blijven een 0%-deel.
+        assert_eq!(split_order(2_990, "21:433"), vec![(HOOG, 2_495, 433), (NUL, 495, 0)]);
         assert_eq!(split_order(2_000, ""), vec![(NUL, 2_000, 0)]);
         assert_eq!(split_order(11_900, "19:1900"), vec![(BUITENLAND, 11_900, 1_900)]);
     }

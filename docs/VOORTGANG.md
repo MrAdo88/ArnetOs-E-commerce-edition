@@ -114,6 +114,8 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | Database van Fase 6a wordt bijgewerkt (v5) zonder gegevensverlies | cargo test | ✅ |
 | Shopify-opvraag met btw-regels geaccepteerd door de echte winkel `arnet-test` (kosten 86 van max. 1000) | curl, alleen lezen | ✅ |
 | 20 interfacetests, nieuw: zelf boeken met voorgestelde categorie, btw verlegd niet bij inkomsten, te betalen €10,50, categorie wijzigen, exporteren, verwijderen, logboek | Vitest | ✅ |
+| Echte app + runtime met voorbeeldwinkel (39 bestellingen met 21%, 9% en één met 19%): alles geboekt; 1a/1b kloppen, 19% apart als "mogelijk OSS", totaal = omzet €1.280,05. Gevonden en opgelost: afrondingscenten kwamen als losse 0%-omzet in 1e. Zelf geboekt "PostNL verzendlabels" €60,50 → categorie Verzendkosten, 5b €10,50, te betalen €193,72 → €183,22; CSV met 40 boekingen + overzicht | Xvfb + nep-Shopify | ✅ |
+| Met échte bestellingen uit `arnet-test` | — | ❌ **niet getest** — de testwinkel is nog leeg (en staat op USD) |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".
