@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Schijfruimte vrijmaken
         run: |
@@ -32,7 +32,7 @@ jobs:
           wget -q https://deb.debian.org/debian/pool/main/d/debian-archive-keyring/debian-archive-keyring_2025.1_all.deb
           sudo dpkg -i --force-confnew ./*.deb || sudo apt-get -f install -y -qq
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -48,8 +48,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # De map is door het bouwscript (sudo) gemaakt; maak hem schrijfbaar voor het opsplitsen.
+          sudo chown -R "$(id -u)" iso/out
           cd iso/out
-          sudo chown "$(id -u)" ./*
           iso=$(ls *.iso)
           tag="${GITHUB_REF_NAME}"
           case "$GITHUB_REF" in refs/tags/*) ;; *) tag="build-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}" ;; esac
