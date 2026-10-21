@@ -18,6 +18,16 @@ export interface Settings {
   notify_stock: boolean;
   notify_briefing: boolean;
   notify_tax: boolean;
+  company_name: string;
+  company_address: string;
+  company_kvk: string;
+  company_vat_id: string;
+  company_iban: string;
+  company_email: string;
+  invoice_payment_days: number;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_username: string;
 }
 
 export type SecretName =
@@ -26,7 +36,8 @@ export type SecretName =
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
-  | "callmebot_api_key";
+  | "callmebot_api_key"
+  | "smtp_password";
 
 export interface SecretStatus {
   name: SecretName;
@@ -306,4 +317,48 @@ export interface ManualEntry {
 export interface BookkeepingMeta {
   quarters: string[];
   categories: string[];
+}
+
+// --- Fase 6: Facturatie-agent ---
+
+export type InvoiceStatus = "concept" | "wacht" | "verstuurd" | "betaald";
+
+export interface InvoiceLine {
+  description: string;
+  quantity: number;
+  unit_cents: number;
+  vat_code: "hoog" | "laag" | "nul";
+}
+
+export interface InvoiceTotals {
+  net_cents: number;
+  vat: [string, number, number][];
+  total_cents: number;
+}
+
+export interface Invoice {
+  id: number;
+  number: string | null;
+  customer_name: string;
+  customer_email: string;
+  customer_address: string;
+  notes: string;
+  issue_date: string | null;
+  due_date: string | null;
+  status: InvoiceStatus;
+  sent_at: string | null;
+  paid_at: string | null;
+  reminders: number;
+  error: string | null;
+  created_at: string;
+  lines: InvoiceLine[];
+  totals: InvoiceTotals;
+}
+
+export interface NewInvoice {
+  customer_name: string;
+  customer_email: string;
+  customer_address: string;
+  notes: string;
+  lines: InvoiceLine[];
 }

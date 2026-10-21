@@ -783,3 +783,23 @@ input[type="date"] {
 .log-table.compact th {
   padding: 6px 8px;
 }
+
+textarea,
+input[type="number"] {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 12px;
+  color: var(--text);
+  font: inherit;
+  min-width: 0;
+}
+
+textarea {
+  resize: vertical;
+}
+
+h3 {
+  margin: 18px 0 6px;
+  font-size: 15px;
+}

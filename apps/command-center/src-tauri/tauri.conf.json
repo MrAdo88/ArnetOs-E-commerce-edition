@@ -43,7 +43,8 @@
       "deb": {
         "depends": [
           "libdbus-1-3",
-          "libnotify-bin"
+          "libnotify-bin",
+          "fonts-dejavu-core"
         ],
         "section": "misc",
         "desktopTemplate": "arnet-command-center.desktop.hbs",

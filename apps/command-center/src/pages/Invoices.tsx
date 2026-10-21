@@ -1,0 +1,278 @@
+import { useCallback, useState } from "react";
+import { FileText, Plus, Send, ShieldCheck, Trash2, X } from "lucide-react";
+import { useApp } from "../App";
+import { errorText, invoiceTotals } from "../lib/api";
+import { formatCents, parseEuroInput } from "../lib/format";
+import { usePolled } from "../lib/hooks";
+import type { Invoice, InvoiceLine } from "../lib/types";
+
+type Feedback = { ok: boolean; text: string } | null;
+
+const STATUS: Record<Invoice["status"], { label: string; tone: string }> = {
+  concept: { label: "Concept", tone: "off" },
+  wacht: { label: "Wacht op goedkeuring", tone: "planned" },
+  verstuurd: { label: "Verstuurd", tone: "ok" },
+  betaald: { label: "Betaald", tone: "ok" },
+};
+
+const VAT_LABEL = { hoog: "21%", laag: "9%", nul: "0%" } as const;
+
+const dateNl = (day: string | null) =>
+  day ? new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" }) : "–";
+
+type DraftLine = { description: string; quantity: string; price: string; vat_code: InvoiceLine["vat_code"] };
+const emptyLine = (): DraftLine => ({ description: "", quantity: "1", price: "", vat_code: "hoog" });
+
+function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
+  const { backend } = useApp();
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [address, setAddress] = useState("");
+  const [notes, setNotes] = useState("");
+  const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+
+  const parsed = lines.map((l) => ({
+    description: l.description,
+    quantity: Number.parseInt(l.quantity, 10),
+    unit_cents: parseEuroInput(l.price),
+    vat_code: l.vat_code,
+  }));
+  const valid = parsed.every((l) => Number.isInteger(l.quantity) && l.quantity > 0 && typeof l.unit_cents === "number");
+  const t = valid ? invoiceTotals(parsed as InvoiceLine[]) : null;
+
+  const setLine = (i: number, patch: Partial<DraftLine>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
+
+  const save = async () => {
+    if (!valid) {
+      setFeedback({ ok: false, text: "Controleer aantal en prijs van elke regel (bijv. 1 en 75,00)" });
+      return;
+    }
+    try {
+      await backend.invoiceCreate({
+        customer_name: name,
+        customer_email: email,
+        customer_address: address,
+        notes,
+        lines: parsed as InvoiceLine[],
+      });
+      setFeedback({ ok: true, text: "Concept opgeslagen. Klik op Versturen om goedkeuring te vragen." });
+      setName("");
+      setEmail("");
+      setAddress("");
+      setNotes("");
+      setLines([emptyLine()]);
+      onCreated();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+
+  return (
+    <div className="card">
+      <h2>Nieuwe factuur</h2>
+      <div className="form-grid">
+        <label className="field">
+          <span>Klant</span>
+          <input placeholder="Naam of bedrijf" value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>E-mail klant</span>
+          <input placeholder="klant@voorbeeld.nl" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </label>
+        <label className="field wide">
+          <span>Adres klant (optioneel)</span>
+          <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} />
+        </label>
+      </div>
+
+      <table className="log-table compact">
+        <thead>
+          <tr>
+            <th>Omschrijving</th>
+            <th>Aantal</th>
+            <th>Prijs per stuk excl. btw (€)</th>
+            <th>Btw</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((l, i) => (
+            <tr key={i}>
+              <td>
+                <input aria-label={`Omschrijving regel ${i + 1}`} value={l.description} onChange={(e) => setLine(i, { description: e.target.value })} />
+              </td>
+              <td>
+                <input className="small-input" aria-label={`Aantal regel ${i + 1}`} value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
+              </td>
+              <td>
+                <input className="small-input" aria-label={`Prijs regel ${i + 1}`} placeholder="75,00" value={l.price} onChange={(e) => setLine(i, { price: e.target.value })} />
+              </td>
+              <td>
+                <select aria-label={`Btw regel ${i + 1}`} value={l.vat_code} onChange={(e) => setLine(i, { vat_code: e.target.value as DraftLine["vat_code"] })}>
+                  <option value="hoog">21%</option>
+                  <option value="laag">9%</option>
+                  <option value="nul">0%</option>
+                </select>
+              </td>
+              <td>
+                {lines.length > 1 && (
+                  <button className="btn ghost small" aria-label={`Regel ${i + 1} verwijderen`} onClick={() => setLines(lines.filter((_, j) => j !== i))}>
+                    <X size={14} aria-hidden />
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="row between">
+        <button className="btn ghost small" onClick={() => setLines([...lines, emptyLine()])}>
+          <Plus size={14} aria-hidden /> Regel toevoegen
+        </button>
+        {t && (
+          <span>
+            Subtotaal {formatCents(t.net_cents)}
+            {t.vat.map(([code, , vat]) => ` · btw ${VAT_LABEL[code as keyof typeof VAT_LABEL]} ${formatCents(vat)}`)} ·{" "}
+            <strong>Totaal {formatCents(t.total_cents)}</strong>
+          </span>
+        )}
+      </div>
+      <label className="field">
+        <span>Opmerking op de factuur (optioneel)</span>
+        <input value={notes} onChange={(e) => setNotes(e.target.value)} />
+      </label>
+      <div className="row">
+        <button className="btn primary" onClick={save}>
+          Concept opslaan
+        </button>
+        {feedback && (
+          <span className={feedback.ok ? "ok-text" : "error-text"} role="status">
+            {feedback.text}
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function Invoices() {
+  const { backend, navigate, onChange } = useApp();
+  const list = usePolled(useCallback(() => backend.invoicesList(), [backend]), 10000);
+  const missing = usePolled(useCallback(() => backend.invoiceMissingSettings(), [backend]), 30000);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const act = async (action: () => Promise<unknown>, ok: string) => {
+    setFeedback(null);
+    try {
+      const r = await action();
+      setFeedback({ ok: true, text: typeof r === "string" ? `${ok}: ${r}` : ok });
+      onChange();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      void list.reload();
+    }
+  };
+
+  return (
+    <div className="stack">
+      <p className="lead">
+        <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Facturatie-agent verstuurt een factuur{" "}
+        <strong>pas nadat jij hem hebt goedgekeurd</strong>, via je eigen e-mailadres, met de factuur als PDF. Het
+        factuurnummer wordt pas toegekend bij het versturen, zodat de nummering doorloopt. Is een factuur te laat betaald,
+        dan vraagt de agent of hij een herinnering mag sturen (maximaal twee).
+      </p>
+
+      {missing.data && missing.data.length > 0 && (
+        <div className="card warning" role="note">
+          <span>
+            Om te kunnen versturen ontbreekt nog: {missing.data.join(", ")}.{" "}
+            <button className="link" onClick={() => navigate("settings")}>
+              Vul dit in bij Instellingen
+            </button>
+          </span>
+        </div>
+      )}
+
+      <NewInvoiceForm onCreated={list.reload} />
+
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+
+      <section>
+        <h2 className="section-title">Facturen</h2>
+        {list.data?.length ? (
+          <table className="log-table">
+            <thead>
+              <tr>
+                <th>Nummer</th>
+                <th>Klant</th>
+                <th>Totaal</th>
+                <th>Status</th>
+                <th>Vervaldatum</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {list.data.map((inv) => {
+                const late = inv.status === "verstuurd" && inv.due_date !== null && inv.due_date < today;
+                return (
+                  <tr key={inv.id}>
+                    <td className="nowrap">{inv.number ?? <span className="muted">concept</span>}</td>
+                    <td>
+                      {inv.customer_name}
+                      <span className="muted block">{inv.customer_email}</span>
+                      {inv.error && <span className="error-text block">{inv.error}</span>}
+                    </td>
+                    <td>{formatCents(inv.totals.total_cents)}</td>
+                    <td className="nowrap">
+                      <span className={`badge ${late ? "danger" : STATUS[inv.status].tone}`}>{late ? "Te laat" : STATUS[inv.status].label}</span>
+                      {inv.reminders > 0 && <span className="muted block">{inv.reminders} herinnering(en)</span>}
+                    </td>
+                    <td className="nowrap">{dateNl(inv.due_date)}</td>
+                    <td>
+                      <div className="row nowrap">
+                        {inv.status === "concept" && (
+                          <>
+                            <button className="btn primary small" onClick={() => act(() => backend.invoiceRequestSend(inv.id), "Goedkeuring gevraagd — keur hem goed bij Goedkeuringen")}>
+                              <Send size={14} aria-hidden /> Versturen
+                            </button>
+                            <button className="btn ghost small" aria-label={`Concept ${inv.customer_name} verwijderen`} onClick={() => act(() => backend.invoiceDelete(inv.id), "Concept verwijderd")}>
+                              <Trash2 size={14} aria-hidden />
+                            </button>
+                          </>
+                        )}
+                        {inv.status === "wacht" && (
+                          <button className="link" onClick={() => navigate("approvals")}>
+                            Naar Goedkeuringen
+                          </button>
+                        )}
+                        {inv.status === "verstuurd" && (
+                          <button className="btn ghost small" onClick={() => act(() => backend.invoiceMarkPaid(inv.id), "Gemarkeerd als betaald")}>
+                            Betaald
+                          </button>
+                        )}
+                        <button className="btn ghost small" aria-label={`PDF ${inv.number ?? inv.customer_name}`} onClick={() => act(() => backend.invoicePreview(inv.id), "PDF opgeslagen")}>
+                          <FileText size={14} aria-hidden /> PDF
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        ) : (
+          <div className="card empty">
+            <p>Nog geen facturen.</p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

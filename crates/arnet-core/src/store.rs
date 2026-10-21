@@ -78,6 +78,20 @@ pub struct Settings {
     pub notify_briefing: bool,
     /// Herinnering aan de btw-aangifte (maand na elk kwartaal).
     pub notify_tax: bool,
+    // Bedrijfsgegevens voor facturen (verplicht op een Nederlandse factuur).
+    pub company_name: String,
+    /// Adres, meerdere regels.
+    pub company_address: String,
+    pub company_kvk: String,
+    pub company_vat_id: String,
+    pub company_iban: String,
+    /// Afzender van facturen; antwoorden van klanten komen hier binnen.
+    pub company_email: String,
+    pub invoice_payment_days: u32,
+    // Uitgaande e-mail (eigen mailbox, SMTP). Het wachtwoord staat in de keyring.
+    pub smtp_host: String,
+    pub smtp_port: u16,
+    pub smtp_username: String,
 }
 
 impl Default for Settings {
@@ -100,6 +114,16 @@ impl Default for Settings {
             notify_stock: true,
             notify_briefing: true,
             notify_tax: true,
+            company_name: String::new(),
+            company_address: String::new(),
+            company_kvk: String::new(),
+            company_vat_id: String::new(),
+            company_iban: String::new(),
+            company_email: String::new(),
+            invoice_payment_days: 14,
+            smtp_host: String::new(),
+            smtp_port: 587,
+            smtp_username: String::new(),
         }
     }
 }
@@ -123,6 +147,18 @@ impl Settings {
         }
         if !self.whatsapp_phone.is_empty() {
             crate::notify::normalize_phone(&self.whatsapp_phone)?;
+        }
+        if !self.company_email.is_empty() && !valid_email(&self.company_email) {
+            return Err("Ongeldig e-mailadres van het bedrijf".into());
+        }
+        if !self.company_iban.is_empty() && normalize_iban(&self.company_iban).is_none() {
+            return Err("Ongeldig IBAN (controleer de cijfers)".into());
+        }
+        if !(1..=90).contains(&self.invoice_payment_days) {
+            return Err("Betaaltermijn moet tussen 1 en 90 dagen liggen".into());
+        }
+        if self.smtp_host.chars().any(|c| c.is_whitespace() || c == '/') {
+            return Err("Ongeldige e-mailserver".into());
         }
         if self.quiet_from > 23 || self.quiet_until > 23 {
             return Err("Stille uren moeten tussen 0 en 23 liggen".into());
@@ -157,12 +193,44 @@ impl Settings {
         cmp("Melding: voorraad", onoff(self.notify_stock), onoff(new.notify_stock));
         cmp("Melding: briefing", onoff(self.notify_briefing), onoff(new.notify_briefing));
         cmp("Melding: btw-aangifte", onoff(self.notify_tax), onoff(new.notify_tax));
+        cmp("Bedrijfsnaam", self.company_name.clone(), new.company_name.clone());
+        cmp("Bedrijfsadres", self.company_address.replace('\n', ", "), new.company_address.replace('\n', ", "));
+        cmp("KvK-nummer", self.company_kvk.clone(), new.company_kvk.clone());
+        cmp("Btw-nummer", self.company_vat_id.clone(), new.company_vat_id.clone());
+        cmp("IBAN", self.company_iban.clone(), new.company_iban.clone());
+        cmp("E-mail bedrijf", self.company_email.clone(), new.company_email.clone());
+        cmp("Betaaltermijn (dagen)", self.invoice_payment_days.to_string(), new.invoice_payment_days.to_string());
+        cmp("E-mailserver", format!("{}:{}", self.smtp_host, self.smtp_port), format!("{}:{}", new.smtp_host, new.smtp_port));
+        cmp("E-mail gebruikersnaam", self.smtp_username.clone(), new.smtp_username.clone());
         changes
     }
 }
 
 fn show(value: &str) -> String {
     if value.is_empty() { "(leeg)".into() } else { value.into() }
+}
+
+/// Eenvoudige controle: iets@domein.tld, zonder spaties.
+pub fn valid_email(s: &str) -> bool {
+    let Some((user, domain)) = s.split_once('@') else { return false };
+    !user.is_empty() && domain.contains('.') && !domain.starts_with('.') && !domain.ends_with('.') && !s.chars().any(char::is_whitespace) && s.len() <= 254
+}
+
+/// IBAN zonder spaties in hoofdletters, als de controlecijfers kloppen (mod 97).
+pub fn normalize_iban(s: &str) -> Option<String> {
+    let iban: String = s.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_uppercase();
+    if !(15..=34).contains(&iban.len()) || !iban.chars().all(|c| c.is_ascii_alphanumeric()) || !iban[..2].chars().all(|c| c.is_ascii_alphabetic()) {
+        return None;
+    }
+    let rearranged = format!("{}{}", &iban[4..], &iban[..4]);
+    let mut rest: u32 = 0;
+    for c in rearranged.chars() {
+        let v = c.to_digit(36)?;
+        for d in v.to_string().chars() {
+            rest = (rest * 10 + d.to_digit(10)?) % 97;
+        }
+    }
+    (rest == 1).then_some(iban)
 }
 
 /// Telefoonnummer in het logboek alleen gedeeltelijk tonen: +316•••••678.
@@ -306,6 +374,14 @@ pub fn read_log(paths: &Paths, limit: usize) -> Result<Vec<LogEntry>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn iban_and_email_checks() {
+        assert_eq!(normalize_iban("nl91 abna 0417 1643 00").as_deref(), Some("NL91ABNA0417164300"));
+        assert!(normalize_iban("NL92ABNA0417164300").is_none(), "verkeerd controlegetal");
+        assert!(normalize_iban("1234").is_none());
+        assert!(valid_email("info@winkel.nl") && !valid_email("info@winkel") && !valid_email("in fo@winkel.nl") && !valid_email("@winkel.nl"));
+    }
 
     fn temp_paths() -> (tempfile::TempDir, Paths) {
         let dir = tempfile::tempdir().unwrap();

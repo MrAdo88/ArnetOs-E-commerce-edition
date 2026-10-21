@@ -1,0 +1,873 @@
+//! Facturatie-agent: facturen maken (PDF), versturen per e-mail en betalingsherinneringen.
+//!
+//! Versturen is een actie met geld: elke factuur en elke herinnering wacht op goedkeuring
+//! van de gebruiker (soort "actie" wordt nooit automatisch goedgekeurd). Pas na goedkeuring
+//! voert de agent-runtime het uit, en ook dan alleen als de noodstop uit staat.
+//! Een factuur krijgt pas een nummer als hij echt verstuurd is, zodat de nummering zonder
+//! gaten doorloopt (verplicht in Nederland).
+
+use crate::approvals::{self, Approval, Request, ACTIE, AFGEWEZEN, GEBLOKKEERD, WACHT};
+use crate::boekhouding;
+use crate::db::{err, euro, today, Cents};
+use crate::store::{append_log, normalize_iban, now, valid_email, Paths, Settings};
+use crate::tasks;
+use chrono::{Duration, NaiveDate};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::time::Duration as StdDuration;
+
+pub const AGENT_ID: &str = "facturatie";
+pub const CONCEPT: &str = "concept";
+pub const WACHT_OP_GOEDKEURING: &str = "wacht";
+pub const VERSTUURD: &str = "verstuurd";
+pub const BETAALD: &str = "betaald";
+
+/// Eerste herinnering de dag na de vervaldatum, daarna elke week, maximaal twee keer.
+pub const REMINDER_INTERVAL_DAYS: i64 = 7;
+pub const MAX_REMINDERS: i64 = 2;
+
+pub const FONT: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+pub const FONT_BOLD: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+
+/// Btw-tarieven op een factuurregel.
+pub const LINE_VAT: [&str; 3] = [boekhouding::HOOG, boekhouding::LAAG, boekhouding::NUL];
+
+fn rate(code: &str) -> Cents {
+    match code {
+        boekhouding::HOOG => 21,
+        boekhouding::LAAG => 9,
+        _ => 0,
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Line {
+    pub description: String,
+    pub quantity: i64,
+    /// Prijs per stuk exclusief btw.
+    pub unit_cents: Cents,
+    pub vat_code: String,
+}
+
+impl Line {
+    pub fn net(&self) -> Cents {
+        self.quantity * self.unit_cents
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct NewInvoice {
+    pub customer_name: String,
+    pub customer_email: String,
+    pub customer_address: String,
+    pub notes: String,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct Totals {
+    pub net_cents: Cents,
+    /// Per tarief: (code, grondslag, btw)
+    pub vat: Vec<(String, Cents, Cents)>,
+    pub total_cents: Cents,
+}
+
+/// Btw per tarief over de som van de regels (zo staat het ook op de factuur).
+pub fn totals(lines: &[Line]) -> Totals {
+    let mut t = Totals::default();
+    for code in LINE_VAT {
+        let base: Cents = lines.iter().filter(|l| l.vat_code == code).map(Line::net).sum();
+        if lines.iter().any(|l| l.vat_code == code) {
+            let vat = (base * rate(code) * 2 + 100) / 200;
+            t.vat.push((code.to_string(), base, vat));
+        }
+    }
+    t.net_cents = lines.iter().map(Line::net).sum();
+    t.total_cents = t.net_cents + t.vat.iter().map(|v| v.2).sum::<Cents>();
+    t
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Invoice {
+    pub id: i64,
+    pub number: Option<String>,
+    pub customer_name: String,
+    pub customer_email: String,
+    pub customer_address: String,
+    pub notes: String,
+    pub issue_date: Option<String>,
+    pub due_date: Option<String>,
+    /// concept | wacht | verstuurd | betaald
+    pub status: String,
+    pub sent_at: Option<String>,
+    pub paid_at: Option<String>,
+    pub reminders: i64,
+    pub error: Option<String>,
+    pub created_at: String,
+    pub lines: Vec<Line>,
+    pub totals: Totals,
+}
+
+const COLUMNS: &str = "id, number, customer_name, customer_email, customer_address, notes, issue_date, due_date, status, sent_at, paid_at, reminders, error, created_at";
+
+fn lines_of(conn: &Connection, id: i64) -> Result<Vec<Line>, String> {
+    let mut stmt = conn
+        .prepare("SELECT description, quantity, unit_cents, vat_code FROM invoice_lines WHERE invoice_id = ?1 ORDER BY id")
+        .map_err(err)?;
+    let rows = stmt
+        .query_map([id], |r| Ok(Line { description: r.get(0)?, quantity: r.get(1)?, unit_cents: r.get(2)?, vat_code: r.get(3)? }))
+        .map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+fn from_row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Invoice> {
+    let id: i64 = r.get(0)?;
+    let lines = lines_of(conn, id).unwrap_or_default();
+    Ok(Invoice {
+        id,
+        number: r.get(1)?,
+        customer_name: r.get(2)?,
+        customer_email: r.get(3)?,
+        customer_address: r.get(4)?,
+        notes: r.get(5)?,
+        issue_date: r.get(6)?,
+        due_date: r.get(7)?,
+        status: r.get(8)?,
+        sent_at: r.get(9)?,
+        paid_at: r.get(10)?,
+        reminders: r.get(11)?,
+        error: r.get(12)?,
+        created_at: r.get(13)?,
+        totals: totals(&lines),
+        lines,
+    })
+}
+
+pub fn get(conn: &Connection, id: i64) -> Result<Invoice, String> {
+    conn.query_row(&format!("SELECT {COLUMNS} FROM invoices WHERE id = ?1"), [id], |r| from_row(conn, r))
+        .optional()
+        .map_err(err)?
+        .ok_or_else(|| "Factuur niet gevonden".into())
+}
+
+pub fn list(conn: &Connection, limit: usize) -> Result<Vec<Invoice>, String> {
+    let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM invoices ORDER BY id DESC LIMIT ?1")).map_err(err)?;
+    let rows = stmt.query_map([limit as i64], |r| from_row(conn, r)).map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+fn validate(inv: &NewInvoice) -> Result<(), String> {
+    if inv.customer_name.trim().is_empty() || inv.customer_name.len() > 120 {
+        return Err("Vul de naam van de klant in".into());
+    }
+    if !valid_email(inv.customer_email.trim()) {
+        return Err("Ongeldig e-mailadres van de klant".into());
+    }
+    if inv.lines.is_empty() || inv.lines.len() > 50 {
+        return Err("Een factuur heeft 1 tot 50 regels".into());
+    }
+    for l in &inv.lines {
+        if l.description.trim().is_empty() || l.description.len() > 120 {
+            return Err("Elke regel heeft een omschrijving nodig (max. 120 tekens)".into());
+        }
+        if !(1..=100_000).contains(&l.quantity) {
+            return Err("Het aantal moet tussen 1 en 100.000 liggen".into());
+        }
+        if l.unit_cents <= 0 {
+            return Err("De prijs moet groter zijn dan 0".into());
+        }
+        if !LINE_VAT.contains(&l.vat_code.as_str()) {
+            return Err("Kies 21%, 9% of 0% btw".into());
+        }
+    }
+    Ok(())
+}
+
+/// Nieuwe conceptfactuur (nog zonder nummer).
+pub fn create_concept(conn: &Connection, paths: &Paths, inv: &NewInvoice) -> Result<Invoice, String> {
+    validate(inv)?;
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    tx.execute(
+        "INSERT INTO invoices (customer_name, customer_email, customer_address, notes, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![inv.customer_name.trim(), inv.customer_email.trim(), inv.customer_address.trim(), inv.notes.trim(), CONCEPT, now()],
+    )
+    .map_err(err)?;
+    let id = tx.last_insert_rowid();
+    for l in &inv.lines {
+        tx.execute(
+            "INSERT INTO invoice_lines (invoice_id, description, quantity, unit_cents, vat_code) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, l.description.trim(), l.quantity, l.unit_cents, l.vat_code],
+        )
+        .map_err(err)?;
+    }
+    tx.commit().map_err(err)?;
+    let invoice = get(conn, id)?;
+    append_log(paths, "gebruiker", "Conceptfactuur gemaakt", &format!("{} — {}", invoice.customer_name, euro(invoice.totals.total_cents)))?;
+    Ok(invoice)
+}
+
+pub fn delete_concept(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
+    let inv = get(conn, id)?;
+    if inv.status != CONCEPT {
+        return Err("Alleen concepten kunnen verwijderd worden; een verstuurde factuur blijft bewaard".into());
+    }
+    conn.execute("DELETE FROM invoice_lines WHERE invoice_id = ?1", [id]).map_err(err)?;
+    conn.execute("DELETE FROM invoices WHERE id = ?1", [id]).map_err(err)?;
+    append_log(paths, "gebruiker", "Conceptfactuur verwijderd", &inv.customer_name)
+}
+
+pub fn mark_paid(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
+    let inv = get(conn, id)?;
+    if inv.status != VERSTUURD {
+        return Err("Alleen een verstuurde factuur kan als betaald gemarkeerd worden".into());
+    }
+    conn.execute("UPDATE invoices SET status = ?2, paid_at = ?3 WHERE id = ?1", params![id, BETAALD, now()]).map_err(err)?;
+    append_log(paths, "gebruiker", "Factuur betaald", &format!("{} — {}", inv.number.unwrap_or_default(), euro(inv.totals.total_cents)))
+}
+
+/// Wat ontbreekt er nog om facturen te kunnen versturen? Leeg = alles in orde.
+pub fn missing_settings(s: &Settings, smtp_password_stored: bool) -> Vec<&'static str> {
+    let mut missing = Vec::new();
+    if s.company_name.trim().is_empty() {
+        missing.push("bedrijfsnaam");
+    }
+    if s.company_address.trim().is_empty() {
+        missing.push("adres");
+    }
+    if s.company_kvk.trim().is_empty() {
+        missing.push("KvK-nummer");
+    }
+    if s.company_vat_id.trim().is_empty() {
+        missing.push("btw-nummer");
+    }
+    if normalize_iban(&s.company_iban).is_none() {
+        missing.push("IBAN");
+    }
+    if !valid_email(&s.company_email) {
+        missing.push("e-mailadres");
+    }
+    if s.smtp_host.is_empty() || s.smtp_username.is_empty() || (!smtp_password_stored && !is_local(&s.smtp_host)) {
+        missing.push("e-mailserver (SMTP)");
+    }
+    missing
+}
+
+fn is_local(host: &str) -> bool {
+    host == "127.0.0.1" || host == "localhost"
+}
+
+/// Vraagt goedkeuring om een concept te versturen. Er wordt nog niets verstuurd.
+pub fn request_send(conn: &Connection, paths: &Paths, settings: &Settings, smtp_password_stored: bool, id: i64) -> Result<Approval, String> {
+    let missing = missing_settings(settings, smtp_password_stored);
+    if !missing.is_empty() {
+        return Err(format!("Vul eerst bij Instellingen in: {}", missing.join(", ")));
+    }
+    let inv = get(conn, id)?;
+    if inv.status != CONCEPT {
+        return Err("Deze factuur is al verstuurd of wacht op goedkeuring".into());
+    }
+    let task = tasks::create(conn, AGENT_ID, &format!("Factuur versturen aan {}", inv.customer_name), &inv.customer_email, false)?;
+    let lines: Vec<String> = inv.lines.iter().map(|l| format!("{}× {} à {}", l.quantity, l.description, euro(l.unit_cents))).collect();
+    let req = Request {
+        task_id: task.id,
+        agent_id: AGENT_ID,
+        kind: ACTIE,
+        title: &format!("Factuur versturen aan {} ({})", inv.customer_name, inv.customer_email),
+        detail: &format!("{} — totaal {} incl. btw, betaaltermijn {} dagen", lines.join("; "), euro(inv.totals.total_cents), settings.invoice_payment_days),
+        amount_cents: Some(inv.totals.total_cents),
+        platform: None,
+    };
+    let approval = approvals::request(conn, paths, req)?;
+    conn.execute(
+        "UPDATE invoices SET status = ?2, approval_id = ?3, task_id = ?4, error = NULL WHERE id = ?1",
+        params![id, WACHT_OP_GOEDKEURING, approval.id, task.id],
+    )
+    .map_err(err)?;
+    Ok(approval)
+}
+
+/// Eén e-mail met een PDF als bijlage.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mail {
+    pub to: String,
+    pub subject: String,
+    pub body: String,
+    pub attachment_name: String,
+    pub attachment: Vec<u8>,
+}
+
+/// Volgend factuurnummer van dit jaar: 2026-0001, 2026-0002, …
+pub fn next_number(conn: &Connection, year: i32) -> Result<String, String> {
+    let last: Option<String> = conn
+        .query_row("SELECT MAX(number) FROM invoices WHERE number LIKE ?1", [format!("{year}-%")], |r| r.get(0))
+        .map_err(err)?;
+    let seq = last.and_then(|n| n.split_once('-').and_then(|(_, s)| s.parse::<u32>().ok())).unwrap_or(0) + 1;
+    Ok(format!("{year}-{seq:04}"))
+}
+
+fn date_nl(iso: &str) -> String {
+    NaiveDate::parse_from_str(iso, "%Y-%m-%d").map(|d| d.format("%d-%m-%Y").to_string()).unwrap_or_else(|_| iso.into())
+}
+
+fn vat_label(code: &str) -> &'static str {
+    match code {
+        boekhouding::HOOG => "21%",
+        boekhouding::LAAG => "9%",
+        _ => "0%",
+    }
+}
+
+/// De factuur als PDF (A4) met alle gegevens die een Nederlandse factuur nodig heeft.
+pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &str) -> Result<Vec<u8>, String> {
+    use printpdf::{Line as PdfLine, Mm, PdfDocument, Point};
+    let font_err = |e: std::io::Error| format!("Lettertype voor de factuur ontbreekt ({FONT}): {e}");
+    let (doc, page, layer) = PdfDocument::new(format!("Factuur {number}"), Mm(210.0), Mm(297.0), "Factuur");
+    let regular = doc.add_external_font(std::fs::File::open(FONT).map_err(font_err)?).map_err(|e| e.to_string())?;
+    let bold = doc.add_external_font(std::fs::File::open(FONT_BOLD).map_err(font_err)?).map_err(|e| e.to_string())?;
+    let l = doc.get_page(page).get_layer(layer);
+    let text = |t: &str, size: f32, x: f32, y: f32, b: bool| l.use_text(t, size, Mm(x), Mm(y), if b { &bold } else { &regular });
+    let rule = |y: f32| {
+        l.add_line(PdfLine { points: vec![(Point::new(Mm(20.0), Mm(y)), false), (Point::new(Mm(190.0), Mm(y)), false)], is_closed: false });
+    };
+
+    // Afzender
+    let mut y = 275.0;
+    text(&settings.company_name, 15.0, 20.0, y, true);
+    for line in settings.company_address.lines().filter(|l| !l.trim().is_empty()).take(4) {
+        y -= 5.0;
+        text(line.trim(), 9.5, 20.0, y, false);
+    }
+    for line in [
+        format!("KvK {}", settings.company_kvk),
+        format!("Btw-nr. {}", settings.company_vat_id),
+        format!("IBAN {}", normalize_iban(&settings.company_iban).unwrap_or_default()),
+        settings.company_email.clone(),
+    ] {
+        y -= 5.0;
+        text(&line, 9.5, 20.0, y, false);
+    }
+
+    // Factuurgegevens
+    text("FACTUUR", 20.0, 135.0, 275.0, true);
+    text(&format!("Factuurnummer: {number}"), 10.0, 135.0, 266.0, false);
+    text(&format!("Factuurdatum: {}", date_nl(issue)), 10.0, 135.0, 261.0, false);
+    text(&format!("Vervaldatum: {}", date_nl(due)), 10.0, 135.0, 256.0, false);
+
+    // Klant
+    y = y.min(230.0) - 8.0;
+    text("Factuur aan", 9.0, 20.0, y, true);
+    y -= 5.5;
+    text(&inv.customer_name, 11.0, 20.0, y, false);
+    for line in inv.customer_address.lines().filter(|l| !l.trim().is_empty()).take(4) {
+        y -= 5.0;
+        text(line.trim(), 9.5, 20.0, y, false);
+    }
+
+    // Regels
+    y -= 14.0;
+    for (label, x) in [("Omschrijving", 20.0), ("Aantal", 110.0), ("Prijs", 128.0), ("Btw", 152.0), ("Bedrag", 168.0)] {
+        text(label, 9.0, x, y, true);
+    }
+    y -= 2.5;
+    rule(y);
+    for line in &inv.lines {
+        y -= 6.0;
+        let desc: String = line.description.chars().take(55).collect();
+        text(&desc, 9.5, 20.0, y, false);
+        text(&line.quantity.to_string(), 9.5, 110.0, y, false);
+        text(&euro(line.unit_cents), 9.5, 128.0, y, false);
+        text(vat_label(&line.vat_code), 9.5, 152.0, y, false);
+        text(&euro(line.net()), 9.5, 168.0, y, false);
+    }
+    y -= 3.5;
+    rule(y);
+
+    // Totalen
+    let t = &inv.totals;
+    y -= 6.0;
+    text("Subtotaal (excl. btw)", 9.5, 110.0, y, false);
+    text(&euro(t.net_cents), 9.5, 168.0, y, false);
+    for (code, base, vat) in &t.vat {
+        y -= 5.5;
+        text(&format!("Btw {} over {}", vat_label(code), euro(*base)), 9.5, 110.0, y, false);
+        text(&euro(*vat), 9.5, 168.0, y, false);
+    }
+    y -= 7.0;
+    text("Totaal", 11.0, 110.0, y, true);
+    text(&euro(t.total_cents), 11.0, 168.0, y, true);
+
+    // Betaling
+    y -= 16.0;
+    let pay = format!(
+        "Graag het totaalbedrag van {} uiterlijk {} overmaken op {} t.n.v. {},",
+        euro(t.total_cents),
+        date_nl(due),
+        normalize_iban(&settings.company_iban).unwrap_or_default(),
+        settings.company_name
+    );
+    text(&pay, 9.5, 20.0, y, false);
+    text(&format!("onder vermelding van factuurnummer {number}."), 9.5, 20.0, y - 5.0, false);
+    if !inv.notes.trim().is_empty() {
+        let notes: String = inv.notes.trim().chars().take(110).collect();
+        text(&notes, 9.0, 20.0, y - 13.0, false);
+    }
+
+    doc.save_to_bytes().map_err(|e| format!("PDF maken mislukt: {e}"))
+}
+
+fn invoice_mail(settings: &Settings, inv: &Invoice, number: &str, due: &str, pdf: Vec<u8>, reminder: i64) -> Mail {
+    let total = euro(inv.totals.total_cents);
+    let iban = normalize_iban(&settings.company_iban).unwrap_or_default();
+    let (subject, intro) = if reminder == 0 {
+        (format!("Factuur {number} van {}", settings.company_name), "In de bijlage vind je de factuur.".to_string())
+    } else {
+        (
+            format!("Herinnering: factuur {number} van {}", settings.company_name),
+            format!("Volgens onze administratie is factuur {number} nog niet betaald. De vervaldatum was {}.", date_nl(due)),
+        )
+    };
+    Mail {
+        to: inv.customer_email.clone(),
+        subject,
+        body: format!(
+            "Beste {},\n\n{intro}\n\nTotaal: {total}\nUiterlijk betalen op: {}\nIBAN: {iban} t.n.v. {}\nOmschrijving: {number}\n\nMet vriendelijke groet,\n{}\n",
+            inv.customer_name,
+            date_nl(due),
+            settings.company_name,
+            settings.company_name
+        ),
+        attachment_name: format!("factuur-{number}.pdf"),
+        attachment: pdf,
+    }
+}
+
+/// Voert een goedgekeurde actie van de Facturatie-agent uit (factuur of herinnering versturen).
+/// `send` verstuurt de e-mail; zo kan de runtime de echte e-mailserver gebruiken en een test
+/// een nagebootste. Geeft false als de goedkeuring niet bij een factuur hoort.
+pub fn execute(conn: &Connection, paths: &Paths, settings: &Settings, a: &Approval, send: &dyn Fn(&Mail) -> Result<(), String>) -> Result<bool, String> {
+    let found: Option<(i64, bool)> = conn
+        .query_row(
+            "SELECT id, COALESCE(approval_id = ?1, 0) FROM invoices WHERE approval_id = ?1 OR reminder_approval_id = ?1",
+            [a.id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()
+        .map_err(err)?;
+    let Some((id, is_send)) = found else { return Ok(false) };
+    approvals::mark_executed(conn, a.id)?;
+    let inv = get(conn, id)?;
+    let result = if is_send { send_invoice(conn, settings, &inv, send) } else { send_reminder(conn, settings, &inv, send) };
+    match result {
+        Ok(text) => {
+            tasks::set_status(conn, a.task_id, tasks::KLAAR, Some(&text))?;
+            append_log(paths, "Facturatie", if is_send { "Factuur verstuurd" } else { "Betalingsherinnering verstuurd" }, &text)?;
+        }
+        Err(e) => {
+            if is_send {
+                conn.execute("UPDATE invoices SET status = ?2, error = ?3, approval_id = NULL WHERE id = ?1", params![id, CONCEPT, e]).map_err(err)?;
+            } else {
+                conn.execute("UPDATE invoices SET error = ?2, reminder_approval_id = NULL WHERE id = ?1", params![id, e]).map_err(err)?;
+            }
+            tasks::set_status(conn, a.task_id, tasks::MISLUKT, Some(&e))?;
+            append_log(paths, "Facturatie", "Versturen mislukt", &e)?;
+        }
+    }
+    Ok(true)
+}
+
+fn send_invoice(conn: &Connection, settings: &Settings, inv: &Invoice, send: &dyn Fn(&Mail) -> Result<(), String>) -> Result<String, String> {
+    let issue = today();
+    let issue_date = NaiveDate::parse_from_str(&issue, "%Y-%m-%d").map_err(|e| e.to_string())?;
+    let due = (issue_date + Duration::days(settings.invoice_payment_days as i64)).format("%Y-%m-%d").to_string();
+    let number = next_number(conn, issue_date.format("%Y").to_string().parse().unwrap_or(2026))?;
+    let file = pdf(settings, inv, &number, &issue, &due)?;
+    send(&invoice_mail(settings, inv, &number, &due, file, 0))?;
+    // Pas na geslaagd versturen krijgt de factuur zijn nummer: geen gaten in de nummering.
+    conn.execute(
+        "UPDATE invoices SET number = ?2, issue_date = ?3, due_date = ?4, status = ?5, sent_at = ?6, error = NULL WHERE id = ?1",
+        params![inv.id, number, issue, due, VERSTUURD, now()],
+    )
+    .map_err(err)?;
+    let parts: Vec<(&str, Cents, Cents)> = inv.totals.vat.iter().map(|(c, base, vat)| (c.as_str(), base + vat, *vat)).collect();
+    boekhouding::book_invoice(conn, inv.id, &issue, &number, &inv.customer_name, &parts)?;
+    Ok(format!("Factuur {number} ({}) verstuurd aan {} — te betalen vóór {}", euro(inv.totals.total_cents), inv.customer_email, date_nl(&due)))
+}
+
+fn send_reminder(conn: &Connection, settings: &Settings, inv: &Invoice, send: &dyn Fn(&Mail) -> Result<(), String>) -> Result<String, String> {
+    if inv.status != VERSTUURD {
+        return Err("De factuur is al betaald; geen herinnering verstuurd".into());
+    }
+    let (number, issue, due) = (inv.number.clone().unwrap_or_default(), inv.issue_date.clone().unwrap_or_default(), inv.due_date.clone().unwrap_or_default());
+    let file = pdf(settings, inv, &number, &issue, &due)?;
+    send(&invoice_mail(settings, inv, &number, &due, file, inv.reminders + 1))?;
+    conn.execute(
+        "UPDATE invoices SET reminders = reminders + 1, last_reminder_at = ?2, reminder_approval_id = NULL, error = NULL WHERE id = ?1",
+        params![inv.id, today()],
+    )
+    .map_err(err)?;
+    Ok(format!("Herinnering {} voor factuur {number} verstuurd aan {}", inv.reminders + 1, inv.customer_email))
+}
+
+/// Ronde van de Facturatie-agent:
+/// - een afgewezen of geblokkeerde verzending gaat terug naar concept;
+/// - voor een te late factuur wordt (hooguit twee keer, een week ertussen) goedkeuring gevraagd
+///   om een betalingsherinnering te sturen.
+pub fn step(conn: &Connection, paths: &Paths) -> Result<usize, String> {
+    conn.execute(
+        "UPDATE invoices SET status = ?1, approval_id = NULL, error = 'Versturen afgewezen'
+         WHERE status = ?2 AND approval_id IN (SELECT id FROM approvals WHERE status IN (?3, ?4))",
+        params![CONCEPT, WACHT_OP_GOEDKEURING, AFGEWEZEN, GEBLOKKEERD],
+    )
+    .map_err(err)?;
+    conn.execute(
+        "UPDATE invoices SET reminder_approval_id = NULL
+         WHERE reminder_approval_id IN (SELECT id FROM approvals WHERE status IN (?1, ?2))",
+        params![AFGEWEZEN, GEBLOKKEERD],
+    )
+    .map_err(err)?;
+
+    let day = today();
+    let week_ago = (NaiveDate::parse_from_str(&day, "%Y-%m-%d").map_err(|e| e.to_string())? - Duration::days(REMINDER_INTERVAL_DAYS))
+        .format("%Y-%m-%d")
+        .to_string();
+    let mut stmt = conn
+        .prepare(
+            "SELECT id FROM invoices WHERE status = ?1 AND due_date < ?2 AND reminders < ?3 AND reminder_approval_id IS NULL
+             AND (last_reminder_at IS NULL OR last_reminder_at <= ?4)",
+        )
+        .map_err(err)?;
+    let due: Vec<i64> = stmt
+        .query_map(params![VERSTUURD, day, MAX_REMINDERS, week_ago], |r| r.get(0))
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    for id in &due {
+        let inv = get(conn, *id)?;
+        let number = inv.number.clone().unwrap_or_default();
+        let task = tasks::create(conn, AGENT_ID, &format!("Betalingsherinnering factuur {number}"), &inv.customer_email, false)?;
+        let req = Request {
+            task_id: task.id,
+            agent_id: AGENT_ID,
+            kind: ACTIE,
+            title: &format!("Betalingsherinnering {} sturen voor factuur {number} aan {}", inv.reminders + 1, inv.customer_name),
+            detail: &format!("Vervaldatum {} verstreken, nog open: {}", date_nl(&inv.due_date.unwrap_or_default()), euro(inv.totals.total_cents)),
+            amount_cents: Some(inv.totals.total_cents),
+            platform: None,
+        };
+        let a = approvals::request(conn, paths, req)?;
+        conn.execute("UPDATE invoices SET reminder_approval_id = ?2 WHERE id = ?1", params![id, a.id]).map_err(err)?;
+    }
+    Ok(due.len())
+}
+
+/// Openstaande goedkeuringen die bij facturen horen (voor de interface).
+pub fn pending_approvals(conn: &Connection) -> Result<Vec<Approval>, String> {
+    Ok(approvals::list(conn, Some(WACHT), 200)?.into_iter().filter(|a| a.agent_id == AGENT_ID).collect())
+}
+
+/// Verbindingsgegevens voor de eigen e-mailserver.
+pub struct Smtp<'a> {
+    pub host: &'a str,
+    pub port: u16,
+    pub username: &'a str,
+    pub password: Option<&'a str>,
+    pub from: &'a str,
+    pub from_name: &'a str,
+}
+
+impl<'a> Smtp<'a> {
+    pub fn from_settings(s: &'a Settings, password: Option<&'a str>) -> Self {
+        Smtp { host: &s.smtp_host, port: s.smtp_port, username: &s.smtp_username, password, from: &s.company_email, from_name: &s.company_name }
+    }
+}
+
+/// Verstuurt via SMTP. Poort 465: versleuteld vanaf de start; anders STARTTLS (verplicht).
+/// Alleen naar de eigen computer (localhost) mag het zonder versleuteling.
+pub fn smtp_send(cfg: &Smtp, mail: &Mail) -> Result<(), String> {
+    use lettre::message::{header::ContentType, Attachment, Mailbox, MultiPart, SinglePart};
+    use lettre::transport::smtp::authentication::Credentials;
+    use lettre::{Message, SmtpTransport, Transport};
+
+    let from: Mailbox = format!("{} <{}>", cfg.from_name.replace(['<', '>', '"'], ""), cfg.from)
+        .parse()
+        .map_err(|_| "Ongeldig afzenderadres (Instellingen → bedrijfsgegevens)".to_string())?;
+    let to: Mailbox = mail.to.parse().map_err(|_| format!("Ongeldig e-mailadres: {}", mail.to))?;
+    let mut parts = MultiPart::mixed().singlepart(SinglePart::plain(mail.body.clone()));
+    if !mail.attachment.is_empty() {
+        let pdf = ContentType::parse("application/pdf").map_err(|e| e.to_string())?;
+        parts = parts.singlepart(Attachment::new(mail.attachment_name.clone()).body(mail.attachment.clone(), pdf));
+    }
+    let message = Message::builder()
+        .from(from.clone())
+        .reply_to(from)
+        .to(to)
+        .subject(&mail.subject)
+        .multipart(parts)
+        .map_err(|e| format!("E-mail opbouwen mislukt: {e}"))?;
+
+    let builder = if is_local(cfg.host) {
+        SmtpTransport::builder_dangerous(cfg.host).port(cfg.port)
+    } else if cfg.port == 465 {
+        SmtpTransport::relay(cfg.host).map_err(|e| e.to_string())?.port(465)
+    } else {
+        SmtpTransport::starttls_relay(cfg.host).map_err(|e| e.to_string())?.port(cfg.port)
+    };
+    let mut builder = builder.timeout(Some(StdDuration::from_secs(30)));
+    if let Some(pw) = cfg.password {
+        builder = builder.credentials(Credentials::new(cfg.username.to_string(), pw.to_string()));
+    }
+    builder.build().send(&message).map(|_| ()).map_err(|e| {
+        let text = e.to_string();
+        if text.contains("535") || text.to_lowercase().contains("authentication") {
+            "De e-mailserver weigert de gebruikersnaam of het wachtwoord".to_string()
+        } else if e.is_transient() {
+            format!("De e-mailserver is tijdelijk niet bereikbaar: {text}")
+        } else {
+            format!("E-mail versturen mislukt: {text}")
+        }
+    })
+}
+
+#[cfg(test)]
+pub mod tests {
+    use super::*;
+    use crate::approvals::{GOEDGEKEURD, WACHT};
+    use crate::db::open_in_memory;
+    use crate::store::read_log;
+    use std::cell::RefCell;
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+    use std::thread;
+
+    pub fn company() -> Settings {
+        Settings {
+            company_name: "Arnet Test BV".into(),
+            company_address: "Keizersgracht 1\n1015 AA Amsterdam".into(),
+            company_kvk: "12345678".into(),
+            company_vat_id: "NL123456789B01".into(),
+            company_iban: "NL91 ABNA 0417 1643 00".into(),
+            company_email: "facturen@arnet-test.nl".into(),
+            smtp_host: "127.0.0.1".into(),
+            smtp_username: "facturen@arnet-test.nl".into(),
+            ..Settings::default()
+        }
+    }
+
+    fn setup() -> (tempfile::TempDir, Paths, Connection) {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        (d, p, open_in_memory().unwrap())
+    }
+
+    fn concept(conn: &Connection, p: &Paths) -> Invoice {
+        let inv = NewInvoice {
+            customer_name: "Bakkerij De Vries".into(),
+            customer_email: "info@devries.nl".into(),
+            customer_address: "Dorpsstraat 5\n1234 AB Ergens".into(),
+            notes: String::new(),
+            lines: vec![
+                Line { description: "Webshop-advies".into(), quantity: 2, unit_cents: 7_500, vat_code: "hoog".into() },
+                Line { description: "Kookboek".into(), quantity: 1, unit_cents: 2_000, vat_code: "laag".into() },
+            ],
+        };
+        create_concept(conn, p, &inv).unwrap()
+    }
+
+    /// Nagebootste SMTP-server: neemt `n` e-mails aan en geeft de ruwe berichten terug.
+    pub fn smtp_server(n: usize) -> (u16, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let h = thread::spawn(move || {
+            let mut mails = Vec::new();
+            for _ in 0..n {
+                let (stream, _) = listener.accept().unwrap();
+                let mut w = stream.try_clone().unwrap();
+                let mut r = BufReader::new(stream);
+                w.write_all(b"220 test ESMTP\r\n").unwrap();
+                let mut data = String::new();
+                let mut in_data = false;
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).unwrap() == 0 {
+                        break;
+                    }
+                    if in_data {
+                        if line == ".\r\n" {
+                            in_data = false;
+                            w.write_all(b"250 OK\r\n").unwrap();
+                        } else {
+                            data.push_str(&line);
+                        }
+                        continue;
+                    }
+                    let cmd = line.to_uppercase();
+                    let reply: &[u8] = if cmd.starts_with("EHLO") {
+                        b"250-test\r\n250 8BITMIME\r\n"
+                    } else if cmd.starts_with("DATA") {
+                        in_data = true;
+                        b"354 go\r\n"
+                    } else if cmd.starts_with("QUIT") {
+                        w.write_all(b"221 bye\r\n").unwrap();
+                        break;
+                    } else {
+                        b"250 OK\r\n"
+                    };
+                    w.write_all(reply).unwrap();
+                }
+                mails.push(data);
+            }
+            mails
+        });
+        (port, h)
+    }
+
+    #[test]
+    fn totals_per_vat_rate() {
+        let lines = vec![
+            Line { description: "a".into(), quantity: 2, unit_cents: 7_500, vat_code: "hoog".into() },
+            Line { description: "b".into(), quantity: 1, unit_cents: 2_000, vat_code: "laag".into() },
+            Line { description: "c".into(), quantity: 3, unit_cents: 333, vat_code: "hoog".into() },
+        ];
+        let t = totals(&lines);
+        // hoog: 150 + 9,99 = 159,99 → btw 33,60; laag: 20 → 1,80
+        assert_eq!(t.vat, vec![("hoog".into(), 15_999, 3_360), ("laag".into(), 2_000, 180)]);
+        assert_eq!((t.net_cents, t.total_cents), (17_999, 21_539));
+    }
+
+    #[test]
+    fn concepts_are_validated() {
+        let (_d, p, conn) = setup();
+        let mut inv = NewInvoice { customer_name: "X".into(), customer_email: "geen-mail".into(), customer_address: String::new(), notes: String::new(), lines: vec![] };
+        assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("e-mailadres"));
+        inv.customer_email = "x@y.nl".into();
+        assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("regels"));
+        inv.lines = vec![Line { description: "a".into(), quantity: 1, unit_cents: 0, vat_code: "hoog".into() }];
+        assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("prijs"));
+        inv.lines[0].unit_cents = 100;
+        inv.lines[0].vat_code = "verlegd".into();
+        assert!(create_concept(&conn, &p, &inv).is_err());
+    }
+
+    #[test]
+    fn sending_needs_company_details_and_approval() {
+        let (_d, p, conn) = setup();
+        let inv = concept(&conn, &p);
+        let e = request_send(&conn, &p, &Settings::default(), false, inv.id).unwrap_err();
+        assert!(e.contains("bedrijfsnaam") && e.contains("IBAN") && e.contains("SMTP"), "{e}");
+        let a = request_send(&conn, &p, &company(), false, inv.id).unwrap();
+        assert_eq!((a.status.as_str(), a.kind.as_str(), a.amount_cents), (WACHT, ACTIE, Some(20_330)));
+        assert_eq!(get(&conn, inv.id).unwrap().status, WACHT_OP_GOEDKEURING);
+        assert!(request_send(&conn, &p, &company(), false, inv.id).is_err(), "niet twee keer");
+    }
+
+    #[test]
+    fn approved_invoice_is_numbered_sent_as_pdf_and_booked() {
+        let (_d, p, conn) = setup();
+        let s = company();
+        let inv = concept(&conn, &p);
+        let a = request_send(&conn, &p, &s, false, inv.id).unwrap();
+        approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        let a = approvals::get(&conn, a.id).unwrap();
+        assert_eq!(a.status, GOEDGEKEURD);
+
+        let (port, h) = smtp_server(1);
+        let s = Settings { smtp_port: port, ..s };
+        let send = |m: &Mail| smtp_send(&Smtp::from_settings(&s, None), m);
+        assert!(execute(&conn, &p, &s, &a, &send).unwrap());
+        let mail = h.join().unwrap().remove(0);
+        let year = &today()[..4];
+        assert!(mail.contains(&format!("Subject: Factuur {year}-0001 van Arnet Test BV")), "{mail}");
+        assert!(mail.contains("To: info@devries.nl"));
+        assert!(mail.contains(&format!("factuur-{year}-0001.pdf")));
+        assert!(mail.contains("Content-Type: application/pdf"));
+
+        let sent = get(&conn, inv.id).unwrap();
+        assert_eq!((sent.status.as_str(), sent.number.as_deref()), (VERSTUURD, Some(format!("{year}-0001").as_str())));
+        assert!(approvals::to_execute(&conn).unwrap().is_empty(), "niet nog een keer");
+        // Geboekt als omzet: 150 + 31,50 (21%) en 20 + 1,80 (9%).
+        let tx = boekhouding::transactions(&conn, &boekhouding::current_quarter()).unwrap();
+        let mut booked: Vec<(String, Cents, Cents)> = tx.iter().map(|t| (t.vat_code.clone(), t.gross_cents, t.vat_cents)).collect();
+        booked.sort();
+        assert_eq!(booked, vec![("hoog".into(), 18_150, 3_150), ("laag".into(), 2_180, 180)]);
+        assert!(read_log(&p, 10).unwrap().iter().any(|e| e.action == "Factuur verstuurd"));
+        assert_eq!(next_number(&conn, year.parse().unwrap()).unwrap(), format!("{year}-0002"));
+    }
+
+    #[test]
+    fn failed_mail_keeps_concept_without_number() {
+        let (_d, p, conn) = setup();
+        let s = company();
+        let inv = concept(&conn, &p);
+        let a = request_send(&conn, &p, &s, false, inv.id).unwrap();
+        let a = approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        let fail = |_: &Mail| -> Result<(), String> { Err("De e-mailserver weigert de gebruikersnaam of het wachtwoord".into()) };
+        execute(&conn, &p, &s, &a, &fail).unwrap();
+        let back = get(&conn, inv.id).unwrap();
+        assert_eq!((back.status.as_str(), back.number), (CONCEPT, None));
+        assert!(back.error.unwrap().contains("weigert"));
+        assert!(boekhouding::transactions(&conn, &boekhouding::current_quarter()).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rejected_send_returns_to_concept() {
+        let (_d, p, conn) = setup();
+        let inv = concept(&conn, &p);
+        let a = request_send(&conn, &p, &company(), false, inv.id).unwrap();
+        approvals::decide(&conn, &p, a.id, false, "gebruiker").unwrap();
+        step(&conn, &p).unwrap();
+        assert_eq!(get(&conn, inv.id).unwrap().status, CONCEPT);
+    }
+
+    #[test]
+    fn overdue_invoice_gets_at_most_two_reminders_with_approval() {
+        let (_d, p, conn) = setup();
+        let s = company();
+        let inv = concept(&conn, &p);
+        conn.execute(
+            "UPDATE invoices SET status = 'verstuurd', number = '2026-0007', issue_date = '2026-01-01', due_date = '2026-01-15' WHERE id = ?1",
+            [inv.id],
+        )
+        .unwrap();
+        assert_eq!(step(&conn, &p).unwrap(), 1);
+        assert_eq!(step(&conn, &p).unwrap(), 0, "niet opnieuw zolang de vorige wacht");
+        let a = pending_approvals(&conn).unwrap().remove(0);
+        assert!(a.title.starts_with("Betalingsherinnering 1 sturen voor factuur 2026-0007"));
+        let a = approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        let sent = RefCell::new(Vec::new());
+        let send = |m: &Mail| -> Result<(), String> {
+            sent.borrow_mut().push(m.subject.clone());
+            Ok(())
+        };
+        execute(&conn, &p, &s, &a, &send).unwrap();
+        assert_eq!(sent.borrow()[0], "Herinnering: factuur 2026-0007 van Arnet Test BV");
+        assert_eq!(get(&conn, inv.id).unwrap().reminders, 1);
+        assert_eq!(step(&conn, &p).unwrap(), 0, "pas na een week de volgende");
+        conn.execute("UPDATE invoices SET last_reminder_at = '2026-01-20' WHERE id = ?1", [inv.id]).unwrap();
+        assert_eq!(step(&conn, &p).unwrap(), 1);
+        conn.execute("UPDATE invoices SET reminders = 2, reminder_approval_id = NULL WHERE id = ?1", [inv.id]).unwrap();
+        assert_eq!(step(&conn, &p).unwrap(), 0, "maximaal twee");
+        mark_paid(&conn, &p, inv.id).unwrap();
+        assert_eq!(get(&conn, inv.id).unwrap().status, BETAALD);
+    }
+
+    #[test]
+    fn sent_invoices_cannot_be_deleted() {
+        let (_d, p, conn) = setup();
+        let inv = concept(&conn, &p);
+        conn.execute("UPDATE invoices SET status = 'verstuurd' WHERE id = ?1", [inv.id]).unwrap();
+        assert!(delete_concept(&conn, &p, inv.id).is_err());
+    }
+
+    #[test]
+    fn pdf_contains_the_required_details() {
+        if !std::path::Path::new(FONT).exists() {
+            eprintln!("lettertype ontbreekt op deze computer; test overgeslagen");
+            return;
+        }
+        let (_d, p, conn) = setup();
+        let inv = concept(&conn, &p);
+        let bytes = pdf(&company(), &inv, "2026-0001", "2026-10-21", "2026-11-04").unwrap();
+        assert!(bytes.starts_with(b"%PDF"));
+        assert!(bytes.len() > 1_000);
+    }
+}

@@ -198,6 +198,40 @@ CREATE TABLE transactions (
 CREATE INDEX transactions_day ON transactions (day);
 ";
 
+/// Fase 6 (Facturatie): facturen en factuurregels.
+const SCHEMA_V6: &str = "
+CREATE TABLE invoices (
+    id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+    number                TEXT UNIQUE,
+    customer_name         TEXT NOT NULL,
+    customer_email        TEXT NOT NULL,
+    customer_address      TEXT NOT NULL DEFAULT '',
+    notes                 TEXT NOT NULL DEFAULT '',
+    issue_date            TEXT,
+    due_date              TEXT,
+    status                TEXT NOT NULL,
+    task_id               INTEGER,
+    approval_id           INTEGER,
+    reminder_approval_id  INTEGER,
+    sent_at               TEXT,
+    paid_at               TEXT,
+    reminders             INTEGER NOT NULL DEFAULT 0,
+    last_reminder_at      TEXT,
+    error                 TEXT,
+    created_at            TEXT NOT NULL
+);
+
+CREATE TABLE invoice_lines (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    invoice_id   INTEGER NOT NULL REFERENCES invoices(id),
+    description  TEXT NOT NULL,
+    quantity     INTEGER NOT NULL,
+    unit_cents   INTEGER NOT NULL,
+    vat_code     TEXT NOT NULL
+);
+CREATE INDEX invoice_lines_invoice ON invoice_lines (invoice_id);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -239,6 +273,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 5 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V5} PRAGMA user_version = 5; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 6 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V6} PRAGMA user_version = 6; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -339,7 +377,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (5, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (6, 1, 5000, 0));
     }
 
     #[test]

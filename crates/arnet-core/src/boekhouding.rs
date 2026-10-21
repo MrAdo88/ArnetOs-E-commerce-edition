@@ -29,8 +29,9 @@ pub const VERLEGD: &str = "verlegd";
 pub const GEEN: &str = "geen";
 pub const VAT_CODES: [&str; 6] = [HOOG, LAAG, NUL, BUITENLAND, VERLEGD, GEEN];
 
-pub const CATEGORIES: [&str; 8] = [
+pub const CATEGORIES: [&str; 9] = [
     "Omzet webshop",
+    "Omzet facturen",
     "Overige inkomsten",
     "Inkoop",
     "Advertenties",
@@ -71,7 +72,13 @@ pub fn suggest_category(description: &str, kind: &str) -> &'static str {
     // Lange woorden mogen in een woord voorkomen; korte (bijv. "ing", "ups") moeten een heel woord zijn.
     let has = |parts: &[&str]| parts.iter().any(|p| if p.len() <= 4 { words.contains(p) } else { d.contains(p) });
     if kind == INKOMST {
-        return if has(&["shopify", "bestelling", "webshop", "order"]) { "Omzet webshop" } else { "Overige inkomsten" };
+        return if has(&["shopify", "bestelling", "webshop", "order"]) {
+            "Omzet webshop"
+        } else if has(&["factuur"]) {
+            "Omzet facturen"
+        } else {
+            "Overige inkomsten"
+        };
     }
     if has(&["meta", "facebook", "instagram", "google ads", "tiktok", "advertentie"]) {
         "Advertenties"
@@ -220,6 +227,30 @@ pub fn import_shopify(conn: &Connection, paths: &Paths) -> Result<(usize, usize)
         new += added as usize;
     }
     Ok((new, reversed))
+}
+
+/// Boekt een verstuurde factuur als inkomst, per btw-tarief (code, bedrag incl. btw, btw).
+pub fn book_invoice(conn: &Connection, invoice_id: i64, day: &str, number: &str, customer: &str, parts: &[(&str, Cents, Cents)]) -> Result<(), String> {
+    let description = format!("Factuur {number} — {customer}");
+    for (code, gross, vat) in parts {
+        let source_ref = format!("factuur:{invoice_id}:{code}");
+        insert(
+            conn,
+            NewTx {
+                day,
+                kind: INKOMST,
+                category: "Omzet facturen",
+                description: &description,
+                gross: *gross,
+                vat: *vat,
+                code,
+                currency: "EUR",
+                source: "factuur",
+                source_ref: Some(&source_ref),
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// Boekt goedgekeurde échte uitgaven van de agents (demo telt niet mee).

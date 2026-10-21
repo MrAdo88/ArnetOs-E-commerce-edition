@@ -9,6 +9,7 @@ use crate::boekhouding;
 use crate::ceo::{self, CEO};
 use crate::db::err;
 use crate::demo::{self, Outcome};
+use crate::facturatie;
 use crate::finance;
 use crate::notify;
 use crate::shopify;
@@ -140,13 +141,24 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         guard(paths)?;
         let task = tasks::get(conn, a.task_id)?;
         if !task.demo {
-            continue; // Echte uitvoering komt per agent in latere fasen.
+            // Echte uitvoering: per agent. Facturatie verstuurt goedgekeurde facturen en herinneringen.
+            if a.agent_id == facturatie::AGENT_ID {
+                let send = |m: &facturatie::Mail| send_mail(&settings, m);
+                if facturatie::execute(conn, paths, &settings, &a, &send)? {
+                    report.executed += 1;
+                }
+            }
+            continue;
         }
         approvals::mark_executed(conn, a.id)?;
         tasks::set_status(conn, task.id, tasks::KLAAR, Some(DEMO_RESULT))?;
         append_log(paths, &a.agent_name, "Actie uitgevoerd (demo)", &format!("{} — er is niets echt veranderd", a.title))?;
         report.executed += 1;
     }
+
+    // 1b. Facturatie-agent: afgewezen verzendingen terug naar concept, herinneringen aanvragen.
+    guard(paths)?;
+    facturatie::step(conn, paths)?;
 
     // 2. Shopify-agent: winkelgegevens lezen (echt, alleen lezen).
     if shopify::is_configured(&settings) && shopify::sync_due(conn, opts.shopify_interval_mins)? {
@@ -183,6 +195,16 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         report.notified = notify::deliver(conn, paths, &settings, &channels)?.sent;
     }
     Ok(())
+}
+
+/// E-mail via de eigen e-mailserver; het wachtwoord komt uit de keyring (niet nodig voor localhost).
+fn send_mail(settings: &Settings, mail: &facturatie::Mail) -> Result<(), String> {
+    let local = settings.smtp_host == "127.0.0.1" || settings.smtp_host == "localhost";
+    let password = if local { None } else { crate::secrets::get("smtp_password")? };
+    if !local && password.is_none() {
+        return Err("Sla eerst het wachtwoord van je e-mail op (Instellingen → Facturen)".into());
+    }
+    facturatie::smtp_send(&facturatie::Smtp::from_settings(settings, password.as_deref()), mail)
 }
 
 /// Eén leesronde van de Shopify-agent. Een fout stopt de runtime niet: de taak mislukt,
@@ -407,6 +429,27 @@ mod tests {
         assert_eq!(tick(&conn, &p, &opts).unwrap().booked, 0, "niet dubbel");
         let t = tasks::list(&conn, 5).unwrap().into_iter().find(|t| t.agent_id == "boekhouding").unwrap();
         assert_eq!((t.status.as_str(), t.demo), (tasks::KLAAR, false));
+    }
+
+    #[test]
+    fn approved_invoice_is_sent_by_the_runtime_but_not_during_emergency_stop() {
+        let (_d, p, conn, opts) = setup();
+        let (port, h) = crate::facturatie::tests::smtp_server(1);
+        let s = Settings { demo_mode: false, smtp_port: port, ..crate::facturatie::tests::company() };
+        save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, ..s.clone() }).unwrap();
+        let line = facturatie::Line { description: "Advies".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() };
+        let new = facturatie::NewInvoice { customer_name: "Klant".into(), customer_email: "klant@example.nl".into(), customer_address: String::new(), notes: String::new(), lines: vec![line] };
+        let inv = facturatie::create_concept(&conn, &p, &new).unwrap();
+        let a = facturatie::request_send(&conn, &p, &s, false, inv.id).unwrap();
+        assert_eq!(tick(&conn, &p, &opts).unwrap().executed, 0, "zonder goedkeuring gebeurt er niets");
+        approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        set_emergency_stop(&p, true, "test").unwrap();
+        assert!(tick(&conn, &p, &opts).unwrap().paused);
+        assert_eq!(facturatie::get(&conn, inv.id).unwrap().status, facturatie::WACHT_OP_GOEDKEURING);
+        set_emergency_stop(&p, false, "").unwrap();
+        assert_eq!(tick(&conn, &p, &opts).unwrap().executed, 1);
+        assert!(h.join().unwrap()[0].contains("To: klant@example.nl"));
+        assert_eq!(facturatie::get(&conn, inv.id).unwrap().status, facturatie::VERSTUURD);
     }
 
     #[test]

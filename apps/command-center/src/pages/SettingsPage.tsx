@@ -113,6 +113,7 @@ export function SettingsPage() {
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
+  const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cleared, setCleared] = useState<Feedback>(null);
@@ -200,6 +201,18 @@ export function SettingsPage() {
       }
     } catch (e) {
       setNotifyResult({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const testMail = async () => {
+    setBusy(true);
+    setMailResult(null);
+    try {
+      if (await save()) setMailResult({ ok: true, text: await backend.smtpTest() });
+    } catch (e) {
+      setMailResult({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }
@@ -416,6 +429,81 @@ export function SettingsPage() {
           <BellRing size={16} aria-hidden /> Testbericht sturen
         </button>
         <Message feedback={notifyResult} />
+      </section>
+
+      <section className="card">
+        <h2>Facturen: bedrijfsgegevens en e-mail</h2>
+        <p className="muted">
+          Deze gegevens komen op je facturen (verplicht in Nederland). Facturen gaan via je eigen e-mailadres naar je
+          klanten — en alleen nadat jij elke factuur hebt goedgekeurd.
+        </p>
+        <div className="form-grid">
+          <label className="field">
+            <span>Bedrijfsnaam</span>
+            <input value={form.company_name} onChange={(e) => update("company_name", e.target.value)} />
+          </label>
+          <label className="field">
+            <span>KvK-nummer</span>
+            <input value={form.company_kvk} onChange={(e) => update("company_kvk", e.target.value.trim())} />
+          </label>
+          <label className="field">
+            <span>Btw-nummer</span>
+            <input placeholder="NL123456789B01" value={form.company_vat_id} onChange={(e) => update("company_vat_id", e.target.value.trim())} />
+          </label>
+          <label className="field">
+            <span>IBAN</span>
+            <input placeholder="NL91 ABNA 0417 1643 00" value={form.company_iban} onChange={(e) => update("company_iban", e.target.value)} />
+          </label>
+          <label className="field">
+            <span>E-mailadres (afzender)</span>
+            <input placeholder="facturen@jouwbedrijf.nl" value={form.company_email} onChange={(e) => update("company_email", e.target.value.trim())} />
+          </label>
+          <label className="field">
+            <span>Betaaltermijn (dagen)</span>
+            <input
+              type="number"
+              min={1}
+              max={90}
+              value={form.invoice_payment_days}
+              onChange={(e) => update("invoice_payment_days", Number(e.target.value))}
+            />
+          </label>
+        </div>
+        <label className="field">
+          <span>Adres</span>
+          <textarea
+            rows={2}
+            placeholder={"Straat 1\n1234 AB Plaats"}
+            value={form.company_address}
+            onChange={(e) => update("company_address", e.target.value)}
+          />
+        </label>
+
+        <h3>Uitgaande e-mail (SMTP)</h3>
+        <p className="muted">
+          Gmail: server <code>smtp.gmail.com</code>, poort 587, je Gmail-adres en een <strong>app-wachtwoord</strong>{" "}
+          (Google-account → Beveiliging → App-wachtwoorden). Outlook: <code>smtp-mail.outlook.com</code>, poort 587. Andere
+          providers: zie hun hulppagina.
+        </p>
+        <div className="form-grid">
+          <label className="field wide">
+            <span>E-mailserver</span>
+            <input placeholder="smtp.gmail.com" value={form.smtp_host} onChange={(e) => update("smtp_host", e.target.value.trim())} />
+          </label>
+          <label className="field">
+            <span>Poort</span>
+            <input type="number" value={form.smtp_port} onChange={(e) => update("smtp_port", Number(e.target.value))} />
+          </label>
+          <label className="field">
+            <span>Gebruikersnaam</span>
+            <input autoComplete="off" value={form.smtp_username} onChange={(e) => update("smtp_username", e.target.value.trim())} />
+          </label>
+        </div>
+        {secret("smtp_password") && <SecretField status={secret("smtp_password")!} onChanged={loadSecrets} />}
+        <button className="btn ghost" disabled={busy} onClick={testMail}>
+          <PlugZap size={16} aria-hidden /> Test-e-mail naar mezelf sturen
+        </button>
+        <Message feedback={mailResult} />
       </section>
 
       <section className="card">
