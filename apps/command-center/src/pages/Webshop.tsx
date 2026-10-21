@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import { formatCents, formatDateTime } from "../lib/format";
+import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 
 const STATUS: Record<string, string> = {
@@ -56,6 +56,7 @@ export function Webshop() {
   };
 
   const s = summary.data;
+  const money = (c: number) => formatMoney(c, s?.currency);
   const lowStock = new Set(s?.low_stock ?? []);
 
   return (
@@ -85,7 +86,7 @@ export function Webshop() {
         </div>
         <div className="card">
           <div className="card-label">Omzet vandaag</div>
-          <div className="kpi small">{formatCents(s?.revenue_today_cents ?? 0)}</div>
+          <div className="kpi small">{money(s?.revenue_today_cents ?? 0)}</div>
         </div>
         <div className="card">
           <div className="card-label">Bestellingen vandaag</div>
@@ -115,7 +116,7 @@ export function Webshop() {
                 <tr key={p.id}>
                   <td>{p.title}</td>
                   <td className="muted">{p.status === "ACTIVE" ? "Actief" : p.status === "DRAFT" ? "Concept" : "Gearchiveerd"}</td>
-                  <td>{p.price_cents !== null ? formatCents(p.price_cents) : "–"}</td>
+                  <td>{p.price_cents !== null ? money(p.price_cents) : "–"}</td>
                   <td>
                     {p.tracks_inventory ? p.inventory ?? "–" : "niet bijgehouden"}{" "}
                     {lowStock.has(p.title) && <span className="badge danger">Bijna op</span>}
@@ -149,7 +150,7 @@ export function Webshop() {
                   </td>
                   <td className="nowrap">{formatDateTime(o.created_at)}</td>
                   <td className="muted">{STATUS[o.financial_status] ?? o.financial_status}</td>
-                  <td>{formatCents(o.total_cents)}</td>
+                  <td>{money(o.total_cents)}</td>
                 </tr>
               ))}
             </tbody>

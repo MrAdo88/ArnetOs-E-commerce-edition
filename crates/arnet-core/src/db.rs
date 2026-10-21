@@ -151,6 +151,30 @@ CREATE TABLE notifications (
 CREATE INDEX notifications_status ON notifications (status);
 ";
 
+/// Fase 6 (Finance): orderregels uit Shopify, eigen inkoopprijzen en dagrapporten.
+const SCHEMA_V4: &str = "
+CREATE TABLE shopify_order_lines (
+    order_id     TEXT NOT NULL,
+    product_id   TEXT,
+    title        TEXT NOT NULL,
+    quantity     INTEGER NOT NULL,
+    total_cents  INTEGER NOT NULL
+);
+CREATE INDEX shopify_order_lines_order ON shopify_order_lines (order_id);
+
+CREATE TABLE product_costs (
+    product_id   TEXT PRIMARY KEY,
+    cost_cents   INTEGER NOT NULL CHECK (cost_cents >= 0),
+    updated_at   TEXT NOT NULL
+);
+
+CREATE TABLE finance_reports (
+    day         TEXT PRIMARY KEY,
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -186,6 +210,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V3} PRAGMA user_version = 3; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 4 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -213,10 +241,29 @@ pub fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
+/// Bedrag in de valuta van de winkel: EUR → "€12,50", USD → "$12,50", anders "GBP 12,50".
+pub fn money(cents: Cents, currency: &str) -> String {
+    match currency {
+        "" | "EUR" => euro(cents),
+        "USD" => euro(cents).replacen('€', "$", 1),
+        "GBP" => euro(cents).replacen('€', "£", 1),
+        other => euro(cents).replacen('€', &format!("{other} "), 1),
+    }
+}
+
 pub fn euro(cents: Cents) -> String {
     let sign = if cents < 0 { "-" } else { "" };
     let c = cents.abs();
-    format!("{sign}€{},{:02}", c / 100, c % 100)
+    // Duizendtallen met een punt, zoals in Nederland gebruikelijk: €1.234,56
+    let whole = (c / 100).to_string();
+    let mut grouped = String::new();
+    for (i, ch) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(ch);
+    }
+    format!("{sign}€{grouped},{:02}", c % 100)
 }
 
 #[cfg(test)]
@@ -265,13 +312,18 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (3, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (4, 1, 5000, 0));
     }
 
     #[test]
     fn euro_formatting() {
-        assert_eq!(euro(123_456), "€1234,56");
+        assert_eq!(euro(123_456), "€1.234,56");
+        assert_eq!(euro(123_456_789), "€1.234.567,89");
+        assert_eq!(euro(99_999), "€999,99");
         assert_eq!(euro(5), "€0,05");
         assert_eq!(euro(-250), "-€2,50");
+        assert_eq!(money(1250, "USD"), "$12,50");
+        assert_eq!(money(-1250, "SEK"), "-SEK 12,50");
+        assert_eq!(money(5, "EUR"), "€0,05");
     }
 }

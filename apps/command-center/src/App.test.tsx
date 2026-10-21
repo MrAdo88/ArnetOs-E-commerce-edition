@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { createMockBackend } from "./lib/api";
-import { budgetPercent, centsToInput, formatEuro, parseEuroInput } from "./lib/format";
+import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } from "./lib/format";
 
 afterEach(cleanup);
 
@@ -22,6 +22,12 @@ describe("format", () => {
     expect(parseEuroInput("1,234")).toBeUndefined();
     expect(centsToInput(1205)).toBe("12,05");
     expect(centsToInput(null)).toBe("");
+  });
+
+  it("toont bedragen in de valuta van de winkel", () => {
+    expect(formatMoney(1250, "EUR").replace(/\s/g, " ")).toBe("€ 12,50");
+    expect(formatMoney(1250, "USD").replace(/\s/g, " ")).toBe("US$ 12,50");
+    expect(formatMoney(1250, null).replace(/\s/g, " ")).toBe("€ 12,50");
   });
 
   it("begrenst budgetpercentages", () => {
@@ -254,5 +260,39 @@ describe("Command Center", () => {
     expect(screen.getByText("Wacht")).toBeTruthy();
     expect(screen.getByText("Verstuurd")).toBeTruthy();
     expect(screen.getByText("via bureaublad")).toBeTruthy();
+  });
+
+  it("Finance: winst per product na invullen van de inkoopprijs", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+
+    nav("Financiën");
+    expect(await screen.findByText(/Er is nog geen winkel gekoppeld/)).toBeTruthy();
+
+    nav("Instellingen");
+    fireEvent.change(await screen.findByPlaceholderText(/jouwwinkel/), { target: { value: "testwinkel" } });
+    nav("Instellingen opslaan");
+    await screen.findByText(/Opgeslagen/);
+    nav("Webshop");
+    nav("Nu ophalen");
+    await screen.findByText("Bamboe telefoonhoes");
+
+    nav("Financiën");
+    expect(await screen.findByText("Vul inkoopprijzen in")).toBeTruthy();
+    expect(screen.getByText(/rekent alleen/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Inkoopprijs Yogamat Pro"), { target: { value: "15" } });
+    nav("Opslaan");
+    expect(await screen.findByText("61%")).toBeTruthy();
+    expect((screen.getByLabelText("Inkoopprijs Yogamat Pro") as HTMLInputElement).value).toBe("15,00");
+    expect(screen.getByText("Marge 61% · 1 zonder inkoopprijs")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "abc" } });
+    nav("Opslaan");
+    expect(await screen.findByText("Vul een bedrag in, bijv. 12,50")).toBeTruthy();
+
+    nav("Agents");
+    expect(await screen.findByText("Actief · rekent alleen")).toBeTruthy();
+    nav("Actielogboek");
+    expect(await screen.findByText("Inkoopprijs ingesteld")).toBeTruthy();
   });
 });

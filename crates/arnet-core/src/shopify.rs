@@ -143,11 +143,14 @@ const PRODUCTS_QUERY: &str = "query Producten($after: String) {
   }
 }";
 
+// 25 bestellingen × 20 orderregels per pagina houdt de querykosten ruim onder Shopify's maximum (1000).
 const ORDERS_QUERY: &str = "query Bestellingen($after: String, $q: String) {
-  orders(first: 100, after: $after, query: $q, sortKey: CREATED_AT, reverse: true) {
+  orders(first: 25, after: $after, query: $q, sortKey: CREATED_AT, reverse: true) {
     pageInfo { hasNextPage endCursor }
     nodes { id name createdAt displayFinancialStatus cancelledAt
-      totalPriceSet { shopMoney { amount } } }
+      totalPriceSet { shopMoney { amount } }
+      lineItems(first: 20) { nodes { title quantity product { id }
+        discountedTotalSet { shopMoney { amount } } } } }
   }
 }";
 
@@ -218,11 +221,12 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
     let shop = shop_info(base, token)?;
     let products = paged(base, token, PRODUCTS_QUERY, "products", json!({}), 20)?;
     let since = (chrono::Local::now() - chrono::Duration::days(30)).format("%Y-%m-%d").to_string();
-    let orders = paged(base, token, ORDERS_QUERY, "orders", json!({ "q": format!("created_at:>={since}") }), 20)?;
+    let orders = paged(base, token, ORDERS_QUERY, "orders", json!({ "q": format!("created_at:>={since}") }), 80)?;
 
     let tx = conn.unchecked_transaction().map_err(err)?;
     tx.execute("DELETE FROM shopify_products", []).map_err(err)?;
     tx.execute("DELETE FROM shopify_orders", []).map_err(err)?;
+    tx.execute("DELETE FROM shopify_order_lines", []).map_err(err)?;
     for p in &products {
         tx.execute(
             "INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -255,6 +259,19 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
             ],
         )
         .map_err(err)?;
+        for line in o["lineItems"]["nodes"].as_array().into_iter().flatten() {
+            tx.execute(
+                "INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    o["id"].as_str().unwrap_or_default(),
+                    line["product"]["id"].as_str(),
+                    line["title"].as_str().unwrap_or_default(),
+                    line["quantity"].as_i64().unwrap_or(0),
+                    line["discountedTotalSet"]["shopMoney"]["amount"].as_str().and_then(parse_money).unwrap_or(0),
+                ],
+            )
+            .map_err(err)?;
+        }
     }
     tx.execute(
         "INSERT INTO shopify_sync (id, shop_name, currency, last_sync, last_error) VALUES (1, ?1, ?2, ?3, NULL)
@@ -438,9 +455,14 @@ pub mod tests {
         let now = chrono::Utc::now().to_rfc3339();
         let yesterday = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
         json!({"data": {"orders": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
-            {"id": "gid://shopify/Order/3", "name": "#1003", "createdAt": now, "displayFinancialStatus": "PAID", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "49.90"}}},
-            {"id": "gid://shopify/Order/2", "name": "#1002", "createdAt": now, "displayFinancialStatus": "REFUNDED", "cancelledAt": now, "totalPriceSet": {"shopMoney": {"amount": "20.00"}}},
-            {"id": "gid://shopify/Order/1", "name": "#1001", "createdAt": yesterday, "displayFinancialStatus": "PAID", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "100"}}}
+            {"id": "gid://shopify/Order/3", "name": "#1003", "createdAt": now, "displayFinancialStatus": "PAID", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "49.90"}},
+             "lineItems": {"nodes": [{"title": "Bamboe telefoonhoes", "quantity": 2, "product": {"id": "gid://shopify/Product/1"}, "discountedTotalSet": {"shopMoney": {"amount": "49.90"}}}]}},
+            {"id": "gid://shopify/Order/2", "name": "#1002", "createdAt": now, "displayFinancialStatus": "REFUNDED", "cancelledAt": now, "totalPriceSet": {"shopMoney": {"amount": "20.00"}},
+             "lineItems": {"nodes": [{"title": "Yogamat Pro", "quantity": 1, "product": {"id": "gid://shopify/Product/2"}, "discountedTotalSet": {"shopMoney": {"amount": "20.00"}}}]}},
+            {"id": "gid://shopify/Order/1", "name": "#1001", "createdAt": yesterday, "displayFinancialStatus": "PAID", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "100"}},
+             "lineItems": {"nodes": [
+                {"title": "Yogamat Pro", "quantity": 2, "product": {"id": "gid://shopify/Product/2"}, "discountedTotalSet": {"shopMoney": {"amount": "78.00"}}},
+                {"title": "Verzending cadeaubon", "quantity": 1, "product": null, "discountedTotalSet": {"shopMoney": {"amount": "22.00"}}}]}}
         ]}}})
         .to_string()
     }

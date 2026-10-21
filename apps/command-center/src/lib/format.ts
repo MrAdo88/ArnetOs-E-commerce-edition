@@ -26,6 +26,15 @@ export function formatCents(cents: number): string {
   return formatEuro(cents / 100);
 }
 
+/** Centen in de valuta van de winkel, bijv. (1250, "USD") → "US$ 12,50". Onbekend → euro. */
+export function formatMoney(cents: number, currency: string | null | undefined): string {
+  try {
+    return new Intl.NumberFormat("nl-NL", { style: "currency", currency: currency || "EUR" }).format(cents / 100);
+  } catch {
+    return formatCents(cents);
+  }
+}
+
 /**
  * Euro-invoer van de gebruiker naar centen: "12,50", "12.50", "€ 12" → 1250 / 1200.
  * Leeg → null. Ongeldig of negatief → undefined.

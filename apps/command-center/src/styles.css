@@ -743,3 +743,14 @@ select {
 .pre-line {
   white-space: pre-line;
 }
+
+.small-input {
+  min-width: 90px !important;
+  max-width: 110px;
+  padding: 6px 8px !important;
+}
+
+.btn.small {
+  padding: 6px 10px;
+  font-size: 13px;
+}

@@ -199,3 +199,48 @@ export interface ChannelResult {
   ok: boolean;
   message: string;
 }
+
+// --- Fase 6: Finance-agent ---
+
+export interface FinanceDay {
+  day: string;
+  revenue_cents: number;
+  orders: number;
+  spend_cents: number;
+}
+
+export interface ProductProfit {
+  product_id: string | null;
+  title: string;
+  units: number;
+  revenue_cents: number;
+  cost_cents: number | null;
+  profit_cents: number | null;
+  margin_pct: number | null;
+}
+
+export interface Forecast {
+  avg_daily_cents: number;
+  next_7_cents: number;
+  next_30_cents: number;
+  trend_pct: number | null;
+}
+
+export interface FinanceOverview {
+  currency: string;
+  last_sync: string | null;
+  days: FinanceDay[];
+  revenue_cents: number;
+  orders: number;
+  spend_cents: number;
+  gross_profit_cents: number | null;
+  products: ProductProfit[];
+  products_without_cost: number;
+  forecast: Forecast;
+}
+
+export interface FinanceReport {
+  day: string;
+  text: string;
+  created_at: string;
+}
