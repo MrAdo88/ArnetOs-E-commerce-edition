@@ -11,6 +11,9 @@ on:
   push:
     branches: [vm-test]
 
+permissions:
+  contents: write
+
 jobs:
   vm:
     runs-on: ubuntu-24.04
@@ -41,6 +44,16 @@ jobs:
 
       - name: Live-modus starten (UEFI)
         run: tools/vm-test.sh iso-test/*.iso uefi shots-uefi
+
+      - name: Schermafbeeldingen in branch vm-resultaten zetten
+        if: always()
+        run: |
+          mkdir -p /tmp/res && cp -r shots-* /tmp/res/ 2>/dev/null || true
+          find /tmp/res -name "*.ppm" -delete; find /tmp/res -name "vars.fd" -delete; find /tmp/res -name "*.sock" -delete
+          git config user.name "ARNET VM-test"; git config user.email "vm-test@users.noreply.github.com"
+          git checkout --orphan vm-resultaten
+          git rm -rq --cached . && git clean -fdq -e iso-test
+          cp -r /tmp/res/* . && git add shots-* && git commit -qm "VM-test ${{ github.run_id }}" && git push -f origin vm-resultaten
 
       - name: Schermafbeeldingen bewaren
         if: always()
