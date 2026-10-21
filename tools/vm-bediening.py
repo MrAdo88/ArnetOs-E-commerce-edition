@@ -142,9 +142,24 @@ def norm(s):
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
+_nudge = 0
+
+
+def nudge():
+    """Muis een klein stukje bewegen (bovenaan in het midden): zo gaat het scherm tijdens lange
+    stappen, zoals het installeren, niet op zwart of op slot."""
+    global _nudge
+    _nudge ^= 1
+    move = [{"type": "abs", "data": {"axis": "x", "value": 16384 + 200 * _nudge}},
+            {"type": "abs", "data": {"axis": "y", "value": 200}}]
+    qmp.cmd("input-send-event", events=move)
+    time.sleep(0.3)
+
+
 def find_all(text):
     """Middens van alle plekken waar <tekst> (één of meer woorden) staat, van boven naar onder."""
     want = [norm(w) for w in text.split() if norm(w)]
+    nudge()
     png = os.path.join(OUT, "kijk.png")
     screenshot(png)
     found = []
