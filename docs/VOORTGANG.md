@@ -8,8 +8,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 1 | Basis-ISO: Debian + ARNET-thema + apps, boot in VM | ✅ samengevoegd (PR #1) — wacht op jouw VirtualBox-test |
 | 2 | Command Center als desktop-app (Tauri) | ✅ samengevoegd (PR #2) |
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
-| 4 | Shopify-agent (alleen lezen, dev-store) | 🔄 gebouwd en getest met nagebootste winkel — wacht op jouw dev-store |
-| 5 | Executive Assistant + WhatsApp-meldingen | ⏳ |
+| 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
+| 5 | Executive Assistant + WhatsApp-meldingen | 🔄 gebouwd en getest — wacht op jouw CallMeBot-sleutel |
 | 6 | Overige agents, één voor één | ⏳ |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
@@ -17,7 +17,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 - [x] Nieuw Supabase-project `arnet-os` aangemaakt in Paris (B14)
 - [ ] ISO testen in VirtualBox (Fase 1–3), vooral een **volledige installatie**
-- [ ] Shopify: Dev Dashboard-app + dev-store maken en koppelen (zie [`FASE-4-TESTEN.md`](FASE-4-TESTEN.md))
+- [x] Shopify: Dev Dashboard-app + dev-store `arnet-test` gemaakt en gekoppeld
+- [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
+- [ ] Shopify Client-secret vernieuwen (stond in de chat) en het Partner API-token intrekken
+- [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 
 ## Fase 1 — wat is getest (door Claude, in QEMU zonder hardwareversnelling)
@@ -76,9 +79,19 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | Database van Fase 3 wordt automatisch bijgewerkt (nieuwe tabellen) zonder gegevensverlies | cargo test | ✅ |
 | Echte app: winkelnaam + Client-ID opslaan; secret komt **alleen** in de keyring (niet in bestanden, database of logboek); Verbinding testen en Nu ophalen geven een duidelijke foutmelding, die ook als "Laatste poging mislukt" blijft staan | Xvfb | ✅ |
 | In ARNET OS (nieuwe ISO): Command Center toont menu **Webshop** en "Fase 4", runtime Actief, Webshop-pagina zonder winkel verwijst naar Instellingen | QEMU | ✅ |
-| Echte verbinding met shopify.com | — | ❌ **niet getest** — deze bouwomgeving laat beveiligde verbindingen van de app alleen via een proxy door |
-| Met een **echte** Shopify-winkel | — | ❌ **niet getest** — wacht op jouw dev-store + Dev Dashboard-app |
+| Echte winkel `arnet-test`: Client-ID/secret → toegangssleutel, rechten precies `read_orders,read_products`, winkelgegevens lezen met de ARNET-code, een wijziging wordt geweigerd zonder verzending | ARNET-code via doorgeefserver (proxy van de bouwomgeving) | ✅ |
+| Producten, "Bijna op" en bestellingen met **echte** winkelgegevens | — | ❌ **niet getest** — de winkel is nog leeg (0 producten, 0 bestellingen) |
 
+
+## Fase 5 — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 72 kerntests, waarvan 14 nieuw: wachtrij zonder dubbele meldingen, goedkeuringen/budget 80%/geblokkeerd/omzetdaling/voorraad/briefing, stille uren (ook over middernacht), bundelen + 10 minuten wachten, opnieuw proberen en opgeven na 5 keer, al beslist = niet meer melden, CallMeBot-verzoek zonder sleutel of volledig nummer in het logboek, noodstop = geen meldingen | cargo test | ✅ |
+| 17 interfacetests, nieuw: WhatsApp-nummer + sleutel instellen → testbericht → agent "Actief · WhatsApp + bureaublad"; nummer zonder landcode geweigerd; geen kanaal = duidelijke melding; geschiedenis | Vitest | ✅ |
+| Echte app + runtime: testbericht als bureaubladmelding; tijdens stille uren niets verstuurd; na aanpassen stille uren binnen 1 seconde één gebundelde melding (briefing + 2 goedkeuringen); nieuwe goedkeuringen wachten 10 minuten | Xvfb + dunst | ✅ |
+| Echte CallMeBot-server met een nep-sleutel → "CallMeBot weigert de sleutel voor +316•••••000" | ARNET-code via doorgeefserver | ✅ |
+| Een echt WhatsApp-bericht ontvangen | — | ❌ **niet getest** — wacht op jouw CallMeBot-sleutel |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".
