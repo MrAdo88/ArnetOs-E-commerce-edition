@@ -67,14 +67,14 @@ dependencies = [
 
 [[package]]
 name = "arnet-agentd"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "arnet-core",
 ]
 
 [[package]]
 name = "arnet-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",

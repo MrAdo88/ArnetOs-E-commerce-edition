@@ -26,7 +26,7 @@ Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
 ```sh
 ./apps/command-center/build-deb.sh   # Command Center bouwen + testen (zonder sudo)
 sudo ./iso/build.sh            # op Debian 13; uitvoer in iso/out/
-./iso/test-boot.sh iso/out/arnet-os-0.1-amd64.hybrid.iso   # automatische opstarttest
+./iso/test-boot.sh iso/out/arnet-os-1.0-amd64.hybrid.iso   # automatische opstarttest
 ```
 
 Of zonder eigen Linux-pc: GitHub → **Actions** → **ISO bouwen** → **Run workflow**.

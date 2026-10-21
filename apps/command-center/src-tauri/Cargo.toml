@@ -1,6 +1,6 @@
 [package]
 name = "arnet-command-center"
-version = "0.1.0"
+version = "1.0.0"
 description = "ARNET Command Center"
 authors = ["ARNET OS"]
 edition = "2021"

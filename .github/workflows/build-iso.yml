@@ -68,4 +68,12 @@ jobs:
             assets="$iso $iso.sha256"
             note="Testhandleiding: docs/FASE-1-TESTEN.md"
           fi
-          gh release create "$tag" $assets --target "$GITHUB_SHA" --prerelease --title "ARNET OS $tag" --notes "$note"
+          # Een tag (bijv. v1.0.0) is een echte release met de release-notities; anders een test-build.
+          case "$GITHUB_REF" in
+            refs/tags/*)
+              notes_file="$GITHUB_WORKSPACE/docs/RELEASE-NOTES.md"
+              printf '%s\n\n## Downloaden\n%s\n' "$(cat "$notes_file")" "$note" > ../release-notes.md
+              gh release create "$tag" $assets --target "$GITHUB_SHA" --title "ARNET OS ${tag#v}" --notes-file ../release-notes.md ;;
+            *)
+              gh release create "$tag" $assets --target "$GITHUB_SHA" --prerelease --title "ARNET OS $tag" --notes "$note" ;;
+          esac

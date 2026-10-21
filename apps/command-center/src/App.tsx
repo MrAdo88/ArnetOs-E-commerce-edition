@@ -136,7 +136,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
               </button>
             ))}
           </nav>
-          <div className="sidebar-foot">ARNET OS 0.1 · Fase 6</div>
+          <div className="sidebar-foot">ARNET OS 1.0</div>
         </aside>
 
         <main className="main">
