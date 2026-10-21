@@ -134,6 +134,8 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 112 kerntests, waarvan 9 nieuw: soort vraag en bestelnummer herkennen, nieuwsbrief/automatische/eigen mail overslaan, vaste teksten beloven nooit geld/korting, **inbox lezen zonder wijzigen** (nagebootste IMAP-server: alleen EXAMINE en BODY.PEEK, nooit SELECT/STORE/EXPUNGE/COPY/MOVE/DELETE), niet dubbel lezen, bestelgegevens in het concept, zonder AI veilige vaste tekst, antwoord pas na goedkeuring als "Re:" in hetzelfde gesprek, afgewezen = terug naar concept | cargo test | ✅ |
 | Runtime: mail lezen → concept → niets zonder goedkeuring → na goedkeuring verstuurd met In-Reply-To | cargo test (IMAP + SMTP nagebootst) | ✅ |
 | 22 interfacetests, nieuw: instellen, ophalen, concept aanpassen, versturen → goedkeuren → beantwoord | Vitest | ✅ |
+| Echte app + runtime met nagebootste inbox (3 mails) en test-mailserver: runtime las vanzelf 2 klantvragen (nieuwsbrief overgeslagen), juist ingedeeld (Bestelstatus, Klacht); concept aangepast → Versturen → **geen e-mail** → Goedkeuren → antwoord verstuurd als "Re: …" met In-Reply-To, met precies de aangepaste tekst. Mailbox kreeg alleen LOGIN/EXAMINE/UID SEARCH/UID FETCH (BODY.PEEK)/LOGOUT — **0 wijzigende opdrachten**. Verbeterd: concept bij een onbekend bestelnummer vraagt niet opnieuw om het nummer | Xvfb + IMAP/SMTP op localhost | ✅ |
+| Met je echte mailbox (Gmail/Outlook) | — | ❌ **niet getest** — vraagt jouw e-mailgegevens |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

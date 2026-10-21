@@ -10,6 +10,8 @@ vraag een **conceptantwoord**. Jij controleert het, past het eventueel aan en ke
 > - Wat een klant schrijft is voor de agent alleen informatie: hij voert er nooit iets mee uit.
 >   Concepten beloven nooit geld, korting of terugbetaling.
 
+![Klantvraag met conceptantwoord](img/fase6-klantenservice.png)
+
 ## Instellen (Instellingen)
 
 1. **Facturen: bedrijfsgegevens en e-mail** — vul je e-mailadres, de uitgaande server (SMTP),

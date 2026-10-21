@@ -138,12 +138,13 @@ fn order_facts(conn: &Connection, order_ref: &str) -> Result<Option<String>, Str
 }
 
 /// Vaste conceptantwoorden (zonder AI). Beloven nooit geld, korting of terugbetaling.
-pub fn template(category: &str, name: &str, facts: Option<&str>, company: &str) -> String {
+pub fn template(category: &str, name: &str, order_ref: Option<&str>, facts: Option<&str>, company: &str) -> String {
     let hello = if name.trim().is_empty() { "Beste klant,".to_string() } else { format!("Beste {},", name.trim()) };
     let middle = match category {
-        "Bestelstatus" => match facts {
-            Some(f) => format!("Bedankt voor je bericht. Ik heb je bestelling opgezocht ({f}). We kijken waar je pakket is en laten je zo snel mogelijk weten wanneer je het kunt verwachten."),
-            None => "Bedankt voor je bericht. Wil je ons je bestelnummer sturen (bijvoorbeeld #1001)? Dan zoeken we meteen voor je uit waar je bestelling is.".into(),
+        "Bestelstatus" => match (facts, order_ref) {
+            (Some(f), _) => format!("Bedankt voor je bericht. Ik heb je bestelling opgezocht ({f}). We kijken waar je pakket is en laten je zo snel mogelijk weten wanneer je het kunt verwachten."),
+            (None, Some(r)) => format!("Bedankt voor je bericht. We zoeken bestelling {r} voor je op en laten je zo snel mogelijk weten waar je pakket is."),
+            (None, None) => "Bedankt voor je bericht. Wil je ons je bestelnummer sturen (bijvoorbeeld #1001)? Dan zoeken we meteen voor je uit waar je bestelling is.".into(),
         },
         "Retour" => "Bedankt voor je bericht. Jammer dat het product niet helemaal naar wens is. We bekijken je retourverzoek en sturen je zo snel mogelijk de instructies om het terug te sturen.".into(),
         "Klacht" => "Bedankt dat je dit laat weten, en excuses voor het ongemak. Wil je, als dat kan, een foto van het product sturen? Dan zoeken we samen naar een goede oplossing.".into(),
@@ -177,7 +178,7 @@ pub fn draft(conn: &Connection, settings: &Settings, endpoints: &Endpoints, m: &
             return Ok((text.trim().to_string(), format!("ai:{}", settings.ai_provider)));
         }
     }
-    Ok((template(&m.category, &m.from_name, facts.as_deref(), &company), "sjabloon".into()))
+    Ok((template(&m.category, &m.from_name, m.order_ref.as_deref(), facts.as_deref(), &company), "sjabloon".into()))
 }
 
 /// Een gelezen mail, klaar om op te slaan.
@@ -537,7 +538,7 @@ pub mod tests {
     #[test]
     fn templates_never_promise_money() {
         for c in ["Bestelstatus", "Retour", "Klacht", "Vraag"] {
-            let t = template(c, "Jan", None, "Arnet Test BV").to_lowercase();
+            let t = template(c, "Jan", Some("#1001"), None, "Arnet Test BV").to_lowercase();
             assert!(t.starts_with("beste jan,") && t.ends_with("arnet test bv"));
             for word in ["terugbetaal", "geld terug", "korting", "gratis", "vergoed"] {
                 assert!(!t.contains(word), "{c}: {word}");
@@ -567,6 +568,7 @@ pub mod tests {
         let m = list(&conn, 10).unwrap().remove(0);
         assert_eq!((m.category.as_str(), m.order_ref.as_deref(), m.status.as_str()), ("Bestelstatus", Some("#1003"), CONCEPT));
         assert!(m.draft.starts_with("Beste Jan,") && m.draft_source.as_deref() == Some("sjabloon"));
+        assert!(m.draft.contains("We zoeken bestelling #1003 voor je op"), "{}", m.draft);
         // Volgende keer: alleen nieuwere berichten.
         assert_eq!(state(&conn).unwrap().1, 8);
         assert_eq!(store_new(&conn, &s, &Endpoints::default(), validity, &raw).unwrap(), 0, "niet dubbel");
