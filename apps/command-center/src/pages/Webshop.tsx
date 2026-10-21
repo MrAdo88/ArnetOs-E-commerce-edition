@@ -28,11 +28,12 @@ export function Webshop() {
     return (
       <div className="stack">
         <div className="card empty">
-          Er is nog geen Shopify-winkel gekoppeld.{" "}
-          <button className="link" onClick={() => navigate("settings")}>
-            Koppel je winkel bij Instellingen
-          </button>
-          .
+          <p>
+            Er is nog geen Shopify-winkel gekoppeld.{" "}
+            <button className="link" onClick={() => navigate("settings")}>
+              Koppel je winkel bij Instellingen
+            </button>
+          </p>
         </div>
       </div>
     );
@@ -46,8 +47,9 @@ export function Webshop() {
       setFeedback({ ok: true, text: "Winkelgegevens opnieuw gelezen" });
       await Promise.all([summary.reload(), products.reload(), orders.reload()]);
     } catch (e) {
-      setFeedback({ ok: false, text: errorText(e) });
-      await summary.reload();
+      // De fout staat ook als "Laatste poging mislukt" op de pagina; alleen tonen als dat niet zo is.
+      const fresh = await summary.reload();
+      if (!fresh?.last_error) setFeedback({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }

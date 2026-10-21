@@ -71,7 +71,7 @@ fn http_error(e: ureq::Error) -> String {
         ureq::Error::Status(404, _) => "Winkel niet gevonden — controleer de winkelnaam".into(),
         ureq::Error::Status(429, _) => "Shopify: te veel verzoeken, later opnieuw".into(),
         ureq::Error::Status(code, _) => format!("Shopify gaf foutcode {code}"),
-        _ => "Shopify is niet bereikbaar — controleer je internet".into(),
+        ureq::Error::Transport(t) => format!("Shopify is niet bereikbaar — controleer je internet (technisch: {t})"),
     }
 }
 

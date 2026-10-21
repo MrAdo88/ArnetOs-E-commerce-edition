@@ -17,7 +17,7 @@ pub struct Step {
 }
 
 pub const SCENARIO: &[Step] = &[
-    Step { agent: "shopify", task: "Voorraad controleren", outcome: Outcome::Done("3 producten bijna uitverkocht: Bamboe telefoonhoes (4), Yogamat Pro (6), Glazen fles (2)") },
+    Step { agent: "shopify", task: "Voorraad controleren", outcome: Outcome::Done("3 producten bijna uitverkocht: Bamboe telefoonhoes (4), Yogamat Pro (5), Glazen fles (2)") },
     Step { agent: "marketing", task: "Campagne 'Zomeractie' analyseren", outcome: Outcome::Spend { title: "Meta Ads-dagbudget verhogen", detail: "Rendement 34% boven doel. Voorstel: €30 extra budget vandaag.", cents: 3_000, platform: "meta_ads" } },
     Step { agent: "facturatie", task: "Facturen van gisteren klaarzetten", outcome: Outcome::Action { title: "12 facturen versturen", detail: "Facturen voor de bestellingen van gisteren staan klaar. Totaal €2418,90.", cents: Some(241_890) } },
     Step { agent: "dropshipping", task: "Nieuwe leverancier zoeken voor telefoonhoesjes", outcome: Outcome::Fail("Geen leverancier gevonden die binnen 48 uur reageert") },

@@ -74,5 +74,12 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 58 kerntests, waarvan 13 nieuw voor Shopify: winkelnaam controleren, Client-ID/secret omwisselen voor een toegangssleutel, producten en bestellingen lezen (ook meerdere pagina's), bijna-uitverkocht, omzet vandaag, foutmeldingen, **wijzigingen geweigerd vóór verzending**, runtime haalt elk kwartier op, CEO-briefing met winkelcijfers | cargo test tegen een nagebootste Shopify-server | ✅ |
 | 14 interfacetests, nieuw: winkel koppelen → verbinding testen → agent "Actief · alleen lezen" → Nu ophalen → producten, "Bijna op", bestellingen → dashboard "Echte winkelcijfers" → logboek | Vitest | ✅ |
 | Database van Fase 3 wordt automatisch bijgewerkt (nieuwe tabellen) zonder gegevensverlies | cargo test | ✅ |
+| Echte app: winkelnaam + Client-ID opslaan; secret komt **alleen** in de keyring (niet in bestanden, database of logboek); Verbinding testen en Nu ophalen geven een duidelijke foutmelding, die ook als "Laatste poging mislukt" blijft staan | Xvfb | ✅ |
+| In ARNET OS (nieuwe ISO): Command Center toont menu **Webshop** en "Fase 4", runtime Actief, Webshop-pagina zonder winkel verwijst naar Instellingen | QEMU | ✅ |
+| Echte verbinding met shopify.com | — | ❌ **niet getest** — deze bouwomgeving laat beveiligde verbindingen van de app alleen via een proxy door |
 | Met een **echte** Shopify-winkel | — | ❌ **niet getest** — wacht op jouw dev-store + Dev Dashboard-app |
 
+
+Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
+- In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".
+- De live-sessie **vergrendelt het scherm** na een paar minuten. Ontgrendelen kan met het wachtwoord `live`.

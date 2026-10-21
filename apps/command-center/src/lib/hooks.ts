@@ -9,12 +9,16 @@ export function usePolled<T>(load: () => Promise<T>, intervalMs = 5000) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
+  /** Ververst nu en geeft de nieuwe gegevens terug (null bij een fout). */
+  const reload = useCallback(async (): Promise<T | null> => {
     try {
-      setData(await load());
+      const fresh = await load();
+      setData(fresh);
       setError(null);
+      return fresh;
     } catch (e) {
       setError(errorText(e));
+      return null;
     }
   }, [load]);
 

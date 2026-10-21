@@ -35,6 +35,8 @@ het Command Center in.
    Het komt niet in een bestand terecht en ook niet in het logboek.
 5. **Verbinding testen** → je ziet "Verbonden met … (….myshopify.com, EUR)"
 
+![Instellingen → Webshop (Shopify)](img/fase4-instellingen.png)
+
 ## Checklist
 
 - [ ] **Agents → Shopify** toont **Actief · alleen lezen**
@@ -50,6 +52,8 @@ het Command Center in.
 - [ ] **Noodstop** → de Shopify-agent haalt niets meer op tot je hervat
 - [ ] Fout testen: verwijder het secret bij Instellingen → **Nu ophalen** geeft een duidelijke
       Nederlandse foutmelding, en op de Webshop-pagina staat "Laatste poging mislukt"
+
+![Webshop-pagina](img/fase4-webshop.png)
 
 ## Oudere winkel met een bestaande custom app?
 
