@@ -102,8 +102,9 @@ Kies daarna bij **Instellingen → AI** voor **Ollama** en klik op **Verbinding 
 - **Actielogboek**: elke actie, met tijd, agent en reden. Het logboek wordt nooit gewist.
 - **Sleutels**: API-sleutels en wachtwoorden staan in de systeem-keyring. Die wordt ontgrendeld met
   je inlogwachtwoord. Je ziet ze nooit meer terug in het scherm, alleen "opgeslagen".
-- **Updates van Debian**: gebruik **Discover** (de softwarewinkel) of de melding rechtsonder.
-  Installeer beveiligingsupdates altijd.
+- **Updates**: via **Discover** (de softwarewinkel) of de melding rechtsonder. Daar komen zowel
+  Debian-updates als nieuwe ARNET-versies binnen. ARNET-updates zijn ondertekend; een update zonder de
+  juiste handtekening wordt geweigerd. Installeer beveiligingsupdates altijd.
 
 ---
 

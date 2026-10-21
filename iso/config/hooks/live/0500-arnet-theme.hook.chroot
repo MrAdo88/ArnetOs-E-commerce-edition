@@ -108,10 +108,10 @@ plymouth-set-default-theme spinner
 # 6. Systeemnaam (os-release) — blijft ID=debian voor compatibiliteit met software
 dpkg-divert --quiet --local --no-rename --divert /usr/lib/os-release.debian --add /usr/lib/os-release
 cat > /usr/lib/os-release <<'EOF'
-PRETTY_NAME="ARNET OS 0.1 E-commerce Edition"
+PRETTY_NAME="ARNET OS 1.0 E-commerce Edition"
 NAME="ARNET OS"
 VERSION_ID="13"
-VERSION="0.1 (Debian 13 trixie)"
+VERSION="1.0 (Debian 13 trixie)"
 VERSION_CODENAME=trixie
 ID=debian
 VARIANT="E-commerce Edition"

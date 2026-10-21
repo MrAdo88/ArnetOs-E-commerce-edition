@@ -2,7 +2,7 @@
 # Automatische opstarttest: start de ISO in QEMU (zonder scherm) en maakt
 # op vaste momenten schermafbeeldingen.
 #
-#   ./iso/test-boot.sh iso/out/arnet-os-0.1-amd64.hybrid.iso [bios|uefi] [uitvoermap]
+#   ./iso/test-boot.sh iso/out/arnet-os-1.0-amd64.hybrid.iso [bios|uefi] [uitvoermap]
 #
 # Vereist: qemu-system-x86, ovmf (voor uefi), imagemagick.
 set -e

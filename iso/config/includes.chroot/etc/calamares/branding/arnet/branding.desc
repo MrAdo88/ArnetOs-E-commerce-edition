@@ -14,8 +14,8 @@ strings:
     shortProductName:    ARNET OS
     version:             0.1
     shortVersion:        0.1
-    versionedName:       ARNET OS 0.1
-    shortVersionedName:  ARNET OS 0.1
+    versionedName:       ARNET OS 1.0
+    shortVersionedName:  ARNET OS 1.0
     bootloaderEntryName: ARNET OS
     productUrl:          https://github.com/MrAdo88/ArnetOs-E-commerce-edition
     supportUrl:          https://github.com/MrAdo88/ArnetOs-E-commerce-edition/issues
