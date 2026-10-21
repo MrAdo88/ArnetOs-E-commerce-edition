@@ -56,7 +56,7 @@ pub fn slug(s: &str) -> String {
 }
 
 /// Voegt -2, -3 … toe als het bestand al bestaat, zodat er nooit iets overschreven wordt.
-fn free_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+pub(crate) fn free_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     let mut p = dir.join(format!("{stem}.{ext}"));
     let mut n = 2;
     while p.exists() {
@@ -78,7 +78,7 @@ fn filter_escape(s: &str) -> String {
     out
 }
 
-fn run(ffmpeg: &str, args: &[String]) -> Result<String, String> {
+pub(crate) fn run(ffmpeg: &str, args: &[String]) -> Result<String, String> {
     let out = Command::new(ffmpeg).args(args).output().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             "FFmpeg is niet gevonden — installeer het met: sudo apt install ffmpeg".to_string()
@@ -103,7 +103,7 @@ fn parse_duration(stderr: &str) -> Option<f64> {
 }
 
 /// Gegevens van een videobestand: (lengte, heeft geluid).
-fn probe(ffmpeg: &str, input: &Path) -> Result<(f64, bool), String> {
+pub(crate) fn probe(ffmpeg: &str, input: &Path) -> Result<(f64, bool), String> {
     // "ffmpeg -i bestand" zonder uitvoer stopt altijd met een fout; de informatie staat in stderr.
     let out = Command::new(ffmpeg).arg("-hide_banner").arg("-i").arg(input).output().map_err(|e| format!("FFmpeg kon niet starten: {e}"))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
@@ -111,7 +111,7 @@ fn probe(ffmpeg: &str, input: &Path) -> Result<(f64, bool), String> {
     Ok((duration, stderr.contains("Audio:")))
 }
 
-fn check_input(input: &Path) -> Result<String, String> {
+pub(crate) fn check_input(input: &Path) -> Result<String, String> {
     let ext = input.extension().and_then(|e| e.to_str()).map(|e| e.to_lowercase()).unwrap_or_default();
     if !VIDEO_EXTENSIONS.contains(&ext.as_str()) {
         return Err(format!("Kies een videobestand ({})", VIDEO_EXTENSIONS.join(", ")));

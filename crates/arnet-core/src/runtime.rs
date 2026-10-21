@@ -16,6 +16,7 @@ use crate::marketing;
 use crate::finance;
 use crate::notify;
 use crate::shopify;
+use crate::stream;
 use crate::store::{append_log, emergency_active, load_settings, Paths, Settings};
 use crate::tasks;
 use rusqlite::Connection;
@@ -71,6 +72,8 @@ pub struct Report {
     pub support: Option<Result<usize, String>>,
     /// Dagelijkse Dropshipping-controle gedaan in deze ronde.
     pub dropship_check: bool,
+    /// OBS gelezen in deze ronde: Some(Ok) of Some(Err) (alleen als OBS-meelezen aanstaat).
+    pub obs: Option<Result<(), String>>,
     /// Advertentiecijfers gelezen in deze ronde: Some(Ok(aantal adviezen)) of Some(Err).
     pub marketing: Option<Result<usize, String>>,
     /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
@@ -199,6 +202,13 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     if marketing::is_configured(&settings) && marketing::sync_due(conn)? {
         guard(paths)?;
         report.marketing = Some(marketing_step(conn, paths, &settings, &opts.endpoints.meta));
+    }
+
+    // 2e. Stream-assistent: OBS-status lezen (alleen Get…-verzoeken, nooit starten of stoppen).
+    if settings.obs_enabled {
+        guard(paths)?;
+        let password = crate::secrets::get("obs_password").ok().flatten();
+        report.obs = Some(stream::poll_obs(conn, &settings, password.as_deref()).map(|_| ()));
     }
 
     // 3. Demo: de CEO-agent deelt een nieuwe taak uit.

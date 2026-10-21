@@ -10,7 +10,7 @@ use serde::Serialize;
 const SERVICE: &str = "arnet-os";
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 8] = [
+pub const SECRETS: [(&str, &str); 9] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
     ("supabase_anon_key", "Supabase anon-sleutel"),
@@ -19,6 +19,7 @@ pub const SECRETS: [(&str, &str); 8] = [
     ("callmebot_api_key", "CallMeBot API-sleutel (WhatsApp)"),
     ("smtp_password", "Wachtwoord e-mail"),
     ("meta_access_token", "Meta-toegangssleutel (alleen lezen)"),
+    ("obs_password", "OBS WebSocket-wachtwoord"),
 ];
 
 pub fn label(name: &str) -> Result<&'static str, String> {

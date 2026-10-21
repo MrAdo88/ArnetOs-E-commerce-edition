@@ -111,6 +111,12 @@ pub struct Settings {
     /// Levertijd die de winkel klanten belooft (werkdagen niet meegeteld: gewone dagen).
     pub promised_delivery_days: i64,
     pub notify_dropship: bool,
+    /// Stream-agent: OBS meelezen via de ingebouwde WebSocket-server van OBS (alleen lezen).
+    pub obs_enabled: bool,
+    pub obs_url: String,
+    /// Twitch-kanaal waarvan de chat meegelezen wordt (leeg = uit). Alleen lezen.
+    pub twitch_channel: String,
+    pub notify_stream: bool,
 }
 
 impl Default for Settings {
@@ -155,6 +161,10 @@ impl Default for Settings {
             dropship_min_margin_pct: 15,
             promised_delivery_days: 10,
             notify_dropship: true,
+            obs_enabled: false,
+            obs_url: "ws://127.0.0.1:4455".into(),
+            twitch_channel: String::new(),
+            notify_stream: true,
         }
     }
 }
@@ -199,6 +209,12 @@ impl Settings {
         }
         if !(1..=90).contains(&self.promised_delivery_days) {
             return Err("De beloofde levertijd moet tussen 1 en 90 dagen liggen".into());
+        }
+        if !self.obs_url.starts_with("ws://") || self.obs_url.chars().any(char::is_whitespace) {
+            return Err("Het OBS-adres moet beginnen met ws:// (standaard ws://127.0.0.1:4455)".into());
+        }
+        if !self.twitch_channel.is_empty() && crate::stream::normalize_channel(&self.twitch_channel).is_none() {
+            return Err("Ongeldig Twitch-kanaal: gebruik je kanaalnaam, bijv. arnetshop".into());
         }
         if self.imap_host.chars().any(|c| c.is_whitespace() || c == '/') {
             return Err("Ongeldige server voor inkomende e-mail".into());
@@ -259,6 +275,10 @@ impl Settings {
         cmp("Dropshipping: minimale marge (%)", self.dropship_min_margin_pct.to_string(), new.dropship_min_margin_pct.to_string());
         cmp("Beloofde levertijd (dagen)", self.promised_delivery_days.to_string(), new.promised_delivery_days.to_string());
         cmp("Melding: dropshipping", onoff(self.notify_dropship), onoff(new.notify_dropship));
+        cmp("OBS meelezen", onoff(self.obs_enabled), onoff(new.obs_enabled));
+        cmp("OBS-adres", self.obs_url.clone(), new.obs_url.clone());
+        cmp("Twitch-kanaal", self.twitch_channel.clone(), new.twitch_channel.clone());
+        cmp("Melding: livestream", onoff(self.notify_stream), onoff(new.notify_stream));
         changes
     }
 }

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, BookOpen, Clapperboard, Megaphone, Package, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, BookOpen, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -18,9 +18,10 @@ import { Support } from "./pages/Support";
 import { Marketing } from "./pages/Marketing";
 import { Dropshipping } from "./pages/Dropshipping";
 import { Video } from "./pages/Video";
+import { Stream } from "./pages/Stream";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "invoices" | "support" | "marketing" | "dropshipping" | "video" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "invoices" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -35,6 +36,7 @@ const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "marketing", label: "Marketing", icon: Megaphone },
   { id: "dropshipping", label: "Dropshipping", icon: Package },
   { id: "video", label: "Video", icon: Clapperboard },
+  { id: "stream", label: "Livestream", icon: Radio },
   { id: "notifications", label: "Meldingen", icon: Bell },
   { id: "log", label: "Actielogboek", icon: ScrollText },
   { id: "settings", label: "Instellingen", icon: SettingsIcon },
@@ -171,6 +173,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "marketing" && <Marketing />}
             {page === "dropshipping" && <Dropshipping />}
             {page === "video" && <Video />}
+            {page === "stream" && <Stream />}
             {page === "notifications" && <Notifications />}
             {page === "log" && <ActionLog />}
             {page === "settings" && <SettingsPage />}

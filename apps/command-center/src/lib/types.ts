@@ -40,6 +40,10 @@ export interface Settings {
   dropship_min_margin_pct: number;
   promised_delivery_days: number;
   notify_dropship: boolean;
+  obs_enabled: boolean;
+  obs_url: string;
+  twitch_channel: string;
+  notify_stream: boolean;
 }
 
 export type SecretName =
@@ -50,7 +54,8 @@ export type SecretName =
   | "shopify_access_token"
   | "callmebot_api_key"
   | "smtp_password"
-  | "meta_access_token";
+  | "meta_access_token"
+  | "obs_password";
 
 export interface SecretStatus {
   name: SecretName;
@@ -533,4 +538,80 @@ export interface VideoFile {
 export interface VideoStatus {
   ffmpeg: boolean;
   folder: string;
+}
+
+export interface ObsStatus {
+  enabled: boolean;
+  connected: boolean;
+  streaming: boolean;
+  recording: boolean;
+  stream_secs: number;
+  record_secs: number;
+  dropped_pct: number;
+  congestion: number;
+  record_dir: string | null;
+  session: string | null;
+  last_check: string | null;
+  last_error: string | null;
+}
+
+export interface CheckItem {
+  text: string;
+  done: boolean;
+}
+
+export type StreamPlatform = "twitch" | "youtube" | "tiktok" | "instagram" | "anders";
+
+export interface PlannedStream {
+  id: number;
+  title: string;
+  platform: StreamPlatform;
+  starts_at: string;
+  duration_mins: number;
+  notes: string;
+  checklist: CheckItem[];
+}
+
+export interface NewStream {
+  title: string;
+  platform: StreamPlatform;
+  starts_at: string;
+  duration_mins: number;
+  notes: string;
+}
+
+export interface StreamMarker {
+  id: number;
+  session: string;
+  offset_secs: number;
+  at: string;
+  label: string;
+  clip_path: string | null;
+}
+
+export interface StreamSession {
+  session: string;
+  markers: StreamMarker[];
+}
+
+export interface ChatMessage {
+  id: number;
+  user: string;
+  text: string;
+  kind: "vraag" | "ongepast" | "spam" | "normaal";
+  at: string;
+}
+
+export interface StreamChat {
+  channel: string | null;
+  connected_at: string | null;
+  last_error: string | null;
+  messages: ChatMessage[];
+}
+
+export interface StreamOverview {
+  obs: ObsStatus;
+  upcoming: PlannedStream[];
+  sessions: StreamSession[];
+  chat: StreamChat;
 }

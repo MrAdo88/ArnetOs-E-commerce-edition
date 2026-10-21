@@ -21,7 +21,7 @@ type Feedback = { ok: boolean; text: string } | null;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 const EVENTS: {
-  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax" | "notify_support" | "notify_marketing" | "notify_dropship";
+  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax" | "notify_support" | "notify_marketing" | "notify_dropship" | "notify_stream";
   label: string;
 }[] = [
   { key: "notify_approvals", label: "Goedkeuring nodig" },
@@ -33,6 +33,7 @@ const EVENTS: {
   { key: "notify_support", label: "Nieuwe klantvraag" },
   { key: "notify_marketing", label: "Advertentie-advies" },
   { key: "notify_dropship", label: "Bestelling ligt stil (dropshipping)" },
+  { key: "notify_stream", label: "Livestream begint of hapert" },
 ];
 
 function Message({ feedback }: { feedback: Feedback }) {
@@ -546,6 +547,40 @@ export function SettingsPage() {
             </span>
           </span>
         </label>
+      </section>
+
+      <section className="card">
+        <h2>Livestream</h2>
+        <p className="muted">
+          De Stream-assistent kijkt mee met OBS via de ingebouwde WebSocket-server van OBS (Extra → WebSocket-serverinstellingen →
+          server aanzetten). Hij leest alleen de status: starten, stoppen of scènes wisselen kan hij niet.
+        </p>
+        <label className="toggle">
+          <input type="checkbox" checked={form.obs_enabled} onChange={(e) => choose("obs_enabled", e.target.checked)} />
+          <span>
+            <strong>OBS meelezen</strong>
+            <span className="muted block">Live, opname en weggevallen beelden; nodig voor Markeer moment en clips.</span>
+          </span>
+        </label>
+        <div className="form-grid">
+          <label className="field wide">
+            <span>OBS-adres</span>
+            <input aria-label="OBS-adres" value={form.obs_url} onChange={(e) => update("obs_url", e.target.value.trim())} />
+          </label>
+          <label className="field wide">
+            <span>Twitch-kanaal (chat meelezen, leeg = uit)</span>
+            <input
+              aria-label="Twitch-kanaal"
+              placeholder="bijv. arnetshop"
+              value={form.twitch_channel}
+              onChange={(e) => update("twitch_channel", e.target.value.trim())}
+            />
+          </label>
+        </div>
+        {secret("obs_password") && <SecretField status={secret("obs_password")!} onChanged={loadSecrets} />}
+        <p className="muted">
+          De chat wordt anoniem meegelezen: er is geen Twitch-account of sleutel nodig, en er wordt nooit iets in de chat geschreven.
+        </p>
       </section>
 
       <section className="card">

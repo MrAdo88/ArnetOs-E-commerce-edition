@@ -10,7 +10,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 ✅ (PR #12) · Dropshipping stap 1 ✅ (PR #13) · Video stap 1 gebouwd en getest (ondertitels volgen) · daarna Stream |
+| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 ✅ (PR #12) · Dropshipping stap 1 ✅ (PR #13) · Video stap 1 ✅ (PR #14) · Stream stap 1 gebouwd en getest · daarna ondertitels (Video) |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
 ## Taken buiten Claude (founder)
@@ -165,6 +165,15 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 25 interfacetests, nieuw: productvideo + tekst, stiltes, shorts, logboek | Vitest | ✅ |
 | Echte app: video gekozen via de bestandskiezer van het systeem (filter "Video"); stiltes wegknippen van een opname van 75 s met 7 s stilte → 69 s; shorts → 2 staande stukken (60 s en 9 s, 1080×1920); lijst en logboek bijgewerkt | Xvfb | ✅ |
 | Productvideo in de echte app met foto's uit je winkel | — | ❌ **niet getest** — je testwinkel heeft nog geen producten met foto's |
+
+## Fase 6h (Stream, stap 1) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 139 kerntests, waarvan 7 nieuw: OBS-wachtwoordbewijs (met Python nagerekend), **nagebootste OBS**: verkeerd/ontbrekend wachtwoord geweigerd, StartRecord/StopStream geweigerd zonder te versturen, alleen Get…-verzoeken, melding bij weggevallen beelden of overbelaste verbinding, momenten in dezelfde opname; OBS niet bereikbaar → duidelijke uitleg; planning, checklist, herinnering, concepttekst; chat indelen (vraag/spam/ongepast, geen valse treffers zoals "Klapschaats"); **nagebootste Twitch-chat**: berichten opgeslagen, PING beantwoord, **nooit PRIVMSG**; clips uit een echte FFmpeg-video (moment na het einde overgeslagen) | cargo test | ✅ |
+| 26 interfacetests, nieuw: plannen + checklist + concept, OBS koppelen, moment markeren, clips, chatvragen en spam | Vitest | ✅ |
+| Echte app + runtime met nagebootste OBS en Twitch-chat: OBS kreeg alleen GetStreamStatus/GetRecordStatus/GetRecordDirectory; chatserver kreeg alleen PASS/NICK/JOIN/PONG (en PART bij de noodstop); 4 chatberichten juist ingedeeld (2 vragen, 1 spam, 1 normaal); melding "livestream hapert" op het bureaublad; moment gemarkeerd op 2:12 → clip van 45 s, 1080×1920, automatisch uit de OBS-opnamemap; **noodstop**: OBS-verzoeken stoppen meteen en de chat wordt netjes verlaten. Verbeterd: de melding noemde de overbelasting ten onrechte "beelden die wegvallen" | Xvfb + nep-servers op localhost | ✅ |
+| Met echte OBS en een echt Twitch-kanaal | — | ❌ **niet getest** — OBS draait hier niet en Twitch is vanuit deze testomgeving niet bereikbaar |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

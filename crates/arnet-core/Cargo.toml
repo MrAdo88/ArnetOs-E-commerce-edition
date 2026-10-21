@@ -22,6 +22,10 @@ lettre = { version = "0.11", default-features = false, features = ["smtp-transpo
 printpdf = "0.7"
 imap = { version = "3.0.0-alpha.15", default-features = false, features = ["rustls-tls"] }
 mail-parser = "0.11"
+# Stream-agent: OBS (ws://, eigen pc) en Twitch-chat (wss://), wachtwoord-hash voor OBS
+tungstenite = { version = "0.28", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+sha2 = "0.10"
+base64 = "0.22"
 # Tijdelijke map voor productfoto's en tekstbestanden bij het maken van video's
 tempfile = "3"
 

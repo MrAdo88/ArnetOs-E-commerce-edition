@@ -562,4 +562,50 @@ describe("Command Center", () => {
     nav("Agents");
     expect(await screen.findByText(/maakt video's op deze pc, plaatst niets/)).toBeTruthy();
   });
+
+  it("Livestream: plannen, OBS meelezen, moment markeren, clips en chatvragen", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Livestream");
+    expect(await screen.findByText("OBS meelezen staat uit")).toBeTruthy();
+    expect(screen.getByText("Nog geen gemarkeerde momenten.")).toBeTruthy();
+
+    // Plannen met checklist en conceptbeschrijving.
+    fireEvent.click(screen.getByRole("button", { name: /Plannen/ }));
+    expect(await screen.findByText(/Vul een titel in/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Titel livestream"), { target: { value: "Nieuwe collectie" } });
+    fireEvent.change(screen.getByLabelText("Datum en tijd"), { target: { value: "2030-05-01T20:00" } });
+    fireEvent.click(screen.getByRole("button", { name: /Plannen/ }));
+    expect(await screen.findByText(/nog 6 punt\(en\) open/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("Microfoon getest"));
+    expect(await screen.findByText(/nog 5 punt\(en\) open/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Titel en beschrijving voorstellen" }));
+    expect(await screen.findByText("🔴 LIVE: Nieuwe collectie")).toBeTruthy();
+
+    // OBS en Twitch koppelen.
+    fireEvent.click(screen.getByRole("button", { name: "OBS koppelen bij Instellingen" }));
+    fireEvent.click(await screen.findByLabelText(/OBS meelezen/));
+    await waitFor(() => expect(screen.getByLabelText(/OBS meelezen/)).toHaveProperty("checked", true));
+    await screen.findByText(/Opgeslagen|Niets gewijzigd/); // keuze is meteen opgeslagen
+    fireEvent.change(screen.getByLabelText("Twitch-kanaal"), { target: { value: "arnetshop" } });
+    nav("Instellingen opslaan");
+    await screen.findByText(/Opgeslagen|Niets gewijzigd/);
+
+    nav("Livestream");
+    fireEvent.click(await screen.findByRole("button", { name: /Nu controleren/ }));
+    expect(await screen.findByText(/LIVE 10:00/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Omschrijving moment"), { target: { value: "Unboxing" } });
+    fireEvent.click(screen.getByRole("button", { name: /Markeer moment/ }));
+    expect(await screen.findByText("Moment gemarkeerd op 1:35")).toBeTruthy();
+    expect(await screen.findByText(/1:35 — Unboxing/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /1 clip\(s\) maken/ }));
+    expect(await screen.findByText("Clips klaar")).toBeTruthy();
+
+    expect(screen.getByText(/Hoeveel kost de yogamat\?/)).toBeTruthy();
+    expect(screen.getByText(/FREE FOLLOWERS www\.spam\.xyz/)).toBeTruthy();
+    expect(screen.queryByText(/mooie kleur!/)).toBeNull();
+
+    nav("Agents");
+    expect(await screen.findByText("Actief · kijkt en leest mee, doet niets namens jou")).toBeTruthy();
+  });
 });
