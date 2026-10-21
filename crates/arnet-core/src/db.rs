@@ -265,6 +265,29 @@ CREATE TABLE support_state (
 );
 ";
 
+/// Fase 6 (Dropshipping): verzendstatus van bestellingen, leveranciers per product en
+/// wanneer de gebruiker een bestelling bij de leverancier heeft geplaatst.
+const SCHEMA_V9: &str = "
+ALTER TABLE shopify_orders ADD COLUMN fulfillment_status TEXT NOT NULL DEFAULT '';
+ALTER TABLE shopify_order_lines ADD COLUMN unfulfilled INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE shopify_order_lines ADD COLUMN sku TEXT;
+
+CREATE TABLE suppliers (
+    product_id      TEXT PRIMARY KEY,
+    supplier        TEXT NOT NULL,
+    url             TEXT NOT NULL DEFAULT '',
+    shipping_cents  INTEGER NOT NULL DEFAULT 0 CHECK (shipping_cents >= 0),
+    lead_days       INTEGER CHECK (lead_days BETWEEN 1 AND 90),
+    updated_at      TEXT NOT NULL
+);
+
+CREATE TABLE dropship_orders (
+    order_id    TEXT PRIMARY KEY,
+    ordered_at  TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT ''
+);
+";
+
 /// Fase 6 (Marketing): SEO-gegevens van producten en advertentiecijfers van Meta (alleen lezen).
 const SCHEMA_V8: &str = "
 ALTER TABLE shopify_products ADD COLUMN description_len INTEGER NOT NULL DEFAULT 0;
@@ -368,6 +391,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V8} PRAGMA user_version = 8; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 9 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V9} PRAGMA user_version = 9; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -466,7 +493,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (8, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (9, 1, 5000, 0));
     }
 
     #[test]

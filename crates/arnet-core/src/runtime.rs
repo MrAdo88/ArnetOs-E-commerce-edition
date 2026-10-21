@@ -9,6 +9,7 @@ use crate::boekhouding;
 use crate::ceo::{self, CEO};
 use crate::db::err;
 use crate::demo::{self, Outcome};
+use crate::dropshipping;
 use crate::facturatie;
 use crate::klantenservice;
 use crate::marketing;
@@ -68,6 +69,8 @@ pub struct Report {
     pub booked: usize,
     /// Klantmails gelezen in deze ronde: Some(Ok(nieuw)) of Some(Err).
     pub support: Option<Result<usize, String>>,
+    /// Dagelijkse Dropshipping-controle gedaan in deze ronde.
+    pub dropship_check: bool,
     /// Advertentiecijfers gelezen in deze ronde: Some(Ok(aantal adviezen)) of Some(Err).
     pub marketing: Option<Result<usize, String>>,
     /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
@@ -187,6 +190,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // 2c. Boekhouding-agent: nieuwe verkopen en goedgekeurde uitgaven boeken (dient nooit iets in).
     guard(paths)?;
     report.booked = boekhouding::book(conn, paths)?;
+
+    // 2c2. Dropshipping-agent: dagelijkse controle van bestellingen en marges (bestelt nooit iets).
+    guard(paths)?;
+    report.dropship_check = dropshipping::daily_check(conn, paths, &settings)?;
 
     // 2d. Marketing-agent: advertentiecijfers lezen (alleen lezen) en advies geven (verandert niets).
     if marketing::is_configured(&settings) && marketing::sync_due(conn)? {

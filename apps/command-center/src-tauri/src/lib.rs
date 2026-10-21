@@ -8,6 +8,7 @@ use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
 use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
+use arnet_core::dropshipping::{self, OpenOrder, ProductCheck, PurchaseList, Supplier};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
 use arnet_core::klantenservice::{self, SupportMessage};
@@ -484,6 +485,34 @@ async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, 
     blocking(move || marketing::concept(&db::open(&p)?, &p, &settings, &Endpoints::default(), &product_id, &kind)).await
 }
 
+#[tauri::command]
+fn dropship_products() -> Result<Vec<ProductCheck>, String> {
+    dropshipping::product_checks(&conn()?, &store::load_settings(&paths()?)?)
+}
+
+#[derive(Serialize)]
+struct DropshipOrders {
+    orders: Vec<OpenOrder>,
+    purchase_lists: Vec<PurchaseList>,
+}
+
+#[tauri::command]
+fn dropship_orders() -> Result<DropshipOrders, String> {
+    let orders = dropshipping::open_orders(&conn()?, &store::load_settings(&paths()?)?)?;
+    Ok(DropshipOrders { purchase_lists: dropshipping::purchase_lists(&orders), orders })
+}
+
+#[tauri::command]
+fn dropship_set_supplier(product_id: String, supplier: Option<Supplier>) -> Result<(), String> {
+    dropshipping::set_supplier(&conn()?, &paths()?, &product_id, supplier)
+}
+
+/// Alleen een aantekening: de gebruiker bestelt zelf bij de leverancier.
+#[tauri::command]
+fn dropship_mark_ordered(order_id: String, ordered: bool, note: String) -> Result<(), String> {
+    dropshipping::mark_ordered(&conn()?, &paths()?, &order_id, ordered, &note)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -544,6 +573,10 @@ pub fn run() {
             marketing_seo,
             marketing_sync_now,
             marketing_concept,
+            dropship_products,
+            dropship_orders,
+            dropship_set_supplier,
+            dropship_mark_ordered,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

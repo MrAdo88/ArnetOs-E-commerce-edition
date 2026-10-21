@@ -212,6 +212,12 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    if settings.notify_dropship {
+        for (key, text) in crate::dropshipping::alerts(conn, settings)? {
+            add("dropshipping", key, text)?;
+        }
+    }
+
     if settings.notify_marketing {
         let mut stmt = conn.prepare("SELECT campaign_id, text FROM marketing_advice WHERE day = ?1").map_err(err)?;
         let day = crate::db::today();

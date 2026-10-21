@@ -151,11 +151,11 @@ const PRODUCTS_QUERY: &str = "query Producten($after: String) {
 const ORDERS_QUERY: &str = "query Bestellingen($after: String, $q: String) {
   orders(first: 25, after: $after, query: $q, sortKey: CREATED_AT, reverse: true) {
     pageInfo { hasNextPage endCursor }
-    nodes { id name createdAt displayFinancialStatus cancelledAt
+    nodes { id name createdAt displayFinancialStatus displayFulfillmentStatus cancelledAt
       totalPriceSet { shopMoney { amount } }
       totalTaxSet { shopMoney { amount } }
       taxLines { ratePercentage priceSet { shopMoney { amount } } }
-      lineItems(first: 20) { nodes { title quantity product { id }
+      lineItems(first: 20) { nodes { title quantity unfulfilledQuantity sku product { id }
         discountedTotalSet { shopMoney { amount } } } } }
   }
 }";
@@ -261,8 +261,8 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
             .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
             .unwrap_or_default();
         tx.execute(
-            "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents, tax_cents, tax_lines)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents, tax_cents, tax_lines, fulfillment_status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 o["id"].as_str().unwrap_or_default(),
                 o["name"].as_str().unwrap_or_default(),
@@ -273,18 +273,21 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
                 o["totalPriceSet"]["shopMoney"]["amount"].as_str().and_then(parse_money).unwrap_or(0),
                 o["totalTaxSet"]["shopMoney"]["amount"].as_str().and_then(parse_money).unwrap_or(0),
                 tax_lines(&o["taxLines"]),
+                o["displayFulfillmentStatus"].as_str().unwrap_or_default(),
             ],
         )
         .map_err(err)?;
         for line in o["lineItems"]["nodes"].as_array().into_iter().flatten() {
             tx.execute(
-                "INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents) VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents, unfulfilled, sku) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 params![
                     o["id"].as_str().unwrap_or_default(),
                     line["product"]["id"].as_str(),
                     line["title"].as_str().unwrap_or_default(),
                     line["quantity"].as_i64().unwrap_or(0),
                     line["discountedTotalSet"]["shopMoney"]["amount"].as_str().and_then(parse_money).unwrap_or(0),
+                    line["unfulfilledQuantity"].as_i64().unwrap_or(0),
+                    line["sku"].as_str().filter(|s| !s.is_empty()),
                 ],
             )
             .map_err(err)?;
@@ -492,12 +495,12 @@ pub mod tests {
         let now = chrono::Utc::now().to_rfc3339();
         let yesterday = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339();
         json!({"data": {"orders": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
-            {"id": "gid://shopify/Order/3", "name": "#1003", "createdAt": now, "displayFinancialStatus": "PAID", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "49.90"}},
+            {"id": "gid://shopify/Order/3", "name": "#1003", "createdAt": now, "displayFinancialStatus": "PAID", "displayFulfillmentStatus": "UNFULFILLED", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "49.90"}},
              "totalTaxSet": {"shopMoney": {"amount": "8.66"}}, "taxLines": [{"ratePercentage": 21.0, "priceSet": {"shopMoney": {"amount": "8.66"}}}],
-             "lineItems": {"nodes": [{"title": "Bamboe telefoonhoes", "quantity": 2, "product": {"id": "gid://shopify/Product/1"}, "discountedTotalSet": {"shopMoney": {"amount": "49.90"}}}]}},
+             "lineItems": {"nodes": [{"title": "Bamboe telefoonhoes", "quantity": 2, "unfulfilledQuantity": 2, "sku": "BTH-01", "product": {"id": "gid://shopify/Product/1"}, "discountedTotalSet": {"shopMoney": {"amount": "49.90"}}}]}},
             {"id": "gid://shopify/Order/2", "name": "#1002", "createdAt": now, "displayFinancialStatus": "REFUNDED", "cancelledAt": now, "totalPriceSet": {"shopMoney": {"amount": "20.00"}},
              "lineItems": {"nodes": [{"title": "Yogamat Pro", "quantity": 1, "product": {"id": "gid://shopify/Product/2"}, "discountedTotalSet": {"shopMoney": {"amount": "20.00"}}}]}},
-            {"id": "gid://shopify/Order/1", "name": "#1001", "createdAt": yesterday, "displayFinancialStatus": "PAID", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "100"}},
+            {"id": "gid://shopify/Order/1", "name": "#1001", "createdAt": yesterday, "displayFinancialStatus": "PAID", "displayFulfillmentStatus": "FULFILLED", "cancelledAt": null, "totalPriceSet": {"shopMoney": {"amount": "100"}},
              "totalTaxSet": {"shopMoney": {"amount": "15.35"}}, "taxLines": [{"ratePercentage": 21.0, "priceSet": {"shopMoney": {"amount": "13.54"}}}, {"ratePercentage": 9.0, "priceSet": {"shopMoney": {"amount": "1.81"}}}],
              "lineItems": {"nodes": [
                 {"title": "Yogamat Pro", "quantity": 2, "product": {"id": "gid://shopify/Product/2"}, "discountedTotalSet": {"shopMoney": {"amount": "78.00"}}},

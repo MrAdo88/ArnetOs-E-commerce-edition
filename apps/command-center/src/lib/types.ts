@@ -36,6 +36,10 @@ export interface Settings {
   meta_ad_account_id: string;
   marketing_ai: boolean;
   notify_marketing: boolean;
+  dropship_stale_days: number;
+  dropship_min_margin_pct: number;
+  promised_delivery_days: number;
+  notify_dropship: boolean;
 }
 
 export type SecretName =
@@ -446,4 +450,68 @@ export interface Concept {
   subject: string | null;
   text: string;
   source: string;
+}
+
+export interface Supplier {
+  supplier: string;
+  url: string;
+  shipping_cents: number;
+  lead_days: number | null;
+}
+
+export interface ProductCheck {
+  product_id: string;
+  title: string;
+  price_cents: number | null;
+  cost_cents: number | null;
+  supplier: Supplier | null;
+  ad_cost_cents: number | null;
+  margin_cents: number | null;
+  margin_pct: number | null;
+  issues: string[];
+}
+
+export interface OpenLine {
+  product_id: string | null;
+  title: string;
+  sku: string | null;
+  quantity: number;
+  supplier: string | null;
+  url: string | null;
+  cost_cents: number | null;
+}
+
+export type DropshipState = "nog_bestellen" | "besteld" | "stil" | "te_laat";
+
+export interface OpenOrder {
+  id: string;
+  name: string;
+  created_at: string;
+  age_days: number;
+  fulfillment_status: string;
+  lines: OpenLine[];
+  ordered_at: string | null;
+  note: string;
+  state: DropshipState;
+  warning: string | null;
+}
+
+export interface PurchaseLine {
+  title: string;
+  sku: string | null;
+  quantity: number;
+  url: string | null;
+  cost_cents: number | null;
+  orders: string[];
+}
+
+export interface PurchaseList {
+  supplier: string | null;
+  lines: PurchaseLine[];
+  total_cents: number;
+}
+
+export interface DropshipOrders {
+  orders: OpenOrder[];
+  purchase_lists: PurchaseList[];
 }
