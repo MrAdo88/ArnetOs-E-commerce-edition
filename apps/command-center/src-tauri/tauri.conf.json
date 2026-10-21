@@ -50,7 +50,10 @@
         "desktopTemplate": "arnet-command-center.desktop.hbs",
         "files": {
           "/usr/bin/arnet-agentd": "../../../runtime/target/release/arnet-agentd",
-          "/usr/lib/systemd/user/arnet-agentd.service": "../../../runtime/arnet-agentd.service"
+          "/usr/lib/systemd/user/arnet-agentd.service": "../../../runtime/arnet-agentd.service",
+          "/usr/lib/arnet-os/whisper/whisper-cli-avx2": "../../../third_party/whisper/out/whisper-cli-avx2",
+          "/usr/lib/arnet-os/whisper/whisper-cli-basis": "../../../third_party/whisper/out/whisper-cli-basis",
+          "/usr/share/doc/arnet-command-center/whisper.cpp-LICENSE": "../../../third_party/whisper/out/LICENSE"
         }
       }
     }

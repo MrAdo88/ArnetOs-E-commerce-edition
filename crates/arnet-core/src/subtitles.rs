@@ -1,0 +1,360 @@
+//! Ondertitels voor de Video-agent met whisper.cpp — volledig op de eigen pc.
+//!
+//! - whisper.cpp wordt met ARNET OS meegeleverd (zelf gebouwd, MIT-licentie; zie third_party/whisper).
+//! - Het taalmodel wordt één keer gedownload van Hugging Face en gecontroleerd met een SHA-256-som.
+//! - De video zelf gaat nergens heen: alleen het taalmodel wordt (eenmalig) opgehaald.
+
+use crate::store::{append_log, Paths, Settings};
+use crate::video::{self, VideoResult};
+use rusqlite::Connection;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+pub const AGENT_ID: &str = video::AGENT_ID;
+/// Hier installeert het ARNET-pakket whisper.cpp.
+pub const WHISPER_DIR: &str = "/usr/lib/arnet-os/whisper";
+const MODEL_BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
+
+pub struct ModelInfo {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub file: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+}
+
+pub const MODELS: [ModelInfo; 2] = [
+    ModelInfo {
+        id: "base",
+        label: "Basis (148 MB, snel)",
+        file: "ggml-base.bin",
+        size: 147_951_465,
+        sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+    },
+    ModelInfo {
+        id: "small",
+        label: "Nauwkeurig (488 MB, beter Nederlands, ongeveer 3× zo traag)",
+        file: "ggml-small.bin",
+        size: 487_601_967,
+        sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    },
+];
+
+pub fn model(id: &str) -> Result<&'static ModelInfo, String> {
+    MODELS.iter().find(|m| m.id == id).ok_or_else(|| "Onbekend taalmodel".to_string())
+}
+
+pub fn models_dir(paths: &Paths) -> PathBuf {
+    paths.data_dir.join("whisper")
+}
+
+/// Map met whisper.cpp: die van het ARNET-pakket, of ARNET_WHISPER_DIR (voor ontwikkelaars).
+pub fn whisper_dir() -> PathBuf {
+    std::env::var_os("ARNET_WHISPER_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(WHISPER_DIR))
+}
+
+/// whisper.cpp: de snelle variant als de processor AVX2 heeft, anders de veilige basisvariant.
+pub fn whisper_bin(dir: &Path) -> Result<PathBuf, String> {
+    let avx2 = std::fs::read_to_string("/proc/cpuinfo").map(|c| c.split_whitespace().any(|w| w == "avx2")).unwrap_or(false);
+    let pick = dir.join(if avx2 { "whisper-cli-avx2" } else { "whisper-cli-basis" });
+    if pick.is_file() {
+        Ok(pick)
+    } else {
+        Err("Het ondertitelprogramma (whisper.cpp) ontbreekt — werk ARNET OS bij of installeer het ARNET-pakket opnieuw".into())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ModelStatus {
+    pub id: String,
+    pub label: String,
+    pub size: u64,
+    pub installed: bool,
+    /// Bytes binnen tijdens het downloaden (None = niet bezig).
+    pub downloading: Option<u64>,
+}
+
+pub fn status(paths: &Paths) -> Vec<ModelStatus> {
+    let dir = models_dir(paths);
+    MODELS
+        .iter()
+        .map(|m| ModelStatus {
+            id: m.id.into(),
+            label: m.label.into(),
+            size: m.size,
+            installed: std::fs::metadata(dir.join(m.file)).is_ok_and(|f| f.len() == m.size),
+            downloading: std::fs::metadata(dir.join(format!("{}.part", m.file))).ok().map(|f| f.len()),
+        })
+        .collect()
+}
+
+/// Downloadt een bestand en controleert grootte en SHA-256. Pas na een geslaagde controle krijgt
+/// het zijn echte naam; een half of fout bestand wordt nooit gebruikt.
+pub fn download_checked(url: &str, dest: &Path, size: u64, sha256: &str) -> Result<(), String> {
+    let part = dest.with_extension("bin.part");
+    if part.exists() {
+        return Err("Dit taalmodel wordt al gedownload".into());
+    }
+    std::fs::create_dir_all(dest.parent().ok_or("Ongeldige map")?).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let resp = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(20))
+            .timeout_read(Duration::from_secs(60))
+            .build()
+            .get(url)
+            .call()
+            .map_err(|e| match e {
+                ureq::Error::Status(code, _) => format!("Downloaden mislukt (foutcode {code})"),
+                ureq::Error::Transport(t) => format!("Downloaden mislukt — controleer je internet ({})", t.kind()),
+            })?;
+        let mut reader = resp.into_reader().take(size + 1);
+        let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let mut hasher = Sha256::new();
+        let mut buf = vec![0u8; 1 << 16];
+        let mut total = 0u64;
+        loop {
+            let n = reader.read(&mut buf).map_err(|e| format!("Downloaden onderbroken: {e}"))?;
+            if n == 0 {
+                break;
+            }
+            hasher.update(&buf[..n]);
+            file.write_all(&buf[..n]).map_err(|e| format!("Opslaan mislukt (schijf vol?): {e}"))?;
+            total += n as u64;
+        }
+        file.flush().map_err(|e| e.to_string())?;
+        let got = format!("{:x}", hasher.finalize());
+        if total != size || got != sha256 {
+            return Err("Het gedownloade bestand klopt niet (controlesom wijkt af) — probeer het later opnieuw".to_string());
+        }
+        std::fs::rename(&part, dest).map_err(|e| e.to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    result
+}
+
+pub fn download_model(paths: &Paths, id: &str) -> Result<(), String> {
+    let m = model(id)?;
+    let dest = models_dir(paths).join(m.file);
+    if dest.is_file() {
+        return Ok(());
+    }
+    append_log(paths, "gebruiker", "Taalmodel ondertitels downloaden", m.label)?;
+    download_checked(&format!("{MODEL_BASE_URL}/{}", m.file), &dest, m.size, m.sha256)?;
+    append_log(paths, "Video-editing", "Taalmodel ondertitels geïnstalleerd", &format!("{} (controlesom klopt)", m.label))
+}
+
+/// "00:00:01,500" → 1,5 seconden.
+fn srt_time(s: &str) -> Option<f64> {
+    let (hms, ms) = s.trim().split_once(',')?;
+    let mut p = hms.split(':').map(|x| x.parse::<f64>().ok());
+    Some(p.next()?? * 3600.0 + p.next()?? * 60.0 + p.next()?? + ms.parse::<f64>().ok()? / 1000.0)
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Cue {
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+pub fn parse_srt(srt: &str) -> Vec<Cue> {
+    srt.replace('\r', "")
+        .split("\n\n")
+        .filter_map(|block| {
+            let mut lines = block.lines().skip_while(|l| l.trim().is_empty());
+            lines.next()?; // volgnummer
+            let (a, b) = lines.next()?.split_once("-->")?;
+            let text = lines.map(str::trim).collect::<Vec<_>>().join(" ");
+            Some(Cue { start: srt_time(a)?, end: srt_time(b)?, text: text.trim().to_string() })
+        })
+        .filter(|c| !c.text.is_empty())
+        .collect()
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct SubtitleResult {
+    /// Ondertitelbestand (.srt) naast de video's in Video's/ARNET.
+    pub srt_path: String,
+    /// Video met ondertitels in beeld (alleen als daarom gevraagd is).
+    pub video: Option<VideoResult>,
+    pub text: String,
+    pub cues: usize,
+}
+
+/// Ondertitels maken: geluid eruit halen, whisper.cpp laten luisteren, .srt opslaan en desgewenst
+/// de ondertitels in beeld zetten.
+#[allow(clippy::too_many_arguments)]
+pub fn make(conn: &Connection, paths: &Paths, ffmpeg: &str, whisper: &Path, model_path: &Path, language: &str, input: &Path, out_dir: &Path, burn: bool) -> Result<SubtitleResult, String> {
+    let stem = video::check_input(input)?;
+    if !model_path.is_file() {
+        return Err("Download eerst het taalmodel voor ondertitels (eenmalig)".into());
+    }
+    let (_, audio) = video::probe(ffmpeg, input)?;
+    let portrait = is_portrait(ffmpeg, input);
+    if !audio {
+        return Err("Deze video heeft geen geluid, dus er valt niets te ondertitelen".into());
+    }
+    let work = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let wav = work.path().join("geluid.wav");
+    video::run(
+        ffmpeg,
+        &["-hide_banner", "-y", "-i", &input.to_string_lossy(), "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", &wav.to_string_lossy()].map(String::from),
+    )?;
+    let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4).to_string();
+    let base = work.path().join("ondertitels");
+    let out = Command::new(whisper)
+        // Korte stukjes (hooguit 42 tekens, afgebroken op hele woorden) lezen prettiger op een telefoon.
+        .args(["-m", &model_path.to_string_lossy(), "-f", &wav.to_string_lossy(), "-l", language, "-t", &threads, "-ml", "42", "-sow", "-osrt", "-np", "-of", &base.to_string_lossy()])
+        .output()
+        .map_err(|e| format!("Het ondertitelprogramma kon niet starten: {e}"))?;
+    let srt_tmp = base.with_extension("srt");
+    if !out.status.success() || !srt_tmp.is_file() {
+        let err = String::from_utf8_lossy(&out.stderr);
+        return Err(format!("Ondertitels maken mislukt: {}", err.lines().last().unwrap_or("onbekende fout")));
+    }
+    let srt = std::fs::read_to_string(&srt_tmp).map_err(|e| e.to_string())?;
+    let cues = parse_srt(&srt);
+    if cues.is_empty() {
+        return Err("Er is geen spraak gevonden in deze video".into());
+    }
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("Map voor video's kan niet gemaakt worden: {e}"))?;
+    let srt_path = video::free_path(out_dir, &stem, "srt");
+    std::fs::write(&srt_path, &srt).map_err(|e| e.to_string())?;
+
+    let video_result = if burn {
+        // Het .srt-bestand staat in de tijdelijke map met een eenvoudige naam, dus het pad in het
+        // filter heeft geen tekens die FFmpeg anders zou lezen.
+        // libass rekent in een vlak van 288 punten hoog; staand beeld is smal, dus daar kleiner.
+        let (size, margin) = if portrait { (10, 60) } else { (16, 18) };
+        let style = format!("FontName=DejaVu Sans,Bold=1,FontSize={size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,MarginV={margin}");
+        let filter = format!("subtitles=filename={}:force_style='{style}'", srt_tmp.to_string_lossy().replace(':', "\\:"));
+        let path = video::free_path(out_dir, &format!("{stem}-ondertiteld"), "mp4");
+        video::run(
+            ffmpeg,
+            &[
+                "-hide_banner", "-y", "-i", &input.to_string_lossy(), "-vf", &filter, "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-movflags", "+faststart", &path.to_string_lossy(),
+            ]
+            .map(String::from),
+        )?;
+        let (secs, _) = video::probe(ffmpeg, &path)?;
+        Some(VideoResult { path: path.to_string_lossy().into(), seconds: secs, detail: format!("{} ondertitels in beeld", cues.len()), caption: None })
+    } else {
+        None
+    };
+    let text = cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" ");
+    let task = crate::tasks::create(conn, AGENT_ID, "Ondertitels gemaakt", "Op deze pc met whisper.cpp — de video is nergens heen gestuurd", false)?;
+    let detail = format!("{} ondertitels → {}{}", cues.len(), srt_path.display(), video_result.as_ref().map(|v| format!(" en {}", v.path)).unwrap_or_default());
+    crate::tasks::set_status(conn, task.id, crate::tasks::KLAAR, Some(&detail))?;
+    append_log(paths, &task.agent_name, "Ondertitels gemaakt", &detail)?;
+    Ok(SubtitleResult { srt_path: srt_path.to_string_lossy().into(), video: video_result, text, cues: cues.len() })
+}
+
+/// Staand beeld (hoger dan breed)? Gelezen uit de informatie die FFmpeg over de video geeft.
+fn is_portrait(ffmpeg: &str, input: &Path) -> bool {
+    let out = Command::new(ffmpeg).arg("-hide_banner").arg("-i").arg(input).output();
+    let info = out.map(|o| String::from_utf8_lossy(&o.stderr).to_string()).unwrap_or_default();
+    info.lines()
+        .filter(|l| l.contains("Video:"))
+        .find_map(|l| {
+            l.split([',', ' ']).find_map(|w| {
+                let (a, b) = w.split_once('x')?;
+                Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))
+            })
+        })
+        .is_some_and(|(w, h)| h > w)
+}
+
+/// Pad van het gekozen taalmodel (of een uitleg als het nog niet gedownload is).
+pub fn chosen_model(paths: &Paths, settings: &Settings) -> Result<PathBuf, String> {
+    let m = model(&settings.subtitle_model)?;
+    let p = models_dir(paths).join(m.file);
+    if p.is_file() {
+        Ok(p)
+    } else {
+        Err(format!("Download eerst het taalmodel \"{}\" (eenmalig, bij Video → Ondertitels)", m.label))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::tests::serve;
+
+    #[test]
+    fn srt_is_parsed() {
+        let srt = "1\n00:00:00,000 --> 00:00:02,500\n Welkom bij onze webshop.\n\n2\r\n00:00:02,500 --> 00:00:05,000\r\nBestel nu\r\nonline!\r\n\r\n3\n00:00:05,000 --> 00:00:06,000\n \n";
+        let cues = parse_srt(srt);
+        assert_eq!(cues.len(), 2);
+        assert_eq!(cues[0], Cue { start: 0.0, end: 2.5, text: "Welkom bij onze webshop.".into() });
+        assert_eq!(cues[1].text, "Bestel nu online!");
+    }
+
+    #[test]
+    fn download_is_verified_before_use() {
+        let d = tempfile::tempdir().unwrap();
+        let body = "nep-taalmodel".to_string();
+        let sha = format!("{:x}", Sha256::digest(body.as_bytes()));
+        let dest = d.path().join("ggml-test.bin");
+
+        let (url, h) = serve(vec![("200 OK", body.clone())]);
+        assert!(download_checked(&url, &dest, body.len() as u64, &"0".repeat(64)).unwrap_err().contains("controlesom"));
+        h.join().unwrap();
+        assert!(!dest.exists() && !dest.with_extension("bin.part").exists(), "fout bestand wordt weggegooid");
+
+        let (url, h) = serve(vec![("200 OK", body.clone())]);
+        download_checked(&url, &dest, body.len() as u64, &sha).unwrap();
+        h.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), body);
+
+        let (url, h) = serve(vec![("404 Not Found", String::new())]);
+        assert!(download_checked(&url, &d.path().join("x.bin"), 1, &sha).unwrap_err().contains("404"));
+        h.join().unwrap();
+    }
+
+    #[test]
+    fn status_and_missing_parts_are_explained() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let st = status(&p);
+        assert_eq!(st.len(), 2);
+        assert!(st.iter().all(|m| !m.installed && m.downloading.is_none()));
+        assert!(chosen_model(&p, &Settings::default()).unwrap_err().contains("Download eerst"));
+        assert!(whisper_bin(d.path()).unwrap_err().contains("ontbreekt"));
+        assert!(model("groot").is_err());
+    }
+
+    /// Echte test met whisper.cpp en het basismodel. Draait alleen als ze klaarstaan:
+    /// ARNET_WHISPER_DIR (map met whisper-cli-*) en ARNET_WHISPER_MODEL (pad naar ggml-base.bin).
+    #[test]
+    #[ignore]
+    fn real_whisper_makes_subtitles() {
+        let dir = std::env::var("ARNET_WHISPER_DIR").expect("ARNET_WHISPER_DIR");
+        let model = std::env::var("ARNET_WHISPER_MODEL").expect("ARNET_WHISPER_MODEL");
+        let speech = std::env::var("ARNET_WHISPER_SAMPLE").expect("ARNET_WHISPER_SAMPLE (wav met spraak)");
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let conn = crate::db::open_in_memory().unwrap();
+        let input = d.path().join("Mijn praatje.mp4");
+        let ok = Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=navy:s=640x360:r=25", "-i", &speech, "-shortest"])
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"])
+            .arg(&input)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok);
+        let out = d.path().join("ARNET");
+        let r = make(&conn, &p, "ffmpeg", &whisper_bin(Path::new(&dir)).unwrap(), Path::new(&model), "en", &input, &out, true).unwrap();
+        assert!(r.srt_path.ends_with("mijn-praatje.srt"));
+        assert!(r.text.to_lowercase().contains("country"), "{}", r.text);
+        let v = r.video.unwrap();
+        assert!(v.path.ends_with("mijn-praatje-ondertiteld.mp4") && v.seconds > 5.0);
+    }
+}

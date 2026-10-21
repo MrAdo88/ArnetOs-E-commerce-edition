@@ -44,6 +44,7 @@ export interface Settings {
   obs_url: string;
   twitch_channel: string;
   notify_stream: boolean;
+  subtitle_model: "base" | "small";
 }
 
 export type SecretName =
@@ -614,6 +615,27 @@ export interface StreamOverview {
   upcoming: PlannedStream[];
   sessions: StreamSession[];
   chat: StreamChat;
+}
+
+export interface ModelStatus {
+  id: "base" | "small";
+  label: string;
+  size: number;
+  installed: boolean;
+  downloading: number | null;
+}
+
+export interface SubtitleStatus {
+  models: ModelStatus[];
+  chosen: "base" | "small";
+  program: boolean;
+}
+
+export interface SubtitleResult {
+  srt_path: string;
+  video: VideoResult | null;
+  text: string;
+  cues: number;
 }
 
 export interface BackupInfo {

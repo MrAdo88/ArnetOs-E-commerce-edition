@@ -15,7 +15,7 @@ Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
 > Meta-advertenties lezen en advies geven, SEO-controle en concepten voor social media en e-mail,
 > en de **Dropshipping-agent** (stap 1): openstaande bestellingen, inkooplijst per leverancier en
 > marge- en levertijdcontrole, en de **Video-agent** (stap 1): productvideo's uit je productfoto's,
-> stiltes wegknippen en shorts maken, allemaal op je eigen pc, en de **Stream-assistent** (stap 1):
+> stiltes wegknippen, shorts en Nederlandse ondertitels maken, allemaal op je eigen pc, en de **Stream-assistent** (stap 1):
 > livestreams plannen, meekijken met OBS, momenten markeren en clips maken, en de Twitch-chat meelezen.
 > Zie [`docs/VOORTGANG.md`](docs/VOORTGANG.md) voor de actuele stand.
 

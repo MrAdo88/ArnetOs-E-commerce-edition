@@ -10,7 +10,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 ✅ (PR #12) · Dropshipping stap 1 ✅ (PR #13) · Video stap 1 ✅ (PR #14) · Stream stap 1 gebouwd en getest · daarna ondertitels (Video) |
+| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 ✅ (PR #12) · Dropshipping stap 1 ✅ (PR #13) · Video stap 1 ✅ (PR #14) · Stream stap 1 ✅ (PR #16) · Ondertitels (Video) gebouwd en getest · daarna Fase 7 |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
 ## Taken buiten Claude (founder)
@@ -174,6 +174,19 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 26 interfacetests, nieuw: plannen + checklist + concept, OBS koppelen, moment markeren, clips, chatvragen en spam | Vitest | ✅ |
 | Echte app + runtime met nagebootste OBS en Twitch-chat: OBS kreeg alleen GetStreamStatus/GetRecordStatus/GetRecordDirectory; chatserver kreeg alleen PASS/NICK/JOIN/PONG (en PART bij de noodstop); 4 chatberichten juist ingedeeld (2 vragen, 1 spam, 1 normaal); melding "livestream hapert" op het bureaublad; moment gemarkeerd op 2:12 → clip van 45 s, 1080×1920, automatisch uit de OBS-opnamemap; **noodstop**: OBS-verzoeken stoppen meteen en de chat wordt netjes verlaten. Verbeterd: de melding noemde de overbelasting ten onrechte "beelden die wegvallen" | Xvfb + nep-servers op localhost | ✅ |
 | Met echte OBS en een echt Twitch-kanaal | — | ❌ **niet getest** — OBS draait hier niet en Twitch is vanuit deze testomgeving niet bereikbaar |
+
+## Fase 6i (Ondertitels) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| whisper.cpp v1.9.5 gebouwd (beide varianten, 1,5 min, ±3 MB, alleen standaardbibliotheken); taalmodel gedownload: grootte en SHA-256 kloppen | deze pc | ✅ |
+| 3 nieuwe kerntests: .srt lezen, **download pas gebruikt na geslaagde controlesom** (fout bestand weggegooid, foutcode 404 uitgelegd), duidelijke melding zonder model of programma | cargo test | ✅ |
+| Echte test met whisper.cpp + basismodel (Engelse voorbeeldopname van whisper.cpp): tekst juist herkend, .srt en ondertitelde video gemaakt | cargo test --ignored | ✅ |
+| Ondertitels in beeld bekeken: staand en liggend, korte regels onderaan, goed leesbaar | FFmpeg | ✅ |
+| 27 interfacetests, nieuw: model downloaden, ondertitels maken, knop uit zonder model | Vitest | ✅ |
+| Echte app: video gekozen via de bestandskiezer → `mijn-praatje.srt` en `mijn-praatje-ondertiteld.mp4` (3 ondertitels) | Xvfb | ✅ |
+| Nederlandse spraak van een echt persoon | — | ❌ **niet getest** — er was hier geen Nederlandse opname; een computerstem (espeak) werd slecht herkend, zoals te verwachten |
+| Downloaden van het taalmodel vanuit de app zelf | — | ❌ **niet getest in de app** — de testomgeving blokkeert internet voor de app; de download zelf is wel getest (met curl, controlesom klopt) |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

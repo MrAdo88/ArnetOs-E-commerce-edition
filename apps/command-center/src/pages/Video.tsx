@@ -1,10 +1,10 @@
 import { useCallback, useState } from "react";
-import { Clapperboard, Copy, FolderOpen, Image, Scissors, ShieldCheck, Smartphone } from "lucide-react";
+import { Captions, Clapperboard, Copy, Download, FolderOpen, Image, Scissors, ShieldCheck, Smartphone } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { VideoResult } from "../lib/types";
+import type { SubtitleResult, VideoResult } from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -50,6 +50,99 @@ function Result({ results, onOpen }: { results: VideoResult[]; onOpen: (path: st
         </>
       )}
       <p className="muted">Bijwerken kan in Kdenlive. Plaatsen doe je zelf; de agent uploadt niets.</p>
+    </div>
+  );
+}
+
+function Subtitles({ onMade }: { onMade: () => void }) {
+  const { backend, settings, reloadSettings } = useApp();
+  const status = usePolled(useCallback(() => backend.subtitlesStatus(), [backend]), 2000);
+  const [burn, setBurn] = useState(true);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<SubtitleResult | null>(null);
+  const s = status.data;
+  const chosen = s?.models.find((m) => m.id === s.chosen);
+
+  const act = async (label: string, f: () => Promise<void>) => {
+    setBusy(label);
+    setError(null);
+    try {
+      await f();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+      await status.reload();
+    }
+  };
+
+  const choose = (id: "base" | "small") =>
+    act("opslaan", async () => {
+      if (!settings) return;
+      await backend.saveSettings({ ...settings, subtitle_model: id });
+      await reloadSettings();
+    });
+
+  const make = () =>
+    act("ondertitels maken", async () => {
+      const path = await backend.videoPickFile();
+      if (!path) return;
+      setResult(await backend.subtitlesMake(path, burn));
+      onMade();
+    });
+
+  return (
+    <div className="card">
+      <h3>
+        <Captions size={16} aria-hidden className="inline-icon" /> Ondertitels (Nederlands)
+      </h3>
+      <p className="muted">
+        whisper.cpp luistert naar je video op deze pc en schrijft ondertitels. De video gaat nergens heen; alleen het taalmodel
+        wordt één keer gedownload.
+      </p>
+      {s && !s.program && <p className="error-text">Het ondertitelprogramma ontbreekt — werk ARNET OS bij.</p>}
+      <div className="stack">
+        {s?.models.map((m) => (
+          <label key={m.id} className="row">
+            <input type="radio" name="taalmodel" aria-label={m.label} checked={s.chosen === m.id} onChange={() => choose(m.id)} />
+            <span>
+              {m.label} ·{" "}
+              {m.installed ? (
+                <span className="ok-text">gedownload</span>
+              ) : m.downloading !== null ? (
+                <span>downloaden… {Math.floor((m.downloading * 100) / m.size)}%</span>
+              ) : (
+                <button className="btn ghost small" disabled={!!busy} onClick={() => act("downloaden", () => backend.subtitlesDownload(m.id))}>
+                  <Download size={14} aria-hidden /> Downloaden
+                </button>
+              )}
+            </span>
+          </label>
+        ))}
+      </div>
+      <label className="row">
+        <input type="checkbox" checked={burn} onChange={(e) => setBurn(e.target.checked)} />
+        <span>Ook een video maken met de ondertitels in beeld</span>
+      </label>
+      <button className="btn primary" disabled={!!busy || !chosen?.installed} onClick={make}>
+        <Captions size={16} aria-hidden /> Video kiezen…
+      </button>
+      {busy === "ondertitels maken" && <p className="muted">Bezig met luisteren… ongeveer zo lang als de video (met het nauwkeurige model langer).</p>}
+      {busy === "downloaden" && <p className="muted">Taalmodel downloaden en controleren…</p>}
+      {error && <p className="error-text">{error}</p>}
+      {result && (
+        <div className="stack">
+          <p className="ok-text">
+            {result.cues} ondertitels gemaakt → {result.srt_path.split("/").pop()}
+            {result.video && ` en ${result.video.path.split("/").pop()}`}
+          </p>
+          <label className="field">
+            <span>Uitgeschreven tekst</span>
+            <textarea aria-label="Uitgeschreven tekst" rows={4} readOnly value={result.text} />
+          </label>
+        </div>
+      )}
     </div>
   );
 }
@@ -172,6 +265,8 @@ export function Video() {
           </button>
         </div>
       </div>
+
+      <Subtitles onMade={() => void files.reload()} />
 
       <section>
         <h2 className="section-title">Gemaakte video's</h2>

@@ -19,5 +19,6 @@ pub mod secrets;
 pub mod shopify;
 pub mod store;
 pub mod stream;
+pub mod subtitles;
 pub mod tasks;
 pub mod video;

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Bouwt whisper.cpp (MIT-licentie) voor de ondertitels van de Video-agent. Debian 13 heeft whisper.cpp
+# nog niet als pakket, dus bouwen we het zelf, op een vaste versie.
+#
+# Twee varianten: een snelle voor processors met AVX2 (vrijwel alle pc's vanaf 2013) en een veilige
+# basisversie voor oudere processors. ARNET kiest bij gebruik zelf de juiste.
+# Zonder OpenMP en statisch gelinkt, zodat er geen extra bibliotheken nodig zijn.
+#
+# Vereist: git, cmake, g++. Uitvoer: third_party/whisper/out/
+set -e
+
+VERSION=v1.9.5
+COMMIT=d1be6fd
+
+cd "$(dirname "$0")"
+OUT="$PWD/out"
+if [ -x "$OUT/whisper-cli-avx2" ] && [ -x "$OUT/whisper-cli-basis" ] && [ "$(cat "$OUT/VERSION" 2>/dev/null)" = "$VERSION" ]; then
+    echo "whisper.cpp $VERSION staat al klaar in $OUT"
+    exit 0
+fi
+
+rm -rf src
+git clone --quiet --depth 1 --branch "$VERSION" https://github.com/ggml-org/whisper.cpp src
+[ "$(git -C src rev-parse --short=7 HEAD)" = "$COMMIT" ] || { echo "Onverwachte commit voor $VERSION" >&2; exit 1; }
+
+build() {
+    name=$1; shift
+    cmake -S src -B "build-$name" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+        -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF \
+        -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF "$@" > /dev/null
+    cmake --build "build-$name" --target whisper-cli -j "$(nproc)" > /dev/null
+    cp "build-$name/bin/whisper-cli" "$OUT/whisper-cli-$name"
+    strip "$OUT/whisper-cli-$name"
+}
+
+mkdir -p "$OUT"
+build avx2 -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+build basis -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF
+cp src/LICENSE "$OUT/LICENSE"
+echo "$VERSION" > "$OUT/VERSION"
+echo "Klaar: $(ls "$OUT")"
