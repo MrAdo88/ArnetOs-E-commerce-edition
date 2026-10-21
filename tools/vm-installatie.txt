@@ -28,16 +28,17 @@ foto toetsenbord
 klik "Volgende"
 
 # --- 3. Partities: hele (lege) schijf gebruiken ---
-klik "Schijf wissen" 60
+# keuzerondje links van "Wis schijf"
+klik "Wis schijf" 60 -110 0
 wacht 3
 foto partities
 klik "Volgende"
 
 # --- 4. Gebruiker ---
-klik "Wat is je naam" 60 0 32
+klik "naam" 60 0 32
 typ Test Gebruiker
 wacht 1
-klik "Kies een wachtwoord" 10 0 32
+klik "wachtwoord" 10 0 32
 typ arnettest123
 toets tab
 typ arnettest123
