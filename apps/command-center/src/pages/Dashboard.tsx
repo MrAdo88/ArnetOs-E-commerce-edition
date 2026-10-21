@@ -3,12 +3,56 @@ import { Cpu, Database, OctagonX, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { demoKpis } from "../lib/demo";
-import { budgetPercent, formatDateTime, formatEuro } from "../lib/format";
+import { budgetPercent, formatCents, formatDateTime, formatEuro } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { CheckResult, RuntimeInfo, SecretStatus } from "../lib/types";
+import type { CheckResult, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 
 const PROVIDER_NAMES = { ollama: "Ollama (lokaal)", openai: "OpenAI", anthropic: "Claude (Anthropic)" };
 const DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
+const WEEKDAY = ["zo", "ma", "di", "wo", "do", "vr", "za"];
+
+/** Labels voor de laatste 7 dagen, eindigend met vandaag. */
+function lastSevenDays(): string[] {
+  return Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (6 - i));
+    return WEEKDAY[d.getDay()];
+  });
+}
+
+function Bars({ values, labels, format }: { values: number[]; labels: string[]; format: (v: number) => string }) {
+  const max = Math.max(...values, 1);
+  return (
+    <div className="bars" aria-label="Omzet afgelopen 7 dagen">
+      {values.map((v, i) => (
+        <div key={i} className="bar-col">
+          <div className="bar" style={{ height: `${Math.round((v / max) * 100)}%` }} title={format(v)} />
+          <span>{labels[i]}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ShopToday({ s }: { s: ShopSummary }) {
+  return (
+    <div className="grid two">
+      <div className="card">
+        <div className="card-label">Omzet vandaag · {s.shop_name}</div>
+        <div className="kpi">{formatCents(s.revenue_today_cents)}</div>
+        <Bars values={s.revenue_last_7_days} labels={lastSevenDays()} format={formatCents} />
+        <div className="card-note">Bijgewerkt {s.last_sync ? formatDateTime(s.last_sync) : "–"}</div>
+      </div>
+      <div className="card">
+        <div className="card-label">Bestellingen vandaag</div>
+        <div className="kpi">{s.orders_today}</div>
+        <div className="card-label spaced">Bijna uitverkocht</div>
+        <div className="kpi small">{s.low_stock.length}</div>
+        <div className="card-note">{s.low_stock.length ? s.low_stock.join(", ") : "Alle voorraad is in orde"}</div>
+      </div>
+    </div>
+  );
+}
 
 type Tone = "ok" | "warn" | "off" | "danger";
 
@@ -50,6 +94,7 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null);
   const runtime = usePolled(useCallback(() => backend.runtimeStatus(), [backend]));
   const briefing = usePolled(useCallback(() => backend.latestBriefing(), [backend]), 30000);
+  const shop = usePolled(useCallback(() => backend.shopifySummary(), [backend]), 30000);
 
   useEffect(() => {
     backend.checkOllama().then(setOllama).catch((e) => setError(errorText(e)));
@@ -72,9 +117,9 @@ export function Dashboard() {
           : "Nog geen API-sleutel ingesteld";
   const supabaseReady = settings.supabase_url !== "" && keyStored("supabase_anon_key");
   const rt = runtimeCard(runtime.data);
+  const realShop = settings.shopify_shop && shop.data?.last_sync ? shop.data : null;
 
   const k = demoKpis;
-  const maxDay = Math.max(...k.revenueLast7Days);
   const adPct = budgetPercent(k.adSpendToday, k.adBudgetToday);
 
   return (
@@ -129,21 +174,21 @@ export function Dashboard() {
 
       <section>
         <h2 className="section-title">
-          Bedrijf vandaag {settings.demo_mode && <span className="badge demo">Voorbeeldcijfers</span>}
+          Bedrijf vandaag{" "}
+          {realShop ? (
+            <span className="badge ok">Echte winkelcijfers</span>
+          ) : (
+            settings.demo_mode && <span className="badge demo">Voorbeeldcijfers</span>
+          )}
         </h2>
-        {settings.demo_mode ? (
+        {realShop ? (
+          <ShopToday s={realShop} />
+        ) : settings.demo_mode ? (
           <div className="grid two">
             <div className="card">
               <div className="card-label">Omzet vandaag</div>
               <div className="kpi">{formatEuro(k.revenueToday)}</div>
-              <div className="bars" aria-label="Omzet afgelopen 7 dagen">
-                {k.revenueLast7Days.map((v, i) => (
-                  <div key={i} className="bar-col">
-                    <div className="bar" style={{ height: `${Math.round((v / maxDay) * 100)}%` }} title={formatEuro(v)} />
-                    <span>{DAYS[i]}</span>
-                  </div>
-                ))}
-              </div>
+              <Bars values={k.revenueLast7Days} labels={DAYS} format={formatEuro} />
             </div>
             <div className="card">
               <div className="card-label">Bestellingen vandaag</div>
@@ -160,8 +205,9 @@ export function Dashboard() {
           </div>
         ) : (
           <div className="card empty">
-            Er is nog geen webshop gekoppeld. De Shopify-koppeling komt in Fase 4. Zet de demo-modus aan bij
-            Instellingen om voorbeeldcijfers te zien.
+            {settings.shopify_shop
+              ? "Je winkel is gekoppeld, maar de gegevens zijn nog niet gelezen. Kijk bij Webshop."
+              : "Er is nog geen webshop gekoppeld. Koppel je Shopify-winkel bij Instellingen, of zet de demo-modus aan om voorbeeldcijfers te zien."}
           </div>
         )}
       </section>

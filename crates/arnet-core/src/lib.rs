@@ -8,5 +8,6 @@ pub mod db;
 pub mod demo;
 pub mod runtime;
 pub mod secrets;
+pub mod shopify;
 pub mod store;
 pub mod tasks;

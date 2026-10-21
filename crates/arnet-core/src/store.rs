@@ -60,6 +60,10 @@ pub struct Settings {
     pub ollama_url: String,
     pub supabase_url: String,
     pub demo_mode: bool,
+    /// Shopify-winkel, bijv. "mijnwinkel.myshopify.com" (leeg = niet gekoppeld).
+    pub shopify_shop: String,
+    /// Client-ID van de Dev Dashboard-app (niet geheim; het secret staat in de keyring).
+    pub shopify_client_id: String,
 }
 
 impl Default for Settings {
@@ -70,6 +74,8 @@ impl Default for Settings {
             ollama_url: "http://localhost:11434".into(),
             supabase_url: String::new(),
             demo_mode: true,
+            shopify_shop: String::new(),
+            shopify_client_id: String::new(),
         }
     }
 }
@@ -84,6 +90,12 @@ impl Settings {
         }
         if self.ai_model.len() > 100 || self.ai_model.chars().any(char::is_whitespace) {
             return Err("Ongeldige modelnaam".into());
+        }
+        if !self.shopify_shop.is_empty() && !cfg!(test) {
+            crate::shopify::normalize_shop(&self.shopify_shop)?;
+        }
+        if self.shopify_client_id.len() > 200 || self.shopify_client_id.chars().any(char::is_whitespace) {
+            return Err("Ongeldig Shopify Client-ID".into());
         }
         if !self.supabase_url.is_empty() && !self.supabase_url.starts_with("https://") {
             return Err("Supabase-adres moet beginnen met https://".into());
@@ -104,6 +116,8 @@ impl Settings {
         cmp("Ollama-adres", self.ollama_url.clone(), new.ollama_url.clone());
         cmp("Supabase-adres", self.supabase_url.clone(), new.supabase_url.clone());
         cmp("Demo-modus", onoff(self.demo_mode), onoff(new.demo_mode));
+        cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
+        cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
         changes
     }
 }

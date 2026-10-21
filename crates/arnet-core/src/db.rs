@@ -78,6 +78,38 @@ CREATE TABLE signals (
 );
 ";
 
+/// Fase 4: momentopname van de Shopify-winkel (alleen gelezen, nooit teruggeschreven).
+const SCHEMA_V2: &str = "
+CREATE TABLE shopify_products (
+    id                TEXT PRIMARY KEY,
+    title             TEXT NOT NULL,
+    status            TEXT NOT NULL,
+    inventory         INTEGER,
+    tracks_inventory  INTEGER NOT NULL DEFAULT 0,
+    price_cents       INTEGER
+);
+
+CREATE TABLE shopify_orders (
+    id                TEXT PRIMARY KEY,
+    name              TEXT NOT NULL,
+    created_at        TEXT NOT NULL,
+    day               TEXT NOT NULL,
+    financial_status  TEXT NOT NULL,
+    cancelled         INTEGER NOT NULL DEFAULT 0,
+    total_cents       INTEGER NOT NULL
+);
+CREATE INDEX shopify_orders_day ON shopify_orders(day);
+
+CREATE TABLE shopify_sync (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    shop_name     TEXT,
+    currency      TEXT,
+    last_sync     TEXT,
+    last_attempt  TEXT,
+    last_error    TEXT
+);
+";
+
 /// (id, naam, rol, fase, automatische limiet, harde limiet) — limieten in centen per dag.
 type AgentSeed = (&'static str, &'static str, &'static str, i64, Cents, Option<Cents>);
 
@@ -128,6 +160,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V1} PRAGMA user_version = 1; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
         seed(conn)?;
+    }
+    if version < 2 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V2} PRAGMA user_version = 2; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
 }

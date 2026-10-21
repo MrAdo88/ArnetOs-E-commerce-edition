@@ -683,3 +683,23 @@ button:focus-visible {
 .card-label svg {
   vertical-align: -2px;
 }
+
+.link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--teal);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.inline-icon {
+  vertical-align: -3px;
+  color: var(--teal);
+}
+
+details summary {
+  cursor: pointer;
+  margin: 8px 0;
+}

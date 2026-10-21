@@ -8,6 +8,7 @@ use arnet_core::ceo::{self, Briefing};
 use arnet_core::db::{self, Cents};
 use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
+use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
 use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
 use arnet_core::tasks::{self, Task};
 use rusqlite::Connection;
@@ -148,6 +149,53 @@ fn clear_demo() -> Result<(), String> {
     runtime::clear_demo(&conn()?, &paths()?)
 }
 
+// --- Shopify (Fase 4, alleen lezen) ---
+
+#[tauri::command]
+async fn shopify_test() -> Result<ShopInfo, String> {
+    let settings = store::load_settings(&paths()?)?;
+    blocking(move || shopify::test_connection(&settings)).await
+}
+
+/// Nu meteen de winkelgegevens lezen (normaal doet de Shopify-agent dit elk kwartier).
+#[tauri::command]
+async fn shopify_sync_now() -> Result<Summary, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        shopify::mark_attempt(&c)?;
+        let result = shopify::access_token(&settings).and_then(|t| shopify::sync(&c, &shopify::shop_url(&settings)?, &t));
+        match result {
+            Ok(r) => {
+                let text = format!("{}: {} producten, {} bestellingen (30 dagen) gelezen", r.shop.name, r.products, r.orders);
+                store::append_log(&p, "gebruiker", "Winkelgegevens gelezen (handmatig)", &text)?;
+                shopify::summary(&c)
+            }
+            Err(e) => {
+                shopify::record_error(&c, &e)?;
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+fn shopify_summary() -> Result<Summary, String> {
+    shopify::summary(&conn()?)
+}
+
+#[tauri::command]
+fn shopify_products() -> Result<Vec<Product>, String> {
+    shopify::products(&conn()?)
+}
+
+#[tauri::command]
+fn shopify_orders(limit: usize) -> Result<Vec<Order>, String> {
+    shopify::orders(&conn()?, limit.min(500))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -172,6 +220,11 @@ pub fn run() {
             runtime_status,
             latest_briefing,
             clear_demo,
+            shopify_test,
+            shopify_sync_now,
+            shopify_summary,
+            shopify_products,
+            shopify_orders,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");
