@@ -309,6 +309,12 @@ fn date_nl(iso: &str) -> String {
     NaiveDate::parse_from_str(iso, "%Y-%m-%d").map(|d| d.format("%d-%m-%Y").to_string()).unwrap_or_else(|_| iso.into())
 }
 
+/// IBAN leesbaar in groepjes van vier: NL91 ABNA 0417 1643 00
+pub fn iban_groups(iban: &str) -> String {
+    let clean = normalize_iban(iban).unwrap_or_default();
+    clean.as_bytes().chunks(4).map(|c| String::from_utf8_lossy(c).to_string()).collect::<Vec<_>>().join(" ")
+}
+
 fn vat_label(code: &str) -> &'static str {
     match code {
         boekhouding::HOOG => "21%",
@@ -340,7 +346,7 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
     for line in [
         format!("KvK {}", settings.company_kvk),
         format!("Btw-nr. {}", settings.company_vat_id),
-        format!("IBAN {}", normalize_iban(&settings.company_iban).unwrap_or_default()),
+        format!("IBAN {}", iban_groups(&settings.company_iban)),
         settings.company_email.clone(),
     ] {
         y -= 5.0;
@@ -398,17 +404,18 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
 
     // Betaling
     y -= 16.0;
-    let pay = format!(
-        "Graag het totaalbedrag van {} uiterlijk {} overmaken op {} t.n.v. {},",
-        euro(t.total_cents),
-        date_nl(due),
-        normalize_iban(&settings.company_iban).unwrap_or_default(),
-        settings.company_name
-    );
-    text(&pay, 9.5, 20.0, y, false);
-    text(&format!("onder vermelding van factuurnummer {number}."), 9.5, 20.0, y - 5.0, false);
+    let iban = iban_groups(&settings.company_iban);
+    for line in [
+        format!("Graag het totaalbedrag van {} uiterlijk {} overmaken", euro(t.total_cents), date_nl(due)),
+        format!("op {iban} t.n.v. {},", settings.company_name),
+        format!("onder vermelding van factuurnummer {number}."),
+    ] {
+        text(&line, 9.5, 20.0, y, false);
+        y -= 5.0;
+    }
+    y += 5.0;
     if !inv.notes.trim().is_empty() {
-        let notes: String = inv.notes.trim().chars().take(110).collect();
+        let notes: String = inv.notes.trim().chars().take(95).collect();
         text(&notes, 9.0, 20.0, y - 13.0, false);
     }
 
@@ -417,7 +424,7 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
 
 fn invoice_mail(settings: &Settings, inv: &Invoice, number: &str, due: &str, pdf: Vec<u8>, reminder: i64) -> Mail {
     let total = euro(inv.totals.total_cents);
-    let iban = normalize_iban(&settings.company_iban).unwrap_or_default();
+    let iban = iban_groups(&settings.company_iban);
     let (subject, intro) = if reminder == 0 {
         (format!("Factuur {number} van {}", settings.company_name), "In de bijlage vind je de factuur.".to_string())
     } else {
@@ -719,6 +726,11 @@ pub mod tests {
             mails
         });
         (port, h)
+    }
+
+    #[test]
+    fn iban_is_shown_in_groups() {
+        assert_eq!(iban_groups("nl91abna0417164300"), "NL91 ABNA 0417 1643 00");
     }
 
     #[test]

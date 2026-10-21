@@ -124,6 +124,8 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 102 kerntests, waarvan 11 nieuw: totalen per btw-tarief, invoer controleren, versturen vraagt bedrijfsgegevens + goedkeuring, na goedkeuring echt versturen via SMTP (nagebootste mailserver) met PDF-bijlage, nummer 2026-0001 pas na gelukt versturen, geboekt bij Boekhouding, mislukte e-mail = concept zonder nummer, afgewezen = terug naar concept, herinneringen (na vervaldatum, week ertussen, max. 2, met goedkeuring), verstuurde factuur niet te verwijderen, PDF, IBAN-controle (mod 97) en e-mailadres | cargo test | ✅ |
 | Runtime: zonder goedkeuring niets verstuurd; **tijdens de noodstop ook na goedkeuring niets**; daarna wel | cargo test | ✅ |
 | 21 interfacetests, nieuw: concept met twee regels (totaal €203,30), ontbrekende gegevens, instellingen + test-e-mail, versturen → goedkeuren → verstuurd met nummer → betaald | Vitest | ✅ |
+| Echte app + runtime + test-mailserver op deze computer: factuur ingevuld (€203,30), PDF-voorbeeld, Versturen → **8 seconden lang geen e-mail** → Goedkeuren → binnen 1 seconde verstuurd als 2026-0001; e-mail (van, aan, onderwerp, betaalgegevens) en PDF gecontroleerd met `pdftotext`: alle verplichte gegevens, bedragen kloppen; geboekt bij Boekhouding (21% en 9% apart). Gevonden en opgelost: de betaalregel liep van de pagina af | Xvfb + SMTP-catcher | ✅ |
+| Versturen via een échte mailbox (Gmail/Outlook) | — | ❌ **niet getest** — vraagt jouw e-mailgegevens; test met **Test-e-mail naar mezelf sturen** |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

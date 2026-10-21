@@ -7,6 +7,10 @@ vraagt of hij een **betalingsherinnering** mag sturen als een klant te laat is.
 > **wacht op jouw goedkeuring** (Goedkeuringen). Pas daarna verstuurt de agent hem — en nooit
 > tijdens de noodstop.
 
+![Factuur goedkeuren](img/fase6-factuur-goedkeuren.png)
+
+![De verstuurde factuur als PDF](img/fase6-factuur-pdf.png)
+
 ## Eenmalig instellen (Instellingen → Facturen: bedrijfsgegevens en e-mail)
 
 | Veld | Waarom |
