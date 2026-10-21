@@ -39,3 +39,5 @@ apps/command-center/dist/
 apps/command-center/src-tauri/target/
 apps/command-center/src-tauri/gen/
 iso/config/packages.chroot/
+crates/arnet-core/target/
+runtime/target/

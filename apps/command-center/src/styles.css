@@ -375,6 +375,11 @@ nav {
   gap: 20px;
 }
 
+.approval > div:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
 .approval-actions {
   display: flex;
   gap: 8px;
@@ -599,4 +604,82 @@ button:focus-visible {
   justify-content: flex-end;
   gap: 10px;
   margin-top: 8px;
+}
+
+/* Fase 3: agents, taken, goedkeuringen */
+.grid.two {
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+}
+
+.badge.danger {
+  background: rgba(255, 77, 109, 0.15);
+  color: #ff8fa3;
+}
+
+.nav-count {
+  margin-left: auto;
+  background: var(--warn);
+  color: #2a1a00;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 8px;
+}
+
+.agent-card.flagged {
+  border-color: var(--warn);
+}
+
+.signal {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--warn);
+  font-size: 13px;
+  background: rgba(255, 176, 32, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+
+.signal svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin: 4px 0;
+}
+
+.kpis div {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border-radius: 8px;
+  padding: 8px;
+}
+
+.kpis strong {
+  font-size: 18px;
+}
+
+.kpis span {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.limit-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.briefing-text {
+  white-space: pre-line;
+}
+
+.card-label svg {
+  vertical-align: -2px;
 }

@@ -2,7 +2,21 @@
 // nep-backend in het geheugen gebruikt, zodat de interface zonder app te bekijken is.
 
 import { invoke } from "@tauri-apps/api/core";
-import type { CheckResult, EmergencyStop, LogEntry, SecretName, SecretStatus, Settings } from "./types";
+import type {
+  Agent,
+  Approval,
+  ApprovalStatus,
+  Briefing,
+  CheckResult,
+  EmergencyStop,
+  LogEntry,
+  Platform,
+  RuntimeInfo,
+  SecretName,
+  SecretStatus,
+  Settings,
+  Task,
+} from "./types";
 
 export interface Backend {
   getSettings(): Promise<Settings>;
@@ -15,6 +29,16 @@ export interface Backend {
   readLog(limit: number): Promise<LogEntry[]>;
   checkOllama(): Promise<CheckResult>;
   testSupabase(): Promise<CheckResult>;
+  listAgents(): Promise<Agent[]>;
+  setAgentLimits(agentId: string, autoLimitCents: number, hardLimitCents: number | null): Promise<Agent>;
+  listPlatforms(): Promise<Platform[]>;
+  setPlatformLimit(platform: string, hardLimitCents: number | null): Promise<void>;
+  listTasks(limit: number): Promise<Task[]>;
+  listApprovals(status: ApprovalStatus | null, limit: number): Promise<Approval[]>;
+  decideApproval(id: number, approve: boolean): Promise<Approval>;
+  runtimeStatus(): Promise<RuntimeInfo>;
+  latestBriefing(): Promise<Briefing | null>;
+  clearDemo(): Promise<void>;
 }
 
 export const tauriBackend: Backend = {
@@ -28,6 +52,17 @@ export const tauriBackend: Backend = {
   readLog: (limit) => invoke("read_log", { limit }),
   checkOllama: () => invoke("check_ollama"),
   testSupabase: () => invoke("test_supabase"),
+  listAgents: () => invoke("list_agents"),
+  setAgentLimits: (agentId, autoLimitCents, hardLimitCents) =>
+    invoke("set_agent_limits", { agentId, autoLimitCents, hardLimitCents }),
+  listPlatforms: () => invoke("list_platforms"),
+  setPlatformLimit: (platform, hardLimitCents) => invoke("set_platform_limit", { platform, hardLimitCents }),
+  listTasks: (limit) => invoke("list_tasks", { limit }),
+  listApprovals: (status, limit) => invoke("list_approvals", { status, limit }),
+  decideApproval: (id, approve) => invoke("decide_approval", { id, approve }),
+  runtimeStatus: () => invoke("runtime_status"),
+  latestBriefing: () => invoke("latest_briefing"),
+  clearDemo: () => invoke("clear_demo"),
 };
 
 const SECRET_LABELS: Record<SecretName, string> = {
@@ -36,10 +71,13 @@ const SECRET_LABELS: Record<SecretName, string> = {
   supabase_anon_key: "Supabase anon-sleutel",
 };
 
+const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
+
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
 export function createMockBackend(): Backend {
   let settings: Settings = {
     ai_provider: "ollama",
+    ai_model: "",
     ollama_url: "http://localhost:11434",
     supabase_url: "",
     demo_mode: true,
@@ -47,8 +85,48 @@ export function createMockBackend(): Backend {
   const secrets = new Set<SecretName>();
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   const log: LogEntry[] = [];
-  const append = (action: string, detail: string) =>
-    log.push({ time: new Date().toISOString(), actor: "gebruiker", action, detail });
+  const now = () => new Date().toISOString();
+  const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
+
+  const agents: Agent[] = [
+    { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "marketing", name: "Marketing", role: "Advertenties en campagnes", phase: 6, auto_limit_cents: 0, hard_limit_cents: 10_000, kpi: { ...kpi(), done: 3, open: 1 }, signal: null },
+    {
+      id: "dropshipping",
+      name: "Dropshipping",
+      role: "Productonderzoek en leveranciers",
+      phase: 6,
+      auto_limit_cents: 0,
+      hard_limit_cents: 2_500,
+      kpi: { ...kpi(), done: 1, failed: 3, failure_rate: 0.75 },
+      signal: "Dropshipping onderpresteert: 75% van de taken mislukt (3 van 4).",
+    },
+  ];
+  const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
+  const tasks: Task[] = [
+    { id: 2, agent_id: "marketing", agent_name: "Marketing", title: "Campagne analyseren", detail: "", status: "wacht_op_goedkeuring", demo: true, result: null, created_at: now(), updated_at: now() },
+    { id: 1, agent_id: "dropshipping", agent_name: "Dropshipping", title: "Leverancier zoeken", detail: "", status: "mislukt", demo: true, result: "Geen reactie", created_at: now(), updated_at: now() },
+  ];
+  const approvals: Approval[] = [
+    {
+      id: 1,
+      task_id: 2,
+      agent_id: "marketing",
+      agent_name: "Marketing",
+      kind: "uitgave",
+      title: "Meta Ads-dagbudget verhogen",
+      detail: "Rendement 34% boven doel.",
+      amount_cents: 3_000,
+      platform: "meta_ads",
+      platform_label: "Meta Ads",
+      status: "wacht",
+      reason: null,
+      created_at: now(),
+      decided_at: null,
+      decided_by: null,
+      executed_at: null,
+    },
+  ];
 
   return {
     async getSettings() {
@@ -61,6 +139,8 @@ export function createMockBackend(): Backend {
       const changes: string[] = [];
       if (next.ai_provider !== settings.ai_provider)
         changes.push(`AI-aanbieder: ${settings.ai_provider} → ${next.ai_provider}`);
+      if (next.ai_model !== settings.ai_model)
+        changes.push(`AI-model: ${settings.ai_model || "(leeg)"} → ${next.ai_model || "(leeg)"}`);
       if (next.demo_mode !== settings.demo_mode)
         changes.push(`Demo-modus: ${settings.demo_mode ? "aan" : "uit"} → ${next.demo_mode ? "aan" : "uit"}`);
       if (next.ollama_url !== settings.ollama_url)
@@ -92,7 +172,7 @@ export function createMockBackend(): Backend {
     },
     async setEmergencyStop(active, reason) {
       stop = active
-        ? { active, since: new Date().toISOString(), reason: reason.trim() || "Geen reden opgegeven" }
+        ? { active, since: now(), reason: reason.trim() || "Geen reden opgegeven" }
         : { active: false, since: null, reason: null };
       append(active ? "Noodstop geactiveerd" : "Noodstop opgeheven", active ? stop.reason ?? "" : reason.trim());
       return { ...stop };
@@ -105,6 +185,57 @@ export function createMockBackend(): Backend {
     },
     async testSupabase() {
       return { ok: false, message: "Voorbeeldweergave: geen verbinding met Supabase", models: [] };
+    },
+    async listAgents() {
+      return agents.map((a) => ({ ...a, kpi: { ...a.kpi } }));
+    },
+    async setAgentLimits(agentId, autoLimitCents, hardLimitCents) {
+      const a = agents.find((x) => x.id === agentId);
+      if (!a) throw `Onbekende agent: ${agentId}`;
+      if (hardLimitCents !== null && autoLimitCents > hardLimitCents)
+        throw "De automatische limiet mag niet hoger zijn dan de harde limiet";
+      a.auto_limit_cents = autoLimitCents;
+      a.hard_limit_cents = hardLimitCents;
+      append("Limieten gewijzigd", a.name);
+      return { ...a };
+    },
+    async listPlatforms() {
+      return platforms.map((p) => ({ ...p }));
+    },
+    async setPlatformLimit(platform, hardLimitCents) {
+      const p = platforms.find((x) => x.platform === platform);
+      if (!p) throw `Onbekend platform: ${platform}`;
+      p.hard_limit_cents = hardLimitCents;
+      append("Platformlimiet gewijzigd", p.label);
+    },
+    async listTasks(limit) {
+      return tasks.slice(0, limit).map((t) => ({ ...t }));
+    },
+    async listApprovals(status, limit) {
+      return approvals.filter((a) => status === null || a.status === status).slice(0, limit).map((a) => ({ ...a }));
+    },
+    async decideApproval(id, approve) {
+      const a = approvals.find((x) => x.id === id);
+      if (!a) throw `Goedkeuring ${id} bestaat niet`;
+      if (a.status !== "wacht") throw "Deze goedkeuring is al afgehandeld";
+      a.status = approve ? "goedgekeurd" : "afgewezen";
+      a.decided_at = now();
+      a.decided_by = "gebruiker";
+      const t = tasks.find((x) => x.id === a.task_id);
+      if (t) t.status = approve ? "bezig" : "afgewezen";
+      append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
+      return { ...a };
+    },
+    async runtimeStatus() {
+      return { alive: false, status: null };
+    },
+    async latestBriefing() {
+      return null;
+    },
+    async clearDemo() {
+      tasks.length = 0;
+      approvals.length = 0;
+      append("Demogegevens gewist", "");
     },
   };
 }

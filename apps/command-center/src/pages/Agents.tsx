@@ -1,24 +1,190 @@
-import { plannedAgents } from "../lib/demo";
+import { useCallback, useState } from "react";
+import { AlertTriangle, Pencil } from "lucide-react";
+import { useApp } from "../App";
+import { errorText } from "../lib/api";
+import { centsToInput, formatCents, parseEuroInput } from "../lib/format";
+import { usePolled } from "../lib/hooks";
+import type { Agent, Platform } from "../lib/types";
+
+function limitText(cents: number | null): string {
+  return cents === null ? "geen" : formatCents(cents);
+}
+
+/** Formulier voor de daglimieten van één agent. */
+function LimitEditor({ agent, onDone }: { agent: Agent; onDone: () => void }) {
+  const { backend } = useApp();
+  const [auto, setAuto] = useState(centsToInput(agent.auto_limit_cents));
+  const [hard, setHard] = useState(centsToInput(agent.hard_limit_cents));
+  const [error, setError] = useState<string | null>(null);
+
+  const save = async () => {
+    const autoCents = parseEuroInput(auto);
+    const hardCents = parseEuroInput(hard);
+    if (autoCents === undefined || hardCents === undefined) {
+      setError("Vul bedragen in als 12,50 (of laat de harde limiet leeg voor 'geen')");
+      return;
+    }
+    try {
+      await backend.setAgentLimits(agent.id, autoCents ?? 0, hardCents);
+      onDone();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  return (
+    <div className="limit-editor">
+      <label className="field">
+        <span>Automatisch goedkeuren tot (per dag)</span>
+        <input aria-label={`Automatische limiet ${agent.name}`} value={auto} onChange={(e) => setAuto(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>Harde limiet (per dag, leeg = geen)</span>
+        <input aria-label={`Harde limiet ${agent.name}`} value={hard} onChange={(e) => setHard(e.target.value)} />
+      </label>
+      {error && <p className="error-text">{error}</p>}
+      <div className="row">
+        <button className="btn primary" onClick={save}>
+          Opslaan
+        </button>
+        <button className="btn ghost" onClick={onDone}>
+          Annuleren
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function AgentCard({ agent, onChanged }: { agent: Agent; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const k = agent.kpi;
+  const finished = k.done + k.failed;
+  return (
+    <div className={`card agent-card${agent.signal ? " flagged" : ""}`}>
+      <div className="agent-head">
+        <h3>{agent.name}</h3>
+        <span className={`badge ${agent.phase <= 3 ? "ok" : "planned"}`}>
+          {agent.phase <= 3 ? "Actief" : `Demo · echt vanaf fase ${agent.phase}`}
+        </span>
+      </div>
+      <p className="muted">{agent.role}</p>
+      {agent.signal && (
+        <div className="signal" role="note">
+          <AlertTriangle size={16} aria-hidden /> {agent.signal}
+        </div>
+      )}
+      <div className="kpis">
+        <div>
+          <strong>{k.done}</strong>
+          <span>afgerond</span>
+        </div>
+        <div>
+          <strong>{k.failed}</strong>
+          <span>mislukt</span>
+        </div>
+        <div>
+          <strong>{k.open}</strong>
+          <span>open</span>
+        </div>
+        <div>
+          <strong>{finished ? `${Math.round(k.failure_rate * 100)}%` : "–"}</strong>
+          <span>foutpercentage</span>
+        </div>
+      </div>
+      {editing ? (
+        <LimitEditor
+          agent={agent}
+          onDone={() => {
+            setEditing(false);
+            onChanged();
+          }}
+        />
+      ) : (
+        <div className="row between">
+          <div className="card-note">
+            Vandaag uitgegeven: {formatCents(k.spent_today_cents)}
+            <br />
+            Automatisch tot {formatCents(agent.auto_limit_cents)} · hard {limitText(agent.hard_limit_cents)} per dag
+          </div>
+          <button className="btn ghost" aria-label={`Limieten ${agent.name} wijzigen`} onClick={() => setEditing(true)}>
+            <Pencil size={14} aria-hidden /> Limieten
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlatformRow({ p, onChanged }: { p: Platform; onChanged: () => void }) {
+  const { backend } = useApp();
+  const [value, setValue] = useState(centsToInput(p.hard_limit_cents));
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    const cents = parseEuroInput(value);
+    if (cents === undefined) {
+      setError("Vul een bedrag in als 150,00 of laat leeg");
+      return;
+    }
+    try {
+      await backend.setPlatformLimit(p.platform, cents);
+      setError(null);
+      onChanged();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return (
+    <tr>
+      <td>{p.label}</td>
+      <td>{formatCents(p.spent_today_cents)}</td>
+      <td>
+        <div className="row">
+          <input aria-label={`Harde limiet ${p.label}`} placeholder="geen" value={value} onChange={(e) => setValue(e.target.value)} />
+          <button className="btn ghost" onClick={save}>
+            Opslaan
+          </button>
+        </div>
+        {error && <p className="error-text">{error}</p>}
+      </td>
+    </tr>
+  );
+}
 
 export function Agents() {
+  const { backend } = useApp();
+  const loadAgents = useCallback(() => backend.listAgents(), [backend]);
+  const loadPlatforms = useCallback(() => backend.listPlatforms(), [backend]);
+  const agents = usePolled(loadAgents);
+  const platforms = usePolled(loadPlatforms, 15000);
+
   return (
     <div className="stack">
       <p className="lead">
-        Elke agent wordt een losse module. De CEO-agent verdeelt het werk en bewaakt de prestaties van de andere
-        agents. Acties met geld vragen altijd eerst jouw goedkeuring, tenzij je per agent een limiet instelt.
+        De CEO-agent verdeelt taken en houdt per agent bij hoe het gaat. Mislukt bij een agent 30% of meer van de taken,
+        dan krijg je een waarschuwing met een voorstel. Uitgaven vragen altijd jouw goedkeuring, tenzij je hieronder een
+        automatische limiet instelt.
       </p>
+      {agents.error && <div className="error-banner">{agents.error}</div>}
       <div className="grid three">
-        {plannedAgents.map((a) => (
-          <div key={a.name} className="card agent-card">
-            <div className="agent-head">
-              <h3>{a.name}</h3>
-              <span className="badge planned">Fase {a.phase}</span>
-            </div>
-            <p className="muted">{a.role}</p>
-            <div className="card-note">Status: nog niet actief</div>
-          </div>
-        ))}
+        {agents.data?.map((a) => <AgentCard key={a.id} agent={a} onChanged={agents.reload} />)}
       </div>
+
+      <section>
+        <h2 className="section-title">Harde limieten per platform</h2>
+        <p className="muted">Geldt voor alle agents samen, per dag. Ook met jouw goedkeuring komt een agent hier nooit boven.</p>
+        <table className="log-table">
+          <thead>
+            <tr>
+              <th>Platform</th>
+              <th>Vandaag uitgegeven</th>
+              <th>Harde limiet per dag</th>
+            </tr>
+          </thead>
+          <tbody>
+            {platforms.data?.map((p) => <PlatformRow key={p.platform} p={p} onChanged={platforms.reload} />)}
+          </tbody>
+        </table>
+      </section>
     </div>
   );
 }

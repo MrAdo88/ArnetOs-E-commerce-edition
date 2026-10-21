@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { createMockBackend } from "./lib/api";
-import { budgetPercent, formatEuro } from "./lib/format";
+import { budgetPercent, centsToInput, formatEuro, parseEuroInput } from "./lib/format";
 
 afterEach(cleanup);
 
@@ -11,6 +11,17 @@ const nav = (name: string) => fireEvent.click(screen.getByRole("button", { name 
 describe("format", () => {
   it("toont bedragen in euro's", () => {
     expect(formatEuro(1284.5).replace(/\s/g, " ")).toBe("€ 1.284,50");
+  });
+
+  it("leest euro-invoer als centen", () => {
+    expect(parseEuroInput("12,50")).toBe(1250);
+    expect(parseEuroInput("€ 12.5")).toBe(1250);
+    expect(parseEuroInput("100")).toBe(10000);
+    expect(parseEuroInput("")).toBeNull();
+    expect(parseEuroInput("-5")).toBeUndefined();
+    expect(parseEuroInput("1,234")).toBeUndefined();
+    expect(centsToInput(1205)).toBe("12,05");
+    expect(centsToInput(null)).toBe("");
   });
 
   it("begrenst budgetpercentages", () => {
@@ -25,7 +36,8 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend()} />);
     expect(await screen.findByText("Systeemstatus")).toBeTruthy();
     expect(screen.getByText("Voorbeeldcijfers")).toBeTruthy();
-    expect(screen.getByText("Nog niet geïnstalleerd")).toBeTruthy();
+    expect(await screen.findByText("Draait niet")).toBeTruthy();
+    expect(screen.getByText(/Nog geen briefing/)).toBeTruthy();
   });
 
   it("noodstop vraagt bevestiging, toont banner en komt in het logboek", async () => {
@@ -90,6 +102,63 @@ describe("Command Center", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     nav("Instellingen");
     expect(await screen.findByText("De systeem-keyring is niet bereikbaar")).toBeTruthy();
+  });
+
+  it("goedkeuren werkt en verlaagt de teller", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    await screen.findByLabelText("1 wachtend");
+    fireEvent.click(screen.getByRole("button", { name: /Goedkeuringen/ }));
+
+    expect(await screen.findByText("Meta Ads-dagbudget verhogen")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Goedkeuren" }));
+    expect(await screen.findByText("Goedgekeurd: Meta Ads-dagbudget verhogen")).toBeTruthy();
+    expect(await screen.findByText("Er wachten geen acties op je goedkeuring.")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByLabelText("1 wachtend")).toBeNull());
+    expect((await backend.readLog(1))[0].action).toBe("Goedgekeurd");
+  });
+
+  it("toont taken met status en demo-label", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Taken");
+    expect(await screen.findByText("Leverancier zoeken")).toBeTruthy();
+    expect(screen.getByText("Mislukt")).toBeTruthy();
+    expect(screen.getAllByText("Demo").length).toBe(2);
+  });
+
+  it("toont de waarschuwing van de CEO-agent en past limieten aan", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    expect(await screen.findByText(/Dropshipping onderpresteert/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Limieten Marketing wijzigen" }));
+    const card = () => within(screen.getByLabelText("Automatische limiet Marketing").closest(".agent-card") as HTMLElement);
+    fireEvent.change(screen.getByLabelText("Automatische limiet Marketing"), { target: { value: "200" } });
+    fireEvent.click(card().getByRole("button", { name: "Opslaan" }));
+    expect(await screen.findByText("De automatische limiet mag niet hoger zijn dan de harde limiet")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Automatische limiet Marketing"), { target: { value: "20,00" } });
+    fireEvent.click(card().getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => {
+      const m = (await backend.listAgents()).find((a) => a.id === "marketing")!;
+      expect(m.auto_limit_cents).toBe(2000);
+    });
+  });
+
+  it("vraagt bevestiging voor het wissen van demogegevens", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+    fireEvent.click(await screen.findByRole("button", { name: "Demogegevens wissen" }));
+    expect((await backend.listTasks(10)).length).toBe(2);
+    fireEvent.click(screen.getByRole("button", { name: "Ja, wissen" }));
+    expect(await screen.findByText("Demogegevens gewist")).toBeTruthy();
+    expect((await backend.listTasks(10)).length).toBe(0);
   });
 
   it("weigert een Supabase-adres zonder https", async () => {

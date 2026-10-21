@@ -20,3 +20,26 @@ export function budgetPercent(spent: number, budget: number): number {
   if (budget <= 0) return 0;
   return Math.min(100, Math.max(0, Math.round((spent / budget) * 100)));
 }
+
+/** Centen naar euro's, bijv. 1250 → "€ 12,50". */
+export function formatCents(cents: number): string {
+  return formatEuro(cents / 100);
+}
+
+/**
+ * Euro-invoer van de gebruiker naar centen: "12,50", "12.50", "€ 12" → 1250 / 1200.
+ * Leeg → null. Ongeldig of negatief → undefined.
+ */
+export function parseEuroInput(text: string): number | null | undefined {
+  const t = text.replace(/[€\s]/g, "");
+  if (t === "") return null;
+  if (!/^\d+([.,]\d{1,2})?$/.test(t)) return undefined;
+  const [whole, frac = ""] = t.split(/[.,]/);
+  return Number(whole) * 100 + Number(frac.padEnd(2, "0"));
+}
+
+/** Centen naar invoertekst: 1250 → "12,50", null → "". */
+export function centsToInput(cents: number | null): string {
+  if (cents === null) return "";
+  return `${Math.floor(cents / 100)},${String(cents % 100).padStart(2, "0")}`;
+}

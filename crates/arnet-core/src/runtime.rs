@@ -1,0 +1,311 @@
+//! Eén ronde ("tick") van de agent-runtime, plus de hartslag die het Command Center leest.
+//!
+//! Vóór ELKE actie wordt de noodstop opnieuw gelezen. Staat die aan, dan stopt de ronde
+//! direct en doet geen enkele agent nog iets.
+
+use crate::ai::Endpoints;
+use crate::approvals::{self, Request, ACTIE, UITGAVE};
+use crate::ceo::{self, CEO};
+use crate::db::err;
+use crate::demo::{self, Outcome};
+use crate::store::{append_log, emergency_active, load_settings, Paths};
+use crate::tasks;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use std::fs;
+
+pub const DEMO_RESULT: &str = "Demo: uitgevoerd — er is niets echt veranderd";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct RuntimeStatus {
+    pub version: String,
+    pub pid: u32,
+    pub started_at: String,
+    pub last_tick: String,
+    pub tick_seconds: u64,
+    pub paused: bool,
+    pub demo_mode: bool,
+    pub last_error: Option<String>,
+}
+
+pub fn write_status(paths: &Paths, status: &RuntimeStatus) -> Result<(), String> {
+    fs::create_dir_all(&paths.data_dir).map_err(|e| e.to_string())?;
+    let tmp = paths.runtime_file().with_extension("tmp");
+    fs::write(&tmp, serde_json::to_string_pretty(status).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, paths.runtime_file()).map_err(|e| e.to_string())
+}
+
+pub fn read_status(paths: &Paths) -> Option<RuntimeStatus> {
+    serde_json::from_str(&fs::read_to_string(paths.runtime_file()).ok()?).ok()
+}
+
+/// Draait de runtime? Ja als de laatste hartslag recent genoeg is (3 rondes).
+pub fn is_alive(status: &RuntimeStatus) -> bool {
+    chrono::DateTime::parse_from_rfc3339(&status.last_tick)
+        .map(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_seconds() <= 3 * status.tick_seconds.max(1) as i64)
+        .unwrap_or(false)
+}
+
+#[derive(Debug, Default, PartialEq)]
+pub struct Report {
+    pub paused: bool,
+    pub executed: usize,
+    pub demo_task: Option<i64>,
+    pub signals: usize,
+    pub briefing: bool,
+}
+
+pub struct Options {
+    /// Minimale tijd tussen twee demotaken.
+    pub demo_interval_secs: i64,
+    /// Geen nieuwe demotaken zolang er zoveel goedkeuringen wachten.
+    pub max_pending: i64,
+    pub endpoints: Endpoints,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self { demo_interval_secs: 120, max_pending: 5, endpoints: Endpoints::default() }
+    }
+}
+
+struct Paused;
+
+fn guard(paths: &Paths) -> Result<(), Paused> {
+    if emergency_active(paths) {
+        Err(Paused)
+    } else {
+        Ok(())
+    }
+}
+
+/// Eén ronde. Fouten in één onderdeel stoppen de rest niet; de eerste fout wordt teruggegeven.
+pub fn tick(conn: &Connection, paths: &Paths, opts: &Options) -> Result<Report, String> {
+    let mut report = Report::default();
+    match run(conn, paths, opts, &mut report) {
+        Ok(()) => Ok(report),
+        Err(Step::Paused) => {
+            report.paused = true;
+            Ok(report)
+        }
+        Err(Step::Failed(e)) => Err(e),
+    }
+}
+
+enum Step {
+    Paused,
+    Failed(String),
+}
+
+impl From<Paused> for Step {
+    fn from(_: Paused) -> Self {
+        Step::Paused
+    }
+}
+
+impl From<String> for Step {
+    fn from(e: String) -> Self {
+        Step::Failed(e)
+    }
+}
+
+fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) -> Result<(), Step> {
+    guard(paths)?;
+    let settings = load_settings(paths)?;
+
+    // 1. Goedgekeurde acties uitvoeren (demo: niets echt doen, wel vastleggen).
+    for a in approvals::to_execute(conn)? {
+        guard(paths)?;
+        let task = tasks::get(conn, a.task_id)?;
+        if !task.demo {
+            continue; // Echte uitvoering komt per agent in latere fasen.
+        }
+        approvals::mark_executed(conn, a.id)?;
+        tasks::set_status(conn, task.id, tasks::KLAAR, Some(DEMO_RESULT))?;
+        append_log(paths, &a.agent_name, "Actie uitgevoerd (demo)", &format!("{} — er is niets echt veranderd", a.title))?;
+        report.executed += 1;
+    }
+
+    // 2. Demo: de CEO-agent deelt een nieuwe taak uit.
+    if settings.demo_mode && demo_due(conn, opts)? && approvals::pending_count(conn)? < opts.max_pending {
+        guard(paths)?;
+        report.demo_task = Some(demo_step(conn, paths)?);
+    }
+
+    // 3. CEO-agent: prestaties bewaken en de dagelijkse briefing.
+    guard(paths)?;
+    report.signals = ceo::evaluate(conn, paths)?.len();
+    guard(paths)?;
+    report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
+    Ok(())
+}
+
+fn demo_due(conn: &Connection, opts: &Options) -> Result<bool, String> {
+    let Some(last) = tasks::last_demo_created(conn)? else { return Ok(true) };
+    let last = chrono::DateTime::parse_from_rfc3339(&last).map_err(|e| e.to_string())?;
+    Ok((chrono::Utc::now() - last.with_timezone(&chrono::Utc)).num_seconds() >= opts.demo_interval_secs)
+}
+
+fn demo_step(conn: &Connection, paths: &Paths) -> Result<i64, String> {
+    let step = demo::step(tasks::demo_count(conn)?);
+    let task = tasks::create(conn, step.agent, step.task, "Voorbeeldtaak (demo-modus)", true)?;
+    append_log(paths, CEO, "Taak toegewezen", &format!("{} → {}", task.agent_name, task.title))?;
+    tasks::set_status(conn, task.id, tasks::BEZIG, None)?;
+    match &step.outcome {
+        Outcome::Done(result) => {
+            tasks::set_status(conn, task.id, tasks::KLAAR, Some(result))?;
+            append_log(paths, &task.agent_name, "Taak afgerond (demo)", &format!("{}: {result}", task.title))?;
+        }
+        Outcome::Fail(why) => {
+            tasks::set_status(conn, task.id, tasks::MISLUKT, Some(why))?;
+            append_log(paths, &task.agent_name, "Taak mislukt (demo)", &format!("{}: {why}", task.title))?;
+        }
+        Outcome::Spend { title, detail, cents, platform } => {
+            let req = Request { task_id: task.id, agent_id: step.agent, kind: UITGAVE, title, detail, amount_cents: Some(*cents), platform: Some(platform) };
+            approvals::request(conn, paths, req)?;
+        }
+        Outcome::Action { title, detail, cents } => {
+            let req = Request { task_id: task.id, agent_id: step.agent, kind: ACTIE, title, detail, amount_cents: *cents, platform: None };
+            approvals::request(conn, paths, req)?;
+        }
+    }
+    Ok(task.id)
+}
+
+/// Verwijdert alle demotaken en hun goedkeuringen (bijv. als de gebruiker opnieuw wil beginnen).
+pub fn clear_demo(conn: &Connection, paths: &Paths) -> Result<(), String> {
+    conn.execute_batch(
+        "BEGIN;
+         DELETE FROM approvals WHERE task_id IN (SELECT id FROM tasks WHERE demo = 1);
+         DELETE FROM tasks WHERE demo = 1;
+         DELETE FROM signals;
+         COMMIT;",
+    )
+    .map_err(err)?;
+    append_log(paths, "gebruiker", "Demogegevens gewist", "")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::approvals::{GEBLOKKEERD, WACHT};
+    use crate::db::open_in_memory;
+    use crate::store::{now, read_log, save_settings, set_emergency_stop, Settings};
+
+    fn setup() -> (tempfile::TempDir, Paths, Connection, Options) {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        // Geen AI bereikbaar in tests: de briefing gebruikt de vaste tekst.
+        save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() }).unwrap();
+        let opts = Options { demo_interval_secs: 0, max_pending: 5, endpoints: Endpoints::default() };
+        (d, p, open_in_memory().unwrap(), opts)
+    }
+
+    #[test]
+    fn emergency_stop_means_nothing_happens() {
+        let (_d, p, conn, opts) = setup();
+        set_emergency_stop(&p, true, "test").unwrap();
+        let before = read_log(&p, 100).unwrap().len();
+        let r = tick(&conn, &p, &opts).unwrap();
+        assert!(r.paused);
+        assert_eq!(tasks::demo_count(&conn).unwrap(), 0);
+        assert_eq!(read_log(&p, 100).unwrap().len(), before, "geen enkele actie gelogd");
+    }
+
+    #[test]
+    fn demo_runs_scenario_with_approvals_and_limits() {
+        let (_d, p, conn, mut opts) = setup();
+        opts.max_pending = 10;
+        let mut reports = Vec::new();
+        for _ in 0..demo::SCENARIO.len() {
+            reports.push(tick(&conn, &p, &opts).unwrap());
+        }
+        assert!(reports[0].briefing, "eerste ronde maakt de briefing");
+        assert_eq!(tasks::demo_count(&conn).unwrap(), demo::SCENARIO.len() as i64);
+        let all = approvals::list(&conn, None, 100).unwrap();
+        // Meta €30 (wacht), facturen (wacht), prijs (wacht), proefbestelling €18,50
+        // (dropshipping hard €25 → wacht), Google €80 (wacht: marketing €100, niets goedgekeurd).
+        assert_eq!(all.len(), 5);
+        assert!(all.iter().all(|a| a.status == WACHT));
+        // Dropshipping: 3 mislukt, 0 klaar — nog geen signaal (pas vanaf 4 afgeronde taken).
+        assert_eq!(crate::agents::get(&conn, "dropshipping").unwrap().kpi.failed, 3);
+    }
+
+    #[test]
+    fn approved_demo_action_is_executed_once_and_logged() {
+        let (_d, p, conn, opts) = setup();
+        tick(&conn, &p, &opts).unwrap(); // voorraad
+        tick(&conn, &p, &opts).unwrap(); // Meta Ads €30 → wacht
+        let a = approvals::list(&conn, Some(WACHT), 10).unwrap().remove(0);
+        approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        let r = tick(&conn, &p, &opts).unwrap();
+        assert_eq!(r.executed, 1);
+        let t = tasks::get(&conn, a.task_id).unwrap();
+        assert_eq!((t.status.as_str(), t.result.as_deref()), (tasks::KLAAR, Some(DEMO_RESULT)));
+        assert_eq!(tick(&conn, &p, &opts).unwrap().executed, 0, "niet nog een keer");
+        assert!(read_log(&p, 100).unwrap().iter().any(|e| e.action == "Actie uitgevoerd (demo)"));
+    }
+
+    #[test]
+    fn stop_between_approval_and_execution_blocks_execution() {
+        let (_d, p, conn, opts) = setup();
+        tick(&conn, &p, &opts).unwrap();
+        tick(&conn, &p, &opts).unwrap();
+        let a = approvals::list(&conn, Some(WACHT), 10).unwrap().remove(0);
+        approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        set_emergency_stop(&p, true, "toch niet").unwrap();
+        assert!(tick(&conn, &p, &opts).unwrap().paused);
+        assert_eq!(approvals::to_execute(&conn).unwrap().len(), 1, "wacht tot de noodstop eraf is");
+        set_emergency_stop(&p, false, "").unwrap();
+        assert_eq!(tick(&conn, &p, &opts).unwrap().executed, 1);
+    }
+
+    #[test]
+    fn demo_pauses_when_too_many_approvals_wait() {
+        let (_d, p, conn, mut opts) = setup();
+        opts.max_pending = 1;
+        tick(&conn, &p, &opts).unwrap(); // voorraad
+        tick(&conn, &p, &opts).unwrap(); // Meta → wacht (1)
+        assert!(tick(&conn, &p, &opts).unwrap().demo_task.is_none());
+    }
+
+    #[test]
+    fn blocked_spending_in_demo() {
+        let (_d, p, conn, opts) = setup();
+        crate::agents::set_limits(&conn, &p, "marketing", 0, Some(1_000)).unwrap();
+        tick(&conn, &p, &opts).unwrap();
+        tick(&conn, &p, &opts).unwrap(); // €30 > €10 → geblokkeerd
+        let a = approvals::list(&conn, None, 1).unwrap().remove(0);
+        assert_eq!(a.status, GEBLOKKEERD);
+    }
+
+    #[test]
+    fn demo_off_creates_no_tasks() {
+        let (_d, p, conn, opts) = setup();
+        let s = Settings { demo_mode: false, ..load_settings(&p).unwrap() };
+        save_settings(&p, &s).unwrap();
+        tick(&conn, &p, &opts).unwrap();
+        assert_eq!(tasks::demo_count(&conn).unwrap(), 0);
+    }
+
+    #[test]
+    fn status_file_and_liveness() {
+        let (_d, p, _conn, _opts) = setup();
+        let mut s = RuntimeStatus { tick_seconds: 10, last_tick: now(), ..Default::default() };
+        write_status(&p, &s).unwrap();
+        assert!(is_alive(&read_status(&p).unwrap()));
+        s.last_tick = "2020-01-01T00:00:00Z".into();
+        assert!(!is_alive(&s));
+    }
+
+    #[test]
+    fn clear_demo_removes_demo_data() {
+        let (_d, p, conn, opts) = setup();
+        for _ in 0..3 {
+            tick(&conn, &p, &opts).unwrap();
+        }
+        clear_demo(&conn, &p).unwrap();
+        assert_eq!(tasks::demo_count(&conn).unwrap(), 0);
+        assert_eq!(approvals::pending_count(&conn).unwrap(), 0);
+    }
+}

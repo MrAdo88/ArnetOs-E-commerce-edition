@@ -1,5 +1,5 @@
 #!/bin/sh
-# Bouwt het ARNET Command Center als .deb en zet het klaar voor de ISO
+# Bouwt het ARNET Command Center + agent-runtime (arnet-agentd) als .deb en zet het klaar voor de ISO
 # (iso/config/packages.chroot/). Draai als gewone gebruiker, niet met sudo.
 #
 # Vereist: Node.js 22+, Rust (rustup), en op Debian/Ubuntu:
@@ -7,6 +7,10 @@
 set -e
 
 cd "$(dirname "$0")"
+
+# Gedeelde kern en agent-runtime: testen en bouwen
+(cd ../../crates/arnet-core && cargo test)
+(cd ../../runtime && cargo build --release)
 
 npm ci
 npm test

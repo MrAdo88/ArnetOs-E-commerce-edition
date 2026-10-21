@@ -1,0 +1,197 @@
+//! Lokale SQLite-database (beslissing B13): ~/.local/share/arnet-os/arnet.db.
+//!
+//! Het Command Center en de agent-runtime gebruiken dezelfde database tegelijk;
+//! WAL-modus en een wachttijd voorkomen dat ze elkaar blokkeren.
+
+use crate::store::Paths;
+use rusqlite::Connection;
+use std::fs;
+use std::time::Duration;
+
+/// Bedragen staan overal in centen, zodat er nooit afrondingsfouten ontstaan.
+pub type Cents = i64;
+
+const SCHEMA_V1: &str = "
+CREATE TABLE agents (
+    id                TEXT PRIMARY KEY,
+    name              TEXT NOT NULL,
+    role              TEXT NOT NULL,
+    phase             INTEGER NOT NULL,
+    -- Uitgaven tot dit bedrag per dag worden automatisch goedgekeurd (0 = nooit automatisch).
+    auto_limit_cents  INTEGER NOT NULL DEFAULT 0 CHECK (auto_limit_cents >= 0),
+    -- Harde grens per dag; NULL = geen harde grens ingesteld. Ook met goedkeuring nooit hoger.
+    hard_limit_cents  INTEGER CHECK (hard_limit_cents IS NULL OR hard_limit_cents >= 0)
+);
+
+CREATE TABLE platform_limits (
+    platform          TEXT PRIMARY KEY,
+    label             TEXT NOT NULL,
+    hard_limit_cents  INTEGER CHECK (hard_limit_cents IS NULL OR hard_limit_cents >= 0)
+);
+
+CREATE TABLE tasks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    agent_id    TEXT NOT NULL REFERENCES agents(id),
+    title       TEXT NOT NULL,
+    detail      TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL,
+    demo        INTEGER NOT NULL DEFAULT 1,
+    result      TEXT,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE approvals (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id       INTEGER NOT NULL REFERENCES tasks(id),
+    agent_id      TEXT NOT NULL REFERENCES agents(id),
+    kind          TEXT NOT NULL CHECK (kind IN ('uitgave', 'actie')),
+    title         TEXT NOT NULL,
+    detail        TEXT NOT NULL,
+    amount_cents  INTEGER CHECK (amount_cents IS NULL OR amount_cents > 0),
+    platform      TEXT REFERENCES platform_limits(platform),
+    status        TEXT NOT NULL,
+    reason        TEXT,
+    day           TEXT NOT NULL,
+    created_at    TEXT NOT NULL,
+    decided_at    TEXT,
+    decided_by    TEXT,
+    executed_at   TEXT
+);
+CREATE INDEX approvals_status ON approvals(status);
+CREATE INDEX approvals_day ON approvals(day, agent_id);
+
+CREATE TABLE briefings (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    day         TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+CREATE TABLE signals (
+    agent_id    TEXT NOT NULL REFERENCES agents(id),
+    day         TEXT NOT NULL,
+    message     TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    PRIMARY KEY (agent_id, day)
+);
+";
+
+/// (id, naam, rol, fase, automatische limiet, harde limiet) — limieten in centen per dag.
+type AgentSeed = (&'static str, &'static str, &'static str, i64, Cents, Option<Cents>);
+
+const AGENTS: [AgentSeed; 11] = [
+    ("ceo", "CEO", "Verdeelt taken, stelt prioriteiten en bewaakt de prestaties van alle agents", 3, 0, Some(0)),
+    ("shopify", "Shopify", "Producten, voorraad, bestellingen en prijzen (eerst alleen lezen)", 4, 0, Some(0)),
+    ("assistent", "Executive Assistant", "Briefings en WhatsApp-meldingen bij budgetten, dalingen en goedkeuringen", 5, 0, Some(0)),
+    ("marketing", "Marketing", "Advertenties, social media, e-mailcampagnes en SEO", 6, 0, Some(10_000)),
+    ("video", "Video-editing", "Knippen, ondertitels en shorts/reels uit lange video's", 6, 0, Some(0)),
+    ("finance", "Finance", "Cashflow, winst per product en prognoses", 6, 0, Some(0)),
+    ("boekhouding", "Boekhouding", "Transacties categoriseren en btw-overzicht NL/EU", 6, 0, Some(0)),
+    ("facturatie", "Facturatie", "Facturen maken, versturen en herinneringen", 6, 0, Some(0)),
+    ("dropshipping", "Dropshipping", "Productonderzoek, leveranciers en ordertracking", 6, 0, Some(2_500)),
+    ("klantenservice", "Klantenservice", "E-mail en chat beantwoorden", 6, 0, Some(0)),
+    ("stream", "Stream-assistent", "Planning, chatmoderatie en clips", 6, 0, Some(0)),
+];
+
+const PLATFORMS: [(&str, &str); 4] = [
+    ("meta_ads", "Meta Ads"),
+    ("google_ads", "Google Ads"),
+    ("tiktok_ads", "TikTok Ads"),
+    ("leveranciers", "Leveranciers (inkoop)"),
+];
+
+pub fn open(paths: &Paths) -> Result<Connection, String> {
+    fs::create_dir_all(&paths.data_dir)
+        .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
+    let conn = Connection::open(paths.db_file()).map_err(|e| format!("Kan de database niet openen: {e}"))?;
+    conn.busy_timeout(Duration::from_secs(5)).map_err(err)?;
+    conn.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
+    prepare(conn)
+}
+
+/// Database in het geheugen, voor tests.
+pub fn open_in_memory() -> Result<Connection, String> {
+    prepare(Connection::open_in_memory().map_err(err)?)
+}
+
+fn prepare(conn: Connection) -> Result<Connection, String> {
+    conn.pragma_update(None, "foreign_keys", "ON").map_err(err)?;
+    migrate(&conn)?;
+    Ok(conn)
+}
+
+fn migrate(conn: &Connection) -> Result<(), String> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
+    if version < 1 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V1} PRAGMA user_version = 1; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+        seed(conn)?;
+    }
+    Ok(())
+}
+
+fn seed(conn: &Connection) -> Result<(), String> {
+    for (id, name, role, phase, auto, hard) in AGENTS {
+        conn.execute(
+            "INSERT INTO agents (id, name, role, phase, auto_limit_cents, hard_limit_cents) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![id, name, role, phase, auto, hard],
+        )
+        .map_err(err)?;
+    }
+    for (id, label) in PLATFORMS {
+        conn.execute("INSERT INTO platform_limits (platform, label) VALUES (?1, ?2)", rusqlite::params![id, label])
+            .map_err(err)?;
+    }
+    Ok(())
+}
+
+pub fn err(e: rusqlite::Error) -> String {
+    format!("Databasefout: {e}")
+}
+
+/// Datum van vandaag (lokale tijd), voor daglimieten en dagelijkse briefings.
+pub fn today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+pub fn euro(cents: Cents) -> String {
+    let sign = if cents < 0 { "-" } else { "" };
+    let c = cents.abs();
+    format!("{sign}€{},{:02}", c / 100, c % 100)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn migration_creates_agents_and_platforms() {
+        let conn = open_in_memory().unwrap();
+        let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
+        let platforms: i64 = conn.query_row("SELECT COUNT(*) FROM platform_limits", [], |r| r.get(0)).unwrap();
+        assert_eq!((agents, platforms), (11, 4));
+        // Opnieuw migreren doet niets dubbel.
+        migrate(&conn).unwrap();
+        let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
+        assert_eq!(agents, 11);
+    }
+
+    #[test]
+    fn database_file_is_reopened_without_reseeding() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { config_dir: dir.path().join("c"), data_dir: dir.path().join("d") };
+        open(&paths).unwrap();
+        let conn = open(&paths).unwrap();
+        let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
+        assert_eq!(agents, 11);
+    }
+
+    #[test]
+    fn euro_formatting() {
+        assert_eq!(euro(123_456), "€1234,56");
+        assert_eq!(euro(5), "€0,05");
+        assert_eq!(euro(-250), "-€2,50");
+    }
+}

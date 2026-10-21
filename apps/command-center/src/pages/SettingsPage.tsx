@@ -4,6 +4,12 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AiProvider, CheckResult, SecretName, SecretStatus, Settings } from "../lib/types";
 
+const MODEL_HINTS: Record<AiProvider, string> = {
+  ollama: "Leeg = het eerste model dat je in Ollama hebt gedownload",
+  anthropic: "Leeg = claude-opus-5-5",
+  openai: "Verplicht: vul de naam van het OpenAI-model in dat je wilt gebruiken",
+};
+
 const PROVIDERS: { id: AiProvider; label: string; note: string }[] = [
   { id: "ollama", label: "Ollama (lokaal)", note: "Gratis en offline. AI draait op deze computer." },
   { id: "openai", label: "OpenAI", note: "Met je eigen API-sleutel. Kosten per gebruik bij OpenAI." },
@@ -92,6 +98,8 @@ export function SettingsPage() {
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [cleared, setCleared] = useState<Feedback>(null);
 
   const loadSecrets = () =>
     backend
@@ -148,6 +156,17 @@ export function SettingsPage() {
     }
   };
 
+  const clearDemo = async () => {
+    try {
+      await backend.clearDemo();
+      setCleared({ ok: true, text: "Demogegevens gewist" });
+    } catch (e) {
+      setCleared({ ok: false, text: errorText(e) });
+    } finally {
+      setConfirmClear(false);
+    }
+  };
+
   const secret = (name: SecretName) => secrets.find((s) => s.name === name);
   const providerKey: SecretName | null =
     form.ai_provider === "openai" ? "openai_api_key" : form.ai_provider === "anthropic" ? "anthropic_api_key" : null;
@@ -182,6 +201,15 @@ export function SettingsPage() {
             </label>
           ))}
         </div>
+
+        <label className="field">
+          <span>Model</span>
+          <input
+            placeholder={MODEL_HINTS[form.ai_provider]}
+            value={form.ai_model}
+            onChange={(e) => update("ai_model", e.target.value.trim())}
+          />
+        </label>
 
         {form.ai_provider === "ollama" ? (
           <>
@@ -235,9 +263,30 @@ export function SettingsPage() {
           <input type="checkbox" checked={form.demo_mode} onChange={(e) => choose("demo_mode", e.target.checked)} />
           <span>
             <strong>Demo-modus</strong>
-            <span className="muted block">Toon voorbeeldcijfers en -goedkeuringen zolang er geen webshop gekoppeld is.</span>
+            <span className="muted block">
+              Agents maken voorbeeldtaken en vragen om goedkeuring, zonder iets echt uit te voeren. Het dashboard toont
+              voorbeeldcijfers zolang er geen webshop gekoppeld is.
+            </span>
           </span>
         </label>
+        <div className="row">
+          {confirmClear ? (
+            <>
+              <span>Alle demotaken en -goedkeuringen wissen?</span>
+              <button className="btn stop" onClick={clearDemo}>
+                Ja, wissen
+              </button>
+              <button className="btn ghost" onClick={() => setConfirmClear(false)}>
+                Annuleren
+              </button>
+            </>
+          ) : (
+            <button className="btn ghost" onClick={() => setConfirmClear(true)}>
+              Demogegevens wissen
+            </button>
+          )}
+          <Message feedback={cleared} />
+        </div>
       </section>
 
       <div className="row">

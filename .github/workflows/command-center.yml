@@ -1,12 +1,12 @@
 # Snelle controle van het ARNET Command Center bij elke wijziging (tests + typecontrole).
-name: Command Center testen
+name: Command Center en agents testen
 
 on:
   pull_request:
-    paths: ["apps/command-center/**", ".github/workflows/command-center.yml"]
+    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".github/workflows/command-center.yml"]
   push:
     branches: [main]
-    paths: ["apps/command-center/**", ".github/workflows/command-center.yml"]
+    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".github/workflows/command-center.yml"]
 
 jobs:
   test:
@@ -33,6 +33,14 @@ jobs:
           npm test
           npm run build
 
-      - name: Rust-kant
+      - name: Gedeelde kern (arnet-core)
+        working-directory: crates/arnet-core
+        run: cargo test
+
+      - name: Agent-runtime (arnet-agentd)
+        working-directory: runtime
+        run: cargo build && ./target/debug/arnet-agentd --version
+
+      - name: Rust-kant Command Center
         working-directory: apps/command-center/src-tauri
         run: cargo test

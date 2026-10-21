@@ -1,0 +1,23 @@
+[package]
+name = "arnet-core"
+version = "0.1.0"
+description = "Gedeelde kern van ARNET OS: opslag, noodstop, logboek, database, agents en goedkeuringen"
+edition = "2021"
+rust-version = "1.80"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dirs = "6"
+# Lokale database (B13); 'bundled' bouwt SQLite mee, zodat er geen systeembibliotheek nodig is
+rusqlite = { version = "0.40", features = ["bundled"] }
+# Systeem-keyring (Secret Service, in ARNET OS: GNOME Keyring), zonder OpenSSL
+keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+# Rechtstreeks, om een standaard-keyring aan te maken als die nog niet bestaat
+dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
+# HTTP voor AI-aanbieders, met rustls i.p.v. OpenSSL
+ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+
+[dev-dependencies]
+tempfile = "3"
