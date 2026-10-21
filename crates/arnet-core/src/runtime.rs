@@ -5,6 +5,7 @@
 
 use crate::ai::Endpoints;
 use crate::approvals::{self, Request, ACTIE, UITGAVE};
+use crate::boekhouding;
 use crate::ceo::{self, CEO};
 use crate::db::err;
 use crate::demo::{self, Outcome};
@@ -60,6 +61,8 @@ pub struct Report {
     pub briefing: bool,
     /// Financieel dagoverzicht gemaakt in deze ronde.
     pub finance_report: bool,
+    /// Aantal nieuwe boekingen van de Boekhouding-agent.
+    pub booked: usize,
     /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
     pub notified: usize,
 }
@@ -154,6 +157,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // 2b. Finance-agent: één keer per dag het financiële overzicht (rekent alleen, betaalt niets).
     guard(paths)?;
     report.finance_report = finance::daily_report(conn, paths)?.is_some();
+
+    // 2c. Boekhouding-agent: nieuwe verkopen en goedgekeurde uitgaven boeken (dient nooit iets in).
+    guard(paths)?;
+    report.booked = boekhouding::book(conn, paths)?;
 
     // 3. Demo: de CEO-agent deelt een nieuwe taak uit.
     if settings.demo_mode && demo_due(conn, opts)? && approvals::pending_count(conn)? < opts.max_pending {
@@ -385,6 +392,21 @@ mod tests {
         h.join().unwrap();
         assert_eq!(r.low_stock, vec!["Bamboe telefoonhoes"]);
         assert_eq!(shopify::summary(&conn).unwrap().orders_today, 1);
+    }
+
+    #[test]
+    fn bookkeeping_books_real_spending_once() {
+        let (_d, p, conn, opts) = setup();
+        let s = Settings { demo_mode: false, ..load_settings(&p).unwrap() };
+        save_settings(&p, &s).unwrap();
+        let t = tasks::create(&conn, "marketing", "Campagne", "", false).unwrap();
+        crate::agents::set_limits(&conn, &p, "marketing", 5_000, Some(10_000)).unwrap();
+        let req = Request { task_id: t.id, agent_id: "marketing", kind: UITGAVE, title: "Meta Ads", detail: "", amount_cents: Some(3_000), platform: Some("meta_ads") };
+        approvals::request(&conn, &p, req).unwrap(); // automatisch goedgekeurd
+        assert_eq!(tick(&conn, &p, &opts).unwrap().booked, 1);
+        assert_eq!(tick(&conn, &p, &opts).unwrap().booked, 0, "niet dubbel");
+        let t = tasks::list(&conn, 5).unwrap().into_iter().find(|t| t.agent_id == "boekhouding").unwrap();
+        assert_eq!((t.status.as_str(), t.demo), (tasks::KLAAR, false));
     }
 
     #[test]

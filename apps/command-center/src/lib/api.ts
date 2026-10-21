@@ -7,6 +7,11 @@ import type {
   Agent,
   Approval,
   ApprovalStatus,
+  BookkeepingMeta,
+  ManualEntry,
+  Transaction,
+  VatCode,
+  VatOverview,
   Briefing,
   ChannelResult,
   CheckResult,
@@ -58,6 +63,14 @@ export interface Backend {
   financeOverview(): Promise<FinanceOverview>;
   financeSetCost(productId: string, costCents: number | null): Promise<void>;
   financeLatestReport(): Promise<FinanceReport | null>;
+  bookkeepingMeta(): Promise<BookkeepingMeta>;
+  bookkeepingOverview(quarter: string): Promise<VatOverview>;
+  bookkeepingTransactions(quarter: string): Promise<Transaction[]>;
+  bookkeepingAdd(entry: ManualEntry): Promise<void>;
+  bookkeepingDelete(id: number): Promise<void>;
+  bookkeepingSetCategory(id: number, category: string): Promise<void>;
+  bookkeepingExport(quarter: string): Promise<string>;
+  bookkeepingSuggest(description: string, kind: string): Promise<string>;
 }
 
 export const tauriBackend: Backend = {
@@ -92,7 +105,40 @@ export const tauriBackend: Backend = {
   financeOverview: () => invoke("finance_overview"),
   financeSetCost: (productId, costCents) => invoke("finance_set_cost", { productId, costCents }),
   financeLatestReport: () => invoke("finance_latest_report"),
+  bookkeepingMeta: () => invoke("bookkeeping_meta"),
+  bookkeepingOverview: (quarter) => invoke("bookkeeping_overview", { quarter }),
+  bookkeepingTransactions: (quarter) => invoke("bookkeeping_transactions", { quarter }),
+  bookkeepingAdd: (entry) => invoke("bookkeeping_add", { entry }),
+  bookkeepingDelete: (id) => invoke("bookkeeping_delete", { id }),
+  bookkeepingSetCategory: (id, category) => invoke("bookkeeping_set_category", { id, category }),
+  bookkeepingExport: (quarter) => invoke("bookkeeping_export", { quarter }),
+  bookkeepingSuggest: (description, kind) => invoke("bookkeeping_suggest", { description, kind }),
 };
+
+/** Kwartaal van een datum, bijv. "2026-Q4" (zelfde als de Rust-kant). */
+export function quarterOf(day: string): string {
+  const [y, m] = day.split("-").map(Number);
+  return `${y}-Q${Math.floor((m - 1) / 3) + 1}`;
+}
+
+const CATEGORIES = [
+  "Omzet webshop",
+  "Overige inkomsten",
+  "Inkoop",
+  "Advertenties",
+  "Verzendkosten",
+  "Software & abonnementen",
+  "Bank- en betaalkosten",
+  "Overige kosten",
+];
+
+/** Btw bij een bedrag, zoals in boekhouding.rs. */
+function vatFor(gross: number, code: VatCode): number {
+  if (code === "hoog") return Math.round((gross * 21) / 121);
+  if (code === "laag") return Math.round((gross * 9) / 109);
+  if (code === "verlegd") return Math.round((gross * 21) / 100);
+  return 0;
+}
 
 const SECRET_LABELS: Record<SecretName, string> = {
   openai_api_key: "OpenAI API-sleutel",
@@ -124,9 +170,19 @@ export function createMockBackend(): Backend {
     notify_sales: true,
     notify_stock: true,
     notify_briefing: true,
+    notify_tax: true,
   };
   let shopSynced = false;
   const costs = new Map<string, number>();
+  const ledger: Transaction[] = [];
+  const quarterRange = (q: string) => {
+    const [y, n] = q.split("-Q").map(Number);
+    const first = new Date(Date.UTC(y, (n - 1) * 3, 1));
+    const last = new Date(Date.UTC(y, n * 3, 0));
+    const deadline = new Date(Date.UTC(y, n * 3 + 1, 0));
+    const iso = (d: Date) => d.toISOString().slice(0, 10);
+    return { from: iso(first), until: iso(last), deadline: iso(deadline) };
+  };
   const financeOverview = (): FinanceOverview => {
     const days = Array.from({ length: 30 }, (_, i) => {
       const d = new Date();
@@ -238,6 +294,7 @@ export function createMockBackend(): Backend {
   const agents: Agent[] = [
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "assistent", name: "Executive Assistant", role: "Briefings en meldingen via WhatsApp en het bureaublad", phase: 5, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "boekhouding", name: "Boekhouding", role: "Transacties categoriseren en btw-overzicht NL/EU", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "finance", name: "Finance", role: "Cashflow, winst per product en prognoses", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "shopify", name: "Shopify", role: "Producten, voorraad en bestellingen (alleen lezen)", phase: 4, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "marketing", name: "Marketing", role: "Advertenties en campagnes", phase: 6, auto_limit_cents: 0, hard_limit_cents: 10_000, kpi: { ...kpi(), done: 3, open: 1 }, signal: null },
@@ -441,6 +498,102 @@ export function createMockBackend(): Backend {
       return shopSynced
         ? { day: now().slice(0, 10), text: "Gisteren: omzet €100,00 uit 1 bestelling(en). Prognose komende 30 dagen: €214,20.", created_at: now() }
         : null;
+    },
+    async bookkeepingMeta() {
+      const quarters: string[] = [];
+      const d = new Date();
+      for (let i = 0; i < 4; i++) {
+        quarters.push(quarterOf(d.toISOString().slice(0, 10)));
+        d.setMonth(d.getMonth() - 3);
+      }
+      return { quarters, categories: CATEGORIES };
+    },
+    async bookkeepingOverview(quarter) {
+      const { from, until, deadline } = quarterRange(quarter);
+      const inQ = ledger.filter((t) => t.day >= from && t.day <= until && t.currency === "EUR");
+      const sum = (kind: string, code: string) =>
+        inQ
+          .filter((t) => t.kind === kind && t.vat_code === code)
+          .reduce(
+            (acc, t) => ({
+              base_cents: acc.base_cents + t.gross_cents - (code === "verlegd" ? 0 : t.vat_cents),
+              vat_cents: acc.vat_cents + t.vat_cents,
+            }),
+            { base_cents: 0, vat_cents: 0 },
+          );
+      const r1a = sum("inkomst", "hoog");
+      const r1b = sum("inkomst", "laag");
+      const r4b = sum("uitgave", "verlegd");
+      const r5b = sum("uitgave", "hoog").vat_cents + sum("uitgave", "laag").vat_cents + r4b.vat_cents;
+      const categories = new Map<string, { kind: Transaction["kind"]; category: string; gross_cents: number; count: number }>();
+      inQ.forEach((t) => {
+        const key = `${t.kind}|${t.category}`;
+        const c = categories.get(key) ?? { kind: t.kind, category: t.category, gross_cents: 0, count: 0 };
+        c.gross_cents += t.gross_cents;
+        c.count += 1;
+        categories.set(key, c);
+      });
+      return {
+        quarter,
+        from,
+        until,
+        deadline,
+        r1a,
+        r1b,
+        r1e: sum("inkomst", "nul"),
+        foreign: sum("inkomst", "buitenland"),
+        r4b,
+        r5b,
+        payable_cents: r1a.vat_cents + r1b.vat_cents + r4b.vat_cents - r5b,
+        categories: [...categories.values()],
+        unchecked_expenses: inQ.filter((t) => t.kind === "uitgave" && t.vat_code === "geen").length,
+        other_currency: 0,
+        other_currency_code: null,
+      };
+    },
+    async bookkeepingTransactions(quarter) {
+      const { from, until } = quarterRange(quarter);
+      return ledger.filter((t) => t.day >= from && t.day <= until).reverse();
+    },
+    async bookkeepingAdd(entry) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.day)) throw "Ongeldige datum";
+      if (!entry.description.trim()) throw "Vul een korte omschrijving in (max. 200 tekens)";
+      if (entry.gross_cents <= 0) throw "Het bedrag moet groter zijn dan 0";
+      if (entry.kind === "inkomst" && entry.vat_code === "verlegd") throw "Verlegde btw geldt alleen voor uitgaven";
+      ledger.push({
+        id: ledger.length + 1,
+        ...entry,
+        description: entry.description.trim(),
+        vat_cents: vatFor(entry.gross_cents, entry.vat_code),
+        currency: "EUR",
+        source: "handmatig",
+      });
+      append("Boeking toegevoegd", `${entry.kind} ${entry.description}: ${formatCents(entry.gross_cents)}`);
+    },
+    async bookkeepingDelete(id) {
+      const i = ledger.findIndex((t) => t.id === id && t.source === "handmatig");
+      if (i < 0) throw "Alleen eigen boekingen kunnen verwijderd worden";
+      append("Boeking verwijderd", ledger[i].description);
+      ledger.splice(i, 1);
+    },
+    async bookkeepingSetCategory(id, category) {
+      const t = ledger.find((x) => x.id === id);
+      if (!t) throw "Boeking niet gevonden";
+      t.category = category;
+      append("Categorie gewijzigd", `${t.description} → ${category}`);
+    },
+    async bookkeepingExport(quarter) {
+      const path = `/home/arnet/Documenten/ARNET/arnet-btw-${quarter}.csv`;
+      append("Btw-overzicht geëxporteerd", path);
+      return path;
+    },
+    async bookkeepingSuggest(description, kind) {
+      const d = description.toLowerCase();
+      if (kind === "inkomst") return /shopify|bestelling|webshop|order/.test(d) ? "Omzet webshop" : "Overige inkomsten";
+      if (/postnl|dhl|dpd|sendcloud|verzend/.test(d)) return "Verzendkosten";
+      if (/shopify|abonnement|software|hosting/.test(d)) return "Software & abonnementen";
+      if (/meta|facebook|google ads|tiktok|advertentie/.test(d)) return "Advertenties";
+      return "Overige kosten";
     },
     async shopifyOrders() {
       return shopSynced

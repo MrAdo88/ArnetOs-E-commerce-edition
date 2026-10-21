@@ -20,12 +20,16 @@ type Feedback = { ok: boolean; text: string } | null;
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
-const EVENTS: { key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing"; label: string }[] = [
+const EVENTS: {
+  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax";
+  label: string;
+}[] = [
   { key: "notify_approvals", label: "Goedkeuring nodig" },
   { key: "notify_budget", label: "Budget bijna op of uitgave geblokkeerd" },
   { key: "notify_sales", label: "Omzet gisteren flink lager" },
   { key: "notify_stock", label: "Producten bijna uitverkocht" },
   { key: "notify_briefing", label: "Dagelijkse briefing van de CEO-agent" },
+  { key: "notify_tax", label: "Herinnering btw-aangifte" },
 ];
 
 function Message({ feedback }: { feedback: Feedback }) {

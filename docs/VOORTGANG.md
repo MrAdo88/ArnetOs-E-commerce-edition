@@ -10,7 +10,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | 🔄 Finance gebouwd en getest; daarna Boekhouding, Facturatie, Klantenservice, Marketing, Dropshipping, Video, Stream |
+| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding gebouwd en getest · daarna Facturatie, Klantenservice, Marketing, Dropshipping, Video, Stream |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
 ## Taken buiten Claude (founder)
@@ -105,6 +105,17 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | Echte app + runtime met voorbeeldwinkel (39 bestellingen, via de echte synchronisatiecode): dagoverzicht gemaakt; inkoopprijzen 15,00 en 18,50 ingevuld → winst €312,00 (61%) en €122,55 (25%), brutowinst €434,55 (44%) — nagerekend; logboek "Inkoopprijs ingesteld" | Xvfb + nep-Shopify | ✅ |
 | Winst met échte verkopen uit `arnet-test` | — | ❌ **niet getest** — de testwinkel heeft nog geen producten en bestellingen |
 | Nieuwe ISO in een virtuele machine | — | ❌ **niet lokaal getest** — Finance verandert niets aan het besturingssysteem; de ISO wordt na de merge door GitHub gebouwd |
+
+## Fase 6b (Boekhouding) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 91 kerntests, waarvan 13 nieuw: btw-bedragen en afronding, bestelling splitsen per tarief (21/9/0/buitenlands), categorie voorstellen (korte woorden alleen als heel woord), Shopify één keer boeken + geannuleerd terugdraaien, advertenties btw verlegd en demo telt niet mee, btw-overzicht 1a/1b/1e/4b/5b + te betalen (nagerekend), invoer controleren, winkelboekingen niet te verwijderen, andere valuta apart, kwartalen en uiterste data, CSV-export, herinnering in de maand na het kwartaal, runtime boekt één keer | cargo test | ✅ |
+| Database van Fase 6a wordt bijgewerkt (v5) zonder gegevensverlies | cargo test | ✅ |
+| Shopify-opvraag met btw-regels geaccepteerd door de echte winkel `arnet-test` (kosten 86 van max. 1000) | curl, alleen lezen | ✅ |
+| 20 interfacetests, nieuw: zelf boeken met voorgestelde categorie, btw verlegd niet bij inkomsten, te betalen €10,50, categorie wijzigen, exporteren, verwijderen, logboek | Vitest | ✅ |
+| Echte app + runtime met voorbeeldwinkel (39 bestellingen met 21%, 9% en één met 19%): alles geboekt; 1a/1b kloppen, 19% apart als "mogelijk OSS", totaal = omzet €1.280,05. Gevonden en opgelost: afrondingscenten kwamen als losse 0%-omzet in 1e. Zelf geboekt "PostNL verzendlabels" €60,50 → categorie Verzendkosten, 5b €10,50, te betalen €193,72 → €183,22; CSV met 40 boekingen + overzicht | Xvfb + nep-Shopify | ✅ |
+| Met échte bestellingen uit `arnet-test` | — | ❌ **niet getest** — de testwinkel is nog leeg (en staat op USD) |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

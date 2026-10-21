@@ -175,6 +175,29 @@ CREATE TABLE finance_reports (
 );
 ";
 
+/// Fase 6 (Boekhouding): btw per bestelling en een blijvend kasboek.
+const SCHEMA_V5: &str = "
+ALTER TABLE shopify_orders ADD COLUMN tax_cents INTEGER NOT NULL DEFAULT 0;
+-- Btw-regels als \"tarief:centen;tarief:centen\", bijv. \"21:1234;9:56\".
+ALTER TABLE shopify_orders ADD COLUMN tax_lines TEXT NOT NULL DEFAULT '';
+
+CREATE TABLE transactions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    day          TEXT NOT NULL,
+    kind         TEXT NOT NULL CHECK (kind IN ('inkomst', 'uitgave')),
+    category     TEXT NOT NULL,
+    description  TEXT NOT NULL,
+    gross_cents  INTEGER NOT NULL,
+    vat_cents    INTEGER NOT NULL DEFAULT 0,
+    vat_code     TEXT NOT NULL,
+    currency     TEXT NOT NULL DEFAULT 'EUR',
+    source       TEXT NOT NULL,
+    source_ref   TEXT UNIQUE,
+    created_at   TEXT NOT NULL
+);
+CREATE INDEX transactions_day ON transactions (day);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -212,6 +235,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 4 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 5 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V5} PRAGMA user_version = 5; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -312,7 +339,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (4, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (5, 1, 5000, 0));
     }
 
     #[test]

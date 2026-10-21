@@ -196,6 +196,12 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    if settings.notify_tax {
+        if let Some((key, text)) = crate::boekhouding::reminder(conn)? {
+            add("btw", key, text)?;
+        }
+    }
+
     if settings.notify_briefing {
         if let Some(b) = ceo::latest_briefing(conn)?.filter(|b| b.day == day) {
             add("briefing", format!("briefing:{day}"), format!("Briefing van de CEO-agent:\n{}", b.text))?;

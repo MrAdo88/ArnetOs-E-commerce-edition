@@ -65,6 +65,7 @@ function AgentBadge({ agent }: { agent: Agent }) {
       <span className="badge off">Geen meldingskanaal</span>
     );
   }
+  if (agent.id === "boekhouding") return <span className="badge ok">Actief · boekt alleen</span>;
   if (agent.id === "finance") {
     return settings?.shopify_shop ? (
       <span className="badge ok">Actief · rekent alleen</span>

@@ -283,7 +283,7 @@ describe("Command Center", () => {
     fireEvent.change(screen.getByLabelText("Inkoopprijs Yogamat Pro"), { target: { value: "15" } });
     nav("Opslaan");
     expect(await screen.findByText("61%")).toBeTruthy();
-    expect((screen.getByLabelText("Inkoopprijs Yogamat Pro") as HTMLInputElement).value).toBe("15,00");
+    await waitFor(() => expect((screen.getByLabelText("Inkoopprijs Yogamat Pro") as HTMLInputElement).value).toBe("15,00"));
     expect(screen.getByText("Marge 61% · 1 zonder inkoopprijs")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "abc" } });
@@ -294,5 +294,40 @@ describe("Command Center", () => {
     expect(await screen.findByText("Actief · rekent alleen")).toBeTruthy();
     nav("Actielogboek");
     expect(await screen.findByText("Inkoopprijs ingesteld")).toBeTruthy();
+  });
+
+  it("Boekhouding: zelf boeken, categorie voorgesteld en btw-overzicht", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Boekhouding");
+    expect(await screen.findByText(/dient/)).toBeTruthy();
+    expect(screen.getByText("Nog geen boekingen in dit kwartaal.")).toBeTruthy();
+
+    const form = screen.getByText("Zelf boeken").closest(".card") as HTMLElement;
+    fireEvent.change(within(form).getByPlaceholderText(/PostNL/), { target: { value: "PostNL verzendlabels" } });
+    fireEvent.change(within(form).getByPlaceholderText("bijv. 60,50"), { target: { value: "60,50" } });
+    await waitFor(() => expect((within(form).getByLabelText("Categorie") as HTMLSelectElement).value).toBe("Verzendkosten"));
+    fireEvent.click(within(form).getByRole("button", { name: "Boeken" }));
+    expect(await within(form).findByText("Geboekt")).toBeTruthy();
+
+    // Inkomst €121 (21%): btw €21 − voorbelasting €10,50 = €10,50 te betalen.
+    fireEvent.change(within(form).getByLabelText("Soort"), { target: { value: "inkomst" } });
+    expect(within(form).queryByRole("option", { name: "Btw verlegd (EU)" })).toBeNull();
+    fireEvent.change(within(form).getByPlaceholderText(/PostNL/), { target: { value: "Verkoop op markt" } });
+    fireEvent.change(within(form).getByPlaceholderText("bijv. 60,50"), { target: { value: "121" } });
+    fireEvent.click(within(form).getByRole("button", { name: "Boeken" }));
+    expect(await screen.findByText(/Te betalen:/)).toBeTruthy();
+    await waitFor(() => expect(screen.getByText(/Te betalen:/).textContent?.replace(/\s/g, " ")).toBe("Te betalen: € 10,50"));
+
+    fireEvent.change(screen.getByLabelText("Categorie PostNL verzendlabels"), { target: { value: "Overige kosten" } });
+    nav("Exporteer voor je boekhouder (CSV)");
+    expect(await screen.findByText(/arnet-btw-.*\.csv/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "PostNL verzendlabels verwijderen" }));
+    await waitFor(() => expect(screen.queryByLabelText("Categorie PostNL verzendlabels")).toBeNull());
+
+    nav("Actielogboek");
+    expect(await screen.findByText("Categorie gewijzigd")).toBeTruthy();
+    expect(screen.getByText("Btw-overzicht geëxporteerd")).toBeTruthy();
+    expect(screen.getByText("Boeking verwijderd")).toBeTruthy();
   });
 });
