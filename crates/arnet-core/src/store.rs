@@ -117,6 +117,8 @@ pub struct Settings {
     /// Twitch-kanaal waarvan de chat meegelezen wordt (leeg = uit). Alleen lezen.
     pub twitch_channel: String,
     pub notify_stream: bool,
+    /// Taalmodel voor ondertitels: "base" of "small".
+    pub subtitle_model: String,
 }
 
 impl Default for Settings {
@@ -165,6 +167,7 @@ impl Default for Settings {
             obs_url: "ws://127.0.0.1:4455".into(),
             twitch_channel: String::new(),
             notify_stream: true,
+            subtitle_model: "base".into(),
         }
     }
 }
@@ -209,6 +212,9 @@ impl Settings {
         }
         if !(1..=90).contains(&self.promised_delivery_days) {
             return Err("De beloofde levertijd moet tussen 1 en 90 dagen liggen".into());
+        }
+        if crate::subtitles::model(&self.subtitle_model).is_err() {
+            return Err("Kies een taalmodel voor ondertitels".into());
         }
         if !self.obs_url.starts_with("ws://") || self.obs_url.chars().any(char::is_whitespace) {
             return Err("Het OBS-adres moet beginnen met ws:// (standaard ws://127.0.0.1:4455)".into());
@@ -279,6 +285,7 @@ impl Settings {
         cmp("OBS-adres", self.obs_url.clone(), new.obs_url.clone());
         cmp("Twitch-kanaal", self.twitch_channel.clone(), new.twitch_channel.clone());
         cmp("Melding: livestream", onoff(self.notify_stream), onoff(new.notify_stream));
+        cmp("Taalmodel ondertitels", self.subtitle_model.clone(), new.subtitle_model.clone());
         changes
     }
 }

@@ -18,6 +18,7 @@ use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
 use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
 use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
+use arnet_core::subtitles::{self, ModelStatus, SubtitleResult};
 use arnet_core::stream::{self, Chat, NewStream, ObsStatus, PlannedStream, Session};
 use arnet_core::tasks::{self, Task};
 use arnet_core::video::{self, VideoFile, VideoResult};
@@ -680,6 +681,42 @@ async fn stream_make_clips(session: String, path: Option<String>) -> Result<Vec<
     .await
 }
 
+#[derive(Serialize)]
+struct SubtitleStatus {
+    models: Vec<ModelStatus>,
+    chosen: String,
+    program: bool,
+}
+
+#[tauri::command]
+fn subtitles_status() -> Result<SubtitleStatus, String> {
+    let p = paths()?;
+    Ok(SubtitleStatus {
+        models: subtitles::status(&p),
+        chosen: store::load_settings(&p)?.subtitle_model,
+        program: subtitles::whisper_bin(&subtitles::whisper_dir()).is_ok(),
+    })
+}
+
+/// Eenmalig het taalmodel downloaden (gecontroleerd met een SHA-256-som).
+#[tauri::command]
+async fn subtitles_download(model: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || subtitles::download_model(&p, &model)).await
+}
+
+#[tauri::command]
+async fn subtitles_make(path: String, burn: bool) -> Result<SubtitleResult, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let model = subtitles::chosen_model(&p, &settings)?;
+        let whisper = subtitles::whisper_bin(&subtitles::whisper_dir())?;
+        subtitles::make(&db::open(&p)?, &p, video::FFMPEG, &whisper, &model, "nl", std::path::Path::new(&path), &video::default_output_dir(), burn)
+    })
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -760,6 +797,9 @@ pub fn run() {
             stream_obs_check,
             stream_mark,
             stream_make_clips,
+            subtitles_status,
+            subtitles_download,
+            subtitles_make,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

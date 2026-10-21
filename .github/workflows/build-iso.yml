@@ -38,7 +38,7 @@ jobs:
 
       - name: ARNET Command Center bouwen (.deb)
         run: |
-          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core
+          sudo apt-get install -y -qq libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core cmake
           ./apps/command-center/build-deb.sh
 
       - name: ISO bouwen

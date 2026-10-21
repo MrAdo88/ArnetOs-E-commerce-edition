@@ -41,3 +41,6 @@ apps/command-center/src-tauri/gen/
 iso/config/packages.chroot/
 crates/arnet-core/target/
 runtime/target/
+third_party/whisper/src/
+third_party/whisper/build-*/
+third_party/whisper/out/

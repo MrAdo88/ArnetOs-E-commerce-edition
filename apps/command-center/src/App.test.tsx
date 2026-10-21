@@ -608,4 +608,24 @@ describe("Command Center", () => {
     nav("Agents");
     expect(await screen.findByText("Actief · kijkt en leest mee, doet niets namens jou")).toBeTruthy();
   });
+
+  it("Video: ondertitels — eerst taalmodel downloaden, dan maken", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Video");
+    await screen.findByText(/Ondertitels \(Nederlands\)/);
+    const captionsButton = () => screen.getAllByRole("button", { name: /Video kiezen/ }).at(-1) as HTMLButtonElement;
+    await waitFor(() => expect(captionsButton().disabled).toBe(true));
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Downloaden/ })[0]);
+    expect(await screen.findByText("gedownload")).toBeTruthy();
+    await waitFor(() => expect(captionsButton().disabled).toBe(false));
+    fireEvent.click(captionsButton());
+    expect(await screen.findByText(/3 ondertitels gemaakt → mijn-opname.srt en mijn-opname-ondertiteld.mp4/)).toBeTruthy();
+    expect((screen.getByLabelText("Uitgeschreven tekst") as HTMLTextAreaElement).value).toContain("Welkom bij onze webshop");
+
+    // Het nauwkeurige model kiezen zonder het te downloaden: dan kan er niets gemaakt worden.
+    fireEvent.click(screen.getByLabelText(/Nauwkeurig/));
+    await waitFor(() => expect(captionsButton().disabled).toBe(true));
+  });
 });

@@ -14,6 +14,8 @@ import type {
   VatOverview,
   Briefing,
   Concept,
+  SubtitleResult,
+  SubtitleStatus,
   NewStream,
   ObsStatus,
   PlannedStream,
@@ -122,6 +124,9 @@ export interface Backend {
   videoShorts(path: string): Promise<VideoResult[]>;
   videoOpen(path: string | null): Promise<void>;
   streamOverview(): Promise<StreamOverview>;
+  subtitlesStatus(): Promise<SubtitleStatus>;
+  subtitlesDownload(model: string): Promise<void>;
+  subtitlesMake(path: string, burn: boolean): Promise<SubtitleResult>;
   streamPlan(stream: NewStream): Promise<PlannedStream>;
   streamSetCheck(id: number, index: number, done: boolean): Promise<void>;
   streamDelete(id: number): Promise<void>;
@@ -201,6 +206,9 @@ export const tauriBackend: Backend = {
   videoShorts: (path) => invoke("video_shorts", { path }),
   videoOpen: (path) => invoke("video_open", { path }),
   streamOverview: () => invoke("stream_overview"),
+  subtitlesStatus: () => invoke("subtitles_status"),
+  subtitlesDownload: (model) => invoke("subtitles_download", { model }),
+  subtitlesMake: (path, burn) => invoke("subtitles_make", { path, burn }),
   streamPlan: (stream) => invoke("stream_plan", { stream }),
   streamSetCheck: (id, index, done) => invoke("stream_set_check", { id, index, done }),
   streamDelete: (id) => invoke("stream_delete", { id }),
@@ -309,7 +317,9 @@ export function createMockBackend(): Backend {
     obs_url: "ws://127.0.0.1:4455",
     twitch_channel: "",
     notify_stream: true,
+    subtitle_model: "base",
   };
+  const installedModels = new Set<string>();
   const CHECKLIST = [
     "Licht en camera getest",
     "Microfoon getest",
@@ -1133,6 +1143,32 @@ export function createMockBackend(): Backend {
       return parts.map((v, i) => ({ path: v.path, seconds: i === 0 ? 60 : 35, detail: "", caption: null }));
     },
     async videoOpen() {},
+    async subtitlesStatus() {
+      return {
+        models: [
+          { id: "base" as const, label: "Basis (148 MB, snel)", size: 147_951_465, installed: installedModels.has("base"), downloading: null },
+          { id: "small" as const, label: "Nauwkeurig (488 MB, beter Nederlands, ongeveer 3× zo traag)", size: 487_601_967, installed: installedModels.has("small"), downloading: null },
+        ],
+        chosen: settings.subtitle_model,
+        program: true,
+      };
+    },
+    async subtitlesDownload(model) {
+      installedModels.add(model);
+      append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
+    },
+    async subtitlesMake(path, burn) {
+      if (!installedModels.has(settings.subtitle_model)) throw "Download eerst het taalmodel voor ondertitels (eenmalig)";
+      if (!/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(path)) throw "Kies een videobestand (mp4, mov, mkv, webm, avi, m4v)";
+      const video = burn ? addVideo("mijn-opname-ondertiteld.mp4") : null;
+      append("Ondertitels gemaakt", `3 ondertitels → ${VIDEO_DIR}/mijn-opname.srt`, "Video-editing");
+      return {
+        srt_path: `${VIDEO_DIR}/mijn-opname.srt`,
+        video: video ? { path: video.path, seconds: 12, detail: "3 ondertitels in beeld", caption: null } : null,
+        text: "Welkom bij onze webshop. Vandaag laten we de nieuwe telefoonhoes zien. Bestel hem nu.",
+        cues: 3,
+      };
+    },
     async streamOverview() {
       const sessions = markers.length ? [{ session: SESSION, markers: [...markers] }] : [];
       return {
