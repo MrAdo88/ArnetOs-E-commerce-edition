@@ -515,3 +515,22 @@ export interface DropshipOrders {
   orders: OpenOrder[];
   purchase_lists: PurchaseList[];
 }
+
+export interface VideoResult {
+  path: string;
+  seconds: number;
+  detail: string;
+  caption: string | null;
+}
+
+export interface VideoFile {
+  path: string;
+  name: string;
+  size_bytes: number;
+  modified: string;
+}
+
+export interface VideoStatus {
+  ffmpeg: boolean;
+  folder: string;
+}

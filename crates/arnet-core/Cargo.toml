@@ -22,6 +22,6 @@ lettre = { version = "0.11", default-features = false, features = ["smtp-transpo
 printpdf = "0.7"
 imap = { version = "3.0.0-alpha.15", default-features = false, features = ["rustls-tls"] }
 mail-parser = "0.11"
-
-[dev-dependencies]
+# Tijdelijke map voor productfoto's en tekstbestanden bij het maken van video's
 tempfile = "3"
+

@@ -505,7 +505,7 @@ describe("Command Center", () => {
     // Inkoopprijs (Financiën) en leverancier invullen.
     nav("Financiën");
     fireEvent.change(await screen.findByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "19" } });
-    nav("Opslaan");
+    fireEvent.click(await screen.findByRole("button", { name: "Opslaan" }));
     await waitFor(() => expect((screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes") as HTMLInputElement).value).toBe("19,00"));
     nav("Dropshipping");
     fireEvent.click(await screen.findByRole("button", { name: "Leverancier Bamboe telefoonhoes" }));
@@ -530,5 +530,36 @@ describe("Command Center", () => {
 
     nav("Agents");
     expect(await screen.findByText("Actief · bewaakt, bestelt niets")).toBeTruthy();
+  });
+
+  it("Video: productvideo, stiltes wegknippen en shorts — niets geplaatst", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Video");
+    expect(await screen.findByText(/Nog geen video's/)).toBeTruthy();
+    expect(screen.getByText(/Haal eerst je winkelgegevens op/)).toBeTruthy();
+
+    nav("Instellingen");
+    fireEvent.change(await screen.findByPlaceholderText(/jouwwinkel/), { target: { value: "testwinkel" } });
+    nav("Instellingen opslaan");
+    await screen.findByText(/Opgeslagen/);
+    nav("Webshop");
+    nav("Nu ophalen");
+    await screen.findByText("Bamboe telefoonhoes");
+
+    nav("Video");
+    fireEvent.click(await screen.findByRole("button", { name: "Productvideo maken" }));
+    expect((await screen.findAllByText("bamboe-telefoonhoes.mp4")).length).toBe(2); // resultaat + lijst
+    expect((screen.getByLabelText("Tekst bij de video") as HTMLTextAreaElement).value).toContain("#Bamboetelefoonhoes");
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Video kiezen/ })[0]);
+    expect(await screen.findByText(/12,0 seconden stilte weggeknipt/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole("button", { name: /Video kiezen/ })[1]);
+    expect(await screen.findAllByText("mijn-opname-02.mp4")).toBeTruthy();
+
+    nav("Actielogboek");
+    expect(await screen.findByText("Shorts gemaakt")).toBeTruthy();
+    nav("Agents");
+    expect(await screen.findByText(/maakt video's op deze pc, plaatst niets/)).toBeTruthy();
   });
 });

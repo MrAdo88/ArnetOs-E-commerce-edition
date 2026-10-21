@@ -14,6 +14,9 @@ import type {
   VatOverview,
   Briefing,
   Concept,
+  VideoFile,
+  VideoResult,
+  VideoStatus,
   DropshipOrders,
   OpenOrder,
   ProductCheck,
@@ -106,6 +109,13 @@ export interface Backend {
   dropshipOrders(): Promise<DropshipOrders>;
   dropshipSetSupplier(productId: string, supplier: Supplier | null): Promise<void>;
   dropshipMarkOrdered(orderId: string, ordered: boolean, note: string): Promise<void>;
+  videoStatus(): Promise<VideoStatus>;
+  videoList(): Promise<VideoFile[]>;
+  videoPickFile(): Promise<string | null>;
+  videoProduct(productId: string): Promise<VideoResult>;
+  videoRemoveSilences(path: string): Promise<VideoResult>;
+  videoShorts(path: string): Promise<VideoResult[]>;
+  videoOpen(path: string | null): Promise<void>;
 }
 
 export const tauriBackend: Backend = {
@@ -170,6 +180,13 @@ export const tauriBackend: Backend = {
   dropshipOrders: () => invoke("dropship_orders"),
   dropshipSetSupplier: (productId, supplier) => invoke("dropship_set_supplier", { productId, supplier }),
   dropshipMarkOrdered: (orderId, ordered, note) => invoke("dropship_mark_ordered", { orderId, ordered, note }),
+  videoStatus: () => invoke("video_status"),
+  videoList: () => invoke("video_list"),
+  videoPickFile: () => invoke("video_pick_file"),
+  videoProduct: (productId) => invoke("video_product", { productId }),
+  videoRemoveSilences: (path) => invoke("video_remove_silences", { path }),
+  videoShorts: (path) => invoke("video_shorts", { path }),
+  videoOpen: (path) => invoke("video_open", { path }),
 };
 
 /** Totalen van een factuur, zoals facturatie.rs ze berekent. */
@@ -266,6 +283,13 @@ export function createMockBackend(): Backend {
     dropship_min_margin_pct: 15,
     promised_delivery_days: 10,
     notify_dropship: true,
+  };
+  const VIDEO_DIR = "/home/gebruiker/Video's/ARNET";
+  const videos: VideoFile[] = [];
+  const addVideo = (name: string) => {
+    const v = { path: `${VIDEO_DIR}/${name}`, name, size_bytes: 2_400_000, modified: now() };
+    videos.unshift(v);
+    return v;
   };
   const suppliers = new Map<string, Supplier>();
   const orderedAt = new Map<string, { at: string; note: string }>();
@@ -466,6 +490,7 @@ export function createMockBackend(): Backend {
       kpi: { ...kpi(), done: 1, failed: 3, failure_rate: 0.75 },
       signal: "Dropshipping onderpresteert: 75% van de taken mislukt (3 van 4).",
     },
+    { id: "video", name: "Video-editing", role: "Knippen, ondertitels en shorts/reels uit lange video's", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
   ];
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
   const tasks: Task[] = [
@@ -1013,6 +1038,36 @@ export function createMockBackend(): Backend {
         append("Bestelling bij leverancier teruggezet", "#1004");
       }
     },
+    async videoStatus() {
+      return { ffmpeg: true, folder: VIDEO_DIR };
+    },
+    async videoList() {
+      return [...videos];
+    },
+    async videoPickFile() {
+      return "/home/gebruiker/Video's/Mijn opname.mp4";
+    },
+    async videoProduct(productId) {
+      const p = shopSynced ? shopProducts.find((x) => x.id === productId) : undefined;
+      if (!p) throw "Onbekend product — haal eerst de winkelgegevens op";
+      const v = addVideo(`${p.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.mp4`);
+      append("Productvideo gemaakt", `${p.title}: 2 foto's, 8 seconden → ${v.path}`, "Video-editing");
+      const company = settings.company_name || "onze webshop";
+      return { path: v.path, seconds: 7.5, detail: "2 foto's", caption: `✨ ${p.title} ✨\n\nNieuw bij ${company}.\n\n#${p.title.replace(/\s/g, "")} #webshop #shoplocal` };
+    },
+    async videoRemoveSilences(path) {
+      if (!/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(path)) throw "Kies een videobestand (mp4, mov, mkv, webm, avi, m4v)";
+      const v = addVideo("mijn-opname-zonder-stiltes.mp4");
+      append("Stiltes weggeknipt", `12 van 95 seconden stilte weggeknipt → ${v.path}`, "Video-editing");
+      return { path: v.path, seconds: 83, detail: "12,0 seconden stilte weggeknipt", caption: null };
+    },
+    async videoShorts(path) {
+      if (!/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(path)) throw "Kies een videobestand (mp4, mov, mkv, webm, avi, m4v)";
+      const parts = [addVideo("mijn-opname-01.mp4"), addVideo("mijn-opname-02.mp4")];
+      append("Shorts gemaakt", `2 staande stukken van hooguit 60 seconden → ${VIDEO_DIR}/mijn-opname-shorts`, "Video-editing");
+      return parts.map((v, i) => ({ path: v.path, seconds: i === 0 ? 60 : 35, detail: "", caption: null }));
+    },
+    async videoOpen() {},
     async shopifyOrders() {
       return shopSynced
         ? [{ id: "1", name: "#1001", created_at: now(), financial_status: "PAID", cancelled: false, total_cents: 4990 }]

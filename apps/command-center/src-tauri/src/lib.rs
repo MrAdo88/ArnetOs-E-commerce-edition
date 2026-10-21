@@ -19,6 +19,8 @@ use arnet_core::secrets;
 use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
 use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
 use arnet_core::tasks::{self, Task};
+use arnet_core::video::{self, VideoFile, VideoResult};
+use tauri_plugin_dialog::DialogExt;
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -513,9 +515,75 @@ fn dropship_mark_ordered(order_id: String, ordered: bool, note: String) -> Resul
     dropshipping::mark_ordered(&conn()?, &paths()?, &order_id, ordered, &note)
 }
 
+#[derive(Serialize)]
+struct VideoStatus {
+    ffmpeg: bool,
+    folder: String,
+}
+
+#[tauri::command]
+fn video_status() -> VideoStatus {
+    let ffmpeg = std::process::Command::new(video::FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success());
+    VideoStatus { ffmpeg, folder: video::default_output_dir().to_string_lossy().into() }
+}
+
+#[tauri::command]
+fn video_list() -> Vec<VideoFile> {
+    video::list(&video::default_output_dir(), 30)
+}
+
+/// Bestandskiezer van het systeem; geeft het gekozen videobestand (of niets).
+#[tauri::command]
+async fn video_pick_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    blocking(move || {
+        let picked = app.dialog().file().set_title("Kies een video").add_filter("Video", &video::VIDEO_EXTENSIONS).blocking_pick_file();
+        Ok(picked.and_then(|f| f.into_path().ok()).map(|p| p.to_string_lossy().into_owned()))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn video_product(product_id: String) -> Result<VideoResult, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || video::product_video(&db::open(&p)?, &p, &settings, video::FFMPEG, &product_id, &video::default_output_dir())).await
+}
+
+#[tauri::command]
+async fn video_remove_silences(path: String) -> Result<VideoResult, String> {
+    let p = paths()?;
+    blocking(move || video::remove_silences(&db::open(&p)?, &p, video::FFMPEG, std::path::Path::new(&path), &video::default_output_dir())).await
+}
+
+#[tauri::command]
+async fn video_shorts(path: String) -> Result<Vec<VideoResult>, String> {
+    let p = paths()?;
+    blocking(move || video::make_shorts(&db::open(&p)?, &p, video::FFMPEG, std::path::Path::new(&path), &video::default_output_dir())).await
+}
+
+/// Opent de map met video's (of een video) in het standaardprogramma van het systeem.
+#[tauri::command]
+fn video_open(path: Option<String>) -> Result<(), String> {
+    let folder = video::default_output_dir();
+    let target = match path {
+        // Alleen echte bestanden binnen de videomap (".." of een symlink naar elders telt niet).
+        Some(p) if std::fs::canonicalize(&p).ok().zip(std::fs::canonicalize(&folder).ok()).is_some_and(|(f, d)| f.starts_with(d)) => {
+            std::path::PathBuf::from(p)
+        }
+        Some(_) => return Err("Alleen bestanden in de ARNET-videomap kunnen hier geopend worden".into()),
+        None => {
+            std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+            folder
+        }
+    };
+    std::process::Command::new("xdg-open").arg(&target).spawn().map_err(|e| format!("Openen lukte niet: {e}"))?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
@@ -577,6 +645,13 @@ pub fn run() {
             dropship_orders,
             dropship_set_supplier,
             dropship_mark_ordered,
+            video_status,
+            video_list,
+            video_pick_file,
+            video_product,
+            video_remove_silences,
+            video_shorts,
+            video_open,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");
