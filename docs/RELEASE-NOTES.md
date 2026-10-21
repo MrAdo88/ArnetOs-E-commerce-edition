@@ -50,5 +50,5 @@ FFmpeg. Meer installeer je via Discover.
   - Dropshipping bestelt bij een leverancier;
   - Video plaatst op sociale media;
   - de Stream-assistent modereert de chat.
-- **Updates**: een nieuwe ARNET-versie installeer je voorlopig via een nieuwe ISO. Maak eerst een
-  back-up en zet die daarna terug.
+- **Updates** komen automatisch via Discover, ondertekend en alleen voor het ARNET-pakket, zodra het
+  updatekanaal is ingesteld.

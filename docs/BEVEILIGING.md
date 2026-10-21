@@ -55,8 +55,13 @@ IMAP-bibliotheek.
 
 ## Nog te doen / aandachtspunten
 
-- **Updates voor geïnstalleerde systemen**: zie het besluit over het updatekanaal in `BESLISSINGEN.md`.
-  Tot dat er is, krijg je een nieuwe ARNET-versie via een nieuwe ISO, met back-up en terugzetten.
+- **Updates voor geïnstalleerde systemen** gaan via een eigen, ondertekend updatekanaal (B29).
+  - APT controleert de handtekening en de controlesommen. Een fout ondertekend kanaal of een veranderd
+    pakketoverzicht wordt geweigerd; dat is getest.
+  - Uit dit kanaal accepteert ARNET OS alleen `arnet-command-center`. Een nagemaakt pakket met dezelfde
+    naam als systeemsoftware (getest met "bash 99.0") wordt nooit geïnstalleerd.
+  - Zolang de eigenaar de sleutels nog niet heeft ingesteld (docs/UPDATES-INSTELLEN.md), krijg je een
+    nieuwe versie via een nieuwe ISO.
 - **CallMeBot**: de tekst van een WhatsApp-melding gaat via de server van CallMeBot. Daarin kunnen
   bedragen, productnamen en namen van klanten staan (bijv. "Klantvraag van Jan"). Daarom staat
   WhatsApp uit tot je het zelf instelt; bureaubladmeldingen blijven op de pc.
