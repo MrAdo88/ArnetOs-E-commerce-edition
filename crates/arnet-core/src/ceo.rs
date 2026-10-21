@@ -78,6 +78,17 @@ fn facts(conn: &Connection) -> Result<Vec<String>, String> {
         format!("Taken afgerond: {done}, mislukt: {failed}, nog open: {open}"),
         format!("Goedgekeurde uitgaven vandaag: {}", euro(spent)),
     ];
+    let shop = crate::shopify::summary(conn)?;
+    if let (Some(name), Some(_)) = (&shop.shop_name, &shop.last_sync) {
+        lines.push(format!(
+            "Webshop {name}: omzet vandaag {}, bestellingen vandaag {}",
+            euro(shop.revenue_today_cents),
+            shop.orders_today
+        ));
+        if !shop.low_stock.is_empty() {
+            lines.push(format!("Bijna uitverkocht: {}", shop.low_stock.join(", ")));
+        }
+    }
     for a in all.iter().filter(|a| a.signal.is_some()) {
         lines.push(format!("Waarschuwing: {}", a.signal.as_deref().unwrap_or_default()));
     }
@@ -200,6 +211,22 @@ mod tests {
         assert_eq!(latest_briefing(&conn).unwrap().unwrap(), b);
         let log = crate::store::read_log(&p, 2).unwrap();
         assert_eq!(log[1].action, "AI niet gebruikt voor briefing");
+    }
+
+    #[test]
+    fn briefing_mentions_webshop_when_synced() {
+        let (_d, p, conn) = setup();
+        let (url, h) = crate::ai::tests::serve(vec![
+            ("200 OK", crate::shopify::tests::shop_body()),
+            ("200 OK", crate::shopify::tests::products_body()),
+            ("200 OK", crate::shopify::tests::orders_body()),
+        ]);
+        crate::shopify::sync(&conn, &url, "tok").unwrap();
+        h.join().unwrap();
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let b = daily_briefing(&conn, &p, &settings, &Endpoints::default()).unwrap().unwrap();
+        assert!(b.text.contains("Webshop Testwinkel: omzet vandaag €49,90, bestellingen vandaag 1"));
+        assert!(b.text.contains("Bijna uitverkocht: Bamboe telefoonhoes"));
     }
 
     #[test]

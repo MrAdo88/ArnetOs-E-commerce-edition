@@ -172,4 +172,38 @@ describe("Command Center", () => {
     nav("Instellingen opslaan");
     expect(await screen.findByText("Supabase-adres moet beginnen met https://")).toBeTruthy();
   });
+
+  it("koppelt een Shopify-winkel en toont de gelezen gegevens (alleen lezen)", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+
+    nav("Webshop");
+    expect(await screen.findByText(/nog geen Shopify-winkel gekoppeld/)).toBeTruthy();
+    nav("Koppel je winkel bij Instellingen");
+
+    const shopInput = await screen.findByPlaceholderText(/jouwwinkel/);
+    fireEvent.change(shopInput, { target: { value: "testwinkel" } });
+    const shopCard = shopInput.closest("section")!;
+    fireEvent.click(within(shopCard).getByRole("button", { name: "Verbinding testen" }));
+    expect(await screen.findByText(/Verbonden met Testwinkel/)).toBeTruthy();
+
+    nav("Agents");
+    expect(await screen.findByText("Actief · alleen lezen")).toBeTruthy();
+
+    nav("Webshop");
+    expect(await screen.findByText(/leest alleen/)).toBeTruthy();
+    expect(screen.getByText("Nog geen producten gelezen.")).toBeTruthy();
+    nav("Nu ophalen");
+    expect(await screen.findByText("Bamboe telefoonhoes")).toBeTruthy();
+    expect(screen.getByText("Bijna op")).toBeTruthy();
+    expect(screen.getByText("#1001")).toBeTruthy();
+    expect(screen.getByText("Betaald")).toBeTruthy();
+
+    nav("Dashboard");
+    expect(await screen.findByText("Echte winkelcijfers")).toBeTruthy();
+    expect(screen.queryByText("Voorbeeldcijfers")).toBeNull();
+
+    nav("Actielogboek");
+    expect(await screen.findByText("Winkelgegevens gelezen (handmatig)")).toBeTruthy();
+  });
 });

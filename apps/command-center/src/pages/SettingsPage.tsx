@@ -97,6 +97,7 @@ export function SettingsPage() {
   const [saved, setSaved] = useState<Feedback>(null);
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
+  const [shop, setShop] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cleared, setCleared] = useState<Feedback>(null);
@@ -151,6 +152,21 @@ export function SettingsPage() {
       if (await save()) set(await check());
     } catch (e) {
       set({ ok: false, message: errorText(e), models: [] });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const testShop = async () => {
+    setBusy(true);
+    setShop(null);
+    try {
+      if (await save()) {
+        const info = await backend.shopifyTest();
+        setShop({ ok: true, text: `Verbonden met ${info.name} (${info.domain}, ${info.currency})` });
+      }
+    } catch (e) {
+      setShop({ ok: false, text: errorText(e) });
     } finally {
       setBusy(false);
     }
@@ -255,6 +271,44 @@ export function SettingsPage() {
           <PlugZap size={16} aria-hidden /> Verbinding testen
         </button>
         {supabase && <Message feedback={{ ok: supabase.ok, text: supabase.message }} />}
+      </section>
+
+      <section className="card">
+        <h2>Webshop (Shopify)</h2>
+        <p className="muted">
+          De Shopify-agent leest alleen: producten, voorraad en bestellingen. Hij kan niets in je winkel veranderen. Maak
+          in het Shopify Dev Dashboard een app met de rechten <code>read_products</code> en <code>read_orders</code>,
+          installeer die op je winkel en vul hieronder de Client-ID en het Client-secret in.
+        </p>
+        <label className="field">
+          <span>Winkelnaam</span>
+          <input
+            placeholder="jouwwinkel (van jouwwinkel.myshopify.com)"
+            value={form.shopify_shop}
+            onChange={(e) => update("shopify_shop", e.target.value.trim())}
+          />
+        </label>
+        <label className="field">
+          <span>Client-ID</span>
+          <input
+            autoComplete="off"
+            value={form.shopify_client_id}
+            onChange={(e) => update("shopify_client_id", e.target.value.trim())}
+          />
+        </label>
+        {secret("shopify_client_secret") && (
+          <SecretField status={secret("shopify_client_secret")!} onChanged={loadSecrets} />
+        )}
+        <details>
+          <summary className="muted">Oudere winkel met een bestaand toegangstoken?</summary>
+          {secret("shopify_access_token") && (
+            <SecretField status={secret("shopify_access_token")!} onChanged={loadSecrets} />
+          )}
+        </details>
+        <button className="btn ghost" disabled={busy} onClick={testShop}>
+          <PlugZap size={16} aria-hidden /> Verbinding testen
+        </button>
+        <Message feedback={shop} />
       </section>
 
       <section className="card">

@@ -78,6 +78,38 @@ CREATE TABLE signals (
 );
 ";
 
+/// Fase 4: momentopname van de Shopify-winkel (alleen gelezen, nooit teruggeschreven).
+const SCHEMA_V2: &str = "
+CREATE TABLE shopify_products (
+    id                TEXT PRIMARY KEY,
+    title             TEXT NOT NULL,
+    status            TEXT NOT NULL,
+    inventory         INTEGER,
+    tracks_inventory  INTEGER NOT NULL DEFAULT 0,
+    price_cents       INTEGER
+);
+
+CREATE TABLE shopify_orders (
+    id                TEXT PRIMARY KEY,
+    name              TEXT NOT NULL,
+    created_at        TEXT NOT NULL,
+    day               TEXT NOT NULL,
+    financial_status  TEXT NOT NULL,
+    cancelled         INTEGER NOT NULL DEFAULT 0,
+    total_cents       INTEGER NOT NULL
+);
+CREATE INDEX shopify_orders_day ON shopify_orders(day);
+
+CREATE TABLE shopify_sync (
+    id            INTEGER PRIMARY KEY CHECK (id = 1),
+    shop_name     TEXT,
+    currency      TEXT,
+    last_sync     TEXT,
+    last_attempt  TEXT,
+    last_error    TEXT
+);
+";
+
 /// (id, naam, rol, fase, automatische limiet, harde limiet) — limieten in centen per dag.
 type AgentSeed = (&'static str, &'static str, &'static str, i64, Cents, Option<Cents>);
 
@@ -128,6 +160,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V1} PRAGMA user_version = 1; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
         seed(conn)?;
+    }
+    if version < 2 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V2} PRAGMA user_version = 2; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
 }
@@ -186,6 +222,29 @@ mod tests {
         let conn = open(&paths).unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
         assert_eq!(agents, 11);
+    }
+
+    #[test]
+    fn phase3_database_is_upgraded_without_losing_data() {
+        // Zoals een database uit Fase 3 eruitzag: alleen schema 1, met een taak en een aangepaste limiet.
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!("{SCHEMA_V1} PRAGMA user_version = 1;")).unwrap();
+        seed(&conn).unwrap();
+        conn.execute("UPDATE agents SET auto_limit_cents = 5000 WHERE id = 'marketing'", []).unwrap();
+        conn.execute(
+            "INSERT INTO tasks (agent_id, title, detail, status, demo, created_at, updated_at) \
+             VALUES ('ceo', 'Oude taak', '', 'klaar', 1, '2026-10-20T10:00:00', '2026-10-20T10:00:00')",
+            [],
+        )
+        .unwrap();
+
+        let conn = prepare(conn).unwrap();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let tasks: i64 = conn.query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0)).unwrap();
+        let limit: i64 =
+            conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
+        let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
+        assert_eq!((version, tasks, limit, products), (2, 1, 5000, 0));
     }
 
     #[test]

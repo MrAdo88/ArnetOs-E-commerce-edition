@@ -6,9 +6,16 @@ export interface Settings {
   ollama_url: string;
   supabase_url: string;
   demo_mode: boolean;
+  shopify_shop: string;
+  shopify_client_id: string;
 }
 
-export type SecretName = "openai_api_key" | "anthropic_api_key" | "supabase_anon_key";
+export type SecretName =
+  | "openai_api_key"
+  | "anthropic_api_key"
+  | "supabase_anon_key"
+  | "shopify_client_secret"
+  | "shopify_access_token";
 
 export interface SecretStatus {
   name: SecretName;
@@ -121,4 +128,42 @@ export interface Briefing {
   source: string;
   text: string;
   created_at: string;
+}
+
+// --- Fase 4: Shopify (alleen lezen) ---
+
+export interface ShopInfo {
+  name: string;
+  currency: string;
+  domain: string;
+}
+
+export interface ShopSummary {
+  shop_name: string | null;
+  currency: string | null;
+  last_sync: string | null;
+  last_error: string | null;
+  revenue_today_cents: number;
+  orders_today: number;
+  revenue_last_7_days: number[];
+  low_stock: string[];
+  product_count: number;
+}
+
+export interface ShopProduct {
+  id: string;
+  title: string;
+  status: string;
+  inventory: number | null;
+  tracks_inventory: boolean;
+  price_cents: number | null;
+}
+
+export interface ShopOrder {
+  id: string;
+  name: string;
+  created_at: string;
+  financial_status: string;
+  cancelled: boolean;
+  total_cents: number;
 }

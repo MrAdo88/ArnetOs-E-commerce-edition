@@ -4,9 +4,9 @@ Een installeerbaar besturingssysteem voor online ondernemers: webshop-eigenaren,
 Shopify-verkopers, dropshippers, video-editors, streamers en contentmakers.
 Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
 
-> Status: **Fase 3** — opstartbare ISO met het ARNET Command Center, de agent-runtime en de
-> CEO-agent met taken, goedkeuringen en uitgavenlimieten — in **demo-modus** (er wordt niets
-> echt uitgevoerd). Echte koppelingen volgen vanaf Fase 4 (Shopify).
+> Status: **Fase 4** — opstartbare ISO met het ARNET Command Center, de agent-runtime, de
+> CEO-agent met taken, goedkeuringen en uitgavenlimieten (demo-modus) en de **Shopify-agent**
+> die je winkel **alleen leest** (producten, voorraad, bestellingen).
 > Zie [`docs/VOORTGANG.md`](docs/VOORTGANG.md) voor de actuele stand.
 
 ![ARNET Command Center](docs/img/command-center-dashboard.png)
@@ -45,6 +45,7 @@ Mappen worden pas aangemaakt in de fase waarin ze echt gevuld worden.
 - [`docs/FASE-1-TESTEN.md`](docs/FASE-1-TESTEN.md) — ISO downloaden en testen in VirtualBox
 - [`docs/FASE-2-TESTEN.md`](docs/FASE-2-TESTEN.md) — het Command Center testen
 - [`docs/FASE-3-TESTEN.md`](docs/FASE-3-TESTEN.md) — agents, goedkeuringen en limieten testen
+- [`docs/FASE-4-TESTEN.md`](docs/FASE-4-TESTEN.md) — Shopify-winkel koppelen (alleen lezen)
 - [`apps/command-center/README.md`](apps/command-center/README.md) — technische uitleg Command Center
 
 ## Veiligheid

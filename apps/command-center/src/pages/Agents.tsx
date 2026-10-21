@@ -55,6 +55,22 @@ function LimitEditor({ agent, onDone }: { agent: Agent; onDone: () => void }) {
   );
 }
 
+function AgentBadge({ agent }: { agent: Agent }) {
+  const { settings } = useApp();
+  if (agent.id === "shopify") {
+    return settings?.shopify_shop ? (
+      <span className="badge ok">Actief · alleen lezen</span>
+    ) : (
+      <span className="badge off">Geen winkel gekoppeld</span>
+    );
+  }
+  return (
+    <span className={`badge ${agent.phase <= 3 ? "ok" : "planned"}`}>
+      {agent.phase <= 3 ? "Actief" : `Demo · echt vanaf fase ${agent.phase}`}
+    </span>
+  );
+}
+
 function AgentCard({ agent, onChanged }: { agent: Agent; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const k = agent.kpi;
@@ -63,9 +79,7 @@ function AgentCard({ agent, onChanged }: { agent: Agent; onChanged: () => void }
     <div className={`card agent-card${agent.signal ? " flagged" : ""}`}>
       <div className="agent-head">
         <h3>{agent.name}</h3>
-        <span className={`badge ${agent.phase <= 3 ? "ok" : "planned"}`}>
-          {agent.phase <= 3 ? "Actief" : `Demo · echt vanaf fase ${agent.phase}`}
-        </span>
+        <AgentBadge agent={agent} />
       </div>
       <p className="muted">{agent.role}</p>
       {agent.signal && (

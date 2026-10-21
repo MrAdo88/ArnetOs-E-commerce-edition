@@ -8,7 +8,8 @@ use crate::approvals::{self, Request, ACTIE, UITGAVE};
 use crate::ceo::{self, CEO};
 use crate::db::err;
 use crate::demo::{self, Outcome};
-use crate::store::{append_log, emergency_active, load_settings, Paths};
+use crate::shopify;
+use crate::store::{append_log, emergency_active, load_settings, Paths, Settings};
 use crate::tasks;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,8 @@ pub fn is_alive(status: &RuntimeStatus) -> bool {
 pub struct Report {
     pub paused: bool,
     pub executed: usize,
+    /// Shopify gesynchroniseerd in deze ronde: Some(Ok) gelukt, Some(Err) mislukt.
+    pub shopify: Option<Result<(), String>>,
     pub demo_task: Option<i64>,
     pub signals: usize,
     pub briefing: bool,
@@ -60,12 +63,14 @@ pub struct Options {
     pub demo_interval_secs: i64,
     /// Geen nieuwe demotaken zolang er zoveel goedkeuringen wachten.
     pub max_pending: i64,
+    /// Elke zoveel minuten de winkelgegevens uit Shopify lezen.
+    pub shopify_interval_mins: i64,
     pub endpoints: Endpoints,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Self { demo_interval_secs: 120, max_pending: 5, endpoints: Endpoints::default() }
+        Self { demo_interval_secs: 120, max_pending: 5, shopify_interval_mins: 15, endpoints: Endpoints::default() }
     }
 }
 
@@ -126,18 +131,50 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         report.executed += 1;
     }
 
-    // 2. Demo: de CEO-agent deelt een nieuwe taak uit.
+    // 2. Shopify-agent: winkelgegevens lezen (echt, alleen lezen).
+    if shopify::is_configured(&settings) && shopify::sync_due(conn, opts.shopify_interval_mins)? {
+        guard(paths)?;
+        report.shopify = Some(shopify_step(conn, paths, &settings));
+    }
+
+    // 3. Demo: de CEO-agent deelt een nieuwe taak uit.
     if settings.demo_mode && demo_due(conn, opts)? && approvals::pending_count(conn)? < opts.max_pending {
         guard(paths)?;
         report.demo_task = Some(demo_step(conn, paths)?);
     }
 
-    // 3. CEO-agent: prestaties bewaken en de dagelijkse briefing.
+    // 4. CEO-agent: prestaties bewaken en de dagelijkse briefing.
     guard(paths)?;
     report.signals = ceo::evaluate(conn, paths)?.len();
     guard(paths)?;
     report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
     Ok(())
+}
+
+/// Eén leesronde van de Shopify-agent. Een fout stopt de runtime niet: de taak mislukt,
+/// de fout wordt bewaard en over een kwartier wordt het opnieuw geprobeerd.
+fn shopify_step(conn: &Connection, paths: &Paths, settings: &Settings) -> Result<(), String> {
+    shopify::mark_attempt(conn)?;
+    let task = tasks::create(conn, "shopify", "Winkelgegevens ophalen (alleen lezen)", "Producten, voorraad en bestellingen van de laatste 30 dagen", false)?;
+    tasks::set_status(conn, task.id, tasks::BEZIG, None)?;
+    let result = shopify::access_token(settings).and_then(|token| shopify::sync(conn, &shopify::shop_url(settings)?, &token));
+    match result {
+        Ok(r) => {
+            let mut text = format!("{}: {} producten, {} bestellingen (30 dagen) gelezen", r.shop.name, r.products, r.orders);
+            if !r.low_stock.is_empty() {
+                text.push_str(&format!(". Bijna uitverkocht: {}", r.low_stock.join(", ")));
+            }
+            tasks::set_status(conn, task.id, tasks::KLAAR, Some(&text))?;
+            append_log(paths, &task.agent_name, "Winkelgegevens gelezen", &text)?;
+            Ok(())
+        }
+        Err(e) => {
+            shopify::record_error(conn, &e)?;
+            tasks::set_status(conn, task.id, tasks::MISLUKT, Some(&e))?;
+            append_log(paths, &task.agent_name, "Winkelgegevens lezen mislukt", &e)?;
+            Err(e)
+        }
+    }
 }
 
 fn demo_due(conn: &Connection, opts: &Options) -> Result<bool, String> {
@@ -197,7 +234,7 @@ mod tests {
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         // Geen AI bereikbaar in tests: de briefing gebruikt de vaste tekst.
         save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() }).unwrap();
-        let opts = Options { demo_interval_secs: 0, max_pending: 5, endpoints: Endpoints::default() };
+        let opts = Options { demo_interval_secs: 0, max_pending: 5, shopify_interval_mins: 15, endpoints: Endpoints::default() };
         (d, p, open_in_memory().unwrap(), opts)
     }
 
@@ -296,6 +333,40 @@ mod tests {
         assert!(is_alive(&read_status(&p).unwrap()));
         s.last_tick = "2020-01-01T00:00:00Z".into();
         assert!(!is_alive(&s));
+    }
+
+    #[test]
+    fn shopify_agent_reads_store_and_retries_later() {
+        let (_d, p, conn, opts) = setup();
+        let (url, h) = crate::ai::tests::serve(vec![
+            ("200 OK", crate::shopify::tests::shop_body()),
+            ("200 OK", crate::shopify::tests::products_body()),
+            ("200 OK", crate::shopify::tests::orders_body()),
+        ]);
+        let s = Settings { shopify_shop: url, demo_mode: false, ..load_settings(&p).unwrap() };
+        save_settings(&p, &s).unwrap();
+        // Zonder opgeslagen sleutel mislukt de leesronde netjes (taak 'mislukt', geen crash).
+        let token_missing = tick(&conn, &p, &opts).unwrap();
+        assert!(matches!(token_missing.shopify, Some(Err(_))), "zonder sleutel mislukt de taak netjes");
+        let t = tasks::list(&conn, 1).unwrap().remove(0);
+        assert_eq!((t.agent_id.as_str(), t.status.as_str(), t.demo), ("shopify", tasks::MISLUKT, false));
+        assert!(tick(&conn, &p, &opts).unwrap().shopify.is_none(), "niet elke ronde opnieuw");
+
+        // Met een geldige sleutel: momentopname + samenvatting.
+        let r = shopify::sync(&conn, &shopify::shop_url(&s).unwrap(), "tok").unwrap();
+        h.join().unwrap();
+        assert_eq!(r.low_stock, vec!["Bamboe telefoonhoes"]);
+        assert_eq!(shopify::summary(&conn).unwrap().orders_today, 1);
+    }
+
+    #[test]
+    fn shopify_is_skipped_during_emergency_stop() {
+        let (_d, p, conn, opts) = setup();
+        let s = Settings { shopify_shop: "http://127.0.0.1:9".into(), ..load_settings(&p).unwrap() };
+        save_settings(&p, &s).unwrap();
+        set_emergency_stop(&p, true, "test").unwrap();
+        let r = tick(&conn, &p, &opts).unwrap();
+        assert!(r.paused && r.shopify.is_none());
     }
 
     #[test]
