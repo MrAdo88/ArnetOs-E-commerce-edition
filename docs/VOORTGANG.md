@@ -102,7 +102,9 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | Database van Fase 5 wordt bijgewerkt (v4) zonder gegevensverlies | cargo test | ✅ |
 | Nieuwe Shopify-opvraag met orderregels geaccepteerd door de echte winkel `arnet-test` (kosten 80 van max. 1000) | curl, alleen lezen | ✅ |
 | 19 interfacetests, nieuw: Financiën zonder winkel → koppelen → inkoopprijs invullen → winst en marge 61%; ongeldige invoer; agent "Actief · rekent alleen"; logboek; bedragen in US$ | Vitest | ✅ |
-| Winst met échte verkopen | — | ❌ **niet getest** — de testwinkel heeft nog geen producten en bestellingen |
+| Echte app + runtime met voorbeeldwinkel (39 bestellingen, via de echte synchronisatiecode): dagoverzicht gemaakt; inkoopprijzen 15,00 en 18,50 ingevuld → winst €312,00 (61%) en €122,55 (25%), brutowinst €434,55 (44%) — nagerekend; logboek "Inkoopprijs ingesteld" | Xvfb + nep-Shopify | ✅ |
+| Winst met échte verkopen uit `arnet-test` | — | ❌ **niet getest** — de testwinkel heeft nog geen producten en bestellingen |
+| Nieuwe ISO in een virtuele machine | — | ❌ **niet lokaal getest** — Finance verandert niets aan het besturingssysteem; de ISO wordt na de merge door GitHub gebouwd |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

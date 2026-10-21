@@ -20,6 +20,10 @@ Bedragen uit je winkel staan in de valuta van je winkel. Je testwinkel `arnet-te
 dollars (US$). Wil je euro's, zet dan in Shopify-admin bij **Settings → Store details → Store
 currency** de valuta op EUR.
 
+![Financiën met voorbeeldgegevens](img/fase6-finance.png)
+
+*Schermafbeelding met voorbeeldgegevens (nep-winkel), niet je eigen winkel.*
+
 ## Voorbereiding (eenmalig)
 
 1. Voeg in Shopify-admin van `arnet-test` een paar **producten** toe met een prijs.

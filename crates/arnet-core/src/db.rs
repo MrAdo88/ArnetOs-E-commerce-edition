@@ -254,7 +254,16 @@ pub fn money(cents: Cents, currency: &str) -> String {
 pub fn euro(cents: Cents) -> String {
     let sign = if cents < 0 { "-" } else { "" };
     let c = cents.abs();
-    format!("{sign}€{},{:02}", c / 100, c % 100)
+    // Duizendtallen met een punt, zoals in Nederland gebruikelijk: €1.234,56
+    let whole = (c / 100).to_string();
+    let mut grouped = String::new();
+    for (i, ch) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(ch);
+    }
+    format!("{sign}€{grouped},{:02}", c % 100)
 }
 
 #[cfg(test)]
@@ -308,7 +317,9 @@ mod tests {
 
     #[test]
     fn euro_formatting() {
-        assert_eq!(euro(123_456), "€1234,56");
+        assert_eq!(euro(123_456), "€1.234,56");
+        assert_eq!(euro(123_456_789), "€1.234.567,89");
+        assert_eq!(euro(99_999), "€999,99");
         assert_eq!(euro(5), "€0,05");
         assert_eq!(euro(-250), "-€2,50");
         assert_eq!(money(1250, "USD"), "$12,50");
