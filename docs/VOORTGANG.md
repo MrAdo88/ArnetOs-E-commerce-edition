@@ -7,8 +7,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 0 | Audit repo, database en bouwomgeving | ✅ |
 | 1 | Basis-ISO: Debian + ARNET-thema + apps, boot in VM | ✅ samengevoegd (PR #1) — wacht op jouw VirtualBox-test |
 | 2 | Command Center als desktop-app (Tauri) | ✅ samengevoegd (PR #2) |
-| 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ gebouwd en getest — wacht op jouw test + akkoord |
-| 4 | Shopify-agent (alleen lezen, dev-store) | ⏳ |
+| 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
+| 4 | Shopify-agent (alleen lezen, dev-store) | 🔄 gebouwd en getest met nagebootste winkel — wacht op jouw dev-store |
 | 5 | Executive Assistant + WhatsApp-meldingen | ⏳ |
 | 6 | Overige agents, één voor één | ⏳ |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
@@ -17,6 +17,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 - [x] Nieuw Supabase-project `arnet-os` aangemaakt in Paris (B14)
 - [ ] ISO testen in VirtualBox (Fase 1–3), vooral een **volledige installatie**
+- [ ] Shopify: Dev Dashboard-app + dev-store maken en koppelen (zie [`FASE-4-TESTEN.md`](FASE-4-TESTEN.md))
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 
 ## Fase 1 — wat is getest (door Claude, in QEMU zonder hardwareversnelling)
@@ -65,3 +66,13 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | In ARNET OS: `arnet-agentd` start vanzelf bij inloggen (systemd), dashboard "Actief", briefing, goedkeuren → uitgevoerd (demo) | QEMU | ✅ |
 | Briefing met echte AI (Ollama/OpenAI/Claude) | — | ❌ **niet getest** — alleen tegen een nagebootste server; geen echte sleutel/Ollama |
 | Na installatie op schijf | — | ❌ **niet getest** |
+
+## Fase 4 — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 57 kerntests, waarvan 12 nieuw voor Shopify: winkelnaam controleren, Client-ID/secret omwisselen voor een toegangssleutel, producten en bestellingen lezen (ook meerdere pagina's), bijna-uitverkocht, omzet vandaag, foutmeldingen, **wijzigingen geweigerd vóór verzending**, runtime haalt elk kwartier op, CEO-briefing met winkelcijfers | cargo test tegen een nagebootste Shopify-server | ✅ |
+| 14 interfacetests, nieuw: winkel koppelen → verbinding testen → agent "Actief · alleen lezen" → Nu ophalen → producten, "Bijna op", bestellingen → dashboard "Echte winkelcijfers" → logboek | Vitest | ✅ |
+| Database van Fase 3 wordt automatisch bijgewerkt (nieuwe tabellen) zonder gegevensverlies | cargo test | ✅ |
+| Met een **echte** Shopify-winkel | — | ❌ **niet getest** — wacht op jouw dev-store + Dev Dashboard-app |
+
