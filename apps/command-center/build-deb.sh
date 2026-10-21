@@ -3,10 +3,13 @@
 # (iso/config/packages.chroot/). Draai als gewone gebruiker, niet met sudo.
 #
 # Vereist: Node.js 22+, Rust (rustup), en op Debian/Ubuntu:
-#   apt install libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev
+#   apt install libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev cmake git ffmpeg
 set -e
 
 cd "$(dirname "$0")"
+
+# whisper.cpp voor de ondertitels (zelf gebouwd; Debian 13 heeft het nog niet als pakket)
+../../third_party/whisper/build.sh
 
 # Gedeelde kern en agent-runtime: testen en bouwen
 (cd ../../crates/arnet-core && cargo test)
