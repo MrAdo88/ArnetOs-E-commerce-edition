@@ -7,9 +7,11 @@ import type {
   Approval,
   ApprovalStatus,
   Briefing,
+  ChannelResult,
   CheckResult,
   EmergencyStop,
   LogEntry,
+  Notification,
   Platform,
   RuntimeInfo,
   SecretName,
@@ -48,6 +50,8 @@ export interface Backend {
   shopifySummary(): Promise<ShopSummary>;
   shopifyProducts(): Promise<ShopProduct[]>;
   shopifyOrders(limit: number): Promise<ShopOrder[]>;
+  listNotifications(limit: number): Promise<Notification[]>;
+  sendTestNotification(): Promise<ChannelResult[]>;
 }
 
 export const tauriBackend: Backend = {
@@ -77,6 +81,8 @@ export const tauriBackend: Backend = {
   shopifySummary: () => invoke("shopify_summary"),
   shopifyProducts: () => invoke("shopify_products"),
   shopifyOrders: (limit) => invoke("shopify_orders", { limit }),
+  listNotifications: (limit) => invoke("list_notifications", { limit }),
+  sendTestNotification: () => invoke("send_test_notification"),
 };
 
 const SECRET_LABELS: Record<SecretName, string> = {
@@ -85,6 +91,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   supabase_anon_key: "Supabase anon-sleutel",
   shopify_client_secret: "Shopify Client-secret",
   shopify_access_token: "Shopify Admin API-sleutel (oude custom app)",
+  callmebot_api_key: "CallMeBot API-sleutel (WhatsApp)",
 };
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
@@ -99,8 +106,41 @@ export function createMockBackend(): Backend {
     demo_mode: true,
     shopify_shop: "",
     shopify_client_id: "",
+    whatsapp_phone: "",
+    notify_desktop: true,
+    quiet_from: 22,
+    quiet_until: 8,
+    notify_approvals: true,
+    notify_budget: true,
+    notify_sales: true,
+    notify_stock: true,
+    notify_briefing: true,
   };
   let shopSynced = false;
+  const notifications: Notification[] = [
+    {
+      id: 1,
+      kind: "briefing",
+      text: "Briefing van de CEO-agent:\nGoedemorgen. 2 goedkeuringen wachten op je.",
+      created_at: new Date().toISOString(),
+      status: "verstuurd",
+      sent_at: new Date().toISOString(),
+      channels: "bureaublad",
+      attempts: 1,
+      error: null,
+    },
+    {
+      id: 2,
+      kind: "goedkeuring",
+      text: "Goedkeuring nodig — Marketing: Meta Ads-dagbudget verhogen (€30,00) [demo]",
+      created_at: new Date().toISOString(),
+      status: "wacht",
+      sent_at: null,
+      channels: null,
+      attempts: 0,
+      error: null,
+    },
+  ];
   const emptySummary = (): ShopSummary => ({
     shop_name: null,
     currency: null,
@@ -135,6 +175,7 @@ export function createMockBackend(): Backend {
 
   const agents: Agent[] = [
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "assistent", name: "Executive Assistant", role: "Briefings en meldingen via WhatsApp en het bureaublad", phase: 5, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "shopify", name: "Shopify", role: "Producten, voorraad en bestellingen (alleen lezen)", phase: 4, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "marketing", name: "Marketing", role: "Advertenties en campagnes", phase: 6, auto_limit_cents: 0, hard_limit_cents: 10_000, kpi: { ...kpi(), done: 3, open: 1 }, signal: null },
     {
@@ -182,6 +223,9 @@ export function createMockBackend(): Backend {
       if (next.supabase_url && !next.supabase_url.startsWith("https://")) {
         throw "Supabase-adres moet beginnen met https://";
       }
+      if (next.whatsapp_phone && !/^\+\d{8,15}$/.test(next.whatsapp_phone.replace(/[\s()-]/g, ""))) {
+        throw "WhatsApp-nummer moet beginnen met + en de landcode, bijv. +31612345678";
+      }
       const changes: string[] = [];
       if (next.ai_provider !== settings.ai_provider)
         changes.push(`AI-aanbieder: ${settings.ai_provider} → ${next.ai_provider}`);
@@ -193,6 +237,8 @@ export function createMockBackend(): Backend {
         changes.push(`Ollama-adres: ${settings.ollama_url} → ${next.ollama_url}`);
       if (next.shopify_shop !== settings.shopify_shop)
         changes.push(`Shopify-winkel: ${settings.shopify_shop || "(leeg)"} → ${next.shopify_shop || "(leeg)"}`);
+      if (next.whatsapp_phone !== settings.whatsapp_phone)
+        changes.push(`WhatsApp-nummer: ${settings.whatsapp_phone || "(leeg)"} → ${next.whatsapp_phone || "(leeg)"}`);
       if (next.supabase_url !== settings.supabase_url)
         changes.push(`Supabase-adres: ${settings.supabase_url || "(leeg)"} → ${next.supabase_url || "(leeg)"}`);
       changes.forEach((c) => append("Instelling gewijzigd", c));
@@ -300,6 +346,18 @@ export function createMockBackend(): Backend {
     },
     async shopifyProducts() {
       return shopSynced ? shopProducts.map((p) => ({ ...p })) : [];
+    },
+    async listNotifications(limit) {
+      return notifications.slice(-limit).reverse();
+    },
+    async sendTestNotification() {
+      const results: ChannelResult[] = [];
+      if (settings.whatsapp_phone && secrets.has("callmebot_api_key"))
+        results.push({ channel: "WhatsApp", ok: true, message: "Verstuurd" });
+      if (settings.notify_desktop) results.push({ channel: "bureaublad", ok: true, message: "Getoond" });
+      if (!results.length) throw "Er is geen kanaal ingesteld: vul je WhatsApp-nummer en CallMeBot-sleutel in, of zet bureaubladmeldingen aan";
+      append("Testmelding verstuurd", results.map((r) => `${r.channel}: gelukt`).join("; "));
+      return results;
     },
     async shopifyOrders() {
       return shopSynced

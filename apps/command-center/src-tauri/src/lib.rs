@@ -5,7 +5,9 @@ mod net;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::approvals::{self, Approval};
 use arnet_core::ceo::{self, Briefing};
+use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
+use arnet_core::notify::{self, ChannelResult, Notification};
 use arnet_core::runtime::{self, RuntimeStatus};
 use arnet_core::secrets;
 use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
@@ -196,6 +198,25 @@ fn shopify_orders(limit: usize) -> Result<Vec<Order>, String> {
     shopify::orders(&conn()?, limit.min(500))
 }
 
+// --- Executive Assistant (Fase 5) ---
+
+#[tauri::command]
+fn list_notifications(limit: usize) -> Result<Vec<Notification>, String> {
+    notify::list(&conn()?, limit.min(500))
+}
+
+/// Stuurt meteen een testbericht via de ingestelde kanalen (ook tijdens stille uren).
+#[tauri::command]
+async fn send_test_notification() -> Result<Vec<ChannelResult>, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let ch = notify::channels(&settings, &Endpoints::default().callmebot, notify::DESKTOP_PROGRAM)?;
+        notify::send_test(&p, &ch)
+    })
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -225,6 +246,8 @@ pub fn run() {
             shopify_summary,
             shopify_products,
             shopify_orders,
+            list_notifications,
+            send_test_notification,
         ])
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");

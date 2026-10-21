@@ -206,4 +206,53 @@ describe("Command Center", () => {
     nav("Actielogboek");
     expect(await screen.findByText("Winkelgegevens gelezen (handmatig)")).toBeTruthy();
   });
+
+  it("stelt WhatsApp-meldingen in en stuurt een testbericht", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+
+    const phone = await screen.findByPlaceholderText("+31612345678");
+    const card = phone.closest("section")!;
+    fireEvent.change(phone, { target: { value: "+31 6 1234 5678" } });
+    fireEvent.change(within(card).getByLabelText("CallMeBot API-sleutel (WhatsApp)"), { target: { value: "123456" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Opslaan" }));
+    expect(await within(card).findByText("Veilig opgeslagen in de systeem-keyring")).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "Testbericht sturen" }));
+    expect(await within(card).findByText("WhatsApp: gelukt · bureaublad: gelukt")).toBeTruthy();
+
+    nav("Agents");
+    expect(await screen.findByText("Actief · WhatsApp + bureaublad")).toBeTruthy();
+    nav("Actielogboek");
+    expect(await screen.findByText("Testmelding verstuurd")).toBeTruthy();
+  });
+
+  it("weigert een WhatsApp-nummer zonder landcode en meldt als er geen kanaal is", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+
+    const phone = await screen.findByPlaceholderText("+31612345678");
+    const card = phone.closest("section")!;
+    fireEvent.change(phone, { target: { value: "0612345678" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Testbericht sturen" }));
+    expect(await screen.findByText(/moet beginnen met \+ en de landcode/)).toBeTruthy();
+
+    fireEvent.change(phone, { target: { value: "" } });
+    fireEvent.click(within(card).getByLabelText(/Meldingen op het bureaublad/));
+    await waitFor(() => expect(within(card).getByLabelText(/Meldingen op het bureaublad/)).toHaveProperty("checked", false));
+    fireEvent.click(within(card).getByRole("button", { name: "Testbericht sturen" }));
+    expect(await within(card).findByText(/Er is geen kanaal ingesteld/)).toBeTruthy();
+  });
+
+  it("toont de geschiedenis van meldingen", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Meldingen");
+    expect(await screen.findByText(/Goedkeuring nodig — Marketing/)).toBeTruthy();
+    expect(screen.getByText("Wacht")).toBeTruthy();
+    expect(screen.getByText("Verstuurd")).toBeTruthy();
+    expect(screen.getByText("via bureaublad")).toBeTruthy();
+  });
 });

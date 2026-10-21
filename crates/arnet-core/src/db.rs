@@ -134,6 +134,23 @@ const PLATFORMS: [(&str, &str); 4] = [
     ("leveranciers", "Leveranciers (inkoop)"),
 ];
 
+/// Fase 5: meldingen van de Executive Assistant (wachtrij + geschiedenis).
+const SCHEMA_V3: &str = "
+CREATE TABLE notifications (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind        TEXT NOT NULL,
+    dedup_key   TEXT NOT NULL UNIQUE,
+    text        TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'wacht',
+    sent_at     TEXT,
+    channels    TEXT,
+    attempts    INTEGER NOT NULL DEFAULT 0,
+    error       TEXT
+);
+CREATE INDEX notifications_status ON notifications (status);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -163,6 +180,10 @@ fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 2 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V2} PRAGMA user_version = 2; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 3 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V3} PRAGMA user_version = 3; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -244,7 +265,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (2, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (3, 1, 5000, 0));
     }
 
     #[test]

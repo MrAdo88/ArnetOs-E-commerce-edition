@@ -8,6 +8,15 @@ export interface Settings {
   demo_mode: boolean;
   shopify_shop: string;
   shopify_client_id: string;
+  whatsapp_phone: string;
+  notify_desktop: boolean;
+  quiet_from: number;
+  quiet_until: number;
+  notify_approvals: boolean;
+  notify_budget: boolean;
+  notify_sales: boolean;
+  notify_stock: boolean;
+  notify_briefing: boolean;
 }
 
 export type SecretName =
@@ -15,7 +24,8 @@ export type SecretName =
   | "anthropic_api_key"
   | "supabase_anon_key"
   | "shopify_client_secret"
-  | "shopify_access_token";
+  | "shopify_access_token"
+  | "callmebot_api_key";
 
 export interface SecretStatus {
   name: SecretName;
@@ -166,4 +176,26 @@ export interface ShopOrder {
   financial_status: string;
   cancelled: boolean;
   total_cents: number;
+}
+
+// --- Fase 5: Executive Assistant ---
+
+export type NotificationStatus = "wacht" | "verstuurd" | "mislukt" | "vervallen";
+
+export interface Notification {
+  id: number;
+  kind: string;
+  text: string;
+  created_at: string;
+  status: NotificationStatus;
+  sent_at: string | null;
+  channels: string | null;
+  attempts: number;
+  error: string | null;
+}
+
+export interface ChannelResult {
+  channel: string;
+  ok: boolean;
+  message: string;
 }
