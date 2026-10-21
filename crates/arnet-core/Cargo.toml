@@ -20,6 +20,8 @@ dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls-tls", "hostname"] }
 printpdf = "0.7"
+imap = { version = "3.0.0-alpha.15", default-features = false, features = ["rustls-tls"] }
+mail-parser = "0.11"
 
 [dev-dependencies]
 tempfile = "3"

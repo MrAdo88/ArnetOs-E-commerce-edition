@@ -10,7 +10,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie gebouwd en getest · daarna Klantenservice, Marketing, Dropshipping, Video, Stream |
+| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice gebouwd en getest · daarna Marketing, Dropshipping, Video, Stream |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
 ## Taken buiten Claude (founder)
@@ -126,6 +126,16 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 21 interfacetests, nieuw: concept met twee regels (totaal €203,30), ontbrekende gegevens, instellingen + test-e-mail, versturen → goedkeuren → verstuurd met nummer → betaald | Vitest | ✅ |
 | Echte app + runtime + test-mailserver op deze computer: factuur ingevuld (€203,30), PDF-voorbeeld, Versturen → **8 seconden lang geen e-mail** → Goedkeuren → binnen 1 seconde verstuurd als 2026-0001; e-mail (van, aan, onderwerp, betaalgegevens) en PDF gecontroleerd met `pdftotext`: alle verplichte gegevens, bedragen kloppen; geboekt bij Boekhouding (21% en 9% apart). Gevonden en opgelost: de betaalregel liep van de pagina af | Xvfb + SMTP-catcher | ✅ |
 | Versturen via een échte mailbox (Gmail/Outlook) | — | ❌ **niet getest** — vraagt jouw e-mailgegevens; test met **Test-e-mail naar mezelf sturen** |
+
+## Fase 6d (Klantenservice) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 112 kerntests, waarvan 9 nieuw: soort vraag en bestelnummer herkennen, nieuwsbrief/automatische/eigen mail overslaan, vaste teksten beloven nooit geld/korting, **inbox lezen zonder wijzigen** (nagebootste IMAP-server: alleen EXAMINE en BODY.PEEK, nooit SELECT/STORE/EXPUNGE/COPY/MOVE/DELETE), niet dubbel lezen, bestelgegevens in het concept, zonder AI veilige vaste tekst, antwoord pas na goedkeuring als "Re:" in hetzelfde gesprek, afgewezen = terug naar concept | cargo test | ✅ |
+| Runtime: mail lezen → concept → niets zonder goedkeuring → na goedkeuring verstuurd met In-Reply-To | cargo test (IMAP + SMTP nagebootst) | ✅ |
+| 22 interfacetests, nieuw: instellen, ophalen, concept aanpassen, versturen → goedkeuren → beantwoord | Vitest | ✅ |
+| Echte app + runtime met nagebootste inbox (3 mails) en test-mailserver: runtime las vanzelf 2 klantvragen (nieuwsbrief overgeslagen), juist ingedeeld (Bestelstatus, Klacht); concept aangepast → Versturen → **geen e-mail** → Goedkeuren → antwoord verstuurd als "Re: …" met In-Reply-To, met precies de aangepaste tekst. Mailbox kreeg alleen LOGIN/EXAMINE/UID SEARCH/UID FETCH (BODY.PEEK)/LOGOUT — **0 wijzigende opdrachten**. Verbeterd: concept bij een onbekend bestelnummer vraagt niet opnieuw om het nummer | Xvfb + IMAP/SMTP op localhost | ✅ |
+| Met je echte mailbox (Gmail/Outlook) | — | ❌ **niet getest** — vraagt jouw e-mailgegevens |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

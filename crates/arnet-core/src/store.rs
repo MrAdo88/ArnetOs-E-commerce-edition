@@ -92,6 +92,13 @@ pub struct Settings {
     pub smtp_host: String,
     pub smtp_port: u16,
     pub smtp_username: String,
+    // Klantenservice: inkomende e-mail lezen (IMAP, zelfde account en wachtwoord als SMTP).
+    pub support_enabled: bool,
+    pub imap_host: String,
+    pub imap_port: u16,
+    /// Conceptantwoorden met AI laten schrijven (kost geld bij OpenAI/Claude; gratis met Ollama).
+    pub support_ai: bool,
+    pub notify_support: bool,
 }
 
 impl Default for Settings {
@@ -124,6 +131,11 @@ impl Default for Settings {
             smtp_host: String::new(),
             smtp_port: 587,
             smtp_username: String::new(),
+            support_enabled: false,
+            imap_host: String::new(),
+            imap_port: 993,
+            support_ai: false,
+            notify_support: true,
         }
     }
 }
@@ -156,6 +168,9 @@ impl Settings {
         }
         if !(1..=90).contains(&self.invoice_payment_days) {
             return Err("Betaaltermijn moet tussen 1 en 90 dagen liggen".into());
+        }
+        if self.imap_host.chars().any(|c| c.is_whitespace() || c == '/') {
+            return Err("Ongeldige server voor inkomende e-mail".into());
         }
         if self.smtp_host.chars().any(|c| c.is_whitespace() || c == '/') {
             return Err("Ongeldige e-mailserver".into());
@@ -202,6 +217,10 @@ impl Settings {
         cmp("Betaaltermijn (dagen)", self.invoice_payment_days.to_string(), new.invoice_payment_days.to_string());
         cmp("E-mailserver", format!("{}:{}", self.smtp_host, self.smtp_port), format!("{}:{}", new.smtp_host, new.smtp_port));
         cmp("E-mail gebruikersnaam", self.smtp_username.clone(), new.smtp_username.clone());
+        cmp("Klantenservice", onoff(self.support_enabled), onoff(new.support_enabled));
+        cmp("Server inkomende e-mail", format!("{}:{}", self.imap_host, self.imap_port), format!("{}:{}", new.imap_host, new.imap_port));
+        cmp("Klantenservice met AI", onoff(self.support_ai), onoff(new.support_ai));
+        cmp("Melding: klantvragen", onoff(self.notify_support), onoff(new.notify_support));
         changes
     }
 }

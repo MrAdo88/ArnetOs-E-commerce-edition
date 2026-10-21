@@ -28,6 +28,11 @@ export interface Settings {
   smtp_host: string;
   smtp_port: number;
   smtp_username: string;
+  support_enabled: boolean;
+  imap_host: string;
+  imap_port: number;
+  support_ai: boolean;
+  notify_support: boolean;
 }
 
 export type SecretName =
@@ -361,4 +366,29 @@ export interface NewInvoice {
   customer_address: string;
   notes: string;
   lines: InvoiceLine[];
+}
+
+// --- Fase 6: Klantenservice-agent ---
+
+export type SupportStatus = "nieuw" | "concept" | "wacht" | "beantwoord" | "genegeerd";
+
+export interface SupportMessage {
+  id: number;
+  from_addr: string;
+  from_name: string;
+  subject: string;
+  received_at: string;
+  body: string;
+  category: string;
+  order_ref: string | null;
+  status: SupportStatus;
+  draft: string;
+  draft_source: string | null;
+  replied_at: string | null;
+  error: string | null;
+}
+
+export interface SupportState {
+  configured: boolean;
+  last_error: string | null;
 }

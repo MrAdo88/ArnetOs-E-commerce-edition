@@ -196,6 +196,22 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
         }
     }
 
+    if settings.notify_support {
+        let mut stmt = conn
+            .prepare("SELECT id, from_name, from_addr, subject FROM support_messages WHERE status = 'concept' AND created_at >= ?1")
+            .map_err(err)?;
+        let since = (chrono::Utc::now() - chrono::Duration::days(1)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        let rows: Vec<(i64, String, String, String)> = stmt
+            .query_map([since], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        for (id, name, addr, subject) in rows {
+            let who = if name.is_empty() { addr } else { name };
+            add("klantvraag", format!("klant:{id}"), format!("Klantvraag van {who}: {subject} — conceptantwoord staat klaar bij Klantenservice"))?;
+        }
+    }
+
     if settings.notify_tax {
         if let Some((key, text)) = crate::boekhouding::reminder(conn)? {
             add("btw", key, text)?;

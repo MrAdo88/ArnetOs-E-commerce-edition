@@ -76,7 +76,7 @@ export function Approvals() {
               <span className="muted">{formatDateTime(a.created_at)}</span>
             </div>
             <h3>{a.title}</h3>
-            <p className="muted">{a.detail}</p>
+            <p className="muted pre-line">{a.detail}</p>
             <Amount a={a} />
           </div>
           <div className="approval-actions">

@@ -65,6 +65,13 @@ function AgentBadge({ agent }: { agent: Agent }) {
       <span className="badge off">Geen meldingskanaal</span>
     );
   }
+  if (agent.id === "klantenservice") {
+    return settings?.support_enabled ? (
+      <span className="badge ok">Actief · antwoordt alleen na goedkeuring</span>
+    ) : (
+      <span className="badge off">Staat uit</span>
+    );
+  }
   if (agent.id === "facturatie") return <span className="badge ok">Actief · verstuurt alleen na goedkeuring</span>;
   if (agent.id === "boekhouding") return <span className="badge ok">Actief · boekt alleen</span>;
   if (agent.id === "finance") {

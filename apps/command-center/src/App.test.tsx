@@ -93,7 +93,7 @@ describe("Command Center", () => {
     await screen.findByText("Systeemstatus");
     nav("Instellingen");
 
-    fireEvent.click(await screen.findByLabelText(/OpenAI/));
+    fireEvent.click(await screen.findByRole("radio", { name: /OpenAI/ }));
     await waitFor(async () => expect((await backend.getSettings()).ai_provider).toBe("openai"));
     expect((await backend.readLog(1))[0].detail).toBe("AI-aanbieder: ollama → openai");
   });
@@ -358,7 +358,7 @@ describe("Command Center", () => {
 
     // Bedrijfsgegevens en e-mail invullen.
     nav("Vul dit in bij Instellingen");
-    await screen.findByLabelText("Wachtwoord e-mail (SMTP)");
+    await screen.findByLabelText("Wachtwoord e-mail");
     const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
     fill("Bedrijfsnaam", "Arnet Test BV");
     fill("KvK-nummer", "12345678");
@@ -368,8 +368,8 @@ describe("Command Center", () => {
     fill("Adres", "Keizersgracht 1\n1015 AA Amsterdam");
     fill("E-mailserver", "smtp.gmail.com");
     fill("Gebruikersnaam", "facturen@arnet-test.nl");
-    fill("Wachtwoord e-mail (SMTP)", "app-wachtwoord");
-    const pw = screen.getByLabelText("Wachtwoord e-mail (SMTP)").closest(".secret-field") as HTMLElement;
+    fill("Wachtwoord e-mail", "app-wachtwoord");
+    const pw = screen.getByLabelText("Wachtwoord e-mail").closest(".secret-field") as HTMLElement;
     fireEvent.click(within(pw).getByRole("button", { name: "Opslaan" }));
     await within(pw).findByText("Veilig opgeslagen in de systeem-keyring");
     nav("Test-e-mail naar mezelf sturen");
@@ -392,5 +392,53 @@ describe("Command Center", () => {
     expect(screen.getByText("Verstuurd")).toBeTruthy();
     nav("Betaald");
     expect(await screen.findByText("Gemarkeerd als betaald")).toBeTruthy();
+  });
+
+  it("Klantenservice: mail lezen, concept aanpassen, versturen na goedkeuring", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Klantenservice");
+    expect(await screen.findByText(/Klantenservice staat uit/)).toBeTruthy();
+    nav("Nu ophalen");
+    expect(await screen.findByText(/Zet Klantenservice aan/)).toBeTruthy();
+
+    // Instellen: e-mail + klantenservice aan.
+    nav("Instellen bij Instellingen");
+    await screen.findByLabelText("Wachtwoord e-mail");
+    const fill = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    fill("Bedrijfsnaam", "Arnet Test BV");
+    fill("E-mailadres (afzender)", "info@arnet-test.nl");
+    fill("E-mailserver", "smtp.gmail.com");
+    fill("Gebruikersnaam", "info@arnet-test.nl");
+    fill("Server inkomende e-mail (IMAP)", "imap.gmail.com");
+    fill("Wachtwoord e-mail", "app-wachtwoord");
+    const pw = screen.getByLabelText("Wachtwoord e-mail").closest(".secret-field") as HTMLElement;
+    fireEvent.click(within(pw).getByRole("button", { name: "Opslaan" }));
+    await within(pw).findByText("Veilig opgeslagen in de systeem-keyring");
+    fireEvent.click(screen.getByLabelText(/Klantmails lezen/));
+    await waitFor(() => expect(screen.getByLabelText(/Klantmails lezen/)).toHaveProperty("checked", true));
+
+    nav("Klantenservice");
+    await waitFor(() => expect(screen.queryByText(/Klantenservice staat uit/)).toBeNull());
+    nav("Nu ophalen");
+    expect(await screen.findByText("1 nieuwe klantvraag/vragen")).toBeTruthy();
+    nav("Open Waar is mijn bestelling #1001?");
+    const answer = (await screen.findByLabelText("Antwoord")) as HTMLTextAreaElement;
+    expect(answer.value).toContain("Beste Jan,");
+    fireEvent.change(answer, { target: { value: "Beste Jan,\n\nJe pakket komt morgen.\n\nArnet Test BV" } });
+    nav("Versturen");
+    expect(await screen.findByText(/Goedkeuring gevraagd/)).toBeTruthy();
+    expect((screen.getByLabelText("Antwoord") as HTMLTextAreaElement).disabled).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: /^Goedkeuringen/ }));
+    const card = (await screen.findByText(/Antwoord sturen aan jan@klant.nl/)).closest(".card") as HTMLElement;
+    expect(within(card).getByText(/Je pakket komt morgen/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "Goedkeuren" }));
+    await screen.findByText(/Goedgekeurd: Antwoord sturen/);
+
+    nav("Klantenservice");
+    expect(await screen.findByText("Beantwoord")).toBeTruthy();
+    nav("Agents");
+    expect(await screen.findByText("Actief · antwoordt alleen na goedkeuring")).toBeTruthy();
   });
 });

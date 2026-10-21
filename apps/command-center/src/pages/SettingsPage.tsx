@@ -21,7 +21,7 @@ type Feedback = { ok: boolean; text: string } | null;
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 
 const EVENTS: {
-  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax";
+  key: "notify_approvals" | "notify_budget" | "notify_sales" | "notify_stock" | "notify_briefing" | "notify_tax" | "notify_support";
   label: string;
 }[] = [
   { key: "notify_approvals", label: "Goedkeuring nodig" },
@@ -30,6 +30,7 @@ const EVENTS: {
   { key: "notify_stock", label: "Producten bijna uitverkocht" },
   { key: "notify_briefing", label: "Dagelijkse briefing van de CEO-agent" },
   { key: "notify_tax", label: "Herinnering btw-aangifte" },
+  { key: "notify_support", label: "Nieuwe klantvraag" },
 ];
 
 function Message({ feedback }: { feedback: Feedback }) {
@@ -504,6 +505,45 @@ export function SettingsPage() {
           <PlugZap size={16} aria-hidden /> Test-e-mail naar mezelf sturen
         </button>
         <Message feedback={mailResult} />
+      </section>
+
+      <section className="card">
+        <h2>Klantenservice (inkomende e-mail)</h2>
+        <p className="muted">
+          De Klantenservice-agent leest de e-mails in je inbox en schrijft een conceptantwoord. Hij leest alleen: er wordt
+          niets gemarkeerd, verplaatst of verwijderd. Een antwoord gaat pas weg nadat jij het hebt goedgekeurd. Hij gebruikt
+          dezelfde gebruikersnaam en hetzelfde wachtwoord als hierboven.
+        </p>
+        <label className="toggle">
+          <input type="checkbox" checked={form.support_enabled} onChange={(e) => choose("support_enabled", e.target.checked)} />
+          <span>
+            <strong>Klantmails lezen</strong>
+            <span className="muted block">Elke 5 minuten kijkt de agent of er nieuwe klantvragen zijn.</span>
+          </span>
+        </label>
+        <div className="form-grid">
+          <label className="field wide">
+            <span>Server inkomende e-mail (IMAP)</span>
+            <input placeholder="imap.gmail.com" value={form.imap_host} onChange={(e) => update("imap_host", e.target.value.trim())} />
+          </label>
+          <label className="field">
+            <span>Poort IMAP</span>
+            <input type="number" value={form.imap_port} onChange={(e) => update("imap_port", Number(e.target.value))} />
+          </label>
+        </div>
+        <p className="muted">
+          Gmail: <code>imap.gmail.com</code>, poort 993. Outlook: <code>outlook.office365.com</code>, poort 993.
+        </p>
+        <label className="toggle">
+          <input type="checkbox" checked={form.support_ai} onChange={(e) => choose("support_ai", e.target.checked)} />
+          <span>
+            <strong>Conceptantwoorden met AI schrijven</strong>
+            <span className="muted block">
+              Gratis met Ollama. Met OpenAI of Claude kost elk concept een klein bedrag bij die aanbieder. Uit: een vaste,
+              nette tekst per soort vraag.
+            </span>
+          </span>
+        </label>
       </section>
 
       <section className="card">

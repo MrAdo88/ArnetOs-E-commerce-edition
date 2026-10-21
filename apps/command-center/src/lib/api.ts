@@ -29,6 +29,8 @@ import type {
   SecretStatus,
   Settings,
   ShopInfo,
+  SupportMessage,
+  SupportState,
   ShopOrder,
   ShopProduct,
   ShopSummary,
@@ -82,6 +84,12 @@ export interface Backend {
   invoiceMissingSettings(): Promise<string[]>;
   invoicePreview(id: number): Promise<string>;
   smtpTest(): Promise<string>;
+  supportList(): Promise<SupportMessage[]>;
+  supportStatus(): Promise<SupportState>;
+  supportCheckNow(): Promise<number>;
+  supportSaveDraft(id: number, text: string): Promise<void>;
+  supportIgnore(id: number): Promise<void>;
+  supportRequestReply(id: number, text: string): Promise<Approval>;
 }
 
 export const tauriBackend: Backend = {
@@ -132,6 +140,12 @@ export const tauriBackend: Backend = {
   invoiceMissingSettings: () => invoke("invoice_missing_settings"),
   invoicePreview: (id) => invoke("invoice_preview", { id }),
   smtpTest: () => invoke("smtp_test"),
+  supportList: () => invoke("support_list"),
+  supportStatus: () => invoke("support_status"),
+  supportCheckNow: () => invoke("support_check_now"),
+  supportSaveDraft: (id, text) => invoke("support_save_draft", { id, text }),
+  supportIgnore: (id) => invoke("support_ignore", { id }),
+  supportRequestReply: (id, text) => invoke("support_request_reply", { id, text }),
 };
 
 /** Totalen van een factuur, zoals facturatie.rs ze berekent. */
@@ -180,7 +194,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   shopify_client_secret: "Shopify Client-secret",
   shopify_access_token: "Shopify Admin API-sleutel (oude custom app)",
   callmebot_api_key: "CallMeBot API-sleutel (WhatsApp)",
-  smtp_password: "Wachtwoord e-mail (SMTP)",
+  smtp_password: "Wachtwoord e-mail",
 };
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
@@ -215,7 +229,15 @@ export function createMockBackend(): Backend {
     smtp_host: "",
     smtp_port: 587,
     smtp_username: "",
+    support_enabled: false,
+    imap_host: "",
+    imap_port: 993,
+    support_ai: false,
+    notify_support: true,
   };
+  const support: SupportMessage[] = [];
+  const supportApprovals = new Map<number, number>();
+  let supportChecked = false;
   const invoices: Invoice[] = [];
   /** Goedkeuring → factuur. In de echte app verstuurt de agent-runtime na goedkeuren. */
   const invoiceApprovals = new Map<number, number>();
@@ -352,6 +374,7 @@ export function createMockBackend(): Backend {
   const agents: Agent[] = [
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "assistent", name: "Executive Assistant", role: "Briefings en meldingen via WhatsApp en het bureaublad", phase: 5, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "klantenservice", name: "Klantenservice", role: "E-mail en chat beantwoorden", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "facturatie", name: "Facturatie", role: "Facturen maken, versturen en herinneringen", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "boekhouding", name: "Boekhouding", role: "Transacties categoriseren en btw-overzicht NL/EU", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "finance", name: "Finance", role: "Cashflow, winst per product en prognoses", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -497,6 +520,14 @@ export function createMockBackend(): Backend {
       const t = tasks.find((x) => x.id === a.task_id);
       if (t) t.status = approve ? "bezig" : "afgewezen";
       append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
+      const sm = support.find((x) => x.id === supportApprovals.get(a.id));
+      if (sm) {
+        sm.status = approve ? "beantwoord" : "concept";
+        if (approve) {
+          sm.replied_at = now();
+          append("Antwoord verstuurd", `Antwoord verstuurd aan ${sm.from_addr} — Re: ${sm.subject}`, "Klantenservice");
+        } else sm.error = "Versturen afgewezen";
+      }
       const inv = invoices.find((x) => x.id === invoiceApprovals.get(a.id));
       if (inv && approve) {
         const sent = invoices.filter((x) => x.number).length;
@@ -745,6 +776,77 @@ export function createMockBackend(): Backend {
       if (missing().includes("e-mailserver (SMTP)")) throw "Vul eerst de e-mailserver, gebruikersnaam en het wachtwoord in";
       append("Test-e-mail verstuurd", settings.company_email);
       return `Testbericht verstuurd naar ${settings.company_email}`;
+    },
+    async supportList() {
+      return [...support].reverse();
+    },
+    async supportStatus() {
+      return { configured: settings.support_enabled && !!settings.imap_host && !!settings.smtp_username, last_error: null };
+    },
+    async supportCheckNow() {
+      if (!(settings.support_enabled && settings.imap_host && settings.smtp_username))
+        throw "Zet Klantenservice aan en vul de server voor inkomende e-mail in bij Instellingen";
+      if (supportChecked) return 0;
+      supportChecked = true;
+      support.push({
+        id: 1,
+        from_addr: "jan@klant.nl",
+        from_name: "Jan",
+        subject: "Waar is mijn bestelling #1001?",
+        received_at: now(),
+        body: "Hoi, ik wacht al een week op mijn bestelling #1001.",
+        category: "Bestelstatus",
+        order_ref: "#1001",
+        status: "concept",
+        draft: `Beste Jan,\n\nBedankt voor je bericht. We kijken waar je pakket is.\n\nMet vriendelijke groet,\n${settings.company_name || "Het team"}`,
+        draft_source: "sjabloon",
+        replied_at: null,
+        error: null,
+      });
+      append("Klantmails gelezen (handmatig)", "1 nieuw");
+      return 1;
+    },
+    async supportSaveDraft(id, text) {
+      const m = support.find((x) => x.id === id);
+      if (!m || (m.status !== "concept" && m.status !== "nieuw")) throw "Dit bericht is al beantwoord of wacht op goedkeuring";
+      if (!text.trim()) throw "Het antwoord is leeg of te lang";
+      m.draft = text.trim();
+      m.draft_source = "gebruiker";
+    },
+    async supportIgnore(id) {
+      const m = support.find((x) => x.id === id);
+      if (!m) throw "Bericht niet gevonden";
+      m.status = "genegeerd";
+      append("Klantmail genegeerd", `${m.from_addr} — ${m.subject}`);
+    },
+    async supportRequestReply(id, text) {
+      if (!settings.company_email || !settings.smtp_host || !secrets.has("smtp_password"))
+        throw "Vul eerst bij Instellingen je e-mailadres en de e-mailserver (SMTP) in";
+      await this.supportSaveDraft(id, text);
+      const m = support.find((x) => x.id === id)!;
+      m.status = "wacht";
+      const a: Approval = {
+        id: approvals.length + 200,
+        task_id: 0,
+        agent_id: "klantenservice",
+        agent_name: "Klantenservice",
+        kind: "actie",
+        title: `Antwoord sturen aan ${m.from_addr} — Re: ${m.subject}`,
+        detail: m.draft.slice(0, 400),
+        amount_cents: null,
+        platform: null,
+        platform_label: null,
+        status: "wacht",
+        reason: null,
+        created_at: now(),
+        decided_at: null,
+        decided_by: null,
+        executed_at: null,
+      };
+      approvals.unshift(a);
+      supportApprovals.set(a.id, m.id);
+      append("Goedkeuring gevraagd", a.title, "Klantenservice");
+      return a;
     },
     async shopifyOrders() {
       return shopSynced
