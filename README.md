@@ -26,7 +26,7 @@ Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
 ```sh
 ./apps/command-center/build-deb.sh   # Command Center bouwen + testen (zonder sudo)
 sudo ./iso/build.sh            # op Debian 13; uitvoer in iso/out/
-./iso/test-boot.sh iso/out/arnet-os-1.0-amd64.hybrid.iso   # automatische opstarttest
+./iso/test-boot.sh iso/out/arnet-os-1.0-e-commerce-amd64.hybrid.iso   # automatische opstarttest
 ```
 
 Of zonder eigen Linux-pc: GitHub → **Actions** → **ISO bouwen** → **Run workflow**.
@@ -52,6 +52,7 @@ Mappen worden pas aangemaakt in de fase waarin ze echt gevuld worden.
 - [`docs/VOORTGANG.md`](docs/VOORTGANG.md) — voortgangschecklist per fase
 - [`docs/BESLISSINGEN.md`](docs/BESLISSINGEN.md) — genomen en openstaande beslissingen
 - [`docs/FASE-0-AUDIT.md`](docs/FASE-0-AUDIT.md) — auditrapport Fase 0
+- [`docs/EDITIES.md`](docs/EDITIES.md) — de edities: basis + editie, en een ISO per editie bouwen
 - [`docs/HANDLEIDING.md`](docs/HANDLEIDING.md) — **de handleiding**: installeren, eerste keer instellen, de agents, veiligheid, back-up en problemen oplossen
 - [`docs/FASE-1-TESTEN.md`](docs/FASE-1-TESTEN.md) — ISO downloaden en testen in VirtualBox
 - [`docs/FASE-2-TESTEN.md`](docs/FASE-2-TESTEN.md) — het Command Center testen

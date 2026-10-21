@@ -8,6 +8,7 @@ en het lettertype Inter (fonts-inter).
 Gebruik: python3 branding/generate.py
 """
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -26,6 +27,9 @@ TEAL = "#14E0B5"
 WHITE = "#F5F7FF"
 
 FONT = "Inter, 'DejaVu Sans', sans-serif"
+
+# Naam van de editie onder het logo in het bootmenu (iso/build.sh zet dit klaar)
+EDITIE_NAAM = os.environ.get("EDITIE_NAAM", "E-commerce Edition")
 
 
 def mark(x, y, size, opacity=1.0, outline=False):
@@ -122,7 +126,7 @@ def boot_splash():
     return svg(w, h, background(w, h) + mark(w / 2 - m / 2, 40, m)
                + wordmark(w / 2, 40 + m + 44, 34, "middle")
                + f'<text x="{w/2}" y="{40 + m + 72}" font-family="{FONT}" font-size="13" '
-                 f'text-anchor="middle" fill="{WHITE}" fill-opacity="0.6">E-commerce Edition</text>')
+                 f'text-anchor="middle" fill="{WHITE}" fill-opacity="0.6">{EDITIE_NAAM}</text>')
 
 
 def write(path: Path, content: str):

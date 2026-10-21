@@ -1,16 +1,4 @@
-# Video en streaming
-kdenlive
-shotcut
-obs-studio
-vlc
-ffmpeg
-
-# Ontwerp
-gimp
-inkscape
-krita
-
-# Kantoor
+# Basis: kantoorsoftware (alle edities)
 libreoffice-writer
 libreoffice-calc
 libreoffice-impress

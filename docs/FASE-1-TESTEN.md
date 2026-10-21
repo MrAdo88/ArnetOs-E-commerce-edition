@@ -2,7 +2,7 @@
 
 Je hebt nodig: een pc met minimaal 8 GB RAM en 50 GB vrije schijfruimte,
 [VirtualBox](https://www.virtualbox.org/wiki/Downloads) (gratis) en het ISO-bestand
-`arnet-os-1.0-amd64.hybrid.iso`.
+`arnet-os-1.0-e-commerce-amd64.hybrid.iso`.
 
 ## 0. ISO downloaden
 
@@ -11,8 +11,8 @@ Je hebt nodig: een pc met minimaal 8 GB RAM en 50 GB vrije schijfruimte,
    **twee delen**: `...iso.part00` en `...iso.part01`. Download beide plus het `.sha256`-bestand.
 3. Voeg de delen samen tot één bestand:
    - **Windows** (Opdrachtprompt, in je map Downloads):
-     `copy /b arnet-os-1.0-amd64.hybrid.iso.part00+arnet-os-1.0-amd64.hybrid.iso.part01 arnet-os-1.0-amd64.hybrid.iso`
-   - **macOS/Linux**: `cat arnet-os-1.0-amd64.hybrid.iso.part* > arnet-os-1.0-amd64.hybrid.iso`
+     `copy /b arnet-os-1.0-e-commerce-amd64.hybrid.iso.part00+arnet-os-1.0-e-commerce-amd64.hybrid.iso.part01 arnet-os-1.0-e-commerce-amd64.hybrid.iso`
+   - **macOS/Linux**: `cat arnet-os-1.0-e-commerce-amd64.hybrid.iso.part* > arnet-os-1.0-e-commerce-amd64.hybrid.iso`
 
 Een nieuwe ISO bouwen: GitHub → **Actions** → **ISO bouwen** → **Run workflow**
 (duurt ongeveer 1–1,5 uur), of maak een tag die met `v` begint.
@@ -22,8 +22,8 @@ Een nieuwe ISO bouwen: GitHub → **Actions** → **ISO bouwen** → **Run workf
 Naast de ISO staat een `.sha256`-bestand. Zo controleer je dat de download niet
 beschadigd is:
 
-- **Windows** (PowerShell): `Get-FileHash .\arnet-os-1.0-amd64.hybrid.iso`
-- **macOS/Linux**: `sha256sum arnet-os-1.0-amd64.hybrid.iso`
+- **Windows** (PowerShell): `Get-FileHash .\arnet-os-1.0-e-commerce-amd64.hybrid.iso`
+- **macOS/Linux**: `sha256sum arnet-os-1.0-e-commerce-amd64.hybrid.iso`
 
 De code die je ziet moet gelijk zijn aan die in het `.sha256`-bestand.
 
