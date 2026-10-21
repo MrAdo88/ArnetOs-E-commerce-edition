@@ -56,7 +56,7 @@ Deel de API-sleutel niet in een chat; vul hem alleen in het Command Center in.
 - [ ] Verkeerde sleutel → **Testbericht sturen** zegt "CallMeBot weigert de sleutel voor +316•••••678"
 - [ ] **Actielogboek** toont "Melding verstuurd" (zonder je volledige nummer of sleutel)
 
-![Gebundelde bureaubladmelding](img/fase5-bureaublad.png)
+![Gebundelde melding in ARNET OS](img/fase5-kde-melding.png)
 
 ![Pagina Meldingen](img/fase5-meldingen.png)
 

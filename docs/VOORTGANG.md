@@ -91,6 +91,7 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 17 interfacetests, nieuw: WhatsApp-nummer + sleutel instellen → testbericht → agent "Actief · WhatsApp + bureaublad"; nummer zonder landcode geweigerd; geen kanaal = duidelijke melding; geschiedenis | Vitest | ✅ |
 | Echte app + runtime: testbericht als bureaubladmelding; tijdens stille uren niets verstuurd; na aanpassen stille uren binnen 1 seconde één gebundelde melding (briefing + 2 goedkeuringen); nieuwe goedkeuringen wachten 10 minuten | Xvfb + dunst | ✅ |
 | Echte CallMeBot-server met een nep-sleutel → "CallMeBot weigert de sleutel voor +316•••••000" | ARNET-code via doorgeefserver | ✅ |
+| In ARNET OS (nieuwe ISO): runtime stuurt vanzelf de briefing als KDE-melding (08:30), bundelt daarna 3 goedkeuringen in één melding met ARNET-logo (08:40, precies 10 minuten later); menu "Meldingen" toont de geschiedenis | QEMU | ✅ |
 | Een echt WhatsApp-bericht ontvangen | — | ❌ **niet getest** — wacht op jouw CallMeBot-sleutel |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
