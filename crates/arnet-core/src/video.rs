@@ -119,7 +119,7 @@ fn check_input(input: &Path) -> Result<String, String> {
     if !input.is_file() {
         return Err("Het videobestand is niet gevonden".into());
     }
-    Ok(slug(&input.file_stem().and_then(|s| s.to_str()).unwrap_or("video").to_string()))
+    Ok(slug(input.file_stem().and_then(|s| s.to_str()).unwrap_or("video")))
 }
 
 fn record(conn: &Connection, paths: &Paths, title: &str, detail: &str) -> Result<(), String> {
@@ -367,9 +367,14 @@ pub fn remove_silences(conn: &Connection, paths: &Paths, ffmpeg: &str, input: &P
     ];
     run(ffmpeg, &args)?;
     let removed = duration - kept;
-    let detail = format!("{:.0} van {:.0} seconden stilte weggeknipt → {}", removed, duration, out.display());
+    let detail = format!("{} seconden stilte weggeknipt uit een video van {:.0} seconden → {}", nl(removed), duration, out.display());
     record(conn, paths, "Stiltes weggeknipt", &detail)?;
-    Ok(VideoResult { path: out.to_string_lossy().into(), seconds: kept, detail: format!("{removed:.1} seconden stilte weggeknipt"), caption: None })
+    Ok(VideoResult { path: out.to_string_lossy().into(), seconds: kept, detail: format!("{} seconden stilte weggeknipt", nl(removed)), caption: None })
+}
+
+/// 6.4 → "6,4"
+fn nl(secs: f64) -> String {
+    format!("{secs:.1}").replace('.', ",")
 }
 
 // --- Lange video → staande shorts ---
@@ -409,6 +414,8 @@ pub fn make_shorts(conn: &Connection, paths: &Paths, ffmpeg: &str, input: &Path,
         "-segment_time".into(),
         SHORT_SECS.to_string(),
         "-reset_timestamps".into(),
+        "1".into(),
+        "-segment_start_number".into(),
         "1".into(),
         pattern.to_string_lossy().into(),
     ];
@@ -579,6 +586,7 @@ mod tests {
 
         let shorts = make_shorts(&conn, &p, FFMPEG, &input, &out_dir).unwrap();
         assert_eq!(shorts.len(), 1);
+        assert!(shorts[0].path.ends_with("mijn-opname-01.mp4"), "{}", shorts[0].path);
         let info = String::from_utf8_lossy(&Command::new(FFMPEG).arg("-hide_banner").arg("-i").arg(&shorts[0].path).output().unwrap().stderr).to_string();
         assert!(info.contains("1080x1920"), "{info}");
         assert_eq!(list(&out_dir, 10).len(), 3);

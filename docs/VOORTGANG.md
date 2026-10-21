@@ -10,7 +10,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 ✅ (PR #12) · Dropshipping stap 1 gebouwd en getest · daarna Video, Stream |
+| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 ✅ (PR #12) · Dropshipping stap 1 ✅ (PR #13) · Video stap 1 gebouwd en getest (ondertitels volgen) · daarna Stream |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
 ## Taken buiten Claude (founder)
@@ -155,6 +155,16 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 24 interfacetests, nieuw: leverancier invullen (ongeldige link geweigerd), verlies en te lange levertijd zichtbaar, zelf besteld aanvinken | Vitest | ✅ |
 | Echte app + runtime met nagebootste winkel (7 niet-verzonden bestellingen): runtime vond vanzelf 7 te verzenden, 4 te lang stil, en stuurde 4 bureaubladmeldingen; leverancier ingevuld via het scherm (levertijdwaarschuwing verscheen), bestelling #1001 als besteld gemarkeerd → van de inkooplijst, in het logboek | Xvfb + nep-winkel op localhost | ✅ |
 | Met echte bestellingen in je winkel | — | ❌ **niet getest** — je testwinkel heeft nog geen bestellingen |
+
+## Fase 6g (Video, stap 1) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 133 kerntests, waarvan 7 nieuw: bestandsnamen (ook "../../etc"), tekst afbreken, stiltes → knippunten met marge, verkeerde bestanden geweigerd, product zonder foto's, foto-adressen uit Shopify (alleen https), **echte FFmpeg**: productvideo 1080×1920 met geluidsspoor (ook met een productnaam vol rare tekens), stiltes wegknippen (6 s → 4 s), nooit overschrijven, shorts 1080×1920 | cargo test | ✅ |
+| Productvideo bekeken (beelden uit de video): titel, prijs en slotbeeld goed leesbaar | FFmpeg | ✅ |
+| 25 interfacetests, nieuw: productvideo + tekst, stiltes, shorts, logboek | Vitest | ✅ |
+| Echte app: video gekozen via de bestandskiezer van het systeem (filter "Video"); stiltes wegknippen van een opname van 75 s met 7 s stilte → 69 s; shorts → 2 staande stukken (60 s en 9 s, 1080×1920); lijst en logboek bijgewerkt | Xvfb | ✅ |
+| Productvideo in de echte app met foto's uit je winkel | — | ❌ **niet getest** — je testwinkel heeft nog geen producten met foto's |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".
