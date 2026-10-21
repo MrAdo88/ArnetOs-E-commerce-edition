@@ -203,5 +203,9 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | 150 kerntests, nieuw: editiebestand lezen (ontbreekt → E-commerce, onbekend → alles), Creators toont geen Webshop/Klantenservice/Dropshipping maar wel Goedkeuringen/Logboek/Instellingen, demo-scenario per editie gebruikt alleen eigen agents | cargo test | ✅ |
 | 29 interfacetests, nieuw: menu en agents per editie, Creators-dashboard "Jouw content" | Vitest | ✅ |
 | Echte app + runtime als Creators Edition: menu zonder webwinkelpagina's, "Creators Edition" in de zijbalk, dashboard met volgende livestream en video's, eerste demo-taak van de Stream-assistent | Xvfb | ✅ |
-| Volledige ISO E-commerce en Creators bouwen en starten | GitHub | 🔄 bezig |
+| Volledige ISO bouwen: Creators (`build-20261021-14`) en E-commerce (run 13; publiceren gaf eenmalig 403) | GitHub | ✅ |
+| Installatietest (oude ISO): alle installerpagina's doorlopen, installatie gestart (9%); daarna vergrendelde het scherm (die oude ISO mist de live-fix). Gevonden en opgelost: tijdzone New York → Amsterdam, toetsenbord "Nederlands" → US | GitHub (KVM) | 🔄 opnieuw met de nieuwe ISO |
+| **OBS met één klik koppelen**: 2 kerntests (bestaand wachtwoord overnemen, andere instellingen blijven, kapot bestand niet overschreven, OBS open → geweigerd, global.ini voor oudere OBS); **met de echte OBS 30.0**: koppelen → OBS start de server, verkeerd wachtwoord geweigerd | cargo test (+ `--ignored` met echte OBS) | ✅ |
+| Echte app: klik op "OBS automatisch koppelen" → OBS-server aan (stond uit), wachtwoord in de keyring, agent-runtime verbonden met OBS, regel in het actielogboek | Xvfb + echte OBS + gnome-keyring | ✅ |
+| Formaat van de OBS-instellingen in Debian 13 (OBS 30.2.3): `config.json` met dezelfde sleutels | Debian-pakket bekeken | ✅ |
 

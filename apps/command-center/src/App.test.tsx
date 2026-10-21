@@ -74,6 +74,19 @@ describe("Command Center", () => {
     expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Webshop" })).toBeTruthy();
   });
 
+  it("koppelt OBS met één klik, zonder wachtwoord te typen", async () => {
+    render(<App backend={createMockBackend("creators")} />);
+    await screen.findByText("Jouw content");
+    nav("Livestream");
+    fireEvent.click(await screen.findByRole("button", { name: "OBS automatisch koppelen" }));
+    expect(await screen.findByText(/OBS is gekoppeld/)).toBeTruthy();
+    // Daarna kan meteen gecontroleerd worden; de koppelknop is weg
+    expect(await screen.findByRole("button", { name: "Nu controleren" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "OBS automatisch koppelen" })).toBeNull();
+    nav("Actielogboek");
+    expect(await screen.findByText("OBS automatisch gekoppeld")).toBeTruthy();
+  });
+
   it("noodstop vraagt bevestiging, toont banner en komt in het logboek", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
@@ -611,7 +624,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("🔴 LIVE: Nieuwe collectie")).toBeTruthy();
 
     // OBS en Twitch koppelen.
-    fireEvent.click(screen.getByRole("button", { name: "OBS koppelen bij Instellingen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Zelf instellen bij Instellingen" }));
     fireEvent.click(await screen.findByLabelText(/OBS meelezen/));
     await waitFor(() => expect(screen.getByLabelText(/OBS meelezen/)).toHaveProperty("checked", true));
     await screen.findByText(/Opgeslagen|Niets gewijzigd/); // keuze is meteen opgeslagen

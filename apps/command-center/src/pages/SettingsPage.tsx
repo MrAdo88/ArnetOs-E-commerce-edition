@@ -623,8 +623,9 @@ export function SettingsPage() {
       <section className="card">
         <h2>Livestream</h2>
         <p className="muted">
-          De Stream-assistent kijkt mee met OBS via de ingebouwde WebSocket-server van OBS (Extra → WebSocket-serverinstellingen →
-          server aanzetten). Hij leest alleen de status: starten, stoppen of scènes wisselen kan hij niet.
+          De Stream-assistent kijkt mee met OBS via de ingebouwde WebSocket-server van OBS. Het makkelijkst: Livestream → OBS
+          automatisch koppelen. Zelf doen kan ook (in OBS: Extra → WebSocket-serverinstellingen). Hij leest alleen de status:
+          starten, stoppen of scènes wisselen kan hij niet.
         </p>
         <label className="toggle">
           <input type="checkbox" checked={form.obs_enabled} onChange={(e) => choose("obs_enabled", e.target.checked)} />

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { CalendarPlus, Flag, MessageCircleQuestion, Radio, RefreshCw, Scissors, ShieldCheck, Trash2 } from "lucide-react";
+import { CalendarPlus, Flag, MessageCircleQuestion, PlugZap, Radio, RefreshCw, Scissors, ShieldCheck, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
@@ -197,7 +197,7 @@ function ChatList({ title, messages, empty }: { title: string; messages: ChatMes
 }
 
 export function Stream() {
-  const { backend, settings, navigate } = useApp();
+  const { backend, settings, navigate, reloadSettings } = useApp();
   const data = usePolled(useCallback(() => backend.streamOverview(), [backend]), 5000);
   const [label, setLabel] = useState("");
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -260,9 +260,23 @@ export function Stream() {
               {!obs?.recording && <p className="muted">Markeren kan tijdens een opname in OBS.</p>}
             </>
           ) : (
-            <button className="link" onClick={() => navigate("settings")}>
-              OBS koppelen bij Instellingen
-            </button>
+            <>
+              <p className="muted">
+                ARNET zet de WebSocket-server van OBS voor je aan, met een sterk wachtwoord dat meteen in de keyring komt. Sluit OBS
+                eerst.
+              </p>
+              <div className="row">
+                <button
+                  className="btn primary"
+                  onClick={() => run(() => backend.streamObsAutoconnect().then(async (m) => (await reloadSettings(), m)), (m: string) => m)}
+                >
+                  <PlugZap size={16} aria-hidden /> OBS automatisch koppelen
+                </button>
+                <button className="link" onClick={() => navigate("settings")}>
+                  Zelf instellen bij Instellingen
+                </button>
+              </div>
+            </>
           )}
         </div>
         <div className="card">

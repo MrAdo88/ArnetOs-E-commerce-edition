@@ -138,6 +138,8 @@ export interface Backend {
   streamDelete(id: number): Promise<void>;
   streamConcept(id: number): Promise<[string, string]>;
   streamObsCheck(): Promise<ObsStatus>;
+  /** OBS-WebSocket aanzetten en koppelen; geeft een melding terug. */
+  streamObsAutoconnect(): Promise<string>;
   streamMark(label: string): Promise<StreamMarker>;
   streamMakeClips(session: string, path: string | null): Promise<VideoResult[]>;
 }
@@ -224,6 +226,7 @@ export const tauriBackend: Backend = {
   streamDelete: (id) => invoke("stream_delete", { id }),
   streamConcept: (id) => invoke("stream_concept", { id }),
   streamObsCheck: () => invoke("stream_obs_check"),
+  streamObsAutoconnect: () => invoke("stream_obs_autoconnect"),
   streamMark: (label) => invoke("stream_mark", { label }),
   streamMakeClips: (session, path) => invoke("stream_make_clips", { session, path }),
 };
@@ -1250,6 +1253,13 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (!s) throw "Onbekende stream";
       const shop = settings.company_name || "onze webshop";
       return [`🔴 LIVE: ${s.title}`, `Kom live kijken bij ${shop}!\n\nStel je vragen in de chat — we beantwoorden ze live.\n\nBestellen? De link naar de winkel staat hieronder.`];
+    },
+    async streamObsAutoconnect() {
+      settings.obs_enabled = true;
+      settings.obs_url = "ws://127.0.0.1:4455";
+      secrets.add("obs_password");
+      append("OBS automatisch gekoppeld", "WebSocket-server aan op poort 4455, nieuw wachtwoord gemaakt, wachtwoord in de keyring");
+      return "OBS is gekoppeld (nieuw wachtwoord gemaakt). Open OBS: de Stream-assistent leest vanaf nu mee.";
     },
     async streamObsCheck() {
       if (!settings.obs_enabled) throw "Zet eerst OBS meelezen aan bij Instellingen → Livestream";

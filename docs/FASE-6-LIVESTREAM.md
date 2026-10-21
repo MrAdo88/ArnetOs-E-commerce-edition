@@ -18,6 +18,19 @@ van mooie momenten en leest de chat mee.
 
 ### OBS (zit in ARNET OS)
 
+**Makkelijkst: met één klik**
+
+1. Sluit OBS als het open staat.
+2. Ga in ARNET naar **Livestream** en klik op **OBS automatisch koppelen**.
+   ARNET zet de WebSocket-server van OBS aan met een sterk willekeurig wachtwoord (24 tekens) en zet
+   dat wachtwoord meteen in de keyring. Je ziet het nergens en hoeft niets over te typen. Had OBS al
+   een wachtwoord, dan neemt ARNET dat over. Je andere OBS-instellingen blijven zoals ze waren.
+3. Open OBS. Bij **Livestream** staat nu "Niet live · neemt niet op".
+
+![OBS koppelen](img/fase8-obs-koppelen.png)
+
+**Of zelf instellen**
+
 1. Open OBS → **Extra** → **WebSocket-serverinstellingen**.
 2. Zet **WebSocket-server inschakelen** aan. Laat de poort op **4455** staan en zet
    **Authenticatie inschakelen** aan. Klik op **Verbindingsinfo tonen** en kopieer het wachtwoord.
@@ -25,7 +38,11 @@ van mooie momenten en leest de chat mee.
    - zet **OBS meelezen** aan;
    - laat het adres op `ws://127.0.0.1:4455` staan (OBS op dezelfde pc);
    - plak het wachtwoord bij **OBS WebSocket-wachtwoord** → **Opslaan**.
-4. Voor clips: zorg dat OBS **ook opneemt** tijdens het streamen (knop **Opname starten**). Je kunt in
+
+Goed om te weten: OBS luistert op je hele netwerk (zo werkt OBS zelf). Daarom staat het wachtwoord
+altijd aan; zonder wachtwoord kan niemand verbinden.
+
+Voor clips: zorg dat OBS **ook opneemt** tijdens het streamen (knop **Opname starten**). Je kunt in
    OBS ook instellen dat de opname automatisch start met de stream.
 
 ### Twitch-chat
