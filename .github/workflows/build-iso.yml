@@ -8,7 +8,7 @@ on:
       editie:
         description: "Welke editie (een map in iso/edities/)"
         type: choice
-        options: [e-commerce]
+        options: [e-commerce, creators]
         default: e-commerce
   push:
     tags: ["v*"]

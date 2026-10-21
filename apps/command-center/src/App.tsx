@@ -45,6 +45,8 @@ const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
 interface AppState {
   backend: Backend;
   settings: Settings | null;
+  /** Welke editie er draait (null: nog niet geladen of onbekend). */
+  edition: Edition | null;
   reloadSettings: () => Promise<void>;
   stop: EmergencyStop | null;
   setStop: (stop: EmergencyStop) => void;
@@ -110,6 +112,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const state: AppState = {
     backend,
     settings,
+    edition,
     reloadSettings,
     stop,
     setStop,

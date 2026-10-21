@@ -23,7 +23,8 @@ CALAMARES = CHROOT / "etc/calamares/branding/arnet"
 NAVY_DARK = "#070B16"
 NAVY = "#0E1530"
 VIOLET = "#7C5CFF"
-TEAL = "#14E0B5"
+# Accentkleur: per editie anders (iso/edities/<editie>/editie.conf); standaard ARNET-turquoise
+TEAL = os.environ.get("EDITIE_ACCENT", "#14E0B5")
 WHITE = "#F5F7FF"
 
 FONT = "Inter, 'DejaVu Sans', sans-serif"

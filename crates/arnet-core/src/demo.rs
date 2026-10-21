@@ -33,7 +33,53 @@ pub const SCENARIO: &[Step] = &[
     Step { agent: "finance", task: "Winst per product berekenen", outcome: Outcome::Done("Yogamat Pro heeft de hoogste marge (42%); Glazen fles de laagste (11%)") },
 ];
 
+/// Creators Edition: streams, video's, sponsors en promotie (alleen agents van deze editie).
+pub const CREATORS_SCENARIO: &[Step] = &[
+    Step { agent: "stream", task: "Livestream van vanavond voorbereiden", outcome: Outcome::Done("Checklist klaar: scènes en geluid gecontroleerd; titel en beschrijving staan als concept klaar") },
+    Step { agent: "video", task: "Clips maken uit de stream van gisteren", outcome: Outcome::Done("4 clips van 45 seconden gemaakt, staand (9:16) voor Shorts, Reels en TikTok") },
+    Step { agent: "marketing", task: "Promotie voor de nieuwe video", outcome: Outcome::Spend { title: "TikTok-promotie voor de nieuwe video", detail: "De clip van gisteren doet het 2x beter dan gemiddeld. Voorstel: €25 promotie vandaag.", cents: 2_500, platform: "tiktok_ads" } },
+    Step { agent: "facturatie", task: "Factuur voor de sponsordeal klaarzetten", outcome: Outcome::Action { title: "Factuur versturen aan sponsor 'GameGear'", detail: "Sponsorvermelding in 3 streams: €450 + 21% btw = €544,50.", cents: Some(54_450) } },
+    Step { agent: "video", task: "Ondertitels maken voor de nieuwe video", outcome: Outcome::Done("Nederlandse ondertitels gemaakt (.srt) en een versie met ondertitels in beeld") },
+    Step { agent: "stream", task: "Chat van gisteren samenvatten", outcome: Outcome::Done("312 berichten: 18 vragen, 4 keer spam. Meest gevraagd: \"welke microfoon gebruik je?\"") },
+    Step { agent: "boekhouding", task: "Inkomsten van deze maand boeken", outcome: Outcome::Done("Twitch-uitbetaling, YouTube-advertentie-inkomsten en 1 sponsordeal geboekt") },
+    Step { agent: "marketing", task: "Shorts inplannen voor deze week", outcome: Outcome::Fail("Inplannen op TikTok kan nog niet: daar is nog geen koppeling voor") },
+    Step { agent: "finance", task: "Inkomsten per platform berekenen", outcome: Outcome::Done("YouTube 46%, Twitch 31%, sponsors 23% van de inkomsten deze maand") },
+    Step { agent: "marketing", task: "Livestream van zaterdag aankondigen", outcome: Outcome::Spend { title: "Meta-advertentie voor de livestream", detail: "Bereik volgers die de vorige stream misten. Voorstel: €15 vandaag.", cents: 1_500, platform: "meta_ads" } },
+    Step { agent: "video", task: "Thumbnail maken voor de nieuwe video", outcome: Outcome::Fail("Geen AI-afbeeldingsmaker ingesteld; maak de thumbnail in GIMP of Krita") },
+];
+
+/// Het demo-scenario van een editie (onbekende edities: het E-commerce-scenario).
+pub fn scenario(edition_id: &str) -> &'static [Step] {
+    match edition_id {
+        "creators" => CREATORS_SCENARIO,
+        _ => SCENARIO,
+    }
+}
+
 /// De volgende stap: het scenario wordt steeds opnieuw doorlopen.
-pub fn step(n: i64) -> &'static Step {
-    &SCENARIO[(n.max(0) as usize) % SCENARIO.len()]
+pub fn step(edition_id: &str, n: i64) -> &'static Step {
+    let s = scenario(edition_id);
+    &s[(n.max(0) as usize) % s.len()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_scenario_only_uses_agents_of_its_edition() {
+        for id in ["e-commerce", "creators"] {
+            let f = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(f.path(), format!("ID={id}\n")).unwrap();
+            let edition = crate::edition::load(f.path());
+            for s in scenario(id) {
+                assert!(edition.shows_agent(s.agent), "{id}: agent {} hoort niet bij deze editie", s.agent);
+                if let Outcome::Spend { platform, .. } = s.outcome {
+                    assert!(["meta_ads", "google_ads", "tiktok_ads", "leveranciers"].contains(&platform));
+                }
+            }
+        }
+        assert_eq!(step("creators", 0).agent, "stream");
+        assert_eq!(step("onbekend", 0).agent, SCENARIO[0].agent);
+    }
 }

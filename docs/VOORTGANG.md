@@ -10,8 +10,9 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 ✅ (PR #12) · Dropshipping stap 1 ✅ (PR #13) · Video stap 1 ✅ (PR #14) · Stream stap 1 ✅ (PR #16) · Ondertitels (Video) gebouwd en getest · daarna Fase 7 |
-| 7 | Testen, installer, documentatie, ISO-release | ⏳ |
+| 6 | Overige agents, één voor één | ✅ Finance (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice (PR #11) · Marketing stap 1 (PR #12) · Dropshipping stap 1 (PR #13) · Video stap 1 (PR #14) · Stream stap 1 (PR #16) · Ondertitels (PR #17) |
+| 7 | Testen, installer, documentatie, ISO-release | 🔄 bekende problemen ✅ · beveiligingscontrole ✅ · handleiding ✅ · versie 1.0 + updatekanaal + VM-test ✅ (PR #19) · live-test BIOS/UEFI op GitHub ✅ · automatische installatietest 🔄 · release v1.0.0 ⏸ (updatekanaal later) |
+| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition gebouwd, ISO-test 🔄 |
 
 ## Taken buiten Claude (founder)
 
@@ -21,6 +22,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
 - [ ] Shopify Client-secret vernieuwen (stond in de chat) en het Partner API-token intrekken
 - [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
+- [ ] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — later
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 
 ## Fase 1 — wat is getest (door Claude, in QEMU zonder hardwareversnelling)
@@ -191,3 +193,15 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".
 - De live-sessie **vergrendelt het scherm** na een paar minuten. Ontgrendelen kan met het wachtwoord `live`.
+
+## Fase 8 (edities) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Bouwvoorbereiding E-commerce: ISO-label `ARNET_OS_1_0_ECOMMERCE`, naam `arnet-os-1.0-e-commerce`, installer "ARNET OS 1.0" (was ten onrechte 0.1), systeemnaam gelijk aan voorheen | deze pc (`lb config`, zonder volledige bouw) | ✅ |
+| Bouwvoorbereiding Creators: label `ARNET_OS_1_0_CREATORS`, eigen programmalijst, roze accent in bootmenu, inlogscherm en installer; ongeldige of onbekende editie geweigerd | deze pc | ✅ |
+| 150 kerntests, nieuw: editiebestand lezen (ontbreekt → E-commerce, onbekend → alles), Creators toont geen Webshop/Klantenservice/Dropshipping maar wel Goedkeuringen/Logboek/Instellingen, demo-scenario per editie gebruikt alleen eigen agents | cargo test | ✅ |
+| 29 interfacetests, nieuw: menu en agents per editie, Creators-dashboard "Jouw content" | Vitest | ✅ |
+| Echte app + runtime als Creators Edition: menu zonder webwinkelpagina's, "Creators Edition" in de zijbalk, dashboard met volgende livestream en video's, eerste demo-taak van de Stream-assistent | Xvfb | ✅ |
+| Volledige ISO E-commerce en Creators bouwen en starten | GitHub | 🔄 bezig |
+

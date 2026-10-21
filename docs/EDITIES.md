@@ -38,6 +38,10 @@ noodstop zitten in **elke** editie.
 | E-commerce | — (alles) |
 | Creators | Webshop, Klantenservice, Dropshipping (en de agents Shopify, Klantenservice, Dropshipping) |
 
+Het dashboard volgt de editie: E-commerce toont **Bedrijf vandaag** (omzet, bestellingen,
+advertenties), Creators toont **Jouw content** (volgende livestream met checklist, je video's).
+Ook het voorbeeldscenario van de demo-modus hoort bij de editie.
+
 De profielen staan in `crates/arnet-core/src/edition.rs`. Ontbreekt het bestand, dan is het de
 E-commerce Edition; een onbekende editie toont alles.
 
@@ -52,7 +56,22 @@ E-commerce Edition; een onbekende editie toont alles.
 | Editie | Map | Status |
 |---|---|---|
 | E-commerce Edition | `iso/edities/e-commerce` | ✅ versie 1.0 |
-| Streamers / Creators Edition | — | gepland (advies: als tweede) |
+| Creators Edition | `iso/edities/creators` | 🔄 eerste versie gebouwd, ISO-test bezig |
 | Developer, Marketing, Business, Design, Education, Media | — | later, één voor één |
 
-Zie [`BESLISSINGEN.md`](BESLISSINGEN.md) B30 voor de keuzes achter deze opzet.
+## Creators Edition
+
+![Creators-dashboard](img/fase8-creators-dashboard.png)
+
+- **Programma's:** OBS Studio (met plug-ins), Kdenlive, Shotcut, HandBrake, VLC, Audacity,
+  EasyEffects (ruisonderdrukking en equalizer voor je microfoon), GIMP, Inkscape, Krita.
+- **Agents:** CEO, Executive Assistant, Video (clips, ondertitels, shorts), Stream-assistent,
+  Marketing, Finance, Boekhouding, Facturatie (bijv. sponsordeals).
+- **Huisstijl:** hetzelfde ARNET-logo met een roze accent (`#FF5C8A`) in plaats van turquoise.
+
+![Bootmenu Creators](img/fase8-creators-bootmenu.png)
+
+Niet in de ISO (mag niet of bestaat niet voor Linux): CapCut, Streamlabs, vMix, Canva, DaVinci
+Resolve, Reaper. Alternatieven staan hierboven; Canva werkt gewoon in Firefox.
+
+Zie [`BESLISSINGEN.md`](BESLISSINGEN.md) B30 en B31 voor de keuzes achter deze opzet.

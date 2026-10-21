@@ -45,7 +45,8 @@ fi
 # shellcheck disable=SC1090
 . "./edities/$EDITIE/editie.conf"
 ARNET_VERSIE=$(cat VERSIE)
-export ARNET_VERSIE EDITIE_ID EDITIE_NAAM EDITIE_LABEL
+EDITIE_ACCENT="${EDITIE_ACCENT:-#14E0B5}"
+export ARNET_VERSIE EDITIE_ID EDITIE_NAAM EDITIE_LABEL EDITIE_ACCENT
 mkdir -p config/includes.chroot/etc/arnet-os
 cat > config/includes.chroot/etc/arnet-os/editie <<INFO
 # Welke ARNET OS-editie dit is. Gemaakt door iso/build.sh; gelezen door het Command Center.
@@ -54,7 +55,7 @@ NAAM="$EDITIE_NAAM"
 VERSIE=$ARNET_VERSIE
 INFO
 cp "edities/$EDITIE/pakketten.list.chroot" config/package-lists/50-editie.list.chroot
-sed -e "s|@VERSIE@|$ARNET_VERSIE|g" -e "s|@EDITIE_NAAM@|$EDITIE_NAAM|g" \
+sed -e "s|@VERSIE@|$ARNET_VERSIE|g" -e "s|@EDITIE_NAAM@|$EDITIE_NAAM|g" -e "s|@ACCENT@|$EDITIE_ACCENT|g" \
 	config/includes.chroot/etc/calamares/branding/arnet/branding.desc.in \
 	> config/includes.chroot/etc/calamares/branding/arnet/branding.desc
 echo "Editie: ARNET OS $ARNET_VERSIE $EDITIE_NAAM"

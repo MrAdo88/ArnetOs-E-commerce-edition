@@ -8,7 +8,7 @@ import type { ChatMessage, PlannedStream, StreamPlatform, StreamSession, VideoRe
 
 type Feedback = { ok: boolean; text: string } | null;
 
-const PLATFORMS: { id: StreamPlatform; label: string }[] = [
+export const PLATFORMS: { id: StreamPlatform; label: string }[] = [
   { id: "twitch", label: "Twitch" },
   { id: "youtube", label: "YouTube" },
   { id: "tiktok", label: "TikTok Live" },

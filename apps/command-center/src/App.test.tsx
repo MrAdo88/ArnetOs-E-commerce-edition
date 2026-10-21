@@ -61,8 +61,16 @@ describe("Command Center", () => {
     expect(screen.queryByText("Dropshipping")).toBeNull();
     cleanup();
 
+    // Creators-dashboard: eigen content in plaats van winkelcijfers
+    render(<App backend={createMockBackend("creators")} />);
+    expect(await screen.findByText("Jouw content")).toBeTruthy();
+    expect(screen.queryByText(/Bedrijf vandaag/)).toBeNull();
+    expect(screen.getByText("Volgende livestream")).toBeTruthy();
+    cleanup();
+
     render(<App backend={createMockBackend()} />);
     expect(await screen.findByText("E-commerce Edition")).toBeTruthy();
+    expect(screen.getByText(/Bedrijf vandaag/)).toBeTruthy();
     expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Webshop" })).toBeTruthy();
   });
 
