@@ -10,7 +10,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 3 | Agent-runtime + CEO-agent + goedkeuringen (demo-modus) | ✅ samengevoegd (PR #5) |
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
-| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 gebouwd en getest · daarna Dropshipping, Video, Stream |
+| 6 | Overige agents, één voor één | 🔄 Finance ✅ (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice ✅ (PR #11) · Marketing stap 1 ✅ (PR #12) · Dropshipping stap 1 gebouwd en getest · daarna Video, Stream |
 | 7 | Testen, installer, documentatie, ISO-release | ⏳ |
 
 ## Taken buiten Claude (founder)
@@ -145,6 +145,16 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | 23 interfacetests, nieuw: koppelen, ophalen, advies, waarschuwing zonder accountlimiet, SEO-punten, post en nieuwsbrief | Vitest | ✅ |
 | Echte app + runtime met een nagebootste Meta-server en nagebootste winkel: sleutel via Instellingen in de keyring; runtime las vanzelf het account (3 verzoeken, **alle 3 GET**, met sleutel in de header), gaf 2 adviezen (pauzeren Zomeractie, verhogen Bamboe retargeting van €5 naar hooguit €6) en toonde ze als bureaubladmelding; Marketing-pagina, SEO-punten en social-mediapost gecontroleerd. Verbeterd: een productnaam wordt nu vanaf minder dan 20 tekens als kort gemeld (zoals de tekst zegt) | Xvfb + nep-servers op localhost | ✅ |
 | Met je echte Meta-advertentieaccount | — | ❌ **niet getest** — vraagt jouw sleutel met alleen `ads_read` |
+
+## Fase 6f (Dropshipping, stap 1) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 125 kerntests, waarvan 6 nieuw: marge zonder btw (en afronding), invoer leverancier gecontroleerd (geen rare links, levertijd 1–90), verlies/lage marge/te lange levertijd, alleen betaalde niet-verzonden bestellingen, inkooplijst per leverancier, melding na 2 dagen stil en na verlopen levertijd (niet dubbel), "besteld" haalt hem van de lijst, controle één keer per dag | cargo test | ✅ |
+| Shopify-velden voor de verzendstatus bestaan in de echte winkel (leesverzoek, geen fout) | arnet-test | ✅ |
+| 24 interfacetests, nieuw: leverancier invullen (ongeldige link geweigerd), verlies en te lange levertijd zichtbaar, zelf besteld aanvinken | Vitest | ✅ |
+| Echte app + runtime met nagebootste winkel (7 niet-verzonden bestellingen): runtime vond vanzelf 7 te verzenden, 4 te lang stil, en stuurde 4 bureaubladmeldingen; leverancier ingevuld via het scherm (levertijdwaarschuwing verscheen), bestelling #1001 als besteld gemarkeerd → van de inkooplijst, in het logboek | Xvfb + nep-winkel op localhost | ✅ |
+| Met echte bestellingen in je winkel | — | ❌ **niet getest** — je testwinkel heeft nog geen bestellingen |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 - In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".

@@ -124,7 +124,7 @@ function OrderRow({ o, onChanged }: { o: OpenOrder; onChanged: () => void }) {
           </button>
         ) : (
           <div className="row nowrap">
-            <input className="small-input" aria-label={`Bestelnummer leverancier ${o.name}`} placeholder="bestelnr. (optioneel)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <input className="small-input" aria-label={`Bestelnummer leverancier ${o.name}`} placeholder="bestelnr." value={note} onChange={(e) => setNote(e.target.value)} />
             <button className="btn ghost small" onClick={() => mark(true)}>
               Besteld
             </button>

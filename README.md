@@ -12,7 +12,9 @@ Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
 > btw-overzicht per kwartaal, en de **Facturatie-agent**: facturen als PDF, versturen via je eigen
 > e-mail na goedkeuring, en betalingsherinneringen, en de **Klantenservice-agent**: klantmails lezen
 > en conceptantwoorden die pas na goedkeuring verstuurd worden, en de **Marketing-agent** (stap 1):
-> Meta-advertenties lezen en advies geven, SEO-controle en concepten voor social media en e-mail.
+> Meta-advertenties lezen en advies geven, SEO-controle en concepten voor social media en e-mail,
+> en de **Dropshipping-agent** (stap 1): openstaande bestellingen, inkooplijst per leverancier en
+> marge- en levertijdcontrole.
 > Zie [`docs/VOORTGANG.md`](docs/VOORTGANG.md) voor de actuele stand.
 
 ![ARNET Command Center](docs/img/command-center-dashboard.png)
@@ -58,6 +60,7 @@ Mappen worden pas aangemaakt in de fase waarin ze echt gevuld worden.
 - [`docs/FASE-6-FACTURATIE.md`](docs/FASE-6-FACTURATIE.md) — de Facturatie-agent: facturen maken en versturen
 - [`docs/FASE-6-KLANTENSERVICE.md`](docs/FASE-6-KLANTENSERVICE.md) — de Klantenservice-agent: klantmails beantwoorden
 - [`docs/FASE-6-MARKETING.md`](docs/FASE-6-MARKETING.md) — de Marketing-agent: advertenties lezen, advies, SEO en concepten
+- [`docs/FASE-6-DROPSHIPPING.md`](docs/FASE-6-DROPSHIPPING.md) — de Dropshipping-agent: bestellingen, leveranciers en marges
 - [`apps/command-center/README.md`](apps/command-center/README.md) — technische uitleg Command Center
 
 ## Veiligheid
