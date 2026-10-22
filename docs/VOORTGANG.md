@@ -218,6 +218,6 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | Startmenu-favorieten (Command Center, Firefox, Dolphin, Ontdekken, Systeeminstellingen) en Firefox als standaardbrowser, na een volledige installatie | GitHub (KVM) | ✅ |
 | Updatekanaal: `arnet-command-center` 1.0.0 staat op https://mrado88.github.io/arnet-os-updates/, `InRelease` heeft een geldige handtekening van sleutel `2A31…0C8B` | deze pc (gpg) | ✅ |
 | Release-ISO gebouwd mét updatekanaal (apt controleert het kanaal en de handtekening tijdens het bouwen) | GitHub | ✅ |
-| Volledige installatie van de release-ISO v1.0.0, incl. updatekanaal op de geïnstalleerde pc | GitHub (KVM) | 🔄 bezig |
+| Volledige installatie van de release-ISO v1.0.0, incl. updatekanaal op de geïnstalleerde pc | GitHub (KVM) | ✅ geslaagd (22-10-2026): updatekanaal `https://mrado88.github.io/arnet-os-updates/` staat erin, Firefox standaard, Command Center eerst in het startmenu — [foto](img/release-1.0-controles.png) |
 | Installatie op echte hardware | — | ❌ nog niet getest (door de eigenaar) |
 
