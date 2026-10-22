@@ -268,6 +268,139 @@ pub fn obs_alert(conn: &Connection) -> Result<Option<(String, String)>, String> 
 
 // --- Momenten en clips ---
 
+/// Uitkomst van "OBS automatisch koppelen".
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObsSetup {
+    pub password: String,
+    pub port: u16,
+    /// true: ARNET heeft een nieuw wachtwoord gemaakt; false: het bestaande OBS-wachtwoord is overgenomen.
+    pub new_password: bool,
+}
+
+/// Map met de OBS-instellingen van de gebruiker (`~/.config/obs-studio`).
+pub fn obs_config_dir() -> Option<PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .map(|c| c.join("obs-studio"))
+}
+
+/// Draait OBS nu? (OBS overschrijft zijn instellingen bij het afsluiten.)
+pub fn obs_running() -> bool {
+    std::fs::read_dir("/proc")
+        .map(|dir| {
+            dir.flatten().any(|e| {
+                std::fs::read_to_string(e.path().join("comm")).map(|c| c.trim() == "obs").unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// Zet de WebSocket-server van OBS aan, met wachtwoord, zodat de Stream-assistent kan meelezen.
+/// Heeft OBS al een wachtwoord, dan wordt dat overgenomen (niets wordt overschreven); anders maakt
+/// ARNET een sterk willekeurig wachtwoord. OBS moet dicht zijn. Andere OBS-instellingen blijven staan.
+pub fn obs_websocket_setup(obs_dir: &Path, running: bool) -> Result<ObsSetup, String> {
+    if running {
+        return Err("Sluit OBS eerst. OBS overschrijft zijn instellingen bij het afsluiten; open OBS daarna weer.".into());
+    }
+    let dir = obs_dir.join("plugin_config/obs-websocket");
+    let file = dir.join("config.json");
+    let mut cfg: serde_json::Map<String, Value> = match std::fs::read_to_string(&file) {
+        Ok(text) => serde_json::from_str(&text).map_err(|e| format!("OBS-instellingen onleesbaar ({}): {e}", file.display()))?,
+        Err(_) => serde_json::Map::new(),
+    };
+    let port = cfg.get("server_port").and_then(Value::as_u64).filter(|p| (1..=65535).contains(p)).unwrap_or(4455) as u16;
+    let existing = cfg
+        .get("server_password")
+        .and_then(Value::as_str)
+        .filter(|p| !p.is_empty() && cfg.get("auth_required").and_then(Value::as_bool).unwrap_or(false))
+        .map(str::to_string);
+    let new_password = existing.is_none();
+    let password = existing.unwrap_or_else(random_password);
+    cfg.insert("server_enabled".into(), json!(true));
+    cfg.insert("server_port".into(), json!(port));
+    cfg.insert("auth_required".into(), json!(true));
+    cfg.insert("server_password".into(), json!(password));
+    cfg.insert("first_load".into(), json!(false));
+    cfg.entry("alerts_enabled").or_insert(json!(false));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("Map {} maken mislukt: {e}", dir.display()))?;
+    let text = serde_json::to_string_pretty(&Value::Object(cfg)).map_err(|e| e.to_string())?;
+    // Eerst naar een tijdelijk bestand, dan vervangen: nooit een half geschreven OBS-bestand.
+    let tmp = dir.join("config.json.arnet");
+    std::fs::write(&tmp, text).map_err(|e| format!("OBS-instellingen schrijven mislukt: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    }
+    std::fs::rename(&tmp, &file).map_err(|e| format!("OBS-instellingen schrijven mislukt: {e}"))?;
+    // OBS tot en met 30.1 leest dezelfde instellingen uit global.ini; nieuwere versies nemen ze daaruit over.
+    let ini = obs_dir.join("global.ini");
+    let old = std::fs::read_to_string(&ini).unwrap_or_default();
+    let values = [
+        ("FirstLoad", "false".to_string()),
+        ("ServerEnabled", "true".to_string()),
+        ("ServerPort", port.to_string()),
+        ("AuthRequired", "true".to_string()),
+        ("ServerPassword", password.clone()),
+    ];
+    std::fs::write(&ini, ini_set(&old, "OBSWebSocket", &values)).map_err(|e| format!("OBS-instellingen schrijven mislukt: {e}"))?;
+    Ok(ObsSetup { password, port, new_password })
+}
+
+/// Zet sleutels in één sectie van een ini-bestand; de rest van het bestand blijft zoals het was.
+fn ini_set(text: &str, section: &str, values: &[(&str, String)]) -> String {
+    let header = format!("[{section}]");
+    let mut out: Vec<String> = Vec::new();
+    let mut in_section = false;
+    let mut found = false;
+    let flush = |out: &mut Vec<String>| {
+        for (k, v) in values {
+            out.push(format!("{k}={v}"));
+        }
+    };
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            if in_section {
+                flush(&mut out);
+            }
+            in_section = t == header;
+            found |= in_section;
+        } else if in_section && values.iter().any(|(k, _)| t.split('=').next() == Some(*k)) {
+            continue;
+        }
+        out.push(line.to_string());
+    }
+    if in_section {
+        flush(&mut out);
+    }
+    if !found {
+        if out.last().is_some_and(|l| !l.is_empty()) {
+            out.push(String::new());
+        }
+        out.push(header);
+        flush(&mut out);
+    }
+    out.join("\n") + "\n"
+}
+
+/// 24 tekens (letters en cijfers) uit de toevalsgenerator van het systeem.
+fn random_password() -> String {
+    use rand_core::{OsRng, RngCore};
+    const CHARS: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+    let mut out = String::new();
+    while out.len() < 24 {
+        let mut b = [0u8; 1];
+        OsRng.fill_bytes(&mut b);
+        // Afwijzen boven het grootste veelvoud van CHARS.len(): elke letter even waarschijnlijk.
+        if (b[0] as usize) < 256 - 256 % CHARS.len() {
+            out.push(CHARS[b[0] as usize % CHARS.len()] as char);
+        }
+    }
+    out
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Marker {
     pub id: i64,
@@ -919,4 +1052,90 @@ mod tests {
         assert!(make_clips(&conn, &p, "ffmpeg", &session, &rec, &out).unwrap_err().contains("na het einde"));
         assert_eq!(read_log(&p, 1).unwrap()[0].action, "Clips gemaakt");
     }
+
+    #[test]
+    fn obs_setup_enables_websocket_and_keeps_existing_password_and_settings() {
+        let d = tempfile::tempdir().unwrap();
+        // OBS draait: niets aanraken
+        assert!(obs_websocket_setup(d.path(), true).unwrap_err().contains("Sluit OBS eerst"));
+        assert!(!d.path().join("plugin_config").exists());
+
+        // Nog geen instellingen: nieuw sterk wachtwoord, standaardpoort
+        let a = obs_websocket_setup(d.path(), false).unwrap();
+        assert!(a.new_password && a.port == 4455 && a.password.len() == 24);
+        assert!(a.password.chars().all(|c| c.is_ascii_alphanumeric()));
+        let file = d.path().join("plugin_config/obs-websocket/config.json");
+        let cfg: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!((cfg["server_enabled"].as_bool(), cfg["auth_required"].as_bool()), (Some(true), Some(true)));
+        assert_eq!(cfg["server_password"].as_str(), Some(a.password.as_str()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+
+        // Tweede keer: hetzelfde wachtwoord, niets nieuws
+        let b = obs_websocket_setup(d.path(), false).unwrap();
+        assert_eq!((b.password.as_str(), b.new_password), (a.password.as_str(), false));
+
+        // Eigen OBS-instellingen (poort, waarschuwingen, onbekende sleutels) blijven staan
+        std::fs::write(&file, r#"{"server_port":4460,"auth_required":true,"server_password":"eigen-geheim","alerts_enabled":true,"iets":1}"#).unwrap();
+        let c = obs_websocket_setup(d.path(), false).unwrap();
+        assert_eq!((c.port, c.password.as_str(), c.new_password), (4460, "eigen-geheim", false));
+        let cfg: Value = serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        assert_eq!((cfg["alerts_enabled"].as_bool(), cfg["iets"].as_i64()), (Some(true), Some(1)));
+
+        // Wachtwoord uitgeschakeld in OBS: ARNET zet het aan met een nieuw wachtwoord
+        std::fs::write(&file, r#"{"auth_required":false,"server_password":"oud"}"#).unwrap();
+        let e = obs_websocket_setup(d.path(), false).unwrap();
+        assert!(e.new_password && e.password != "oud");
+
+        // Ook in global.ini (oudere OBS); andere secties en sleutels blijven staan
+        let ini = std::fs::read_to_string(d.path().join("global.ini")).unwrap();
+        assert!(ini.contains("[OBSWebSocket]") && ini.contains(&format!("ServerPassword={}", e.password)));
+        std::fs::write(d.path().join("global.ini"), "[General]\nName=Test\n\n[OBSWebSocket]\nServerPassword=oud\nAlertsEnabled=true\n\n[Video]\nFPS=30\n").unwrap();
+        let f = obs_websocket_setup(d.path(), false).unwrap();
+        let ini = std::fs::read_to_string(d.path().join("global.ini")).unwrap();
+        assert!(ini.contains("[General]\nName=Test") && ini.contains("[Video]\nFPS=30") && ini.contains("AlertsEnabled=true"));
+        assert!(ini.contains(&format!("ServerPassword={}", f.password)) && !ini.contains("ServerPassword=oud"));
+        assert_eq!(ini.matches("[OBSWebSocket]").count(), 1);
+
+        // Kapot bestand: duidelijke fout, niet stilletjes overschrijven
+        std::fs::write(&file, "{kapot").unwrap();
+        assert!(obs_websocket_setup(d.path(), false).unwrap_err().contains("onleesbaar"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "{kapot");
+    }
+
+
+    /// Met de echte OBS: `cargo test -- --ignored obs_setup_works_with_real_obs` (OBS en een scherm nodig).
+    #[test]
+    #[ignore]
+    fn obs_setup_works_with_real_obs() {
+        let d = tempfile::tempdir().unwrap();
+        let setup = obs_websocket_setup(&d.path().join("obs-studio"), false).unwrap();
+        let mut obs_proc = std::process::Command::new("obs")
+            .args(["--minimize-to-tray", "--disable-shutdown-check"])
+            .env("XDG_CONFIG_HOME", d.path())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .expect("obs starten");
+        let url = format!("ws://127.0.0.1:{}", setup.port);
+        let mut result = Err("niet geprobeerd".to_string());
+        for _ in 0..60 {
+            std::thread::sleep(Duration::from_secs(1));
+            result = Obs::connect(&url, Some(&setup.password)).and_then(|mut o| obs_status(&mut o));
+            if result.is_ok() {
+                break;
+            }
+        }
+        // Verkeerd wachtwoord wordt geweigerd
+        let wrong = Obs::connect(&url, Some("fout-wachtwoord"));
+        let _ = obs_proc.kill();
+        let _ = obs_proc.wait();
+        let status = result.unwrap();
+        assert!(status.connected && !status.streaming && !status.recording);
+        assert!(wrong.is_err());
+    }
+
 }

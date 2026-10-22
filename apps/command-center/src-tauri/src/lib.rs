@@ -653,6 +653,26 @@ async fn stream_obs_check() -> Result<ObsStatus, String> {
     .await
 }
 
+/// Zet de WebSocket-server van OBS aan (met wachtwoord) en koppelt de Stream-assistent: het wachtwoord
+/// gaat rechtstreeks naar de keyring, de gebruiker hoeft niets over te typen.
+#[tauri::command]
+async fn stream_obs_autoconnect() -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        let dir = stream::obs_config_dir().ok_or("Persoonlijke map niet gevonden")?;
+        let setup = stream::obs_websocket_setup(&dir, stream::obs_running())?;
+        secrets::set("obs_password", &setup.password)?;
+        let mut settings = store::load_settings(&p)?;
+        settings.obs_enabled = true;
+        settings.obs_url = format!("ws://127.0.0.1:{}", setup.port);
+        store::save_settings(&p, &settings)?;
+        let how = if setup.new_password { "nieuw wachtwoord gemaakt" } else { "bestaand OBS-wachtwoord overgenomen" };
+        store::append_log(&p, "gebruiker", "OBS automatisch gekoppeld", &format!("WebSocket-server aan op poort {}, {how}, wachtwoord in de keyring", setup.port))?;
+        Ok(format!("OBS is gekoppeld ({how}). Open OBS: de Stream-assistent leest vanaf nu mee."))
+    })
+    .await
+}
+
 /// Markeert het huidige moment in de lopende OBS-opname.
 #[tauri::command]
 async fn stream_mark(label: String) -> Result<stream::Marker, String> {
@@ -842,6 +862,7 @@ pub fn run() {
             stream_delete,
             stream_concept,
             stream_obs_check,
+            stream_obs_autoconnect,
             stream_mark,
             stream_make_clips,
             subtitles_status,

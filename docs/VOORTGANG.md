@@ -12,7 +12,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
 | 6 | Overige agents, één voor één | ✅ Finance (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice (PR #11) · Marketing stap 1 (PR #12) · Dropshipping stap 1 (PR #13) · Video stap 1 (PR #14) · Stream stap 1 (PR #16) · Ondertitels (PR #17) |
 | 7 | Testen, installer, documentatie, ISO-release | 🔄 bekende problemen ✅ · beveiligingscontrole ✅ · handleiding ✅ · versie 1.0 + updatekanaal + VM-test ✅ (PR #19) · live-test BIOS/UEFI op GitHub ✅ · automatische installatietest ✅ · release v1.0.0 ⏸ (updatekanaal later) |
-| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · volgende editie wacht op akkoord |
+| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · volgende editie wacht op akkoord |
 
 ## Taken buiten Claude (founder)
 
@@ -207,4 +207,7 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | Installatietest (oudere ISO): installerpagina's doorlopen; gevonden en opgelost: tijdzone New York → Amsterdam, toetsenbord "Nederlands" → US | GitHub (KVM) | ✅ |
 | **Volledige installatie, automatisch** (Creators-ISO `build-20261022-19`): live → installer → "Wis schijf" → gebruiker → installeren (< 5 min, "Klaar. ARNET OS 1.0 is op je computer geïnstalleerd.") → opstarten vanaf de schijf → inlogscherm met ARNET-logo → inloggen → Command Center opent vanzelf als Creators Edition. Controles: `PRETTY_NAME="ARNET OS 1.0 Creators Edition"`, agent-runtime actief, keyring draait, schermvergrendeling **aan** op de geïnstalleerde pc, whisper aanwezig, klok in Nederlandse tijd | GitHub (KVM, `tools/vm-bediening.py`) | ✅ |
 | **Volledige installatie E-commerce-ISO** (`build-20261022-18`): zelfde stappen; `PRETTY_NAME="ARNET OS 1.0 E-commerce Edition"`, volledig menu (Webshop, Dropshipping, Klantenservice), agent-runtime actief, keyring draait, schermvergrendeling aan | GitHub (KVM) | ✅ |
+| **OBS met één klik koppelen**: 2 kerntests (bestaand wachtwoord overnemen, andere instellingen blijven, kapot bestand niet overschreven, OBS open → geweigerd, global.ini voor oudere OBS); **met de echte OBS 30.0**: koppelen → OBS start de server, verkeerd wachtwoord geweigerd | cargo test (+ `--ignored` met echte OBS) | ✅ |
+| Echte app: klik op "OBS automatisch koppelen" → OBS-server aan (stond uit), wachtwoord in de keyring, agent-runtime verbonden met OBS, regel in het actielogboek | Xvfb + echte OBS + gnome-keyring | ✅ |
+| Formaat van de OBS-instellingen in Debian 13 (OBS 30.2.3): `config.json` met dezelfde sleutels | Debian-pakket bekeken | ✅ |
 
