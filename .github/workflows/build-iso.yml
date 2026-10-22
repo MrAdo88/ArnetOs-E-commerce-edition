@@ -1,5 +1,8 @@
 # Bouwt de ARNET OS-ISO op GitHub en zet hem als download bij "Releases".
 # Starten: tabblad Actions → "ISO bouwen" → "Run workflow".
+# - Zonder versie: een test-build (prerelease "build-…").
+# - Met versie (bijv. 1.0.1, alleen vanaf main): een echte release v1.0.1. Het pakket gaat eerst
+#   ondertekend naar het updatekanaal, daarna volgt de ISO. Een v-tag pushen werkt ook.
 name: ISO bouwen
 
 on:
@@ -10,6 +13,10 @@ on:
         type: choice
         options: [e-commerce, creators]
         default: e-commerce
+      versie:
+        description: "Versie voor een echte release, bijv. 1.0.1 (leeg = test-build)"
+        type: string
+        default: ""
   push:
     tags: ["v*"]
 
@@ -26,9 +33,33 @@ jobs:
       UPDATES_REPO: ${{ vars.ARNET_UPDATES_REPO || format('{0}/arnet-os-updates', github.repository_owner) }}
       # Een v-tag bouwt de E-commerce Edition; handmatig kies je de editie.
       ARNET_EDITIE: ${{ inputs.editie || 'e-commerce' }}
+      # Echte release: een gepushte v-tag, of een ingevulde versie bij "Run workflow".
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || (inputs.versie != '' && format('v{0}', inputs.versie) || '') }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
+
+      - name: Release controleren
+        if: env.RELEASE_TAG != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          case "$RELEASE_TAG" in
+            v[0-9]*.[0-9]*.[0-9]*) ;;
+            *) echo "::error::Ongeldige versie '$RELEASE_TAG'. Gebruik bijv. 1.0.1"; exit 1 ;;
+          esac
+          echo "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::Ongeldige versie '$RELEASE_TAG'"; exit 1; }
+          if [ "$GITHUB_REF_TYPE" != "tag" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Een echte release mag alleen vanaf main (nu: $GITHUB_REF)."; exit 1
+          fi
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release $RELEASE_TAG bestaat al; er is niets veranderd."; exit 1
+          fi
+          pkg=$(grep -m1 '"version"' apps/command-center/src-tauri/tauri.conf.json | sed 's/.*"\([0-9.]*\)".*/\1/')
+          if [ "v$pkg" != "$RELEASE_TAG" ]; then
+            echo "::error::Versie in tauri.conf.json is $pkg, maar de release heet $RELEASE_TAG. Verhoog eerst het versienummer."; exit 1
+          fi
+          echo "Echte release $RELEASE_TAG"
 
       - name: Schijfruimte vrijmaken
         run: |
@@ -55,7 +86,7 @@ jobs:
           ./apps/command-center/build-deb.sh
 
       - name: Update publiceren (alleen bij een echte release, v-tag)
-        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_UPDATE_KEY == 'true' && env.HAS_DEPLOY_KEY == 'true'
+        if: env.RELEASE_TAG != '' && env.HAS_UPDATE_KEY == 'true' && env.HAS_DEPLOY_KEY == 'true'
         env:
           APT_KEY: ${{ secrets.ARNET_APT_GPG_KEY }}
           DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY }}
@@ -68,10 +99,10 @@ jobs:
           export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o StrictHostKeyChecking=accept-new"
           cd "$RUNNER_TEMP/updates"
           git init -q -b main && git add -A
-          git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET OS ${GITHUB_REF_NAME}"
+          git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET OS ${RELEASE_TAG}"
           # Steeds één commit met alleen de nieuwste versie: de repository blijft klein.
           git push -q -f "git@github.com:${UPDATES_REPO}.git" main
-          echo "Update ${GITHUB_REF_NAME} gepubliceerd in ${UPDATES_REPO}"
+          echo "Update ${RELEASE_TAG} gepubliceerd in ${UPDATES_REPO}"
           # Wachten tot GitHub Pages de nieuwe versie toont (de ISO-bouw controleert het kanaal daarna).
           owner="${UPDATES_REPO%%/*}"; name="${UPDATES_REPO#*/}"
           url="https://$(echo "$owner" | tr 'A-Z' 'a-z').github.io/$name/"
@@ -121,8 +152,7 @@ jobs:
           sudo chown -R "$(id -u)" iso/out
           cd iso/out
           iso=$(ls *.iso)
-          tag="${GITHUB_REF_NAME}"
-          case "$GITHUB_REF" in refs/tags/*) ;; *) tag="build-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}" ;; esac
+          tag="${RELEASE_TAG:-build-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}}"
           # GitHub staat maximaal 2 GB per bestand toe; grotere ISO's worden in delen gesplitst.
           if [ "$(stat -c %s "$iso")" -gt 2000000000 ]; then
             split -b 1900M -d "$iso" "$iso.part"
@@ -137,9 +167,9 @@ jobs:
             assets="$iso $iso.sha256"
             note="Testhandleiding: docs/FASE-1-TESTEN.md"
           fi
-          # Een tag (bijv. v1.0.0) is een echte release met de release-notities; anders een test-build.
-          case "$GITHUB_REF" in
-            refs/tags/*)
+          # Een echte release (bijv. v1.0.0) krijgt de release-notities; anders een test-build.
+          case "$RELEASE_TAG" in
+            v*)
               notes_file="$GITHUB_WORKSPACE/docs/RELEASE-NOTES.md"
               printf '%s\n\n## Downloaden\n%s\n' "$(cat "$notes_file")" "$note" > ../release-notes.md
               gh release create "$tag" $assets --target "$GITHUB_SHA" --title "ARNET OS ${tag#v} ($ARNET_EDITIE)" --notes-file ../release-notes.md ;;
