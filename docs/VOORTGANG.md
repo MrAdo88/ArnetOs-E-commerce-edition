@@ -11,8 +11,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
 | 6 | Overige agents, één voor één | ✅ Finance (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice (PR #11) · Marketing stap 1 (PR #12) · Dropshipping stap 1 (PR #13) · Video stap 1 (PR #14) · Stream stap 1 (PR #16) · Ondertitels (PR #17) |
-| 7 | Testen, installer, documentatie, ISO-release | 🔄 bekende problemen ✅ · beveiligingscontrole ✅ · handleiding ✅ · versie 1.0 + updatekanaal + VM-test ✅ (PR #19) · live-test BIOS/UEFI op GitHub ✅ · automatische installatietest 🔄 · release v1.0.0 ⏸ (updatekanaal later) |
-| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition gebouwd, ISO-test 🔄 |
+| 7 | Testen, installer, documentatie, ISO-release | 🔄 bekende problemen ✅ · beveiligingscontrole ✅ · handleiding ✅ · versie 1.0 + updatekanaal + VM-test ✅ (PR #19) · live-test BIOS/UEFI op GitHub ✅ · automatische installatietest ✅ · release v1.0.0 ⏸ (updatekanaal later) |
+| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · volgende editie wacht op akkoord |
 
 ## Taken buiten Claude (founder)
 
@@ -206,5 +206,5 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | Volledige ISO's gebouwd: E-commerce `build-20261022-18`, Creators `build-20261022-19`; live-sessie Creators: roze bootmenu "Creators Edition", Command Center met "Jouw content" | GitHub | ✅ |
 | Installatietest (oudere ISO): installerpagina's doorlopen; gevonden en opgelost: tijdzone New York → Amsterdam, toetsenbord "Nederlands" → US | GitHub (KVM) | ✅ |
 | **Volledige installatie, automatisch** (Creators-ISO `build-20261022-19`): live → installer → "Wis schijf" → gebruiker → installeren (< 5 min, "Klaar. ARNET OS 1.0 is op je computer geïnstalleerd.") → opstarten vanaf de schijf → inlogscherm met ARNET-logo → inloggen → Command Center opent vanzelf als Creators Edition. Controles: `PRETTY_NAME="ARNET OS 1.0 Creators Edition"`, agent-runtime actief, keyring draait, schermvergrendeling **aan** op de geïnstalleerde pc, whisper aanwezig, klok in Nederlandse tijd | GitHub (KVM, `tools/vm-bediening.py`) | ✅ |
-| Volledige installatie E-commerce-ISO (`build-20261022-18`) | GitHub (KVM) | 🔄 bezig |
+| **Volledige installatie E-commerce-ISO** (`build-20261022-18`): zelfde stappen; `PRETTY_NAME="ARNET OS 1.0 E-commerce Edition"`, volledig menu (Webshop, Dropshipping, Klantenservice), agent-runtime actief, keyring draait, schermvergrendeling aan | GitHub (KVM) | ✅ |
 
