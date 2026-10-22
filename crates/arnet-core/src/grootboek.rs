@@ -24,6 +24,7 @@ pub const KOSTEN: &str = "kosten";
 
 pub const BANK: &str = "1100";
 pub const DEBITEUREN: &str = "1300";
+pub const CREDITEUREN: &str = "1600";
 pub const SHOPIFY: &str = "1350";
 pub const VOORBELASTING: &str = "1510";
 pub const BTW_TE_BETALEN: &str = "1500";
@@ -121,6 +122,7 @@ pub struct Entry {
 fn from_cashbook(kind: &str, category: &str, gross: Cents, vat: Cents, code: &str, source: &str) -> Vec<Line> {
     let counter = match source {
         "factuur" => DEBITEUREN,
+        "inkoop" => CREDITEUREN,
         "shopify" => SHOPIFY,
         _ => BANK,
     };
@@ -200,6 +202,26 @@ pub fn entries(conn: &Connection, until: &str) -> Result<Vec<Entry>, String> {
                 source: "factuur-betaald".into(),
                 journal_id: None,
                 lines: vec![dr(BANK, total), cr(DEBITEUREN, total)],
+            });
+        }
+    }
+    // Betaalde inkoopfacturen: Crediteuren aan Bank
+    let mut stmt = conn
+        .prepare(
+            "SELECT p.number, r.name, substr(p.paid_at, 1, 10), (SELECT COALESCE(SUM(net_cents + CASE WHEN vat_code = 'verlegd' THEN 0 ELSE vat_cents END), 0) FROM purchase_lines l WHERE l.purchase_id = p.id) \
+             FROM purchase_invoices p JOIN relations r ON r.id = p.relation_id WHERE p.paid_at IS NOT NULL AND substr(p.paid_at, 1, 10) <= ?1",
+        )
+        .map_err(err)?;
+    let paid: Vec<(String, String, String, Cents)> =
+        stmt.query_map([until], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    for (number, supplier, day, total) in paid {
+        if total != 0 {
+            out.push(Entry {
+                day,
+                description: format!("Betaling inkoopfactuur {number} — {supplier}"),
+                source: "inkoop-betaald".into(),
+                journal_id: None,
+                lines: vec![dr(CREDITEUREN, total), cr(BANK, total)],
             });
         }
     }

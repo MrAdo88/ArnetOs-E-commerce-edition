@@ -2,9 +2,9 @@ import { useCallback, useRef, useState } from "react";
 import { BookOpen, Link2, ShieldCheck, Unlink, Upload, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import { formatCents } from "../lib/format";
+import { formatCents, readBase64 } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { BankTx, Invoice, VatCode } from "../lib/types";
+import type { BankTx, Invoice, Purchase, VatCode } from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -19,15 +19,6 @@ const VAT_OPTIONS: [VatCode, string][] = [
 const dayNl = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
 const ibanNice = (iban: string) => iban.replace(/(.{4})/g, "$1 ").trim();
 
-/** Bestand → base64 (zonder de "data:…;base64,"-kop). */
-function readBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
-    r.onerror = () => reject("Het bestand kon niet gelezen worden");
-    r.readAsDataURL(file);
-  });
-}
 
 function Match({ tx, onDone }: { tx: BankTx; onDone: (text: string | null) => void }) {
   const { backend } = useApp();
@@ -60,6 +51,57 @@ function Match({ tx, onDone }: { tx: BankTx; onDone: (text: string | null) => vo
                 <td>{formatCents(inv.totals.total_cents)}</td>
                 <td>
                   <button className="btn primary small" aria-label={`Koppelen aan ${inv.number}`} onClick={() => link(inv)}>
+                    <Link2 size={14} aria-hidden /> Koppelen
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <button className="btn ghost small" onClick={() => onDone(null)}>
+        <X size={14} aria-hidden /> Sluiten
+      </button>
+      {error && (
+        <p className="error-text" role="status">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function MatchPurchase({ tx, onDone }: { tx: BankTx; onDone: (text: string | null) => void }) {
+  const { backend } = useApp();
+  const sugg = usePolled(useCallback(() => backend.bankPurchaseSuggestions(tx.id), [backend, tx.id]), 60000);
+  const [error, setError] = useState<string | null>(null);
+  const link = async (p: Purchase) => {
+    try {
+      await backend.bankLinkPurchase(tx.id, p.id);
+      onDone(`Betaling gekoppeld aan inkoopfactuur ${p.number} van ${p.supplier}; die staat op betaald`);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return (
+    <div className="card">
+      <h3>
+        Inkoopfactuur zoeken bij {formatCents(-tx.amount_cents)} aan {tx.counterparty || "onbekend"}
+      </h3>
+      {!sugg.data ? (
+        <p className="muted">Zoeken…</p>
+      ) : !sugg.data.length ? (
+        <p className="muted">Geen openstaande inkoopfactuur met precies dit bedrag. Voeg hem toe bij Inkoop, of boek de betaling als kosten.</p>
+      ) : (
+        <table className="log-table">
+          <tbody>
+            {sugg.data.map((p) => (
+              <tr key={p.id}>
+                <td>{p.number}</td>
+                <td>{p.supplier}</td>
+                <td>{formatCents(p.total_cents)}</td>
+                <td>
+                  <button className="btn primary small" aria-label={`Koppelen aan ${p.number}`} onClick={() => link(p)}>
                     <Link2 size={14} aria-hidden /> Koppelen
                   </button>
                 </td>
@@ -185,7 +227,7 @@ export function Bank() {
   const summary = usePolled(useCallback(() => backend.bankSummary(), [backend]), 60000);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<{ tx: BankTx; mode: "match" | "book" } | null>(null);
+  const [open, setOpen] = useState<{ tx: BankTx; mode: "match" | "purchase" | "book" } | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const reload = async () => {
@@ -215,7 +257,8 @@ export function Bank() {
   const unlink = async (t: BankTx) => {
     try {
       await backend.bankUnlink(t.id);
-      setFeedback({ ok: true, text: `Koppeling met factuur ${t.invoice_number} verwijderd; de factuur staat weer open` });
+      const what = t.purchase_id !== null ? `inkoopfactuur ${t.purchase_label}` : `factuur ${t.invoice_number}`;
+      setFeedback({ ok: true, text: `Koppeling met ${what} verwijderd; de factuur staat weer open` });
       await reload();
     } catch (e) {
       setFeedback({ ok: false, text: errorText(e) });
@@ -229,7 +272,7 @@ export function Bank() {
         <ShieldCheck size={16} aria-hidden className="inline-icon" /> Download een afschrift in je bankapp en lees het hier in:
         <strong> CAMT.053</strong> (ING, Rabobank, ABN AMRO, bunq, Knab, Triodos) of de CSV van ING of Rabobank. ARNET heeft
         <strong> geen verbinding met je bank</strong> en kan dus nooit geld overmaken. Betalingen met het factuurbedrag én
-        -nummer worden vanzelf gekoppeld.
+        -nummer worden vanzelf gekoppeld, ook betalingen aan leveranciers (Inkoop).
       </p>
 
       <section className="grid three">
@@ -272,6 +315,19 @@ export function Bank() {
 
       {open?.mode === "match" && (
         <Match
+          key={open.tx.id}
+          tx={open.tx}
+          onDone={(text) => {
+            setOpen(null);
+            if (text) {
+              setFeedback({ ok: true, text });
+              void reload();
+            }
+          }}
+        />
+      )}
+      {open?.mode === "purchase" && (
+        <MatchPurchase
           key={open.tx.id}
           tx={open.tx}
           onDone={(text) => {
@@ -329,6 +385,13 @@ export function Bank() {
                             <Unlink size={14} aria-hidden />
                           </button>
                         </>
+                      ) : t.purchase_id !== null ? (
+                        <>
+                          <span className="badge ok">inkoop {t.purchase_label}</span>
+                          <button className="btn ghost small" aria-label={`Koppeling ${t.purchase_label} verwijderen`} onClick={() => unlink(t)}>
+                            <Unlink size={14} aria-hidden />
+                          </button>
+                        </>
                       ) : t.booked ? (
                         <span className="badge ok">geboekt</span>
                       ) : (
@@ -336,6 +399,11 @@ export function Bank() {
                           {t.amount_cents > 0 && (
                             <button className="btn ghost small" aria-label={`Factuur zoeken voor ${t.counterparty}`} onClick={() => setOpen({ tx: t, mode: "match" })}>
                               <Link2 size={14} aria-hidden /> Factuur
+                            </button>
+                          )}
+                          {t.amount_cents < 0 && (
+                            <button className="btn ghost small" aria-label={`Inkoopfactuur zoeken voor ${t.counterparty}`} onClick={() => setOpen({ tx: t, mode: "purchase" })}>
+                              <Link2 size={14} aria-hidden /> Inkoopfactuur
                             </button>
                           )}
                           <button className="btn ghost small" aria-label={`Boeken ${t.counterparty}`} onClick={() => setOpen({ tx: t, mode: "book" })}>

@@ -325,6 +325,26 @@ pub struct Manual {
     pub category: String,
 }
 
+/// Kasboekregel met een vast btw-bedrag (zoals op de factuur van een leverancier), voor
+/// inkoopfacturen. Dezelfde `source_ref` wordt nooit twee keer geboekt.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_exact(
+    conn: &Connection,
+    day: &str,
+    category: &str,
+    description: &str,
+    gross: Cents,
+    vat: Cents,
+    code: &str,
+    source: &str,
+    source_ref: &str,
+) -> Result<bool, String> {
+    insert(
+        conn,
+        NewTx { day, kind: UITGAVE_KIND, category, description, gross, vat, code, currency: "EUR", source, source_ref: Some(source_ref) },
+    )
+}
+
 /// Een eigen boeking toevoegen (bijv. een factuur van een leverancier of bankkosten).
 pub fn add_manual(conn: &Connection, paths: &Paths, m: &Manual) -> Result<(), String> {
     add_with_source(conn, paths, m, "handmatig", None).map(|_| ())

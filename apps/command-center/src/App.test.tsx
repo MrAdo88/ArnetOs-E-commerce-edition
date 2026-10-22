@@ -227,6 +227,43 @@ describe("Command Center", () => {
     await waitFor(() => expect(screen.queryByText("KPN B.V.")).toBeNull());
   });
 
+  it("Inkoop: factuur van een leverancier boeken, bank koppelt de betaling, niets meer te betalen", async () => {
+    const backend = createMockBackend("business");
+    await backend.relationCreate({ kind: "leverancier", name: "KPN B.V.", contact: "", email: "", phone: "", address: "", kvk: "", vat_id: "", iban: "NL25ABNA0123456789", payment_days: 14, notes: "" });
+    render(<App backend={backend} />);
+    await screen.findByText("Jouw week");
+    expect(await screen.findByText("Niets te betalen. Inkoopfactuur toevoegen →")).toBeTruthy();
+    nav("Inkoop");
+    fireEvent.click(await screen.findByRole("button", { name: /Inkoopfactuur toevoegen/ }));
+    fireEvent.change(await screen.findByPlaceholderText("bijv. F-2026-118"), { target: { value: "KPN-2026-10" } });
+    fireEvent.change(screen.getByLabelText("Categorie regel 1"), { target: { value: "Software & abonnementen" } });
+    fireEvent.change(screen.getByLabelText("Bedrag regel 1"), { target: { value: "37,19" } });
+    expect(screen.getByText("Te betalen € 45,00")).toBeTruthy();
+    // Een btw-bedrag dat niet bij 21% past wordt geweigerd
+    fireEvent.change(screen.getByLabelText("Btw-bedrag regel 1"), { target: { value: "3,00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inkoopfactuur boeken" }));
+    expect((await screen.findByRole("status")).textContent).toContain("klopt niet");
+    fireEvent.change(screen.getByLabelText("Btw-bedrag regel 1"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inkoopfactuur boeken" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Inkoopfactuur KPN-2026-10 van KPN B\.V\. geboekt \(€\s45,00/);
+    expect(await screen.findByText("open")).toBeTruthy();
+
+    // Bankafschrift: de incasso noemt het factuurnummer en heeft het bedrag → automatisch gekoppeld
+    nav("Bank");
+    const csv =
+      '"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen"\n' +
+      '"20261022";"KPN B.V.";"NL69INGB0123456789";"NL25ABNA0123456789";"IC";"Af";"45,00";"Incasso";"Factuur KPN-2026-10"\n';
+    fireEvent.change(await screen.findByLabelText("Bankafschrift kiezen"), { target: { files: [new File([csv], "afschrift.csv")] } });
+    expect((await screen.findByRole("status")).textContent).toContain("1 betaling(en) automatisch gekoppeld (KPN B.V. KPN-2026-10)");
+
+    nav("Inkoop");
+    expect(await screen.findByText("Je hebt geen openstaande inkoopfacturen.")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/Ook betaalde/));
+    expect(await screen.findByText(/betaald 22 okt/)).toBeTruthy();
+    nav("Dashboard");
+    expect(await screen.findByText("Niets te betalen. Inkoopfactuur toevoegen →")).toBeTruthy();
+  });
+
   it("Grootboek: beginbalans, kosten in het kasboek, winst en verlies en een sluitende balans", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

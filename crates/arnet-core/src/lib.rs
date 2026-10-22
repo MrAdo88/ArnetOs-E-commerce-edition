@@ -15,6 +15,7 @@ pub mod edition;
 pub mod facturatie;
 pub mod finance;
 pub mod grootboek;
+pub mod inkoop;
 pub mod klantenservice;
 pub mod marketing;
 pub mod notify;

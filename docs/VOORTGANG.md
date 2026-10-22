@@ -266,6 +266,14 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | 36 interfacetests, nieuw: beginbalans met ongelijke bedragen geweigerd, "in balans" bij gelijke bedragen, balans sluit | Vitest | ✅ |
 | Echte app met de gegevens van de banktest: **fout gevonden** (betaaldatum = moment van koppelen i.p.v. boekdatum → €2.299 ontbrak op 21 okt) en opgelost; ontkoppelen en opnieuw koppelen via het scherm; beginbalans €1.000 via Memoriaal; daarna "het grootboek klopt met je afschrift (€3.225,30)"; winst €1.839,09; balans activa = passiva = €3.238,09 (nagerekend). Ook verbeterd: de aansluitingsmelding ververst direct na een boeking | Xvfb | ✅ |
 
+## ARNET Administratie fase 4 (inkoop en crediteuren) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 204 kerntests geslaagd, nieuw: inkoopfactuur → kasboek (2 regels, herkomst inkoop) en grootboek (Crediteuren €171 incl. verlegde regel zonder btw), betaald → Crediteuren 0 en balans sluit, betaalde factuur niet te verwijderen, verwijderen haalt kasboekregels weg; foute invoer geweigerd (klant i.p.v. leverancier, leeg nummer, geen regels, omzetcategorie, btw €9 bij 21% over €100, dubbel nummer, vervaldatum vóór factuurdatum, geen PDF), 1 cent afronding toegestaan; overzicht met te laat, binnen 7 dagen en ouderdom; factuurtekst lezen (nummer, "1 oktober 2026", vervaldatum, totaal, btw, IBAN met spaties); **echte PDF** gemaakt en gelezen met pdftotext, leverancier herkend op IBAN; bank: incasso met nummer en bedrag automatisch gekoppeld, twee kandidaten zonder nummer → alleen voorstel, verkeerde koppeling geweigerd, ontkoppelen zet factuur open; database-upgrade naar schema 17 | cargo test | ✅ |
+| 37 interfacetests, nieuw: inkoopfactuur €37,19 + 21% = €45,00, verkeerd btw-bedrag geweigerd, ING-afschrift koppelt de betaling automatisch, factuur betaald, dashboard "Niets te betalen" | Vitest | ✅ |
+| Echte app (Business Edition): leverancier "Kantoorhuis & Co" met IBAN; PDF van een leverancier (andere opmaak dan ARNET, gemaakt met ReportLab) via de bestandskiezer → leverancier, KH-2026-0457, 14 okt, vervaldatum 28 okt, €151,50 + €31,82 btw herkend; geboekt (€183,32), PDF bewaard; CAMT-afschrift → "1 betaling(en) automatisch gekoppeld (Kantoorhuis & Co KH-2026-0457)", betaald op 21 okt; grootboek "klopt met je afschrift (€816,68)", balans €848,50 = €848,50, Crediteuren 0; btw-overzicht Q4 voorbelasting €31,82; tweede factuur van 24 aug → "te laat", ouderdom 31–60, dashboard "Te betalen €60,50 · 1 te laat"; handmatig op betaald gezet. Verbeterd na de test: vervaldatum toont de echte datum (factuurdatum + betaaltermijn) i.p.v. een grijze voorbeelddatum, totaal ook bij een leeg bedrag. **Niet getest**: de knop "PDF openen" (geen PDF-lezer in de testomgeving) | Xvfb | ✅ |
+
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |

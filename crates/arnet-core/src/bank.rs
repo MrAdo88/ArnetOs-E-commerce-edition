@@ -13,6 +13,7 @@
 use crate::boekhouding::{self, Manual, INKOMST, UITGAVE_KIND};
 use crate::db::{err, euro, Cents};
 use crate::facturatie::{self, Invoice, BETAALD, VERSTUURD};
+use crate::inkoop;
 use crate::store::{append_log, normalize_iban, now, Paths};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -57,8 +58,19 @@ pub struct BankTx {
     pub source: String,
     pub invoice_id: Option<i64>,
     pub invoice_number: Option<String>,
+    /// Gekoppelde inkoopfactuur (afschrijving)
+    pub purchase_id: Option<i64>,
+    /// "Leverancier factuurnummer"
+    pub purchase_label: Option<String>,
     /// In het kasboek geboekt
     pub booked: bool,
+}
+
+impl BankTx {
+    /// Gekoppeld aan een (inkoop)factuur of geboekt: vraagt geen aandacht meer.
+    pub fn done(&self) -> bool {
+        self.invoice_id.is_some() || self.purchase_id.is_some() || self.booked
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -519,7 +531,7 @@ pub fn import_base64(conn: &Connection, paths: &Paths, data: &str) -> Result<Imp
 pub fn auto_match(conn: &Connection, paths: &Paths) -> Result<Vec<(String, Cents)>, String> {
     let mut matched = Vec::new();
     let mut invoices = open_invoices(conn)?;
-    for t in list(conn, true)?.into_iter().filter(|t| t.amount_cents > 0 && t.invoice_id.is_none()) {
+    for t in list(conn, false)?.into_iter().filter(|t| t.amount_cents > 0) {
         let text = format!("{} {}", t.description, t.reference);
         let hits: Vec<usize> = invoices
             .iter()
@@ -533,13 +545,81 @@ pub fn auto_match(conn: &Connection, paths: &Paths) -> Result<Vec<(String, Cents
             matched.push((inv.number.unwrap_or_default(), t.amount_cents));
         }
     }
+    // Afschrijvingen: inkoopfactuur met precies dat bedrag én het factuurnummer in de omschrijving
+    let mut purchases = inkoop::list(conn, true)?;
+    for t in list(conn, false)?.into_iter().filter(|t| t.amount_cents < 0) {
+        let text = format!("{} {}", t.description, t.reference);
+        let hits: Vec<usize> = purchases
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.total_cents == -t.amount_cents && mentions(&text, &p.number))
+            .map(|(k, _)| k)
+            .collect();
+        if hits.len() == 1 {
+            let p = purchases.remove(hits[0]);
+            link_purchase(conn, paths, t.id, p.id)?;
+            matched.push((format!("{} {}", p.supplier, p.number), t.amount_cents));
+        }
+    }
     Ok(matched)
+}
+
+/// Inkoopfacturen die bij een afschrijving kunnen horen: open en hetzelfde bedrag; eerst die met
+/// het nummer in de omschrijving, dan het IBAN of de naam van de leverancier.
+pub fn purchase_suggestions(conn: &Connection, id: i64) -> Result<Vec<inkoop::Purchase>, String> {
+    let t = get(conn, id)?;
+    if t.amount_cents >= 0 || t.done() {
+        return Ok(Vec::new());
+    }
+    let text = format!("{} {}", t.description, t.reference);
+    let cp = t.counterparty.to_lowercase();
+    let score = |p: &inkoop::Purchase| -> i64 {
+        let mut s = 0;
+        if mentions(&text, &p.number) {
+            s += 10;
+        }
+        if !p.supplier_iban.is_empty() && p.supplier_iban == t.counterparty_iban {
+            s += 6;
+        }
+        if p.supplier.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|w| w.len() > 2 && cp.contains(w)) {
+            s += 5;
+        }
+        s
+    };
+    let mut hits: Vec<inkoop::Purchase> = inkoop::list(conn, true)?.into_iter().filter(|p| p.total_cents == -t.amount_cents).collect();
+    hits.sort_by_key(|p| -score(p));
+    Ok(hits)
+}
+
+/// Koppelt een afschrijving aan een inkoopfactuur: die gaat op betaald op de boekdatum.
+pub fn link_purchase(conn: &Connection, paths: &Paths, id: i64, purchase_id: i64) -> Result<(), String> {
+    let t = get(conn, id)?;
+    if t.done() {
+        return Err("Deze transactie is al gekoppeld of geboekt".into());
+    }
+    if t.amount_cents >= 0 {
+        return Err("Alleen een afschrijving kan bij een inkoopfactuur horen".into());
+    }
+    let p = inkoop::get(conn, purchase_id)?;
+    if p.total_cents != -t.amount_cents {
+        return Err(format!(
+            "Het bedrag ({}) is niet gelijk aan de inkoopfactuur ({}). Deelbetalingen koppelt ARNET nog niet",
+            euro(-t.amount_cents),
+            euro(p.total_cents)
+        ));
+    }
+    inkoop::mark_paid(conn, paths, purchase_id, &t.day)?;
+    conn.execute("UPDATE bank_transactions SET purchase_id = ?1 WHERE id = ?2", params![purchase_id, id]).map_err(err)?;
+    append_log(paths, "gebruiker", "Betaling gekoppeld", &format!("{} {} → inkoopfactuur {} {}", t.day, euro(t.amount_cents), p.supplier, p.number))
 }
 
 const SELECT: &str = "SELECT t.id, t.account, t.day, t.amount_cents, t.counterparty, t.counterparty_iban, t.description, t.reference, t.source, \
      (SELECT i.id FROM invoices i WHERE i.id = t.invoice_id), (SELECT i.number FROM invoices i WHERE i.id = t.invoice_id), \
      (EXISTS (SELECT 1 FROM transactions b WHERE b.source_ref = 'bank:' || t.key) \
-      OR EXISTS (SELECT 1 FROM journal j WHERE j.source_ref = 'bank:' || t.key)) FROM bank_transactions t";
+      OR EXISTS (SELECT 1 FROM journal j WHERE j.source_ref = 'bank:' || t.key)), \
+     (SELECT p.id FROM purchase_invoices p WHERE p.id = t.purchase_id), \
+     (SELECT r.name || ' ' || p.number FROM purchase_invoices p JOIN relations r ON r.id = p.relation_id WHERE p.id = t.purchase_id) \
+     FROM bank_transactions t";
 
 fn from_row(r: &rusqlite::Row) -> rusqlite::Result<BankTx> {
     Ok(BankTx {
@@ -555,6 +635,8 @@ fn from_row(r: &rusqlite::Row) -> rusqlite::Result<BankTx> {
         invoice_id: r.get(9)?,
         invoice_number: r.get(10)?,
         booked: r.get(11)?,
+        purchase_id: r.get(12)?,
+        purchase_label: r.get(13)?,
     })
 }
 
@@ -562,7 +644,7 @@ fn from_row(r: &rusqlite::Row) -> rusqlite::Result<BankTx> {
 pub fn list(conn: &Connection, all: bool) -> Result<Vec<BankTx>, String> {
     let mut stmt = conn.prepare(&format!("{SELECT} ORDER BY t.day DESC, t.id DESC")).map_err(err)?;
     let rows: Vec<BankTx> = stmt.query_map([], from_row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-    Ok(if all { rows } else { rows.into_iter().filter(|t| t.invoice_id.is_none() && !t.booked).collect() })
+    Ok(if all { rows } else { rows.into_iter().filter(|t| !t.done()).collect() })
 }
 
 pub fn get(conn: &Connection, id: i64) -> Result<BankTx, String> {
@@ -600,11 +682,8 @@ pub fn suggestions(conn: &Connection, id: i64) -> Result<Vec<Invoice>, String> {
 /// Koppelt een betaling aan een factuur: de factuur gaat op betaald (stopt de herinneringen).
 pub fn link(conn: &Connection, paths: &Paths, id: i64, invoice_id: i64) -> Result<(), String> {
     let t = get(conn, id)?;
-    if t.invoice_id.is_some() {
-        return Err("Deze betaling is al aan een factuur gekoppeld".into());
-    }
-    if t.booked {
-        return Err("Deze transactie is al in het kasboek geboekt".into());
+    if t.done() {
+        return Err("Deze transactie is al gekoppeld of geboekt".into());
     }
     let inv = facturatie::get(conn, invoice_id)?;
     if inv.status != VERSTUURD {
@@ -626,6 +705,10 @@ pub fn link(conn: &Connection, paths: &Paths, id: i64, invoice_id: i64) -> Resul
 /// Koppeling ongedaan maken: de factuur staat weer open.
 pub fn unlink(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
     let t = get(conn, id)?;
+    if let Some(pid) = t.purchase_id {
+        inkoop::mark_unpaid(conn, paths, pid)?;
+        return append_log(paths, "gebruiker", "Koppeling betaling verwijderd", &format!("{} {}", t.day, euro(t.amount_cents)));
+    }
     let invoice_id = t.invoice_id.ok_or("Deze transactie is niet gekoppeld")?;
     if facturatie::get(conn, invoice_id)?.status == BETAALD {
         facturatie::reopen_paid(conn, paths, invoice_id)?;
@@ -637,7 +720,7 @@ pub fn unlink(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
 /// Een transactie zonder factuur in het kasboek boeken (bijv. bankkosten of een leverancier).
 pub fn book(conn: &Connection, paths: &Paths, id: i64, vat_code: &str, category: &str, description: &str) -> Result<(), String> {
     let t = get(conn, id)?;
-    if t.invoice_id.is_some() {
+    if t.invoice_id.is_some() || t.purchase_id.is_some() {
         return Err("Deze betaling hoort bij een factuur; die is al geboekt".into());
     }
     if t.booked {
@@ -669,7 +752,7 @@ pub fn book(conn: &Connection, paths: &Paths, id: i64, vat_code: &str, category:
 pub fn book_to_account(conn: &Connection, paths: &Paths, id: i64, account: &str, description: &str) -> Result<(), String> {
     use crate::grootboek::{self, Line, NewJournal, BANK};
     let t = get(conn, id)?;
-    if t.invoice_id.is_some() || t.booked {
+    if t.done() {
         return Err("Deze transactie is al verwerkt".into());
     }
     if account == BANK {
@@ -868,7 +951,7 @@ mod tests {
         let sug = suggestions(&conn, t.id).unwrap();
         assert_eq!(sug.iter().map(|i| i.id).collect::<Vec<_>>(), vec![molen, other], "nummer en naam eerst");
         assert!(link(&conn, &p, t.id, other).is_ok());
-        assert!(link(&conn, &p, t.id, molen).unwrap_err().contains("al aan een factuur"));
+        assert!(link(&conn, &p, t.id, molen).unwrap_err().contains("al gekoppeld"));
     }
 
     #[test]
@@ -906,5 +989,70 @@ mod tests {
         let (kind, gross, desc): (String, Cents, String) =
             conn.query_row("SELECT kind, gross_cents, description FROM transactions WHERE source = 'bank'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
         assert_eq!((kind.as_str(), gross, desc.as_str()), ("uitgave", 125_000, "Verhuur Kantoor BV Huur november"));
+    }
+
+    fn supplier(conn: &Connection, p: &Paths, name: &str, iban: &str) -> i64 {
+        crate::relaties::create(
+            conn,
+            p,
+            &crate::relaties::RelationInput { kind: crate::relaties::LEVERANCIER.into(), name: name.into(), iban: iban.into(), payment_days: 30, ..Default::default() },
+        )
+        .unwrap()
+        .id
+    }
+
+    fn purchase(conn: &Connection, p: &Paths, rel: i64, number: &str, net: Cents, code: &str) -> i64 {
+        inkoop::create(
+            conn,
+            p,
+            &inkoop::NewPurchase {
+                relation_id: rel,
+                number: number.into(),
+                invoice_date: "2026-10-01".into(),
+                due_date: None,
+                description: String::new(),
+                lines: vec![inkoop::LineInput { description: "x".into(), category: "Overige kosten".into(), net_cents: net, vat_code: code.into(), vat_cents: None }],
+                attachment: None,
+            },
+        )
+        .unwrap()
+        .id
+    }
+
+    #[test]
+    fn payments_to_suppliers() {
+        let (conn, _d, p) = setup();
+        let kh = supplier(&conn, &p, "Kantoorhuis & Co", "NL20INGB0001234567");
+        let other = purchase(&conn, &p, kh, "KH-70", 6_091, "hoog");
+        let right = purchase(&conn, &p, kh, "KH-77", 6_091, "hoog"); // 60,91 + 12,79 = 73,70
+        let kpn = supplier(&conn, &p, "KPN B.V.", "");
+        let kpn_inv = purchase(&conn, &p, kpn, "99887766554433", 4_500, "nul");
+
+        // ING: de KPN-incasso noemt het factuurnummer en heeft het bedrag → automatisch gekoppeld
+        let r = import(&conn, &p, ING.as_bytes()).unwrap();
+        assert!(r.matched.contains(&("KPN B.V. 99887766554433".to_string(), -4_500)), "{:?}", r.matched);
+        assert!(inkoop::get(&conn, kpn_inv).unwrap().paid_at.as_deref().unwrap().starts_with("2026-10-22"));
+
+        // CAMT: 73,70 aan Kantoorhuis zonder nummer → twee kandidaten, niet automatisch
+        import(&conn, &p, CAMT.as_bytes()).unwrap();
+        let t = list(&conn, false).unwrap().into_iter().find(|t| t.amount_cents == -7_370).unwrap();
+        let sug = purchase_suggestions(&conn, t.id).unwrap();
+        assert_eq!(sug.len(), 2);
+        assert!(link_purchase(&conn, &p, t.id, kpn_inv).is_err(), "ander bedrag / al betaald");
+        link_purchase(&conn, &p, t.id, right).unwrap();
+        let t = get(&conn, t.id).unwrap();
+        assert_eq!(t.purchase_label.as_deref(), Some("Kantoorhuis & Co KH-77"));
+        assert!(t.done() && book(&conn, &p, t.id, "geen", "Overige kosten", "").is_err());
+        assert!(inkoop::get(&conn, other).unwrap().paid_at.is_none());
+
+        // Grootboek: Crediteuren = alleen de nog open factuur, balans sluit
+        let cred = crate::grootboek::card(&conn, "1600", "", "2026-12-31").unwrap();
+        assert_eq!(cred.closing_cents, 7_370);
+        let bs = crate::grootboek::balance_sheet(&conn, "2026-12-31").unwrap();
+        assert_eq!(bs.activa_cents, bs.passiva_cents);
+
+        unlink(&conn, &p, t.id).unwrap();
+        assert!(inkoop::get(&conn, right).unwrap().paid_at.is_none());
+        assert!(get(&conn, t.id).unwrap().purchase_id.is_none());
     }
 }

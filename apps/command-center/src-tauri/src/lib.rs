@@ -27,6 +27,7 @@ use arnet_core::subtitles::{self, ModelStatus, SubtitleResult};
 use arnet_core::utm::{self, NewLink, Link as UtmLink};
 use arnet_core::offertes::{self, NewQuote, Quote};
 use arnet_core::relaties::{self, Relation, RelationInput};
+use arnet_core::inkoop::{self, NewPurchase, Purchase, Suggestion as PurchaseSuggestion, Summary as PurchaseSummary};
 use arnet_core::uren::{self, Entry as TimeEntry, InvoiceHours, NewEntry, Summary as HoursSummary, Timer, TimerStart};
 use arnet_core::stream::{self, Chat, NewStream, ObsStatus, PlannedStream, Session};
 use arnet_core::tasks::{self, Task};
@@ -532,6 +533,71 @@ fn bank_book(id: i64, vat_code: String, category: String, description: String) -
 #[tauri::command]
 fn bank_book_account(id: i64, account: String, description: String) -> Result<(), String> {
     bank::book_to_account(&conn()?, &paths()?, id, &account, &description)
+}
+
+#[tauri::command]
+fn bank_purchase_suggestions(id: i64) -> Result<Vec<Purchase>, String> {
+    bank::purchase_suggestions(&conn()?, id)
+}
+
+#[tauri::command]
+fn bank_link_purchase(id: i64, purchase_id: i64) -> Result<(), String> {
+    bank::link_purchase(&conn()?, &paths()?, id, purchase_id)
+}
+
+/// Inkoopfacturen en crediteuren (ARNET Administratie fase 4). ARNET betaalt nooit zelf: je zet
+/// een factuur op betaald, of het bankafschrift koppelt de betaling.
+#[tauri::command]
+fn purchases_list(open_only: bool) -> Result<Vec<Purchase>, String> {
+    inkoop::list(&conn()?, open_only)
+}
+
+#[tauri::command]
+fn purchases_summary() -> Result<PurchaseSummary, String> {
+    inkoop::summary_today(&conn()?)
+}
+
+#[tauri::command]
+async fn purchase_create(purchase: NewPurchase) -> Result<Purchase, String> {
+    let p = paths()?;
+    blocking(move || inkoop::create(&conn()?, &p, &purchase)).await
+}
+
+#[tauri::command]
+fn purchase_delete(id: i64) -> Result<(), String> {
+    inkoop::delete(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn purchase_paid(id: i64, day: String) -> Result<(), String> {
+    inkoop::mark_paid(&conn()?, &paths()?, id, &day)
+}
+
+#[tauri::command]
+fn purchase_unpaid(id: i64) -> Result<(), String> {
+    inkoop::mark_unpaid(&conn()?, &paths()?, id)
+}
+
+/// Leest een PDF van een leverancier en stelt nummer, datums, totaal en leverancier voor.
+#[tauri::command]
+async fn purchase_read_pdf(data: String) -> Result<PurchaseSuggestion, String> {
+    blocking(move || inkoop::suggest_from_pdf(&conn()?, &data)).await
+}
+
+/// Opent de bewaarde PDF in de standaard PDF-lezer.
+#[tauri::command]
+fn purchase_open_attachment(id: i64) -> Result<(), String> {
+    let file = inkoop::attachment(&conn()?, id)?.ok_or("Bij deze factuur is geen PDF bewaard")?;
+    let dir = inkoop::attachment_dir(&paths()?).canonicalize().map_err(|e| e.to_string())?;
+    let file = std::path::Path::new(&file).canonicalize().map_err(|_| "De PDF is niet meer gevonden".to_string())?;
+    if !file.starts_with(&dir) {
+        return Err("Deze PDF staat niet in de ARNET-map".into());
+    }
+    let mut child = std::process::Command::new("xdg-open").arg(&file).spawn().map_err(|_| "Geen PDF-lezer gevonden".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 /// Grootboek (ARNET Administratie fase 3): rekeningschema als (nummer, naam, soort).
@@ -1050,6 +1116,16 @@ pub fn run() {
             bank_unlink,
             bank_book,
             bank_book_account,
+            bank_purchase_suggestions,
+            bank_link_purchase,
+            purchases_list,
+            purchases_summary,
+            purchase_create,
+            purchase_delete,
+            purchase_paid,
+            purchase_unpaid,
+            purchase_read_pdf,
+            purchase_open_attachment,
             ledger_accounts,
             ledger_profit_loss,
             ledger_balance,

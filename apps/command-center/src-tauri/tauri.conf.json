@@ -44,7 +44,7 @@
         "depends": [
           "libdbus-1-3",
           "libnotify-bin",
-          "fonts-dejavu-core", "ffmpeg"
+          "fonts-dejavu-core", "ffmpeg", "poppler-utils"
         ],
         "section": "misc",
         "desktopTemplate": "arnet-command-center.desktop.hbs",

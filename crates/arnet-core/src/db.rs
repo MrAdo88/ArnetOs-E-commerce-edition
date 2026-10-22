@@ -526,6 +526,34 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// ARNET Administratie, fase 4: inkoopfacturen en crediteuren (zie inkoop.rs).
+const SCHEMA_V17: &str = "
+CREATE TABLE purchase_invoices (
+    id            INTEGER PRIMARY KEY,
+    relation_id   INTEGER NOT NULL REFERENCES relations (id),
+    number        TEXT NOT NULL,
+    invoice_date  TEXT NOT NULL,
+    due_date      TEXT NOT NULL,
+    description   TEXT NOT NULL DEFAULT '',
+    attachment    TEXT,
+    paid_at       TEXT,
+    created_at    TEXT NOT NULL,
+    UNIQUE (relation_id, number)
+);
+
+CREATE TABLE purchase_lines (
+    id           INTEGER PRIMARY KEY,
+    purchase_id  INTEGER NOT NULL REFERENCES purchase_invoices (id) ON DELETE CASCADE,
+    description  TEXT NOT NULL,
+    category     TEXT NOT NULL,
+    net_cents    INTEGER NOT NULL,
+    vat_code     TEXT NOT NULL,
+    vat_cents    INTEGER NOT NULL
+);
+
+ALTER TABLE bank_transactions ADD COLUMN purchase_id INTEGER;
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -611,6 +639,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 16 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V16} PRAGMA user_version = 16; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 17 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V17} PRAGMA user_version = 17; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -711,7 +743,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (16, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (17, 1, 5000, 0));
     }
 
     #[test]

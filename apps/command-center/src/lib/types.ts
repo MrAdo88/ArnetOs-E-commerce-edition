@@ -291,7 +291,7 @@ export interface Transaction {
   vat_cents: number;
   vat_code: VatCode;
   currency: string;
-  source: "shopify" | "agent" | "handmatig";
+  source: "shopify" | "agent" | "handmatig" | "factuur" | "bank" | "inkoop";
 }
 
 export interface VatLine {
@@ -814,6 +814,9 @@ export interface BankTx {
   source: string;
   invoice_id: number | null;
   invoice_number: string | null;
+  /** Gekoppelde inkoopfactuur (afschrijving) */
+  purchase_id: number | null;
+  purchase_label: string | null;
   booked: boolean;
 }
 
@@ -830,6 +833,68 @@ export interface BankSummary {
   open_in: number;
   open_out: number;
   last_day: string | null;
+}
+
+/** Inkoopfacturen (zie crates/arnet-core/src/inkoop.rs). */
+export interface PurchaseLineInput {
+  description: string;
+  category: string;
+  /** Bedrag zonder btw */
+  net_cents: number;
+  vat_code: VatCode;
+  /** Leeg = ARNET rekent het uit */
+  vat_cents?: number | null;
+}
+
+export interface NewPurchase {
+  relation_id: number;
+  number: string;
+  invoice_date: string;
+  due_date?: string | null;
+  description: string;
+  lines: PurchaseLineInput[];
+  /** PDF (base64) */
+  attachment?: string | null;
+}
+
+export interface Purchase {
+  id: number;
+  relation_id: number;
+  supplier: string;
+  supplier_iban: string;
+  number: string;
+  invoice_date: string;
+  due_date: string;
+  description: string;
+  has_attachment: boolean;
+  paid_at: string | null;
+  lines: (PurchaseLineInput & { vat_cents: number })[];
+  net_cents: number;
+  vat_cents: number;
+  /** Te betalen (bij verlegde btw zonder die btw) */
+  total_cents: number;
+  overdue: boolean;
+}
+
+export interface PurchaseSummary {
+  open_count: number;
+  open_cents: number;
+  overdue_count: number;
+  overdue_cents: number;
+  due_soon_count: number;
+  due_soon_cents: number;
+  /** 0–30, 31–60, 61–90, ouder dan 90 dagen */
+  aging_cents: [number, number, number, number];
+}
+
+export interface PurchaseSuggestion {
+  number: string | null;
+  invoice_date: string | null;
+  due_date: string | null;
+  total_cents: number | null;
+  vat_cents: number | null;
+  iban: string | null;
+  relation_id: number | null;
 }
 
 /** Grootboek (zie crates/arnet-core/src/grootboek.rs). */

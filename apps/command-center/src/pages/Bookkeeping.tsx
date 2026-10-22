@@ -15,7 +15,7 @@ const VAT_LABEL: Record<VatCode, string> = {
   geen: "Geen btw / onbekend",
 };
 
-const SOURCE: Record<string, string> = { shopify: "Shopify", agent: "Agent", handmatig: "Zelf" };
+const SOURCE: Record<string, string> = { shopify: "Shopify", agent: "Agent", handmatig: "Zelf", factuur: "Factuur", bank: "Bank", inkoop: "Inkoopfactuur" };
 
 const dateNl = (day: string) =>
   new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });

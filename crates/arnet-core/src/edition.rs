@@ -9,8 +9,8 @@ use std::path::Path;
 pub const EDITION_FILE: &str = "/etc/arnet-os/editie";
 
 /// Alle pagina's van het Command Center, in menuvolgorde.
-pub const ALL_PAGES: [&str; 21] = [
-    "dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours",
+pub const ALL_PAGES: [&str; 22] = [
+    "dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours",
     "relations", "support",
     "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings",
 ];
@@ -23,16 +23,16 @@ pub const ALL_AGENTS: [&str; 11] = [
 
 /// Creators: geen webwinkel, klantenservice of dropshipping; wel video, livestream, marketing en de
 /// administratie (sponsordeals factureren, inkomsten boeken).
-const CREATORS_PAGES: [&str; 15] = [
+const CREATORS_PAGES: [&str; 16] = [
     "dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices",
-    "notifications", "log", "settings",
+    "purchases", "notifications", "log", "settings",
 ];
 const CREATORS_AGENTS: [&str; 8] = ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"];
 
 /// Developer: freelancers en kleine teams die software bouwen. Geen webwinkel, klantenservice,
 /// dropshipping, video of livestream; wel de administratie (uren factureren, btw) en marketing.
-const DEVELOPER_PAGES: [&str; 16] = [
-    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations",
+const DEVELOPER_PAGES: [&str; 17] = [
+    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations",
     "marketing", "notifications",
     "log", "settings",
 ];
@@ -40,8 +40,8 @@ const DEVELOPER_AGENTS: [&str; 6] = ["ceo", "assistent", "marketing", "finance",
 
 /// Marketing: marketeers, social media managers en bureaus. Geen webwinkel, klantenservice,
 /// dropshipping of livestream; wel campagnes, content (video) en de administratie (klanten factureren).
-const MARKETING_PAGES: [&str; 17] = [
-    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes",
+const MARKETING_PAGES: [&str; 18] = [
+    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes",
     "hours", "relations",
     "notifications", "log", "settings",
 ];
@@ -49,8 +49,8 @@ const MARKETING_AGENTS: [&str; 7] = ["ceo", "assistent", "marketing", "video", "
 
 /// Business: MKB, freelancers, consultants en kantoorprofessionals. Administratie, uren, facturen en
 /// klantcontact per e-mail; geen webwinkel, dropshipping, marketing, video of livestream.
-const BUSINESS_PAGES: [&str; 16] = [
-    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations",
+const BUSINESS_PAGES: [&str; 17] = [
+    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations",
     "support", "notifications",
     "log", "settings",
 ];
@@ -163,7 +163,7 @@ mod tests {
         for p in ["webshop", "support", "dropshipping", "video", "stream"] {
             assert!(!e.pages.contains(&p), "{p} hoort niet in de Developer Edition");
         }
-        for p in ["invoices", "bookkeeping", "approvals", "log", "settings"] {
+        for p in ["invoices", "purchases", "bookkeeping", "approvals", "log", "settings"] {
             assert!(e.pages.contains(&p), "{p} ontbreekt");
         }
         assert!(e.shows_agent("facturatie") && !e.shows_agent("shopify") && !e.shows_agent("video"));
@@ -177,7 +177,7 @@ mod tests {
         for p in ["webshop", "support", "dropshipping", "stream"] {
             assert!(!e.pages.contains(&p), "{p} hoort niet in de Marketing Edition");
         }
-        for p in ["marketing", "video", "invoices", "approvals", "log", "settings"] {
+        for p in ["marketing", "video", "invoices", "purchases", "approvals", "log", "settings"] {
             assert!(e.pages.contains(&p), "{p} ontbreekt");
         }
         assert!(e.shows_agent("marketing") && e.shows_agent("video") && !e.shows_agent("shopify"));
@@ -191,7 +191,7 @@ mod tests {
         for p in ["webshop", "dropshipping", "marketing", "video", "stream"] {
             assert!(!e.pages.contains(&p), "{p} hoort niet in de Business Edition");
         }
-        for p in ["invoices", "quotes", "hours", "relations", "bank", "ledger", "bookkeeping", "finance", "support", "approvals", "log", "settings"] {
+        for p in ["invoices", "purchases", "quotes", "hours", "relations", "bank", "ledger", "bookkeeping", "finance", "support", "approvals", "log", "settings"] {
             assert!(e.pages.contains(&p), "{p} ontbreekt");
         }
         assert!(e.shows_agent("klantenservice") && e.shows_agent("facturatie") && !e.shows_agent("marketing"));

@@ -36,6 +36,10 @@ import type {
   BankTx,
   BankImportReport,
   BankSummary,
+  NewPurchase,
+  Purchase,
+  PurchaseSuggestion,
+  PurchaseSummary,
   Relation,
   RelationInput,
   Quote,
@@ -195,6 +199,18 @@ export interface Backend {
   bankUnlink(id: number): Promise<void>;
   bankBook(id: number, vatCode: string, category: string, description: string): Promise<void>;
   bankBookAccount(id: number, account: string, description: string): Promise<void>;
+  bankPurchaseSuggestions(id: number): Promise<Purchase[]>;
+  bankLinkPurchase(id: number, purchaseId: number): Promise<void>;
+  /** Inkoopfacturen en crediteuren */
+  purchasesList(openOnly: boolean): Promise<Purchase[]>;
+  purchasesSummary(): Promise<PurchaseSummary>;
+  purchaseCreate(purchase: NewPurchase): Promise<Purchase>;
+  purchaseDelete(id: number): Promise<void>;
+  purchasePaid(id: number, day: string): Promise<void>;
+  purchaseUnpaid(id: number): Promise<void>;
+  /** PDF (base64) lezen → voorstel */
+  purchaseReadPdf(data: string): Promise<PurchaseSuggestion>;
+  purchaseOpenAttachment(id: number): Promise<void>;
   /** Grootboek */
   ledgerAccounts(): Promise<[string, string, AccountKind][]>;
   ledgerProfitLoss(from: string, until: string): Promise<ProfitLoss>;
@@ -318,6 +334,16 @@ export const tauriBackend: Backend = {
   bankUnlink: (id) => invoke("bank_unlink", { id }),
   bankBook: (id, vatCode, category, description) => invoke("bank_book", { id, vatCode, category, description }),
   bankBookAccount: (id, account, description) => invoke("bank_book_account", { id, account, description }),
+  bankPurchaseSuggestions: (id) => invoke("bank_purchase_suggestions", { id }),
+  bankLinkPurchase: (id, purchaseId) => invoke("bank_link_purchase", { id, purchaseId }),
+  purchasesList: (openOnly) => invoke("purchases_list", { openOnly }),
+  purchasesSummary: () => invoke("purchases_summary"),
+  purchaseCreate: (purchase) => invoke("purchase_create", { purchase }),
+  purchaseDelete: (id) => invoke("purchase_delete", { id }),
+  purchasePaid: (id, day) => invoke("purchase_paid", { id, day }),
+  purchaseUnpaid: (id) => invoke("purchase_unpaid", { id }),
+  purchaseReadPdf: (data) => invoke("purchase_read_pdf", { data }),
+  purchaseOpenAttachment: (id) => invoke("purchase_open_attachment", { id }),
   ledgerAccounts: () => invoke("ledger_accounts"),
   ledgerProfitLoss: (from, until) => invoke("ledger_profit_loss", { from, until }),
   ledgerBalance: (at) => invoke("ledger_balance", { at }),
@@ -382,6 +408,15 @@ const CATEGORIES = [
   "Overige kosten",
 ];
 
+/** Kostencategorieën op een inkoopfactuur (zoals inkoop::COST_CATEGORIES). */
+export const COST_CATEGORIES = CATEGORIES.slice(2);
+
+/** Btw over een nettobedrag, zoals inkoop::vat_on. */
+export function vatOn(net: number, code: VatCode): number {
+  const pct = code === "hoog" || code === "verlegd" ? 21 : code === "laag" ? 9 : 0;
+  return Math.floor((net * pct + 50) / 100);
+}
+
 /** Btw bij een bedrag, zoals in boekhouding.rs. */
 function vatFor(gross: number, code: VatCode): number {
   if (code === "hoog") return Math.round((gross * 21) / 121);
@@ -405,7 +440,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
-const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
+const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
 const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
@@ -415,7 +450,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Business Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations", "support", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "support", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "finance", "boekhouding", "facturatie", "klantenservice"],
     };
   }
@@ -424,7 +459,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Marketing Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -433,7 +468,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Developer Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations", "marketing", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "marketing", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -442,7 +477,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Creators Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -496,7 +531,7 @@ const CATEGORY_ACCOUNT: Record<string, string> = {
 
 /** Zelfde als grootboek::from_cashbook. */
 export function cashbookLines(kind: string, category: string, gross: number, vat: number, code: string, source: string): LedgerLine[] {
-  const counter = source === "factuur" ? "1300" : source === "shopify" ? "1350" : "1100";
+  const counter = source === "factuur" ? "1300" : source === "inkoop" ? "1600" : source === "shopify" ? "1350" : "1100";
   const main = CATEGORY_ACCOUNT[category] ?? "4990";
   const dr = (account: string, c: number) => ({ account, debit_cents: c, credit_cents: 0 });
   const cr = (account: string, c: number) => ({ account, debit_cents: 0, credit_cents: c });
@@ -579,6 +614,12 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const glEntries = (until: string): LedgerEntry[] =>
     [
       ...ledger.filter((t) => t.day <= until).map((t) => ({ day: t.day, description: t.description, source: "kasboek", journal_id: null, lines: cashbookLines(t.kind, t.category, t.gross_cents, t.vat_cents, t.vat_code, t.source) })),
+      ...purchases
+        .filter((p) => p.paid_at && p.paid_at.slice(0, 10) <= until)
+        .map((p) => {
+          const total = purchaseView(p).total_cents;
+          return { day: p.paid_at!.slice(0, 10), description: `Betaald: inkoopfactuur ${p.number}`, source: "inkoop-betaald", journal_id: null, lines: [{ account: "1600", debit_cents: total, credit_cents: 0 }, { account: "1100", debit_cents: 0, credit_cents: total }] };
+        }),
       ...journals.filter((j) => j.day <= until),
     ].sort((a, b) => a.day.localeCompare(b.day));
   const glTotals = (from: string, until: string): AccountTotal[] => {
@@ -598,8 +639,27 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const bankView = (t: BankTx & { key: string }): BankTx => {
     const inv = t.invoice_id !== null ? invoices.find((i) => i.id === t.invoice_id) : undefined;
     const { key: _key, ...rest } = t;
-    return { ...rest, invoice_id: inv ? inv.id : null, invoice_number: inv?.number ?? null, booked: bankBooked.has(t.id) };
+    const pur = t.purchase_id !== null ? purchases.find((p) => p.id === t.purchase_id && p.paid_at) : undefined;
+    return { ...rest, invoice_id: inv ? inv.id : null, invoice_number: inv?.number ?? null, purchase_id: pur ? pur.id : null, purchase_label: pur ? `${relations.find((r) => r.id === pur.relation_id)?.name ?? "?"} ${pur.number}` : null, booked: bankBooked.has(t.id) };
   };
+  const bankDone = (t: BankTx) => t.invoice_id !== null || t.purchase_id !== null || t.booked;
+  type StoredPurchase = Omit<Purchase, "supplier" | "supplier_iban" | "net_cents" | "vat_cents" | "total_cents" | "overdue">;
+  let purchases: StoredPurchase[] = [];
+  const purchaseView = (p: StoredPurchase): Purchase => {
+    const rel = relations.find((r) => r.id === p.relation_id);
+    const today = new Date().toISOString().slice(0, 10);
+    return {
+      ...p,
+      lines: p.lines.map((l) => ({ ...l })),
+      supplier: rel?.name ?? "?",
+      supplier_iban: rel?.iban ?? "",
+      net_cents: p.lines.reduce((s, l) => s + l.net_cents, 0),
+      vat_cents: p.lines.reduce((s, l) => s + l.vat_cents, 0),
+      total_cents: p.lines.reduce((s, l) => s + l.net_cents + (l.vat_code === "verlegd" ? 0 : l.vat_cents), 0),
+      overdue: !p.paid_at && p.due_date < today,
+    };
+  };
+  const openPurchases = () => purchases.filter((p) => !p.paid_at).map(purchaseView).sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
   let relations: Relation[] = [];
   let quotes: (Omit<Quote, "relation_name" | "totals" | "expired"> & { created_at: string })[] = [];
   const relationCheck = (r: RelationInput, id: number) => {
@@ -1581,7 +1641,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         const cents = Math.round(Number(r[c("Bedrag (EUR)")].replace(/\./g, "").replace(",", ".")) * 100) * (r[c("Af Bij")] === "Af" ? -1 : 1);
         const key = r.join("|");
         if (bankTxs.some((t) => t.key === key)) continue;
-        bankTxs.push({ key, id: bankTxs.length + 1, account: r[c("Rekening")], day, amount_cents: cents, counterparty: r[c("Naam / Omschrijving")], counterparty_iban: r[c("Tegenrekening")], description: r[c("Mededelingen")] ?? "", reference: "", source: "ing-csv", invoice_id: null, invoice_number: null, booked: false });
+        bankTxs.push({ key, id: bankTxs.length + 1, account: r[c("Rekening")], day, amount_cents: cents, counterparty: r[c("Naam / Omschrijving")], counterparty_iban: r[c("Tegenrekening")], description: r[c("Mededelingen")] ?? "", reference: "", source: "ing-csv", invoice_id: null, invoice_number: null, purchase_id: null, purchase_label: null, booked: false });
         added++;
       }
       const matched: [string, number][] = [];
@@ -1593,15 +1653,22 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
           matched.push([hits[0].number!, t.amount_cents]);
         }
       }
+      for (const t of bankTxs.map(bankView).filter((x) => x.amount_cents < 0 && !bankDone(x))) {
+        const hits = openPurchases().filter((p) => p.total_cents === -t.amount_cents && normNum(t.description).includes(normNum(p.number)));
+        if (hits.length === 1) {
+          await this.bankLinkPurchase(t.id, hits[0].id);
+          matched.push([`${hits[0].supplier} ${hits[0].number}`, t.amount_cents]);
+        }
+      }
       append("Bankafschrift ingelezen", `ing-csv: ${rows.length - 1} transacties, ${added} nieuw, ${matched.length} factuur/facturen gekoppeld`);
       return { format: "ing-csv", read: rows.length - 1, new: added, duplicates: rows.length - 1 - added, matched };
     },
     async bankList(all) {
       const v = [...bankTxs].sort((a, b) => b.day.localeCompare(a.day) || b.id - a.id).map(bankView);
-      return all ? v : v.filter((t) => t.invoice_id === null && !t.booked);
+      return all ? v : v.filter((t) => !bankDone(t));
     },
     async bankSummary() {
-      const open = bankTxs.map(bankView).filter((t) => t.invoice_id === null && !t.booked);
+      const open = bankTxs.map(bankView).filter((t) => !bankDone(t));
       return {
         accounts: Array.from(new Set(bankTxs.map((t) => t.account))).map((iban) => ({ iban, balance_cents: null, balance_day: null })),
         open_in: open.filter((t) => t.amount_cents > 0).length,
@@ -1625,6 +1692,10 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     },
     async bankUnlink(id) {
       const t = bankTxs.find((x) => x.id === id);
+      if (t && t.purchase_id !== null) {
+        await this.purchaseUnpaid(t.purchase_id);
+        return;
+      }
       if (!t || t.invoice_id === null) throw "Deze transactie is niet gekoppeld";
       const inv = invoices.find((i) => i.id === t.invoice_id);
       if (inv && inv.status === "betaald") inv.status = "verstuurd";
@@ -1634,19 +1705,135 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       const t = bankTxs.find((x) => x.id === id);
       if (!t) throw "Banktransactie niet gevonden";
       if (bankBooked.has(id)) throw "Deze transactie is al geboekt";
+      if (bankDone(bankView(t))) throw "Deze betaling hoort bij een factuur; die is al geboekt";
       bankBooked.add(id);
       append("Boeking toegevoegd", `${t.amount_cents > 0 ? "inkomst" : "uitgave"} ${description || t.counterparty} (${vatCode}, ${category})`);
     },
     async bankBookAccount(id, account, description) {
       const t = bankTxs.find((x) => x.id === id);
       if (!t) throw "Banktransactie niet gevonden";
-      if (bankBooked.has(id) || t.invoice_id !== null) throw "Deze transactie is al verwerkt";
+      if (bankDone(bankView(t))) throw "Deze transactie is al verwerkt";
       if (account === "1100") throw "Kies een andere rekening dan Bank";
       const amount = Math.abs(t.amount_cents);
       const bank = { account: "1100", debit_cents: t.amount_cents > 0 ? amount : 0, credit_cents: t.amount_cents > 0 ? 0 : amount };
       const other = { account, debit_cents: bank.credit_cents, credit_cents: bank.debit_cents };
       journals.push({ journal_id: journals.length + 1, day: t.day, description: description || `${t.counterparty} ${t.description}`.trim(), source: "bank", lines: [bank, other] });
       bankBooked.add(id);
+    },
+    async bankPurchaseSuggestions(id) {
+      const t = bankTxs.find((x) => x.id === id);
+      if (!t || t.amount_cents >= 0 || bankDone(bankView(t))) return [];
+      const score = (p: Purchase) => (normNum(t.description).includes(normNum(p.number)) ? 10 : 0) + (p.supplier_iban && p.supplier_iban === t.counterparty_iban ? 6 : 0);
+      return openPurchases()
+        .filter((p) => p.total_cents === -t.amount_cents)
+        .sort((a, b) => score(b) - score(a));
+    },
+    async bankLinkPurchase(id, purchaseId) {
+      const t = bankTxs.find((x) => x.id === id);
+      const p = purchases.find((x) => x.id === purchaseId);
+      if (!t || !p) throw "Niet gevonden";
+      if (bankDone(bankView(t))) throw "Deze transactie is al gekoppeld of geboekt";
+      if (t.amount_cents >= 0) throw "Alleen een afschrijving kan bij een inkoopfactuur horen";
+      if (p.paid_at) throw "Deze inkoopfactuur is al betaald";
+      if (purchaseView(p).total_cents !== -t.amount_cents) throw "Het bedrag is niet gelijk aan de inkoopfactuur. Deelbetalingen koppelt ARNET nog niet";
+      p.paid_at = `${t.day}T12:00:00Z`;
+      t.purchase_id = purchaseId;
+      append("Betaling gekoppeld", `${t.day} → inkoopfactuur ${p.number}`);
+    },
+    async purchasesList(openOnly) {
+      return purchases
+        .filter((p) => !openOnly || !p.paid_at)
+        .map(purchaseView)
+        .sort((a, b) => a.due_date.localeCompare(b.due_date) || a.id - b.id);
+    },
+    async purchasesSummary() {
+      const open = openPurchases();
+      const today = new Date().toISOString().slice(0, 10);
+      const soon = plusDays(today, 7);
+      const sum = (l: Purchase[]) => l.reduce((s, p) => s + p.total_cents, 0);
+      const aging: [number, number, number, number] = [0, 0, 0, 0];
+      for (const p of open) {
+        const age = Math.round((Date.parse(`${today}T12:00:00`) - Date.parse(`${p.invoice_date}T12:00:00`)) / 86_400_000);
+        aging[age <= 30 ? 0 : age <= 60 ? 1 : age <= 90 ? 2 : 3] += p.total_cents;
+      }
+      const overdue = open.filter((p) => p.due_date < today);
+      const dueSoon = open.filter((p) => p.due_date >= today && p.due_date <= soon);
+      return { open_count: open.length, open_cents: sum(open), overdue_count: overdue.length, overdue_cents: sum(overdue), due_soon_count: dueSoon.length, due_soon_cents: sum(dueSoon), aging_cents: aging };
+    },
+    async purchaseCreate(np) {
+      const rel = relations.find((r) => r.id === np.relation_id);
+      if (!rel) throw "Relatie niet gevonden";
+      if (rel.archived) throw "Deze leverancier is gearchiveerd";
+      if (rel.kind === "klant") throw `'${rel.name}' staat als klant, niet als leverancier. Pas dat aan bij Relaties`;
+      const number = np.number.trim();
+      if (!number) throw "Vul het factuurnummer van de leverancier in";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(np.invoice_date)) throw `Ongeldige datum '${np.invoice_date}'`;
+      const due = np.due_date?.trim() ? np.due_date : plusDays(np.invoice_date, rel.payment_days);
+      if (due < np.invoice_date) throw "De vervaldatum ligt vóór de factuurdatum";
+      if (!np.lines.length || np.lines.length > 30) throw "Een inkoopfactuur heeft 1 tot 30 regels";
+      const lines = np.lines.map((l) => {
+        if (!COST_CATEGORIES.includes(l.category)) throw `Onbekende kostencategorie '${l.category}'`;
+        if (!(l.net_cents > 0)) throw "Elk bedrag moet groter zijn dan 0";
+        const vat = l.vat_cents ?? vatOn(l.net_cents, l.vat_code);
+        if (vat < 0 || ((l.vat_code === "nul" || l.vat_code === "geen") && vat !== 0)) throw "Het btw-bedrag past niet bij het tarief";
+        if (Math.abs(vat - vatOn(l.net_cents, l.vat_code)) > 2 + Math.floor(l.net_cents / 10_000)) throw `Het btw-bedrag (${formatCents(vat)}) klopt niet bij ${l.vat_code} over ${formatCents(l.net_cents)}`;
+        return { description: l.description.trim() || l.category, category: l.category, net_cents: l.net_cents, vat_code: l.vat_code, vat_cents: vat };
+      });
+      if (np.attachment && !atob(np.attachment).startsWith("%PDF")) throw "Dit bestand is geen PDF";
+      if (purchases.some((p) => p.relation_id === rel.id && p.number === number)) throw `Factuur ${number} van ${rel.name} staat er al in`;
+      const id = Math.max(0, ...purchases.map((p) => p.id)) + 1;
+      const stored: StoredPurchase = { id, relation_id: rel.id, number, invoice_date: np.invoice_date, due_date: due!, description: np.description.trim(), has_attachment: !!np.attachment, paid_at: null, lines };
+      purchases.push(stored);
+      lines.forEach((l, n) =>
+        ledger.push({
+          id: ledger.length + 1,
+          day: np.invoice_date,
+          kind: "uitgave",
+          category: l.category,
+          description: `Inkoopfactuur ${number} — ${rel.name}: ${l.description}`,
+          gross_cents: l.vat_code === "verlegd" ? l.net_cents : l.net_cents + l.vat_cents,
+          vat_cents: l.vat_cents,
+          vat_code: l.vat_code,
+          currency: "EUR",
+          source: "inkoop",
+          purchase_ref: `inkoop:${id}:${n}`,
+        } as Transaction),
+      );
+      const view = purchaseView(stored);
+      append("Inkoopfactuur geboekt", `${rel.name} ${number} — ${formatCents(view.total_cents)}`);
+      return view;
+    },
+    async purchaseDelete(id) {
+      const p = purchases.find((x) => x.id === id);
+      if (!p) throw "Inkoopfactuur niet gevonden";
+      if (p.paid_at) throw "Een betaalde inkoopfactuur kan niet verwijderd worden";
+      purchases = purchases.filter((x) => x.id !== id);
+      for (let i = ledger.length - 1; i >= 0; i--) if ((ledger[i] as Transaction & { purchase_ref?: string }).purchase_ref?.startsWith(`inkoop:${id}:`)) ledger.splice(i, 1);
+      append("Inkoopfactuur verwijderd", p.number);
+    },
+    async purchasePaid(id, day) {
+      const p = purchases.find((x) => x.id === id);
+      if (!p) throw "Inkoopfactuur niet gevonden";
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) throw `Ongeldige datum '${day}'`;
+      if (p.paid_at) throw "Deze inkoopfactuur is al betaald";
+      p.paid_at = `${day}T12:00:00Z`;
+      append("Inkoopfactuur betaald", p.number);
+    },
+    async purchaseUnpaid(id) {
+      const p = purchases.find((x) => x.id === id);
+      if (!p) throw "Inkoopfactuur niet gevonden";
+      p.paid_at = null;
+      for (const t of bankTxs) if (t.purchase_id === id) t.purchase_id = null;
+      append("Inkoopfactuur weer open", p.number);
+    },
+    async purchaseReadPdf(data) {
+      if (!atob(data).startsWith("%PDF")) throw "Dit bestand is geen PDF";
+      // Demo: geen pdftotext in de browser; de echte app leest de tekst uit de PDF
+      const sup = relations.find((r) => r.kind !== "klant" && !r.archived);
+      return { number: "F-2026-118", invoice_date: new Date().toISOString().slice(0, 10), due_date: null, total_cents: 12_100, vat_cents: 2_100, iban: sup?.iban || null, relation_id: sup?.id ?? null };
+    },
+    async purchaseOpenAttachment(id) {
+      if (!purchases.find((x) => x.id === id)?.has_attachment) throw "Bij deze factuur is geen PDF bewaard";
     },
     async ledgerAccounts() {
       return GL_ACCOUNTS.map((a) => [...a] as [string, string, AccountKind]);
