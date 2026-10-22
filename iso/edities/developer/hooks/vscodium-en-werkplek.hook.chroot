@@ -69,7 +69,12 @@ printf 'Package: *\nPin: origin download.vscodium.com\nPin-Priority: -1\n\nPacka
 apt-get update
 DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends codium
 apt-get clean
-test -f /usr/share/applications/codium.desktop || { echo "VSCodium niet goed geïnstalleerd" >&2; exit 1; }
+command -v codium >/dev/null || { echo "VSCodium niet goed geïnstalleerd (codium ontbreekt)" >&2; exit 1; }
+# Naam van het menu-item (nu com.visualstudio.CodeOSS.desktop; was codium.desktop): het item dat VSCodium
+# start, niet de link-afhandelaar.
+CODIUM_DESKTOP=$(grep -l '^Exec=/usr/share/codium/codium' /usr/share/applications/*.desktop | grep -v -i urlhandler | head -1)
+[ -n "$CODIUM_DESKTOP" ] || { echo "Menu-item van VSCodium niet gevonden" >&2; exit 1; }
+CODIUM_DESKTOP=$(basename "$CODIUM_DESKTOP")
 
 # Databases niet automatisch starten (scheelt geheugen); starten met: sudo systemctl start <naam>
 for svc in postgresql mariadb redis-server; do
@@ -81,5 +86,5 @@ mkdir -p /etc/skel/Projecten
 
 # VSCodium als tweede favoriet in het startmenu (na het Command Center)
 KMAIN=/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/config/main.xml
-sed -i 's#arnet-command-center.desktop,preferred://browser,#arnet-command-center.desktop,codium.desktop,preferred://browser,#' "$KMAIN"
-grep -q 'arnet-command-center.desktop,codium.desktop,' "$KMAIN" || { echo "VSCodium niet in de favorieten gezet" >&2; exit 1; }
+sed -i "s#arnet-command-center.desktop,preferred://browser,#arnet-command-center.desktop,$CODIUM_DESKTOP,preferred://browser,#" "$KMAIN"
+grep -q "arnet-command-center.desktop,$CODIUM_DESKTOP," "$KMAIN" || { echo "VSCodium niet in de favorieten gezet" >&2; exit 1; }
