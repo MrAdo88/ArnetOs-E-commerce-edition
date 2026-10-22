@@ -250,6 +250,14 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | 34 interfacetests, nieuw: relatie toevoegen (foutmelding bij KvK "123"), offerte met totaal €1.452,00, akkoord → conceptfactuur, factuurformulier vult e-mail in uit Relaties | Vitest | ✅ |
 | Echte app (Business Edition): relatie "Van Dijk Advies" met KvK, btw-nummer (`nl 1234.56.789 b01` → `NL123456789B01`) en IBAN; offerte OF-2026-0001 met 2 regels = €2.299,00 incl. btw (nagerekend); PDF bekeken; verstuurd → akkoord → conceptfactuur met de juiste klantgegevens en regels; alle stappen in het actielogboek. Verbeterd na de test: lege bedrijfsgegevens niet als los label in de PDF, voorlopig totaal ook bij een lege prijs | Xvfb | ✅ |
 
+## ARNET Administratie fase 2 (bank) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 191 kerntests geslaagd, nieuw: bedragen (1.234,56 / -12,50 / +3.750,00 / 2299.00 / 1,234.56) en datums lezen; CAMT.053 met rekening, eindsaldo, bij- en afboekingen, tegenpartij en IBAN, omschrijving, betalingskenmerk, `&amp;` in namen, niet-geboekte post overgeslagen; ING- en Rabobank-CSV (ook Latin-1); onbekende bestanden geweigerd; tweemaal inlezen zet niets dubbel; automatisch koppelen op bedrag + nummer (ook "2026 0002" met spatie), niet bij alleen hetzelfde bedrag; voorstellen op volgorde (nummer en naam eerst); ontkoppelen zet factuur terug; ander bedrag niet te koppelen; uitgave één keer boeken; database-upgrade naar schema 15 | cargo test | ✅ |
+| 35 interfacetests, nieuw: ING-afschrift inlezen, nogmaals inlezen → "0 nieuw · 2 stonden er al", melding als er geen factuur met dat bedrag is, uitgave boeken | Vitest | ✅ |
+| Echte app (Business Edition) met een CAMT.053-bestand via de bestandskiezer: 2 transacties, saldo €3.225,30 op 21 okt, betaling €2.299,00 automatisch gekoppeld aan factuur 2026-0001 (in de database: betaald); afschrijving €73,70 geboekt als uitgave met 21% btw = €12,79 (nagerekend), herkomst "bank" | Xvfb | ✅ |
+
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |

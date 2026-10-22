@@ -6,8 +6,8 @@ samen met de agents, goedkeuringen en het actielogboek. Gebouwd in fasen (B35).
 | Fase | Onderdeel | Status |
 |---|---|---|
 | 1 | **Relaties** (klanten en leveranciers) en **offertes** | ✅ gebouwd en getest |
-| 2 | Bankafschriften inlezen (ING, Rabobank, ABN AMRO) en betalingen koppelen aan facturen | wacht op akkoord |
-| 3 | Grootboek (dubbel boekhouden), balans en winst-en-verliesrekening | later |
+| 2 | **Bankafschriften** inlezen en betalingen koppelen aan facturen | ✅ gebouwd en getest |
+| 3 | Grootboek (dubbel boekhouden), balans en winst-en-verliesrekening | wacht op akkoord |
 | 4 | Inkoopfacturen en crediteuren (wat moet jij nog betalen) | later |
 | 5 | Btw-aangifte per rubriek en auditfile (XAF) voor de accountant | later |
 
@@ -40,3 +40,27 @@ weer op geaccepteerd.
 ![Offerte gefactureerd](img/administratie-offertes.png)
 
 Waar: Business, Developer, Marketing en E-commerce Edition (niet in Creators).
+
+## Fase 2: bank
+
+![Bank](img/administratie-bank.png)
+
+**Bank** (menu → Bank): download een afschrift in je bankapp en lees het in met **Bestand kiezen**.
+
+- Formaten: **CAMT.053** (XML; ING, Rabobank, ABN AMRO, bunq, Knab, Triodos), de **CSV van ING**
+  (puntkomma of komma) en de **CSV van Rabobank** (ook oude exports in Latin-1).
+- ARNET heeft **geen verbinding met je bank** en kan dus nooit geld overmaken.
+- Hetzelfde afschrift (of een overlappend afschrift) nog eens inlezen zet niets dubbel.
+- Het saldo komt uit het afschrift (eindsaldo bij CAMT, "saldo na mutatie" bij CSV).
+- Een binnenkomende betaling met **precies het factuurbedrag én het factuurnummer** in de
+  omschrijving wordt automatisch gekoppeld: de factuur gaat op **betaald** en krijgt geen
+  herinneringen meer. Het nummer wordt ook herkend met spaties of zonder streepje.
+- Alleen hetzelfde bedrag? Met **Factuur** zie je de openstaande facturen met dat bedrag (eerst die
+  met het nummer of de naam van de betaler) en koppel je met één klik. Deelbetalingen koppelt ARNET
+  nog niet. Een verkeerde koppeling maak je ongedaan; de factuur staat dan weer open.
+- Alles zonder factuur (bankkosten, huur, een leverancier) **boek** je met één klik in het kasboek:
+  categorie en btw kies je zelf. Een transactie wordt nooit twee keer geboekt.
+
+![Afschrift ingelezen, betaling automatisch gekoppeld](img/administratie-bank-inlezen.png)
+
+Waar: E-commerce, Creators (sponsorbetalingen), Developer, Marketing en Business.
