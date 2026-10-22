@@ -71,7 +71,7 @@ toets alt-f2
 wacht 4
 typ konsole\n
 wacht 10
-typ clear; grep PRETTY /etc/os-release; echo agentd=$(systemctl --user is-active arnet-agentd); echo keyring=$(pgrep -c gnome-keyring); echo autolock=$(kreadconfig6 --file kscreenlockerrc --group Daemon --key Autolock --default true); ls /usr/lib/arnet-os/whisper; df -h / | tail -1\n
+typ clear; grep PRETTY /etc/os-release; echo agentd=$(systemctl --user is-active arnet-agentd); echo keyring=$(pgrep -c gnome-keyring); echo autolock=$(kreadconfig6 --file kscreenlockerrc --group Daemon --key Autolock --default true); echo browser=$(xdg-mime query default x-scheme-handler/https); ls /usr/lib/arnet-os/whisper; df -h / | tail -1\n
 wacht 5
 foto controles
 typ exit\n
