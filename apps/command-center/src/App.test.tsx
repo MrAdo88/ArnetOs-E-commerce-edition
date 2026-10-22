@@ -120,6 +120,50 @@ describe("Command Center", () => {
     expect(await screen.findByRole("button", { name: "Link zomer-actie instagram verwijderen" })).toBeTruthy();
   });
 
+  it("Business Edition: uren bijhouden en er een conceptfactuur van maken", async () => {
+    render(<App backend={createMockBackend("business")} />);
+    expect(await screen.findByText("Business Edition")).toBeTruthy();
+    expect(await screen.findByText("Jouw week")).toBeTruthy();
+    const menu = screen.getByRole("navigation");
+    for (const name of ["Webshop", "Dropshipping", "Marketing", "Video", "Livestream"]) {
+      expect(within(menu).queryByRole("button", { name })).toBeNull();
+    }
+    expect(within(menu).getByRole("button", { name: /Klantenservice/ })).toBeTruthy();
+    nav("Uren");
+    const field = (label: string) => screen.getByLabelText(new RegExp(label));
+    fireEvent.change(await screen.findByLabelText(/Klant/), { target: { value: "Bakkerij De Molen" } });
+    fireEvent.change(field("Project"), { target: { value: "Website" } });
+    fireEvent.change(field("Uurtarief"), { target: { value: "85" } });
+    // Foute tijd → duidelijke melding, niets bewaard
+    fireEvent.change(field("^Tijd"), { target: { value: "2:75" } });
+    fireEvent.click(screen.getByRole("button", { name: "Bewaren" }));
+    expect((await screen.findByRole("status")).textContent).toContain("geen tijdsduur");
+    fireEvent.change(field("^Tijd"), { target: { value: "2,5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Bewaren" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Uren bewaard");
+    expect((await screen.findAllByText("€ 212,50")).length).toBeGreaterThan(0);
+    // Timer
+    fireEvent.click(screen.getByRole("button", { name: "Timer starten" }));
+    expect(await screen.findByLabelText("Lopende tijd")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Stoppen en bewaren" }));
+    expect((await screen.findByRole("status")).textContent).toContain("0:01 uur bewaard voor Bakkerij De Molen");
+    // Factuur van de open uren
+    fireEvent.click(await screen.findByRole("button", { name: "Factuur maken" }));
+    fireEvent.change(screen.getByLabelText("E-mail van de klant"), { target: { value: "info@molen.nl" } });
+    fireEvent.click(screen.getByRole("button", { name: "Conceptfactuur maken" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Conceptfactuur voor Bakkerij De Molen gemaakt");
+    expect(await screen.findAllByText("op factuur")).toHaveLength(2);
+    nav("Facturen");
+    // 2:31 uur à €85 = €213,92 + 21% btw = €258,84
+    expect(await screen.findByText("€ 258,84")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Concept Bakkerij De Molen verwijderen" }));
+    await waitFor(() => expect(screen.queryByText("€ 258,84")).toBeNull());
+    // Concept weg → uren weer open om te factureren
+    nav("Uren");
+    expect(await screen.findByRole("button", { name: "Factuur maken" })).toBeTruthy();
+    expect(screen.queryByText("op factuur")).toBeNull();
+  });
+
   it("koppelt OBS met één klik, zonder wachtwoord te typen", async () => {
     render(<App backend={createMockBackend("creators")} />);
     await screen.findByText("Jouw content");

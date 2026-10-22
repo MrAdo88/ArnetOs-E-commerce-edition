@@ -24,6 +24,12 @@ import type {
   StreamOverview,
   DevOverview,
   NewUtmLink,
+  NewTimeEntry,
+  TimeEntry,
+  TimerStart,
+  RunningTimer,
+  HoursSummary,
+  InvoiceHoursRequest,
   UtmLink,
   VideoFile,
   VideoResult,
@@ -153,6 +159,16 @@ export interface Backend {
   utmCreate(link: NewUtmLink): Promise<UtmLink>;
   utmRecent(): Promise<UtmLink[]>;
   utmDelete(id: number): Promise<void>;
+  /** Urenregistratie */
+  hoursList(fromDay: string): Promise<TimeEntry[]>;
+  hoursAdd(entry: NewTimeEntry): Promise<TimeEntry>;
+  hoursDelete(id: number): Promise<void>;
+  hoursSummary(): Promise<HoursSummary>;
+  hoursTimerStart(timer: TimerStart): Promise<RunningTimer>;
+  hoursTimerStop(): Promise<TimeEntry>;
+  hoursTimerCancel(): Promise<void>;
+  /** Conceptfactuur van de open uren van een klant */
+  hoursInvoice(request: InvoiceHoursRequest): Promise<Invoice>;
 }
 
 export const tauriBackend: Backend = {
@@ -234,6 +250,14 @@ export const tauriBackend: Backend = {
   utmCreate: (link) => invoke("utm_create", { link }),
   utmRecent: () => invoke("utm_recent"),
   utmDelete: (id) => invoke("utm_delete", { id }),
+  hoursList: (fromDay) => invoke("hours_list", { fromDay }),
+  hoursAdd: (entry) => invoke("hours_add", { entry }),
+  hoursDelete: (id) => invoke("hours_delete", { id }),
+  hoursSummary: () => invoke("hours_summary"),
+  hoursTimerStart: (timer) => invoke("hours_timer_start", { timer }),
+  hoursTimerStop: () => invoke("hours_timer_stop"),
+  hoursTimerCancel: () => invoke("hours_timer_cancel"),
+  hoursInvoice: (request) => invoke("hours_invoice", { request }),
   subtitlesStatus: () => invoke("subtitles_status"),
   subtitlesDownload: (model) => invoke("subtitles_download", { model }),
   subtitlesMake: (path, burn) => invoke("subtitles_make", { path, burn }),
@@ -301,17 +325,26 @@ const SECRET_LABELS: Record<SecretName, string> = {
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
-const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
+const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "hours", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
 const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
 export function mockEdition(id = "e-commerce"): Edition {
+  if (id === "business") {
+    return {
+      id,
+      name: "Business Edition",
+      version: "1.0",
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "hours", "support", "notifications", "log", "settings"],
+      agents: ["ceo", "assistent", "finance", "boekhouding", "facturatie", "klantenservice"],
+    };
+  }
   if (id === "marketing") {
     return {
       id,
       name: "Marketing Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "hours", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -320,7 +353,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Developer Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "marketing", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "hours", "marketing", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -334,6 +367,42 @@ export function mockEdition(id = "e-commerce"): Edition {
     };
   }
   return { id, name: "E-commerce Edition", version: "1.0", pages: ALL_PAGES, agents: ALL_AGENTS };
+}
+
+/** Zelfde als uren::parse_minutes: "2:30", "2,5", "2u", "90m", "45" → minuten. */
+export function parseDuration(input: string): number {
+  const s = input.trim().toLowerCase().replace(/\s/g, "");
+  const bad = `'${input}' is geen tijdsduur. Schrijf bijv. 2:30, 2,5 of 90m`;
+  let minutes: number;
+  if (s.includes(":")) {
+    const [h, m] = s.split(":");
+    if (!/^\d+$/.test(h) || !/^\d+$/.test(m) || Number(m) >= 60) throw bad;
+    minutes = Number(h) * 60 + Number(m);
+  } else if (s.endsWith("m")) {
+    if (!/^\d+$/.test(s.slice(0, -1))) throw bad;
+    minutes = Number(s.slice(0, -1));
+  } else if (/[,.]/.test(s) || /[uh]$/.test(s)) {
+    const h = Number(s.replace(/[uh]$/, "").replace(",", "."));
+    if (!Number.isFinite(h) || s.replace(/[uh]$/, "") === "") throw bad;
+    minutes = Math.round(h * 60);
+  } else {
+    if (!/^\d+$/.test(s)) throw bad;
+    minutes = Number(s);
+  }
+  if (minutes < 1 || minutes > 24 * 60) throw "Een registratie is minimaal 1 minuut en maximaal 24 uur";
+  return minutes;
+}
+
+/** 150 → "2:30" */
+export const formatMinutes = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
+
+/** Zelfde afronding als uren::amount */
+export const hoursAmount = (minutes: number, rateCents: number) => Math.floor((minutes * rateCents + 30) / 60);
+
+/** Maandag van de week van een datum, als JJJJ-MM-DD (lokale tijd). */
+export function mondayOf(d: Date): string {
+  const m = new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+  return `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, "0")}-${String(m.getDate()).padStart(2, "0")}`;
 }
 
 /** Zelfde regels als utm.rs: kleine letters, spaties → streepjes. */
@@ -367,6 +436,20 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const edition = mockEdition(editionId);
   let utmLinks: UtmLink[] = [];
   let utmId = 0;
+  let timeEntries: TimeEntry[] = [];
+  let timeId = 0;
+  let timer: RunningTimer | null = null;
+  const liveInvoice = (id: number | null) => (id !== null && invoices.some((i) => i.id === id) ? id : null);
+  const entriesNow = () => timeEntries.map((e) => ({ ...e, invoice_id: liveInvoice(e.invoice_id) }));
+  const addEntry = (e: NewTimeEntry): TimeEntry => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(e.day)) throw "Ongeldige datum";
+    if (!e.client.trim()) throw "Vul de klant in";
+    if (e.minutes < 1 || e.minutes > 1440) throw "Een registratie is minimaal 1 minuut en maximaal 24 uur";
+    if (e.rate_cents < 0 || e.rate_cents > 1_000_000) throw "Het uurtarief moet tussen €0 en €10.000 liggen";
+    const saved = { ...e, client: e.client.trim(), project: e.project.trim(), description: e.description.trim(), id: ++timeId, invoice_id: null };
+    timeEntries.push(saved);
+    return { ...saved };
+  };
   let settings: Settings = {
     ai_provider: "ollama",
     ai_model: "",
@@ -1280,6 +1363,85 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         text: "Welkom bij onze webshop. Vandaag laten we de nieuwe telefoonhoes zien. Bestel hem nu.",
         cues: 3,
       };
+    },
+    async hoursList(fromDay) {
+      return entriesNow()
+        .filter((e) => e.day >= fromDay)
+        .sort((a, b) => b.day.localeCompare(a.day) || b.id - a.id);
+    },
+    async hoursAdd(entry) {
+      return addEntry(entry);
+    },
+    async hoursDelete(id) {
+      const e = entriesNow().find((x) => x.id === id);
+      if (!e) throw "Registratie niet gevonden";
+      if (e.invoice_id !== null) throw "Deze uren staan al op een factuur. Verwijder eerst de conceptfactuur";
+      timeEntries = timeEntries.filter((x) => x.id !== id);
+    },
+    async hoursSummary() {
+      const week_start = mondayOf(new Date());
+      const all = entriesNow();
+      const week = all.filter((e) => e.day >= week_start);
+      const unbilled: HoursSummary["unbilled"] = [];
+      for (const e of all.filter((x) => x.rate_cents > 0 && x.invoice_id === null)) {
+        const u = unbilled.find((x) => x.client === e.client);
+        if (u) {
+          u.minutes += e.minutes;
+          u.amount_cents += hoursAmount(e.minutes, e.rate_cents);
+        } else unbilled.push({ client: e.client, minutes: e.minutes, amount_cents: hoursAmount(e.minutes, e.rate_cents) });
+      }
+      return {
+        week_start,
+        week_minutes: week.reduce((t, e) => t + e.minutes, 0),
+        week_billable_minutes: week.filter((e) => e.rate_cents > 0).reduce((t, e) => t + e.minutes, 0),
+        unbilled,
+        unbilled_cents: unbilled.reduce((t, u) => t + u.amount_cents, 0),
+        timer: timer ? { ...timer } : null,
+      };
+    },
+    async hoursTimerStart(t) {
+      if (timer) throw "Er loopt al een timer. Stop die eerst";
+      if (!t.client.trim()) throw "Vul de klant in";
+      timer = { ...t, client: t.client.trim(), started_at: now() };
+      return { ...timer };
+    },
+    async hoursTimerStop() {
+      if (!timer) throw "Er loopt geen timer";
+      const minutes = Math.min(1440, Math.max(1, Math.ceil((Date.now() - Date.parse(timer.started_at)) / 60000)));
+      const { started_at, ...rest } = timer;
+      const e = addEntry({ ...rest, day: started_at.slice(0, 10), minutes });
+      timer = null;
+      return e;
+    },
+    async hoursTimerCancel() {
+      timer = null;
+    },
+    async hoursInvoice(req) {
+      const open = entriesNow().filter((e) => e.client === req.client.trim() && e.rate_cents > 0 && e.invoice_id === null);
+      if (!open.length) throw `Er zijn geen openstaande declarabele uren voor '${req.client.trim()}'`;
+      const groups: { project: string; rate: number; minutes: number }[] = [];
+      for (const e of open.sort((a, b) => a.day.localeCompare(b.day) || a.id - b.id)) {
+        const project = e.project || "Werkzaamheden";
+        const g = groups.find((x) => x.project === project && x.rate === e.rate_cents);
+        if (g) g.minutes += e.minutes;
+        else groups.push({ project, rate: e.rate_cents, minutes: e.minutes });
+      }
+      const first = open[0].day;
+      const last = open[open.length - 1].day;
+      const inv = await this.invoiceCreate({
+        customer_name: req.client.trim(),
+        customer_email: req.customer_email,
+        customer_address: req.customer_address,
+        notes: first === last ? `Uren van ${first}` : `Uren van ${first} t/m ${last}`,
+        lines: groups.map((g) => ({
+          description: `${g.project}: ${formatMinutes(g.minutes)} uur à ${formatCents(g.rate).replace("€ ", "€")}`,
+          quantity: 1,
+          unit_cents: hoursAmount(g.minutes, g.rate),
+          vat_code: req.vat_code,
+        })),
+      });
+      for (const e of timeEntries) if (open.some((o) => o.id === e.id)) e.invoice_id = inv.id;
+      return inv;
     },
     async utmCreate(link) {
       const url = buildUtm(link);

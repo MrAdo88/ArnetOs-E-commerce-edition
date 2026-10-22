@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clapperboard, Code2, Cpu, Database, FolderGit2, Link2, Megaphone, OctagonX, Radio, Server, Sparkles } from "lucide-react";
+import { Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, Link2, Megaphone, OctagonX, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
-import { errorText } from "../lib/api";
+import { errorText, formatMinutes } from "../lib/api";
 import { demoKpis } from "../lib/demo";
-import { budgetPercent, formatDateTime, formatEuro, formatMoney } from "../lib/format";
+import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { CheckResult, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 import { PLATFORMS } from "./Stream";
@@ -123,6 +123,49 @@ function ContentToday() {
           </div>
           <div className="kpi">{videos.data ? videos.data.length : "–"}</div>
           <div className="card-note">{latest ? `Nieuwste: ${latest.name}` : "Nog geen video's gemaakt. Naar Video →"}</div>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Business Edition: uren van deze week, nog te factureren en openstaande facturen (echte gegevens). */
+function Week() {
+  const { backend, navigate } = useApp();
+  const hours = usePolled(useCallback(() => backend.hoursSummary(), [backend]), 30000);
+  const invoices = usePolled(useCallback(() => backend.invoicesList(), [backend]), 60000);
+  const h = hours.data;
+  const open = invoices.data?.filter((i) => i.status === "verstuurd") ?? [];
+  const late = open.filter((i) => i.due_date && i.due_date < new Date().toISOString().slice(0, 10));
+  const openCents = open.reduce((t, i) => t + i.totals.total_cents, 0);
+
+  return (
+    <section>
+      <h2 className="section-title">Jouw week</h2>
+      <div className="grid two">
+        <button className="card card-button" onClick={() => navigate("hours")}>
+          <div className="card-label">
+            <Clock size={14} aria-hidden /> Uren deze week
+          </div>
+          <div className="kpi">{h ? formatMinutes(h.week_minutes) : "–"}</div>
+          <div className="card-note">
+            {h
+              ? h.timer
+                ? `Timer loopt: ${h.timer.client}`
+                : h.unbilled_cents > 0
+                  ? `${formatCents(h.unbilled_cents)} nog te factureren →`
+                  : "Alles is gefactureerd. Uren bijhouden →"
+              : ""}
+          </div>
+        </button>
+        <button className="card card-button" onClick={() => navigate("invoices")}>
+          <div className="card-label">
+            <FileText size={14} aria-hidden /> Openstaande facturen
+          </div>
+          <div className="kpi">{invoices.data ? open.length : "–"}</div>
+          <div className="card-note">
+            {open.length ? `${formatCents(openCents)} te ontvangen${late.length ? ` · ${late.length} te laat` : ""}` : "Geen openstaande facturen"}
+          </div>
         </button>
       </div>
     </section>
@@ -360,6 +403,8 @@ export function Dashboard() {
         <DevWorkplace />
       ) : edition?.id === "marketing" ? (
         <Campaigns />
+      ) : edition?.id === "business" ? (
+        <Week />
       ) : (
         <section>
           <h2 className="section-title">

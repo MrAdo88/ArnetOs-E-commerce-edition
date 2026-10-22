@@ -75,12 +75,26 @@ pub const MARKETING_SCENARIO: &[Step] = &[
     Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("2 klanten boven doel, 1 eronder; 2 goedkeuringen open; geen uitgaven boven de limiet") },
 ];
 
+/// Business Edition: administratie, uren, facturen en klantcontact (alleen agents van deze editie).
+pub const BUSINESS_SCENARIO: &[Step] = &[
+    Step { agent: "assistent", task: "Agenda en taken voor vandaag ordenen", outcome: Outcome::Done("Belangrijkst vandaag: offerte voor Van Dijk Advies (deadline 17:00), daarna 2 klantvragen beantwoorden") },
+    Step { agent: "klantenservice", task: "Nieuwe e-mails van klanten lezen", outcome: Outcome::Done("6 e-mails: 4 concept-antwoorden klaargezet, 2 doorgestuurd naar jou (vraag over een offerte en een klacht)") },
+    Step { agent: "facturatie", task: "Uren van oktober factureren", outcome: Outcome::Action { title: "Factuur versturen aan 'Van Dijk Advies'", detail: "24:30 uur advies à €95 = €2.327,50 + 21% btw = €2.816,28.", cents: Some(281_628) } },
+    Step { agent: "boekhouding", task: "Bonnetjes en bankafschriften verwerken", outcome: Outcome::Done("23 transacties geboekt; 3 bonnetjes ontbreken nog (tankstation, kantoorartikelen, lunch met klant)") },
+    Step { agent: "finance", task: "Liquiditeit voor de komende maand berekenen", outcome: Outcome::Done("Verwacht saldo eind november €8.420; grootste uitgave: btw-aangifte (€2.950) op 31 oktober") },
+    Step { agent: "facturatie", task: "Openstaande facturen controleren", outcome: Outcome::Action { title: "Betalingsherinnering sturen aan 'Bouwbedrijf Kok'", detail: "Factuur 2026-0041 (€1.452,00) is 12 dagen te laat.", cents: Some(145_200) } },
+    Step { agent: "boekhouding", task: "Btw-aangifte van het derde kwartaal voorbereiden", outcome: Outcome::Done("Overzicht klaar: €4.380 btw ontvangen, €1.430 voorbelasting, te betalen €2.950") },
+    Step { agent: "klantenservice", task: "Klacht over levertijd beantwoorden", outcome: Outcome::Fail("Antwoord niet verstuurd: bij klachten beslis jij zelf. Het concept staat klaar") },
+    Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("Omzet deze week €3.940; 31 uur gewerkt waarvan 26 declarabel; 2 facturen wachten op betaling") },
+];
+
 /// Het demo-scenario van een editie (onbekende edities: het E-commerce-scenario).
 pub fn scenario(edition_id: &str) -> &'static [Step] {
     match edition_id {
         "creators" => CREATORS_SCENARIO,
         "developer" => DEVELOPER_SCENARIO,
         "marketing" => MARKETING_SCENARIO,
+        "business" => BUSINESS_SCENARIO,
         _ => SCENARIO,
     }
 }
@@ -97,7 +111,7 @@ mod tests {
 
     #[test]
     fn each_scenario_only_uses_agents_of_its_edition() {
-        for id in ["e-commerce", "creators", "developer", "marketing"] {
+        for id in ["e-commerce", "creators", "developer", "marketing", "business"] {
             let f = tempfile::NamedTempFile::new().unwrap();
             std::fs::write(f.path(), format!("ID={id}\n")).unwrap();
             let edition = crate::edition::load(f.path());
@@ -111,6 +125,7 @@ mod tests {
         assert_eq!(step("creators", 0).agent, "stream");
         assert_eq!(step("developer", 0).agent, "assistent");
         assert_eq!(step("marketing", 0).agent, "marketing");
+        assert_eq!(step("business", 0).agent, "assistent");
         assert_eq!(step("onbekend", 0).agent, SCENARIO[0].agent);
     }
 }

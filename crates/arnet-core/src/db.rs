@@ -413,6 +413,30 @@ CREATE TABLE utm_links (
 );
 ";
 
+/// Fase 8 (Business Edition): urenregistratie en een lopende timer (zie uren.rs).
+const SCHEMA_V13: &str = "
+CREATE TABLE time_entries (
+    id           INTEGER PRIMARY KEY,
+    day          TEXT NOT NULL,
+    client       TEXT NOT NULL,
+    project      TEXT NOT NULL DEFAULT '',
+    description  TEXT NOT NULL DEFAULT '',
+    minutes      INTEGER NOT NULL,
+    rate_cents   INTEGER NOT NULL DEFAULT 0,
+    invoice_id   INTEGER,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE time_timer (
+    id           INTEGER PRIMARY KEY CHECK (id = 1),
+    client       TEXT NOT NULL,
+    project      TEXT NOT NULL DEFAULT '',
+    description  TEXT NOT NULL DEFAULT '',
+    rate_cents   INTEGER NOT NULL DEFAULT 0,
+    started_at   TEXT NOT NULL
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -482,6 +506,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 12 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V12} PRAGMA user_version = 12; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 13 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V13} PRAGMA user_version = 13; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -582,7 +610,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (12, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (13, 1, 5000, 0));
     }
 
     #[test]
