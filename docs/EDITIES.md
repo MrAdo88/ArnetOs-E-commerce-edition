@@ -62,7 +62,7 @@ E-commerce Edition; een onbekende editie toont alles.
 | E-commerce Edition | `iso/edities/e-commerce` | ✅ versie 1.0 |
 | Creators Edition | `iso/edities/creators` | ✅ eerste versie; volledige installatie getest |
 | Developer Edition | `iso/edities/developer` | ✅ eerste versie; volledige installatie getest |
-| Marketing Edition | `iso/edities/marketing` | 🔄 eerste versie; ISO-test loopt |
+| Marketing Edition | `iso/edities/marketing` | ✅ eerste versie; volledige installatie getest |
 | Business, Design, Education, Media | — | later, één voor één |
 
 ## Marketing Edition
@@ -88,6 +88,10 @@ E-commerce Edition; een onbekende editie toont alles.
 - **Huisstijl:** oranje accent (`#FF8A3D`).
 
 ![Campagnelinks](img/fase8-marketing-utm.png)
+
+Na een volledige installatie (automatische test op een virtuele pc):
+
+![Controles Marketing](img/fase8-marketing-controles.png)
 
 Niet in de ISO: Canva, CapCut, Buffer, Hootsuite, Looker Studio, Google Ads- en Meta-beheer (webdiensten
 of geen Linux-versie; ze werken gewoon in Firefox). Inplannen van posts en advertenties beheren doet
