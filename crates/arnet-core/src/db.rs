@@ -400,6 +400,19 @@ CREATE TABLE marketing_advice (
 );
 ";
 
+/// Fase 8 (Marketing Edition): campagnelinks met UTM-codes (lokaal bewaard, zie utm.rs).
+const SCHEMA_V12: &str = "
+CREATE TABLE utm_links (
+    id          INTEGER PRIMARY KEY,
+    url         TEXT NOT NULL,
+    base        TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    medium      TEXT NOT NULL,
+    campaign    TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -465,6 +478,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 11 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V11} PRAGMA user_version = 11; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 12 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V12} PRAGMA user_version = 12; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -565,7 +582,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (11, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (12, 1, 5000, 0));
     }
 
     #[test]

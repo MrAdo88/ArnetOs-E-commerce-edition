@@ -91,6 +91,35 @@ describe("Command Center", () => {
     expect(within(menu).getByRole("button", { name: /Facturen/ })).toBeTruthy();
   });
 
+  it("Marketing Edition: campagnes op het dashboard en UTM-links maken", async () => {
+    render(<App backend={createMockBackend("marketing")} />);
+    expect(await screen.findByText("Marketing Edition")).toBeTruthy();
+    expect(await screen.findByText("Jouw campagnes")).toBeTruthy();
+    expect(screen.queryByText(/Bedrijf vandaag/)).toBeNull();
+    const menu = screen.getByRole("navigation");
+    for (const name of ["Webshop", "Dropshipping", "Klantenservice", "Livestream"]) {
+      expect(within(menu).queryByRole("button", { name })).toBeNull();
+    }
+    nav("Marketing");
+    // Zonder webshop geen SEO-controle van producten
+    expect(await screen.findByText("Campagnelinks (UTM)")).toBeTruthy();
+    expect(screen.queryByText("SEO-controle webshop")).toBeNull();
+    const field = (label: string) => screen.getByLabelText(new RegExp(label));
+    fireEvent.change(field("Pagina"), { target: { value: "jouwwinkel.nl" } });
+    fireEvent.change(field("Bron"), { target: { value: "Instagram" } });
+    fireEvent.change(field("Medium"), { target: { value: "social" } });
+    fireEvent.change(field("Campagne"), { target: { value: "Zomer Actie" } });
+    fireEvent.click(screen.getByRole("button", { name: "Link maken" }));
+    expect((await screen.findByRole("status")).textContent).toContain("https://");
+    fireEvent.change(field("Pagina"), { target: { value: "https://jouwwinkel.nl/zomer?id=3#top" } });
+    fireEvent.change(field("Bron"), { target: { value: "Instagram" } });
+    fireEvent.click(screen.getByRole("button", { name: "Link maken" }));
+    expect((await screen.findByLabelText("Gemaakte link")).textContent).toBe(
+      "https://jouwwinkel.nl/zomer?id=3&utm_source=instagram&utm_medium=social&utm_campaign=zomer-actie#top",
+    );
+    expect(await screen.findByRole("button", { name: "Link zomer-actie instagram verwijderen" })).toBeTruthy();
+  });
+
   it("koppelt OBS met één klik, zonder wachtwoord te typen", async () => {
     render(<App backend={createMockBackend("creators")} />);
     await screen.findByText("Jouw content");

@@ -24,7 +24,12 @@ jobs:
           cache-dependency-path: apps/command-center/package-lock.json
 
       - name: Systeembibliotheken
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core
+        # Tijdslimieten: een haperende pakketserver liet apt-get eerder een uur hangen zonder melding
+        timeout-minutes: 15
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "300";' \
+            | sudo tee /etc/apt/apt.conf.d/99arnet-tijdslimieten >/dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core
 
       - name: Interface
         run: |

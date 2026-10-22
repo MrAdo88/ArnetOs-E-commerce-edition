@@ -61,11 +61,26 @@ pub const DEVELOPER_SCENARIO: &[Step] = &[
     Step { agent: "boekhouding", task: "Btw-aangifte voorbereiden", outcome: Outcome::Done("Kwartaaloverzicht klaar: €4120 btw ontvangen, €310 voorbelasting") },
 ];
 
+/// Marketing Edition: campagnes voor klanten, content, rapportages en facturen (alleen agents van deze editie).
+pub const MARKETING_SCENARIO: &[Step] = &[
+    Step { agent: "marketing", task: "Campagnes van gisteren vergelijken", outcome: Outcome::Done("Klant 'Fietsenmaker Jansen': rendement 3,1 (doel 2,5); klant 'Yogastudio Licht': 1,4, onder het doel") },
+    Step { agent: "marketing", task: "Budget verschuiven naar de best lopende campagne", outcome: Outcome::Spend { title: "Meta Ads-dagbudget 'Fietsenmaker Jansen' verhogen", detail: "Rendement 24% boven doel. Voorstel: €40 extra vandaag.", cents: 4_000, platform: "meta_ads" } },
+    Step { agent: "video", task: "Advertentievideo's in drie formaten maken", outcome: Outcome::Done("Video van 20 seconden gemaakt als 9:16 (Reels/TikTok), 1:1 (feed) en 16:9 (YouTube)") },
+    Step { agent: "assistent", task: "Maandrapport voor 'Yogastudio Licht' voorbereiden", outcome: Outcome::Done("Concept klaar: bereik +18%, 42 aanvragen via het formulier, kosten per aanvraag €6,10") },
+    Step { agent: "facturatie", task: "Beheerfee van oktober factureren", outcome: Outcome::Action { title: "Factuur versturen aan 'Fietsenmaker Jansen'", detail: "Campagnebeheer oktober: €650 + 21% btw = €786,50.", cents: Some(78_650) } },
+    Step { agent: "marketing", task: "Zoekcampagne voor 'yoga beginners' testen", outcome: Outcome::Spend { title: "Google Ads-test 'yoga voor beginners'", detail: "Test van 5 dagen voor de nieuwe beginnerscursus. Voorstel: €25 vandaag.", cents: 2_500, platform: "google_ads" } },
+    Step { agent: "marketing", task: "Posts van volgende week inplannen", outcome: Outcome::Fail("Inplannen op Instagram en TikTok kan nog niet: daar is nog geen koppeling voor. De teksten staan klaar als concept") },
+    Step { agent: "boekhouding", task: "Advertentiekosten doorbelasten", outcome: Outcome::Done("Meta- en Google-kosten van oktober per klant geboekt (€1.284,20), klaar om door te belasten") },
+    Step { agent: "finance", task: "Winst per klant berekenen", outcome: Outcome::Done("Fietsenmaker Jansen: 62% marge; Yogastudio Licht: 38% (veel extra uren in oktober)") },
+    Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("2 klanten boven doel, 1 eronder; 2 goedkeuringen open; geen uitgaven boven de limiet") },
+];
+
 /// Het demo-scenario van een editie (onbekende edities: het E-commerce-scenario).
 pub fn scenario(edition_id: &str) -> &'static [Step] {
     match edition_id {
         "creators" => CREATORS_SCENARIO,
         "developer" => DEVELOPER_SCENARIO,
+        "marketing" => MARKETING_SCENARIO,
         _ => SCENARIO,
     }
 }
@@ -82,7 +97,7 @@ mod tests {
 
     #[test]
     fn each_scenario_only_uses_agents_of_its_edition() {
-        for id in ["e-commerce", "creators", "developer"] {
+        for id in ["e-commerce", "creators", "developer", "marketing"] {
             let f = tempfile::NamedTempFile::new().unwrap();
             std::fs::write(f.path(), format!("ID={id}\n")).unwrap();
             let edition = crate::edition::load(f.path());
@@ -95,6 +110,7 @@ mod tests {
         }
         assert_eq!(step("creators", 0).agent, "stream");
         assert_eq!(step("developer", 0).agent, "assistent");
+        assert_eq!(step("marketing", 0).agent, "marketing");
         assert_eq!(step("onbekend", 0).agent, SCENARIO[0].agent);
     }
 }

@@ -1,10 +1,10 @@
 import { useCallback, useState } from "react";
-import { Copy, Mail, MessageSquare, RefreshCw, ShieldCheck } from "lucide-react";
+import { Copy, Link2, Mail, MessageSquare, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Concept } from "../lib/types";
+import type { Concept, NewUtmLink } from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -253,17 +253,148 @@ function Concepts() {
   );
 }
 
+const EMPTY_LINK: NewUtmLink = { base: "", source: "", medium: "", campaign: "", term: "", content: "" };
+const MEDIUMS = ["social", "email", "cpc", "paid-social", "influencer", "qr", "affiliate"];
+
+/** Campagnelinks met UTM-codes: zo zie je in Google Analytics welke campagne bezoekers oplevert. */
+export function UtmBuilder() {
+  const { backend } = useApp();
+  const recent = usePolled(useCallback(() => backend.utmRecent(), [backend]), 60000);
+  const [link, setLink] = useState<NewUtmLink>(EMPTY_LINK);
+  const [made, setMade] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const set = (k: keyof NewUtmLink) => (e: { target: { value: string } }) => setLink({ ...link, [k]: e.target.value });
+
+  const copy = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setFeedback({ ok: true, text: "Link gekopieerd" });
+    } catch {
+      setFeedback({ ok: false, text: "Kopiëren lukte niet — selecteer de link en kopieer met Ctrl+C" });
+    }
+  };
+
+  const make = async () => {
+    setFeedback(null);
+    try {
+      const saved = await backend.utmCreate(link);
+      setMade(saved.url);
+      // Pagina en bron laten staan: vaak maak je meerdere links voor dezelfde campagne
+      setLink({ ...link, source: "", term: "", content: "" });
+      await recent.reload();
+    } catch (e) {
+      setMade(null);
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+
+  return (
+    <section className="stack">
+      <h2 className="section-title">Campagnelinks (UTM)</h2>
+      <div className="card">
+        <p className="muted">
+          Plak de link van je pagina en vul in waar de link komt te staan. In Google Analytics zie je daarna precies welke
+          campagne bezoekers en verkopen oplevert.
+        </p>
+        <div className="form-grid">
+          <label className="field wide">
+            <span>Pagina</span>
+            <input placeholder="https://jouwwinkel.nl/zomer" value={link.base} onChange={set("base")} />
+          </label>
+          <label className="field">
+            <span>Bron (waar staat de link?)</span>
+            <input placeholder="bijv. instagram, nieuwsbrief" value={link.source} onChange={set("source")} />
+          </label>
+          <label className="field">
+            <span>Medium</span>
+            <input list="utm-mediums" placeholder="bijv. social, email, cpc" value={link.medium} onChange={set("medium")} />
+            <datalist id="utm-mediums">
+              {MEDIUMS.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </label>
+          <label className="field">
+            <span>Campagne</span>
+            <input placeholder="bijv. zomeractie-2026" value={link.campaign} onChange={set("campaign")} />
+          </label>
+          <label className="field">
+            <span>Zoekwoord (optioneel)</span>
+            <input value={link.term} onChange={set("term")} />
+          </label>
+          <label className="field">
+            <span>Variant (optioneel)</span>
+            <input placeholder="bijv. knop-rood" value={link.content} onChange={set("content")} />
+          </label>
+        </div>
+        <div className="row">
+          <button className="btn primary" onClick={make}>
+            <Link2 size={16} aria-hidden /> Link maken
+          </button>
+        </div>
+        {made && (
+          <div className="row">
+            <code aria-label="Gemaakte link">{made}</code>
+            <button className="btn ghost small" onClick={() => copy(made)}>
+              <Copy size={14} aria-hidden /> Kopiëren
+            </button>
+          </div>
+        )}
+        {feedback && (
+          <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+            {feedback.text}
+          </p>
+        )}
+        {!!recent.data?.length && (
+          <>
+            <h3>Eerder gemaakt</h3>
+            <table className="log-table">
+              <tbody>
+                {recent.data.slice(0, 10).map((l) => (
+                  <tr key={l.id}>
+                    <td>{l.campaign}</td>
+                    <td className="muted">
+                      {l.source} / {l.medium}
+                    </td>
+                    <td className="muted">{formatDateTime(l.created_at)}</td>
+                    <td className="nowrap">
+                      <button className="btn ghost small" aria-label={`Link ${l.campaign} ${l.source} kopiëren`} onClick={() => copy(l.url)}>
+                        <Copy size={14} aria-hidden />
+                      </button>
+                      <button
+                        className="btn ghost small"
+                        aria-label={`Link ${l.campaign} ${l.source} verwijderen`}
+                        onClick={() => backend.utmDelete(l.id).then(recent.reload)}
+                      >
+                        <Trash2 size={14} aria-hidden />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 export function Marketing() {
+  const { edition, settings } = useApp();
+  // SEO-controle en concepten gaan over webshopproducten: alleen tonen als die er (kunnen) zijn
+  const hasShop = (edition?.pages.includes("webshop") ?? true) || !!settings?.shopify_shop;
   return (
     <div className="stack">
       <p className="lead">
         <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Marketing-agent <strong>leest</strong> je
-        advertentiecijfers, geeft advies, controleert je productpagina's en schrijft concepten. Hij kan{" "}
-        <strong>geen geld uitgeven</strong> en verandert niets aan je advertenties of winkel.
+        advertentiecijfers en geeft advies{hasShop ? ", controleert je productpagina's en schrijft concepten" : ""}. Hij kan{" "}
+        <strong>geen geld uitgeven</strong> en verandert niets aan je advertenties{hasShop ? " of winkel" : ""}.
       </p>
       <Ads />
-      <Seo />
-      <Concepts />
+      <UtmBuilder />
+      {hasShop && <Seo />}
+      {hasShop && <Concepts />}
     </div>
   );
 }

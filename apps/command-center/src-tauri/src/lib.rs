@@ -22,6 +22,7 @@ use arnet_core::secrets;
 use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
 use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
 use arnet_core::subtitles::{self, ModelStatus, SubtitleResult};
+use arnet_core::utm::{self, NewLink, Link as UtmLink};
 use arnet_core::stream::{self, Chat, NewStream, ObsStatus, PlannedStream, Session};
 use arnet_core::tasks::{self, Task};
 use arnet_core::video::{self, VideoFile, VideoResult};
@@ -485,6 +486,22 @@ fn marketing_overview() -> Result<marketing::Overview, String> {
     marketing::overview(&conn()?)
 }
 
+/// Campagnelink met UTM-codes maken en lokaal bewaren (verstuurt niets).
+#[tauri::command]
+fn utm_create(link: NewLink) -> Result<UtmLink, String> {
+    utm::create(&conn()?, &link)
+}
+
+#[tauri::command]
+fn utm_recent() -> Result<Vec<UtmLink>, String> {
+    utm::recent(&conn()?, 50)
+}
+
+#[tauri::command]
+fn utm_delete(id: i64) -> Result<(), String> {
+    utm::delete(&conn()?, id)
+}
+
 #[tauri::command]
 fn marketing_seo() -> Result<Vec<SeoIssue>, String> {
     marketing::seo_issues(&conn()?)
@@ -818,6 +835,9 @@ pub fn run() {
             get_edition,
             dev_overview,
             dev_open_project,
+            utm_create,
+            utm_recent,
+            utm_delete,
             get_settings,
             save_settings,
             secret_status,

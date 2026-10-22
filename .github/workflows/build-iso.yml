@@ -11,7 +11,7 @@ on:
       editie:
         description: "Welke editie (een map in iso/edities/)"
         type: choice
-        options: [e-commerce, creators, developer]
+        options: [e-commerce, creators, developer, marketing]
         default: e-commerce
       versie:
         description: "Versie voor een echte release, bijv. 1.0.1 (leeg = test-build)"
@@ -38,6 +38,12 @@ jobs:
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
+
+      - name: Pakketbeheer met tijdslimieten
+        # Een trage of haperende pakketserver liet apt-get eerder een uur hangen zonder melding.
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "300";' \
+            | sudo tee /etc/apt/apt.conf.d/99arnet-tijdslimieten >/dev/null
 
       - name: Release controleren
         if: env.RELEASE_TAG != ''
@@ -81,6 +87,8 @@ jobs:
           node-version: 22
 
       - name: ARNET Command Center bouwen (.deb)
+        # Normaal 10-20 minuten; vastgelopen (bijv. trage pakketserver) → na 50 minuten stoppen i.p.v. 4 uur minuten verbruiken
+        timeout-minutes: 50
         run: |
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core cmake
           ./apps/command-center/build-deb.sh

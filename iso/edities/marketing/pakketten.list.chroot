@@ -1,0 +1,40 @@
+# Extra programma's van de Marketing Edition (bovenop de basis)
+
+# Beeld: social-mediabeelden, banners, logo's, flyers en brochures
+gimp
+inkscape
+krita
+scribus
+
+# Video en geluid: advertentievideo's, Reels/Shorts, schermopnames en webinars
+kdenlive
+ffmpeg
+audacity
+obs-studio
+vlc
+
+# Schermafbeeldingen met pijlen en tekst (voor uitleg en rapportages)
+flameshot
+
+# E-mail (o.a. nieuwsbrieven testen en klantcontact)
+thunderbird
+thunderbird-l10n-nl
+
+# Lettertypen die veel in huisstijlen en op het web gebruikt worden
+fonts-open-sans
+fonts-roboto
+fonts-lato
+fonts-montserrat
+fonts-league-spartan
+
+# Web: kapotte links vinden, afbeeldingen kleiner maken voor snelle pagina's, QR-codes, kleuren
+linkchecker
+imagemagick
+webp
+optipng
+jpegoptim
+qrencode
+gpick
+
+# PDF's samenvoegen en ordenen (offertes, rapportages)
+pdfarranger
