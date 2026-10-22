@@ -6,6 +6,7 @@ use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
 use arnet_core::bank::{self, BankTx, ImportReport, Summary as BankSummary};
+use arnet_core::grootboek::{self, BalanceSheet, BankCheck, Card, Entry as LedgerEntry, NewJournal, ProfitLoss};
 use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
 use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
@@ -528,6 +529,53 @@ fn bank_book(id: i64, vat_code: String, category: String, description: String) -
     bank::book(&conn()?, &paths()?, id, &vat_code, &category, &description)
 }
 
+#[tauri::command]
+fn bank_book_account(id: i64, account: String, description: String) -> Result<(), String> {
+    bank::book_to_account(&conn()?, &paths()?, id, &account, &description)
+}
+
+/// Grootboek (ARNET Administratie fase 3): rekeningschema als (nummer, naam, soort).
+#[tauri::command]
+fn ledger_accounts() -> Vec<(String, String, String)> {
+    grootboek::ACCOUNTS.iter().map(|(c, n, k)| (c.to_string(), n.to_string(), k.to_string())).collect()
+}
+
+#[tauri::command]
+fn ledger_profit_loss(from: String, until: String) -> Result<ProfitLoss, String> {
+    grootboek::profit_loss(&conn()?, &from, &until)
+}
+
+#[tauri::command]
+fn ledger_balance(at: String) -> Result<BalanceSheet, String> {
+    grootboek::balance_sheet(&conn()?, &at)
+}
+
+#[tauri::command]
+fn ledger_card(account: String, from: String, until: String) -> Result<Card, String> {
+    grootboek::card(&conn()?, &account, &from, &until)
+}
+
+#[tauri::command]
+fn ledger_journals() -> Result<Vec<LedgerEntry>, String> {
+    grootboek::journals(&conn()?)
+}
+
+/// Memoriaalboeking (of beginbalans) toevoegen; moet in balans zijn.
+#[tauri::command]
+fn ledger_add_journal(journal: NewJournal, opening: bool) -> Result<i64, String> {
+    grootboek::add_journal(&conn()?, &paths()?, &journal, if opening { "beginbalans" } else { "memoriaal" }, None)
+}
+
+#[tauri::command]
+fn ledger_delete_journal(id: i64) -> Result<(), String> {
+    grootboek::delete_journal(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn ledger_bank_check() -> Result<BankCheck, String> {
+    grootboek::bank_check(&conn()?)
+}
+
 /// Relaties (klanten en leveranciers), ARNET Administratie fase 1.
 #[tauri::command]
 fn relations_list(include_archived: bool) -> Result<Vec<Relation>, String> {
@@ -1001,6 +1049,15 @@ pub fn run() {
             bank_link,
             bank_unlink,
             bank_book,
+            bank_book_account,
+            ledger_accounts,
+            ledger_profit_loss,
+            ledger_balance,
+            ledger_card,
+            ledger_journals,
+            ledger_add_journal,
+            ledger_delete_journal,
+            ledger_bank_check,
             relation_create,
             relation_update,
             relation_archive,

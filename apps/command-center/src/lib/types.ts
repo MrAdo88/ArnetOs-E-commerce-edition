@@ -831,3 +831,69 @@ export interface BankSummary {
   open_out: number;
   last_day: string | null;
 }
+
+/** Grootboek (zie crates/arnet-core/src/grootboek.rs). */
+export type AccountKind = "activa" | "passiva" | "opbrengst" | "kosten";
+
+export interface LedgerLine {
+  account: string;
+  debit_cents: number;
+  credit_cents: number;
+}
+
+export interface LedgerEntry {
+  day: string;
+  description: string;
+  source: string;
+  journal_id: number | null;
+  lines: LedgerLine[];
+}
+
+export interface NewJournal {
+  day: string;
+  description: string;
+  lines: LedgerLine[];
+}
+
+export interface AccountTotal {
+  account: string;
+  name: string;
+  kind: AccountKind;
+  debit_cents: number;
+  credit_cents: number;
+  balance_cents: number;
+}
+
+export interface ProfitLoss {
+  from: string;
+  until: string;
+  revenue: AccountTotal[];
+  costs: AccountTotal[];
+  revenue_cents: number;
+  costs_cents: number;
+  result_cents: number;
+}
+
+export interface BalanceSheet {
+  at: string;
+  activa: AccountTotal[];
+  passiva: AccountTotal[];
+  result_cents: number;
+  activa_cents: number;
+  passiva_cents: number;
+}
+
+export interface LedgerCard {
+  account: string;
+  name: string;
+  opening_cents: number;
+  lines: { day: string; description: string; source: string; debit_cents: number; credit_cents: number; balance_cents: number }[];
+  closing_cents: number;
+}
+
+export interface BankCheck {
+  statement_cents: number | null;
+  statement_day: string | null;
+  ledger_cents: number;
+  difference_cents: number | null;
+}

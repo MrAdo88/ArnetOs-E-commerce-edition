@@ -506,6 +506,26 @@ CREATE TABLE bank_transactions (
 CREATE INDEX bank_transactions_day ON bank_transactions (day);
 ";
 
+/// ARNET Administratie, fase 3: memoriaalboekingen in het grootboek (zie grootboek.rs).
+const SCHEMA_V16: &str = "
+CREATE TABLE journal (
+    id           INTEGER PRIMARY KEY,
+    day          TEXT NOT NULL,
+    description  TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    source_ref   TEXT UNIQUE,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE journal_lines (
+    id            INTEGER PRIMARY KEY,
+    journal_id    INTEGER NOT NULL REFERENCES journal (id) ON DELETE CASCADE,
+    account       TEXT NOT NULL,
+    debit_cents   INTEGER NOT NULL DEFAULT 0,
+    credit_cents  INTEGER NOT NULL DEFAULT 0
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -587,6 +607,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 15 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V15} PRAGMA user_version = 15; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 16 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V16} PRAGMA user_version = 16; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -687,7 +711,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (15, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (16, 1, 5000, 0));
     }
 
     #[test]

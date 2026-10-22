@@ -538,7 +538,8 @@ pub fn auto_match(conn: &Connection, paths: &Paths) -> Result<Vec<(String, Cents
 
 const SELECT: &str = "SELECT t.id, t.account, t.day, t.amount_cents, t.counterparty, t.counterparty_iban, t.description, t.reference, t.source, \
      (SELECT i.id FROM invoices i WHERE i.id = t.invoice_id), (SELECT i.number FROM invoices i WHERE i.id = t.invoice_id), \
-     EXISTS (SELECT 1 FROM transactions b WHERE b.source_ref = 'bank:' || t.key) FROM bank_transactions t";
+     (EXISTS (SELECT 1 FROM transactions b WHERE b.source_ref = 'bank:' || t.key) \
+      OR EXISTS (SELECT 1 FROM journal j WHERE j.source_ref = 'bank:' || t.key)) FROM bank_transactions t";
 
 fn from_row(r: &rusqlite::Row) -> rusqlite::Result<BankTx> {
     Ok(BankTx {
@@ -638,6 +639,9 @@ pub fn book(conn: &Connection, paths: &Paths, id: i64, vat_code: &str, category:
     if t.invoice_id.is_some() {
         return Err("Deze betaling hoort bij een factuur; die is al geboekt".into());
     }
+    if t.booked {
+        return Err("Deze transactie is al geboekt".into());
+    }
     let key: String = conn.query_row("SELECT key FROM bank_transactions WHERE id = ?1", [id], |r| r.get(0)).map_err(err)?;
     let text = if description.trim().is_empty() {
         let d = format!("{} {}", t.counterparty, t.description);
@@ -656,6 +660,30 @@ pub fn book(conn: &Connection, paths: &Paths, id: i64, vat_code: &str, category:
     if !boekhouding::add_with_source(conn, paths, &m, "bank", Some(&format!("bank:{key}")))? {
         return Err("Deze transactie is al geboekt".into());
     }
+    Ok(())
+}
+
+/// Een transactie rechtstreeks op een grootboekrekening boeken (bijv. btw-betaling, privé-opname,
+/// lening): Bank tegenover die rekening, als memoriaalboeking die nooit dubbel kan.
+pub fn book_to_account(conn: &Connection, paths: &Paths, id: i64, account: &str, description: &str) -> Result<(), String> {
+    use crate::grootboek::{self, Line, NewJournal, BANK};
+    let t = get(conn, id)?;
+    if t.invoice_id.is_some() || t.booked {
+        return Err("Deze transactie is al verwerkt".into());
+    }
+    if account == BANK {
+        return Err("Kies een andere rekening dan Bank".into());
+    }
+    let key: String = conn.query_row("SELECT key FROM bank_transactions WHERE id = ?1", [id], |r| r.get(0)).map_err(err)?;
+    let amount = t.amount_cents.abs();
+    let (bank, other) = if t.amount_cents > 0 {
+        (Line { account: BANK.into(), debit_cents: amount, credit_cents: 0 }, Line { account: account.into(), debit_cents: 0, credit_cents: amount })
+    } else {
+        (Line { account: BANK.into(), debit_cents: 0, credit_cents: amount }, Line { account: account.into(), debit_cents: amount, credit_cents: 0 })
+    };
+    let text = if description.trim().is_empty() { format!("{} {}", t.counterparty, t.description) } else { description.to_string() };
+    let j = NewJournal { day: t.day.clone(), description: text.trim().chars().take(200).collect(), lines: vec![bank, other] };
+    grootboek::add_journal(conn, paths, &j, "bank", Some(&format!("bank:{key}")))?;
     Ok(())
 }
 
@@ -847,6 +875,20 @@ mod tests {
         import(&conn, &p, ING.as_bytes()).unwrap();
         let t = list(&conn, true).unwrap().into_iter().find(|t| t.amount_cents == 18_150).unwrap();
         assert!(link(&conn, &p, t.id, inv).unwrap_err().contains("Deelbetalingen"));
+    }
+
+    #[test]
+    fn book_on_a_ledger_account() {
+        let (conn, _d, p) = setup();
+        import(&conn, &p, RABO.as_bytes()).unwrap();
+        let t = list(&conn, false).unwrap().pop().unwrap();
+        assert!(book_to_account(&conn, &p, t.id, "1100", "").is_err());
+        book_to_account(&conn, &p, t.id, "0510", "Privé-opname").unwrap();
+        assert!(get(&conn, t.id).unwrap().booked);
+        assert!(book_to_account(&conn, &p, t.id, "0510", "").is_err());
+        assert!(book(&conn, &p, t.id, "geen", "Overige kosten", "").unwrap_err().contains("al geboekt"));
+        let c = crate::grootboek::card(&conn, "0510", "", "2026-12-31").unwrap();
+        assert_eq!(c.closing_cents, -125_000, "privé-opname staat debet op 0510");
     }
 
     #[test]

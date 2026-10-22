@@ -227,6 +227,32 @@ describe("Command Center", () => {
     await waitFor(() => expect(screen.queryByText("KPN B.V.")).toBeNull());
   });
 
+  it("Grootboek: beginbalans, kosten in het kasboek, winst en verlies en een sluitende balans", async () => {
+    render(<App backend={createMockBackend("business")} />);
+    await screen.findByText("Jouw week");
+    // Kosten €121 incl. 21% btw via het kasboek
+    nav("Boekhouding");
+    const desc = await screen.findByPlaceholderText("bijv. PostNL verzendlabels oktober");
+    fireEvent.change(desc, { target: { value: "Software" } });
+    fireEvent.change(screen.getByPlaceholderText("bijv. 60,50"), { target: { value: "121" } });
+    fireEvent.click(screen.getByRole("button", { name: /Boeking toevoegen|Toevoegen|Boeken/ }));
+    nav("Grootboek");
+    fireEvent.click(await screen.findByRole("tab", { name: "Memoriaal" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Nieuwe boeking" }));
+    fireEvent.click(screen.getByRole("button", { name: "Beginbalans invullen" }));
+    fireEvent.change(screen.getByLabelText("Debet regel 1"), { target: { value: "5000" } });
+    fireEvent.change(screen.getByLabelText("Credit regel 2"), { target: { value: "4000" } });
+    fireEvent.click(screen.getByRole("button", { name: "Boeken" }));
+    expect((await screen.findByRole("status")).textContent).toContain("niet gelijk");
+    fireEvent.change(screen.getByLabelText("Credit regel 2"), { target: { value: "5000" } });
+    expect(screen.getByText("in balans")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Boeken" }));
+    expect(await screen.findByText(/Beginbalans opgeslagen/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("tab", { name: "Balans" }));
+    await waitFor(() => expect(screen.getByLabelText("Totaal activa").textContent).toBe(screen.getByLabelText("Totaal passiva").textContent));
+    expect(screen.getByText(/De balans sluit/)).toBeTruthy();
+  });
+
   it("koppelt OBS met één klik, zonder wachtwoord te typen", async () => {
     render(<App backend={createMockBackend("creators")} />);
     await screen.findByText("Jouw content");

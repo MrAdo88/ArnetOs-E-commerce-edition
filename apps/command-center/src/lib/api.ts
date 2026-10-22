@@ -24,6 +24,15 @@ import type {
   StreamOverview,
   DevOverview,
   NewUtmLink,
+  AccountKind,
+  LedgerLine,
+  LedgerEntry,
+  NewJournal,
+  AccountTotal,
+  ProfitLoss,
+  BalanceSheet,
+  LedgerCard,
+  BankCheck,
   BankTx,
   BankImportReport,
   BankSummary,
@@ -185,6 +194,16 @@ export interface Backend {
   bankLink(id: number, invoiceId: number): Promise<void>;
   bankUnlink(id: number): Promise<void>;
   bankBook(id: number, vatCode: string, category: string, description: string): Promise<void>;
+  bankBookAccount(id: number, account: string, description: string): Promise<void>;
+  /** Grootboek */
+  ledgerAccounts(): Promise<[string, string, AccountKind][]>;
+  ledgerProfitLoss(from: string, until: string): Promise<ProfitLoss>;
+  ledgerBalance(at: string): Promise<BalanceSheet>;
+  ledgerCard(account: string, from: string, until: string): Promise<LedgerCard>;
+  ledgerJournals(): Promise<LedgerEntry[]>;
+  ledgerAddJournal(journal: NewJournal, opening: boolean): Promise<number>;
+  ledgerDeleteJournal(id: number): Promise<void>;
+  ledgerBankCheck(): Promise<BankCheck>;
   /** Relaties (klanten en leveranciers) */
   relationsList(includeArchived: boolean): Promise<Relation[]>;
   relationCreate(relation: RelationInput): Promise<Relation>;
@@ -298,6 +317,15 @@ export const tauriBackend: Backend = {
   bankLink: (id, invoiceId) => invoke("bank_link", { id, invoiceId }),
   bankUnlink: (id) => invoke("bank_unlink", { id }),
   bankBook: (id, vatCode, category, description) => invoke("bank_book", { id, vatCode, category, description }),
+  bankBookAccount: (id, account, description) => invoke("bank_book_account", { id, account, description }),
+  ledgerAccounts: () => invoke("ledger_accounts"),
+  ledgerProfitLoss: (from, until) => invoke("ledger_profit_loss", { from, until }),
+  ledgerBalance: (at) => invoke("ledger_balance", { at }),
+  ledgerCard: (account, from, until) => invoke("ledger_card", { account, from, until }),
+  ledgerJournals: () => invoke("ledger_journals"),
+  ledgerAddJournal: (journal, opening) => invoke("ledger_add_journal", { journal, opening }),
+  ledgerDeleteJournal: (id) => invoke("ledger_delete_journal", { id }),
+  ledgerBankCheck: () => invoke("ledger_bank_check"),
   relationsList: (includeArchived) => invoke("relations_list", { includeArchived }),
   relationCreate: (relation) => invoke("relation_create", { relation }),
   relationUpdate: (id, relation) => invoke("relation_update", { id, relation }),
@@ -377,7 +405,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
-const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "invoices", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
+const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
 const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
@@ -387,7 +415,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Business Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "invoices", "quotes", "hours", "relations", "support", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations", "support", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "finance", "boekhouding", "facturatie", "klantenservice"],
     };
   }
@@ -396,7 +424,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Marketing Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "invoices", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -405,7 +433,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Developer Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "invoices", "quotes", "hours", "relations", "marketing", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "quotes", "hours", "relations", "marketing", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -414,11 +442,67 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Creators Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "invoices", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
   return { id, name: "E-commerce Edition", version: "1.0", pages: ALL_PAGES, agents: ALL_AGENTS };
+}
+
+/** Rekeningschema, zelfde als grootboek::ACCOUNTS. */
+export const GL_ACCOUNTS: [string, string, AccountKind][] = [
+  ["0200", "Inventaris", "activa"],
+  ["0210", "Vervoermiddelen", "activa"],
+  ["1000", "Kas", "activa"],
+  ["1100", "Bank", "activa"],
+  ["1300", "Debiteuren", "activa"],
+  ["1350", "Te ontvangen van Shopify", "activa"],
+  ["1510", "Voorbelasting (te vorderen btw)", "activa"],
+  ["3000", "Voorraad", "activa"],
+  ["0500", "Eigen vermogen", "passiva"],
+  ["0510", "Privé (opnamen en stortingen)", "passiva"],
+  ["0700", "Lening", "passiva"],
+  ["1500", "Te betalen btw", "passiva"],
+  ["1520", "Btw verlegd", "passiva"],
+  ["1530", "Btw buitenland (OSS)", "passiva"],
+  ["1600", "Crediteuren", "passiva"],
+  ["1700", "Nog te betalen kosten", "passiva"],
+  ["4000", "Personeelskosten", "kosten"],
+  ["4100", "Huisvestingskosten", "kosten"],
+  ["4200", "Vervoerskosten", "kosten"],
+  ["4300", "Kantoorkosten", "kosten"],
+  ["4500", "Software en abonnementen", "kosten"],
+  ["4600", "Advertentiekosten", "kosten"],
+  ["4700", "Verzendkosten", "kosten"],
+  ["4800", "Afschrijvingen", "kosten"],
+  ["4900", "Bank- en betaalkosten", "kosten"],
+  ["4990", "Overige kosten", "kosten"],
+  ["7000", "Inkoopwaarde van de omzet", "kosten"],
+  ["8000", "Omzet webshop", "opbrengst"],
+  ["8010", "Omzet facturen", "opbrengst"],
+  ["8900", "Overige opbrengsten", "opbrengst"],
+  ["9000", "Rente en financiële baten en lasten", "kosten"],
+];
+const CATEGORY_ACCOUNT: Record<string, string> = {
+  "Omzet webshop": "8000",
+  "Omzet facturen": "8010",
+  "Overige inkomsten": "8900",
+  Inkoop: "7000",
+  Advertenties: "4600",
+  Verzendkosten: "4700",
+  "Software & abonnementen": "4500",
+  "Bank- en betaalkosten": "4900",
+};
+
+/** Zelfde als grootboek::from_cashbook. */
+export function cashbookLines(kind: string, category: string, gross: number, vat: number, code: string, source: string): LedgerLine[] {
+  const counter = source === "factuur" ? "1300" : source === "shopify" ? "1350" : "1100";
+  const main = CATEGORY_ACCOUNT[category] ?? "4990";
+  const dr = (account: string, c: number) => ({ account, debit_cents: c, credit_cents: 0 });
+  const cr = (account: string, c: number) => ({ account, debit_cents: 0, credit_cents: c });
+  if (kind === "inkomst") return [dr(counter, gross), cr(main, gross - vat), ...(vat ? [cr(code === "hoog" || code === "laag" ? "1500" : "1530", vat)] : [])];
+  if (code === "verlegd") return [dr(main, gross), cr(counter, gross), ...(vat ? [dr("1510", vat), cr("1520", vat)] : [])];
+  return [dr(main, gross - vat), ...(vat ? [dr("1510", vat)] : []), cr(counter, gross)];
 }
 
 /** Zelfde als uren::parse_minutes: "2:30", "2,5", "2u", "90m", "45" → minuten. */
@@ -488,6 +572,26 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const edition = mockEdition(editionId);
   let utmLinks: UtmLink[] = [];
   let utmId = 0;
+  let journals: (LedgerEntry & { journal_id: number })[] = [];
+  const glKind = (code: string): AccountKind => GL_ACCOUNTS.find((a) => a[0] === code)?.[2] ?? "kosten";
+  const glName = (code: string) => GL_ACCOUNTS.find((a) => a[0] === code)?.[1] ?? `Onbekende rekening ${code}`;
+  const natural = (kind: AccountKind, d: number, c: number) => (kind === "activa" || kind === "kosten" ? d - c : c - d);
+  const glEntries = (until: string): LedgerEntry[] =>
+    [
+      ...ledger.filter((t) => t.day <= until).map((t) => ({ day: t.day, description: t.description, source: "kasboek", journal_id: null, lines: cashbookLines(t.kind, t.category, t.gross_cents, t.vat_cents, t.vat_code, t.source) })),
+      ...journals.filter((j) => j.day <= until),
+    ].sort((a, b) => a.day.localeCompare(b.day));
+  const glTotals = (from: string, until: string): AccountTotal[] => {
+    const m = new Map<string, [number, number]>();
+    for (const e of glEntries(until).filter((e) => !from || e.day >= from))
+      for (const l of e.lines) {
+        const t = m.get(l.account) ?? [0, 0];
+        m.set(l.account, [t[0] + l.debit_cents, t[1] + l.credit_cents]);
+      }
+    return [...m.entries()]
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([account, [d, c]]) => ({ account, name: glName(account), kind: glKind(account), debit_cents: d, credit_cents: c, balance_cents: natural(glKind(account), d, c) }));
+  };
   let bankTxs: (BankTx & { key: string })[] = [];
   const bankBooked = new Set<number>();
   const normNum = (t: string) => t.replace(/[^a-z0-9]/gi, "").toLowerCase();
@@ -1532,6 +1636,71 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (bankBooked.has(id)) throw "Deze transactie is al geboekt";
       bankBooked.add(id);
       append("Boeking toegevoegd", `${t.amount_cents > 0 ? "inkomst" : "uitgave"} ${description || t.counterparty} (${vatCode}, ${category})`);
+    },
+    async bankBookAccount(id, account, description) {
+      const t = bankTxs.find((x) => x.id === id);
+      if (!t) throw "Banktransactie niet gevonden";
+      if (bankBooked.has(id) || t.invoice_id !== null) throw "Deze transactie is al verwerkt";
+      if (account === "1100") throw "Kies een andere rekening dan Bank";
+      const amount = Math.abs(t.amount_cents);
+      const bank = { account: "1100", debit_cents: t.amount_cents > 0 ? amount : 0, credit_cents: t.amount_cents > 0 ? 0 : amount };
+      const other = { account, debit_cents: bank.credit_cents, credit_cents: bank.debit_cents };
+      journals.push({ journal_id: journals.length + 1, day: t.day, description: description || `${t.counterparty} ${t.description}`.trim(), source: "bank", lines: [bank, other] });
+      bankBooked.add(id);
+    },
+    async ledgerAccounts() {
+      return GL_ACCOUNTS.map((a) => [...a] as [string, string, AccountKind]);
+    },
+    async ledgerProfitLoss(from, until) {
+      const t = glTotals(from, until);
+      const revenue = t.filter((a) => a.kind === "opbrengst" && a.balance_cents !== 0);
+      const costs = t.filter((a) => a.kind === "kosten" && a.balance_cents !== 0);
+      const revenue_cents = revenue.reduce((s, a) => s + a.balance_cents, 0);
+      const costs_cents = costs.reduce((s, a) => s + a.balance_cents, 0);
+      return { from, until, revenue, costs, revenue_cents, costs_cents, result_cents: revenue_cents - costs_cents };
+    },
+    async ledgerBalance(at) {
+      const t = glTotals("", at);
+      const activa = t.filter((a) => a.kind === "activa" && a.balance_cents !== 0);
+      const passiva = t.filter((a) => a.kind === "passiva" && a.balance_cents !== 0);
+      const sum = (k: AccountKind) => t.filter((a) => a.kind === k).reduce((s, a) => s + a.balance_cents, 0);
+      const result_cents = sum("opbrengst") - sum("kosten");
+      return { at, activa, passiva, result_cents, activa_cents: sum("activa"), passiva_cents: sum("passiva") + result_cents };
+    },
+    async ledgerCard(account, from, until) {
+      const kind = glKind(account);
+      let opening = 0;
+      const lines: LedgerCard["lines"] = [];
+      for (const e of glEntries(until))
+        for (const l of e.lines.filter((x) => x.account === account)) {
+          const delta = natural(kind, l.debit_cents, l.credit_cents);
+          if (e.day < from) opening += delta;
+          else lines.push({ day: e.day, description: e.description, source: e.source, debit_cents: l.debit_cents, credit_cents: l.credit_cents, balance_cents: (lines.length ? lines[lines.length - 1].balance_cents : opening) + delta });
+        }
+      return { account, name: glName(account), opening_cents: opening, lines, closing_cents: lines.length ? lines[lines.length - 1].balance_cents : opening };
+    },
+    async ledgerJournals() {
+      return [...journals].reverse().map((j) => ({ ...j, lines: j.lines.map((l) => ({ ...l })) }));
+    },
+    async ledgerAddJournal(j, opening) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(j.day)) throw "Ongeldige datum";
+      if (!j.description.trim()) throw "Vul een omschrijving in (max. 200 tekens)";
+      if (j.lines.length < 2) throw "Een boeking heeft 2 tot 30 regels";
+      if (j.lines.some((l) => !GL_ACCOUNTS.some((a) => a[0] === l.account))) throw "Onbekende grootboekrekening";
+      if (j.lines.some((l) => l.debit_cents < 0 || l.credit_cents < 0 || (l.debit_cents > 0) === (l.credit_cents > 0))) throw "Elke regel heeft óf een debet- óf een creditbedrag (groter dan 0)";
+      const d = j.lines.reduce((s, l) => s + l.debit_cents, 0);
+      const c = j.lines.reduce((s, l) => s + l.credit_cents, 0);
+      if (d !== c) throw `Debet (${formatCents(d)}) en credit (${formatCents(c)}) zijn niet gelijk`;
+      const id = journals.length + 1;
+      journals.push({ journal_id: id, day: j.day, description: j.description.trim(), source: opening ? "beginbalans" : "memoriaal", lines: j.lines.map((l) => ({ ...l })) });
+      append("Memoriaalboeking", `${j.day} ${j.description.trim()} — ${formatCents(d)}`);
+      return id;
+    },
+    async ledgerDeleteJournal(id) {
+      journals = journals.filter((j) => j.journal_id !== id);
+    },
+    async ledgerBankCheck() {
+      return { statement_cents: null, statement_day: null, ledger_cents: (await this.ledgerCard("1100", "", "9999-12-31")).closing_cents, difference_cents: null };
     },
     async relationsList(includeArchived) {
       return relations

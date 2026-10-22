@@ -87,12 +87,21 @@ function Book({ tx, onDone }: { tx: BankTx; onDone: (text: string | null) => voi
   const [category, setCategory] = useState("");
   const [description, setDescription] = useState(`${tx.counterparty} ${tx.description}`.trim().slice(0, 200));
   const [error, setError] = useState<string | null>(null);
+  // Kasboek (omzet/kosten met btw) of rechtstreeks op een grootboekrekening (btw-betaling, privé, lening)
+  const [mode, setMode] = useState<"kasboek" | "grootboek">("kasboek");
+  const accounts = usePolled(useCallback(() => backend.ledgerAccounts(), [backend]), 600000);
+  const [account, setAccount] = useState("0510");
   const categories = meta.data?.categories ?? [];
   const chosen = category || (tx.amount_cents > 0 ? "Overige inkomsten" : "Overige kosten");
   const save = async () => {
     try {
-      await backend.bankBook(tx.id, vat, chosen, description);
-      onDone(`Geboekt in het kasboek als ${tx.amount_cents > 0 ? "inkomst" : "uitgave"} (${chosen})`);
+      if (mode === "grootboek") {
+        await backend.bankBookAccount(tx.id, account, description);
+        onDone(`Geboekt op grootboekrekening ${account} ${accounts.data?.find((a) => a[0] === account)?.[1] ?? ""}`);
+      } else {
+        await backend.bankBook(tx.id, vat, chosen, description);
+        onDone(`Geboekt in het kasboek als ${tx.amount_cents > 0 ? "inkomst" : "uitgave"} (${chosen})`);
+      }
     } catch (e) {
       setError(errorText(e));
     }
@@ -108,25 +117,49 @@ function Book({ tx, onDone }: { tx: BankTx; onDone: (text: string | null) => voi
           <input value={description} onChange={(e) => setDescription(e.target.value)} />
         </label>
         <label className="field">
-          <span>Categorie</span>
-          <select value={chosen} onChange={(e) => setCategory(e.target.value)}>
-            {categories.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
+          <span>Soort</span>
+          <select aria-label="Soort boeking" value={mode} onChange={(e) => setMode(e.target.value as "kasboek" | "grootboek")}>
+            <option value="kasboek">{tx.amount_cents > 0 ? "Omzet of andere inkomst" : "Kosten of inkoop"}</option>
+            <option value="grootboek">Op grootboekrekening (btw-betaling, privé, lening…)</option>
           </select>
         </label>
-        <label className="field">
-          <span>Btw in dit bedrag</span>
-          <select value={vat} onChange={(e) => setVat(e.target.value as VatCode)}>
-            {VAT_OPTIONS.filter(([c]) => tx.amount_cents < 0 || c !== "verlegd").map(([c, l]) => (
-              <option key={c} value={c}>
-                {l}
-              </option>
-            ))}
-          </select>
-        </label>
+        {mode === "kasboek" ? (
+          <>
+            <label className="field">
+              <span>Categorie</span>
+              <select value={chosen} onChange={(e) => setCategory(e.target.value)}>
+                {categories.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Btw in dit bedrag</span>
+              <select value={vat} onChange={(e) => setVat(e.target.value as VatCode)}>
+                {VAT_OPTIONS.filter(([c]) => tx.amount_cents < 0 || c !== "verlegd").map(([c, l]) => (
+                  <option key={c} value={c}>
+                    {l}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </>
+        ) : (
+          <label className="field">
+            <span>Grootboekrekening</span>
+            <select aria-label="Grootboekrekening" value={account} onChange={(e) => setAccount(e.target.value)}>
+              {(accounts.data ?? [])
+                .filter((a) => a[0] !== "1100")
+                .map(([code, name]) => (
+                  <option key={code} value={code}>
+                    {code} {name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
       </div>
       <div className="row">
         <button className="btn primary" onClick={save}>
