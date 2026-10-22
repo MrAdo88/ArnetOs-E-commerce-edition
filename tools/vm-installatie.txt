@@ -52,7 +52,8 @@ wacht 60
 foto bezig-1
 wacht 240
 foto bezig-2
-zoek "gedaan" 2700
+# Eindpagina: "Klaar. ARNET OS … is op je computer geïnstalleerd." met de knop Voltooid
+zoek "Voltooid" 2700
 foto klaar
 stop
 
