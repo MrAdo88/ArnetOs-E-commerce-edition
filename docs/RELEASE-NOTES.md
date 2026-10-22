@@ -15,6 +15,8 @@ De agents geven nooit zelf geld uit.
 - Noodstop.
 - Meldingen via het bureaublad en WhatsApp (CallMeBot).
 - Versleutelde back-up.
+- **OBS met één klik koppelen**: ARNET zet de WebSocket van OBS aan, met een sterk wachtwoord dat
+  direct in de keyring komt.
 
 **Agents**
 
@@ -35,6 +37,31 @@ De agents geven nooit zelf geld uit.
 **Software:** Firefox, LibreOffice, GIMP, Inkscape, Krita, Kdenlive, Shotcut, OBS Studio, VLC en
 FFmpeg. Meer installeer je via Discover.
 
+**Installatie**
+- De installer is Nederlandstalig en begint in Nederland: tijdzone Amsterdam, Nederlandse notatie en
+  een US-toetsenbord (zoals op vrijwel alle Nederlandse laptops).
+- De installatie duurt meestal minder dan 5 minuten op een snelle pc.
+- In de live-sessie gaat het scherm niet op slot. Op de geïnstalleerde pc wel, dat is veiliger.
+- In het startmenu staan als favorieten: Command Center, Firefox, Dolphin, Ontdekken en
+  Systeeminstellingen. Firefox is de standaardbrowser.
+
+**Automatische updates**
+- Nieuwe versies van het Command Center komen via **Discover**. Ze zijn ondertekend met de
+  ARNET-sleutel (vingerafdruk `2A31 174F 9FF6 DD75 F17C EA3B 95AD 69FC 41C3 0C8B`).
+- Uit het updatekanaal accepteert ARNET OS alleen het ARNET-pakket, nooit andere software.
+
+**Edities**
+- Dit is de **E-commerce Edition**. Er is ook een **Creators Edition** voor streamers en makers. Die
+  heeft geen webwinkelpagina's, maar wel een dashboard met je streams en video's, en extra
+  programma's: Audacity, EasyEffects en HandBrake.
+- Zie [docs/EDITIES.md](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/blob/main/docs/EDITIES.md).
+
+**Getest**
+- De volledige installatie is automatisch getest op een virtuele pc: installeren, opstarten vanaf de
+  schijf, inloggen, en controleren dat het Command Center, de agent-runtime, de keyring en de
+  schermvergrendeling werken.
+- Op echte hardware is de installatie nog niet door ons getest. Laat het weten als iets niet werkt.
+
 ## Veiligheid
 - Elke actie met geld wacht op jouw goedkeuring, tenzij je per agent een limiet instelt.
   Boven de harde limiet wordt een uitgave altijd geweigerd.
@@ -50,5 +77,5 @@ FFmpeg. Meer installeer je via Discover.
   - Dropshipping bestelt bij een leverancier;
   - Video plaatst op sociale media;
   - de Stream-assistent modereert de chat.
-- **Updates** komen automatisch via Discover, ondertekend en alleen voor het ARNET-pakket, zodra het
-  updatekanaal is ingesteld.
+- **Updates via Discover** gelden voor het ARNET-pakket. Debian-updates (beveiliging) komen zoals
+  altijd via Discover van Debian zelf.
