@@ -1,0 +1,67 @@
+# Maakt eenmalig de sleutels voor het updatekanaal, volledig binnen GitHub (geen pc nodig).
+# De geheime sleutels worden nergens getoond: ze gaan rechtstreeks naar de geheimen van deze
+# repository en naar de deploy keys van arnet-os-updates. Zie docs/UPDATES-INSTELLEN.md.
+#
+# Nodig: het tijdelijke geheim ARNET_SETUP_TOKEN (fijnmazige token, zie de handleiding).
+# Verwijder dat token na afloop weer.
+name: Updatesleutels maken
+
+on:
+  workflow_dispatch:
+    inputs:
+      vervangen:
+        description: "Bestaande sleutels vervangen (alleen als je zeker weet waarom)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sleutels:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.ARNET_SETUP_TOKEN }}
+      HAS_TOKEN: ${{ secrets.ARNET_SETUP_TOKEN != '' }}
+      HAS_KEY: ${{ secrets.ARNET_APT_GPG_KEY != '' }}
+      VERVANGEN: ${{ inputs.vervangen }}
+      UPDATES_REPO: ${{ vars.ARNET_UPDATES_REPO || format('{0}/arnet-os-updates', github.repository_owner) }}
+    steps:
+      - name: Controleren
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error::Het geheim ARNET_SETUP_TOKEN ontbreekt. Volg docs/UPDATES-INSTELLEN.md, stap 3 (iPhone)."
+            exit 1
+          fi
+          if [ "$HAS_KEY" = "true" ] && [ "$VERVANGEN" != "true" ]; then
+            echo "::error::Er staat al een ondertekensleutel (ARNET_APT_GPG_KEY). Er is niets veranderd. Vervangen kan met de optie 'vervangen'."
+            exit 1
+          fi
+          gh repo view "$UPDATES_REPO" --json name >/dev/null || {
+            echo "::error::De repository $UPDATES_REPO is niet gevonden of het token mag er niet bij. Maak hem eerst aan (stap 1) en geef het token toegang (stap 3)."
+            exit 1
+          }
+
+      - name: Sleutels maken en opslaan (niets wordt getoond)
+        run: |
+          set -e
+          umask 077
+          K="$RUNNER_TEMP/k"; mkdir -p "$K"
+          export GNUPGHOME="$K/gnupg"; mkdir -p "$GNUPGHOME"
+          # Ondertekensleutel (Ed25519, 10 jaar, zonder wachtwoord: GitHub tekent er zelf mee)
+          gpg --batch --quiet --passphrase '' --quick-generate-key "ARNET OS updates <updates@arnet-os.invalid>" ed25519 sign 10y
+          FPR=$(gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr:/ {print $10; exit}')
+          gpg --batch --armor --export-secret-keys "$FPR" > "$K/apt.key"
+          # Schrijfsleutel voor de update-repository
+          ssh-keygen -q -t ed25519 -N '' -C "arnet-os-updates" -f "$K/deploy"
+          # Eerst de schrijfsleutel bij arnet-os-updates, dan de twee geheimen hier
+          gh repo deploy-key add "$K/deploy.pub" --repo "$UPDATES_REPO" --allow-write --title "ARNET OS ($(date -u +%Y-%m-%d))"
+          gh secret set ARNET_UPDATES_DEPLOY_KEY --repo "$GITHUB_REPOSITORY" < "$K/deploy"
+          gh secret set ARNET_APT_GPG_KEY --repo "$GITHUB_REPOSITORY" < "$K/apt.key"
+          rm -rf "$K"
+          echo "Klaar. Vingerafdruk van de ondertekensleutel: $FPR"
+          echo "### Updatesleutels gemaakt ✅" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Schrijfsleutel toegevoegd aan \`$UPDATES_REPO\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Geheimen \`ARNET_APT_GPG_KEY\` en \`ARNET_UPDATES_DEPLOY_KEY\` opgeslagen" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Vingerafdruk ondertekensleutel: \`$FPR\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- **Verwijder nu het tijdelijke token** (zie de handleiding, laatste stap)" >> "$GITHUB_STEP_SUMMARY"
