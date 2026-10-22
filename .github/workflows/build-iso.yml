@@ -54,6 +54,37 @@ jobs:
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core cmake
           ./apps/command-center/build-deb.sh
 
+      - name: Update publiceren (alleen bij een echte release, v-tag)
+        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_UPDATE_KEY == 'true' && env.HAS_DEPLOY_KEY == 'true'
+        env:
+          APT_KEY: ${{ secrets.ARNET_APT_GPG_KEY }}
+          DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY }}
+        run: |
+          export GNUPGHOME="$RUNNER_TEMP/gnupg-pub"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
+          printf '%s\n' "$APT_KEY" | gpg --batch --quiet --import
+          sudo apt-get install -y -qq apt-utils
+          tools/publiceer-updates.sh "$RUNNER_TEMP/updates" iso/config/packages.chroot/arnet-command-center_*.deb
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o StrictHostKeyChecking=accept-new"
+          cd "$RUNNER_TEMP/updates"
+          git init -q -b main && git add -A
+          git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET OS ${GITHUB_REF_NAME}"
+          # Steeds één commit met alleen de nieuwste versie: de repository blijft klein.
+          git push -q -f "git@github.com:${UPDATES_REPO}.git" main
+          echo "Update ${GITHUB_REF_NAME} gepubliceerd in ${UPDATES_REPO}"
+          # Wachten tot GitHub Pages de nieuwe versie toont (de ISO-bouw controleert het kanaal daarna).
+          owner="${UPDATES_REPO%%/*}"; name="${UPDATES_REPO#*/}"
+          url="https://$(echo "$owner" | tr 'A-Z' 'a-z').github.io/$name/"
+          versie=$(dpkg-deb -f "$GITHUB_WORKSPACE"/iso/config/packages.chroot/arnet-command-center_*.deb Version)
+          for i in $(seq 1 40); do
+            if curl -fsS "${url}Packages" 2>/dev/null | grep -q "^Version: ${versie}$"; then
+              echo "Updatekanaal online met versie ${versie}"; exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::GitHub Pages toont versie ${versie} na 10 minuten nog niet op ${url}"
+          exit 1
+
       - name: Updatekanaal in de ISO zetten
         if: env.HAS_UPDATE_KEY == 'true'
         env:
@@ -66,6 +97,12 @@ jobs:
           gpg --batch --export > "$inc/usr/share/keyrings/arnet-os.gpg"
           owner="${UPDATES_REPO%%/*}"; name="${UPDATES_REPO#*/}"
           url="https://$(echo "$owner" | tr 'A-Z' 'a-z').github.io/$name/"
+          # Is het kanaal nog leeg (vóór de eerste release)? Dan deze ISO zonder kanaal: anders stopt de
+          # bouw, omdat apt tijdens het bouwen alle bronnen controleert (ook de handtekening).
+          if ! curl -fsS "${url}InRelease" >/dev/null 2>&1; then
+            echo "::warning::Updatekanaal ${url} is nog leeg; deze ISO krijgt geen updatekanaal."
+            exit 0
+          fi
           printf 'Types: deb\nURIs: %s\nSuites: ./\nSigned-By: /usr/share/keyrings/arnet-os.gpg\n' "$url" > "$inc/etc/apt/sources.list.d/arnet-os.sources"
           # Uit dit kanaal alleen het ARNET-pakket accepteren, nooit andere systeemsoftware.
           host="$(echo "$owner" | tr 'A-Z' 'a-z').github.io"
@@ -109,22 +146,3 @@ jobs:
             *)
               gh release create "$tag" $assets --target "$GITHUB_SHA" --prerelease --title "ARNET OS $tag ($ARNET_EDITIE)" --notes "$note" ;;
           esac
-
-      - name: Update publiceren (alleen bij een echte release, v-tag)
-        if: startsWith(github.ref, 'refs/tags/v') && env.HAS_UPDATE_KEY == 'true' && env.HAS_DEPLOY_KEY == 'true'
-        env:
-          APT_KEY: ${{ secrets.ARNET_APT_GPG_KEY }}
-          DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY }}
-        run: |
-          export GNUPGHOME="$RUNNER_TEMP/gnupg-pub"; mkdir -p "$GNUPGHOME"; chmod 700 "$GNUPGHOME"
-          printf '%s\n' "$APT_KEY" | gpg --batch --quiet --import
-          sudo apt-get install -y -qq apt-utils
-          tools/publiceer-updates.sh "$RUNNER_TEMP/updates" iso/config/packages.chroot/arnet-command-center_*.deb
-          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o StrictHostKeyChecking=accept-new"
-          cd "$RUNNER_TEMP/updates"
-          git init -q -b main && git add -A
-          git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET OS ${GITHUB_REF_NAME}"
-          # Steeds één commit met alleen de nieuwste versie: de repository blijft klein.
-          git push -q -f "git@github.com:${UPDATES_REPO}.git" main
-          echo "Update ${GITHUB_REF_NAME} gepubliceerd in ${UPDATES_REPO}"

@@ -89,6 +89,23 @@ EOF
     printf '\n[General]\nColorScheme=ArnetDark\nBrowserApplication=firefox-esr.desktop\n'
 } > /etc/xdg/kdeglobals
 printf '[Theme]\nname=breeze-dark\n' > /etc/xdg/plasmarc
+# Favorieten in het startmenu. Kickoff neemt ze één keer over uit de standaardwaarde in main.xml, op
+# het moment dat het menu ontstaat (een instelling achteraf komt te laat). Daarom passen we die
+# standaardwaarde aan, met een blijvende omleiding zodat updates hem niet terugzetten.
+KMAIN=/usr/share/plasma/plasmoids/org.kde.plasma.kickoff/contents/config/main.xml
+dpkg-divert --quiet --local --rename --divert "$KMAIN.debian" --add "$KMAIN"
+sed 's#<default>preferred://browser,[^<]*</default>#<default>arnet-command-center.desktop,preferred://browser,org.kde.dolphin.desktop,org.kde.discover.desktop,systemsettings.desktop</default>#' \
+	"$KMAIN.debian" > "$KMAIN"
+grep -q 'arnet-command-center.desktop,preferred://browser' "$KMAIN" || { echo "Kickoff-favorieten niet aangepast" >&2; exit 1; }
+
+# Firefox als standaardbrowser voor iedereen (links, "Openen in browser"); anders kiest KDE Konqueror.
+cat > /etc/xdg/mimeapps.list <<'EOF'
+[Default Applications]
+text/html=firefox-esr.desktop
+application/xhtml+xml=firefox-esr.desktop
+x-scheme-handler/http=firefox-esr.desktop
+x-scheme-handler/https=firefox-esr.desktop
+EOF
 cat > /etc/xdg/kscreenlockerrc <<'EOF'
 [Greeter]
 WallpaperPlugin=org.kde.image
