@@ -242,6 +242,14 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | Echte app als Business Edition: 2:30 uur met de hand en 2 minuten met de timer bij "Van Dijk Advies" à €95 → conceptfactuur €291,21 incl. btw; in de database: regel "Strategie: 2:32 uur à €95,00" (€240,67, 21%), beide registraties gekoppeld, regel in het actielogboek. Gevonden en opgelost: e-mailveld zonder opmaak, misleidende tekst "Alles is gefactureerd" bij 0 uur, knop "Naar Facturen" verdween | Xvfb | ✅ |
 | Volledige ISO bouwen en installeren | GitHub (KVM) | 🔄 bezig |
 
+## ARNET Administratie fase 1 (relaties en offertes) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 183 kerntests geslaagd, nieuw: btw-nummers (NL precies, andere EU-landen globaal), relatie aanmaken en normaliseren (KvK, btw-nummer, IBAN), foute invoer geweigerd (soort, naam, e-mail, KvK, btw, IBAN, betaaltermijn), dubbele naam geweigerd, wijzigen/archiveren/zoeken, klanten uit facturen overnemen (zonder dubbelen); offertenummers per jaar, totalen en geldigheid, alleen klanten (geen leverancier of gearchiveerde relatie), regelcontrole, statusstroom (alleen toegestane stappen), conceptfactuur met dezelfde regels, verwijderde conceptfactuur → offerte weer geaccepteerd, e-mail van de klant verplicht voor de factuur, verlopen offertes, PDF wordt gemaakt; database-upgrade naar schema 14 | cargo test | ✅ |
+| 34 interfacetests, nieuw: relatie toevoegen (foutmelding bij KvK "123"), offerte met totaal €1.452,00, akkoord → conceptfactuur, factuurformulier vult e-mail in uit Relaties | Vitest | ✅ |
+| Echte app (Business Edition): relatie "Van Dijk Advies" met KvK, btw-nummer (`nl 1234.56.789 b01` → `NL123456789B01`) en IBAN; offerte OF-2026-0001 met 2 regels = €2.299,00 incl. btw (nagerekend); PDF bekeken; verstuurd → akkoord → conceptfactuur met de juiste klantgegevens en regels; alle stappen in het actielogboek. Verbeterd na de test: lege bedrijfsgegevens niet als los label in de PDF, voorlopig totaal ook bij een lege prijs | Xvfb | ✅ |
+
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |

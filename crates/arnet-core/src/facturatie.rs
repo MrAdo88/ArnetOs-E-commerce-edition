@@ -386,14 +386,18 @@ pub(crate) fn render_pdf(settings: &Settings, d: &PdfDoc) -> Result<Vec<u8>, Str
         y -= 5.0;
         text(line.trim(), 9.5, 20.0, y, false);
     }
-    for line in [
-        format!("KvK {}", settings.company_kvk),
-        format!("Btw-nr. {}", settings.company_vat_id),
-        format!("IBAN {}", iban_groups(&settings.company_iban)),
-        settings.company_email.clone(),
+    // Lege bedrijfsgegevens (nog niet ingevuld bij Instellingen) niet als los label afdrukken
+    for (label, value) in [
+        ("KvK ", settings.company_kvk.trim().to_string()),
+        ("Btw-nr. ", settings.company_vat_id.trim().to_string()),
+        ("IBAN ", iban_groups(&settings.company_iban)),
+        ("", settings.company_email.trim().to_string()),
     ] {
+        if value.trim().is_empty() {
+            continue;
+        }
         y -= 5.0;
-        text(&line, 9.5, 20.0, y, false);
+        text(&format!("{label}{value}"), 9.5, 20.0, y, false);
     }
 
     // Documentgegevens

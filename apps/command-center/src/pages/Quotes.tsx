@@ -37,14 +37,16 @@ function QuoteForm({ initial, onDone }: { initial: Quote | null; onDone: (text: 
   const chosen = relationId || customers[0]?.id || 0;
 
   const parsed = lines.map((l) => ({ description: l.description, quantity: Number.parseInt(l.quantity, 10), unit_cents: parseEuroInput(l.price), vat_code: l.vat_code }));
-  const valid = parsed.every((l) => typeof l.unit_cents === "number");
-  const totals = valid ? invoiceTotals(parsed as InvoiceLine[]) : null;
+  // Lege prijs telt als 0 in het voorlopige totaal; opslaan zonder prijs geeft een duidelijke melding
+  const valid = parsed.every((l) => l.unit_cents !== undefined);
+  const forTotal = parsed.map((l) => ({ ...l, quantity: Number.isFinite(l.quantity) ? l.quantity : 0, unit_cents: l.unit_cents ?? 0 }));
+  const totals = valid ? invoiceTotals(forTotal as InvoiceLine[]) : null;
   const setLine = (i: number, patch: Partial<DraftLine>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   const save = async () => {
     setError(null);
     try {
-      if (!valid) throw "Controleer de prijzen (bijv. 1200 of 85,50)";
+      if (!valid || parsed.some((l) => l.unit_cents === null)) throw "Vul bij elke regel een geldige prijs in (bijv. 1200 of 85,50)";
       const q: NewQuote = { relation_id: chosen, title, intro, valid_days: Number.parseInt(validDays, 10) || 0, lines: parsed as InvoiceLine[] };
       const saved = initial ? await backend.quoteUpdate(initial.id, q) : await backend.quoteCreate(q);
       onDone(`Offerte ${saved.number} opgeslagen (${formatCents(saved.totals.total_cents)} incl. btw)`);
