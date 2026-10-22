@@ -56,7 +56,7 @@ E-commerce Edition; een onbekende editie toont alles.
 | Editie | Map | Status |
 |---|---|---|
 | E-commerce Edition | `iso/edities/e-commerce` | ✅ versie 1.0 |
-| Creators Edition | `iso/edities/creators` | 🔄 eerste versie gebouwd, ISO-test bezig |
+| Creators Edition | `iso/edities/creators` | ✅ eerste versie; volledige installatie getest |
 | Developer, Marketing, Business, Design, Education, Media | — | later, één voor één |
 
 ## Creators Edition
@@ -70,6 +70,11 @@ E-commerce Edition; een onbekende editie toont alles.
 - **Huisstijl:** hetzelfde ARNET-logo met een roze accent (`#FF5C8A`) in plaats van turquoise.
 
 ![Bootmenu Creators](img/fase8-creators-bootmenu.png)
+
+Na een volledige installatie (automatische test op een virtuele pc): inlogscherm en controles.
+
+![Inloggen na installatie](img/fase8-installatie-inloggen.png)
+![Controles na installatie](img/fase8-installatie-controles.png)
 
 Niet in de ISO (mag niet of bestaat niet voor Linux): CapCut, Streamlabs, vMix, Canva, DaVinci
 Resolve, Reaper. Alternatieven staan hierboven; Canva werkt gewoon in Firefox.

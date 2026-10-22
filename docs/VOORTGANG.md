@@ -203,5 +203,8 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | 150 kerntests, nieuw: editiebestand lezen (ontbreekt → E-commerce, onbekend → alles), Creators toont geen Webshop/Klantenservice/Dropshipping maar wel Goedkeuringen/Logboek/Instellingen, demo-scenario per editie gebruikt alleen eigen agents | cargo test | ✅ |
 | 29 interfacetests, nieuw: menu en agents per editie, Creators-dashboard "Jouw content" | Vitest | ✅ |
 | Echte app + runtime als Creators Edition: menu zonder webwinkelpagina's, "Creators Edition" in de zijbalk, dashboard met volgende livestream en video's, eerste demo-taak van de Stream-assistent | Xvfb | ✅ |
-| Volledige ISO E-commerce en Creators bouwen en starten | GitHub | 🔄 bezig |
+| Volledige ISO's gebouwd: E-commerce `build-20261022-18`, Creators `build-20261022-19`; live-sessie Creators: roze bootmenu "Creators Edition", Command Center met "Jouw content" | GitHub | ✅ |
+| Installatietest (oudere ISO): installerpagina's doorlopen; gevonden en opgelost: tijdzone New York → Amsterdam, toetsenbord "Nederlands" → US | GitHub (KVM) | ✅ |
+| **Volledige installatie, automatisch** (Creators-ISO `build-20261022-19`): live → installer → "Wis schijf" → gebruiker → installeren (< 5 min, "Klaar. ARNET OS 1.0 is op je computer geïnstalleerd.") → opstarten vanaf de schijf → inlogscherm met ARNET-logo → inloggen → Command Center opent vanzelf als Creators Edition. Controles: `PRETTY_NAME="ARNET OS 1.0 Creators Edition"`, agent-runtime actief, keyring draait, schermvergrendeling **aan** op de geïnstalleerde pc, whisper aanwezig, klok in Nederlandse tijd | GitHub (KVM, `tools/vm-bediening.py`) | ✅ |
+| Volledige installatie E-commerce-ISO (`build-20261022-18`) | GitHub (KVM) | 🔄 bezig |
 
