@@ -48,10 +48,24 @@ pub const CREATORS_SCENARIO: &[Step] = &[
     Step { agent: "video", task: "Thumbnail maken voor de nieuwe video", outcome: Outcome::Fail("Geen AI-afbeeldingsmaker ingesteld; maak de thumbnail in GIMP of Krita") },
 ];
 
+/// Developer Edition: klantprojecten, uren, facturen en zichtbaarheid (alleen agents van deze editie).
+pub const DEVELOPER_SCENARIO: &[Step] = &[
+    Step { agent: "assistent", task: "Planning van vandaag maken", outcome: Outcome::Done("3 blokken ingepland: bugfix klantportaal (2 uur), code review (1 uur), offerte nieuwe app (1 uur)") },
+    Step { agent: "facturatie", task: "Uren van september factureren", outcome: Outcome::Action { title: "Factuur versturen aan 'Bakkerij De Molen'", detail: "32 uur ontwikkeling webapp à €85 = €2720 + 21% btw = €3291,20.", cents: Some(329_120) } },
+    Step { agent: "boekhouding", task: "Abonnementen van deze maand boeken", outcome: Outcome::Done("Hosting, domeinnamen en 2 software-abonnementen geboekt als bedrijfskosten (€64,30)") },
+    Step { agent: "marketing", task: "Portfolio-update aankondigen", outcome: Outcome::Spend { title: "Instagram-bericht over je nieuwe klantcase promoten", detail: "Laat ondernemers in je regio je nieuwste project zien. Voorstel: €20 promotie vandaag.", cents: 2_000, platform: "meta_ads" } },
+    Step { agent: "finance", task: "Uurtarief en bezetting berekenen", outcome: Outcome::Done("Bezetting deze maand 71% (113 van 160 uur); gemiddeld €83 per gefactureerd uur") },
+    Step { agent: "ceo", task: "Openstaande facturen controleren", outcome: Outcome::Fail("1 factuur 14 dagen te laat (€1210). Stuur zelf een herinnering; dat doet de agent nog niet automatisch") },
+    Step { agent: "marketing", task: "Zoekwoorden voor 'freelance developer' onderzoeken", outcome: Outcome::Spend { title: "Google Ads-test voor 'app laten maken'", detail: "Kleine test van 1 week om aanvragen te meten. Voorstel: €35 vandaag.", cents: 3_500, platform: "google_ads" } },
+    Step { agent: "assistent", task: "Weekoverzicht voor de klant schrijven", outcome: Outcome::Done("Concept-update klaar: 5 opgeloste punten, 2 open vragen voor de klant") },
+    Step { agent: "boekhouding", task: "Btw-aangifte voorbereiden", outcome: Outcome::Done("Kwartaaloverzicht klaar: €4120 btw ontvangen, €310 voorbelasting") },
+];
+
 /// Het demo-scenario van een editie (onbekende edities: het E-commerce-scenario).
 pub fn scenario(edition_id: &str) -> &'static [Step] {
     match edition_id {
         "creators" => CREATORS_SCENARIO,
+        "developer" => DEVELOPER_SCENARIO,
         _ => SCENARIO,
     }
 }
@@ -68,7 +82,7 @@ mod tests {
 
     #[test]
     fn each_scenario_only_uses_agents_of_its_edition() {
-        for id in ["e-commerce", "creators"] {
+        for id in ["e-commerce", "creators", "developer"] {
             let f = tempfile::NamedTempFile::new().unwrap();
             std::fs::write(f.path(), format!("ID={id}\n")).unwrap();
             let edition = crate::edition::load(f.path());
@@ -80,6 +94,7 @@ mod tests {
             }
         }
         assert_eq!(step("creators", 0).agent, "stream");
+        assert_eq!(step("developer", 0).agent, "assistent");
         assert_eq!(step("onbekend", 0).agent, SCENARIO[0].agent);
     }
 }

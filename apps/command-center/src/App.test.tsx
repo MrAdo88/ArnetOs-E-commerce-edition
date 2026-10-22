@@ -74,6 +74,23 @@ describe("Command Center", () => {
     expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Webshop" })).toBeTruthy();
   });
 
+  it("toont de werkplek van de Developer Edition", async () => {
+    render(<App backend={createMockBackend("developer")} />);
+    expect(await screen.findByText("Developer Edition")).toBeTruthy();
+    expect(await screen.findByText("Jouw werkplek")).toBeTruthy();
+    expect(screen.queryByText(/Bedrijf vandaag/)).toBeNull();
+    expect(await screen.findByText("klantportaal")).toBeTruthy();
+    expect(screen.getByText("3 gewijzigd")).toBeTruthy();
+    expect(screen.getByText("VSCodium")).toBeTruthy();
+    expect(screen.getByText("sudo systemctl start postgresql")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "klantportaal openen in VSCodium" }));
+    const menu = screen.getByRole("navigation");
+    for (const name of ["Webshop", "Dropshipping", "Klantenservice", "Video", "Livestream"]) {
+      expect(within(menu).queryByRole("button", { name })).toBeNull();
+    }
+    expect(within(menu).getByRole("button", { name: /Facturen/ })).toBeTruthy();
+  });
+
   it("koppelt OBS met één klik, zonder wachtwoord te typen", async () => {
     render(<App backend={createMockBackend("creators")} />);
     await screen.findByText("Jouw content");

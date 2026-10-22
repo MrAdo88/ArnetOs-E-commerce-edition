@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clapperboard, Cpu, Database, OctagonX, Radio, Server, Sparkles } from "lucide-react";
+import { Clapperboard, Code2, Cpu, Database, FolderGit2, OctagonX, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { demoKpis } from "../lib/demo";
@@ -129,6 +129,101 @@ function ContentToday() {
   );
 }
 
+/** Developer Edition: ontwikkeltools, projecten in ~/Projecten en lokale databases (echte gegevens, alleen lezen). */
+function DevWorkplace() {
+  const { backend } = useApp();
+  const dev = usePolled(useCallback(() => backend.devOverview(), [backend]), 30000);
+  const [error, setError] = useState<string | null>(null);
+  const d = dev.data;
+  const hasCodium = d?.tools.some((t) => t.id === "codium" && t.version) ?? false;
+
+  return (
+    <section>
+      <h2 className="section-title">Jouw werkplek</h2>
+      {error && <div className="error-banner">{error}</div>}
+      <div className="grid two">
+        <div className="card">
+          <div className="card-label">
+            <FolderGit2 size={14} aria-hidden /> Projecten
+          </div>
+          {!d ? (
+            <p className="muted">Laden…</p>
+          ) : d.projects.length === 0 ? (
+            <div className="card-note">Nog geen projecten. Zet of clone ze in {d.projects_dir}.</div>
+          ) : (
+            <table className="log-table">
+              <tbody>
+                {d.projects.map((p) => (
+                  <tr key={p.path}>
+                    <td>{p.name}</td>
+                    <td className="muted">{p.branch ?? (p.changes === null ? "geen git" : "")}</td>
+                    <td>
+                      {p.changes === null ? null : p.changes === 0 ? (
+                        <span className="badge ok">bijgewerkt</span>
+                      ) : (
+                        <span className="badge demo">{p.changes} gewijzigd</span>
+                      )}
+                    </td>
+                    <td>
+                      {hasCodium && (
+                        <button
+                          className="btn ghost small"
+                          aria-label={`${p.name} openen in VSCodium`}
+                          onClick={() => backend.devOpenProject(p.path).then(() => setError(null)).catch((e) => setError(errorText(e)))}
+                        >
+                          Openen
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="card">
+          <div className="card-label">
+            <Code2 size={14} aria-hidden /> Ontwikkeltools
+          </div>
+          {d && (
+            <table className="log-table">
+              <tbody>
+                {d.tools.map((t) => (
+                  <tr key={t.id}>
+                    <td>{t.name}</td>
+                    <td className={t.version ? "" : "muted"}>{t.version ?? "niet geïnstalleerd"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="card-label spaced">
+            <Database size={14} aria-hidden /> Lokale databases
+          </div>
+          {d && (
+            <table className="log-table">
+              <tbody>
+                {d.databases
+                  .filter((db) => db.installed)
+                  .map((db) => (
+                    <tr key={db.id}>
+                      <td>{db.name}</td>
+                      <td>
+                        {db.active ? <span className="badge ok">draait · poort {db.port}</span> : <span className="badge off">uit</span>}
+                      </td>
+                      <td className="muted">{db.active ? "" : <code>{db.start}</code>}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+          )}
+          <div className="card-note">Databases staan standaard uit, zodat ze geen geheugen gebruiken als je ze niet nodig hebt.</div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function Dashboard() {
   const { backend, settings, stop, navigate, pendingApprovals, edition } = useApp();
   const [ollama, setOllama] = useState<CheckResult | null>(null);
@@ -217,6 +312,8 @@ export function Dashboard() {
 
       {edition?.id === "creators" ? (
         <ContentToday />
+      ) : edition?.id === "developer" ? (
+        <DevWorkplace />
       ) : (
         <section>
           <h2 className="section-title">

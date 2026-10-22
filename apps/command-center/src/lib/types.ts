@@ -654,3 +654,35 @@ export interface Edition {
   /** Agents die deze editie toont */
   agents: string[];
 }
+
+/** Developer Edition: werkplek (alleen lezen, zie crates/arnet-core/src/devtools.rs). */
+export interface DevTool {
+  id: string;
+  name: string;
+  /** null = niet geïnstalleerd */
+  version: string | null;
+}
+
+export interface DevProject {
+  name: string;
+  path: string;
+  branch: string | null;
+  /** Gewijzigde of nieuwe bestanden; null = geen git-project */
+  changes: number | null;
+}
+
+export interface DevDatabase {
+  id: string;
+  name: string;
+  installed: boolean;
+  active: boolean;
+  port: number;
+  start: string;
+}
+
+export interface DevOverview {
+  tools: DevTool[];
+  projects_dir: string;
+  projects: DevProject[];
+  databases: DevDatabase[];
+}

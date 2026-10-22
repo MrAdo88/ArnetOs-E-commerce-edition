@@ -10,6 +10,7 @@ use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
 use arnet_core::dropshipping::{self, OpenOrder, ProductCheck, PurchaseList, Supplier};
+use arnet_core::devtools::{self, DevOverview};
 use arnet_core::edition::{self, Edition};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
@@ -115,6 +116,32 @@ fn list_agents() -> Result<Vec<Agent>, String> {
 #[tauri::command]
 fn get_edition() -> Edition {
     edition::current()
+}
+
+/// Developer Edition: tools, projecten en databases (alleen lezen).
+#[tauri::command]
+async fn dev_overview() -> Result<DevOverview, String> {
+    blocking(|| Ok(devtools::overview())).await
+}
+
+/// Opent een project uit ~/Projecten in VSCodium. Alleen mappen binnen ~/Projecten.
+#[tauri::command]
+fn dev_open_project(path: String) -> Result<(), String> {
+    let base = devtools::projects_dir().ok_or("Persoonlijke map niet gevonden")?;
+    let base = base.canonicalize().map_err(|_| "De map Projecten bestaat niet".to_string())?;
+    let target = std::path::Path::new(&path).canonicalize().map_err(|_| "Project niet gevonden".to_string())?;
+    if !target.starts_with(&base) || target == base || !target.is_dir() {
+        return Err("Alleen projecten uit je map Projecten kunnen geopend worden.".into());
+    }
+    let mut child = std::process::Command::new("codium")
+        .arg(&target)
+        .spawn()
+        .map_err(|_| "VSCodium is niet gevonden".to_string())?;
+    // Niet blijven wachten; wel opruimen zodra VSCodium het overneemt (geen zombieproces)
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
 }
 
 #[tauri::command]
@@ -789,6 +816,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_edition,
+            dev_overview,
+            dev_open_project,
             get_settings,
             save_settings,
             secret_status,

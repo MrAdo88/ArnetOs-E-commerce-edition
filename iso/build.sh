@@ -55,6 +55,13 @@ NAAM="$EDITIE_NAAM"
 VERSIE=$ARNET_VERSIE
 INFO
 cp "edities/$EDITIE/pakketten.list.chroot" config/package-lists/50-editie.list.chroot
+# Eigen bouwstappen van de editie (bijv. een programma uit een andere pakketbron); die van een
+# vorige bouw eerst weg. Ze draaien na de basisstappen.
+rm -f config/hooks/live/0600-editie-*
+for hook in "edities/$EDITIE"/hooks/*.hook.chroot; do
+	[ -e "$hook" ] || continue
+	cp "$hook" "config/hooks/live/0600-editie-$(basename "$hook")"
+done
 sed -e "s|@VERSIE@|$ARNET_VERSIE|g" -e "s|@EDITIE_NAAM@|$EDITIE_NAAM|g" -e "s|@ACCENT@|$EDITIE_ACCENT|g" \
 	config/includes.chroot/etc/calamares/branding/arnet/branding.desc.in \
 	> config/includes.chroot/etc/calamares/branding/arnet/branding.desc
