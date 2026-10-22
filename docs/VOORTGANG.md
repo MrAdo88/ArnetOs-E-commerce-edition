@@ -12,7 +12,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
 | 6 | Overige agents, één voor één | ✅ Finance (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice (PR #11) · Marketing stap 1 (PR #12) · Dropshipping stap 1 (PR #13) · Video stap 1 (PR #14) · Stream stap 1 (PR #16) · Ondertitels (PR #17) |
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
-| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · volgende editie wacht op akkoord |
+| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition 🔄 (code klaar, ISO-test loopt) |
 
 ## Taken buiten Claude (founder)
 
@@ -210,6 +210,15 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | **OBS met één klik koppelen**: 2 kerntests (bestaand wachtwoord overnemen, andere instellingen blijven, kapot bestand niet overschreven, OBS open → geweigerd, global.ini voor oudere OBS); **met de echte OBS 30.0**: koppelen → OBS start de server, verkeerd wachtwoord geweigerd | cargo test (+ `--ignored` met echte OBS) | ✅ |
 | Echte app: klik op "OBS automatisch koppelen" → OBS-server aan (stond uit), wachtwoord in de keyring, agent-runtime verbonden met OBS, regel in het actielogboek | Xvfb + echte OBS + gnome-keyring | ✅ |
 | Formaat van de OBS-instellingen in Debian 13 (OBS 30.2.3): `config.json` met dezelfde sleutels | Debian-pakket bekeken | ✅ |
+
+## Fase 8.4 Developer Edition — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 158 kerntests geslaagd, nieuw: Developer-profiel (geen Webshop/Video/Livestream, wel Facturen/Goedkeuringen/Logboek), demo-scenario alleen met eigen agents, versies lezen van 9 tools, projecten met branch en wijzigingen (echte git-repository), traag programma wordt na de tijdslimiet gestopt | cargo test | ✅ |
+| 31 interfacetests, nieuw: dashboard "Jouw werkplek", menu zonder webwinkel- en mediapagina's | Vitest | ✅ |
+| Echte app als Developer Edition met een echte projectmap: projecten met branch en "2 gewijzigd", echte toolversies, "niet geïnstalleerd" waar iets ontbreekt | Xvfb | ✅ |
+| Volledige ISO bouwen en installeren | GitHub (KVM) | 🔄 bezig |
 
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
