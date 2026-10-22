@@ -23,6 +23,8 @@ import type {
   StreamMarker,
   StreamOverview,
   DevOverview,
+  NewUtmLink,
+  UtmLink,
   VideoFile,
   VideoResult,
   VideoStatus,
@@ -147,6 +149,10 @@ export interface Backend {
   devOverview(): Promise<DevOverview>;
   /** Een project uit ~/Projecten openen in VSCodium */
   devOpenProject(path: string): Promise<void>;
+  /** Campagnelink met UTM-codes maken en bewaren */
+  utmCreate(link: NewUtmLink): Promise<UtmLink>;
+  utmRecent(): Promise<UtmLink[]>;
+  utmDelete(id: number): Promise<void>;
 }
 
 export const tauriBackend: Backend = {
@@ -225,6 +231,9 @@ export const tauriBackend: Backend = {
   streamOverview: () => invoke("stream_overview"),
   devOverview: () => invoke("dev_overview"),
   devOpenProject: (path) => invoke("dev_open_project", { path }),
+  utmCreate: (link) => invoke("utm_create", { link }),
+  utmRecent: () => invoke("utm_recent"),
+  utmDelete: (id) => invoke("utm_delete", { id }),
   subtitlesStatus: () => invoke("subtitles_status"),
   subtitlesDownload: (model) => invoke("subtitles_download", { model }),
   subtitlesMake: (path, burn) => invoke("subtitles_make", { path, burn }),
@@ -297,6 +306,15 @@ const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "financ
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
 export function mockEdition(id = "e-commerce"): Edition {
+  if (id === "marketing") {
+    return {
+      id,
+      name: "Marketing Edition",
+      version: "1.0",
+      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "notifications", "log", "settings"],
+      agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
+    };
+  }
   if (id === "developer") {
     return {
       id,
@@ -318,8 +336,37 @@ export function mockEdition(id = "e-commerce"): Edition {
   return { id, name: "E-commerce Edition", version: "1.0", pages: ALL_PAGES, agents: ALL_AGENTS };
 }
 
+/** Zelfde regels als utm.rs: kleine letters, spaties → streepjes. */
+export function utmValue(v: string): string {
+  return v.trim().toLowerCase().split(/\s+/).filter(Boolean).join("-");
+}
+
+/** Zelfde als utm::build in Rust (voor de demo in de browser en de tests). */
+export function buildUtm(link: NewUtmLink): string {
+  const base = link.base.trim();
+  if (!/^https?:\/\//i.test(base)) throw "De link moet beginnen met https:// (of http://)";
+  const host = base.split("://")[1]?.split(/[/?#]/)[0] ?? "";
+  if (!host.includes(".")) throw "Dat is geen volledige link (er ontbreekt een websitenaam zoals jouwwinkel.nl)";
+  if (/\s/.test(base)) throw "Er staan spaties in de link";
+  for (const [name, v] of [["bron (source)", link.source], ["medium", link.medium], ["campagne", link.campaign]] as const) {
+    if (!utmValue(v)) throw `Vul de ${name} in`;
+  }
+  const [withoutFragment, ...frag] = base.split("#");
+  const [path, query = ""] = withoutFragment.split("?");
+  const params = query.split("&").filter((p) => p && !p.toLowerCase().startsWith("utm_"));
+  const enc = (v: string) => Array.from(new TextEncoder().encode(v), (b) => (/[A-Za-z0-9\-._~]/.test(String.fromCharCode(b)) ? String.fromCharCode(b) : "%" + b.toString(16).toUpperCase().padStart(2, "0"))).join("");
+  const codes: [string, string][] = [["utm_source", link.source], ["utm_medium", link.medium], ["utm_campaign", link.campaign], ["utm_term", link.term], ["utm_content", link.content]];
+  for (const [k, v] of codes) {
+    const c = utmValue(v);
+    if (c) params.push(`${k}=${enc(c)}`);
+  }
+  return `${path}?${params.join("&")}${frag.length ? "#" + frag.join("#") : ""}`;
+}
+
 export function createMockBackend(editionId = "e-commerce"): Backend {
   const edition = mockEdition(editionId);
+  let utmLinks: UtmLink[] = [];
+  let utmId = 0;
   let settings: Settings = {
     ai_provider: "ollama",
     ai_model: "",
@@ -1233,6 +1280,19 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         text: "Welkom bij onze webshop. Vandaag laten we de nieuwe telefoonhoes zien. Bestel hem nu.",
         cues: 3,
       };
+    },
+    async utmCreate(link) {
+      const url = buildUtm(link);
+      const clean = (v: string) => utmValue(v);
+      const saved = { id: ++utmId, url, base: link.base.trim(), source: clean(link.source), medium: clean(link.medium), campaign: clean(link.campaign), created_at: now() };
+      utmLinks.unshift(saved);
+      return { ...saved };
+    },
+    async utmRecent() {
+      return utmLinks.map((l) => ({ ...l }));
+    },
+    async utmDelete(id) {
+      utmLinks = utmLinks.filter((l) => l.id !== id);
     },
     async devOverview() {
       return {

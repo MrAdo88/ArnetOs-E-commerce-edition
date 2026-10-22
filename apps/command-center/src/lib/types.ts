@@ -686,3 +686,23 @@ export interface DevOverview {
   projects: DevProject[];
   databases: DevDatabase[];
 }
+
+/** Campagnelink met UTM-codes (zie crates/arnet-core/src/utm.rs). */
+export interface NewUtmLink {
+  base: string;
+  source: string;
+  medium: string;
+  campaign: string;
+  term: string;
+  content: string;
+}
+
+export interface UtmLink {
+  id: number;
+  url: string;
+  base: string;
+  source: string;
+  medium: string;
+  campaign: string;
+  created_at: string;
+}

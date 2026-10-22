@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clapperboard, Code2, Cpu, Database, FolderGit2, OctagonX, Radio, Server, Sparkles } from "lucide-react";
+import { Clapperboard, Code2, Cpu, Database, FolderGit2, Link2, Megaphone, OctagonX, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { demoKpis } from "../lib/demo";
@@ -123,6 +123,50 @@ function ContentToday() {
           </div>
           <div className="kpi">{videos.data ? videos.data.length : "–"}</div>
           <div className="card-note">{latest ? `Nieuwste: ${latest.name}` : "Nog geen video's gemaakt. Naar Video →"}</div>
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** Marketing Edition: advertentiecijfers (Meta, alleen lezen) en de laatste campagnelinks (echte gegevens). */
+function Campaigns() {
+  const { backend, navigate } = useApp();
+  const ads = usePolled(useCallback(() => backend.marketingOverview(), [backend]), 60000);
+  const links = usePolled(useCallback(() => backend.utmRecent(), [backend]), 60000);
+  const o = ads.data;
+  const currency = o?.account?.currency ?? "EUR";
+  const active = o?.campaigns.filter((c) => c.status === "ACTIVE").length ?? 0;
+  const roas = o && o.spend_cents > 0 ? (o.value_cents / o.spend_cents).toFixed(1).replace(".", ",") : null;
+  const latest = links.data?.[0];
+
+  return (
+    <section>
+      <h2 className="section-title">Jouw campagnes</h2>
+      <div className="grid two">
+        <button className="card card-button" onClick={() => navigate("marketing")}>
+          <div className="card-label">
+            <Megaphone size={14} aria-hidden /> Advertenties (Meta, laatste 7 dagen)
+          </div>
+          {o?.account?.last_sync ? (
+            <>
+              <div className="kpi">{formatMoney(o.spend_cents, currency)}</div>
+              <div className="card-note">
+                uitgegeven · {active} actieve campagne(s){roas ? ` · rendement ${roas}` : ""}
+              </div>
+            </>
+          ) : (
+            <div className="card-note">Nog geen advertentieaccount gekoppeld. Koppel Meta bij Instellingen → Marketing →</div>
+          )}
+        </button>
+        <button className="card card-button" onClick={() => navigate("marketing")}>
+          <div className="card-label">
+            <Link2 size={14} aria-hidden /> Campagnelinks
+          </div>
+          <div className="kpi">{links.data ? links.data.length : "–"}</div>
+          <div className="card-note">
+            {latest ? `Laatste: ${latest.campaign} (${latest.source} / ${latest.medium})` : "Nog geen links gemaakt. Maak er een bij Marketing →"}
+          </div>
         </button>
       </div>
     </section>
@@ -314,6 +358,8 @@ export function Dashboard() {
         <ContentToday />
       ) : edition?.id === "developer" ? (
         <DevWorkplace />
+      ) : edition?.id === "marketing" ? (
+        <Campaigns />
       ) : (
         <section>
           <h2 className="section-title">

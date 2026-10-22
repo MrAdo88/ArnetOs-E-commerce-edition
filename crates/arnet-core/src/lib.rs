@@ -23,4 +23,5 @@ pub mod store;
 pub mod stream;
 pub mod subtitles;
 pub mod tasks;
+pub mod utm;
 pub mod video;
