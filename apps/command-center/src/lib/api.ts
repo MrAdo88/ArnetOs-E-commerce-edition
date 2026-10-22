@@ -24,6 +24,9 @@ import type {
   StreamOverview,
   DevOverview,
   NewUtmLink,
+  BankTx,
+  BankImportReport,
+  BankSummary,
   Relation,
   RelationInput,
   Quote,
@@ -174,6 +177,14 @@ export interface Backend {
   hoursTimerCancel(): Promise<void>;
   /** Conceptfactuur van de open uren van een klant */
   hoursInvoice(request: InvoiceHoursRequest): Promise<Invoice>;
+  /** Bankafschrift (base64) inlezen */
+  bankImport(data: string): Promise<BankImportReport>;
+  bankList(all: boolean): Promise<BankTx[]>;
+  bankSummary(): Promise<BankSummary>;
+  bankSuggestions(id: number): Promise<Invoice[]>;
+  bankLink(id: number, invoiceId: number): Promise<void>;
+  bankUnlink(id: number): Promise<void>;
+  bankBook(id: number, vatCode: string, category: string, description: string): Promise<void>;
   /** Relaties (klanten en leveranciers) */
   relationsList(includeArchived: boolean): Promise<Relation[]>;
   relationCreate(relation: RelationInput): Promise<Relation>;
@@ -280,6 +291,13 @@ export const tauriBackend: Backend = {
   hoursTimerStop: () => invoke("hours_timer_stop"),
   hoursTimerCancel: () => invoke("hours_timer_cancel"),
   hoursInvoice: (request) => invoke("hours_invoice", { request }),
+  bankImport: (data) => invoke("bank_import", { data }),
+  bankList: (all) => invoke("bank_list", { all }),
+  bankSummary: () => invoke("bank_summary"),
+  bankSuggestions: (id) => invoke("bank_suggestions", { id }),
+  bankLink: (id, invoiceId) => invoke("bank_link", { id, invoiceId }),
+  bankUnlink: (id) => invoke("bank_unlink", { id }),
+  bankBook: (id, vatCode, category, description) => invoke("bank_book", { id, vatCode, category, description }),
   relationsList: (includeArchived) => invoke("relations_list", { includeArchived }),
   relationCreate: (relation) => invoke("relation_create", { relation }),
   relationUpdate: (id, relation) => invoke("relation_update", { id, relation }),
@@ -359,7 +377,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
-const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
+const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "invoices", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
 const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
@@ -369,7 +387,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Business Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations", "support", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "invoices", "quotes", "hours", "relations", "support", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "finance", "boekhouding", "facturatie", "klantenservice"],
     };
   }
@@ -378,7 +396,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Marketing Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "invoices", "quotes", "hours", "relations", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -387,7 +405,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Developer Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations", "marketing", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "invoices", "quotes", "hours", "relations", "marketing", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -396,7 +414,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Creators Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "invoices", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "invoices", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -470,6 +488,14 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const edition = mockEdition(editionId);
   let utmLinks: UtmLink[] = [];
   let utmId = 0;
+  let bankTxs: (BankTx & { key: string })[] = [];
+  const bankBooked = new Set<number>();
+  const normNum = (t: string) => t.replace(/[^a-z0-9]/gi, "").toLowerCase();
+  const bankView = (t: BankTx & { key: string }): BankTx => {
+    const inv = t.invoice_id !== null ? invoices.find((i) => i.id === t.invoice_id) : undefined;
+    const { key: _key, ...rest } = t;
+    return { ...rest, invoice_id: inv ? inv.id : null, invoice_number: inv?.number ?? null, booked: bankBooked.has(t.id) };
+  };
   let relations: Relation[] = [];
   let quotes: (Omit<Quote, "relation_name" | "totals" | "expired"> & { created_at: string })[] = [];
   const relationCheck = (r: RelationInput, id: number) => {
@@ -1437,6 +1463,75 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         text: "Welkom bij onze webshop. Vandaag laten we de nieuwe telefoonhoes zien. Bestel hem nu.",
         cues: 3,
       };
+    },
+    async bankImport(data) {
+      // Demo: alleen de CSV van ING (de echte app leest ook CAMT.053 en Rabobank)
+      const text = new TextDecoder().decode(Uint8Array.from(atob(data), (c) => c.charCodeAt(0)));
+      const rows = text.split(/\r?\n/).filter((l) => l.trim()).map((l) => l.split(";").map((f) => f.replace(/^"|"$/g, "")));
+      if (!rows.length || !rows[0].includes("Af Bij")) throw "Onbekend formaat. Download het afschrift als CAMT.053 (XML), of als CSV van ING of Rabobank";
+      const h = rows[0];
+      const c = (n: string) => h.indexOf(n);
+      let added = 0;
+      for (const r of rows.slice(1)) {
+        const day = `${r[c("Datum")].slice(0, 4)}-${r[c("Datum")].slice(4, 6)}-${r[c("Datum")].slice(6, 8)}`;
+        const cents = Math.round(Number(r[c("Bedrag (EUR)")].replace(/\./g, "").replace(",", ".")) * 100) * (r[c("Af Bij")] === "Af" ? -1 : 1);
+        const key = r.join("|");
+        if (bankTxs.some((t) => t.key === key)) continue;
+        bankTxs.push({ key, id: bankTxs.length + 1, account: r[c("Rekening")], day, amount_cents: cents, counterparty: r[c("Naam / Omschrijving")], counterparty_iban: r[c("Tegenrekening")], description: r[c("Mededelingen")] ?? "", reference: "", source: "ing-csv", invoice_id: null, invoice_number: null, booked: false });
+        added++;
+      }
+      const matched: [string, number][] = [];
+      for (const t of bankTxs.filter((x) => x.amount_cents > 0 && x.invoice_id === null)) {
+        const hits = invoices.filter((i) => i.status === "verstuurd" && i.totals.total_cents === t.amount_cents && i.number && normNum(t.description).includes(normNum(i.number)));
+        if (hits.length === 1) {
+          await this.invoiceMarkPaid(hits[0].id);
+          t.invoice_id = hits[0].id;
+          matched.push([hits[0].number!, t.amount_cents]);
+        }
+      }
+      append("Bankafschrift ingelezen", `ing-csv: ${rows.length - 1} transacties, ${added} nieuw, ${matched.length} factuur/facturen gekoppeld`);
+      return { format: "ing-csv", read: rows.length - 1, new: added, duplicates: rows.length - 1 - added, matched };
+    },
+    async bankList(all) {
+      const v = [...bankTxs].sort((a, b) => b.day.localeCompare(a.day) || b.id - a.id).map(bankView);
+      return all ? v : v.filter((t) => t.invoice_id === null && !t.booked);
+    },
+    async bankSummary() {
+      const open = bankTxs.map(bankView).filter((t) => t.invoice_id === null && !t.booked);
+      return {
+        accounts: Array.from(new Set(bankTxs.map((t) => t.account))).map((iban) => ({ iban, balance_cents: null, balance_day: null })),
+        open_in: open.filter((t) => t.amount_cents > 0).length,
+        open_out: open.filter((t) => t.amount_cents < 0).length,
+        last_day: bankTxs.length ? bankTxs.map((t) => t.day).sort().slice(-1)[0] : null,
+      };
+    },
+    async bankSuggestions(id) {
+      const t = bankTxs.find((x) => x.id === id);
+      if (!t || t.amount_cents <= 0) return [];
+      return invoices.filter((i) => i.status === "verstuurd" && i.totals.total_cents === t.amount_cents);
+    },
+    async bankLink(id, invoiceId) {
+      const t = bankTxs.find((x) => x.id === id);
+      const inv = invoices.find((i) => i.id === invoiceId);
+      if (!t || !inv) throw "Niet gevonden";
+      if (t.amount_cents !== inv.totals.total_cents) throw "Het bedrag is niet gelijk aan de factuur. Deelbetalingen koppelt ARNET nog niet";
+      await this.invoiceMarkPaid(invoiceId);
+      t.invoice_id = invoiceId;
+      append("Betaling gekoppeld", `${t.day} → factuur ${inv.number}`);
+    },
+    async bankUnlink(id) {
+      const t = bankTxs.find((x) => x.id === id);
+      if (!t || t.invoice_id === null) throw "Deze transactie is niet gekoppeld";
+      const inv = invoices.find((i) => i.id === t.invoice_id);
+      if (inv && inv.status === "betaald") inv.status = "verstuurd";
+      t.invoice_id = null;
+    },
+    async bankBook(id, vatCode, category, description) {
+      const t = bankTxs.find((x) => x.id === id);
+      if (!t) throw "Banktransactie niet gevonden";
+      if (bankBooked.has(id)) throw "Deze transactie is al geboekt";
+      bankBooked.add(id);
+      append("Boeking toegevoegd", `${t.amount_cents > 0 ? "inkomst" : "uitgave"} ${description || t.counterparty} (${vatCode}, ${category})`);
     },
     async relationsList(includeArchived) {
       return relations

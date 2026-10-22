@@ -327,6 +327,12 @@ pub struct Manual {
 
 /// Een eigen boeking toevoegen (bijv. een factuur van een leverancier of bankkosten).
 pub fn add_manual(conn: &Connection, paths: &Paths, m: &Manual) -> Result<(), String> {
+    add_with_source(conn, paths, m, "handmatig", None).map(|_| ())
+}
+
+/// Boeking met een herkomst (bijv. "bank" met de sleutel van de banktransactie): dezelfde
+/// herkomst wordt nooit twee keer geboekt. Geeft false als hij al geboekt was.
+pub fn add_with_source(conn: &Connection, paths: &Paths, m: &Manual, source: &str, source_ref: Option<&str>) -> Result<bool, String> {
     NaiveDate::parse_from_str(&m.day, "%Y-%m-%d").map_err(|_| "Ongeldige datum")?;
     if m.kind != INKOMST && m.kind != UITGAVE_KIND {
         return Err("Kies inkomst of uitgave".into());
@@ -358,11 +364,16 @@ pub fn add_manual(conn: &Connection, paths: &Paths, m: &Manual) -> Result<(), St
             vat: vat_for(m.gross_cents, &m.vat_code),
             code: &m.vat_code,
             currency: "EUR",
-            source: "handmatig",
-            source_ref: None,
+            source,
+            source_ref,
         },
-    )?;
-    append_log(paths, "gebruiker", "Boeking toegevoegd", &format!("{} {description}: {}", m.kind, euro(m.gross_cents)))
+    )
+    .and_then(|added| {
+        if added {
+            append_log(paths, "gebruiker", "Boeking toegevoegd", &format!("{} {description}: {}", m.kind, euro(m.gross_cents)))?;
+        }
+        Ok(added)
+    })
 }
 
 pub fn delete_manual(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {

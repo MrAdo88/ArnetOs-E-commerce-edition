@@ -225,6 +225,16 @@ pub fn mark_paid(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String
     append_log(paths, "gebruiker", "Factuur betaald", &format!("{} — {}", inv.number.unwrap_or_default(), euro(inv.totals.total_cents)))
 }
 
+/// Een als betaald gemarkeerde factuur weer op "verstuurd" zetten (bijv. een verkeerd gekoppelde betaling).
+pub fn reopen_paid(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
+    let inv = get(conn, id)?;
+    if inv.status != BETAALD {
+        return Err("Deze factuur staat niet op betaald".into());
+    }
+    conn.execute("UPDATE invoices SET status = ?2, paid_at = NULL WHERE id = ?1", params![id, VERSTUURD]).map_err(err)?;
+    append_log(paths, "gebruiker", "Factuur weer open", &format!("{} — {}", inv.number.unwrap_or_default(), euro(inv.totals.total_cents)))
+}
+
 /// Wat ontbreekt er nog om facturen te kunnen versturen? Leeg = alles in orde.
 pub fn missing_settings(s: &Settings, smtp_password_stored: bool) -> Vec<&'static str> {
     let mut missing = Vec::new();

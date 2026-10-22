@@ -799,3 +799,35 @@ export interface Quote {
   lines: InvoiceLine[];
   totals: InvoiceTotals;
 }
+
+/** Bankafschriften (zie crates/arnet-core/src/bank.rs). */
+export interface BankTx {
+  id: number;
+  account: string;
+  day: string;
+  /** Positief = bij, negatief = af */
+  amount_cents: number;
+  counterparty: string;
+  counterparty_iban: string;
+  description: string;
+  reference: string;
+  source: string;
+  invoice_id: number | null;
+  invoice_number: string | null;
+  booked: boolean;
+}
+
+export interface BankImportReport {
+  format: string;
+  read: number;
+  new: number;
+  duplicates: number;
+  matched: [string, number][];
+}
+
+export interface BankSummary {
+  accounts: { iban: string; balance_cents: number | null; balance_day: string | null }[];
+  open_in: number;
+  open_out: number;
+  last_day: string | null;
+}

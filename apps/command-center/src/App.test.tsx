@@ -201,6 +201,32 @@ describe("Command Center", () => {
     expect((screen.getByPlaceholderText("klant@voorbeeld.nl") as HTMLInputElement).value).toBe("info@vandijk.nl");
   });
 
+  it("Bank: afschrift inlezen, dubbel inlezen zet niets dubbel, uitgave boeken", async () => {
+    render(<App backend={createMockBackend("business")} />);
+    await screen.findByText("Jouw week");
+    nav("Bank");
+    const csv =
+      '"Datum";"Naam / Omschrijving";"Rekening";"Tegenrekening";"Code";"Af Bij";"Bedrag (EUR)";"Mutatiesoort";"Mededelingen"\n' +
+      '"20261021";"Bakkerij De Molen";"NL69INGB0123456789";"NL02RABO0123456789";"OV";"Bij";"181,50";"Overschrijving";"factuur 2026-0002"\n' +
+      '"20261022";"KPN B.V.";"NL69INGB0123456789";"NL25ABNA0123456789";"IC";"Af";"45,00";"Incasso";"Abonnement oktober"\n';
+    const file = new File([csv], "afschrift.csv", { type: "text/csv" });
+    const input = (await screen.findByLabelText("Bankafschrift kiezen")) as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [file] } });
+    expect((await screen.findByRole("status")).textContent).toContain("ING (CSV): 2 transacties gelezen, 2 nieuw");
+    expect(await screen.findByText("KPN B.V.")).toBeTruthy();
+    fireEvent.change(input, { target: { files: [new File([csv], "afschrift.csv")] } });
+    await waitFor(() => expect(screen.getByRole("status").textContent).toContain("0 nieuw · 2 stonden er al"));
+    // Binnenkomend zonder openstaande factuur → duidelijke melding
+    fireEvent.click(screen.getByRole("button", { name: "Factuur zoeken voor Bakkerij De Molen" }));
+    expect(await screen.findByText(/Geen openstaande factuur met precies dit bedrag/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Sluiten" }));
+    // Uitgave boeken → verdwijnt uit "nog te verwerken"
+    fireEvent.click(screen.getByRole("button", { name: "Boeken KPN B.V." }));
+    fireEvent.click(await screen.findByRole("button", { name: "Boeken" }));
+    expect((await screen.findByRole("status")).textContent).toContain("Geboekt in het kasboek als uitgave");
+    await waitFor(() => expect(screen.queryByText("KPN B.V.")).toBeNull());
+  });
+
   it("koppelt OBS met één klik, zonder wachtwoord te typen", async () => {
     render(<App backend={createMockBackend("creators")} />);
     await screen.findByText("Jouw content");

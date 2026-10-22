@@ -115,6 +115,7 @@ dependencies = [
  "lettre",
  "mail-parser",
  "printpdf",
+ "quick-xml",
  "rand_core 0.6.4",
  "rusqlite",
  "rustls",

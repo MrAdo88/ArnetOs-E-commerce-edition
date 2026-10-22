@@ -480,6 +480,32 @@ CREATE TABLE quote_lines (
 );
 ";
 
+/// ARNET Administratie, fase 2: bankafschriften (zie bank.rs).
+const SCHEMA_V15: &str = "
+CREATE TABLE bank_accounts (
+    iban           TEXT PRIMARY KEY,
+    balance_cents  INTEGER,
+    balance_day    TEXT,
+    updated_at     TEXT NOT NULL
+);
+
+CREATE TABLE bank_transactions (
+    id                 INTEGER PRIMARY KEY,
+    key                TEXT NOT NULL UNIQUE,
+    account            TEXT NOT NULL,
+    day                TEXT NOT NULL,
+    amount_cents       INTEGER NOT NULL,
+    counterparty       TEXT NOT NULL DEFAULT '',
+    counterparty_iban  TEXT NOT NULL DEFAULT '',
+    description        TEXT NOT NULL DEFAULT '',
+    reference          TEXT NOT NULL DEFAULT '',
+    source             TEXT NOT NULL,
+    invoice_id         INTEGER,
+    imported_at        TEXT NOT NULL
+);
+CREATE INDEX bank_transactions_day ON bank_transactions (day);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -557,6 +583,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 14 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V14} PRAGMA user_version = 14; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 15 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V15} PRAGMA user_version = 15; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -657,7 +687,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (14, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (15, 1, 5000, 0));
     }
 
     #[test]

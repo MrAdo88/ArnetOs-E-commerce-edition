@@ -5,6 +5,7 @@ mod net;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
+use arnet_core::bank::{self, BankTx, ImportReport, Summary as BankSummary};
 use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
 use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
@@ -489,6 +490,44 @@ fn marketing_overview() -> Result<marketing::Overview, String> {
     marketing::overview(&conn()?)
 }
 
+/// Bankafschrift inlezen (CAMT.053, ING- of Rabobank-CSV), ARNET Administratie fase 2. ARNET heeft
+/// geen verbinding met de bank en kan dus nooit geld overmaken.
+#[tauri::command]
+async fn bank_import(data: String) -> Result<ImportReport, String> {
+    let p = paths()?;
+    blocking(move || bank::import_base64(&conn()?, &p, &data)).await
+}
+
+#[tauri::command]
+fn bank_list(all: bool) -> Result<Vec<BankTx>, String> {
+    bank::list(&conn()?, all)
+}
+
+#[tauri::command]
+fn bank_summary() -> Result<BankSummary, String> {
+    bank::summary(&conn()?)
+}
+
+#[tauri::command]
+fn bank_suggestions(id: i64) -> Result<Vec<arnet_core::facturatie::Invoice>, String> {
+    bank::suggestions(&conn()?, id)
+}
+
+#[tauri::command]
+fn bank_link(id: i64, invoice_id: i64) -> Result<(), String> {
+    bank::link(&conn()?, &paths()?, id, invoice_id)
+}
+
+#[tauri::command]
+fn bank_unlink(id: i64) -> Result<(), String> {
+    bank::unlink(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn bank_book(id: i64, vat_code: String, category: String, description: String) -> Result<(), String> {
+    bank::book(&conn()?, &paths()?, id, &vat_code, &category, &description)
+}
+
 /// Relaties (klanten en leveranciers), ARNET Administratie fase 1.
 #[tauri::command]
 fn relations_list(include_archived: bool) -> Result<Vec<Relation>, String> {
@@ -955,6 +994,13 @@ pub fn run() {
             utm_create,
             hours_list,
             relations_list,
+            bank_import,
+            bank_list,
+            bank_summary,
+            bank_suggestions,
+            bank_link,
+            bank_unlink,
+            bank_book,
             relation_create,
             relation_update,
             relation_archive,
