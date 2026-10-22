@@ -7,8 +7,8 @@ samen met de agents, goedkeuringen en het actielogboek. Gebouwd in fasen (B35).
 |---|---|---|
 | 1 | **Relaties** (klanten en leveranciers) en **offertes** | ✅ gebouwd en getest |
 | 2 | **Bankafschriften** inlezen en betalingen koppelen aan facturen | ✅ gebouwd en getest |
-| 3 | Grootboek (dubbel boekhouden), balans en winst-en-verliesrekening | wacht op akkoord |
-| 4 | Inkoopfacturen en crediteuren (wat moet jij nog betalen) | later |
+| 3 | **Grootboek** (dubbel boekhouden), balans en winst-en-verliesrekening | ✅ gebouwd en getest |
+| 4 | Inkoopfacturen en crediteuren (wat moet jij nog betalen) | wacht op akkoord |
 | 5 | Btw-aangifte per rubriek en auditfile (XAF) voor de accountant | later |
 
 Wat er al was: facturen (met goedkeuring versturen, herinneringen), kasboek met categorieën,
@@ -64,3 +64,36 @@ Waar: Business, Developer, Marketing en E-commerce Edition (niet in Creators).
 ![Afschrift ingelezen, betaling automatisch gekoppeld](img/administratie-bank-inlezen.png)
 
 Waar: E-commerce, Creators (sponsorbetalingen), Developer, Marketing en Business.
+
+## Fase 3: grootboek
+
+![Balans](img/administratie-balans.png)
+
+**Grootboek** (menu → Grootboek): je administratie in dubbel boekhouden, zoals een boekhouder hem
+ziet. ARNET maakt de boekingen **zelf** uit wat er al is, je typt niets over:
+
+| Wat | Debet | Credit |
+|---|---|---|
+| Verstuurde factuur | Debiteuren (incl. btw) | Omzet facturen + Te betalen btw |
+| Betaling van die factuur (op de boekdatum van de bank) | Bank | Debiteuren |
+| Uitgave met btw | Kostenrekening + Voorbelasting | Bank |
+| Uitgave met verlegde btw (bijv. Meta uit Ierland) | Kosten + Voorbelasting | Bank + Btw verlegd (per saldo 0) |
+| Shopify-verkoop | Te ontvangen van Shopify | Omzet webshop + btw |
+| Inkomst zonder factuur | Bank | Opbrengst + btw |
+
+- **Winst en verlies** per jaar of kwartaal (bedragen zonder btw).
+- **Balans** op een datum: activa en passiva met het resultaat tot nu toe. Debet is altijd gelijk aan
+  credit, dus de balans sluit vanzelf; ARNET laat het zien als dat (door een fout) niet zo is.
+- **Grootboekkaart** per rekening met alle mutaties en het lopende saldo.
+- **Memoriaal**: zelf boeken wat niet via kasboek, facturen of bank gaat (privé-opname, lening,
+  afschrijving). Met **Beginbalans invullen** zet je het banksaldo op de startdatum tegenover het
+  eigen vermogen. Een boeking wordt alleen opgeslagen als debet en credit gelijk zijn.
+- **Aansluiting bank**: ARNET vergelijkt het saldo van rekening 1100 Bank met het eindsaldo van je
+  laatste afschrift en zegt of het klopt (zo niet: beginbalans of onverwerkte transacties).
+- Bij **Bank** kun je een transactie nu ook **op een grootboekrekening** boeken (bijv. de
+  btw-betaling op 1500 Te betalen btw, of een privé-opname op 0510 Privé).
+
+Rekeningschema: een eenvoudige, Nederlandse indeling (0xxx vaste activa en eigen vermogen, 1xxx
+bank, debiteuren, btw en crediteuren, 4xxx kosten, 7000 inkoop, 8xxx omzet, 9000 financieel).
+
+![Winst en verlies](img/administratie-winst-verlies.png)

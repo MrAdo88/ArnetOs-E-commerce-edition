@@ -258,6 +258,14 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | 35 interfacetests, nieuw: ING-afschrift inlezen, nogmaals inlezen → "0 nieuw · 2 stonden er al", melding als er geen factuur met dat bedrag is, uitgave boeken | Vitest | ✅ |
 | Echte app (Business Edition) met een CAMT.053-bestand via de bestandskiezer: 2 transacties, saldo €3.225,30 op 21 okt, betaling €2.299,00 automatisch gekoppeld aan factuur 2026-0001 (in de database: betaald); afschrijving €73,70 geboekt als uitgave met 21% btw = €12,79 (nagerekend), herkomst "bank" | Xvfb | ✅ |
 
+## ARNET Administratie fase 3 (grootboek) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 198 kerntests geslaagd, nieuw: rekeningschema zonder dubbelen en alle kasboekcategorieën gekoppeld; kasboek → dubbele boeking (btw hoog, factuur, verlegd, Shopify); scenario met beginbalans, factuur verstuurd en betaald, kosten, bankkosten en privé-opname: winst €890, bank €5.779, debiteuren 0, balans sluit (ook op een datum vóór de betaling); grootboekkaart met beginsaldo; memoriaal geweigerd bij ongelijk debet/credit, onbekende rekening of regel met beide kanten; nooit dubbel met dezelfde verwijzing; aansluiting bank; volledige keten bankafschrift → automatisch gekoppelde factuur → aansluiting precies 0; bank op grootboekrekening (privé) | cargo test | ✅ |
+| 36 interfacetests, nieuw: beginbalans met ongelijke bedragen geweigerd, "in balans" bij gelijke bedragen, balans sluit | Vitest | ✅ |
+| Echte app met de gegevens van de banktest: **fout gevonden** (betaaldatum = moment van koppelen i.p.v. boekdatum → €2.299 ontbrak op 21 okt) en opgelost; ontkoppelen en opnieuw koppelen via het scherm; beginbalans €1.000 via Memoriaal; daarna "het grootboek klopt met je afschrift (€3.225,30)"; winst €1.839,09; balans activa = passiva = €3.238,09 (nagerekend). Ook verbeterd: de aansluitingsmelding ververst direct na een boeking | Xvfb | ✅ |
+
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |

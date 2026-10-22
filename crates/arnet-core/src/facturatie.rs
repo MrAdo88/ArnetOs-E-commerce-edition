@@ -217,11 +217,16 @@ pub fn delete_concept(conn: &Connection, paths: &Paths, id: i64) -> Result<(), S
 }
 
 pub fn mark_paid(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
+    mark_paid_at(conn, paths, id, &now())
+}
+
+/// Betaald op een bepaald moment (RFC 3339), bijv. de boekdatum van de betaling op het bankafschrift.
+pub fn mark_paid_at(conn: &Connection, paths: &Paths, id: i64, paid_at: &str) -> Result<(), String> {
     let inv = get(conn, id)?;
     if inv.status != VERSTUURD {
         return Err("Alleen een verstuurde factuur kan als betaald gemarkeerd worden".into());
     }
-    conn.execute("UPDATE invoices SET status = ?2, paid_at = ?3 WHERE id = ?1", params![id, BETAALD, now()]).map_err(err)?;
+    conn.execute("UPDATE invoices SET status = ?2, paid_at = ?3 WHERE id = ?1", params![id, BETAALD, paid_at]).map_err(err)?;
     append_log(paths, "gebruiker", "Factuur betaald", &format!("{} — {}", inv.number.unwrap_or_default(), euro(inv.totals.total_cents)))
 }
 

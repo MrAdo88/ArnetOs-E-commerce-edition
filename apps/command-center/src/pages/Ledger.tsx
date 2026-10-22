@@ -349,7 +349,7 @@ function JournalForm({ accounts, onDone }: { accounts: [string, string, AccountK
   );
 }
 
-function JournalsView({ accounts }: { accounts: [string, string, AccountKind][] }) {
+function JournalsView({ accounts, onChanged }: { accounts: [string, string, AccountKind][]; onChanged: () => void }) {
   const { backend } = useApp();
   const list = usePolled(useCallback(() => backend.ledgerJournals(), [backend]), 60000);
   const [form, setForm] = useState(false);
@@ -370,6 +370,7 @@ function JournalsView({ accounts }: { accounts: [string, string, AccountKind][] 
             if (text) {
               setFeedback({ ok: true, text });
               void list.reload();
+              onChanged();
             }
           }}
         />
@@ -405,6 +406,7 @@ function JournalsView({ accounts }: { accounts: [string, string, AccountKind][] 
                           await backend.ledgerDeleteJournal(j.journal_id!);
                           setFeedback({ ok: true, text: "Boeking verwijderd" });
                           await list.reload();
+                          onChanged();
                         } catch (e) {
                           setFeedback({ ok: false, text: errorText(e) });
                         }
@@ -480,7 +482,7 @@ export function Ledger() {
       {tab === "wv" && <ProfitLossView from={p.from} until={p.until} />}
       {tab === "balans" && <BalanceView at={p.until} />}
       {tab === "kaart" && accounts.data && <CardView from={p.from} until={p.until} accounts={accounts.data} />}
-      {tab === "memoriaal" && accounts.data && <JournalsView accounts={accounts.data} />}
+      {tab === "memoriaal" && accounts.data && <JournalsView accounts={accounts.data} onChanged={() => void check.reload()} />}
     </div>
   );
 }

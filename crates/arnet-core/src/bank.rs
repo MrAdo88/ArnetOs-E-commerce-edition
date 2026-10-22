@@ -617,7 +617,8 @@ pub fn link(conn: &Connection, paths: &Paths, id: i64, invoice_id: i64) -> Resul
             euro(inv.totals.total_cents)
         ));
     }
-    facturatie::mark_paid(conn, paths, invoice_id)?;
+    // Betaaldatum = boekdatum op het afschrift (niet het moment van koppelen), zodat grootboek en bank aansluiten
+    facturatie::mark_paid_at(conn, paths, invoice_id, &format!("{}T12:00:00Z", t.day))?;
     conn.execute("UPDATE bank_transactions SET invoice_id = ?1 WHERE id = ?2", params![invoice_id, id]).map_err(err)?;
     append_log(paths, "gebruiker", "Betaling gekoppeld", &format!("{} {} → factuur {}", t.day, euro(t.amount_cents), inv.number.unwrap_or_default()))
 }
@@ -837,7 +838,9 @@ mod tests {
         let r = import(&conn, &p, CAMT.as_bytes()).unwrap();
         assert_eq!((r.read, r.new, r.duplicates), (2, 2, 0));
         assert_eq!(r.matched, vec![("2026-0001".to_string(), 229_900)]);
-        assert_eq!(facturatie::get(&conn, a).unwrap().status, BETAALD);
+        let paid = facturatie::get(&conn, a).unwrap();
+        assert_eq!(paid.status, BETAALD);
+        assert_eq!(paid.paid_at.as_deref(), Some("2026-10-21T12:00:00Z"), "betaaldatum = boekdatum op het afschrift");
         // Nog eens inlezen: niets dubbel
         let again = import(&conn, &p, CAMT.as_bytes()).unwrap();
         assert_eq!((again.new, again.duplicates), (0, 2));

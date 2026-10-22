@@ -585,6 +585,44 @@ mod tests {
     }
 
     #[test]
+    fn invoice_paid_via_bank_matches_the_statement() {
+        let (conn, _d, p) = setup();
+        add_journal(
+            &conn,
+            &p,
+            &NewJournal { day: "2026-10-01".into(), description: "Beginbalans".into(), lines: vec![dr(BANK, 100_000), cr(EIGEN_VERMOGEN, 100_000)] },
+            "beginbalans",
+            None,
+        )
+        .unwrap();
+        let inv = crate::facturatie::create_concept(
+            &conn,
+            &p,
+            &crate::facturatie::NewInvoice {
+                customer_name: "Van Dijk Advies".into(),
+                customer_email: "a@b.nl".into(),
+                customer_address: String::new(),
+                notes: String::new(),
+                lines: vec![crate::facturatie::Line { description: "Werk".into(), quantity: 1, unit_cents: 190_000, vat_code: "hoog".into() }],
+            },
+        )
+        .unwrap();
+        boekhouding::book_invoice(&conn, inv.id, "2026-10-05", "2026-0001", "Van Dijk Advies", &[("hoog", 229_900, 39_900)]).unwrap();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-0001' WHERE id = ?1", [inv.id]).unwrap();
+        // Afschrift van 21 okt met de betaling (automatisch gekoppeld) en een uitgave
+        let camt = include_str!("../tests/camt053-voorbeeld.xml");
+        crate::bank::import(&conn, &p, camt.as_bytes()).unwrap();
+        let t = crate::bank::list(&conn, false).unwrap().pop().unwrap();
+        crate::bank::book(&conn, &p, t.id, "hoog", "Overige kosten", "").unwrap();
+        balanced(&conn);
+        // 1.000 + 2.299 − 73,70 = 3.225,30 = eindsaldo op het afschrift
+        let c = bank_check(&conn).unwrap();
+        assert_eq!((c.ledger_cents, c.difference_cents), (322_530, Some(0)));
+        // Debiteuren is 0 (factuur betaald) en staat dus niet meer op de balans
+        assert!(!balance_sheet(&conn, "2026-10-21").unwrap().activa.iter().any(|a| a.account == DEBITEUREN));
+    }
+
+    #[test]
     fn bank_check_compares_with_statement() {
         let (conn, _d, p) = setup();
         add_journal(
