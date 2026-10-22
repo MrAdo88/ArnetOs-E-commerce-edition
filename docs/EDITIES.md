@@ -39,11 +39,15 @@ noodstop zitten in **elke** editie.
 | Creators | Webshop, Klantenservice, Dropshipping (en de agents Shopify, Klantenservice, Dropshipping) |
 | Developer | Webshop, Klantenservice, Dropshipping, Video, Livestream (en de bijbehorende agents) |
 | Marketing | Webshop, Klantenservice, Dropshipping, Livestream (en de bijbehorende agents) |
+| Business | Webshop, Dropshipping, Marketing, Video, Livestream (en de bijbehorende agents) |
 
 Het dashboard volgt de editie: E-commerce toont **Bedrijf vandaag** (omzet, bestellingen,
 advertenties), Creators toont **Jouw content** (volgende livestream met checklist, je video's),
 Developer toont **Jouw werkplek** (projecten, ontwikkeltools, lokale databases), Marketing toont
-**Jouw campagnes** (advertentiecijfers van Meta en je campagnelinks).
+**Jouw campagnes** (advertentiecijfers van Meta en je campagnelinks), Business toont **Jouw week**
+(uren van deze week, nog te factureren, openstaande facturen).
+
+De pagina **Uren** (urenregistratie) staat in de E-commerce, Developer, Marketing en Business Edition.
 Ook het voorbeeldscenario van de demo-modus hoort bij de editie.
 
 De profielen staan in `crates/arnet-core/src/edition.rs`. Ontbreekt het bestand, dan is het de
@@ -63,7 +67,33 @@ E-commerce Edition; een onbekende editie toont alles.
 | Creators Edition | `iso/edities/creators` | ✅ eerste versie; volledige installatie getest |
 | Developer Edition | `iso/edities/developer` | ✅ eerste versie; volledige installatie getest |
 | Marketing Edition | `iso/edities/marketing` | ✅ eerste versie; volledige installatie getest |
-| Business, Design, Education, Media | — | later, één voor één |
+| Business Edition | `iso/edities/business` | 🔄 eerste versie; ISO-test loopt |
+| Design, Education, Media | — | later, één voor één |
+
+## Business Edition
+
+![Uren](img/fase8-business-uren.png)
+
+- **Urenregistratie, nieuw in het Command Center (Uren):** uren per klant en project bijhouden met een
+  timer (blijft lopen als je de app sluit) of met de hand ("2:30", "2,5", "90m"). Met een uurtarief
+  zijn de uren declarabel. **Factuur maken** zet alle open uren van een klant in één conceptfactuur:
+  één regel per project en tarief, bijv. "Strategie: 2:32 uur à €95,00". Versturen gaat zoals altijd
+  via Facturen en wacht op jouw goedkeuring. Verwijder je het concept, dan staan de uren weer open.
+- **Dashboard "Jouw week":** uren van deze week (of de lopende timer), het bedrag dat nog te factureren
+  is, en openstaande facturen (met hoeveel er te laat zijn).
+- **Programma's:** LibreOffice Writer, Calc, Impress (basis) plus Draw en Math; lettertypen die even
+  breed zijn als die van Microsoft Office (Carlito voor Calibri, Caladea voor Cambria, Liberation voor
+  Arial/Times), zodat Word- en Excel-bestanden er goed uitzien; Thunderbird (mail en agenda); printen
+  en scannen (CUPS, ook netwerkprinters en -scanners zonder stuurprogramma, HP-printers, Simple Scan);
+  OCRmyPDF met Nederlands (gescande documenten doorzoekbaar), PDF Arranger, Xournal++ (PDF invullen en
+  ondertekenen); KeePassXC (wachtwoorden).
+- **Agents:** CEO, Executive Assistant, Finance, Boekhouding, Facturatie, Klantenservice (e-mail).
+- **Huisstijl:** lichtblauw accent (`#3DA5FF`). Thunderbird en Writer staan in de taakbalk.
+
+![Conceptfactuur van uren](img/fase8-business-factuur.png)
+
+Niet in de ISO: OnlyOffice, Microsoft 365, Moneybird, Exact (niet in Debian of webdiensten; ze werken
+in Firefox), en een apart CRM (komt misschien later als eigen onderdeel).
 
 ## Marketing Edition
 

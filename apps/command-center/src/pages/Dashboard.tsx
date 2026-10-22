@@ -154,7 +154,9 @@ function Week() {
                 ? `Timer loopt: ${h.timer.client}`
                 : h.unbilled_cents > 0
                   ? `${formatCents(h.unbilled_cents)} nog te factureren →`
-                  : "Alles is gefactureerd. Uren bijhouden →"
+                  : h.week_minutes > 0
+                    ? "Alles is gefactureerd. Uren bijhouden →"
+                    : "Nog geen uren deze week. Uren bijhouden →"
               : ""}
           </div>
         </button>

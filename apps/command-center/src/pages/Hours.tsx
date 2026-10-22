@@ -57,7 +57,7 @@ function InvoiceForm({ client, onDone }: { client: string; onDone: (text: string
       <div className="form-grid">
         <label className="field">
           <span>E-mail van de klant</span>
-          <input type="email" value={req.customer_email} onChange={(e) => setReq({ ...req, customer_email: e.target.value })} />
+          <input inputMode="email" autoComplete="email" value={req.customer_email} onChange={(e) => setReq({ ...req, customer_email: e.target.value })} />
         </label>
         <label className="field wide">
           <span>Adres (optioneel)</span>
@@ -231,7 +231,12 @@ export function Hours() {
         </div>
         {feedback && (
           <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
-            {feedback.text}
+            {feedback.text}{" "}
+            {feedback.ok && feedback.text.startsWith("Conceptfactuur") && (
+              <button className="link" onClick={() => navigate("invoices")}>
+                Naar Facturen →
+              </button>
+            )}
           </p>
         )}
       </section>
@@ -269,11 +274,6 @@ export function Hours() {
                 }
               }}
             />
-          )}
-          {feedback?.ok && feedback.text.startsWith("Conceptfactuur") && (
-            <button className="link" onClick={() => navigate("invoices")}>
-              Naar Facturen →
-            </button>
           )}
         </section>
       )}

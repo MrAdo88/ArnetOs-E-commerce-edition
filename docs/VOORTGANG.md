@@ -12,7 +12,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
 | 6 | Overige agents, één voor één | ✅ Finance (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice (PR #11) · Marketing stap 1 (PR #12) · Dropshipping stap 1 (PR #13) · Video stap 1 (PR #14) · Stream stap 1 (PR #16) · Ondertitels (PR #17) |
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
-| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · volgende stap wacht op akkoord |
+| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition 🔄 (code klaar, ISO-test loopt) |
 
 ## Taken buiten Claude (founder)
 
@@ -232,6 +232,15 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | Echte app als Marketing Edition: twee campagnelinks gemaakt via het formulier, lijst "Eerder gemaakt", dashboard telt 2 links met de laatste campagne | Xvfb | ✅ |
 | ISO-bouw: eerste poging hing 56 minuten in `apt-get` zonder melding (haperende pakketserver); opgelost met tijdslimieten voor apt en 50 minuten limiet op de stap. Tweede poging door Claude te vroeg gestopt (hij was gewoon aan het compileren). Derde poging `build-20261022-30` geslaagd | GitHub | ✅ |
 | **Volledige installatie** (`build-20261022-30`): `PRETTY_NAME="ARNET OS 1.0 Marketing Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal aanwezig; dashboard "Jouw campagnes"; taakbalk Command Center, Firefox, Dolphin, Kdenlive, OBS, LibreOffice Calc, Konsole (geen lege pictogrammen) — [controles](img/fase8-marketing-controles.png), [dashboard](img/fase8-marketing-installatie.png) | GitHub (KVM) | ✅ |
+
+## Fase 8.6 Business Edition — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 172 kerntests geslaagd, nieuw: Business-profiel (geen Webshop/Dropshipping/Marketing/Video/Livestream, wel Klantenservice en Uren), demo-scenario alleen met eigen agents; urenregistratie: tijdsduur lezen (2:30, 2,5, 2u, 90m; fout bij 2:75), afronding op centen, controle van invoer, weektotaal en open bedrag per klant, timer (maar één tegelijk, minimaal 1 minuut), factuur van uren (regels per project en tarief, niet-declarabele uren niet, geen dubbele facturering, verwijderd concept geeft uren vrij, mislukte poging laat uren open), database-upgrade naar schema 13 | cargo test | ✅ |
+| 33 interfacetests, nieuw: menu en dashboard "Jouw week", uren invoeren (foutmelding bij 2:75), timer starten en stoppen, conceptfactuur maken (€258,84 incl. btw voor 2:31 uur à €85), concept verwijderen → uren weer open | Vitest | ✅ |
+| Echte app als Business Edition: 2:30 uur met de hand en 2 minuten met de timer bij "Van Dijk Advies" à €95 → conceptfactuur €291,21 incl. btw; in de database: regel "Strategie: 2:32 uur à €95,00" (€240,67, 21%), beide registraties gekoppeld, regel in het actielogboek. Gevonden en opgelost: e-mailveld zonder opmaak, misleidende tekst "Alles is gefactureerd" bij 0 uur, knop "Naar Facturen" verdween | Xvfb | ✅ |
+| Volledige ISO bouwen en installeren | GitHub (KVM) | 🔄 bezig |
 
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
