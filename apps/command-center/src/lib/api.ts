@@ -22,6 +22,7 @@ import type {
   PlannedStream,
   StreamMarker,
   StreamOverview,
+  DevOverview,
   VideoFile,
   VideoResult,
   VideoStatus,
@@ -142,6 +143,10 @@ export interface Backend {
   streamObsAutoconnect(): Promise<string>;
   streamMark(label: string): Promise<StreamMarker>;
   streamMakeClips(session: string, path: string | null): Promise<VideoResult[]>;
+  /** Developer Edition: tools, projecten en databases */
+  devOverview(): Promise<DevOverview>;
+  /** Een project uit ~/Projecten openen in VSCodium */
+  devOpenProject(path: string): Promise<void>;
 }
 
 export const tauriBackend: Backend = {
@@ -218,6 +223,8 @@ export const tauriBackend: Backend = {
   backupCreate: (password) => invoke("backup_create", { password }),
   backupRestore: (password) => invoke("backup_restore", { password }),
   streamOverview: () => invoke("stream_overview"),
+  devOverview: () => invoke("dev_overview"),
+  devOpenProject: (path) => invoke("dev_open_project", { path }),
   subtitlesStatus: () => invoke("subtitles_status"),
   subtitlesDownload: (model) => invoke("subtitles_download", { model }),
   subtitlesMake: (path, burn) => invoke("subtitles_make", { path, burn }),
@@ -290,6 +297,15 @@ const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "financ
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
 export function mockEdition(id = "e-commerce"): Edition {
+  if (id === "developer") {
+    return {
+      id,
+      name: "Developer Edition",
+      version: "1.0",
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "marketing", "notifications", "log", "settings"],
+      agents: ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"],
+    };
+  }
   if (id === "creators") {
     return {
       id,
@@ -1217,6 +1233,35 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         text: "Welkom bij onze webshop. Vandaag laten we de nieuwe telefoonhoes zien. Bestel hem nu.",
         cues: 3,
       };
+    },
+    async devOverview() {
+      return {
+        tools: [
+          { id: "git", name: "Git", version: "2.47.3" },
+          { id: "codium", name: "VSCodium", version: "1.140.06880" },
+          { id: "podman", name: "Podman", version: "5.4.2" },
+          { id: "node", name: "Node.js", version: "20.19.2" },
+          { id: "python", name: "Python", version: "3.13.5" },
+          { id: "rust", name: "Rust", version: "1.85.0" },
+          { id: "go", name: "Go", version: "1.24.4" },
+          { id: "java", name: "Java", version: "21.0.8" },
+          { id: "psql", name: "PostgreSQL", version: "17.6" },
+        ],
+        projects_dir: "/home/demo/Projecten",
+        projects: [
+          { name: "klantportaal", path: "/home/demo/Projecten/klantportaal", branch: "main", changes: 3 },
+          { name: "bakkerij-app", path: "/home/demo/Projecten/bakkerij-app", branch: "feature/bestellen", changes: 0 },
+          { name: "notities", path: "/home/demo/Projecten/notities", branch: null, changes: null },
+        ],
+        databases: [
+          { id: "postgresql", name: "PostgreSQL", installed: true, active: false, port: 5432, start: "sudo systemctl start postgresql" },
+          { id: "mariadb", name: "MariaDB (MySQL)", installed: true, active: false, port: 3306, start: "sudo systemctl start mariadb" },
+          { id: "redis", name: "Redis", installed: true, active: false, port: 6379, start: "sudo systemctl start redis-server" },
+        ],
+      };
+    },
+    async devOpenProject(path) {
+      if (!path.startsWith("/home/demo/Projecten/")) throw "Alleen projecten uit je map Projecten kunnen geopend worden.";
     },
     async streamOverview() {
       const sessions = markers.length ? [{ session: SESSION, markers: [...markers] }] : [];

@@ -37,9 +37,11 @@ noodstop zitten in **elke** editie.
 |---|---|
 | E-commerce | — (alles) |
 | Creators | Webshop, Klantenservice, Dropshipping (en de agents Shopify, Klantenservice, Dropshipping) |
+| Developer | Webshop, Klantenservice, Dropshipping, Video, Livestream (en de bijbehorende agents) |
 
 Het dashboard volgt de editie: E-commerce toont **Bedrijf vandaag** (omzet, bestellingen,
-advertenties), Creators toont **Jouw content** (volgende livestream met checklist, je video's).
+advertenties), Creators toont **Jouw content** (volgende livestream met checklist, je video's),
+Developer toont **Jouw werkplek** (projecten, ontwikkeltools, lokale databases).
 Ook het voorbeeldscenario van de demo-modus hoort bij de editie.
 
 De profielen staan in `crates/arnet-core/src/edition.rs`. Ontbreekt het bestand, dan is het de
@@ -57,7 +59,38 @@ E-commerce Edition; een onbekende editie toont alles.
 |---|---|---|
 | E-commerce Edition | `iso/edities/e-commerce` | ✅ versie 1.0 |
 | Creators Edition | `iso/edities/creators` | ✅ eerste versie; volledige installatie getest |
-| Developer, Marketing, Business, Design, Education, Media | — | later, één voor één |
+| Developer Edition | `iso/edities/developer` | ✅ eerste versie; volledige installatie getest |
+| Marketing, Business, Design, Education, Media | — | later, één voor één |
+
+## Developer Edition
+
+![Developer-dashboard](img/fase8-developer-dashboard.png)
+
+- **Editor:** VSCodium (de open-source versie van VS Code, zonder Microsoft-telemetrie; extensies uit
+  Open VSX). Komt uit de officiële VSCodium-pakketbron en blijft zo via de gewone updates bijgewerkt;
+  uit die bron wordt alleen VSCodium zelf geaccepteerd. Verder Neovim en Kate (basis).
+- **Versiebeheer:** Git, Git LFS, git-gui, gitk, lazygit, GitHub CLI (`gh`), Meld, pre-commit.
+- **Talen:** Python (venv, pip, pipx), Node.js + npm, Go, Rust (cargo), C/C++ (build-essential).
+- **Containers:** Podman zonder root (het commando `docker` werkt ook), podman-compose, Buildah, Distrobox.
+- **Databases:** PostgreSQL, MariaDB (MySQL), Redis, SQLite + DB Browser. Ze staan **standaard uit**
+  (scheelt geheugen); starten met bijv. `sudo systemctl start postgresql`.
+- **Terminal en API's:** tmux, zsh, starship, fzf, ripgrep, fd, bat, direnv, btop, httpie, jq, ShellCheck.
+- **Map `~/Projecten`** in elke nieuwe persoonlijke map. Het dashboard toont de projecten daarin met
+  branch en aantal gewijzigde bestanden, en opent ze met één klik in VSCodium.
+- **Agents:** CEO, Executive Assistant, Marketing, Finance, Boekhouding, Facturatie (uren factureren).
+- **Huisstijl:** blauw accent (`#5B8CFF`). VSCodium staat als tweede favoriet in het startmenu en in
+  de taakbalk.
+
+Na een volledige installatie (automatische test op een virtuele pc): controles en startmenu.
+
+![Controles Developer](img/fase8-developer-controles.png)
+![Startmenu Developer](img/fase8-developer-startmenu.png)
+
+Niet in de ISO: VS Code van Microsoft en Cursor (geen open-source licentie), Zed, GitKraken, GitHub
+Desktop, Postman, Insomnia, Bruno en Hoppscotch (niet in Debian), MongoDB (geen vrije licentie;
+draait wel in een Podman-container), de cloud-CLI's van AWS, Azure, Google, Vercel, Netlify en
+Railway (niet in Debian; installeren met hun eigen installatie of via `pipx`/`npm`), Java (groot;
+`sudo apt install default-jdk`).
 
 ## Creators Edition
 

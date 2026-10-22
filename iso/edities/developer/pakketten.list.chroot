@@ -1,0 +1,55 @@
+# Extra programma's van de Developer Edition (bovenop de basis). VSCodium komt uit zijn eigen
+# pakketbron: zie hooks/vscodium-en-werkplek.hook.chroot.
+
+# Versiebeheer: Git met grafische hulpmiddelen, GitHub vanaf de terminal
+git-lfs
+git-gui
+gitk
+lazygit
+gh
+meld
+pre-commit
+
+# Editors en terminal
+neovim
+tmux
+zsh
+starship
+fzf
+ripgrep
+fd-find
+bat
+direnv
+btop
+htop
+
+# Talen en bouwgereedschap
+build-essential
+pkg-config
+python3-venv
+python3-pip
+pipx
+nodejs
+npm
+golang-go
+rustc
+cargo
+shellcheck
+
+# Containers (Podman, zonder root; "docker"-commando werkt ook)
+podman
+podman-compose
+podman-docker
+buildah
+distrobox
+
+# Databases (staan standaard uit) en hulpmiddelen
+postgresql
+mariadb-server
+redis-server
+sqlite3
+sqlitebrowser
+
+# API's testen
+httpie
+jq

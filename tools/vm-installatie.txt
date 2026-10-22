@@ -72,6 +72,7 @@ wacht 4
 typ konsole\n
 wacht 10
 typ clear; grep PRETTY /etc/os-release; echo agentd=$(systemctl --user is-active arnet-agentd); echo keyring=$(pgrep -c gnome-keyring); echo autolock=$(kreadconfig6 --file kscreenlockerrc --group Daemon --key Autolock --default true); echo browser=$(xdg-mime query default x-scheme-handler/https); echo kanaal=$(grep -h URIs /etc/apt/sources.list.d/arnet-os.sources 2>/dev/null | cut -d" " -f2); ls /usr/lib/arnet-os/whisper; df -h / | tail -1\n
+typ echo codium=$(codium --version 2>/dev/null | head -1) podman=$(podman --version 2>/dev/null | cut -d" " -f3) projecten=$(test -d ~/Projecten && echo ja)\n
 wacht 5
 foto controles
 typ exit\n

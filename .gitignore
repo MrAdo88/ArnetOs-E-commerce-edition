@@ -30,6 +30,7 @@ iso/config/includes.chroot/etc/calamares/branding/arnet/*.png
 iso/config/includes.chroot/etc/calamares/branding/arnet/branding.desc
 iso/config/includes.chroot/etc/arnet-os/
 iso/config/package-lists/50-editie.list.chroot
+iso/config/hooks/live/0600-editie-*
 branding/.tmp/
 
 # Standaardbestanden die `lb config` zelf aanmaakt

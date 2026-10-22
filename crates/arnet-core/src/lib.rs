@@ -8,6 +8,7 @@ pub mod boekhouding;
 pub mod ceo;
 pub mod db;
 pub mod demo;
+pub mod devtools;
 pub mod dropshipping;
 pub mod edition;
 pub mod facturatie;

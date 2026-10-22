@@ -76,6 +76,15 @@ jobs:
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
           sudo apt-get update -qq && sudo apt-get install -y -qq qemu-system-x86 qemu-utils ovmf imagemagick tesseract-ocr
 
+      - name: Schijfruimte vrijmaken
+        # ISO (3+ GB) en de virtuele schijf (groeit tot ~12 GB bij de Developer Edition) passen anders niet:
+        # dan valt de server zonder melding weg. Verwijdert voorgeïnstalleerde ontwikkelpakketten die de test niet gebruikt.
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune -af >/dev/null 2>&1 || true
+          df -h / | tail -1
+
       - name: ISO downloaden
         env:
           GH_TOKEN: ${{ github.token }}
@@ -88,7 +97,11 @@ jobs:
           sha256sum -c *.sha256
 
       - name: Installeren en controleren
-        run: set -o pipefail; mkdir -p installatie && python3 tools/vm-bediening.py iso-test/*.iso tools/vm-installatie.txt installatie 2>&1 | tee installatie/verloop.log
+        run: |
+          set -o pipefail; mkdir -p installatie
+          # Vrije ruimte bijhouden (in het logboek), zodat een volle schijf meteen te zien is
+          ( while sleep 120; do echo "[schijf] $(df -h / | tail -1)"; done ) &
+          python3 tools/vm-bediening.py iso-test/*.iso tools/vm-installatie.txt installatie 2>&1 | tee installatie/verloop.log
 
       - name: Schermafbeeldingen in branch vm-installatie zetten
         if: always()
