@@ -38,10 +38,12 @@ noodstop zitten in **elke** editie.
 | E-commerce | — (alles) |
 | Creators | Webshop, Klantenservice, Dropshipping (en de agents Shopify, Klantenservice, Dropshipping) |
 | Developer | Webshop, Klantenservice, Dropshipping, Video, Livestream (en de bijbehorende agents) |
+| Marketing | Webshop, Klantenservice, Dropshipping, Livestream (en de bijbehorende agents) |
 
 Het dashboard volgt de editie: E-commerce toont **Bedrijf vandaag** (omzet, bestellingen,
 advertenties), Creators toont **Jouw content** (volgende livestream met checklist, je video's),
-Developer toont **Jouw werkplek** (projecten, ontwikkeltools, lokale databases).
+Developer toont **Jouw werkplek** (projecten, ontwikkeltools, lokale databases), Marketing toont
+**Jouw campagnes** (advertentiecijfers van Meta en je campagnelinks).
 Ook het voorbeeldscenario van de demo-modus hoort bij de editie.
 
 De profielen staan in `crates/arnet-core/src/edition.rs`. Ontbreekt het bestand, dan is het de
@@ -60,7 +62,36 @@ E-commerce Edition; een onbekende editie toont alles.
 | E-commerce Edition | `iso/edities/e-commerce` | ✅ versie 1.0 |
 | Creators Edition | `iso/edities/creators` | ✅ eerste versie; volledige installatie getest |
 | Developer Edition | `iso/edities/developer` | ✅ eerste versie; volledige installatie getest |
-| Marketing, Business, Design, Education, Media | — | later, één voor één |
+| Marketing Edition | `iso/edities/marketing` | 🔄 eerste versie; ISO-test loopt |
+| Business, Design, Education, Media | — | later, één voor één |
+
+## Marketing Edition
+
+![Marketing-dashboard](img/fase8-marketing-dashboard.png)
+
+- **Campagnelinks (UTM), nieuw in het Command Center (Marketing):** plak de link van je pagina, vul in
+  waar hij komt te staan (bijv. Instagram, nieuwsbrief) en de campagne. ARNET maakt de link met
+  UTM-codes, zodat je in Google Analytics ziet welke campagne bezoekers en verkopen oplevert. Waarden
+  worden gelijk geschreven ("Zomer Actie" → `zomer-actie`), bestaande parameters en `#ankers` blijven
+  staan, oude utm-codes worden vervangen. De links worden lokaal bewaard (laatste 200); er wordt
+  niets verstuurd. Werkt in elke editie met de Marketing-pagina.
+- **Advertenties:** dezelfde Marketing-agent als in de E-commerce Edition: leest Meta-advertentiecijfers
+  (alleen lezen), geeft advies, kan geen geld uitgeven. De SEO-controle en concepten gaan over
+  webshopproducten en verschijnen alleen als er een Shopify-winkel gekoppeld is.
+- **Programma's:** GIMP, Inkscape, Krita, Scribus (flyers en brochures), Kdenlive, FFmpeg, Audacity,
+  OBS Studio (schermopnames en webinars), VLC, Flameshot (schermafbeeldingen met pijlen en tekst),
+  Thunderbird, PDF Arranger, en voor het web: LinkChecker (kapotte links), ImageMagick/WebP/OptiPNG/
+  jpegoptim (snellere afbeeldingen), qrencode (QR-codes), Gpick (kleuren). Lettertypen Open Sans,
+  Roboto, Lato, Montserrat en League Spartan.
+- **Agents:** CEO, Executive Assistant, Marketing, Video, Finance, Boekhouding, Facturatie (klanten
+  factureren, advertentiekosten doorbelasten).
+- **Huisstijl:** oranje accent (`#FF8A3D`).
+
+![Campagnelinks](img/fase8-marketing-utm.png)
+
+Niet in de ISO: Canva, CapCut, Buffer, Hootsuite, Looker Studio, Google Ads- en Meta-beheer (webdiensten
+of geen Linux-versie; ze werken gewoon in Firefox). Inplannen van posts en advertenties beheren doet
+ARNET niet: de agent leest alleen en vraagt altijd goedkeuring voor geld.
 
 ## Developer Edition
 

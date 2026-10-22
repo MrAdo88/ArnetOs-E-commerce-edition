@@ -388,8 +388,8 @@ export function Marketing() {
     <div className="stack">
       <p className="lead">
         <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Marketing-agent <strong>leest</strong> je
-        advertentiecijfers, geeft advies, controleert je productpagina's en schrijft concepten. Hij kan{" "}
-        <strong>geen geld uitgeven</strong> en verandert niets aan je advertenties of winkel.
+        advertentiecijfers en geeft advies{hasShop ? ", controleert je productpagina's en schrijft concepten" : ""}. Hij kan{" "}
+        <strong>geen geld uitgeven</strong> en verandert niets aan je advertenties{hasShop ? " of winkel" : ""}.
       </p>
       <Ads />
       <UtmBuilder />
