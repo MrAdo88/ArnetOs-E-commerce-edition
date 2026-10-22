@@ -218,7 +218,10 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | 158 kerntests geslaagd, nieuw: Developer-profiel (geen Webshop/Video/Livestream, wel Facturen/Goedkeuringen/Logboek), demo-scenario alleen met eigen agents, versies lezen van 9 tools, projecten met branch en wijzigingen (echte git-repository), traag programma wordt na de tijdslimiet gestopt | cargo test | ✅ |
 | 31 interfacetests, nieuw: dashboard "Jouw werkplek", menu zonder webwinkel- en mediapagina's | Vitest | ✅ |
 | Echte app als Developer Edition met een echte projectmap: projecten met branch en "2 gewijzigd", echte toolversies, "niet geïnstalleerd" waar iets ontbreekt | Xvfb | ✅ |
-| Volledige ISO bouwen en installeren | GitHub (KVM) | 🔄 bezig |
+| ISO `build-20261022-26` (3,1 GB): eerste bouw stopte op de controle van het VSCodium-menu-item (heet nu `com.visualstudio.CodeOSS.desktop`); opgelost door het item op te zoeken | GitHub | ✅ |
+| Eerste installatietest: testserver viel weg (schijf vol door de grotere ISO); test maakt nu eerst ruimte vrij en logt de vrije ruimte | GitHub (KVM) | ✅ opgelost |
+| **Volledige installatie** (`build-20261022-26`): `PRETTY_NAME="ARNET OS 1.0 Developer Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal aanwezig, `codium=1.140.06880`, `podman=5.4.2`, `~/Projecten` bestaat; startmenu: Command Center, **VSCodium**, Firefox, Dolphin, Ontdekken, Systeeminstellingen; dashboard "Jouw werkplek" met echte toolversies — [controles](img/fase8-developer-controles.png), [startmenu](img/fase8-developer-startmenu.png) | GitHub (KVM) | ✅ |
+| Gevonden: twee lege pictogrammen in de taakbalk (Kdenlive en OBS vastgezet, maar niet in deze editie). Opgelost: de taakbalk toont alleen geïnstalleerde programma's, VSCodium na Dolphin | GitHub (KVM) | 🔄 nieuwe ISO wordt gebouwd en getest |
 
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
