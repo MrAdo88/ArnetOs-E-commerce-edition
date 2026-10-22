@@ -81,6 +81,8 @@ jobs:
           node-version: 22
 
       - name: ARNET Command Center bouwen (.deb)
+        # Normaal 10-20 minuten; vastgelopen (bijv. trage pakketserver) → na 50 minuten stoppen i.p.v. 4 uur minuten verbruiken
+        timeout-minutes: 50
         run: |
           sudo apt-get install -y -qq libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core cmake
           ./apps/command-center/build-deb.sh
