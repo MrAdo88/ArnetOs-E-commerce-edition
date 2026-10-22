@@ -94,7 +94,8 @@ Controleren kan op https://mrado88.github.io/arnet-os-updates/. Daar staat dan "
 
 ## Hoe een update daarna werkt
 
-1. Ik verhoog het versienummer (bijv. 1.0.1) en maak een tag `v1.0.1`.
+1. Ik verhoog het versienummer (bijv. 1.0.1) en start **Actions → ISO bouwen → Run workflow** met
+   bij **versie** `1.0.1` (kan ook vanaf je iPhone). Alleen vanaf `main`, en nooit over een bestaande release heen.
 2. GitHub bouwt de nieuwe versie en zet hem ondertekend in het updatekanaal.
 3. Op je computers verschijnt de update in **Discover** (of de updatemelding rechtsonder).
 
