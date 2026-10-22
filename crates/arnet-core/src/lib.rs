@@ -16,6 +16,8 @@ pub mod finance;
 pub mod klantenservice;
 pub mod marketing;
 pub mod notify;
+pub mod offertes;
+pub mod relaties;
 pub mod runtime;
 pub mod secrets;
 pub mod shopify;

@@ -437,6 +437,49 @@ CREATE TABLE time_timer (
 );
 ";
 
+/// ARNET Administratie, fase 1: relaties (klanten en leveranciers) en offertes (zie relaties.rs, offertes.rs).
+const SCHEMA_V14: &str = "
+CREATE TABLE relations (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    contact       TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    phone         TEXT NOT NULL DEFAULT '',
+    address       TEXT NOT NULL DEFAULT '',
+    kvk           TEXT NOT NULL DEFAULT '',
+    vat_id        TEXT NOT NULL DEFAULT '',
+    iban          TEXT NOT NULL DEFAULT '',
+    payment_days  INTEGER NOT NULL DEFAULT 14,
+    notes         TEXT NOT NULL DEFAULT '',
+    archived      INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+);
+CREATE UNIQUE INDEX relations_name ON relations (name COLLATE NOCASE);
+
+CREATE TABLE quotes (
+    id            INTEGER PRIMARY KEY,
+    number        TEXT NOT NULL UNIQUE,
+    relation_id   INTEGER NOT NULL REFERENCES relations (id),
+    title         TEXT NOT NULL,
+    intro         TEXT NOT NULL DEFAULT '',
+    valid_until   TEXT NOT NULL,
+    status        TEXT NOT NULL,
+    invoice_id    INTEGER,
+    created_at    TEXT NOT NULL,
+    decided_at    TEXT
+);
+
+CREATE TABLE quote_lines (
+    id           INTEGER PRIMARY KEY,
+    quote_id     INTEGER NOT NULL REFERENCES quotes (id) ON DELETE CASCADE,
+    description  TEXT NOT NULL,
+    quantity     INTEGER NOT NULL,
+    unit_cents   INTEGER NOT NULL,
+    vat_code     TEXT NOT NULL
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -510,6 +553,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 13 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V13} PRAGMA user_version = 13; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 14 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V14} PRAGMA user_version = 14; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -610,7 +657,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (13, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (14, 1, 5000, 0));
     }
 
     #[test]

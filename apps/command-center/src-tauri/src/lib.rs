@@ -23,6 +23,8 @@ use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
 use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
 use arnet_core::subtitles::{self, ModelStatus, SubtitleResult};
 use arnet_core::utm::{self, NewLink, Link as UtmLink};
+use arnet_core::offertes::{self, NewQuote, Quote};
+use arnet_core::relaties::{self, Relation, RelationInput};
 use arnet_core::uren::{self, Entry as TimeEntry, InvoiceHours, NewEntry, Summary as HoursSummary, Timer, TimerStart};
 use arnet_core::stream::{self, Chat, NewStream, ObsStatus, PlannedStream, Session};
 use arnet_core::tasks::{self, Task};
@@ -487,6 +489,78 @@ fn marketing_overview() -> Result<marketing::Overview, String> {
     marketing::overview(&conn()?)
 }
 
+/// Relaties (klanten en leveranciers), ARNET Administratie fase 1.
+#[tauri::command]
+fn relations_list(include_archived: bool) -> Result<Vec<Relation>, String> {
+    relaties::list(&conn()?, include_archived)
+}
+
+#[tauri::command]
+fn relation_create(relation: RelationInput) -> Result<Relation, String> {
+    relaties::create(&conn()?, &paths()?, &relation)
+}
+
+#[tauri::command]
+fn relation_update(id: i64, relation: RelationInput) -> Result<Relation, String> {
+    relaties::update(&conn()?, &paths()?, id, &relation)
+}
+
+#[tauri::command]
+fn relation_archive(id: i64, archived: bool) -> Result<(), String> {
+    relaties::set_archived(&conn()?, &paths()?, id, archived)
+}
+
+/// Klanten van bestaande facturen als relatie overnemen; geeft het aantal nieuwe.
+#[tauri::command]
+fn relations_import() -> Result<usize, String> {
+    relaties::import_from_invoices(&conn()?, &paths()?)
+}
+
+#[tauri::command]
+fn quotes_list() -> Result<Vec<Quote>, String> {
+    offertes::list(&conn()?)
+}
+
+#[tauri::command]
+fn quote_create(quote: NewQuote) -> Result<Quote, String> {
+    offertes::create(&conn()?, &paths()?, &quote)
+}
+
+#[tauri::command]
+fn quote_update(id: i64, quote: NewQuote) -> Result<Quote, String> {
+    offertes::update(&conn()?, &paths()?, id, &quote)
+}
+
+#[tauri::command]
+fn quote_delete(id: i64) -> Result<(), String> {
+    offertes::delete_concept(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn quote_status(id: i64, status: String) -> Result<Quote, String> {
+    offertes::set_status(&conn()?, &paths()?, id, &status)
+}
+
+/// Geaccepteerde offerte → conceptfactuur (versturen gaat via Facturen, met goedkeuring).
+#[tauri::command]
+fn quote_invoice(id: i64) -> Result<arnet_core::facturatie::Invoice, String> {
+    offertes::to_invoice(&conn()?, &paths()?, id)
+}
+
+/// Offerte als PDF in ~/Documenten/ARNET/offertes; geeft het pad terug.
+#[tauri::command]
+fn quote_pdf(id: i64) -> Result<String, String> {
+    let settings = store::load_settings(&paths()?)?;
+    let c = conn()?;
+    let q = offertes::get(&c, id)?;
+    let bytes = offertes::pdf(&settings, &c, id)?;
+    let dir = boekhouding::default_export_dir().join("offertes");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("offerte-{}.pdf", q.number));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
+}
+
 /// Urenregistratie (Business Edition): registraties vanaf een dag (JJJJ-MM-DD), nieuwste eerst.
 #[tauri::command]
 fn hours_list(from_day: String) -> Result<Vec<TimeEntry>, String> {
@@ -880,6 +954,18 @@ pub fn run() {
             dev_open_project,
             utm_create,
             hours_list,
+            relations_list,
+            relation_create,
+            relation_update,
+            relation_archive,
+            relations_import,
+            quotes_list,
+            quote_create,
+            quote_update,
+            quote_delete,
+            quote_status,
+            quote_invoice,
+            quote_pdf,
             hours_add,
             hours_delete,
             hours_summary,

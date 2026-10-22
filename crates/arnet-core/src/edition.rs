@@ -9,8 +9,9 @@ use std::path::Path;
 pub const EDITION_FILE: &str = "/etc/arnet-os/editie";
 
 /// Alle pagina's van het Command Center, in menuvolgorde.
-pub const ALL_PAGES: [&str; 17] = [
-    "dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "hours", "support",
+pub const ALL_PAGES: [&str; 19] = [
+    "dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "quotes", "hours",
+    "relations", "support",
     "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings",
 ];
 
@@ -30,24 +31,27 @@ const CREATORS_AGENTS: [&str; 8] = ["ceo", "assistent", "video", "stream", "mark
 
 /// Developer: freelancers en kleine teams die software bouwen. Geen webwinkel, klantenservice,
 /// dropshipping, video of livestream; wel de administratie (uren factureren, btw) en marketing.
-const DEVELOPER_PAGES: [&str; 12] = [
-    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "hours", "marketing", "notifications",
+const DEVELOPER_PAGES: [&str; 14] = [
+    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations",
+    "marketing", "notifications",
     "log", "settings",
 ];
 const DEVELOPER_AGENTS: [&str; 6] = ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"];
 
 /// Marketing: marketeers, social media managers en bureaus. Geen webwinkel, klantenservice,
 /// dropshipping of livestream; wel campagnes, content (video) en de administratie (klanten factureren).
-const MARKETING_PAGES: [&str; 13] = [
-    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "hours",
+const MARKETING_PAGES: [&str; 15] = [
+    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "quotes",
+    "hours", "relations",
     "notifications", "log", "settings",
 ];
 const MARKETING_AGENTS: [&str; 7] = ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
 
 /// Business: MKB, freelancers, consultants en kantoorprofessionals. Administratie, uren, facturen en
 /// klantcontact per e-mail; geen webwinkel, dropshipping, marketing, video of livestream.
-const BUSINESS_PAGES: [&str; 12] = [
-    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "hours", "support", "notifications",
+const BUSINESS_PAGES: [&str; 14] = [
+    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations",
+    "support", "notifications",
     "log", "settings",
 ];
 const BUSINESS_AGENTS: [&str; 6] = ["ceo", "assistent", "finance", "boekhouding", "facturatie", "klantenservice"];
@@ -187,7 +191,7 @@ mod tests {
         for p in ["webshop", "dropshipping", "marketing", "video", "stream"] {
             assert!(!e.pages.contains(&p), "{p} hoort niet in de Business Edition");
         }
-        for p in ["invoices", "hours", "bookkeeping", "finance", "support", "approvals", "log", "settings"] {
+        for p in ["invoices", "quotes", "hours", "relations", "bookkeeping", "finance", "support", "approvals", "log", "settings"] {
             assert!(e.pages.contains(&p), "{p} ontbreekt");
         }
         assert!(e.shows_agent("klantenservice") && e.shows_agent("facturatie") && !e.shows_agent("marketing"));

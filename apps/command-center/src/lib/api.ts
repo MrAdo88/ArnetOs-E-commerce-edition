@@ -24,6 +24,11 @@ import type {
   StreamOverview,
   DevOverview,
   NewUtmLink,
+  Relation,
+  RelationInput,
+  Quote,
+  NewQuote,
+  QuoteStatus,
   NewTimeEntry,
   TimeEntry,
   TimerStart,
@@ -169,6 +174,23 @@ export interface Backend {
   hoursTimerCancel(): Promise<void>;
   /** Conceptfactuur van de open uren van een klant */
   hoursInvoice(request: InvoiceHoursRequest): Promise<Invoice>;
+  /** Relaties (klanten en leveranciers) */
+  relationsList(includeArchived: boolean): Promise<Relation[]>;
+  relationCreate(relation: RelationInput): Promise<Relation>;
+  relationUpdate(id: number, relation: RelationInput): Promise<Relation>;
+  relationArchive(id: number, archived: boolean): Promise<void>;
+  /** Klanten van bestaande facturen overnemen; geeft het aantal nieuwe */
+  relationsImport(): Promise<number>;
+  /** Offertes */
+  quotesList(): Promise<Quote[]>;
+  quoteCreate(quote: NewQuote): Promise<Quote>;
+  quoteUpdate(id: number, quote: NewQuote): Promise<Quote>;
+  quoteDelete(id: number): Promise<void>;
+  quoteStatus(id: number, status: QuoteStatus): Promise<Quote>;
+  /** Geaccepteerde offerte → conceptfactuur */
+  quoteInvoice(id: number): Promise<Invoice>;
+  /** PDF opslaan; geeft het pad */
+  quotePdf(id: number): Promise<string>;
 }
 
 export const tauriBackend: Backend = {
@@ -258,6 +280,18 @@ export const tauriBackend: Backend = {
   hoursTimerStop: () => invoke("hours_timer_stop"),
   hoursTimerCancel: () => invoke("hours_timer_cancel"),
   hoursInvoice: (request) => invoke("hours_invoice", { request }),
+  relationsList: (includeArchived) => invoke("relations_list", { includeArchived }),
+  relationCreate: (relation) => invoke("relation_create", { relation }),
+  relationUpdate: (id, relation) => invoke("relation_update", { id, relation }),
+  relationArchive: (id, archived) => invoke("relation_archive", { id, archived }),
+  relationsImport: () => invoke("relations_import"),
+  quotesList: () => invoke("quotes_list"),
+  quoteCreate: (quote) => invoke("quote_create", { quote }),
+  quoteUpdate: (id, quote) => invoke("quote_update", { id, quote }),
+  quoteDelete: (id) => invoke("quote_delete", { id }),
+  quoteStatus: (id, status) => invoke("quote_status", { id, status }),
+  quoteInvoice: (id) => invoke("quote_invoice", { id }),
+  quotePdf: (id) => invoke("quote_pdf", { id }),
   subtitlesStatus: () => invoke("subtitles_status"),
   subtitlesDownload: (model) => invoke("subtitles_download", { model }),
   subtitlesMake: (path, burn) => invoke("subtitles_make", { path, burn }),
@@ -325,7 +359,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
-const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "hours", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
+const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
 const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
@@ -335,7 +369,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Business Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "hours", "support", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations", "support", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "finance", "boekhouding", "facturatie", "klantenservice"],
     };
   }
@@ -344,7 +378,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Marketing Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "hours", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -353,7 +387,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Developer Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "hours", "marketing", "notifications", "log", "settings"],
+      pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "quotes", "hours", "relations", "marketing", "notifications", "log", "settings"],
       agents: ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
@@ -436,6 +470,46 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const edition = mockEdition(editionId);
   let utmLinks: UtmLink[] = [];
   let utmId = 0;
+  let relations: Relation[] = [];
+  let quotes: (Omit<Quote, "relation_name" | "totals" | "expired"> & { created_at: string })[] = [];
+  const relationCheck = (r: RelationInput, id: number) => {
+    if (!["klant", "leverancier", "beide"].includes(r.kind)) throw "Kies klant, leverancier of beide";
+    if (!r.name.trim()) throw "Vul de naam in";
+    if (r.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r.email.trim())) throw "Ongeldig e-mailadres";
+    if (r.kvk.trim() && !/^\d{8}$/.test(r.kvk.replace(/\s/g, ""))) throw "Een KvK-nummer heeft 8 cijfers";
+    if (r.payment_days < 0 || r.payment_days > 120) throw "De betaaltermijn is 0 tot 120 dagen";
+    if (relations.some((x) => x.id !== id && x.name.toLowerCase() === r.name.trim().toLowerCase())) throw `Er is al een relatie met de naam '${r.name.trim()}'`;
+    return { ...r, name: r.name.trim(), kvk: r.kvk.replace(/\s/g, ""), vat_id: r.vat_id.replace(/[\s.]/g, "").toUpperCase(), iban: r.iban.replace(/\s/g, "").toUpperCase() };
+  };
+  const quoteView = (q: (typeof quotes)[number]): Quote => {
+    const invoice_id = q.invoice_id !== null && invoices.some((i) => i.id === q.invoice_id) ? q.invoice_id : null;
+    const status = q.status === "gefactureerd" && invoice_id === null ? "geaccepteerd" : q.status;
+    return {
+      ...q,
+      invoice_id,
+      status,
+      relation_name: relations.find((r) => r.id === q.relation_id)?.name ?? "?",
+      totals: invoiceTotals(q.lines),
+      expired: status === "verstuurd" && q.valid_until < new Date().toISOString().slice(0, 10),
+    };
+  };
+  const quoteCheck = (q: NewQuote) => {
+    const rel = relations.find((r) => r.id === q.relation_id);
+    if (!rel) throw "Relatie niet gevonden";
+    if (rel.archived) throw "Deze relatie is gearchiveerd";
+    if (rel.kind === "leverancier") throw `'${rel.name}' staat als leverancier, niet als klant`;
+    if (!q.title.trim()) throw "Geef de offerte een titel (max. 120 tekens)";
+    if (q.valid_days < 1 || q.valid_days > 365) throw "Een offerte is 1 tot 365 dagen geldig";
+    if (!q.lines.length) throw "Een offerte heeft 1 tot 50 regels";
+    if (q.lines.some((l) => !l.description.trim())) throw "Elke regel heeft een omschrijving nodig (max. 120 tekens)";
+    if (q.lines.some((l) => !(l.quantity >= 1))) throw "Het aantal moet tussen 1 en 100.000 liggen";
+    if (q.lines.some((l) => !(l.unit_cents > 0))) throw "De prijs moet groter zijn dan 0";
+  };
+  const plusDays = (day: string, n: number) => {
+    const d = new Date(`${day}T12:00:00`);
+    d.setDate(d.getDate() + n);
+    return d.toISOString().slice(0, 10);
+  };
   let timeEntries: TimeEntry[] = [];
   let timeId = 0;
   let timer: RunningTimer | null = null;
@@ -1363,6 +1437,99 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         text: "Welkom bij onze webshop. Vandaag laten we de nieuwe telefoonhoes zien. Bestel hem nu.",
         cues: 3,
       };
+    },
+    async relationsList(includeArchived) {
+      return relations
+        .filter((r) => includeArchived || !r.archived)
+        .sort((a, b) => a.name.localeCompare(b.name, "nl"))
+        .map((r) => ({ ...r }));
+    },
+    async relationCreate(r) {
+      const clean = relationCheck(r, 0);
+      const rel = { ...clean, id: relations.length + 1, archived: false };
+      relations.push(rel);
+      append("Relatie toegevoegd", `${rel.name} (${rel.kind})`);
+      return { ...rel };
+    },
+    async relationUpdate(id, r) {
+      const i = relations.findIndex((x) => x.id === id);
+      if (i < 0) throw "Relatie niet gevonden";
+      relations[i] = { ...relationCheck(r, id), id, archived: relations[i].archived };
+      append("Relatie gewijzigd", relations[i].name);
+      return { ...relations[i] };
+    },
+    async relationArchive(id, archived) {
+      const r = relations.find((x) => x.id === id);
+      if (!r) throw "Relatie niet gevonden";
+      r.archived = archived;
+      append(archived ? "Relatie gearchiveerd" : "Relatie teruggehaald", r.name);
+    },
+    async relationsImport() {
+      let added = 0;
+      for (const inv of [...invoices].reverse()) {
+        if (relations.some((r) => r.name.toLowerCase() === inv.customer_name.toLowerCase())) continue;
+        await this.relationCreate({ kind: "klant", name: inv.customer_name, contact: "", email: inv.customer_email, phone: "", address: inv.customer_address, kvk: "", vat_id: "", iban: "", payment_days: 14, notes: "" });
+        added++;
+      }
+      return added;
+    },
+    async quotesList() {
+      return [...quotes].reverse().map(quoteView);
+    },
+    async quoteCreate(q) {
+      quoteCheck(q);
+      const today = new Date().toISOString().slice(0, 10);
+      const prefix = `OF-${today.slice(0, 4)}-`;
+      const n = quotes.filter((x) => x.number.startsWith(prefix)).length + 1;
+      const saved = { id: quotes.length + 1, number: `${prefix}${String(n).padStart(4, "0")}`, relation_id: q.relation_id, title: q.title.trim(), intro: q.intro.trim(), created_on: today, created_at: now(), valid_until: plusDays(today, q.valid_days), status: "concept" as QuoteStatus, invoice_id: null, lines: q.lines.map((l) => ({ ...l })) };
+      quotes.push(saved);
+      const view = quoteView(saved);
+      append("Offerte gemaakt", `${view.number} — ${view.relation_name} — ${formatCents(view.totals.total_cents)}`);
+      return view;
+    },
+    async quoteUpdate(id, q) {
+      const old = quotes.find((x) => x.id === id);
+      if (!old) throw "Offerte niet gevonden";
+      if (old.status !== "concept") throw "Alleen een concept kan aangepast worden";
+      quoteCheck(q);
+      Object.assign(old, { relation_id: q.relation_id, title: q.title.trim(), intro: q.intro.trim(), valid_until: plusDays(old.created_on, q.valid_days), lines: q.lines.map((l) => ({ ...l })) });
+      return quoteView(old);
+    },
+    async quoteDelete(id) {
+      const q = quotes.find((x) => x.id === id);
+      if (!q || q.status !== "concept") throw "Alleen een concept kan verwijderd worden; een verstuurde offerte blijft bewaard";
+      quotes = quotes.filter((x) => x.id !== id);
+      append("Offerte verwijderd", q.number);
+    },
+    async quoteStatus(id, status) {
+      const q = quotes.find((x) => x.id === id);
+      if (!q) throw "Offerte niet gevonden";
+      const cur = quoteView(q).status;
+      const ok =
+        (cur === "concept" && status === "verstuurd") ||
+        ((cur === "concept" || cur === "verstuurd") && (status === "geaccepteerd" || status === "afgewezen")) ||
+        ((cur === "geaccepteerd" || cur === "afgewezen") && status === "verstuurd");
+      if (!ok) throw `Een offerte met status '${cur}' kan niet naar '${status}'`;
+      q.status = status;
+      append(`Offerte ${status}`, `${q.number} — ${quoteView(q).relation_name}`);
+      return quoteView(q);
+    },
+    async quoteInvoice(id) {
+      const q = quotes.find((x) => x.id === id);
+      if (!q) throw "Offerte niet gevonden";
+      const view = quoteView(q);
+      if (view.status !== "geaccepteerd") throw "Zet de offerte eerst op 'geaccepteerd'";
+      const rel = relations.find((r) => r.id === q.relation_id)!;
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rel.email)) throw `Vul eerst het e-mailadres van '${rel.name}' in bij Relaties`;
+      const inv = await this.invoiceCreate({ customer_name: rel.name, customer_email: rel.email, customer_address: rel.address, notes: `Volgens offerte ${q.number} (${q.title})`, lines: q.lines.map((l) => ({ ...l })) });
+      q.status = "gefactureerd";
+      q.invoice_id = inv.id;
+      return inv;
+    },
+    async quotePdf(id) {
+      const q = quotes.find((x) => x.id === id);
+      if (!q) throw "Offerte niet gevonden";
+      return `/home/demo/Documenten/ARNET/offertes/offerte-${q.number}.pdf`;
     },
     async hoursList(fromDay) {
       return entriesNow()

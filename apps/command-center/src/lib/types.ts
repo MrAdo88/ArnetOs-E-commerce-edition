@@ -750,3 +750,52 @@ export interface InvoiceHoursRequest {
   customer_address: string;
   vat_code: "hoog" | "laag" | "nul";
 }
+
+/** ARNET Administratie: relaties (zie crates/arnet-core/src/relaties.rs). */
+export type RelationKind = "klant" | "leverancier" | "beide";
+
+export interface RelationInput {
+  kind: RelationKind;
+  name: string;
+  contact: string;
+  email: string;
+  phone: string;
+  address: string;
+  kvk: string;
+  vat_id: string;
+  iban: string;
+  payment_days: number;
+  notes: string;
+}
+
+export interface Relation extends RelationInput {
+  id: number;
+  archived: boolean;
+}
+
+/** Offertes (zie crates/arnet-core/src/offertes.rs). */
+export type QuoteStatus = "concept" | "verstuurd" | "geaccepteerd" | "afgewezen" | "gefactureerd";
+
+export interface NewQuote {
+  relation_id: number;
+  title: string;
+  intro: string;
+  valid_days: number;
+  lines: InvoiceLine[];
+}
+
+export interface Quote {
+  id: number;
+  number: string;
+  relation_id: number;
+  relation_name: string;
+  title: string;
+  intro: string;
+  created_on: string;
+  valid_until: string;
+  status: QuoteStatus;
+  expired: boolean;
+  invoice_id: number | null;
+  lines: InvoiceLine[];
+  totals: InvoiceTotals;
+}

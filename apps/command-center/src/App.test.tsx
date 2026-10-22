@@ -164,6 +164,43 @@ describe("Command Center", () => {
     expect(screen.queryByText("op factuur")).toBeNull();
   });
 
+  it("Administratie: relatie → offerte → akkoord → conceptfactuur", async () => {
+    render(<App backend={createMockBackend("business")} />);
+    await screen.findByText("Jouw week");
+    nav("Relaties");
+    fireEvent.click(await screen.findByRole("button", { name: "Nieuwe relatie" }));
+    fireEvent.change(screen.getByLabelText("Naam (bedrijf of persoon)"), { target: { value: "Van Dijk Advies" } });
+    fireEvent.change(screen.getByLabelText("KvK-nummer"), { target: { value: "123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Opslaan" }));
+    expect((await screen.findByRole("status")).textContent).toContain("KvK");
+    fireEvent.change(screen.getByLabelText("KvK-nummer"), { target: { value: "12345678" } });
+    fireEvent.change(screen.getByLabelText("E-mail"), { target: { value: "info@vandijk.nl" } });
+    fireEvent.change(screen.getByLabelText("Adres"), { target: { value: "Kerkstraat 1\n1234 AB Utrecht" } });
+    fireEvent.click(screen.getByRole("button", { name: "Opslaan" }));
+    expect(await screen.findByText("Van Dijk Advies opgeslagen")).toBeTruthy();
+    expect(await screen.findByText("KvK 12345678")).toBeTruthy();
+
+    nav("Offertes");
+    fireEvent.click(await screen.findByRole("button", { name: "Nieuwe offerte" }));
+    fireEvent.change(await screen.findByLabelText("Titel"), { target: { value: "Strategiesessie" } });
+    fireEvent.change(screen.getByLabelText("Omschrijving regel 1"), { target: { value: "Workshop directie" } });
+    fireEvent.change(screen.getByLabelText("Prijs regel 1"), { target: { value: "1200" } });
+    expect(screen.getByText("Totaal € 1.452,00 incl. btw")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Offerte opslaan" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Offerte OF-\d{4}-0001 opgeslagen/);
+    fireEvent.click(await screen.findByRole("button", { name: /geaccepteerd$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Factuur maken van OF-/ }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Conceptfactuur voor Van Dijk Advies gemaakt \(€\s1\.452,00\)/);
+    expect(await screen.findByText("Gefactureerd")).toBeTruthy();
+
+    // Factuurformulier vult e-mail en adres in uit Relaties
+    nav("Facturen");
+    expect(await screen.findByText("€ 1.452,00")).toBeTruthy();
+    const klant = screen.getByPlaceholderText("Naam of bedrijf") as HTMLInputElement;
+    fireEvent.change(klant, { target: { value: "van dijk advies" } });
+    expect((screen.getByPlaceholderText("klant@voorbeeld.nl") as HTMLInputElement).value).toBe("info@vandijk.nl");
+  });
+
   it("koppelt OBS met één klik, zonder wachtwoord te typen", async () => {
     render(<App backend={createMockBackend("creators")} />);
     await screen.findByText("Jouw content");

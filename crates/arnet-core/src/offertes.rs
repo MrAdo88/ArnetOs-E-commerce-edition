@@ -1,0 +1,444 @@
+//! ARNET Administratie, fase 1 (B35): offertes. Een offerte hoort bij een relatie (klant), krijgt
+//! meteen een nummer (OF-2026-0001; offertes hoeven niet gatenloos te zijn) en een geldigheidsdatum.
+//! Is de klant akkoord, dan wordt de offerte met één klik een conceptfactuur; versturen van die
+//! factuur gaat zoals altijd via de Facturatie-agent en wacht op goedkeuring.
+//!
+//! ARNET verstuurt een offerte niet zelf: je bewaart hem als PDF en stuurt hem zelf, en zet hem
+//! daarna op "verstuurd".
+
+use crate::db::{err, euro, today, Cents};
+use crate::facturatie::{self, render_pdf, totals, Invoice, Line, NewInvoice, PdfDoc, Totals, LINE_VAT};
+use crate::relaties;
+use crate::store::{append_log, now, valid_email, Paths, Settings};
+use chrono::{Duration, NaiveDate};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+
+pub const CONCEPT: &str = "concept";
+pub const VERSTUURD: &str = "verstuurd";
+pub const GEACCEPTEERD: &str = "geaccepteerd";
+pub const AFGEWEZEN: &str = "afgewezen";
+pub const GEFACTUREERD: &str = "gefactureerd";
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct NewQuote {
+    pub relation_id: i64,
+    pub title: String,
+    #[serde(default)]
+    pub intro: String,
+    /// Aantal dagen geldig (standaard 30)
+    #[serde(default = "default_valid_days")]
+    pub valid_days: i64,
+    pub lines: Vec<Line>,
+}
+
+fn default_valid_days() -> i64 {
+    30
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Quote {
+    pub id: i64,
+    pub number: String,
+    pub relation_id: i64,
+    pub relation_name: String,
+    pub title: String,
+    pub intro: String,
+    pub created_on: String,
+    pub valid_until: String,
+    /// concept | verstuurd | geaccepteerd | afgewezen | gefactureerd
+    pub status: String,
+    /// Verstuurd en de geldigheid is voorbij
+    pub expired: bool,
+    pub invoice_id: Option<i64>,
+    pub lines: Vec<Line>,
+    pub totals: Totals,
+}
+
+fn validate_lines(lines: &[Line]) -> Result<(), String> {
+    if lines.is_empty() || lines.len() > 50 {
+        return Err("Een offerte heeft 1 tot 50 regels".into());
+    }
+    for l in lines {
+        if l.description.trim().is_empty() || l.description.chars().count() > 120 {
+            return Err("Elke regel heeft een omschrijving nodig (max. 120 tekens)".into());
+        }
+        if !(1..=100_000).contains(&l.quantity) {
+            return Err("Het aantal moet tussen 1 en 100.000 liggen".into());
+        }
+        if l.unit_cents <= 0 {
+            return Err("De prijs moet groter zijn dan 0".into());
+        }
+        if !LINE_VAT.contains(&l.vat_code.as_str()) {
+            return Err("Kies 21%, 9% of 0% btw".into());
+        }
+    }
+    Ok(())
+}
+
+/// Volgend offertenummer van een jaar: OF-2026-0001, OF-2026-0002, …
+pub fn next_number(conn: &Connection, year: i32) -> Result<String, String> {
+    let prefix = format!("OF-{year}-");
+    let last: Option<String> = conn
+        .query_row("SELECT number FROM quotes WHERE number LIKE ?1 ORDER BY number DESC LIMIT 1", [format!("{prefix}%")], |r| r.get(0))
+        .optional()
+        .map_err(err)?;
+    let n = last.and_then(|l| l[prefix.len()..].parse::<u32>().ok()).unwrap_or(0) + 1;
+    Ok(format!("{prefix}{n:04}"))
+}
+
+fn check(conn: &Connection, q: &NewQuote) -> Result<relaties::Relation, String> {
+    let rel = relaties::get(conn, q.relation_id)?;
+    if rel.archived {
+        return Err("Deze relatie is gearchiveerd".into());
+    }
+    if !rel.is_customer() {
+        return Err(format!("'{}' staat als leverancier, niet als klant", rel.name));
+    }
+    let title = q.title.trim();
+    if title.is_empty() || title.chars().count() > 120 {
+        return Err("Geef de offerte een titel (max. 120 tekens)".into());
+    }
+    if q.intro.chars().count() > 2000 {
+        return Err("De omschrijving is te lang (max. 2000 tekens)".into());
+    }
+    if !(1..=365).contains(&q.valid_days) {
+        return Err("Een offerte is 1 tot 365 dagen geldig".into());
+    }
+    validate_lines(&q.lines)?;
+    Ok(rel)
+}
+
+fn save_lines(conn: &Connection, id: i64, lines: &[Line]) -> Result<(), String> {
+    conn.execute("DELETE FROM quote_lines WHERE quote_id = ?1", [id]).map_err(err)?;
+    for l in lines {
+        conn.execute(
+            "INSERT INTO quote_lines (quote_id, description, quantity, unit_cents, vat_code) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![id, l.description.trim(), l.quantity, l.unit_cents, l.vat_code],
+        )
+        .map_err(err)?;
+    }
+    Ok(())
+}
+
+pub fn create(conn: &Connection, paths: &Paths, q: &NewQuote) -> Result<Quote, String> {
+    create_on(conn, paths, q, chrono::Local::now().date_naive())
+}
+
+pub fn create_on(conn: &Connection, paths: &Paths, q: &NewQuote, day: NaiveDate) -> Result<Quote, String> {
+    let rel = check(conn, q)?;
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    let number = next_number(&tx, chrono::Datelike::year(&day))?;
+    let valid_until = (day + Duration::days(q.valid_days)).format("%Y-%m-%d").to_string();
+    tx.execute(
+        "INSERT INTO quotes (number, relation_id, title, intro, valid_until, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![number, rel.id, q.title.trim(), q.intro.trim(), valid_until, CONCEPT, format!("{}T12:00:00Z", day.format("%Y-%m-%d"))],
+    )
+    .map_err(err)?;
+    let id = tx.last_insert_rowid();
+    save_lines(&tx, id, &q.lines)?;
+    tx.commit().map_err(err)?;
+    let quote = get(conn, id)?;
+    append_log(paths, "gebruiker", "Offerte gemaakt", &format!("{} — {} — {}", quote.number, rel.name, euro(quote.totals.total_cents)))?;
+    Ok(quote)
+}
+
+/// Een concept aanpassen (relatie, titel, tekst, regels). De geldigheid telt vanaf de aanmaakdag.
+pub fn update(conn: &Connection, paths: &Paths, id: i64, q: &NewQuote) -> Result<Quote, String> {
+    let old = get(conn, id)?;
+    if old.status != CONCEPT {
+        return Err("Alleen een concept kan aangepast worden".into());
+    }
+    check(conn, q)?;
+    let created = NaiveDate::parse_from_str(&old.created_on, "%Y-%m-%d").map_err(|e| e.to_string())?;
+    let valid_until = (created + Duration::days(q.valid_days)).format("%Y-%m-%d").to_string();
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    tx.execute(
+        "UPDATE quotes SET relation_id = ?1, title = ?2, intro = ?3, valid_until = ?4 WHERE id = ?5",
+        params![q.relation_id, q.title.trim(), q.intro.trim(), valid_until, id],
+    )
+    .map_err(err)?;
+    save_lines(&tx, id, &q.lines)?;
+    tx.commit().map_err(err)?;
+    let quote = get(conn, id)?;
+    append_log(paths, "gebruiker", "Offerte aangepast", &quote.number)?;
+    Ok(quote)
+}
+
+const COLUMNS: &str = "q.id, q.number, q.relation_id, r.name, q.title, q.intro, substr(q.created_at, 1, 10), q.valid_until, q.status, \
+     (SELECT i.id FROM invoices i WHERE i.id = q.invoice_id)";
+
+fn read(conn: &Connection, where_sql: &str, arg: Option<i64>) -> Result<Vec<Quote>, String> {
+    let sql = format!("SELECT {COLUMNS} FROM quotes q JOIN relations r ON r.id = q.relation_id {where_sql} ORDER BY q.id DESC");
+    let mut stmt = conn.prepare(&sql).map_err(err)?;
+    let map = |r: &rusqlite::Row| -> rusqlite::Result<Quote> {
+        Ok(Quote {
+            id: r.get(0)?,
+            number: r.get(1)?,
+            relation_id: r.get(2)?,
+            relation_name: r.get(3)?,
+            title: r.get(4)?,
+            intro: r.get(5)?,
+            created_on: r.get(6)?,
+            valid_until: r.get(7)?,
+            status: r.get(8)?,
+            expired: false,
+            invoice_id: r.get(9)?,
+            lines: Vec::new(),
+            totals: Totals::default(),
+        })
+    };
+    let mut quotes: Vec<Quote> = match arg {
+        Some(a) => stmt.query_map([a], map).map_err(err)?.collect::<Result<_, _>>().map_err(err)?,
+        None => stmt.query_map([], map).map_err(err)?.collect::<Result<_, _>>().map_err(err)?,
+    };
+    let today = today();
+    for q in &mut quotes {
+        let mut ls = conn
+            .prepare("SELECT description, quantity, unit_cents, vat_code FROM quote_lines WHERE quote_id = ?1 ORDER BY id")
+            .map_err(err)?;
+        q.lines = ls
+            .query_map([q.id], |r| Ok(Line { description: r.get(0)?, quantity: r.get(1)?, unit_cents: r.get(2)?, vat_code: r.get(3)? }))
+            .map_err(err)?
+            .collect::<Result<_, _>>()
+            .map_err(err)?;
+        q.totals = totals(&q.lines);
+        q.expired = q.status == VERSTUURD && q.valid_until < today;
+        // Gefactureerd maar de (concept)factuur is verwijderd → weer geaccepteerd
+        if q.status == GEFACTUREERD && q.invoice_id.is_none() {
+            q.status = GEACCEPTEERD.into();
+        }
+    }
+    Ok(quotes)
+}
+
+pub fn get(conn: &Connection, id: i64) -> Result<Quote, String> {
+    read(conn, "WHERE q.id = ?1", Some(id))?.pop().ok_or_else(|| "Offerte niet gevonden".to_string())
+}
+
+pub fn list(conn: &Connection) -> Result<Vec<Quote>, String> {
+    read(conn, "", None)
+}
+
+pub fn delete_concept(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
+    let q = get(conn, id)?;
+    if q.status != CONCEPT {
+        return Err("Alleen een concept kan verwijderd worden; een verstuurde offerte blijft bewaard".into());
+    }
+    conn.execute("DELETE FROM quote_lines WHERE quote_id = ?1", [id]).map_err(err)?;
+    conn.execute("DELETE FROM quotes WHERE id = ?1", [id]).map_err(err)?;
+    append_log(paths, "gebruiker", "Offerte verwijderd", &q.number)?;
+    Ok(())
+}
+
+/// Status zetten: verstuurd, geaccepteerd of afgewezen (gefactureerd gaat via `to_invoice`).
+pub fn set_status(conn: &Connection, paths: &Paths, id: i64, status: &str) -> Result<Quote, String> {
+    let q = get(conn, id)?;
+    let allowed = match (q.status.as_str(), status) {
+        (CONCEPT, VERSTUURD) => true,
+        (CONCEPT | VERSTUURD, GEACCEPTEERD | AFGEWEZEN) => true,
+        (GEACCEPTEERD | AFGEWEZEN, VERSTUURD) => true, // terugdraaien
+        _ => false,
+    };
+    if !allowed {
+        return Err(format!("Een offerte met status '{}' kan niet naar '{status}'", q.status));
+    }
+    let decided = if status == GEACCEPTEERD || status == AFGEWEZEN { Some(now()) } else { None };
+    conn.execute("UPDATE quotes SET status = ?1, decided_at = ?2 WHERE id = ?3", params![status, decided, id]).map_err(err)?;
+    append_log(paths, "gebruiker", &format!("Offerte {status}"), &format!("{} — {}", q.number, q.relation_name))?;
+    get(conn, id)
+}
+
+/// Maakt van een geaccepteerde offerte een conceptfactuur voor de klant (zelfde regels).
+pub fn to_invoice(conn: &Connection, paths: &Paths, id: i64) -> Result<Invoice, String> {
+    let q = get(conn, id)?;
+    if q.status != GEACCEPTEERD {
+        return Err("Zet de offerte eerst op 'geaccepteerd'".into());
+    }
+    let rel = relaties::get(conn, q.relation_id)?;
+    if !valid_email(&rel.email) {
+        return Err(format!("Vul eerst het e-mailadres van '{}' in bij Relaties", rel.name));
+    }
+    let inv = facturatie::create_concept(
+        conn,
+        paths,
+        &NewInvoice {
+            customer_name: rel.name.clone(),
+            customer_email: rel.email.clone(),
+            customer_address: rel.address.clone(),
+            notes: format!("Volgens offerte {} ({})", q.number, q.title).chars().take(200).collect(),
+            lines: q.lines.clone(),
+        },
+    )?;
+    conn.execute("UPDATE quotes SET status = ?1, invoice_id = ?2 WHERE id = ?3", params![GEFACTUREERD, inv.id, id]).map_err(err)?;
+    Ok(inv)
+}
+
+pub fn pdf(settings: &Settings, conn: &Connection, id: i64) -> Result<Vec<u8>, String> {
+    let q = get(conn, id)?;
+    let rel = relaties::get(conn, q.relation_id)?;
+    let date = |d: &str| NaiveDate::parse_from_str(d, "%Y-%m-%d").map(|d| d.format("%d-%m-%Y").to_string()).unwrap_or_else(|_| d.into());
+    let customer_address = if rel.contact.is_empty() { rel.address.clone() } else { format!("t.a.v. {}\n{}", rel.contact, rel.address) };
+    render_pdf(
+        settings,
+        &PdfDoc {
+            title: "OFFERTE",
+            file_title: format!("Offerte {}", q.number),
+            meta: vec![
+                format!("Offertenummer: {}", q.number),
+                format!("Datum: {}", date(&q.created_on)),
+                format!("Geldig tot: {}", date(&q.valid_until)),
+            ],
+            to_label: "Offerte voor",
+            customer_name: &rel.name,
+            customer_address: &customer_address,
+            intro: &format!("{}\n{}", q.title, q.intro),
+            lines: &q.lines,
+            totals: &q.totals,
+            closing: vec![
+                format!("Deze offerte is geldig tot en met {}.", date(&q.valid_until)),
+                "Akkoord? Laat het ons weten, dan gaan we voor je aan de slag.".into(),
+            ],
+            notes: "",
+        },
+    )
+}
+
+/// Totaal van openstaande offertes (verstuurd, nog geldig), voor het dashboard.
+pub fn open_total(conn: &Connection) -> Result<(usize, Cents), String> {
+    let open: Vec<Quote> = list(conn)?.into_iter().filter(|q| q.status == VERSTUURD && !q.expired).collect();
+    Ok((open.len(), open.iter().map(|q| q.totals.total_cents).sum()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::relaties::{RelationInput, KLANT, LEVERANCIER};
+
+    fn setup() -> (Connection, tempfile::TempDir, Paths, i64) {
+        let conn = crate::db::open_in_memory().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: dir.path().join("c"), data_dir: dir.path().join("d") };
+        let rel = relaties::create(
+            &conn,
+            &p,
+            &RelationInput {
+                kind: KLANT.into(),
+                name: "Van Dijk Advies".into(),
+                contact: "Anna van Dijk".into(),
+                email: "info@vandijk.nl".into(),
+                address: "Kerkstraat 1\n1234 AB Utrecht".into(),
+                payment_days: 30,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        (conn, dir, p, rel.id)
+    }
+
+    fn quote(rel: i64) -> NewQuote {
+        NewQuote {
+            relation_id: rel,
+            title: "Nieuwe website".into(),
+            intro: "Ontwerp en bouw van een website met 5 pagina's.".into(),
+            valid_days: 30,
+            lines: vec![
+                Line { description: "Ontwerp".into(), quantity: 1, unit_cents: 120_000, vat_code: "hoog".into() },
+                Line { description: "Pagina's bouwen".into(), quantity: 5, unit_cents: 25_000, vat_code: "hoog".into() },
+            ],
+        }
+    }
+
+    #[test]
+    fn numbers_run_per_year() {
+        let (conn, _d, p, rel) = setup();
+        let day = NaiveDate::from_ymd_opt(2026, 10, 22).unwrap();
+        let a = create_on(&conn, &p, &quote(rel), day).unwrap();
+        let b = create_on(&conn, &p, &quote(rel), day).unwrap();
+        let c = create_on(&conn, &p, &quote(rel), NaiveDate::from_ymd_opt(2027, 1, 2).unwrap()).unwrap();
+        assert_eq!((a.number.as_str(), b.number.as_str(), c.number.as_str()), ("OF-2026-0001", "OF-2026-0002", "OF-2027-0001"));
+        assert_eq!(a.valid_until, "2026-11-21");
+        assert_eq!(a.created_on, "2026-10-22");
+        // 1.200 + 5 × 250 = 2.450 + 21% = 2.964,50
+        assert_eq!((a.totals.net_cents, a.totals.total_cents), (245_000, 296_450));
+        assert_eq!(a.relation_name, "Van Dijk Advies");
+    }
+
+    #[test]
+    fn checks_customer_and_lines() {
+        let (conn, _d, p, rel) = setup();
+        let sup = relaties::create(&conn, &p, &RelationInput { kind: LEVERANCIER.into(), name: "Drukkerij".into(), payment_days: 14, ..Default::default() }).unwrap();
+        assert!(create(&conn, &p, &quote(sup.id)).unwrap_err().contains("leverancier"));
+        let mut q = quote(rel);
+        q.lines.clear();
+        assert!(create(&conn, &p, &q).is_err());
+        let mut q = quote(rel);
+        q.lines[0].vat_code = "50".into();
+        assert!(create(&conn, &p, &q).is_err());
+        let mut q = quote(rel);
+        q.title = " ".into();
+        assert!(create(&conn, &p, &q).unwrap_err().contains("titel"));
+        relaties::set_archived(&conn, &p, rel, true).unwrap();
+        assert!(create(&conn, &p, &quote(rel)).unwrap_err().contains("gearchiveerd"));
+    }
+
+    #[test]
+    fn status_flow_and_invoice() {
+        let (conn, _d, p, rel) = setup();
+        let q = create(&conn, &p, &quote(rel)).unwrap();
+        // Concept aanpassen mag, daarna niet meer
+        let mut changed = quote(rel);
+        changed.lines.pop();
+        assert_eq!(update(&conn, &p, q.id, &changed).unwrap().lines.len(), 1);
+        assert!(to_invoice(&conn, &p, q.id).unwrap_err().contains("geaccepteerd"));
+        set_status(&conn, &p, q.id, VERSTUURD).unwrap();
+        assert!(update(&conn, &p, q.id, &quote(rel)).is_err());
+        assert!(delete_concept(&conn, &p, q.id).is_err());
+        assert!(set_status(&conn, &p, q.id, GEFACTUREERD).is_err());
+        assert_eq!(open_total(&conn).unwrap(), (1, 145_200));
+        set_status(&conn, &p, q.id, GEACCEPTEERD).unwrap();
+
+        let inv = to_invoice(&conn, &p, q.id).unwrap();
+        assert_eq!(inv.status, facturatie::CONCEPT);
+        assert_eq!((inv.customer_name.as_str(), inv.customer_email.as_str()), ("Van Dijk Advies", "info@vandijk.nl"));
+        assert_eq!(inv.totals.total_cents, 145_200);
+        assert!(inv.notes.contains(&q.number));
+        let q = get(&conn, q.id).unwrap();
+        assert_eq!((q.status.as_str(), q.invoice_id), (GEFACTUREERD, Some(inv.id)));
+        assert!(to_invoice(&conn, &p, q.id).is_err());
+        // Conceptfactuur verwijderd → offerte weer geaccepteerd, opnieuw te factureren
+        facturatie::delete_concept(&conn, &p, inv.id).unwrap();
+        assert_eq!(get(&conn, q.id).unwrap().status, GEACCEPTEERD);
+        assert!(to_invoice(&conn, &p, q.id).is_ok());
+    }
+
+    #[test]
+    fn invoice_needs_customer_email() {
+        let (conn, _d, p, _rel) = setup();
+        let rel = relaties::create(&conn, &p, &RelationInput { kind: KLANT.into(), name: "Zonder mail".into(), payment_days: 14, ..Default::default() }).unwrap();
+        let q = create(&conn, &p, &quote(rel.id)).unwrap();
+        set_status(&conn, &p, q.id, GEACCEPTEERD).unwrap();
+        assert!(to_invoice(&conn, &p, q.id).unwrap_err().contains("e-mailadres"));
+    }
+
+    #[test]
+    fn expired_when_sent_and_past_validity() {
+        let (conn, _d, p, rel) = setup();
+        let q = create_on(&conn, &p, &quote(rel), NaiveDate::from_ymd_opt(2020, 1, 1).unwrap()).unwrap();
+        assert!(!q.expired); // concept verloopt niet
+        let q = set_status(&conn, &p, q.id, VERSTUURD).unwrap();
+        assert!(q.expired);
+        assert_eq!(open_total(&conn).unwrap(), (0, 0));
+    }
+
+    #[test]
+    fn makes_a_pdf_when_the_font_is_there() {
+        if !std::path::Path::new(facturatie::FONT).exists() {
+            return; // lettertype ontbreekt op deze testmachine; in ARNET OS zit het erin
+        }
+        let (conn, _d, p, rel) = setup();
+        let q = create(&conn, &p, &quote(rel)).unwrap();
+        let bytes = pdf(&Settings::default(), &conn, q.id).unwrap();
+        assert!(bytes.starts_with(b"%PDF"));
+    }
+}
