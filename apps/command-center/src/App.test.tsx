@@ -532,8 +532,15 @@ describe("Command Center", () => {
 
     // Inkoopprijs (Financiën) en leverancier invullen.
     nav("Financiën");
-    fireEvent.change(await screen.findByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "19" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Opslaan" }));
+    // De pagina laadt op de achtergrond; komt dat na het typen binnen, dan opnieuw typen tot Opslaan er staat.
+    await waitFor(
+      () => {
+        fireEvent.change(screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "19" } });
+        expect(screen.getByRole("button", { name: "Opslaan" })).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Opslaan" }));
     await waitFor(() => expect((screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes") as HTMLInputElement).value).toBe("19,00"));
     nav("Dropshipping");
     fireEvent.click(await screen.findByRole("button", { name: "Leverancier Bamboe telefoonhoes" }));
