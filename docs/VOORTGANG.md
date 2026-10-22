@@ -11,7 +11,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 4 | Shopify-agent (alleen lezen, dev-store) | ✅ samengevoegd (PR #6); koppeling met echte winkel `arnet-test` getest |
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
 | 6 | Overige agents, één voor één | ✅ Finance (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice (PR #11) · Marketing stap 1 (PR #12) · Dropshipping stap 1 (PR #13) · Video stap 1 (PR #14) · Stream stap 1 (PR #16) · Ondertitels (PR #17) |
-| 7 | Testen, installer, documentatie, ISO-release | 🔄 bekende problemen ✅ · beveiligingscontrole ✅ · handleiding ✅ · versie 1.0 + updatekanaal + VM-test ✅ (PR #19) · live-test BIOS/UEFI op GitHub ✅ · automatische installatietest ✅ · release v1.0.0 ⏸ (updatekanaal later) |
+| 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
 | 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · volgende editie wacht op akkoord |
 
 ## Taken buiten Claude (founder)
@@ -22,7 +22,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
 - [ ] Shopify Client-secret vernieuwen (stond in de chat) en het Partner API-token intrekken
 - [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
-- [ ] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — later
+- [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 
 ## Fase 1 — wat is getest (door Claude, in QEMU zonder hardwareversnelling)
@@ -210,4 +210,14 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | **OBS met één klik koppelen**: 2 kerntests (bestaand wachtwoord overnemen, andere instellingen blijven, kapot bestand niet overschreven, OBS open → geweigerd, global.ini voor oudere OBS); **met de echte OBS 30.0**: koppelen → OBS start de server, verkeerd wachtwoord geweigerd | cargo test (+ `--ignored` met echte OBS) | ✅ |
 | Echte app: klik op "OBS automatisch koppelen" → OBS-server aan (stond uit), wachtwoord in de keyring, agent-runtime verbonden met OBS, regel in het actielogboek | Xvfb + echte OBS + gnome-keyring | ✅ |
 | Formaat van de OBS-instellingen in Debian 13 (OBS 30.2.3): `config.json` met dezelfde sleutels | Debian-pakket bekeken | ✅ |
+
+## Release v1.0.0 — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Startmenu-favorieten (Command Center, Firefox, Dolphin, Ontdekken, Systeeminstellingen) en Firefox als standaardbrowser, na een volledige installatie | GitHub (KVM) | ✅ |
+| Updatekanaal: `arnet-command-center` 1.0.0 staat op https://mrado88.github.io/arnet-os-updates/, `InRelease` heeft een geldige handtekening van sleutel `2A31…0C8B` | deze pc (gpg) | ✅ |
+| Release-ISO gebouwd mét updatekanaal (apt controleert het kanaal en de handtekening tijdens het bouwen) | GitHub | ✅ |
+| Volledige installatie van de release-ISO v1.0.0, incl. updatekanaal op de geïnstalleerde pc | GitHub (KVM) | ✅ geslaagd (22-10-2026): updatekanaal `https://mrado88.github.io/arnet-os-updates/` staat erin, Firefox standaard, Command Center eerst in het startmenu — [foto](img/release-1.0-controles.png) |
+| Installatie op echte hardware | — | ❌ nog niet getest (door de eigenaar) |
 
