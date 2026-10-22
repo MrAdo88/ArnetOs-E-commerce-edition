@@ -39,6 +39,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Pakketbeheer met tijdslimieten
+        # Een trage of haperende pakketserver liet apt-get eerder een uur hangen zonder melding.
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "300";' \
+            | sudo tee /etc/apt/apt.conf.d/99arnet-tijdslimieten >/dev/null
+
       - name: Release controleren
         if: env.RELEASE_TAG != ''
         env:
