@@ -1,6 +1,8 @@
 #!/bin/sh
-# Hoofdinstellingen van de ARNET OS-ISO. Wordt aangeroepen door `lb config`.
+# Hoofdinstellingen van de ARNET OS-ISO. Wordt aangeroepen door `lb config` (via iso/build.sh,
+# dat ARNET_VERSIE, EDITIE_ID en EDITIE_LABEL klaarzet).
 set -e
+VERSIE="${ARNET_VERSIE:-$(cat VERSIE)}"
 
 lb config noauto \
 	--distribution trixie \
@@ -15,7 +17,7 @@ lb config noauto \
 	--memtest none \
 	--iso-application "ARNET OS" \
 	--iso-publisher "ARNET OS" \
-	--iso-volume "ARNET_OS_0_1" \
-	--image-name "arnet-os-1.0" \
+	--iso-volume "ARNET_OS_$(echo "$VERSIE" | tr . _)_${EDITIE_LABEL:-ECOMMERCE}" \
+	--image-name "arnet-os-${VERSIE}-${EDITIE_ID:-e-commerce}" \
 	--bootappend-live "boot=live components quiet splash username=arnet user-fullname=ARNET hostname=arnet-os locales=nl_NL.UTF-8 keyboard-layouts=us timezone=Europe/Amsterdam" \
 	"${@}"

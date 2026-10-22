@@ -4,6 +4,12 @@ name: ISO bouwen
 
 on:
   workflow_dispatch:
+    inputs:
+      editie:
+        description: "Welke editie (een map in iso/edities/)"
+        type: choice
+        options: [e-commerce, creators]
+        default: e-commerce
   push:
     tags: ["v*"]
 
@@ -18,6 +24,8 @@ jobs:
       HAS_UPDATE_KEY: ${{ secrets.ARNET_APT_GPG_KEY != '' }}
       HAS_DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY != '' }}
       UPDATES_REPO: ${{ vars.ARNET_UPDATES_REPO || format('{0}/arnet-os-updates', github.repository_owner) }}
+      # Een v-tag bouwt de E-commerce Edition; handmatig kies je de editie.
+      ARNET_EDITIE: ${{ inputs.editie || 'e-commerce' }}
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v5
@@ -66,7 +74,7 @@ jobs:
           echo "Updatekanaal: $url (sleutel $(gpg --batch --with-colons --list-keys | awk -F: '/^fpr:/ {print $10; exit}'))"
 
       - name: ISO bouwen
-        run: sudo ./iso/build.sh
+        run: sudo ARNET_EDITIE="$ARNET_EDITIE" ./iso/build.sh
 
       - name: Publiceren als release
         env:
@@ -97,9 +105,9 @@ jobs:
             refs/tags/*)
               notes_file="$GITHUB_WORKSPACE/docs/RELEASE-NOTES.md"
               printf '%s\n\n## Downloaden\n%s\n' "$(cat "$notes_file")" "$note" > ../release-notes.md
-              gh release create "$tag" $assets --target "$GITHUB_SHA" --title "ARNET OS ${tag#v}" --notes-file ../release-notes.md ;;
+              gh release create "$tag" $assets --target "$GITHUB_SHA" --title "ARNET OS ${tag#v} ($ARNET_EDITIE)" --notes-file ../release-notes.md ;;
             *)
-              gh release create "$tag" $assets --target "$GITHUB_SHA" --prerelease --title "ARNET OS $tag" --notes "$note" ;;
+              gh release create "$tag" $assets --target "$GITHUB_SHA" --prerelease --title "ARNET OS $tag ($ARNET_EDITIE)" --notes "$note" ;;
           esac
 
       - name: Update publiceren (alleen bij een echte release, v-tag)

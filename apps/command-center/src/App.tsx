@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import { Bell, BookOpen, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
-import type { EmergencyStop, Settings } from "./lib/types";
+import type { Edition, EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
 import { Dashboard } from "./pages/Dashboard";
 import { Agents } from "./pages/Agents";
@@ -45,6 +45,8 @@ const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
 interface AppState {
   backend: Backend;
   settings: Settings | null;
+  /** Welke editie er draait (null: nog niet geladen of onbekend). */
+  edition: Edition | null;
   reloadSettings: () => Promise<void>;
   stop: EmergencyStop | null;
   setStop: (stop: EmergencyStop) => void;
@@ -69,6 +71,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [stop, setStop] = useState<EmergencyStop | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pendingApprovals, setPending] = useState<number | null>(null);
+  const [edition, setEdition] = useState<Edition | null>(null);
 
   const refreshPending = useCallback(() => {
     backend
@@ -82,6 +85,16 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     const id = setInterval(refreshPending, 5000);
     return () => clearInterval(id);
   }, [refreshPending]);
+
+  useEffect(() => {
+    backend
+      .getEdition()
+      .then(setEdition)
+      .catch(() => setEdition(null));
+  }, [backend]);
+
+  // Alleen de pagina's van deze editie (zonder editiegegevens: alles).
+  const nav = edition ? NAV.filter((n) => edition.pages.includes(n.id)) : NAV;
 
   const reloadSettings = useCallback(async () => {
     setSettings(await backend.getSettings());
@@ -99,6 +112,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const state: AppState = {
     backend,
     settings,
+    edition,
     reloadSettings,
     stop,
     setStop,
@@ -119,7 +133,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             </div>
           </div>
           <nav>
-            {NAV.map(({ id, label, icon: Icon }) => (
+            {nav.map(({ id, label, icon: Icon }) => (
               <button
                 key={id}
                 className={`nav-item${page === id ? " active" : ""}`}
@@ -136,7 +150,10 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
               </button>
             ))}
           </nav>
-          <div className="sidebar-foot">ARNET OS 1.0</div>
+          <div className="sidebar-foot">
+            ARNET OS {edition?.version ?? "1.0"}
+            {edition && <div className="sidebar-edition">{edition.name}</div>}
+          </div>
         </aside>
 
         <main className="main">

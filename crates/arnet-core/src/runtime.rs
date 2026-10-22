@@ -321,7 +321,7 @@ fn demo_due(conn: &Connection, opts: &Options) -> Result<bool, String> {
 }
 
 fn demo_step(conn: &Connection, paths: &Paths) -> Result<i64, String> {
-    let step = demo::step(tasks::demo_count(conn)?);
+    let step = demo::step(&crate::edition::current().id, tasks::demo_count(conn)?);
     let task = tasks::create(conn, step.agent, step.task, "Voorbeeldtaak (demo-modus)", true)?;
     append_log(paths, CEO, "Taak toegewezen", &format!("{} → {}", task.agent_name, task.title))?;
     tasks::set_status(conn, task.id, tasks::BEZIG, None)?;

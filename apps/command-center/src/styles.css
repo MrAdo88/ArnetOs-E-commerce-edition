@@ -121,6 +121,11 @@ nav {
   box-shadow: inset 3px 0 0 var(--violet);
 }
 
+.sidebar-edition {
+  color: var(--teal, #14e0b5);
+  margin-top: 2px;
+}
+
 .sidebar-foot {
   margin-top: auto;
   color: var(--muted);

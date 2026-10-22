@@ -46,6 +46,34 @@ describe("Command Center", () => {
     expect(screen.getByText(/Nog geen briefing/)).toBeTruthy();
   });
 
+  it("toont per editie alleen de eigen pagina's en agents", async () => {
+    render(<App backend={createMockBackend("creators")} />);
+    expect(await screen.findByText("Creators Edition")).toBeTruthy();
+    const menu = screen.getByRole("navigation");
+    for (const name of ["Video", "Livestream", "Facturen", "Goedkeuringen", "Actielogboek", "Instellingen"]) {
+      expect(within(menu).getByRole("button", { name: new RegExp(name) })).toBeTruthy();
+    }
+    for (const name of ["Webshop", "Dropshipping", "Klantenservice"]) {
+      expect(within(menu).queryByRole("button", { name })).toBeNull();
+    }
+    nav("Agents");
+    expect(await screen.findByText("Stream-assistent")).toBeTruthy();
+    expect(screen.queryByText("Dropshipping")).toBeNull();
+    cleanup();
+
+    // Creators-dashboard: eigen content in plaats van winkelcijfers
+    render(<App backend={createMockBackend("creators")} />);
+    expect(await screen.findByText("Jouw content")).toBeTruthy();
+    expect(screen.queryByText(/Bedrijf vandaag/)).toBeNull();
+    expect(screen.getByText("Volgende livestream")).toBeTruthy();
+    cleanup();
+
+    render(<App backend={createMockBackend()} />);
+    expect(await screen.findByText("E-commerce Edition")).toBeTruthy();
+    expect(screen.getByText(/Bedrijf vandaag/)).toBeTruthy();
+    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Webshop" })).toBeTruthy();
+  });
+
   it("noodstop vraagt bevestiging, toont banner en komt in het logboek", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
@@ -504,8 +532,15 @@ describe("Command Center", () => {
 
     // Inkoopprijs (Financiën) en leverancier invullen.
     nav("Financiën");
-    fireEvent.change(await screen.findByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "19" } });
-    fireEvent.click(await screen.findByRole("button", { name: "Opslaan" }));
+    // De pagina laadt op de achtergrond; komt dat na het typen binnen, dan opnieuw typen tot Opslaan er staat.
+    await waitFor(
+      () => {
+        fireEvent.change(screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes"), { target: { value: "19" } });
+        expect(screen.getByRole("button", { name: "Opslaan" })).toBeTruthy();
+      },
+      { timeout: 5000 },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Opslaan" }));
     await waitFor(() => expect((screen.getByLabelText("Inkoopprijs Bamboe telefoonhoes") as HTMLInputElement).value).toBe("19,00"));
     nav("Dropshipping");
     fireEvent.click(await screen.findByRole("button", { name: "Leverancier Bamboe telefoonhoes" }));

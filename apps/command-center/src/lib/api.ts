@@ -34,6 +34,7 @@ import type {
   SeoIssue,
   ChannelResult,
   CheckResult,
+  Edition,
   EmergencyStop,
   FinanceOverview,
   FinanceReport,
@@ -57,6 +58,7 @@ import type {
 } from "./types";
 
 export interface Backend {
+  getEdition(): Promise<Edition>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
@@ -141,6 +143,7 @@ export interface Backend {
 }
 
 export const tauriBackend: Backend = {
+  getEdition: () => invoke("get_edition"),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   secretStatus: () => invoke("secret_status"),
@@ -279,7 +282,25 @@ const SECRET_LABELS: Record<SecretName, string> = {
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
-export function createMockBackend(): Backend {
+const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
+const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
+
+/** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
+export function mockEdition(id = "e-commerce"): Edition {
+  if (id === "creators") {
+    return {
+      id,
+      name: "Creators Edition",
+      version: "1.0",
+      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "invoices", "notifications", "log", "settings"],
+      agents: ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
+    };
+  }
+  return { id, name: "E-commerce Edition", version: "1.0", pages: ALL_PAGES, agents: ALL_AGENTS };
+}
+
+export function createMockBackend(editionId = "e-commerce"): Backend {
+  const edition = mockEdition(editionId);
   let settings: Settings = {
     ai_provider: "ollama",
     ai_model: "",
@@ -601,6 +622,9 @@ export function createMockBackend(): Backend {
   ];
 
   return {
+    async getEdition() {
+      return edition;
+    },
     async getSettings() {
       return { ...settings };
     },
@@ -666,7 +690,7 @@ export function createMockBackend(): Backend {
       return { ok: false, message: "Voorbeeldweergave: geen verbinding met Supabase", models: [] };
     },
     async listAgents() {
-      return agents.map((a) => ({ ...a, kpi: { ...a.kpi } }));
+      return agents.filter((a) => edition.agents.includes(a.id)).map((a) => ({ ...a, kpi: { ...a.kpi } }));
     },
     async setAgentLimits(agentId, autoLimitCents, hardLimitCents) {
       const a = agents.find((x) => x.id === agentId);

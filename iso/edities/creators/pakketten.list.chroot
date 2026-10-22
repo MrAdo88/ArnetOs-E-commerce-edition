@@ -1,0 +1,21 @@
+# Extra programma's van de Creators Edition (bovenop de basis)
+
+# Streamen en opnemen
+obs-studio
+obs-plugins
+
+# Video bewerken en omzetten
+kdenlive
+shotcut
+handbrake
+vlc
+ffmpeg
+
+# Geluid: opnemen/bewerken, en ruisonderdrukking en equalizer voor de microfoon
+audacity
+easyeffects
+
+# Thumbnails, overlays en logo's
+gimp
+inkscape
+krita

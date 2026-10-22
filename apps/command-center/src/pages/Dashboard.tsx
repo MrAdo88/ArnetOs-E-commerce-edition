@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { Cpu, Database, OctagonX, Server, Sparkles } from "lucide-react";
+import { Clapperboard, Cpu, Database, OctagonX, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { demoKpis } from "../lib/demo";
 import { budgetPercent, formatDateTime, formatEuro, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { CheckResult, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
+import { PLATFORMS } from "./Stream";
 
 const PROVIDER_NAMES = { ollama: "Ollama (lokaal)", openai: "OpenAI", anthropic: "Claude (Anthropic)" };
 const DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
@@ -87,8 +88,49 @@ function runtimeCard(info: RuntimeInfo | null): { value: string; note: string; t
   return { value: "Actief", note: s.demo_mode ? "Demo-modus: er wordt niets echt uitgevoerd" : "Agents werken", tone: "ok" };
 }
 
+/** Creators Edition: de volgende livestream en de eigen video's (echte gegevens, geen voorbeeldcijfers). */
+function ContentToday() {
+  const { backend, navigate } = useApp();
+  const stream = usePolled(useCallback(() => backend.streamOverview(), [backend]), 30000);
+  const videos = usePolled(useCallback(() => backend.videoList(), [backend]), 30000);
+  const next = stream.data?.upcoming[0];
+  const done = next ? next.checklist.filter((c) => c.done).length : 0;
+  const latest = videos.data?.[0];
+
+  return (
+    <section>
+      <h2 className="section-title">Jouw content</h2>
+      <div className="grid two">
+        <button className="card card-button" onClick={() => navigate("stream")}>
+          <div className="card-label">
+            <Radio size={14} aria-hidden /> Volgende livestream
+          </div>
+          {next ? (
+            <>
+              <div className="kpi small">{next.title}</div>
+              <div className="card-note">
+                {formatDateTime(next.starts_at)} · {PLATFORMS.find((p) => p.id === next.platform)?.label} · checklist {done}/
+                {next.checklist.length}
+              </div>
+            </>
+          ) : (
+            <div className="card-note">Nog niets gepland. Plan je volgende stream →</div>
+          )}
+        </button>
+        <button className="card card-button" onClick={() => navigate("video")}>
+          <div className="card-label">
+            <Clapperboard size={14} aria-hidden /> Video's
+          </div>
+          <div className="kpi">{videos.data ? videos.data.length : "–"}</div>
+          <div className="card-note">{latest ? `Nieuwste: ${latest.name}` : "Nog geen video's gemaakt. Naar Video →"}</div>
+        </button>
+      </div>
+    </section>
+  );
+}
+
 export function Dashboard() {
-  const { backend, settings, stop, navigate, pendingApprovals } = useApp();
+  const { backend, settings, stop, navigate, pendingApprovals, edition } = useApp();
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [secrets, setSecrets] = useState<SecretStatus[] | null>(null);
   const [keyringError, setKeyringError] = useState(false);
@@ -173,45 +215,49 @@ export function Dashboard() {
         </button>
       </section>
 
-      <section>
-        <h2 className="section-title">
-          Bedrijf vandaag{" "}
+      {edition?.id === "creators" ? (
+        <ContentToday />
+      ) : (
+        <section>
+          <h2 className="section-title">
+            Bedrijf vandaag{" "}
+            {realShop ? (
+              <span className="badge ok">Echte winkelcijfers</span>
+            ) : (
+              settings.demo_mode && <span className="badge demo">Voorbeeldcijfers</span>
+            )}
+          </h2>
           {realShop ? (
-            <span className="badge ok">Echte winkelcijfers</span>
+            <ShopToday s={realShop} />
+          ) : settings.demo_mode ? (
+            <div className="grid two">
+              <div className="card">
+                <div className="card-label">Omzet vandaag</div>
+                <div className="kpi">{formatEuro(k.revenueToday)}</div>
+                <Bars values={k.revenueLast7Days} labels={DAYS} format={formatEuro} />
+              </div>
+              <div className="card">
+                <div className="card-label">Bestellingen vandaag</div>
+                <div className="kpi">{k.ordersToday}</div>
+                <div className="card-label spaced">Advertentie-uitgaven</div>
+                <div className="kpi small">
+                  {formatEuro(k.adSpendToday)} <span className="muted">van {formatEuro(k.adBudgetToday)}</span>
+                </div>
+                <div className="progress" role="progressbar" aria-valuenow={adPct} aria-valuemin={0} aria-valuemax={100}>
+                  <div className={`progress-fill${adPct >= 80 ? " warn" : ""}`} style={{ width: `${adPct}%` }} />
+                </div>
+                <div className="card-note">{adPct}% van het dagbudget gebruikt</div>
+              </div>
+            </div>
           ) : (
-            settings.demo_mode && <span className="badge demo">Voorbeeldcijfers</span>
+            <div className="card empty">
+              {settings.shopify_shop
+                ? "Je winkel is gekoppeld, maar de gegevens zijn nog niet gelezen. Kijk bij Webshop."
+                : "Er is nog geen webshop gekoppeld. Koppel je Shopify-winkel bij Instellingen, of zet de demo-modus aan om voorbeeldcijfers te zien."}
+            </div>
           )}
-        </h2>
-        {realShop ? (
-          <ShopToday s={realShop} />
-        ) : settings.demo_mode ? (
-          <div className="grid two">
-            <div className="card">
-              <div className="card-label">Omzet vandaag</div>
-              <div className="kpi">{formatEuro(k.revenueToday)}</div>
-              <Bars values={k.revenueLast7Days} labels={DAYS} format={formatEuro} />
-            </div>
-            <div className="card">
-              <div className="card-label">Bestellingen vandaag</div>
-              <div className="kpi">{k.ordersToday}</div>
-              <div className="card-label spaced">Advertentie-uitgaven</div>
-              <div className="kpi small">
-                {formatEuro(k.adSpendToday)} <span className="muted">van {formatEuro(k.adBudgetToday)}</span>
-              </div>
-              <div className="progress" role="progressbar" aria-valuenow={adPct} aria-valuemin={0} aria-valuemax={100}>
-                <div className={`progress-fill${adPct >= 80 ? " warn" : ""}`} style={{ width: `${adPct}%` }} />
-              </div>
-              <div className="card-note">{adPct}% van het dagbudget gebruikt</div>
-            </div>
-          </div>
-        ) : (
-          <div className="card empty">
-            {settings.shopify_shop
-              ? "Je winkel is gekoppeld, maar de gegevens zijn nog niet gelezen. Kijk bij Webshop."
-              : "Er is nog geen webshop gekoppeld. Koppel je Shopify-winkel bij Instellingen, of zet de demo-modus aan om voorbeeldcijfers te zien."}
-          </div>
-        )}
-      </section>
+        </section>
+      )}
     </div>
   );
 }
