@@ -59,7 +59,7 @@ E-commerce Edition; een onbekende editie toont alles.
 |---|---|---|
 | E-commerce Edition | `iso/edities/e-commerce` | ✅ versie 1.0 |
 | Creators Edition | `iso/edities/creators` | ✅ eerste versie; volledige installatie getest |
-| Developer Edition | `iso/edities/developer` | 🔄 eerste versie; ISO-test loopt |
+| Developer Edition | `iso/edities/developer` | ✅ eerste versie; volledige installatie getest |
 | Marketing, Business, Design, Education, Media | — | later, één voor één |
 
 ## Developer Edition
@@ -78,7 +78,13 @@ E-commerce Edition; een onbekende editie toont alles.
 - **Map `~/Projecten`** in elke nieuwe persoonlijke map. Het dashboard toont de projecten daarin met
   branch en aantal gewijzigde bestanden, en opent ze met één klik in VSCodium.
 - **Agents:** CEO, Executive Assistant, Marketing, Finance, Boekhouding, Facturatie (uren factureren).
-- **Huisstijl:** blauw accent (`#5B8CFF`). VSCodium staat als tweede favoriet in het startmenu.
+- **Huisstijl:** blauw accent (`#5B8CFF`). VSCodium staat als tweede favoriet in het startmenu en in
+  de taakbalk.
+
+Na een volledige installatie (automatische test op een virtuele pc): controles en startmenu.
+
+![Controles Developer](img/fase8-developer-controles.png)
+![Startmenu Developer](img/fase8-developer-startmenu.png)
 
 Niet in de ISO: VS Code van Microsoft en Cursor (geen open-source licentie), Zed, GitKraken, GitHub
 Desktop, Postman, Insomnia, Bruno en Hoppscotch (niet in Debian), MongoDB (geen vrije licentie;
