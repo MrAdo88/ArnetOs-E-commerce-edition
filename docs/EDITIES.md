@@ -40,14 +40,16 @@ noodstop zitten in **elke** editie.
 | Developer | Webshop, Klantenservice, Dropshipping, Video, Livestream (en de bijbehorende agents) |
 | Marketing | Webshop, Klantenservice, Dropshipping, Livestream (en de bijbehorende agents) |
 | Business | Webshop, Dropshipping, Marketing, Video, Livestream (en de bijbehorende agents) |
+| Design | Webshop, Klantenservice, Dropshipping, Livestream (en de bijbehorende agents) |
 
 Het dashboard volgt de editie: E-commerce toont **Bedrijf vandaag** (omzet, bestellingen,
 advertenties), Creators toont **Jouw content** (volgende livestream met checklist, je video's),
 Developer toont **Jouw werkplek** (projecten, ontwikkeltools, lokale databases), Marketing toont
 **Jouw campagnes** (advertentiecijfers van Meta en je campagnelinks), Business toont **Jouw week**
-(uren van deze week, nog te factureren, openstaande facturen).
+(uren van deze week, nog te factureren, openstaande facturen), Design toont **Jouw studio** (recente
+ontwerpen, Klaar voor web, ontwerpprogramma's) en daaronder **Jouw week**.
 
-De pagina **Uren** (urenregistratie) staat in de E-commerce, Developer, Marketing en Business Edition.
+De pagina **Uren** (urenregistratie) staat in de E-commerce, Developer, Marketing, Business en Design Edition.
 Ook het voorbeeldscenario van de demo-modus hoort bij de editie.
 
 De profielen staan in `crates/arnet-core/src/edition.rs`. Ontbreekt het bestand, dan is het de
@@ -68,7 +70,37 @@ E-commerce Edition; een onbekende editie toont alles.
 | Developer Edition | `iso/edities/developer` | ✅ eerste versie; volledige installatie getest |
 | Marketing Edition | `iso/edities/marketing` | ✅ eerste versie; volledige installatie getest |
 | Business Edition | `iso/edities/business` | ✅ eerste versie; volledige installatie getest |
-| Design, Education, Media | — | later, één voor één |
+| Design Edition | `iso/edities/design` | ✅ installatietest geslaagd (`build-20261023-34`) |
+| Education, Media | — | later, één voor één |
+
+## Design Edition
+
+![Jouw studio](img/fase8-design-studio.png)
+
+Voor grafisch ontwerpers, illustratoren, fotografen, UI-/webontwerpers en kleine studio's.
+
+- **Programma's** (allemaal uit Debian 13 main): GIMP (foto's en beelden), Inkscape (vector: logo's,
+  iconen, UI), Krita en MyPaint (tekenen en schilderen), Scribus (opmaak voor drukwerk), Blender (3D,
+  productvisualisatie), darktable (RAW-foto's), FontForge en Font Manager (lettertypen maken en
+  beheren), Gpick (kleurkiezer), Flameshot (schermafbeeldingen met aantekeningen), kleurprofielen
+  (colord), ImageMagick, WebP-, PNG- en JPG-optimalisatie, Converseen (veel afbeeldingen tegelijk
+  omzetten), PDF Arranger, en lettertypen die veel in huisstijlen gebruikt worden (Inter, Open Sans,
+  Roboto, Lato, Montserrat, League Spartan, Noto).
+- **Dashboard "Jouw studio":** je recente ontwerpen uit `~/Ontwerpen` (ook uit een map per klant), met
+  **Openen** (in het juiste programma) en de geïnstalleerde ontwerpprogramma's met versie.
+- **Klaar voor web (nieuw):** één klik maakt van een PNG, JPG, WebP, TIFF of GIF een lichte **WebP**
+  en **JPG** (maximaal 1080, 2000 of 3000 pixels, zonder verborgen gegevens zoals locatie) in
+  `~/Ontwerpen/Klaar-voor-web`. Het origineel blijft ongewijzigd en er wordt nooit iets
+  overschreven. ARNET zegt per bestand hoeveel kleiner het is (of dat het niet kleiner werd).
+- **Administratie:** offertes, uren, facturen (ook met verlegde btw voor klanten in de EU), inkoop,
+  bank, grootboek en btw-aangifte, plus Marketing (campagnelinks, concepten) en Video.
+- **Agents:** CEO, Executive Assistant, Marketing, Video, Finance, Boekhouding, Facturatie.
+- **Huisstijl:** turquoise accent (`#2EC4B6`). GIMP, Inkscape en Krita staan in de taakbalk.
+
+![Klaar voor web](img/fase8-design-klaar-voor-web.png)
+
+Niet in de ISO: Adobe (Photoshop, Illustrator, InDesign), Affinity, Figma en Canva (niet voor Linux of
+alleen als webdienst; Figma, Canva en Penpot werken in Firefox), Pinta (niet in Debian 13).
 
 ## Business Edition
 

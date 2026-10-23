@@ -56,6 +56,16 @@ const BUSINESS_PAGES: [&str; 17] = [
 ];
 const BUSINESS_AGENTS: [&str; 6] = ["ceo", "assistent", "finance", "boekhouding", "facturatie", "klantenservice"];
 
+/// Design: grafisch ontwerpers, illustratoren, fotografen en studio's. Geen webwinkel, klantenservice,
+/// dropshipping of livestream; wel marketing (portfolio en campagnes), video (korte presentaties) en de
+/// administratie (offertes, uren, facturen).
+const DESIGN_PAGES: [&str; 18] = [
+    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes",
+    "hours", "relations",
+    "notifications", "log", "settings",
+];
+const DESIGN_AGENTS: [&str; 7] = ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Edition {
     pub id: String,
@@ -104,6 +114,7 @@ pub fn load(file: &Path) -> Edition {
         "developer" => (DEVELOPER_PAGES.to_vec(), DEVELOPER_AGENTS.to_vec()),
         "marketing" => (MARKETING_PAGES.to_vec(), MARKETING_AGENTS.to_vec()),
         "business" => (BUSINESS_PAGES.to_vec(), BUSINESS_AGENTS.to_vec()),
+        "design" => (DESIGN_PAGES.to_vec(), DESIGN_AGENTS.to_vec()),
         // E-commerce en onbekende edities: alles
         _ => (ALL_PAGES.to_vec(), ALL_AGENTS.to_vec()),
     };
@@ -149,9 +160,9 @@ mod tests {
 
     #[test]
     fn unknown_edition_shows_everything() {
-        let f = write("ID=design\n");
+        let f = write("ID=education\n");
         let e = load(f.path());
-        assert_eq!(e.name, "design");
+        assert_eq!(e.name, "education");
         assert_eq!(e.pages.len(), ALL_PAGES.len());
     }
 
@@ -198,15 +209,29 @@ mod tests {
     }
 
     #[test]
+    fn design_edition_has_studio_administration_but_no_shop() {
+        let f = write("ID=design\nNAAM=\"Design Edition\"\nVERSIE=1.0\n");
+        let e = load(f.path());
+        assert_eq!(e.name, "Design Edition");
+        for p in ["webshop", "support", "dropshipping", "stream"] {
+            assert!(!e.pages.contains(&p), "{p} hoort niet in de Design Edition");
+        }
+        for p in ["quotes", "hours", "invoices", "purchases", "relations", "marketing", "approvals", "log", "settings"] {
+            assert!(e.pages.contains(&p), "{p} ontbreekt");
+        }
+        assert!(e.shows_agent("facturatie") && e.shows_agent("marketing") && !e.shows_agent("shopify") && !e.shows_agent("klantenservice"));
+    }
+
+    #[test]
     fn page_and_agent_lists_are_known() {
-        for p in CREATORS_PAGES.iter().chain(DEVELOPER_PAGES.iter()).chain(MARKETING_PAGES.iter()).chain(BUSINESS_PAGES.iter()) {
+        for p in CREATORS_PAGES.iter().chain(DEVELOPER_PAGES.iter()).chain(MARKETING_PAGES.iter()).chain(BUSINESS_PAGES.iter()).chain(DESIGN_PAGES.iter()) {
             assert!(ALL_PAGES.contains(p), "{p}");
         }
-        for a in CREATORS_AGENTS.iter().chain(DEVELOPER_AGENTS.iter()).chain(MARKETING_AGENTS.iter()).chain(BUSINESS_AGENTS.iter()) {
+        for a in CREATORS_AGENTS.iter().chain(DEVELOPER_AGENTS.iter()).chain(MARKETING_AGENTS.iter()).chain(BUSINESS_AGENTS.iter()).chain(DESIGN_AGENTS.iter()) {
             assert!(ALL_AGENTS.contains(a), "{a}");
         }
         // Menuvolgorde van de basis aanhouden is niet nodig, maar elke pagina maar één keer
-        for pages in [&CREATORS_PAGES[..], &DEVELOPER_PAGES[..], &MARKETING_PAGES[..], &BUSINESS_PAGES[..]] {
+        for pages in [&CREATORS_PAGES[..], &DEVELOPER_PAGES[..], &MARKETING_PAGES[..], &BUSINESS_PAGES[..], &DESIGN_PAGES[..]] {
             let mut sorted = pages.to_vec();
             sorted.sort();
             sorted.dedup();

@@ -70,7 +70,7 @@ pub struct DevOverview {
 
 /// Draait een programma met een tijdslimiet; geeft stdout+stderr terug, of None als het niet bestaat,
 /// mislukt of te lang duurt.
-fn run(program: &str, args: &[&str], dir: Option<&Path>, timeout: Duration) -> Option<String> {
+pub(crate) fn run(program: &str, args: &[&str], dir: Option<&Path>, timeout: Duration) -> Option<String> {
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(d) = dir {

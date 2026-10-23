@@ -11,6 +11,7 @@ pub mod btwaangifte;
 pub mod ceo;
 pub mod db;
 pub mod demo;
+pub mod designtools;
 pub mod devtools;
 pub mod dropshipping;
 pub mod edition;
