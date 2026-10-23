@@ -67,7 +67,7 @@ E-commerce Edition; een onbekende editie toont alles.
 | Creators Edition | `iso/edities/creators` | ✅ eerste versie; volledige installatie getest |
 | Developer Edition | `iso/edities/developer` | ✅ eerste versie; volledige installatie getest |
 | Marketing Edition | `iso/edities/marketing` | ✅ eerste versie; volledige installatie getest |
-| Business Edition | `iso/edities/business` | 🔄 eerste versie; ISO-test loopt |
+| Business Edition | `iso/edities/business` | ✅ eerste versie; volledige installatie getest |
 | Design, Education, Media | — | later, één voor één |
 
 ## Business Edition
