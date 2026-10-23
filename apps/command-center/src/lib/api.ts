@@ -36,6 +36,9 @@ import type {
   BankTx,
   BankImportReport,
   BankSummary,
+  VatReturn,
+  VatBox,
+  VatLine,
   NewPurchase,
   Purchase,
   PurchaseSuggestion,
@@ -126,6 +129,12 @@ export interface Backend {
   bookkeepingDelete(id: number): Promise<void>;
   bookkeepingSetCategory(id: number, category: string): Promise<void>;
   bookkeepingExport(quarter: string): Promise<string>;
+  /** Btw-aangifte per rubriek; ARNET dient nooit zelf in */
+  vatReturn(quarter: string): Promise<VatReturn>;
+  vatReturnFiled(quarter: string): Promise<VatReturn>;
+  vatReturnUnfile(quarter: string): Promise<void>;
+  /** Auditfile (XAF 3.2) van een boekjaar opslaan; geeft het pad */
+  auditfileExport(year: number): Promise<string>;
   bookkeepingSuggest(description: string, kind: string): Promise<string>;
   invoicesList(): Promise<Invoice[]>;
   invoiceCreate(invoice: NewInvoice): Promise<Invoice>;
@@ -279,6 +288,10 @@ export const tauriBackend: Backend = {
   bookkeepingDelete: (id) => invoke("bookkeeping_delete", { id }),
   bookkeepingSetCategory: (id, category) => invoke("bookkeeping_set_category", { id, category }),
   bookkeepingExport: (quarter) => invoke("bookkeeping_export", { quarter }),
+  vatReturn: (quarter) => invoke("vat_return", { quarter }),
+  vatReturnFiled: (quarter) => invoke("vat_return_filed", { quarter }),
+  vatReturnUnfile: (quarter) => invoke("vat_return_unfile", { quarter }),
+  auditfileExport: (year) => invoke("auditfile_export", { year }),
   bookkeepingSuggest: (description, kind) => invoke("bookkeeping_suggest", { description, kind }),
   invoicesList: () => invoke("invoices_list"),
   invoiceCreate: (invoice) => invoke("invoice_create", { invoice }),
@@ -413,15 +426,18 @@ export const COST_CATEGORIES = CATEGORIES.slice(2);
 
 /** Btw over een nettobedrag, zoals inkoop::vat_on. */
 export function vatOn(net: number, code: VatCode): number {
-  const pct = code === "hoog" || code === "verlegd" ? 21 : code === "laag" ? 9 : 0;
+  const pct = code === "hoog" || code === "verlegd" || code === "verlegd_buiten_eu" ? 21 : code === "laag" ? 9 : 0;
   return Math.floor((net * pct + 50) / 100);
 }
+
+/** Btw naar jou verlegd (EU of buiten de EU): bedrag zonder btw, zoals boekhouding::is_reverse_charge. */
+export const isReverseCharge = (code: string) => code === "verlegd" || code === "verlegd_buiten_eu";
 
 /** Btw bij een bedrag, zoals in boekhouding.rs. */
 function vatFor(gross: number, code: VatCode): number {
   if (code === "hoog") return Math.round((gross * 21) / 121);
   if (code === "laag") return Math.round((gross * 9) / 109);
-  if (code === "verlegd") return Math.round((gross * 21) / 100);
+  if (code === "verlegd" || code === "verlegd_buiten_eu") return Math.round((gross * 21) / 100);
   return 0;
 }
 
@@ -500,6 +516,7 @@ export const GL_ACCOUNTS: [string, string, AccountKind][] = [
   ["1500", "Te betalen btw", "passiva"],
   ["1520", "Btw verlegd", "passiva"],
   ["1530", "Btw buitenland (OSS)", "passiva"],
+  ["1540", "Af te dragen btw (aangifte)", "passiva"],
   ["1600", "Crediteuren", "passiva"],
   ["1700", "Nog te betalen kosten", "passiva"],
   ["4000", "Personeelskosten", "kosten"],
@@ -536,7 +553,7 @@ export function cashbookLines(kind: string, category: string, gross: number, vat
   const dr = (account: string, c: number) => ({ account, debit_cents: c, credit_cents: 0 });
   const cr = (account: string, c: number) => ({ account, debit_cents: 0, credit_cents: c });
   if (kind === "inkomst") return [dr(counter, gross), cr(main, gross - vat), ...(vat ? [cr(code === "hoog" || code === "laag" ? "1500" : "1530", vat)] : [])];
-  if (code === "verlegd") return [dr(main, gross), cr(counter, gross), ...(vat ? [dr("1510", vat), cr("1520", vat)] : [])];
+  if (isReverseCharge(code)) return [dr(main, gross), cr(counter, gross), ...(vat ? [dr("1510", vat), cr("1520", vat)] : [])];
   return [dr(main, gross - vat), ...(vat ? [dr("1510", vat)] : []), cr(counter, gross)];
 }
 
@@ -606,6 +623,7 @@ export function buildUtm(link: NewUtmLink): string {
 export function createMockBackend(editionId = "e-commerce"): Backend {
   const edition = mockEdition(editionId);
   let utmLinks: UtmLink[] = [];
+  const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
   let utmId = 0;
   let journals: (LedgerEntry & { journal_id: number })[] = [];
   const glKind = (code: string): AccountKind => GL_ACCOUNTS.find((a) => a[0] === code)?.[2] ?? "kosten";
@@ -655,7 +673,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       supplier_iban: rel?.iban ?? "",
       net_cents: p.lines.reduce((s, l) => s + l.net_cents, 0),
       vat_cents: p.lines.reduce((s, l) => s + l.vat_cents, 0),
-      total_cents: p.lines.reduce((s, l) => s + l.net_cents + (l.vat_code === "verlegd" ? 0 : l.vat_cents), 0),
+      total_cents: p.lines.reduce((s, l) => s + l.net_cents + (isReverseCharge(l.vat_code) ? 0 : l.vat_cents), 0),
       overdue: !p.paid_at && p.due_date < today,
     };
   };
@@ -1238,15 +1256,16 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
           .filter((t) => t.kind === kind && t.vat_code === code)
           .reduce(
             (acc, t) => ({
-              base_cents: acc.base_cents + t.gross_cents - (code === "verlegd" ? 0 : t.vat_cents),
+              base_cents: acc.base_cents + t.gross_cents - (isReverseCharge(code) ? 0 : t.vat_cents),
               vat_cents: acc.vat_cents + t.vat_cents,
             }),
             { base_cents: 0, vat_cents: 0 },
           );
       const r1a = sum("inkomst", "hoog");
       const r1b = sum("inkomst", "laag");
+      const r4a = sum("uitgave", "verlegd_buiten_eu");
       const r4b = sum("uitgave", "verlegd");
-      const r5b = sum("uitgave", "hoog").vat_cents + sum("uitgave", "laag").vat_cents + r4b.vat_cents;
+      const r5b = sum("uitgave", "hoog").vat_cents + sum("uitgave", "laag").vat_cents + r4a.vat_cents + r4b.vat_cents;
       const categories = new Map<string, { kind: Transaction["kind"]; category: string; gross_cents: number; count: number }>();
       inQ.forEach((t) => {
         const key = `${t.kind}|${t.category}`;
@@ -1264,14 +1283,99 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         r1b,
         r1e: sum("inkomst", "nul"),
         foreign: sum("inkomst", "buitenland"),
+        r3b: sum("inkomst", "verlegd"),
+        r4a,
         r4b,
         r5b,
-        payable_cents: r1a.vat_cents + r1b.vat_cents + r4b.vat_cents - r5b,
+        payable_cents: r1a.vat_cents + r1b.vat_cents + r4a.vat_cents + r4b.vat_cents - r5b,
         categories: [...categories.values()],
         unchecked_expenses: inQ.filter((t) => t.kind === "uitgave" && t.vat_code === "geen").length,
         other_currency: 0,
         other_currency_code: null,
       };
+    },
+    async vatReturn(quarter) {
+      const o = await this.bookkeepingOverview(quarter);
+      const down = (c: number) => Math.floor(c / 100);
+      const up = (c: number) => Math.ceil(c / 100);
+      const box = (code: string, label: string, l: VatLine | null, withVat: boolean): VatBox => ({
+        code,
+        label,
+        base: l ? down(l.base_cents) : 0,
+        vat: withVat ? (l ? down(l.vat_cents) : 0) : null,
+        base_cents: l?.base_cents ?? 0,
+        vat_cents: l?.vat_cents ?? 0,
+        tracked: l !== null,
+      });
+      const rubrieken = [
+        box("1a", "Leveringen/diensten belast met hoog tarief", o.r1a, true),
+        box("1b", "Leveringen/diensten belast met laag tarief", o.r1b, true),
+        box("1c", "Leveringen/diensten belast met overige tarieven, behalve 0%", null, true),
+        box("1d", "Privégebruik", null, true),
+        box("1e", "Leveringen/diensten belast met 0% of niet bij u belast", o.r1e, false),
+        box("2a", "Leveringen/diensten waarbij de btw naar u is verlegd (binnenland)", null, true),
+        box("3a", "Leveringen naar landen buiten de EU (uitvoer)", null, false),
+        box("3b", "Leveringen naar of diensten in landen binnen de EU", o.r3b, false),
+        box("3c", "Installatie/afstandsverkopen binnen de EU", null, false),
+        box("4a", "Leveringen/diensten uit landen buiten de EU", o.r4a, true),
+        box("4b", "Leveringen/diensten uit landen binnen de EU", o.r4b, true),
+      ];
+      const r5a = rubrieken.reduce((t, r) => t + (r.vat ?? 0), 0);
+      const r5b = up(o.r5b);
+      const r5c = r5a - r5b;
+      const snap = (rs: VatBox[], b: number) => {
+        const m: Record<string, number> = {};
+        rs.forEach((r) => {
+          if (r.base !== null) m[`${r.code}:omzet`] = r.base;
+          if (r.vat !== null) m[`${r.code}:btw`] = r.vat;
+        });
+        m["5b:btw"] = b;
+        return m;
+      };
+      const f = vatFiled.get(quarter);
+      const now = snap(rubrieken, r5b);
+      const changes = f ? Object.entries(now).filter(([k, v]) => (f.snapshot[k] ?? 0) !== v).map(([k, v]) => ({ code: k.split(":")[0], what: k.split(":")[1], filed: f.snapshot[k] ?? 0, now: v })) : [];
+      const correction = f ? r5c - f.payable : 0;
+      const warnings: string[] = [];
+      if (o.foreign.base_cents) warnings.push("Verkopen met een buitenlands btw-tarief horen in de OSS-aangifte (éénloketsysteem), niet in deze aangifte.");
+      if (o.unchecked_expenses) warnings.push(`${o.unchecked_expenses} uitgave(n) zonder btw. Staat er op de factuur wel btw, pas het tarief dan aan: dat scheelt je geld (voorbelasting).`);
+      return {
+        quarter,
+        from: o.from,
+        until: o.until,
+        deadline: o.deadline,
+        ended: new Date().toISOString().slice(0, 10) > o.until,
+        rubrieken,
+        r5a,
+        r5b,
+        r5c,
+        payable_cents: o.payable_cents,
+        warnings,
+        filed: f ? { filed_at: f.filed_at, payable: f.payable } : null,
+        changes,
+        correction,
+        suppletie_required: Math.abs(correction) > 1000,
+        _snapshot: now,
+      } as VatReturn;
+    },
+    async vatReturnFiled(quarter) {
+      const r = (await this.vatReturn(quarter)) as VatReturn & { _snapshot: Record<string, number> };
+      if (!r.ended) throw `Het kwartaal ${quarter} is nog niet voorbij; de aangifte kan pas daarna`;
+      if (vatFiled.has(quarter)) throw `De aangifte over ${quarter} staat al op ingediend`;
+      vatFiled.set(quarter, { filed_at: new Date().toISOString(), payable: r.r5c, snapshot: r._snapshot });
+      append("Btw-aangifte ingediend (door gebruiker)", `${quarter}: ${r.r5c >= 0 ? `te betalen €${r.r5c}` : `terug te krijgen €${-r.r5c}`}`);
+      return this.vatReturn(quarter);
+    },
+    async vatReturnUnfile(quarter) {
+      if (!vatFiled.delete(quarter)) throw "Deze aangifte staat niet op ingediend";
+      append("Btw-aangifte teruggezet", quarter);
+    },
+    async auditfileExport(year) {
+      const missing = [!settings.company_name.trim() && "bedrijfsnaam", !settings.company_vat_id.trim() && "btw-nummer"].filter(Boolean);
+      if (missing.length) throw `Vul eerst je ${missing.join(" en ")} in bij Instellingen → Bedrijfsgegevens; die staan verplicht in de auditfile`;
+      const path = `/home/demo/Documenten/ARNET/auditfile-${year}.xaf`;
+      append("Auditfile gemaakt", path);
+      return path;
     },
     async bookkeepingTransactions(quarter) {
       const { from, until } = quarterRange(quarter);
@@ -1281,12 +1385,12 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.day)) throw "Ongeldige datum";
       if (!entry.description.trim()) throw "Vul een korte omschrijving in (max. 200 tekens)";
       if (entry.gross_cents <= 0) throw "Het bedrag moet groter zijn dan 0";
-      if (entry.kind === "inkomst" && entry.vat_code === "verlegd") throw "Verlegde btw geldt alleen voor uitgaven";
+      if (entry.kind === "inkomst" && entry.vat_code === "verlegd_buiten_eu") throw "Btw verlegd van buiten de EU geldt alleen voor uitgaven";
       ledger.push({
         id: ledger.length + 1,
         ...entry,
         description: entry.description.trim(),
-        vat_cents: vatFor(entry.gross_cents, entry.vat_code),
+        vat_cents: entry.kind === "inkomst" && entry.vat_code === "verlegd" ? 0 : vatFor(entry.gross_cents, entry.vat_code),
         currency: "EUR",
         source: "handmatig",
       });
@@ -1791,7 +1895,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
           kind: "uitgave",
           category: l.category,
           description: `Inkoopfactuur ${number} — ${rel.name}: ${l.description}`,
-          gross_cents: l.vat_code === "verlegd" ? l.net_cents : l.net_cents + l.vat_cents,
+          gross_cents: isReverseCharge(l.vat_code) ? l.net_cents : l.net_cents + l.vat_cents,
           vat_cents: l.vat_cents,
           vat_code: l.vat_code,
           currency: "EUR",

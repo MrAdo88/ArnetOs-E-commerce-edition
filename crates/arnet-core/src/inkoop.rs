@@ -8,7 +8,7 @@
 //! Een PDF van de factuur kan erbij bewaard worden. ARNET leest de tekst (pdftotext) en stelt
 //! factuurnummer, datum, totaal en IBAN voor; de gebruiker controleert dat altijd.
 
-use crate::boekhouding::{self, HOOG, LAAG, NUL, VERLEGD};
+use crate::boekhouding::{self, is_reverse_charge, HOOG, LAAG, NUL, VERLEGD, VERLEGD_BUITEN_EU};
 use crate::db::{err, euro, today, Cents};
 use crate::relaties;
 use crate::store::{append_log, normalize_iban, now, Paths};
@@ -20,7 +20,7 @@ use std::path::PathBuf;
 /// Kostencategorieën die op een inkoopfactuur mogen (geen omzet).
 pub const COST_CATEGORIES: [&str; 6] =
     ["Inkoop", "Advertenties", "Verzendkosten", "Software & abonnementen", "Bank- en betaalkosten", "Overige kosten"];
-pub const VAT_CODES: [&str; 5] = [HOOG, LAAG, NUL, VERLEGD, boekhouding::GEEN];
+pub const VAT_CODES: [&str; 6] = [HOOG, LAAG, NUL, VERLEGD, VERLEGD_BUITEN_EU, boekhouding::GEEN];
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct LineInput {
@@ -82,7 +82,7 @@ pub struct Purchase {
 /// Btw bij een nettobedrag.
 pub fn vat_on(net: Cents, code: &str) -> Cents {
     let pct = match code {
-        HOOG | VERLEGD => 21,
+        HOOG | VERLEGD | VERLEGD_BUITEN_EU => 21,
         LAAG => 9,
         _ => 0,
     };
@@ -90,7 +90,7 @@ pub fn vat_on(net: Cents, code: &str) -> Cents {
 }
 
 fn to_pay(l: &PurchaseLine) -> Cents {
-    if l.vat_code == VERLEGD {
+    if is_reverse_charge(&l.vat_code) {
         l.net_cents
     } else {
         l.net_cents + l.vat_cents
@@ -134,7 +134,7 @@ pub fn create(conn: &Connection, paths: &Paths, p: &NewPurchase) -> Result<Purch
             return Err(format!("Onbekende kostencategorie '{}'", l.category));
         }
         if !VAT_CODES.contains(&l.vat_code.as_str()) {
-            return Err("Kies 21%, 9%, 0%, verlegd of geen btw".into());
+            return Err("Kies 21%, 9%, 0%, verlegd (EU of buiten de EU) of geen btw".into());
         }
         if l.net_cents <= 0 {
             return Err("Elk bedrag moet groter zijn dan 0".into());
@@ -176,7 +176,7 @@ pub fn create(conn: &Connection, paths: &Paths, p: &NewPurchase) -> Result<Purch
         )
         .map_err(err)?;
         // Kasboek: bij verlegd is het bedrag zonder btw (zoals de rest van ARNET het boekt)
-        let gross = if l.vat_code == VERLEGD { l.net_cents } else { l.net_cents + l.vat_cents };
+        let gross = if is_reverse_charge(&l.vat_code) { l.net_cents } else { l.net_cents + l.vat_cents };
         boekhouding::add_exact(
             &tx,
             &p.invoice_date,

@@ -278,7 +278,7 @@ export interface FinanceReport {
 
 // --- Fase 6: Boekhouding-agent ---
 
-export type VatCode = "hoog" | "laag" | "nul" | "buitenland" | "verlegd" | "geen";
+export type VatCode = "hoog" | "laag" | "nul" | "buitenland" | "verlegd" | "verlegd_buiten_eu" | "geen";
 export type TxKind = "inkomst" | "uitgave";
 
 export interface Transaction {
@@ -315,6 +315,8 @@ export interface VatOverview {
   r1b: VatLine;
   r1e: VatLine;
   foreign: VatLine;
+  r3b: VatLine;
+  r4a: VatLine;
   r4b: VatLine;
   r5b: number;
   payable_cents: number;
@@ -322,6 +324,36 @@ export interface VatOverview {
   unchecked_expenses: number;
   other_currency: number;
   other_currency_code: string | null;
+}
+
+/** Btw-aangifte per rubriek (zie crates/arnet-core/src/btwaangifte.rs); bedragen in hele euro's. */
+export interface VatBox {
+  code: string;
+  label: string;
+  base: number | null;
+  vat: number | null;
+  base_cents: number;
+  vat_cents: number;
+  /** false = ARNET boekt dit (nog) niet */
+  tracked: boolean;
+}
+
+export interface VatReturn {
+  quarter: string;
+  from: string;
+  until: string;
+  deadline: string;
+  ended: boolean;
+  rubrieken: VatBox[];
+  r5a: number;
+  r5b: number;
+  r5c: number;
+  payable_cents: number;
+  warnings: string[];
+  filed: { filed_at: string; payable: number } | null;
+  changes: { code: string; what: string; filed: number; now: number }[];
+  correction: number;
+  suppletie_required: boolean;
 }
 
 export interface ManualEntry {

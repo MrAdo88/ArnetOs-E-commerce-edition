@@ -20,14 +20,22 @@ pub const INKOMST: &str = "inkomst";
 pub const UITGAVE_KIND: &str = "uitgave";
 
 /// Btw-codes. `buitenland` = verkoop met een niet-Nederlands tarief (mogelijk OSS);
-/// `verlegd` = dienst uit een ander EU-land, de btw is naar jou verlegd (rubriek 4b).
+/// `verlegd` bij een uitgave = dienst uit een ander EU-land, de btw is naar jou verlegd (rubriek 4b);
+/// `verlegd` bij een inkomst = dienst/levering aan een ondernemer in een ander EU-land (rubriek 3b);
+/// `verlegd_buiten_eu` = dienst van buiten de EU, de btw is naar jou verlegd (rubriek 4a).
 pub const HOOG: &str = "hoog";
 pub const LAAG: &str = "laag";
 pub const NUL: &str = "nul";
 pub const BUITENLAND: &str = "buitenland";
 pub const VERLEGD: &str = "verlegd";
+pub const VERLEGD_BUITEN_EU: &str = "verlegd_buiten_eu";
 pub const GEEN: &str = "geen";
-pub const VAT_CODES: [&str; 6] = [HOOG, LAAG, NUL, BUITENLAND, VERLEGD, GEEN];
+pub const VAT_CODES: [&str; 7] = [HOOG, LAAG, NUL, BUITENLAND, VERLEGD, VERLEGD_BUITEN_EU, GEEN];
+
+/// Btw naar jou verlegd: het bedrag is zonder btw, je geeft de btw aan én trekt hem af.
+pub fn is_reverse_charge(code: &str) -> bool {
+    code == VERLEGD || code == VERLEGD_BUITEN_EU
+}
 
 pub const CATEGORIES: [&str; 9] = [
     "Omzet webshop",
@@ -46,7 +54,7 @@ const AD_PLATFORMS: [&str; 3] = ["meta_ads", "google_ads", "tiktok_ads"];
 
 fn rate_pct(code: &str) -> Cents {
     match code {
-        HOOG | VERLEGD => 21,
+        HOOG | VERLEGD | VERLEGD_BUITEN_EU => 21,
         LAAG => 9,
         _ => 0,
     }
@@ -60,7 +68,7 @@ fn round_div(a: Cents, b: Cents) -> Cents {
 pub fn vat_for(gross: Cents, code: &str) -> Cents {
     match code {
         HOOG | LAAG => round_div(gross * rate_pct(code), 100 + rate_pct(code)),
-        VERLEGD => round_div(gross * 21, 100),
+        VERLEGD | VERLEGD_BUITEN_EU => round_div(gross * 21, 100),
         _ => 0,
     }
 }
@@ -367,8 +375,11 @@ pub fn add_with_source(conn: &Connection, paths: &Paths, m: &Manual, source: &st
     if !VAT_CODES.contains(&m.vat_code.as_str()) {
         return Err("Onbekend btw-tarief".into());
     }
-    if m.kind == INKOMST && m.vat_code == VERLEGD {
-        return Err("Verlegde btw geldt alleen voor uitgaven".into());
+    if m.kind == INKOMST && m.vat_code == VERLEGD_BUITEN_EU {
+        return Err("Btw verlegd van buiten de EU geldt alleen voor uitgaven".into());
+    }
+    if m.kind == UITGAVE_KIND && m.vat_code == BUITENLAND {
+        return Err("Een buitenlands tarief geldt alleen voor verkopen".into());
     }
     if !CATEGORIES.contains(&m.category.as_str()) {
         return Err("Onbekende categorie".into());
@@ -381,7 +392,8 @@ pub fn add_with_source(conn: &Connection, paths: &Paths, m: &Manual, source: &st
             category: &m.category,
             description,
             gross: m.gross_cents,
-            vat: vat_for(m.gross_cents, &m.vat_code),
+            // Verkoop met verlegde btw (EU-ondernemer): de klant geeft de btw aan, jij rekent niets
+            vat: if m.kind == INKOMST && m.vat_code == VERLEGD { 0 } else { vat_for(m.gross_cents, &m.vat_code) },
             code: &m.vat_code,
             currency: "EUR",
             source,
@@ -489,6 +501,10 @@ pub struct VatOverview {
     pub r1e: Line,
     /// Verkopen met een buitenlands tarief: niet in 1a/1b, mogelijk via OSS aangeven.
     pub foreign: Line,
+    /// 3b: leveringen/diensten aan ondernemers in andere EU-landen (btw verlegd naar de klant)
+    pub r3b: Line,
+    /// 4a: diensten van buiten de EU (verlegd)
+    pub r4a: Line,
     /// 4b: diensten uit andere EU-landen (verlegd)
     pub r4b: Line,
     /// 5b: voorbelasting
@@ -508,7 +524,7 @@ pub fn vat_overview(conn: &Connection, quarter: &str) -> Result<VatOverview, Str
     let (from, until) = (first.format("%Y-%m-%d").to_string(), last.format("%Y-%m-%d").to_string());
     let sum = |kind: &str, code: &str| -> Result<Line, String> {
         conn.query_row(
-            "SELECT COALESCE(SUM(gross_cents - CASE WHEN vat_code = 'verlegd' THEN 0 ELSE vat_cents END), 0), COALESCE(SUM(vat_cents), 0)
+            "SELECT COALESCE(SUM(gross_cents - CASE WHEN vat_code IN ('verlegd', 'verlegd_buiten_eu') THEN 0 ELSE vat_cents END), 0), COALESCE(SUM(vat_cents), 0)
              FROM transactions WHERE currency = 'EUR' AND kind = ?1 AND vat_code = ?2 AND day BETWEEN ?3 AND ?4",
             params![kind, code, from, until],
             |r| Ok(Line { base_cents: r.get(0)?, vat_cents: r.get(1)? }),
@@ -519,9 +535,11 @@ pub fn vat_overview(conn: &Connection, quarter: &str) -> Result<VatOverview, Str
     let r1b = sum(INKOMST, LAAG)?;
     let r1e = sum(INKOMST, NUL)?;
     let foreign = sum(INKOMST, BUITENLAND)?;
+    let r3b = sum(INKOMST, VERLEGD)?;
+    let r4a = sum(UITGAVE_KIND, VERLEGD_BUITEN_EU)?;
     let r4b = sum(UITGAVE_KIND, VERLEGD)?;
-    let r5b = sum(UITGAVE_KIND, HOOG)?.vat_cents + sum(UITGAVE_KIND, LAAG)?.vat_cents + r4b.vat_cents;
-    let payable_cents = r1a.vat_cents + r1b.vat_cents + r4b.vat_cents - r5b;
+    let r5b = sum(UITGAVE_KIND, HOOG)?.vat_cents + sum(UITGAVE_KIND, LAAG)?.vat_cents + r4a.vat_cents + r4b.vat_cents;
+    let payable_cents = r1a.vat_cents + r1b.vat_cents + r4a.vat_cents + r4b.vat_cents - r5b;
 
     let mut stmt = conn
         .prepare(
@@ -551,6 +569,8 @@ pub fn vat_overview(conn: &Connection, quarter: &str) -> Result<VatOverview, Str
         r1b,
         r1e,
         foreign,
+        r3b,
+        r4a,
         r4b,
         r5b,
         payable_cents,
@@ -633,7 +653,7 @@ pub fn export_csv(conn: &Connection, paths: &Paths, quarter: &str, dir: &Path) -
         ));
     }
     out.push_str(&format!("\nBtw-overzicht {} ({} t/m {}), alleen boekingen in euro\nRubriek;Omzet/bedrag;Btw\n", o.quarter, o.from, o.until));
-    for (name, l) in [("1a Hoog tarief", &o.r1a), ("1b Laag tarief", &o.r1b), ("1e 0% of niet bij u belast", &o.r1e), ("4b Diensten uit EU (verlegd)", &o.r4b), ("Buitenlands tarief (controleer OSS)", &o.foreign)] {
+    for (name, l) in [("1a Hoog tarief", &o.r1a), ("1b Laag tarief", &o.r1b), ("1e 0% of niet bij u belast", &o.r1e), ("3b Naar ondernemers in EU-landen (verlegd)", &o.r3b), ("4a Diensten van buiten de EU (verlegd)", &o.r4a), ("4b Diensten uit EU (verlegd)", &o.r4b), ("Buitenlands tarief (controleer OSS)", &o.foreign)] {
         out.push_str(&format!("{name};{};{}\n", csv_amount(l.base_cents), csv_amount(l.vat_cents)));
     }
     out.push_str(&format!("5b Voorbelasting;;{}\nTe betalen (negatief = terug);;{}\n", csv_amount(o.r5b), csv_amount(o.payable_cents)));
@@ -802,7 +822,7 @@ mod tests {
         assert!(add_manual(&conn, &p, &manual("2026-13-01", UITGAVE_KIND, "x", 100, HOOG)).is_err());
         assert!(add_manual(&conn, &p, &manual("2026-08-01", UITGAVE_KIND, " ", 100, HOOG)).is_err());
         assert!(add_manual(&conn, &p, &manual("2026-08-01", UITGAVE_KIND, "x", 0, HOOG)).is_err());
-        assert!(add_manual(&conn, &p, &manual("2026-08-01", INKOMST, "x", 100, VERLEGD)).is_err());
+        assert!(add_manual(&conn, &p, &manual("2026-08-01", INKOMST, "x", 100, VERLEGD_BUITEN_EU)).is_err());
         add_manual(&conn, &p, &manual("2026-08-01", UITGAVE_KIND, "Shopify abonnement", 3_900, HOOG)).unwrap();
         let t = transactions(&conn, "2026-Q3").unwrap().remove(0);
         assert_eq!((t.category.as_str(), t.vat_cents), ("Software & abonnementen", 677));

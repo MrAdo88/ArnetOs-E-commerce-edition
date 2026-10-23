@@ -5,6 +5,8 @@ mod net;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
+use arnet_core::auditfile;
+use arnet_core::btwaangifte::{self, VatReturn};
 use arnet_core::bank::{self, BankTx, ImportReport, Summary as BankSummary};
 use arnet_core::grootboek::{self, BalanceSheet, BankCheck, Card, Entry as LedgerEntry, NewJournal, ProfitLoss};
 use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
@@ -329,6 +331,34 @@ fn bookkeeping_set_category(id: i64, category: String) -> Result<(), String> {
 fn bookkeeping_export(quarter: String) -> Result<String, String> {
     let path = boekhouding::export_csv(&conn()?, &paths()?, &quarter, &boekhouding::default_export_dir())?;
     Ok(path.display().to_string())
+}
+
+/// Btw-aangifte per rubriek (ARNET Administratie fase 5). ARNET dient nooit zelf in.
+#[tauri::command]
+fn vat_return(quarter: String) -> Result<VatReturn, String> {
+    btwaangifte::get_today(&conn()?, &quarter)
+}
+
+/// De gebruiker heeft de aangifte zelf ingediend bij de Belastingdienst.
+#[tauri::command]
+fn vat_return_filed(quarter: String) -> Result<VatReturn, String> {
+    btwaangifte::mark_filed_today(&conn()?, &paths()?, &quarter)
+}
+
+#[tauri::command]
+fn vat_return_unfile(quarter: String) -> Result<(), String> {
+    btwaangifte::unmark_filed(&conn()?, &paths()?, &quarter)
+}
+
+/// Auditfile (XAF 3.2) van een boekjaar naar ~/Documenten/ARNET; geeft het pad terug.
+#[tauri::command]
+async fn auditfile_export(year: i32) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = store::load_settings(&p)?;
+        auditfile::export(&conn()?, &p, &settings, year, &auditfile::default_dir()).map(|f| f.display().to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1117,6 +1147,10 @@ pub fn run() {
             bank_book,
             bank_book_account,
             bank_purchase_suggestions,
+            vat_return,
+            vat_return_filed,
+            vat_return_unfile,
+            auditfile_export,
             bank_link_purchase,
             purchases_list,
             purchases_summary,

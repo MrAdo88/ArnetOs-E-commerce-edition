@@ -10,7 +10,7 @@
 //! Debet is altijd gelijk aan credit; de balans sluit dus vanzelf. Het rekeningschema is een
 //! eenvoudige versie van wat Nederlandse boekhouders gebruiken (RGS-achtig).
 
-use crate::boekhouding::{HOOG, INKOMST, LAAG, VERLEGD};
+use crate::boekhouding::{is_reverse_charge, HOOG, INKOMST, LAAG};
 use crate::db::{err, euro, Cents};
 use crate::store::{append_log, now, Paths};
 use rusqlite::{params, Connection};
@@ -30,10 +30,11 @@ pub const VOORBELASTING: &str = "1510";
 pub const BTW_TE_BETALEN: &str = "1500";
 pub const BTW_VERLEGD: &str = "1520";
 pub const BTW_BUITENLAND: &str = "1530";
+pub const BTW_AANGIFTE: &str = "1540";
 pub const EIGEN_VERMOGEN: &str = "0500";
 
 /// Rekeningschema: (nummer, naam, soort).
-pub const ACCOUNTS: [(&str, &str, &str); 31] = [
+pub const ACCOUNTS: [(&str, &str, &str); 32] = [
     ("0200", "Inventaris", ACTIVA),
     ("0210", "Vervoermiddelen", ACTIVA),
     ("1000", "Kas", ACTIVA),
@@ -48,6 +49,7 @@ pub const ACCOUNTS: [(&str, &str, &str); 31] = [
     ("1500", "Te betalen btw", PASSIVA),
     ("1520", "Btw verlegd", PASSIVA),
     ("1530", "Btw buitenland (OSS)", PASSIVA),
+    ("1540", "Af te dragen btw (aangifte)", PASSIVA),
     ("1600", "Crediteuren", PASSIVA),
     ("1700", "Nog te betalen kosten", PASSIVA),
     ("4000", "Personeelskosten", KOSTEN),
@@ -116,6 +118,16 @@ pub struct Entry {
     /// Bij memoriaal/beginbalans/bank: het id van de journaalpost (verwijderen kan alleen dan)
     pub journal_id: Option<i64>,
     pub lines: Vec<Line>,
+    /// Voor de auditfile: herkomst van een kasboekregel (factuur, inkoop, shopify, bank, …) of
+    /// hetzelfde als `source`
+    #[serde(skip)]
+    pub origin: String,
+    /// Voor de auditfile: unieke verwijzing (bijv. "factuur:3:0", "inkoop:2", "kasboek:17")
+    #[serde(skip)]
+    pub reference: String,
+    /// Voor de auditfile: btw-code en btw-bedrag van een kasboekregel
+    #[serde(skip)]
+    pub vat: Option<(String, Cents)>,
 }
 
 /// Grootboekregels van één kasboekregel.
@@ -136,7 +148,7 @@ fn from_cashbook(kind: &str, category: &str, gross: Cents, vat: Cents, code: &st
         if vat != 0 {
             lines.push(cr(vat_account, vat));
         }
-    } else if code == VERLEGD {
+    } else if is_reverse_charge(code) {
         // Verlegd: het bedrag is zonder btw; je draagt de btw af én trekt hem af (per saldo 0)
         lines.push(dr(main, gross));
         lines.push(cr(counter, gross));
@@ -159,7 +171,7 @@ pub fn entries(conn: &Connection, until: &str) -> Result<Vec<Entry>, String> {
     let mut out = Vec::new();
     // Kasboek
     let mut stmt = conn
-        .prepare("SELECT day, kind, category, description, gross_cents, vat_cents, vat_code, source FROM transactions WHERE day <= ?1")
+        .prepare("SELECT day, kind, category, description, gross_cents, vat_cents, vat_code, source, COALESCE(source_ref, 'kasboek:' || id) FROM transactions WHERE day <= ?1")
         .map_err(err)?;
     let rows = stmt
         .query_map([until], |r| {
@@ -172,17 +184,21 @@ pub fn entries(conn: &Connection, until: &str) -> Result<Vec<Entry>, String> {
                 r.get::<_, Cents>(5)?,
                 r.get::<_, String>(6)?,
                 r.get::<_, String>(7)?,
+                r.get::<_, String>(8)?,
             ))
         })
         .map_err(err)?;
     for row in rows {
-        let (day, kind, category, description, gross, vat, code, source) = row.map_err(err)?;
+        let (day, kind, category, description, gross, vat, code, source, reference) = row.map_err(err)?;
         out.push(Entry {
             lines: from_cashbook(&kind, &category, gross, vat, &code, &source),
             day,
             description,
             source: "kasboek".into(),
             journal_id: None,
+            origin: source,
+            reference,
+            vat: Some((code, vat)),
         });
     }
     // Betaalde facturen: Bank aan Debiteuren
@@ -202,19 +218,22 @@ pub fn entries(conn: &Connection, until: &str) -> Result<Vec<Entry>, String> {
                 source: "factuur-betaald".into(),
                 journal_id: None,
                 lines: vec![dr(BANK, total), cr(DEBITEUREN, total)],
+                origin: "factuur-betaald".into(),
+                reference: format!("factuur:{id}"),
+                vat: None,
             });
         }
     }
     // Betaalde inkoopfacturen: Crediteuren aan Bank
     let mut stmt = conn
         .prepare(
-            "SELECT p.number, r.name, substr(p.paid_at, 1, 10), (SELECT COALESCE(SUM(net_cents + CASE WHEN vat_code = 'verlegd' THEN 0 ELSE vat_cents END), 0) FROM purchase_lines l WHERE l.purchase_id = p.id) \
+            "SELECT p.id, p.number, r.name, substr(p.paid_at, 1, 10), (SELECT COALESCE(SUM(net_cents + CASE WHEN vat_code IN ('verlegd', 'verlegd_buiten_eu') THEN 0 ELSE vat_cents END), 0) FROM purchase_lines l WHERE l.purchase_id = p.id) \
              FROM purchase_invoices p JOIN relations r ON r.id = p.relation_id WHERE p.paid_at IS NOT NULL AND substr(p.paid_at, 1, 10) <= ?1",
         )
         .map_err(err)?;
-    let paid: Vec<(String, String, String, Cents)> =
-        stmt.query_map([until], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-    for (number, supplier, day, total) in paid {
+    let paid: Vec<(i64, String, String, String, Cents)> =
+        stmt.query_map([until], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    for (id, number, supplier, day, total) in paid {
         if total != 0 {
             out.push(Entry {
                 day,
@@ -222,21 +241,24 @@ pub fn entries(conn: &Connection, until: &str) -> Result<Vec<Entry>, String> {
                 source: "inkoop-betaald".into(),
                 journal_id: None,
                 lines: vec![dr(CREDITEUREN, total), cr(BANK, total)],
+                origin: "inkoop-betaald".into(),
+                reference: format!("inkoop:{id}"),
+                vat: None,
             });
         }
     }
     // Memoriaal
-    let mut stmt = conn.prepare("SELECT id, day, description, source FROM journal WHERE day <= ?1").map_err(err)?;
-    let journals: Vec<(i64, String, String, String)> =
-        stmt.query_map([until], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut stmt = conn.prepare("SELECT id, day, description, source, COALESCE(source_ref, 'memoriaal:' || id) FROM journal WHERE day <= ?1").map_err(err)?;
+    let journals: Vec<(i64, String, String, String, String)> =
+        stmt.query_map([until], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     let mut ls = conn.prepare("SELECT account, debit_cents, credit_cents FROM journal_lines WHERE journal_id = ?1 ORDER BY id").map_err(err)?;
-    for (id, day, description, source) in journals {
+    for (id, day, description, source, reference) in journals {
         let lines = ls
             .query_map([id], |r| Ok(Line { account: r.get(0)?, debit_cents: r.get(1)?, credit_cents: r.get(2)? }))
             .map_err(err)?
             .collect::<Result<_, _>>()
             .map_err(err)?;
-        out.push(Entry { day, description, source, journal_id: Some(id), lines });
+        out.push(Entry { day, description, origin: source.clone(), source, journal_id: Some(id), lines, reference, vat: None });
     }
     out.sort_by(|a, b| a.day.cmp(&b.day).then(a.source.cmp(&b.source)));
     Ok(out)
@@ -433,8 +455,12 @@ pub fn add_journal(conn: &Connection, paths: &Paths, j: &NewJournal, source: &st
 }
 
 pub fn delete_journal(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
-    let (day, description): (String, String) =
-        conn.query_row("SELECT day, description FROM journal WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).map_err(|_| "Boeking niet gevonden".to_string())?;
+    let (day, description, source): (String, String, String) = conn
+        .query_row("SELECT day, description, source FROM journal WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .map_err(|_| "Boeking niet gevonden".to_string())?;
+    if source == "btw-aangifte" {
+        return Err("Deze boeking hoort bij een ingediende btw-aangifte. Zet de aangifte terug bij Boekhouding → Btw-aangifte".into());
+    }
     conn.execute("DELETE FROM journal_lines WHERE journal_id = ?1", [id]).map_err(err)?;
     conn.execute("DELETE FROM journal WHERE id = ?1", [id]).map_err(err)?;
     append_log(paths, "gebruiker", "Memoriaalboeking verwijderd", &format!("{day} {description}"))

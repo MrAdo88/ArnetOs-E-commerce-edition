@@ -3,9 +3,11 @@
 pub mod agents;
 pub mod ai;
 pub mod approvals;
+pub mod auditfile;
 pub mod bank;
 pub mod backup;
 pub mod boekhouding;
+pub mod btwaangifte;
 pub mod ceo;
 pub mod db;
 pub mod demo;

@@ -526,6 +526,17 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// ARNET Administratie, fase 5: ingediende btw-aangiftes (zie btwaangifte.rs). De gebruiker dient zelf
+/// in bij de Belastingdienst; ARNET bewaart wat er is aangegeven om latere wijzigingen te zien.
+const SCHEMA_V18: &str = "
+CREATE TABLE vat_returns (
+    quarter      TEXT PRIMARY KEY,
+    filed_at     TEXT NOT NULL,
+    payable      INTEGER NOT NULL,
+    snapshot     TEXT NOT NULL
+);
+";
+
 /// ARNET Administratie, fase 4: inkoopfacturen en crediteuren (zie inkoop.rs).
 const SCHEMA_V17: &str = "
 CREATE TABLE purchase_invoices (
@@ -645,6 +656,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V17} PRAGMA user_version = 17; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 18 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V18} PRAGMA user_version = 18; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -743,7 +758,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (17, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (18, 1, 5000, 0));
     }
 
     #[test]
