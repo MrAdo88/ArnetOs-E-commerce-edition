@@ -282,6 +282,14 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | 38 interfacetests, nieuw: hele euro's (21 − 11 = €10, exact €10,50), lopend kwartaal nog niet in te dienen, aangifte met 1a €42, 3b €500, 4a €2, totaal €41, indienen, daarna nog een verkoop → "€ 21 meer te betalen … volgende aangifte", terugzetten; auditfile zonder bedrijfsgegevens → duidelijke melding | Vitest | ✅ |
 | Echte app (Business Edition, gegevens van de inkooptest; database ging vanzelf naar schema 18): Q3 → voorbelasting €10,50 → 5b €11, "Terug te krijgen: € 11"; ingediend → memoriaal "Btw-aangifte 2026-Q3" (1510 C €10,50 · 1540 D €11,00 · 8900 C €0,50, zonder verwijderknop); daarna een abonnement uit de VS in september geboekt met "btw verlegd (buiten de EU)" → 4a €40 / €8, 5b €19, melding "Na het indienen is er nog iets geboekt … Het totaal is gelijk gebleven" (klopt: verlegde btw is per saldo 0); auditfile zonder bedrijfsgegevens → melding; na invullen bij Instellingen → auditfile-2026.xaf, **geldig volgens het XSD**, 7 boekingen in 4 dagboeken, debet = credit = €1.547,04, inkoopregels met btw en leverancier; terugzetten werkt. Verbeterd na de test: documentnummer in de auditfile = factuurnummer (bijv. KH-2026-0311) i.p.v. een interne code, aangifte over de volle breedte, melding noemt de juiste plek in Instellingen | Xvfb | ✅ |
 
+## ISO's met ARNET Administratie — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| ISO's gebouwd vanaf main (`a18d634`, met Administratie fase 1–5): Business `build-20261023-32`, E-commerce `build-20261023-33` | GitHub | ✅ |
+| **Volledige installatie Business-ISO** (`build-20261023-32`): `PRETTY_NAME="ARNET OS 1.0 Business Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal, CUPS actief, gebruiker in `lpadmin`, **`pdftotext` 25.03.0 aanwezig** (Inkoop leest PDF-facturen); menu met Bank, Grootboek, Facturen, **Inkoop**, Offertes, Uren, Relaties; dashboard "Jouw week" met **Te betalen**; tekst bij 0 uur nu "Nog geen uren deze week"; taakbalk zonder lege pictogrammen — [controles](img/administratie-iso-controles.png), [dashboard](img/administratie-iso-dashboard.png) | GitHub (KVM) | ✅ |
+| E-commerce-ISO installeren | — | niet apart getest (zelfde basis en Command Center; alleen andere programma's) |
+
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |
