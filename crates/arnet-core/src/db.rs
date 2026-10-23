@@ -437,6 +437,134 @@ CREATE TABLE time_timer (
 );
 ";
 
+/// ARNET Administratie, fase 1: relaties (klanten en leveranciers) en offertes (zie relaties.rs, offertes.rs).
+const SCHEMA_V14: &str = "
+CREATE TABLE relations (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL,
+    name          TEXT NOT NULL,
+    contact       TEXT NOT NULL DEFAULT '',
+    email         TEXT NOT NULL DEFAULT '',
+    phone         TEXT NOT NULL DEFAULT '',
+    address       TEXT NOT NULL DEFAULT '',
+    kvk           TEXT NOT NULL DEFAULT '',
+    vat_id        TEXT NOT NULL DEFAULT '',
+    iban          TEXT NOT NULL DEFAULT '',
+    payment_days  INTEGER NOT NULL DEFAULT 14,
+    notes         TEXT NOT NULL DEFAULT '',
+    archived      INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL
+);
+CREATE UNIQUE INDEX relations_name ON relations (name COLLATE NOCASE);
+
+CREATE TABLE quotes (
+    id            INTEGER PRIMARY KEY,
+    number        TEXT NOT NULL UNIQUE,
+    relation_id   INTEGER NOT NULL REFERENCES relations (id),
+    title         TEXT NOT NULL,
+    intro         TEXT NOT NULL DEFAULT '',
+    valid_until   TEXT NOT NULL,
+    status        TEXT NOT NULL,
+    invoice_id    INTEGER,
+    created_at    TEXT NOT NULL,
+    decided_at    TEXT
+);
+
+CREATE TABLE quote_lines (
+    id           INTEGER PRIMARY KEY,
+    quote_id     INTEGER NOT NULL REFERENCES quotes (id) ON DELETE CASCADE,
+    description  TEXT NOT NULL,
+    quantity     INTEGER NOT NULL,
+    unit_cents   INTEGER NOT NULL,
+    vat_code     TEXT NOT NULL
+);
+";
+
+/// ARNET Administratie, fase 2: bankafschriften (zie bank.rs).
+const SCHEMA_V15: &str = "
+CREATE TABLE bank_accounts (
+    iban           TEXT PRIMARY KEY,
+    balance_cents  INTEGER,
+    balance_day    TEXT,
+    updated_at     TEXT NOT NULL
+);
+
+CREATE TABLE bank_transactions (
+    id                 INTEGER PRIMARY KEY,
+    key                TEXT NOT NULL UNIQUE,
+    account            TEXT NOT NULL,
+    day                TEXT NOT NULL,
+    amount_cents       INTEGER NOT NULL,
+    counterparty       TEXT NOT NULL DEFAULT '',
+    counterparty_iban  TEXT NOT NULL DEFAULT '',
+    description        TEXT NOT NULL DEFAULT '',
+    reference          TEXT NOT NULL DEFAULT '',
+    source             TEXT NOT NULL,
+    invoice_id         INTEGER,
+    imported_at        TEXT NOT NULL
+);
+CREATE INDEX bank_transactions_day ON bank_transactions (day);
+";
+
+/// ARNET Administratie, fase 3: memoriaalboekingen in het grootboek (zie grootboek.rs).
+const SCHEMA_V16: &str = "
+CREATE TABLE journal (
+    id           INTEGER PRIMARY KEY,
+    day          TEXT NOT NULL,
+    description  TEXT NOT NULL,
+    source       TEXT NOT NULL,
+    source_ref   TEXT UNIQUE,
+    created_at   TEXT NOT NULL
+);
+
+CREATE TABLE journal_lines (
+    id            INTEGER PRIMARY KEY,
+    journal_id    INTEGER NOT NULL REFERENCES journal (id) ON DELETE CASCADE,
+    account       TEXT NOT NULL,
+    debit_cents   INTEGER NOT NULL DEFAULT 0,
+    credit_cents  INTEGER NOT NULL DEFAULT 0
+);
+";
+
+/// ARNET Administratie, fase 5: ingediende btw-aangiftes (zie btwaangifte.rs). De gebruiker dient zelf
+/// in bij de Belastingdienst; ARNET bewaart wat er is aangegeven om latere wijzigingen te zien.
+const SCHEMA_V18: &str = "
+CREATE TABLE vat_returns (
+    quarter      TEXT PRIMARY KEY,
+    filed_at     TEXT NOT NULL,
+    payable      INTEGER NOT NULL,
+    snapshot     TEXT NOT NULL
+);
+";
+
+/// ARNET Administratie, fase 4: inkoopfacturen en crediteuren (zie inkoop.rs).
+const SCHEMA_V17: &str = "
+CREATE TABLE purchase_invoices (
+    id            INTEGER PRIMARY KEY,
+    relation_id   INTEGER NOT NULL REFERENCES relations (id),
+    number        TEXT NOT NULL,
+    invoice_date  TEXT NOT NULL,
+    due_date      TEXT NOT NULL,
+    description   TEXT NOT NULL DEFAULT '',
+    attachment    TEXT,
+    paid_at       TEXT,
+    created_at    TEXT NOT NULL,
+    UNIQUE (relation_id, number)
+);
+
+CREATE TABLE purchase_lines (
+    id           INTEGER PRIMARY KEY,
+    purchase_id  INTEGER NOT NULL REFERENCES purchase_invoices (id) ON DELETE CASCADE,
+    description  TEXT NOT NULL,
+    category     TEXT NOT NULL,
+    net_cents    INTEGER NOT NULL,
+    vat_code     TEXT NOT NULL,
+    vat_cents    INTEGER NOT NULL
+);
+
+ALTER TABLE bank_transactions ADD COLUMN purchase_id INTEGER;
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -510,6 +638,26 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     }
     if version < 13 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V13} PRAGMA user_version = 13; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 14 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V14} PRAGMA user_version = 14; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 15 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V15} PRAGMA user_version = 15; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 16 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V16} PRAGMA user_version = 16; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 17 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V17} PRAGMA user_version = 17; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 18 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V18} PRAGMA user_version = 18; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     Ok(())
@@ -610,7 +758,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (13, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (18, 1, 5000, 0));
     }
 
     #[test]

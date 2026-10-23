@@ -28,6 +28,17 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
+  const relations = usePolled(useCallback(() => backend.relationsList(false), [backend]), 60000);
+  const customers = relations.data?.filter((r) => r.kind !== "leverancier") ?? [];
+  // Klant uit Relaties gekozen → e-mail en adres invullen (alleen lege velden)
+  const pickName = (value: string) => {
+    setName(value);
+    const r = customers.find((c) => c.name.toLowerCase() === value.trim().toLowerCase());
+    if (r) {
+      if (!email) setEmail(r.email);
+      if (!address) setAddress(r.address);
+    }
+  };
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<DraftLine[]>([emptyLine()]);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -74,7 +85,12 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
       <div className="form-grid">
         <label className="field">
           <span>Klant</span>
-          <input placeholder="Naam of bedrijf" value={name} onChange={(e) => setName(e.target.value)} />
+          <input list="invoice-customers" placeholder="Naam of bedrijf" value={name} onChange={(e) => pickName(e.target.value)} />
+          <datalist id="invoice-customers">
+            {customers.map((c) => (
+              <option key={c.id} value={c.name} />
+            ))}
+          </datalist>
         </label>
         <label className="field">
           <span>E-mail klant</span>

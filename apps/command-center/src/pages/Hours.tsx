@@ -43,6 +43,16 @@ function InvoiceForm({ client, onDone }: { client: string; onDone: (text: string
   const { backend } = useApp();
   const [req, setReq] = useState<InvoiceHoursRequest>({ client, customer_email: "", customer_address: "", vat_code: "hoog" });
   const [error, setError] = useState<string | null>(null);
+  // Gegevens uit Relaties overnemen als de klant daar staat
+  useEffect(() => {
+    backend
+      .relationsList(false)
+      .then((rs) => {
+        const r = rs.find((x) => x.name.toLowerCase() === client.toLowerCase());
+        if (r) setReq((cur) => ({ ...cur, customer_email: cur.customer_email || r.email, customer_address: cur.customer_address || r.address }));
+      })
+      .catch(() => undefined);
+  }, [backend, client]);
   const make = async () => {
     try {
       const inv = await backend.hoursInvoice(req);

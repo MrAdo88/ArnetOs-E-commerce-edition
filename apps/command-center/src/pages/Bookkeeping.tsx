@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Download, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { Plus, ShieldCheck, Trash2 } from "lucide-react";
 import { useApp } from "../App";
+import { VatReturnCard } from "./VatReturn";
 import { errorText } from "../lib/api";
 import { formatCents, parseEuroInput } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { BookkeepingMeta, TxKind, VatCode, VatLine } from "../lib/types";
+import type { BookkeepingMeta, TxKind, VatCode } from "../lib/types";
 
 const VAT_LABEL: Record<VatCode, string> = {
   hoog: "21%",
@@ -12,26 +13,14 @@ const VAT_LABEL: Record<VatCode, string> = {
   nul: "0% / vrijgesteld",
   buitenland: "Buitenlands tarief",
   verlegd: "Btw verlegd (EU)",
+  verlegd_buiten_eu: "Btw verlegd (buiten de EU)",
   geen: "Geen btw / onbekend",
 };
 
-const SOURCE: Record<string, string> = { shopify: "Shopify", agent: "Agent", handmatig: "Zelf" };
+const SOURCE: Record<string, string> = { shopify: "Shopify", agent: "Agent", handmatig: "Zelf", factuur: "Factuur", bank: "Bank", inkoop: "Inkoopfactuur" };
 
 const dateNl = (day: string) =>
   new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
-
-function Rubriek({ code, label, line, vatOnly }: { code: string; label: string; line?: VatLine; vatOnly?: number }) {
-  return (
-    <tr>
-      <td className="nowrap">
-        <strong>{code}</strong>
-      </td>
-      <td>{label}</td>
-      <td>{line ? formatCents(line.base_cents) : ""}</td>
-      <td>{formatCents(line ? line.vat_cents : vatOnly ?? 0)}</td>
-    </tr>
-  );
-}
 
 function AddForm({ meta, onAdded }: { meta: BookkeepingMeta; onAdded: () => void }) {
   const { backend } = useApp();
@@ -75,7 +64,8 @@ function AddForm({ meta, onAdded }: { meta: BookkeepingMeta; onAdded: () => void
       <h2>Zelf boeken</h2>
       <p className="muted">
         Bijvoorbeeld een factuur van een leverancier, verzendkosten of bankkosten. Vul het bedrag <strong>inclusief</strong>{" "}
-        btw in (bij "btw verlegd" het bedrag zonder btw, zoals op de factuur).
+        btw in (bij "btw verlegd" het bedrag zonder btw, zoals op de factuur). Verkoop je aan een ondernemer in een ander
+        EU-land, kies dan "btw verlegd naar klant in EU-land".
       </p>
       <div className="form-grid">
         <label className="field">
@@ -100,11 +90,11 @@ function AddForm({ meta, onAdded }: { meta: BookkeepingMeta; onAdded: () => void
         <label className="field">
           <span>Btw</span>
           <select value={vat} onChange={(e) => setVat(e.target.value as VatCode)}>
-            {(["hoog", "laag", "nul", "verlegd", "geen"] as VatCode[])
-              .filter((c) => kind === "uitgave" || c !== "verlegd")
+            {(["hoog", "laag", "nul", "verlegd", "verlegd_buiten_eu", "geen"] as VatCode[])
+              .filter((c) => kind === "uitgave" || c !== "verlegd_buiten_eu")
               .map((c) => (
                 <option key={c} value={c}>
-                  {VAT_LABEL[c]}
+                  {kind === "inkomst" && c === "verlegd" ? "Btw verlegd naar klant in EU-land (3b)" : VAT_LABEL[c]}
                 </option>
               ))}
           </select>
@@ -142,7 +132,6 @@ export function Bookkeeping() {
   const { backend } = useApp();
   const [meta, setMeta] = useState<BookkeepingMeta | null>(null);
   const [quarter, setQuarter] = useState<string | null>(null);
-  const [exported, setExported] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     backend.bookkeepingMeta().then((m) => {
@@ -154,18 +143,16 @@ export function Bookkeeping() {
   const q = quarter ?? "";
   const overview = usePolled(useCallback(() => (q ? backend.bookkeepingOverview(q) : Promise.resolve(null)), [backend, q]), 30000);
   const txs = usePolled(useCallback(() => (q ? backend.bookkeepingTransactions(q) : Promise.resolve([])), [backend, q]), 30000);
-  const reload = () => Promise.all([overview.reload(), txs.reload()]);
+  // Teller zodat de btw-aangifte ook direct ververst na een boeking
+  const [version, setVersion] = useState(0);
+  const reload = () => {
+    setVersion((v) => v + 1);
+    return Promise.all([overview.reload(), txs.reload()]);
+  };
 
   if (!meta || !quarter) return <p className="muted">Laden…</p>;
   const o = overview.data;
 
-  const exportCsv = async () => {
-    try {
-      setExported({ ok: true, text: `Opgeslagen: ${await backend.bookkeepingExport(quarter)}` });
-    } catch (e) {
-      setExported({ ok: false, text: errorText(e) });
-    }
-  };
 
   return (
     <div className="stack">
@@ -182,40 +169,10 @@ export function Bookkeeping() {
         </select>
       </div>
 
+      <VatReturnCard quarter={quarter} refresh={version} onChanged={reload} />
+
       {o && (
-        <div className="grid two">
-          <div className="card">
-            <div className="card-label">
-              Btw-overzicht {o.quarter} · aangifte uiterlijk {dateNl(o.deadline)}
-            </div>
-            <table className="log-table compact">
-              <thead>
-                <tr>
-                  <th>Rubriek</th>
-                  <th />
-                  <th>Omzet / bedrag</th>
-                  <th>Btw</th>
-                </tr>
-              </thead>
-              <tbody>
-                <Rubriek code="1a" label="Leveringen/diensten belast met hoog tarief" line={o.r1a} />
-                <Rubriek code="1b" label="Leveringen/diensten belast met laag tarief" line={o.r1b} />
-                <Rubriek code="1e" label="Leveringen/diensten belast met 0% of niet bij u belast" line={o.r1e} />
-                <Rubriek code="4b" label="Leveringen/diensten uit landen binnen de EU" line={o.r4b} />
-                <Rubriek code="5b" label="Voorbelasting" vatOnly={o.r5b} />
-              </tbody>
-            </table>
-            <div className="kpi small">
-              {o.payable_cents >= 0 ? "Te betalen: " : "Terug te krijgen: "}
-              {formatCents(Math.abs(o.payable_cents))}
-            </div>
-            <div className="row">
-              <button className="btn ghost" onClick={exportCsv}>
-                <Download size={16} aria-hidden /> Exporteer voor je boekhouder (CSV)
-              </button>
-            </div>
-            {exported && <p className={exported.ok ? "ok-text" : "error-text"}>{exported.text}</p>}
-          </div>
+        <div className="stack">
           <div className="card">
             <div className="card-label">Per categorie</div>
             {o.categories.length ? (
@@ -232,30 +189,6 @@ export function Bookkeeping() {
               </table>
             ) : (
               <p className="muted">Nog niets geboekt in dit kwartaal.</p>
-            )}
-            {(o.foreign.base_cents > 0 || o.unchecked_expenses > 0 || o.other_currency > 0) && (
-              <div className="signal" role="note">
-                <span>
-                  {o.foreign.base_cents > 0 && (
-                    <span className="block">
-                      Verkopen met een buitenlands btw-tarief: {formatCents(o.foreign.base_cents)} (btw{" "}
-                      {formatCents(o.foreign.vat_cents)}). Die horen niet in 1a/1b — mogelijk via de OSS-regeling.
-                    </span>
-                  )}
-                  {o.unchecked_expenses > 0 && (
-                    <span className="block">
-                      {o.unchecked_expenses} uitgave(n) zonder btw-gegevens: controleer de factuur, misschien kun je btw
-                      terugvragen.
-                    </span>
-                  )}
-                  {o.other_currency > 0 && (
-                    <span className="block">
-                      {o.other_currency} boeking(en) in {o.other_currency_code} tellen niet mee: het overzicht rekent in
-                      euro's.
-                    </span>
-                  )}
-                </span>
-              </div>
             )}
           </div>
         </div>

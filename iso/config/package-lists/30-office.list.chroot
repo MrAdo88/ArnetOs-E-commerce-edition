@@ -6,3 +6,5 @@ libreoffice-kf6
 libreoffice-l10n-nl
 libreoffice-help-nl
 hunspell-nl
+# ARNET Administratie, Inkoop: tekst uit PDF-facturen lezen (pdftotext)
+poppler-utils

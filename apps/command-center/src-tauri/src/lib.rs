@@ -5,6 +5,10 @@ mod net;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
+use arnet_core::auditfile;
+use arnet_core::btwaangifte::{self, VatReturn};
+use arnet_core::bank::{self, BankTx, ImportReport, Summary as BankSummary};
+use arnet_core::grootboek::{self, BalanceSheet, BankCheck, Card, Entry as LedgerEntry, NewJournal, ProfitLoss};
 use arnet_core::boekhouding::{self, Manual, Transaction, VatOverview};
 use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
@@ -23,6 +27,9 @@ use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
 use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
 use arnet_core::subtitles::{self, ModelStatus, SubtitleResult};
 use arnet_core::utm::{self, NewLink, Link as UtmLink};
+use arnet_core::offertes::{self, NewQuote, Quote};
+use arnet_core::relaties::{self, Relation, RelationInput};
+use arnet_core::inkoop::{self, NewPurchase, Purchase, Suggestion as PurchaseSuggestion, Summary as PurchaseSummary};
 use arnet_core::uren::{self, Entry as TimeEntry, InvoiceHours, NewEntry, Summary as HoursSummary, Timer, TimerStart};
 use arnet_core::stream::{self, Chat, NewStream, ObsStatus, PlannedStream, Session};
 use arnet_core::tasks::{self, Task};
@@ -326,6 +333,34 @@ fn bookkeeping_export(quarter: String) -> Result<String, String> {
     Ok(path.display().to_string())
 }
 
+/// Btw-aangifte per rubriek (ARNET Administratie fase 5). ARNET dient nooit zelf in.
+#[tauri::command]
+fn vat_return(quarter: String) -> Result<VatReturn, String> {
+    btwaangifte::get_today(&conn()?, &quarter)
+}
+
+/// De gebruiker heeft de aangifte zelf ingediend bij de Belastingdienst.
+#[tauri::command]
+fn vat_return_filed(quarter: String) -> Result<VatReturn, String> {
+    btwaangifte::mark_filed_today(&conn()?, &paths()?, &quarter)
+}
+
+#[tauri::command]
+fn vat_return_unfile(quarter: String) -> Result<(), String> {
+    btwaangifte::unmark_filed(&conn()?, &paths()?, &quarter)
+}
+
+/// Auditfile (XAF 3.2) van een boekjaar naar ~/Documenten/ARNET; geeft het pad terug.
+#[tauri::command]
+async fn auditfile_export(year: i32) -> Result<String, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = store::load_settings(&p)?;
+        auditfile::export(&conn()?, &p, &settings, year, &auditfile::default_dir()).map(|f| f.display().to_string())
+    })
+    .await
+}
+
 #[tauri::command]
 fn bookkeeping_suggest(description: String, kind: String) -> &'static str {
     boekhouding::suggest_category(&description, &kind)
@@ -485,6 +520,228 @@ async fn support_request_reply(id: i64, text: String) -> Result<Approval, String
 #[tauri::command]
 fn marketing_overview() -> Result<marketing::Overview, String> {
     marketing::overview(&conn()?)
+}
+
+/// Bankafschrift inlezen (CAMT.053, ING- of Rabobank-CSV), ARNET Administratie fase 2. ARNET heeft
+/// geen verbinding met de bank en kan dus nooit geld overmaken.
+#[tauri::command]
+async fn bank_import(data: String) -> Result<ImportReport, String> {
+    let p = paths()?;
+    blocking(move || bank::import_base64(&conn()?, &p, &data)).await
+}
+
+#[tauri::command]
+fn bank_list(all: bool) -> Result<Vec<BankTx>, String> {
+    bank::list(&conn()?, all)
+}
+
+#[tauri::command]
+fn bank_summary() -> Result<BankSummary, String> {
+    bank::summary(&conn()?)
+}
+
+#[tauri::command]
+fn bank_suggestions(id: i64) -> Result<Vec<arnet_core::facturatie::Invoice>, String> {
+    bank::suggestions(&conn()?, id)
+}
+
+#[tauri::command]
+fn bank_link(id: i64, invoice_id: i64) -> Result<(), String> {
+    bank::link(&conn()?, &paths()?, id, invoice_id)
+}
+
+#[tauri::command]
+fn bank_unlink(id: i64) -> Result<(), String> {
+    bank::unlink(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn bank_book(id: i64, vat_code: String, category: String, description: String) -> Result<(), String> {
+    bank::book(&conn()?, &paths()?, id, &vat_code, &category, &description)
+}
+
+#[tauri::command]
+fn bank_book_account(id: i64, account: String, description: String) -> Result<(), String> {
+    bank::book_to_account(&conn()?, &paths()?, id, &account, &description)
+}
+
+#[tauri::command]
+fn bank_purchase_suggestions(id: i64) -> Result<Vec<Purchase>, String> {
+    bank::purchase_suggestions(&conn()?, id)
+}
+
+#[tauri::command]
+fn bank_link_purchase(id: i64, purchase_id: i64) -> Result<(), String> {
+    bank::link_purchase(&conn()?, &paths()?, id, purchase_id)
+}
+
+/// Inkoopfacturen en crediteuren (ARNET Administratie fase 4). ARNET betaalt nooit zelf: je zet
+/// een factuur op betaald, of het bankafschrift koppelt de betaling.
+#[tauri::command]
+fn purchases_list(open_only: bool) -> Result<Vec<Purchase>, String> {
+    inkoop::list(&conn()?, open_only)
+}
+
+#[tauri::command]
+fn purchases_summary() -> Result<PurchaseSummary, String> {
+    inkoop::summary_today(&conn()?)
+}
+
+#[tauri::command]
+async fn purchase_create(purchase: NewPurchase) -> Result<Purchase, String> {
+    let p = paths()?;
+    blocking(move || inkoop::create(&conn()?, &p, &purchase)).await
+}
+
+#[tauri::command]
+fn purchase_delete(id: i64) -> Result<(), String> {
+    inkoop::delete(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn purchase_paid(id: i64, day: String) -> Result<(), String> {
+    inkoop::mark_paid(&conn()?, &paths()?, id, &day)
+}
+
+#[tauri::command]
+fn purchase_unpaid(id: i64) -> Result<(), String> {
+    inkoop::mark_unpaid(&conn()?, &paths()?, id)
+}
+
+/// Leest een PDF van een leverancier en stelt nummer, datums, totaal en leverancier voor.
+#[tauri::command]
+async fn purchase_read_pdf(data: String) -> Result<PurchaseSuggestion, String> {
+    blocking(move || inkoop::suggest_from_pdf(&conn()?, &data)).await
+}
+
+/// Opent de bewaarde PDF in de standaard PDF-lezer.
+#[tauri::command]
+fn purchase_open_attachment(id: i64) -> Result<(), String> {
+    let file = inkoop::attachment(&conn()?, id)?.ok_or("Bij deze factuur is geen PDF bewaard")?;
+    let dir = inkoop::attachment_dir(&paths()?).canonicalize().map_err(|e| e.to_string())?;
+    let file = std::path::Path::new(&file).canonicalize().map_err(|_| "De PDF is niet meer gevonden".to_string())?;
+    if !file.starts_with(&dir) {
+        return Err("Deze PDF staat niet in de ARNET-map".into());
+    }
+    let mut child = std::process::Command::new("xdg-open").arg(&file).spawn().map_err(|_| "Geen PDF-lezer gevonden".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Grootboek (ARNET Administratie fase 3): rekeningschema als (nummer, naam, soort).
+#[tauri::command]
+fn ledger_accounts() -> Vec<(String, String, String)> {
+    grootboek::ACCOUNTS.iter().map(|(c, n, k)| (c.to_string(), n.to_string(), k.to_string())).collect()
+}
+
+#[tauri::command]
+fn ledger_profit_loss(from: String, until: String) -> Result<ProfitLoss, String> {
+    grootboek::profit_loss(&conn()?, &from, &until)
+}
+
+#[tauri::command]
+fn ledger_balance(at: String) -> Result<BalanceSheet, String> {
+    grootboek::balance_sheet(&conn()?, &at)
+}
+
+#[tauri::command]
+fn ledger_card(account: String, from: String, until: String) -> Result<Card, String> {
+    grootboek::card(&conn()?, &account, &from, &until)
+}
+
+#[tauri::command]
+fn ledger_journals() -> Result<Vec<LedgerEntry>, String> {
+    grootboek::journals(&conn()?)
+}
+
+/// Memoriaalboeking (of beginbalans) toevoegen; moet in balans zijn.
+#[tauri::command]
+fn ledger_add_journal(journal: NewJournal, opening: bool) -> Result<i64, String> {
+    grootboek::add_journal(&conn()?, &paths()?, &journal, if opening { "beginbalans" } else { "memoriaal" }, None)
+}
+
+#[tauri::command]
+fn ledger_delete_journal(id: i64) -> Result<(), String> {
+    grootboek::delete_journal(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn ledger_bank_check() -> Result<BankCheck, String> {
+    grootboek::bank_check(&conn()?)
+}
+
+/// Relaties (klanten en leveranciers), ARNET Administratie fase 1.
+#[tauri::command]
+fn relations_list(include_archived: bool) -> Result<Vec<Relation>, String> {
+    relaties::list(&conn()?, include_archived)
+}
+
+#[tauri::command]
+fn relation_create(relation: RelationInput) -> Result<Relation, String> {
+    relaties::create(&conn()?, &paths()?, &relation)
+}
+
+#[tauri::command]
+fn relation_update(id: i64, relation: RelationInput) -> Result<Relation, String> {
+    relaties::update(&conn()?, &paths()?, id, &relation)
+}
+
+#[tauri::command]
+fn relation_archive(id: i64, archived: bool) -> Result<(), String> {
+    relaties::set_archived(&conn()?, &paths()?, id, archived)
+}
+
+/// Klanten van bestaande facturen als relatie overnemen; geeft het aantal nieuwe.
+#[tauri::command]
+fn relations_import() -> Result<usize, String> {
+    relaties::import_from_invoices(&conn()?, &paths()?)
+}
+
+#[tauri::command]
+fn quotes_list() -> Result<Vec<Quote>, String> {
+    offertes::list(&conn()?)
+}
+
+#[tauri::command]
+fn quote_create(quote: NewQuote) -> Result<Quote, String> {
+    offertes::create(&conn()?, &paths()?, &quote)
+}
+
+#[tauri::command]
+fn quote_update(id: i64, quote: NewQuote) -> Result<Quote, String> {
+    offertes::update(&conn()?, &paths()?, id, &quote)
+}
+
+#[tauri::command]
+fn quote_delete(id: i64) -> Result<(), String> {
+    offertes::delete_concept(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn quote_status(id: i64, status: String) -> Result<Quote, String> {
+    offertes::set_status(&conn()?, &paths()?, id, &status)
+}
+
+/// Geaccepteerde offerte → conceptfactuur (versturen gaat via Facturen, met goedkeuring).
+#[tauri::command]
+fn quote_invoice(id: i64) -> Result<arnet_core::facturatie::Invoice, String> {
+    offertes::to_invoice(&conn()?, &paths()?, id)
+}
+
+/// Offerte als PDF in ~/Documenten/ARNET/offertes; geeft het pad terug.
+#[tauri::command]
+fn quote_pdf(id: i64) -> Result<String, String> {
+    let settings = store::load_settings(&paths()?)?;
+    let c = conn()?;
+    let q = offertes::get(&c, id)?;
+    let bytes = offertes::pdf(&settings, &c, id)?;
+    let dir = boekhouding::default_export_dir().join("offertes");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(format!("offerte-{}.pdf", q.number));
+    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
+    Ok(path.display().to_string())
 }
 
 /// Urenregistratie (Business Edition): registraties vanaf een dag (JJJJ-MM-DD), nieuwste eerst.
@@ -880,6 +1137,48 @@ pub fn run() {
             dev_open_project,
             utm_create,
             hours_list,
+            relations_list,
+            bank_import,
+            bank_list,
+            bank_summary,
+            bank_suggestions,
+            bank_link,
+            bank_unlink,
+            bank_book,
+            bank_book_account,
+            bank_purchase_suggestions,
+            vat_return,
+            vat_return_filed,
+            vat_return_unfile,
+            auditfile_export,
+            bank_link_purchase,
+            purchases_list,
+            purchases_summary,
+            purchase_create,
+            purchase_delete,
+            purchase_paid,
+            purchase_unpaid,
+            purchase_read_pdf,
+            purchase_open_attachment,
+            ledger_accounts,
+            ledger_profit_loss,
+            ledger_balance,
+            ledger_card,
+            ledger_journals,
+            ledger_add_journal,
+            ledger_delete_journal,
+            ledger_bank_check,
+            relation_create,
+            relation_update,
+            relation_archive,
+            relations_import,
+            quotes_list,
+            quote_create,
+            quote_update,
+            quote_delete,
+            quote_status,
+            quote_invoice,
+            quote_pdf,
             hours_add,
             hours_delete,
             hours_summary,

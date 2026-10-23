@@ -217,12 +217,27 @@ pub fn delete_concept(conn: &Connection, paths: &Paths, id: i64) -> Result<(), S
 }
 
 pub fn mark_paid(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
+    mark_paid_at(conn, paths, id, &now())
+}
+
+/// Betaald op een bepaald moment (RFC 3339), bijv. de boekdatum van de betaling op het bankafschrift.
+pub fn mark_paid_at(conn: &Connection, paths: &Paths, id: i64, paid_at: &str) -> Result<(), String> {
     let inv = get(conn, id)?;
     if inv.status != VERSTUURD {
         return Err("Alleen een verstuurde factuur kan als betaald gemarkeerd worden".into());
     }
-    conn.execute("UPDATE invoices SET status = ?2, paid_at = ?3 WHERE id = ?1", params![id, BETAALD, now()]).map_err(err)?;
+    conn.execute("UPDATE invoices SET status = ?2, paid_at = ?3 WHERE id = ?1", params![id, BETAALD, paid_at]).map_err(err)?;
     append_log(paths, "gebruiker", "Factuur betaald", &format!("{} — {}", inv.number.unwrap_or_default(), euro(inv.totals.total_cents)))
+}
+
+/// Een als betaald gemarkeerde factuur weer op "verstuurd" zetten (bijv. een verkeerd gekoppelde betaling).
+pub fn reopen_paid(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
+    let inv = get(conn, id)?;
+    if inv.status != BETAALD {
+        return Err("Deze factuur staat niet op betaald".into());
+    }
+    conn.execute("UPDATE invoices SET status = ?2, paid_at = NULL WHERE id = ?1", params![id, VERSTUURD]).map_err(err)?;
+    append_log(paths, "gebruiker", "Factuur weer open", &format!("{} — {}", inv.number.unwrap_or_default(), euro(inv.totals.total_cents)))
 }
 
 /// Wat ontbreekt er nog om facturen te kunnen versturen? Leeg = alles in orde.
@@ -327,9 +342,50 @@ fn vat_label(code: &str) -> &'static str {
 
 /// De factuur als PDF (A4) met alle gegevens die een Nederlandse factuur nodig heeft.
 pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &str) -> Result<Vec<u8>, String> {
+    let iban = iban_groups(&settings.company_iban);
+    let doc = PdfDoc {
+        title: "FACTUUR",
+        file_title: format!("Factuur {number}"),
+        meta: vec![format!("Factuurnummer: {number}"), format!("Factuurdatum: {}", date_nl(issue)), format!("Vervaldatum: {}", date_nl(due))],
+        to_label: "Factuur aan",
+        customer_name: &inv.customer_name,
+        customer_address: &inv.customer_address,
+        intro: "",
+        lines: &inv.lines,
+        totals: &inv.totals,
+        closing: vec![
+            format!("Graag het totaalbedrag van {} uiterlijk {} overmaken", euro(inv.totals.total_cents), date_nl(due)),
+            format!("op {iban} t.n.v. {},", settings.company_name),
+            format!("onder vermelding van factuurnummer {number}."),
+        ],
+        notes: &inv.notes,
+    };
+    render_pdf(settings, &doc)
+}
+
+/// Inhoud van een zakelijk document (factuur of offerte) met de huisstijl van de factuur.
+pub(crate) struct PdfDoc<'a> {
+    /// Grote kop rechtsboven, bijv. "FACTUUR"
+    pub title: &'a str,
+    pub file_title: String,
+    /// Regels onder de kop (nummer, datums)
+    pub meta: Vec<String>,
+    pub to_label: &'a str,
+    pub customer_name: &'a str,
+    pub customer_address: &'a str,
+    /// Tekst boven de regels (bij een offerte: de omschrijving)
+    pub intro: &'a str,
+    pub lines: &'a [Line],
+    pub totals: &'a Totals,
+    /// Tekst onder de totalen
+    pub closing: Vec<String>,
+    pub notes: &'a str,
+}
+
+pub(crate) fn render_pdf(settings: &Settings, d: &PdfDoc) -> Result<Vec<u8>, String> {
     use printpdf::{Line as PdfLine, Mm, PdfDocument, Point};
-    let font_err = |e: std::io::Error| format!("Lettertype voor de factuur ontbreekt ({FONT}): {e}");
-    let (doc, page, layer) = PdfDocument::new(format!("Factuur {number}"), Mm(210.0), Mm(297.0), "Factuur");
+    let font_err = |e: std::io::Error| format!("Lettertype voor de PDF ontbreekt ({FONT}): {e}");
+    let (doc, page, layer) = PdfDocument::new(d.file_title.clone(), Mm(210.0), Mm(297.0), d.title);
     let regular = doc.add_external_font(std::fs::File::open(FONT).map_err(font_err)?).map_err(|e| e.to_string())?;
     let bold = doc.add_external_font(std::fs::File::open(FONT_BOLD).map_err(font_err)?).map_err(|e| e.to_string())?;
     let l = doc.get_page(page).get_layer(layer);
@@ -345,30 +401,43 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
         y -= 5.0;
         text(line.trim(), 9.5, 20.0, y, false);
     }
-    for line in [
-        format!("KvK {}", settings.company_kvk),
-        format!("Btw-nr. {}", settings.company_vat_id),
-        format!("IBAN {}", iban_groups(&settings.company_iban)),
-        settings.company_email.clone(),
+    // Lege bedrijfsgegevens (nog niet ingevuld bij Instellingen) niet als los label afdrukken
+    for (label, value) in [
+        ("KvK ", settings.company_kvk.trim().to_string()),
+        ("Btw-nr. ", settings.company_vat_id.trim().to_string()),
+        ("IBAN ", iban_groups(&settings.company_iban)),
+        ("", settings.company_email.trim().to_string()),
     ] {
+        if value.trim().is_empty() {
+            continue;
+        }
         y -= 5.0;
-        text(&line, 9.5, 20.0, y, false);
+        text(&format!("{label}{value}"), 9.5, 20.0, y, false);
     }
 
-    // Factuurgegevens
-    text("FACTUUR", 20.0, 135.0, 275.0, true);
-    text(&format!("Factuurnummer: {number}"), 10.0, 135.0, 266.0, false);
-    text(&format!("Factuurdatum: {}", date_nl(issue)), 10.0, 135.0, 261.0, false);
-    text(&format!("Vervaldatum: {}", date_nl(due)), 10.0, 135.0, 256.0, false);
+    // Documentgegevens
+    text(d.title, 20.0, 135.0, 275.0, true);
+    for (i, m) in d.meta.iter().enumerate() {
+        text(m, 10.0, 135.0, 266.0 - 5.0 * i as f32, false);
+    }
 
     // Klant
     y = y.min(230.0) - 8.0;
-    text("Factuur aan", 9.0, 20.0, y, true);
+    text(d.to_label, 9.0, 20.0, y, true);
     y -= 5.5;
-    text(&inv.customer_name, 11.0, 20.0, y, false);
-    for line in inv.customer_address.lines().filter(|l| !l.trim().is_empty()).take(4) {
+    text(d.customer_name, 11.0, 20.0, y, false);
+    for line in d.customer_address.lines().filter(|l| !l.trim().is_empty()).take(4) {
         y -= 5.0;
         text(line.trim(), 9.5, 20.0, y, false);
+    }
+
+    // Omschrijving (offerte)
+    if !d.intro.trim().is_empty() {
+        y -= 6.0;
+        for chunk in wrap(d.intro.trim(), 95).into_iter().take(6) {
+            y -= 5.0;
+            text(&chunk, 9.5, 20.0, y, false);
+        }
     }
 
     // Regels
@@ -378,7 +447,7 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
     }
     y -= 2.5;
     rule(y);
-    for line in &inv.lines {
+    for line in d.lines {
         y -= 6.0;
         let desc: String = line.description.chars().take(55).collect();
         text(&desc, 9.5, 20.0, y, false);
@@ -391,7 +460,7 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
     rule(y);
 
     // Totalen
-    let t = &inv.totals;
+    let t = d.totals;
     y -= 6.0;
     text("Subtotaal (excl. btw)", 9.5, 110.0, y, false);
     text(&euro(t.net_cents), 9.5, 168.0, y, false);
@@ -404,24 +473,38 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
     text("Totaal", 11.0, 110.0, y, true);
     text(&euro(t.total_cents), 11.0, 168.0, y, true);
 
-    // Betaling
+    // Slot
     y -= 16.0;
-    let iban = iban_groups(&settings.company_iban);
-    for line in [
-        format!("Graag het totaalbedrag van {} uiterlijk {} overmaken", euro(t.total_cents), date_nl(due)),
-        format!("op {iban} t.n.v. {},", settings.company_name),
-        format!("onder vermelding van factuurnummer {number}."),
-    ] {
-        text(&line, 9.5, 20.0, y, false);
+    for line in &d.closing {
+        text(line, 9.5, 20.0, y, false);
         y -= 5.0;
     }
     y += 5.0;
-    if !inv.notes.trim().is_empty() {
-        let notes: String = inv.notes.trim().chars().take(95).collect();
+    if !d.notes.trim().is_empty() {
+        let notes: String = d.notes.trim().chars().take(95).collect();
         text(&notes, 9.0, 20.0, y - 13.0, false);
     }
 
     doc.save_to_bytes().map_err(|e| format!("PDF maken mislukt: {e}"))
+}
+
+/// Tekst in regels van hoogstens `width` tekens, op woordgrenzen.
+fn wrap(text: &str, width: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for para in text.lines() {
+        let mut cur = String::new();
+        for word in para.split_whitespace() {
+            if !cur.is_empty() && cur.chars().count() + 1 + word.chars().count() > width {
+                lines.push(std::mem::take(&mut cur));
+            }
+            if !cur.is_empty() {
+                cur.push(' ');
+            }
+            cur.push_str(word);
+        }
+        lines.push(cur);
+    }
+    lines
 }
 
 fn invoice_mail(settings: &Settings, inv: &Invoice, number: &str, due: &str, pdf: Vec<u8>, reminder: i64) -> Mail {

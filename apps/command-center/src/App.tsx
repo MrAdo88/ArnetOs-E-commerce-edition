@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, BookOpen, Clock, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, Inbox, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { Edition, EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -15,6 +15,11 @@ import { Finance } from "./pages/Finance";
 import { Bookkeeping } from "./pages/Bookkeeping";
 import { Invoices } from "./pages/Invoices";
 import { Hours } from "./pages/Hours";
+import { Bank } from "./pages/Bank";
+import { Purchases } from "./pages/Purchases";
+import { Ledger } from "./pages/Ledger";
+import { Quotes } from "./pages/Quotes";
+import { Relations } from "./pages/Relations";
 import { Support } from "./pages/Support";
 import { Marketing } from "./pages/Marketing";
 import { Dropshipping } from "./pages/Dropshipping";
@@ -22,7 +27,7 @@ import { Video } from "./pages/Video";
 import { Stream } from "./pages/Stream";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "invoices" | "hours" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -32,8 +37,13 @@ const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "webshop", label: "Webshop", icon: Store },
   { id: "finance", label: "Financiën", icon: Wallet },
   { id: "bookkeeping", label: "Boekhouding", icon: BookOpen },
+  { id: "bank", label: "Bank", icon: Landmark },
+  { id: "ledger", label: "Grootboek", icon: BookText },
   { id: "invoices", label: "Facturen", icon: FileText },
+  { id: "purchases", label: "Inkoop", icon: Inbox },
+  { id: "quotes", label: "Offertes", icon: ClipboardList },
   { id: "hours", label: "Uren", icon: Clock },
+  { id: "relations", label: "Relaties", icon: Users },
   { id: "support", label: "Klantenservice", icon: Headphones },
   { id: "marketing", label: "Marketing", icon: Megaphone },
   { id: "dropshipping", label: "Dropshipping", icon: Package },
@@ -187,8 +197,13 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "webshop" && <Webshop />}
             {page === "finance" && <Finance />}
             {page === "bookkeeping" && <Bookkeeping />}
+            {page === "bank" && <Bank />}
+            {page === "purchases" && <Purchases />}
+            {page === "ledger" && <Ledger />}
             {page === "invoices" && <Invoices />}
+            {page === "quotes" && <Quotes />}
             {page === "hours" && <Hours />}
+            {page === "relations" && <Relations />}
             {page === "support" && <Support />}
             {page === "marketing" && <Marketing />}
             {page === "dropshipping" && <Dropshipping />}

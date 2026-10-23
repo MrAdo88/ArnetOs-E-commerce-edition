@@ -278,7 +278,7 @@ export interface FinanceReport {
 
 // --- Fase 6: Boekhouding-agent ---
 
-export type VatCode = "hoog" | "laag" | "nul" | "buitenland" | "verlegd" | "geen";
+export type VatCode = "hoog" | "laag" | "nul" | "buitenland" | "verlegd" | "verlegd_buiten_eu" | "geen";
 export type TxKind = "inkomst" | "uitgave";
 
 export interface Transaction {
@@ -291,7 +291,7 @@ export interface Transaction {
   vat_cents: number;
   vat_code: VatCode;
   currency: string;
-  source: "shopify" | "agent" | "handmatig";
+  source: "shopify" | "agent" | "handmatig" | "factuur" | "bank" | "inkoop";
 }
 
 export interface VatLine {
@@ -315,6 +315,8 @@ export interface VatOverview {
   r1b: VatLine;
   r1e: VatLine;
   foreign: VatLine;
+  r3b: VatLine;
+  r4a: VatLine;
   r4b: VatLine;
   r5b: number;
   payable_cents: number;
@@ -322,6 +324,36 @@ export interface VatOverview {
   unchecked_expenses: number;
   other_currency: number;
   other_currency_code: string | null;
+}
+
+/** Btw-aangifte per rubriek (zie crates/arnet-core/src/btwaangifte.rs); bedragen in hele euro's. */
+export interface VatBox {
+  code: string;
+  label: string;
+  base: number | null;
+  vat: number | null;
+  base_cents: number;
+  vat_cents: number;
+  /** false = ARNET boekt dit (nog) niet */
+  tracked: boolean;
+}
+
+export interface VatReturn {
+  quarter: string;
+  from: string;
+  until: string;
+  deadline: string;
+  ended: boolean;
+  rubrieken: VatBox[];
+  r5a: number;
+  r5b: number;
+  r5c: number;
+  payable_cents: number;
+  warnings: string[];
+  filed: { filed_at: string; payable: number } | null;
+  changes: { code: string; what: string; filed: number; now: number }[];
+  correction: number;
+  suppletie_required: boolean;
 }
 
 export interface ManualEntry {
@@ -749,4 +781,216 @@ export interface InvoiceHoursRequest {
   customer_email: string;
   customer_address: string;
   vat_code: "hoog" | "laag" | "nul";
+}
+
+/** ARNET Administratie: relaties (zie crates/arnet-core/src/relaties.rs). */
+export type RelationKind = "klant" | "leverancier" | "beide";
+
+export interface RelationInput {
+  kind: RelationKind;
+  name: string;
+  contact: string;
+  email: string;
+  phone: string;
+  address: string;
+  kvk: string;
+  vat_id: string;
+  iban: string;
+  payment_days: number;
+  notes: string;
+}
+
+export interface Relation extends RelationInput {
+  id: number;
+  archived: boolean;
+}
+
+/** Offertes (zie crates/arnet-core/src/offertes.rs). */
+export type QuoteStatus = "concept" | "verstuurd" | "geaccepteerd" | "afgewezen" | "gefactureerd";
+
+export interface NewQuote {
+  relation_id: number;
+  title: string;
+  intro: string;
+  valid_days: number;
+  lines: InvoiceLine[];
+}
+
+export interface Quote {
+  id: number;
+  number: string;
+  relation_id: number;
+  relation_name: string;
+  title: string;
+  intro: string;
+  created_on: string;
+  valid_until: string;
+  status: QuoteStatus;
+  expired: boolean;
+  invoice_id: number | null;
+  lines: InvoiceLine[];
+  totals: InvoiceTotals;
+}
+
+/** Bankafschriften (zie crates/arnet-core/src/bank.rs). */
+export interface BankTx {
+  id: number;
+  account: string;
+  day: string;
+  /** Positief = bij, negatief = af */
+  amount_cents: number;
+  counterparty: string;
+  counterparty_iban: string;
+  description: string;
+  reference: string;
+  source: string;
+  invoice_id: number | null;
+  invoice_number: string | null;
+  /** Gekoppelde inkoopfactuur (afschrijving) */
+  purchase_id: number | null;
+  purchase_label: string | null;
+  booked: boolean;
+}
+
+export interface BankImportReport {
+  format: string;
+  read: number;
+  new: number;
+  duplicates: number;
+  matched: [string, number][];
+}
+
+export interface BankSummary {
+  accounts: { iban: string; balance_cents: number | null; balance_day: string | null }[];
+  open_in: number;
+  open_out: number;
+  last_day: string | null;
+}
+
+/** Inkoopfacturen (zie crates/arnet-core/src/inkoop.rs). */
+export interface PurchaseLineInput {
+  description: string;
+  category: string;
+  /** Bedrag zonder btw */
+  net_cents: number;
+  vat_code: VatCode;
+  /** Leeg = ARNET rekent het uit */
+  vat_cents?: number | null;
+}
+
+export interface NewPurchase {
+  relation_id: number;
+  number: string;
+  invoice_date: string;
+  due_date?: string | null;
+  description: string;
+  lines: PurchaseLineInput[];
+  /** PDF (base64) */
+  attachment?: string | null;
+}
+
+export interface Purchase {
+  id: number;
+  relation_id: number;
+  supplier: string;
+  supplier_iban: string;
+  number: string;
+  invoice_date: string;
+  due_date: string;
+  description: string;
+  has_attachment: boolean;
+  paid_at: string | null;
+  lines: (PurchaseLineInput & { vat_cents: number })[];
+  net_cents: number;
+  vat_cents: number;
+  /** Te betalen (bij verlegde btw zonder die btw) */
+  total_cents: number;
+  overdue: boolean;
+}
+
+export interface PurchaseSummary {
+  open_count: number;
+  open_cents: number;
+  overdue_count: number;
+  overdue_cents: number;
+  due_soon_count: number;
+  due_soon_cents: number;
+  /** 0–30, 31–60, 61–90, ouder dan 90 dagen */
+  aging_cents: [number, number, number, number];
+}
+
+export interface PurchaseSuggestion {
+  number: string | null;
+  invoice_date: string | null;
+  due_date: string | null;
+  total_cents: number | null;
+  vat_cents: number | null;
+  iban: string | null;
+  relation_id: number | null;
+}
+
+/** Grootboek (zie crates/arnet-core/src/grootboek.rs). */
+export type AccountKind = "activa" | "passiva" | "opbrengst" | "kosten";
+
+export interface LedgerLine {
+  account: string;
+  debit_cents: number;
+  credit_cents: number;
+}
+
+export interface LedgerEntry {
+  day: string;
+  description: string;
+  source: string;
+  journal_id: number | null;
+  lines: LedgerLine[];
+}
+
+export interface NewJournal {
+  day: string;
+  description: string;
+  lines: LedgerLine[];
+}
+
+export interface AccountTotal {
+  account: string;
+  name: string;
+  kind: AccountKind;
+  debit_cents: number;
+  credit_cents: number;
+  balance_cents: number;
+}
+
+export interface ProfitLoss {
+  from: string;
+  until: string;
+  revenue: AccountTotal[];
+  costs: AccountTotal[];
+  revenue_cents: number;
+  costs_cents: number;
+  result_cents: number;
+}
+
+export interface BalanceSheet {
+  at: string;
+  activa: AccountTotal[];
+  passiva: AccountTotal[];
+  result_cents: number;
+  activa_cents: number;
+  passiva_cents: number;
+}
+
+export interface LedgerCard {
+  account: string;
+  name: string;
+  opening_cents: number;
+  lines: { day: string; description: string; source: string; debit_cents: number; credit_cents: number; balance_cents: number }[];
+  closing_cents: number;
+}
+
+export interface BankCheck {
+  statement_cents: number | null;
+  statement_day: string | null;
+  ledger_cents: number;
+  difference_cents: number | null;
 }

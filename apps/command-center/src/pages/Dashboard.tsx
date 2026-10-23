@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, Link2, Megaphone, OctagonX, Radio, Server, Sparkles } from "lucide-react";
+import { Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, Inbox, Link2, Megaphone, OctagonX, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, formatMinutes } from "../lib/api";
 import { demoKpis } from "../lib/demo";
@@ -134,7 +134,9 @@ function Week() {
   const { backend, navigate } = useApp();
   const hours = usePolled(useCallback(() => backend.hoursSummary(), [backend]), 30000);
   const invoices = usePolled(useCallback(() => backend.invoicesList(), [backend]), 60000);
+  const toPay = usePolled(useCallback(() => backend.purchasesSummary(), [backend]), 60000);
   const h = hours.data;
+  const p = toPay.data;
   const open = invoices.data?.filter((i) => i.status === "verstuurd") ?? [];
   const late = open.filter((i) => i.due_date && i.due_date < new Date().toISOString().slice(0, 10));
   const openCents = open.reduce((t, i) => t + i.totals.total_cents, 0);
@@ -142,7 +144,7 @@ function Week() {
   return (
     <section>
       <h2 className="section-title">Jouw week</h2>
-      <div className="grid two">
+      <div className="grid three">
         <button className="card card-button" onClick={() => navigate("hours")}>
           <div className="card-label">
             <Clock size={14} aria-hidden /> Uren deze week
@@ -167,6 +169,19 @@ function Week() {
           <div className="kpi">{invoices.data ? open.length : "–"}</div>
           <div className="card-note">
             {open.length ? `${formatCents(openCents)} te ontvangen${late.length ? ` · ${late.length} te laat` : ""}` : "Geen openstaande facturen"}
+          </div>
+        </button>
+        <button className="card card-button" onClick={() => navigate("purchases")}>
+          <div className="card-label">
+            <Inbox size={14} aria-hidden /> Te betalen
+          </div>
+          <div className="kpi">{p ? formatCents(p.open_cents) : "–"}</div>
+          <div className="card-note">
+            {p
+              ? p.open_count
+                ? `${p.open_count} inkoopfactu${p.open_count === 1 ? "ur" : "ren"}${p.overdue_count ? ` · ${p.overdue_count} te laat` : ""}${p.due_soon_count ? ` · ${p.due_soon_count} binnen 7 dagen` : ""}`
+                : "Niets te betalen. Inkoopfactuur toevoegen →"
+              : ""}
           </div>
         </button>
       </div>

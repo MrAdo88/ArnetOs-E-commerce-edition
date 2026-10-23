@@ -52,3 +52,13 @@ export function centsToInput(cents: number | null): string {
   if (cents === null) return "";
   return `${Math.floor(cents / 100)},${String(cents % 100).padStart(2, "0")}`;
 }
+
+/** Bestand → base64 (zonder de "data:…;base64,"-kop). */
+export function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).replace(/^data:[^,]*,/, ""));
+    r.onerror = () => reject("Het bestand kon niet gelezen worden");
+    r.readAsDataURL(file);
+  });
+}
