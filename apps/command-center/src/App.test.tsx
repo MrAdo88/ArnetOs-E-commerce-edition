@@ -633,6 +633,29 @@ describe("Command Center", () => {
     expect(screen.getByText("Boeking verwijderd")).toBeTruthy();
   });
 
+  it("Facturatie: btw verlegd naar een EU-ondernemer, met btw-nummer uit Relaties", async () => {
+    const backend = createMockBackend("business");
+    await backend.relationCreate({ kind: "klant", name: "Müller GmbH", contact: "", email: "info@mueller.de", phone: "", address: "Hauptstraße 5\n10115 Berlin", kvk: "", vat_id: "DE123456789", iban: "", payment_days: 30, notes: "" });
+    render(<App backend={backend} />);
+    await screen.findByText("Jouw week");
+    nav("Facturen");
+    fireEvent.change(await screen.findByPlaceholderText("Naam of bedrijf"), { target: { value: "Müller GmbH" } });
+    expect((screen.getByPlaceholderText("bijv. DE123456789") as HTMLInputElement).value).toBe("DE123456789");
+    fireEvent.change(screen.getByLabelText("Omschrijving regel 1"), { target: { value: "Website" } });
+    fireEvent.change(screen.getByLabelText("Prijs regel 1"), { target: { value: "800" } });
+    fireEvent.change(screen.getByLabelText("Btw regel 1"), { target: { value: "verlegd" } });
+    expect(screen.getByText(/Totaal € 800,00/)).toBeTruthy();
+    expect(screen.getByText(/de omzet komt\s+in rubriek 3b en op de opgaaf ICP/)).toBeTruthy();
+    // Een Nederlands btw-nummer kan niet
+    fireEvent.change(screen.getByPlaceholderText("bijv. DE123456789"), { target: { value: "NL123456789B01" } });
+    nav("Concept opslaan");
+    expect(await screen.findByText(/alleen naar een ondernemer in een ander EU-land/)).toBeTruthy();
+    fireEvent.change(screen.getByPlaceholderText("bijv. DE123456789"), { target: { value: "de 123 456 789" } });
+    nav("Concept opslaan");
+    expect(await screen.findByText(/Concept opgeslagen/)).toBeTruthy();
+    expect((await backend.invoicesList())[0].customer_vat_id).toBe("DE123456789");
+  });
+
   it("Facturatie: concept, ontbrekende gegevens, goedkeuring en versturen", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

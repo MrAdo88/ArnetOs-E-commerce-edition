@@ -354,6 +354,8 @@ export interface VatReturn {
   changes: { code: string; what: string; filed: number; now: number }[];
   correction: number;
   suppletie_required: boolean;
+  /** Opgaaf ICP: per btw-nummer, uit facturen met verlegde btw */
+  icp: { vat_id: string; name: string; amount: number; amount_cents: number }[];
 }
 
 export interface ManualEntry {
@@ -378,7 +380,8 @@ export interface InvoiceLine {
   description: string;
   quantity: number;
   unit_cents: number;
-  vat_code: "hoog" | "laag" | "nul";
+  /** verlegd = aan een ondernemer in een ander EU-land, zonder btw (rubriek 3b) */
+  vat_code: "hoog" | "laag" | "nul" | "verlegd";
 }
 
 export interface InvoiceTotals {
@@ -404,6 +407,8 @@ export interface Invoice {
   created_at: string;
   lines: InvoiceLine[];
   totals: InvoiceTotals;
+  /** Btw-nummer van de klant (verplicht bij verlegde btw) */
+  customer_vat_id: string;
 }
 
 export interface NewInvoice {
@@ -412,6 +417,7 @@ export interface NewInvoice {
   customer_address: string;
   notes: string;
   lines: InvoiceLine[];
+  customer_vat_id?: string;
 }
 
 // --- Fase 6: Klantenservice-agent ---

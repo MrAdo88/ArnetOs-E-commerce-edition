@@ -66,6 +66,17 @@ impl Relation {
     }
 }
 
+/// Landcodes van btw-nummers in de andere EU-landen (Griekenland = EL, Noord-Ierland = XI voor goederen).
+pub const EU_VAT_PREFIXES: [&str; 27] = [
+    "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "FR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "PL", "PT",
+    "RO", "SE", "SI", "SK", "XI",
+];
+
+/// Btw-nummer van een ondernemer in een ander EU-land (voor verlegde btw)?
+pub fn is_other_eu_vat_id(v: &str) -> bool {
+    normalize_vat_id(v).is_some_and(|n| EU_VAT_PREFIXES.contains(&&n[..2]))
+}
+
 /// Btw-nummer: twee letters (landcode) en 2 tot 13 tekens, bijv. NL123456789B01 (spaties en
 /// punten mogen). Nederlandse nummers worden precies gecontroleerd: NL + 9 cijfers + B + 2 cijfers.
 pub fn normalize_vat_id(s: &str) -> Option<String> {
@@ -328,7 +339,7 @@ mod tests {
         let (_d, p) = paths();
         let line = crate::facturatie::Line { description: "Werk".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() };
         for (name, email) in [("Molen", "a@molen.nl"), ("Molen", "a@molen.nl"), ("Jansen", "j@jansen.nl")] {
-            let inv = crate::facturatie::NewInvoice {
+            let inv = crate::facturatie::NewInvoice { customer_vat_id: String::new(),
                 customer_name: name.into(),
                 customer_email: email.into(),
                 customer_address: "Dorpsstraat 1".into(),

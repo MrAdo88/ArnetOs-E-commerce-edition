@@ -844,7 +844,7 @@ mod tests {
         let inv = facturatie::create_concept(
             conn,
             p,
-            &NewInvoice {
+            &NewInvoice { customer_vat_id: String::new(),
                 customer_name: customer.into(),
                 customer_email: "info@klant.nl".into(),
                 customer_address: String::new(),

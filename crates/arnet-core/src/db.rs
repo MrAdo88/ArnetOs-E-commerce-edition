@@ -526,6 +526,11 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Facturen met verlegde btw aan EU-ondernemers (B40): het btw-nummer van de klant staat op de factuur.
+const SCHEMA_V19: &str = "
+ALTER TABLE invoices ADD COLUMN customer_vat_id TEXT NOT NULL DEFAULT '';
+";
+
 /// ARNET Administratie, fase 5: ingediende btw-aangiftes (zie btwaangifte.rs). De gebruiker dient zelf
 /// in bij de Belastingdienst; ARNET bewaart wat er is aangegeven om latere wijzigingen te zien.
 const SCHEMA_V18: &str = "
@@ -660,6 +665,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V18} PRAGMA user_version = 18; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 19 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V19} PRAGMA user_version = 19; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -758,7 +767,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (18, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (19, 1, 5000, 0));
     }
 
     #[test]

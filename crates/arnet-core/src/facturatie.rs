@@ -29,8 +29,12 @@ pub const MAX_REMINDERS: i64 = 2;
 pub const FONT: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
 pub const FONT_BOLD: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
 
-/// Btw-tarieven op een factuurregel.
-pub const LINE_VAT: [&str; 3] = [boekhouding::HOOG, boekhouding::LAAG, boekhouding::NUL];
+/// Btw-tarieven op een factuurregel. `verlegd` = levering of dienst aan een ondernemer in een ander
+/// EU-land: geen btw op de factuur, de klant geeft de btw zelf aan (rubriek 3b en de ICP-opgaaf).
+pub const LINE_VAT: [&str; 4] = [boekhouding::HOOG, boekhouding::LAAG, boekhouding::NUL, boekhouding::VERLEGD];
+
+/// Tekst op de factuur bij verlegde btw (verplicht).
+pub const REVERSE_CHARGE_TEXT: &str = "Btw verlegd naar de afnemer (reverse charge, art. 196 Btw-richtlijn)";
 
 fn rate(code: &str) -> Cents {
     match code {
@@ -62,6 +66,9 @@ pub struct NewInvoice {
     pub customer_address: String,
     pub notes: String,
     pub lines: Vec<Line>,
+    /// Btw-nummer van de klant; verplicht bij verlegde btw
+    #[serde(default)]
+    pub customer_vat_id: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
@@ -106,9 +113,18 @@ pub struct Invoice {
     pub created_at: String,
     pub lines: Vec<Line>,
     pub totals: Totals,
+    pub customer_vat_id: String,
 }
 
-const COLUMNS: &str = "id, number, customer_name, customer_email, customer_address, notes, issue_date, due_date, status, sent_at, paid_at, reminders, error, created_at";
+impl Invoice {
+    /// Btw verlegd naar de klant (EU-ondernemer)?
+    pub fn reverse_charge(&self) -> bool {
+        self.lines.iter().any(|l| l.vat_code == boekhouding::VERLEGD)
+    }
+}
+
+const COLUMNS: &str =
+    "id, number, customer_name, customer_email, customer_address, notes, issue_date, due_date, status, sent_at, paid_at, reminders, error, created_at, customer_vat_id";
 
 fn lines_of(conn: &Connection, id: i64) -> Result<Vec<Line>, String> {
     let mut stmt = conn
@@ -138,6 +154,7 @@ fn from_row(conn: &Connection, r: &rusqlite::Row) -> rusqlite::Result<Invoice> {
         reminders: r.get(11)?,
         error: r.get(12)?,
         created_at: r.get(13)?,
+        customer_vat_id: r.get(14)?,
         totals: totals(&lines),
         lines,
     })
@@ -156,7 +173,8 @@ pub fn list(conn: &Connection, limit: usize) -> Result<Vec<Invoice>, String> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-fn validate(inv: &NewInvoice) -> Result<(), String> {
+/// Controleert de regels en het btw-nummer van de klant; geeft het genormaliseerde btw-nummer terug.
+fn validate(inv: &NewInvoice) -> Result<String, String> {
     if inv.customer_name.trim().is_empty() || inv.customer_name.len() > 120 {
         return Err("Vul de naam van de klant in".into());
     }
@@ -177,19 +195,42 @@ fn validate(inv: &NewInvoice) -> Result<(), String> {
             return Err("De prijs moet groter zijn dan 0".into());
         }
         if !LINE_VAT.contains(&l.vat_code.as_str()) {
-            return Err("Kies 21%, 9% of 0% btw".into());
+            return Err("Kies 21%, 9%, 0% of btw verlegd".into());
         }
     }
-    Ok(())
+    check_reverse_charge(&inv.lines, &inv.customer_vat_id)
+}
+
+/// Verlegde btw: alle regels verlegd en een btw-nummer uit een ander EU-land. Geeft het
+/// genormaliseerde btw-nummer van de klant terug (leeg als er geen is).
+pub(crate) fn check_reverse_charge(lines: &[Line], vat_id: &str) -> Result<String, String> {
+    let vat_id = if vat_id.trim().is_empty() {
+        String::new()
+    } else {
+        crate::relaties::normalize_vat_id(vat_id).ok_or("Ongeldig btw-nummer van de klant (bijv. DE123456789)")?
+    };
+    let reverse = lines.iter().filter(|l| l.vat_code == boekhouding::VERLEGD).count();
+    if reverse > 0 {
+        if reverse != lines.len() {
+            return Err("Bij verlegde btw moeten alle regels 'btw verlegd' zijn; maak voor de rest een aparte factuur".into());
+        }
+        if vat_id.is_empty() {
+            return Err("Bij verlegde btw is het btw-nummer van de klant verplicht".into());
+        }
+        if !crate::relaties::is_other_eu_vat_id(&vat_id) {
+            return Err("Btw verleggen kan alleen naar een ondernemer in een ander EU-land (btw-nummer zoals DE…, BE…, FR…)".into());
+        }
+    }
+    Ok(vat_id)
 }
 
 /// Nieuwe conceptfactuur (nog zonder nummer).
 pub fn create_concept(conn: &Connection, paths: &Paths, inv: &NewInvoice) -> Result<Invoice, String> {
-    validate(inv)?;
+    let vat_id = validate(inv)?;
     let tx = conn.unchecked_transaction().map_err(err)?;
     tx.execute(
-        "INSERT INTO invoices (customer_name, customer_email, customer_address, notes, status, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![inv.customer_name.trim(), inv.customer_email.trim(), inv.customer_address.trim(), inv.notes.trim(), CONCEPT, now()],
+        "INSERT INTO invoices (customer_name, customer_email, customer_address, notes, status, created_at, customer_vat_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![inv.customer_name.trim(), inv.customer_email.trim(), inv.customer_address.trim(), inv.notes.trim(), CONCEPT, now(), vat_id],
     )
     .map_err(err)?;
     let id = tx.last_insert_rowid();
@@ -336,6 +377,7 @@ fn vat_label(code: &str) -> &'static str {
     match code {
         boekhouding::HOOG => "21%",
         boekhouding::LAAG => "9%",
+        boekhouding::VERLEGD => "verlegd",
         _ => "0%",
     }
 }
@@ -350,6 +392,8 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
         to_label: "Factuur aan",
         customer_name: &inv.customer_name,
         customer_address: &inv.customer_address,
+        customer_vat_id: &inv.customer_vat_id,
+        reverse_charge: inv.reverse_charge(),
         intro: "",
         lines: &inv.lines,
         totals: &inv.totals,
@@ -373,6 +417,10 @@ pub(crate) struct PdfDoc<'a> {
     pub to_label: &'a str,
     pub customer_name: &'a str,
     pub customer_address: &'a str,
+    /// Btw-nummer van de klant (leeg = niet afdrukken)
+    pub customer_vat_id: &'a str,
+    /// Btw verlegd: de verplichte vermelding komt onder de totalen
+    pub reverse_charge: bool,
     /// Tekst boven de regels (bij een offerte: de omschrijving)
     pub intro: &'a str,
     pub lines: &'a [Line],
@@ -430,6 +478,10 @@ pub(crate) fn render_pdf(settings: &Settings, d: &PdfDoc) -> Result<Vec<u8>, Str
         y -= 5.0;
         text(line.trim(), 9.5, 20.0, y, false);
     }
+    if !d.customer_vat_id.trim().is_empty() {
+        y -= 5.0;
+        text(&format!("Btw-nr. {}", d.customer_vat_id.trim()), 9.5, 20.0, y, false);
+    }
 
     // Omschrijving (offerte)
     if !d.intro.trim().is_empty() {
@@ -472,6 +524,10 @@ pub(crate) fn render_pdf(settings: &Settings, d: &PdfDoc) -> Result<Vec<u8>, Str
     y -= 7.0;
     text("Totaal", 11.0, 110.0, y, true);
     text(&euro(t.total_cents), 11.0, 168.0, y, true);
+    if d.reverse_charge {
+        y -= 7.0;
+        text(REVERSE_CHARGE_TEXT, 9.5, 20.0, y, true);
+    }
 
     // Slot
     y -= 16.0;
@@ -753,7 +809,7 @@ pub mod tests {
     }
 
     fn concept(conn: &Connection, p: &Paths) -> Invoice {
-        let inv = NewInvoice {
+        let inv = NewInvoice { customer_vat_id: String::new(),
             customer_name: "Bakkerij De Vries".into(),
             customer_email: "info@devries.nl".into(),
             customer_address: "Dorpsstraat 5\n1234 AB Ergens".into(),
@@ -835,7 +891,7 @@ pub mod tests {
     #[test]
     fn concepts_are_validated() {
         let (_d, p, conn) = setup();
-        let mut inv = NewInvoice { customer_name: "X".into(), customer_email: "geen-mail".into(), customer_address: String::new(), notes: String::new(), lines: vec![] };
+        let mut inv = NewInvoice { customer_vat_id: String::new(), customer_name: "X".into(), customer_email: "geen-mail".into(), customer_address: String::new(), notes: String::new(), lines: vec![] };
         assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("e-mailadres"));
         inv.customer_email = "x@y.nl".into();
         assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("regels"));
@@ -967,5 +1023,54 @@ pub mod tests {
         let bytes = pdf(&company(), &inv, "2026-0001", "2026-10-21", "2026-11-04").unwrap();
         assert!(bytes.starts_with(b"%PDF"));
         assert!(bytes.len() > 1_000);
+    }
+
+    #[test]
+    fn reverse_charge_invoice_for_eu_business() {
+        let (_d, p, conn) = setup();
+        let line = |code: &str| Line { description: "Website".into(), quantity: 2, unit_cents: 40_000, vat_code: code.into() };
+        let mut inv = NewInvoice {
+            customer_name: "Müller GmbH".into(),
+            customer_email: "info@mueller.de".into(),
+            customer_address: "Hauptstraße 5\n10115 Berlin".into(),
+            notes: String::new(),
+            lines: vec![line(boekhouding::VERLEGD), line(boekhouding::HOOG)],
+            customer_vat_id: "DE123456789".into(),
+        };
+        assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("alle regels"));
+        inv.lines = vec![line(boekhouding::VERLEGD)];
+        inv.customer_vat_id = String::new();
+        assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("verplicht"));
+        inv.customer_vat_id = "NL123456789B01".into();
+        assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("ander EU-land"));
+        inv.customer_vat_id = "123".into();
+        assert!(create_concept(&conn, &p, &inv).unwrap_err().contains("Ongeldig btw-nummer"));
+        inv.customer_vat_id = "de 123.456.789".into();
+        let c = create_concept(&conn, &p, &inv).unwrap();
+        assert_eq!(c.customer_vat_id, "DE123456789");
+        assert!(c.reverse_charge());
+        assert_eq!((c.totals.net_cents, c.totals.total_cents), (80_000, 80_000), "geen btw");
+        assert_eq!(c.totals.vat, vec![("verlegd".to_string(), 80_000, 0)]);
+
+        // PDF: btw-nummer van de klant en de verplichte vermelding
+        if std::path::Path::new(FONT).exists() && std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
+            let bytes = pdf(&company(), &c, "2026-0001", "2026-10-21", "2026-11-04").unwrap();
+            let text = crate::inkoop::pdf_text(&bytes).unwrap();
+            assert!(text.contains("Btw-nr. DE123456789"), "{text}");
+            assert!(text.contains("Btw verlegd naar de afnemer"), "{text}");
+            assert!(text.contains("verlegd"));
+        }
+
+        // Versturen (nagebootst) → kasboek als 3b, en een ICP-regel met het btw-nummer
+        let a = request_send(&conn, &p, &company(), false, c.id).unwrap();
+        let a = approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        assert!(execute(&conn, &p, &company(), &a, &|_m: &Mail| Ok(())).unwrap());
+        let q = boekhouding::current_quarter();
+        let o = boekhouding::vat_overview(&conn, &q).unwrap();
+        assert_eq!((o.r3b.base_cents, o.r3b.vat_cents, o.r1a.base_cents), (80_000, 0, 0));
+        let (first, last) = boekhouding::quarter_range(&q).unwrap();
+        let icp = crate::btwaangifte::icp_lines(&conn, &first.to_string(), &last.to_string()).unwrap();
+        assert_eq!(icp.len(), 1);
+        assert_eq!((icp[0].vat_id.as_str(), icp[0].name.as_str(), icp[0].amount), ("DE123456789", "Müller GmbH", 800));
     }
 }

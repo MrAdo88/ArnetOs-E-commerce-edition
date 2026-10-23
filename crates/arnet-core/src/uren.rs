@@ -337,6 +337,8 @@ pub fn invoice_hours(conn: &Connection, paths: &Paths, req: &InvoiceHours) -> Re
             customer_address: req.customer_address.trim().to_string(),
             notes: if first == last { format!("Uren van {first}") } else { format!("Uren van {first} t/m {last}") },
             lines,
+            // Btw-nummer uit Relaties (nodig bij verlegde btw, en handig op een zakelijke factuur)
+            customer_vat_id: crate::relaties::find_by_name(conn, &req.client)?.map(|r| r.vat_id).unwrap_or_default(),
         },
     )?;
     let tx = conn.unchecked_transaction().map_err(err)?;

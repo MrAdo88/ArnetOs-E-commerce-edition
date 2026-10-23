@@ -519,7 +519,7 @@ mod tests {
         let s = Settings { demo_mode: false, smtp_port: port, ..crate::facturatie::tests::company() };
         save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, ..s.clone() }).unwrap();
         let line = facturatie::Line { description: "Advies".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() };
-        let new = facturatie::NewInvoice { customer_name: "Klant".into(), customer_email: "klant@example.nl".into(), customer_address: String::new(), notes: String::new(), lines: vec![line] };
+        let new = facturatie::NewInvoice { customer_vat_id: String::new(), customer_name: "Klant".into(), customer_email: "klant@example.nl".into(), customer_address: String::new(), notes: String::new(), lines: vec![line] };
         let inv = facturatie::create_concept(&conn, &p, &new).unwrap();
         let a = facturatie::request_send(&conn, &p, &s, false, inv.id).unwrap();
         assert_eq!(tick(&conn, &p, &opts).unwrap().executed, 0, "zonder goedkeuring gebeurt er niets");

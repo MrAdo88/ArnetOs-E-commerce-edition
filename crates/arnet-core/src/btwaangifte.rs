@@ -53,6 +53,17 @@ pub struct Change {
     pub now: i64,
 }
 
+/// Eén regel van de opgaaf intracommunautaire prestaties (ICP): wat je een EU-ondernemer met
+/// verlegde btw hebt gefactureerd. Die opgaaf doe je apart bij de Belastingdienst.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct IcpLine {
+    pub vat_id: String,
+    pub name: String,
+    /// Hele euro's (naar beneden, zoals rubriek 3b)
+    pub amount: i64,
+    pub amount_cents: Cents,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct VatReturn {
     pub quarter: String,
@@ -76,6 +87,8 @@ pub struct VatReturn {
     pub correction: i64,
     /// Correctie groter dan €1.000: aparte suppletie verplicht
     pub suppletie_required: bool,
+    /// ICP-opgaaf: per btw-nummer, uit facturen met verlegde btw
+    pub icp: Vec<IcpLine>,
 }
 
 /// Naar beneden afronden op hele euro's (ook bij negatieve bedragen: in je voordeel).
@@ -197,6 +210,18 @@ pub fn get(conn: &Connection, quarter: &str, today: NaiveDate) -> Result<VatRetu
         None => None,
     };
 
+    let icp = icp_lines(conn, &o.from, &o.until)?;
+    let unlinked = o.r3b.base_cents - icp.iter().map(|l| l.amount_cents).sum::<Cents>();
+    if unlinked != 0 {
+        warnings.push(format!(
+            "{} omzet in 3b komt niet van een ARNET-factuur met verlegde btw. Zet die zelf op de ICP-opgaaf, met het btw-nummer van de klant.",
+            euro(unlinked)
+        ));
+    }
+    if !icp.is_empty() {
+        warnings.push("Je hebt verkopen met verlegde btw aan EU-ondernemers: doe naast deze aangifte ook de opgaaf ICP (intracommunautaire prestaties), met dezelfde termijn.".into());
+    }
+
     let ended = today.format("%Y-%m-%d").to_string() > o.until;
     Ok(VatReturn {
         quarter: o.quarter.clone(),
@@ -214,7 +239,27 @@ pub fn get(conn: &Connection, quarter: &str, today: NaiveDate) -> Result<VatRetu
         suppletie_required: correction.abs() > SUPPLETIE_GRENS,
         changes,
         correction,
+        icp,
     })
+}
+
+/// ICP-regels van een periode: verstuurde facturen met verlegde btw, per btw-nummer van de klant.
+pub fn icp_lines(conn: &Connection, from: &str, until: &str) -> Result<Vec<IcpLine>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT i.customer_vat_id, MAX(i.customer_name), SUM(t.gross_cents) FROM transactions t \
+             JOIN invoices i ON t.source_ref = 'factuur:' || i.id || ':verlegd' \
+             WHERE t.source = 'factuur' AND t.kind = 'inkomst' AND t.vat_code = 'verlegd' AND t.currency = 'EUR' AND t.day BETWEEN ?1 AND ?2 \
+             GROUP BY i.customer_vat_id ORDER BY i.customer_vat_id",
+        )
+        .map_err(err)?;
+    let rows = stmt
+        .query_map(params![from, until], |r| {
+            let cents: Cents = r.get(2)?;
+            Ok(IcpLine { vat_id: r.get(0)?, name: r.get(1)?, amount: down(cents), amount_cents: cents })
+        })
+        .map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
 }
 
 pub fn get_today(conn: &Connection, quarter: &str) -> Result<VatReturn, String> {

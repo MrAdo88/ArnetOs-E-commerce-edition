@@ -95,6 +95,29 @@ export function VatReturnCard({ quarter, refresh, onChanged }: { quarter: string
         Hele euro's, afgerond in jouw voordeel (zo mag het van de Belastingdienst). Exact: {formatCents(Math.abs(v.payable_cents))}. Grijze
         rubrieken boekt ARNET niet; vul ze zelf in als ze voor jou gelden.
       </p>
+      {v.icp.length > 0 && (
+        <div className="stack">
+          <h3>Opgaaf ICP (apart indienen bij de Belastingdienst)</h3>
+          <table className="log-table compact" aria-label="Opgaaf ICP">
+            <thead>
+              <tr>
+                <th>Btw-nummer klant</th>
+                <th>Klant</th>
+                <th>Bedrag</th>
+              </tr>
+            </thead>
+            <tbody>
+              {v.icp.map((l) => (
+                <tr key={l.vat_id}>
+                  <td className="nowrap">{l.vat_id}</td>
+                  <td>{l.name}</td>
+                  <td className="nowrap">{euros(l.amount)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {v.warnings.map((w) => (
         <p key={w} className="signal" role="note">
           {w}
