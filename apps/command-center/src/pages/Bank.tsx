@@ -13,6 +13,7 @@ const VAT_OPTIONS: [VatCode, string][] = [
   ["laag", "9%"],
   ["nul", "0% / vrijgesteld"],
   ["verlegd", "Btw verlegd (EU)"],
+  ["verlegd_buiten_eu", "Btw verlegd (buiten de EU)"],
   ["geen", "Geen btw (bijv. bankkosten, huur zonder btw)"],
 ];
 
@@ -180,9 +181,9 @@ function Book({ tx, onDone }: { tx: BankTx; onDone: (text: string | null) => voi
             <label className="field">
               <span>Btw in dit bedrag</span>
               <select value={vat} onChange={(e) => setVat(e.target.value as VatCode)}>
-                {VAT_OPTIONS.filter(([c]) => tx.amount_cents < 0 || c !== "verlegd").map(([c, l]) => (
+                {VAT_OPTIONS.filter(([c]) => tx.amount_cents < 0 || c !== "verlegd_buiten_eu").map(([c, l]) => (
                   <option key={c} value={c}>
-                    {l}
+                    {tx.amount_cents > 0 && c === "verlegd" ? "Btw verlegd naar klant in EU-land (3b)" : l}
                   </option>
                 ))}
               </select>

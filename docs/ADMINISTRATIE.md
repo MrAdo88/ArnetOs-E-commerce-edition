@@ -9,7 +9,7 @@ samen met de agents, goedkeuringen en het actielogboek. Gebouwd in fasen (B35).
 | 2 | **Bankafschriften** inlezen en betalingen koppelen aan facturen | ✅ gebouwd en getest |
 | 3 | **Grootboek** (dubbel boekhouden), balans en winst-en-verliesrekening | ✅ gebouwd en getest |
 | 4 | **Inkoopfacturen** en crediteuren (wat moet jij nog betalen) | ✅ gebouwd en getest |
-| 5 | Btw-aangifte per rubriek en auditfile (XAF) voor de accountant | wacht op akkoord |
+| 5 | **Btw-aangifte** per rubriek en **auditfile (XAF)** voor de accountant | ✅ gebouwd en getest |
 
 Wat er al was: facturen (met goedkeuring versturen, herinneringen), kasboek met categorieën,
 btw-overzicht per kwartaal met CSV-export, urenregistratie.
@@ -136,4 +136,40 @@ bank, debiteuren, btw en crediteuren, 4xxx kosten, 7000 inkoop, 8xxx omzet, 9000
 ![Te laat](img/administratie-inkoop-te-laat.png)
 ![Bank koppelt de betaling](img/administratie-inkoop-bank-gekoppeld.png)
 ![Balans na betaling](img/administratie-inkoop-balans.png)
+
+## Fase 5: btw-aangifte en auditfile
+
+![Btw-aangifte](img/administratie-btw-aangifte.png)
+
+**Btw-aangifte** (menu → Boekhouding, kies het kwartaal): alle rubrieken van het formulier van de
+Belastingdienst, met de bedragen die je kunt overnemen in **Mijn Belastingdienst Zakelijk**.
+
+- **Afronden zoals het mag:** hele euro's, in jouw voordeel: omzet en verschuldigde btw naar
+  beneden, voorbelasting naar boven. Het exacte bedrag staat er klein onder.
+- **Wat ARNET invult:** 1a (21%), 1b (9%), 1e (0%), 3b (diensten of leveringen aan ondernemers in
+  een ander EU-land, btw verlegd naar de klant), 4a (diensten van buiten de EU), 4b (diensten uit
+  de EU), 5a, 5b en het totaal. Grijze rubrieken (1c, 1d, 2a, 3a, 3c) boekt ARNET niet; vul ze zelf
+  in als ze voor jou gelden. Kleineondernemersregeling (KOR) en schattingen doet ARNET niet.
+- **Nieuwe btw-keuzes** bij zelf boeken, Bank en Inkoop: "btw verlegd (buiten de EU)" voor bijv.
+  een abonnement uit de VS zonder Nederlandse btw (4a), en bij een inkomst "btw verlegd naar klant
+  in EU-land" (3b). Facturen met verlegde btw maken kan nog niet (daar is het btw-nummer van de
+  klant op de factuur voor nodig; volgt later).
+- **ARNET dient nooit zelf in.** Na het indienen klik je **Ik heb de aangifte ingediend**. ARNET
+  bewaart wat je hebt aangegeven en boekt de btw van dat kwartaal in het grootboek over naar
+  **1540 Af te dragen btw** (het afrondingsverschil gaat naar de resultatenrekening). Je betaling
+  aan (of teruggave van) de Belastingdienst boek je bij Bank op 1540.
+- **Later toch nog iets geboekt** in een kwartaal dat al is ingediend? ARNET laat per rubriek zien
+  wat er veranderd is en wat het verschil is. Tot €1.000 btw mag je dat meenemen in je volgende
+  aangifte; daarboven moet het met een **suppletie** (correctie).
+- **Toch niet ingediend** zet het terug, inclusief de overboeking.
+
+![Auditfile](img/administratie-auditfile.png)
+
+**Auditfile** (menu → Grootboek, onderaan): een bestand in het standaardformaat **XAF 3.2** waarmee
+je accountant of de Belastingdienst je hele administratie van een jaar inleest: je bedrijfsgegevens,
+relaties, het rekeningschema, btw-codes, de beginbalans (alles van vóór dat jaar) en alle boekingen
+per dagboek (verkoop, webshop, inkoop, bank, kasboek, memoriaal). Het bestand komt in
+`~/Documenten/ARNET/auditfile-<jaar>.xaf` en blijft op je eigen pc. Bedrijfsnaam en btw-nummer
+(Instellingen) zijn verplicht. ARNET controleert het bestand in de tests tegen het officiële
+XSD-schema.
 

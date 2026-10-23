@@ -264,6 +264,46 @@ describe("Command Center", () => {
     expect(await screen.findByText("Niets te betalen. Inkoopfactuur toevoegen →")).toBeTruthy();
   });
 
+  it("Btw-aangifte: alle rubrieken, op ingediend zetten, wijziging daarna zichtbaar; auditfile vraagt bedrijfsgegevens", async () => {
+    const backend = createMockBackend("business");
+    const meta = await backend.bookkeepingMeta();
+    const prev = meta.quarters[1];
+    const [y, q] = prev.split("-Q").map(Number);
+    const dayInPrev = `${y}-${String((q - 1) * 3 + 2).padStart(2, "0")}-10`;
+    await backend.bookkeepingAdd({ day: dayInPrev, kind: "inkomst", description: "Advies", gross_cents: 24_200, vat_code: "hoog", category: "Overige inkomsten" });
+    await backend.bookkeepingAdd({ day: dayInPrev, kind: "inkomst", description: "Website voor klant in België", gross_cents: 50_000, vat_code: "verlegd", category: "Overige inkomsten" });
+    await backend.bookkeepingAdd({ day: dayInPrev, kind: "uitgave", description: "Hosting VS", gross_cents: 1_000, vat_code: "verlegd_buiten_eu", category: "Software & abonnementen" });
+    render(<App backend={backend} />);
+    await screen.findByText("Jouw week");
+    nav("Boekhouding");
+    fireEvent.change(await screen.findByLabelText("Kwartaal"), { target: { value: prev } });
+    await waitFor(() => expect(screen.getByLabelText("1a btw").textContent?.replace(/\s/g, " ")).toBe("€ 42"));
+    expect(screen.getByLabelText("3b omzet").textContent?.replace(/\s/g, " ")).toBe("€ 500");
+    expect(screen.getByLabelText("4a btw").textContent?.replace(/\s/g, " ")).toBe("€ 2");
+    expect(screen.getByLabelText("2a omzet")).toBeTruthy();
+    // 5a = 42 + 2 = 44; 5b = 2,10 → 3; totaal 41
+    expect(screen.getByLabelText("Totaal aangifte").textContent?.replace(/\s/g, " ")).toBe("Te betalen: € 41");
+    fireEvent.click(screen.getByRole("button", { name: /Ik heb de aangifte ingediend/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Ja, ingediend/ }));
+    expect(await screen.findByText(/Ingediend \(door jou\)/)).toBeTruthy();
+    // Daarna nog iets geboekt in dat kwartaal → verschil en advies
+    const form = screen.getByText("Zelf boeken").closest(".card") as HTMLElement;
+    fireEvent.change(within(form).getByLabelText("Soort"), { target: { value: "inkomst" } });
+    fireEvent.change(within(form).getByPlaceholderText(/PostNL/), { target: { value: "Vergeten verkoop" } });
+    fireEvent.change(within(form).getByPlaceholderText("bijv. 60,50"), { target: { value: "121" } });
+    const dateInput = form.querySelector('input[type="date"]') as HTMLInputElement;
+    fireEvent.change(dateInput, { target: { value: dayInPrev } });
+    fireEvent.click(within(form).getByRole("button", { name: "Boeken" }));
+    expect(await screen.findByText(/Na het indienen is er nog iets geboekt/)).toBeTruthy();
+    expect(screen.getByText(/€ 21 meer te betalen.*volgende aangifte/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Toch niet ingediend/ }));
+    expect(await screen.findByRole("button", { name: /Ik heb de aangifte ingediend/ })).toBeTruthy();
+
+    nav("Grootboek");
+    fireEvent.click(await screen.findByRole("button", { name: /Auditfile maken/ }));
+    expect((await screen.findByText(/Vul eerst je bedrijfsnaam en btw-nummer in/)).textContent).toContain("Instellingen");
+  });
+
   it("Grootboek: beginbalans, kosten in het kasboek, winst en verlies en een sluitende balans", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
@@ -567,14 +607,19 @@ describe("Command Center", () => {
     fireEvent.click(within(form).getByRole("button", { name: "Boeken" }));
     expect(await within(form).findByText("Geboekt")).toBeTruthy();
 
-    // Inkomst €121 (21%): btw €21 − voorbelasting €10,50 = €10,50 te betalen.
+    // Inkomst €121 (21%): btw €21 − voorbelasting €10,50 = €10,50; op de aangifte in hele euro's in je voordeel: 21 − 11 = €10.
     fireEvent.change(within(form).getByLabelText("Soort"), { target: { value: "inkomst" } });
     expect(within(form).queryByRole("option", { name: "Btw verlegd (EU)" })).toBeNull();
+    expect(within(form).getByRole("option", { name: "Btw verlegd naar klant in EU-land (3b)" })).toBeTruthy();
     fireEvent.change(within(form).getByPlaceholderText(/PostNL/), { target: { value: "Verkoop op markt" } });
     fireEvent.change(within(form).getByPlaceholderText("bijv. 60,50"), { target: { value: "121" } });
     fireEvent.click(within(form).getByRole("button", { name: "Boeken" }));
     expect(await screen.findByText(/Te betalen:/)).toBeTruthy();
-    await waitFor(() => expect(screen.getByText(/Te betalen:/).textContent?.replace(/\s/g, " ")).toBe("Te betalen: € 10,50"));
+    await waitFor(() => expect(screen.getByText(/Te betalen:/).textContent?.replace(/\s/g, " ")).toBe("Te betalen: € 10"));
+    expect(screen.getByLabelText("5b btw").textContent?.replace(/\s/g, " ")).toBe("€ 11");
+    expect(screen.getByText(/Exact: € 10,50/)).toBeTruthy();
+    // Lopend kwartaal: nog geen aangifte mogelijk
+    expect(screen.getByText(/Het kwartaal loopt nog tot/)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Categorie PostNL verzendlabels"), { target: { value: "Overige kosten" } });
     nav("Exporteer voor je boekhouder (CSV)");

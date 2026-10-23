@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Plus, Scale, Trash2, X } from "lucide-react";
+import { FileDown, Plus, Scale, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatCents, parseEuroInput } from "../lib/format";
@@ -29,6 +29,8 @@ const SOURCE: Record<string, string> = {
   memoriaal: "Memoriaal",
   beginbalans: "Beginbalans",
   bank: "Bank",
+  "btw-aangifte": "Btw-aangifte",
+  "inkoop-betaald": "Betaling inkoopfactuur",
 };
 
 const dayNl = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" });
@@ -398,6 +400,7 @@ function JournalsView({ accounts, onChanged }: { accounts: [string, string, Acco
                     </div>
                   </td>
                   <td>
+                    {j.source !== "btw-aangifte" && (
                     <button
                       className="btn ghost small"
                       aria-label={`Boeking ${j.description} verwijderen`}
@@ -414,6 +417,7 @@ function JournalsView({ accounts, onChanged }: { accounts: [string, string, Acco
                     >
                       <Trash2 size={14} aria-hidden />
                     </button>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -422,6 +426,55 @@ function JournalsView({ accounts, onChanged }: { accounts: [string, string, Acco
         </div>
       )}
     </div>
+  );
+}
+
+/** Auditfile (XAF 3.2) voor de accountant of de Belastingdienst. */
+function Auditfile() {
+  const { backend } = useApp();
+  const [auditYear, setAuditYear] = useState(year);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const make = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      setFeedback({ ok: true, text: `Opgeslagen: ${await backend.auditfileExport(auditYear)}` });
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card">
+      <h3>Auditfile voor je accountant</h3>
+      <p className="muted">
+        Een auditfile (XAF 3.2) is de standaard waarmee je accountant of de Belastingdienst je hele administratie van een jaar in één
+        bestand inleest: relaties, rekeningschema, beginbalans en alle boekingen per dagboek. Je bestand blijft op je eigen pc; jij
+        bepaalt aan wie je het geeft.
+      </p>
+      <div className="row">
+        <label className="field">
+          <span>Boekjaar</span>
+          <select aria-label="Boekjaar" value={auditYear} onChange={(e) => setAuditYear(Number(e.target.value))}>
+            {[year, year - 1, year - 2].map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="btn primary" disabled={busy} onClick={make}>
+          <FileDown size={16} aria-hidden /> {busy ? "Bezig…" : "Auditfile maken"}
+        </button>
+      </div>
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -438,8 +491,8 @@ export function Ledger() {
     <div className="stack">
       <p className="lead">
         Je administratie in dubbel boekhouden, zoals een boekhouder het ziet. ARNET maakt de boekingen zelf uit je kasboek,
-        facturen en bank; je hoeft niets over te typen. Alleen bijzondere boekingen (beginbalans, privé, btw-betaling) voer je
-        zelf in bij Memoriaal.
+        facturen en bank; je hoeft niets over te typen. Alleen bijzondere boekingen (beginbalans, privé, lening) voer je
+        zelf in bij Memoriaal. De btw gaat vanzelf naar 1540 Af te dragen btw zodra je een aangifte op ingediend zet.
       </p>
 
       {c && c.difference_cents !== null && (
@@ -483,6 +536,8 @@ export function Ledger() {
       {tab === "balans" && <BalanceView at={p.until} />}
       {tab === "kaart" && accounts.data && <CardView from={p.from} until={p.until} accounts={accounts.data} />}
       {tab === "memoriaal" && accounts.data && <JournalsView accounts={accounts.data} onChanged={() => void check.reload()} />}
+
+      <Auditfile />
     </div>
   );
 }

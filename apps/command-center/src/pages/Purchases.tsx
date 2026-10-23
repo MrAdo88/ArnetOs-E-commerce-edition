@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import { Check, FileText, Plus, RotateCcw, ShieldCheck, Trash2, Upload, X } from "lucide-react";
 import { useApp } from "../App";
-import { COST_CATEGORIES, errorText, vatOn } from "../lib/api";
+import { COST_CATEGORIES, errorText, isReverseCharge, vatOn } from "../lib/api";
 import { centsToInput, formatCents, parseEuroInput, readBase64 } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { NewPurchase, Purchase, VatCode } from "../lib/types";
@@ -13,6 +13,7 @@ const VAT_OPTIONS: [VatCode, string][] = [
   ["laag", "9%"],
   ["nul", "0%"],
   ["verlegd", "Verlegd (EU)"],
+  ["verlegd_buiten_eu", "Verlegd (buiten EU)"],
   ["geen", "Geen btw"],
 ];
 
@@ -69,7 +70,7 @@ function PurchaseForm({ onDone }: { onDone: (text: string | null) => void }) {
   });
   // Een leeg bedrag telt in het voorlopige totaal als 0; opslaan zonder bedrag geeft een duidelijke melding
   const valid = parsed.every((l) => l.netCents !== undefined && parseEuroInput(l.vat) !== undefined);
-  const total = parsed.reduce((s, l) => s + (l.netCents ?? 0) + (l.vat_code === "verlegd" ? 0 : (l.vatCents ?? 0)), 0);
+  const total = parsed.reduce((s, l) => s + (l.netCents ?? 0) + (isReverseCharge(l.vat_code) ? 0 : (l.vatCents ?? 0)), 0);
   const setLine = (i: number, patch: Partial<DraftLine>) => setLines(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
 
   const readPdf = async (file: File | undefined) => {
@@ -258,7 +259,7 @@ function PurchaseForm({ onDone }: { onDone: (text: string | null) => void }) {
         </button>
         <span>{valid ? `Te betalen ${formatCents(total)}` : "Controleer de bedragen"}</span>
       </div>
-      {parsed.some((l) => l.vat_code === "verlegd") && (
+      {parsed.some((l) => isReverseCharge(l.vat_code)) && (
         <p className="muted">Bij verlegde btw betaal je de leverancier zonder btw; je geeft de btw zelf aan én trekt hem weer af.</p>
       )}
       <div className="row">
