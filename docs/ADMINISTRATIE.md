@@ -152,8 +152,7 @@ Belastingdienst, met de bedragen die je kunt overnemen in **Mijn Belastingdienst
   in als ze voor jou gelden. Kleineondernemersregeling (KOR) en schattingen doet ARNET niet.
 - **Nieuwe btw-keuzes** bij zelf boeken, Bank en Inkoop: "btw verlegd (buiten de EU)" voor bijv.
   een abonnement uit de VS zonder Nederlandse btw (4a), en bij een inkomst "btw verlegd naar klant
-  in EU-land" (3b). Facturen met verlegde btw maken kan nog niet (daar is het btw-nummer van de
-  klant op de factuur voor nodig; volgt later).
+  in EU-land" (3b). Facturen met verlegde btw maken kan ook: zie hieronder.
 - **ARNET dient nooit zelf in.** Na het indienen klik je **Ik heb de aangifte ingediend**. ARNET
   bewaart wat je hebt aangegeven en boekt de btw van dat kwartaal in het grootboek over naar
   **1540 Af te dragen btw** (het afrondingsverschil gaat naar de resultatenrekening). Je betaling
@@ -174,4 +173,24 @@ per dagboek (verkoop, webshop, inkoop, bank, kasboek, memoriaal). Het bestand ko
 `~/Documenten/ARNET/auditfile-<jaar>.xaf` en blijft op je eigen pc. Bedrijfsnaam en btw-nummer
 (Instellingen) zijn verplicht. ARNET controleert het bestand in de tests tegen het officiële
 XSD-schema.
+
+## Facturen met verlegde btw (EU-ondernemers)
+
+![Factuur met verlegde btw](img/factuur-btw-verlegd.png)
+
+Werk je voor een **bedrijf in een ander EU-land** (bijv. een webshop in Duitsland), dan reken je
+geen Nederlandse btw: de btw wordt "verlegd" naar je klant.
+
+- Kies bij **Facturen** (of **Offertes**) als btw: **Btw verlegd (EU-ondernemer)**. Alle regels
+  van die factuur moeten dan verlegd zijn.
+- Het **btw-nummer van je klant** is verplicht en moet uit een ander EU-land komen (bijv.
+  DE123456789, BE0123456789; een NL-nummer kan niet). Staat het bij **Relaties**, dan vult ARNET het
+  vanzelf in.
+- Op de factuur staan het btw-nummer van je klant, "verlegd" bij de regels, €0 btw en de verplichte
+  tekst **"Btw verlegd naar de afnemer (reverse charge, art. 196 Btw-richtlijn)"**.
+- Na versturen komt de omzet in **rubriek 3b** van je btw-aangifte. Bij de aangifte staat ook de
+  **opgaaf ICP** (intracommunautaire prestaties): per btw-nummer het bedrag. Die opgaaf doe je
+  apart bij de Belastingdienst, met dezelfde termijn als de aangifte.
+- Controleer het btw-nummer van een nieuwe klant eenmalig in de VIES-controle van de Europese
+  Commissie (ARNET controleert alleen de vorm, niet of het nummer echt bestaat).
 

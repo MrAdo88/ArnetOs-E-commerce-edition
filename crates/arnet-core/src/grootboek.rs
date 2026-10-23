@@ -565,7 +565,7 @@ mod tests {
         let inv = crate::facturatie::create_concept(
             &conn,
             &p,
-            &crate::facturatie::NewInvoice {
+            &crate::facturatie::NewInvoice { customer_vat_id: String::new(),
                 customer_name: "Klant".into(),
                 customer_email: "a@b.nl".into(),
                 customer_address: String::new(),
@@ -646,7 +646,7 @@ mod tests {
         let inv = crate::facturatie::create_concept(
             &conn,
             &p,
-            &crate::facturatie::NewInvoice {
+            &crate::facturatie::NewInvoice { customer_vat_id: String::new(),
                 customer_name: "Van Dijk Advies".into(),
                 customer_email: "a@b.nl".into(),
                 customer_address: String::new(),

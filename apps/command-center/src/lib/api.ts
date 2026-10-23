@@ -392,9 +392,9 @@ export const tauriBackend: Backend = {
 
 /** Totalen van een factuur, zoals facturatie.rs ze berekent. */
 export function invoiceTotals(lines: InvoiceLine[]) {
-  const rate = { hoog: 21, laag: 9, nul: 0 } as const;
+  const rate = { hoog: 21, laag: 9, nul: 0, verlegd: 0 } as const;
   const vat: [string, number, number][] = [];
-  (["hoog", "laag", "nul"] as const).forEach((code) => {
+  (["hoog", "laag", "nul", "verlegd"] as const).forEach((code) => {
     const ls = lines.filter((l) => l.vat_code === code);
     if (!ls.length) return;
     const base = ls.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
@@ -402,6 +402,22 @@ export function invoiceTotals(lines: InvoiceLine[]) {
   });
   const net = lines.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
   return { net_cents: net, vat, total_cents: net + vat.reduce((s, v) => s + v[2], 0) };
+}
+
+/** Landcodes van btw-nummers in de andere EU-landen (zoals relaties::EU_VAT_PREFIXES). */
+const EU_VAT_PREFIXES = ["AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "ES", "FI", "FR", "HR", "HU", "IE", "IT", "LT", "LU", "LV", "MT", "PL", "PT", "RO", "SE", "SI", "SK", "XI"];
+
+/** Zelfde controle als facturatie::check_reverse_charge; geeft het genormaliseerde btw-nummer. */
+export function checkReverseCharge(lines: InvoiceLine[], vatId: string): string {
+  const v = vatId.replace(/[\s.]/g, "").toUpperCase();
+  if (v && !/^[A-Z]{2}[A-Z0-9]{2,13}$/.test(v)) throw "Ongeldig btw-nummer van de klant (bijv. DE123456789)";
+  const reverse = lines.filter((l) => l.vat_code === "verlegd").length;
+  if (reverse) {
+    if (reverse !== lines.length) throw "Bij verlegde btw moeten alle regels 'btw verlegd' zijn; maak voor de rest een aparte factuur";
+    if (!v) throw "Bij verlegde btw is het btw-nummer van de klant verplicht";
+    if (!EU_VAT_PREFIXES.includes(v.slice(0, 2))) throw "Btw verleggen kan alleen naar een ondernemer in een ander EU-land (btw-nummer zoals DE…, BE…, FR…)";
+  }
+  return v;
 }
 
 /** Kwartaal van een datum, bijv. "2026-Q4" (zelfde als de Rust-kant). */
@@ -712,6 +728,11 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     if (q.lines.some((l) => !l.description.trim())) throw "Elke regel heeft een omschrijving nodig (max. 120 tekens)";
     if (q.lines.some((l) => !(l.quantity >= 1))) throw "Het aantal moet tussen 1 en 100.000 liggen";
     if (q.lines.some((l) => !(l.unit_cents > 0))) throw "De prijs moet groter zijn dan 0";
+    try {
+      checkReverseCharge(q.lines, rel.vat_id);
+    } catch (e) {
+      throw rel.vat_id ? e : `${e}. Vul het btw-nummer van '${rel.name}' in bij Relaties`;
+    }
   };
   const plusDays = (day: string, n: number) => {
     const d = new Date(`${day}T12:00:00`);
@@ -1355,6 +1376,16 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         changes,
         correction,
         suppletie_required: Math.abs(correction) > 1000,
+        icp: Object.values(
+          invoices
+            .filter((i) => i.issue_date && i.issue_date >= o.from && i.issue_date <= o.until && i.lines.some((l) => l.vat_code === "verlegd"))
+            .reduce<Record<string, { vat_id: string; name: string; amount: number; amount_cents: number }>>((acc, i) => {
+              const a = (acc[i.customer_vat_id] ??= { vat_id: i.customer_vat_id, name: i.customer_name, amount: 0, amount_cents: 0 });
+              a.amount_cents += i.totals.net_cents;
+              a.amount = Math.floor(a.amount_cents / 100);
+              return acc;
+            }, {}),
+        ),
         _snapshot: now,
       } as VatReturn;
     },
@@ -1430,10 +1461,12 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (!inv.lines.length) throw "Een factuur heeft 1 tot 50 regels";
       if (inv.lines.some((l) => !l.description.trim())) throw "Elke regel heeft een omschrijving nodig (max. 120 tekens)";
       if (inv.lines.some((l) => l.unit_cents <= 0)) throw "De prijs moet groter zijn dan 0";
+      const vatId = checkReverseCharge(inv.lines, inv.customer_vat_id ?? "");
       const created: Invoice = {
         id: invoices.length + 1,
         number: null,
         ...inv,
+        customer_vat_id: vatId,
         issue_date: null,
         due_date: null,
         status: "concept",
@@ -2076,7 +2109,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (view.status !== "geaccepteerd") throw "Zet de offerte eerst op 'geaccepteerd'";
       const rel = relations.find((r) => r.id === q.relation_id)!;
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rel.email)) throw `Vul eerst het e-mailadres van '${rel.name}' in bij Relaties`;
-      const inv = await this.invoiceCreate({ customer_name: rel.name, customer_email: rel.email, customer_address: rel.address, notes: `Volgens offerte ${q.number} (${q.title})`, lines: q.lines.map((l) => ({ ...l })) });
+      const inv = await this.invoiceCreate({ customer_name: rel.name, customer_email: rel.email, customer_address: rel.address, notes: `Volgens offerte ${q.number} (${q.title})`, lines: q.lines.map((l) => ({ ...l })), customer_vat_id: rel.vat_id });
       q.status = "gefactureerd";
       q.invoice_id = inv.id;
       return inv;

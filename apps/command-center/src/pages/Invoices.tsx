@@ -15,7 +15,7 @@ const STATUS: Record<Invoice["status"], { label: string; tone: string }> = {
   betaald: { label: "Betaald", tone: "ok" },
 };
 
-const VAT_LABEL = { hoog: "21%", laag: "9%", nul: "0%" } as const;
+const VAT_LABEL = { hoog: "21%", laag: "9%", nul: "0%", verlegd: "verlegd" } as const;
 
 const dateNl = (day: string | null) =>
   day ? new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" }) : "–";
@@ -28,6 +28,7 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [address, setAddress] = useState("");
+  const [vatId, setVatId] = useState("");
   const relations = usePolled(useCallback(() => backend.relationsList(false), [backend]), 60000);
   const customers = relations.data?.filter((r) => r.kind !== "leverancier") ?? [];
   // Klant uit Relaties gekozen → e-mail en adres invullen (alleen lege velden)
@@ -37,6 +38,7 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
     if (r) {
       if (!email) setEmail(r.email);
       if (!address) setAddress(r.address);
+      if (!vatId) setVatId(r.vat_id);
     }
   };
   const [notes, setNotes] = useState("");
@@ -66,11 +68,13 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
         customer_address: address,
         notes,
         lines: parsed as InvoiceLine[],
+        customer_vat_id: vatId,
       });
       setFeedback({ ok: true, text: "Concept opgeslagen. Klik op Versturen om goedkeuring te vragen." });
       setName("");
       setEmail("");
       setAddress("");
+      setVatId("");
       setNotes("");
       setLines([emptyLine()]);
       onCreated();
@@ -99,6 +103,10 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
         <label className="field wide">
           <span>Adres klant (optioneel)</span>
           <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Btw-nummer klant (verplicht bij verlegde btw)</span>
+          <input placeholder="bijv. DE123456789" value={vatId} onChange={(e) => setVatId(e.target.value)} />
         </label>
       </div>
 
@@ -129,6 +137,7 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
                   <option value="hoog">21%</option>
                   <option value="laag">9%</option>
                   <option value="nul">0%</option>
+                  <option value="verlegd">Btw verlegd (EU-ondernemer)</option>
                 </select>
               </td>
               <td>
@@ -142,6 +151,12 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
           ))}
         </tbody>
       </table>
+      {lines.some((l) => l.vat_code === "verlegd") && (
+        <p className="muted">
+          Btw verlegd: er komt geen btw op de factuur. ARNET zet het btw-nummer van je klant en de tekst "Btw verlegd" erop; de omzet komt
+          in rubriek 3b en op de opgaaf ICP.
+        </p>
+      )}
       <div className="row between">
         <button className="btn ghost small" onClick={() => setLines([...lines, emptyLine()])}>
           <Plus size={14} aria-hidden /> Regel toevoegen

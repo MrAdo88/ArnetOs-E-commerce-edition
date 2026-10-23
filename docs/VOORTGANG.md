@@ -290,6 +290,14 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | **Volledige installatie Business-ISO** (`build-20261023-32`): `PRETTY_NAME="ARNET OS 1.0 Business Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal, CUPS actief, gebruiker in `lpadmin`, **`pdftotext` 25.03.0 aanwezig** (Inkoop leest PDF-facturen); menu met Bank, Grootboek, Facturen, **Inkoop**, Offertes, Uren, Relaties; dashboard "Jouw week" met **Te betalen**; tekst bij 0 uur nu "Nog geen uren deze week"; taakbalk zonder lege pictogrammen — [controles](img/administratie-iso-controles.png), [dashboard](img/administratie-iso-dashboard.png) | GitHub (KVM) | ✅ |
 | E-commerce-ISO installeren | — | niet apart getest (zelfde basis en Command Center; alleen andere programma's) |
 
+## Facturen met verlegde btw — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 214 kerntests geslaagd, nieuw: gemengde regels geweigerd, btw-nummer verplicht, NL-nummer geweigerd, ongeldig nummer geweigerd, `de 123.456.789` → `DE123456789`; totalen zonder btw; **PDF** (gelezen met pdftotext) bevat "Btw-nr. DE123456789" en "Btw verlegd naar de afnemer"; versturen → kasboek als 3b (€800, €0 btw) en **ICP-regel** DE123456789 / €800; offerte met verlegde btw vraagt het btw-nummer bij Relaties, neemt het over op de factuur, NL-nummer geweigerd; database-upgrade naar schema 19 | cargo test | ✅ |
+| 39 interfacetests, nieuw: btw-nummer uit Relaties ingevuld, totaal €800 zonder btw, uitleg 3b/ICP, NL-nummer geweigerd, `de 123 456 789` opgeslagen als DE123456789 | Vitest | ✅ |
+| Echte app (Business Edition): relatie "Mueller GmbH" met btw-nummer `de 123 456 789` → DE123456789; factuur: e-mail, adres en btw-nummer vanzelf ingevuld, "Btw verlegd (EU-ondernemer)" → €800,00 zonder btw; concept opgeslagen; **PDF** met btw-nummer van de klant, "verlegd", "Btw verlegd over €800,00 €0,00" en de verplichte vermelding — [factuur](img/factuur-btw-verlegd.png), [formulier](img/factuur-btw-verlegd-formulier.png). **Niet in de echte app getest**: echt versturen (geen e-mailserver in de testomgeving); boeking in 3b en de ICP-opgaaf zijn met de kerntests getest | Xvfb | ✅ |
+
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |
