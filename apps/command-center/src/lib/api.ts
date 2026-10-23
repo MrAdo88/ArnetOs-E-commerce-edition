@@ -1372,7 +1372,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     },
     async auditfileExport(year) {
       const missing = [!settings.company_name.trim() && "bedrijfsnaam", !settings.company_vat_id.trim() && "btw-nummer"].filter(Boolean);
-      if (missing.length) throw `Vul eerst je ${missing.join(" en ")} in bij Instellingen → Bedrijfsgegevens; die staan verplicht in de auditfile`;
+      if (missing.length) throw `Vul eerst je ${missing.join(" en ")} in bij Instellingen → „Facturen: bedrijfsgegevens en e-mail”; die staan verplicht in de auditfile`;
       const path = `/home/demo/Documenten/ARNET/auditfile-${year}.xaf`;
       append("Auditfile gemaakt", path);
       return path;

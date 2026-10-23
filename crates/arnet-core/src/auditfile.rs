@@ -167,16 +167,43 @@ struct Parties {
     by_name: HashMap<String, i64>,
     invoice_customer: HashMap<i64, String>,
     purchase_supplier: HashMap<i64, i64>,
+    invoice_number: HashMap<i64, String>,
+    purchase_number: HashMap<i64, String>,
 }
 
 impl Parties {
     fn load(conn: &Connection, relations: &[relaties::Relation]) -> Result<Self, String> {
         let by_name = relations.iter().map(|r| (r.name.to_lowercase(), r.id)).collect();
-        let mut stmt = conn.prepare("SELECT id, customer_name FROM invoices").map_err(err)?;
-        let invoice_customer = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-        let mut stmt = conn.prepare("SELECT id, relation_id FROM purchase_invoices").map_err(err)?;
-        let purchase_supplier = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-        Ok(Parties { by_name, invoice_customer, purchase_supplier })
+        let mut invoice_customer = HashMap::new();
+        let mut invoice_number = HashMap::new();
+        let mut stmt = conn.prepare("SELECT id, customer_name, number FROM invoices").map_err(err)?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?))).map_err(err)? {
+            let (id, customer, number) = row.map_err(err)?;
+            invoice_customer.insert(id, customer);
+            if let Some(n) = number {
+                invoice_number.insert(id, n);
+            }
+        }
+        let mut purchase_supplier = HashMap::new();
+        let mut purchase_number = HashMap::new();
+        let mut stmt = conn.prepare("SELECT id, relation_id, number FROM purchase_invoices").map_err(err)?;
+        for row in stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?))).map_err(err)? {
+            let (id, rel, number) = row.map_err(err)?;
+            purchase_supplier.insert(id, rel);
+            purchase_number.insert(id, number);
+        }
+        Ok(Parties { by_name, invoice_customer, purchase_supplier, invoice_number, purchase_number })
+    }
+
+    /// Documentnummer zoals de accountant het kent: het factuurnummer, anders de eigen verwijzing.
+    fn doc_ref(&self, reference: &str) -> String {
+        let mut parts = reference.split(':');
+        let number = match (parts.next(), parts.next().and_then(|i| i.parse::<i64>().ok())) {
+            (Some("factuur"), Some(id)) => self.invoice_number.get(&id),
+            (Some("inkoop"), Some(id)) => self.purchase_number.get(&id),
+            _ => None,
+        };
+        cut(number.map(String::as_str).unwrap_or(reference), 999)
     }
 
     /// "factuur:3:0" / "factuur:3" → klant; "inkoop:2:1" / "inkoop:2" → leverancier.
@@ -203,7 +230,7 @@ pub fn build(conn: &Connection, settings: &Settings, year: i32, created: NaiveDa
         missing.push("btw-nummer");
     }
     if !missing.is_empty() {
-        return Err(format!("Vul eerst je {} in bij Instellingen → Bedrijfsgegevens; die staan verplicht in de auditfile", missing.join(" en ")));
+        return Err(format!("Vul eerst je {} in bij Instellingen → „Facturen: bedrijfsgegevens en e-mail”; die staan verplicht in de auditfile", missing.join(" en ")));
     }
     let start = NaiveDate::from_ymd_opt(year, 1, 1).ok_or("Ongeldig jaar")?;
     let end = NaiveDate::from_ymd_opt(year, 12, 31).ok_or("Ongeldig jaar")?;
@@ -371,6 +398,7 @@ pub fn build(conn: &Connection, settings: &Settings, year: i32, created: NaiveDa
             let day = NaiveDate::parse_from_str(&e.day, "%Y-%m-%d").map_err(|_| format!("Ongeldige datum {}", e.day))?;
             let desc = cut(&e.description, 999);
             let party = parties.of(&e.reference);
+            let doc_ref = parties.doc_ref(&e.reference);
             open(&mut x, 4, "transaction");
             el(&mut x, 5, "nr", &format!("{jid}{:05}", n + 1));
             el(&mut x, 5, "desc", &desc);
@@ -386,7 +414,7 @@ pub fn build(conn: &Connection, settings: &Settings, year: i32, created: NaiveDa
                 open(&mut x, 5, "trLine");
                 el(&mut x, 6, "nr", &(i + 1).to_string());
                 el(&mut x, 6, "accID", &l.account);
-                el(&mut x, 6, "docRef", &cut(&e.reference, 999));
+                el(&mut x, 6, "docRef", &doc_ref);
                 el(&mut x, 6, "effDate", &e.day);
                 el(&mut x, 6, "desc", &desc);
                 el(&mut x, 6, "amnt", &amount(amnt));
@@ -513,6 +541,7 @@ mod tests {
         assert!(!xml.contains("<jrnID>VK</jrnID>"), "lege dagboeken weglaten");
         // Inkoop: crediteurenregel heeft de leverancier
         assert!(xml.contains("<custSupID>R1</custSupID>"));
+        assert!(xml.contains("<docRef>KH-1</docRef>"), "factuurnummer van de leverancier als documentnummer");
         assert!(xml.contains("<vatID>hoog</vatID>") && xml.contains("<vatPerc>21.000</vatPerc>"));
         // Totalen kloppen met de regels
         let debit: Cents = grootboek::entries(&conn, "2026-12-31").unwrap().iter().filter(|e| e.day.as_str() >= "2026-01-01").flat_map(|e| e.lines.clone()).map(|l| l.debit_cents).sum();

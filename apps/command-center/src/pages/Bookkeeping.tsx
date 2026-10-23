@@ -169,9 +169,10 @@ export function Bookkeeping() {
         </select>
       </div>
 
+      <VatReturnCard quarter={quarter} refresh={version} onChanged={reload} />
+
       {o && (
-        <div className="grid two">
-          <VatReturnCard quarter={quarter} refresh={version} onChanged={reload} />
+        <div className="stack">
           <div className="card">
             <div className="card-label">Per categorie</div>
             {o.categories.length ? (

@@ -163,6 +163,8 @@ Belastingdienst, met de bedragen die je kunt overnemen in **Mijn Belastingdienst
   aangifte; daarboven moet het met een **suppletie** (correctie).
 - **Toch niet ingediend** zet het terug, inclusief de overboeking.
 
+![Na het indienen nog iets geboekt](img/administratie-btw-ingediend.png)
+
 ![Auditfile](img/administratie-auditfile.png)
 
 **Auditfile** (menu → Grootboek, onderaan): een bestand in het standaardformaat **XAF 3.2** waarmee
