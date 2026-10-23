@@ -1,0 +1,32 @@
+# Extra programma's van de Business Edition (bovenop de basis, die al Writer, Calc en Impress heeft)
+
+# Kantoor: tekeningen/organigrammen, formules, en lettertypen die even breed zijn als die van
+# Microsoft Office (Calibri, Cambria, Arial, Times), zodat Word- en Excel-bestanden er goed uitzien
+libreoffice-draw
+libreoffice-math
+fonts-crosextra-carlito
+fonts-crosextra-caladea
+fonts-liberation2
+
+# E-mail en agenda
+thunderbird
+thunderbird-l10n-nl
+
+# Printen en scannen (ook netwerkprinters en -scanners zonder stuurprogramma)
+cups
+cups-filters
+print-manager
+printer-driver-gutenprint
+hplip
+ipp-usb
+simple-scan
+sane-airscan
+
+# PDF: gescande documenten doorzoekbaar maken (OCR, ook Nederlands), samenvoegen, invullen en ondertekenen
+ocrmypdf
+tesseract-ocr-nld
+pdfarranger
+xournalpp
+
+# Wachtwoorden veilig bewaren (versleuteld, lokaal)
+keepassxc

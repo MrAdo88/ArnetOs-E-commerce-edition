@@ -706,3 +706,47 @@ export interface UtmLink {
   campaign: string;
   created_at: string;
 }
+
+/** Urenregistratie (zie crates/arnet-core/src/uren.rs). */
+export interface NewTimeEntry {
+  day: string;
+  client: string;
+  project: string;
+  description: string;
+  minutes: number;
+  /** Uurtarief excl. btw in centen; 0 = niet declarabel */
+  rate_cents: number;
+}
+
+export interface TimeEntry extends NewTimeEntry {
+  id: number;
+  /** Factuur (concept of verstuurd) waarop deze uren staan */
+  invoice_id: number | null;
+}
+
+export interface TimerStart {
+  client: string;
+  project: string;
+  description: string;
+  rate_cents: number;
+}
+
+export interface RunningTimer extends TimerStart {
+  started_at: string;
+}
+
+export interface HoursSummary {
+  week_start: string;
+  week_minutes: number;
+  week_billable_minutes: number;
+  unbilled: { client: string; minutes: number; amount_cents: number }[];
+  unbilled_cents: number;
+  timer: RunningTimer | null;
+}
+
+export interface InvoiceHoursRequest {
+  client: string;
+  customer_email: string;
+  customer_address: string;
+  vat_code: "hoog" | "laag" | "nul";
+}

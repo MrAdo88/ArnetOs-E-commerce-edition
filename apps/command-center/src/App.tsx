@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, BookOpen, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, BookOpen, Clock, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { Edition, EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -14,6 +14,7 @@ import { Notifications } from "./pages/Notifications";
 import { Finance } from "./pages/Finance";
 import { Bookkeeping } from "./pages/Bookkeeping";
 import { Invoices } from "./pages/Invoices";
+import { Hours } from "./pages/Hours";
 import { Support } from "./pages/Support";
 import { Marketing } from "./pages/Marketing";
 import { Dropshipping } from "./pages/Dropshipping";
@@ -21,7 +22,7 @@ import { Video } from "./pages/Video";
 import { Stream } from "./pages/Stream";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "invoices" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "invoices" | "hours" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -32,6 +33,7 @@ const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "finance", label: "Financiën", icon: Wallet },
   { id: "bookkeeping", label: "Boekhouding", icon: BookOpen },
   { id: "invoices", label: "Facturen", icon: FileText },
+  { id: "hours", label: "Uren", icon: Clock },
   { id: "support", label: "Klantenservice", icon: Headphones },
   { id: "marketing", label: "Marketing", icon: Megaphone },
   { id: "dropshipping", label: "Dropshipping", icon: Package },
@@ -186,6 +188,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "finance" && <Finance />}
             {page === "bookkeeping" && <Bookkeeping />}
             {page === "invoices" && <Invoices />}
+            {page === "hours" && <Hours />}
             {page === "support" && <Support />}
             {page === "marketing" && <Marketing />}
             {page === "dropshipping" && <Dropshipping />}

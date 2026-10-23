@@ -23,6 +23,7 @@ use arnet_core::shopify::{self, Order, Product, ShopInfo, Summary};
 use arnet_core::store::{self, EmergencyStop, LogEntry, Paths, Settings};
 use arnet_core::subtitles::{self, ModelStatus, SubtitleResult};
 use arnet_core::utm::{self, NewLink, Link as UtmLink};
+use arnet_core::uren::{self, Entry as TimeEntry, InvoiceHours, NewEntry, Summary as HoursSummary, Timer, TimerStart};
 use arnet_core::stream::{self, Chat, NewStream, ObsStatus, PlannedStream, Session};
 use arnet_core::tasks::{self, Task};
 use arnet_core::video::{self, VideoFile, VideoResult};
@@ -486,6 +487,48 @@ fn marketing_overview() -> Result<marketing::Overview, String> {
     marketing::overview(&conn()?)
 }
 
+/// Urenregistratie (Business Edition): registraties vanaf een dag (JJJJ-MM-DD), nieuwste eerst.
+#[tauri::command]
+fn hours_list(from_day: String) -> Result<Vec<TimeEntry>, String> {
+    uren::list(&conn()?, &from_day)
+}
+
+#[tauri::command]
+fn hours_add(entry: NewEntry) -> Result<TimeEntry, String> {
+    uren::add(&conn()?, &entry)
+}
+
+#[tauri::command]
+fn hours_delete(id: i64) -> Result<(), String> {
+    uren::delete(&conn()?, id)
+}
+
+#[tauri::command]
+fn hours_summary() -> Result<HoursSummary, String> {
+    uren::summary_today(&conn()?)
+}
+
+#[tauri::command]
+fn hours_timer_start(timer: TimerStart) -> Result<Timer, String> {
+    uren::timer_start(&conn()?, &timer)
+}
+
+#[tauri::command]
+fn hours_timer_stop() -> Result<TimeEntry, String> {
+    uren::timer_stop(&conn()?)
+}
+
+#[tauri::command]
+fn hours_timer_cancel() -> Result<(), String> {
+    uren::timer_cancel(&conn()?)
+}
+
+/// Conceptfactuur van de open uren van een klant (versturen gaat via Facturen, met goedkeuring).
+#[tauri::command]
+fn hours_invoice(request: InvoiceHours) -> Result<arnet_core::facturatie::Invoice, String> {
+    uren::invoice_hours(&conn()?, &paths()?, &request)
+}
+
 /// Campagnelink met UTM-codes maken en lokaal bewaren (verstuurt niets).
 #[tauri::command]
 fn utm_create(link: NewLink) -> Result<UtmLink, String> {
@@ -836,6 +879,14 @@ pub fn run() {
             dev_overview,
             dev_open_project,
             utm_create,
+            hours_list,
+            hours_add,
+            hours_delete,
+            hours_summary,
+            hours_timer_start,
+            hours_timer_stop,
+            hours_timer_cancel,
+            hours_invoice,
             utm_recent,
             utm_delete,
             get_settings,

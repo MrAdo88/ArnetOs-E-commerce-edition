@@ -9,8 +9,8 @@ use std::path::Path;
 pub const EDITION_FILE: &str = "/etc/arnet-os/editie";
 
 /// Alle pagina's van het Command Center, in menuvolgorde.
-pub const ALL_PAGES: [&str; 16] = [
-    "dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "support",
+pub const ALL_PAGES: [&str; 17] = [
+    "dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "invoices", "hours", "support",
     "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings",
 ];
 
@@ -30,19 +30,27 @@ const CREATORS_AGENTS: [&str; 8] = ["ceo", "assistent", "video", "stream", "mark
 
 /// Developer: freelancers en kleine teams die software bouwen. Geen webwinkel, klantenservice,
 /// dropshipping, video of livestream; wel de administratie (uren factureren, btw) en marketing.
-const DEVELOPER_PAGES: [&str; 11] = [
-    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "marketing", "notifications",
+const DEVELOPER_PAGES: [&str; 12] = [
+    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "hours", "marketing", "notifications",
     "log", "settings",
 ];
 const DEVELOPER_AGENTS: [&str; 6] = ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"];
 
 /// Marketing: marketeers, social media managers en bureaus. Geen webwinkel, klantenservice,
 /// dropshipping of livestream; wel campagnes, content (video) en de administratie (klanten factureren).
-const MARKETING_PAGES: [&str; 12] = [
-    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices",
+const MARKETING_PAGES: [&str; 13] = [
+    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "invoices", "hours",
     "notifications", "log", "settings",
 ];
 const MARKETING_AGENTS: [&str; 7] = ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
+
+/// Business: MKB, freelancers, consultants en kantoorprofessionals. Administratie, uren, facturen en
+/// klantcontact per e-mail; geen webwinkel, dropshipping, marketing, video of livestream.
+const BUSINESS_PAGES: [&str; 12] = [
+    "dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "invoices", "hours", "support", "notifications",
+    "log", "settings",
+];
+const BUSINESS_AGENTS: [&str; 6] = ["ceo", "assistent", "finance", "boekhouding", "facturatie", "klantenservice"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Edition {
@@ -91,6 +99,7 @@ pub fn load(file: &Path) -> Edition {
         "creators" => (CREATORS_PAGES.to_vec(), CREATORS_AGENTS.to_vec()),
         "developer" => (DEVELOPER_PAGES.to_vec(), DEVELOPER_AGENTS.to_vec()),
         "marketing" => (MARKETING_PAGES.to_vec(), MARKETING_AGENTS.to_vec()),
+        "business" => (BUSINESS_PAGES.to_vec(), BUSINESS_AGENTS.to_vec()),
         // E-commerce en onbekende edities: alles
         _ => (ALL_PAGES.to_vec(), ALL_AGENTS.to_vec()),
     };
@@ -136,9 +145,9 @@ mod tests {
 
     #[test]
     fn unknown_edition_shows_everything() {
-        let f = write("ID=business\n");
+        let f = write("ID=design\n");
         let e = load(f.path());
-        assert_eq!(e.name, "business");
+        assert_eq!(e.name, "design");
         assert_eq!(e.pages.len(), ALL_PAGES.len());
     }
 
@@ -171,15 +180,29 @@ mod tests {
     }
 
     #[test]
+    fn business_edition_has_administration_and_customer_mail() {
+        let f = write("ID=business\nNAAM=\"Business Edition\"\nVERSIE=1.0\n");
+        let e = load(f.path());
+        assert_eq!(e.name, "Business Edition");
+        for p in ["webshop", "dropshipping", "marketing", "video", "stream"] {
+            assert!(!e.pages.contains(&p), "{p} hoort niet in de Business Edition");
+        }
+        for p in ["invoices", "hours", "bookkeeping", "finance", "support", "approvals", "log", "settings"] {
+            assert!(e.pages.contains(&p), "{p} ontbreekt");
+        }
+        assert!(e.shows_agent("klantenservice") && e.shows_agent("facturatie") && !e.shows_agent("marketing"));
+    }
+
+    #[test]
     fn page_and_agent_lists_are_known() {
-        for p in CREATORS_PAGES.iter().chain(DEVELOPER_PAGES.iter()).chain(MARKETING_PAGES.iter()) {
+        for p in CREATORS_PAGES.iter().chain(DEVELOPER_PAGES.iter()).chain(MARKETING_PAGES.iter()).chain(BUSINESS_PAGES.iter()) {
             assert!(ALL_PAGES.contains(p), "{p}");
         }
-        for a in CREATORS_AGENTS.iter().chain(DEVELOPER_AGENTS.iter()).chain(MARKETING_AGENTS.iter()) {
+        for a in CREATORS_AGENTS.iter().chain(DEVELOPER_AGENTS.iter()).chain(MARKETING_AGENTS.iter()).chain(BUSINESS_AGENTS.iter()) {
             assert!(ALL_AGENTS.contains(a), "{a}");
         }
         // Menuvolgorde van de basis aanhouden is niet nodig, maar elke pagina maar één keer
-        for pages in [&CREATORS_PAGES[..], &DEVELOPER_PAGES[..], &MARKETING_PAGES[..]] {
+        for pages in [&CREATORS_PAGES[..], &DEVELOPER_PAGES[..], &MARKETING_PAGES[..], &BUSINESS_PAGES[..]] {
             let mut sorted = pages.to_vec();
             sorted.sort();
             sorted.dedup();
