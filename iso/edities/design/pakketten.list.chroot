@@ -1,0 +1,42 @@
+# Extra programma's van de Design Edition (bovenop de basis), allemaal uit Debian 13 main
+
+# Beeld en illustratie: foto's bewerken, vectorontwerp (logo's, iconen, UI), tekenen en schilderen
+gimp
+gimp-data-extras
+inkscape
+krita
+krita-l10n
+mypaint
+
+# Opmaak voor drukwerk en PDF (brochures, magazines, visitekaartjes)
+scribus
+pdfarranger
+
+# 3D (productvisualisatie, mock-ups, animatie)
+blender
+
+# Fotografie: RAW-foto's ontwikkelen en beheren
+darktable
+
+# Lettertypen: maken, bekijken en beheren
+fontforge
+font-manager
+fonts-inter
+fonts-open-sans
+fonts-roboto
+fonts-lato
+fonts-montserrat
+fonts-league-spartan
+fonts-noto-core
+
+# Kleur en schermafbeeldingen: kleurkiezer, schermafbeeldingen met aantekeningen, kleurprofielen
+gpick
+flameshot
+colord-kde
+
+# Beelden klaarmaken voor web en social media (ook gebruikt door "Klaar voor web" in het Command Center)
+imagemagick
+webp
+optipng
+jpegoptim
+converseen

@@ -633,6 +633,24 @@ describe("Command Center", () => {
     expect(screen.getByText("Boeking verwijderd")).toBeTruthy();
   });
 
+  it("Design Edition: studio met recente ontwerpen, Klaar voor web en geen webwinkel", async () => {
+    render(<App backend={createMockBackend("design")} />);
+    expect(await screen.findByText("Jouw studio")).toBeTruthy();
+    expect(screen.getByText("Jouw week")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Webshop" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Klantenservice" })).toBeNull();
+    for (const page of ["Offertes", "Uren", "Facturen", "Marketing"]) expect(screen.getByRole("button", { name: page })).toBeTruthy();
+    expect(await screen.findByText("logo-definitief.svg")).toBeTruthy();
+    expect(screen.getByText("Blender")).toBeTruthy();
+    // Een SVG kan niet direct naar web; een PNG wel
+    expect(screen.queryByRole("button", { name: "logo-definitief.svg klaar voor web" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Maximale maat"), { target: { value: "1080" } });
+    fireEvent.click(screen.getByRole("button", { name: "flyer-voorkant.png klaar voor web" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Klaar voor web: flyer-voorkant\.webp \(182 kB, 97% kleiner\) en flyer-voorkant\.jpg \(402 kB, 94% kleiner\).*Origineel: 6,5 MB/);
+    nav("Actielogboek");
+    expect(await screen.findByText("Klaar voor web")).toBeTruthy();
+  });
+
   it("Facturatie: concept, ontbrekende gegevens, goedkeuring en versturen", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

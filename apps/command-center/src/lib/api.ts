@@ -23,6 +23,8 @@ import type {
   StreamMarker,
   StreamOverview,
   DevOverview,
+  StudioOverview,
+  WebExport,
   NewUtmLink,
   AccountKind,
   LedgerLine,
@@ -185,6 +187,10 @@ export interface Backend {
   devOverview(): Promise<DevOverview>;
   /** Een project uit ~/Projecten openen in VSCodium */
   devOpenProject(path: string): Promise<void>;
+  /** Design Edition */
+  studioOverview(): Promise<StudioOverview>;
+  studioOpenFile(path: string): Promise<void>;
+  studioWebExport(path: string, maxPx: number): Promise<WebExport>;
   /** Campagnelink met UTM-codes maken en bewaren */
   utmCreate(link: NewUtmLink): Promise<UtmLink>;
   utmRecent(): Promise<UtmLink[]>;
@@ -328,6 +334,9 @@ export const tauriBackend: Backend = {
   streamOverview: () => invoke("stream_overview"),
   devOverview: () => invoke("dev_overview"),
   devOpenProject: (path) => invoke("dev_open_project", { path }),
+  studioOverview: () => invoke("studio_overview"),
+  studioOpenFile: (path) => invoke("studio_open_file", { path }),
+  studioWebExport: (path, maxPx) => invoke("studio_web_export", { path, maxPx }),
   utmCreate: (link) => invoke("utm_create", { link }),
   utmRecent: () => invoke("utm_recent"),
   utmDelete: (id) => invoke("utm_delete", { id }),
@@ -461,6 +470,15 @@ const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "financ
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
 export function mockEdition(id = "e-commerce"): Edition {
+  if (id === "design") {
+    return {
+      id,
+      name: "Design Edition",
+      version: "1.0",
+      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
+    };
+  }
   if (id === "business") {
     return {
       id,
@@ -2206,6 +2224,44 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     },
     async devOpenProject(path) {
       if (!path.startsWith("/home/demo/Projecten/")) throw "Alleen projecten uit je map Projecten kunnen geopend worden.";
+    },
+    async studioOverview() {
+      const day = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+      return {
+        tools: [
+          { id: "gimp", name: "GIMP", version: "3.0.4" },
+          { id: "inkscape", name: "Inkscape", version: "1.4" },
+          { id: "krita", name: "Krita", version: "5.2.9" },
+          { id: "scribus", name: "Scribus", version: "1.6.3" },
+          { id: "blender", name: "Blender", version: "4.3.2" },
+          { id: "darktable", name: "darktable", version: "5.0.1" },
+          { id: "imagemagick", name: "ImageMagick", version: "7.1.1" },
+        ],
+        design_dir: "/home/demo/Ontwerpen",
+        files: [
+          { name: "logo-definitief.svg", path: "/home/demo/Ontwerpen/Bakkerij De Molen/logo-definitief.svg", folder: "Bakkerij De Molen", kind: "Inkscape (vector)", bytes: 48_211, modified: day(2), web_ready: false },
+          { name: "flyer-voorkant.png", path: "/home/demo/Ontwerpen/Sportschool Fit/flyer-voorkant.png", folder: "Sportschool Fit", kind: "Afbeelding", bytes: 6_480_112, modified: day(5), web_ready: true },
+          { name: "flyer.sla", path: "/home/demo/Ontwerpen/Sportschool Fit/flyer.sla", folder: "Sportschool Fit", kind: "Scribus (opmaak)", bytes: 212_004, modified: day(6), web_ready: false },
+          { name: "illustratie-taart.kra", path: "/home/demo/Ontwerpen/Bakkerij De Molen/illustratie-taart.kra", folder: "Bakkerij De Molen", kind: "Krita", bytes: 18_220_400, modified: day(26), web_ready: false },
+        ],
+      };
+    },
+    async studioOpenFile(path) {
+      if (!path.startsWith("/home/demo/Ontwerpen/")) throw "Alleen bestanden uit je map Ontwerpen kunnen hier gebruikt worden.";
+    },
+    async studioWebExport(path, maxPx) {
+      if (!path.startsWith("/home/demo/Ontwerpen/")) throw "Alleen bestanden uit je map Ontwerpen kunnen hier gebruikt worden.";
+      if (maxPx < 320 || maxPx > 4000) throw "Kies een maximale maat tussen 320 en 4000 pixels";
+      if (!/\.(png|jpe?g|webp|tiff?|gif)$/i.test(path)) throw "Klaar voor web werkt met PNG, JPG, WebP, TIFF en GIF. Exporteer je ontwerp eerst als PNG";
+      const stem = path.split("/").pop()!.replace(/\.[^.]+$/, "");
+      append("Klaar voor web", path);
+      return {
+        original_bytes: 6_480_112,
+        files: [
+          { path: `/home/demo/Ontwerpen/Klaar-voor-web/${stem}.webp`, bytes: 182_330 },
+          { path: `/home/demo/Ontwerpen/Klaar-voor-web/${stem}.jpg`, bytes: 401_908 },
+        ],
+      };
     },
     async streamOverview() {
       const sessions = markers.length ? [{ session: SESSION, markers: [...markers] }] : [];

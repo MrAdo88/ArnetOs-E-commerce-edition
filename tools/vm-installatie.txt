@@ -73,6 +73,7 @@ typ konsole\n
 wacht 10
 typ clear; grep PRETTY /etc/os-release; echo agentd=$(systemctl --user is-active arnet-agentd); echo keyring=$(pgrep -c gnome-keyring); echo autolock=$(kreadconfig6 --file kscreenlockerrc --group Daemon --key Autolock --default true); echo browser=$(xdg-mime query default x-scheme-handler/https); echo kanaal=$(grep -h URIs /etc/apt/sources.list.d/arnet-os.sources 2>/dev/null | cut -d" " -f2); ls /usr/lib/arnet-os/whisper; df -h / | tail -1\n
 typ echo codium=$(codium --version 2>/dev/null | head -1) podman=$(podman --version 2>/dev/null | cut -d" " -f3) projecten=$(test -d ~/Projecten && echo ja) cups=$(systemctl is-active cups) groepen=$(id -nG | tr " " ,) pdftotext=$(pdftotext -v 2>&1 | head -1 | cut -d" " -f3)\n
+typ echo ontwerpen=$(test -d ~/Ontwerpen/Klaar-voor-web && echo ja) gimp=$(test -x /usr/bin/gimp && echo ja) inkscape=$(test -x /usr/bin/inkscape && echo ja) krita=$(test -x /usr/bin/krita && echo ja) blender=$(test -x /usr/bin/blender && echo ja) magick=$(convert -version 2>/dev/null | head -1 | cut -d" " -f3)\n
 wacht 5
 foto controles
 typ exit\n

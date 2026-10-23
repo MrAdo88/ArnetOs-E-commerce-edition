@@ -88,6 +88,19 @@ pub const BUSINESS_SCENARIO: &[Step] = &[
     Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("Omzet deze week €3.940; 31 uur gewerkt waarvan 26 declarabel; 2 facturen wachten op betaling") },
 ];
 
+/// Design Edition: een kleine ontwerpstudio (alleen agents die deze editie toont).
+pub const DESIGN_SCENARIO: &[Step] = &[
+    Step { agent: "assistent", task: "Deadlines van deze week op een rij zetten", outcome: Outcome::Done("Donderdag: huisstijl Bakkerij De Molen (2e proef); vrijdag: flyer Sportschool Fit opleveren") },
+    Step { agent: "facturatie", task: "Logo-ontwerp Bakkerij De Molen factureren", outcome: Outcome::Action { title: "Factuur versturen aan 'Bakkerij De Molen'", detail: "Logo en huisstijl (2 proefrondes) €1.450 + 21% btw = €1.754,50.", cents: Some(175_450) } },
+    Step { agent: "marketing", task: "Portfolio-post voor Instagram en LinkedIn voorbereiden", outcome: Outcome::Done("Concepttekst en 3 beeldformaten klaar (1080×1080, 1080×1350, 1200×627); plaatsen doe jij") },
+    Step { agent: "boekhouding", task: "Abonnementen en lettertypen boeken", outcome: Outcome::Done("Fontlicentie (€89, buitenland, btw verlegd) en stockfoto's (€29) geboekt") },
+    Step { agent: "video", task: "Korte presentatievideo van het nieuwe logo maken", outcome: Outcome::Done("15 seconden 9:16 met logo-animatie uit de PNG's; staat in Video's/ARNET") },
+    Step { agent: "finance", task: "Uurtarief en winst per opdracht berekenen", outcome: Outcome::Done("Gemiddeld €71 per uur (doel €75); flyer Sportschool Fit kostte 3 uur meer dan begroot") },
+    Step { agent: "facturatie", task: "Openstaande facturen controleren", outcome: Outcome::Action { title: "Betalingsherinnering sturen aan 'Sportschool Fit'", detail: "Factuur 2026-0017 (€605,00) is 9 dagen te laat.", cents: Some(60_500) } },
+    Step { agent: "marketing", task: "Advertentie voor nieuwe klanten voorstellen", outcome: Outcome::Fail("Geen advertentie gestart: het budget voor advertenties staat op €0. Pas het aan bij Agents als je wilt") },
+    Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("Omzet deze week €2.180; 28 uur gewerkt waarvan 22 declarabel; 3 offertes uitstaan (€6.400)") },
+];
+
 /// Het demo-scenario van een editie (onbekende edities: het E-commerce-scenario).
 pub fn scenario(edition_id: &str) -> &'static [Step] {
     match edition_id {
@@ -95,6 +108,7 @@ pub fn scenario(edition_id: &str) -> &'static [Step] {
         "developer" => DEVELOPER_SCENARIO,
         "marketing" => MARKETING_SCENARIO,
         "business" => BUSINESS_SCENARIO,
+        "design" => DESIGN_SCENARIO,
         _ => SCENARIO,
     }
 }
@@ -111,7 +125,7 @@ mod tests {
 
     #[test]
     fn each_scenario_only_uses_agents_of_its_edition() {
-        for id in ["e-commerce", "creators", "developer", "marketing", "business"] {
+        for id in ["e-commerce", "creators", "developer", "marketing", "business", "design"] {
             let f = tempfile::NamedTempFile::new().unwrap();
             std::fs::write(f.path(), format!("ID={id}\n")).unwrap();
             let edition = crate::edition::load(f.path());

@@ -290,6 +290,16 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | **Volledige installatie Business-ISO** (`build-20261023-32`): `PRETTY_NAME="ARNET OS 1.0 Business Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal, CUPS actief, gebruiker in `lpadmin`, **`pdftotext` 25.03.0 aanwezig** (Inkoop leest PDF-facturen); menu met Bank, Grootboek, Facturen, **Inkoop**, Offertes, Uren, Relaties; dashboard "Jouw week" met **Te betalen**; tekst bij 0 uur nu "Nog geen uren deze week"; taakbalk zonder lege pictogrammen — [controles](img/administratie-iso-controles.png), [dashboard](img/administratie-iso-dashboard.png) | GitHub (KVM) | ✅ |
 | E-commerce-ISO installeren | — | niet apart getest (zelfde basis en Command Center; alleen andere programma's) |
 
+## Fase 8: Design Edition — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Alle programma's bestaan in Debian 13 (packages.debian.org); Pinta niet (weggelaten); menu-items gimp.desktop, org.inkscape.Inkscape.desktop, org.kde.krita.desktop gecontroleerd in de bestandslijsten | internet | ✅ |
+| 216 kerntests geslaagd, nieuw: Design-profiel (geen Webshop/Klantenservice/Dropshipping/Livestream, wel Offertes, Uren, Facturen, Inkoop, Marketing), demo-scenario alleen met eigen agents; recente ontwerpen (submap per klant, hoofdletters in extensie, verborgen bestanden, Klaar-voor-web en tekstbestanden niet); alleen bestanden binnen Ontwerpen (ook `../` en een symbolische link naar buiten geweigerd); **Klaar voor web** met een echte afbeelding van 3000×2000: WebP en JPG van 1600×1067, kleiner, origineel byte-voor-byte gelijk, tweede keer `-2`, SVG en foute maat geweigerd, regel in het actielogboek | cargo test | ✅ |
+| 39 interfacetests, nieuw: Design Edition met "Jouw studio" en "Jouw week", geen Webshop/Klantenservice, SVG zonder knop, Klaar voor web met resultaat per bestand, actielogboek | Vitest | ✅ |
+| Echte app als Design Edition met echte bestanden: recente ontwerpen per klantmap, ImageMagick-versie herkend (andere programma's staan niet in de testomgeving: "niet geïnstalleerd"); **Klaar voor web** op een poster-PNG van 48,7 MB → WebP 80 kB en JPG 232 kB van 2000×1334, origineel ongewijzigd (md5). Gevonden en verbeterd: "±100% kleiner" (afgerond) en een gemiddelde dat verborg dat een JPG van een simpele afbeelding gróter werd → nu per bestand "x% kleiner" of "niet kleiner" (max. 99%) — [studio](img/fase8-design-studio.png), [klaar voor web](img/fase8-design-klaar-voor-web.png) | Xvfb | ✅ |
+| Volledige ISO bouwen en installeren | GitHub (KVM) | ⏳ volgt |
+
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |

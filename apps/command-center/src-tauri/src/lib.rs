@@ -14,6 +14,7 @@ use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
 use arnet_core::dropshipping::{self, OpenOrder, ProductCheck, PurchaseList, Supplier};
+use arnet_core::designtools::{self, StudioOverview, WebExport};
 use arnet_core::devtools::{self, DevOverview};
 use arnet_core::edition::{self, Edition};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
@@ -134,6 +135,38 @@ async fn dev_overview() -> Result<DevOverview, String> {
 }
 
 /// Opent een project uit ~/Projecten in VSCodium. Alleen mappen binnen ~/Projecten.
+/// Design Edition: ontwerpprogramma's en recente ontwerpen in ~/Ontwerpen (alleen lezen).
+#[tauri::command]
+async fn studio_overview() -> Result<StudioOverview, String> {
+    blocking(|| Ok(designtools::overview())).await
+}
+
+/// Opent een ontwerp in het bijbehorende programma; alleen bestanden binnen ~/Ontwerpen.
+#[tauri::command]
+fn studio_open_file(path: String) -> Result<(), String> {
+    let base = designtools::design_dir().ok_or("Persoonlijke map niet gevonden")?;
+    let target = designtools::inside(&base, &path)?;
+    if !target.is_file() {
+        return Err("Bestand niet gevonden".into());
+    }
+    let mut child = std::process::Command::new("xdg-open").arg(&target).spawn().map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// "Klaar voor web": lichte WebP- en JPG-versie in ~/Ontwerpen/Klaar-voor-web.
+#[tauri::command]
+async fn studio_web_export(path: String, max_px: u32) -> Result<WebExport, String> {
+    let p = paths()?;
+    blocking(move || {
+        let base = designtools::design_dir().ok_or("Persoonlijke map niet gevonden")?;
+        designtools::export_for_web(&p, &base, &path, max_px)
+    })
+    .await
+}
+
 #[tauri::command]
 fn dev_open_project(path: String) -> Result<(), String> {
     let base = devtools::projects_dir().ok_or("Persoonlijke map niet gevonden")?;
@@ -1135,6 +1168,9 @@ pub fn run() {
             get_edition,
             dev_overview,
             dev_open_project,
+            studio_overview,
+            studio_open_file,
+            studio_web_export,
             utm_create,
             hours_list,
             relations_list,

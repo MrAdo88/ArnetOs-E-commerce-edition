@@ -719,6 +719,29 @@ export interface DevOverview {
   databases: DevDatabase[];
 }
 
+/** Design Edition: studio (zie crates/arnet-core/src/designtools.rs). */
+export interface DesignFile {
+  name: string;
+  path: string;
+  /** Map binnen Ontwerpen (leeg = Ontwerpen zelf) */
+  folder: string;
+  kind: string;
+  bytes: number;
+  modified: string;
+  web_ready: boolean;
+}
+
+export interface StudioOverview {
+  tools: DevTool[];
+  design_dir: string;
+  files: DesignFile[];
+}
+
+export interface WebExport {
+  original_bytes: number;
+  files: { path: string; bytes: number }[];
+}
+
 /** Campagnelink met UTM-codes (zie crates/arnet-core/src/utm.rs). */
 export interface NewUtmLink {
   base: string;

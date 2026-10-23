@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, Inbox, Link2, Megaphone, OctagonX, Radio, Server, Sparkles } from "lucide-react";
+import { Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, Inbox, Link2, Megaphone, OctagonX, Palette, PenTool, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, formatMinutes } from "../lib/api";
 import { demoKpis } from "../lib/demo";
 import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { CheckResult, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
+import type { CheckResult, DesignFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 import { PLATFORMS } from "./Stream";
 
 const PROVIDER_NAMES = { ollama: "Ollama (lokaal)", openai: "OpenAI", anthropic: "Claude (Anthropic)" };
@@ -234,6 +234,129 @@ function Campaigns() {
 }
 
 /** Developer Edition: ontwikkeltools, projecten in ~/Projecten en lokale databases (echte gegevens, alleen lezen). */
+/** Bestandsgrootte leesbaar: 182 kB, 6,2 MB */
+const fileSize = (b: number) => (b >= 1_000_000 ? `${(b / 1_000_000).toFixed(1).replace(".", ",")} MB` : `${Math.max(1, Math.round(b / 1000))} kB`);
+
+/** Hoe lang geleden: "2 uur geleden", "gisteren", "3 dagen geleden" */
+function ago(iso: string): string {
+  const h = Math.floor((Date.now() - Date.parse(iso)) / 3_600_000);
+  if (h < 1) return "net";
+  if (h < 24) return `${h} uur geleden`;
+  const d = Math.floor(h / 24);
+  return d === 1 ? "gisteren" : `${d} dagen geleden`;
+}
+
+/** Design Edition: recente ontwerpen, "Klaar voor web" en de ontwerpprogramma's. */
+function Studio() {
+  const { backend } = useApp();
+  const studio = usePolled(useCallback(() => backend.studioOverview(), [backend]), 30000);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [maxPx, setMaxPx] = useState(2000);
+  const s = studio.data;
+
+  const webReady = async (f: DesignFile) => {
+    setBusy(f.path);
+    setFeedback(null);
+    try {
+      const r = await backend.studioWebExport(f.path, maxPx);
+      // Per bestand vergelijken met het origineel (een JPG kan bij een simpele afbeelding groter worden)
+      const names = r.files
+        .map((x) => {
+          const pct = Math.min(99, Math.round((1 - x.bytes / r.original_bytes) * 100));
+          return `${x.path.split("/").pop()} (${fileSize(x.bytes)}, ${pct > 0 ? `${pct}% kleiner` : "niet kleiner"})`;
+        })
+        .join(" en ");
+      setFeedback({ ok: true, text: `Klaar voor web: ${names} in Ontwerpen/Klaar-voor-web. Origineel: ${fileSize(r.original_bytes)}.` });
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section>
+      <h2 className="section-title">Jouw studio</h2>
+      <div className="grid two">
+        <div className="card">
+          <div className="card-label">
+            <PenTool size={14} aria-hidden /> Recente ontwerpen
+          </div>
+          {!s ? (
+            <p className="muted">Laden…</p>
+          ) : s.files.length === 0 ? (
+            <div className="card-note">Nog geen ontwerpen. Bewaar je werk in {s.design_dir}; maak per klant een eigen map.</div>
+          ) : (
+            <table className="log-table">
+              <tbody>
+                {s.files.map((f) => (
+                  <tr key={f.path}>
+                    <td>
+                      {f.name}
+                      <div className="muted">
+                        {f.folder || "Ontwerpen"} · {f.kind} · {fileSize(f.bytes)} · {ago(f.modified)}
+                      </div>
+                    </td>
+                    <td className="nowrap">
+                      <button
+                        className="btn ghost small"
+                        aria-label={`${f.name} openen`}
+                        onClick={() => backend.studioOpenFile(f.path).then(() => setFeedback(null)).catch((e) => setFeedback({ ok: false, text: errorText(e) }))}
+                      >
+                        Openen
+                      </button>
+                      {f.web_ready && (
+                        <button className="btn ghost small" disabled={busy !== null} aria-label={`${f.name} klaar voor web`} onClick={() => webReady(f)}>
+                          {busy === f.path ? "Bezig…" : "Klaar voor web"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <label className="field">
+            <span>Klaar voor web: maximaal</span>
+            <select aria-label="Maximale maat" value={maxPx} onChange={(e) => setMaxPx(Number(e.target.value))}>
+              <option value={1080}>1080 px (social media)</option>
+              <option value={2000}>2000 px (website)</option>
+              <option value={3000}>3000 px (groot scherm)</option>
+            </select>
+          </label>
+          {feedback && (
+            <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+              {feedback.text}
+            </p>
+          )}
+        </div>
+        <div className="card">
+          <div className="card-label">
+            <Palette size={14} aria-hidden /> Ontwerpprogramma's
+          </div>
+          {s && (
+            <table className="log-table">
+              <tbody>
+                {s.tools.map((t) => (
+                  <tr key={t.id}>
+                    <td>{t.name}</td>
+                    <td className={t.version ? "" : "muted"}>{t.version ?? "niet geïnstalleerd"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="card-note">
+            "Klaar voor web" maakt van een PNG of JPG een lichte WebP en JPG (zonder verborgen gegevens zoals locatie). Je origineel blijft
+            ongewijzigd.
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function DevWorkplace() {
   const { backend } = useApp();
   const dev = usePolled(useCallback(() => backend.devOverview(), [backend]), 30000);
@@ -422,6 +545,11 @@ export function Dashboard() {
         <Campaigns />
       ) : edition?.id === "business" ? (
         <Week />
+      ) : edition?.id === "design" ? (
+        <>
+          <Studio />
+          <Week />
+        </>
       ) : (
         <section>
           <h2 className="section-title">
