@@ -70,7 +70,7 @@ E-commerce Edition; een onbekende editie toont alles.
 | Developer Edition | `iso/edities/developer` | ✅ eerste versie; volledige installatie getest |
 | Marketing Edition | `iso/edities/marketing` | ✅ eerste versie; volledige installatie getest |
 | Business Edition | `iso/edities/business` | ✅ eerste versie; volledige installatie getest |
-| Design Edition | `iso/edities/design` | 🔄 eerste versie; ISO-test volgt |
+| Design Edition | `iso/edities/design` | ✅ installatietest geslaagd (`build-20261023-34`) |
 | Education, Media | — | later, één voor één |
 
 ## Design Edition
