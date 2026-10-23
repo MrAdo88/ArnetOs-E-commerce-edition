@@ -120,6 +120,7 @@ function QuoteForm({ initial, onDone }: { initial: Quote | null; onDone: (text: 
                   <option value="hoog">21%</option>
                   <option value="laag">9%</option>
                   <option value="nul">0%</option>
+                  <option value="verlegd">Btw verlegd (EU)</option>
                 </select>
               </td>
               <td>

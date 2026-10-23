@@ -23,13 +23,40 @@ jobs:
           cache: npm
           cache-dependency-path: apps/command-center/package-lock.json
 
+      # Gedownloade pakketten bewaren: de Azure-spiegel van Ubuntu leverde soms maar ±40 kB/s
+      - name: Pakketcache terughalen
+        id: aptcache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/apt-cache
+          key: apt-${{ hashFiles('.github/workflows/command-center.yml') }}
+          restore-keys: apt-
+
       - name: Systeembibliotheken
-        # Tijdslimieten: een haperende pakketserver liet apt-get eerder een uur hangen zonder melding
-        timeout-minutes: 15
+        # Tijdslimieten: een haperende pakketserver liet apt-get eerder een uur hangen zonder melding.
+        # Officiële Ubuntu-server in plaats van de Azure-spiegel; zonder aanbevolen pakketten en man-db-index.
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
           printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "300";' \
             | sudo tee /etc/apt/apt.conf.d/99arnet-tijdslimieten >/dev/null
-          sudo apt-get update -qq && sudo apt-get install -y -qq libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core poppler-utils libxml2-utils
+          sudo sed -i 's#http://azure.archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
+          echo 'set man-db/auto-update false' | sudo debconf-communicate >/dev/null
+          sudo rm -f /var/lib/man-db/auto-update
+          mkdir -p ~/apt-cache/partial
+          sudo apt-get update -q
+          sudo -E apt-get install -y -q --no-install-recommends -o Dir::Cache::Archives="$HOME/apt-cache" \
+            libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core poppler-utils libxml2-utils
+          sudo rm -rf ~/apt-cache/partial ~/apt-cache/lock
+          sudo chown -R "$USER" ~/apt-cache
+
+      - name: Pakketcache bewaren
+        if: steps.aptcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/apt-cache
+          key: apt-${{ hashFiles('.github/workflows/command-center.yml') }}
 
       - name: Interface
         run: |

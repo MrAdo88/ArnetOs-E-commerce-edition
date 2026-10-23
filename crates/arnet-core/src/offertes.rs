@@ -70,7 +70,7 @@ fn validate_lines(lines: &[Line]) -> Result<(), String> {
             return Err("De prijs moet groter zijn dan 0".into());
         }
         if !LINE_VAT.contains(&l.vat_code.as_str()) {
-            return Err("Kies 21%, 9% of 0% btw".into());
+            return Err("Kies 21%, 9%, 0% of btw verlegd".into());
         }
     }
     Ok(())
@@ -106,6 +106,8 @@ fn check(conn: &Connection, q: &NewQuote) -> Result<relaties::Relation, String> 
         return Err("Een offerte is 1 tot 365 dagen geldig".into());
     }
     validate_lines(&q.lines)?;
+    facturatie::check_reverse_charge(&q.lines, &rel.vat_id)
+        .map_err(|e| if rel.vat_id.is_empty() { format!("{e}. Vul het btw-nummer van '{}' in bij Relaties", rel.name) } else { e })?;
     Ok(rel)
 }
 
@@ -268,6 +270,7 @@ pub fn to_invoice(conn: &Connection, paths: &Paths, id: i64) -> Result<Invoice, 
             customer_address: rel.address.clone(),
             notes: format!("Volgens offerte {} ({})", q.number, q.title).chars().take(200).collect(),
             lines: q.lines.clone(),
+            customer_vat_id: rel.vat_id.clone(),
         },
     )?;
     conn.execute("UPDATE quotes SET status = ?1, invoice_id = ?2 WHERE id = ?3", params![GEFACTUREERD, inv.id, id]).map_err(err)?;
@@ -292,6 +295,8 @@ pub fn pdf(settings: &Settings, conn: &Connection, id: i64) -> Result<Vec<u8>, S
             to_label: "Offerte voor",
             customer_name: &rel.name,
             customer_address: &customer_address,
+            customer_vat_id: &rel.vat_id,
+            reverse_charge: q.lines.iter().any(|l| l.vat_code == crate::boekhouding::VERLEGD),
             intro: &format!("{}\n{}", q.title, q.intro),
             lines: &q.lines,
             totals: &q.totals,
@@ -440,5 +445,38 @@ mod tests {
         let q = create(&conn, &p, &quote(rel)).unwrap();
         let bytes = pdf(&Settings::default(), &conn, q.id).unwrap();
         assert!(bytes.starts_with(b"%PDF"));
+    }
+
+    #[test]
+    fn reverse_charge_quote_needs_eu_vat_number_from_relations() {
+        let (conn, _d, p, rel) = setup();
+        let mut q = quote(rel);
+        for l in &mut q.lines {
+            l.vat_code = crate::boekhouding::VERLEGD.into();
+        }
+        assert!(create(&conn, &p, &q).unwrap_err().contains("Vul het btw-nummer van 'Van Dijk Advies' in bij Relaties"));
+        let r = relaties::get(&conn, rel).unwrap();
+        let mut input = RelationInput {
+            kind: r.kind.clone(),
+            name: r.name.clone(),
+            contact: r.contact.clone(),
+            email: r.email.clone(),
+            address: r.address.clone(),
+            payment_days: r.payment_days,
+            vat_id: "BE0123456789".into(),
+            ..Default::default()
+        };
+        relaties::update(&conn, &p, rel, &input).unwrap();
+        let made = create(&conn, &p, &q).unwrap();
+        assert_eq!(made.totals.total_cents, made.totals.net_cents, "geen btw");
+        set_status(&conn, &p, made.id, VERSTUURD).unwrap();
+        set_status(&conn, &p, made.id, GEACCEPTEERD).unwrap();
+        let inv = to_invoice(&conn, &p, made.id).unwrap();
+        assert_eq!(inv.customer_vat_id, "BE0123456789");
+        assert!(inv.reverse_charge());
+        // Een Nederlands btw-nummer kan niet verlegd worden
+        input.vat_id = "NL123456789B01".into();
+        relaties::update(&conn, &p, rel, &input).unwrap();
+        assert!(create(&conn, &p, &q).unwrap_err().contains("ander EU-land"));
     }
 }

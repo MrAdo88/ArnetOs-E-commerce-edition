@@ -616,7 +616,7 @@ mod tests {
         }
         let (conn, _d, _p, rel) = setup();
         // Een echte PDF maken met dezelfde PDF-maker als de facturen
-        let inv = crate::facturatie::Invoice {
+        let inv = crate::facturatie::Invoice { customer_vat_id: String::new(),
             id: 1,
             number: Some("F-2026-118".into()),
             customer_name: "Mijn bedrijf".into(),
