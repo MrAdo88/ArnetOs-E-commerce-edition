@@ -15,6 +15,7 @@ pub mod designtools;
 pub mod devtools;
 pub mod dropshipping;
 pub mod edition;
+pub mod edutools;
 pub mod facturatie;
 pub mod finance;
 pub mod grootboek;

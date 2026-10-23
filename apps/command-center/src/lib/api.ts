@@ -25,6 +25,8 @@ import type {
   DevOverview,
   StudioOverview,
   WebExport,
+  LessonsOverview,
+  Made,
   NewUtmLink,
   AccountKind,
   LedgerLine,
@@ -191,6 +193,11 @@ export interface Backend {
   studioOverview(): Promise<StudioOverview>;
   studioOpenFile(path: string): Promise<void>;
   studioWebExport(path: string, maxPx: number): Promise<WebExport>;
+  /** Education Edition */
+  lessonsOverview(): Promise<LessonsOverview>;
+  lessonsOpenFile(path: string): Promise<void>;
+  lessonsHandout(path: string): Promise<Made>;
+  lessonsQr(url: string): Promise<Made>;
   /** Campagnelink met UTM-codes maken en bewaren */
   utmCreate(link: NewUtmLink): Promise<UtmLink>;
   utmRecent(): Promise<UtmLink[]>;
@@ -337,6 +344,10 @@ export const tauriBackend: Backend = {
   studioOverview: () => invoke("studio_overview"),
   studioOpenFile: (path) => invoke("studio_open_file", { path }),
   studioWebExport: (path, maxPx) => invoke("studio_web_export", { path, maxPx }),
+  lessonsOverview: () => invoke("lessons_overview"),
+  lessonsOpenFile: (path) => invoke("lessons_open_file", { path }),
+  lessonsHandout: (path) => invoke("lessons_handout", { path }),
+  lessonsQr: (url) => invoke("lessons_qr", { url }),
   utmCreate: (link) => invoke("utm_create", { link }),
   utmRecent: () => invoke("utm_recent"),
   utmDelete: (id) => invoke("utm_delete", { id }),
@@ -401,9 +412,9 @@ export const tauriBackend: Backend = {
 
 /** Totalen van een factuur, zoals facturatie.rs ze berekent. */
 export function invoiceTotals(lines: InvoiceLine[]) {
-  const rate = { hoog: 21, laag: 9, nul: 0, verlegd: 0 } as const;
+  const rate = { hoog: 21, laag: 9, nul: 0, verlegd: 0, geen: 0 } as const;
   const vat: [string, number, number][] = [];
-  (["hoog", "laag", "nul", "verlegd"] as const).forEach((code) => {
+  (["hoog", "laag", "nul", "verlegd", "geen"] as const).forEach((code) => {
     const ls = lines.filter((l) => l.vat_code === code);
     if (!ls.length) return;
     const base = ls.reduce((s, l) => s + l.quantity * l.unit_cents, 0);
@@ -486,6 +497,15 @@ const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "financ
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
 export function mockEdition(id = "e-commerce"): Edition {
+  if (id === "education") {
+    return {
+      id,
+      name: "Education Edition",
+      version: "1.0",
+      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "support", "notifications", "log", "settings"],
+      agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "klantenservice"],
+    };
+  }
   if (id === "design") {
     return {
       id,
@@ -2295,6 +2315,44 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
           { path: `/home/demo/Ontwerpen/Klaar-voor-web/${stem}.jpg`, bytes: 401_908 },
         ],
       };
+    },
+    async lessonsOverview() {
+      const day = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+      return {
+        tools: [
+          { id: "impress", name: "LibreOffice Impress", version: "25.2.3" },
+          { id: "obs", name: "OBS Studio", version: "30.2.3" },
+          { id: "kdenlive", name: "Kdenlive", version: "24.12.3" },
+          { id: "audacity", name: "Audacity", version: "3.7.3" },
+          { id: "xournalpp", name: "Xournal++", version: "1.2.6" },
+          { id: "calibre", name: "calibre", version: "8.5.0" },
+          { id: "pdfarranger", name: "PDF Arranger", version: "1.11.0" },
+        ],
+        lessons_dir: "/home/demo/Lessen",
+        files: [
+          { name: "dag 2 - prioriteiten.odp", path: "/home/demo/Lessen/Training Timemanagement/dag 2 - prioriteiten.odp", folder: "Training Timemanagement", kind: "Presentatie", bytes: 2_412_880, modified: day(3), handout_ready: true },
+          { name: "werkboek.docx", path: "/home/demo/Lessen/Training Timemanagement/werkboek.docx", folder: "Training Timemanagement", kind: "Document (Word)", bytes: 845_120, modified: day(20), handout_ready: true },
+          { name: "uitleg Eisenhower-matrix.mp4", path: "/home/demo/Lessen/Online module/uitleg Eisenhower-matrix.mp4", folder: "Online module", kind: "Video", bytes: 88_204_310, modified: day(30), handout_ready: false },
+        ],
+      };
+    },
+    async lessonsOpenFile(path) {
+      if (!path.startsWith("/home/demo/Lessen/")) throw "Alleen bestanden uit je map Lessen kunnen hier gebruikt worden.";
+    },
+    async lessonsHandout(path) {
+      if (!path.startsWith("/home/demo/Lessen/")) throw "Alleen bestanden uit je map Lessen kunnen hier gebruikt worden.";
+      if (!/\.(odp|pptx?|odt|docx?)$/i.test(path)) throw "Een hand-out kan van een presentatie (ODP, PPTX, PPT) of document (ODT, DOCX, DOC)";
+      const stem = path.split("/").pop()!.replace(/\.[^.]+$/, "");
+      append("Hand-out gemaakt", path);
+      return { path: `/home/demo/Lessen/Hand-outs/${stem}.pdf`, bytes: 1_204_331 };
+    },
+    async lessonsQr(url) {
+      const u = url.trim();
+      const m = /^https?:\/\/([^/?#:\s]+)[^\s]*$/i.exec(u);
+      if (!/^https?:\/\//i.test(u)) throw "Een link begint met https:// (of http://)";
+      if (!m || u.length > 500) throw "Dit is geen geldige link";
+      append("QR-code gemaakt", u);
+      return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
     },
     async streamOverview() {
       const sessions = markers.length ? [{ session: SESSION, markers: [...markers] }] : [];

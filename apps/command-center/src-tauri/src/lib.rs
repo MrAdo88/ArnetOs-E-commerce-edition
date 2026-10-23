@@ -15,6 +15,7 @@ use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
 use arnet_core::dropshipping::{self, OpenOrder, ProductCheck, PurchaseList, Supplier};
 use arnet_core::designtools::{self, StudioOverview, WebExport};
+use arnet_core::edutools::{self, LessonsOverview, Made};
 use arnet_core::devtools::{self, DevOverview};
 use arnet_core::edition::{self, Edition};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
@@ -134,7 +135,6 @@ async fn dev_overview() -> Result<DevOverview, String> {
     blocking(|| Ok(devtools::overview())).await
 }
 
-/// Opent een project uit ~/Projecten in VSCodium. Alleen mappen binnen ~/Projecten.
 /// Design Edition: ontwerpprogramma's en recente ontwerpen in ~/Ontwerpen (alleen lezen).
 #[tauri::command]
 async fn studio_overview() -> Result<StudioOverview, String> {
@@ -167,6 +167,51 @@ async fn studio_web_export(path: String, max_px: u32) -> Result<WebExport, Strin
     .await
 }
 
+/// Education Edition: lesprogramma's en recent lesmateriaal in ~/Lessen (alleen lezen).
+#[tauri::command]
+async fn lessons_overview() -> Result<LessonsOverview, String> {
+    blocking(|| Ok(edutools::overview())).await
+}
+
+/// Opent lesmateriaal in het bijbehorende programma; alleen bestanden binnen ~/Lessen.
+#[tauri::command]
+fn lessons_open_file(path: String) -> Result<(), String> {
+    let base = edutools::lessons_dir().ok_or("Persoonlijke map niet gevonden")?;
+    let target = edutools::inside(&base, &path)?;
+    if !target.is_file() {
+        return Err("Bestand niet gevonden".into());
+    }
+    let mut child = std::process::Command::new("xdg-open").arg(&target).spawn().map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Hand-out (PDF) van een presentatie of document in ~/Lessen/Hand-outs.
+#[tauri::command]
+async fn lessons_handout(path: String) -> Result<Made, String> {
+    let p = paths()?;
+    blocking(move || {
+        let base = edutools::lessons_dir().ok_or("Persoonlijke map niet gevonden")?;
+        edutools::handout(&p, &base, &path)
+    })
+    .await
+}
+
+/// QR-code (SVG) voor een link, in ~/Lessen/Hand-outs.
+#[tauri::command]
+async fn lessons_qr(url: String) -> Result<Made, String> {
+    let p = paths()?;
+    blocking(move || {
+        let base = edutools::lessons_dir().ok_or("Persoonlijke map niet gevonden")?;
+        std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
+        edutools::qr_code(&p, &base, &url)
+    })
+    .await
+}
+
+/// Opent een project uit ~/Projecten in VSCodium. Alleen mappen binnen ~/Projecten.
 #[tauri::command]
 fn dev_open_project(path: String) -> Result<(), String> {
     let base = devtools::projects_dir().ok_or("Persoonlijke map niet gevonden")?;
@@ -1171,6 +1216,10 @@ pub fn run() {
             studio_overview,
             studio_open_file,
             studio_web_export,
+            lessons_overview,
+            lessons_open_file,
+            lessons_handout,
+            lessons_qr,
             utm_create,
             hours_list,
             relations_list,

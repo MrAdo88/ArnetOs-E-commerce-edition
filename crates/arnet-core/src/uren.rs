@@ -293,7 +293,7 @@ pub struct InvoiceHours {
 /// één regel per project en tarief, bijv. "Website: 12:30 uur à €85,00".
 pub fn invoice_hours(conn: &Connection, paths: &Paths, req: &InvoiceHours) -> Result<Invoice, String> {
     if !LINE_VAT.contains(&req.vat_code.as_str()) {
-        return Err("Kies 21%, 9% of 0% btw".into());
+        return Err(facturatie::VAT_CHOICE.into());
     }
     let mut stmt =
         conn.prepare(&format!("{SELECT} WHERE e.client = ?1 AND e.rate_cents > 0 ORDER BY e.day, e.id")).map_err(err)?;

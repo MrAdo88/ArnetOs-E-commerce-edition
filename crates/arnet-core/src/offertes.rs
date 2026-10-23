@@ -70,7 +70,7 @@ fn validate_lines(lines: &[Line]) -> Result<(), String> {
             return Err("De prijs moet groter zijn dan 0".into());
         }
         if !LINE_VAT.contains(&l.vat_code.as_str()) {
-            return Err("Kies 21%, 9%, 0% of btw verlegd".into());
+            return Err(facturatie::VAT_CHOICE.into());
         }
     }
     Ok(())
@@ -297,6 +297,7 @@ pub fn pdf(settings: &Settings, conn: &Connection, id: i64) -> Result<Vec<u8>, S
             customer_address: &customer_address,
             customer_vat_id: &rel.vat_id,
             reverse_charge: q.lines.iter().any(|l| l.vat_code == crate::boekhouding::VERLEGD),
+            vat_exempt: facturatie::has_exempt(&q.lines),
             intro: &format!("{}\n{}", q.title, q.intro),
             lines: &q.lines,
             totals: &q.totals,

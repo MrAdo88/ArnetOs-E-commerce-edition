@@ -101,6 +101,19 @@ pub const DESIGN_SCENARIO: &[Step] = &[
     Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("Omzet deze week €2.180; 28 uur gewerkt waarvan 22 declarabel; 3 offertes uitstaan (€6.400)") },
 ];
 
+/// Education Edition: een zelfstandige trainer en coach (alleen agents die deze editie toont).
+pub const EDUCATION_SCENARIO: &[Step] = &[
+    Step { agent: "assistent", task: "Lesweek op een rij zetten", outcome: Outcome::Done("Dinsdag: incompany-training Timemanagement bij Gemeente Oosterhout (dag 2); donderdag: 3 coachgesprekken; vrijdag: webinar opnemen") },
+    Step { agent: "klantenservice", task: "Vragen van deelnemers beantwoorden", outcome: Outcome::Done("5 e-mails: 4 concept-antwoorden klaargezet (route, hand-out, certificaat), 1 doorgestuurd naar jou (vraag over een maatwerktraining)") },
+    Step { agent: "facturatie", task: "Training Timemanagement factureren", outcome: Outcome::Action { title: "Factuur versturen aan 'Gemeente Oosterhout'", detail: "2 trainingsdagen à €1.250 = €2.500, vrijgesteld van btw (CRKBO).", cents: Some(250_000) } },
+    Step { agent: "video", task: "Uitlegvideo voor de online module knippen", outcome: Outcome::Done("Webinar-opname van 52 minuten in 6 korte video's van 4–9 minuten gezet, met ondertitels; staan in Video's/ARNET") },
+    Step { agent: "marketing", task: "Nieuwe open training aankondigen", outcome: Outcome::Done("LinkedIn-post en nieuwsbrieftekst voor 'Grip op je agenda' (14 november) klaar; plaatsen doe jij") },
+    Step { agent: "boekhouding", task: "Zaalhuur en lesmateriaal boeken", outcome: Outcome::Done("Zaalhuur De Linde (€180 + 21% btw) en drukwerk werkboeken (€96 + 9% btw) geboekt") },
+    Step { agent: "finance", task: "Bezetting en omzet per training berekenen", outcome: Outcome::Done("Open trainingen gemiddeld 9 van 12 plekken bezet; incompany levert per dag €410 meer op") },
+    Step { agent: "marketing", task: "Advertentie voor de open training voorstellen", outcome: Outcome::Fail("Geen advertentie gestart: het budget voor advertenties staat op €0. Pas het aan bij Agents als je wilt") },
+    Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("Omzet deze week €3.150; 3 lesdagen en 6 coachuren; 2 offertes voor incompany-trainingen uitstaan (€7.500)") },
+];
+
 /// Het demo-scenario van een editie (onbekende edities: het E-commerce-scenario).
 pub fn scenario(edition_id: &str) -> &'static [Step] {
     match edition_id {
@@ -109,6 +122,7 @@ pub fn scenario(edition_id: &str) -> &'static [Step] {
         "marketing" => MARKETING_SCENARIO,
         "business" => BUSINESS_SCENARIO,
         "design" => DESIGN_SCENARIO,
+        "education" => EDUCATION_SCENARIO,
         _ => SCENARIO,
     }
 }
@@ -125,7 +139,7 @@ mod tests {
 
     #[test]
     fn each_scenario_only_uses_agents_of_its_edition() {
-        for id in ["e-commerce", "creators", "developer", "marketing", "business", "design"] {
+        for id in ["e-commerce", "creators", "developer", "marketing", "business", "design", "education"] {
             let f = tempfile::NamedTempFile::new().unwrap();
             std::fs::write(f.path(), format!("ID={id}\n")).unwrap();
             let edition = crate::edition::load(f.path());

@@ -41,15 +41,17 @@ noodstop zitten in **elke** editie.
 | Marketing | Webshop, Klantenservice, Dropshipping, Livestream (en de bijbehorende agents) |
 | Business | Webshop, Dropshipping, Marketing, Video, Livestream (en de bijbehorende agents) |
 | Design | Webshop, Klantenservice, Dropshipping, Livestream (en de bijbehorende agents) |
+| Education | Webshop, Dropshipping, Livestream (en de agents Shopify, Dropshipping, Livestream) |
 
 Het dashboard volgt de editie: E-commerce toont **Bedrijf vandaag** (omzet, bestellingen,
 advertenties), Creators toont **Jouw content** (volgende livestream met checklist, je video's),
 Developer toont **Jouw werkplek** (projecten, ontwikkeltools, lokale databases), Marketing toont
 **Jouw campagnes** (advertentiecijfers van Meta en je campagnelinks), Business toont **Jouw week**
 (uren van deze week, nog te factureren, openstaande facturen), Design toont **Jouw studio** (recente
-ontwerpen, Klaar voor web, ontwerpprogramma's) en daaronder **Jouw week**.
+ontwerpen, Klaar voor web, ontwerpprogramma's) en daaronder **Jouw week**, Education toont **Jouw lessen**
+(recent lesmateriaal, hand-out (PDF), QR-code, lesprogramma's) en daaronder **Jouw week**.
 
-De pagina **Uren** (urenregistratie) staat in de E-commerce, Developer, Marketing, Business en Design Edition.
+De pagina **Uren** (urenregistratie) staat in de E-commerce, Developer, Marketing, Business, Design en Education Edition.
 Ook het voorbeeldscenario van de demo-modus hoort bij de editie.
 
 De profielen staan in `crates/arnet-core/src/edition.rs`. Ontbreekt het bestand, dan is het de
@@ -71,7 +73,8 @@ E-commerce Edition; een onbekende editie toont alles.
 | Marketing Edition | `iso/edities/marketing` | ✅ eerste versie; volledige installatie getest |
 | Business Edition | `iso/edities/business` | ✅ eerste versie; volledige installatie getest |
 | Design Edition | `iso/edities/design` | ✅ installatietest geslaagd (`build-20261023-34`) |
-| Education, Media | — | later, één voor één |
+| Education Edition | `iso/edities/education` | 🔄 eerste versie; ISO-test volgt |
+| Media | — | later |
 
 ## Design Edition
 
@@ -101,6 +104,39 @@ Voor grafisch ontwerpers, illustratoren, fotografen, UI-/webontwerpers en kleine
 
 Niet in de ISO: Adobe (Photoshop, Illustrator, InDesign), Affinity, Figma en Canva (niet voor Linux of
 alleen als webdienst; Figma, Canva en Penpot werken in Firefox), Pinta (niet in Debian 13).
+
+## Education Edition
+
+![Jouw lessen](img/fase8-education-lessen.png)
+
+Voor trainers, coaches, docenten, cursusmakers en opleiders.
+
+- **Programma's** (allemaal uit Debian 13 main): LibreOffice Impress (presentaties; zat al in de basis),
+  OBS Studio (lesvideo's en webinars opnemen: scherm, camera en dia's), Kdenlive (monteren), Audacity
+  (geluid opschonen), Xournal++ (digitaal whiteboard en aantekeningen in PDF's, ook met een
+  tekentablet), calibre (werkboeken als e-book), PDF Arranger (PDF's samenvoegen en ordenen),
+  LibreOffice Draw en Math (schema's en formules), KmPlot en KAlgebra (wiskunde uitleggen), Flameshot
+  (schermafbeeldingen met pijlen en tekst voor stap-voor-stap-uitleg).
+- **Dashboard "Jouw lessen":** je recente lesmateriaal uit `~/Lessen` (ook uit een map per cursus):
+  presentaties, documenten, PDF's, video's, audio en aantekeningen, met **Openen** en de geïnstalleerde
+  lesprogramma's met versie.
+- **Hand-out (PDF) (nieuw):** één klik maakt van een presentatie (ODP, PPTX, PPT) of document (ODT,
+  DOCX, DOC) een PDF in `~/Lessen/Hand-outs`, om te mailen of te printen. Het origineel blijft
+  ongewijzigd en er wordt nooit iets overschreven (een tweede keer wordt het `naam-2.pdf`).
+- **QR-code (nieuw):** plak een link (bijv. je evaluatieformulier of de cursuspagina) en ARNET maakt een
+  QR-code als SVG in `~/Lessen/Hand-outs`. Die zet je in een dia of werkboek; SVG blijft scherp op elk
+  formaat. Alleen links die met `https://` of `http://` beginnen.
+- **Vrijgesteld van btw:** facturen, offertes en urenfacturen kunnen regels hebben die **vrijgesteld
+  van btw** zijn, bijv. onderwijs met een CRKBO-registratie (zie [ADMINISTRATIE](ADMINISTRATIE.md)).
+- **Administratie en klantcontact:** offertes (incompany-trainingen), uren (coaching), facturen,
+  inkoop, bank, grootboek, btw-aangifte, Klantenservice (vragen van deelnemers per e-mail), Marketing
+  (cursussen aankondigen) en Video.
+- **Agents:** CEO, Executive Assistant, Marketing, Video, Finance, Boekhouding, Facturatie,
+  Klantenservice.
+- **Huisstijl:** goudgeel accent (`#FFC23D`). Impress, OBS Studio en Xournal++ staan in de taakbalk.
+
+Niet in de ISO: Anki (niet in Debian 13), GeoGebra (verouderde Java-versie in Debian; de webversie werkt
+in Firefox), Moodle en andere leeromgevingen (dat zijn webdiensten, geen programma's voor op je pc).
 
 ## Business Edition
 

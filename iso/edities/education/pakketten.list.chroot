@@ -1,0 +1,23 @@
+# Extra programma's van de Education Edition (bovenop de basis), allemaal uit Debian 13 main.
+# LibreOffice Impress (presentaties) en Okular (PDF) zitten al in de basis.
+
+# Lesvideo's en webinars: opnemen (scherm, camera, dia's), monteren en geluid opschonen
+obs-studio
+kdenlive
+audacity
+
+# Digitaal whiteboard en aantekeningen in PDF's (ook met een tekentablet)
+xournalpp
+
+# Lesmateriaal: werkboeken als e-book, PDF's samenvoegen en ordenen, schema's en formules
+calibre
+pdfarranger
+libreoffice-draw
+libreoffice-math
+
+# Rekenen en wiskunde uitleggen: grafieken en een rekenmachine met formules
+kmplot
+kalgebra
+
+# Schermafbeeldingen met pijlen en tekst voor stap-voor-stap-uitleg
+flameshot

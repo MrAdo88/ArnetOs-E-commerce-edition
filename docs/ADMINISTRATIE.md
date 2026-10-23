@@ -194,3 +194,22 @@ geen Nederlandse btw: de btw wordt "verlegd" naar je klant.
 - Controleer het btw-nummer van een nieuwe klant eenmalig in de VIES-controle van de Europese
   Commissie (ARNET controleert alleen de vorm, niet of het nummer echt bestaat).
 
+## Facturen vrijgesteld van btw (bijv. onderwijs met CRKBO)
+
+![Factuur vrijgesteld van btw](img/factuur-vrijgesteld.png)
+
+Sommige diensten zijn **vrijgesteld van btw**, bijv. beroepsonderwijs door een trainer of
+opleider die in het **CRKBO-register** staat, of zorg door een BIG-geregistreerde zorgverlener.
+
+- Kies bij **Facturen**, **Offertes** of bij het factureren van **Uren** als btw: **Vrijgesteld van
+  btw**. Je mag dat mengen met andere regels, bijv. een vrijgestelde training en een werkboek met 9%.
+- Op de factuur staat "vrij" bij die regels, €0 btw en de verplichte tekst **"Vrijgesteld van btw op
+  grond van artikel 11 van de Wet op de omzetbelasting 1968"**.
+- Na versturen komt de omzet in je kasboek met btw-code "geen": **niet in de btw-aangifte**
+  (vrijgestelde omzet geef je niet aan). Voorbelasting op kosten voor vrijgestelde omzet mag je in
+  principe niet aftrekken; vraag je boekhouder hoe je dat verdeelt als je ook belaste omzet hebt.
+- Twijfel je of je vrijgesteld bent, vraag het je boekhouder of de Belastingdienst. ARNET controleert
+  niet of je in het CRKBO-register staat.
+
+![Formulier met een vrijgestelde regel](img/factuur-vrijgesteld-formulier.png)
+

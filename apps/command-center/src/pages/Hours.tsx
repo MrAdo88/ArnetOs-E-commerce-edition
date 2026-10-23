@@ -79,6 +79,7 @@ function InvoiceForm({ client, onDone }: { client: string; onDone: (text: string
             <option value="hoog">21%</option>
             <option value="laag">9%</option>
             <option value="nul">0%</option>
+            <option value="geen">Vrijgesteld van btw</option>
           </select>
         </label>
       </div>
