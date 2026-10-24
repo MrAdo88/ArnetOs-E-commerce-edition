@@ -1,0 +1,6 @@
+#!/bin/sh
+# Flathub als bron in Ontdekken, voor de aanbevolen apps per editie (zie crates/arnet-core/src/aanbevolen.rs).
+# Er wordt niets geïnstalleerd; de gebruiker kiest zelf in Ontdekken (met wachtwoord).
+set -e
+flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remotes --columns=name | grep -qx flathub || { echo "Flathub niet toegevoegd" >&2; exit 1; }

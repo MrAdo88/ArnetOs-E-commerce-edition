@@ -704,6 +704,28 @@ describe("Command Center", () => {
     expect(document.documentElement.dataset.thema).toBe("business");
   });
 
+  it("Aanbevolen apps: lijst per editie, geïnstalleerd herkend, openen in Ontdekken gelogd", async () => {
+    render(<App backend={createMockBackend("education")} />);
+    expect(await screen.findByText("Aanbevolen voor jouw editie")).toBeTruthy();
+    expect(await screen.findByText("Zotero")).toBeTruthy();
+    expect(screen.getByText("Anki")).toBeTruthy();
+    // Joplin staat in de demo al geïnstalleerd: geen knop, wel een label
+    expect(screen.queryByRole("button", { name: "Joplin installeren" })).toBeNull();
+    expect(screen.getByText("Geïnstalleerd")).toBeTruthy();
+    // Apps van een andere editie staan er niet bij
+    expect(screen.queryByText("Bruno")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Zotero installeren" }));
+    expect((await screen.findByRole("status")).textContent).toBe("Zotero wordt geopend in Ontdekken. Klik daar op Installeren.");
+    nav("Actielogboek");
+    expect(await screen.findByText("Aanbevolen app geopend in Ontdekken")).toBeTruthy();
+  });
+
+  it("Aanbevolen apps: een app buiten de lijst van de editie wordt geweigerd", async () => {
+    const backend = createMockBackend("business");
+    expect((await backend.recommendedApps()).map((a) => a.name)).toEqual(["ONLYOFFICE", "Joplin", "Logseq"]);
+    await expect(backend.recommendedOpen("net.ankiweb.Anki")).rejects.toBe("Deze app staat niet in de lijst van jouw editie");
+  });
+
   it("Media Edition: producties met Podcast klaar, video en livestream maar geen webwinkel", async () => {
     render(<App backend={createMockBackend("media")} />);
     expect(await screen.findByText("Jouw producties")).toBeTruthy();

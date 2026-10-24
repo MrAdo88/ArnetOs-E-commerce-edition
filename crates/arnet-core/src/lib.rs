@@ -1,5 +1,6 @@
 //! Gedeelde kern van ARNET OS, gebruikt door het Command Center en de agent-runtime.
 
+pub mod aanbevolen;
 pub mod agents;
 pub mod ai;
 pub mod approvals;

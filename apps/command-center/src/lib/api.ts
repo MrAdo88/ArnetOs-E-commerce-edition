@@ -28,6 +28,7 @@ import type {
   LessonsOverview,
   Made,
   MediaOverview,
+  RecommendedApp,
   Podcast,
   NewUtmLink,
   AccountKind,
@@ -98,6 +99,10 @@ import type {
 
 export interface Backend {
   getEdition(): Promise<Edition>;
+  /** Aanbevolen apps (Flathub) voor deze editie */
+  recommendedApps(): Promise<RecommendedApp[]>;
+  /** Opent de app in Ontdekken (alleen apps uit de lijst van de editie) */
+  recommendedOpen(id: string): Promise<void>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
@@ -269,6 +274,8 @@ export interface Backend {
 
 export const tauriBackend: Backend = {
   getEdition: () => invoke("get_edition"),
+  recommendedApps: () => invoke("recommended_apps"),
+  recommendedOpen: (id) => invoke("recommended_open", { id }),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   secretStatus: () => invoke("secret_status"),
@@ -691,6 +698,41 @@ export function buildUtm(link: NewUtmLink): string {
   }
   return `${path}?${params.join("&")}${frag.length ? "#" + frag.join("#") : ""}`;
 }
+
+/** Voorbeeldgegevens voor de aanbevolen apps (zelfde lijst als crates/arnet-core/src/aanbevolen.rs). */
+const MOCK_APPS: Record<string, { name: string; purpose: string; license: string }> = {
+  "no.mifi.losslesscut": { name: "LosslessCut", purpose: "Video's snel knippen zonder kwaliteitsverlies", license: "GPL-2.0" },
+  "org.upscayl.Upscayl": { name: "Upscayl", purpose: "Afbeeldingen scherper en groter maken met AI (lokaal)", license: "AGPL-3.0" },
+  "org.onlyoffice.desktopeditors": { name: "ONLYOFFICE", purpose: "Kantoorpakket dat Word, Excel en PowerPoint goed opent", license: "AGPL-3.0" },
+  "net.cozic.joplin_desktop": { name: "Joplin", purpose: "Notities en taken, ook versleuteld synchroniseren", license: "AGPL-3.0" },
+  "com.logseq.Logseq": { name: "Logseq", purpose: "Kennisbank met gekoppelde notities", license: "AGPL-3.0" },
+  "org.olivevideoeditor.Olive": { name: "Olive", purpose: "Videobewerking met tijdlijn en kleurcorrectie", license: "GPL-3.0" },
+  "com.chatterino.chatterino": { name: "Chatterino", purpose: "Twitch-chat volgen en modereren", license: "MIT" },
+  "dev.zed.Zed": { name: "Zed", purpose: "Snelle code-editor", license: "GPL-3.0" },
+  "com.usebruno.Bruno": { name: "Bruno", purpose: "API's testen (alternatief voor Postman)", license: "MIT" },
+  "io.podman_desktop.PodmanDesktop": { name: "Podman Desktop", purpose: "Containers beheren met een venster", license: "Apache-2.0" },
+  "com.github.PintaProject.Pinta": { name: "Pinta", purpose: "Eenvoudig tekenen en foto's bewerken", license: "MIT" },
+  "io.gitlab.adhami3310.Converter": { name: "Switcheroo", purpose: "Afbeeldingen omzetten naar een ander formaat", license: "GPL-3.0" },
+  "com.github.huluti.Curtail": { name: "Curtail", purpose: "Afbeeldingen kleiner maken voor het web", license: "GPL-3.0" },
+  "org.zotero.Zotero": { name: "Zotero", purpose: "Bronnen verzamelen en citeren", license: "AGPL-3.0" },
+  "net.ankiweb.Anki": { name: "Anki", purpose: "Leren met flashcards (herhalen op het juiste moment)", license: "AGPL-3.0" },
+  "com.zettlr.Zettlr": { name: "Zettlr", purpose: "Schrijven in Markdown met bronvermelding", license: "GPL-3.0" },
+  "com.github.flxzt.rnote": { name: "Rnote", purpose: "Handgeschreven notities en schetsen", license: "GPL-3.0" },
+  "fr.natron.Natron": { name: "Natron", purpose: "Compositing en visuele effecten", license: "GPL-2.0" },
+  "org.synfig.SynfigStudio": { name: "Synfig Studio", purpose: "2D-animatie", license: "GPL-3.0" },
+};
+const MOCK_RECOMMENDED: Record<string, string[]> = {
+  "e-commerce": ["no.mifi.losslesscut", "org.upscayl.Upscayl", "org.onlyoffice.desktopeditors", "net.cozic.joplin_desktop"],
+  creators: ["no.mifi.losslesscut", "org.olivevideoeditor.Olive", "com.chatterino.chatterino", "org.upscayl.Upscayl"],
+  developer: ["dev.zed.Zed", "com.usebruno.Bruno", "io.podman_desktop.PodmanDesktop", "net.cozic.joplin_desktop"],
+  marketing: ["no.mifi.losslesscut", "org.upscayl.Upscayl", "org.onlyoffice.desktopeditors", "net.cozic.joplin_desktop"],
+  business: ["org.onlyoffice.desktopeditors", "net.cozic.joplin_desktop", "com.logseq.Logseq"],
+  design: ["org.upscayl.Upscayl", "com.github.PintaProject.Pinta", "io.gitlab.adhami3310.Converter", "com.github.huluti.Curtail"],
+  education: ["org.zotero.Zotero", "net.ankiweb.Anki", "net.cozic.joplin_desktop", "com.logseq.Logseq", "com.zettlr.Zettlr", "com.github.flxzt.rnote"],
+  media: ["fr.natron.Natron", "org.olivevideoeditor.Olive", "no.mifi.losslesscut", "org.synfig.SynfigStudio"],
+};
+/** In de demo staat Joplin al geïnstalleerd. */
+const mockInstalled = new Set(["net.cozic.joplin_desktop"]);
 
 export function createMockBackend(editionId = "e-commerce"): Backend {
   const edition = mockEdition(editionId);
@@ -2371,6 +2413,15 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (!m || u.length > 500) throw "Dit is geen geldige link";
       append("QR-code gemaakt", u);
       return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
+    },
+    async recommendedApps() {
+      const ids = MOCK_RECOMMENDED[edition.id] ?? [...new Set(Object.values(MOCK_RECOMMENDED).flat())];
+      return ids.map((id) => ({ id, ...MOCK_APPS[id], installed: mockInstalled.has(id) }));
+    },
+    async recommendedOpen(id) {
+      const ids = MOCK_RECOMMENDED[edition.id] ?? Object.values(MOCK_RECOMMENDED).flat();
+      if (!ids.includes(id)) throw "Deze app staat niet in de lijst van jouw editie";
+      append("Aanbevolen app geopend in Ontdekken", id);
     },
     async mediaOverview() {
       const day = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();

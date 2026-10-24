@@ -14,6 +14,7 @@ use arnet_core::ceo::{self, Briefing};
 use arnet_core::ai::Endpoints;
 use arnet_core::db::{self, Cents};
 use arnet_core::dropshipping::{self, OpenOrder, ProductCheck, PurchaseList, Supplier};
+use arnet_core::aanbevolen::{self, RecommendedApp};
 use arnet_core::designtools::{self, StudioOverview, WebExport};
 use arnet_core::edutools::{self, LessonsOverview, Made};
 use arnet_core::mediatools::{self, MediaOverview, Podcast};
@@ -128,6 +129,28 @@ fn list_agents() -> Result<Vec<Agent>, String> {
 #[tauri::command]
 fn get_edition() -> Edition {
     edition::current()
+}
+
+/// Aanbevolen apps (Flathub) voor deze editie, met of ze al geïnstalleerd zijn.
+#[tauri::command]
+async fn recommended_apps() -> Result<Vec<RecommendedApp>, String> {
+    blocking(|| Ok(aanbevolen::overview(&edition::current().id))).await
+}
+
+/// Opent de pagina van een aanbevolen app in Ontdekken; installeren gebeurt daar (met wachtwoord).
+#[tauri::command]
+fn recommended_open(id: String) -> Result<(), String> {
+    if !aanbevolen::is_recommended(&edition::current().id, &id) {
+        return Err("Deze app staat niet in de lijst van jouw editie".into());
+    }
+    let mut child = std::process::Command::new("xdg-open")
+        .arg(aanbevolen::discover_url(&id))
+        .spawn()
+        .map_err(|_| "Ontdekken kon niet geopend worden".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    store::append_log(&paths()?, "gebruiker", "Aanbevolen app geopend in Ontdekken", &id)
 }
 
 /// Developer Edition: tools, projecten en databases (alleen lezen).
@@ -1244,6 +1267,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             get_edition,
+            recommended_apps,
+            recommended_open,
             dev_overview,
             dev_open_project,
             studio_overview,
