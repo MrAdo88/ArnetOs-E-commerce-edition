@@ -73,7 +73,7 @@ E-commerce Edition; een onbekende editie toont alles.
 | Marketing Edition | `iso/edities/marketing` | ✅ eerste versie; volledige installatie getest |
 | Business Edition | `iso/edities/business` | ✅ eerste versie; volledige installatie getest |
 | Design Edition | `iso/edities/design` | ✅ installatietest geslaagd (`build-20261023-34`) |
-| Education Edition | `iso/edities/education` | 🔄 eerste versie; ISO-test volgt |
+| Education Edition | `iso/edities/education` | ✅ installatietest geslaagd (`build-20261023-35`) |
 | Media | — | later |
 
 ## Design Edition
