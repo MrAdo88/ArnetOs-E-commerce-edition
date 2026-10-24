@@ -81,7 +81,7 @@ E-commerce Edition; een onbekende editie toont alles.
 | Design Edition | `iso/edities/design` | ✅ installatietest geslaagd (`build-20261023-34`) |
 | Education Edition | `iso/edities/education` | ✅ installatietest geslaagd (`build-20261023-35`) |
 | Media Edition | `iso/edities/media` | ✅ installatietest geslaagd (`build-20261024-36`) |
-| Hybrid Edition (alle edities, kiezen bij installeren) | `iso/edities/hybrid` | 🔄 eerste versie; ISO-test volgt |
+| Hybrid Edition (alle edities, kiezen bij installeren) | `iso/edities/hybrid` | ✅ installatietest geslaagd (`build-20261024-45`, gekozen: Design; ISO 4,2 GB) |
 
 ## Hybrid Edition: alle edities op één ISO
 
