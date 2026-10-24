@@ -328,6 +328,26 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | Echte app als Media Edition met echte opnames: WAV van 95 s (−52,7 LUFS) → MP3 van 1,5 MB, nagemeten −16,4 LUFS, origineel ongewijzigd (md5); video van 12 s → MP3 met alleen geluid, −21,9 → −16,4 LUFS. Gevonden en verbeterd: ARNET meldde eerst de schatting van loudnorm (−16,0) terwijl de MP3 −16,4 meet → nu wordt de MP3 zelf nagemeten en die waarde getoond — [producties](img/fase8-media-producties.png) | Xvfb | ✅ |
 | **Volledige installatie Media-ISO** (`build-20261024-36`): `PRETTY_NAME="ARNET OS 1.0 Media Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal, `pdftotext` 25.03.0; map `~/Producties/Klaar` aanwezig; Audacity, Ardour, Kdenlive en HandBrake geïnstalleerd; dashboard **Jouw producties** met versies uit dpkg (Audacity 3.7.3, Ardour 8.12.0, Kdenlive 24.12.3) en de lege-map-tekst; Audacity, Ardour en Kdenlive in de taakbalk zonder lege pictogrammen — [controles](img/media-iso-controles.png), [dashboard](img/media-iso-dashboard.png) | GitHub (KVM) | ✅ |
 
+## Nieuwe ISO's van alle edities met alle functies (24 oktober 2026)
+
+Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zodat elke ISO ook btw verlegd, vrijgesteld van btw, de btw-aangifte en de auditfile heeft.
+
+| Editie | ISO | Gebouwd | Installatie getest |
+|---|---|---|---|
+| E-commerce | `build-20261024-37` | ✅ | ✅ (zie hieronder) |
+| Creators | `build-20261024-38` | ✅ | eerdere build volledig getest; zelfde basis |
+| Developer | `build-20261024-39` | ✅ | eerdere build volledig getest; zelfde basis |
+| Marketing | `build-20261024-40` | ✅ | eerdere build volledig getest; zelfde basis |
+| Business | `build-20261024-41` | ✅ | eerdere build volledig getest; zelfde basis |
+| Design | `build-20261024-42` | ✅ | eerdere build volledig getest; zelfde basis |
+| Education | `build-20261023-35` | ✅ (had alles al) | ✅ |
+| Media | `build-20261024-36` | ✅ (had alles al) | ✅ |
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| **Volledige installatie E-commerce-ISO** (`build-20261024-37`): `PRETTY_NAME="ARNET OS 1.0 E-commerce Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal, `pdftotext` 25.03.0; menu met Webshop en de hele administratie; dashboard **Bedrijf vandaag** (voorbeeldcijfers in demo-modus); taakbalk zonder lege pictogrammen — [controles](img/ecommerce-iso-20261024-controles.png), [dashboard](img/ecommerce-iso-20261024-dashboard.png) | GitHub (KVM) | ✅ |
+| Installatie op echte hardware | — | ❌ nog niet getest (door de eigenaar) |
+
 ## Release v1.0.0 — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |
