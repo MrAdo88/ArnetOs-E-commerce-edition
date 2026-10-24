@@ -698,6 +698,23 @@ describe("Command Center", () => {
     expect(screen.getByText("Hand-out gemaakt")).toBeTruthy();
   });
 
+  it("Media Edition: producties met Podcast klaar, video en livestream maar geen webwinkel", async () => {
+    render(<App backend={createMockBackend("media")} />);
+    expect(await screen.findByText("Jouw producties")).toBeTruthy();
+    expect(screen.getByText("Jouw week")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Webshop" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Klantenservice" })).toBeNull();
+    for (const page of ["Video", "Livestream", "Offertes", "Uren", "Facturen"]) expect(screen.getByRole("button", { name: page })).toBeTruthy();
+    expect(await screen.findByText("aflevering 12 - ruwe opname.wav")).toBeTruthy();
+    expect(screen.getByText("Ardour")).toBeTruthy();
+    // Een Ardour-sessie is geen opname
+    expect(screen.queryByRole("button", { name: "Podcast klaar van aflevering 12.ardour" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Podcast klaar van aflevering 12 - ruwe opname.wav" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Podcast klaar: aflevering 12 - ruwe opname\.mp3 \(29,8 MB, 31:06\) in Producties\/Klaar\. Luidheid −23,4 → −16,0 LUFS/);
+    nav("Actielogboek");
+    expect(await screen.findByText("Podcast klaar")).toBeTruthy();
+  });
+
   it("Facturatie: training vrijgesteld van btw, werkboek met 9%", async () => {
     const backend = createMockBackend("education");
     render(<App backend={backend} />);

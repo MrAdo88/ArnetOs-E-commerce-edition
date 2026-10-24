@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
+import { AudioLines, Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, Mic, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, formatMinutes } from "../lib/api";
 import { demoKpis } from "../lib/demo";
 import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { CheckResult, DesignFile, LessonFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
+import type { CheckResult, DesignFile, LessonFile, MediaFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 import { PLATFORMS } from "./Stream";
 
 const PROVIDER_NAMES = { ollama: "Ollama (lokaal)", openai: "OpenAI", anthropic: "Claude (Anthropic)" };
@@ -470,6 +470,114 @@ function Lessons() {
   );
 }
 
+/** Luidheid leesbaar: -23.44 → "−23,4" */
+const lufs = (v: number) => v.toFixed(1).replace(".", ",").replace("-", "−");
+
+/** Speelduur leesbaar: 1865.5 → "31:05", 4000 → "1:06:40" */
+function playTime(seconds: number) {
+  const s = Math.round(seconds);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return s >= 3600 ? `${Math.floor(s / 3600)}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}` : `${Math.floor(s / 60)}:${pad(s % 60)}`;
+}
+
+/** Media Edition: recente producties, "Podcast klaar" en de audio- en videoprogramma's. */
+function Productions() {
+  const { backend } = useApp();
+  const media = usePolled(useCallback(() => backend.mediaOverview(), [backend]), 30000);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const m = media.data;
+
+  const podcast = async (f: MediaFile) => {
+    setBusy(f.path);
+    setFeedback(null);
+    try {
+      const r = await backend.mediaPodcast(f.path);
+      setFeedback({
+        ok: true,
+        text: `Podcast klaar: ${r.path.split("/").pop()} (${fileSize(r.bytes)}, ${playTime(r.seconds)}) in Producties/Klaar. Luidheid ${lufs(r.loudness_before)} → ${lufs(r.loudness_after)} LUFS.`,
+      });
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section>
+      <h2 className="section-title">Jouw producties</h2>
+      <div className="grid two">
+        <div className="card">
+          <div className="card-label">
+            <Mic size={14} aria-hidden /> Recente opnames en projecten
+          </div>
+          {!m ? (
+            <p className="muted">Laden…</p>
+          ) : m.files.length === 0 ? (
+            <div className="card-note">Nog geen producties. Bewaar je opnames en projecten in {m.media_dir}; maak per serie of klant een eigen map.</div>
+          ) : (
+            <table className="log-table">
+              <tbody>
+                {m.files.map((f) => (
+                  <tr key={f.path}>
+                    <td>
+                      {f.name}
+                      <div className="muted">
+                        {f.folder || "Producties"} · {f.kind} · {fileSize(f.bytes)} · {ago(f.modified)}
+                      </div>
+                    </td>
+                    <td className="nowrap">
+                      <button
+                        className="btn ghost small"
+                        aria-label={`${f.name} openen`}
+                        onClick={() => backend.mediaOpenFile(f.path).then(() => setFeedback(null)).catch((e) => setFeedback({ ok: false, text: errorText(e) }))}
+                      >
+                        Openen
+                      </button>
+                      {f.podcast_ready && (
+                        <button className="btn ghost small" disabled={busy !== null} aria-label={`Podcast klaar van ${f.name}`} onClick={() => podcast(f)}>
+                          {busy === f.path ? "Bezig…" : "Podcast klaar"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {feedback && (
+            <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+              {feedback.text}
+            </p>
+          )}
+        </div>
+        <div className="card">
+          <div className="card-label">
+            <AudioLines size={14} aria-hidden /> Audio- en videoprogramma's
+          </div>
+          {m && (
+            <table className="log-table">
+              <tbody>
+                {m.tools.map((t) => (
+                  <tr key={t.id}>
+                    <td>{t.name}</td>
+                    <td className={t.version ? "" : "muted"}>{t.version ?? "niet geïnstalleerd"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="card-note">
+            "Podcast klaar" maakt van een opname (ook het geluid van een video) een MP3 op −16 LUFS, de luidheid die Spotify en Apple
+            Podcasts aanraden: elke aflevering klinkt even hard. Je origineel blijft ongewijzigd.
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function DevWorkplace() {
   const { backend } = useApp();
   const dev = usePolled(useCallback(() => backend.devOverview(), [backend]), 30000);
@@ -666,6 +774,11 @@ export function Dashboard() {
       ) : edition?.id === "education" ? (
         <>
           <Lessons />
+          <Week />
+        </>
+      ) : edition?.id === "media" ? (
+        <>
+          <Productions />
           <Week />
         </>
       ) : (

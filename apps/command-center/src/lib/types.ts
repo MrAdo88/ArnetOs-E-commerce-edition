@@ -772,6 +772,33 @@ export interface Made {
   bytes: number;
 }
 
+/** Media Edition: producties (zie crates/arnet-core/src/mediatools.rs). */
+export interface MediaFile {
+  name: string;
+  path: string;
+  /** Map binnen Producties, meestal de serie of klant (leeg = Producties zelf) */
+  folder: string;
+  kind: string;
+  bytes: number;
+  modified: string;
+  podcast_ready: boolean;
+}
+
+export interface MediaOverview {
+  tools: DevTool[];
+  media_dir: string;
+  files: MediaFile[];
+}
+
+/** Resultaat van "Podcast klaar" (luidheid in LUFS) */
+export interface Podcast {
+  path: string;
+  bytes: number;
+  seconds: number;
+  loudness_before: number;
+  loudness_after: number;
+}
+
 /** Campagnelink met UTM-codes (zie crates/arnet-core/src/utm.rs). */
 export interface NewUtmLink {
   base: string;

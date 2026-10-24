@@ -27,6 +27,8 @@ import type {
   WebExport,
   LessonsOverview,
   Made,
+  MediaOverview,
+  Podcast,
   NewUtmLink,
   AccountKind,
   LedgerLine,
@@ -198,6 +200,10 @@ export interface Backend {
   lessonsOpenFile(path: string): Promise<void>;
   lessonsHandout(path: string): Promise<Made>;
   lessonsQr(url: string): Promise<Made>;
+  /** Media Edition */
+  mediaOverview(): Promise<MediaOverview>;
+  mediaOpenFile(path: string): Promise<void>;
+  mediaPodcast(path: string): Promise<Podcast>;
   /** Campagnelink met UTM-codes maken en bewaren */
   utmCreate(link: NewUtmLink): Promise<UtmLink>;
   utmRecent(): Promise<UtmLink[]>;
@@ -348,6 +354,9 @@ export const tauriBackend: Backend = {
   lessonsOpenFile: (path) => invoke("lessons_open_file", { path }),
   lessonsHandout: (path) => invoke("lessons_handout", { path }),
   lessonsQr: (url) => invoke("lessons_qr", { url }),
+  mediaOverview: () => invoke("media_overview"),
+  mediaOpenFile: (path) => invoke("media_open_file", { path }),
+  mediaPodcast: (path) => invoke("media_podcast", { path }),
   utmCreate: (link) => invoke("utm_create", { link }),
   utmRecent: () => invoke("utm_recent"),
   utmDelete: (id) => invoke("utm_delete", { id }),
@@ -497,6 +506,15 @@ const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "financ
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
 export function mockEdition(id = "e-commerce"): Edition {
+  if (id === "media") {
+    return {
+      id,
+      name: "Media Edition",
+      version: "1.0",
+      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      agents: ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
+    };
+  }
   if (id === "education") {
     return {
       id,
@@ -2353,6 +2371,37 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (!m || u.length > 500) throw "Dit is geen geldige link";
       append("QR-code gemaakt", u);
       return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
+    },
+    async mediaOverview() {
+      const day = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+      return {
+        tools: [
+          { id: "audacity", name: "Audacity", version: "3.7.3" },
+          { id: "ardour", name: "Ardour", version: "8.12.0" },
+          { id: "kdenlive", name: "Kdenlive", version: "24.12.3" },
+          { id: "obs", name: "OBS Studio", version: "30.2.3" },
+          { id: "handbrake", name: "HandBrake", version: "1.9.2" },
+          { id: "subtitleeditor", name: "Subtitle Editor", version: "0.54.0" },
+          { id: "kid3", name: "Kid3 (tags)", version: "3.9.6" },
+          { id: "ffmpeg", name: "FFmpeg", version: "7.1.1" },
+        ],
+        media_dir: "/home/demo/Producties",
+        files: [
+          { name: "aflevering 12 - ruwe opname.wav", path: "/home/demo/Producties/De Ondernemerspodcast/aflevering 12 - ruwe opname.wav", folder: "De Ondernemerspodcast", kind: "Audio", bytes: 329_211_904, modified: day(4), podcast_ready: true },
+          { name: "aflevering 12.ardour", path: "/home/demo/Producties/De Ondernemerspodcast/aflevering 12.ardour", folder: "De Ondernemerspodcast", kind: "Ardour-sessie", bytes: 182_330, modified: day(5), podcast_ready: false },
+          { name: "interview bouwgroep.mp4", path: "/home/demo/Producties/Bouwgroep Jansen/interview bouwgroep.mp4", folder: "Bouwgroep Jansen", kind: "Video", bytes: 1_204_331_002, modified: day(30), podcast_ready: true },
+        ],
+      };
+    },
+    async mediaOpenFile(path) {
+      if (!path.startsWith("/home/demo/Producties/")) throw "Alleen bestanden uit je map Producties kunnen hier gebruikt worden.";
+    },
+    async mediaPodcast(path) {
+      if (!path.startsWith("/home/demo/Producties/")) throw "Alleen bestanden uit je map Producties kunnen hier gebruikt worden.";
+      if (!/\.(wav|flac|mp3|m4a|ogg|opus|aac|mp4|mkv|mov|webm)$/i.test(path)) throw "Podcast klaar werkt met audio (WAV, FLAC, MP3, M4A, OGG, Opus, AAC) of video (MP4, MKV, MOV, WebM)";
+      const stem = path.split("/").pop()!.replace(/\.[^.]+$/, "");
+      append("Podcast klaar", path);
+      return { path: `/home/demo/Producties/Klaar/${stem}.mp3`, bytes: 29_843_120, seconds: 1865.5, loudness_before: -23.4, loudness_after: -16.0 };
     },
     async streamOverview() {
       const sessions = markers.length ? [{ session: SESSION, markers: [...markers] }] : [];
