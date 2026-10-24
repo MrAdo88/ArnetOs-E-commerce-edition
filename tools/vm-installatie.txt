@@ -17,6 +17,11 @@ toets ret
 als "Wachtwoord" 25 :: typ live\n
 zoek "Volgende" 120
 foto welkom
+# Alleen bij de Hybrid Edition (stap "Editie kiezen" in de zijbalk): Design kiezen in plaats van de
+# voorkeuze E-commerce, zodat de controles laten zien dat de programma's van andere edities weg zijn
+als "Editie kiezen" 5 :: klik-tot "Volgende" "Marketing Edition"
+als "Editie kiezen" 2 :: klik "Design Edition"
+als "Editie kiezen" 2 :: foto editiekeuze
 # Steeds opnieuw op Volgende klikken tot de volgende pagina er echt staat
 klik-tot "Volgende" "Regio"
 foto locatie

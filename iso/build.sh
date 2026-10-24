@@ -54,14 +54,53 @@ ID=$EDITIE_ID
 NAAM="$EDITIE_NAAM"
 VERSIE=$ARNET_VERSIE
 INFO
-cp "edities/$EDITIE/pakketten.list.chroot" config/package-lists/50-editie.list.chroot
-# Eigen bouwstappen van de editie (bijv. een programma uit een andere pakketbron); die van een
-# vorige bouw eerst weg. Ze draaien na de basisstappen.
-rm -f config/hooks/live/0600-editie-*
-for hook in "edities/$EDITIE"/hooks/*.hook.chroot; do
-	[ -e "$hook" ] || continue
-	cp "$hook" "config/hooks/live/0600-editie-$(basename "$hook")"
-done
+# Eigen bouwstappen van de editie (hooks/*.hook.chroot, bijv. een programma uit een andere
+# pakketbron) en de inrichting (inrichting.sh: taakbalk, mappen, diensten). Die van een vorige bouw
+# eerst weg. Ze draaien na de basisstappen.
+rm -f config/hooks/live/0600-editie-* config/hooks/live/0610-editie-*
+rm -rf config/includes.chroot/usr/lib/arnet-os/edities config/includes.chroot/usr/lib/arnet-os/kies-editie \
+	config/includes.chroot/etc/arnet-os/hybride.conf
+if [ "${EDITIE_HYBRIDE:-0}" = 1 ]; then
+	# Hybrid: de programma's en bouwstappen van álle edities; de inrichting draait pas in de installer
+	# voor de gekozen editie (/usr/lib/arnet-os/kies-editie, zie edities/hybrid).
+	DOEL=config/includes.chroot/usr/lib/arnet-os/edities
+	mkdir -p "$DOEL"
+	EDITIES=""
+	for id in e-commerce creators developer marketing business design education media; do
+		bron="edities/$id"
+		[ -f "$bron/editie.conf" ] || { echo "Fout: editie $id ontbreekt voor de Hybrid Edition." >&2; exit 1; }
+		[ -f "$bron/scherm.png" ] || { echo "Fout: $bron/scherm.png ontbreekt (keuzepagina)." >&2; exit 1; }
+		EDITIES="$EDITIES $id"
+		mkdir -p "$DOEL/$id"
+		cp "$bron/editie.conf" "$DOEL/$id/editie.conf"
+		cp "$bron/pakketten.list.chroot" "$DOEL/$id/pakketten.list"
+		cp "$bron/scherm.png" "$DOEL/$id/scherm.png"
+		for f in inrichting.sh niet-gekozen.sh; do
+			if [ -e "$bron/$f" ]; then install -m 755 "$bron/$f" "$DOEL/$id/$f"; fi
+		done
+		for hook in "$bron"/hooks/*.hook.chroot; do
+			if [ -e "$hook" ]; then cp "$hook" "config/hooks/live/0600-editie-$id-$(basename "$hook")"; fi
+		done
+	done
+	# Pakketten van de basis: blijven altijd staan
+	cat config/package-lists/[0-4]*.list.chroot > "$DOEL/basis.list"
+	grep -hv '^\s*#' edities/*/pakketten.list.chroot | tr -s ' \t' '\n' | sed '/^$/d' | sort -u \
+		> config/package-lists/50-editie.list.chroot
+	install -m 755 "edities/$EDITIE/kies-editie" config/includes.chroot/usr/lib/arnet-os/kies-editie
+	printf 'EDITIES="%s"\nSTANDAARD=%s\n' "${EDITIES# }" "$EDITIE_STANDAARD" > config/includes.chroot/etc/arnet-os/hybride.conf
+	for hook in "edities/$EDITIE"/hooks/*.hook.chroot; do
+		if [ -e "$hook" ]; then cp "$hook" "config/hooks/live/0610-editie-$(basename "$hook")"; fi
+	done
+else
+	cp "edities/$EDITIE/pakketten.list.chroot" config/package-lists/50-editie.list.chroot
+	for hook in "edities/$EDITIE"/hooks/*.hook.chroot; do
+		[ -e "$hook" ] || continue
+		cp "$hook" "config/hooks/live/0600-editie-$(basename "$hook")"
+	done
+	if [ -e "edities/$EDITIE/inrichting.sh" ]; then
+		cp "edities/$EDITIE/inrichting.sh" config/hooks/live/0610-editie-inrichting.hook.chroot
+	fi
+fi
 sed -e "s|@VERSIE@|$ARNET_VERSIE|g" -e "s|@EDITIE_NAAM@|$EDITIE_NAAM|g" -e "s|@ACCENT@|$EDITIE_ACCENT|g" \
 	config/includes.chroot/etc/calamares/branding/arnet/branding.desc.in \
 	> config/includes.chroot/etc/calamares/branding/arnet/branding.desc

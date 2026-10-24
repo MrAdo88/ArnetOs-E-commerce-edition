@@ -1,6 +1,7 @@
 #!/bin/sh
 # Business Edition: Thunderbird (mail en agenda) en LibreOffice Writer in de taakbalk, en printen
-# en scannen klaar voor gebruik. Wordt door iso/build.sh alleen bij de Business Edition in de bouw gezet.
+# en scannen klaar voor gebruik. Draait bij het bouwen van de Business Edition, of bij de Hybrid
+# Edition tijdens de installatie (/usr/lib/arnet-os/kies-editie).
 set -e
 
 LAYOUT=/usr/share/plasma/look-and-feel/org.arnet.desktop/contents/layouts/org.kde.plasma.desktop-layout.js

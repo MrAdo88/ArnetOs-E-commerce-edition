@@ -1,7 +1,8 @@
 #!/bin/sh
 # Media Edition: Audacity, Ardour en Kdenlive in de taakbalk en de map Producties in elke nieuwe
 # persoonlijke map (het Command Center toont daar je recente opnames en zet "Podcast klaar"-MP3's in
-# Producties/Klaar). Wordt door iso/build.sh alleen bij de Media Edition in de bouw gezet.
+# Producties/Klaar). Draait bij het bouwen van de Media Edition,
+# of bij de Hybrid Edition tijdens de installatie (/usr/lib/arnet-os/kies-editie).
 set -e
 
 LAYOUT=/usr/share/plasma/look-and-feel/org.arnet.desktop/contents/layouts/org.kde.plasma.desktop-layout.js

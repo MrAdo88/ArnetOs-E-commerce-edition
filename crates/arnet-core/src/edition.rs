@@ -137,7 +137,7 @@ pub fn load(file: &Path) -> Edition {
         "design" => (DESIGN_PAGES.to_vec(), DESIGN_AGENTS.to_vec()),
         "education" => (EDUCATION_PAGES.to_vec(), EDUCATION_AGENTS.to_vec()),
         "media" => (MEDIA_PAGES.to_vec(), MEDIA_AGENTS.to_vec()),
-        // E-commerce en onbekende edities: alles
+        // E-commerce, de live-sessie van de Hybrid Edition en onbekende edities: alles
         _ => (ALL_PAGES.to_vec(), ALL_AGENTS.to_vec()),
     };
     let name = name.filter(|v| !v.is_empty()).unwrap_or_else(|| match id.as_str() {
@@ -186,6 +186,15 @@ mod tests {
         let e = load(f.path());
         assert_eq!(e.name, "gaming");
         assert_eq!(e.pages.len(), ALL_PAGES.len());
+    }
+
+    #[test]
+    fn hybrid_live_session_shows_everything() {
+        // De Hybrid-ISO: in de live-sessie alles; na de installatie staat hier de gekozen editie
+        let f = write("ID=hybrid\nNAAM=\"Hybrid Edition\"\nVERSIE=1.0\n");
+        let e = load(f.path());
+        assert_eq!((e.id.as_str(), e.name.as_str()), ("hybrid", "Hybrid Edition"));
+        assert_eq!((e.pages.len(), e.agents.len()), (ALL_PAGES.len(), ALL_AGENTS.len()));
     }
 
     #[test]

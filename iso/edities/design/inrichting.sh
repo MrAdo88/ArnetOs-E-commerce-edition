@@ -1,7 +1,7 @@
 #!/bin/sh
 # Design Edition: GIMP, Inkscape en Krita in de taakbalk en de map Ontwerpen in elke nieuwe
-# persoonlijke map (het Command Center toont daar je recente ontwerpen). Wordt door iso/build.sh
-# alleen bij de Design Edition in de bouw gezet.
+# persoonlijke map (het Command Center toont daar je recente ontwerpen). Draait bij het
+# bouwen van de Design Edition, of bij de Hybrid Edition tijdens de installatie (/usr/lib/arnet-os/kies-editie).
 set -e
 
 LAYOUT=/usr/share/plasma/look-and-feel/org.arnet.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
