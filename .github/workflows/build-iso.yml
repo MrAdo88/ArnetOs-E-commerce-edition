@@ -156,14 +156,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # Ruimte maken: de bouwmappen van live-build zijn niet meer nodig (opsplitsen kost nog eens de
+          # grootte van de ISO; bij de Hybrid Edition liep de schijf hier vol).
+          echo "Schijf vóór opruimen: $(df -h / | tail -1)"
+          sudo rm -rf iso/chroot iso/binary iso/cache iso/.build
+          echo "Schijf na opruimen: $(df -h / | tail -1)"
           # De map is door het bouwscript (sudo) gemaakt; maak hem schrijfbaar voor het opsplitsen.
           sudo chown -R "$(id -u)" iso/out
           cd iso/out
           iso=$(ls *.iso)
+          echo "ISO: $iso ($(du -h "$iso" | cut -f1))"
           tag="${RELEASE_TAG:-build-$(date -u +%Y%m%d)-${GITHUB_RUN_NUMBER}}"
           # GitHub staat maximaal 2 GB per bestand toe; grotere ISO's worden in delen gesplitst.
           if [ "$(stat -c %s "$iso")" -gt 2000000000 ]; then
             split -b 1900M -d "$iso" "$iso.part"
+            rm -f "$iso"   # de delen en de controlesom blijven
             parts="$(ls "$iso".part*)"
             assets="$parts $iso.sha256"
             joined="$(echo $parts | tr ' ' '+')"
