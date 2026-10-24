@@ -19,6 +19,10 @@ iso/VERSIE                          versienummer van ARNET OS (voor alle edities
 iso/config/                         de basis (live-build)
 iso/edities/<editie>/editie.conf    naam en ISO-label van de editie
 iso/edities/<editie>/pakketten.list.chroot   extra programma's van de editie
+iso/edities/<editie>/hooks/         bouwstappen die iets downloaden (bijv. VSCodium)
+iso/edities/<editie>/inrichting.sh  taakbalk, mappen in /etc/skel, diensten
+iso/edities/<editie>/scherm.png     schermafbeelding voor de keuzepagina van de Hybrid Edition
+iso/edities/hybrid/                 alle edities op één ISO (zie hieronder)
 ```
 
 `iso/build.sh` zet de gekozen editie klaar voordat de ISO gebouwd wordt:
@@ -77,6 +81,27 @@ E-commerce Edition; een onbekende editie toont alles.
 | Design Edition | `iso/edities/design` | ✅ installatietest geslaagd (`build-20261023-34`) |
 | Education Edition | `iso/edities/education` | ✅ installatietest geslaagd (`build-20261023-35`) |
 | Media Edition | `iso/edities/media` | ✅ installatietest geslaagd (`build-20261024-36`) |
+| Hybrid Edition (alle edities, kiezen bij installeren) | `iso/edities/hybrid` | ✅ installatietest geslaagd (`build-20261024-45`, gekozen: Design; ISO 4,2 GB) |
+
+## Hybrid Edition: alle edities op één ISO
+
+Eén ISO met de programma's van alle edities. In de live-sessie zie je alles (alle programma's, alle
+pagina's van het Command Center). In de installer staat na het welkomstscherm de pagina **Editie
+kiezen**: de acht edities met uitleg en een schermafbeelding van het dashboard; **E-commerce** is
+vooraf gekozen.
+
+Tijdens het installeren (`/usr/lib/arnet-os/kies-editie <editie>`, na het uitpakken en vóór het
+aanmaken van je gebruiker):
+1. de computer krijgt de naam van de gekozen editie (`/etc/arnet-os/editie`, `PRETTY_NAME`), dus het
+   Command Center toont precies de pagina's en het dashboard van die editie;
+2. de inrichting van die editie draait (`inrichting.sh`: taakbalk, mappen zoals Ontwerpen of Lessen,
+   diensten zoals printen);
+3. programma's die alleen bij **andere** edities horen worden weggehaald (`apt autoremove`, zonder
+   internet). Programma's uit de basis, uit de gekozen editie en alles waar die van afhangen blijven.
+
+Daarna is de computer gelijk aan een installatie van de losse editie. De ISO is groter dan een losse
+editie en het installeren duurt een paar minuten langer. Niet anders dan bij een losse editie: de
+kleur van logo en achtergrond is de ARNET-kleur (die wordt bij het bouwen gemaakt, niet per keuze).
 
 ## Design Edition
 

@@ -1,0 +1,77 @@
+#!/bin/sh
+# Hybrid Edition: in de installer (Calamares) een pagina "Editie kiezen" na het welkomstscherm, en een
+# installatiestap die de keuze uitvoert (/usr/lib/arnet-os/kies-editie, na het uitpakken en vóór het
+# aanmaken van de gebruiker, zodat de mappen uit /etc/skel meekomen). De gegevens per editie zet
+# iso/build.sh in /usr/lib/arnet-os/edities/<id>/.
+set -e
+
+DIR=/usr/lib/arnet-os/edities
+MODS=/etc/calamares/modules
+SETTINGS=/etc/calamares/settings.conf
+. /etc/arnet-os/hybride.conf   # EDITIES (volgorde op de pagina) en STANDAARD
+
+# Keuzepagina: één editie verplicht, met naam, uitleg en een schermafbeelding van het dashboard
+{
+	echo "# Gemaakt bij het bouwen van de Hybrid Edition (iso/edities/hybrid/hooks/editiekeuze.hook.chroot)."
+	echo "---"
+	echo "mode: required"
+	echo "method: legacy"
+	echo "labels:"
+	echo "    step: \"Choose edition\""
+	echo "    step[nl]: \"Editie kiezen\""
+	echo "default: $STANDAARD"
+	echo "items:"
+	for id in $EDITIES; do
+		test -f "$DIR/$id/editie.conf" || { echo "Editie $id ontbreekt in $DIR" >&2; exit 1; }
+		# shellcheck disable=SC1090
+		( . "$DIR/$id/editie.conf"
+		  test -n "$EDITIE_OMSCHRIJVING" || { echo "Editie $id heeft geen EDITIE_OMSCHRIJVING" >&2; exit 1; }
+		  echo "    - id: $id"
+		  echo "      name: \"$EDITIE_NAAM\""
+		  echo "      description: \"$EDITIE_OMSCHRIJVING\""
+		  echo "      screenshot: \"$DIR/$id/scherm.png\"" )
+	done
+} > "$MODS/packagechooser-editie.conf"
+
+# Installatiestap: de gekozen editie instellen (packagechooser zet packagechooser_editie)
+{
+	echo "# Gemaakt bij het bouwen van de Hybrid Edition (iso/edities/hybrid/hooks/editiekeuze.hook.chroot)."
+	echo "---"
+	echo "dontChroot: false"
+	echo "timeout: 1800"
+	echo "packagechooser_editie:"
+	for id in $EDITIES; do
+		echo "    $id:"
+		echo "        command: \"/usr/lib/arnet-os/kies-editie $id\""
+		echo "        timeout: 1800"
+	done
+	echo "    \"*\":"
+	echo "        command: \"/usr/lib/arnet-os/kies-editie $STANDAARD\""
+	echo "        timeout: 1800"
+} > "$MODS/contextualprocess-editie.conf"
+
+# In de volgorde van de installer zetten (precies één keer)
+grep -q 'packagechooser@editie' "$SETTINGS" && { echo "settings.conf is al aangepast" >&2; exit 1; }
+sed -i 's/^\( *\)- welcome$/&\n\1- packagechooser@editie/' "$SETTINGS"
+sed -i 's/^\( *\)- sources-media$/&\n\1- contextualprocess@editie/' "$SETTINGS"
+cat >> "$SETTINGS" <<'CONF'
+
+# ARNET OS Hybrid Edition: editie kiezen
+instances:
+- id: editie
+  module: packagechooser
+  config: packagechooser-editie.conf
+- id: editie
+  module: contextualprocess
+  config: contextualprocess-editie.conf
+CONF
+for m in 'packagechooser@editie' 'contextualprocess@editie'; do
+	test "$(grep -c -- "- $m\$" "$SETTINGS")" = 1 || { echo "$m niet (precies één keer) in de installer gezet" >&2; exit 1; }
+done
+grep -q '^instances:' "$SETTINGS"
+test "$(grep -c '^instances:' "$SETTINGS")" = 1 || { echo "settings.conf had al instances" >&2; exit 1; }
+
+# In de live-sessie de databases van de Developer Edition niet starten (scheelt geheugen)
+for svc in postgresql mariadb redis-server; do
+	systemctl disable "$svc" 2>/dev/null || true
+done

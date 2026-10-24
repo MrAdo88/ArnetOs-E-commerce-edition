@@ -1,7 +1,8 @@
 #!/bin/sh
 # Education Edition: Impress, OBS Studio en Xournal++ in de taakbalk en de map Lessen in elke nieuwe
 # persoonlijke map (het Command Center toont daar je recente lesmateriaal en zet hand-outs en
-# QR-codes in Lessen/Hand-outs). Wordt door iso/build.sh alleen bij de Education Edition in de bouw gezet.
+# QR-codes in Lessen/Hand-outs). Draait bij het bouwen van de Education Edition,
+# of bij de Hybrid Edition tijdens de installatie (/usr/lib/arnet-os/kies-editie).
 set -e
 
 LAYOUT=/usr/share/plasma/look-and-feel/org.arnet.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
