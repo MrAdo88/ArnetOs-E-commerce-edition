@@ -11,7 +11,7 @@ on:
       editie:
         description: "Welke editie (een map in iso/edities/)"
         type: choice
-        options: [e-commerce, creators, developer, marketing, business, design]
+        options: [e-commerce, creators, developer, marketing, business, design, education]
         default: e-commerce
       versie:
         description: "Versie voor een echte release, bijv. 1.0.1 (leeg = test-build)"

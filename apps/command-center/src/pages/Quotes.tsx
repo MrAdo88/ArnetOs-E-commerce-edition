@@ -121,6 +121,7 @@ function QuoteForm({ initial, onDone }: { initial: Quote | null; onDone: (text: 
                   <option value="laag">9%</option>
                   <option value="nul">0%</option>
                   <option value="verlegd">Btw verlegd (EU)</option>
+                  <option value="geen">Vrijgesteld van btw</option>
                 </select>
               </td>
               <td>

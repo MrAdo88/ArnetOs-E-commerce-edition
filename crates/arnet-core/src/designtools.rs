@@ -107,7 +107,7 @@ pub fn design_dir() -> Option<PathBuf> {
     std::env::var_os("HOME").map(|h| PathBuf::from(h).join(DESIGN_DIR))
 }
 
-fn extension(path: &Path) -> String {
+pub(crate) fn extension(path: &Path) -> String {
     path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
@@ -163,16 +163,21 @@ pub fn overview() -> StudioOverview {
 
 /// Pad binnen `base` (na het oplossen van symbolische links); anders een foutmelding.
 pub fn inside(base: &Path, path: &str) -> Result<PathBuf, String> {
-    let base = base.canonicalize().map_err(|_| format!("De map {DESIGN_DIR} bestaat niet"))?;
+    inside_folder(base, path, DESIGN_DIR)
+}
+
+/// Pad binnen de map `base` (in de foutmelding `folder` genoemd), ook na symbolische links.
+pub(crate) fn inside_folder(base: &Path, path: &str, folder: &str) -> Result<PathBuf, String> {
+    let base = base.canonicalize().map_err(|_| format!("De map {folder} bestaat niet"))?;
     let target = Path::new(path).canonicalize().map_err(|_| "Bestand niet gevonden".to_string())?;
     if !target.starts_with(&base) || target == base {
-        return Err(format!("Alleen bestanden uit je map {DESIGN_DIR} kunnen hier gebruikt worden."));
+        return Err(format!("Alleen bestanden uit je map {folder} kunnen hier gebruikt worden."));
     }
     Ok(target)
 }
 
 /// Vrije bestandsnaam: naam.webp, anders naam-2.webp, naam-3.webp, … (nooit iets overschrijven).
-fn free_name(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+pub(crate) fn free_name(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     let first = dir.join(format!("{stem}.{ext}"));
     if !first.exists() {
         return first;

@@ -31,10 +31,17 @@ pub const FONT_BOLD: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.tt
 
 /// Btw-tarieven op een factuurregel. `verlegd` = levering of dienst aan een ondernemer in een ander
 /// EU-land: geen btw op de factuur, de klant geeft de btw zelf aan (rubriek 3b en de ICP-opgaaf).
-pub const LINE_VAT: [&str; 4] = [boekhouding::HOOG, boekhouding::LAAG, boekhouding::NUL, boekhouding::VERLEGD];
+pub const LINE_VAT: [&str; 5] = [boekhouding::HOOG, boekhouding::LAAG, boekhouding::NUL, boekhouding::VERLEGD, boekhouding::GEEN];
 
 /// Tekst op de factuur bij verlegde btw (verplicht).
 pub const REVERSE_CHARGE_TEXT: &str = "Btw verlegd naar de afnemer (reverse charge, art. 196 Btw-richtlijn)";
+
+/// Foutmelding bij een onbekende btw-code op een regel.
+pub const VAT_CHOICE: &str = "Kies 21%, 9%, 0%, btw verlegd of vrijgesteld van btw";
+
+/// Tekst op de factuur bij vrijgestelde prestaties (bijv. onderwijs door een CRKBO-instelling); verplicht.
+/// Een regel met code `geen` is vrijgesteld: geen btw, en niet in de btw-aangifte.
+pub const EXEMPT_TEXT: &str = "Vrijgesteld van btw op grond van artikel 11 van de Wet op de omzetbelasting 1968";
 
 fn rate(code: &str) -> Cents {
     match code {
@@ -121,6 +128,15 @@ impl Invoice {
     pub fn reverse_charge(&self) -> bool {
         self.lines.iter().any(|l| l.vat_code == boekhouding::VERLEGD)
     }
+
+    /// Een of meer regels vrijgesteld van btw?
+    pub fn vat_exempt(&self) -> bool {
+        has_exempt(&self.lines)
+    }
+}
+
+pub(crate) fn has_exempt(lines: &[Line]) -> bool {
+    lines.iter().any(|l| l.vat_code == boekhouding::GEEN)
 }
 
 const COLUMNS: &str =
@@ -195,7 +211,7 @@ fn validate(inv: &NewInvoice) -> Result<String, String> {
             return Err("De prijs moet groter zijn dan 0".into());
         }
         if !LINE_VAT.contains(&l.vat_code.as_str()) {
-            return Err("Kies 21%, 9%, 0% of btw verlegd".into());
+            return Err(VAT_CHOICE.into());
         }
     }
     check_reverse_charge(&inv.lines, &inv.customer_vat_id)
@@ -378,6 +394,7 @@ fn vat_label(code: &str) -> &'static str {
         boekhouding::HOOG => "21%",
         boekhouding::LAAG => "9%",
         boekhouding::VERLEGD => "verlegd",
+        boekhouding::GEEN => "vrij", // kort: de kolom is smal; de volledige vermelding staat onder de totalen
         _ => "0%",
     }
 }
@@ -394,6 +411,7 @@ pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &
         customer_address: &inv.customer_address,
         customer_vat_id: &inv.customer_vat_id,
         reverse_charge: inv.reverse_charge(),
+        vat_exempt: inv.vat_exempt(),
         intro: "",
         lines: &inv.lines,
         totals: &inv.totals,
@@ -421,6 +439,8 @@ pub(crate) struct PdfDoc<'a> {
     pub customer_vat_id: &'a str,
     /// Btw verlegd: de verplichte vermelding komt onder de totalen
     pub reverse_charge: bool,
+    /// Vrijgesteld van btw: de verplichte vermelding komt onder de totalen
+    pub vat_exempt: bool,
     /// Tekst boven de regels (bij een offerte: de omschrijving)
     pub intro: &'a str,
     pub lines: &'a [Line],
@@ -518,7 +538,8 @@ pub(crate) fn render_pdf(settings: &Settings, d: &PdfDoc) -> Result<Vec<u8>, Str
     text(&euro(t.net_cents), 9.5, 168.0, y, false);
     for (code, base, vat) in &t.vat {
         y -= 5.5;
-        text(&format!("Btw {} over {}", vat_label(code), euro(*base)), 9.5, 110.0, y, false);
+        let label = if code == boekhouding::GEEN { format!("Vrijgesteld over {}", euro(*base)) } else { format!("Btw {} over {}", vat_label(code), euro(*base)) };
+        text(&label, 9.5, 110.0, y, false);
         text(&euro(*vat), 9.5, 168.0, y, false);
     }
     y -= 7.0;
@@ -527,6 +548,10 @@ pub(crate) fn render_pdf(settings: &Settings, d: &PdfDoc) -> Result<Vec<u8>, Str
     if d.reverse_charge {
         y -= 7.0;
         text(REVERSE_CHARGE_TEXT, 9.5, 20.0, y, true);
+    }
+    if d.vat_exempt {
+        y -= 7.0;
+        text(EXEMPT_TEXT, 9.5, 20.0, y, true);
     }
 
     // Slot
@@ -1072,5 +1097,42 @@ pub mod tests {
         let icp = crate::btwaangifte::icp_lines(&conn, &first.to_string(), &last.to_string()).unwrap();
         assert_eq!(icp.len(), 1);
         assert_eq!((icp[0].vat_id.as_str(), icp[0].name.as_str(), icp[0].amount), ("DE123456789", "Müller GmbH", 800));
+    }
+    #[test]
+    fn vat_exempt_training_invoice() {
+        let (_d, p, conn) = setup();
+        let inv = NewInvoice {
+            customer_name: "Gemeente Oosterhout".into(),
+            customer_email: "inkoop@oosterhout.nl".into(),
+            customer_address: "Slotjesveld 1\n4902 HA Oosterhout".into(),
+            notes: String::new(),
+            lines: vec![
+                Line { description: "Training Timemanagement (2 dagen)".into(), quantity: 2, unit_cents: 125_000, vat_code: boekhouding::GEEN.into() },
+                Line { description: "Werkboek".into(), quantity: 12, unit_cents: 1_500, vat_code: boekhouding::LAAG.into() },
+            ],
+            customer_vat_id: String::new(),
+        };
+        let c = create_concept(&conn, &p, &inv).unwrap();
+        assert!(c.vat_exempt() && !c.reverse_charge());
+        // Training zonder btw, werkboek met 9%
+        assert_eq!((c.totals.net_cents, c.totals.total_cents), (268_000, 269_620));
+        assert!(c.totals.vat.contains(&("geen".to_string(), 250_000, 0)));
+
+        if std::path::Path::new(FONT).exists() && std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
+            let bytes = pdf(&company(), &c, "2026-0002", "2026-10-21", "2026-11-04").unwrap();
+            let text = crate::inkoop::pdf_text(&bytes).unwrap();
+            assert!(text.contains(EXEMPT_TEXT), "{text}");
+            assert!(text.contains("Vrijgesteld over"), "{text}");
+        }
+
+        // Versturen (nagebootst) → kasboek: vrijgestelde omzet buiten de btw-aangifte, werkboek in 1b
+        let a = request_send(&conn, &p, &company(), false, c.id).unwrap();
+        let a = approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        assert!(execute(&conn, &p, &company(), &a, &|_m: &Mail| Ok(())).unwrap());
+        let q = boekhouding::current_quarter();
+        let o = boekhouding::vat_overview(&conn, &q).unwrap();
+        assert_eq!((o.r1a.base_cents, o.r1b.base_cents, o.r1b.vat_cents, o.r1e.base_cents), (0, 18_000, 1_620, 0));
+        let tx = boekhouding::transactions(&conn, &q).unwrap();
+        assert!(tx.iter().any(|t| t.vat_code == "geen" && t.gross_cents == 250_000 && t.vat_cents == 0));
     }
 }

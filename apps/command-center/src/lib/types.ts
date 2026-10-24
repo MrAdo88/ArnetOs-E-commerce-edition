@@ -380,8 +380,8 @@ export interface InvoiceLine {
   description: string;
   quantity: number;
   unit_cents: number;
-  /** verlegd = aan een ondernemer in een ander EU-land, zonder btw (rubriek 3b) */
-  vat_code: "hoog" | "laag" | "nul" | "verlegd";
+  /** verlegd = aan een ondernemer in een ander EU-land, zonder btw (rubriek 3b); geen = vrijgesteld van btw (bijv. CRKBO-onderwijs) */
+  vat_code: "hoog" | "laag" | "nul" | "verlegd" | "geen";
 }
 
 export interface InvoiceTotals {
@@ -748,6 +748,30 @@ export interface WebExport {
   files: { path: string; bytes: number }[];
 }
 
+/** Education Edition: lessen (zie crates/arnet-core/src/edutools.rs). */
+export interface LessonFile {
+  name: string;
+  path: string;
+  /** Map binnen Lessen, meestal de cursus (leeg = Lessen zelf) */
+  folder: string;
+  kind: string;
+  bytes: number;
+  modified: string;
+  handout_ready: boolean;
+}
+
+export interface LessonsOverview {
+  tools: DevTool[];
+  lessons_dir: string;
+  files: LessonFile[];
+}
+
+/** Gemaakt bestand (hand-out of QR-code) */
+export interface Made {
+  path: string;
+  bytes: number;
+}
+
 /** Campagnelink met UTM-codes (zie crates/arnet-core/src/utm.rs). */
 export interface NewUtmLink {
   base: string;
@@ -809,7 +833,7 @@ export interface InvoiceHoursRequest {
   client: string;
   customer_email: string;
   customer_address: string;
-  vat_code: "hoog" | "laag" | "nul";
+  vat_code: "hoog" | "laag" | "nul" | "geen";
 }
 
 /** ARNET Administratie: relaties (zie crates/arnet-core/src/relaties.rs). */

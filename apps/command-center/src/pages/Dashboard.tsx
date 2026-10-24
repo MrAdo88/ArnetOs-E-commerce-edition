@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, Inbox, Link2, Megaphone, OctagonX, Palette, PenTool, Radio, Server, Sparkles } from "lucide-react";
+import { Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, formatMinutes } from "../lib/api";
 import { demoKpis } from "../lib/demo";
 import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { CheckResult, DesignFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
+import type { CheckResult, DesignFile, LessonFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 import { PLATFORMS } from "./Stream";
 
 const PROVIDER_NAMES = { ollama: "Ollama (lokaal)", openai: "OpenAI", anthropic: "Claude (Anthropic)" };
@@ -357,6 +357,119 @@ function Studio() {
   );
 }
 
+/** Education Edition: recent lesmateriaal, hand-out (PDF), QR-code en de lesprogramma's. */
+function Lessons() {
+  const { backend } = useApp();
+  const lessons = usePolled(useCallback(() => backend.lessonsOverview(), [backend]), 30000);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [url, setUrl] = useState("");
+  const l = lessons.data;
+
+  const run = async (key: string, action: () => Promise<{ path: string; bytes: number }>, what: string) => {
+    setBusy(key);
+    setFeedback(null);
+    try {
+      const r = await action();
+      setFeedback({ ok: true, text: `${what}: ${r.path.split("/").pop()} (${fileSize(r.bytes)}) in Lessen/Hand-outs.` });
+      return true;
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  };
+  const handout = (f: LessonFile) => run(f.path, () => backend.lessonsHandout(f.path), "Hand-out klaar");
+  const qr = async () => {
+    if (await run("qr", () => backend.lessonsQr(url), "QR-code klaar")) setUrl("");
+  };
+
+  return (
+    <section>
+      <h2 className="section-title">Jouw lessen</h2>
+      <div className="grid two">
+        <div className="card">
+          <div className="card-label">
+            <Presentation size={14} aria-hidden /> Recent lesmateriaal
+          </div>
+          {!l ? (
+            <p className="muted">Laden…</p>
+          ) : l.files.length === 0 ? (
+            <div className="card-note">Nog geen lesmateriaal. Bewaar je presentaties en documenten in {l.lessons_dir}; maak per cursus een eigen map.</div>
+          ) : (
+            <table className="log-table">
+              <tbody>
+                {l.files.map((f) => (
+                  <tr key={f.path}>
+                    <td>
+                      {f.name}
+                      <div className="muted">
+                        {f.folder || "Lessen"} · {f.kind} · {fileSize(f.bytes)} · {ago(f.modified)}
+                      </div>
+                    </td>
+                    <td className="nowrap">
+                      <button
+                        className="btn ghost small"
+                        aria-label={`${f.name} openen`}
+                        onClick={() => backend.lessonsOpenFile(f.path).then(() => setFeedback(null)).catch((e) => setFeedback({ ok: false, text: errorText(e) }))}
+                      >
+                        Openen
+                      </button>
+                      {f.handout_ready && (
+                        <button className="btn ghost small" disabled={busy !== null} aria-label={`Hand-out van ${f.name}`} onClick={() => handout(f)}>
+                          {busy === f.path ? "Bezig…" : "Hand-out (PDF)"}
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <label className="field">
+            <span>
+              <QrCode size={14} aria-hidden /> QR-code voor een link (bijv. je evaluatieformulier of de cursuspagina)
+            </span>
+            <div className="row">
+              <input aria-label="Link voor de QR-code" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} />
+              <button className="btn ghost small" disabled={busy !== null || !url.trim()} onClick={qr}>
+                {busy === "qr" ? "Bezig…" : "QR-code maken"}
+              </button>
+            </div>
+          </label>
+          {feedback && (
+            <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+              {feedback.text}
+            </p>
+          )}
+        </div>
+        <div className="card">
+          <div className="card-label">
+            <GraduationCap size={14} aria-hidden /> Lesprogramma's
+          </div>
+          {l && (
+            <table className="log-table">
+              <tbody>
+                {l.tools.map((t) => (
+                  <tr key={t.id}>
+                    <td>{t.name}</td>
+                    <td className={t.version ? "" : "muted"}>{t.version ?? "niet geïnstalleerd"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <div className="card-note">
+            Een hand-out is een PDF van je presentatie of document, om te mailen of te printen; je origineel blijft ongewijzigd. De
+            QR-code is een SVG die je in een dia of werkboek zet en die scherp blijft op elk formaat.
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function DevWorkplace() {
   const { backend } = useApp();
   const dev = usePolled(useCallback(() => backend.devOverview(), [backend]), 30000);
@@ -548,6 +661,11 @@ export function Dashboard() {
       ) : edition?.id === "design" ? (
         <>
           <Studio />
+          <Week />
+        </>
+      ) : edition?.id === "education" ? (
+        <>
+          <Lessons />
           <Week />
         </>
       ) : (

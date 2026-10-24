@@ -674,6 +674,50 @@ describe("Command Center", () => {
     expect(await screen.findByText("Klaar voor web")).toBeTruthy();
   });
 
+  it("Education Edition: lessen met hand-out en QR-code, klantenservice en geen webwinkel", async () => {
+    render(<App backend={createMockBackend("education")} />);
+    expect(await screen.findByText("Jouw lessen")).toBeTruthy();
+    expect(screen.getByText("Jouw week")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Webshop" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Livestream" })).toBeNull();
+    for (const page of ["Klantenservice", "Offertes", "Uren", "Facturen", "Marketing"]) expect(screen.getByRole("button", { name: page })).toBeTruthy();
+    expect(await screen.findByText("dag 2 - prioriteiten.odp")).toBeTruthy();
+    expect(screen.getByText("LibreOffice Impress")).toBeTruthy();
+    // Van een video kan geen hand-out
+    expect(screen.queryByRole("button", { name: "Hand-out van uitleg Eisenhower-matrix.mp4" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Hand-out van dag 2 - prioriteiten.odp" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Hand-out klaar: dag 2 - prioriteiten\.pdf \(1,2 MB\) in Lessen\/Hand-outs/);
+    fireEvent.change(screen.getByLabelText("Link voor de QR-code"), { target: { value: "evaluatie.nl" } });
+    fireEvent.click(screen.getByRole("button", { name: "QR-code maken" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/begint met https:\/\//);
+    fireEvent.change(screen.getByLabelText("Link voor de QR-code"), { target: { value: "https://www.evaluatie.nl/les-2" } });
+    fireEvent.click(screen.getByRole("button", { name: "QR-code maken" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/QR-code klaar: qr-evaluatie\.nl\.svg/);
+    nav("Actielogboek");
+    expect(await screen.findByText("QR-code gemaakt")).toBeTruthy();
+    expect(screen.getByText("Hand-out gemaakt")).toBeTruthy();
+  });
+
+  it("Facturatie: training vrijgesteld van btw, werkboek met 9%", async () => {
+    const backend = createMockBackend("education");
+    render(<App backend={backend} />);
+    await screen.findByText("Jouw week");
+    nav("Facturen");
+    fireEvent.change(await screen.findByPlaceholderText("Naam of bedrijf"), { target: { value: "Gemeente Oosterhout" } });
+    fireEvent.change(screen.getByLabelText("Omschrijving regel 1"), { target: { value: "Training Timemanagement" } });
+    fireEvent.change(screen.getByLabelText("Aantal regel 1"), { target: { value: "2" } });
+    fireEvent.change(screen.getByLabelText("Prijs regel 1"), { target: { value: "1250" } });
+    fireEvent.change(screen.getByLabelText("Btw regel 1"), { target: { value: "geen" } });
+    expect(screen.getByText(/CRKBO-registratie/)).toBeTruthy();
+    nav("Regel toevoegen");
+    fireEvent.change(screen.getByLabelText("Omschrijving regel 2"), { target: { value: "Werkboek" } });
+    fireEvent.change(screen.getByLabelText("Aantal regel 2"), { target: { value: "12" } });
+    fireEvent.change(screen.getByLabelText("Prijs regel 2"), { target: { value: "15" } });
+    fireEvent.change(screen.getByLabelText("Btw regel 2"), { target: { value: "laag" } });
+    expect(screen.getByText(/btw 9% € 16,20 · vrijgesteld van btw/)).toBeTruthy();
+    expect(screen.getByText(/Totaal € 2\.696,20/)).toBeTruthy();
+  });
+
   it("Facturatie: concept, ontbrekende gegevens, goedkeuring en versturen", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

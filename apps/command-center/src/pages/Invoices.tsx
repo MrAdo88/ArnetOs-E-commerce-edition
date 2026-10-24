@@ -15,7 +15,7 @@ const STATUS: Record<Invoice["status"], { label: string; tone: string }> = {
   betaald: { label: "Betaald", tone: "ok" },
 };
 
-const VAT_LABEL = { hoog: "21%", laag: "9%", nul: "0%", verlegd: "verlegd" } as const;
+const VAT_LABEL = { hoog: "21%", laag: "9%", nul: "0%", verlegd: "verlegd", geen: "vrijgesteld" } as const;
 
 const dateNl = (day: string | null) =>
   day ? new Date(`${day}T12:00:00`).toLocaleDateString("nl-NL", { day: "numeric", month: "short", year: "numeric" }) : "–";
@@ -138,6 +138,7 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
                   <option value="laag">9%</option>
                   <option value="nul">0%</option>
                   <option value="verlegd">Btw verlegd (EU-ondernemer)</option>
+                  <option value="geen">Vrijgesteld van btw</option>
                 </select>
               </td>
               <td>
@@ -157,6 +158,12 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
           in rubriek 3b en op de opgaaf ICP.
         </p>
       )}
+      {lines.some((l) => l.vat_code === "geen") && (
+        <p className="muted">
+          Vrijgesteld van btw (bijv. onderwijs met een CRKBO-registratie): er komt geen btw op die regels en ARNET zet de verplichte
+          vermelding op de factuur. Deze omzet komt niet in de btw-aangifte. Twijfel je of je vrijgesteld bent, vraag het je boekhouder.
+        </p>
+      )}
       <div className="row between">
         <button className="btn ghost small" onClick={() => setLines([...lines, emptyLine()])}>
           <Plus size={14} aria-hidden /> Regel toevoegen
@@ -164,7 +171,7 @@ function NewInvoiceForm({ onCreated }: { onCreated: () => void }) {
         {t && (
           <span>
             Subtotaal {formatCents(t.net_cents)}
-            {t.vat.map(([code, , vat]) => ` · btw ${VAT_LABEL[code as keyof typeof VAT_LABEL]} ${formatCents(vat)}`)} ·{" "}
+            {t.vat.map(([code, , vat]) => (code === "geen" ? " · vrijgesteld van btw" : ` · btw ${VAT_LABEL[code as keyof typeof VAT_LABEL]} ${formatCents(vat)}`))} ·{" "}
             <strong>Totaal {formatCents(t.total_cents)}</strong>
           </span>
         )}
