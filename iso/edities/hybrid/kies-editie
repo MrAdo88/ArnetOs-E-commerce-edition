@@ -58,4 +58,18 @@ if [ -n "$geinstalleerd" ]; then
 fi
 DEBIAN_FRONTEND=noninteractive apt-get autoremove --purge -y -q -o Dpkg::Options::=--force-confold
 apt-get clean
+
+# 4. Taakbalk: vastgezette programma's die nu weg zijn eruit (anders een leeg pictogram). De basis zet
+#    bij het bouwen alles vast wat er dan is, en in de Hybrid-ISO is dat alles van alle edities.
+LAYOUT=/usr/share/plasma/look-and-feel/org.arnet.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
+if [ -f "$LAYOUT" ]; then
+	for app in $(grep -o '"applications:[^"]*\.desktop"' "$LAYOUT" | sed 's/^"applications:\(.*\)"$/\1/'); do
+		if [ ! -f "/usr/share/applications/$app" ]; then
+			sed -i "/\"applications:$(echo "$app" | sed 's/[.]/\\./g')\"/d" "$LAYOUT"
+			log "taakbalk: $app weggehaald"
+		fi
+	done
+	# Geen komma na het laatste programma in de lijst
+	sed -i -z 's/,\(\n *\]);\)/\1/' "$LAYOUT"
+fi
 log "klaar"

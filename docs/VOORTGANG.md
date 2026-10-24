@@ -328,6 +328,17 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | Echte app als Media Edition met echte opnames: WAV van 95 s (−52,7 LUFS) → MP3 van 1,5 MB, nagemeten −16,4 LUFS, origineel ongewijzigd (md5); video van 12 s → MP3 met alleen geluid, −21,9 → −16,4 LUFS. Gevonden en verbeterd: ARNET meldde eerst de schatting van loudnorm (−16,0) terwijl de MP3 −16,4 meet → nu wordt de MP3 zelf nagemeten en die waarde getoond — [producties](img/fase8-media-producties.png) | Xvfb | ✅ |
 | **Volledige installatie Media-ISO** (`build-20261024-36`): `PRETTY_NAME="ARNET OS 1.0 Media Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal, `pdftotext` 25.03.0; map `~/Producties/Klaar` aanwezig; Audacity, Ardour, Kdenlive en HandBrake geïnstalleerd; dashboard **Jouw producties** met versies uit dpkg (Audacity 3.7.3, Ardour 8.12.0, Kdenlive 24.12.3) en de lege-map-tekst; Audacity, Ardour en Kdenlive in de taakbalk zonder lege pictogrammen — [controles](img/media-iso-controles.png), [dashboard](img/media-iso-dashboard.png) | GitHub (KVM) | ✅ |
 
+## Fase 8: Hybrid Edition — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 232 kerntests (nieuw: in de live-sessie van Hybrid toont het Command Center alles); `build.sh` met nep-bouwprogramma's: Hybrid voegt 111 programma's en de VSCodium-bouwstap samen, Design en Developer krijgen dezelfde lijst en stappen als vóór de ombouw | cargo test, lokaal | ✅ |
+| Installer-stap op de echte `settings.conf` van Debian 13 (calamares-settings-debian 13.0.13): geldige YAML, keuzepagina na *welcome*, `kies-editie` na *sources-media* en vóór *users*, tweede keer geweigerd | lokaal | ✅ |
+| `kies-editie design` met nep apt/dpkg: naam en os-release Design Edition, inrichting van Design, 84 pakketten van andere edities gemarkeerd, GIMP/Inkscape/Krita/Blender blijven; taakbalk opschonen op een voorbeeld (ook als het laatste item wegvalt, blijft geldig JavaScript) | lokaal | ✅ |
+| Eerste build: de ISO was klaar, maar het opsplitsen in delen liep vast (schijf vol) → de workflow ruimt nu eerst de bouwmappen op | GitHub | ✅ opgelost |
+| ISO `build-20261024-44`: 4,2 GB (3 delen). Installatie met keuze **Design**: [keuzepagina](img/hybrid-editiekeuze.png) werkt; daarna `PRETTY_NAME="ARNET OS 1.0 Design Edition"`, `~/Ontwerpen/Klaar-voor-web`, GIMP/Inkscape/Krita/Blender aanwezig, VSCodium, Podman, Audacity, Ardour, Kdenlive, OBS, HandBrake, Xournal++ en calibre weg, dashboard **Jouw studio**. **Gevonden:** twee lege pictogrammen in de taakbalk (Kdenlive en OBS stonden bij het bouwen vast en zijn weggehaald) → `kies-editie` haalt nu vastgezette programma's die weg zijn uit de taakbalk | GitHub (KVM) | ⚠️ opgelost, opnieuw testen |
+| Nieuwe build en installatietest na de taakbalk-fix | GitHub (KVM) | ⏳ volgt |
+
 ## Nieuwe ISO's van alle edities met alle functies (24 oktober 2026)
 
 Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zodat elke ISO ook btw verlegd, vrijgesteld van btw, de btw-aangifte en de auditfile heeft.
