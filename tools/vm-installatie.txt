@@ -81,6 +81,7 @@ typ echo codium=$(codium --version 2>/dev/null | head -1) podman=$(podman --vers
 typ echo ontwerpen=$(test -d ~/Ontwerpen/Klaar-voor-web && echo ja) gimp=$(test -x /usr/bin/gimp && echo ja) inkscape=$(test -x /usr/bin/inkscape && echo ja) krita=$(test -x /usr/bin/krita && echo ja) blender=$(test -x /usr/bin/blender && echo ja) magick=$(convert -version 2>/dev/null | head -1 | cut -d" " -f3)\n
 typ echo lessen=$(test -d ~/Lessen/Hand-outs && echo ja) impress=$(test -x /usr/bin/soffice && echo ja) obs=$(test -x /usr/bin/obs && echo ja) xournalpp=$(test -x /usr/bin/xournalpp && echo ja) calibre=$(test -x /usr/bin/calibre && echo ja)\n
 typ echo producties=$(test -d ~/Producties/Klaar && echo ja) audacity=$(test -x /usr/bin/audacity && echo ja) ardour=$(ls /usr/bin/ardour* >/dev/null 2>&1 && echo ja) kdenlive=$(test -x /usr/bin/kdenlive && echo ja) handbrake=$(test -x /usr/bin/ghb && echo ja)\n
+typ echo thema=$(. /etc/arnet-os/thema; echo "$THEMA_NAAM $THEMA_ACCENT licht=$THEMA_LICHT") $(grep -m1 ^ColorScheme= /etc/xdg/kdeglobals) $(grep -m1 ^Theme= /etc/xdg/kdeglobals)\n
 wacht 5
 foto controles
 typ exit\n

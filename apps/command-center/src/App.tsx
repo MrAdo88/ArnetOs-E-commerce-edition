@@ -105,6 +105,13 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
       .catch(() => setEdition(null));
   }, [backend]);
 
+  // Kleuren van de editie (styles.css, html[data-thema]); onbekende edities en Hybrid: ARNET-standaard
+  useEffect(() => {
+    const root = document.documentElement;
+    if (edition) root.dataset.thema = edition.id;
+    else delete root.dataset.thema;
+  }, [edition]);
+
   // Alleen de pagina's van deze editie (zonder editiegegevens: alles).
   const nav = edition ? NAV.filter((n) => edition.pages.includes(n.id)) : NAV;
 

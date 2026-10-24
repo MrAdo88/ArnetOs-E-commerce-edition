@@ -698,6 +698,12 @@ describe("Command Center", () => {
     expect(screen.getByText("Hand-out gemaakt")).toBeTruthy();
   });
 
+  it("Thema van de editie: kleuren via html[data-thema]", async () => {
+    render(<App backend={createMockBackend("business")} />);
+    await screen.findByText("Jouw week");
+    expect(document.documentElement.dataset.thema).toBe("business");
+  });
+
   it("Media Edition: producties met Podcast klaar, video en livestream maar geen webwinkel", async () => {
     render(<App backend={createMockBackend("media")} />);
     expect(await screen.findByText("Jouw producties")).toBeTruthy();

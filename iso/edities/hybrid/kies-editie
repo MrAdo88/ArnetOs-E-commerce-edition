@@ -2,7 +2,8 @@
 # Hybrid Edition: maakt van een installatie de gekozen editie. Calamares roept dit aan in de nieuwe
 # installatie (chroot), na het uitpakken en vóór het aanmaken van de gebruiker:
 #     /usr/lib/arnet-os/kies-editie <editie-id>
-# 1. /etc/arnet-os/editie en de systeemnaam (os-release) worden die van de gekozen editie.
+# 1. /etc/arnet-os/editie en de systeemnaam (os-release) worden die van de gekozen editie, en het
+#    thema (achtergronden, logo, KDE-kleuren) wordt dat van de gekozen editie.
 # 2. De inrichting van die editie draait (taakbalk, mappen in /etc/skel, diensten).
 # 3. Programma's die alleen bij andere edities horen gaan weg (apt autoremove; niets downloaden).
 #    Pakketten van de basis en van de gekozen editie blijven, net als alles waar die van afhangen.
@@ -29,6 +30,16 @@ sed -i -e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"ARNET OS $VERSIE $EDITIE_NAAM\"/" \
 	-e "s/^VARIANT=.*/VARIANT=\"$EDITIE_NAAM\"/" \
 	-e "s/^VARIANT_ID=.*/VARIANT_ID=arnet-$(echo "$EDITIE_ID" | tr -d -)/" /usr/lib/os-release
 log "editie: $EDITIE_NAAM"
+
+# Thema van de editie: achtergronden, logo en opstartlogo over het systeem, dan de KDE-kleuren
+THEMA=/usr/share/arnet-os/themas/$KEUZE
+if [ -d "$THEMA/usr" ]; then
+	cp -a "$THEMA/usr/." /usr/
+	cp "$THEMA/thema" /etc/arnet-os/thema
+	/usr/libexec/arnet-os/thema-toepassen
+	gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
+fi
+rm -rf /usr/share/arnet-os/themas
 
 # 2. Inrichting van de gekozen editie
 if [ -x "$DIR/$KEUZE/inrichting.sh" ]; then

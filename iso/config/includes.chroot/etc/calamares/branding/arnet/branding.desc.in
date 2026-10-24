@@ -1,7 +1,7 @@
 ---
 # Huisstijl van de ARNET OS-installer (Calamares).
 # logo.png en welcome.png maakt branding/generate.py; branding.desc maakt iso/build.sh uit dit
-# sjabloon (@VERSIE@, @EDITIE_NAAM@ en @ACCENT@ ingevuld).
+# sjabloon (@VERSIE@, @EDITIE_NAAM@, @ACCENT@ en @ZIJBALK@ ingevuld).
 componentName:   arnet
 
 welcomeStyleCalamares: true
@@ -35,7 +35,7 @@ slideshow:               "show.qml"
 slideshowAPI: 2
 
 style:
-   SidebarBackground:        "#0E1530"
+   SidebarBackground:        "@ZIJBALK@"
    SidebarText:              "#F5F7FF"
    SidebarTextCurrent:       "@ACCENT@"
-   SidebarBackgroundCurrent: "#1B2550"
+   SidebarBackgroundCurrent: "#14FFFFFF"

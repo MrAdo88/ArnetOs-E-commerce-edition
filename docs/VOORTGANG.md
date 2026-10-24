@@ -12,7 +12,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 5 | Executive Assistant + WhatsApp-meldingen | ✅ samengevoegd (PR #7) — echte WhatsApp wacht op jouw CallMeBot-sleutel |
 | 6 | Overige agents, één voor één | ✅ Finance (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice (PR #11) · Marketing stap 1 (PR #12) · Dropshipping stap 1 (PR #13) · Video stap 1 (PR #14) · Stream stap 1 (PR #16) · Ondertitels (PR #17) |
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
-| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition ✅ (volledige installatie getest) · 8.7 Design Edition ✅ (volledige installatie getest) · 8.8 Education Edition ✅ (volledige installatie getest) · 8.9 Media Edition ✅ (volledige installatie getest) · 8.10 Hybrid Edition ✅ (alle edities, kiezen bij installeren; volledige installatie getest) |
+| 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition ✅ (volledige installatie getest) · 8.7 Design Edition ✅ (volledige installatie getest) · 8.8 Education Edition ✅ (volledige installatie getest) · 8.9 Media Edition ✅ (volledige installatie getest) · 8.10 Hybrid Edition ✅ (alle edities, kiezen bij installeren; volledige installatie getest) · 8.11 Thema per editie 🔄 (code klaar, ISO-test volgt) |
 
 ## Taken buiten Claude (founder)
 
@@ -327,6 +327,16 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | 43 interfacetests, nieuw: Media Edition met "Jouw producties" en "Jouw week", Video en Livestream wel en Webshop/Klantenservice niet, geen knop bij een Ardour-sessie, Podcast klaar met grootte, speelduur en luidheid vóór/na, actielogboek | Vitest | ✅ |
 | Echte app als Media Edition met echte opnames: WAV van 95 s (−52,7 LUFS) → MP3 van 1,5 MB, nagemeten −16,4 LUFS, origineel ongewijzigd (md5); video van 12 s → MP3 met alleen geluid, −21,9 → −16,4 LUFS. Gevonden en verbeterd: ARNET meldde eerst de schatting van loudnorm (−16,0) terwijl de MP3 −16,4 meet → nu wordt de MP3 zelf nagemeten en die waarde getoond — [producties](img/fase8-media-producties.png) | Xvfb | ✅ |
 | **Volledige installatie Media-ISO** (`build-20261024-36`): `PRETTY_NAME="ARNET OS 1.0 Media Edition"`, agent-runtime actief, keyring, schermvergrendeling aan, Firefox standaard, updatekanaal, `pdftotext` 25.03.0; map `~/Producties/Klaar` aanwezig; Audacity, Ardour, Kdenlive en HandBrake geïnstalleerd; dashboard **Jouw producties** met versies uit dpkg (Audacity 3.7.3, Ardour 8.12.0, Kdenlive 24.12.3) en de lege-map-tekst; Audacity, Ardour en Kdenlive in de taakbalk zonder lege pictogrammen — [controles](img/media-iso-controles.png), [dashboard](img/media-iso-dashboard.png) | GitHub (KVM) | ✅ |
+
+## Fase 8: Thema per editie — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Achtergronden en inlogschermen van alle 9 thema's gemaakt met `generate.py` en bekeken; Creators eerst te cyaan en het raster te vaag → paars/neonroze en een gloeiend raster; inlogscherm van het lichte Business-thema onleesbaar (witte tekst) → inlogscherm, vergrendelscherm en GRUB bij een licht thema donker — [achtergronden](img/themas-achtergronden.png) | lokaal | ✅ |
+| `thema-toepassen` op de echte Breeze-kleurenschema's (Plasma 6.3.5): E-commerce accent 83,252,24 met donkere selectietekst, Creators 145,70,255 met witte, Business op Breeze Licht met pictogrammen `breeze` en Plasma-thema `default`; geen Breeze-blauw meer over | lokaal | ✅ |
+| `build.sh` (nep-bouwprogramma's): `/etc/arnet-os/thema`, installer-zijbalk in de themakleur; bij Hybrid per editie een thema-map (achtergronden, logo, GRUB, opstartlogo; ±0,5–1,2 MB per editie) | lokaal | ✅ |
+| 44 interfacetests (nieuw: `html[data-thema]` volgt de editie); echte app in de thema's E-commerce (neongroen, knoppen met donkere tekst), Creators (paars, neonroze) en Business (licht, Shopify-groen) — [E-commerce](img/thema-e-commerce-command-center.png), [Creators](img/thema-creators-command-center.png), [Business](img/thema-business-command-center.png) | Vitest, Xvfb | ✅ |
+| ISO's bouwen en installeren (eerst Creators, E-commerce, Business) | GitHub (KVM) | ⏳ volgt |
 
 ## Fase 8: Hybrid Edition — wat is getest (door Claude)
 

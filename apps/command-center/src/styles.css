@@ -1,15 +1,25 @@
-/* ARNET-huisstijl (zelfde kleuren als het bureaubladthema) */
+/* ARNET-huisstijl (zelfde kleuren als het bureaubladthema). --violet is de hoofdkleur (knoppen,
+   navigatie), --teal de kleur voor "gelukt"/actief. Per editie andere kleuren: zie onderaan
+   (html[data-thema], gezet uit de editie, dezelfde kleuren als iso/edities/<editie>/editie.conf). */
 :root {
   --bg: #070b16;
   --bg-2: #0e1530;
   --surface: #131b3a;
   --surface-2: #1b2550;
+  --sidebar: rgba(7, 11, 22, 0.7);
   --border: rgba(245, 247, 255, 0.09);
   --text: #f5f7ff;
   --muted: #9aa3c7;
   --violet: #7c5cff;
+  --violet-rgb: 124, 92, 255;
+  --violet-light: #b9a8ff;
+  --on-violet: #ffffff;
   --teal: #14e0b5;
+  --teal-rgb: 20, 224, 181;
+  --on-teal: #04221b;
   --danger: #ff4d6d;
+  --danger-text: #ff8fa3;
+  --danger-text-strong: #ffb3c1;
   --warn: #ffb020;
   --radius: 12px;
   font-family: Inter, "Noto Sans", "DejaVu Sans", system-ui, sans-serif;
@@ -66,7 +76,7 @@ button {
 }
 
 .sidebar {
-  background: rgba(7, 11, 22, 0.7);
+  background: var(--sidebar);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -122,7 +132,7 @@ nav {
 }
 
 .sidebar-edition {
-  color: var(--teal, #14e0b5);
+  color: var(--teal);
   margin-top: 2px;
 }
 
@@ -408,12 +418,12 @@ nav {
 }
 
 .badge.planned {
-  background: rgba(124, 92, 255, 0.18);
-  color: #b9a8ff;
+  background: rgba(var(--violet-rgb), 0.18);
+  color: var(--violet-light);
 }
 
 .badge.ok {
-  background: rgba(20, 224, 181, 0.15);
+  background: rgba(var(--teal-rgb), 0.15);
   color: var(--teal);
 }
 
@@ -442,6 +452,7 @@ nav {
 
 .btn.primary {
   background: var(--violet);
+  color: var(--on-violet);
 }
 
 .btn.ghost {
@@ -455,11 +466,12 @@ nav {
 
 .btn.stop {
   background: var(--danger);
+  color: #ffffff;
 }
 
 .btn.resume {
   background: var(--teal);
-  color: #04221b;
+  color: var(--on-teal);
 }
 
 /* Meldingen */
@@ -471,11 +483,12 @@ nav {
 
 .stop-banner {
   background: var(--danger);
+  color: #ffffff;
 }
 
 .error-banner {
   background: rgba(255, 77, 109, 0.15);
-  color: #ffb3c1;
+  color: var(--danger-text-strong);
   border-radius: 8px;
 }
 
@@ -484,7 +497,7 @@ nav {
 }
 
 .error-text {
-  color: #ff8fa3;
+  color: var(--danger-text);
 }
 
 /* Formulieren */
@@ -542,7 +555,7 @@ button:focus-visible {
 
 .choice.selected {
   border-color: var(--violet);
-  background: rgba(124, 92, 255, 0.08);
+  background: rgba(var(--violet-rgb), 0.08);
 }
 
 .choice input,
@@ -618,7 +631,7 @@ button:focus-visible {
 
 .badge.danger {
   background: rgba(255, 77, 109, 0.15);
-  color: #ff8fa3;
+  color: var(--danger-text);
 }
 
 .nav-count {
@@ -822,4 +835,145 @@ h3 {
 
 .selected-row td {
   background: var(--surface-2);
+}
+
+/* Thema's per editie (zie iso/edities/<editie>/editie.conf) */
+html[data-thema="e-commerce"] {
+  /* Neon Groen, in de sfeer van Kick: zwart met fel neongroen */
+  --bg: #0b0e0f;
+  --bg-2: #141a1c;
+  --surface: #171e20;
+  --surface-2: #1f2a2d;
+  --sidebar: rgba(5, 7, 8, 0.75);
+  --muted: #9aaba1;
+  --violet: #53fc18;
+  --violet-rgb: 83, 252, 24;
+  --violet-light: #8dff63;
+  --on-violet: #0b0e0f;
+  --teal: #53fc18;
+  --teal-rgb: 83, 252, 24;
+  --on-teal: #0b0e0f;
+}
+
+html[data-thema="creators"] {
+  /* Neon Paars, in de sfeer van Twitch: donker met paars en neonroze */
+  --bg: #0e0e10;
+  --bg-2: #1c1a24;
+  --surface: #1f1d29;
+  --surface-2: #2a2638;
+  --sidebar: rgba(10, 9, 13, 0.75);
+  --muted: #ada8c2;
+  --violet: #9146ff;
+  --violet-rgb: 145, 70, 255;
+  --violet-light: #c9a8ff;
+  --teal: #ff4fd8;
+  --teal-rgb: 255, 79, 216;
+  --on-teal: #2a0622;
+}
+
+html[data-thema="developer"] {
+  /* Terminal: nachtblauw met blauw en groen */
+  --bg: #0d1117;
+  --bg-2: #161b22;
+  --surface: #1a2029;
+  --surface-2: #232b37;
+  --sidebar: rgba(8, 11, 15, 0.75);
+  --muted: #8b949e;
+  --violet: #2f81f7;
+  --violet-rgb: 47, 129, 247;
+  --violet-light: #79b8ff;
+  --teal: #3fb950;
+  --teal-rgb: 63, 185, 80;
+  --on-teal: #04150a;
+}
+
+html[data-thema="marketing"] {
+  /* Koraal: koraal-oranje en roze */
+  --bg: #1a0f14;
+  --bg-2: #2a1220;
+  --surface: #2b1822;
+  --surface-2: #3a202e;
+  --sidebar: rgba(18, 9, 13, 0.75);
+  --muted: #c2a6b2;
+  --violet: #ff6b4a;
+  --violet-rgb: 255, 107, 74;
+  --violet-light: #ffab99;
+  --on-violet: #2a0d06;
+  --teal: #ff3d8b;
+  --teal-rgb: 255, 61, 139;
+  --on-teal: #2a0616;
+}
+
+html[data-thema="business"] {
+  /* Zakelijk Licht, in de sfeer van Shopify: licht, wit en groen */
+  --bg: #f1f2f3;
+  --bg-2: #f6f6f7;
+  --surface: #ffffff;
+  --surface-2: #e9f3ef;
+  --sidebar: #ffffff;
+  --border: rgba(32, 34, 35, 0.12);
+  --text: #202223;
+  --muted: #6d7175;
+  --violet: #008060;
+  --violet-rgb: 0, 128, 96;
+  --violet-light: #005e46;
+  --on-violet: #ffffff;
+  --teal: #008060;
+  --teal-rgb: 0, 128, 96;
+  --on-teal: #ffffff;
+  --danger: #d72c0d;
+  --danger-text: #b42e14;
+  --danger-text-strong: #8e1f0b;
+  --warn: #b98900;
+  color-scheme: light;
+}
+
+html[data-thema="design"] {
+  /* Kleurrijk: turquoise, paars en roze */
+  --bg: #0f1020;
+  --bg-2: #1a1033;
+  --surface: #1c1836;
+  --surface-2: #272147;
+  --sidebar: rgba(10, 10, 22, 0.75);
+  --muted: #a9a3c9;
+  --violet: #b84bff;
+  --violet-rgb: 184, 75, 255;
+  --violet-light: #d9a3ff;
+  --teal: #2ec4b6;
+  --teal-rgb: 46, 196, 182;
+}
+
+html[data-thema="education"] {
+  /* Schoolbord: schoolbordgroen en krijtgeel */
+  --bg: #0f2a22;
+  --bg-2: #163b2f;
+  --surface: #1a3a30;
+  --surface-2: #224a3d;
+  --sidebar: rgba(9, 28, 22, 0.75);
+  --border: rgba(245, 247, 240, 0.1);
+  --muted: #a8c2b6;
+  --violet: #ffc23d;
+  --violet-rgb: 255, 194, 61;
+  --violet-light: #ffdb8a;
+  --on-violet: #2a1f00;
+  --teal: #7fd8be;
+  --teal-rgb: 127, 216, 190;
+}
+
+html[data-thema="media"] {
+  /* Studio: diep paars met rood ('on air') */
+  --bg: #120a1e;
+  --bg-2: #1e1030;
+  --surface: #221636;
+  --surface-2: #2e1f47;
+  --sidebar: rgba(12, 7, 20, 0.75);
+  --muted: #b3a6c9;
+  --violet: #b57bff;
+  --violet-rgb: 181, 123, 255;
+  --violet-light: #d6b8ff;
+  --on-violet: #1a0b2e;
+  /* "gelukt"/actief blijft groen; rood is de opnamekleur op het bureaublad */
+  --teal: #3ddc97;
+  --teal-rgb: 61, 220, 151;
+  --on-teal: #062217;
 }
