@@ -22,6 +22,7 @@ pub mod grootboek;
 pub mod inkoop;
 pub mod klantenservice;
 pub mod marketing;
+pub mod mediatools;
 pub mod notify;
 pub mod offertes;
 pub mod relaties;

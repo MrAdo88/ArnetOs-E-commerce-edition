@@ -114,6 +114,19 @@ pub const EDUCATION_SCENARIO: &[Step] = &[
     Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("Omzet deze week €3.150; 3 lesdagen en 6 coachuren; 2 offertes voor incompany-trainingen uitstaan (€7.500)") },
 ];
 
+/// Media Edition: een kleine podcast- en videoproductie (alleen agents die deze editie toont).
+pub const MEDIA_SCENARIO: &[Step] = &[
+    Step { agent: "assistent", task: "Opnameweek plannen", outcome: Outcome::Done("Dinsdag: opname aflevering 13 met gast (studio De Kelder); donderdag: montage; vrijdag 07:00: aflevering 12 live") },
+    Step { agent: "video", task: "Korte clips van aflevering 12 maken", outcome: Outcome::Done("5 clips van 30–55 seconden in 9:16 met ondertitels uit de opname; staan in Video's/ARNET") },
+    Step { agent: "marketing", task: "Aflevering 12 aankondigen", outcome: Outcome::Done("Shownotes, LinkedIn-post en nieuwsbrieftekst met de hoofdstukken klaar; plaatsen doe jij") },
+    Step { agent: "facturatie", task: "Bedrijfspodcast voor Bouwgroep Jansen factureren", outcome: Outcome::Action { title: "Factuur versturen aan 'Bouwgroep Jansen'", detail: "4 afleveringen opnemen en monteren à €450 = €1.800 + 21% btw = €2.178,00.", cents: Some(217_800) } },
+    Step { agent: "stream", task: "Live-opname van vrijdag voorbereiden", outcome: Outcome::Done("Titel, beschrijving en checklist klaar; OBS-scène 'Studio 2 camera's' gecontroleerd") },
+    Step { agent: "boekhouding", task: "Apparatuur en abonnementen boeken", outcome: Outcome::Done("Microfoon (€189 + 21% btw), muziekbibliotheek (€15, buitenland, btw verlegd) en hosting (€12) geboekt") },
+    Step { agent: "finance", task: "Opbrengst per aflevering berekenen", outcome: Outcome::Done("Sponsoring €350 per aflevering; montage kost gemiddeld 5,5 uur; klantproducties leveren €82 per uur op") },
+    Step { agent: "marketing", task: "Advertentie voor de podcast voorstellen", outcome: Outcome::Fail("Geen advertentie gestart: het budget voor advertenties staat op €0. Pas het aan bij Agents als je wilt") },
+    Step { agent: "ceo", task: "Weekoverzicht maken", outcome: Outcome::Done("Omzet deze week €2.640; 2 afleveringen gepubliceerd; luisteraars +8% ten opzichte van vorige week") },
+];
+
 /// Het demo-scenario van een editie (onbekende edities: het E-commerce-scenario).
 pub fn scenario(edition_id: &str) -> &'static [Step] {
     match edition_id {
@@ -123,6 +136,7 @@ pub fn scenario(edition_id: &str) -> &'static [Step] {
         "business" => BUSINESS_SCENARIO,
         "design" => DESIGN_SCENARIO,
         "education" => EDUCATION_SCENARIO,
+        "media" => MEDIA_SCENARIO,
         _ => SCENARIO,
     }
 }
@@ -139,7 +153,7 @@ mod tests {
 
     #[test]
     fn each_scenario_only_uses_agents_of_its_edition() {
-        for id in ["e-commerce", "creators", "developer", "marketing", "business", "design", "education"] {
+        for id in ["e-commerce", "creators", "developer", "marketing", "business", "design", "education", "media"] {
             let f = tempfile::NamedTempFile::new().unwrap();
             std::fs::write(f.path(), format!("ID={id}\n")).unwrap();
             let edition = crate::edition::load(f.path());

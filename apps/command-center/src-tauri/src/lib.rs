@@ -16,6 +16,7 @@ use arnet_core::db::{self, Cents};
 use arnet_core::dropshipping::{self, OpenOrder, ProductCheck, PurchaseList, Supplier};
 use arnet_core::designtools::{self, StudioOverview, WebExport};
 use arnet_core::edutools::{self, LessonsOverview, Made};
+use arnet_core::mediatools::{self, MediaOverview, Podcast};
 use arnet_core::devtools::{self, DevOverview};
 use arnet_core::edition::{self, Edition};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
@@ -207,6 +208,38 @@ async fn lessons_qr(url: String) -> Result<Made, String> {
         let base = edutools::lessons_dir().ok_or("Persoonlijke map niet gevonden")?;
         std::fs::create_dir_all(&base).map_err(|e| e.to_string())?;
         edutools::qr_code(&p, &base, &url)
+    })
+    .await
+}
+
+/// Media Edition: audio- en videoprogramma's en recente producties in ~/Producties (alleen lezen).
+#[tauri::command]
+async fn media_overview() -> Result<MediaOverview, String> {
+    blocking(|| Ok(mediatools::overview())).await
+}
+
+/// Opent een productie in het bijbehorende programma; alleen bestanden binnen ~/Producties.
+#[tauri::command]
+fn media_open_file(path: String) -> Result<(), String> {
+    let base = mediatools::media_dir().ok_or("Persoonlijke map niet gevonden")?;
+    let target = mediatools::inside(&base, &path)?;
+    if !target.is_file() {
+        return Err("Bestand niet gevonden".into());
+    }
+    let mut child = std::process::Command::new("xdg-open").arg(&target).spawn().map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// "Podcast klaar": MP3 op −16 LUFS in ~/Producties/Klaar.
+#[tauri::command]
+async fn media_podcast(path: String) -> Result<Podcast, String> {
+    let p = paths()?;
+    blocking(move || {
+        let base = mediatools::media_dir().ok_or("Persoonlijke map niet gevonden")?;
+        mediatools::podcast_ready(&p, &base, &path)
     })
     .await
 }
@@ -1220,6 +1253,9 @@ pub fn run() {
             lessons_open_file,
             lessons_handout,
             lessons_qr,
+            media_overview,
+            media_open_file,
+            media_podcast,
             utm_create,
             hours_list,
             relations_list,
