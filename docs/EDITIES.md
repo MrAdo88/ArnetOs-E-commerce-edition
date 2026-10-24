@@ -115,7 +115,7 @@ selecties) en de kleuren van het Command Center.
 |---|---|---|---|
 | E-commerce | Neon Groen, in de sfeer van Kick | zwart, neongroen `#53FC18` | snelheidsstrepen met gloed |
 | Creators | Neon Paars, in de sfeer van Twitch | donker, paars `#9146FF`, neonroze | neon-perspectiefraster |
-| Business | Zakelijk Licht, in de sfeer van Shopify (licht thema) | wit, groen `#008060` | zachte golven |
+| Business | Zakelijk Licht, in de sfeer van Shopify (licht bureaublad; Command Center donkergrijs) | wit, groen `#008060` | zachte golven |
 | Developer | Terminal | nachtblauw, blauw, groen | regels code |
 | Marketing | Koraal | donker, koraal-oranje, roze | overlappende cirkels |
 | Design | Kleurrijk | donker, turquoise, paars | geometrische vormen |

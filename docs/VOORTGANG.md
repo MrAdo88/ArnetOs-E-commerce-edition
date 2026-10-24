@@ -335,8 +335,8 @@ Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
 | Achtergronden en inlogschermen van alle 9 thema's gemaakt met `generate.py` en bekeken; Creators eerst te cyaan en het raster te vaag → paars/neonroze en een gloeiend raster; inlogscherm van het lichte Business-thema onleesbaar (witte tekst) → inlogscherm, vergrendelscherm en GRUB bij een licht thema donker — [achtergronden](img/themas-achtergronden.png) | lokaal | ✅ |
 | `thema-toepassen` op de echte Breeze-kleurenschema's (Plasma 6.3.5): E-commerce accent 83,252,24 met donkere selectietekst, Creators 145,70,255 met witte, Business op Breeze Licht met pictogrammen `breeze` en Plasma-thema `default`; geen Breeze-blauw meer over | lokaal | ✅ |
 | `build.sh` (nep-bouwprogramma's): `/etc/arnet-os/thema`, installer-zijbalk in de themakleur; bij Hybrid per editie een thema-map (achtergronden, logo, GRUB, opstartlogo; ±0,5–1,2 MB per editie) | lokaal | ✅ |
-| 44 interfacetests (nieuw: `html[data-thema]` volgt de editie); echte app in de thema's E-commerce (neongroen, knoppen met donkere tekst), Creators (paars, neonroze) en Business (licht, Shopify-groen) — [E-commerce](img/thema-e-commerce-command-center.png), [Creators](img/thema-creators-command-center.png), [Business](img/thema-business-command-center.png) | Vitest, Xvfb | ✅ |
-| ISO's bouwen en installeren (eerst Creators, E-commerce, Business) | GitHub (KVM) | ⏳ volgt |
+| 44 interfacetests (nieuw: `html[data-thema]` volgt de editie); echte app in de thema's E-commerce (neongroen, knoppen met donkere tekst), Creators (paars, neonroze) en Business (donkergrijs met Shopify-groen; eerst licht gemaakt, op verzoek van de founder donker) — [E-commerce](img/thema-e-commerce-command-center.png), [Creators](img/thema-creators-command-center.png), [Business](img/thema-business-command-center.png) | Vitest, Xvfb | ✅ |
+| ISO's van alle edities bouwen; installatietest E-commerce en Business | GitHub (KVM) | ⏳ volgt |
 
 ## Fase 8: Hybrid Edition — wat is getest (door Claude)
 

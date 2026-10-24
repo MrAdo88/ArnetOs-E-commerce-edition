@@ -905,27 +905,20 @@ html[data-thema="marketing"] {
 }
 
 html[data-thema="business"] {
-  /* Zakelijk Licht, in de sfeer van Shopify: licht, wit en groen */
-  --bg: #f1f2f3;
-  --bg-2: #f6f6f7;
-  --surface: #ffffff;
-  --surface-2: #e9f3ef;
-  --sidebar: #ffffff;
-  --border: rgba(32, 34, 35, 0.12);
-  --text: #202223;
-  --muted: #6d7175;
+  /* Zakelijk, in de sfeer van Shopify: donker grijs met Shopify-groen (het bureaublad is licht) */
+  --bg: #1a1c1d;
+  --bg-2: #202223;
+  --surface: #242728;
+  --surface-2: #2e3233;
+  --sidebar: rgba(17, 18, 19, 0.75);
+  --muted: #a6acb0;
   --violet: #008060;
   --violet-rgb: 0, 128, 96;
-  --violet-light: #005e46;
+  --violet-light: #5fd3a8;
   --on-violet: #ffffff;
-  --teal: #008060;
-  --teal-rgb: 0, 128, 96;
-  --on-teal: #ffffff;
-  --danger: #d72c0d;
-  --danger-text: #b42e14;
-  --danger-text-strong: #8e1f0b;
-  --warn: #b98900;
-  color-scheme: light;
+  --teal: #95bf47;
+  --teal-rgb: 149, 191, 71;
+  --on-teal: #17220a;
 }
 
 html[data-thema="design"] {
