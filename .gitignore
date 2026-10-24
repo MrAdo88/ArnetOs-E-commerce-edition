@@ -52,3 +52,4 @@ runtime/target/
 third_party/whisper/src/
 third_party/whisper/build-*/
 third_party/whisper/out/
+__pycache__/

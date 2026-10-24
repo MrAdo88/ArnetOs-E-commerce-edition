@@ -1,0 +1,77 @@
+#!/bin/sh
+# Zet het thema van de editie in KDE: kleurenschema 'ARNET' (Breeze Licht of Donker met de accentkleur
+# van de editie), pictogrammen, Plasma-thema, opstartlogo en gebruikersfoto. Leest /etc/arnet-os/thema
+# (gemaakt door iso/build.sh, of bij de Hybrid Edition door kies-editie). Draait bij het bouwen
+# (0500-arnet-theme) en bij de Hybrid Edition tijdens de installatie. Mag vaker draaien.
+set -eu
+
+# shellcheck disable=SC1091
+. /etc/arnet-os/thema   # THEMA_LICHT, THEMA_ACCENT
+SCHEMAS=/usr/share/color-schemes
+LNF=/usr/share/plasma/look-and-feel/org.arnet.desktop
+
+hex() { printf '%d,%d,%d' "0x$(echo "$1" | cut -c2-3)" "0x$(echo "$1" | cut -c4-5)" "0x$(echo "$1" | cut -c6-7)"; }
+ACCENT=$(hex "$THEMA_ACCENT")
+# Donkere variant van de accentkleur (afwisselende selectieachtergrond)
+DONKER=$(echo "$ACCENT" | awk -F, '{ printf "%d,%d,%d", $1 * 0.5, $2 * 0.5, $3 * 0.5 }')
+# Tekst op de accentkleur: donker bij een felle kleur (bijv. neongroen of krijtgeel), anders wit
+TEKST_OP_ACCENT=$(echo "$ACCENT" | awk -F, '{ print (0.299 * $1 + 0.587 * $2 + 0.114 * $3 > 150) ? "35,38,39" : "252,252,252" }')
+
+if [ "$THEMA_LICHT" = 1 ]; then
+	BASIS=BreezeLight; ICONEN=breeze; PLASMA=default
+else
+	BASIS=BreezeDark; ICONEN=breeze-dark; PLASMA=breeze-dark
+fi
+awk -v accent="$ACCENT" -v donker="$DONKER" -v tekst="$TEKST_OP_ACCENT" '
+	/^\[/ { sectie = $0 }
+	/^Name=/ { print "Name=ARNET"; next }
+	{ gsub(/61,174,233/, accent) }
+	sectie == "[Colors:Selection]" && /^BackgroundAlternate=/ { print "BackgroundAlternate=" donker; next }
+	sectie == "[Colors:Selection]" && /^Foreground(Normal|Active)=/ { sub(/=.*/, "=" tekst); print; next }
+	{ print }
+' "$SCHEMAS/$BASIS.colors" > "$SCHEMAS/Arnet.colors"
+grep -q "BackgroundNormal=$ACCENT" "$SCHEMAS/Arnet.colors" || { echo "Accentkleur niet in het kleurenschema gezet" >&2; exit 1; }
+
+# Standaard voor nieuwe gebruikers (Look and Feel) en systeembreed (/etc/xdg)
+cat > "$LNF/contents/defaults" <<DEFAULTS
+[kdeglobals][KDE]
+widgetStyle=Breeze
+
+[kdeglobals][General]
+ColorScheme=Arnet
+
+[kdeglobals][Icons]
+Theme=$ICONEN
+
+[plasmarc][Theme]
+name=$PLASMA
+
+[Wallpaper]
+Image=ARNET
+
+[kcminputrc][Mouse]
+cursorTheme=breeze_cursors
+
+[kwinrc][org.kde.kdecoration2]
+library=org.kde.breeze
+theme=Breeze
+
+[KSplash]
+Theme=org.kde.Breeze
+DEFAULTS
+{
+	printf '[KDE]\nLookAndFeelPackage=org.arnet.desktop\nwidgetStyle=Breeze\n\n'
+	printf '[Icons]\nTheme=%s\n\n' "$ICONEN"
+	# Kleuren direct meegeven, zodat programma's ze ook zonder 'toepassen' gebruiken
+	sed -e '/^\[General\]/,/^\[/{/^\[General\]/d;/^\[/!d}' "$SCHEMAS/Arnet.colors"
+	printf '\n[General]\nColorScheme=Arnet\nBrowserApplication=firefox-esr.desktop\n'
+} > /etc/xdg/kdeglobals
+printf '[Theme]\nname=%s\n' "$PLASMA" > /etc/xdg/plasmarc
+
+# Opstartlogo en gebruikersfoto in de kleuren van de editie (gemaakt door branding/generate.py)
+cp /usr/share/arnet-os/plymouth-watermark.png /usr/share/desktop-base/debian-logos/logo-text-version-64.png
+cp /usr/share/arnet-os/plymouth-watermark.png /usr/share/plymouth/themes/spinner/watermark.png
+for FACE in /etc/skel/.face /etc/skel/.face.icon /usr/share/sddm/faces/.face.icon; do
+	if [ -e "$FACE" ]; then cp /usr/share/icons/hicolor/256x256/apps/arnet-os.png "$FACE"; fi
+done
+echo "Thema: ${THEMA_NAAM:-ARNET} ($([ "$THEMA_LICHT" = 1 ] && echo licht || echo donker), accent $THEMA_ACCENT)"

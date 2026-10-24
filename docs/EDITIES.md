@@ -99,9 +99,40 @@ aanmaken van je gebruiker):
 3. programma's die alleen bij **andere** edities horen worden weggehaald (`apt autoremove`, zonder
    internet). Programma's uit de basis, uit de gekozen editie en alles waar die van afhangen blijven.
 
-Daarna is de computer gelijk aan een installatie van de losse editie. De ISO is groter dan een losse
-editie en het installeren duurt een paar minuten langer. Niet anders dan bij een losse editie: de
-kleur van logo en achtergrond is de ARNET-kleur (die wordt bij het bouwen gemaakt, niet per keuze).
+Daarna is de computer gelijk aan een installatie van de losse editie, ook het thema (zie hieronder).
+De ISO is groter dan een losse editie en het installeren duurt een paar minuten langer. Alleen de
+live-sessie, het opstartmenu van de ISO en de installer hebben de ARNET-huisstijl.
+
+## Thema's per editie
+
+![Achtergronden van de edities](img/themas-achtergronden.png)
+
+Elke editie heeft een eigen thema: achtergrond met een eigen motief, inlogscherm, vergrendelscherm,
+opstartmenu, opstartlogo, het ARNET-logo in de kleuren van de editie, de KDE-kleuren (knoppen,
+selecties) en de kleuren van het Command Center.
+
+| Editie | Thema | Kleuren | Motief |
+|---|---|---|---|
+| E-commerce | Neon Groen, in de sfeer van Kick | zwart, neongroen `#53FC18` | snelheidsstrepen met gloed |
+| Creators | Neon Paars, in de sfeer van Twitch | donker, paars `#9146FF`, neonroze | neon-perspectiefraster |
+| Business | Zakelijk Licht, in de sfeer van Shopify (licht bureaublad; Command Center donkergrijs) | wit, groen `#008060` | zachte golven |
+| Developer | Terminal | nachtblauw, blauw, groen | regels code |
+| Marketing | Koraal | donker, koraal-oranje, roze | overlappende cirkels |
+| Design | Kleurrijk | donker, turquoise, paars | geometrische vormen |
+| Education | Schoolbord | schoolbordgroen, krijtgeel | ruitjes en krijtlijnen |
+| Media | Studio | diep paars, rood ("on air") | geluidsgolf |
+| Hybrid | ARNET | navy, turquoise, paars | stippen |
+
+Het zijn eigen thema's **in de sfeer van** Kick, Twitch en Shopify: geen logo's, namen of andere
+merkkenmerken van die bedrijven, want dat zijn beschermde merken. Bij het lichte thema (Business)
+blijven inlogscherm, vergrendelscherm en opstartmenu donker, omdat KDE en GRUB daar witte tekst tonen.
+
+De kleuren staan in `iso/edities/<editie>/editie.conf` (`EDITIE_ACCENT`, `THEMA_*`). Ze worden gebruikt
+door `branding/generate.py` (afbeeldingen), `/usr/libexec/arnet-os/thema-toepassen` (KDE: kleurenschema
+"ARNET" op basis van Breeze Licht of Donker met de accentkleur; bij een felle accentkleur donkere tekst in
+selecties) en `apps/command-center/src/styles.css` (`html[data-thema]`).
+
+![Command Center: E-commerce, Creators en Business](img/thema-e-commerce-command-center.png)
 
 ## Design Edition
 

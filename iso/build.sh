@@ -47,6 +47,7 @@ fi
 ARNET_VERSIE=$(cat VERSIE)
 EDITIE_ACCENT="${EDITIE_ACCENT:-#14E0B5}"
 export ARNET_VERSIE EDITIE_ID EDITIE_NAAM EDITIE_LABEL EDITIE_ACCENT
+export THEMA_NAAM THEMA_LICHT THEMA_ACHTERGROND THEMA_ACHTERGROND2 THEMA_ACCENT2 THEMA_MOTIEF
 mkdir -p config/includes.chroot/etc/arnet-os
 cat > config/includes.chroot/etc/arnet-os/editie <<INFO
 # Welke ARNET OS-editie dit is. Gemaakt door iso/build.sh; gelezen door het Command Center.
@@ -54,12 +55,18 @@ ID=$EDITIE_ID
 NAAM="$EDITIE_NAAM"
 VERSIE=$ARNET_VERSIE
 INFO
+# Thema van de editie (gelezen door /usr/libexec/arnet-os/thema-toepassen)
+thema_bestand() {
+	printf '# Thema van de editie. Gemaakt door iso/build.sh (Hybrid: door kies-editie).\n'
+	printf 'THEMA_NAAM="%s"\nTHEMA_LICHT=%s\nTHEMA_ACCENT="%s"\n' "$THEMA_NAAM" "${THEMA_LICHT:-0}" "$EDITIE_ACCENT"
+}
+thema_bestand > config/includes.chroot/etc/arnet-os/thema
 # Eigen bouwstappen van de editie (hooks/*.hook.chroot, bijv. een programma uit een andere
 # pakketbron) en de inrichting (inrichting.sh: taakbalk, mappen, diensten). Die van een vorige bouw
 # eerst weg. Ze draaien na de basisstappen.
 rm -f config/hooks/live/0600-editie-* config/hooks/live/0610-editie-*
 rm -rf config/includes.chroot/usr/lib/arnet-os/edities config/includes.chroot/usr/lib/arnet-os/kies-editie \
-	config/includes.chroot/etc/arnet-os/hybride.conf
+	config/includes.chroot/etc/arnet-os/hybride.conf config/includes.chroot/usr/share/arnet-os/themas
 if [ "${EDITIE_HYBRIDE:-0}" = 1 ]; then
 	# Hybrid: de programma's en bouwstappen van álle edities; de inrichting draait pas in de installer
 	# voor de gekozen editie (/usr/lib/arnet-os/kies-editie, zie edities/hybrid).
@@ -87,6 +94,14 @@ if [ "${EDITIE_HYBRIDE:-0}" = 1 ]; then
 	grep -hv '^\s*#' edities/*/pakketten.list.chroot | tr -s ' \t' '\n' | sed '/^$/d' | sort -u \
 		> config/package-lists/50-editie.list.chroot
 	install -m 755 "edities/$EDITIE/kies-editie" config/includes.chroot/usr/lib/arnet-os/kies-editie
+	# Het thema van elke editie (achtergronden, logo, opstartlogo) en het thema-bestand; kies-editie
+	# kopieert dat van de gekozen editie over het systeem
+	THEMAS=config/includes.chroot/usr/share/arnet-os/themas
+	for id in $EDITIES; do
+		( set -a; . "edities/$id/editie.conf"; set +a
+		  ARNET_THEMA_UITVOER="$(pwd)/$THEMAS/$id" python3 ../branding/generate.py
+		  thema_bestand > "$THEMAS/$id/thema" )
+	done
 	printf 'EDITIES="%s"\nSTANDAARD=%s\n' "${EDITIES# }" "$EDITIE_STANDAARD" > config/includes.chroot/etc/arnet-os/hybride.conf
 	for hook in "edities/$EDITIE"/hooks/*.hook.chroot; do
 		if [ -e "$hook" ]; then cp "$hook" "config/hooks/live/0610-editie-$(basename "$hook")"; fi
@@ -101,7 +116,10 @@ else
 		cp "edities/$EDITIE/inrichting.sh" config/hooks/live/0610-editie-inrichting.hook.chroot
 	fi
 fi
+# Zijbalk van de installer: donker in de themakleur (bij een licht thema het donkere grijs van het inlogscherm)
+if [ "${THEMA_LICHT:-0}" = 1 ]; then ZIJBALK="#202223"; else ZIJBALK="${THEMA_ACHTERGROND2:-#0E1530}"; fi
 sed -e "s|@VERSIE@|$ARNET_VERSIE|g" -e "s|@EDITIE_NAAM@|$EDITIE_NAAM|g" -e "s|@ACCENT@|$EDITIE_ACCENT|g" \
+	-e "s|@ZIJBALK@|$ZIJBALK|g" \
 	config/includes.chroot/etc/calamares/branding/arnet/branding.desc.in \
 	> config/includes.chroot/etc/calamares/branding/arnet/branding.desc
 echo "Editie: ARNET OS $ARNET_VERSIE $EDITIE_NAAM"

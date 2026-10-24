@@ -11,10 +11,7 @@ update-alternatives --set desktop-theme "$THEME"
 ln -sfn "$THEME/wallpaper" /usr/share/wallpapers/ARNET
 ln -sfn "$THEME/lockscreen" /usr/share/wallpapers/ARNETLockScreen
 
-# 2. Kleurenschema 'ARNET Dark': Breeze Dark met ARNET-violet als accentkleur
-sed -e 's/^Name=.*/Name=ARNET Dark/' \
-    -e 's/61,174,233/124,92,255/g' \
-    /usr/share/color-schemes/BreezeDark.colors > /usr/share/color-schemes/ArnetDark.colors
+# 2. Kleurenschema, pictogrammen en Plasma-thema van de editie: zie 9. (thema-toepassen)
 
 # 3. Eigen 'Look and Feel' op basis van Debians versie
 LNF=/usr/share/plasma/look-and-feel
@@ -24,32 +21,7 @@ sed -i -e 's/"Id": "org.debian.desktop"/"Id": "org.arnet.desktop"/' \
        -e 's/"Name": "Debian Breeze"/"Name": "ARNET"/' \
        -e 's/"Description": "[^"]*"/"Description": "ARNET OS-huisstijl"/' \
        "$LNF/org.arnet.desktop/metadata.json"
-cat > "$LNF/org.arnet.desktop/contents/defaults" <<'EOF'
-[kdeglobals][KDE]
-widgetStyle=Breeze
-
-[kdeglobals][General]
-ColorScheme=ArnetDark
-
-[kdeglobals][Icons]
-Theme=breeze-dark
-
-[plasmarc][Theme]
-name=breeze-dark
-
-[Wallpaper]
-Image=ARNET
-
-[kcminputrc][Mouse]
-cursorTheme=breeze_cursors
-
-[kwinrc][org.kde.kdecoration2]
-library=org.kde.breeze
-theme=Breeze
-
-[KSplash]
-Theme=org.kde.Breeze
-EOF
+# De standaardinstellingen (contents/defaults) schrijft thema-toepassen (stap 9).
 cat >> "$LNF/org.arnet.desktop/contents/layouts/org.kde.plasma.desktop-layout.js" <<'EOF'
 
 // --- ARNET OS ---
@@ -85,15 +57,7 @@ sed -i -e "/@ARNET_LAUNCHERS@/{r $LTMP" -e 'd}' "$LAYOUT"
 rm -f "$LTMP"
 grep -q '"applications:arnet-command-center.desktop"' "$LAYOUT" || { echo "Taakbalk niet ingesteld" >&2; exit 1; }
 
-# 4. Systeembrede KDE-standaarden (/etc/xdg gaat vóór Debians eigen instellingen)
-{
-    printf '[KDE]\nLookAndFeelPackage=org.arnet.desktop\nwidgetStyle=Breeze\n\n'
-    printf '[Icons]\nTheme=breeze-dark\n\n'
-    # Kleuren direct meegeven, zodat programma's ze ook zonder 'toepassen' gebruiken
-    sed -e '/^\[General\]/,/^\[/{/^\[General\]/d;/^\[/!d}' /usr/share/color-schemes/ArnetDark.colors
-    printf '\n[General]\nColorScheme=ArnetDark\nBrowserApplication=firefox-esr.desktop\n'
-} > /etc/xdg/kdeglobals
-printf '[Theme]\nname=breeze-dark\n' > /etc/xdg/plasmarc
+# 4. Systeembrede KDE-standaarden (/etc/xdg/kdeglobals en plasmarc): thema-toepassen (stap 9)
 # Favorieten in het startmenu. Kickoff neemt ze één keer over uit de standaardwaarde in main.xml, op
 # het moment dat het menu ontstaat (een instelling achteraf komt te laat). Daarom passen we die
 # standaardwaarde aan, met een blijvende omleiding zodat updates hem niet terugzetten.
@@ -165,6 +129,10 @@ done
 
 # 8. Agent-runtime voor iedere gebruiker automatisch starten (systemd --user)
 systemctl --global enable arnet-agentd.service
+
+# 9. Thema van de editie: kleurenschema, pictogrammen, Plasma-thema, opstartlogo, gebruikersfoto
+#    (/etc/arnet-os/thema komt van iso/build.sh; bij de Hybrid Edition opnieuw tijdens de installatie)
+/usr/libexec/arnet-os/thema-toepassen
 
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 update-initramfs -u -k all
