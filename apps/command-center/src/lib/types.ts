@@ -34,6 +34,8 @@ export interface Settings {
   support_ai: boolean;
   notify_support: boolean;
   meta_ad_account_id: string;
+  /** Growth Commander: OAuth-client-ID (Desktop-app) uit het eigen Google Cloud-project */
+  youtube_client_id: string;
   marketing_ai: boolean;
   notify_marketing: boolean;
   dropship_stale_days: number;
@@ -56,7 +58,9 @@ export type SecretName =
   | "callmebot_api_key"
   | "smtp_password"
   | "meta_access_token"
-  | "obs_password";
+  | "obs_password"
+  | "youtube_client_secret"
+  | "youtube_refresh_token";
 
 export interface SecretStatus {
   name: SecretName;
@@ -1176,13 +1180,14 @@ export interface GrowthPlanItem {
   cta: string;
   source: string;
   status: "concept" | "geplaatst" | "overgeslagen";
+  edited: boolean;
 }
 
 export interface GrowthChannel {
   id: string;
   name: string;
   kind: "meten" | "adverteren" | "organisch" | "maken";
-  status: "verbonden_lezen" | "niet_gekoppeld" | "lokaal" | "handmatig" | "volgt";
+  status: "verbonden_lezen" | "verbonden_plaatsen" | "niet_gekoppeld" | "lokaal" | "handmatig" | "volgt";
   note: string;
 }
 
@@ -1194,4 +1199,65 @@ export interface GrowthOverview {
   findings: GrowthFinding[];
   runs: GrowthRun[];
   plan: GrowthPlanItem[];
+  assets: GrowthAsset[];
+  publications: GrowthPublication[];
+}
+
+export interface GrowthAsset {
+  id: number;
+  product_id: number;
+  plan_item_id: number | null;
+  kind: "video" | "omslag";
+  path: string;
+  bytes: number;
+  seconds: number | null;
+  created_at: string;
+}
+
+export type YoutubePrivacy = "private" | "unlisted" | "public";
+
+export interface GrowthPublication {
+  id: number;
+  product_id: number;
+  asset_id: number;
+  plan_item_id: number | null;
+  platform: "youtube";
+  title: string;
+  description: string;
+  privacy: YoutubePrivacy;
+  status: "wacht_op_goedkeuring" | "afgewezen" | "bezig" | "geplaatst" | "mislukt" | "onzeker";
+  approval_id: number | null;
+  external_id: string | null;
+  url: string | null;
+  platform_status: string | null;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+  stats_at: string | null;
+  error: string | null;
+  created_at: string;
+  published_at: string | null;
+}
+
+export interface GrowthCalendarEntry {
+  day: string;
+  product_id: number;
+  product_name: string;
+  kind: "idee" | "publicatie";
+  title: string;
+  channel: string;
+  status: string;
+  url: string | null;
+}
+
+export interface YoutubeAccount {
+  channel_id: string;
+  channel_title: string;
+  connected_at: string;
+}
+
+export interface YoutubeState {
+  client_id: string;
+  secret_saved: boolean;
+  account: YoutubeAccount | null;
 }

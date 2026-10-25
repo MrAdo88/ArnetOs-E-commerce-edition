@@ -64,7 +64,7 @@ Gevolgen voor het ontwerp:
 | Fase | Inhoud | Klaar als |
 |---|---|---|
 | **10.1** ✅ | Onboarding, rendabiliteit, diagnose met bewijs, €0-plan, kanalen, geschiedenis, adviseursstand | Werkt in de echte app op echte (test)gegevens |
-| 10.2 | Contentpijplijn: video uit het plan (ARNET Video), ondertitels, thumbnails; publicatiekalender; **eerste plaatsingskoppeling** (YouTube Data API: gratis quotum) met goedkeuring en bevestiging via het video-ID | Geplaatste video met echt ID; mislukking nooit als succes |
+| **10.2** ✅ (code) | Idee aanpassen, video + omslag per idee, YouTube koppelen (OAuth/PKCE), plaatsen na goedkeuring met controle via het video-ID, kalender, cijfers lezen — zie §10 | Echte plaatsing nog niet getest: wacht op het Google Cloud-project van de founder |
 | 10.3 | Meting: GA4 en Search Console (OAuth), UTM-terugkoppeling, deduplicatie platform ↔ winkel; eerste advertentie-schrijfactie (Meta pauzeren) met goedkeuring en stop-loss | Bezoekers en conversie per product; stop-loss getest |
 | 10.4 | Experimenten (hypothese, varianten, minimale steekproef), Trend Radar, geplande analyses in de agent-runtime, geassisteerde en autopilotstand binnen limieten | Winnaar alleen bij voldoende data |
 | 10.5 | Meer kanalen (TikTok, Pinterest, Google Ads), groeigeheugen, playbooks per editie | — |
@@ -146,3 +146,64 @@ echt advertentieaccount gebruikt.
 4. Klik **Waarom verkoopt dit (niet)?** en lees de diagnose en het bewijs.
 5. Klik **Groeien zonder budget**: je krijgt 6 ideeën. Vul de [haken] in, plaats zelf, en klik daarna op
    **Zelf geplaatst**.
+
+## 10. Fase 10.2: content en plaatsen
+
+![Plan met Aanpassen en Video maken](img/groei-plan-aanpassen.png)
+
+**Wat het doet**
+1. **Idee aanpassen:** de [invulplekken] uit het plan vul je zelf in. Een video of een YouTube-titel
+   met [haken] erin wordt geweigerd: ARNET verzint geen eigenschappen.
+2. **Video maken:** staande video (1080×1920) van de productfoto's uit Shopify. De opening staat in
+   het eerste beeld, verder de prijs en het slotbeeld "Link in de beschrijving". Daarbij komt een
+   omslagafbeelding (JPG) voor Pinterest of Instagram. Alles gebeurt op de eigen pc, in
+   `~/Video's/ARNET/Groei`. De opening mag hooguit 60 tekens zijn, zodat hij in beeld past.
+3. **YouTube koppelen:** met je eigen gratis Google Cloud-project. De browser opent bij Google
+   (OAuth 2.0 voor desktop-apps met PKCE en `state`) en ARNET ziet je wachtwoord nooit.
+   - Rechten: `youtube.upload` en `youtube.readonly`. Geen rechten om te verwijderen of het kanaal te
+     wijzigen.
+   - Het client-secret en de vernieuwingssleutel staan in de keyring.
+   - **Ontkoppelen** trekt de toegang in bij Google en wist alles lokaal.
+4. **Op YouTube zetten:** ARNET vraagt eerst **goedkeuring**; die staat op de pagina Goedkeuringen.
+   - Pas na "ja" plaatst de agent-runtime de video, met het resumable-uploadprotocol.
+   - **Geplaatst** betekent: YouTube gaf een video-ID én die video is daarna op te vragen.
+   - Anders is de status **mislukt** (met de reden) of **onzeker** (ID gekregen maar niet terug te
+     vinden, of een upload die halverwege afbrak). Bij onzeker probeert ARNET nooit vanzelf opnieuw,
+     zodat er geen dubbele video komt.
+   - Dezelfde video gaat hooguit één keer naar YouTube (unieke index in de database).
+5. **Cijfers ophalen:** weergaven, likes en reacties van geplaatste video's, alleen lezen.
+6. **Kalender:** ideeën en publicaties van alle producten vanaf vorige week.
+
+![Kalender en YouTube koppelen](img/groei-kalender-youtube.png)
+
+**Eerlijke beperkingen**
+- **Privé:** Google zet video's van een nog niet gecontroleerd (geaudit) API-project altijd op
+  privé, ook als je openbaar kiest. Openbaar zetten doe je zelf in YouTube Studio, of je vraagt een
+  audit aan bij Google ([videos.insert](https://developers.google.com/youtube/v3/docs/videos/insert)).
+  ARNET zegt dit bij de goedkeuring en na het plaatsen.
+- **Quotum:** volgens de officiële tabel kost een upload 100 eenheden en heb je standaard 10.000 per
+  dag. Sommige handleidingen noemen nog 1.600 eenheden. Kijk in de Cloud Console wat er voor jouw
+  project geldt.
+- **Testgebruikers:** zolang het project in de testfase staat, kunnen alleen de opgegeven
+  testgebruikers inloggen, en verloopt de toegang mogelijk na 7 dagen. Dan koppel je opnieuw.
+- **Video maken** downloadt de productfoto's uit Shopify; zonder internet lukt dat niet. De app meldt
+  dat netjes.
+- **TikTok, Instagram en Pinterest:** nog handmatig. Hun API's vragen app-goedkeuring.
+
+**YouTube instellen (founder)**
+1. Ga naar console.cloud.google.com → Nieuw project, bijvoorbeeld "ARNET OS".
+2. Ga naar API's en services → Bibliotheek → "YouTube Data API v3" → Inschakelen.
+3. Ga naar OAuth-toestemmingsscherm → Extern → vul de appnaam in → voeg jezelf toe als **testgebruiker**.
+4. Ga naar Inloggegevens → OAuth-client-ID maken → type **Desktop-app**. Kopieer het client-ID en het client-secret.
+5. Ga in ARNET naar Groei → YouTube koppelen → vul beide in → **Gegevens opslaan** → **YouTube koppelen**.
+
+**Acceptatietests die hierdoor veranderen (§7)**
+
+| # | Test | Status 10.2 | Hoe |
+|---|---|---|---|
+| 5 | Plaatsen faalt veilig zonder toestemming | ✅ | Zonder gekoppeld kanaal geen aanvraag; zonder goedkeuring geen upload; zonder sleutels "mislukt" (`plaatsen_vraagt_eerst_goedkeuring…`, `mislukt_en_onzeker…`) |
+| 6 | Mislukte upload niet als succes | ✅ | Quotum op, geen uploadadres, geen ID, niet terug te vinden → mislukt/onzeker (`mislukte_upload_is_geen_succes`) |
+| 9 | Geen dubbele acties | ✅ | Goedkeuring eerst als uitgevoerd gemarkeerd, publicatie alleen vanuit "wacht" naar "bezig", unieke index per video en platform, afgebroken upload → onzeker |
+| 13 | Toestemming intrekken | ✅ | Ontkoppelen trekt de toegang in bij Google en wist de sleutel |
+| 19 | Onderbroken workflows | ✅ | Afgebroken upload → onzeker, nooit automatisch opnieuw |
+

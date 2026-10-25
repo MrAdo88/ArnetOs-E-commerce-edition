@@ -11,6 +11,8 @@ use crate::db::err;
 use crate::demo::{self, Outcome};
 use crate::dropshipping;
 use crate::facturatie;
+use crate::growth;
+use crate::growth_content;
 use crate::klantenservice;
 use crate::marketing;
 use crate::finance;
@@ -158,6 +160,9 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
             let done = match a.agent_id.as_str() {
                 facturatie::AGENT_ID => facturatie::execute(conn, paths, &settings, &a, &send)?,
                 klantenservice::AGENT_ID => klantenservice::execute(conn, paths, &a, &send)?,
+                growth::AGENT_ID => growth_content::execute(conn, paths, &a, &|| {
+                    growth_content::youtube_client(&settings, &opts.endpoints).map(|c| Box::new(c) as Box<dyn growth_content::Publisher>)
+                })?,
                 _ => false,
             };
             report.executed += done as usize;
@@ -168,6 +173,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         append_log(paths, &a.agent_name, "Actie uitgevoerd (demo)", &format!("{} — er is niets echt veranderd", a.title))?;
         report.executed += 1;
     }
+
+    // 1a. Growth Commander: afgewezen plaatsingen bijwerken, afgebroken uploads als "onzeker" markeren.
+    guard(paths)?;
+    growth_content::step(conn)?;
 
     // 1b. Facturatie-agent: afgewezen verzendingen terug naar concept, herinneringen aanvragen.
     guard(paths)?;

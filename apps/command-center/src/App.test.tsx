@@ -708,7 +708,7 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("e-commerce")} />);
     nav("Groei");
     expect(await screen.findByText(/stand: Adviseur/)).toBeTruthy();
-    expect(screen.getByText(/plaats ik niets/)).toBeTruthy();
+    expect(screen.getByText(/alleen na jouw goedkeuring/)).toBeTruthy();
     // Eerlijke kanalen: niets "verbonden" wat niet gekoppeld is
     expect(await screen.findByText("Google Analytics 4")).toBeTruthy();
     expect(screen.queryByText("Gekoppeld (alleen lezen)")).toBeNull();
@@ -759,6 +759,57 @@ describe("Command Center", () => {
     await backend.setEmergencyStop(true, "test");
     await expect(backend.growthAnalyze(hoes.id)).rejects.toMatch(/Noodstop/);
     await expect(backend.growthMakePlan(hoes.id, "2026-10-27")).rejects.toMatch(/Noodstop/);
+  });
+
+  it("Groei 10.2: idee invullen, video maken, YouTube koppelen en plaatsen pas na goedkeuring", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    await backend.growthImportShopify();
+    render(<App backend={backend} />);
+    nav("Groei");
+    fireEvent.click(await screen.findByRole("button", { name: /Groeien zonder budget/ }));
+    await screen.findByText(/6 ideeën/);
+    const day = screen.getAllByRole("button", { name: /video maken$/ })[0].getAttribute("aria-label")!.replace(" video maken", "");
+    // Met [haken] geen video
+    fireEvent.click(screen.getByRole("button", { name: `${day} video maken` }));
+    expect(await screen.findByText(/Vul eerst de woorden tussen \[haken\]/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: `${day} aanpassen` }));
+    fireEvent.change(screen.getByLabelText("Opening (eerste 2 seconden)"), { target: { value: "Telefoon vaak kapot gevallen?" } });
+    fireEvent.change(screen.getByLabelText("Tekst bij de post"), { target: { value: "Een stevige hoes van bamboe." } });
+    fireEvent.click(screen.getByRole("button", { name: "Opslaan" }));
+    await screen.findByText("“Telefoon vaak kapot gevallen?”");
+    fireEvent.click(screen.getByRole("button", { name: `${day} video maken` }));
+    expect(await screen.findByText(/Er is niets geplaatst/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: `Video van ${day} op YouTube zetten` }));
+    fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
+    expect((await screen.findAllByRole("status")).some((x) => /Koppel eerst YouTube/.test(x.textContent ?? ""))).toBe(true);
+
+    // Koppelen (demo) via de kaart
+    fireEvent.change(screen.getByLabelText("Client-ID"), { target: { value: "123.apps.googleusercontent.com" } });
+    fireEvent.change(screen.getByLabelText(/Client-secret/), { target: { value: "geheim" } });
+    fireEvent.click(screen.getByRole("button", { name: "Gegevens opslaan" }));
+    await screen.findByText(/client-secret staat in de keyring/);
+    fireEvent.click(screen.getByRole("button", { name: "YouTube koppelen" }));
+    expect(await screen.findByText(/Gekoppeld met kanaal Demokanaal/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
+    await screen.findByText(/Goedkeuring gevraagd/);
+    expect(await screen.findByText("Wacht op jouw goedkeuring")).toBeTruthy();
+    // Nog een keer dezelfde video: geweigerd
+    fireEvent.click(screen.getByRole("button", { name: `Video van ${day} op YouTube zetten` }));
+    fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
+    expect((await screen.findAllByRole("status")).some((x) => /niet twee keer/.test(x.textContent ?? ""))).toBe(true);
+
+    fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name: /^Goedkeuringen/ }));
+    expect(await screen.findByText(/Video plaatsen op YouTube: "Telefoon vaak kapot gevallen\?"/)).toBeTruthy();
+    const list = await backend.listApprovals("wacht", 10);
+    await backend.decideApproval(list.find((a) => a.agent_id === "growth")!.id, true);
+    const [hoes] = (await backend.growthProducts()).filter((p) => p.name === "Bamboe telefoonhoes");
+    const o = await backend.growthOverview(hoes.id);
+    expect(o.publications[0]).toMatchObject({ status: "geplaatst", external_id: "DEMO-ID" });
+    nav("Actielogboek");
+    expect(await screen.findByText("YouTube gekoppeld")).toBeTruthy();
   });
 
   it("Groei: in E-commerce en Marketing, niet in Business", async () => {
