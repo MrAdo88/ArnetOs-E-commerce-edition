@@ -2,9 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Clapperboard, Compass, ExternalLink, PlusCircle, RefreshCw, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { useApp } from "../App";
 import { EMPTY_GROWTH_INPUT, errorText } from "../lib/api";
-import { centsToInput, formatDateTime, formatMoney, parseEuroInput } from "../lib/format";
+import { centsToInput, formatDateTime, formatEuro, formatMoney, parseEuroInput } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type {
+  AdAction,
   GrowthAsset,
   GrowthChannel,
   GrowthEconomics,
@@ -782,6 +783,312 @@ function CalendarCard() {
   );
 }
 
+function MeasureCard() {
+  const { backend, settings, reloadSettings } = useApp();
+  const data = usePolled(useCallback(() => backend.growthMeasureOverview(), [backend]), 30000);
+  const [form, setForm] = useState<{ ga: string; site: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const o = data.data;
+  const ga = form?.ga ?? settings?.ga4_property_id ?? "";
+  const site = form?.site ?? settings?.search_console_site ?? "";
+
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      setFeedback({ ok: true, text: await f() });
+      await data.reload();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = () =>
+    run(async () => {
+      if (!settings) throw "Instellingen nog niet geladen";
+      await backend.saveSettings({ ...settings, ga4_property_id: ga.trim(), search_console_site: site.trim() });
+      await reloadSettings();
+      setForm(null);
+      return "Opgeslagen";
+    });
+  const n = (v: number | null) => (v === null ? "niet gemeten" : String(v));
+
+  return (
+    <div className="card">
+      <div className="card-label">
+        <Search size={14} aria-hidden /> Meten: Google Analytics en Search Console (alleen lezen)
+      </div>
+      <div className="form-grid">
+        <label className="field">
+          <span>GA4-property-ID</span>
+          <input inputMode="numeric" value={ga} placeholder="123456789" onChange={(e) => setForm({ ga: e.target.value, site })} />
+        </label>
+        <label className="field wide">
+          <span>Search Console-eigendom</span>
+          <input value={site} placeholder="sc-domain:jouwwinkel.nl" onChange={(e) => setForm({ ga, site: e.target.value })} />
+        </label>
+      </div>
+      <div className="row">
+        <button className="btn ghost" disabled={busy} onClick={save}>
+          Meetgegevens opslaan
+        </button>
+        {o?.connected ? (
+          <>
+            <button className="btn primary" disabled={busy} onClick={() => run(() => backend.growthMeasureSync())}>
+              <RefreshCw size={16} aria-hidden /> Nu ophalen
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.growthMeasureDisconnect(), "Ontkoppeld en toegang ingetrokken"))}>
+              Ontkoppelen
+            </button>
+          </>
+        ) : (
+          <button className="btn primary" disabled={busy} onClick={() => run(async () => (await backend.growthMeasureConnect(), "Gekoppeld (alleen lezen). Klik op Nu ophalen."))}>
+            {busy ? "Wacht op Google…" : "Koppelen (alleen lezen)"}
+          </button>
+        )}
+      </div>
+      <p className="muted">Gebruikt hetzelfde Google Cloud-project als YouTube; zet daarin ook de "Google Analytics Data API" en de "Search Console API" aan.</p>
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+      {o?.last_error && <p className="error-text">Laatste poging mislukt: {o.last_error}</p>}
+      {o?.comparison && (
+        <>
+          <div className="card-label spaced">
+            Aankopen {o.comparison.from} t/m {o.comparison.to}, per bron — niet bij elkaar optellen
+          </div>
+          <table className="log-table" aria-label="Aankopen per bron">
+            <tbody>
+              <tr>
+                <td>Winkel (de echte verkopen)</td>
+                <td>{n(o.comparison.store_orders)}</td>
+              </tr>
+              <tr>
+                <td>Meta Ads (eigen telling)</td>
+                <td>{n(o.comparison.meta_purchases)}</td>
+              </tr>
+              <tr>
+                <td>Google Analytics (eigen telling)</td>
+                <td>{n(o.comparison.ga4_purchases)}</td>
+              </tr>
+            </tbody>
+          </table>
+          {o.comparison.warnings.map((w) => (
+            <p key={w} className="error-text">
+              {w}
+            </p>
+          ))}
+        </>
+      )}
+      {o && o.traffic.length > 0 && (
+        <>
+          <div className="card-label spaced">
+            Bezoek per bron, {o.period_from} t/m {o.period_to} (UTM-campagnes staan hier ook)
+          </div>
+          <table className="log-table" aria-label="Bezoek per bron">
+            <tbody>
+              {o.traffic.map((t, i) => (
+                <tr key={i}>
+                  <td>
+                    {t.source} / {t.medium}
+                    <div className="muted">{t.campaign}</div>
+                  </td>
+                  <td>{t.sessions} sessies</td>
+                  <td>{t.purchases} aankopen</td>
+                  <td>{formatEuro(t.revenue_cents / 100)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+      {o && o.queries.length > 0 && (
+        <>
+          <div className="card-label spaced">
+            Zoekwoorden in Google, {o.gsc_from} t/m {o.gsc_to}
+          </div>
+          <table className="log-table" aria-label="Zoekwoorden">
+            <tbody>
+              {o.queries.map((q) => (
+                <tr key={q.key}>
+                  <td>{q.key}</td>
+                  <td>{q.impressions} vertoningen</td>
+                  <td>{q.clicks} klikken</td>
+                  <td>positie {q.position.toFixed(1).replace(".", ",")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+    </div>
+  );
+}
+
+const ACTION_STATUS: Record<AdAction["status"], { label: string; tone: string }> = {
+  wacht_op_goedkeuring: { label: "Wacht op jouw goedkeuring", tone: "demo" },
+  afgewezen: { label: "Afgewezen", tone: "off" },
+  bezig: { label: "Bezig…", tone: "planned" },
+  uitgevoerd: { label: "Gepauzeerd", tone: "ok" },
+  mislukt: { label: "Mislukt", tone: "danger" },
+  onzeker: { label: "Onzeker — kijk in Meta", tone: "danger" },
+};
+
+function AdsCard() {
+  const { backend, settings, reloadSettings, onChange } = useApp();
+  const ads = usePolled(useCallback(() => backend.marketingOverview(), [backend]), 30000);
+  const actions = usePolled(useCallback(() => backend.growthAdActions(), [backend]), 15000);
+  const hits = usePolled(useCallback(() => backend.growthStopLossHits(), [backend]), 30000);
+  const [reason, setReason] = useState<Record<string, string>>({});
+  const [pausing, setPausing] = useState<string | null>(null);
+  const [token, setToken] = useState("");
+  const [sl, setSl] = useState<{ amount: string; roas: string; auto: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const stopLoss = sl ?? {
+    amount: centsToInput(settings?.stop_loss_cents || null),
+    roas: ((settings?.stop_loss_min_roas_pct ?? 100) / 100).toFixed(1).replace(".", ","),
+    auto: settings?.stop_loss_auto_pause ?? false,
+  };
+
+  const act = async (f: () => Promise<string>) => {
+    setFeedback(null);
+    try {
+      setFeedback({ ok: true, text: await f() });
+      await Promise.all([actions.reload(), hits.reload()]);
+      onChange();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+  const saveStopLoss = () =>
+    act(async () => {
+      if (!settings) throw "Instellingen nog niet geladen";
+      const amount = parseEuroInput(stopLoss.amount);
+      const roas = Number(stopLoss.roas.replace(",", "."));
+      if (amount === undefined || !Number.isFinite(roas) || roas < 0 || roas > 10) throw "Vul een bedrag in (bijv. 50) en een ROAS tussen 0 en 10 (bijv. 1,0)";
+      await backend.saveSettings({ ...settings, stop_loss_cents: amount ?? 0, stop_loss_min_roas_pct: Math.round(roas * 100), stop_loss_auto_pause: stopLoss.auto });
+      await reloadSettings();
+      setSl(null);
+      return amount ? "Stop-loss opgeslagen" : "Stop-loss staat uit";
+    });
+
+  const campaigns = (ads.data?.campaigns ?? []).filter((c) => c.status === "ACTIVE");
+  return (
+    <div className="card">
+      <div className="card-label">
+        <ShieldCheck size={14} aria-hidden /> Advertenties: pauzeren en stop-loss (Meta)
+      </div>
+      <p className="muted">
+        ARNET kan alleen pauzeren — nooit een budget verhogen, een campagne maken of aanzetten. Elke pauze vraagt eerst jouw goedkeuring. Pauzeren is in Meta
+        Advertentiebeheer met één klik terug te draaien.
+      </p>
+      {campaigns.length === 0 ? (
+        <p className="muted">Geen actieve campagnes bekend. Koppel Meta (alleen lezen) en haal de cijfers op bij Marketing.</p>
+      ) : (
+        <table className="log-table" aria-label="Actieve campagnes">
+          <tbody>
+            {campaigns.map((c) => (
+              <tr key={c.id}>
+                <td>
+                  {c.name}
+                  <div className="muted">
+                    7 dagen: {formatEuro(c.spend_cents / 100)} uitgegeven, {formatEuro(c.value_cents / 100)} opbrengst volgens Meta
+                  </div>
+                  {pausing === c.id && (
+                    <div className="row">
+                      <input aria-label={`Reden om ${c.name} te pauzeren`} placeholder="Reden (optioneel)" value={reason[c.id] ?? ""} onChange={(e) => setReason({ ...reason, [c.id]: e.target.value })} />
+                      <button
+                        className="btn primary small"
+                        onClick={() =>
+                          act(async () => {
+                            await backend.growthProposePause(c.id, reason[c.id] ?? "");
+                            setPausing(null);
+                            return "Goedkeuring gevraagd. Keur het goed bij Goedkeuringen; daarna pauzeert ARNET en controleert het bij Meta.";
+                          })
+                        }
+                      >
+                        Goedkeuring vragen
+                      </button>
+                    </div>
+                  )}
+                </td>
+                <td className="nowrap">
+                  <button className="btn ghost small" aria-label={`${c.name} pauzeren`} onClick={() => setPausing(pausing === c.id ? null : c.id)}>
+                    Pauzeren…
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <div className="form-grid">
+        <label className="field wide">
+          <span>Meta-sleutel om te pauzeren (recht ads_management)</span>
+          <input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} />
+        </label>
+      </div>
+      <button className="btn ghost" disabled={!token.trim()} onClick={() => act(async () => (await backend.setSecret("meta_manage_token", token.trim()), setToken(""), "Sleutel opgeslagen in de keyring"))}>
+        Sleutel opslaan
+      </button>
+
+      <div className="card-label spaced">Stop-loss per campagne</div>
+      <div className="form-grid">
+        <label className="field">
+          <span>Uitgaven in 7 dagen vanaf (€, leeg = uit)</span>
+          <input inputMode="decimal" value={stopLoss.amount} onChange={(e) => setSl({ ...stopLoss, amount: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>…met een opbrengst per € onder (ROAS)</span>
+          <input inputMode="decimal" value={stopLoss.roas} onChange={(e) => setSl({ ...stopLoss, roas: e.target.value })} />
+        </label>
+        <label className="field wide">
+          <span>
+            <input type="checkbox" checked={stopLoss.auto} onChange={(e) => setSl({ ...stopLoss, auto: e.target.checked })} /> Bij stop-loss meteen pauzeren, zonder
+            te wachten op mijn goedkeuring (je krijgt wel een melding)
+          </span>
+        </label>
+      </div>
+      <button className="btn ghost" onClick={saveStopLoss}>
+        Stop-loss opslaan
+      </button>
+      {(hits.data ?? []).length > 0 && (
+        <p className="error-text">Nu over de stop-loss: {(hits.data ?? []).map((h) => `${h.campaign_name} (ROAS ${(h.roas_pct / 100).toFixed(2).replace(".", ",")})`).join(", ")}</p>
+      )}
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+      {(actions.data ?? []).length > 0 && (
+        <table className="log-table" aria-label="Advertentie-acties">
+          <tbody>
+            {(actions.data ?? []).map((a) => (
+              <tr key={a.id}>
+                <td>
+                  {a.campaign_name} — {a.reason}
+                  <div className="muted">
+                    {formatDateTime(a.created_at)} · {a.trigger === "stop_loss" ? "stop-loss" : "door jou"}
+                    {a.auto ? " · zonder goedkeuring (vooraf toegestaan)" : ""}
+                  </div>
+                  {a.error && <div className="error-text">{a.error}</div>}
+                </td>
+                <td className="nowrap">
+                  <span className={`badge ${ACTION_STATUS[a.status].tone}`}>{ACTION_STATUS[a.status].label}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
 export function Growth() {
   const { backend } = useApp();
   const products = usePolled(useCallback(() => backend.growthProducts(), [backend]), 30000);
@@ -867,6 +1174,8 @@ export function Growth() {
         />
       )}
 
+      <MeasureCard />
+      <AdsCard />
       <CalendarCard />
       <YoutubeCard />
       <ChannelList />

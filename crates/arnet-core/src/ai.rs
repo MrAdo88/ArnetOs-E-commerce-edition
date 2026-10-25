@@ -30,12 +30,15 @@ pub struct Endpoints {
     pub meta: String,
     /// Google OAuth (sleutels) en YouTube Data API (Growth Commander).
     pub google_token: String,
+    /// www.googleapis.com: YouTube Data API en Search Console
     pub youtube: String,
+    /// Google Analytics Data API (GA4)
+    pub analytics: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into(), meta: crate::marketing::META_URL.into(), google_token: crate::youtube::TOKEN_BASE.into(), youtube: crate::youtube::API_BASE.into() }
+        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into(), meta: crate::marketing::META_URL.into(), google_token: crate::youtube::TOKEN_BASE.into(), youtube: crate::youtube::API_BASE.into(), analytics: crate::measure::ANALYTICS_BASE.into() }
     }
 }
 

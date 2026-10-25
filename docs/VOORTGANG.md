@@ -14,7 +14,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
 | 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition ✅ (volledige installatie getest) · 8.7 Design Edition ✅ (volledige installatie getest) · 8.8 Education Edition ✅ (volledige installatie getest) · 8.9 Media Edition ✅ (volledige installatie getest) · 8.10 Hybrid Edition ✅ (alle edities, kiezen bij installeren; volledige installatie getest) · 8.11 Thema per editie ✅ (alle 9 ISO's gebouwd; installatie getest: E-commerce en Business) |
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
-| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meting en advertenties ⏳ · 10.4 experimenten en trends ⏳ · 10.5 meer kanalen ⏳ |
+| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten en trends ⏳ · 10.5 meer kanalen ⏳ |
 
 ## Taken buiten Claude (founder)
 
@@ -27,6 +27,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 - [ ] Google Cloud-project voor YouTube aanmaken en koppelen (stappen in [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md) §10)
+- [ ] In hetzelfde project Analytics Data API + Search Console API aanzetten, GA4-property-ID en Search Console-eigendom invullen (§11)
+- [ ] Optioneel: Meta-sleutel met `ads_management` (systeemgebruiker) om te laten pauzeren, en een stop-loss instellen (§11)
 - [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
 - [ ] GitHub Actions-verbruik controleren (Settings → Billing; budget $5)
 
@@ -44,7 +46,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
 - ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
 - ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
-- ⏳ Growth Commander 10.3 (GA4, Search Console, meting/deduplicatie, Meta pauzeren met goedkeuring en stop-loss), 10.4 (experimenten, Trend Radar, geplande analyses, geassisteerde/autopilotstand), 10.5 (TikTok, Pinterest, Google Ads, groeigeheugen) — 10.1 ✅, 10.2 ✅ (echte YouTube-test wacht op het Google Cloud-project)
+- ⏳ Growth Commander 10.4 (experimenten, Trend Radar, geplande analyses, geassisteerde/autopilotstand), 10.5 (TikTok, Pinterest, Google Ads, groeigeheugen) — 10.1 ✅, 10.2 ✅ en 10.3 ✅ (echte tests wachten op de Google- en Meta-sleutels)
 
 **E-commerce**
 - ⏳ bol.com-koppeling (Retailer API) en Product Research (marktplaats-API's + margecalculator)
@@ -479,3 +481,14 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | Echte app: plan met Aanpassen/Video maken, kalender, YouTube-kaart, kanalen; "Video maken" zonder internet geeft een nette foutmelding en registreert niets — [plan](img/groei-plan-aanpassen.png), [kalender en YouTube](img/groei-kalender-youtube.png) | Xvfb | ✅ |
 | Echte koppeling met Google en een echte upload naar YouTube | — | ❌ niet getest: wacht op het Google Cloud-project van de founder (zie GROWTH-COMMANDER.md §10) |
 | Video maken met echte Shopify-foto's in de echte app | — | ❌ niet getest (deze testomgeving kan de foto's niet downloaden) |
+
+## Fase 10.3: meten en advertentie-acties — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 7 meettests tegen een nagebootste Google-server: GA4-rapporten (bronnen/UTM, pagina's, 7-dagentotalen), Search Console (pagina's, zoekwoorden), paden en adressen, "niet gemeten" is geen 0, vergelijking telt niet op en waarschuwt (Meta en GA4 > winkel, alleen dezelfde dagen), fouten 401/403, na een poging pas na 6 uur opnieuw | cargo test | ✅ |
+| 4 tests advertentie-acties: pauzeren alleen na goedkeuring + controle bij Meta + precies één keer, mislukt/onzeker nooit "uitgevoerd", afwijzen, stop-loss (uit = niets, goedkeuring, niet twee keer, meteen pauzeren alleen als toegestaan, noodstop), echte Meta-aanroep tegen testserver (alleen `status=PAUSED`, ongeldige ID's geweigerd) | cargo test | ✅ |
+| 3 diagnosetests: bezoekers maar geen aankopen, weinig bezoek → zichtbaarheid vastgesteld, gemeten zonder productlink — 277 kerntests geslaagd | cargo test | ✅ |
+| 51 interfacetests, nieuw: meten koppelen/ophalen, aankopen per bron met "niet bij elkaar optellen", pauzeren via goedkeuring, dubbel geweigerd, stop-loss | Vitest | ✅ |
+| Echte app + echte agent-runtime met testdatabase: diagnose "meting klopt niet" met bewijs (Meta 4 / winkel 1 / GA4 2), bezoek en Google-zoekresultaten, kaarten Meten en Advertenties; pauzeren → Goedkeuringen → goedgekeurd → runtime probeert, zonder keyring eerlijk "mislukt"; stop-loss vroeg in dezelfde ronde zelf een goedkeuring aan — [vergelijking](img/groei-meting-vergelijking.png), [meten en advertenties](img/groei-meten-advertenties.png), [goedkeuring](img/groei-pauzeren-goedkeuring.png) | Xvfb + arnet-agentd | ✅ |
+| Echte koppeling met GA4, Search Console en Meta (pauzeren) | — | ❌ niet getest: wacht op de sleutels van de founder |

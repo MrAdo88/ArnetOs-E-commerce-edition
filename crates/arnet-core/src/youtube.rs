@@ -74,12 +74,17 @@ pub fn challenge(verifier: &str) -> String {
 }
 
 pub fn auth_url(client_id: &str, redirect: &str, challenge: &str, state: &str) -> String {
+    auth_url_scopes(client_id, redirect, challenge, state, SCOPES)
+}
+
+/// Inlogadres bij Google met andere rechten (bijv. Analytics en Search Console, alleen lezen).
+pub fn auth_url_scopes(client_id: &str, redirect: &str, challenge: &str, state: &str, scopes: &str) -> String {
     let enc = crate::utm::encode;
     format!(
         "{AUTH_URL}?client_id={}&redirect_uri={}&response_type=code&scope={}&code_challenge={}&code_challenge_method=S256&state={}&access_type=offline&prompt=consent",
         enc(client_id),
         enc(redirect),
-        enc(SCOPES),
+        enc(scopes),
         enc(challenge),
         enc(state)
     )

@@ -526,6 +526,76 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Fase 10.3: meten (GA4 en Search Console, alleen lezen; zie measure.rs) en advertentie-acties
+/// (Meta-campagne pauzeren, alleen na goedkeuring of bij een vooraf toegestane stop-loss; zie ad_actions.rs).
+const SCHEMA_V22: &str = "
+CREATE TABLE ga_sync (
+    id              INTEGER PRIMARY KEY CHECK (id = 1),
+    connected_at    TEXT,
+    last_attempt    TEXT,
+    last_sync       TEXT,
+    last_error      TEXT,
+    period_from     TEXT,
+    period_to       TEXT,
+    p7_from         TEXT,
+    p7_to           TEXT,
+    p7_sessions     INTEGER,
+    p7_purchases    INTEGER,
+    p7_revenue_cents INTEGER,
+    gsc_from        TEXT,
+    gsc_to          TEXT
+);
+
+CREATE TABLE ga_traffic (
+    source         TEXT NOT NULL,
+    medium         TEXT NOT NULL,
+    campaign       TEXT NOT NULL,
+    sessions       INTEGER NOT NULL,
+    engaged        INTEGER NOT NULL,
+    purchases      INTEGER NOT NULL,
+    revenue_cents  INTEGER NOT NULL
+);
+
+CREATE TABLE ga_pages (
+    path      TEXT PRIMARY KEY,
+    views     INTEGER NOT NULL,
+    sessions  INTEGER NOT NULL
+);
+
+CREATE TABLE gsc_pages (
+    page         TEXT PRIMARY KEY,
+    clicks       INTEGER NOT NULL,
+    impressions  INTEGER NOT NULL,
+    position     REAL NOT NULL
+);
+
+CREATE TABLE gsc_queries (
+    query        TEXT PRIMARY KEY,
+    clicks       INTEGER NOT NULL,
+    impressions  INTEGER NOT NULL,
+    position     REAL NOT NULL
+);
+
+CREATE TABLE ad_actions (
+    id               INTEGER PRIMARY KEY,
+    campaign_id      TEXT NOT NULL,
+    campaign_name    TEXT NOT NULL,
+    action           TEXT NOT NULL CHECK (action IN ('pauzeren')),
+    reason           TEXT NOT NULL,
+    trigger          TEXT NOT NULL CHECK (trigger IN ('gebruiker', 'stop_loss')),
+    auto             INTEGER NOT NULL DEFAULT 0,
+    status           TEXT NOT NULL CHECK (status IN ('wacht_op_goedkeuring', 'afgewezen', 'bezig', 'uitgevoerd', 'mislukt', 'onzeker')),
+    approval_id      INTEGER UNIQUE,
+    task_id          INTEGER,
+    verified_status  TEXT,
+    error            TEXT,
+    created_at       TEXT NOT NULL,
+    executed_at      TEXT
+);
+-- Hooguit één open actie per campagne.
+CREATE UNIQUE INDEX ad_actions_open ON ad_actions (campaign_id) WHERE status IN ('wacht_op_goedkeuring', 'bezig');
+";
+
 /// Fase 10.2: content en plaatsen (zie growth_content.rs). Video's en omslagen per plan-idee,
 /// publicaties met goedkeuring en bevestiging door het platform (extern ID), en het YouTube-kanaal.
 const SCHEMA_V21: &str = "
@@ -791,6 +861,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V21} PRAGMA user_version = 21; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 22 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V22} PRAGMA user_version = 22; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -889,7 +963,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (21, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (22, 1, 5000, 0));
     }
 
     #[test]

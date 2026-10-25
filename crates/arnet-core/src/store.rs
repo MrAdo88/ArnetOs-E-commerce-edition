@@ -122,6 +122,16 @@ pub struct Settings {
     /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
     /// Het client-secret en de vernieuwingssleutel staan in de keyring.
     pub youtube_client_id: String,
+    /// GA4-property-ID (alleen cijfers), leeg = niet gekoppeld. Alleen lezen.
+    pub ga4_property_id: String,
+    /// Search Console-eigendom: "sc-domain:winkel.nl" of "https://winkel.nl/". Alleen lezen.
+    pub search_console_site: String,
+    /// Stop-loss per Meta-campagne: uitgaven in 7 dagen vanaf dit bedrag… (0 = uit)
+    pub stop_loss_cents: i64,
+    /// …met een opbrengst per uitgegeven euro (ROAS × 100) onder dit getal. 100 = ROAS 1,0.
+    pub stop_loss_min_roas_pct: i64,
+    /// Bij stop-loss meteen pauzeren zonder te wachten op goedkeuring (vooraf toegestaan; standaard uit).
+    pub stop_loss_auto_pause: bool,
 }
 
 impl Default for Settings {
@@ -159,6 +169,11 @@ impl Default for Settings {
             imap_port: 993,
             support_ai: false,
             notify_support: true,
+            ga4_property_id: String::new(),
+            search_console_site: String::new(),
+            stop_loss_cents: 0,
+            stop_loss_min_roas_pct: 100,
+            stop_loss_auto_pause: false,
             youtube_client_id: String::new(),
             meta_ad_account_id: String::new(),
             marketing_ai: false,
@@ -204,6 +219,16 @@ impl Settings {
         }
         if !(1..=90).contains(&self.invoice_payment_days) {
             return Err("Betaaltermijn moet tussen 1 en 90 dagen liggen".into());
+        }
+        if !self.ga4_property_id.is_empty() && !(self.ga4_property_id.len() <= 20 && self.ga4_property_id.chars().all(|c| c.is_ascii_digit())) {
+            return Err("Het GA4-property-ID bestaat alleen uit cijfers (Analytics → Beheer → Property-details)".into());
+        }
+        let site = self.search_console_site.trim();
+        if !site.is_empty() && !(site.starts_with("sc-domain:") || site.starts_with("https://") || site.starts_with("http://")) {
+            return Err("Search Console-eigendom: gebruik sc-domain:jouwdomein.nl of https://jouwdomein.nl/".into());
+        }
+        if self.stop_loss_cents < 0 || !(0..=1_000).contains(&self.stop_loss_min_roas_pct) {
+            return Err("Stop-loss: bedrag kan niet negatief zijn en de minimale ROAS ligt tussen 0 en 10".into());
         }
         if !self.youtube_client_id.is_empty() && !self.youtube_client_id.trim().ends_with(".apps.googleusercontent.com") {
             return Err("Het YouTube-client-ID eindigt op .apps.googleusercontent.com (Google Cloud → Inloggegevens)".into());
@@ -283,6 +308,11 @@ impl Settings {
         cmp("Melding: klantvragen", onoff(self.notify_support), onoff(new.notify_support));
         cmp("Meta-advertentieaccount", self.meta_ad_account_id.clone(), new.meta_ad_account_id.clone());
         cmp("YouTube-client-ID", self.youtube_client_id.clone(), new.youtube_client_id.clone());
+        cmp("GA4-property", self.ga4_property_id.clone(), new.ga4_property_id.clone());
+        cmp("Search Console-eigendom", self.search_console_site.clone(), new.search_console_site.clone());
+        cmp("Stop-loss (centen per 7 dagen)", self.stop_loss_cents.to_string(), new.stop_loss_cents.to_string());
+        cmp("Stop-loss minimale ROAS (%)", self.stop_loss_min_roas_pct.to_string(), new.stop_loss_min_roas_pct.to_string());
+        cmp("Stop-loss automatisch pauzeren", self.stop_loss_auto_pause.to_string(), new.stop_loss_auto_pause.to_string());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
         cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));
         cmp("Dropshipping: bestelling stil na (dagen)", self.dropship_stale_days.to_string(), new.dropship_stale_days.to_string());

@@ -13,6 +13,8 @@ use crate::dropshipping;
 use crate::facturatie;
 use crate::growth;
 use crate::growth_content;
+use crate::ad_actions;
+use crate::measure;
 use crate::klantenservice;
 use crate::marketing;
 use crate::finance;
@@ -160,9 +162,11 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
             let done = match a.agent_id.as_str() {
                 facturatie::AGENT_ID => facturatie::execute(conn, paths, &settings, &a, &send)?,
                 klantenservice::AGENT_ID => klantenservice::execute(conn, paths, &a, &send)?,
-                growth::AGENT_ID => growth_content::execute(conn, paths, &a, &|| {
-                    growth_content::youtube_client(&settings, &opts.endpoints).map(|c| Box::new(c) as Box<dyn growth_content::Publisher>)
-                })?,
+                growth::AGENT_ID => {
+                    growth_content::execute(conn, paths, &a, &|| {
+                        growth_content::youtube_client(&settings, &opts.endpoints).map(|c| Box::new(c) as Box<dyn growth_content::Publisher>)
+                    })? || ad_actions::execute(conn, paths, &a, &|| ad_actions::meta_writer(&opts.endpoints).map(|w| Box::new(w) as Box<dyn ad_actions::AdWriter>))?
+                }
                 _ => false,
             };
             report.executed += done as usize;
@@ -177,6 +181,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // 1a. Growth Commander: afgewezen plaatsingen bijwerken, afgebroken uploads als "onzeker" markeren.
     guard(paths)?;
     growth_content::step(conn)?;
+    ad_actions::step(conn)?;
 
     // 1b. Facturatie-agent: afgewezen verzendingen terug naar concept, herinneringen aanvragen.
     guard(paths)?;
@@ -211,6 +216,20 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     if marketing::is_configured(&settings) && marketing::sync_due(conn)? {
         guard(paths)?;
         report.marketing = Some(marketing_step(conn, paths, &settings, &opts.endpoints.meta));
+        // Stop-loss op de verse cijfers (goedkeuring vragen, of pauzeren als dat vooraf is toegestaan).
+        if settings.stop_loss_cents > 0 {
+            guard(paths)?;
+            ad_actions::stop_loss(conn, paths, &settings, &|| ad_actions::meta_writer(&opts.endpoints).map(|w| Box::new(w) as Box<dyn ad_actions::AdWriter>))?;
+        }
+    }
+
+    // 2d2. Growth Commander: GA4 en Search Console lezen (alleen lezen), elke paar uur.
+    if measure::is_configured(&settings) && measure::connected(conn)? && measure::sync_due(conn)? {
+        guard(paths)?;
+        measure::mark_attempt(conn)?;
+        if let Err(e) = measure::access_token(&settings, &opts.endpoints).and_then(|t| measure::sync(conn, paths, &settings, &opts.endpoints, &t)) {
+            let _ = conn.execute("INSERT INTO ga_sync (id, last_error) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET last_error = ?1", [&e]);
+        }
     }
 
     // 2e. Stream-assistent: OBS-status lezen (alleen Get…-verzoeken, nooit starten of stoppen).

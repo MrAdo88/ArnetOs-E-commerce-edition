@@ -22,6 +22,8 @@ use arnet_core::devtools::{self, DevOverview};
 use arnet_core::edition::{self, Edition};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
+use arnet_core::ad_actions::{self, AdAction, StopLossHit};
+use arnet_core::measure::{self, Overview as MeasureOverview};
 use arnet_core::growth_content::{self, Asset as GrowthAsset, CalendarEntry, Publication, YoutubeAccount};
 use arnet_core::growth::{self, Channel as GrowthChannel, GrowthProduct, PlanItem, ProductInput, ProductOverview, Run as GrowthRun};
 use arnet_core::klantenservice::{self, SupportMessage};
@@ -1114,6 +1116,66 @@ async fn growth_youtube_stats() -> Result<usize, String> {
     .await
 }
 
+// --- Growth Commander 10.3: meten (alleen lezen) en advertentie-acties (pauzeren na goedkeuring) ---
+
+#[tauri::command]
+fn growth_measure_overview() -> Result<MeasureOverview, String> {
+    measure::overview(&conn()?)
+}
+
+#[tauri::command]
+async fn growth_measure_connect() -> Result<(), String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let open = |url: &str| -> Result<(), String> {
+            let mut child = std::process::Command::new("xdg-open").arg(url).spawn().map_err(|_| "De browser kon niet geopend worden".to_string())?;
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            Ok(())
+        };
+        measure::connect(&db::open(&p)?, &p, &settings, &Endpoints::default(), &open)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn growth_measure_disconnect() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || measure::disconnect(&db::open(&p)?, &p, &Endpoints::default())).await
+}
+
+#[tauri::command]
+async fn growth_measure_sync() -> Result<String, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let c = db::open(&p)?;
+        measure::mark_attempt(&c)?;
+        let endpoints = Endpoints::default();
+        let token = measure::access_token(&settings, &endpoints)?;
+        measure::sync(&c, &p, &settings, &endpoints, &token)
+    })
+    .await
+}
+
+#[tauri::command]
+fn growth_ad_actions() -> Result<Vec<AdAction>, String> {
+    ad_actions::list(&conn()?)
+}
+
+#[tauri::command]
+fn growth_stop_loss_hits() -> Result<Vec<StopLossHit>, String> {
+    ad_actions::stop_loss_hits(&conn()?, &store::load_settings(&paths()?)?)
+}
+
+/// Vraagt goedkeuring om een Meta-campagne te pauzeren (pauzeren gebeurt pas na "ja").
+#[tauri::command]
+fn growth_propose_pause(campaign_id: String, reason: String) -> Result<AdAction, String> {
+    ad_actions::propose_pause(&conn()?, &paths()?, &campaign_id, &reason, "gebruiker")
+}
+
 /// Concepttekst voor een product; de gebruiker plaatst of verstuurt die zelf.
 #[tauri::command]
 async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, String> {
@@ -1433,6 +1495,13 @@ pub fn run() {
             growth_youtube_connect,
             growth_youtube_disconnect,
             growth_youtube_stats,
+            growth_measure_overview,
+            growth_measure_connect,
+            growth_measure_disconnect,
+            growth_measure_sync,
+            growth_ad_actions,
+            growth_stop_loss_hits,
+            growth_propose_pause,
             recommended_open,
             dev_overview,
             dev_open_project,

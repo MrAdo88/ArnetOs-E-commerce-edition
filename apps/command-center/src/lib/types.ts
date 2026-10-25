@@ -36,6 +36,13 @@ export interface Settings {
   meta_ad_account_id: string;
   /** Growth Commander: OAuth-client-ID (Desktop-app) uit het eigen Google Cloud-project */
   youtube_client_id: string;
+  ga4_property_id: string;
+  search_console_site: string;
+  /** Stop-loss: uitgaven per Meta-campagne in 7 dagen (centen), 0 = uit */
+  stop_loss_cents: number;
+  /** Minimale ROAS × 100 (100 = 1,0) */
+  stop_loss_min_roas_pct: number;
+  stop_loss_auto_pause: boolean;
   marketing_ai: boolean;
   notify_marketing: boolean;
   dropship_stale_days: number;
@@ -60,7 +67,9 @@ export type SecretName =
   | "meta_access_token"
   | "obs_password"
   | "youtube_client_secret"
-  | "youtube_refresh_token";
+  | "youtube_refresh_token"
+  | "google_measure_refresh_token"
+  | "meta_manage_token";
 
 export interface SecretStatus {
   name: SecretName;
@@ -1260,4 +1269,70 @@ export interface YoutubeState {
   client_id: string;
   secret_saved: boolean;
   account: YoutubeAccount | null;
+}
+
+// --- Growth Commander 10.3 (zie crates/arnet-core/src/measure.rs en ad_actions.rs) ---
+
+export interface MeasureTraffic {
+  source: string;
+  medium: string;
+  campaign: string;
+  sessions: number;
+  engaged: number;
+  purchases: number;
+  revenue_cents: number;
+}
+
+export interface MeasureSearchRow {
+  key: string;
+  clicks: number;
+  impressions: number;
+  position: number;
+}
+
+export interface MeasureComparison {
+  from: string;
+  to: string;
+  store_orders: number | null;
+  meta_purchases: number | null;
+  ga4_purchases: number | null;
+  ga4_sessions: number | null;
+  warnings: string[];
+}
+
+export interface MeasureOverview {
+  connected: boolean;
+  last_sync: string | null;
+  last_error: string | null;
+  period_from: string | null;
+  period_to: string | null;
+  gsc_from: string | null;
+  gsc_to: string | null;
+  traffic: MeasureTraffic[];
+  queries: MeasureSearchRow[];
+  comparison: MeasureComparison | null;
+}
+
+export interface AdAction {
+  id: number;
+  campaign_id: string;
+  campaign_name: string;
+  action: "pauzeren";
+  reason: string;
+  trigger: "gebruiker" | "stop_loss";
+  auto: boolean;
+  status: "wacht_op_goedkeuring" | "afgewezen" | "bezig" | "uitgevoerd" | "mislukt" | "onzeker";
+  approval_id: number | null;
+  verified_status: string | null;
+  error: string | null;
+  created_at: string;
+  executed_at: string | null;
+}
+
+export interface StopLossHit {
+  campaign_id: string;
+  campaign_name: string;
+  spend_cents: number;
+  value_cents: number;
+  roas_pct: number;
 }
