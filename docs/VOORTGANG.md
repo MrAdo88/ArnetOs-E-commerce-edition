@@ -40,8 +40,8 @@ Bron: [`SOFTWARE-INVENTARIS.md`](SOFTWARE-INVENTARIS.md) en [`GROWTH-COMMANDER.m
 voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 
 **Alle edities**
-- ⏳ ISO's opnieuw bouwen met fase 9A (Flathub als bron, aanbevolen apps, extra programma's): Creators, Design, Developer, E-commerce, Marketing, Business, Hybrid (Education en Media ✅)
-- ⏳ Hybrid Edition na installatie testen, inclusief het thema van de gekozen editie
+- ✅ ISO's opnieuw gebouwd met fase 9A en Groei 10.1–10.5 (25-10): E-commerce `build-20261025-58`, Creators `-59`, Developer `-60`, Marketing `-61`, Business `-62`, Design `-63` (Education `-56` en Media `-57` hadden 9A al), Hybrid `-65`
+- ✅ Hybrid Edition na installatie getest, inclusief het thema van de gekozen editie (`build-20261025-65`, keuze Design)
 - ⏳ Debian-logo op het vergrendelscherm en in het startmenu vervangen door het ARNET-logo
 - ⏳ Software Registry (250+ tools) met Edition Software Matrix en AI Agent Capability Matrix
 - ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
@@ -520,4 +520,15 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | Database-upgrade 23 → 24 op de echte testdatabase: bestaande publicatie (met autopilot-label) blijft, nieuwe tabellen aanwezig, afgerond experiment uit 10.4 werd een les | arnet-agentd --once | ✅ |
 | Echte app en runtime: knoppen "Op TikTok zetten…" en "Pin maken…", aanvragen met eerlijke uitleg (privé zonder audit, sandbox, link met UTM), goedgekeurd; runtime voerde uit en meldde zonder sleutels eerlijk "mislukt" — [plan met knoppen](img/groei-playbook-tiktok-pin.png), [goedkeuringen](img/groei-tiktok-pinterest-goedkeuring.png) | Xvfb + arnet-agentd | ✅ |
 | Echte plaatsing op TikTok en Pinterest | — | ❌ niet getest: wacht op de TikTok- en Pinterest-app van de founder |
+
+## ISO's opnieuw gebouwd (25-10) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 6 ISO's vanaf main (Groei 10.1–10.5): E-commerce `build-20261025-58`, Creators `-59`, Developer `-60`, Marketing `-61`, Business `-62`, Design `-63` | GitHub Actions | ✅ |
+| Hybrid `build-20261025-64`: **mislukt** — de schijf van de bouwserver liep vol (`xorriso: Image size … exceeds free space`), de ISO is ±4,6 GB. Opgelost: de bouw ruimt meer niet-gebruikte tools van de server op (PR #47) | GitHub Actions | ⚠️ opgelost, opnieuw gebouwd |
+| Installatietest E-commerce `-58`, eerste poging: **mislukt** op "Dashboard niet gezien", terwijl het dashboard er stond (tesseract las het woord niet). De test wacht nu op "Systeemstatus" (PR #47) | GitHub (KVM) | ⚠️ testfout, opgelost |
+| **Volledige installatie E-commerce `-58`** (tweede poging): installeren, opstarten vanaf de schijf, inloggen, Command Center met **Groei** in het menu, thema `Neon Groen #53FC18 licht=0`, Flathub als bron, agent-runtime actief (dashboard), whisper aanwezig — [dashboard](img/ecommerce-iso-20261025-dashboard.png), [controles](img/ecommerce-iso-20261025-controles.png) | GitHub (KVM) | ✅ |
+| Hybrid opnieuw gebouwd na de schijfruimte-fix: `build-20261025-65` | GitHub Actions | ✅ |
+| **Volledige installatie Hybrid `-65` met keuze Design**: [editiekeuze](img/hybrid-iso-20261025-editiekeuze.png); daarna Ontwerpen-map, GIMP/Inkscape/Krita/Blender en digiKam (9A) aanwezig; VSCodium, Podman, OBS, Audacity, Kdenlive weg; thema `Kleurrijk #2EC4B6`; Flathub als bron; taakbalk zonder lege pictogrammen; geen Groei-pagina (alleen E-commerce/Marketing) — [controles](img/hybrid-iso-20261025-controles.png) | GitHub (KVM) | ✅ |
 

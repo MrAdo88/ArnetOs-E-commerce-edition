@@ -68,9 +68,17 @@ jobs:
           echo "Echte release $RELEASE_TAG"
 
       - name: Schijfruimte vrijmaken
+        # De Hybrid-ISO (alle edities, ±4,6 GB) paste niet meer: tijdens het schrijven van de ISO staan
+        # ook de chroot en de squashfs op de schijf. Daarom ook de andere grote, niet gebruikte
+        # ontwikkeltools van de GitHub-server weghalen.
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
-          df -h /
+          echo "Vóór: $(df -h / | tail -1)"
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache /usr/local/share/boost \
+            /usr/local/.ghcup /usr/share/swift /usr/lib/jvm /usr/local/share/powershell /usr/local/share/chromium \
+            /opt/microsoft /opt/google /opt/az /usr/local/julia* /usr/share/miniconda /usr/local/aws-cli /usr/local/lib/node_modules
+          sudo docker system prune -af >/dev/null 2>&1 || true
+          sudo apt-get clean
+          echo "Na: $(df -h / | tail -1)"
 
       - name: Bouwtools installeren (live-build uit Debian 13)
         run: |
