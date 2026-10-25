@@ -26,6 +26,71 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
+- [ ] Google Cloud-project voor YouTube aanmaken en koppelen (stappen in [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md) §10)
+- [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
+- [ ] GitHub Actions-verbruik controleren (Settings → Billing; budget $5)
+
+
+## Nog te doen: software en tools per editie
+
+Bron: [`SOFTWARE-INVENTARIS.md`](SOFTWARE-INVENTARIS.md) en [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md). Wordt bij elke
+voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
+
+**Alle edities**
+- ⏳ ISO's opnieuw bouwen met fase 9A (Flathub als bron, aanbevolen apps, extra programma's): Creators, Design, Developer, E-commerce, Marketing, Business, Hybrid (Education en Media ✅)
+- ⏳ Hybrid Edition na installatie testen, inclusief het thema van de gekozen editie
+- ⏳ Debian-logo op het vergrendelscherm en in het startmenu vervangen door het ARNET-logo
+- ⏳ Software Registry (250+ tools) met Edition Software Matrix en AI Agent Capability Matrix
+- ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
+- ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
+- ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
+- ⏳ Growth Commander 10.3 (GA4, Search Console, meting/deduplicatie, Meta pauzeren met goedkeuring en stop-loss), 10.4 (experimenten, Trend Radar, geplande analyses, geassisteerde/autopilotstand), 10.5 (TikTok, Pinterest, Google Ads, groeigeheugen) — 10.1 ✅, 10.2 ✅ (echte YouTube-test wacht op het Google Cloud-project)
+
+**E-commerce**
+- ⏳ bol.com-koppeling (Retailer API) en Product Research (marktplaats-API's + margecalculator)
+- ⏳ Shopify schrijven (prijs, voorraad, product) met goedkeuring per wijziging
+- ⏳ Amazon SP-API, Etsy, eBay; later TikTok Shop
+- ⏳ Leverancierskoppelingen dropshipping (CJdropshipping, Printful, Printify)
+- ⏳ Google Ads + Merchant Center en TikTok Ads (eerst alleen lezen + advies)
+- ⏳ E-mailmarketing alleen met opt-in (listmonk/Mautic of Brevo)
+- ⏳ Landed cost en break-even per product uitbreiden (retouren, CLV)
+
+**Creators**
+- ⏳ Viral Clip: automatisch momenten vinden (chatpiek + luidheid + transcript + score) → 9:16-clip met ondertitels
+- ⏳ Thumbnail- en titelvoorstellen; ruwe montage (Kdenlive-project)
+- ⏳ Chat modereren via de officiële Twitch-API; Kick-API controleren
+- ⏳ Publiceren op TikTok (Content Posting API, goedkeuring van TikTok nodig); YouTube ✅ (10.2)
+
+**Developer**
+- ⏳ "AI-codeerhulp installeren" met één klik (Aider, Continue, Cline, Roo Code, OpenHands)
+- ⏳ Coding/Review/Testing-agents in een afgeschermde Podman-container
+- ⏳ DevOps-agent (branch, PR, CI, deploy) met goedkeuring
+
+**Design**
+- ⏳ Knop "Achtergrond weg" (rembg) en vectoriseren (vtracer)
+- ⏳ Moodboards, concepten en klantpresentatie (PDF) met de AI
+- ⏳ AI-beelden lokaal (ComfyUI) — alleen met een videokaart van ±8–16 GB
+
+**Marketing**
+- ⏳ Google Search Console-koppeling en een eigen SEO-crawler (alleen de eigen site)
+- ⏳ Social planner via officiële API's (of Postiz) met goedkeuring
+- ⏳ CRM-pijplijn (deals) in Relaties; maandrapport als PDF
+- ⏳ "Compliant outreach" (eigen mailbox, kleine aantallen, afmeldlijst, goedkeuring) — eerst juridisch laten toetsen
+
+**Business**
+- ⏳ Scheduling-agent (CalDAV-agenda, ook Thunderbird)
+- ⏳ Mail → taken (Executive Assistant), Gmail API / Microsoft Graph
+- ⏳ Documenten herkennen en archiveren (OCR)
+
+**Education**
+- ⏳ Research-agent met bronvermelding (OpenAlex, Crossref, arXiv, Semantic Scholar)
+- ⏳ Flashcards exporteren naar Anki; citeren via Zotero/BibTeX
+- ⏳ Knop "College uitschrijven" (whisper.cpp)
+
+**Media**
+- ⏳ Scènedetectie (FFmpeg) en transcript doorzoeken
+- ⏳ Render-wachtrij met exportprofielen (YouTube, podcast, …)
+- ⏳ Audio post: ruisonderdrukking en normaliseren per clip
 
 ## Fase 1 — wat is getest (door Claude, in QEMU zonder hardwareversnelling)
 
