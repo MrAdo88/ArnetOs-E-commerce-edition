@@ -704,6 +704,73 @@ describe("Command Center", () => {
     expect(document.documentElement.dataset.thema).toBe("business");
   });
 
+  it("Groei: zelf ingevuld product zonder koppelingen — geen verzonnen cijfers, plan zonder budget", async () => {
+    render(<App backend={createMockBackend("e-commerce")} />);
+    nav("Groei");
+    expect(await screen.findByText(/stand: Adviseur/)).toBeTruthy();
+    expect(screen.getByText(/plaats ik niets/)).toBeTruthy();
+    // Eerlijke kanalen: niets "verbonden" wat niet gekoppeld is
+    expect(await screen.findByText("Google Analytics 4")).toBeTruthy();
+    expect(screen.queryByText("Gekoppeld (alleen lezen)")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Product toevoegen/ }));
+    fireEvent.change(screen.getByLabelText("Naam van het product of de dienst"), { target: { value: "Online cursus fotografie" } });
+    fireEvent.change(screen.getByLabelText("Verkoopprijs incl. btw (€)"), { target: { value: "abc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Opslaan" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/12,50/);
+    fireEvent.change(screen.getByLabelText("Verkoopprijs incl. btw (€)"), { target: { value: "49" } });
+    fireEvent.click(screen.getByRole("button", { name: "Opslaan" }));
+    expect(await screen.findByRole("heading", { name: "Online cursus fotografie" })).toBeTruthy();
+    // Zonder inkoopprijs geen marge
+    expect(await screen.findByText(/Ontbreekt: inkoopprijs/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Waarom verkoopt dit (niet)?" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Te weinig gegevens om te beoordelen/);
+    expect(await screen.findByText("Winkelgegevens ontbreken")).toBeTruthy();
+    expect(screen.getAllByText("Geen gegevens").length).toBeGreaterThanOrEqual(4);
+    expect(screen.queryByRole("table", { name: /Bewijs/ })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Groeien zonder budget/ }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/6 ideeën\. ARNET plaatst niets/);
+    const posted = screen.getAllByRole("button", { name: /zelf geplaatst/ });
+    expect(posted).toHaveLength(6);
+    fireEvent.click(posted[0]);
+    await waitFor(() => expect(screen.getAllByRole("button", { name: /zelf geplaatst/ })).toHaveLength(5));
+    nav("Actielogboek");
+    expect(await screen.findByText("Groei-analyse gedaan")).toBeTruthy();
+    expect(screen.getByText("Plan zonder budget gemaakt")).toBeTruthy();
+  });
+
+  it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
+    const backend = createMockBackend("e-commerce");
+    expect(await backend.growthImportShopify()).toBe(0);
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    expect(await backend.growthImportShopify()).toBe(2);
+    expect(await backend.growthImportShopify()).toBe(0);
+    const [hoes] = (await backend.growthProducts()).filter((p) => p.name === "Bamboe telefoonhoes");
+    const run = await backend.growthAnalyze(hoes.id);
+    expect(run.diagnosis).toBe("te_weinig_zichtbaarheid");
+    const o = await backend.growthOverview(hoes.id);
+    expect(o.economics.price_source).toBe("shopify");
+    const sales = o.findings.find((f) => f.code === "geen_verkopen")!;
+    expect(sales.evidence[0]).toMatchObject({ source: "Shopify", metric: "verkochte stuks", value: "0" });
+    expect(o.findings.find((f) => f.code === "zichtbaarheid")!.certainty).toBe("vermoeden");
+    await backend.setEmergencyStop(true, "test");
+    await expect(backend.growthAnalyze(hoes.id)).rejects.toMatch(/Noodstop/);
+    await expect(backend.growthMakePlan(hoes.id, "2026-10-27")).rejects.toMatch(/Noodstop/);
+  });
+
+  it("Groei: in E-commerce en Marketing, niet in Business", async () => {
+    render(<App backend={createMockBackend("business")} />);
+    await screen.findByText("Jouw week");
+    expect(within(screen.getByRole("navigation")).queryByRole("button", { name: "Groei" })).toBeNull();
+    cleanup();
+    render(<App backend={createMockBackend("marketing")} />);
+    await screen.findByText("Jouw campagnes");
+    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Groei" })).toBeTruthy();
+  });
+
   it("Aanbevolen apps: lijst per editie, geïnstalleerd herkend, openen in Ontdekken gelogd", async () => {
     render(<App backend={createMockBackend("education")} />);
     expect(await screen.findByText("Aanbevolen voor jouw editie")).toBeTruthy();

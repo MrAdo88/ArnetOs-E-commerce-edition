@@ -29,6 +29,14 @@ import type {
   Made,
   MediaOverview,
   RecommendedApp,
+  GrowthChannel,
+  GrowthEconomics,
+  GrowthFinding,
+  GrowthOverview,
+  GrowthPlanItem,
+  GrowthProduct,
+  GrowthProductInput,
+  GrowthRun,
   Podcast,
   NewUtmLink,
   AccountKind,
@@ -103,6 +111,16 @@ export interface Backend {
   recommendedApps(): Promise<RecommendedApp[]>;
   /** Opent de app in Ontdekken (alleen apps uit de lijst van de editie) */
   recommendedOpen(id: string): Promise<void>;
+  /** Growth Commander (fase 10.1: alleen advies) */
+  growthProducts(): Promise<GrowthProduct[]>;
+  growthSaveProduct(id: number | null, input: GrowthProductInput): Promise<GrowthProduct>;
+  growthDeleteProduct(id: number): Promise<void>;
+  growthImportShopify(): Promise<number>;
+  growthChannels(): Promise<GrowthChannel[]>;
+  growthOverview(id: number): Promise<GrowthOverview>;
+  growthAnalyze(id: number): Promise<GrowthRun>;
+  growthMakePlan(id: number, start: string): Promise<GrowthPlanItem[]>;
+  growthPlanStatus(itemId: number, status: GrowthPlanItem["status"]): Promise<void>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
@@ -276,6 +294,15 @@ export const tauriBackend: Backend = {
   getEdition: () => invoke("get_edition"),
   recommendedApps: () => invoke("recommended_apps"),
   recommendedOpen: (id) => invoke("recommended_open", { id }),
+  growthProducts: () => invoke("growth_products"),
+  growthSaveProduct: (id, input) => invoke("growth_save_product", { id, input }),
+  growthDeleteProduct: (id) => invoke("growth_delete_product", { id }),
+  growthImportShopify: () => invoke("growth_import_shopify"),
+  growthChannels: () => invoke("growth_channels"),
+  growthOverview: (id) => invoke("growth_overview", { id }),
+  growthAnalyze: (id) => invoke("growth_analyze", { id }),
+  growthMakePlan: (id, start) => invoke("growth_make_plan", { id, start }),
+  growthPlanStatus: (itemId, status) => invoke("growth_plan_status", { itemId, status }),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   secretStatus: () => invoke("secret_status"),
@@ -508,8 +535,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
-const ALL_PAGES = ["dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
-const ALL_AGENTS = ["ceo", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
+const ALL_PAGES = ["dashboard", "growth", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
+const ALL_AGENTS = ["ceo", "growth", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
 export function mockEdition(id = "e-commerce"): Edition {
@@ -554,8 +581,8 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Marketing Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
-      agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
+      pages: ["dashboard", "growth", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      agents: ["ceo", "growth", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
     };
   }
   if (id === "developer") {
@@ -733,6 +760,124 @@ const MOCK_RECOMMENDED: Record<string, string[]> = {
 };
 /** In de demo staat Joplin al geïnstalleerd. */
 const mockInstalled = new Set(["net.cozic.joplin_desktop"]);
+
+// --- Growth Commander: demo-versie van crates/arnet-core/src/growth.rs (zelfde regels, minder bronnen) ---
+
+export const EMPTY_GROWTH_INPUT: GrowthProductInput = {
+  shopify_id: null,
+  name: "",
+  url: "",
+  description: "",
+  audience: "",
+  countries: "NL",
+  price_cents: null,
+  cost_cents: null,
+  shipping_cents: null,
+  goal: "verkoop",
+  monthly_budget_cents: 0,
+};
+
+export const GROWTH_DIAGNOSES: Record<string, string> = {
+  aanbod_niet_klaar: "Het product is nog niet klaar om te promoten",
+  verlies_per_verkoop: "Elke verkoop kost geld: eerst prijs of kosten aanpassen",
+  meting_klopt_niet: "De meting klopt waarschijnlijk niet: eerst de meting repareren",
+  klikken_zonder_aankopen: "Mensen klikken, maar kopen niet: kijk naar de productpagina en het aanbod",
+  weinig_klikken: "De advertenties worden gezien, maar weinig aangeklikt: test andere beelden en teksten",
+  advertenties_onrendabel: "De advertenties kosten meer dan ze aan winst opleveren",
+  te_weinig_zichtbaarheid: "Waarschijnlijk te weinig zichtbaarheid: er komen te weinig mensen langs",
+  eerst_gegevens: "Te weinig gegevens om te beoordelen: koppel eerst je winkel of vul de gegevens in",
+  groeit: "Er wordt verkocht: tijd om te testen wat meer oplevert",
+};
+
+const GROWTH_VIDEO = "TikTok, Instagram Reels en YouTube Shorts (dezelfde video)";
+const GROWTH_PLAN: [number, string, string, string][] = [
+  [0, GROWTH_VIDEO, "Probleem → oplossing", "Last van [het probleem]? Zo los je het op met {name}."],
+  [2, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: [voor wie het is] in één beeld."],
+  [4, GROWTH_VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."],
+  [7, GROWTH_VIDEO, "Veelgestelde vraag beantwoorden", "\"[Vraag die klanten stellen]?\" — het eerlijke antwoord over {name}."],
+  [9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten voor je {name} koopt."],
+  [11, GROWTH_VIDEO, "Achter de schermen", "Zo pakken we {name} voor je in."],
+];
+
+function mockGrowthChannels(shopSynced: boolean): GrowthChannel[] {
+  return [
+    shopSynced
+      ? { id: "shopify", name: "Shopify", kind: "meten", status: "verbonden_lezen", note: "Producten, voorraad en bestellingen van 30 dagen; ARNET wijzigt niets" }
+      : { id: "shopify", name: "Shopify", kind: "meten", status: "niet_gekoppeld", note: "Koppel je winkel bij Instellingen (alleen lezen)" },
+    { id: "meta_ads", name: "Meta Ads (Facebook/Instagram)", kind: "adverteren", status: "niet_gekoppeld", note: "Koppel je advertentieaccount bij Instellingen → Marketing (alleen lezen)" },
+    { id: "ga4", name: "Google Analytics 4", kind: "meten", status: "volgt", note: "Bezoekers en conversieratio: koppeling volgt in een latere fase" },
+    { id: "search_console", name: "Google Search Console", kind: "meten", status: "volgt", note: "Zoekwoorden en vertoningen in Google: koppeling volgt" },
+    { id: "google_ads", name: "Google Ads", kind: "adverteren", status: "volgt", note: "Vraagt een goedgekeurde developer token van Google; volgt" },
+    { id: "tiktok_ads", name: "TikTok Ads", kind: "adverteren", status: "volgt", note: "Vraagt goedkeuring van TikTok; volgt" },
+    { id: "social", name: "TikTok, Instagram, YouTube, Pinterest (plaatsen)", kind: "organisch", status: "handmatig", note: "ARNET maakt het plan; jij plaatst zelf. Automatisch plaatsen volgt (fase 10.2)" },
+    { id: "video", name: "ARNET Video", kind: "maken", status: "lokaal", note: "Productvideo's (9:16) en ondertitels op je eigen pc" },
+    { id: "utm", name: "UTM-links", kind: "maken", status: "lokaal", note: "Campagnelinks, zodat je in Shopify ziet waar bezoekers vandaan komen" },
+    { id: "trends", name: "Trendonderzoek", kind: "meten", status: "volgt", note: "Er is geen gratis officiële trend-API; volgt in een latere fase" },
+  ];
+}
+
+function mockEconomics(p: GrowthProduct, shop: ShopProduct | undefined, costs: Map<string, number>): GrowthEconomics {
+  const priceCents = shop?.price_cents ?? p.price_cents;
+  const cost = p.cost_cents ?? (p.shopify_id ? (costs.get(p.shopify_id) ?? null) : null);
+  const missing = [...(priceCents === null ? ["verkoopprijs"] : []), ...(cost === null ? ["inkoopprijs"] : [])];
+  const exVat = priceCents === null ? null : Math.round((priceCents * 100) / 121);
+  const fee = priceCents === null ? null : Math.round(priceCents * 0.02);
+  const margin = exVat !== null && cost !== null && fee !== null ? exVat - cost - (p.shipping_cents ?? 0) - fee : null;
+  return {
+    currency: "EUR",
+    price_cents: priceCents,
+    price_source: shop?.price_cents != null ? "shopify" : p.price_cents !== null ? "handmatig" : null,
+    price_ex_vat_cents: exVat,
+    cost_cents: cost,
+    shipping_cents: p.shipping_cents,
+    payment_fee_cents: fee,
+    margin_cents: margin,
+    margin_pct: margin !== null && exVat ? Math.round((margin * 100) / exVat) : null,
+    break_even_cpa_cents: margin !== null && margin > 0 ? margin : null,
+    break_even_roas: margin !== null && margin > 0 && priceCents !== null ? Math.round((priceCents / margin) * 100) / 100 : null,
+    assumptions: [
+      "Prijzen zijn inclusief 21% btw; de marge rekent met de prijs zonder btw",
+      "Betaalkosten geschat op 2% van de prijs",
+      ...(p.shipping_cents === null ? ["Geen verzendkosten ingevuld: gerekend met €0 (vul ze in als jij de verzending betaalt)"] : []),
+    ],
+    missing,
+  };
+}
+
+function mockAnalyze(p: GrowthProduct, shop: ShopProduct | undefined, costs: Map<string, number>): { diagnosis: string; findings: GrowthFinding[] } {
+  const e = mockEconomics(p, shop, costs);
+  const f: GrowthFinding[] = [];
+  const add = (code: string, severity: GrowthFinding["severity"], certainty: GrowthFinding["certainty"], title: string, detail: string, recommendation = "", evidence: GrowthFinding["evidence"] = []) =>
+    f.push({ code, severity, certainty, title, detail, evidence, recommendation });
+  let notReady = false;
+  if (e.margin_cents === null) {
+    add("marge_onbekend", "let_op", "geen_gegevens", "Winst per verkoop onbekend", `Ontbreekt: ${e.missing.join(" en ")}. Zonder deze gegevens kan niemand zeggen of adverteren loont.`, "Vul de verkoopprijs en inkoopprijs in (bij dit product, of bij Financiën).");
+  } else if (e.margin_cents <= 0) {
+    add("marge_negatief", "probleem", "vastgesteld", "Geen winst per verkoop", "Adverteren maakt het verlies alleen groter.", "Verhoog de prijs of verlaag de kosten.");
+  } else {
+    add("marge", "goed", "vastgesteld", "Winst per verkoop berekend", `Er blijft ${formatCents(e.margin_cents)} per verkoop over.`, "Gebruik deze grens bij elke advertentiebeslissing.");
+  }
+  if (shop) {
+    if (shop.tracks_inventory && (shop.inventory ?? 1) <= 0) {
+      notReady = true;
+      add("uitverkocht", "probleem", "vastgesteld", "Uitverkocht", "Wie nu via een post of advertentie komt, kan niet kopen.", "Vul de voorraad aan of pauzeer de promotie.", [
+        { source: "Shopify", metric: "voorraad", value: String(shop.inventory ?? 0), period: "nu", as_of: null },
+      ]);
+    }
+    add("geen_verkopen", "let_op", "vastgesteld", "Geen verkopen in 30 dagen", "Er zijn in deze periode geen betaalde bestellingen met dit product.", "", [
+      { source: "Shopify", metric: "verkochte stuks", value: "0", period: "laatste 30 dagen", as_of: null },
+    ]);
+  } else {
+    add("winkel_onbekend", "info", "geen_gegevens", "Winkelgegevens ontbreken", "Dit product is niet aan Shopify gekoppeld: verkopen, voorraad en foto's zijn onbekend.", "Koppel je Shopify-winkel bij Instellingen en voeg het product toe vanuit Shopify.");
+  }
+  add("ads_onbekend", "info", "geen_gegevens", "Geen advertentiecijfers", "Er is geen advertentieaccount gekoppeld (of je adverteert niet). Weergaven, klikken en advertentiekosten zijn onbekend.", "Adverteer je op Meta? Koppel het account (alleen lezen) bij Instellingen → Marketing.");
+  add("bezoekers_onbekend", "info", "geen_gegevens", "Bezoekers en conversieratio onbekend", "ARNET heeft nog geen koppeling met Google Analytics of de Shopify-statistieken.", "Volgt in een latere fase. Gebruik tot die tijd UTM-links (Marketing).");
+  const diagnosis = notReady ? "aanbod_niet_klaar" : e.margin_cents !== null && e.margin_cents <= 0 ? "verlies_per_verkoop" : shop ? "te_weinig_zichtbaarheid" : "eerst_gegevens";
+  if (diagnosis === "te_weinig_zichtbaarheid") {
+    add("zichtbaarheid", "let_op", "vermoeden", "Waarschijnlijk te weinig zichtbaarheid", "Het product is online en klaar, maar er is in 30 dagen niets verkocht. Zeker weten kan pas met bezoekerscijfers.", "Begin met het plan zonder budget.");
+  }
+  return { diagnosis, findings: f };
+}
 
 export function createMockBackend(editionId = "e-commerce"): Backend {
   const edition = mockEdition(editionId);
@@ -1122,9 +1267,19 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
   const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
+  const growth = {
+    products: [] as GrowthProduct[],
+    runs: [] as GrowthRun[],
+    findings: new Map<number, GrowthFinding[]>(),
+    plan: [] as (GrowthPlanItem & { product_id: number })[],
+    nextId: 0,
+    nextRun: 0,
+    nextItem: 0,
+  };
 
   const agents: Agent[] = [
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "growth", name: "Growth Commander", role: "Zichtbaarheid en groei: onderzoek, diagnose, plan en meten (eerst alleen advies)", phase: 10, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "assistent", name: "Executive Assistant", role: "Briefings en meldingen via WhatsApp en het bureaublad", phase: 5, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "klantenservice", name: "Klantenservice", role: "E-mail en chat beantwoorden", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "facturatie", name: "Facturatie", role: "Facturen maken, versturen en herinneringen", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -2413,6 +2568,122 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (!m || u.length > 500) throw "Dit is geen geldige link";
       append("QR-code gemaakt", u);
       return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
+    },
+    async growthProducts() {
+      return growth.products.map((p) => ({ ...p }));
+    },
+    async growthSaveProduct(id, input) {
+      const name = input.name.trim();
+      if (!name) throw "Geef het product een naam (hooguit 150 tekens)";
+      if (input.url && !/^https?:\/\//.test(input.url.trim())) throw "Een link begint met https://";
+      for (const v of [input.price_cents, input.cost_cents, input.shipping_cents]) if (v !== null && v < 0) throw "Bedragen kunnen niet negatief zijn";
+      if (input.shopify_id && growth.products.some((p) => p.shopify_id === input.shopify_id && p.id !== id)) throw "Dit Shopify-product staat al in de lijst";
+      const t = now();
+      const clean = { ...input, name, url: input.url.trim(), countries: (input.countries.trim() || "NL").toUpperCase() };
+      let saved: GrowthProduct;
+      if (id === null) {
+        saved = { ...clean, id: ++growth.nextId, created_at: t, updated_at: t };
+        growth.products.push(saved);
+      } else {
+        const i = growth.products.findIndex((p) => p.id === id);
+        if (i < 0) throw "Product niet gevonden";
+        saved = { ...growth.products[i], ...clean, updated_at: t };
+        growth.products[i] = saved;
+      }
+      append("Groei: product opgeslagen", name);
+      return { ...saved };
+    },
+    async growthDeleteProduct(id) {
+      const p = growth.products.find((x) => x.id === id);
+      if (!p) throw "Product niet gevonden";
+      growth.products = growth.products.filter((x) => x.id !== id);
+      growth.runs = growth.runs.filter((r) => r.product_id !== id);
+      append("Groei: product verwijderd", p.name);
+    },
+    async growthImportShopify() {
+      if (!shopSynced) return 0;
+      const t = now();
+      const added = shopProducts.filter((sp) => sp.status === "ACTIVE" && !growth.products.some((p) => p.shopify_id === sp.id));
+      for (const sp of added) {
+        growth.products.push({ ...EMPTY_GROWTH_INPUT, shopify_id: sp.id, name: sp.title, id: ++growth.nextId, created_at: t, updated_at: t });
+      }
+      if (added.length) append("Groei: producten uit Shopify toegevoegd", String(added.length));
+      return added.length;
+    },
+    async growthChannels() {
+      return mockGrowthChannels(shopSynced);
+    },
+    async growthOverview(id) {
+      const product = growth.products.find((p) => p.id === id);
+      if (!product) throw "Product niet gevonden";
+      const runs = growth.runs.filter((r) => r.product_id === id).sort((x, y) => y.id - x.id);
+      const latest = runs.find((r) => r.status === "klaar") ?? null;
+      return {
+        product: { ...product },
+        mode: "adviseur",
+        economics: mockEconomics(product, shopSynced ? shopProducts.find((p) => p.id === product.shopify_id) : undefined, costs),
+        latest,
+        findings: latest ? (growth.findings.get(latest.id) ?? []) : [],
+        runs,
+        plan: growth.plan.filter((i) => i.product_id === id).map(({ product_id: _, ...i }) => i),
+      };
+    },
+    async growthAnalyze(id) {
+      if (stop.active) throw "Noodstop actief: de Growth Commander is gepauzeerd";
+      const product = growth.products.find((p) => p.id === id);
+      if (!product) throw "Product niet gevonden";
+      const shop = shopSynced ? shopProducts.find((p) => p.id === product.shopify_id) : undefined;
+      const { diagnosis, findings } = mockAnalyze(product, shop, costs);
+      const problems = findings.filter((f) => f.severity === "probleem").length;
+      const unknown = findings.filter((f) => f.certainty === "geen_gegevens").length;
+      const run: GrowthRun = {
+        id: ++growth.nextRun,
+        product_id: id,
+        status: "klaar",
+        started_at: now(),
+        finished_at: now(),
+        diagnosis,
+        diagnosis_text: GROWTH_DIAGNOSES[diagnosis],
+        summary: `${GROWTH_DIAGNOSES[diagnosis]} · ${problems === 1 ? "1 probleem" : `${problems} problemen`} · ${unknown === 1 ? "1 onderdeel" : `${unknown} onderdelen`} zonder gegevens`,
+        error: null,
+      };
+      growth.runs.push(run);
+      growth.findings.set(run.id, findings);
+      append("Groei-analyse gedaan", `${product.name}: ${run.summary}`, "growth");
+      return { ...run };
+    },
+    async growthMakePlan(id, start) {
+      if (stop.active) throw "Noodstop actief: de Growth Commander is gepauzeerd";
+      const product = growth.products.find((p) => p.id === id);
+      if (!product) throw "Product niet gevonden";
+      const base = new Date(`${start}T12:00:00`);
+      if (Number.isNaN(base.getTime())) throw "Ongeldige startdatum";
+      growth.plan = growth.plan.filter((i) => !(i.product_id === id && i.status === "concept"));
+      const link = product.url || "de link in je bio";
+      for (const [offset, channel, format, hook] of GROWTH_PLAN) {
+        const d = new Date(base.getTime() + offset * 86_400_000);
+        const h = hook.replace("{name}", product.name);
+        growth.plan.push({
+          id: ++growth.nextItem,
+          product_id: id,
+          day: d.toISOString().slice(0, 10),
+          channel,
+          format,
+          hook: h,
+          caption: `${h}\n\n[Eén zin over wat ${product.name} voor jou doet.]`,
+          cta: `Bekijk ${product.name} via ${link}`,
+          source: "sjabloon",
+          status: "concept",
+        });
+      }
+      append("Plan zonder budget gemaakt", `${product.name}: ${GROWTH_PLAN.length} ideeën (sjabloon); niets geplaatst`, "growth");
+      return growth.plan.filter((i) => i.product_id === id).sort((x, y) => x.day.localeCompare(y.day) || x.id - y.id).map(({ product_id: _, ...i }) => i);
+    },
+    async growthPlanStatus(itemId, status) {
+      const item = growth.plan.find((i) => i.id === itemId);
+      if (!item) throw "Idee niet gevonden";
+      item.status = status;
+      append("Groeiplan bijgewerkt", `idee ${itemId}: ${status}`);
     },
     async recommendedApps() {
       const ids = MOCK_RECOMMENDED[edition.id] ?? [...new Set(Object.values(MOCK_RECOMMENDED).flat())];

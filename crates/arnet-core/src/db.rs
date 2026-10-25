@@ -526,6 +526,69 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Fase 10.1: Growth Commander (zie growth.rs). Producten om te laten groeien, elke analyse (run) met
+/// haar bevindingen en bewijs, en het contentplan zonder budget. Alles lokaal; er wordt niets geplaatst.
+const SCHEMA_V20: &str = "
+INSERT INTO agents (id, name, role, phase, auto_limit_cents, hard_limit_cents)
+VALUES ('growth', 'Growth Commander', 'Zichtbaarheid en groei: onderzoek, diagnose, plan en meten (eerst alleen advies)', 10, 0, 0);
+
+CREATE TABLE growth_products (
+    id                    INTEGER PRIMARY KEY,
+    shopify_id            TEXT UNIQUE,
+    name                  TEXT NOT NULL,
+    url                   TEXT NOT NULL DEFAULT '',
+    description           TEXT NOT NULL DEFAULT '',
+    audience              TEXT NOT NULL DEFAULT '',
+    countries             TEXT NOT NULL DEFAULT 'NL',
+    price_cents           INTEGER CHECK (price_cents IS NULL OR price_cents >= 0),
+    cost_cents            INTEGER CHECK (cost_cents IS NULL OR cost_cents >= 0),
+    shipping_cents        INTEGER CHECK (shipping_cents IS NULL OR shipping_cents >= 0),
+    goal                  TEXT NOT NULL DEFAULT 'verkoop' CHECK (goal IN ('verkoop', 'bekendheid', 'leads')),
+    monthly_budget_cents  INTEGER NOT NULL DEFAULT 0 CHECK (monthly_budget_cents >= 0),
+    created_at            TEXT NOT NULL,
+    updated_at            TEXT NOT NULL
+);
+
+CREATE TABLE growth_runs (
+    id           INTEGER PRIMARY KEY,
+    product_id   INTEGER NOT NULL REFERENCES growth_products (id) ON DELETE CASCADE,
+    status       TEXT NOT NULL CHECK (status IN ('bezig', 'klaar', 'mislukt', 'onderbroken')),
+    started_at   TEXT NOT NULL,
+    finished_at  TEXT,
+    diagnosis    TEXT NOT NULL DEFAULT '',
+    summary      TEXT NOT NULL DEFAULT '',
+    error        TEXT
+);
+-- Hooguit één lopende analyse per product (geen dubbele runs).
+CREATE UNIQUE INDEX growth_runs_one_running ON growth_runs (product_id) WHERE status = 'bezig';
+
+CREATE TABLE growth_findings (
+    id              INTEGER PRIMARY KEY,
+    run_id          INTEGER NOT NULL REFERENCES growth_runs (id) ON DELETE CASCADE,
+    code            TEXT NOT NULL,
+    severity        TEXT NOT NULL CHECK (severity IN ('goed', 'info', 'let_op', 'probleem')),
+    certainty       TEXT NOT NULL CHECK (certainty IN ('vastgesteld', 'vermoeden', 'geen_gegevens')),
+    title           TEXT NOT NULL,
+    detail          TEXT NOT NULL,
+    evidence        TEXT NOT NULL DEFAULT '[]',
+    recommendation  TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE growth_plan_items (
+    id          INTEGER PRIMARY KEY,
+    product_id  INTEGER NOT NULL REFERENCES growth_products (id) ON DELETE CASCADE,
+    day         TEXT NOT NULL,
+    channel     TEXT NOT NULL,
+    format      TEXT NOT NULL,
+    hook        TEXT NOT NULL,
+    caption     TEXT NOT NULL,
+    cta         TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    status      TEXT NOT NULL DEFAULT 'concept' CHECK (status IN ('concept', 'geplaatst', 'overgeslagen')),
+    created_at  TEXT NOT NULL
+);
+";
+
 /// Facturen met verlegde btw aan EU-ondernemers (B40): het btw-nummer van de klant staat op de factuur.
 const SCHEMA_V19: &str = "
 ALTER TABLE invoices ADD COLUMN customer_vat_id TEXT NOT NULL DEFAULT '';
@@ -669,6 +732,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V19} PRAGMA user_version = 19; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 20 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V20} PRAGMA user_version = 20; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -730,11 +797,11 @@ mod tests {
         let conn = open_in_memory().unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
         let platforms: i64 = conn.query_row("SELECT COUNT(*) FROM platform_limits", [], |r| r.get(0)).unwrap();
-        assert_eq!((agents, platforms), (11, 4));
+        assert_eq!((agents, platforms), (12, 4));
         // Opnieuw migreren doet niets dubbel.
         migrate(&conn).unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
-        assert_eq!(agents, 11);
+        assert_eq!(agents, 12);
     }
 
     #[test]
@@ -744,7 +811,7 @@ mod tests {
         open(&paths).unwrap();
         let conn = open(&paths).unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
-        assert_eq!(agents, 11);
+        assert_eq!(agents, 12);
     }
 
     #[test]
@@ -767,7 +834,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (19, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (20, 1, 5000, 0));
     }
 
     #[test]

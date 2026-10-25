@@ -19,6 +19,7 @@ pub mod edition;
 pub mod edutools;
 pub mod facturatie;
 pub mod finance;
+pub mod growth;
 pub mod grootboek;
 pub mod inkoop;
 pub mod klantenservice;

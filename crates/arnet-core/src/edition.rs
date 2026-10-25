@@ -9,15 +9,15 @@ use std::path::Path;
 pub const EDITION_FILE: &str = "/etc/arnet-os/editie";
 
 /// Alle pagina's van het Command Center, in menuvolgorde.
-pub const ALL_PAGES: [&str; 22] = [
-    "dashboard", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours",
+pub const ALL_PAGES: [&str; 23] = [
+    "dashboard", "growth", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours",
     "relations", "support",
     "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings",
 ];
 
 /// Alle agents (zelfde id's als in de database).
-pub const ALL_AGENTS: [&str; 11] = [
-    "ceo", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping",
+pub const ALL_AGENTS: [&str; 12] = [
+    "ceo", "growth", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping",
     "klantenservice", "stream",
 ];
 
@@ -40,12 +40,12 @@ const DEVELOPER_AGENTS: [&str; 6] = ["ceo", "assistent", "marketing", "finance",
 
 /// Marketing: marketeers, social media managers en bureaus. Geen webwinkel, klantenservice,
 /// dropshipping of livestream; wel campagnes, content (video) en de administratie (klanten factureren).
-const MARKETING_PAGES: [&str; 18] = [
-    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes",
+const MARKETING_PAGES: [&str; 19] = [
+    "dashboard", "growth", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes",
     "hours", "relations",
     "notifications", "log", "settings",
 ];
-const MARKETING_AGENTS: [&str; 7] = ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
+const MARKETING_AGENTS: [&str; 8] = ["ceo", "growth", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
 
 /// Business: MKB, freelancers, consultants en kantoorprofessionals. Administratie, uren, facturen en
 /// klantcontact per e-mail; geen webwinkel, dropshipping, marketing, video of livestream.

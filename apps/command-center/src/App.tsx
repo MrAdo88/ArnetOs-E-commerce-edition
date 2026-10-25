@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, Inbox, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, Inbox, TrendingUp, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { Edition, EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -10,6 +10,7 @@ import { Approvals } from "./pages/Approvals";
 import { ActionLog } from "./pages/ActionLog";
 import { SettingsPage } from "./pages/SettingsPage";
 import { Webshop } from "./pages/Webshop";
+import { Growth } from "./pages/Growth";
 import { Notifications } from "./pages/Notifications";
 import { Finance } from "./pages/Finance";
 import { Bookkeeping } from "./pages/Bookkeeping";
@@ -27,10 +28,11 @@ import { Video } from "./pages/Video";
 import { Stream } from "./pages/Stream";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "growth", label: "Groei", icon: TrendingUp },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "tasks", label: "Taken", icon: ListChecks },
   { id: "approvals", label: "Goedkeuringen", icon: CheckCircle2 },
@@ -198,6 +200,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
 
           <div className="content">
             {page === "dashboard" && <Dashboard />}
+            {page === "growth" && <Growth />}
             {page === "agents" && <Agents />}
             {page === "tasks" && <Tasks />}
             {page === "approvals" && <Approvals />}
