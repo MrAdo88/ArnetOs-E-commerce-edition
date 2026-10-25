@@ -50,13 +50,13 @@ Gevolgen voor het ontwerp:
 | Diagnose met bewijs (scenario A/B/C) | ✅ regels op echte data; vastgesteld/vermoeden/geen gegevens | Per-product advertentiekoppeling (nu account-breed) |
 | Plan zonder budget (€0) | ✅ 6 ideeën in 2 weken, gebruiker plaatst zelf | Video automatisch maken uit plan (10.2) |
 | Kanaaloverzicht (capability registry) | ✅ eerlijk gelabeld | Nieuwe koppelingen |
-| Uitvoeringsgeschiedenis | ✅ runs met status, onderbroken runs herkend | Geplande runs via de agent-runtime |
+| Uitvoeringsgeschiedenis | ✅ runs met status, onderbroken runs herkend, geplande runs (10.4) | — |
 | Analytics (GA4, Search Console) | ❌ | OAuth-koppelingen (10.3) |
 | Automatisch plaatsen (TikTok, YouTube, Instagram, Pinterest) | ❌ | Officiële API's, app-goedkeuring per platform (10.2) |
 | Campagnes maken/wijzigen | ❌ | Schrijfrechten + goedkeuringen + stop-loss (10.3) |
-| Trend Radar | ❌ | Geen gratis officiële trend-API; onderzoek nodig (10.4) |
-| Experimenten (A/B) | ❌ | Datamodel + statistiek (10.4) |
-| Modi Adviseur / Geassisteerd / Autopilot | Adviseur | Geassisteerd (10.2), Autopilot binnen limieten (10.4) |
+| Trend Radar | ✅ eigen gegevens (10.4) | Externe trends: geen gratis officiële API — bewust weggelaten |
+| Experimenten (A/B) | ✅ (10.4) | Klikratio als maatstaf (nu: aankopen per bezoeker) |
+| Modi Adviseur / Geassisteerd / Autopilot | ✅ (10.4) | Autopilot voor meer kanalen (10.5) |
 | Partnerships / outreach | ❌ | Alleen concepten, geen massaberichten (10.5) |
 
 ## 4. Stappenplan
@@ -66,7 +66,7 @@ Gevolgen voor het ontwerp:
 | **10.1** ✅ | Onboarding, rendabiliteit, diagnose met bewijs, €0-plan, kanalen, geschiedenis, adviseursstand | Werkt in de echte app op echte (test)gegevens |
 | **10.2** ✅ (code) | Idee aanpassen, video + omslag per idee, YouTube koppelen (OAuth/PKCE), plaatsen na goedkeuring met controle via het video-ID, kalender, cijfers lezen — zie §10 | Echte plaatsing nog niet getest: wacht op het Google Cloud-project van de founder |
 | **10.3** ✅ (code) | Meten met GA4 en Search Console (alleen lezen), aankopen per bron naast elkaar met waarschuwingen, bezoek per product in de diagnose, Meta-campagne pauzeren na goedkeuring, stop-loss — zie §11 | Echte koppeling wacht op Google- en Meta-sleutels van de founder |
-| 10.4 | Experimenten (hypothese, varianten, minimale steekproef), Trend Radar, geplande analyses in de agent-runtime, geassisteerde en autopilotstand binnen limieten | Winnaar alleen bij voldoende data |
+| **10.4** ✅ (code) | Experimenten (hypothese, varianten, minimale steekproef, statistische toets), trendradar uit eigen gegevens, dagelijkse analyses in de agent-runtime, standen Adviseur / Geassisteerd / Autopilot — zie §12 | Winnaar alleen bij voldoende data; autopilot echt getest zodra YouTube gekoppeld is |
 | 10.5 | Meer kanalen (TikTok, Pinterest, Google Ads), groeigeheugen, playbooks per editie | — |
 
 ## 5. Datamodel (schema 20)
@@ -115,7 +115,7 @@ Bezoekers en conversieratio zijn **niet gemeten** (geen GA4-koppeling); dat staa
 | 8 | Stop-loss | ⏳ | 10.3 |
 | 9 | Herhaalde taken geven geen dubbele acties | ✅ | Eén lopende run per product (`noodstop_en_dubbele_analyse`) |
 | 10 | Tenants gescheiden | ✅ door ontwerp | Database en keyring per Linux-gebruiker |
-| 11 | Experimenten bewaard | ⏳ | 10.4 |
+| 11 | Experimenten bewaard | ✅ (10.4) | Experimenten, varianten en conclusie in de database (`experiment_met_links_ga4_en_handmatige_cijfers`) |
 | 12 | Elke wijziging uitlegbaar | ✅ | Runs + bevindingen + actielogboek |
 | 13 | Toestemming intrekken | ✅ bestaand | Sleutels verwijderen bij Instellingen; noodstop |
 | 14 | €0-stand activeert geen betaalde diensten | ✅ | Plan maakt alleen concepten (`plan_zonder_budget_plaatst_niets`) |
@@ -285,3 +285,77 @@ echt advertentieaccount gebruikt.
 | 13 | Toestemming intrekken | ✅ | Ontkoppelen (Google) trekt in; Meta-sleutel verwijderen bij Instellingen |
 | 16 | Losgekoppeld: duidelijke melding | ✅ | Kanalen met echte status; "niet gemeten" is geen 0 (`niets_gemeten_is_geen_nul`) |
 | 17 | API-fouten zonder eindeloze herhaling | ✅ | Laatste poging telt, niet alleen een geslaagde (`na_een_poging_pas_later_opnieuw`) |
+
+## 12. Fase 10.4: experimenten, trendradar, geplande analyses en autopilot
+
+### Experimenten (A/B-test) — `growth_auto.rs`
+
+- **Opzet:** naam, hypothese ("wat verwacht je en waarom?"), 2 of 3 varianten en een minimale
+  steekproef per variant (standaard 200 bezoekers, minimaal 30).
+- **Meten:** elke variant krijgt een eigen link met UTM-codes
+  (`utm_campaign=arnet-exp-<nr>-a`). GA4 haalt die campagnes los op, vanaf de startdag van het oudste
+  lopende experiment (hooguit 365 dagen terug), zodat ze niet wegvallen achter drukkere bronnen.
+  Wie geen GA4 heeft, vult bezoekers en aankopen zelf in; dat staat er dan ook bij ("zelf ingevuld").
+- **Beoordelen** (knop "Nu beoordelen", of elke dag in Geassisteerd/Autopilot):
+  1. Nog geen cijfers → "geen gegevens" (nooit 0 verzinnen; 0 alleen als GA4 ná de start is opgehaald).
+  2. Een variant onder de minimale steekproef → "nog te weinig bezoekers".
+  3. Minder dan 5 aankopen (of niet-aankopen) per variant → "te weinig aankopen" (de toets is dan niet
+     betrouwbaar).
+  4. Tweezijdige z-toets op twee proporties. Winnaar alleen bij p < 0,05 (bij 3 varianten
+     p < 0,025, Bonferroni-correctie) tegen élke andere variant.
+  5. Na 3× de steekproef nog geen significant verschil → "geen verschil" (afgerond).
+- Een afgerond experiment ligt vast: cijfers kunnen niet meer worden aangepast. Stoppen zonder
+  conclusie kan, met de stand op dat moment erbij. Alles staat in het actielogboek.
+
+### Trendradar
+
+Alleen **eigen gegevens**, steeds twee even lange periodes naast elkaar:
+
+| Bron | Vergelijking | Stijgt / nieuw | Daalt |
+|---|---|---|---|
+| Search Console (zoekwoorden) | 28 dagen tegen de 28 dagen ervoor | ≥ 50 vertoningen en ≥ 1,5× | was ≥ 50 en nu ≤ de helft |
+| Shopify (betaalde verkopen) | 14 dagen tegen de 14 dagen ervoor | ≥ 3 stuks en ≥ 1,5× | was ≥ 3 en nu ≤ de helft |
+
+Trends buiten de winkel (Google Trends, TikTok Creative Center) hebben **geen gratis officiële API**.
+ARNET laat die weg en zegt dat er ook bij.
+
+### Werkstanden (instelling `growth_mode`)
+
+| Stand | Wat ARNET zelf doet | Wat altijd goedkeuring vraagt |
+|---|---|---|
+| **Adviseur** (standaard) | Niets automatisch; alleen op jouw knop | Elke actie |
+| **Geassisteerd** | Eén keer per dag alle producten analyseren (zichtbaar als "gepland") en lopende experimenten beoordelen | Elke actie |
+| **Autopilot** | Daarnaast: geplande video-ideeën (dag ≤ vandaag) **die jij hebt ingevuld** en waar een video bij is, privé op YouTube zetten, hooguit `growth_autopilot_max_per_day` per dag (0–5, standaard 1) | Alles met geld: budgetten, betalingen en advertentie-uitgaven blijven altijd bij jou |
+
+Veiligheid van de autopilot:
+- Hij geeft de goedkeuring zichtbaar als "Autopilot (Groei)". Dat staat bij de goedkeuring, in het
+  logboek en als label bij de publicatie.
+- Een idee dat al eens is aangeboden (ook als het is afgewezen of mislukt) probeert hij niet opnieuw.
+- Hij kijkt hooguit één keer per uur en doet niets bij de noodstop.
+- Aanzetten vraagt een extra bevestiging.
+
+### Zelf testen
+
+1. Ga naar **Groei** en kies een product. Klik bij **Experimenten** op **Experiment starten**.
+2. Vul twee varianten in en sla op. Elke variant krijgt een eigen link.
+3. Klik **Cijfers invullen** (bijvoorbeeld A: 1000 bezoekers / 50 aankopen, B: 1000 / 80) en dan
+   **Nu beoordelen**. Je krijgt: "Variant B wint … p = 0,0065".
+   - Met 150 bezoekers per variant krijg je "nog te weinig bezoekers".
+4. Kies bovenaan de werkstand en klik **Stand opslaan**. De wijziging staat in het actielogboek.
+5. De **Trendradar** vult zich zodra Search Console en/of Shopify gekoppeld zijn.
+
+### Wat getest is
+
+- Kerntests (`growth_auto.rs`, 8 tests):
+  - p-waarde gecontroleerd met Python;
+  - winnaar alleen bij genoeg gegevens, ook bij 3 varianten;
+  - links, GA4- en handmatige cijfers;
+  - trends uit zoekwoorden en verkopen;
+  - dagelijkse analyse één keer per dag en niet bij de noodstop;
+  - autopilot binnen de daglimiet, nooit opnieuw, niet bij de noodstop of zonder YouTube.
+- Meettest: experimentlinks worden los uit GA4 opgehaald, vanaf de startdag van het experiment.
+- Interfacetest: experiment (ook onzin invullen geeft een melding), werkstand en trendradar.
+- Echte app (Xvfb) en echte runtime: experiment tot "Winnaar gevonden", dagelijkse analyse en de
+  autopilot (precies één video per dag goedgekeurd, zonder YouTube-sleutel eerlijk "mislukt").
+- **Niet echt getest:** GA4 met echte experimentlinks en de autopilot met een echte YouTube-upload.
+  Dat wacht op het Google Cloud-project van de founder.

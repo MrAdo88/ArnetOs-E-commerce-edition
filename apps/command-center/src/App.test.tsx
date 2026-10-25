@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
-import { createMockBackend } from "./lib/api";
+import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } from "./lib/format";
 
 afterEach(cleanup);
@@ -708,7 +708,7 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("e-commerce")} />);
     nav("Groei");
     expect(await screen.findByText(/stand: Adviseur/)).toBeTruthy();
-    expect(screen.getByText(/alleen na jouw goedkeuring/)).toBeTruthy();
+    expect(screen.getByText(/Elke actie .* vraagt eerst jouw goedkeuring/)).toBeTruthy();
     // Eerlijke kanalen: niets "verbonden" wat niet gekoppeld is
     expect(await screen.findByText("Google Analytics 4")).toBeTruthy();
     expect(screen.queryByText("Gekoppeld (alleen lezen)")).toBeNull();
@@ -851,6 +851,64 @@ describe("Command Center", () => {
     expect((await backend.growthStopLossHits()).map((h) => h.campaign_name)).toEqual(["Zomeractie"]);
     nav("Actielogboek");
     expect(await screen.findByText("Meetgegevens opgehaald")).toBeTruthy();
+  });
+
+  it("Groei 10.4: experiment geeft pas een winnaar bij genoeg gegevens, werkstand en trendradar", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.growthSaveProduct(null, { ...EMPTY_GROWTH_INPUT, name: "Bamboe hoes", url: "https://winkel.nl/products/hoes" });
+    render(<App backend={backend} />);
+    nav("Groei");
+    // Trendradar: zonder koppelingen alleen eerlijke uitleg
+    expect(await screen.findByText(/Nog geen stijgers of dalers/)).toBeTruthy();
+    expect(screen.getByText(/geen gratis officiële koppeling/)).toBeTruthy();
+
+    // Experiment starten
+    fireEvent.click(await screen.findByRole("button", { name: /Experiment starten/ }));
+    fireEvent.change(screen.getByLabelText("Naam"), { target: { value: "Opening" } });
+    fireEvent.change(screen.getByLabelText(/Hypothese/), { target: { value: "Een vraag als opening levert meer aankopen op." } });
+    fireEvent.change(screen.getByLabelText("Variant A"), { target: { value: "Vraag" } });
+    fireEvent.change(screen.getByLabelText("Variant B"), { target: { value: "Stelling" } });
+    fireEvent.click(screen.getByRole("button", { name: "Experiment opslaan" }));
+    expect(await screen.findByText(/Experiment gestart/)).toBeTruthy();
+    const table = await screen.findByRole("table", { name: "Varianten van Opening" });
+    expect(within(table).getByText(/utm_campaign=arnet-exp-\d+-a/)).toBeTruthy();
+    expect(screen.getByText(/Nog geen cijfers voor variant A en B/)).toBeTruthy();
+
+    // Onzin invullen geeft een melding en wist niets
+    fireEvent.click(within(table).getAllByRole("button", { name: "Cijfers invullen" })[0]);
+    fireEvent.change(screen.getByLabelText("Bezoekers"), { target: { value: "veel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cijfers opslaan" }));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/hele getallen/);
+    fireEvent.change(screen.getByLabelText("Bezoekers"), { target: { value: "120" } });
+    fireEvent.change(screen.getByLabelText("Aankopen"), { target: { value: "6" } });
+    fireEvent.click(screen.getByRole("button", { name: "Cijfers opslaan" }));
+    expect(await screen.findByText("Cijfers van variant A opgeslagen")).toBeTruthy();
+    expect(within(table).getByText("6 van 120")).toBeTruthy();
+
+    // Te weinig bezoekers: geen winnaar, ook al lijkt B beter
+    const [exp] = await backend.growthExperiments(null);
+    await backend.growthExperimentManual(exp.variants[0].id, 150, 2);
+    await backend.growthExperimentManual(exp.variants[1].id, 150, 20);
+    expect((await backend.growthExperimentEvaluate(exp.id)).status).toBe("loopt");
+    // Genoeg gegevens en significant: winnaar B
+    await backend.growthExperimentManual(exp.variants[0].id, 1000, 50);
+    await backend.growthExperimentManual(exp.variants[1].id, 1000, 80);
+    const done = await backend.growthExperimentEvaluate(exp.id);
+    expect(done.status).toBe("winnaar");
+    expect(done.conclusion).toMatch(/Variant B wint.*p = 0,0065/);
+    await expect(backend.growthExperimentManual(exp.variants[0].id, 1, 0)).rejects.toMatch(/afgerond/);
+
+    // Werkstand Autopilot vraagt bevestiging en wordt gelogd
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("radio", { name: /Autopilot/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Stand opslaan" }));
+    expect(await screen.findByText(/stand: Autopilot/)).toBeTruthy();
+    expect(confirm).toHaveBeenCalled();
+    confirm.mockRestore();
+    expect((await backend.getSettings()).growth_mode).toBe("autopilot");
+    nav("Actielogboek");
+    expect(await screen.findByText("Experiment afgerond: winnaar")).toBeTruthy();
+    expect(screen.getByText(/werkstand: adviseur → autopilot/)).toBeTruthy();
   });
 
   it("Groei: in E-commerce en Marketing, niet in Business", async () => {

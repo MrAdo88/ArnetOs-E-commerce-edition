@@ -120,7 +120,38 @@ pub fn sync_ga4(conn: &Connection, base: &str, token: &str, property: &str) -> R
             "metrics": [{ "name": "sessions" }, { "name": "ecommercePurchases" }, { "name": "purchaseRevenue" }]
         }),
     )?;
+    // Experimentlinks (utm_campaign begint met arnet-exp-) vanaf de start van het oudste lopende
+    // experiment: los opgevraagd, zodat ze niet wegvallen achter de 200 drukste bronnen.
+    let exp_from: Option<String> = conn
+        .query_row("SELECT MIN(start_day) FROM growth_experiments WHERE status = 'loopt'", [], |r| r.get(0))
+        .map_err(err)?;
+    let experiments = match &exp_from {
+        Some(start) => Some(run_report(
+            base,
+            token,
+            property,
+            json!({
+                "dateRanges": [{ "startDate": start.as_str().max(day(365).as_str()), "endDate": "today" }],
+                "dimensions": [{ "name": "sessionCampaignName" }],
+                "metrics": [{ "name": "sessions" }, { "name": "ecommercePurchases" }],
+                "dimensionFilter": { "filter": { "fieldName": "sessionCampaignName", "stringFilter": { "matchType": "BEGINS_WITH", "value": crate::growth_auto::CAMPAIGN_PREFIX } } },
+                "limit": 500
+            }),
+        )?),
+        None => None,
+    };
     let tx = conn.unchecked_transaction().map_err(err)?;
+    if let Some(rows) = &experiments {
+        tx.execute("DELETE FROM ga_experiments", []).map_err(err)?;
+        tx.execute("INSERT INTO ga_sync (id, exp_sync) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET exp_sync = ?1", [now()]).map_err(err)?;
+        for (d, m) in rows {
+            tx.execute(
+                "INSERT OR REPLACE INTO ga_experiments (campaign, sessions, purchases) VALUES (?1, ?2, ?3)",
+                params![d.first().map(|c| c.to_lowercase()), int(&m[0]), int(&m[1])],
+            )
+            .map_err(err)?;
+        }
+    }
     tx.execute("DELETE FROM ga_traffic", []).map_err(err)?;
     for (d, m) in &traffic {
         tx.execute(
@@ -172,7 +203,7 @@ pub fn path_of(url: &str) -> Option<String> {
 pub fn sync_search_console(conn: &Connection, base: &str, token: &str, site: &str) -> Result<usize, String> {
     let (from, to) = (day(DAYS + GSC_LAG_DAYS), day(GSC_LAG_DAYS));
     let url = format!("{base}/webmasters/v3/sites/{}/searchAnalytics/query", crate::utm::encode(site));
-    let query = |dim: &str, limit: i64| -> Result<Vec<Value>, String> {
+    let query = |dim: &str, limit: i64, from: &str, to: &str| -> Result<Vec<Value>, String> {
         let r: Value = agent()
             .post(&url)
             .set("Authorization", &format!("Bearer {token}"))
@@ -182,12 +213,17 @@ pub fn sync_search_console(conn: &Connection, base: &str, token: &str, site: &st
             .map_err(|e| e.to_string())?;
         Ok(r["rows"].as_array().cloned().unwrap_or_default())
     };
-    let pages = query("page", 500)?;
-    let queries = query("query", 50)?;
+    let pages = query("page", 500, &from, &to)?;
+    let queries = query("query", 50, &from, &to)?;
+    // Dezelfde periode ervoor, voor de trendradar (stijgende en dalende zoekwoorden). Ruimer (250),
+    // zodat een zoekwoord dat nu in de top 50 staat ook ervoor gevonden wordt als het er al was.
+    let (prev_from, prev_to) = (day(2 * DAYS + GSC_LAG_DAYS), day(DAYS + GSC_LAG_DAYS + 1));
+    let prev = query("query", 250, &prev_from, &prev_to)?;
     let tx = conn.unchecked_transaction().map_err(err)?;
     tx.execute("DELETE FROM gsc_pages", []).map_err(err)?;
     tx.execute("DELETE FROM gsc_queries", []).map_err(err)?;
-    for (table, rows) in [("gsc_pages", &pages), ("gsc_queries", &queries)] {
+    tx.execute("DELETE FROM gsc_queries_prev", []).map_err(err)?;
+    for (table, rows) in [("gsc_pages", &pages), ("gsc_queries", &queries), ("gsc_queries_prev", &prev)] {
         for r in rows {
             let key = r["keys"][0].as_str().unwrap_or_default();
             let key = if table == "gsc_pages" { normalize_url(key) } else { key.to_string() };
@@ -199,8 +235,9 @@ pub fn sync_search_console(conn: &Connection, base: &str, token: &str, site: &st
         }
     }
     tx.execute(
-        "INSERT INTO ga_sync (id, gsc_from, gsc_to, last_sync) VALUES (1, ?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET gsc_from = ?1, gsc_to = ?2, last_sync = ?3",
-        params![from, to, now()],
+        "INSERT INTO ga_sync (id, gsc_from, gsc_to, last_sync, gsc_prev_from, gsc_prev_to) VALUES (1, ?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET gsc_from = ?1, gsc_to = ?2, last_sync = ?3, gsc_prev_from = ?4, gsc_prev_to = ?5",
+        params![from, to, now(), prev_from, prev_to],
     )
     .map_err(err)?;
     tx.commit().map_err(err)?;
@@ -513,6 +550,7 @@ mod tests {
             ("200 OK", vec![], ga_rows(&[(&[], &["50", "3", "74.85"])])),
             ("200 OK", vec![], json!({"rows": [{"keys": ["https://winkel.nl/products/hoes"], "clicks": 12, "impressions": 800, "ctr": 0.015, "position": 9.4}]}).to_string()),
             ("200 OK", vec![], json!({"rows": [{"keys": ["bamboe hoes"], "clicks": 7, "impressions": 300, "ctr": 0.02, "position": 6.1}]}).to_string()),
+            ("200 OK", vec![], json!({"rows": [{"keys": ["bamboe hoes"], "clicks": 2, "impressions": 100, "ctr": 0.02, "position": 8.0}]}).to_string()),
         ]);
         let r = sync_ga4(&conn, &url, "tok", "123456").unwrap();
         assert_eq!((r.traffic, r.pages), (2, 2));
@@ -521,6 +559,7 @@ mod tests {
         assert!(s[0].1.ends_with("/v1beta/properties/123456:runReport"));
         assert!(s[0].2.contains("sessionCampaignName") && s[0].2.to_lowercase().contains("authorization: bearer tok"));
         assert!(s[3].1.contains("/webmasters/v3/sites/sc-domain%3Awinkel.nl/searchAnalytics/query"));
+        assert!(!s.iter().any(|r| r.2.contains("arnet-exp-")), "zonder lopend experiment geen extra GA4-vraag");
         drop(s);
         let o = overview(&conn).unwrap();
         assert_eq!(o.traffic[0], Traffic { source: "google".into(), medium: "organic".into(), campaign: "(organic)".into(), sessions: 120, engaged: 80, purchases: 2, revenue_cents: 4_990 });
@@ -530,6 +569,28 @@ mod tests {
         // Onbekende pagina: 0, niet "onbekend" (er is wel gemeten)
         let q = page_stats(&conn, "https://winkel.nl/products/anders").unwrap().unwrap();
         assert_eq!((q.ga, q.gsc), (Some((0, 0)), Some((0, 0, 0.0))));
+    }
+
+    #[test]
+    fn experimentlinks_los_ophalen_vanaf_de_start() {
+        let conn = open_in_memory().unwrap();
+        conn.execute("INSERT INTO growth_products (id, name, created_at, updated_at) VALUES (1, 'Hoes', 'x', 'x')", []).unwrap();
+        conn.execute("INSERT INTO growth_experiments (id, product_id, name, hypothesis, min_per_variant, status, start_day, created_at) VALUES (7, 1, 'n', 'h', 100, 'loopt', '2026-10-01', 'x')", []).unwrap();
+        let empty = ga_rows(&[]);
+        let (url, seen) = server(vec![
+            ("200 OK", vec![], empty.clone()),
+            ("200 OK", vec![], empty.clone()),
+            ("200 OK", vec![], ga_rows(&[(&[], &["0", "0", "0"])])),
+            ("200 OK", vec![], ga_rows(&[(&["ARNET-EXP-7-a"], &["120", "6"])])),
+        ]);
+        sync_ga4(&conn, &url, "tok", "1").unwrap();
+        let s = seen.lock().unwrap();
+        assert!(s[3].2.contains("BEGINS_WITH") && s[3].2.contains("arnet-exp-") && s[3].2.contains("2026-10-01"), "{}", s[3].2);
+        drop(s);
+        let row: (String, i64, i64) = conn.query_row("SELECT campaign, sessions, purchases FROM ga_experiments", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap();
+        assert_eq!(row, ("arnet-exp-7-a".into(), 120, 6));
+        let exp_sync: Option<String> = conn.query_row("SELECT exp_sync FROM ga_sync", [], |r| r.get(0)).unwrap();
+        assert!(exp_sync.is_some());
     }
 
     #[test]

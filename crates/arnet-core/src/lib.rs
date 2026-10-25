@@ -22,6 +22,7 @@ pub mod facturatie;
 pub mod finance;
 pub mod growth;
 pub mod growth_content;
+pub mod growth_auto;
 pub mod grootboek;
 pub mod inkoop;
 pub mod klantenservice;

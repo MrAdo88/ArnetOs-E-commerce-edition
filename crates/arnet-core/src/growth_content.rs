@@ -53,7 +53,7 @@ pub fn update_plan_item(conn: &Connection, paths: &Paths, id: i64, hook: &str, c
     append_log(paths, "gebruiker", "Groeiplan-idee aangepast", &format!("idee {id}"))
 }
 
-fn has_placeholder(text: &str) -> bool {
+pub(crate) fn has_placeholder(text: &str) -> bool {
     text.contains('[') || text.contains(']')
 }
 
@@ -100,7 +100,7 @@ fn get_asset(conn: &Connection, id: i64) -> Result<Asset, String> {
         .ok_or_else(|| "Bestand niet gevonden".to_string())
 }
 
-fn add_asset(conn: &Connection, product_id: i64, item: Option<i64>, kind: &str, path: &Path, seconds: Option<f64>) -> Result<Asset, String> {
+pub(crate) fn add_asset(conn: &Connection, product_id: i64, item: Option<i64>, kind: &str, path: &Path, seconds: Option<f64>) -> Result<Asset, String> {
     let bytes = std::fs::metadata(path).map(|m| m.len() as i64).unwrap_or(0);
     conn.execute(
         "INSERT INTO growth_assets (product_id, plan_item_id, kind, path, bytes, seconds, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -202,10 +202,12 @@ pub struct Publication {
     pub error: Option<String>,
     pub created_at: String,
     pub published_at: Option<String>,
+    /// Door de autopilot aangevraagd en goedgekeurd (binnen de daglimiet).
+    pub auto: bool,
 }
 
 const PUB_COLS: &str = "id, product_id, asset_id, plan_item_id, platform, title, description, privacy, status, approval_id, external_id, url, \
-                        platform_status, views, likes, comments, stats_at, error, created_at, published_at";
+                        platform_status, views, likes, comments, stats_at, error, created_at, published_at, auto";
 
 fn pub_row(r: &rusqlite::Row) -> rusqlite::Result<Publication> {
     Ok(Publication {
@@ -229,6 +231,7 @@ fn pub_row(r: &rusqlite::Row) -> rusqlite::Result<Publication> {
         error: r.get(17)?,
         created_at: r.get(18)?,
         published_at: r.get(19)?,
+        auto: r.get(20)?,
     })
 }
 

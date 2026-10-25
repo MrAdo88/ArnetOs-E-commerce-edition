@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Clapperboard, Compass, ExternalLink, PlusCircle, RefreshCw, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
+import { CalendarDays, Clapperboard, Compass, ExternalLink, FlaskConical, PlusCircle, Radar, RefreshCw, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { useApp } from "../App";
 import { EMPTY_GROWTH_INPUT, errorText } from "../lib/api";
 import { centsToInput, formatDateTime, formatEuro, formatMoney, parseEuroInput } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type {
   AdAction,
+  Experiment,
+  ExperimentVariant,
   GrowthAsset,
   GrowthChannel,
   GrowthEconomics,
@@ -14,6 +16,7 @@ import type {
   GrowthPlanItem,
   GrowthProduct,
   GrowthProductInput,
+  GrowthMode,
   GrowthPublication,
   YoutubePrivacy,
 } from "../lib/types";
@@ -462,6 +465,12 @@ function Publications({ list }: { list: GrowthPublication[] }) {
             <tr key={p.id}>
               <td>
                 <strong>{p.title}</strong> · YouTube · {PRIVACY[p.privacy]}
+                {p.auto && (
+                  <>
+                    {" "}
+                    <span className="badge planned">autopilot</span>
+                  </>
+                )}
                 {p.url && (
                   <div>
                     <a href={p.url} target="_blank" rel="noreferrer">
@@ -625,6 +634,8 @@ function ProductDetail({ id, onEdit, onDeleted }: { id: number; onEdit: (p: Grow
         </div>
       </section>
 
+      <ExperimentsSection productId={o.product.id} hasUrl={o.product.url.trim() !== ""} />
+
       {o.publications.length > 0 && (
         <section className="stack">
           <h3 className="section-title">Publicaties</h3>
@@ -641,7 +652,15 @@ function ProductDetail({ id, onEdit, onDeleted }: { id: number; onEdit: (p: Grow
                 {o.runs.map((r) => (
                   <tr key={r.id}>
                     <td className="nowrap">{formatDateTime(r.started_at)}</td>
-                    <td>{r.status === "klaar" ? r.diagnosis_text : (r.error ?? r.status)}</td>
+                    <td>
+                      {r.status === "klaar" ? r.diagnosis_text : (r.error ?? r.status)}
+                      {r.trigger === "gepland" && (
+                        <>
+                          {" "}
+                          <span className="badge off">gepland</span>
+                        </>
+                      )}
+                    </td>
                     <td className="nowrap">
                       <span className={`badge ${r.status === "klaar" ? "ok" : "danger"}`}>{r.status}</span>
                     </td>
@@ -1089,6 +1108,350 @@ function AdsCard() {
   );
 }
 
+// --- 10.4: werkstand, experimenten en trendradar ---
+
+const MODES: Record<GrowthMode, { label: string; text: string }> = {
+  adviseur: {
+    label: "Adviseur",
+    text: "Ik doe alleen iets als jij op een knop drukt. Elke actie (zoals een video op YouTube zetten of een campagne pauzeren) vraagt eerst jouw goedkeuring.",
+  },
+  geassisteerd: {
+    label: "Geassisteerd",
+    text: "Ik analyseer elke dag zelf al je producten en beoordeel lopende experimenten. Acties vragen nog steeds jouw goedkeuring.",
+  },
+  autopilot: {
+    label: "Autopilot",
+    text: "Zoals Geassisteerd, en daarnaast zet ik geplande video's uit de kalender zelf op YouTube (privé), alleen ideeën die jij hebt ingevuld en waar een video bij is, tot de daglimiet hieronder. Nooit iets dat geld kost: budgetten en betalingen blijven altijd jouw beslissing.",
+  },
+};
+
+function ModeCard() {
+  const { backend, settings, reloadSettings, onChange } = useApp();
+  const [draft, setDraft] = useState<{ mode: GrowthMode; max: string } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const mode = settings?.growth_mode ?? "adviseur";
+  const form = draft ?? { mode, max: String(settings?.growth_autopilot_max_per_day ?? 1) };
+
+  const save = async () => {
+    setFeedback(null);
+    try {
+      if (!settings) throw "Instellingen nog niet geladen";
+      const max = Number(form.max);
+      if (!Number.isInteger(max) || max < 0 || max > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";
+      if (form.mode === "autopilot" && mode !== "autopilot" && !window.confirm(`Autopilot aanzetten? ARNET zet dan zelf tot ${max} geplande video('s) per dag privé op YouTube. Geen kosten; de noodstop pauzeert alles.`)) return;
+      await backend.saveSettings({ ...settings, growth_mode: form.mode, growth_autopilot_max_per_day: max });
+      await reloadSettings();
+      setDraft(null);
+      setFeedback({ ok: true, text: `Stand: ${MODES[form.mode].label}` });
+      onChange();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+
+  return (
+    <div className="card briefing">
+      <div className="card-label">
+        <ShieldCheck size={14} aria-hidden /> Growth Commander · stand: {MODES[mode].label}
+      </div>
+      <p className="briefing-text">
+        Ik onderzoek je product, reken uit wat een verkoop mag kosten, zoek waar het probleem zit, maak een plan, video's en experimenten. Ik wijzig niets in je winkel,
+        verhoog nooit een budget en geef geen geld uit. Wat ik niet kan meten, zeg ik eerlijk.
+      </p>
+      <fieldset className="stack plain-fieldset">
+        <legend className="muted">Werkstand</legend>
+        {(Object.keys(MODES) as GrowthMode[]).map((m) => (
+          <label key={m} className="toggle">
+            <input type="radio" name="growth-mode" checked={form.mode === m} onChange={() => setDraft({ ...form, mode: m })} />
+            <span>
+              <strong>{MODES[m].label}</strong> — {MODES[m].text}
+            </span>
+          </label>
+        ))}
+      </fieldset>
+      <div className="row">
+        <label className="field">
+          <span>Autopilot: video's per dag (0–5)</span>
+          <input inputMode="numeric" value={form.max} onChange={(e) => setDraft({ ...form, max: e.target.value })} />
+        </label>
+        <button className="btn primary" disabled={draft === null} onClick={save}>
+          Stand opslaan
+        </button>
+      </div>
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const EXP_STATUS: Record<Experiment["status"], { label: string; tone: string }> = {
+  loopt: { label: "Loopt", tone: "planned" },
+  winnaar: { label: "Winnaar gevonden", tone: "ok" },
+  geen_verschil: { label: "Geen verschil", tone: "off" },
+  gestopt: { label: "Gestopt", tone: "off" },
+};
+
+const SOURCE: Record<ExperimentVariant["source"], string> = { ga4: "uit GA4", handmatig: "zelf ingevuld", geen: "nog geen cijfers" };
+
+function VariantRow({ v, running, winner, onSave }: { v: ExperimentVariant; running: boolean; winner: boolean; onSave: (visitors: number | null, conversions: number | null) => Promise<boolean> }) {
+  const [edit, setEdit] = useState<{ visitors: string; conversions: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    if (!edit) return;
+    setError(null);
+    const whole = (t: string) => (/^\d+$/.test(t.trim()) ? Number(t.trim()) : null);
+    // Leeg bezoekersveld = eigen cijfers wissen (weer GA4)
+    if (edit.visitors.trim() === "") {
+      if (await onSave(null, null)) setEdit(null);
+      return;
+    }
+    const visitors = whole(edit.visitors);
+    const conversions = edit.conversions.trim() === "" ? 0 : whole(edit.conversions);
+    if (visitors === null || conversions === null) {
+      setError("Vul hele getallen in (bijv. 250 bezoekers en 12 aankopen)");
+      return;
+    }
+    if (await onSave(visitors, conversions)) setEdit(null);
+  };
+  return (
+    <tr>
+      <td>
+        <strong>Variant {v.label}</strong>: {v.description} {winner && <span className="badge ok">winnaar</span>}
+        {v.link ? (
+          <div className="muted">
+            Link: <code>{v.link}</code>
+          </div>
+        ) : (
+          <div className="muted">Geen productlink ingevuld: vul de cijfers zelf in, of voeg de link toe bij "Gegevens aanpassen".</div>
+        )}
+        {edit && (
+          <div className="row">
+            <label className="field">
+              <span>Bezoekers</span>
+              <input inputMode="numeric" value={edit.visitors} onChange={(e) => setEdit({ ...edit, visitors: e.target.value })} />
+            </label>
+            <label className="field">
+              <span>Aankopen</span>
+              <input inputMode="numeric" value={edit.conversions} onChange={(e) => setEdit({ ...edit, conversions: e.target.value })} />
+            </label>
+            <button className="btn primary" onClick={() => void save()}>
+              Cijfers opslaan
+            </button>
+            <button className="btn ghost" onClick={() => setEdit(null)}>
+              Annuleren
+            </button>
+          </div>
+        )}
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+      </td>
+      <td className="nowrap">
+        {v.visitors === null ? "—" : `${v.conversions ?? 0} van ${v.visitors}`}
+        {v.rate_pct !== null && <div>{v.rate_pct.toFixed(2).replace(".", ",")}%</div>}
+        <div className="muted">{SOURCE[v.source]}</div>
+      </td>
+      <td className="nowrap">
+        {running && !edit && (
+          <button className="btn ghost" onClick={() => setEdit({ visitors: v.visitors === null ? "" : String(v.visitors), conversions: v.conversions === null ? "" : String(v.conversions) })}>
+            Cijfers invullen
+          </button>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function ExperimentsSection({ productId, hasUrl }: { productId: number; hasUrl: boolean }) {
+  const { backend, onChange } = useApp();
+  const list = usePolled(useCallback(() => backend.growthExperiments(productId), [backend, productId]), 30000);
+  const [form, setForm] = useState<{ name: string; hypothesis: string; variants: string[]; min: string } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+
+  const act = async (f: () => Promise<string>) => {
+    setFeedback(null);
+    try {
+      setFeedback({ ok: true, text: await f() });
+      await list.reload();
+      onChange();
+      return true;
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+      return false;
+    }
+  };
+  const create = () =>
+    act(async () => {
+      if (!form) return "";
+      const min = Number(form.min);
+      await backend.growthExperimentCreate({
+        product_id: productId,
+        name: form.name,
+        hypothesis: form.hypothesis,
+        variants: form.variants.filter((v, i) => i < 2 || v.trim() !== ""),
+        min_per_variant: Number.isFinite(min) ? Math.round(min) : 0,
+      });
+      setForm(null);
+      return "Experiment gestart. Gebruik per variant de eigen link, dan meet GA4 elke variant apart.";
+    });
+
+  return (
+    <section className="stack">
+      <div className="row between">
+        <h3 className="section-title">
+          <FlaskConical size={16} aria-hidden /> Experimenten (A/B-test)
+        </h3>
+        {form === null && (
+          <button className="btn ghost" onClick={() => setForm({ name: "", hypothesis: "", variants: ["", "", ""], min: "200" })}>
+            <PlusCircle size={16} aria-hidden /> Experiment starten
+          </button>
+        )}
+      </div>
+      <p className="muted">
+        Vergelijk twee of drie versies (bijv. twee openingen van een video) op aankopen per bezoeker. Een winnaar komt er pas als elke variant genoeg bezoekers
+        heeft én het verschil echt groot genoeg is (statistische toets, 95% zekerheid). Daarvoor zegt ARNET eerlijk: nog geen winnaar.
+      </p>
+      {form && (
+        <div className="card stack">
+          <label className="field">
+            <span>Naam</span>
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Bijv. Opening van de video" />
+          </label>
+          <label className="field">
+            <span>Hypothese: wat verwacht je en waarom?</span>
+            <textarea value={form.hypothesis} onChange={(e) => setForm({ ...form, hypothesis: e.target.value })} placeholder="Bijv. Een vraag als opening levert meer aankopen op, omdat kijkers zich herkennen." />
+          </label>
+          {form.variants.map((v, i) => (
+            <label key={i} className="field">
+              <span>
+                Variant {"ABC"[i]}
+                {i === 2 ? " (optioneel)" : ""}
+              </span>
+              <input value={v} onChange={(e) => setForm({ ...form, variants: form.variants.map((x, j) => (j === i ? e.target.value : x)) })} />
+            </label>
+          ))}
+          <label className="field">
+            <span>Minimaal aantal bezoekers per variant</span>
+            <input inputMode="numeric" value={form.min} onChange={(e) => setForm({ ...form, min: e.target.value })} />
+          </label>
+          {!hasUrl && <p className="muted">Dit product heeft geen link; je vult de cijfers dan zelf in.</p>}
+          <div className="row">
+            <button className="btn primary" onClick={create}>
+              Experiment opslaan
+            </button>
+            <button className="btn ghost" onClick={() => setForm(null)}>
+              Annuleren
+            </button>
+          </div>
+        </div>
+      )}
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+      {(list.data ?? []).map((e) => (
+        <div key={e.id} className="card">
+          <div className="row between">
+            <strong>{e.name}</strong>
+            <span className={`badge ${EXP_STATUS[e.status].tone}`}>{EXP_STATUS[e.status].label}</span>
+          </div>
+          <div className="muted">
+            Hypothese: {e.hypothesis} · gestart {e.start_day} · minimaal {e.min_per_variant} bezoekers per variant
+          </div>
+          <table className="log-table" aria-label={`Varianten van ${e.name}`}>
+            <tbody>
+              {e.variants.map((v) => (
+                <VariantRow
+                  key={v.id}
+                  v={v}
+                  running={e.status === "loopt"}
+                  winner={e.winner_id === v.id}
+                  onSave={(visitors, conversions) => act(async () => (await backend.growthExperimentManual(v.id, visitors, conversions), `Cijfers van variant ${v.label} opgeslagen`))}
+                />
+              ))}
+            </tbody>
+          </table>
+          <p className={e.status === "winnaar" ? "ok-text" : "muted"}>{e.status === "loopt" ? e.verdict.text : e.conclusion}</p>
+          {e.status === "loopt" && (
+            <div className="row">
+              <button
+                className="btn primary"
+                onClick={() =>
+                  act(async () => {
+                    const r = await backend.growthExperimentEvaluate(e.id);
+                    return r.status === "loopt" ? "Beoordeeld: het experiment loopt door" : `Afgerond: ${EXP_STATUS[r.status].label}`;
+                  })
+                }
+              >
+                Nu beoordelen
+              </button>
+              <button
+                className="btn ghost"
+                onClick={() => {
+                  if (window.confirm(`Experiment "${e.name}" stoppen zonder conclusie?`)) void act(async () => (await backend.growthExperimentStop(e.id), "Experiment gestopt"));
+                }}
+              >
+                Stoppen
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+const DIRECTION: Record<"stijgt" | "daalt" | "nieuw", { label: string; tone: string }> = {
+  nieuw: { label: "Nieuw", tone: "planned" },
+  stijgt: { label: "Stijgt", tone: "ok" },
+  daalt: { label: "Daalt", tone: "danger" },
+};
+
+function TrendCard() {
+  const { backend } = useApp();
+  const radar = usePolled(useCallback(() => backend.growthTrends(), [backend]), 60000);
+  const signals = radar.data?.signals ?? [];
+  return (
+    <div className="card">
+      <div className="card-label">
+        <Radar size={14} aria-hidden /> Trendradar (je eigen gegevens)
+      </div>
+      {signals.length === 0 ? (
+        <p className="muted">Nog geen stijgers of dalers gevonden.</p>
+      ) : (
+        <table className="log-table" aria-label="Trends">
+          <tbody>
+            {signals.map((t) => (
+              <tr key={`${t.source}-${t.key}`}>
+                <td>
+                  {t.text}
+                  <div className="muted">
+                    {t.source === "zoekwoorden" ? "Google zoekwoorden (Search Console)" : "Verkopen (Shopify)"} · {t.period_before} → {t.period_now}
+                  </div>
+                </td>
+                <td className="nowrap">
+                  <span className={`badge ${DIRECTION[t.direction].tone}`}>{DIRECTION[t.direction].label}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {(radar.data?.notes ?? []).map((n) => (
+        <div key={n} className="card-note">
+          {n}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function Growth() {
   const { backend } = useApp();
   const products = usePolled(useCallback(() => backend.growthProducts(), [backend]), 30000);
@@ -1111,15 +1474,7 @@ export function Growth() {
 
   return (
     <div className="stack">
-      <div className="card briefing">
-        <div className="card-label">
-          <ShieldCheck size={14} aria-hidden /> Growth Commander · stand: Adviseur, plaatsen met goedkeuring
-        </div>
-        <p className="briefing-text">
-          Ik onderzoek je product, reken uit wat een verkoop mag kosten, zoek waar het probleem zit, maak een plan en video's. Ik wijzig niets in je winkel of
-          advertenties en geef geen geld uit. Plaatsen op YouTube doe ik alleen na jouw goedkeuring. Wat ik niet kan meten, zeg ik eerlijk.
-        </p>
-      </div>
+      <ModeCard />
 
       <section className="stack">
         <div className="row between">
@@ -1174,6 +1529,7 @@ export function Growth() {
         />
       )}
 
+      <TrendCard />
       <MeasureCard />
       <AdsCard />
       <CalendarCard />

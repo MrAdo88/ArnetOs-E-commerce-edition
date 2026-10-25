@@ -526,6 +526,63 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Fase 10.4: experimenten, trendradar, geplande analyses en autopilot (zie growth_auto.rs).
+const SCHEMA_V23: &str = "
+CREATE TABLE growth_experiments (
+    id               INTEGER PRIMARY KEY,
+    product_id       INTEGER NOT NULL REFERENCES growth_products (id) ON DELETE CASCADE,
+    name             TEXT NOT NULL,
+    hypothesis       TEXT NOT NULL,
+    min_per_variant  INTEGER NOT NULL CHECK (min_per_variant >= 30),
+    status           TEXT NOT NULL CHECK (status IN ('loopt', 'winnaar', 'geen_verschil', 'gestopt')),
+    winner_id        INTEGER,
+    conclusion       TEXT NOT NULL DEFAULT '',
+    start_day        TEXT NOT NULL,
+    created_at       TEXT NOT NULL,
+    checked_at       TEXT,
+    ended_at         TEXT
+);
+
+CREATE TABLE growth_variants (
+    id                  INTEGER PRIMARY KEY,
+    experiment_id       INTEGER NOT NULL REFERENCES growth_experiments (id) ON DELETE CASCADE,
+    label               TEXT NOT NULL,
+    description         TEXT NOT NULL,
+    campaign            TEXT NOT NULL UNIQUE,
+    manual_visitors     INTEGER CHECK (manual_visitors IS NULL OR manual_visitors >= 0),
+    manual_conversions  INTEGER CHECK (manual_conversions IS NULL OR manual_conversions >= 0),
+    UNIQUE (experiment_id, label)
+);
+
+-- GA4-cijfers van experimentlinks (utm_campaign begint met arnet-exp-), vanaf de start van het oudste lopende experiment.
+CREATE TABLE ga_experiments (
+    campaign   TEXT PRIMARY KEY,
+    sessions   INTEGER NOT NULL,
+    purchases  INTEGER NOT NULL
+);
+
+-- Zoekwoorden uit de vorige periode van gelijke lengte, voor de trendradar.
+CREATE TABLE gsc_queries_prev (
+    query        TEXT PRIMARY KEY,
+    clicks       INTEGER NOT NULL,
+    impressions  INTEGER NOT NULL,
+    position     REAL NOT NULL
+);
+ALTER TABLE ga_sync ADD COLUMN gsc_prev_from TEXT;
+ALTER TABLE ga_sync ADD COLUMN gsc_prev_to TEXT;
+-- Moment waarop de experimentcijfers uit GA4 voor het laatst zijn opgehaald.
+ALTER TABLE ga_sync ADD COLUMN exp_sync TEXT;
+
+-- Geplande analyses en autopilot.
+CREATE TABLE growth_schedule (
+    id             INTEGER PRIMARY KEY CHECK (id = 1),
+    last_analysis  TEXT,
+    last_autopilot TEXT
+);
+ALTER TABLE growth_runs ADD COLUMN trigger TEXT NOT NULL DEFAULT 'gebruiker';
+ALTER TABLE growth_publications ADD COLUMN auto INTEGER NOT NULL DEFAULT 0;
+";
+
 /// Fase 10.3: meten (GA4 en Search Console, alleen lezen; zie measure.rs) en advertentie-acties
 /// (Meta-campagne pauzeren, alleen na goedkeuring of bij een vooraf toegestane stop-loss; zie ad_actions.rs).
 const SCHEMA_V22: &str = "
@@ -865,6 +922,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V22} PRAGMA user_version = 22; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 23 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V23} PRAGMA user_version = 23; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -963,7 +1024,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (22, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (23, 1, 5000, 0));
     }
 
     #[test]
