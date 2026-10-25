@@ -4,7 +4,9 @@
 
 # --- 1. Live-sessie vanaf de ISO ---
 start cd
-zoek "Dashboard" 420
+# "Systeemstatus" staat op het dashboard van elke editie; tesseract leest het betrouwbaarder dan de
+# titel "Dashboard" (die werd na de installatie van build-20261025-58 niet herkend, terwijl hij er stond)
+zoek "Systeemstatus" 420
 foto live-bureaublad
 
 # --- 2. Installer starten via KRunner (Alt+F2) ---
@@ -67,7 +69,7 @@ start schijf
 wacht 90
 foto inlogscherm
 typ arnettest123\n
-zoek "Dashboard" 300
+zoek "Systeemstatus" 300
 wacht 20
 foto command-center
 
