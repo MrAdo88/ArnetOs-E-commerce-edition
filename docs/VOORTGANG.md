@@ -14,6 +14,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
 | 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition ✅ (volledige installatie getest) · 8.7 Design Edition ✅ (volledige installatie getest) · 8.8 Education Edition ✅ (volledige installatie getest) · 8.9 Media Edition ✅ (volledige installatie getest) · 8.10 Hybrid Edition ✅ (alle edities, kiezen bij installeren; volledige installatie getest) · 8.11 Thema per editie ✅ (alle 9 ISO's gebouwd; installatie getest: E-commerce en Business) |
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
+| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen ⏳ · 10.3 meting en advertenties ⏳ · 10.4 experimenten en trends ⏳ · 10.5 meer kanalen ⏳ |
 
 ## Taken buiten Claude (founder)
 
@@ -391,3 +392,14 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | 46 interfacetests, nieuw: aanbevolen apps per editie, "Geïnstalleerd", openen gelogd, app van andere editie geweigerd | Vitest | ✅ |
 | Echte app (Education): 6 aanbevelingen, Zotero herkend als geïnstalleerd (via `flatpak list`), "Installeren" bij Anki opent `appstream://net.ankiweb.Anki` en staat in het actielogboek — [schermfoto](img/aanbevolen-education.png) | Xvfb | ✅ |
 | ISO's Education (build-20261025-56) en Media (build-20261025-57) gebouwd. Volledige installatie Education: `flathub=flathub extra=jupyter-lab,texstudio,ghostwriter,pandoc`, `lessen=ja impress=ja obs=ja xournalpp=ja calibre=ja`, thema Schoolbord — [controles](img/fase9a-education-controles.png). De kaart "Aanbevolen" staat onderaan het dashboard en is in de VM-test niet in beeld gescrold (wel getest in de echte app, zie hierboven). Creators, Design, Developer en Hybrid nog niet opnieuw gebouwd (Actions-minuten) | GitHub (KVM) | ✅ |
+
+## Fase 10.1: Growth Commander — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 15 nieuwe kerntests: invoer, rendabiliteit (incl. ontbrekende inkoop en verlies), niets verzinnen zonder gegevens, niet klaar (uitverkocht/geen foto), verlies gaat voor, zichtbaarheid als vermoeden, alleen betaalde niet-geannuleerde verkopen, scenario's weinig klikken / klikken zonder aankopen / Meta telt meer dan de winkel / ROAS onder break-even, noodstop en dubbele runs, onderbroken run, plan plaatst niets, kanalen eerlijk, Shopify-import zonder dubbelen — 252 kerntests geslaagd | cargo test | ✅ |
+| Database-upgrade naar schema 20 zonder gegevensverlies (12 agents) | cargo test | ✅ |
+| 49 interfacetests (3 nieuw): handmatig product zonder koppelingen (foutmelding bij bedrag, "Geen gegevens", geen bewijs verzonnen, plan van 6, zelf geplaatst, actielogboek), Shopify-product met bewijs en noodstop, pagina alleen in E-commerce/Marketing | Vitest | ✅ |
+| Echte app met testdatabase (2 Shopify-producten, inkoopprijzen, 2 bestellingen): import, winst per verkoop €12,12 (59%), break-even-ROAS 2,06, diagnose "te weinig zichtbaarheid" met bewijs, plan, geschiedenis, kanalen; actielogboek met actor `growth` — [producten](img/groei-producten.png), [diagnose](img/groei-diagnose.png), [bewijs](img/groei-bewijs.png), [plan en kanalen](img/groei-plan-kanalen.png) | Xvfb | ✅ |
+| Met een echte Shopify-winkel of echt Meta-account | — | ❌ niet getest (geen sleutels in deze omgeving) |
+| In een ISO / na installatie | — | ⏳ nog niet gebouwd |

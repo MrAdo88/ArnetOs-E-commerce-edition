@@ -1084,3 +1084,114 @@ export interface RecommendedApp {
   license: string;
   installed: boolean;
 }
+
+// --- Growth Commander (zie crates/arnet-core/src/growth.rs) ---
+
+export type GrowthGoal = "verkoop" | "bekendheid" | "leads";
+
+export interface GrowthProduct {
+  id: number;
+  shopify_id: string | null;
+  name: string;
+  url: string;
+  description: string;
+  audience: string;
+  countries: string;
+  price_cents: number | null;
+  cost_cents: number | null;
+  shipping_cents: number | null;
+  goal: GrowthGoal;
+  monthly_budget_cents: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GrowthProductInput {
+  shopify_id: string | null;
+  name: string;
+  url: string;
+  description: string;
+  audience: string;
+  countries: string;
+  price_cents: number | null;
+  cost_cents: number | null;
+  shipping_cents: number | null;
+  goal: GrowthGoal;
+  monthly_budget_cents: number;
+}
+
+export interface GrowthEconomics {
+  currency: string;
+  price_cents: number | null;
+  price_source: "shopify" | "handmatig" | null;
+  price_ex_vat_cents: number | null;
+  cost_cents: number | null;
+  shipping_cents: number | null;
+  payment_fee_cents: number | null;
+  margin_cents: number | null;
+  margin_pct: number | null;
+  break_even_cpa_cents: number | null;
+  break_even_roas: number | null;
+  assumptions: string[];
+  missing: string[];
+}
+
+export interface GrowthEvidence {
+  source: string;
+  metric: string;
+  value: string;
+  period: string;
+  as_of: string | null;
+}
+
+export interface GrowthFinding {
+  code: string;
+  severity: "goed" | "info" | "let_op" | "probleem";
+  certainty: "vastgesteld" | "vermoeden" | "geen_gegevens";
+  title: string;
+  detail: string;
+  evidence: GrowthEvidence[];
+  recommendation: string;
+}
+
+export interface GrowthRun {
+  id: number;
+  product_id: number;
+  status: "bezig" | "klaar" | "mislukt" | "onderbroken";
+  started_at: string;
+  finished_at: string | null;
+  diagnosis: string;
+  diagnosis_text: string;
+  summary: string;
+  error: string | null;
+}
+
+export interface GrowthPlanItem {
+  id: number;
+  day: string;
+  channel: string;
+  format: string;
+  hook: string;
+  caption: string;
+  cta: string;
+  source: string;
+  status: "concept" | "geplaatst" | "overgeslagen";
+}
+
+export interface GrowthChannel {
+  id: string;
+  name: string;
+  kind: "meten" | "adverteren" | "organisch" | "maken";
+  status: "verbonden_lezen" | "niet_gekoppeld" | "lokaal" | "handmatig" | "volgt";
+  note: string;
+}
+
+export interface GrowthOverview {
+  product: GrowthProduct;
+  mode: string;
+  economics: GrowthEconomics;
+  latest: GrowthRun | null;
+  findings: GrowthFinding[];
+  runs: GrowthRun[];
+  plan: GrowthPlanItem[];
+}

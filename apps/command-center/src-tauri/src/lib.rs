@@ -22,6 +22,7 @@ use arnet_core::devtools::{self, DevOverview};
 use arnet_core::edition::{self, Edition};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
+use arnet_core::growth::{self, Channel as GrowthChannel, GrowthProduct, PlanItem, ProductInput, ProductOverview, Run as GrowthRun};
 use arnet_core::klantenservice::{self, SupportMessage};
 use arnet_core::marketing::{self, Concept, SeoIssue};
 use arnet_core::notify::{self, ChannelResult, Notification};
@@ -967,6 +968,57 @@ async fn marketing_sync_now() -> Result<marketing::Overview, String> {
     .await
 }
 
+// --- Growth Commander (fase 10.1: alleen advies, niets plaatsen, geen geld) ---
+
+#[tauri::command]
+fn growth_products() -> Result<Vec<GrowthProduct>, String> {
+    growth::list_products(&conn()?)
+}
+
+#[tauri::command]
+fn growth_save_product(id: Option<i64>, input: ProductInput) -> Result<GrowthProduct, String> {
+    growth::save_product(&conn()?, &paths()?, id, input)
+}
+
+#[tauri::command]
+fn growth_delete_product(id: i64) -> Result<(), String> {
+    growth::delete_product(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn growth_import_shopify() -> Result<usize, String> {
+    growth::import_shopify(&conn()?, &paths()?)
+}
+
+#[tauri::command]
+fn growth_channels() -> Result<Vec<GrowthChannel>, String> {
+    growth::channels(&conn()?, &store::load_settings(&paths()?)?)
+}
+
+#[tauri::command]
+fn growth_overview(id: i64) -> Result<ProductOverview, String> {
+    growth::product_overview(&conn()?, &store::load_settings(&paths()?)?, id)
+}
+
+#[tauri::command]
+async fn growth_analyze(id: i64) -> Result<GrowthRun, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || growth::analyze_product(&db::open(&p)?, &p, &settings, id)).await
+}
+
+#[tauri::command]
+async fn growth_make_plan(id: i64, start: String) -> Result<Vec<PlanItem>, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || growth::make_plan(&db::open(&p)?, &p, &settings, &Endpoints::default(), id, &start)).await
+}
+
+#[tauri::command]
+fn growth_plan_status(item_id: i64, status: String) -> Result<(), String> {
+    growth::set_plan_status(&conn()?, &paths()?, item_id, &status)
+}
+
 /// Concepttekst voor een product; de gebruiker plaatst of verstuurt die zelf.
 #[tauri::command]
 async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, String> {
@@ -1268,6 +1320,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_edition,
             recommended_apps,
+            growth_products,
+            growth_save_product,
+            growth_delete_product,
+            growth_import_shopify,
+            growth_channels,
+            growth_overview,
+            growth_analyze,
+            growth_make_plan,
+            growth_plan_status,
             recommended_open,
             dev_overview,
             dev_open_project,
