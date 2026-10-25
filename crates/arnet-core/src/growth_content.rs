@@ -93,7 +93,7 @@ pub fn assets(conn: &Connection, product_id: i64) -> Result<Vec<Asset>, String> 
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-fn get_asset(conn: &Connection, id: i64) -> Result<Asset, String> {
+pub(crate) fn get_asset(conn: &Connection, id: i64) -> Result<Asset, String> {
     conn.query_row(&format!("SELECT {ASSET_COLS} FROM growth_assets WHERE id = ?1"), [id], asset_row)
         .optional()
         .map_err(err)?
@@ -204,12 +204,16 @@ pub struct Publication {
     pub published_at: Option<String>,
     /// Door de autopilot aangevraagd en goedgekeurd (binnen de daglimiet).
     pub auto: bool,
+    /// Pinterest: het bord (ID) waar de pin op komt.
+    pub target: Option<String>,
+    /// Pinterest: de link onder de pin (met UTM-codes).
+    pub link: Option<String>,
 }
 
-const PUB_COLS: &str = "id, product_id, asset_id, plan_item_id, platform, title, description, privacy, status, approval_id, external_id, url, \
-                        platform_status, views, likes, comments, stats_at, error, created_at, published_at, auto";
+pub(crate) const PUB_COLS: &str = "id, product_id, asset_id, plan_item_id, platform, title, description, privacy, status, approval_id, external_id, url, \
+                        platform_status, views, likes, comments, stats_at, error, created_at, published_at, auto, target, link";
 
-fn pub_row(r: &rusqlite::Row) -> rusqlite::Result<Publication> {
+pub(crate) fn pub_row(r: &rusqlite::Row) -> rusqlite::Result<Publication> {
     Ok(Publication {
         id: r.get(0)?,
         product_id: r.get(1)?,
@@ -232,6 +236,8 @@ fn pub_row(r: &rusqlite::Row) -> rusqlite::Result<Publication> {
         created_at: r.get(18)?,
         published_at: r.get(19)?,
         auto: r.get(20)?,
+        target: r.get(21)?,
+        link: r.get(22)?,
     })
 }
 
@@ -361,7 +367,7 @@ fn status_text(s: &VideoStatus) -> String {
 /// niet bij een publicatie hoort.
 pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, client: &dyn Fn() -> Result<Box<dyn Publisher>, String>) -> Result<bool, String> {
     let Some(p) = conn
-        .query_row(&format!("SELECT {PUB_COLS} FROM growth_publications WHERE approval_id = ?1"), [a.id], pub_row)
+        .query_row(&format!("SELECT {PUB_COLS} FROM growth_publications WHERE approval_id = ?1 AND platform = 'youtube'"), [a.id], pub_row)
         .optional()
         .map_err(err)?
     else {
@@ -427,7 +433,10 @@ pub fn step(conn: &Connection) -> Result<(), String> {
     let limit = (chrono::Utc::now() - chrono::Duration::minutes(STALE_UPLOAD_MINUTES)).format("%Y-%m-%dT%H:%M:%S").to_string();
     conn.execute(
         "UPDATE growth_publications SET status = 'onzeker', updated_at = ?1,
-         error = 'De upload is afgebroken (bijv. door een herstart). Kijk in YouTube Studio of de video er staat voordat je opnieuw plaatst.'
+         error = CASE platform
+           WHEN 'tiktok' THEN 'De upload is afgebroken (bijv. door een herstart). Kijk in de TikTok-app of de video er staat voordat je opnieuw plaatst.'
+           WHEN 'pinterest' THEN 'Het plaatsen is afgebroken (bijv. door een herstart). Kijk op Pinterest of de pin er staat voordat je opnieuw plaatst.'
+           ELSE 'De upload is afgebroken (bijv. door een herstart). Kijk in YouTube Studio of de video er staat voordat je opnieuw plaatst.' END
          WHERE status = 'bezig' AND updated_at < ?2",
         params![now(), limit],
     )
@@ -439,7 +448,7 @@ pub fn step(conn: &Connection) -> Result<(), String> {
 pub fn refresh_stats(conn: &Connection, paths: &Paths, client: &dyn Publisher) -> Result<usize, String> {
     let list: Vec<(i64, String)> = {
         let mut stmt = conn
-            .prepare("SELECT id, external_id FROM growth_publications WHERE external_id IS NOT NULL AND status IN ('geplaatst', 'onzeker')")
+            .prepare("SELECT id, external_id FROM growth_publications WHERE platform = 'youtube' AND external_id IS NOT NULL AND status IN ('geplaatst', 'onzeker')")
             .map_err(err)?;
         let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?;
         rows.collect::<Result<_, _>>().map_err(err)?
@@ -542,7 +551,7 @@ pub fn calendar(conn: &Connection, from: &str) -> Result<Vec<CalendarEntry>, Str
         .prepare(
             "SELECT i.day, p.id, p.name, 'idee', i.hook, i.channel, i.status, NULL FROM growth_plan_items i JOIN growth_products p ON p.id = i.product_id WHERE i.day >= ?1
              UNION ALL
-             SELECT substr(COALESCE(g.published_at, g.created_at), 1, 10), p.id, p.name, 'publicatie', g.title, 'YouTube', g.status, g.url
+             SELECT substr(COALESCE(g.published_at, g.created_at), 1, 10), p.id, p.name, 'publicatie', g.title, CASE g.platform WHEN 'tiktok' THEN 'TikTok' WHEN 'pinterest' THEN 'Pinterest' ELSE 'YouTube' END, g.status, g.url
              FROM growth_publications g JOIN growth_products p ON p.id = g.product_id WHERE substr(COALESCE(g.published_at, g.created_at), 1, 10) >= ?1
              ORDER BY 1, 4 DESC",
         )

@@ -526,6 +526,92 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Fase 10.5: TikTok en Pinterest plaatsen (zie tiktok.rs, pinterest.rs, growth_channels.rs), het
+/// groeigeheugen en playbooks (growth_memory.rs). De publicatietabel wordt opnieuw opgebouwd omdat
+/// SQLite een CHECK niet kan aanpassen; alle bestaande publicaties blijven bewaard.
+const SCHEMA_V24: &str = "
+CREATE TABLE growth_publications_new (
+    id               INTEGER PRIMARY KEY,
+    product_id       INTEGER NOT NULL REFERENCES growth_products (id) ON DELETE CASCADE,
+    asset_id         INTEGER NOT NULL REFERENCES growth_assets (id) ON DELETE CASCADE,
+    plan_item_id     INTEGER REFERENCES growth_plan_items (id) ON DELETE SET NULL,
+    platform         TEXT NOT NULL CHECK (platform IN ('youtube', 'tiktok', 'pinterest')),
+    title            TEXT NOT NULL,
+    description      TEXT NOT NULL DEFAULT '',
+    privacy          TEXT NOT NULL CHECK (privacy IN ('private', 'unlisted', 'public')),
+    status           TEXT NOT NULL CHECK (status IN ('wacht_op_goedkeuring', 'afgewezen', 'bezig', 'verwerken', 'geplaatst', 'mislukt', 'onzeker')),
+    task_id          INTEGER,
+    approval_id      INTEGER UNIQUE,
+    external_id      TEXT,
+    url              TEXT,
+    platform_status  TEXT,
+    views            INTEGER,
+    likes            INTEGER,
+    comments         INTEGER,
+    stats_at         TEXT,
+    error            TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    published_at     TEXT,
+    auto             INTEGER NOT NULL DEFAULT 0,
+    target           TEXT,
+    link             TEXT,
+    UNIQUE (platform, external_id)
+);
+INSERT INTO growth_publications_new (id, product_id, asset_id, plan_item_id, platform, title, description, privacy, status, task_id, approval_id,
+    external_id, url, platform_status, views, likes, comments, stats_at, error, created_at, updated_at, published_at, auto)
+SELECT id, product_id, asset_id, plan_item_id, platform, title, description, privacy, status, task_id, approval_id,
+    external_id, url, platform_status, views, likes, comments, stats_at, error, created_at, updated_at, published_at, auto
+FROM growth_publications;
+DROP TABLE growth_publications;
+ALTER TABLE growth_publications_new RENAME TO growth_publications;
+-- Hetzelfde bestand hooguit één keer per platform (tenzij afgewezen of mislukt): geen dubbele plaatsingen.
+CREATE UNIQUE INDEX growth_publications_once ON growth_publications (asset_id, platform) WHERE status NOT IN ('afgewezen', 'mislukt');
+
+CREATE TABLE tiktok_account (
+    id               INTEGER PRIMARY KEY CHECK (id = 1),
+    open_id          TEXT NOT NULL,
+    display_name     TEXT NOT NULL,
+    connected_at     TEXT NOT NULL
+);
+
+CREATE TABLE pinterest_account (
+    id               INTEGER PRIMARY KEY CHECK (id = 1),
+    username         TEXT NOT NULL,
+    sandbox          INTEGER NOT NULL,
+    board_id         TEXT,
+    board_name       TEXT,
+    connected_at     TEXT NOT NULL
+);
+
+-- Groeigeheugen: wat ARNET (of de gebruiker) geleerd heeft. ref voorkomt dubbele lessen (bijv. experiment:5).
+CREATE TABLE growth_lessons (
+    id          INTEGER PRIMARY KEY,
+    product_id  INTEGER REFERENCES growth_products (id) ON DELETE SET NULL,
+    source      TEXT NOT NULL CHECK (source IN ('experiment', 'publicaties', 'gebruiker')),
+    ref         TEXT UNIQUE,
+    title       TEXT NOT NULL,
+    detail      TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
+
+ALTER TABLE growth_plan_items ADD COLUMN playbook TEXT NOT NULL DEFAULT 'verkoop';
+
+";
+
+/// Bij schema 24: experimenten die al vóór het groeigeheugen waren afgerond, worden alsnog een les
+/// (zelfde tekst als growth_memory::record_experiment). Mag vaker draaien: ref is uniek.
+pub(crate) const SCHEMA_V24_BACKFILL: &str = "
+INSERT OR IGNORE INTO growth_lessons (product_id, source, ref, title, detail, created_at)
+SELECT e.product_id, 'experiment', 'experiment:' || e.id,
+       CASE WHEN e.status = 'winnaar' THEN '\"' || e.name || '\": variant ' || v.label || ' wint (' || v.description || ')'
+            ELSE '\"' || e.name || '\": geen betrouwbaar verschil tussen de varianten' END,
+       'Hypothese: ' || e.hypothesis || ' — ' || e.conclusion,
+       COALESCE(e.ended_at, e.created_at)
+FROM growth_experiments e LEFT JOIN growth_variants v ON v.id = e.winner_id
+WHERE e.status = 'geen_verschil' OR (e.status = 'winnaar' AND v.id IS NOT NULL);
+";
+
 /// Fase 10.4: experimenten, trendradar, geplande analyses en autopilot (zie growth_auto.rs).
 const SCHEMA_V23: &str = "
 CREATE TABLE growth_experiments (
@@ -926,6 +1012,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V23} PRAGMA user_version = 23; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 24 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V24} {SCHEMA_V24_BACKFILL} PRAGMA user_version = 24; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1024,7 +1114,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (23, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (24, 1, 5000, 0));
     }
 
     #[test]

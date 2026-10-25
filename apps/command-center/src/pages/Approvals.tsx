@@ -114,7 +114,7 @@ export function Approvals() {
                   </td>
                   <td>
                     <span className={`badge ${APPROVAL_STATUS[a.status].tone}`}>{APPROVAL_STATUS[a.status].label}</span>
-                    {a.executed_at && <div className="card-note">Uitgevoerd (demo)</div>}
+                    {a.executed_at && <div className="card-note">Opgepakt door de agent · uitkomst bij Taken</div>}
                   </td>
                 </tr>
               ))}

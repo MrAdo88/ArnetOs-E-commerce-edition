@@ -34,11 +34,20 @@ pub struct Endpoints {
     pub youtube: String,
     /// Google Analytics Data API (GA4)
     pub analytics: String,
+    /// TikTok (inloggen en Content Posting API)
+    pub tiktok: String,
+    /// Pinterest API v5 (ook voor inloggen) en de testomgeving (sandbox)
+    pub pinterest: String,
+    pub pinterest_sandbox: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into(), meta: crate::marketing::META_URL.into(), google_token: crate::youtube::TOKEN_BASE.into(), youtube: crate::youtube::API_BASE.into(), analytics: crate::measure::ANALYTICS_BASE.into() }
+        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into(), meta: crate::marketing::META_URL.into(), google_token: crate::youtube::TOKEN_BASE.into(), youtube: crate::youtube::API_BASE.into(), analytics: crate::measure::ANALYTICS_BASE.into(),
+            tiktok: crate::tiktok::API_BASE.into(),
+            pinterest: crate::pinterest::API_BASE.into(),
+            pinterest_sandbox: crate::pinterest::SANDBOX_BASE.into(),
+        }
     }
 }
 

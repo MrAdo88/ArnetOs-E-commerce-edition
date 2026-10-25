@@ -17,7 +17,11 @@ import type {
   GrowthProduct,
   GrowthProductInput,
   GrowthMode,
+  GrowthPlatform,
   GrowthPublication,
+  Lesson,
+  PinterestBoard,
+  Playbook,
   YoutubePrivacy,
 } from "../lib/types";
 
@@ -266,49 +270,67 @@ const PUB_STATUS: Record<GrowthPublication["status"], { label: string; tone: str
   wacht_op_goedkeuring: { label: "Wacht op jouw goedkeuring", tone: "demo" },
   afgewezen: { label: "Afgewezen", tone: "off" },
   bezig: { label: "Wordt geplaatst…", tone: "planned" },
+  verwerken: { label: "Het platform verwerkt de video…", tone: "planned" },
   geplaatst: { label: "Geplaatst", tone: "ok" },
   mislukt: { label: "Mislukt", tone: "danger" },
-  onzeker: { label: "Onzeker — controleer YouTube", tone: "danger" },
+  onzeker: { label: "Onzeker — controleer het platform", tone: "danger" },
 };
+
+const PLATFORM: Record<GrowthPlatform, string> = { youtube: "YouTube", tiktok: "TikTok", pinterest: "Pinterest" };
 
 const PRIVACY: Record<YoutubePrivacy, string> = { private: "Privé", unlisted: "Verborgen (alleen met link)", public: "Openbaar" };
 
-function ProposeForm({ asset, item, onDone }: { asset: GrowthAsset; item: GrowthPlanItem; onDone: (text: string, ok: boolean) => void }) {
+function ProposeForm({ asset, item, platform, onDone }: { asset: GrowthAsset; item: GrowthPlanItem; platform: GrowthPlatform; onDone: (text: string, ok: boolean) => void }) {
   const { backend, onChange } = useApp();
   const [title, setTitle] = useState(item.hook.slice(0, 100));
-  const [description, setDescription] = useState(`${item.caption}\n\n${item.cta}`);
+  const [description, setDescription] = useState(platform === "pinterest" ? item.caption.split("\n\n")[1] ?? "" : `${item.caption}\n\n${item.cta}`);
   const [privacy, setPrivacy] = useState<YoutubePrivacy>("private");
   const submit = async () => {
     try {
-      await backend.growthProposeYoutube(asset.id, title, description, privacy);
+      if (platform === "youtube") await backend.growthProposeYoutube(asset.id, title, description, privacy);
+      else if (platform === "tiktok") await backend.growthProposeTiktok(asset.id, description, privacy === "public" ? "public" : "private");
+      else await backend.growthProposePinterest(asset.id, title, description);
       onChange();
-      onDone("Goedkeuring gevraagd. Keur het goed bij Goedkeuringen; daarna plaatst ARNET de video en controleert of hij echt op YouTube staat.", true);
+      onDone(
+        `Goedkeuring gevraagd. Keur het goed bij Goedkeuringen; daarna plaatst ARNET op ${PLATFORM[platform]} en controleert of het er echt staat.`,
+        true,
+      );
     } catch (e) {
       onDone(errorText(e), false);
     }
   };
   return (
     <div className="form-grid">
+      {platform !== "tiktok" && (
+        <label className="field wide">
+          <span>{platform === "pinterest" ? "Titel van de pin" : "Titel op YouTube"}</span>
+          <input value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+      )}
       <label className="field wide">
-        <span>Titel op YouTube</span>
-        <input value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
+        <span>{platform === "tiktok" ? "Tekst onder de video" : "Beschrijving"}</span>
+        <textarea rows={3} value={description} maxLength={platform === "pinterest" ? 500 : undefined} onChange={(e) => setDescription(e.target.value)} />
       </label>
-      <label className="field wide">
-        <span>Beschrijving</span>
-        <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
-      </label>
-      <label className="field">
-        <span>Zichtbaarheid</span>
-        <select value={privacy} onChange={(e) => setPrivacy(e.target.value as YoutubePrivacy)}>
-          {Object.entries(PRIVACY).map(([k, v]) => (
-            <option key={k} value={k}>
-              {v}
-            </option>
-          ))}
-        </select>
-      </label>
+      {platform !== "pinterest" && (
+        <label className="field">
+          <span>Zichtbaarheid</span>
+          <select value={privacy} onChange={(e) => setPrivacy(e.target.value as YoutubePrivacy)}>
+            {Object.entries(PRIVACY)
+              .filter(([k]) => platform === "youtube" || k !== "unlisted")
+              .map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+          </select>
+        </label>
+      )}
       <div className="field wide">
-        <span className="muted">Google zet video's van een nog niet gecontroleerd API-project altijd op privé; openbaar zetten doe je dan zelf in YouTube Studio.</span>
+        <span className="muted">
+          {platform === "youtube" && "Google zet video's van een nog niet gecontroleerd API-project altijd op privé; openbaar zetten doe je dan zelf in YouTube Studio."}
+          {platform === "tiktok" && "Zolang je TikTok-app niet door TikTok is gecontroleerd (audit), wordt alles privé geplaatst en alleen op een privé-account."}
+          {platform === "pinterest" && "De pin krijgt een link naar je product (met UTM-codes, zodat je in Analytics ziet wat Pinterest oplevert)."}
+        </span>
         <button className="btn primary" onClick={submit}>
           Goedkeuring vragen
         </button>
@@ -321,10 +343,12 @@ function PlanItemRow({ item, assets, canVideo, onStatus, onChanged }: { item: Gr
   const { backend } = useApp();
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState({ hook: item.hook, caption: item.caption, cta: item.cta });
-  const [proposing, setProposing] = useState<GrowthAsset | null>(null);
+  const [proposing, setProposing] = useState<{ asset: GrowthAsset; platform: GrowthPlatform } | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const video = assets.find((a) => a.kind === "video");
+  const cover = assets.find((a) => a.kind === "omslag");
+  const toggle = (asset: GrowthAsset, platform: GrowthPlatform) => setProposing(proposing?.platform === platform ? null : { asset, platform });
 
   const save = async () => {
     try {
@@ -393,15 +417,27 @@ function PlanItemRow({ item, assets, canVideo, onStatus, onChanged }: { item: Gr
               </button>
             ))}
             {video && (
-              <button className="btn ghost small" aria-label={`Video van ${item.day} op YouTube zetten`} onClick={() => setProposing(proposing ? null : video)}>
+              <button className="btn ghost small" aria-label={`Video van ${item.day} op YouTube zetten`} onClick={() => toggle(video, "youtube")}>
                 <Upload size={14} aria-hidden /> Op YouTube zetten…
+              </button>
+            )}
+            {video && (
+              <button className="btn ghost small" aria-label={`Video van ${item.day} op TikTok zetten`} onClick={() => toggle(video, "tiktok")}>
+                <Upload size={14} aria-hidden /> Op TikTok zetten…
+              </button>
+            )}
+            {cover && (
+              <button className="btn ghost small" aria-label={`Pin van ${item.day} maken`} onClick={() => toggle(cover, "pinterest")}>
+                <Upload size={14} aria-hidden /> Pin maken…
               </button>
             )}
           </div>
         )}
         {proposing && (
           <ProposeForm
-            asset={proposing}
+            key={proposing.platform}
+            asset={proposing.asset}
+            platform={proposing.platform}
             item={item}
             onDone={(text, ok) => {
               setFeedback({ ok, text });
@@ -464,7 +500,7 @@ function Publications({ list }: { list: GrowthPublication[] }) {
           {list.map((p) => (
             <tr key={p.id}>
               <td>
-                <strong>{p.title}</strong> · YouTube · {PRIVACY[p.privacy]}
+                <strong>{p.title}</strong> · {PLATFORM[p.platform]} · {p.platform === "pinterest" ? "pin" : PRIVACY[p.privacy]}
                 {p.auto && (
                   <>
                     {" "}
@@ -478,7 +514,11 @@ function Publications({ list }: { list: GrowthPublication[] }) {
                     </a>
                   </div>
                 )}
-                {p.platform_status && <div className="muted">YouTube meldt: {p.platform_status}</div>}
+                {p.platform_status && (
+                  <div className="muted">
+                    {PLATFORM[p.platform]} meldt: {p.platform_status}
+                  </div>
+                )}
                 {p.views !== null && (
                   <div className="muted">
                     {p.views} weergaven · {p.likes ?? 0} likes · {p.comments ?? 0} reacties{p.stats_at ? ` (${formatDateTime(p.stats_at)})` : ""}
@@ -503,6 +543,8 @@ function ProductDetail({ id, onEdit, onDeleted }: { id: number; onEdit: (p: Grow
   const [busy, setBusy] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [start, setStart] = useState(today());
+  const [playbookId, setPlaybookId] = useState<string | null>(null);
+  const playbooks = usePolled(useCallback(() => backend.growthPlaybooks(), [backend]), 600000);
 
   const load = useCallback(async () => {
     try {
@@ -540,7 +582,7 @@ function ProductDetail({ id, onEdit, onDeleted }: { id: number; onEdit: (p: Grow
     });
   const makePlan = () =>
     act("plan", async () => {
-      const items = await backend.growthMakePlan(id, start);
+      const items = await backend.growthMakePlan(id, start, playbookId);
       return `Plan gemaakt: ${items.filter((i) => i.status === "concept").length} ideeën. ARNET plaatst niets; jij plaatst zelf.`;
     });
   const setStatus = (itemId: number, status: GrowthPlanItem["status"]) => act("status", async () => (await backend.growthPlanStatus(itemId, status), "Plan bijgewerkt"));
@@ -621,6 +663,7 @@ function ProductDetail({ id, onEdit, onDeleted }: { id: number; onEdit: (p: Grow
               <span>Startdatum</span>
               <input type="date" value={start} onChange={(e) => setStart(e.target.value)} />
             </label>
+            <PlaybookSelect list={playbooks.data ?? []} goal={o.product.goal} value={playbookId} onChange={setPlaybookId} />
           </div>
           {o.plan.length > 0 ? (
             <PlanList o={o} onStatus={setStatus} onChanged={load} />
@@ -635,6 +678,8 @@ function ProductDetail({ id, onEdit, onDeleted }: { id: number; onEdit: (p: Grow
       </section>
 
       <ExperimentsSection productId={o.product.id} hasUrl={o.product.url.trim() !== ""} />
+
+      <MemorySection productId={o.product.id} />
 
       {o.publications.length > 0 && (
         <section className="stack">
@@ -1452,6 +1497,317 @@ function TrendCard() {
   );
 }
 
+// --- 10.5: playbooks, groeigeheugen, TikTok en Pinterest ---
+
+function PlaybookSelect({ list, goal, value, onChange }: { list: Playbook[]; goal: string; value: string | null; onChange: (id: string | null) => void }) {
+  const standard = list.find((p) => p.goal === goal) ?? list[0];
+  const chosen = list.find((p) => p.id === value) ?? standard;
+  return (
+    <label className="field wide">
+      <span>Playbook (plan voor je doel)</span>
+      <select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+        <option value="">Standaard bij het doel{standard ? ` (${standard.name})` : ""}</option>
+        {list.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      {chosen && <span className="muted">{chosen.description}</span>}
+    </label>
+  );
+}
+
+const LESSON_SOURCE: Record<Lesson["source"], string> = { experiment: "uit een experiment", publicaties: "uit publicaties", gebruiker: "door jou" };
+
+function MemorySection({ productId }: { productId: number }) {
+  const { backend, onChange } = useApp();
+  const memory = usePolled(useCallback(() => backend.growthMemory(productId), [backend, productId]), 30000);
+  const [note, setNote] = useState<{ title: string; detail: string; all: boolean } | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const act = async (f: () => Promise<string>) => {
+    setFeedback(null);
+    try {
+      setFeedback({ ok: true, text: await f() });
+      await memory.reload();
+      onChange();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+  const m = memory.data;
+  return (
+    <section className="stack">
+      <div className="row between">
+        <h3 className="section-title">Groeigeheugen (wat werkte)</h3>
+        {note === null && (
+          <button className="btn ghost" onClick={() => setNote({ title: "", detail: "", all: false })}>
+            <PlusCircle size={16} aria-hidden /> Les noteren
+          </button>
+        )}
+      </div>
+      <p className="muted">Conclusies van experimenten worden hier vanzelf bewaard. Een AI-plan gebruikt ze als richting; ARNET leidt er geen feiten over je product uit af.</p>
+      {note && (
+        <div className="card stack">
+          <label className="field">
+            <span>Les (één korte zin)</span>
+            <input value={note.title} maxLength={120} onChange={(e) => setNote({ ...note, title: e.target.value })} placeholder="Bijv. Onze klanten reageren op eerlijke prijzen" />
+          </label>
+          <label className="field">
+            <span>Toelichting (optioneel)</span>
+            <textarea value={note.detail} onChange={(e) => setNote({ ...note, detail: e.target.value })} />
+          </label>
+          <label className="toggle">
+            <input type="checkbox" checked={note.all} onChange={(e) => setNote({ ...note, all: e.target.checked })} />
+            <span>Geldt voor al mijn producten</span>
+          </label>
+          <div className="row">
+            <button
+              className="btn primary"
+              onClick={() =>
+                act(async () => {
+                  await backend.growthLessonAdd(note.all ? null : productId, note.title, note.detail);
+                  setNote(null);
+                  return "Les bewaard";
+                })
+              }
+            >
+              Les opslaan
+            </button>
+            <button className="btn ghost" onClick={() => setNote(null)}>
+              Annuleren
+            </button>
+          </div>
+        </div>
+      )}
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+      <div className="card">
+        {m && m.lessons.length > 0 ? (
+          <table className="log-table" aria-label="Lessen">
+            <tbody>
+              {m.lessons.map((l) => (
+                <tr key={l.id}>
+                  <td>
+                    <strong>{l.title}</strong>
+                    {l.detail && <div className="muted">{l.detail}</div>}
+                    <div className="muted">
+                      {LESSON_SOURCE[l.source]} · {l.product_id === null ? "alle producten" : l.product_name} · {formatDateTime(l.created_at)}
+                    </div>
+                  </td>
+                  <td className="nowrap">
+                    <button className="btn ghost small" aria-label={`Les "${l.title}" verwijderen`} onClick={() => act(async () => (await backend.growthLessonDelete(l.id), "Les verwijderd"))}>
+                      <Trash2 size={14} aria-hidden />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        ) : (
+          <p className="muted">Nog geen lessen. Rond een experiment af of noteer zelf wat je geleerd hebt.</p>
+        )}
+        {(m?.insights ?? []).map((i) => (
+          <div key={i.text} className="card-note">
+            {i.text} ({i.basis})
+          </div>
+        ))}
+        {m?.note && <div className="card-note">{m.note}</div>}
+      </div>
+    </section>
+  );
+}
+
+function useCredentialRunner<T>(reload: () => Promise<T | void>) {
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      setFeedback({ ok: true, text: await f() });
+      await reload();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return { busy, feedback, run };
+}
+
+function TiktokCard() {
+  const { backend, settings, reloadSettings } = useApp();
+  const state = usePolled(useCallback(() => backend.growthTiktokState(), [backend]), 30000);
+  const [key, setKey] = useState<string | null>(null);
+  const [secret, setSecret] = useState("");
+  const { busy, feedback, run } = useCredentialRunner(state.reload);
+  const s = state.data;
+  const save = () =>
+    run(async () => {
+      if (!settings) throw "Instellingen nog niet geladen";
+      await backend.saveSettings({ ...settings, tiktok_client_key: (key ?? s?.client_key ?? "").trim() });
+      await reloadSettings();
+      if (secret.trim()) await backend.setSecret("tiktok_client_secret", secret.trim());
+      setSecret("");
+      return "Opgeslagen (het client secret staat in de keyring)";
+    });
+  return (
+    <div className="card">
+      <div className="card-label">
+        <Upload size={14} aria-hidden /> TikTok koppelen
+      </div>
+      {s?.account ? (
+        <>
+          <p>
+            Gekoppeld met <strong>{s.account.display_name}</strong> sinds {formatDateTime(s.account.connected_at)}. ARNET plaatst alleen na jouw goedkeuring. Zolang je
+            TikTok-app niet door TikTok is gecontroleerd (audit), wordt alles privé geplaatst en alleen op een privé-account.
+          </p>
+          <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.growthTiktokDisconnect(), "TikTok ontkoppeld en toegang ingetrokken"))}>
+            Ontkoppelen
+          </button>
+        </>
+      ) : (
+        <>
+          <ol className="muted">
+            <li>Maak gratis een app op developers.tiktok.com met de producten "Login Kit" (Desktop) en "Content Posting API" (Direct Post aan).</li>
+            <li>
+              Zet bij Login Kit als terugkeeradres: <code>http://127.0.0.1:*/callback/</code>
+            </li>
+            <li>Vul hieronder de client key en het client secret in en klik op Koppelen. Je browser opent bij TikTok.</li>
+          </ol>
+          <div className="form-grid">
+            <label className="field wide">
+              <span>Client key</span>
+              <input value={key ?? s?.client_key ?? ""} onChange={(e) => setKey(e.target.value)} />
+            </label>
+            <label className="field wide">
+              <span>Client secret {s?.secret_saved ? "(opgeslagen in de keyring)" : ""}</span>
+              <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
+            </label>
+          </div>
+          <div className="row">
+            <button className="btn ghost" disabled={busy} onClick={save}>
+              TikTok-gegevens opslaan
+            </button>
+            <button className="btn primary" disabled={busy || !s?.client_key || !s?.secret_saved} onClick={() => run(async () => `Gekoppeld met ${(await backend.growthTiktokConnect()).display_name}`)}>
+              {busy ? "Wacht op TikTok…" : "TikTok koppelen"}
+            </button>
+          </div>
+        </>
+      )}
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PinterestCard() {
+  const { backend, settings, reloadSettings } = useApp();
+  const state = usePolled(useCallback(() => backend.growthPinterestState(), [backend]), 30000);
+  const [appId, setAppId] = useState<string | null>(null);
+  const [secret, setSecret] = useState("");
+  const [sandbox, setSandbox] = useState<boolean | null>(null);
+  const [boards, setBoards] = useState<PinterestBoard[] | null>(null);
+  const { busy, feedback, run } = useCredentialRunner(state.reload);
+  const s = state.data;
+  const save = () =>
+    run(async () => {
+      if (!settings) throw "Instellingen nog niet geladen";
+      await backend.saveSettings({ ...settings, pinterest_app_id: (appId ?? s?.app_id ?? "").trim(), pinterest_sandbox: sandbox ?? s?.sandbox ?? true });
+      await reloadSettings();
+      if (secret.trim()) await backend.setSecret("pinterest_app_secret", secret.trim());
+      setSecret("");
+      return "Opgeslagen (het app secret staat in de keyring)";
+    });
+  return (
+    <div className="card">
+      <div className="card-label">
+        <Upload size={14} aria-hidden /> Pinterest koppelen
+      </div>
+      {s?.account ? (
+        <>
+          <p>
+            Gekoppeld met <strong>{s.account.username}</strong>
+            {s.account.sandbox ? " in de testomgeving (sandbox): niemand ziet de pins" : ""}. Bord: <strong>{s.account.board_name ?? "nog niet gekozen"}</strong>. Pins
+            alleen na jouw goedkeuring.
+          </p>
+          <div className="row">
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => (setBoards(await backend.growthPinterestBoards()), "Borden opgehaald"))}>
+              Ander bord kiezen
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.growthPinterestDisconnect(), "Pinterest ontkoppeld"))}>
+              Ontkoppelen
+            </button>
+          </div>
+          {boards && (
+            <div className="row">
+              {boards.map((b) => (
+                <button
+                  key={b.id}
+                  className={`btn ${b.id === s.account?.board_id ? "primary" : "ghost"} small`}
+                  onClick={() =>
+                    run(async () => {
+                      await backend.growthPinterestSetBoard(b);
+                      setBoards(null);
+                      return `Bord gekozen: ${b.name}`;
+                    })
+                  }
+                >
+                  {b.name}
+                </button>
+              ))}
+            </div>
+          )}
+        </>
+      ) : (
+        <>
+          <ol className="muted">
+            <li>Maak gratis een app op developers.pinterest.com (een zakelijk Pinterest-account is nodig).</li>
+            <li>
+              Zet als terugkeeradres (redirect URI): <code>http://localhost:8085/</code>
+            </li>
+            <li>Een nieuwe app heeft Trial-toegang: echte pins maken kan pas met Standard-toegang. Laat daarom eerst de testomgeving aan.</li>
+          </ol>
+          <div className="form-grid">
+            <label className="field wide">
+              <span>App-ID</span>
+              <input value={appId ?? s?.app_id ?? ""} inputMode="numeric" onChange={(e) => setAppId(e.target.value)} />
+            </label>
+            <label className="field wide">
+              <span>App secret {s?.secret_saved ? "(opgeslagen in de keyring)" : ""}</span>
+              <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
+            </label>
+            <label className="toggle">
+              <input type="checkbox" checked={sandbox ?? s?.sandbox ?? true} onChange={(e) => setSandbox(e.target.checked)} />
+              <span>Testomgeving (sandbox): pins zijn voor niemand zichtbaar</span>
+            </label>
+          </div>
+          <div className="row">
+            <button className="btn ghost" disabled={busy} onClick={save}>
+              Pinterest-gegevens opslaan
+            </button>
+            <button className="btn primary" disabled={busy || !s?.app_id || !s?.secret_saved} onClick={() => run(async () => `Gekoppeld met ${(await backend.growthPinterestConnect()).username}`)}>
+              {busy ? "Wacht op Pinterest…" : "Pinterest koppelen"}
+            </button>
+          </div>
+        </>
+      )}
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function Growth() {
   const { backend } = useApp();
   const products = usePolled(useCallback(() => backend.growthProducts(), [backend]), 30000);
@@ -1534,6 +1890,8 @@ export function Growth() {
       <AdsCard />
       <CalendarCard />
       <YoutubeCard />
+      <TiktokCard />
+      <PinterestCard />
       <ChannelList />
     </div>
   );

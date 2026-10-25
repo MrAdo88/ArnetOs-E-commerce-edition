@@ -911,6 +911,81 @@ describe("Command Center", () => {
     expect(screen.getByText(/werkstand: adviseur → autopilot/)).toBeTruthy();
   });
 
+  it("Groei 10.5: playbook kiezen, TikTok en Pinterest na goedkeuring, groeigeheugen", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    await backend.growthImportShopify();
+    const [hoes] = (await backend.growthProducts()).filter((p) => p.name === "Bamboe telefoonhoes");
+    const { id: _id, created_at: _c, updated_at: _u, ...input } = hoes;
+    await backend.growthSaveProduct(hoes.id, { ...input, url: "https://winkel.nl/products/hoes" });
+    render(<App backend={backend} />);
+    nav("Groei");
+    // Playbook "Klanten werven" geeft andere ideeën en een andere oproep
+    fireEvent.change(await screen.findByLabelText(/^Playbook \(plan voor je doel\)/), { target: { value: "leads" } });
+    expect(screen.getByText(/nodig uit voor een gesprek/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Groeien zonder budget/ }));
+    await screen.findByText(/6 ideeën/);
+    expect(screen.getAllByText(/Plan een kennismaking via https:\/\/winkel.nl\/products\/hoes/).length).toBe(6);
+    // Terug naar verkoop; idee invullen en video maken
+    fireEvent.change(screen.getByLabelText(/^Playbook \(plan voor je doel\)/), { target: { value: "verkoop" } });
+    fireEvent.click(screen.getByRole("button", { name: /Groeien zonder budget/ }));
+    await waitFor(() => expect(screen.getAllByText(/Bekijk Bamboe telefoonhoes via/).length).toBe(6));
+    const day = screen.getAllByRole("button", { name: /video maken$/ })[0].getAttribute("aria-label")!.replace(" video maken", "");
+    fireEvent.click(screen.getByRole("button", { name: `${day} aanpassen` }));
+    fireEvent.change(screen.getByLabelText("Opening (eerste 2 seconden)"), { target: { value: "Telefoon vaak kapot gevallen?" } });
+    fireEvent.change(screen.getByLabelText("Tekst bij de post"), { target: { value: "Telefoon vaak kapot gevallen?\n\nEen stevige hoes van bamboe." } });
+    fireEvent.click(screen.getByRole("button", { name: "Opslaan" }));
+    await screen.findByText("“Telefoon vaak kapot gevallen?”");
+    fireEvent.click(screen.getByRole("button", { name: `${day} video maken` }));
+    await screen.findByText(/Er is niets geplaatst/);
+
+    // TikTok: eerst koppelen
+    fireEvent.click(screen.getByRole("button", { name: `Video van ${day} op TikTok zetten` }));
+    expect(screen.queryByRole("option", { name: "Verborgen (alleen met link)" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
+    expect((await screen.findAllByRole("status")).some((x) => /Koppel eerst TikTok/.test(x.textContent ?? ""))).toBe(true);
+    fireEvent.change(screen.getByLabelText("Client key"), { target: { value: "awtest123" } });
+    fireEvent.change(screen.getByLabelText(/Client secret/), { target: { value: "geheim" } });
+    fireEvent.click(screen.getByRole("button", { name: "TikTok-gegevens opslaan" }));
+    await screen.findByText(/client secret staat in de keyring/);
+    fireEvent.click(screen.getByRole("button", { name: "TikTok koppelen" }));
+    expect(await screen.findByText(/Gekoppeld met Demo-account/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
+    await screen.findByText(/plaatst ARNET op TikTok/);
+
+    // Pinterest in de sandbox: pin met link en UTM
+    await backend.saveSettings({ ...(await backend.getSettings()), pinterest_app_id: "1234567" });
+    await backend.setSecret("pinterest_app_secret", "geheim");
+    await backend.growthPinterestConnect();
+    const o = await backend.growthOverview(hoes.id);
+    const cover = o.assets.find((a) => a.kind === "omslag")!;
+    const pin = await backend.growthProposePinterest(cover.id, "Bamboe hoes in gebruik", "Stevig en duurzaam.");
+    expect(pin.link).toBe("https://winkel.nl/products/hoes?utm_source=pinterest&utm_medium=social&utm_campaign=arnet-groei");
+    await expect(backend.growthProposePinterest(cover.id, "Nog eens", "")).rejects.toMatch(/niet twee keer/);
+    const pending = await backend.listApprovals("wacht", 10);
+    const pinApproval = pending.find((a) => a.title.startsWith("Pin maken op Pinterest"))!;
+    expect(pinApproval.detail).toMatch(/sandbox/);
+    await backend.decideApproval(pinApproval.id, true);
+    const tt = pending.find((a) => a.title.startsWith("Video plaatsen op TikTok"))!;
+    await backend.decideApproval(tt.id, true);
+    const pubs = (await backend.growthOverview(hoes.id)).publications;
+    expect(pubs.map((x) => [x.platform, x.status]).sort()).toEqual([
+      ["pinterest", "geplaatst"],
+      ["tiktok", "geplaatst"],
+    ]);
+
+    // Groeigeheugen: eigen les
+    fireEvent.click(screen.getByRole("button", { name: /Les noteren/ }));
+    fireEvent.change(screen.getByLabelText("Les (één korte zin)"), { target: { value: "Video's met handen in beeld doen het goed" } });
+    fireEvent.click(screen.getByRole("button", { name: "Les opslaan" }));
+    expect(await screen.findByText("Video's met handen in beeld doen het goed")).toBeTruthy();
+    expect(screen.getByText(/Nog te weinig om te vergelijken/)).toBeTruthy();
+    nav("Actielogboek");
+    expect(await screen.findByText("TikTok gekoppeld")).toBeTruthy();
+    expect(screen.getByText("Les toegevoegd aan het groeigeheugen")).toBeTruthy();
+  });
+
   it("Groei: in E-commerce en Marketing, niet in Business", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

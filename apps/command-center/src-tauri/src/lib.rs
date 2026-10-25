@@ -25,6 +25,9 @@ use arnet_core::finance::{self, Overview, Report};
 use arnet_core::ad_actions::{self, AdAction, StopLossHit};
 use arnet_core::measure::{self, Overview as MeasureOverview};
 use arnet_core::growth_auto::{self, Experiment, NewExperiment, TrendRadar};
+use arnet_core::growth_channels::{self, PinterestAccount, TiktokAccount};
+use arnet_core::growth_memory::{self, Lesson, Memory};
+use arnet_core::pinterest::Board;
 use arnet_core::growth_content::{self, Asset as GrowthAsset, CalendarEntry, Publication, YoutubeAccount};
 use arnet_core::growth::{self, Channel as GrowthChannel, GrowthProduct, PlanItem, ProductInput, ProductOverview, Run as GrowthRun};
 use arnet_core::klantenservice::{self, SupportMessage};
@@ -1012,10 +1015,15 @@ async fn growth_analyze(id: i64) -> Result<GrowthRun, String> {
 }
 
 #[tauri::command]
-async fn growth_make_plan(id: i64, start: String) -> Result<Vec<PlanItem>, String> {
+async fn growth_make_plan(id: i64, start: String, playbook: Option<String>) -> Result<Vec<PlanItem>, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
-    blocking(move || growth::make_plan(&db::open(&p)?, &p, &settings, &Endpoints::default(), id, &start)).await
+    blocking(move || growth::make_plan_with(&db::open(&p)?, &p, &settings, &Endpoints::default(), id, &start, playbook.as_deref())).await
+}
+
+#[tauri::command]
+fn growth_playbooks() -> Vec<growth::Playbook> {
+    growth::PLAYBOOKS.to_vec()
 }
 
 #[tauri::command]
@@ -1208,6 +1216,115 @@ fn growth_experiment_stop(id: i64) -> Result<Experiment, String> {
 #[tauri::command]
 fn growth_trends() -> Result<TrendRadar, String> {
     growth_auto::trends(&conn()?)
+}
+
+// --- Growth Commander 10.5: TikTok, Pinterest en het groeigeheugen ---
+
+fn open_browser(url: &str) -> Result<(), String> {
+    let mut child = std::process::Command::new("xdg-open").arg(url).spawn().map_err(|_| "De browser kon niet geopend worden".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+#[derive(Serialize)]
+struct TiktokState {
+    client_key: String,
+    secret_saved: bool,
+    account: Option<TiktokAccount>,
+}
+
+#[tauri::command]
+fn growth_tiktok_state() -> Result<TiktokState, String> {
+    let settings = store::load_settings(&paths()?)?;
+    Ok(TiktokState {
+        client_key: settings.tiktok_client_key,
+        secret_saved: secrets::get("tiktok_client_secret").ok().flatten().is_some(),
+        account: growth_channels::tiktok_account(&conn()?)?,
+    })
+}
+
+#[tauri::command]
+async fn growth_tiktok_connect() -> Result<TiktokAccount, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || growth_channels::tiktok_connect(&db::open(&p)?, &p, &settings, &Endpoints::default(), &open_browser)).await
+}
+
+#[tauri::command]
+async fn growth_tiktok_disconnect() -> Result<(), String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || growth_channels::tiktok_disconnect(&db::open(&p)?, &p, &settings, &Endpoints::default())).await
+}
+
+#[tauri::command]
+fn growth_propose_tiktok(asset_id: i64, caption: String, privacy: String) -> Result<Publication, String> {
+    growth_channels::propose_tiktok(&conn()?, &paths()?, asset_id, &caption, &privacy)
+}
+
+#[derive(Serialize)]
+struct PinterestState {
+    app_id: String,
+    secret_saved: bool,
+    sandbox: bool,
+    account: Option<PinterestAccount>,
+}
+
+#[tauri::command]
+fn growth_pinterest_state() -> Result<PinterestState, String> {
+    let settings = store::load_settings(&paths()?)?;
+    Ok(PinterestState {
+        app_id: settings.pinterest_app_id,
+        secret_saved: secrets::get("pinterest_app_secret").ok().flatten().is_some(),
+        sandbox: settings.pinterest_sandbox,
+        account: growth_channels::pinterest_account(&conn()?)?,
+    })
+}
+
+#[tauri::command]
+async fn growth_pinterest_connect() -> Result<PinterestAccount, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || growth_channels::pinterest_connect(&db::open(&p)?, &p, &settings, &Endpoints::default(), &open_browser)).await
+}
+
+#[tauri::command]
+fn growth_pinterest_disconnect() -> Result<(), String> {
+    growth_channels::pinterest_disconnect(&conn()?, &paths()?)
+}
+
+#[tauri::command]
+async fn growth_pinterest_boards() -> Result<Vec<Board>, String> {
+    let settings = store::load_settings(&paths()?)?;
+    let p = paths()?;
+    blocking(move || growth_channels::pinterest_boards(&db::open(&p)?, &settings, &Endpoints::default())).await
+}
+
+#[tauri::command]
+fn growth_pinterest_set_board(board: Board) -> Result<PinterestAccount, String> {
+    growth_channels::pinterest_set_board(&conn()?, &paths()?, &board)
+}
+
+#[tauri::command]
+fn growth_propose_pinterest(asset_id: i64, title: String, description: String) -> Result<Publication, String> {
+    growth_channels::propose_pinterest(&conn()?, &paths()?, asset_id, &title, &description)
+}
+
+#[tauri::command]
+fn growth_memory(product_id: Option<i64>) -> Result<Memory, String> {
+    growth_memory::memory(&conn()?, product_id)
+}
+
+#[tauri::command]
+fn growth_lesson_add(product_id: Option<i64>, title: String, detail: String) -> Result<Lesson, String> {
+    growth_memory::add_note(&conn()?, &paths()?, product_id, &title, &detail)
+}
+
+#[tauri::command]
+fn growth_lesson_delete(id: i64) -> Result<(), String> {
+    growth_memory::delete_lesson(&conn()?, &paths()?, id)
 }
 
 /// Concepttekst voor een product; de gebruiker plaatst of verstuurt die zelf.
@@ -1542,6 +1659,20 @@ pub fn run() {
             growth_experiment_evaluate,
             growth_experiment_stop,
             growth_trends,
+            growth_playbooks,
+            growth_tiktok_state,
+            growth_tiktok_connect,
+            growth_tiktok_disconnect,
+            growth_propose_tiktok,
+            growth_pinterest_state,
+            growth_pinterest_connect,
+            growth_pinterest_disconnect,
+            growth_pinterest_boards,
+            growth_pinterest_set_board,
+            growth_propose_pinterest,
+            growth_memory,
+            growth_lesson_add,
+            growth_lesson_delete,
             recommended_open,
             dev_overview,
             dev_open_project,

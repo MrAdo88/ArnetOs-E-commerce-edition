@@ -55,7 +55,7 @@ fn google_error(e: ureq::Error) -> String {
     }
 }
 
-fn random_token(len: usize) -> String {
+pub(crate) fn random_token(len: usize) -> String {
     use rand_core::{OsRng, RngCore};
     const CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
     let mut bytes = vec![0u8; len];
@@ -124,6 +124,11 @@ fn percent_decode(s: &str) -> String {
 /// Wacht op de terugkeer van Google op het tijdelijke adres en geeft de code terug. Een andere
 /// `state` (mogelijk een aanval) of een weigering geeft een fout.
 pub fn wait_for_code(listener: &TcpListener, state: &str, timeout: Duration) -> Result<String, String> {
+    wait_for_code_from(listener, state, timeout, "Google", "YouTube")
+}
+
+/// Zoals `wait_for_code`, voor een ander platform (`service` logt in, `product` wordt gekoppeld).
+pub fn wait_for_code_from(listener: &TcpListener, state: &str, timeout: Duration, service: &str, product: &str) -> Result<String, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let end = Instant::now() + timeout;
     loop {
@@ -141,23 +146,23 @@ pub fn wait_for_code(listener: &TcpListener, state: &str, timeout: Duration) -> 
                     continue;
                 };
                 let result = if query_param(query, "state").as_deref() != Some(state) {
-                    Err("De terugkeer van Google klopte niet (state); probeer het opnieuw".to_string())
+                    Err(format!("De terugkeer van {service} klopte niet (state); probeer het opnieuw"))
                 } else if let Some(e) = query_param(query, "error") {
-                    Err(if e == "access_denied" { "Je hebt de toegang tot YouTube geweigerd".into() } else { format!("Google gaf een fout: {e}") })
+                    Err(if e == "access_denied" { format!("Je hebt de toegang tot {product} geweigerd") } else { format!("{service} gaf een fout: {e}") })
                 } else {
-                    query_param(query, "code").filter(|c| !c.is_empty()).ok_or_else(|| "Google stuurde geen code terug".to_string())
+                    query_param(query, "code").filter(|c| !c.is_empty()).ok_or_else(|| format!("{service} stuurde geen code terug"))
                 };
                 let page = if result.is_ok() {
-                    "<!doctype html><meta charset=utf-8><title>ARNET OS</title><p style='font-family:sans-serif'>YouTube is gekoppeld aan ARNET OS. Je kunt dit venster sluiten.</p>"
+                    format!("<!doctype html><meta charset=utf-8><title>ARNET OS</title><p style='font-family:sans-serif'>{product} is gekoppeld aan ARNET OS. Je kunt dit venster sluiten.</p>")
                 } else {
-                    "<!doctype html><meta charset=utf-8><title>ARNET OS</title><p style='font-family:sans-serif'>Koppelen is niet gelukt. Ga terug naar ARNET OS voor de uitleg.</p>"
+                    "<!doctype html><meta charset=utf-8><title>ARNET OS</title><p style='font-family:sans-serif'>Koppelen is niet gelukt. Ga terug naar ARNET OS voor de uitleg.</p>".to_string()
                 };
                 let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len());
                 return result;
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 if Instant::now() >= end {
-                    return Err("Geen antwoord van Google binnen 5 minuten; probeer het opnieuw".into());
+                    return Err(format!("Geen antwoord van {service} binnen 5 minuten; probeer het opnieuw"));
                 }
                 std::thread::sleep(Duration::from_millis(100));
             }

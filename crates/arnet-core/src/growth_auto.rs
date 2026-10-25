@@ -436,6 +436,8 @@ pub fn evaluate(conn: &Connection, paths: &Paths, id: i64, by: &str) -> Result<E
         if n == 1 {
             let action = if status == "winnaar" { "Experiment afgerond: winnaar" } else { "Experiment afgerond: geen verschil" };
             append_log(paths, by, action, &format!("{} — {}: {}", e.product_name, e.name, e.verdict.text))?;
+            // Groeigeheugen: de conclusie blijft bewaard, ook als het experiment later verdwijnt.
+            crate::growth_memory::record_experiment(conn, paths, &get_experiment(conn, id)?)?;
         }
     }
     get_experiment(conn, id)
