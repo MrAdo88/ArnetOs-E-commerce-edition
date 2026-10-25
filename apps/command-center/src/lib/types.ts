@@ -47,6 +47,10 @@ export interface Settings {
   growth_mode: GrowthMode;
   /** Autopilot: video's per dag (0–5) */
   growth_autopilot_max_per_day: number;
+  tiktok_client_key: string;
+  pinterest_app_id: string;
+  /** Pins in de testomgeving (sandbox) */
+  pinterest_sandbox: boolean;
   marketing_ai: boolean;
   notify_marketing: boolean;
   dropship_stale_days: number;
@@ -73,7 +77,11 @@ export type SecretName =
   | "youtube_client_secret"
   | "youtube_refresh_token"
   | "google_measure_refresh_token"
-  | "meta_manage_token";
+  | "meta_manage_token"
+  | "tiktok_client_secret"
+  | "tiktok_refresh_token"
+  | "pinterest_app_secret"
+  | "pinterest_refresh_token";
 
 export interface SecretStatus {
   name: SecretName;
@@ -1195,6 +1203,7 @@ export interface GrowthPlanItem {
   source: string;
   status: "concept" | "geplaatst" | "overgeslagen";
   edited: boolean;
+  playbook: string;
 }
 
 export interface GrowthChannel {
@@ -1235,11 +1244,11 @@ export interface GrowthPublication {
   product_id: number;
   asset_id: number;
   plan_item_id: number | null;
-  platform: "youtube";
+  platform: GrowthPlatform;
   title: string;
   description: string;
   privacy: YoutubePrivacy;
-  status: "wacht_op_goedkeuring" | "afgewezen" | "bezig" | "geplaatst" | "mislukt" | "onzeker";
+  status: "wacht_op_goedkeuring" | "afgewezen" | "bezig" | "verwerken" | "geplaatst" | "mislukt" | "onzeker";
   approval_id: number | null;
   external_id: string | null;
   url: string | null;
@@ -1253,7 +1262,13 @@ export interface GrowthPublication {
   published_at: string | null;
   /** Door de autopilot aangevraagd en goedgekeurd */
   auto: boolean;
+  /** Pinterest: bord-ID */
+  target: string | null;
+  /** Pinterest: link onder de pin (met UTM) */
+  link: string | null;
 }
+
+export type GrowthPlatform = "youtube" | "tiktok" | "pinterest";
 
 export interface GrowthCalendarEntry {
   day: string;
@@ -1408,4 +1423,68 @@ export interface TrendSignal {
 export interface TrendRadar {
   signals: TrendSignal[];
   notes: string[];
+}
+
+// --- Growth Commander 10.5 ---
+
+export interface Playbook {
+  id: string;
+  name: string;
+  goal: string;
+  description: string;
+  cta: string;
+  steps: [number, string, string, string][];
+}
+
+export interface TiktokAccount {
+  open_id: string;
+  display_name: string;
+  connected_at: string;
+}
+
+export interface TiktokState {
+  client_key: string;
+  secret_saved: boolean;
+  account: TiktokAccount | null;
+}
+
+export interface PinterestBoard {
+  id: string;
+  name: string;
+}
+
+export interface PinterestAccount {
+  username: string;
+  sandbox: boolean;
+  board_id: string | null;
+  board_name: string | null;
+  connected_at: string;
+}
+
+export interface PinterestState {
+  app_id: string;
+  secret_saved: boolean;
+  sandbox: boolean;
+  account: PinterestAccount | null;
+}
+
+export interface Lesson {
+  id: number;
+  product_id: number | null;
+  product_name: string | null;
+  source: "experiment" | "publicaties" | "gebruiker";
+  title: string;
+  detail: string;
+  created_at: string;
+}
+
+export interface Insight {
+  text: string;
+  basis: string;
+}
+
+export interface GrowthMemory {
+  lessons: Lesson[];
+  insights: Insight[];
+  note: string | null;
 }

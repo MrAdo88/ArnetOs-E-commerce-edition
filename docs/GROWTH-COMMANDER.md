@@ -52,12 +52,14 @@ Gevolgen voor het ontwerp:
 | Kanaaloverzicht (capability registry) | ✅ eerlijk gelabeld | Nieuwe koppelingen |
 | Uitvoeringsgeschiedenis | ✅ runs met status, onderbroken runs herkend, geplande runs (10.4) | — |
 | Analytics (GA4, Search Console) | ❌ | OAuth-koppelingen (10.3) |
-| Automatisch plaatsen (TikTok, YouTube, Instagram, Pinterest) | ❌ | Officiële API's, app-goedkeuring per platform (10.2) |
+| Automatisch plaatsen (TikTok, YouTube, Instagram, Pinterest) | ✅ YouTube (10.2), TikTok en Pinterest (10.5), altijd na goedkeuring | Instagram (Meta-app met review); openbaar plaatsen vraagt per platform een audit/Standard-toegang |
 | Campagnes maken/wijzigen | ❌ | Schrijfrechten + goedkeuringen + stop-loss (10.3) |
 | Trend Radar | ✅ eigen gegevens (10.4) | Externe trends: geen gratis officiële API — bewust weggelaten |
 | Experimenten (A/B) | ✅ (10.4) | Klikratio als maatstaf (nu: aankopen per bezoeker) |
 | Modi Adviseur / Geassisteerd / Autopilot | ✅ (10.4) | Autopilot voor meer kanalen (10.5) |
-| Partnerships / outreach | ❌ | Alleen concepten, geen massaberichten (10.5) |
+| Partnerships / outreach | ❌ | Alleen concepten, geen massaberichten (later) |
+| Groeigeheugen en playbooks | ✅ (10.5) | Meer playbooks per editie |
+| Google Ads | ❌ | Uitgesteld: vraagt een managersaccount en een goedgekeurde developer token (eerst alleen testaccounts) |
 
 ## 4. Stappenplan
 
@@ -67,7 +69,7 @@ Gevolgen voor het ontwerp:
 | **10.2** ✅ (code) | Idee aanpassen, video + omslag per idee, YouTube koppelen (OAuth/PKCE), plaatsen na goedkeuring met controle via het video-ID, kalender, cijfers lezen — zie §10 | Echte plaatsing nog niet getest: wacht op het Google Cloud-project van de founder |
 | **10.3** ✅ (code) | Meten met GA4 en Search Console (alleen lezen), aankopen per bron naast elkaar met waarschuwingen, bezoek per product in de diagnose, Meta-campagne pauzeren na goedkeuring, stop-loss — zie §11 | Echte koppeling wacht op Google- en Meta-sleutels van de founder |
 | **10.4** ✅ (code) | Experimenten (hypothese, varianten, minimale steekproef, statistische toets), trendradar uit eigen gegevens, dagelijkse analyses in de agent-runtime, standen Adviseur / Geassisteerd / Autopilot — zie §12 | Winnaar alleen bij voldoende data; autopilot echt getest zodra YouTube gekoppeld is |
-| 10.5 | Meer kanalen (TikTok, Pinterest, Google Ads), groeigeheugen, playbooks per editie | — |
+| **10.5** ✅ (code) | TikTok en Pinterest plaatsen na goedkeuring, groeigeheugen, playbooks per doel — zie §13. Google Ads uitgesteld (zie hieronder) | Echte plaatsing wacht op de TikTok- en Pinterest-app van de founder |
 
 ## 5. Datamodel (schema 20)
 
@@ -359,3 +361,93 @@ Veiligheid van de autopilot:
   autopilot (precies één video per dag goedgekeurd, zonder YouTube-sleutel eerlijk "mislukt").
 - **Niet echt getest:** GA4 met echte experimentlinks en de autopilot met een echte YouTube-upload.
   Dat wacht op het Google Cloud-project van de founder.
+
+## 13. Fase 10.5: TikTok, Pinterest, groeigeheugen en playbooks
+
+### TikTok — `tiktok.rs`, `growth_channels.rs`
+
+- **Koppelen:**
+  - officiële Login Kit for Desktop: de browser opent bij TikTok en keert terug naar `http://127.0.0.1:<poort>/callback/`;
+  - met PKCE; TikTok wil de controlewaarde **hex**-gecodeerd, anders dan Google;
+  - rechten: `user.info.basic` en `video.publish`;
+  - het client secret en de vernieuwingssleutel staan in de keyring;
+  - TikTok kan bij het vernieuwen een nieuwe sleutel geven; die wordt meteen bewaard.
+- **Plaatsen:**
+  - eerst goedkeuring, daarna door de runtime;
+  - vóór elke plaatsing vraagt ARNET bij TikTok welke zichtbaarheid het account toestaat, en hoe lang een video mag zijn;
+  - het bestand gaat in stukken volgens de regels van TikTok (onder 64 MB in één keer);
+  - TikTok verwerkt de video daarna. De status is dan "verwerken" en de runtime vraagt elke 2 minuten na.
+  - **Geplaatst** = TikTok meldt `PUBLISH_COMPLETE`;
+  - `FAILED` = **mislukt**, met de reden van TikTok in gewone taal;
+  - na 24 uur nog niet klaar = **onzeker**.
+- **Belangrijk:**
+  - zolang de TikTok-app van de founder niet door TikTok is gecontroleerd (audit), plaatst TikTok alles **privé** en alleen op een **privé-account**;
+  - dat staat bij elke aanvraag;
+  - "verborgen" bestaat niet op TikTok.
+
+### Pinterest — `pinterest.rs`
+
+- **Koppelen:**
+  - OAuth naar `http://localhost:8085/` (vaste poort, exact zo registreren);
+  - rechten: borden en pins lezen/schrijven, account lezen. Geen advertenties.
+- **Testomgeving:**
+  - standaard aan (sandbox, `api-sandbox.pinterest.com`);
+  - een nieuwe app heeft Trial-toegang, en dan kan niemand anders je pins zien;
+  - in de sandbox worden sleutels, borden en pins allemaal bij de sandbox gemaakt;
+  - zonder bord maakt ARNET het bord "ARNET test";
+  - ARNET onthoudt per koppeling of het de sandbox is.
+- **Een pin:**
+  - de omslagafbeelding van een video;
+  - titel ≤ 100 en beschrijving ≤ 500 tekens;
+  - een link naar het product met UTM-codes (`utm_source=pinterest&utm_medium=social&utm_campaign=arnet-groei`).
+- **Geplaatst** = Pinterest geeft een ID én de pin is daarna op te vragen. Anders onzeker of mislukt.
+
+### Groeigeheugen — `growth_memory.rs`
+
+- **Lessen:**
+  - de conclusie van elk afgerond experiment wordt automatisch bewaard;
+  - bij de upgrade naar schema 24 ook die van eerder afgeronde experimenten;
+  - de gebruiker kan zelf lessen noteren, per product of voor alle producten.
+- **Inzichten:**
+  - gemiddelde weergaven per soort video;
+  - alleen als er van minstens twee soorten elk 2 video's met cijfers zijn;
+  - met de waarschuwing dat weergaven nog niets zeggen over verkopen.
+- **Gebruik in het AI-plan:** de lessen gaan mee als richting. Het model mag er geen feiten over het product uit afleiden.
+
+### Playbooks
+
+Elk playbook is een plan van twee weken met 6 ideeën, de woorden tussen [haken] vul je zelf in, en een eigen oproep onder elk idee:
+
+| Playbook | Standaard bij doel | Kern |
+|---|---|---|
+| Meer verkopen | verkoop | Probleem → oplossing, demonstratie, veelgestelde vraag (zoals in 10.1) |
+| Nieuw product lanceren | — | Aankondiging, onthulling, demonstratie, mail aan klanten die toestemming gaven |
+| Meer bekendheid | bekendheid | Achter de schermen, nuttige tips, ervaring van een klant (met toestemming) |
+| Klanten werven (diensten) | leads | Probleem herkennen, praktijkvoorbeeld zonder namen, uitnodiging voor een gesprek |
+
+### Uitgesteld: Google Ads
+
+- De Google Ads API vraagt een managersaccount en een developer token.
+- Met een nieuwe token werkt ARNET alleen met testaccounts. Echte accounts vragen een aanvraag voor Basic-toegang bij Google.
+- We bouwen de koppeling (lezen en pauzeren, zoals Meta) pas als de founder dat account en die token heeft. Anders zou het om blind gebouwde code gaan voor echte advertentieaccounts.
+
+### Ook opgelost
+
+Op de pagina Goedkeuringen stond bij elke uitgevoerde aanvraag "Uitgevoerd (demo)", ook bij echte en mislukte. Nu staat er "Opgepakt door de agent · uitkomst bij Taken".
+
+### Zelf testen
+
+1. Ga naar **Groei** en kies een product. Kies bij **Plan zonder budget** een playbook en klik **Groeien zonder budget**.
+2. Vul een idee in en klik **Video maken**. Daarna zie je **Op TikTok zetten…** en **Pin maken…**.
+3. Koppel TikTok en Pinterest met de kaarten onderaan (je eigen apps, zie hieronder). Vraag goedkeuring aan en keur goed bij **Goedkeuringen**.
+4. Klik bij **Groeigeheugen** op **Les noteren**.
+
+### Wat de founder nodig heeft
+
+- **TikTok:**
+  - een gratis app op developers.tiktok.com met Login Kit (Desktop, terugkeeradres `http://127.0.0.1:*/callback/`) en Content Posting API (Direct Post);
+  - voor openbaar plaatsen: de controle (audit) van TikTok aanvragen.
+- **Pinterest:**
+  - een zakelijk account en een gratis app op developers.pinterest.com, met terugkeeradres `http://localhost:8085/`;
+  - voor echte pins: Standard-toegang aanvragen (met een demovideo van het inloggen).
+

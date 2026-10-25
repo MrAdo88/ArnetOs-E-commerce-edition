@@ -14,7 +14,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
 | 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition ✅ (volledige installatie getest) · 8.7 Design Edition ✅ (volledige installatie getest) · 8.8 Education Edition ✅ (volledige installatie getest) · 8.9 Media Edition ✅ (volledige installatie getest) · 8.10 Hybrid Edition ✅ (alle edities, kiezen bij installeren; volledige installatie getest) · 8.11 Thema per editie ✅ (alle 9 ISO's gebouwd; installatie getest: E-commerce en Business) |
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
-| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 meer kanalen ⏳ |
+| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
 ## Taken buiten Claude (founder)
 
@@ -29,6 +29,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [ ] Google Cloud-project voor YouTube aanmaken en koppelen (stappen in [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md) §10)
 - [ ] In hetzelfde project Analytics Data API + Search Console API aanzetten, GA4-property-ID en Search Console-eigendom invullen (§11)
 - [ ] Optioneel: Meta-sleutel met `ads_management` (systeemgebruiker) om te laten pauzeren, en een stop-loss instellen (§11)
+- [ ] Optioneel: TikTok-app (developers.tiktok.com, Login Kit Desktop + Content Posting API) en/of Pinterest-app (developers.pinterest.com, zakelijk account) maken en koppelen (§13)
 - [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
 - [ ] GitHub Actions-verbruik controleren (Settings → Billing; budget $5)
 
@@ -46,7 +47,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
 - ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
 - ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
-- ⏳ Growth Commander 10.5 (TikTok, Pinterest, Google Ads, groeigeheugen, playbooks per editie) — 10.1 t/m 10.4 ✅ (echte tests wachten op de Google- en Meta-sleutels)
+- ⏳ Growth Commander: Google Ads (wacht op managersaccount + developer token), Instagram plaatsen, outreach-concepten — 10.1 t/m 10.5 ✅ (echte tests wachten op de sleutels en apps van de founder)
 
 **E-commerce**
 - ⏳ bol.com-koppeling (Retailer API) en Product Research (marktplaats-API's + margecalculator)
@@ -506,3 +507,17 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | Echte app met de testdatabase: werkstand kiezen, experiment starten in het scherm (eigen link per variant, "nog geen cijfers"), cijfers invullen → "Variant B wint … p = 0,0065", Nu beoordelen → "Winnaar gevonden" en vastgelegd; geschiedenis toont "gepland"; trendradar met (test)zoekwoorden en verkopen — [werkstand](img/groei-werkstand.png), [experiment en trendradar](img/groei-experiment-trendradar.png) | Xvfb | ✅ |
 | Echte runtime in stand Autopilot (limiet 1, twee ingevulde video-ideeën met video): precies één goedgekeurd door "Autopilot (Groei)" (privé, "geen kosten" in het logboek), de tweede bleef staan; de runtime probeerde te plaatsen en meldde zonder YouTube-sleutel eerlijk "mislukt" | arnet-agentd --once | ✅ |
 | Echte GA4-cijfers van experimentlinks, autopilot met een echte YouTube-upload | — | ❌ niet getest: wacht op het Google Cloud-project van de founder |
+
+## Fase 10.5: TikTok, Pinterest, groeigeheugen en playbooks — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| TikTok tegen een nagebootste server: PKCE in hex (sha256 gecontroleerd), inlogadres, sleutels ophalen/vernieuwen (nieuwe vernieuwingssleutel), upload met `Content-Range`, init met `SELF_ONLY`, status met post-ID, foutmeldingen (niet-geaudite app, verlopen toegang) | cargo test | ✅ |
+| Pinterest tegen een nagebootste server: inlogadres (poort 8085), Basic-authenticatie, pin met afbeelding (base64) en bord, controle (bestaat/404), borden, controles (titel, link, bord, JPG/PNG), Trial-fout begrijpelijk | cargo test | ✅ |
+| Voorstel → goedkeuring → uitvoeren: TikTok verwerken → navragen → geplaatst; account staat openbaar niet toe → mislukt; FAILED → mislukt; na 24 uur → onzeker; Pinterest geplaatst / niet op te vragen → onzeker / fout → mislukt; afwijzen; noodstop; nooit twee keer hetzelfde bestand | cargo test | ✅ |
+| Groeigeheugen: experiment wordt een les (één keer, blijft bewaard), eigen lessen per product en algemeen, inzichten pas bij genoeg video's, oude experimenten bij de upgrade; playbooks — 303 kerntests geslaagd | cargo test | ✅ |
+| 53 interfacetests, nieuw: playbook kiezen (andere ideeën en oproep), TikTok koppelen en aanvragen, pin met UTM-link (sandbox), dubbel geweigerd, goedkeuren, les noteren | Vitest | ✅ |
+| Database-upgrade 23 → 24 op de echte testdatabase: bestaande publicatie (met autopilot-label) blijft, nieuwe tabellen aanwezig, afgerond experiment uit 10.4 werd een les | arnet-agentd --once | ✅ |
+| Echte app en runtime: knoppen "Op TikTok zetten…" en "Pin maken…", aanvragen met eerlijke uitleg (privé zonder audit, sandbox, link met UTM), goedgekeurd; runtime voerde uit en meldde zonder sleutels eerlijk "mislukt" — [plan met knoppen](img/groei-playbook-tiktok-pin.png), [goedkeuringen](img/groei-tiktok-pinterest-goedkeuring.png) | Xvfb + arnet-agentd | ✅ |
+| Echte plaatsing op TikTok en Pinterest | — | ❌ niet getest: wacht op de TikTok- en Pinterest-app van de founder |
+

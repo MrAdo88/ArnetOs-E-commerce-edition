@@ -36,6 +36,15 @@ import type {
   YoutubeAccount,
   YoutubePrivacy,
   YoutubeState,
+  GrowthMemory,
+  GrowthPlatform,
+  Lesson,
+  PinterestAccount,
+  PinterestBoard,
+  PinterestState,
+  Playbook,
+  TiktokAccount,
+  TiktokState,
   AdAction,
   MeasureOverview,
   StopLossHit,
@@ -133,7 +142,7 @@ export interface Backend {
   growthChannels(): Promise<GrowthChannel[]>;
   growthOverview(id: number): Promise<GrowthOverview>;
   growthAnalyze(id: number): Promise<GrowthRun>;
-  growthMakePlan(id: number, start: string): Promise<GrowthPlanItem[]>;
+  growthMakePlan(id: number, start: string, playbook?: string | null): Promise<GrowthPlanItem[]>;
   growthPlanStatus(itemId: number, status: GrowthPlanItem["status"]): Promise<void>;
   growthUpdatePlanItem(itemId: number, hook: string, caption: string, cta: string): Promise<void>;
   growthMakeVideo(itemId: number): Promise<GrowthAsset[]>;
@@ -159,6 +168,21 @@ export interface Backend {
   growthExperimentEvaluate(id: number): Promise<Experiment>;
   growthExperimentStop(id: number): Promise<Experiment>;
   growthTrends(): Promise<TrendRadar>;
+  /** Growth Commander 10.5 */
+  growthPlaybooks(): Promise<Playbook[]>;
+  growthTiktokState(): Promise<TiktokState>;
+  growthTiktokConnect(): Promise<TiktokAccount>;
+  growthTiktokDisconnect(): Promise<void>;
+  growthProposeTiktok(assetId: number, caption: string, privacy: "private" | "public"): Promise<GrowthPublication>;
+  growthPinterestState(): Promise<PinterestState>;
+  growthPinterestConnect(): Promise<PinterestAccount>;
+  growthPinterestDisconnect(): Promise<void>;
+  growthPinterestBoards(): Promise<PinterestBoard[]>;
+  growthPinterestSetBoard(board: PinterestBoard): Promise<PinterestAccount>;
+  growthProposePinterest(assetId: number, title: string, description: string): Promise<GrowthPublication>;
+  growthMemory(productId: number | null): Promise<GrowthMemory>;
+  growthLessonAdd(productId: number | null, title: string, detail: string): Promise<Lesson>;
+  growthLessonDelete(id: number): Promise<void>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
@@ -339,7 +363,7 @@ export const tauriBackend: Backend = {
   growthChannels: () => invoke("growth_channels"),
   growthOverview: (id) => invoke("growth_overview", { id }),
   growthAnalyze: (id) => invoke("growth_analyze", { id }),
-  growthMakePlan: (id, start) => invoke("growth_make_plan", { id, start }),
+  growthMakePlan: (id, start, playbook) => invoke("growth_make_plan", { id, start, playbook: playbook ?? null }),
   growthPlanStatus: (itemId, status) => invoke("growth_plan_status", { itemId, status }),
   growthUpdatePlanItem: (itemId, hook, caption, cta) => invoke("growth_update_plan_item", { itemId, hook, caption, cta }),
   growthMakeVideo: (itemId) => invoke("growth_make_video", { itemId }),
@@ -363,6 +387,20 @@ export const tauriBackend: Backend = {
   growthExperimentEvaluate: (id) => invoke("growth_experiment_evaluate", { id }),
   growthExperimentStop: (id) => invoke("growth_experiment_stop", { id }),
   growthTrends: () => invoke("growth_trends"),
+  growthPlaybooks: () => invoke("growth_playbooks"),
+  growthTiktokState: () => invoke("growth_tiktok_state"),
+  growthTiktokConnect: () => invoke("growth_tiktok_connect"),
+  growthTiktokDisconnect: () => invoke("growth_tiktok_disconnect"),
+  growthProposeTiktok: (assetId, caption, privacy) => invoke("growth_propose_tiktok", { assetId, caption, privacy }),
+  growthPinterestState: () => invoke("growth_pinterest_state"),
+  growthPinterestConnect: () => invoke("growth_pinterest_connect"),
+  growthPinterestDisconnect: () => invoke("growth_pinterest_disconnect"),
+  growthPinterestBoards: () => invoke("growth_pinterest_boards"),
+  growthPinterestSetBoard: (board) => invoke("growth_pinterest_set_board", { board }),
+  growthProposePinterest: (assetId, title, description) => invoke("growth_propose_pinterest", { assetId, title, description }),
+  growthMemory: (productId) => invoke("growth_memory", { productId }),
+  growthLessonAdd: (productId, title, detail) => invoke("growth_lesson_add", { productId, title, detail }),
+  growthLessonDelete: (id) => invoke("growth_lesson_delete", { id }),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   secretStatus: () => invoke("secret_status"),
@@ -594,6 +632,10 @@ const SECRET_LABELS: Record<SecretName, string> = {
   youtube_refresh_token: "YouTube-toegang (vernieuwingssleutel)",
   google_measure_refresh_token: "Google Analytics en Search Console (alleen lezen)",
   meta_manage_token: "Meta-sleutel om campagnes te pauzeren (ads_management)",
+  tiktok_client_secret: "TikTok client secret (TikTok-app)",
+  tiktok_refresh_token: "TikTok-toegang (vernieuwingssleutel)",
+  pinterest_app_secret: "Pinterest app secret (Pinterest-app)",
+  pinterest_refresh_token: "Pinterest-toegang (vernieuwingssleutel)",
 };
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
@@ -907,14 +949,70 @@ export const GROWTH_DIAGNOSES: Record<string, string> = {
 };
 
 const GROWTH_VIDEO = "TikTok, Instagram Reels en YouTube Shorts (dezelfde video)";
-const GROWTH_PLAN: [number, string, string, string][] = [
-  [0, GROWTH_VIDEO, "Probleem → oplossing", "Last van [het probleem]? Zo los je het op met {name}."],
-  [2, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: [voor wie het is] in één beeld."],
-  [4, GROWTH_VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."],
-  [7, GROWTH_VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord over {name}."],
-  [9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten voor je {name} koopt."],
-  [11, GROWTH_VIDEO, "Achter de schermen", "Zo pakken we {name} voor je in."],
+/** Zelfde playbooks als crates/arnet-core/src/growth.rs */
+export const GROWTH_PLAYBOOKS: Playbook[] = [
+  {
+    id: "verkoop",
+    name: "Meer verkopen",
+    goal: "verkoop",
+    description: "Laat zien welk probleem het product oplost, hoe het werkt en beantwoord twijfels.",
+    cta: "Bekijk {name} via {link}",
+    steps: [
+      [0, GROWTH_VIDEO, "Probleem → oplossing", "Last van [het probleem]? Zo los je het op met {name}."],
+      [2, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: [voor wie het is] in één beeld."],
+      [4, GROWTH_VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."],
+      [7, GROWTH_VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord over {name}."],
+      [9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten voor je {name} koopt."],
+      [11, GROWTH_VIDEO, "Achter de schermen", "Zo pakken we {name} voor je in."],
+    ],
+  },
+  {
+    id: "lancering",
+    name: "Nieuw product lanceren",
+    goal: "",
+    description: "Aankondigen, onthullen, laten werken en je bestaande klanten (met toestemming) laten weten dat het er is.",
+    cta: "Bekijk {name} via {link}",
+    steps: [
+      [0, GROWTH_VIDEO, "Aankondiging (nog niet alles laten zien)", "Binnenkort: iets nieuws voor [voor wie het is]."],
+      [2, GROWTH_VIDEO, "Onthulling", "Dit is {name}."],
+      [3, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: nieuw, voor [voor wie het is]."],
+      [5, GROWTH_VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."],
+      [8, GROWTH_VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord."],
+      [12, "E-mail aan klanten die toestemming gaven", "Korte mail met de link", "Nieuw bij ons: {name}."],
+    ],
+  },
+  {
+    id: "bekendheid",
+    name: "Meer bekendheid",
+    goal: "bekendheid",
+    description: "Nuttige en eerlijke inhoud waar mensen je door leren kennen, zonder steeds te verkopen.",
+    cta: "Meer van {name}: {link}",
+    steps: [
+      [0, GROWTH_VIDEO, "Achter de schermen", "Zo maken of kiezen wij {name}."],
+      [2, GROWTH_VIDEO, "Tip die ook zonder je product nuttig is", "[Handige tip voor je doelgroep] in 20 seconden."],
+      [4, "Pinterest", "Inspiratiebeeld", "{name} in [situatie waarin het gebruikt wordt]."],
+      [7, GROWTH_VIDEO, "Ervaring van een klant (met toestemming)", "[Naam klant] gebruikt {name} zo."],
+      [9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten over [onderwerp]."],
+      [12, GROWTH_VIDEO, "Fabel ontkracht", "[Veelgehoorde fabel]? Zo zit het echt."],
+    ],
+  },
+  {
+    id: "leads",
+    name: "Klanten werven (diensten)",
+    goal: "leads",
+    description: "Voor diensten en de Marketing-editie: laat zien dat je het probleem begrijpt en nodig uit voor een gesprek.",
+    cta: "Plan een kennismaking via {link}",
+    steps: [
+      [0, GROWTH_VIDEO, "Probleem herkennen", "Herken je dit? [Probleem van je klant]."],
+      [2, "LinkedIn (post)", "Praktijkvoorbeeld zonder namen", "Zo hielpen we een [soort klant] met [resultaat, niet overdreven]."],
+      [4, GROWTH_VIDEO, "Eén gratis tip", "1 tip voor [doelgroep] die je vandaag kunt gebruiken."],
+      [7, "Pinterest", "Checklist als afbeelding", "Checklist: [onderwerp] in 5 stappen."],
+      [9, GROWTH_VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord."],
+      [12, "LinkedIn (post)", "Uitnodiging voor een kennismaking", "Past {name} bij jou? Plan een kort gesprek."],
+    ],
+  },
 ];
+
 
 function mockGrowthChannels(shopSynced: boolean): GrowthChannel[] {
   return [
@@ -926,10 +1024,10 @@ function mockGrowthChannels(shopSynced: boolean): GrowthChannel[] {
     { id: "search_console", name: "Google Search Console", kind: "meten", status: "volgt", note: "Zoekwoorden en vertoningen in Google: koppeling volgt" },
     { id: "google_ads", name: "Google Ads", kind: "adverteren", status: "volgt", note: "Vraagt een goedgekeurde developer token van Google; volgt" },
     { id: "tiktok_ads", name: "TikTok Ads", kind: "adverteren", status: "volgt", note: "Vraagt goedkeuring van TikTok; volgt" },
-    { id: "social", name: "TikTok, Instagram, YouTube, Pinterest (plaatsen)", kind: "organisch", status: "handmatig", note: "ARNET maakt het plan; jij plaatst zelf. Automatisch plaatsen volgt (fase 10.2)" },
+    { id: "social", name: "Instagram, LinkedIn (plaatsen)", kind: "organisch", status: "handmatig", note: "ARNET maakt het plan en de video; jij plaatst zelf" },
     { id: "video", name: "ARNET Video", kind: "maken", status: "lokaal", note: "Productvideo's (9:16) en ondertitels op je eigen pc" },
     { id: "utm", name: "UTM-links", kind: "maken", status: "lokaal", note: "Campagnelinks, zodat je in Shopify ziet waar bezoekers vandaan komen" },
-    { id: "trends", name: "Trendonderzoek", kind: "meten", status: "volgt", note: "Er is geen gratis officiële trend-API; volgt in een latere fase" },
+    { id: "trends", name: "Trendradar", kind: "meten", status: "lokaal", note: "Stijgers en dalers uit je eigen zoekwoorden en verkopen; externe trends hebben geen gratis officiële API" },
   ];
 }
 
@@ -1155,6 +1253,9 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     stop_loss_auto_pause: false,
     growth_mode: "adviseur",
     growth_autopilot_max_per_day: 1,
+    tiktok_client_key: "",
+    pinterest_app_id: "",
+    pinterest_sandbox: true,
     marketing_ai: false,
     notify_marketing: true,
     dropship_stale_days: 2,
@@ -1400,6 +1501,9 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     assets: [] as GrowthAsset[],
     pubs: [] as GrowthPublication[],
     youtube: null as YoutubeAccount | null,
+    tiktok: null as TiktokAccount | null,
+    pinterest: null as PinterestAccount | null,
+    lessons: [] as Lesson[],
     measureConnected: false,
     measureSynced: false,
     adActions: [] as AdAction[],
@@ -1408,6 +1512,59 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     nextRun: 0,
     nextItem: 0,
   };
+
+  /** Plaatsing voorstellen (TikTok/Pinterest): goedkeuring vragen, nog niets plaatsen. */
+  function mockPropose(asset: GrowthAsset, platform: GrowthPlatform, title: string, description: string, privacy: "private" | "public", target: string | null, link: string | null, approvalTitle: string, detail: string): GrowthPublication {
+    const busy = growth.pubs.find((x) => x.asset_id === asset.id && x.platform === platform && !["afgewezen", "mislukt"].includes(x.status));
+    if (busy) throw `Dit bestand staat al op de lijst voor ${platform === "tiktok" ? "TikTok" : "Pinterest"} (status: ${busy.status}); het gaat er niet twee keer op`;
+    const a: Approval = {
+      id: approvals.length + 600,
+      task_id: 0,
+      agent_id: "growth",
+      agent_name: "Growth Commander",
+      kind: "actie",
+      title: approvalTitle,
+      detail,
+      amount_cents: null,
+      platform: null,
+      platform_label: null,
+      status: "wacht",
+      reason: null,
+      created_at: now(),
+      decided_at: null,
+      decided_by: null,
+      executed_at: null,
+    };
+    approvals.unshift(a);
+    const pub: GrowthPublication = {
+      id: ++growth.nextItem,
+      product_id: asset.product_id,
+      asset_id: asset.id,
+      plan_item_id: asset.plan_item_id,
+      platform,
+      title,
+      description,
+      privacy,
+      status: "wacht_op_goedkeuring",
+      approval_id: a.id,
+      external_id: null,
+      url: null,
+      platform_status: null,
+      views: null,
+      likes: null,
+      comments: null,
+      stats_at: null,
+      error: null,
+      created_at: now(),
+      published_at: null,
+      auto: false,
+      target,
+      link,
+    };
+    growth.pubs.unshift(pub);
+    append("Goedkeuring gevraagd", a.title, "Growth Commander");
+    return { ...pub };
+  }
 
   const agents: Agent[] = [
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -1468,6 +1625,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     async saveSettings(next) {
       if (!["adviseur", "geassisteerd", "autopilot"].includes(next.growth_mode)) throw "Onbekende werkstand voor Groei: kies adviseur, geassisteerd of autopilot";
       if (next.growth_autopilot_max_per_day < 0 || next.growth_autopilot_max_per_day > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";
+      if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
+      if (/\s/.test(next.tiktok_client_key)) throw "De TikTok client key bestaat uit letters en cijfers, zonder spaties (developers.tiktok.com → je app)";
       if (next.supabase_url && !next.supabase_url.startsWith("https://")) {
         throw "Supabase-adres moet beginnen met https://";
       }
@@ -1584,9 +1743,17 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       }
       const gp = growth.pubs.find((x) => x.approval_id === a.id);
       if (gp && approve) {
-        // Demo: de echte app plaatst via de agent-runtime en bevestigt met het ID van YouTube.
-        Object.assign(gp, { status: "geplaatst", external_id: "DEMO-ID", url: "https://www.youtube.com/watch?v=DEMO-ID", platform_status: "demo / private", published_at: now() });
-        append("Video geplaatst op YouTube (demo)", gp.title, "Growth Commander");
+        // Demo: de echte app plaatst via de agent-runtime en bevestigt met het ID van het platform.
+        if (gp.platform === "tiktok") {
+          Object.assign(gp, { status: "geplaatst", external_id: `DEMO-${gp.id}`, platform_status: "PUBLISH_COMPLETE (demo)", published_at: now() });
+          append("Video geplaatst op TikTok (demo)", gp.title, "Growth Commander");
+        } else if (gp.platform === "pinterest") {
+          Object.assign(gp, { status: "geplaatst", external_id: `DEMO-${gp.id}`, url: `https://www.pinterest.com/pin/DEMO-${gp.id}/`, platform_status: "aangemaakt (demo)", published_at: now() });
+          append("Pin geplaatst op Pinterest (demo)", gp.title, "Growth Commander");
+        } else {
+          Object.assign(gp, { status: "geplaatst", external_id: "DEMO-ID", url: "https://www.youtube.com/watch?v=DEMO-ID", platform_status: "demo / private", published_at: now() });
+          append("Video geplaatst op YouTube (demo)", gp.title, "Growth Commander");
+        }
       } else if (gp) {
         gp.status = "afgewezen";
       }
@@ -2764,8 +2931,14 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       const youtube: GrowthChannel = growth.youtube
         ? { id: "youtube", name: "YouTube (plaatsen)", kind: "organisch", status: "verbonden_plaatsen", note: `Kanaal "${growth.youtube.channel_title}": plaatsen alleen na jouw goedkeuring` }
         : { id: "youtube", name: "YouTube (plaatsen)", kind: "organisch", status: "niet_gekoppeld", note: settings.youtube_client_id ? "Klik op YouTube koppelen" : "Vul je client-ID uit Google Cloud in en koppel YouTube" };
+      const tiktok: GrowthChannel = growth.tiktok
+        ? { id: "tiktok", name: "TikTok (plaatsen)", kind: "organisch", status: "verbonden_plaatsen", note: `Account "${growth.tiktok.display_name}": plaatsen alleen na jouw goedkeuring; privé zolang je TikTok-app niet gecontroleerd is` }
+        : { id: "tiktok", name: "TikTok (plaatsen)", kind: "organisch", status: "niet_gekoppeld", note: settings.tiktok_client_key ? "Klik op TikTok koppelen" : "Maak een TikTok-app (developers.tiktok.com) en vul de client key in" };
+      const pinterest: GrowthChannel = growth.pinterest
+        ? { id: "pinterest", name: "Pinterest (pins)", kind: "organisch", status: "verbonden_plaatsen", note: growth.pinterest.sandbox ? `Account "${growth.pinterest.username}" in de testomgeving (sandbox): niemand ziet de pins` : `Account "${growth.pinterest.username}": pins alleen na jouw goedkeuring` }
+        : { id: "pinterest", name: "Pinterest (pins)", kind: "organisch", status: "niet_gekoppeld", note: settings.pinterest_app_id ? "Klik op Pinterest koppelen" : "Maak een Pinterest-app (developers.pinterest.com) en vul het app-ID in" };
       const list = mockGrowthChannels(shopSynced);
-      list.splice(6, 0, youtube);
+      list.splice(6, 0, youtube, tiktok, pinterest);
       return list;
     },
     async growthUpdatePlanItem(itemId, hook, caption, cta) {
@@ -2847,6 +3020,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         created_at: now(),
         published_at: null,
         auto: false,
+        target: null,
+        link: null,
       };
       growth.pubs.unshift(pub);
       append("Goedkeuring gevraagd", a.title, "Growth Commander");
@@ -2862,11 +3037,108 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         product_name: growth.products.find((p) => p.id === x.product_id)?.name ?? "",
         kind: "publicatie",
         title: x.title,
-        channel: "YouTube",
+        channel: { youtube: "YouTube", tiktok: "TikTok", pinterest: "Pinterest" }[x.platform],
         status: x.status,
         url: x.url,
       }));
       return [...ideas, ...pubs.filter((x) => x.day >= from)].sort((x, y) => x.day.localeCompare(y.day));
+    },
+    async growthPlaybooks() {
+      return GROWTH_PLAYBOOKS.map((p) => ({ ...p }));
+    },
+    async growthTiktokState() {
+      return { client_key: settings.tiktok_client_key, secret_saved: secrets.has("tiktok_client_secret"), account: growth.tiktok ? { ...growth.tiktok } : null };
+    },
+    async growthTiktokConnect() {
+      if (!settings.tiktok_client_key.trim()) throw "Vul eerst de client key van je TikTok-app in";
+      if (!secrets.has("tiktok_client_secret")) throw "Sla eerst het client secret van je TikTok-app op";
+      growth.tiktok = { open_id: "demo", display_name: "Demo-account", connected_at: now() };
+      secrets.add("tiktok_refresh_token");
+      append("TikTok gekoppeld", "account Demo-account (plaatsen alleen na goedkeuring)");
+      return { ...growth.tiktok };
+    },
+    async growthTiktokDisconnect() {
+      growth.tiktok = null;
+      secrets.delete("tiktok_refresh_token");
+      append("TikTok ontkoppeld", "toegang ingetrokken");
+    },
+    async growthProposeTiktok(assetId, caption, privacy) {
+      if (stop.active) throw "Noodstop actief: agents mogen niets aanvragen";
+      const asset = growth.assets.find((x) => x.id === assetId);
+      if (!asset || asset.kind !== "video") throw "Alleen een video kan op TikTok geplaatst worden";
+      if (!growth.tiktok) throw "Koppel eerst TikTok (Groei → TikTok)";
+      const c = caption.trim();
+      if (!c || c.length > 2200) throw "De tekst onder de video is 1 tot 2200 tekens";
+      if (/[[\]]/.test(c)) throw "Vul eerst de woorden tussen [haken] in";
+      return mockPropose(asset, "tiktok", c, "", privacy, null, null, `Video plaatsen op TikTok: "${c.slice(0, 60)}"`, `Account "${growth.tiktok.display_name}" · zichtbaarheid: ${privacy === "public" ? "openbaar" : "privé (alleen jij)"}. Let op: zolang je TikTok-app niet door TikTok is gecontroleerd (audit), plaatst TikTok alles privé en alleen op een privé-account.`);
+    },
+    async growthPinterestState() {
+      return { app_id: settings.pinterest_app_id, secret_saved: secrets.has("pinterest_app_secret"), sandbox: settings.pinterest_sandbox, account: growth.pinterest ? { ...growth.pinterest } : null };
+    },
+    async growthPinterestConnect() {
+      if (!settings.pinterest_app_id.trim()) throw "Vul eerst het app-ID van je Pinterest-app in";
+      if (!secrets.has("pinterest_app_secret")) throw "Sla eerst het app secret van je Pinterest-app op";
+      growth.pinterest = { username: "demo", sandbox: settings.pinterest_sandbox, board_id: "b1", board_name: "ARNET test", connected_at: now() };
+      secrets.add("pinterest_refresh_token");
+      append("Pinterest gekoppeld", `account demo${settings.pinterest_sandbox ? " in de testomgeving (sandbox)" : ""} (pins alleen na goedkeuring)`);
+      return { ...growth.pinterest };
+    },
+    async growthPinterestDisconnect() {
+      growth.pinterest = null;
+      secrets.delete("pinterest_refresh_token");
+      append("Pinterest ontkoppeld", "sleutel gewist");
+    },
+    async growthPinterestBoards() {
+      if (!growth.pinterest) throw "Pinterest is niet (meer) gekoppeld";
+      return [
+        { id: "b1", name: "ARNET test" },
+        { id: "b2", name: "Producten" },
+      ];
+    },
+    async growthPinterestSetBoard(board) {
+      if (!growth.pinterest) throw "Koppel eerst Pinterest";
+      Object.assign(growth.pinterest, { board_id: board.id, board_name: board.name });
+      append("Pinterest-bord gekozen", board.name);
+      return { ...growth.pinterest };
+    },
+    async growthProposePinterest(assetId, title, description) {
+      if (stop.active) throw "Noodstop actief: agents mogen niets aanvragen";
+      const asset = growth.assets.find((x) => x.id === assetId);
+      if (!asset || asset.kind !== "omslag") throw "Op Pinterest komt de omslagafbeelding van een video (maak eerst de video)";
+      if (!growth.pinterest) throw "Koppel eerst Pinterest (Groei → Pinterest)";
+      if (!growth.pinterest.board_id) throw "Kies eerst een Pinterest-bord";
+      const product = growth.products.find((p) => p.id === asset.product_id)!;
+      if (!product.url.trim()) throw "Vul eerst de productlink in (Gegevens aanpassen): een pin verwijst naar je product";
+      const t = title.trim();
+      if (!t || t.length > 100) throw "De titel van een pin is 1 tot 100 tekens";
+      if (description.trim().length > 500) throw "De beschrijving van een pin is hooguit 500 tekens";
+      if (/[[\]]/.test(t + description)) throw "Vul eerst de woorden tussen [haken] in";
+      const link = `${product.url.trim()}${product.url.includes("?") ? "&" : "?"}utm_source=pinterest&utm_medium=social&utm_campaign=arnet-groei`;
+      const where = growth.pinterest.sandbox ? "de testomgeving (sandbox) — niemand ziet deze pin" : "je echte Pinterest-account";
+      return mockPropose(asset, "pinterest", t, description.trim(), "public", growth.pinterest.board_id, link, `Pin maken op Pinterest: "${t}"`, `Account "${growth.pinterest.username}" · bord "${growth.pinterest.board_name}" · in ${where} · link: ${link}`);
+    },
+    async growthMemory(productId) {
+      const lessons = growth.lessons.filter((l) => productId === null || l.product_id === productId || l.product_id === null).sort((x, y) => y.id - x.id);
+      return {
+        lessons: lessons.map((l) => ({ ...l })),
+        insights: [],
+        note: `Nog te weinig om te vergelijken: ${growth.pubs.filter((x) => x.status === "geplaatst" && x.views !== null).length} geplaatste video('s) met cijfers. ARNET vergelijkt pas soorten video's als er van minstens twee soorten elk 2 video's met cijfers zijn.`,
+      };
+    },
+    async growthLessonAdd(productId, title, detail) {
+      const t = title.trim();
+      if (!t || t.length > 120) throw "Schrijf de les in één korte zin (hooguit 120 tekens)";
+      const product = productId === null ? null : growth.products.find((p) => p.id === productId);
+      const l: Lesson = { id: ++growth.nextItem, product_id: productId, product_name: product?.name ?? null, source: "gebruiker", title: t, detail: detail.trim(), created_at: now() };
+      growth.lessons.push(l);
+      append("Les toegevoegd aan het groeigeheugen", t);
+      return { ...l };
+    },
+    async growthLessonDelete(id) {
+      const l = growth.lessons.find((x) => x.id === id);
+      if (!l) throw "Les niet gevonden";
+      growth.lessons = growth.lessons.filter((x) => x.id !== id);
+      append("Les verwijderd uit het groeigeheugen", l.title);
     },
     async growthYoutubeState() {
       return { client_id: settings.youtube_client_id, secret_saved: secrets.has("youtube_client_secret"), account: growth.youtube ? { ...growth.youtube } : null };
@@ -2933,15 +3205,17 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       append("Groei-analyse gedaan", `${product.name}: ${run.summary}`, "growth");
       return { ...run };
     },
-    async growthMakePlan(id, start) {
+    async growthMakePlan(id, start, playbookId) {
       if (stop.active) throw "Noodstop actief: de Growth Commander is gepauzeerd";
       const product = growth.products.find((p) => p.id === id);
       if (!product) throw "Product niet gevonden";
+      const pb = playbookId ? GROWTH_PLAYBOOKS.find((x) => x.id === playbookId) : (GROWTH_PLAYBOOKS.find((x) => x.goal === product.goal) ?? GROWTH_PLAYBOOKS[0]);
+      if (!pb) throw `Onbekend playbook: ${playbookId}`;
       const base = new Date(`${start}T12:00:00`);
       if (Number.isNaN(base.getTime())) throw "Ongeldige startdatum";
       growth.plan = growth.plan.filter((i) => !(i.product_id === id && i.status === "concept"));
       const link = product.url || "de link in je bio";
-      for (const [offset, channel, format, hook] of GROWTH_PLAN) {
+      for (const [offset, channel, format, hook] of pb.steps) {
         const d = new Date(base.getTime() + offset * 86_400_000);
         const h = hook.replace("{name}", product.name);
         growth.plan.push({
@@ -2952,13 +3226,14 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
           format,
           hook: h,
           caption: `${h}\n\n[Eén zin over wat ${product.name} voor jou doet.]`,
-          cta: `Bekijk ${product.name} via ${link}`,
+          cta: pb.cta.replace("{name}", product.name).replace("{link}", link),
           source: "sjabloon",
           status: "concept",
           edited: false,
+          playbook: pb.id,
         });
       }
-      append("Plan zonder budget gemaakt", `${product.name}: ${GROWTH_PLAN.length} ideeën (sjabloon); niets geplaatst`, "growth");
+      append("Plan zonder budget gemaakt", `${product.name}: playbook "${pb.name}", ${pb.steps.length} ideeën (sjabloon); niets geplaatst`, "growth");
       return growth.plan.filter((i) => i.product_id === id).sort((x, y) => x.day.localeCompare(y.day) || x.id - y.id).map(({ product_id: _, ...i }) => i);
     },
     async growthPlanStatus(itemId, status) {
@@ -3045,6 +3320,17 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         e.conclusion = v.text;
         e.ended_at = now();
         append(v.state === "winnaar" ? "Experiment afgerond: winnaar" : "Experiment afgerond: geen verschil", `${e.product_name} — ${e.name}: ${v.text}`);
+        const w = e.variants.find((x) => x.id === e.winner_id);
+        growth.lessons.push({
+          id: ++growth.nextItem,
+          product_id: e.product_id,
+          product_name: e.product_name,
+          source: "experiment",
+          title: w ? `"${e.name}": variant ${w.label} wint (${w.description})` : `"${e.name}": geen betrouwbaar verschil tussen de varianten`,
+          detail: `Hypothese: ${e.hypothesis} — ${v.text}`,
+          created_at: now(),
+        });
+        append("Les bewaard in het groeigeheugen", w ? `"${e.name}": variant ${w.label} wint (${w.description})` : e.name, "growth");
       }
       return mockExperimentView(e);
     },

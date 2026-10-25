@@ -974,26 +974,106 @@ pub struct PlanItem {
     pub status: String,
     /// Door de gebruiker aangepast ([invulplekken] ingevuld)
     pub edited: bool,
+    /// Uit welk playbook dit idee komt.
+    pub playbook: String,
 }
 
 const VIDEO: &str = "TikTok, Instagram Reels en YouTube Shorts (dezelfde video)";
-/// (dag na start, kanaal, vorm, opening met [invulplek])
-const PLAN: [(i64, &str, &str, &str); 6] = [
-    (0, VIDEO, "Probleem → oplossing", "Last van [het probleem]? Zo los je het op met {name}."),
-    (2, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: [voor wie het is] in één beeld."),
-    (4, VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."),
-    (7, VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord over {name}."),
-    (9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten voor je {name} koopt."),
-    (11, VIDEO, "Achter de schermen", "Zo pakken we {name} voor je in."),
+
+/// Een playbook: een vast plan van twee weken voor één doel. Woorden tussen [haken] vult de gebruiker
+/// zelf in; ARNET verzint geen eigenschappen, klanten of resultaten.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Playbook {
+    pub id: &'static str,
+    pub name: &'static str,
+    /// Bij welk productdoel dit het standaardplan is (verkoop | bekendheid | leads), of leeg.
+    pub goal: &'static str,
+    pub description: &'static str,
+    /// Oproep onder elk idee; {name} en {link} worden ingevuld.
+    pub cta: &'static str,
+    /// (dag na start, kanaal, vorm, opening)
+    pub steps: &'static [(i64, &'static str, &'static str, &'static str)],
+}
+
+pub const PLAYBOOKS: [Playbook; 4] = [
+    Playbook {
+        id: "verkoop",
+        name: "Meer verkopen",
+        goal: "verkoop",
+        description: "Laat zien welk probleem het product oplost, hoe het werkt en beantwoord twijfels.",
+        cta: "Bekijk {name} via {link}",
+        steps: &[
+            (0, VIDEO, "Probleem → oplossing", "Last van [het probleem]? Zo los je het op met {name}."),
+            (2, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: [voor wie het is] in één beeld."),
+            (4, VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."),
+            (7, VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord over {name}."),
+            (9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten voor je {name} koopt."),
+            (11, VIDEO, "Achter de schermen", "Zo pakken we {name} voor je in."),
+        ],
+    },
+    Playbook {
+        id: "lancering",
+        name: "Nieuw product lanceren",
+        goal: "",
+        description: "Aankondigen, onthullen, laten werken en je bestaande klanten (met toestemming) laten weten dat het er is.",
+        cta: "Bekijk {name} via {link}",
+        steps: &[
+            (0, VIDEO, "Aankondiging (nog niet alles laten zien)", "Binnenkort: iets nieuws voor [voor wie het is]."),
+            (2, VIDEO, "Onthulling", "Dit is {name}."),
+            (3, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: nieuw, voor [voor wie het is]."),
+            (5, VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."),
+            (8, VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord."),
+            (12, "E-mail aan klanten die toestemming gaven", "Korte mail met de link", "Nieuw bij ons: {name}."),
+        ],
+    },
+    Playbook {
+        id: "bekendheid",
+        name: "Meer bekendheid",
+        goal: "bekendheid",
+        description: "Nuttige en eerlijke inhoud waar mensen je door leren kennen, zonder steeds te verkopen.",
+        cta: "Meer van {name}: {link}",
+        steps: &[
+            (0, VIDEO, "Achter de schermen", "Zo maken of kiezen wij {name}."),
+            (2, VIDEO, "Tip die ook zonder je product nuttig is", "[Handige tip voor je doelgroep] in 20 seconden."),
+            (4, "Pinterest", "Inspiratiebeeld", "{name} in [situatie waarin het gebruikt wordt]."),
+            (7, VIDEO, "Ervaring van een klant (met toestemming)", "[Naam klant] gebruikt {name} zo."),
+            (9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten over [onderwerp]."),
+            (12, VIDEO, "Fabel ontkracht", "[Veelgehoorde fabel]? Zo zit het echt."),
+        ],
+    },
+    Playbook {
+        id: "leads",
+        name: "Klanten werven (diensten)",
+        goal: "leads",
+        description: "Voor diensten en de Marketing-editie: laat zien dat je het probleem begrijpt en nodig uit voor een gesprek.",
+        cta: "Plan een kennismaking via {link}",
+        steps: &[
+            (0, VIDEO, "Probleem herkennen", "Herken je dit? [Probleem van je klant]."),
+            (2, "LinkedIn (post)", "Praktijkvoorbeeld zonder namen", "Zo hielpen we een [soort klant] met [resultaat, niet overdreven]."),
+            (4, VIDEO, "Eén gratis tip", "1 tip voor [doelgroep] die je vandaag kunt gebruiken."),
+            (7, "Pinterest", "Checklist als afbeelding", "Checklist: [onderwerp] in 5 stappen."),
+            (9, VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord."),
+            (12, "LinkedIn (post)", "Uitnodiging voor een kennismaking", "Past {name} bij jou? Plan een kort gesprek."),
+        ],
+    },
 ];
+
+pub fn playbook(id: &str) -> Result<&'static Playbook, String> {
+    PLAYBOOKS.iter().find(|p| p.id == id).ok_or_else(|| format!("Onbekend playbook: {id}"))
+}
+
+/// Standaard-playbook bij het doel van het product.
+pub fn default_playbook(goal: &str) -> &'static Playbook {
+    PLAYBOOKS.iter().find(|p| p.goal == goal).unwrap_or(&PLAYBOOKS[0])
+}
 
 fn plan_rows(conn: &Connection, product_id: i64) -> Result<Vec<PlanItem>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, day, channel, format, hook, caption, cta, source, status, edited FROM growth_plan_items WHERE product_id = ?1 ORDER BY day, id")
+        .prepare("SELECT id, day, channel, format, hook, caption, cta, source, status, edited, playbook FROM growth_plan_items WHERE product_id = ?1 ORDER BY day, id")
         .map_err(err)?;
     let rows = stmt
         .query_map([product_id], |r| {
-            Ok(PlanItem { id: r.get(0)?, day: r.get(1)?, channel: r.get(2)?, format: r.get(3)?, hook: r.get(4)?, caption: r.get(5)?, cta: r.get(6)?, source: r.get(7)?, status: r.get(8)?, edited: r.get(9)? })
+            Ok(PlanItem { id: r.get(0)?, day: r.get(1)?, channel: r.get(2)?, format: r.get(3)?, hook: r.get(4)?, caption: r.get(5)?, cta: r.get(6)?, source: r.get(7)?, status: r.get(8)?, edited: r.get(9)?, playbook: r.get(10)? })
         })
         .map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
@@ -1011,25 +1091,43 @@ zonder nummers of aanhalingstekens.";
 /// Maakt (opnieuw) een plan zonder budget voor twee weken vanaf `start` (JJJJ-MM-DD). Concepten die al
 /// geplaatst of overgeslagen zijn, blijven staan; open concepten worden vervangen. Er wordt niets geplaatst.
 pub fn make_plan(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, product_id: i64, start: &str) -> Result<Vec<PlanItem>, String> {
+    make_plan_with(conn, paths, settings, endpoints, product_id, start, None)
+}
+
+/// Zoals `make_plan`, met een gekozen playbook (`None` = het standaardplan bij het doel van het product).
+pub fn make_plan_with(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, product_id: i64, start: &str, playbook_id: Option<&str>) -> Result<Vec<PlanItem>, String> {
     if load_emergency_stop(paths)?.active {
         return Err("Noodstop actief: de Growth Commander is gepauzeerd".into());
     }
     let p = get_product(conn, product_id)?;
+    let pb = match playbook_id {
+        Some(id) => playbook(id)?,
+        None => default_playbook(&p.goal),
+    };
+    let steps = pb.steps;
     let start_day = chrono::NaiveDate::parse_from_str(start, "%Y-%m-%d").map_err(|_| "Ongeldige startdatum".to_string())?;
-    let mut hooks: Vec<String> = PLAN.iter().map(|(_, _, _, h)| h.replace("{name}", &p.name)).collect();
+    let mut hooks: Vec<String> = steps.iter().map(|(_, _, _, h)| h.replace("{name}", &p.name)).collect();
     let mut source = "sjabloon".to_string();
     if settings.marketing_ai {
+        // Groeigeheugen: wat eerder werkte (of niet) gaat als context mee; het model mag niets verzinnen.
+        let lessons = crate::growth_memory::lessons(conn, Some(product_id))?;
+        let memory = if lessons.is_empty() {
+            String::new()
+        } else {
+            format!("\nEerder geleerd (gebruik als richting, niet als feit over het product): {}", lessons.iter().take(5).map(|l| l.title.as_str()).collect::<Vec<_>>().join("; "))
+        };
         let prompt = format!(
-            "Product: {}\nOmschrijving: {}\nDoelgroep: {}\nVormen (in volgorde): {}",
+            "Product: {}\nOmschrijving: {}\nDoelgroep: {}\nDoel: {}\nVormen (in volgorde): {}{memory}",
             p.name,
             if p.description.is_empty() { "onbekend" } else { &p.description },
             if p.audience.is_empty() { "onbekend" } else { &p.audience },
-            PLAN.iter().map(|x| x.2).collect::<Vec<_>>().join("; ")
+            pb.name,
+            steps.iter().map(|x| x.2).collect::<Vec<_>>().join("; ")
         );
         if let Ok(text) = ai::generate(settings, endpoints, PLAN_SYSTEM, &prompt) {
             let lines: Vec<String> = text.lines().map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect();
-            if lines.len() >= PLAN.len() {
-                hooks = lines.into_iter().take(PLAN.len()).collect();
+            if lines.len() >= steps.len() {
+                hooks = lines.into_iter().take(steps.len()).collect();
                 source = format!("ai:{}", settings.ai_provider);
             }
         }
@@ -1038,17 +1136,18 @@ pub fn make_plan(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
     let tx = conn.unchecked_transaction().map_err(err)?;
     tx.execute("DELETE FROM growth_plan_items WHERE product_id = ?1 AND status = 'concept'", [product_id]).map_err(err)?;
     let t = now();
-    for ((offset, channel, format, _), hook) in PLAN.iter().zip(hooks) {
+    for ((offset, channel, format, _), hook) in steps.iter().zip(hooks) {
         let day = (start_day + chrono::Duration::days(*offset)).format("%Y-%m-%d").to_string();
         let caption = format!("{hook}\n\n[Eén zin over wat {} voor jou doet.]\n\n#{}", p.name, p.name.split_whitespace().collect::<String>().to_lowercase());
+        let cta = pb.cta.replace("{name}", &p.name).replace("{link}", &link);
         tx.execute(
-            "INSERT INTO growth_plan_items (product_id, day, channel, format, hook, caption, cta, source, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![product_id, day, channel, format, hook, caption, format!("Bekijk {} via {link}", p.name), source, t],
+            "INSERT INTO growth_plan_items (product_id, day, channel, format, hook, caption, cta, source, playbook, created_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![product_id, day, channel, format, hook, caption, cta, source, pb.id, t],
         )
         .map_err(err)?;
     }
     tx.commit().map_err(err)?;
-    append_log(paths, AGENT_ID, "Plan zonder budget gemaakt", &format!("{}: {} ideeën ({source}); niets geplaatst", p.name, PLAN.len()))?;
+    append_log(paths, AGENT_ID, "Plan zonder budget gemaakt", &format!("{}: playbook \"{}\", {} ideeën ({source}); niets geplaatst", p.name, pb.name, steps.len()))?;
     plan_rows(conn, product_id)
 }
 
@@ -1117,15 +1216,26 @@ pub fn channels(conn: &Connection, settings: &Settings) -> Result<Vec<Channel>, 
         measure_channel(conn, "search_console", "Google Search Console", !settings.search_console_site.is_empty(), "Vertoningen, klikken en zoekwoorden in Google")?,
         ch("google_ads", "Google Ads", "adverteren", "volgt", "Vraagt een goedgekeurde developer token van Google; volgt"),
         ch("tiktok_ads", "TikTok Ads", "adverteren", "volgt", "Vraagt goedkeuring van TikTok; volgt"),
+        match crate::growth_channels::tiktok_account(conn)? {
+            Some(a) => ch("tiktok", "TikTok (plaatsen)", "organisch", "verbonden_plaatsen", &format!("Account \"{}\": plaatsen alleen na jouw goedkeuring; privé zolang je TikTok-app niet gecontroleerd is", a.display_name)),
+            None if settings.tiktok_client_key.trim().is_empty() => ch("tiktok", "TikTok (plaatsen)", "organisch", "niet_gekoppeld", "Maak een TikTok-app (developers.tiktok.com) en vul de client key in"),
+            None => ch("tiktok", "TikTok (plaatsen)", "organisch", "niet_gekoppeld", "Klik op TikTok koppelen"),
+        },
+        match crate::growth_channels::pinterest_account(conn)? {
+            Some(a) if a.sandbox => ch("pinterest", "Pinterest (pins)", "organisch", "verbonden_plaatsen", &format!("Account \"{}\" in de testomgeving (sandbox): niemand ziet de pins", a.username)),
+            Some(a) => ch("pinterest", "Pinterest (pins)", "organisch", "verbonden_plaatsen", &format!("Account \"{}\": pins alleen na jouw goedkeuring", a.username)),
+            None if settings.pinterest_app_id.trim().is_empty() => ch("pinterest", "Pinterest (pins)", "organisch", "niet_gekoppeld", "Maak een Pinterest-app (developers.pinterest.com) en vul het app-ID in"),
+            None => ch("pinterest", "Pinterest (pins)", "organisch", "niet_gekoppeld", "Klik op Pinterest koppelen"),
+        },
         match crate::growth_content::youtube_account(conn)? {
             Some(a) => ch("youtube", "YouTube (plaatsen)", "organisch", "verbonden_plaatsen", &format!("Kanaal \"{}\": plaatsen alleen na jouw goedkeuring", a.channel_title)),
             None if settings.youtube_client_id.is_empty() => ch("youtube", "YouTube (plaatsen)", "organisch", "niet_gekoppeld", "Vul je client-ID uit Google Cloud in en koppel YouTube"),
             None => ch("youtube", "YouTube (plaatsen)", "organisch", "niet_gekoppeld", "Klik op YouTube koppelen"),
         },
-        ch("social", "TikTok, Instagram, Pinterest (plaatsen)", "organisch", "handmatig", "ARNET maakt het plan en de video; jij plaatst zelf. Automatisch plaatsen volgt"),
+        ch("social", "Instagram, LinkedIn (plaatsen)", "organisch", "handmatig", "ARNET maakt het plan en de video; jij plaatst zelf"),
         ch("video", "ARNET Video", "maken", "lokaal", "Productvideo's (9:16) en ondertitels op je eigen pc"),
         ch("utm", "UTM-links", "maken", "lokaal", "Campagnelinks, zodat je in Shopify ziet waar bezoekers vandaan komen"),
-        ch("trends", "Trendonderzoek", "meten", "volgt", "Er is geen gratis officiële trend-API; volgt in een latere fase"),
+        ch("trends", "Trendradar", "meten", "lokaal", "Stijgers en dalers uit je eigen zoekwoorden en verkopen; externe trends hebben geen gratis officiële API"),
     ])
 }
 

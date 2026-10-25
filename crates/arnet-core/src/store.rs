@@ -136,6 +136,12 @@ pub struct Settings {
     pub growth_mode: String,
     /// Autopilot: hoeveel geplande video's hij per dag zelf mag plaatsen (0–5).
     pub growth_autopilot_max_per_day: i64,
+    /// TikTok-app (developers.tiktok.com): client key, niet geheim. Het secret staat in de keyring.
+    pub tiktok_client_key: String,
+    /// Pinterest-app (developers.pinterest.com): app-ID, niet geheim. Het secret staat in de keyring.
+    pub pinterest_app_id: String,
+    /// Pins in de testomgeving (sandbox) maken: niemand ziet ze. Standaard aan (Trial-toegang).
+    pub pinterest_sandbox: bool,
 }
 
 impl Default for Settings {
@@ -180,6 +186,9 @@ impl Default for Settings {
             stop_loss_auto_pause: false,
             growth_mode: "adviseur".into(),
             growth_autopilot_max_per_day: 1,
+            tiktok_client_key: String::new(),
+            pinterest_app_id: String::new(),
+            pinterest_sandbox: true,
             youtube_client_id: String::new(),
             meta_ad_account_id: String::new(),
             marketing_ai: false,
@@ -241,6 +250,12 @@ impl Settings {
         }
         if !(0..=5).contains(&self.growth_autopilot_max_per_day) {
             return Err("Autopilot: het aantal video's per dag ligt tussen 0 en 5".into());
+        }
+        if self.tiktok_client_key.contains(char::is_whitespace) || self.tiktok_client_key.len() > 100 {
+            return Err("De TikTok client key bestaat uit letters en cijfers, zonder spaties (developers.tiktok.com → je app)".into());
+        }
+        if !self.pinterest_app_id.is_empty() && !(self.pinterest_app_id.len() <= 30 && self.pinterest_app_id.chars().all(|c| c.is_ascii_digit())) {
+            return Err("Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)".into());
         }
         if !self.youtube_client_id.is_empty() && !self.youtube_client_id.trim().ends_with(".apps.googleusercontent.com") {
             return Err("Het YouTube-client-ID eindigt op .apps.googleusercontent.com (Google Cloud → Inloggegevens)".into());
@@ -326,6 +341,9 @@ impl Settings {
         cmp("Stop-loss minimale ROAS (%)", self.stop_loss_min_roas_pct.to_string(), new.stop_loss_min_roas_pct.to_string());
         cmp("Stop-loss automatisch pauzeren", self.stop_loss_auto_pause.to_string(), new.stop_loss_auto_pause.to_string());
         cmp("Groei: werkstand", self.growth_mode.clone(), new.growth_mode.clone());
+        cmp("TikTok client key", self.tiktok_client_key.clone(), new.tiktok_client_key.clone());
+        cmp("Pinterest app-ID", self.pinterest_app_id.clone(), new.pinterest_app_id.clone());
+        cmp("Pinterest testomgeving (sandbox)", onoff(self.pinterest_sandbox), onoff(new.pinterest_sandbox));
         cmp("Groei: autopilot video's per dag", self.growth_autopilot_max_per_day.to_string(), new.growth_autopilot_max_per_day.to_string());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
         cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));

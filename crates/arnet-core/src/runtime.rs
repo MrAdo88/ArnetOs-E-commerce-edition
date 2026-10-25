@@ -14,6 +14,7 @@ use crate::facturatie;
 use crate::growth;
 use crate::growth_content;
 use crate::growth_auto;
+use crate::growth_channels;
 use crate::ad_actions;
 use crate::measure;
 use crate::klantenservice;
@@ -170,7 +171,13 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
                 growth::AGENT_ID => {
                     growth_content::execute(conn, paths, &a, &|| {
                         growth_content::youtube_client(&settings, &opts.endpoints).map(|c| Box::new(c) as Box<dyn growth_content::Publisher>)
-                    })? || ad_actions::execute(conn, paths, &a, &|| ad_actions::meta_writer(&opts.endpoints).map(|w| Box::new(w) as Box<dyn ad_actions::AdWriter>))?
+                    })? || growth_channels::execute(
+                        conn,
+                        paths,
+                        &a,
+                        &|| growth_channels::tiktok_client(&settings, &opts.endpoints).map(|c| Box::new(c) as Box<dyn growth_channels::TikTokApi>),
+                        &|| growth_channels::pinterest_client(conn, &settings, &opts.endpoints).map(|c| Box::new(c) as Box<dyn growth_channels::PinterestApi>),
+                    )? || ad_actions::execute(conn, paths, &a, &|| ad_actions::meta_writer(&opts.endpoints).map(|w| Box::new(w) as Box<dyn ad_actions::AdWriter>))?
                 }
                 _ => false,
             };
@@ -187,6 +194,13 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     growth_content::step(conn)?;
     ad_actions::step(conn)?;
+    // TikTok verwerkt video's na het uploaden; elke paar minuten navragen of ze geplaatst zijn.
+    if growth_channels::poll_due(conn)? {
+        guard(paths)?;
+        if let Ok(c) = growth_channels::tiktok_client(&settings, &opts.endpoints) {
+            growth_channels::poll_tiktok(conn, paths, &c)?;
+        }
+    }
 
     // 1b. Facturatie-agent: afgewezen verzendingen terug naar concept, herinneringen aanvragen.
     guard(paths)?;
