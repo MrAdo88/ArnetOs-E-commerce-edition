@@ -1,15 +1,27 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, Compass, PlusCircle, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
+import { CalendarDays, Clapperboard, Compass, ExternalLink, PlusCircle, RefreshCw, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { useApp } from "../App";
 import { EMPTY_GROWTH_INPUT, errorText } from "../lib/api";
 import { centsToInput, formatDateTime, formatMoney, parseEuroInput } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { GrowthChannel, GrowthEconomics, GrowthFinding, GrowthOverview, GrowthPlanItem, GrowthProduct, GrowthProductInput } from "../lib/types";
+import type {
+  GrowthAsset,
+  GrowthChannel,
+  GrowthEconomics,
+  GrowthFinding,
+  GrowthOverview,
+  GrowthPlanItem,
+  GrowthProduct,
+  GrowthProductInput,
+  GrowthPublication,
+  YoutubePrivacy,
+} from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
 
 const CHANNEL_STATUS: Record<GrowthChannel["status"], { label: string; tone: string }> = {
   verbonden_lezen: { label: "Gekoppeld (alleen lezen)", tone: "ok" },
+  verbonden_plaatsen: { label: "Gekoppeld (plaatsen na goedkeuring)", tone: "ok" },
   niet_gekoppeld: { label: "Niet gekoppeld", tone: "off" },
   lokaal: { label: "Op je eigen pc", tone: "ok" },
   handmatig: { label: "Jij plaatst zelf", tone: "planned" },
@@ -246,36 +258,232 @@ function FindingItem({ f }: { f: GrowthFinding }) {
   );
 }
 
-function PlanList({ items, onStatus }: { items: GrowthPlanItem[]; onStatus: (id: number, s: GrowthPlanItem["status"]) => void }) {
+const PUB_STATUS: Record<GrowthPublication["status"], { label: string; tone: string }> = {
+  wacht_op_goedkeuring: { label: "Wacht op jouw goedkeuring", tone: "demo" },
+  afgewezen: { label: "Afgewezen", tone: "off" },
+  bezig: { label: "Wordt geplaatst…", tone: "planned" },
+  geplaatst: { label: "Geplaatst", tone: "ok" },
+  mislukt: { label: "Mislukt", tone: "danger" },
+  onzeker: { label: "Onzeker — controleer YouTube", tone: "danger" },
+};
+
+const PRIVACY: Record<YoutubePrivacy, string> = { private: "Privé", unlisted: "Verborgen (alleen met link)", public: "Openbaar" };
+
+function ProposeForm({ asset, item, onDone }: { asset: GrowthAsset; item: GrowthPlanItem; onDone: (text: string, ok: boolean) => void }) {
+  const { backend, onChange } = useApp();
+  const [title, setTitle] = useState(item.hook.slice(0, 100));
+  const [description, setDescription] = useState(`${item.caption}\n\n${item.cta}`);
+  const [privacy, setPrivacy] = useState<YoutubePrivacy>("private");
+  const submit = async () => {
+    try {
+      await backend.growthProposeYoutube(asset.id, title, description, privacy);
+      onChange();
+      onDone("Goedkeuring gevraagd. Keur het goed bij Goedkeuringen; daarna plaatst ARNET de video en controleert of hij echt op YouTube staat.", true);
+    } catch (e) {
+      onDone(errorText(e), false);
+    }
+  };
+  return (
+    <div className="form-grid">
+      <label className="field wide">
+        <span>Titel op YouTube</span>
+        <input value={title} maxLength={100} onChange={(e) => setTitle(e.target.value)} />
+      </label>
+      <label className="field wide">
+        <span>Beschrijving</span>
+        <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </label>
+      <label className="field">
+        <span>Zichtbaarheid</span>
+        <select value={privacy} onChange={(e) => setPrivacy(e.target.value as YoutubePrivacy)}>
+          {Object.entries(PRIVACY).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="field wide">
+        <span className="muted">Google zet video's van een nog niet gecontroleerd API-project altijd op privé; openbaar zetten doe je dan zelf in YouTube Studio.</span>
+        <button className="btn primary" onClick={submit}>
+          Goedkeuring vragen
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PlanItemRow({ item, assets, canVideo, onStatus, onChanged }: { item: GrowthPlanItem; assets: GrowthAsset[]; canVideo: boolean; onStatus: (id: number, s: GrowthPlanItem["status"]) => void; onChanged: () => Promise<void> }) {
+  const { backend } = useApp();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState({ hook: item.hook, caption: item.caption, cta: item.cta });
+  const [proposing, setProposing] = useState<GrowthAsset | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const video = assets.find((a) => a.kind === "video");
+
+  const save = async () => {
+    try {
+      await backend.growthUpdatePlanItem(item.id, draft.hook, draft.caption, draft.cta);
+      setEditing(false);
+      setFeedback(null);
+      await onChanged();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+  const makeVideo = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const made = await backend.growthMakeVideo(item.id);
+      const v = made.find((a) => a.kind === "video");
+      setFeedback({ ok: true, text: `Video gemaakt (${v?.seconds?.toFixed(0) ?? "?"} seconden) op je pc. Er is niets geplaatst.` });
+      await onChanged();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <tr>
+      <td className="nowrap">{item.day}</td>
+      <td>
+        <strong>{item.format}</strong> · {item.channel}
+        {editing ? (
+          <div className="form-grid">
+            <label className="field wide">
+              <span>Opening (eerste 2 seconden)</span>
+              <input value={draft.hook} onChange={(e) => setDraft({ ...draft, hook: e.target.value })} />
+            </label>
+            <label className="field wide">
+              <span>Tekst bij de post</span>
+              <textarea rows={3} value={draft.caption} onChange={(e) => setDraft({ ...draft, caption: e.target.value })} />
+            </label>
+            <label className="field wide">
+              <span>Oproep (waar kunnen mensen kopen?)</span>
+              <input value={draft.cta} onChange={(e) => setDraft({ ...draft, cta: e.target.value })} />
+            </label>
+            <div className="row">
+              <button className="btn primary small" onClick={save}>
+                Opslaan
+              </button>
+              <button className="btn ghost small" onClick={() => setEditing(false)}>
+                Annuleren
+              </button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div>“{item.hook}”</div>
+            <div className="muted">{item.cta}</div>
+          </>
+        )}
+        {assets.length > 0 && (
+          <div className="row">
+            {assets.map((a) => (
+              <button key={a.id} className="btn ghost small" aria-label={`${a.kind === "video" ? "Video" : "Omslag"} van ${item.day} openen`} onClick={() => backend.growthOpenAsset(a.id).catch((e) => setFeedback({ ok: false, text: errorText(e) }))}>
+                {a.kind === "video" ? <Clapperboard size={14} aria-hidden /> : null} {a.kind === "video" ? `Video (${a.seconds?.toFixed(0) ?? "?"} s)` : "Omslag"}
+              </button>
+            ))}
+            {video && (
+              <button className="btn ghost small" aria-label={`Video van ${item.day} op YouTube zetten`} onClick={() => setProposing(proposing ? null : video)}>
+                <Upload size={14} aria-hidden /> Op YouTube zetten…
+              </button>
+            )}
+          </div>
+        )}
+        {proposing && (
+          <ProposeForm
+            asset={proposing}
+            item={item}
+            onDone={(text, ok) => {
+              setFeedback({ ok, text });
+              if (ok) {
+                setProposing(null);
+                void onChanged();
+              }
+            }}
+          />
+        )}
+        {feedback && (
+          <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+            {feedback.text}
+          </p>
+        )}
+      </td>
+      <td className="nowrap">
+        {item.status === "concept" ? (
+          <>
+            <button className="btn ghost small" aria-label={`${item.day} aanpassen`} onClick={() => setEditing(true)}>
+              Aanpassen
+            </button>
+            {canVideo && (
+              <button className="btn ghost small" disabled={busy} aria-label={`${item.day} video maken`} onClick={makeVideo}>
+                {busy ? "Bezig…" : "Video maken"}
+              </button>
+            )}
+            <button className="btn ghost small" aria-label={`${item.day} zelf geplaatst`} onClick={() => onStatus(item.id, "geplaatst")}>
+              Zelf geplaatst
+            </button>
+            <button className="btn ghost small" aria-label={`${item.day} overslaan`} onClick={() => onStatus(item.id, "overgeslagen")}>
+              Overslaan
+            </button>
+          </>
+        ) : (
+          <span className={`badge ${item.status === "geplaatst" ? "ok" : "off"}`}>{item.status === "geplaatst" ? "Zelf geplaatst" : "Overgeslagen"}</span>
+        )}
+      </td>
+    </tr>
+  );
+}
+
+function PlanList({ o, onStatus, onChanged }: { o: GrowthOverview; onStatus: (id: number, s: GrowthPlanItem["status"]) => void; onChanged: () => Promise<void> }) {
   return (
     <table className="log-table">
       <tbody>
-        {items.map((i) => (
-          <tr key={i.id}>
-            <td className="nowrap">{i.day}</td>
-            <td>
-              <strong>{i.format}</strong> · {i.channel}
-              <div>“{i.hook}”</div>
-              <div className="muted">{i.cta}</div>
-            </td>
-            <td className="nowrap">
-              {i.status === "concept" ? (
-                <>
-                  <button className="btn ghost small" aria-label={`${i.day} zelf geplaatst`} onClick={() => onStatus(i.id, "geplaatst")}>
-                    Zelf geplaatst
-                  </button>
-                  <button className="btn ghost small" aria-label={`${i.day} overslaan`} onClick={() => onStatus(i.id, "overgeslagen")}>
-                    Overslaan
-                  </button>
-                </>
-              ) : (
-                <span className={`badge ${i.status === "geplaatst" ? "ok" : "off"}`}>{i.status === "geplaatst" ? "Zelf geplaatst" : "Overgeslagen"}</span>
-              )}
-            </td>
-          </tr>
+        {o.plan.map((i) => (
+          <PlanItemRow key={i.id} item={i} assets={o.assets.filter((a) => a.plan_item_id === i.id)} canVideo={o.product.shopify_id !== null} onStatus={onStatus} onChanged={onChanged} />
         ))}
       </tbody>
     </table>
+  );
+}
+
+function Publications({ list }: { list: GrowthPublication[] }) {
+  return (
+    <div className="card">
+      <table className="log-table" aria-label="Publicaties">
+        <tbody>
+          {list.map((p) => (
+            <tr key={p.id}>
+              <td>
+                <strong>{p.title}</strong> · YouTube · {PRIVACY[p.privacy]}
+                {p.url && (
+                  <div>
+                    <a href={p.url} target="_blank" rel="noreferrer">
+                      <ExternalLink size={12} aria-hidden /> {p.url}
+                    </a>
+                  </div>
+                )}
+                {p.platform_status && <div className="muted">YouTube meldt: {p.platform_status}</div>}
+                {p.views !== null && (
+                  <div className="muted">
+                    {p.views} weergaven · {p.likes ?? 0} likes · {p.comments ?? 0} reacties{p.stats_at ? ` (${formatDateTime(p.stats_at)})` : ""}
+                  </div>
+                )}
+                {p.error && <div className="error-text">{p.error}</div>}
+              </td>
+              <td className="nowrap">
+                <span className={`badge ${PUB_STATUS[p.status].tone}`}>{PUB_STATUS[p.status].label}</span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -405,16 +613,23 @@ function ProductDetail({ id, onEdit, onDeleted }: { id: number; onEdit: (p: Grow
             </label>
           </div>
           {o.plan.length > 0 ? (
-            <PlanList items={o.plan} onStatus={setStatus} />
+            <PlanList o={o} onStatus={setStatus} onChanged={load} />
           ) : (
             <p className="muted">Nog geen plan. Klik op "Groeien zonder budget".</p>
           )}
           <div className="card-note">
-            Woorden tussen [haken] vul je zelf in: ARNET verzint geen eigenschappen of resultaten. Video maken kan bij Video. Plaatsen doe je zelf; automatisch plaatsen
-            volgt later.
+            Woorden tussen [haken] vul je zelf in (Aanpassen): ARNET verzint geen eigenschappen of resultaten. Video maken gebeurt op je eigen pc met de foto's uit
+            Shopify. Op YouTube zetten gaat alleen na jouw goedkeuring; andere kanalen plaats je zelf.
           </div>
         </div>
       </section>
+
+      {o.publications.length > 0 && (
+        <section className="stack">
+          <h3 className="section-title">Publicaties</h3>
+          <Publications list={o.publications} />
+        </section>
+      )}
 
       {o.runs.length > 0 && (
         <section className="stack">
@@ -435,6 +650,133 @@ function ProductDetail({ id, onEdit, onDeleted }: { id: number; onEdit: (p: Grow
             </table>
           </div>
         </section>
+      )}
+    </div>
+  );
+}
+
+function YoutubeCard() {
+  const { backend, settings, reloadSettings } = useApp();
+  const state = usePolled(useCallback(() => backend.growthYoutubeState(), [backend]), 30000);
+  const [clientId, setClientId] = useState<string | null>(null);
+  const [secret, setSecret] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const s = state.data;
+
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      setFeedback({ ok: true, text: await f() });
+      await state.reload();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const saveCredentials = () =>
+    run(async () => {
+      if (!settings) throw "Instellingen nog niet geladen";
+      await backend.saveSettings({ ...settings, youtube_client_id: (clientId ?? s?.client_id ?? "").trim() });
+      await reloadSettings();
+      if (secret.trim()) await backend.setSecret("youtube_client_secret", secret.trim());
+      setSecret("");
+      return "Opgeslagen (het client-secret staat in de keyring)";
+    });
+
+  return (
+    <div className="card">
+      <div className="card-label">
+        <Upload size={14} aria-hidden /> YouTube koppelen
+      </div>
+      {s?.account ? (
+        <>
+          <p>
+            Gekoppeld met kanaal <strong>{s.account.channel_title}</strong> sinds {formatDateTime(s.account.connected_at)}. ARNET mag video's plaatsen en cijfers lezen,
+            maar plaatst alleen na jouw goedkeuring. Verwijderen of je kanaal wijzigen kan ARNET niet.
+          </p>
+          <div className="row">
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => `${await backend.growthYoutubeStats()} video('s) bijgewerkt`)}>
+              <RefreshCw size={16} aria-hidden /> Cijfers ophalen
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.growthYoutubeDisconnect(), "YouTube ontkoppeld en toegang ingetrokken"))}>
+              Ontkoppelen
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <ol className="muted">
+            <li>Maak gratis een project op console.cloud.google.com en zet de "YouTube Data API v3" aan.</li>
+            <li>Maak bij Inloggegevens een OAuth-client-ID van het type "Desktop-app" en zet jezelf bij Testgebruikers.</li>
+            <li>Vul hieronder het client-ID en het client-secret in en klik op Koppelen. Je browser opent bij Google.</li>
+          </ol>
+          <div className="form-grid">
+            <label className="field wide">
+              <span>Client-ID</span>
+              <input value={clientId ?? s?.client_id ?? ""} placeholder="…apps.googleusercontent.com" onChange={(e) => setClientId(e.target.value)} />
+            </label>
+            <label className="field wide">
+              <span>Client-secret {s?.secret_saved ? "(opgeslagen in de keyring)" : ""}</span>
+              <input type="password" value={secret} onChange={(e) => setSecret(e.target.value)} autoComplete="off" />
+            </label>
+          </div>
+          <div className="row">
+            <button className="btn ghost" disabled={busy} onClick={saveCredentials}>
+              Gegevens opslaan
+            </button>
+            <button
+              className="btn primary"
+              disabled={busy || !s?.client_id || !s?.secret_saved}
+              onClick={() => run(async () => `Gekoppeld met kanaal ${(await backend.growthYoutubeConnect()).channel_title}`)}
+            >
+              {busy ? "Wacht op Google…" : "YouTube koppelen"}
+            </button>
+          </div>
+        </>
+      )}
+      {feedback && (
+        <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+          {feedback.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function CalendarCard() {
+  const { backend } = useApp();
+  const from = new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10);
+  const entries = usePolled(useCallback(() => backend.growthCalendar(from), [backend, from]), 30000);
+  const list = entries.data ?? [];
+  return (
+    <div className="card">
+      <div className="card-label">
+        <CalendarDays size={14} aria-hidden /> Kalender (alle producten, vanaf vorige week)
+      </div>
+      {list.length === 0 ? (
+        <p className="muted">Nog niets gepland.</p>
+      ) : (
+        <table className="log-table" aria-label="Kalender">
+          <tbody>
+            {list.map((e, i) => (
+              <tr key={i}>
+                <td className="nowrap">{e.day}</td>
+                <td>
+                  {e.title}
+                  <div className="muted">
+                    {e.product_name} · {e.channel}
+                  </div>
+                </td>
+                <td className="nowrap">
+                  <span className="badge off">{e.kind === "idee" ? (e.status === "concept" ? "Idee" : e.status === "geplaatst" ? "Zelf geplaatst" : "Overgeslagen") : (PUB_STATUS[e.status as GrowthPublication["status"]]?.label ?? e.status)}</span>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       )}
     </div>
   );
@@ -464,11 +806,11 @@ export function Growth() {
     <div className="stack">
       <div className="card briefing">
         <div className="card-label">
-          <ShieldCheck size={14} aria-hidden /> Growth Commander · stand: Adviseur
+          <ShieldCheck size={14} aria-hidden /> Growth Commander · stand: Adviseur, plaatsen met goedkeuring
         </div>
         <p className="briefing-text">
-          Ik onderzoek je product, reken uit wat een verkoop mag kosten, zoek waar het probleem zit en maak een plan. In deze stand plaats ik niets, wijzig ik
-          niets in je winkel of advertenties en geef ik geen geld uit. Wat ik niet kan meten, zeg ik eerlijk.
+          Ik onderzoek je product, reken uit wat een verkoop mag kosten, zoek waar het probleem zit, maak een plan en video's. Ik wijzig niets in je winkel of
+          advertenties en geef geen geld uit. Plaatsen op YouTube doe ik alleen na jouw goedkeuring. Wat ik niet kan meten, zeg ik eerlijk.
         </p>
       </div>
 
@@ -525,6 +867,8 @@ export function Growth() {
         />
       )}
 
+      <CalendarCard />
+      <YoutubeCard />
       <ChannelList />
     </div>
   );

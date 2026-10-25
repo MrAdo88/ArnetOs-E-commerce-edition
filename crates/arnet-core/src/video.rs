@@ -131,7 +131,7 @@ fn record(conn: &Connection, paths: &Paths, title: &str, detail: &str) -> Result
 // --- Productvideo uit foto's ---
 
 /// Downloadt de productfoto's (alleen https). Geeft de paden in de tijdelijke map.
-fn download_images(urls: &[String], dir: &Path) -> Result<Vec<PathBuf>, String> {
+pub(crate) fn download_images(urls: &[String], dir: &Path) -> Result<Vec<PathBuf>, String> {
     let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build();
     let mut out = Vec::new();
     for (i, url) in urls.iter().take(MAX_IMAGES).enumerate() {
@@ -159,7 +159,7 @@ fn short_err(e: &ureq::Error) -> String {
 }
 
 /// Breekt een titel af op regels van ongeveer `width` tekens.
-fn wrap(text: &str, width: usize) -> String {
+pub(crate) fn wrap(text: &str, width: usize) -> String {
     let mut lines: Vec<String> = Vec::new();
     for word in text.split_whitespace() {
         match lines.last_mut() {

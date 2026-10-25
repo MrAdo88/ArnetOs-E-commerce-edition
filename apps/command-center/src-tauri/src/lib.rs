@@ -22,6 +22,7 @@ use arnet_core::devtools::{self, DevOverview};
 use arnet_core::edition::{self, Edition};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
+use arnet_core::growth_content::{self, Asset as GrowthAsset, CalendarEntry, Publication, YoutubeAccount};
 use arnet_core::growth::{self, Channel as GrowthChannel, GrowthProduct, PlanItem, ProductInput, ProductOverview, Run as GrowthRun};
 use arnet_core::klantenservice::{self, SupportMessage};
 use arnet_core::marketing::{self, Concept, SeoIssue};
@@ -1019,6 +1020,100 @@ fn growth_plan_status(item_id: i64, status: String) -> Result<(), String> {
     growth::set_plan_status(&conn()?, &paths()?, item_id, &status)
 }
 
+#[tauri::command]
+fn growth_update_plan_item(item_id: i64, hook: String, caption: String, cta: String) -> Result<(), String> {
+    growth_content::update_plan_item(&conn()?, &paths()?, item_id, &hook, &caption, &cta)
+}
+
+/// Video en omslag van een idee (op de eigen pc; er wordt niets geplaatst).
+#[tauri::command]
+async fn growth_make_video(item_id: i64) -> Result<Vec<GrowthAsset>, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || growth_content::make_video(&db::open(&p)?, &p, &settings, video::FFMPEG, item_id, &growth_content::output_dir())).await
+}
+
+/// Opent een gemaakte video of omslag; alleen bestanden uit de map van de Growth Commander.
+#[tauri::command]
+fn growth_open_asset(asset_id: i64) -> Result<(), String> {
+    let c = conn()?;
+    let path: String = c.query_row("SELECT path FROM growth_assets WHERE id = ?1", [asset_id], |r| r.get(0)).map_err(|_| "Bestand niet gevonden".to_string())?;
+    let file = std::path::Path::new(&path);
+    let base = growth_content::output_dir();
+    if !file.starts_with(&base) || !file.is_file() {
+        return Err("Bestand niet gevonden".into());
+    }
+    let mut child = std::process::Command::new("xdg-open").arg(file).spawn().map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
+/// Vraagt goedkeuring om een video op YouTube te plaatsen (plaatsen gebeurt pas na "ja").
+#[tauri::command]
+fn growth_propose_youtube(asset_id: i64, title: String, description: String, privacy: String) -> Result<Publication, String> {
+    growth_content::propose_youtube(&conn()?, &paths()?, asset_id, &title, &description, &privacy)
+}
+
+#[tauri::command]
+fn growth_calendar(from: String) -> Result<Vec<CalendarEntry>, String> {
+    growth_content::calendar(&conn()?, &from)
+}
+
+#[derive(Serialize)]
+struct YoutubeState {
+    client_id: String,
+    secret_saved: bool,
+    account: Option<YoutubeAccount>,
+}
+
+#[tauri::command]
+fn growth_youtube_state() -> Result<YoutubeState, String> {
+    let settings = store::load_settings(&paths()?)?;
+    Ok(YoutubeState {
+        client_id: settings.youtube_client_id,
+        secret_saved: secrets::get("youtube_client_secret").ok().flatten().is_some(),
+        account: growth_content::youtube_account(&conn()?)?,
+    })
+}
+
+/// Koppelen: opent de browser bij Google en wacht (hooguit 5 minuten) op de terugkeer.
+#[tauri::command]
+async fn growth_youtube_connect() -> Result<YoutubeAccount, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let open = |url: &str| -> Result<(), String> {
+            let mut child = std::process::Command::new("xdg-open").arg(url).spawn().map_err(|_| "De browser kon niet geopend worden".to_string())?;
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+            Ok(())
+        };
+        growth_content::connect(&db::open(&p)?, &p, &settings, &Endpoints::default(), &open)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn growth_youtube_disconnect() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || growth_content::disconnect(&db::open(&p)?, &p, &Endpoints::default())).await
+}
+
+/// Weergaven, likes en reacties van geplaatste video's ophalen (alleen lezen).
+#[tauri::command]
+async fn growth_youtube_stats() -> Result<usize, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let client = growth_content::youtube_client(&settings, &Endpoints::default())?;
+        growth_content::refresh_stats(&db::open(&p)?, &p, &client)
+    })
+    .await
+}
+
 /// Concepttekst voor een product; de gebruiker plaatst of verstuurt die zelf.
 #[tauri::command]
 async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, String> {
@@ -1329,6 +1424,15 @@ pub fn run() {
             growth_analyze,
             growth_make_plan,
             growth_plan_status,
+            growth_update_plan_item,
+            growth_make_video,
+            growth_open_asset,
+            growth_propose_youtube,
+            growth_calendar,
+            growth_youtube_state,
+            growth_youtube_connect,
+            growth_youtube_disconnect,
+            growth_youtube_stats,
             recommended_open,
             dev_overview,
             dev_open_project,

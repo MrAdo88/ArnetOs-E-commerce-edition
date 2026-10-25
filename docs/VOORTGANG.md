@@ -14,7 +14,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
 | 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition ✅ (volledige installatie getest) · 8.7 Design Edition ✅ (volledige installatie getest) · 8.8 Education Edition ✅ (volledige installatie getest) · 8.9 Media Edition ✅ (volledige installatie getest) · 8.10 Hybrid Edition ✅ (alle edities, kiezen bij installeren; volledige installatie getest) · 8.11 Thema per editie ✅ (alle 9 ISO's gebouwd; installatie getest: E-commerce en Business) |
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
-| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen ⏳ · 10.3 meting en advertenties ⏳ · 10.4 experimenten en trends ⏳ · 10.5 meer kanalen ⏳ |
+| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meting en advertenties ⏳ · 10.4 experimenten en trends ⏳ · 10.5 meer kanalen ⏳ |
 
 ## Taken buiten Claude (founder)
 
@@ -403,3 +403,14 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | Echte app met testdatabase (2 Shopify-producten, inkoopprijzen, 2 bestellingen): import, winst per verkoop €12,12 (59%), break-even-ROAS 2,06, diagnose "te weinig zichtbaarheid" met bewijs, plan, geschiedenis, kanalen; actielogboek met actor `growth` — [producten](img/groei-producten.png), [diagnose](img/groei-diagnose.png), [bewijs](img/groei-bewijs.png), [plan en kanalen](img/groei-plan-kanalen.png) | Xvfb | ✅ |
 | Met een echte Shopify-winkel of echt Meta-account | — | ❌ niet getest (geen sleutels in deze omgeving) |
 | In een ISO / na installatie | — | ⏳ nog niet gebouwd |
+
+## Fase 10.2: content en plaatsen — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 5 YouTube-tests tegen een nagebootste Google-server: PKCE (gecontroleerd met Python), inlogadres, terugkeer uit de browser (goede/verkeerde state, geweigerd, verlopen), sleutels ophalen, resumable upload met ID en controle, fouten (quotum, geen uploadadres, geen ID, ongeldige titel, bestand weg) | cargo test | ✅ |
+| 7 tests content/plaatsen: [haken] verplicht invullen, niet-Shopify eerlijk geweigerd, video + omslag renderen met echte FFmpeg, goedkeuring vóór plaatsen en daarna precies één upload, mislukt/onzeker nooit "geplaatst", afwijzen, afgebroken upload → onzeker, noodstop, cijfers lezen zonder upload, kalender, koppelen afronden (vernieuwingssleutel naar keyring, niet naar de database) — 264 kerntests geslaagd | cargo test | ✅ |
+| 50 interfacetests, nieuw: idee invullen → video → YouTube koppelen (demo) → goedkeuring vragen → dubbel geweigerd → goedkeuren | Vitest | ✅ |
+| Echte app: plan met Aanpassen/Video maken, kalender, YouTube-kaart, kanalen; "Video maken" zonder internet geeft een nette foutmelding en registreert niets — [plan](img/groei-plan-aanpassen.png), [kalender en YouTube](img/groei-kalender-youtube.png) | Xvfb | ✅ |
+| Echte koppeling met Google en een echte upload naar YouTube | — | ❌ niet getest: wacht op het Google Cloud-project van de founder (zie GROWTH-COMMANDER.md §10) |
+| Video maken met echte Shopify-foto's in de echte app | — | ❌ niet getest (deze testomgeving kan de foto's niet downloaden) |

@@ -526,6 +526,57 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Fase 10.2: content en plaatsen (zie growth_content.rs). Video's en omslagen per plan-idee,
+/// publicaties met goedkeuring en bevestiging door het platform (extern ID), en het YouTube-kanaal.
+const SCHEMA_V21: &str = "
+ALTER TABLE growth_plan_items ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+
+CREATE TABLE growth_assets (
+    id            INTEGER PRIMARY KEY,
+    product_id    INTEGER NOT NULL REFERENCES growth_products (id) ON DELETE CASCADE,
+    plan_item_id  INTEGER REFERENCES growth_plan_items (id) ON DELETE SET NULL,
+    kind          TEXT NOT NULL CHECK (kind IN ('video', 'omslag')),
+    path          TEXT NOT NULL,
+    bytes         INTEGER NOT NULL DEFAULT 0,
+    seconds       REAL,
+    created_at    TEXT NOT NULL
+);
+
+CREATE TABLE growth_publications (
+    id               INTEGER PRIMARY KEY,
+    product_id       INTEGER NOT NULL REFERENCES growth_products (id) ON DELETE CASCADE,
+    asset_id         INTEGER NOT NULL REFERENCES growth_assets (id) ON DELETE CASCADE,
+    plan_item_id     INTEGER REFERENCES growth_plan_items (id) ON DELETE SET NULL,
+    platform         TEXT NOT NULL CHECK (platform IN ('youtube')),
+    title            TEXT NOT NULL,
+    description      TEXT NOT NULL DEFAULT '',
+    privacy          TEXT NOT NULL CHECK (privacy IN ('private', 'unlisted', 'public')),
+    status           TEXT NOT NULL CHECK (status IN ('wacht_op_goedkeuring', 'afgewezen', 'bezig', 'geplaatst', 'mislukt', 'onzeker')),
+    task_id          INTEGER,
+    approval_id      INTEGER UNIQUE,
+    external_id      TEXT UNIQUE,
+    url              TEXT,
+    platform_status  TEXT,
+    views            INTEGER,
+    likes            INTEGER,
+    comments         INTEGER,
+    stats_at         TEXT,
+    error            TEXT,
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    published_at     TEXT
+);
+-- Dezelfde video hooguit één keer per platform (tenzij afgewezen of mislukt): geen dubbele uploads.
+CREATE UNIQUE INDEX growth_publications_once ON growth_publications (asset_id, platform) WHERE status NOT IN ('afgewezen', 'mislukt');
+
+CREATE TABLE youtube_account (
+    id             INTEGER PRIMARY KEY CHECK (id = 1),
+    channel_id     TEXT NOT NULL,
+    channel_title  TEXT NOT NULL,
+    connected_at   TEXT NOT NULL
+);
+";
+
 /// Fase 10.1: Growth Commander (zie growth.rs). Producten om te laten groeien, elke analyse (run) met
 /// haar bevindingen en bewijs, en het contentplan zonder budget. Alles lokaal; er wordt niets geplaatst.
 const SCHEMA_V20: &str = "
@@ -736,6 +787,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V20} PRAGMA user_version = 20; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 21 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V21} PRAGMA user_version = 21; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -834,7 +889,7 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (20, 1, 5000, 0));
+        assert_eq!((version, tasks, limit, products), (21, 1, 5000, 0));
     }
 
     #[test]

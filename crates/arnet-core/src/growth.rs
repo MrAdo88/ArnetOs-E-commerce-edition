@@ -844,6 +844,8 @@ pub struct PlanItem {
     pub source: String,
     /// concept | geplaatst (door de gebruiker zelf) | overgeslagen
     pub status: String,
+    /// Door de gebruiker aangepast ([invulplekken] ingevuld)
+    pub edited: bool,
 }
 
 const VIDEO: &str = "TikTok, Instagram Reels en YouTube Shorts (dezelfde video)";
@@ -852,18 +854,18 @@ const PLAN: [(i64, &str, &str, &str); 6] = [
     (0, VIDEO, "Probleem → oplossing", "Last van [het probleem]? Zo los je het op met {name}."),
     (2, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: [voor wie het is] in één beeld."),
     (4, VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."),
-    (7, VIDEO, "Veelgestelde vraag beantwoorden", "\"[Vraag die klanten stellen]?\" — het eerlijke antwoord over {name}."),
+    (7, VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord over {name}."),
     (9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten voor je {name} koopt."),
     (11, VIDEO, "Achter de schermen", "Zo pakken we {name} voor je in."),
 ];
 
 fn plan_rows(conn: &Connection, product_id: i64) -> Result<Vec<PlanItem>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, day, channel, format, hook, caption, cta, source, status FROM growth_plan_items WHERE product_id = ?1 ORDER BY day, id")
+        .prepare("SELECT id, day, channel, format, hook, caption, cta, source, status, edited FROM growth_plan_items WHERE product_id = ?1 ORDER BY day, id")
         .map_err(err)?;
     let rows = stmt
         .query_map([product_id], |r| {
-            Ok(PlanItem { id: r.get(0)?, day: r.get(1)?, channel: r.get(2)?, format: r.get(3)?, hook: r.get(4)?, caption: r.get(5)?, cta: r.get(6)?, source: r.get(7)?, status: r.get(8)? })
+            Ok(PlanItem { id: r.get(0)?, day: r.get(1)?, channel: r.get(2)?, format: r.get(3)?, hook: r.get(4)?, caption: r.get(5)?, cta: r.get(6)?, source: r.get(7)?, status: r.get(8)?, edited: r.get(9)? })
         })
         .map_err(err)?;
     rows.collect::<Result<_, _>>().map_err(err)
@@ -942,7 +944,7 @@ pub struct Channel {
     pub name: String,
     /// meten | adverteren | organisch | maken
     pub kind: String,
-    /// verbonden_lezen | niet_gekoppeld | lokaal | handmatig | volgt
+    /// verbonden_lezen | verbonden_plaatsen | niet_gekoppeld | lokaal | handmatig | volgt
     pub status: String,
     pub note: String,
 }
@@ -976,7 +978,12 @@ pub fn channels(conn: &Connection, settings: &Settings) -> Result<Vec<Channel>, 
         ch("search_console", "Google Search Console", "meten", "volgt", "Zoekwoorden en vertoningen in Google: koppeling volgt"),
         ch("google_ads", "Google Ads", "adverteren", "volgt", "Vraagt een goedgekeurde developer token van Google; volgt"),
         ch("tiktok_ads", "TikTok Ads", "adverteren", "volgt", "Vraagt goedkeuring van TikTok; volgt"),
-        ch("social", "TikTok, Instagram, YouTube, Pinterest (plaatsen)", "organisch", "handmatig", "ARNET maakt het plan; jij plaatst zelf. Automatisch plaatsen volgt (fase 10.2)"),
+        match crate::growth_content::youtube_account(conn)? {
+            Some(a) => ch("youtube", "YouTube (plaatsen)", "organisch", "verbonden_plaatsen", &format!("Kanaal \"{}\": plaatsen alleen na jouw goedkeuring", a.channel_title)),
+            None if settings.youtube_client_id.is_empty() => ch("youtube", "YouTube (plaatsen)", "organisch", "niet_gekoppeld", "Vul je client-ID uit Google Cloud in en koppel YouTube"),
+            None => ch("youtube", "YouTube (plaatsen)", "organisch", "niet_gekoppeld", "Klik op YouTube koppelen"),
+        },
+        ch("social", "TikTok, Instagram, Pinterest (plaatsen)", "organisch", "handmatig", "ARNET maakt het plan en de video; jij plaatst zelf. Automatisch plaatsen volgt"),
         ch("video", "ARNET Video", "maken", "lokaal", "Productvideo's (9:16) en ondertitels op je eigen pc"),
         ch("utm", "UTM-links", "maken", "lokaal", "Campagnelinks, zodat je in Shopify ziet waar bezoekers vandaan komen"),
         ch("trends", "Trendonderzoek", "meten", "volgt", "Er is geen gratis officiële trend-API; volgt in een latere fase"),
@@ -994,6 +1001,8 @@ pub struct ProductOverview {
     pub findings: Vec<Finding>,
     pub runs: Vec<Run>,
     pub plan: Vec<PlanItem>,
+    pub assets: Vec<crate::growth_content::Asset>,
+    pub publications: Vec<crate::growth_content::Publication>,
 }
 
 pub fn product_overview(conn: &Connection, settings: &Settings, product_id: i64) -> Result<ProductOverview, String> {
@@ -1005,7 +1014,17 @@ pub fn product_overview(conn: &Connection, settings: &Settings, product_id: i64)
         Some(r) => findings(conn, r.id)?,
         None => vec![],
     };
-    Ok(ProductOverview { product, mode: MODE.into(), economics, latest, findings, runs, plan: plan_rows(conn, product_id)? })
+    Ok(ProductOverview {
+        product,
+        mode: MODE.into(),
+        economics,
+        latest,
+        findings,
+        runs,
+        plan: plan_rows(conn, product_id)?,
+        assets: crate::growth_content::assets(conn, product_id)?,
+        publications: crate::growth_content::publications(conn, Some(product_id))?,
+    })
 }
 
 #[cfg(test)]

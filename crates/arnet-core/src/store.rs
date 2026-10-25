@@ -119,6 +119,9 @@ pub struct Settings {
     pub notify_stream: bool,
     /// Taalmodel voor ondertitels: "base" of "small".
     pub subtitle_model: String,
+    /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
+    /// Het client-secret en de vernieuwingssleutel staan in de keyring.
+    pub youtube_client_id: String,
 }
 
 impl Default for Settings {
@@ -156,6 +159,7 @@ impl Default for Settings {
             imap_port: 993,
             support_ai: false,
             notify_support: true,
+            youtube_client_id: String::new(),
             meta_ad_account_id: String::new(),
             marketing_ai: false,
             notify_marketing: true,
@@ -200,6 +204,9 @@ impl Settings {
         }
         if !(1..=90).contains(&self.invoice_payment_days) {
             return Err("Betaaltermijn moet tussen 1 en 90 dagen liggen".into());
+        }
+        if !self.youtube_client_id.is_empty() && !self.youtube_client_id.trim().ends_with(".apps.googleusercontent.com") {
+            return Err("Het YouTube-client-ID eindigt op .apps.googleusercontent.com (Google Cloud → Inloggegevens)".into());
         }
         if !self.meta_ad_account_id.is_empty() && crate::marketing::normalize_account(&self.meta_ad_account_id).is_none() {
             return Err("Ongeldig advertentieaccount: gebruik het nummer uit Meta Advertentiebeheer, bijv. act_1234567890".into());
@@ -275,6 +282,7 @@ impl Settings {
         cmp("Klantenservice met AI", onoff(self.support_ai), onoff(new.support_ai));
         cmp("Melding: klantvragen", onoff(self.notify_support), onoff(new.notify_support));
         cmp("Meta-advertentieaccount", self.meta_ad_account_id.clone(), new.meta_ad_account_id.clone());
+        cmp("YouTube-client-ID", self.youtube_client_id.clone(), new.youtube_client_id.clone());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
         cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));
         cmp("Dropshipping: bestelling stil na (dagen)", self.dropship_stale_days.to_string(), new.dropship_stale_days.to_string());

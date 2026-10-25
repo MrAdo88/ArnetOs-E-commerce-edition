@@ -50,7 +50,7 @@ pub fn clean_value(v: &str) -> String {
 }
 
 /// Procent-codering voor een waarde in de querystring (alleen letters, cijfers en -._~ blijven).
-fn encode(v: &str) -> String {
+pub(crate) fn encode(v: &str) -> String {
     let mut out = String::new();
     for b in v.bytes() {
         if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {

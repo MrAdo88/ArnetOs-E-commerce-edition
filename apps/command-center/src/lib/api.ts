@@ -30,6 +30,12 @@ import type {
   MediaOverview,
   RecommendedApp,
   GrowthChannel,
+  GrowthAsset,
+  GrowthCalendarEntry,
+  GrowthPublication,
+  YoutubeAccount,
+  YoutubePrivacy,
+  YoutubeState,
   GrowthEconomics,
   GrowthFinding,
   GrowthOverview,
@@ -121,6 +127,15 @@ export interface Backend {
   growthAnalyze(id: number): Promise<GrowthRun>;
   growthMakePlan(id: number, start: string): Promise<GrowthPlanItem[]>;
   growthPlanStatus(itemId: number, status: GrowthPlanItem["status"]): Promise<void>;
+  growthUpdatePlanItem(itemId: number, hook: string, caption: string, cta: string): Promise<void>;
+  growthMakeVideo(itemId: number): Promise<GrowthAsset[]>;
+  growthOpenAsset(assetId: number): Promise<void>;
+  growthProposeYoutube(assetId: number, title: string, description: string, privacy: YoutubePrivacy): Promise<GrowthPublication>;
+  growthCalendar(from: string): Promise<GrowthCalendarEntry[]>;
+  growthYoutubeState(): Promise<YoutubeState>;
+  growthYoutubeConnect(): Promise<YoutubeAccount>;
+  growthYoutubeDisconnect(): Promise<void>;
+  growthYoutubeStats(): Promise<number>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
@@ -303,6 +318,15 @@ export const tauriBackend: Backend = {
   growthAnalyze: (id) => invoke("growth_analyze", { id }),
   growthMakePlan: (id, start) => invoke("growth_make_plan", { id, start }),
   growthPlanStatus: (itemId, status) => invoke("growth_plan_status", { itemId, status }),
+  growthUpdatePlanItem: (itemId, hook, caption, cta) => invoke("growth_update_plan_item", { itemId, hook, caption, cta }),
+  growthMakeVideo: (itemId) => invoke("growth_make_video", { itemId }),
+  growthOpenAsset: (assetId) => invoke("growth_open_asset", { assetId }),
+  growthProposeYoutube: (assetId, title, description, privacy) => invoke("growth_propose_youtube", { assetId, title, description, privacy }),
+  growthCalendar: (from) => invoke("growth_calendar", { from }),
+  growthYoutubeState: () => invoke("growth_youtube_state"),
+  growthYoutubeConnect: () => invoke("growth_youtube_connect"),
+  growthYoutubeDisconnect: () => invoke("growth_youtube_disconnect"),
+  growthYoutubeStats: () => invoke("growth_youtube_stats"),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   secretStatus: () => invoke("secret_status"),
@@ -530,6 +554,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
   smtp_password: "Wachtwoord e-mail",
   obs_password: "OBS WebSocket-wachtwoord",
   meta_access_token: "Meta-toegangssleutel (alleen lezen)",
+  youtube_client_secret: "YouTube client-secret (Google Cloud)",
+  youtube_refresh_token: "YouTube-toegang (vernieuwingssleutel)",
 };
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
@@ -794,7 +820,7 @@ const GROWTH_PLAN: [number, string, string, string][] = [
   [0, GROWTH_VIDEO, "Probleem → oplossing", "Last van [het probleem]? Zo los je het op met {name}."],
   [2, "Pinterest", "Productfoto in gebruik + korte uitleg", "{name}: [voor wie het is] in één beeld."],
   [4, GROWTH_VIDEO, "Demonstratie (laat het werken zien)", "Zo werkt {name} in 15 seconden."],
-  [7, GROWTH_VIDEO, "Veelgestelde vraag beantwoorden", "\"[Vraag die klanten stellen]?\" — het eerlijke antwoord over {name}."],
+  [7, GROWTH_VIDEO, "Veelgestelde vraag beantwoorden", "[Vraag die klanten stellen]? Het eerlijke antwoord over {name}."],
   [9, "Instagram (post of carrousel)", "Uitleg in 3–5 beelden", "3 dingen die je moet weten voor je {name} koopt."],
   [11, GROWTH_VIDEO, "Achter de schermen", "Zo pakken we {name} voor je in."],
 ];
@@ -1030,6 +1056,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     support_ai: false,
     notify_support: true,
     meta_ad_account_id: "",
+    youtube_client_id: "",
     marketing_ai: false,
     notify_marketing: true,
     dropship_stale_days: 2,
@@ -1272,6 +1299,9 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     runs: [] as GrowthRun[],
     findings: new Map<number, GrowthFinding[]>(),
     plan: [] as (GrowthPlanItem & { product_id: number })[],
+    assets: [] as GrowthAsset[],
+    pubs: [] as GrowthPublication[],
+    youtube: null as YoutubeAccount | null,
     nextId: 0,
     nextRun: 0,
     nextItem: 0,
@@ -1439,6 +1469,14 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
           sm.replied_at = now();
           append("Antwoord verstuurd", `Antwoord verstuurd aan ${sm.from_addr} — Re: ${sm.subject}`, "Klantenservice");
         } else sm.error = "Versturen afgewezen";
+      }
+      const gp = growth.pubs.find((x) => x.approval_id === a.id);
+      if (gp && approve) {
+        // Demo: de echte app plaatst via de agent-runtime en bevestigt met het ID van YouTube.
+        Object.assign(gp, { status: "geplaatst", external_id: "DEMO-ID", url: "https://www.youtube.com/watch?v=DEMO-ID", platform_status: "demo / private", published_at: now() });
+        append("Video geplaatst op YouTube (demo)", gp.title, "Growth Commander");
+      } else if (gp) {
+        gp.status = "afgewezen";
       }
       const inv = invoices.find((x) => x.id === invoiceApprovals.get(a.id));
       if (inv && approve) {
@@ -2611,7 +2649,134 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       return added.length;
     },
     async growthChannels() {
-      return mockGrowthChannels(shopSynced);
+      const youtube: GrowthChannel = growth.youtube
+        ? { id: "youtube", name: "YouTube (plaatsen)", kind: "organisch", status: "verbonden_plaatsen", note: `Kanaal "${growth.youtube.channel_title}": plaatsen alleen na jouw goedkeuring` }
+        : { id: "youtube", name: "YouTube (plaatsen)", kind: "organisch", status: "niet_gekoppeld", note: settings.youtube_client_id ? "Klik op YouTube koppelen" : "Vul je client-ID uit Google Cloud in en koppel YouTube" };
+      const list = mockGrowthChannels(shopSynced);
+      list.splice(6, 0, youtube);
+      return list;
+    },
+    async growthUpdatePlanItem(itemId, hook, caption, cta) {
+      const item = growth.plan.find((i) => i.id === itemId);
+      if (!hook.trim()) throw "De opening moet 1 tot 200 tekens zijn";
+      if (!item || item.status !== "concept") throw "Alleen open ideeën kunnen aangepast worden";
+      Object.assign(item, { hook: hook.trim(), caption: caption.trim(), cta: cta.trim(), edited: true });
+      append("Groeiplan-idee aangepast", `idee ${itemId}`);
+    },
+    async growthMakeVideo(itemId) {
+      if (stop.active) throw "Noodstop actief: de Growth Commander is gepauzeerd";
+      const item = growth.plan.find((i) => i.id === itemId);
+      if (!item) throw "Idee niet gevonden";
+      if (/[[\]]/.test(item.hook)) throw "Vul eerst de woorden tussen [haken] in (knop Aanpassen): ARNET verzint dat niet voor je";
+      if (item.hook.length > 60) throw "Maak de opening korter (hooguit 60 tekens), zodat hij goed in beeld past";
+      const product = growth.products.find((p) => p.id === item.product_id)!;
+      if (!product.shopify_id) throw "Video maken kan (nog) alleen met productfoto's uit Shopify: voeg het product toe vanuit Shopify";
+      const base = `/home/demo/Video's/ARNET/Groei/${product.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-idee-${itemId}`;
+      const made: GrowthAsset[] = [
+        { id: ++growth.nextItem, product_id: product.id, plan_item_id: itemId, kind: "video", path: `${base}.mp4`, bytes: 2_400_000, seconds: 12.5, created_at: now() },
+        { id: ++growth.nextItem, product_id: product.id, plan_item_id: itemId, kind: "omslag", path: `${base}.jpg`, bytes: 90_000, seconds: null, created_at: now() },
+      ];
+      growth.assets.unshift(...made);
+      append("Groei: video gemaakt", `${product.name}: 12 seconden (niets geplaatst)`, "growth");
+      return made.map((x) => ({ ...x }));
+    },
+    async growthOpenAsset(assetId) {
+      if (!growth.assets.some((x) => x.id === assetId)) throw "Bestand niet gevonden";
+    },
+    async growthProposeYoutube(assetId, title, description, privacy) {
+      if (stop.active) throw "Noodstop actief: agents mogen niets aanvragen";
+      const asset = growth.assets.find((x) => x.id === assetId);
+      if (!asset || asset.kind !== "video") throw "Alleen een video kan op YouTube geplaatst worden";
+      if (!growth.youtube) throw "Koppel eerst YouTube (Groei → Kanalen)";
+      const t = title.trim();
+      if (!t || t.length > 100) throw "De titel moet 1 tot 100 tekens zijn";
+      if (/[<>]/.test(t + description)) throw "YouTube staat de tekens < en > niet toe in titel of beschrijving";
+      if (/[[\]]/.test(t + description)) throw "Vul eerst de woorden tussen [haken] in";
+      const busy = growth.pubs.find((x) => x.asset_id === assetId && !["afgewezen", "mislukt"].includes(x.status));
+      if (busy) throw `Deze video staat al op de lijst voor YouTube (status: ${busy.status}); dezelfde video gaat er niet twee keer op`;
+      const a: Approval = {
+        id: approvals.length + 500,
+        task_id: 0,
+        agent_id: "growth",
+        agent_name: "Growth Commander",
+        kind: "actie",
+        title: `Video plaatsen op YouTube: "${t}"`,
+        detail: `Kanaal "${growth.youtube.channel_title}" · zichtbaarheid: ${privacy}. Let op: Google zet video's van een nog niet gecontroleerd (geaudit) API-project altijd op privé.`,
+        amount_cents: null,
+        platform: null,
+        platform_label: null,
+        status: "wacht",
+        reason: null,
+        created_at: now(),
+        decided_at: null,
+        decided_by: null,
+        executed_at: null,
+      };
+      approvals.unshift(a);
+      const pub: GrowthPublication = {
+        id: ++growth.nextItem,
+        product_id: asset.product_id,
+        asset_id: assetId,
+        plan_item_id: asset.plan_item_id,
+        platform: "youtube",
+        title: t,
+        description,
+        privacy,
+        status: "wacht_op_goedkeuring",
+        approval_id: a.id,
+        external_id: null,
+        url: null,
+        platform_status: null,
+        views: null,
+        likes: null,
+        comments: null,
+        stats_at: null,
+        error: null,
+        created_at: now(),
+        published_at: null,
+      };
+      growth.pubs.unshift(pub);
+      append("Goedkeuring gevraagd", a.title, "Growth Commander");
+      return { ...pub };
+    },
+    async growthCalendar(from) {
+      const ideas: GrowthCalendarEntry[] = growth.plan
+        .filter((i) => i.day >= from)
+        .map((i) => ({ day: i.day, product_id: i.product_id, product_name: growth.products.find((p) => p.id === i.product_id)?.name ?? "", kind: "idee", title: i.hook, channel: i.channel, status: i.status, url: null }));
+      const pubs: GrowthCalendarEntry[] = growth.pubs.map((x) => ({
+        day: (x.published_at ?? x.created_at).slice(0, 10),
+        product_id: x.product_id,
+        product_name: growth.products.find((p) => p.id === x.product_id)?.name ?? "",
+        kind: "publicatie",
+        title: x.title,
+        channel: "YouTube",
+        status: x.status,
+        url: x.url,
+      }));
+      return [...ideas, ...pubs.filter((x) => x.day >= from)].sort((x, y) => x.day.localeCompare(y.day));
+    },
+    async growthYoutubeState() {
+      return { client_id: settings.youtube_client_id, secret_saved: secrets.has("youtube_client_secret"), account: growth.youtube ? { ...growth.youtube } : null };
+    },
+    async growthYoutubeConnect() {
+      if (!settings.youtube_client_id) throw "Vul eerst je YouTube-client-ID in";
+      if (!secrets.has("youtube_client_secret")) throw "Sla eerst het client-secret op";
+      growth.youtube = { channel_id: "UCdemo", channel_title: "Demokanaal", connected_at: now() };
+      secrets.add("youtube_refresh_token");
+      append("YouTube gekoppeld", "kanaal Demokanaal (plaatsen alleen na goedkeuring)");
+      return { ...growth.youtube };
+    },
+    async growthYoutubeDisconnect() {
+      growth.youtube = null;
+      secrets.delete("youtube_refresh_token");
+      append("YouTube ontkoppeld", "toegang ingetrokken");
+    },
+    async growthYoutubeStats() {
+      if (!growth.youtube) throw "YouTube is niet (meer) gekoppeld";
+      const placed = growth.pubs.filter((x) => x.external_id);
+      for (const x of placed) Object.assign(x, { views: (x.views ?? 0) + 25, likes: x.likes ?? 1, comments: x.comments ?? 0, stats_at: now() });
+      append("YouTube-cijfers gelezen", `${placed.length} video('s)`, "growth");
+      return placed.length;
     },
     async growthOverview(id) {
       const product = growth.products.find((p) => p.id === id);
@@ -2626,6 +2791,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         findings: latest ? (growth.findings.get(latest.id) ?? []) : [],
         runs,
         plan: growth.plan.filter((i) => i.product_id === id).map(({ product_id: _, ...i }) => i),
+        assets: growth.assets.filter((x) => x.product_id === id).map((x) => ({ ...x })),
+        publications: growth.pubs.filter((x) => x.product_id === id).map((x) => ({ ...x })),
       };
     },
     async growthAnalyze(id) {
@@ -2674,6 +2841,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
           cta: `Bekijk ${product.name} via ${link}`,
           source: "sjabloon",
           status: "concept",
+          edited: false,
         });
       }
       append("Plan zonder budget gemaakt", `${product.name}: ${GROWTH_PLAN.length} ideeën (sjabloon); niets geplaatst`, "growth");

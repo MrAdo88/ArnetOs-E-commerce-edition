@@ -28,11 +28,14 @@ pub struct Endpoints {
     pub callmebot: String,
     /// Meta Graph API (Marketing-agent, alleen lezen).
     pub meta: String,
+    /// Google OAuth (sleutels) en YouTube Data API (Growth Commander).
+    pub google_token: String,
+    pub youtube: String,
 }
 
 impl Default for Endpoints {
     fn default() -> Self {
-        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into(), meta: crate::marketing::META_URL.into() }
+        Self { anthropic: ANTHROPIC_URL.into(), openai: OPENAI_URL.into(), callmebot: crate::notify::CALLMEBOT_URL.into(), meta: crate::marketing::META_URL.into(), google_token: crate::youtube::TOKEN_BASE.into(), youtube: crate::youtube::API_BASE.into() }
     }
 }
 
