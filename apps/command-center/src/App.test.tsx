@@ -812,6 +812,47 @@ describe("Command Center", () => {
     expect(await screen.findByText("YouTube gekoppeld")).toBeTruthy();
   });
 
+  it("Groei 10.3: meten naast elkaar (niet optellen), pauzeren alleen na goedkeuring, stop-loss", async () => {
+    const backend = createMockBackend("e-commerce");
+    const base = await backend.getSettings();
+    await backend.saveSettings({ ...base, shopify_shop: "testwinkel", meta_ad_account_id: "act_1234567", youtube_client_id: "123.apps.googleusercontent.com" });
+    await backend.setSecret("youtube_client_secret", "geheim");
+    await backend.setSecret("meta_access_token", "lezen");
+    await backend.shopifySyncNow();
+    await backend.marketingSyncNow();
+    render(<App backend={backend} />);
+    nav("Groei");
+    // Meten: koppelen, ID invullen, ophalen
+    fireEvent.change(await screen.findByLabelText("GA4-property-ID"), { target: { value: "123456789" } });
+    fireEvent.click(screen.getByRole("button", { name: "Meetgegevens opslaan" }));
+    await screen.findByText("Opgeslagen");
+    fireEvent.click(screen.getByRole("button", { name: "Koppelen (alleen lezen)" }));
+    await screen.findByText(/Gekoppeld \(alleen lezen\)/);
+    fireEvent.click(screen.getByRole("button", { name: /Nu ophalen/ }));
+    const table = await screen.findByRole("table", { name: "Aankopen per bron" });
+    expect(within(table).getByText("Winkel (de echte verkopen)")).toBeTruthy();
+    expect(screen.getByText(/niet bij elkaar optellen/)).toBeTruthy();
+    expect(screen.getByText(/Meta telt meer aankopen dan de winkel/)).toBeTruthy();
+    expect(screen.getByRole("table", { name: "Bezoek per bron" })).toBeTruthy();
+
+    // Pauzeren: goedkeuring vragen
+    fireEvent.click(screen.getByRole("button", { name: "Zomeractie pauzeren" }));
+    fireEvent.change(screen.getByLabelText("Reden om Zomeractie te pauzeren"), { target: { value: "Te duur" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Goedkeuring vragen" })[0]);
+    expect(await screen.findByText("Wacht op jouw goedkeuring")).toBeTruthy();
+    await expect(backend.growthProposePause("c1", "nog eens")).rejects.toMatch(/loopt al/);
+    const pending = (await backend.listApprovals("wacht", 10)).find((a) => a.title.startsWith("Meta-campagne pauzeren"))!;
+    expect(pending.platform).toBe("meta_ads");
+    await backend.decideApproval(pending.id, true);
+    expect((await backend.growthAdActions())[0]).toMatchObject({ status: "uitgevoerd", campaign_name: "Zomeractie" });
+
+    // Stop-loss: €20 en ROAS 1,0 → Zomeractie (ROAS 0,39)
+    await backend.saveSettings({ ...(await backend.getSettings()), stop_loss_cents: 2000, stop_loss_min_roas_pct: 100 });
+    expect((await backend.growthStopLossHits()).map((h) => h.campaign_name)).toEqual(["Zomeractie"]);
+    nav("Actielogboek");
+    expect(await screen.findByText("Meetgegevens opgehaald")).toBeTruthy();
+  });
+
   it("Groei: in E-commerce en Marketing, niet in Business", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

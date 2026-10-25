@@ -36,6 +36,9 @@ import type {
   YoutubeAccount,
   YoutubePrivacy,
   YoutubeState,
+  AdAction,
+  MeasureOverview,
+  StopLossHit,
   GrowthEconomics,
   GrowthFinding,
   GrowthOverview,
@@ -136,6 +139,14 @@ export interface Backend {
   growthYoutubeConnect(): Promise<YoutubeAccount>;
   growthYoutubeDisconnect(): Promise<void>;
   growthYoutubeStats(): Promise<number>;
+  /** Growth Commander 10.3 */
+  growthMeasureOverview(): Promise<MeasureOverview>;
+  growthMeasureConnect(): Promise<void>;
+  growthMeasureDisconnect(): Promise<void>;
+  growthMeasureSync(): Promise<string>;
+  growthAdActions(): Promise<AdAction[]>;
+  growthStopLossHits(): Promise<StopLossHit[]>;
+  growthProposePause(campaignId: string, reason: string): Promise<AdAction>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
@@ -327,6 +338,13 @@ export const tauriBackend: Backend = {
   growthYoutubeConnect: () => invoke("growth_youtube_connect"),
   growthYoutubeDisconnect: () => invoke("growth_youtube_disconnect"),
   growthYoutubeStats: () => invoke("growth_youtube_stats"),
+  growthMeasureOverview: () => invoke("growth_measure_overview"),
+  growthMeasureConnect: () => invoke("growth_measure_connect"),
+  growthMeasureDisconnect: () => invoke("growth_measure_disconnect"),
+  growthMeasureSync: () => invoke("growth_measure_sync"),
+  growthAdActions: () => invoke("growth_ad_actions"),
+  growthStopLossHits: () => invoke("growth_stop_loss_hits"),
+  growthProposePause: (campaignId, reason) => invoke("growth_propose_pause", { campaignId, reason }),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   secretStatus: () => invoke("secret_status"),
@@ -556,6 +574,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
   meta_access_token: "Meta-toegangssleutel (alleen lezen)",
   youtube_client_secret: "YouTube client-secret (Google Cloud)",
   youtube_refresh_token: "YouTube-toegang (vernieuwingssleutel)",
+  google_measure_refresh_token: "Google Analytics en Search Console (alleen lezen)",
+  meta_manage_token: "Meta-sleutel om campagnes te pauzeren (ads_management)",
 };
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
@@ -1057,6 +1077,11 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     notify_support: true,
     meta_ad_account_id: "",
     youtube_client_id: "",
+    ga4_property_id: "",
+    search_console_site: "",
+    stop_loss_cents: 0,
+    stop_loss_min_roas_pct: 100,
+    stop_loss_auto_pause: false,
     marketing_ai: false,
     notify_marketing: true,
     dropship_stale_days: 2,
@@ -1302,6 +1327,9 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     assets: [] as GrowthAsset[],
     pubs: [] as GrowthPublication[],
     youtube: null as YoutubeAccount | null,
+    measureConnected: false,
+    measureSynced: false,
+    adActions: [] as AdAction[],
     nextId: 0,
     nextRun: 0,
     nextItem: 0,
@@ -1469,6 +1497,11 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
           sm.replied_at = now();
           append("Antwoord verstuurd", `Antwoord verstuurd aan ${sm.from_addr} — Re: ${sm.subject}`, "Klantenservice");
         } else sm.error = "Versturen afgewezen";
+      }
+      const aa = growth.adActions.find((x) => x.approval_id === a.id);
+      if (aa) {
+        // Demo: de echte app pauzeert via de agent-runtime en controleert de status bij Meta.
+        Object.assign(aa, approve ? { status: "uitgevoerd", verified_status: "PAUSED (demo)", executed_at: now() } : { status: "afgewezen" });
       }
       const gp = growth.pubs.find((x) => x.approval_id === a.id);
       if (gp && approve) {
@@ -2852,6 +2885,105 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (!item) throw "Idee niet gevonden";
       item.status = status;
       append("Groeiplan bijgewerkt", `idee ${itemId}: ${status}`);
+    },
+    async growthMeasureOverview() {
+      const synced = growth.measureSynced;
+      const today = new Date();
+      const d = (n: number) => new Date(today.getTime() - n * 86_400_000).toISOString().slice(0, 10);
+      return {
+        connected: growth.measureConnected,
+        last_sync: synced ? now() : null,
+        last_error: null,
+        period_from: synced ? d(28) : null,
+        period_to: synced ? d(1) : null,
+        gsc_from: synced ? d(31) : null,
+        gsc_to: synced ? d(3) : null,
+        traffic: synced
+          ? [
+              { source: "google", medium: "organic", campaign: "(organic)", sessions: 120, engaged: 80, purchases: 2, revenue_cents: 4990 },
+              { source: "instagram", medium: "social", campaign: "najaar", sessions: 40, engaged: 12, purchases: 0, revenue_cents: 0 },
+            ]
+          : [],
+        queries: synced ? [{ key: "bamboe telefoonhoes", clicks: 7, impressions: 300, position: 6.1 }] : [],
+        comparison: synced
+          ? { from: d(7), to: d(1), store_orders: shopSynced ? 1 : null, meta_purchases: adsSynced ? 5 : null, ga4_purchases: 1, ga4_sessions: 50, warnings: adsSynced && shopSynced ? ["Meta telt meer aankopen dan de winkel heeft: waarschijnlijk dubbel geteld (pixel en Conversions API zonder deduplicatie) of andere tijdzone."] : [] }
+          : null,
+      };
+    },
+    async growthMeasureConnect() {
+      if (!settings.youtube_client_id) throw "Vul eerst het client-ID van je Google Cloud-project in (Groei → YouTube koppelen)";
+      if (!secrets.has("youtube_client_secret")) throw "Sla eerst het client-secret van je Google Cloud-project op";
+      growth.measureConnected = true;
+      secrets.add("google_measure_refresh_token");
+      append("Google Analytics/Search Console gekoppeld", "alleen lezen");
+    },
+    async growthMeasureDisconnect() {
+      growth.measureConnected = false;
+      growth.measureSynced = false;
+      secrets.delete("google_measure_refresh_token");
+      append("Google Analytics/Search Console ontkoppeld", "toegang ingetrokken");
+    },
+    async growthMeasureSync() {
+      if (!growth.measureConnected) throw "Google Analytics/Search Console is niet (meer) gekoppeld";
+      if (!settings.ga4_property_id && !settings.search_console_site) throw "Vul eerst het GA4-property-ID of het Search Console-eigendom in";
+      growth.measureSynced = true;
+      const text = "GA4: 2 bronnen, 2 pagina's · Search Console: 1 pagina's";
+      append("Meetgegevens opgehaald", text, "growth");
+      return text;
+    },
+    async growthAdActions() {
+      return growth.adActions.map((x) => ({ ...x }));
+    },
+    async growthStopLossHits() {
+      if (settings.stop_loss_cents <= 0) return [];
+      return marketingOverview()
+        .campaigns.filter((c) => c.status === "ACTIVE" && c.spend_cents >= settings.stop_loss_cents)
+        .map((c) => ({ campaign_id: c.id, campaign_name: c.name, spend_cents: c.spend_cents, value_cents: c.value_cents, roas_pct: Math.floor((c.value_cents * 100) / Math.max(1, c.spend_cents)) }))
+        .filter((h) => h.roas_pct < settings.stop_loss_min_roas_pct);
+    },
+    async growthProposePause(campaignId, reason) {
+      if (stop.active) throw "Noodstop actief: agents mogen niets aanvragen";
+      const c = marketingOverview().campaigns.find((x) => x.id === campaignId);
+      if (!c) throw "Onbekende campagne — haal eerst de advertentiecijfers op bij Marketing";
+      const open = growth.adActions.find((x) => x.campaign_id === campaignId && ["wacht_op_goedkeuring", "bezig"].includes(x.status));
+      if (open) throw `Voor deze campagne loopt al een actie (status: ${open.status})`;
+      const a: Approval = {
+        id: approvals.length + 700,
+        task_id: 0,
+        agent_id: "growth",
+        agent_name: "Growth Commander",
+        kind: "actie",
+        title: `Meta-campagne pauzeren: "${c.name}"`,
+        detail: `${reason.trim() || "Op verzoek van de gebruiker"}. Pauzeren stopt de uitgaven; terugzetten kan in Meta Advertentiebeheer.`,
+        amount_cents: null,
+        platform: "meta_ads",
+        platform_label: "Meta Ads",
+        status: "wacht",
+        reason: null,
+        created_at: now(),
+        decided_at: null,
+        decided_by: null,
+        executed_at: null,
+      };
+      approvals.unshift(a);
+      const action: AdAction = {
+        id: ++growth.nextItem,
+        campaign_id: campaignId,
+        campaign_name: c.name,
+        action: "pauzeren",
+        reason: reason.trim() || "Op verzoek van de gebruiker",
+        trigger: "gebruiker",
+        auto: false,
+        status: "wacht_op_goedkeuring",
+        approval_id: a.id,
+        verified_status: null,
+        error: null,
+        created_at: now(),
+        executed_at: null,
+      };
+      growth.adActions.unshift(action);
+      append("Goedkeuring gevraagd", a.title, "Growth Commander");
+      return { ...action };
     },
     async recommendedApps() {
       const ids = MOCK_RECOMMENDED[edition.id] ?? [...new Set(Object.values(MOCK_RECOMMENDED).flat())];

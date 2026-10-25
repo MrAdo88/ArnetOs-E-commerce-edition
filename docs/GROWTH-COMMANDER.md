@@ -65,7 +65,7 @@ Gevolgen voor het ontwerp:
 |---|---|---|
 | **10.1** ✅ | Onboarding, rendabiliteit, diagnose met bewijs, €0-plan, kanalen, geschiedenis, adviseursstand | Werkt in de echte app op echte (test)gegevens |
 | **10.2** ✅ (code) | Idee aanpassen, video + omslag per idee, YouTube koppelen (OAuth/PKCE), plaatsen na goedkeuring met controle via het video-ID, kalender, cijfers lezen — zie §10 | Echte plaatsing nog niet getest: wacht op het Google Cloud-project van de founder |
-| 10.3 | Meting: GA4 en Search Console (OAuth), UTM-terugkoppeling, deduplicatie platform ↔ winkel; eerste advertentie-schrijfactie (Meta pauzeren) met goedkeuring en stop-loss | Bezoekers en conversie per product; stop-loss getest |
+| **10.3** ✅ (code) | Meten met GA4 en Search Console (alleen lezen), aankopen per bron naast elkaar met waarschuwingen, bezoek per product in de diagnose, Meta-campagne pauzeren na goedkeuring, stop-loss — zie §11 | Echte koppeling wacht op Google- en Meta-sleutels van de founder |
 | 10.4 | Experimenten (hypothese, varianten, minimale steekproef), Trend Radar, geplande analyses in de agent-runtime, geassisteerde en autopilotstand binnen limieten | Winnaar alleen bij voldoende data |
 | 10.5 | Meer kanalen (TikTok, Pinterest, Google Ads), groeigeheugen, playbooks per editie | — |
 
@@ -207,3 +207,81 @@ echt advertentieaccount gebruikt.
 | 13 | Toestemming intrekken | ✅ | Ontkoppelen trekt de toegang in bij Google en wist de sleutel |
 | 19 | Onderbroken workflows | ✅ | Afgebroken upload → onzeker, nooit automatisch opnieuw |
 
+## 11. Fase 10.3: meten en de eerste advertentie-actie
+
+![Bronnen naast elkaar in de diagnose](img/groei-meting-vergelijking.png)
+
+**Meten (alleen lezen)**
+- **Google Analytics 4:**
+  - bezoek per bron, medium en campagne over 28 dagen; UTM-links van Marketing verschijnen hier;
+  - paginaweergaven per pagina;
+  - totalen van de laatste 7 dagen, dezelfde dagen als Meta.
+- **Search Console:** vertoningen, klikken en positie per pagina, plus de top 50 zoekwoorden. Search
+  Console loopt ±3 dagen achter, dus de periode schuift mee.
+- **Koppelen:** met hetzelfde Google Cloud-project als YouTube, maar een eigen toegang met alleen
+  `analytics.readonly` en `webmasters.readonly`. De vernieuwingssleutel staat in de keyring.
+  Ontkoppelen trekt de toegang in.
+- **Ophalen:** de agent-runtime haalt elke 6 uur op. Na een mislukte poging probeert hij ook pas na
+  6 uur opnieuw, dus geen eindeloze herhaling. Met **Nu ophalen** kan het meteen.
+- **Aankopen per bron naast elkaar:** winkel (de echte verkopen), Meta en GA4 over dezelfde 7 dagen.
+  Ze worden **nooit opgeteld**. Een waarschuwing volgt als:
+  - Meta meer telt dan de winkel;
+  - GA4 meer telt dan de winkel;
+  - GA4 geen aankopen meet terwijl de winkel verkoopt.
+
+  Meta telt alleen mee als het precies dezelfde dagen zijn.
+- **In de diagnose:**
+  - Bezoek aan de productpagina (via de productlink) en "verkochte stuks per sessie (ongeveer)",
+    met de kanttekening dat de perioden 2 dagen verschillen.
+  - **Nieuwe hoofddiagnose** "Er komen bezoekers, maar er wordt niet gekocht": vanaf 100 sessies
+    zonder verkoop.
+  - "Te weinig zichtbaarheid" wordt **vastgesteld** in plaats van een vermoeden als er gemeten is
+    (minder dan 100 sessies).
+  - Search Console laat zien of en hoe vaak de pagina in Google staat.
+  - Zonder productlink staat er eerlijk "Productlink ontbreekt".
+
+![Meten en advertenties](img/groei-meten-advertenties.png)
+
+**Meta-campagne pauzeren**
+- **Alleen pauzeren:** er bestaat geen code om een budget te verhogen, een campagne te maken of aan
+  te zetten. Pauzeren stopt uitgaven en is in Meta Advertentiebeheer met één klik terug te draaien.
+- **Aparte sleutel** met `ads_management` (`meta_manage_token`). De leessleutel van de
+  Marketing-agent blijft alleen-lezen.
+- **Altijd eerst goedkeuring** (pagina Goedkeuringen, platform Meta Ads). Daarna pauzeert de
+  agent-runtime en vraagt de status op bij Meta. **Gepauzeerd** staat er alleen als Meta
+  `PAUSED`/`CAMPAIGN_PAUSED` terugmeldt; anders "mislukt" of "onzeker".
+- **Stop-loss** (standaard uit):
+  - Werking: een actieve campagne met in 7 dagen ≥ het ingestelde bedrag aan uitgaven en een ROAS
+    (volgens Meta) onder de grens. Dan vraagt ARNET goedkeuring om te pauzeren, hooguit één keer
+    per 24 uur per campagne.
+  - **Meteen pauzeren zonder goedkeuring** kan alleen als je dat vinkje zelf aanzet. Ook dan volgen
+    een melding en een regel in het actielogboek.
+- **Veilig:** hooguit één open actie per campagne, een goedkeuring wordt nooit twee keer uitgevoerd,
+  en de noodstop houdt de stop-loss tegen.
+
+![Pauzeren op de pagina Goedkeuringen](img/groei-pauzeren-goedkeuring.png)
+
+**Instellen (founder)**
+1. **Google Cloud** (zelfde project als YouTube): zet onder Bibliotheek ook de **Google Analytics
+   Data API** en de **Google Search Console API** aan.
+2. **GA4:** Analytics → Beheer → Property-details → kopieer het **property-ID** (alleen cijfers).
+3. **Search Console:** kopieer de naam van je eigendom, bijvoorbeeld `sc-domain:jouwwinkel.nl` of
+   `https://jouwwinkel.nl/`.
+4. In ARNET: **Groei → Meten** → vul beide in → **Meetgegevens opslaan** → **Koppelen (alleen lezen)** → **Nu ophalen**.
+5. **Meta (alleen als je wilt laten pauzeren):** maak in Meta Bedrijfsinstellingen een
+   systeemgebruiker met het recht `ads_management` voor je advertentieaccount, kopieer de sleutel →
+   **Groei → Advertenties → Sleutel opslaan**.
+6. **Stop-loss:** vul een bedrag en een ROAS-grens in, bijvoorbeeld €50 en 1,0. Laat het vinkje
+   "meteen pauzeren" uit, tenzij je ARNET dat echt toevertrouwt.
+
+**Acceptatietests (§7) na 10.3**
+
+| # | Test | Status | Hoe |
+|---|---|---|---|
+| 4 | Conversies niet dubbel geteld | ✅ voor de weergave | Bronnen naast elkaar, nooit opgeteld; dubbeltelling gesignaleerd (`vergelijking_telt_niet_op_en_waarschuwt`). Het samenvoegen van browser- en servergebeurtenissen (pixel + CAPI) gebeurt in Meta zelf |
+| 7 | Nooit boven limieten | ✅ | De enige advertentie-actie is pauzeren (vermindert uitgaven); geen code voor budget of aanzetten |
+| 8 | Stop-loss werkt | ✅ | `stop_loss_vraagt_goedkeuring_of_pauzeert_als_toegestaan` + echte runtime-ronde (vroeg goedkeuring aan) |
+| 9 | Geen dubbele acties | ✅ | Eén open actie per campagne, goedkeuring eerst als uitgevoerd gemarkeerd, stop-loss max. 1× per 24 uur |
+| 13 | Toestemming intrekken | ✅ | Ontkoppelen (Google) trekt in; Meta-sleutel verwijderen bij Instellingen |
+| 16 | Losgekoppeld: duidelijke melding | ✅ | Kanalen met echte status; "niet gemeten" is geen 0 (`niets_gemeten_is_geen_nul`) |
+| 17 | API-fouten zonder eindeloze herhaling | ✅ | Laatste poging telt, niet alleen een geslaagde (`na_een_poging_pas_later_opnieuw`) |

@@ -32,6 +32,8 @@ pub const LOW_CTR_PCT: f64 = 1.0;
 pub const MIN_CLICKS_NO_SALE: i64 = 100;
 /// Pas vanaf dit bedrag aan advertenties iets zeggen over rendement (gelijk aan de Marketing-agent).
 pub const MIN_SPEND: Cents = crate::marketing::ADVICE_MIN_SPEND;
+/// Vanaf zoveel sessies op de productpagina zonder verkoop ligt het probleem op de pagina of in het aanbod.
+pub const MIN_SESSIONS_NO_SALE: i64 = 100;
 /// Een analyse die langer "bezig" is dan dit, is onderbroken.
 const STALE_MINUTES: i64 = 15;
 const PAID_STATUS: &str = "o.financial_status IN ('PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED')";
@@ -325,6 +327,20 @@ struct Inputs {
     meta_configured: bool,
     meta_last_sync: Option<String>,
     meta: Option<MetaData>,
+    /// GA4/Search Console van de productpagina (None = niet gemeten)
+    page: Option<PageData>,
+    /// Er zijn meetgegevens (GA4/Search Console), maar het product heeft geen link
+    measured_without_url: bool,
+    comparison: Option<crate::measure::Comparison>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct PageData {
+    ga: Option<(i64, i64)>,
+    gsc: Option<(i64, i64, f64)>,
+    ga_period: Option<String>,
+    gsc_period: Option<String>,
+    as_of: Option<String>,
 }
 
 fn gather(conn: &Connection, settings: &Settings, product: GrowthProduct) -> Result<Inputs, String> {
@@ -430,7 +446,18 @@ fn gather(conn: &Connection, settings: &Settings, product: GrowthProduct) -> Res
             });
         }
     }
+    let measured = conn.query_row("SELECT last_sync IS NOT NULL FROM ga_sync WHERE id = 1", [], |r| r.get::<_, bool>(0)).optional().map_err(err)?.unwrap_or(false);
+    let page = if product.url.is_empty() {
+        None
+    } else {
+        crate::measure::page_stats(conn, &product.url)?.map(|p| PageData { ga: p.ga, gsc: p.gsc, ga_period: p.ga_period, gsc_period: p.gsc_period, as_of: p.as_of })
+    };
+    let measured_without_url = measured && product.url.is_empty();
+    let comparison = crate::measure::comparison(conn)?;
     Ok(Inputs {
+        page,
+        measured_without_url,
+        comparison,
         product,
         economics,
         shop_configured: crate::shopify::is_configured(settings),
@@ -479,16 +506,21 @@ fn pct(v: f64) -> String {
     format!("{:.1}%", v).replace('.', ",")
 }
 
+fn pct_text(v: f64) -> String {
+    format!("{:.1}%", v).replace('.', ",")
+}
+
 fn ratio(v: f64) -> String {
     format!("{:.2}", v).replace('.', ",")
 }
 
 /// Hoofddiagnoses, in volgorde van belangrijkheid: (code, tekst).
-pub const DIAGNOSES: [(&str, &str); 9] = [
+pub const DIAGNOSES: [(&str, &str); 10] = [
     ("aanbod_niet_klaar", "Het product is nog niet klaar om te promoten"),
     ("verlies_per_verkoop", "Elke verkoop kost geld: eerst prijs of kosten aanpassen"),
     ("meting_klopt_niet", "De meting klopt waarschijnlijk niet: eerst de meting repareren"),
     ("klikken_zonder_aankopen", "Mensen klikken, maar kopen niet: kijk naar de productpagina en het aanbod"),
+    ("bezoek_zonder_aankoop", "Er komen bezoekers, maar er wordt niet gekocht: kijk naar het aanbod en de productpagina"),
     ("weinig_klikken", "De advertenties worden gezien, maar weinig aangeklikt: test andere beelden en teksten"),
     ("advertenties_onrendabel", "De advertenties kosten meer dan ze aan winst opleveren"),
     ("te_weinig_zichtbaarheid", "Waarschijnlijk te weinig zichtbaarheid: er komen te weinig mensen langs"),
@@ -667,16 +699,87 @@ fn analyze(i: &Inputs) -> (String, String, Vec<Finding>) {
         }
     }
 
-    // 4. Bezoekers en conversie: nog geen koppeling (GA4 / Shopify-statistieken)
-    f.push(finding(
-        "bezoekers_onbekend",
-        "info",
-        "geen_gegevens",
-        "Bezoekers en conversieratio onbekend",
-        "ARNET heeft nog geen koppeling met Google Analytics of de Shopify-statistieken. Hoeveel mensen de pagina bekijken en welk deel koopt, is dus niet gemeten.".into(),
-        vec![],
-        "Volgt in een latere fase. Gebruik tot die tijd UTM-links (Marketing) zodat je in Shopify ziet waar bezoekers vandaan komen.",
-    ));
+    // 4. Bezoekers en zoekresultaten (GA4 en Search Console, alleen lezen)
+    let zero_sales_now = i.shop.as_ref().is_some_and(|s| s.units_30d == 0);
+    let mut visits_no_sale = false;
+    let mut low_traffic: Option<Evidence> = None;
+    match &i.page {
+        Some(pg) => {
+            if let (Some((views, sessions)), Some(period)) = (pg.ga, &pg.ga_period) {
+                let mut evidence = vec![
+                    ev("Google Analytics", "weergaven productpagina", views.to_string(), period, &pg.as_of),
+                    ev("Google Analytics", "sessies met deze pagina", sessions.to_string(), period, &pg.as_of),
+                ];
+                let mut detail = format!("{views} weergaven in {} sessies.", sessions);
+                if let (Some(s), true) = (&i.shop, sessions > 0) {
+                    let pct = s.units_30d as f64 * 100.0 / sessions as f64;
+                    evidence.push(ev("Berekend", "verkochte stuks per sessie (ongeveer)", pct_text(pct), "Shopify 30 dagen / GA4 28 dagen", &pg.as_of));
+                    detail.push_str(&format!(" Ongeveer {} van de sessies eindigt in een verkoop (de perioden verschillen 2 dagen).", pct_text(pct)));
+                }
+                if zero_sales_now && sessions >= MIN_SESSIONS_NO_SALE {
+                    visits_no_sale = true;
+                    f.push(finding("bezoek_zonder_aankoop", "probleem", "vermoeden", "Bezoekers, maar geen aankopen", format!("{detail} Mogelijke oorzaken: prijs of verzendkosten, te weinig vertrouwen (reviews, retourbeleid), onduidelijke productpagina of een probleem in de kassa."), evidence, "Bekijk de productpagina op je telefoon, doe zelf een testbestelling en vergelijk prijs en verzending met concurrenten."));
+                } else {
+                    if zero_sales_now && sessions < MIN_SESSIONS_NO_SALE {
+                        low_traffic = Some(evidence[1].clone());
+                    }
+                    f.push(finding("bezoek", "info", "vastgesteld", "Bezoek aan de productpagina", detail, evidence, ""));
+                }
+            }
+            if let (Some((clicks, impressions, position)), Some(period)) = (pg.gsc, &pg.gsc_period) {
+                f.push(finding(
+                    "google_zoeken",
+                    if impressions == 0 { "let_op" } else { "info" },
+                    "vastgesteld",
+                    "Gevonden in Google",
+                    if impressions == 0 {
+                        "Deze pagina verscheen in deze periode niet in de zoekresultaten van Google.".into()
+                    } else {
+                        format!("{impressions} keer getoond, {clicks} keer aangeklikt, gemiddelde positie {}.", format!("{position:.1}").replace('.', ","))
+                    },
+                    vec![
+                        ev("Search Console", "vertoningen", impressions.to_string(), period, &pg.as_of),
+                        ev("Search Console", "klikken", clicks.to_string(), period, &pg.as_of),
+                    ],
+                    if impressions == 0 { "Vul de SEO-titel en -omschrijving in en schrijf een uitgebreidere beschrijving met de woorden waarop klanten zoeken." } else { "" },
+                ));
+            }
+        }
+        None if i.measured_without_url => f.push(finding(
+            "link_ontbreekt",
+            "info",
+            "geen_gegevens",
+            "Productlink ontbreekt",
+            "Google Analytics en Search Console zijn gekoppeld, maar zonder de link van de productpagina kan ARNET het bezoek niet aan dit product koppelen.".into(),
+            vec![],
+            "Vul bij Gegevens aanpassen de link van de productpagina in.",
+        )),
+        None => f.push(finding(
+            "bezoekers_onbekend",
+            "info",
+            "geen_gegevens",
+            "Bezoekers en conversieratio onbekend",
+            "Google Analytics is niet gekoppeld (of nog niet opgehaald). Hoeveel mensen de pagina bekijken en welk deel koopt, is dus niet gemeten.".into(),
+            vec![],
+            "Koppel Google Analytics en Search Console bij Groei → Meten (alleen lezen), en vul de productlink in.",
+        )),
+    }
+    if let Some(c) = &i.comparison {
+        if !c.warnings.is_empty() {
+            let period = format!("{} t/m {}", c.from, c.to);
+            let mut evidence = Vec::new();
+            if let Some(n) = c.store_orders {
+                evidence.push(ev("Shopify", "betaalde bestellingen", n.to_string(), &period, shop_as_of));
+            }
+            if let Some(n) = c.meta_purchases {
+                evidence.push(ev("Meta Ads", "aankopen volgens Meta", n.to_string(), &period, meta_as_of));
+            }
+            if let Some(n) = c.ga4_purchases {
+                evidence.push(ev("Google Analytics", "aankopen volgens GA4", n.to_string(), &period, &None));
+            }
+            f.push(finding("meting_vergelijking", "let_op", "vermoeden", "Bronnen tellen aankopen verschillend", c.warnings.join(" "), evidence, "Gebruik de winkel als waarheid; laat de meting in Meta/GA4 controleren. Tel de bronnen nooit bij elkaar op."));
+        }
+    }
 
     let zero_sales = i.shop.as_ref().is_some_and(|s| s.units_30d == 0);
     let has_sales = i.shop.as_ref().is_some_and(|s| s.units_30d > 0);
@@ -689,6 +792,8 @@ fn analyze(i: &Inputs) -> (String, String, Vec<Finding>) {
     } else if clicks_no_sale {
         // Eerst de oorzaak (na de klik / vóór de klik), dan het gevolg (geen rendement)
         "klikken_zonder_aankopen"
+    } else if visits_no_sale {
+        "bezoek_zonder_aankoop"
     } else if low_ctr {
         "weinig_klikken"
     } else if ads_unprofitable {
@@ -701,15 +806,27 @@ fn analyze(i: &Inputs) -> (String, String, Vec<Finding>) {
         "eerst_gegevens"
     };
     if diagnosis == "te_weinig_zichtbaarheid" {
-        f.push(finding(
-            "zichtbaarheid",
-            "let_op",
-            "vermoeden",
-            "Waarschijnlijk te weinig zichtbaarheid",
-            "Het product is online en klaar, maar er is in 30 dagen niets verkocht en er is geen advertentieprobleem gemeten. Het meest waarschijnlijke: te weinig mensen zien het. Zeker weten kan pas met bezoekerscijfers.".into(),
-            vec![],
-            "Begin met het plan zonder budget: elke week korte video's en een Pinterest-pin, plus de SEO-punten hierboven.",
-        ));
+        let rec = "Begin met het plan zonder budget: elke week korte video's en een Pinterest-pin, plus de SEO-punten hierboven.";
+        match low_traffic {
+            Some(e) => f.push(finding(
+                "zichtbaarheid",
+                "let_op",
+                "vastgesteld",
+                "Te weinig zichtbaarheid",
+                format!("Het product is online en klaar, maar de productpagina had maar {} sessies en er is niets verkocht. Er komen te weinig mensen langs.", e.value),
+                vec![e],
+                rec,
+            )),
+            None => f.push(finding(
+                "zichtbaarheid",
+                "let_op",
+                "vermoeden",
+                "Waarschijnlijk te weinig zichtbaarheid",
+                "Het product is online en klaar, maar er is in 30 dagen niets verkocht en er is geen advertentieprobleem gemeten. Het meest waarschijnlijke: te weinig mensen zien het. Zeker weten kan pas met bezoekerscijfers.".into(),
+                vec![],
+                rec,
+            )),
+        }
     }
     let problems = f.iter().filter(|x| x.severity == "probleem").count();
     let unknown = f.iter().filter(|x| x.certainty == "geen_gegevens").count();
@@ -953,6 +1070,17 @@ fn ch(id: &str, name: &str, kind: &str, status: &str, note: &str) -> Channel {
     Channel { id: id.into(), name: name.into(), kind: kind.into(), status: status.into(), note: note.into() }
 }
 
+fn measure_channel(conn: &Connection, id: &str, name: &str, configured: bool, what: &str) -> Result<Channel, String> {
+    let connected = crate::measure::connected(conn)?;
+    let synced: bool = conn.query_row("SELECT last_sync IS NOT NULL FROM ga_sync WHERE id = 1", [], |r| r.get(0)).optional().map_err(err)?.unwrap_or(false);
+    Ok(match (configured, connected, synced) {
+        (true, true, true) => ch(id, name, "meten", "verbonden_lezen", &format!("{what}; alleen lezen")),
+        (true, true, false) => ch(id, name, "meten", "niet_gekoppeld", "Gekoppeld, nog niet opgehaald: klik Nu ophalen bij Meten"),
+        (false, _, _) => ch(id, name, "meten", "niet_gekoppeld", "Vul de gegevens in bij Groei → Meten"),
+        (true, false, _) => ch(id, name, "meten", "niet_gekoppeld", "Klik Koppelen bij Groei → Meten (alleen lezen)"),
+    })
+}
+
 pub fn channels(conn: &Connection, settings: &Settings) -> Result<Vec<Channel>, String> {
     let synced = |table: &str| -> Result<bool, String> {
         Ok(conn.query_row(&format!("SELECT last_sync IS NOT NULL FROM {table} WHERE id = 1"), [], |r| r.get(0)).optional().map_err(err)?.unwrap_or(false))
@@ -967,15 +1095,15 @@ pub fn channels(conn: &Connection, settings: &Settings) -> Result<Vec<Channel>, 
     let meta = if !crate::marketing::is_configured(settings) {
         ch("meta_ads", "Meta Ads (Facebook/Instagram)", "adverteren", "niet_gekoppeld", "Koppel je advertentieaccount bij Instellingen → Marketing (alleen lezen)")
     } else if synced("ad_account")? {
-        ch("meta_ads", "Meta Ads (Facebook/Instagram)", "adverteren", "verbonden_lezen", "Cijfers van 7 dagen; campagnes wijzigen kan (nog) niet")
+        ch("meta_ads", "Meta Ads (Facebook/Instagram)", "adverteren", "verbonden_lezen", "Cijfers van 7 dagen; pauzeren alleen na goedkeuring (met een aparte sleutel)")
     } else {
         ch("meta_ads", "Meta Ads (Facebook/Instagram)", "adverteren", "niet_gekoppeld", "Ingesteld, maar nog niet opgehaald: kijk bij Marketing")
     };
     Ok(vec![
         shop,
         meta,
-        ch("ga4", "Google Analytics 4", "meten", "volgt", "Bezoekers en conversieratio: koppeling volgt in een latere fase"),
-        ch("search_console", "Google Search Console", "meten", "volgt", "Zoekwoorden en vertoningen in Google: koppeling volgt"),
+        measure_channel(conn, "ga4", "Google Analytics 4", !settings.ga4_property_id.is_empty(), "Bezoekers per pagina en per bron (UTM), 28 dagen")?,
+        measure_channel(conn, "search_console", "Google Search Console", !settings.search_console_site.is_empty(), "Vertoningen, klikken en zoekwoorden in Google")?,
         ch("google_ads", "Google Ads", "adverteren", "volgt", "Vraagt een goedgekeurde developer token van Google; volgt"),
         ch("tiktok_ads", "TikTok Ads", "adverteren", "volgt", "Vraagt goedkeuring van TikTok; volgt"),
         match crate::growth_content::youtube_account(conn)? {
@@ -1236,6 +1364,62 @@ mod tests {
         assert!(x.detail.contains("ROAS 0,62 terwijl 2,06 nodig is"), "{}", x.detail);
     }
 
+    fn ga(conn: &Connection, sessions: i64) {
+        conn.execute("INSERT INTO ga_sync (id, connected_at, last_sync, period_from, period_to, gsc_from, gsc_to) VALUES (1, 'x', '2026-10-25T08:00:00', '2026-09-27', '2026-10-24', '2026-09-24', '2026-10-21')", []).unwrap();
+        conn.execute("INSERT INTO ga_pages (path, views, sessions) VALUES ('/products/borstel', ?1, ?2)", params![sessions * 2, sessions]).unwrap();
+    }
+
+    fn with_url(conn: &Connection, p: &Paths, url: &str) -> i64 {
+        save_product(conn, p, None, ProductInput { shopify_id: Some("gid://p/1".into()), name: "Bamboe borstel".into(), url: url.into(), cost_cents: Some(800), ..Default::default() }).unwrap().id
+    }
+
+    #[test]
+    fn bezoekers_maar_geen_aankopen() {
+        let (_d, p, conn) = setup();
+        shop(&conn, 20, 4, 400);
+        ga(&conn, 150);
+        let id = with_url(&conn, &p, "https://winkel.nl/products/borstel?x=1");
+        let run = analyze_product(&conn, &p, &settings(), id).unwrap();
+        assert_eq!(run.diagnosis, "bezoek_zonder_aankoop");
+        let f = findings(&conn, run.id).unwrap();
+        let x = f.iter().find(|x| x.code == "bezoek_zonder_aankoop").unwrap();
+        assert_eq!(x.evidence[1].value, "150");
+        assert!(!codes(&f).contains(&"bezoekers_onbekend"));
+        // Search Console gekoppeld maar pagina nooit getoond
+        let g = f.iter().find(|x| x.code == "google_zoeken").unwrap();
+        assert_eq!(g.severity, "let_op");
+        // Wel getoond: positie met komma, zin eindigt op een punt
+        conn.execute("INSERT INTO gsc_pages VALUES ('https://winkel.nl/products/borstel', 14, 900, 11.25)", []).unwrap();
+        let run = analyze_product(&conn, &p, &settings(), id).unwrap();
+        let g2 = findings(&conn, run.id).unwrap().into_iter().find(|x| x.code == "google_zoeken").unwrap();
+        assert_eq!(g2.detail, "900 keer getoond, 14 keer aangeklikt, gemiddelde positie 11,2.");
+    }
+
+    #[test]
+    fn weinig_bezoek_maakt_zichtbaarheid_vastgesteld() {
+        let (_d, p, conn) = setup();
+        shop(&conn, 20, 4, 400);
+        ga(&conn, 12);
+        let id = with_url(&conn, &p, "https://winkel.nl/products/borstel");
+        let run = analyze_product(&conn, &p, &settings(), id).unwrap();
+        assert_eq!(run.diagnosis, "te_weinig_zichtbaarheid");
+        let f = findings(&conn, run.id).unwrap();
+        let z = f.iter().find(|x| x.code == "zichtbaarheid").unwrap();
+        assert_eq!((z.certainty.as_str(), z.evidence[0].value.as_str()), ("vastgesteld", "12"));
+    }
+
+    #[test]
+    fn gemeten_maar_zonder_link() {
+        let (_d, p, conn) = setup();
+        shop(&conn, 20, 4, 400);
+        ga(&conn, 12);
+        let id = linked(&conn, &p);
+        let run = analyze_product(&conn, &p, &settings(), id).unwrap();
+        let f = findings(&conn, run.id).unwrap();
+        assert_eq!(f.iter().find(|x| x.code == "link_ontbreekt").unwrap().certainty, "geen_gegevens");
+        assert_eq!(f.iter().find(|x| x.code == "zichtbaarheid").unwrap().certainty, "vermoeden");
+    }
+
     #[test]
     fn noodstop_en_dubbele_analyse() {
         let (_d, p, conn) = setup();
@@ -1275,7 +1459,7 @@ mod tests {
         let (_d, _p, conn) = setup();
         let c = channels(&conn, &Settings::default()).unwrap();
         let status = |id: &str| c.iter().find(|x| x.id == id).unwrap().status.clone();
-        assert_eq!((status("shopify"), status("meta_ads"), status("ga4"), status("social")), ("niet_gekoppeld".into(), "niet_gekoppeld".into(), "volgt".into(), "handmatig".into()));
+        assert_eq!((status("shopify"), status("meta_ads"), status("ga4"), status("social")), ("niet_gekoppeld".into(), "niet_gekoppeld".into(), "niet_gekoppeld".into(), "handmatig".into()));
         shop(&conn, 1, 1, 1);
         assert_eq!(channels(&conn, &settings()).unwrap().iter().find(|x| x.id == "shopify").unwrap().status, "verbonden_lezen");
         assert!(!c.iter().any(|x| x.status == "verbonden_schrijven"));
