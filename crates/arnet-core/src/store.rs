@@ -132,6 +132,10 @@ pub struct Settings {
     pub stop_loss_min_roas_pct: i64,
     /// Bij stop-loss meteen pauzeren zonder te wachten op goedkeuring (vooraf toegestaan; standaard uit).
     pub stop_loss_auto_pause: bool,
+    /// Growth Commander-werkstand: adviseur | geassisteerd | autopilot (zie growth::MODES).
+    pub growth_mode: String,
+    /// Autopilot: hoeveel geplande video's hij per dag zelf mag plaatsen (0–5).
+    pub growth_autopilot_max_per_day: i64,
 }
 
 impl Default for Settings {
@@ -174,6 +178,8 @@ impl Default for Settings {
             stop_loss_cents: 0,
             stop_loss_min_roas_pct: 100,
             stop_loss_auto_pause: false,
+            growth_mode: "adviseur".into(),
+            growth_autopilot_max_per_day: 1,
             youtube_client_id: String::new(),
             meta_ad_account_id: String::new(),
             marketing_ai: false,
@@ -229,6 +235,12 @@ impl Settings {
         }
         if self.stop_loss_cents < 0 || !(0..=1_000).contains(&self.stop_loss_min_roas_pct) {
             return Err("Stop-loss: bedrag kan niet negatief zijn en de minimale ROAS ligt tussen 0 en 10".into());
+        }
+        if !crate::growth::MODES.contains(&self.growth_mode.as_str()) {
+            return Err("Onbekende werkstand voor Groei: kies adviseur, geassisteerd of autopilot".into());
+        }
+        if !(0..=5).contains(&self.growth_autopilot_max_per_day) {
+            return Err("Autopilot: het aantal video's per dag ligt tussen 0 en 5".into());
         }
         if !self.youtube_client_id.is_empty() && !self.youtube_client_id.trim().ends_with(".apps.googleusercontent.com") {
             return Err("Het YouTube-client-ID eindigt op .apps.googleusercontent.com (Google Cloud → Inloggegevens)".into());
@@ -313,6 +325,8 @@ impl Settings {
         cmp("Stop-loss (centen per 7 dagen)", self.stop_loss_cents.to_string(), new.stop_loss_cents.to_string());
         cmp("Stop-loss minimale ROAS (%)", self.stop_loss_min_roas_pct.to_string(), new.stop_loss_min_roas_pct.to_string());
         cmp("Stop-loss automatisch pauzeren", self.stop_loss_auto_pause.to_string(), new.stop_loss_auto_pause.to_string());
+        cmp("Groei: werkstand", self.growth_mode.clone(), new.growth_mode.clone());
+        cmp("Groei: autopilot video's per dag", self.growth_autopilot_max_per_day.to_string(), new.growth_autopilot_max_per_day.to_string());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
         cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));
         cmp("Dropshipping: bestelling stil na (dagen)", self.dropship_stale_days.to_string(), new.dropship_stale_days.to_string());

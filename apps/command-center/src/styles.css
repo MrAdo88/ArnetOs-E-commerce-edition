@@ -970,3 +970,9 @@ html[data-thema="media"] {
   --teal-rgb: 61, 220, 151;
   --on-teal: #062217;
 }
+
+.plain-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}

@@ -43,6 +43,10 @@ export interface Settings {
   /** Minimale ROAS × 100 (100 = 1,0) */
   stop_loss_min_roas_pct: number;
   stop_loss_auto_pause: boolean;
+  /** Groei-werkstand */
+  growth_mode: GrowthMode;
+  /** Autopilot: video's per dag (0–5) */
+  growth_autopilot_max_per_day: number;
   marketing_ai: boolean;
   notify_marketing: boolean;
   dropship_stale_days: number;
@@ -1177,6 +1181,7 @@ export interface GrowthRun {
   diagnosis_text: string;
   summary: string;
   error: string | null;
+  trigger: "gebruiker" | "gepland";
 }
 
 export interface GrowthPlanItem {
@@ -1246,6 +1251,8 @@ export interface GrowthPublication {
   error: string | null;
   created_at: string;
   published_at: string | null;
+  /** Door de autopilot aangevraagd en goedgekeurd */
+  auto: boolean;
 }
 
 export interface GrowthCalendarEntry {
@@ -1335,4 +1342,70 @@ export interface StopLossHit {
   spend_cents: number;
   value_cents: number;
   roas_pct: number;
+}
+
+// --- Growth Commander 10.4 ---
+
+export type GrowthMode = "adviseur" | "geassisteerd" | "autopilot";
+
+export interface ExperimentVariant {
+  id: number;
+  label: string;
+  description: string;
+  campaign: string;
+  link: string | null;
+  visitors: number | null;
+  conversions: number | null;
+  source: "ga4" | "handmatig" | "geen";
+  rate_pct: number | null;
+}
+
+export interface ExperimentVerdict {
+  state: "geen_gegevens" | "te_weinig_gegevens" | "geen_duidelijk_verschil" | "winnaar" | "geen_verschil";
+  text: string;
+  p_value: number | null;
+  winner: string | null;
+}
+
+export interface Experiment {
+  id: number;
+  product_id: number;
+  product_name: string;
+  name: string;
+  hypothesis: string;
+  min_per_variant: number;
+  status: "loopt" | "winnaar" | "geen_verschil" | "gestopt";
+  winner_id: number | null;
+  conclusion: string;
+  start_day: string;
+  created_at: string;
+  checked_at: string | null;
+  ended_at: string | null;
+  variants: ExperimentVariant[];
+  verdict: ExperimentVerdict;
+}
+
+export interface NewExperiment {
+  product_id: number;
+  name: string;
+  hypothesis: string;
+  variants: string[];
+  min_per_variant: number;
+}
+
+export interface TrendSignal {
+  source: "zoekwoorden" | "verkoop";
+  key: string;
+  direction: "stijgt" | "daalt" | "nieuw";
+  now: number;
+  before: number;
+  unit: "vertoningen" | "stuks";
+  period_now: string;
+  period_before: string;
+  text: string;
+}
+
+export interface TrendRadar {
+  signals: TrendSignal[];
+  notes: string[];
 }

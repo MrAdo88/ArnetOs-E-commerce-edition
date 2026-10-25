@@ -24,6 +24,7 @@ use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
 use arnet_core::ad_actions::{self, AdAction, StopLossHit};
 use arnet_core::measure::{self, Overview as MeasureOverview};
+use arnet_core::growth_auto::{self, Experiment, NewExperiment, TrendRadar};
 use arnet_core::growth_content::{self, Asset as GrowthAsset, CalendarEntry, Publication, YoutubeAccount};
 use arnet_core::growth::{self, Channel as GrowthChannel, GrowthProduct, PlanItem, ProductInput, ProductOverview, Run as GrowthRun};
 use arnet_core::klantenservice::{self, SupportMessage};
@@ -1176,6 +1177,39 @@ fn growth_propose_pause(campaign_id: String, reason: String) -> Result<AdAction,
     ad_actions::propose_pause(&conn()?, &paths()?, &campaign_id, &reason, "gebruiker")
 }
 
+// --- Growth Commander 10.4: experimenten en trendradar ---
+
+#[tauri::command]
+fn growth_experiments(product_id: Option<i64>) -> Result<Vec<Experiment>, String> {
+    growth_auto::experiments(&conn()?, product_id)
+}
+
+#[tauri::command]
+fn growth_experiment_create(input: NewExperiment) -> Result<Experiment, String> {
+    growth_auto::create_experiment(&conn()?, &paths()?, input)
+}
+
+/// Cijfers zelf invullen; zonder bezoekers worden ze gewist (dan weer GA4).
+#[tauri::command]
+fn growth_experiment_manual(variant_id: i64, visitors: Option<i64>, conversions: Option<i64>) -> Result<Experiment, String> {
+    growth_auto::set_manual(&conn()?, &paths()?, variant_id, visitors.map(|v| (v, conversions.unwrap_or(0))))
+}
+
+#[tauri::command]
+fn growth_experiment_evaluate(id: i64) -> Result<Experiment, String> {
+    growth_auto::evaluate(&conn()?, &paths()?, id, "gebruiker")
+}
+
+#[tauri::command]
+fn growth_experiment_stop(id: i64) -> Result<Experiment, String> {
+    growth_auto::stop_experiment(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn growth_trends() -> Result<TrendRadar, String> {
+    growth_auto::trends(&conn()?)
+}
+
 /// Concepttekst voor een product; de gebruiker plaatst of verstuurt die zelf.
 #[tauri::command]
 async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, String> {
@@ -1502,6 +1536,12 @@ pub fn run() {
             growth_ad_actions,
             growth_stop_loss_hits,
             growth_propose_pause,
+            growth_experiments,
+            growth_experiment_create,
+            growth_experiment_manual,
+            growth_experiment_evaluate,
+            growth_experiment_stop,
+            growth_trends,
             recommended_open,
             dev_overview,
             dev_open_project,

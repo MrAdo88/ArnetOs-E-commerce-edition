@@ -13,6 +13,7 @@ use crate::dropshipping;
 use crate::facturatie;
 use crate::growth;
 use crate::growth_content;
+use crate::growth_auto;
 use crate::ad_actions;
 use crate::measure;
 use crate::klantenservice;
@@ -82,6 +83,10 @@ pub struct Report {
     pub marketing: Option<Result<usize, String>>,
     /// Aantal meldingen dat de Executive Assistant verstuurd heeft.
     pub notified: usize,
+    /// Growth Commander: geplande analyse gedaan in deze ronde (stand Geassisteerd of Autopilot).
+    pub growth_scheduled: Option<Result<growth_auto::Scheduled, String>>,
+    /// Growth Commander: video's die de autopilot in deze ronde goedkeurde.
+    pub autopilot_approved: usize,
 }
 
 pub struct Options {
@@ -230,6 +235,17 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         if let Err(e) = measure::access_token(&settings, &opts.endpoints).and_then(|t| measure::sync(conn, paths, &settings, &opts.endpoints, &t)) {
             let _ = conn.execute("INSERT INTO ga_sync (id, last_error) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET last_error = ?1", [&e]);
         }
+    }
+
+    // 2d3. Growth Commander: dagelijkse analyse en experimenten beoordelen (Geassisteerd en Autopilot),
+    // en de autopilot (geplande video's privé naar YouTube, binnen de daglimiet; nooit iets dat geld kost).
+    if settings.growth_mode != "adviseur" && growth_auto::analysis_due(conn)? {
+        guard(paths)?;
+        report.growth_scheduled = Some(growth_auto::scheduled(conn, paths, &settings));
+    }
+    if settings.growth_mode == "autopilot" && growth_auto::autopilot_due(conn)? {
+        guard(paths)?;
+        report.autopilot_approved = growth_auto::autopilot(conn, paths, &settings, &crate::db::today())?.approved;
     }
 
     // 2e. Stream-assistent: OBS-status lezen (alleen Get…-verzoeken, nooit starten of stoppen).

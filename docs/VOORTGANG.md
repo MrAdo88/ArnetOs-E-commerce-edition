@@ -14,7 +14,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
 | 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition ✅ (volledige installatie getest) · 8.7 Design Edition ✅ (volledige installatie getest) · 8.8 Education Edition ✅ (volledige installatie getest) · 8.9 Media Edition ✅ (volledige installatie getest) · 8.10 Hybrid Edition ✅ (alle edities, kiezen bij installeren; volledige installatie getest) · 8.11 Thema per editie ✅ (alle 9 ISO's gebouwd; installatie getest: E-commerce en Business) |
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
-| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten en trends ⏳ · 10.5 meer kanalen ⏳ |
+| 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 meer kanalen ⏳ |
 
 ## Taken buiten Claude (founder)
 
@@ -46,7 +46,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
 - ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
 - ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
-- ⏳ Growth Commander 10.4 (experimenten, Trend Radar, geplande analyses, geassisteerde/autopilotstand), 10.5 (TikTok, Pinterest, Google Ads, groeigeheugen) — 10.1 ✅, 10.2 ✅ en 10.3 ✅ (echte tests wachten op de Google- en Meta-sleutels)
+- ⏳ Growth Commander 10.5 (TikTok, Pinterest, Google Ads, groeigeheugen, playbooks per editie) — 10.1 t/m 10.4 ✅ (echte tests wachten op de Google- en Meta-sleutels)
 
 **E-commerce**
 - ⏳ bol.com-koppeling (Retailer API) en Product Research (marktplaats-API's + margecalculator)
@@ -492,3 +492,17 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | 51 interfacetests, nieuw: meten koppelen/ophalen, aankopen per bron met "niet bij elkaar optellen", pauzeren via goedkeuring, dubbel geweigerd, stop-loss | Vitest | ✅ |
 | Echte app + echte agent-runtime met testdatabase: diagnose "meting klopt niet" met bewijs (Meta 4 / winkel 1 / GA4 2), bezoek en Google-zoekresultaten, kaarten Meten en Advertenties; pauzeren → Goedkeuringen → goedgekeurd → runtime probeert, zonder keyring eerlijk "mislukt"; stop-loss vroeg in dezelfde ronde zelf een goedkeuring aan — [vergelijking](img/groei-meting-vergelijking.png), [meten en advertenties](img/groei-meten-advertenties.png), [goedkeuring](img/groei-pauzeren-goedkeuring.png) | Xvfb + arnet-agentd | ✅ |
 | Echte koppeling met GA4, Search Console en Meta (pauzeren) | — | ❌ niet getest: wacht op de sleutels van de founder |
+
+## Fase 10.4: experimenten, trendradar, geplande analyses en autopilot — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 8 kerntests (`growth_auto.rs`) + 1 meettest (experimentlinks los uit GA4 vanaf de startdag): p-waarde (gecontroleerd met Python), winnaar alleen bij genoeg bezoekers en aankopen en p < 0,05 (Bonferroni bij 3 varianten), "geen verschil" na 3× de steekproef, experimentlinks met UTM, GA4- en zelf ingevulde cijfers ("geen gegevens" is geen 0), afgerond = vast, stoppen; trendradar (zoekwoorden en verkopen, alleen betaalde bestellingen); dagelijkse analyse één keer per dag en niet bij noodstop; autopilot binnen de daglimiet, alleen ingevulde ideeën, nooit opnieuw, niet bij noodstop of zonder YouTube | cargo test | ✅ |
+| Database-upgrade naar schema 23; 286 kerntests geslaagd, ook in de tijdzones Amsterdam en Los Angeles | cargo test | ✅ |
+| **Gevonden en opgelost:** hangende analyses werden met lokale tijd tegen UTC vergeleken (fout uit 10.1). In Nederland zag ARNET een lopende analyse daardoor meteen als "onderbroken", waardoor dubbele analyses mogelijk waren. Zelfde soort fout in de nieuwe autopilot-timer meteen goed gezet | cargo test (TZ=Europe/Amsterdam) | ✅ |
+| Bekend, niet aangepast: in de extreme tijdzone UTC+14 falen 3 oudere tests (dropshipping, marketing, meldingen) rond de datumgrens. Niet relevant voor Nederland | cargo test (TZ=Pacific/Kiritimati) | ⚠️ |
+| 52 interfacetests, nieuw: experiment starten (links), te weinig gegevens → geen winnaar, winnaar met p-waarde, afgerond = vast, werkstand Autopilot met bevestiging en logboek, trendradar zonder koppelingen alleen uitleg | Vitest | ✅ |
+| Echte agent-runtime met de testdatabase van 10.3 (stand Geassisteerd): database van 22 → 23, "Geplande groei-analyse gedaan" voor beide producten, tweede ronde doet niets dubbel | arnet-agentd --once | ✅ |
+| Echte app met de testdatabase: werkstand kiezen, experiment starten in het scherm (eigen link per variant, "nog geen cijfers"), cijfers invullen → "Variant B wint … p = 0,0065", Nu beoordelen → "Winnaar gevonden" en vastgelegd; geschiedenis toont "gepland"; trendradar met (test)zoekwoorden en verkopen — [werkstand](img/groei-werkstand.png), [experiment en trendradar](img/groei-experiment-trendradar.png) | Xvfb | ✅ |
+| Echte runtime in stand Autopilot (limiet 1, twee ingevulde video-ideeën met video): precies één goedgekeurd door "Autopilot (Groei)" (privé, "geen kosten" in het logboek), de tweede bleef staan; de runtime probeerde te plaatsen en meldde zonder YouTube-sleutel eerlijk "mislukt" | arnet-agentd --once | ✅ |
+| Echte GA4-cijfers van experimentlinks, autopilot met een echte YouTube-upload | — | ❌ niet getest: wacht op het Google Cloud-project van de founder |

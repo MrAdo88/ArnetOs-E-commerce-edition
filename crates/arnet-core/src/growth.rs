@@ -20,8 +20,10 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 pub const AGENT_ID: &str = "growth";
-/// Fase 10.1 kent alleen de adviseursrol: niets plaatsen, niets wijzigen, geen geld.
-pub const MODE: &str = "adviseur";
+/// Werkstanden (instelling growth_mode). Adviseur: alleen op jouw knop. Geassisteerd: dagelijks zelf
+/// analyseren, acties blijven op goedkeuring. Autopilot: daarnaast geplande video's zelf plaatsen binnen
+/// een daglimiet. Nooit iets dat geld kost.
+pub const MODES: [&str; 3] = ["adviseur", "geassisteerd", "autopilot"];
 /// Schatting van de betaalkosten (iDEAL, kaart) als percentage van de prijs.
 pub const PAYMENT_FEE_PCT: f64 = 2.0;
 /// Vanaf zoveel weergaven zegt de klikratio iets.
@@ -36,7 +38,7 @@ pub const MIN_SPEND: Cents = crate::marketing::ADVICE_MIN_SPEND;
 pub const MIN_SESSIONS_NO_SALE: i64 = 100;
 /// Een analyse die langer "bezig" is dan dit, is onderbroken.
 const STALE_MINUTES: i64 = 15;
-const PAID_STATUS: &str = "o.financial_status IN ('PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED')";
+pub(crate) const PAID_STATUS_SQL: &str = "o.financial_status IN ('PAID', 'PARTIALLY_PAID', 'PARTIALLY_REFUNDED')";
 
 // --- Producten ---
 
@@ -383,7 +385,7 @@ fn gather(conn: &Connection, settings: &Settings, product: GrowthProduct) -> Res
                 .query_row(
                     &format!(
                         "SELECT COALESCE(SUM(l.quantity), 0), COALESCE(SUM(l.total_cents), 0) FROM shopify_order_lines l
-                         JOIN shopify_orders o ON o.id = l.order_id WHERE l.product_id = ?1 AND o.cancelled = 0 AND {PAID_STATUS}"
+                         JOIN shopify_orders o ON o.id = l.order_id WHERE l.product_id = ?1 AND o.cancelled = 0 AND {PAID_STATUS_SQL}"
                     ),
                     [sid],
                     |r| Ok((r.get(0)?, r.get(1)?)),
@@ -424,7 +426,7 @@ fn gather(conn: &Connection, settings: &Settings, product: GrowthProduct) -> Res
             let store_orders = if shop_last_sync.is_some() {
                 Some(
                     conn.query_row(
-                        &format!("SELECT COUNT(*) FROM shopify_orders o WHERE o.day BETWEEN ?1 AND ?2 AND o.cancelled = 0 AND {PAID_STATUS}"),
+                        &format!("SELECT COUNT(*) FROM shopify_orders o WHERE o.day BETWEEN ?1 AND ?2 AND o.cancelled = 0 AND {PAID_STATUS_SQL}"),
                         params![first, last],
                         |r| r.get(0),
                     )
@@ -852,6 +854,8 @@ pub struct Run {
     pub diagnosis_text: String,
     pub summary: String,
     pub error: Option<String>,
+    /// gebruiker | gepland
+    pub trigger: String,
 }
 
 fn run_row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
@@ -866,10 +870,11 @@ fn run_row(r: &rusqlite::Row) -> rusqlite::Result<Run> {
         diagnosis,
         summary: r.get(6)?,
         error: r.get(7)?,
+        trigger: r.get(8)?,
     })
 }
 
-const RUN_COLS: &str = "id, product_id, status, started_at, finished_at, diagnosis, summary, error";
+const RUN_COLS: &str = "id, product_id, status, started_at, finished_at, diagnosis, summary, error, trigger";
 
 pub fn runs(conn: &Connection, product_id: i64) -> Result<Vec<Run>, String> {
     let mut stmt = conn.prepare(&format!("SELECT {RUN_COLS} FROM growth_runs WHERE product_id = ?1 ORDER BY id DESC LIMIT 20")).map_err(err)?;
@@ -900,7 +905,7 @@ pub fn findings(conn: &Connection, run_id: i64) -> Result<Vec<Finding>, String> 
 
 /// Analyses die te lang "bezig" staan (bijv. na een herstart midden in een analyse) → "onderbroken".
 pub fn mark_stale(conn: &Connection) -> Result<usize, String> {
-    let limit = (chrono::Local::now() - chrono::Duration::minutes(STALE_MINUTES)).format("%Y-%m-%dT%H:%M:%S").to_string();
+    let limit = (chrono::Utc::now() - chrono::Duration::minutes(STALE_MINUTES)).format("%Y-%m-%dT%H:%M:%S").to_string();
     conn.execute(
         "UPDATE growth_runs SET status = 'onderbroken', finished_at = ?1, error = 'Onderbroken (bijv. door een herstart); start de analyse opnieuw' WHERE status = 'bezig' AND started_at < ?2",
         params![now(), limit],
@@ -910,12 +915,17 @@ pub fn mark_stale(conn: &Connection) -> Result<usize, String> {
 
 /// Eén analyse van een product, bewaard met alle bevindingen. Wijzigt niets buiten ARNET.
 pub fn analyze_product(conn: &Connection, paths: &Paths, settings: &Settings, product_id: i64) -> Result<Run, String> {
+    analyze_product_by(conn, paths, settings, product_id, "gebruiker")
+}
+
+/// Zoals `analyze_product`; `trigger` is "gebruiker" (knop) of "gepland" (dagelijkse analyse van de runtime).
+pub fn analyze_product_by(conn: &Connection, paths: &Paths, settings: &Settings, product_id: i64, trigger: &str) -> Result<Run, String> {
     if load_emergency_stop(paths)?.active {
         return Err("Noodstop actief: de Growth Commander is gepauzeerd".into());
     }
     let product = get_product(conn, product_id)?;
     mark_stale(conn)?;
-    conn.execute("INSERT INTO growth_runs (product_id, status, started_at) VALUES (?1, 'bezig', ?2)", params![product_id, now()])
+    conn.execute("INSERT INTO growth_runs (product_id, status, started_at, trigger) VALUES (?1, 'bezig', ?2, ?3)", params![product_id, now(), trigger])
         .map_err(|e| if e.to_string().contains("UNIQUE") { "Er loopt al een analyse voor dit product".to_string() } else { err(e) })?;
     let run_id = conn.last_insert_rowid();
     let name = product.name.clone();
@@ -936,7 +946,8 @@ pub fn analyze_product(conn: &Connection, paths: &Paths, settings: &Settings, pr
             )
             .map_err(err)?;
             tx.commit().map_err(err)?;
-            append_log(paths, AGENT_ID, "Groei-analyse gedaan", &format!("{name}: {summary}"))?;
+            let action = if trigger == "gepland" { "Geplande groei-analyse gedaan" } else { "Groei-analyse gedaan" };
+            append_log(paths, AGENT_ID, action, &format!("{name}: {summary}"))?;
         }
         Err(e) => {
             conn.execute("UPDATE growth_runs SET status = 'mislukt', finished_at = ?1, error = ?2 WHERE id = ?3", params![now(), e, run_id]).map_err(err)?;
@@ -1144,7 +1155,7 @@ pub fn product_overview(conn: &Connection, settings: &Settings, product_id: i64)
     };
     Ok(ProductOverview {
         product,
-        mode: MODE.into(),
+        mode: settings.growth_mode.clone(),
         economics,
         latest,
         findings,

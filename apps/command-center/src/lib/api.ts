@@ -46,6 +46,11 @@ import type {
   GrowthProduct,
   GrowthProductInput,
   GrowthRun,
+  Experiment,
+  ExperimentVariant,
+  ExperimentVerdict,
+  NewExperiment,
+  TrendRadar,
   Podcast,
   NewUtmLink,
   AccountKind,
@@ -147,6 +152,13 @@ export interface Backend {
   growthAdActions(): Promise<AdAction[]>;
   growthStopLossHits(): Promise<StopLossHit[]>;
   growthProposePause(campaignId: string, reason: string): Promise<AdAction>;
+  /** Growth Commander 10.4 */
+  growthExperiments(productId: number | null): Promise<Experiment[]>;
+  growthExperimentCreate(input: NewExperiment): Promise<Experiment>;
+  growthExperimentManual(variantId: number, visitors: number | null, conversions: number | null): Promise<Experiment>;
+  growthExperimentEvaluate(id: number): Promise<Experiment>;
+  growthExperimentStop(id: number): Promise<Experiment>;
+  growthTrends(): Promise<TrendRadar>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
@@ -345,6 +357,12 @@ export const tauriBackend: Backend = {
   growthAdActions: () => invoke("growth_ad_actions"),
   growthStopLossHits: () => invoke("growth_stop_loss_hits"),
   growthProposePause: (campaignId, reason) => invoke("growth_propose_pause", { campaignId, reason }),
+  growthExperiments: (productId) => invoke("growth_experiments", { productId }),
+  growthExperimentCreate: (input) => invoke("growth_experiment_create", { input }),
+  growthExperimentManual: (variantId, visitors, conversions) => invoke("growth_experiment_manual", { variantId, visitors, conversions }),
+  growthExperimentEvaluate: (id) => invoke("growth_experiment_evaluate", { id }),
+  growthExperimentStop: (id) => invoke("growth_experiment_stop", { id }),
+  growthTrends: () => invoke("growth_trends"),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
   secretStatus: () => invoke("secret_status"),
@@ -807,6 +825,59 @@ const MOCK_RECOMMENDED: Record<string, string[]> = {
 /** In de demo staat Joplin al geïnstalleerd. */
 const mockInstalled = new Set(["net.cozic.joplin_desktop"]);
 
+// --- Growth Commander 10.4: zelfde toets als crates/arnet-core/src/growth_auto.rs ---
+
+function normalCdf(z: number): number {
+  const x = Math.abs(z) / Math.SQRT2;
+  const t = 1 / (1 + 0.3275911 * x);
+  const poly = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
+  const erf = 1 - poly * Math.exp(-x * x);
+  return z >= 0 ? 0.5 * (1 + erf) : 0.5 * (1 - erf);
+}
+
+export function twoProportionP(c1: number, n1: number, c2: number, n2: number): number | null {
+  if (n1 <= 0 || n2 <= 0) return null;
+  const pool = (c1 + c2) / (n1 + n2);
+  const se = Math.sqrt(pool * (1 - pool) * (1 / n1 + 1 / n2));
+  if (se === 0) return 1;
+  const z = (c1 / n1 - c2 / n2) / se;
+  return Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(z)))));
+}
+
+const nlNum = (x: number, d: number) => x.toFixed(d).replace(".", ",");
+const ratePct = (c: number, n: number) => (n === 0 ? 0 : (c * 100) / n);
+
+export function experimentVerdict(variants: ExperimentVariant[], min: number): ExperimentVerdict {
+  const none = (state: ExperimentVerdict["state"], text: string): ExperimentVerdict => ({ state, text, p_value: null, winner: null });
+  const missing = variants.filter((v) => v.visitors === null).map((v) => v.label);
+  if (missing.length)
+    return none("geen_gegevens", `Nog geen cijfers voor variant ${missing.join(" en ")}. Deel de experimentlinks en wacht op de volgende GA4-ophaalronde, of vul de cijfers zelf in.`);
+  const data = variants.map((v) => ({ l: v.label, n: v.visitors ?? 0, c: v.conversions ?? 0 }));
+  const short = data.filter((d) => d.n < min).map((d) => `${d.l} heeft ${d.n} van de ${min}`);
+  if (short.length) return none("te_weinig_gegevens", `Nog te weinig bezoekers: variant ${short.join(", ")}. Pas daarna wordt er vergeleken.`);
+  const enough = data.every((d) => d.n >= 3 * min);
+  const thin = data.filter((d) => d.c < 5 || d.n - d.c < 5).map((d) => d.l);
+  if (thin.length) {
+    const text = `Te weinig aankopen voor een betrouwbare vergelijking (minimaal 5 per variant; te weinig bij ${thin.join(", ")}).`;
+    return enough ? none("geen_verschil", `${text} Ook na 3× de minimale steekproef: er is geen winnaar aan te wijzen.`) : none("te_weinig_gegevens", text);
+  }
+  const sorted = [...data].sort((a, b) => ratePct(b.c, b.n) - ratePct(a.c, a.n));
+  const best = sorted[0];
+  const alpha = 0.05 / (data.length - 1);
+  const worst = Math.max(0, ...sorted.slice(1).map((o) => twoProportionP(best.c, best.n, o.c, o.n) ?? 1));
+  const rates = sorted.map((d) => `${d.l} ${nlNum(ratePct(d.c, d.n), 2)}% (${d.c} van ${d.n})`).join(" · ");
+  const tie = sorted.slice(1).some((o) => ratePct(o.c, o.n) >= ratePct(best.c, best.n));
+  if (!tie && worst < alpha)
+    return { state: "winnaar", text: `Variant ${best.l} wint: ${rates}. Het verschil is significant (p = ${nlNum(worst, 4)}, grens ${nlNum(alpha, 3)}).`, p_value: worst, winner: best.l };
+  if (enough) return { state: "geen_verschil", text: `Geen betrouwbaar verschil na 3× de minimale steekproef: ${rates} (p = ${nlNum(worst, 4)}). Kies wat het makkelijkst is.`, p_value: worst, winner: null };
+  return { state: "geen_duidelijk_verschil", text: `Nog geen duidelijk verschil: ${rates} (p = ${nlNum(worst, 4)}, nodig: onder ${nlNum(alpha, 3)}). Het experiment loopt door.`, p_value: worst, winner: null };
+}
+
+function mockExperimentView(e: Experiment): Experiment {
+  const variants = e.variants.map((v) => ({ ...v, rate_pct: v.visitors ? ratePct(v.conversions ?? 0, v.visitors) : null }));
+  return { ...e, variants, verdict: experimentVerdict(variants, e.min_per_variant) };
+}
+
 // --- Growth Commander: demo-versie van crates/arnet-core/src/growth.rs (zelfde regels, minder bronnen) ---
 
 export const EMPTY_GROWTH_INPUT: GrowthProductInput = {
@@ -1082,6 +1153,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     stop_loss_cents: 0,
     stop_loss_min_roas_pct: 100,
     stop_loss_auto_pause: false,
+    growth_mode: "adviseur",
+    growth_autopilot_max_per_day: 1,
     marketing_ai: false,
     notify_marketing: true,
     dropship_stale_days: 2,
@@ -1330,6 +1403,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     measureConnected: false,
     measureSynced: false,
     adActions: [] as AdAction[],
+    experiments: [] as Experiment[],
     nextId: 0,
     nextRun: 0,
     nextItem: 0,
@@ -1392,6 +1466,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       return { ...settings };
     },
     async saveSettings(next) {
+      if (!["adviseur", "geassisteerd", "autopilot"].includes(next.growth_mode)) throw "Onbekende werkstand voor Groei: kies adviseur, geassisteerd of autopilot";
+      if (next.growth_autopilot_max_per_day < 0 || next.growth_autopilot_max_per_day > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";
       if (next.supabase_url && !next.supabase_url.startsWith("https://")) {
         throw "Supabase-adres moet beginnen met https://";
       }
@@ -1413,6 +1489,9 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         changes.push(`WhatsApp-nummer: ${settings.whatsapp_phone || "(leeg)"} → ${next.whatsapp_phone || "(leeg)"}`);
       if (next.supabase_url !== settings.supabase_url)
         changes.push(`Supabase-adres: ${settings.supabase_url || "(leeg)"} → ${next.supabase_url || "(leeg)"}`);
+      if (next.growth_mode !== settings.growth_mode) changes.push(`Groei: werkstand: ${settings.growth_mode} → ${next.growth_mode}`);
+      if (next.growth_autopilot_max_per_day !== settings.growth_autopilot_max_per_day)
+        changes.push(`Groei: autopilot video's per dag: ${settings.growth_autopilot_max_per_day} → ${next.growth_autopilot_max_per_day}`);
       changes.forEach((c) => append("Instelling gewijzigd", c));
       settings = { ...next };
       return changes;
@@ -2767,6 +2846,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         error: null,
         created_at: now(),
         published_at: null,
+        auto: false,
       };
       growth.pubs.unshift(pub);
       append("Goedkeuring gevraagd", a.title, "Growth Commander");
@@ -2818,7 +2898,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       const latest = runs.find((r) => r.status === "klaar") ?? null;
       return {
         product: { ...product },
-        mode: "adviseur",
+        mode: settings.growth_mode,
         economics: mockEconomics(product, shopSynced ? shopProducts.find((p) => p.id === product.shopify_id) : undefined, costs),
         latest,
         findings: latest ? (growth.findings.get(latest.id) ?? []) : [],
@@ -2846,6 +2926,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         diagnosis_text: GROWTH_DIAGNOSES[diagnosis],
         summary: `${GROWTH_DIAGNOSES[diagnosis]} · ${problems === 1 ? "1 probleem" : `${problems} problemen`} · ${unknown === 1 ? "1 onderdeel" : `${unknown} onderdelen`} zonder gegevens`,
         error: null,
+        trigger: "gebruiker",
       };
       growth.runs.push(run);
       growth.findings.set(run.id, findings);
@@ -2885,6 +2966,109 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (!item) throw "Idee niet gevonden";
       item.status = status;
       append("Groeiplan bijgewerkt", `idee ${itemId}: ${status}`);
+    },
+    async growthExperiments(productId) {
+      return growth.experiments.filter((e) => productId === null || e.product_id === productId).sort((x, y) => Number(y.status === "loopt") - Number(x.status === "loopt") || y.id - x.id).map(mockExperimentView);
+    },
+    async growthExperimentCreate(input) {
+      const name = input.name.trim();
+      const hypothesis = input.hypothesis.trim();
+      if (!name || name.length > 80) throw "Geef het experiment een naam (hooguit 80 tekens)";
+      if (hypothesis.length < 10 || hypothesis.length > 500) throw "Schrijf de hypothese op: wat verwacht je en waarom? (10 tot 500 tekens)";
+      const variants = input.variants.map((v) => v.trim());
+      if (variants.length < 2 || variants.length > 3) throw "Een experiment heeft 2 of 3 varianten";
+      if (variants.some((v) => !v || v.length > 200)) throw "Beschrijf elke variant (hooguit 200 tekens)";
+      if (new Set(variants.map((v) => v.toLowerCase())).size !== variants.length) throw "Twee varianten zijn hetzelfde; dan valt er niets te vergelijken";
+      if (!(input.min_per_variant >= 30 && input.min_per_variant <= 100_000)) throw "De minimale steekproef ligt tussen 30 en 100.000 bezoekers per variant";
+      const product = growth.products.find((p) => p.id === input.product_id);
+      if (!product) throw "Product niet gevonden";
+      const id = ++growth.nextItem;
+      const e: Experiment = {
+        id,
+        product_id: product.id,
+        product_name: product.name,
+        name,
+        hypothesis,
+        min_per_variant: input.min_per_variant,
+        status: "loopt",
+        winner_id: null,
+        conclusion: "",
+        start_day: now().slice(0, 10),
+        created_at: now(),
+        checked_at: null,
+        ended_at: null,
+        variants: variants.map((description, i) => {
+          const label = "ABC"[i];
+          const campaign = `arnet-exp-${id}-${label.toLowerCase()}`;
+          return {
+            id: ++growth.nextItem,
+            label,
+            description,
+            campaign,
+            link: product.url ? `${product.url}?utm_source=arnet&utm_medium=experiment&utm_campaign=${campaign}&utm_content=${label.toLowerCase()}` : null,
+            visitors: null,
+            conversions: null,
+            source: "geen",
+            rate_pct: null,
+          };
+        }),
+        verdict: { state: "geen_gegevens", text: "", p_value: null, winner: null },
+      };
+      growth.experiments.push(e);
+      append("Experiment gestart", `${product.name}: ${name} (${variants.length} varianten, minimaal ${input.min_per_variant} bezoekers per variant)`);
+      return mockExperimentView(e);
+    },
+    async growthExperimentManual(variantId, visitors, conversions) {
+      const e = growth.experiments.find((x) => x.variants.some((v) => v.id === variantId));
+      if (!e) throw "Deze variant bestaat niet";
+      if (e.status !== "loopt") throw "Dit experiment is afgerond; de cijfers liggen vast";
+      const v = e.variants.find((x) => x.id === variantId)!;
+      if (visitors === null) {
+        Object.assign(v, { visitors: null, conversions: null, source: "geen" });
+      } else {
+        const c = conversions ?? 0;
+        if (visitors < 0 || c < 0 || c > visitors) throw "Aankopen kunnen niet negatief zijn en niet meer dan het aantal bezoekers";
+        Object.assign(v, { visitors, conversions: c, source: "handmatig" });
+      }
+      append("Experimentcijfers ingevuld", `experiment ${e.id}, variant ${v.label}`);
+      return mockExperimentView(e);
+    },
+    async growthExperimentEvaluate(id) {
+      const e = growth.experiments.find((x) => x.id === id);
+      if (!e) throw `Experiment ${id} bestaat niet`;
+      if (e.status !== "loopt") return mockExperimentView(e);
+      e.checked_at = now();
+      const v = experimentVerdict(e.variants, e.min_per_variant);
+      if (v.state === "winnaar" || v.state === "geen_verschil") {
+        e.status = v.state;
+        e.winner_id = e.variants.find((x) => x.label === v.winner)?.id ?? null;
+        e.conclusion = v.text;
+        e.ended_at = now();
+        append(v.state === "winnaar" ? "Experiment afgerond: winnaar" : "Experiment afgerond: geen verschil", `${e.product_name} — ${e.name}: ${v.text}`);
+      }
+      return mockExperimentView(e);
+    },
+    async growthExperimentStop(id) {
+      const e = growth.experiments.find((x) => x.id === id);
+      if (!e || e.status !== "loopt") throw "Dit experiment loopt niet meer";
+      e.status = "gestopt";
+      e.conclusion = `Gestopt door jou, zonder conclusie. Stand op dat moment: ${experimentVerdict(e.variants, e.min_per_variant).text}`;
+      e.ended_at = now();
+      append("Experiment gestopt", `${e.product_name} — ${e.name}`);
+      return mockExperimentView(e);
+    },
+    async growthTrends() {
+      const notes: string[] = [];
+      const signals: TrendRadar["signals"] = [];
+      const d = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+      if (growth.measureSynced) {
+        signals.push({ source: "zoekwoorden", key: "bamboe telefoonhoes", direction: "stijgt", now: 300, before: 100, unit: "vertoningen", period_now: `${d(31)} t/m ${d(3)}`, period_before: `${d(59)} t/m ${d(32)}`, text: "\"bamboe telefoonhoes\": 100 → 300 vertoningen in Google (+200%)." });
+      } else {
+        notes.push("Zoekwoord-trends: koppel Search Console en haal de cijfers op (Groei → Meten).");
+      }
+      if (!shopSynced) notes.push("Verkoop-trends: koppel Shopify (Instellingen) zodat ARNET je verkopen kan lezen.");
+      notes.push("Trends buiten je winkel (Google Trends, TikTok) hebben geen gratis officiële koppeling; ARNET laat die bewust weg in plaats van te gokken.");
+      return { signals, notes };
     },
     async growthMeasureOverview() {
       const synced = growth.measureSynced;
