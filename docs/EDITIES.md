@@ -103,6 +103,28 @@ Daarna is de computer gelijk aan een installatie van de losse editie, ook het th
 De ISO is groter dan een losse editie en het installeren duurt een paar minuten langer. Alleen de
 live-sessie, het opstartmenu van de ISO en de installer hebben de ARNET-huisstijl.
 
+## Aanbevolen apps per editie
+
+Grote programma's die niet in elke ISO hoeven, staan in het Command Center onder **Aanbevolen voor
+jouw editie** (onderaan het dashboard). Het zijn gratis, open-source apps van Flathub. De knop
+**Installeren** opent de app in Ontdekken; daar installeer je hem met je wachtwoord. ARNET installeert
+niets zelf. De lijst staat in `crates/arnet-core/src/aanbevolen.rs`; de keuzes staan in
+`docs/SOFTWARE-INVENTARIS.md`.
+
+| Editie | Aanbevolen apps |
+|---|---|
+| E-commerce | LosslessCut, Upscayl, ONLYOFFICE, Joplin |
+| Creators | LosslessCut, Olive, Chatterino, Upscayl |
+| Developer | Zed, Bruno, Podman Desktop, Joplin |
+| Marketing | LosslessCut, Upscayl, ONLYOFFICE, Joplin |
+| Business | ONLYOFFICE, Joplin, Logseq |
+| Design | Upscayl, Pinta, Switcheroo, Curtail |
+| Education | Zotero, Anki, Joplin, Logseq, Zettlr, Rnote |
+| Media | Natron, Olive, LosslessCut, Synfig Studio |
+| Hybrid | de lijst van de gekozen editie |
+
+![Aanbevolen apps in de Education Edition](img/aanbevolen-education.png)
+
 ## Thema's per editie
 
 ![Achtergronden van de edities](img/themas-achtergronden.png)

@@ -13,6 +13,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 6 | Overige agents, één voor één | ✅ Finance (PR #8) · Boekhouding (PR #9) · Facturatie (PR #10) · Klantenservice (PR #11) · Marketing stap 1 (PR #12) · Dropshipping stap 1 (PR #13) · Video stap 1 (PR #14) · Stream stap 1 (PR #16) · Ondertitels (PR #17) |
 | 7 | Testen, installer, documentatie, ISO-release | ✅ bekende problemen · beveiligingscontrole · handleiding · versie 1.0 · updatekanaal (sleutels via GitHub, zonder pc) · VM-test en volledige installatietest · **release v1.0.0** (22-10-2026): [ARNET OS 1.0.0](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/v1.0.0) |
 | 8 | Edities (basis + editie per doelgroep) | 🔄 8.1 basis/editie gescheiden ✅ · 8.2 editieprofiel in het Command Center ✅ · 8.3 Creators Edition ✅ (beide ISO's volledig installatie-getest) · OBS met één klik koppelen ✅ · 8.4 Developer Edition ✅ (volledige installatie getest) · 8.5 Marketing Edition ✅ (volledige installatie getest) · 8.6 Business Edition ✅ (volledige installatie getest) · 8.7 Design Edition ✅ (volledige installatie getest) · 8.8 Education Edition ✅ (volledige installatie getest) · 8.9 Media Edition ✅ (volledige installatie getest) · 8.10 Hybrid Edition ✅ (alle edities, kiezen bij installeren; volledige installatie getest) · 8.11 Thema per editie ✅ (alle 9 ISO's gebouwd; installatie getest: E-commerce en Business) |
+| 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 
 ## Taken buiten Claude (founder)
 
@@ -379,3 +380,14 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | Volledige installatie van de release-ISO v1.0.0, incl. updatekanaal op de geïnstalleerde pc | GitHub (KVM) | ✅ geslaagd (22-10-2026): updatekanaal `https://mrado88.github.io/arnet-os-updates/` staat erin, Firefox standaard, Command Center eerst in het startmenu — [foto](img/release-1.0-controles.png) |
 | Installatie op echte hardware | — | ❌ nog niet getest (door de eigenaar) |
 
+## Fase 9A: extra programma's en aanbevolen apps — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Pakketnamen bestaan in Debian 13 (digikam, yt-dlp, jupyterlab, texstudio, texlive-latex-recommended, texlive-lang-european, ghostwriter, pandoc, blender) | ftp-master (madison) | ✅ |
+| Flathub-namen van alle aanbevolen apps bestaan | Flathub-API | ✅ |
+| Ontdekken (plasma-discover 6.3.6, Debian 13) opent `appstream://`-links (`MimeType=x-scheme-handler/appstream`) | Debian-pakket | ✅ |
+| 5 nieuwe kerntests (lijst per editie zonder dubbelen, alleen open-source licenties, geïnstalleerd herkend, alleen eigen lijst mag geopend worden) — 237 kerntests geslaagd | cargo test | ✅ |
+| 46 interfacetests, nieuw: aanbevolen apps per editie, "Geïnstalleerd", openen gelogd, app van andere editie geweigerd | Vitest | ✅ |
+| Echte app (Education): 6 aanbevelingen, Zotero herkend als geïnstalleerd (via `flatpak list`), "Installeren" bij Anki opent `appstream://net.ankiweb.Anki` en staat in het actielogboek — [schermfoto](img/aanbevolen-education.png) | Xvfb | ✅ |
+| ISO's Education (build-20261025-56) en Media (build-20261025-57) gebouwd. Volledige installatie Education: `flathub=flathub extra=jupyter-lab,texstudio,ghostwriter,pandoc`, `lessen=ja impress=ja obs=ja xournalpp=ja calibre=ja`, thema Schoolbord — [controles](img/fase9a-education-controles.png). De kaart "Aanbevolen" staat onderaan het dashboard en is in de VM-test niet in beeld gescrold (wel getest in de echte app, zie hierboven). Creators, Design, Developer en Hybrid nog niet opnieuw gebouwd (Actions-minuten) | GitHub (KVM) | ✅ |

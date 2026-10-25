@@ -21,3 +21,13 @@ kalgebra
 
 # Schermafbeeldingen met pijlen en tekst voor stap-voor-stap-uitleg
 flameshot
+
+# Fase 9A: gratis extra programma's (Debian 13), zie docs/SOFTWARE-INVENTARIS.md
+jupyterlab
+texstudio
+texlive-latex-recommended
+texlive-lang-european
+ghostwriter
+pandoc
+ocrmypdf
+tesseract-ocr-nld

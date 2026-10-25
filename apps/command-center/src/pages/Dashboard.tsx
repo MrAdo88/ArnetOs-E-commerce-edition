@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AudioLines, Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, Mic, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
+import { AppWindow, AudioLines, Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, Mic, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, formatMinutes } from "../lib/api";
 import { demoKpis } from "../lib/demo";
@@ -352,6 +352,60 @@ function Studio() {
             ongewijzigd.
           </div>
         </div>
+      </div>
+    </section>
+  );
+}
+
+/** Aanbevolen gratis apps (Flathub) voor deze editie; installeren gaat via Ontdekken. */
+function Recommended() {
+  const { backend } = useApp();
+  const apps = usePolled(useCallback(() => backend.recommendedApps(), [backend]), 60000);
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  if (!apps.data?.length) return null;
+
+  const open = (id: string, name: string) =>
+    backend
+      .recommendedOpen(id)
+      .then(() => setFeedback({ ok: true, text: `${name} wordt geopend in Ontdekken. Klik daar op Installeren.` }))
+      .catch((e) => setFeedback({ ok: false, text: errorText(e) }));
+
+  return (
+    <section>
+      <h2 className="section-title">Aanbevolen voor jouw editie</h2>
+      <div className="card">
+        <div className="card-label">
+          <AppWindow size={14} aria-hidden /> Gratis en open source, niet standaard geïnstalleerd
+        </div>
+        <table className="log-table">
+          <tbody>
+            {apps.data.map((a) => (
+              <tr key={a.id}>
+                <td>
+                  {a.name}
+                  <div className="muted">
+                    {a.purpose} · {a.license}
+                  </div>
+                </td>
+                <td className="nowrap">
+                  {a.installed ? (
+                    <span className="badge ok">Geïnstalleerd</span>
+                  ) : (
+                    <button className="btn ghost small" aria-label={`${a.name} installeren`} onClick={() => open(a.id, a.name)}>
+                      Installeren
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {feedback && (
+          <p className={feedback.ok ? "ok-text" : "error-text"} role="status">
+            {feedback.text}
+          </p>
+        )}
+        <div className="card-note">Installeren gebeurt in Ontdekken (Flathub) en vraagt je wachtwoord. ARNET installeert niets zonder jou.</div>
       </div>
     </section>
   );
@@ -822,6 +876,8 @@ export function Dashboard() {
           )}
         </section>
       )}
+
+      <Recommended />
     </div>
   );
 }

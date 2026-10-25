@@ -1074,3 +1074,13 @@ export interface BankCheck {
   ledger_cents: number;
   difference_cents: number | null;
 }
+
+/** Aanbevolen app van Flathub voor deze editie (zie crates/arnet-core/src/aanbevolen.rs). */
+export interface RecommendedApp {
+  /** Flathub-id, bijv. "org.zotero.Zotero" */
+  id: string;
+  name: string;
+  purpose: string;
+  license: string;
+  installed: boolean;
+}
