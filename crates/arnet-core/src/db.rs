@@ -1043,6 +1043,21 @@ pub fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }
 
+/// Begin van vandaag (00:00 lokale tijd) als UTC-tijd, in dezelfde notatie als `store::now()`.
+/// Gebruik dit om tijdstempels (UTC) met "vandaag" te vergelijken: `created_at >= local_day_start()`.
+/// Vergelijk nooit `created_at` met `today()`: tussen middernacht en 01:00/02:00 (Nederland) staat
+/// UTC nog op gisteren, en dan klopt "vandaag" niet.
+pub fn local_day_start() -> String {
+    local_day_start_of(chrono::Local::now().date_naive())
+}
+
+fn local_day_start_of(day: chrono::NaiveDate) -> String {
+    day.and_hms_opt(0, 0, 0)
+        .and_then(|t| t.and_local_timezone(chrono::Local).earliest())
+        .map(|t| t.with_timezone(&chrono::Utc).to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .unwrap_or_else(|| format!("{day}T00:00:00Z"))
+}
+
 /// Bedrag in de valuta van de winkel: EUR → "€12,50", USD → "$12,50", anders "GBP 12,50".
 pub fn money(cents: Cents, currency: &str) -> String {
     match currency {
@@ -1071,6 +1086,17 @@ pub fn euro(cents: Cents) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn local_day_start_is_local_midnight_in_utc() {
+        let start = local_day_start();
+        assert!(start.ends_with('Z') && start.len() == 20, "{start}");
+        // Het begin van vandaag ligt nooit na "nu" (beide UTC-tekst, dus vergelijkbaar).
+        assert!(start <= crate::store::now(), "{start}");
+        // Terug omgerekend naar lokale tijd is het vandaag 00:00.
+        let local = chrono::DateTime::parse_from_rfc3339(&start).unwrap().with_timezone(&chrono::Local);
+        assert_eq!(local.format("%Y-%m-%d %H:%M").to_string(), format!("{} 00:00", today()));
+    }
 
     #[test]
     fn migration_creates_agents_and_platforms() {

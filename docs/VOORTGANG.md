@@ -501,7 +501,7 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | 8 kerntests (`growth_auto.rs`) + 1 meettest (experimentlinks los uit GA4 vanaf de startdag): p-waarde (gecontroleerd met Python), winnaar alleen bij genoeg bezoekers en aankopen en p < 0,05 (Bonferroni bij 3 varianten), "geen verschil" na 3× de steekproef, experimentlinks met UTM, GA4- en zelf ingevulde cijfers ("geen gegevens" is geen 0), afgerond = vast, stoppen; trendradar (zoekwoorden en verkopen, alleen betaalde bestellingen); dagelijkse analyse één keer per dag en niet bij noodstop; autopilot binnen de daglimiet, alleen ingevulde ideeën, nooit opnieuw, niet bij noodstop of zonder YouTube | cargo test | ✅ |
 | Database-upgrade naar schema 23; 286 kerntests geslaagd, ook in de tijdzones Amsterdam en Los Angeles | cargo test | ✅ |
 | **Gevonden en opgelost:** hangende analyses werden met lokale tijd tegen UTC vergeleken (fout uit 10.1). In Nederland zag ARNET een lopende analyse daardoor meteen als "onderbroken", waardoor dubbele analyses mogelijk waren. Zelfde soort fout in de nieuwe autopilot-timer meteen goed gezet | cargo test (TZ=Europe/Amsterdam) | ✅ |
-| Bekend, niet aangepast: in de extreme tijdzone UTC+14 falen 3 oudere tests (dropshipping, marketing, meldingen) rond de datumgrens. Niet relevant voor Nederland | cargo test (TZ=Pacific/Kiritimati) | ⚠️ |
+| Bekend, niet aangepast: in de extreme tijdzone UTC+14 falen 3 oudere tests (dropshipping, marketing, meldingen) rond de datumgrens. Niet relevant voor Nederland | cargo test (TZ=Pacific/Kiritimati) | ⚠️ later opgelost (zie "Tijdzonefout rond middernacht") |
 | 52 interfacetests, nieuw: experiment starten (links), te weinig gegevens → geen winnaar, winnaar met p-waarde, afgerond = vast, werkstand Autopilot met bevestiging en logboek, trendradar zonder koppelingen alleen uitleg | Vitest | ✅ |
 | Echte agent-runtime met de testdatabase van 10.3 (stand Geassisteerd): database van 22 → 23, "Geplande groei-analyse gedaan" voor beide producten, tweede ronde doet niets dubbel | arnet-agentd --once | ✅ |
 | Echte app met de testdatabase: werkstand kiezen, experiment starten in het scherm (eigen link per variant, "nog geen cijfers"), cijfers invullen → "Variant B wint … p = 0,0065", Nu beoordelen → "Winnaar gevonden" en vastgelegd; geschiedenis toont "gepland"; trendradar met (test)zoekwoorden en verkopen — [werkstand](img/groei-werkstand.png), [experiment en trendradar](img/groei-experiment-trendradar.png) | Xvfb | ✅ |
@@ -532,3 +532,16 @@ Na de Media Edition zijn alle edities opnieuw gebouwd vanaf `main` (d7efaef), zo
 | Hybrid opnieuw gebouwd na de schijfruimte-fix: `build-20261025-65` | GitHub Actions | ✅ |
 | **Volledige installatie Hybrid `-65` met keuze Design**: [editiekeuze](img/hybrid-iso-20261025-editiekeuze.png); daarna Ontwerpen-map, GIMP/Inkscape/Krita/Blender en digiKam (9A) aanwezig; VSCodium, Podman, OBS, Audacity, Kdenlive weg; thema `Kleurrijk #2EC4B6`; Flathub als bron; taakbalk zonder lege pictogrammen; geen Groei-pagina (alleen E-commerce/Marketing) — [controles](img/hybrid-iso-20261025-controles.png) | GitHub (KVM) | ✅ |
 
+## Tijdzonefout rond middernacht (28-10) — wat is getest (door Claude)
+
+De 3 tests die in UTC+14 faalden, wezen op een echte fout die **ook in Nederland** optrad: tussen
+00:00 en 01:00 (winter) of 02:00 (zomer) vergeleek ARNET de lokale datum van vandaag met UTC-tijden,
+die dan nog op gisteren staan. Gevolg: de dagelijkse dropshipping-controle en het advertentie-advies
+konden die nacht twee keer draaien, en een geblokkeerde uitgave van net na middernacht kwam niet in de
+meldingen. Opgelost met één hulpfunctie `db::local_day_start()` (vandaag 00:00 lokale tijd, in UTC).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Nieuwe test: begin van de dag is lokaal 00:00 en ligt nooit na "nu"; 304 kerntests geslaagd in UTC, Europe/Amsterdam, Pacific/Kiritimati (UTC+14) en America/Los_Angeles | cargo test | ✅ |
+| clippy zonder waarschuwingen (samen met PR #49) | cargo clippy | ✅ |
+| Echt nagespeeld tussen 00:00 en 02:00 op een pc | — | ❌ niet gedaan: de tests in UTC+14 bootsen dezelfde situatie na |

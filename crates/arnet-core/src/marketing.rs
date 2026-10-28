@@ -339,7 +339,11 @@ pub fn overview(conn: &Connection) -> Result<Overview, String> {
 pub fn advise(conn: &Connection, paths: &Paths) -> Result<usize, String> {
     let day = today();
     let done: bool = conn
-        .query_row("SELECT EXISTS(SELECT 1 FROM tasks WHERE agent_id = ?1 AND title = 'Advertentie-advies' AND created_at >= ?2)", params![AGENT_ID, day], |r| r.get(0))
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM tasks WHERE agent_id = ?1 AND title = 'Advertentie-advies' AND created_at >= ?2)",
+            params![AGENT_ID, crate::db::local_day_start()],
+            |r| r.get(0),
+        )
         .map_err(err)?;
     let Some(acc) = account(conn)? else { return Ok(0) };
     if done || acc.last_sync.is_none() {
