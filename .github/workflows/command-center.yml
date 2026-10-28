@@ -69,6 +69,14 @@ jobs:
         working-directory: crates/arnet-core
         run: cargo test
 
+      # Elke clippy-waarschuwing laat de controle falen (ook: geen Rust-functies nieuwer dan rust-version)
+      - name: Codekwaliteit (clippy)
+        working-directory: .
+        run: |
+          for d in crates/arnet-core runtime apps/command-center/src-tauri; do
+            (cd "$d" && cargo clippy --all-targets -- -D warnings)
+          done
+
       - name: Agent-runtime (arnet-agentd)
         working-directory: runtime
         run: cargo build && ./target/debug/arnet-agentd --version
