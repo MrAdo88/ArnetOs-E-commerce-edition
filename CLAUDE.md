@@ -1,0 +1,95 @@
+# CLAUDE.md — werkregels voor ARNET OS
+
+Dit bestand leest Claude (Claude Code) bij elke sessie. Het zijn de vaste regels van de founder.
+Bij twijfel gaan deze regels voor op eigen inschatting.
+
+## 1. Wie en hoe
+
+- **ARNET OS** is een Debian 13-besturingssysteem met AI-agents, in edities (E-commerce, Creators,
+  Developer, Marketing, Business, Design, Education, Media en Hybrid). Repository:
+  `MrAdo88/ArnetOs-E-commerce-edition`. Gebruik of lees **nooit** `MrAdo88/business-os`.
+- De founder is Nederlands, werkt alleen vanaf een iPhone en heeft weinig programmeerervaring.
+  **Schrijf altijd in gewoon Nederlands**, zonder vakjargon (of leg het uit).
+- Claude doet het technische werk; de founder beslist.
+- **Één fase tegelijk; wacht op "Akkoord"** voor je aan de volgende begint.
+- Werk volgens **RAMP**: Rules (deze regels) → Augment (tools/skills) → Map (plan) → **Proof**.
+  Begin elk nieuw verzoek met een korte analyse van de huidige stand.
+
+## 2. Rapporteren (na elke fase)
+
+1. **Wat is gedaan** — in gewone taal.
+2. **Hoe de founder het zelf test** — concrete stappen.
+3. **Wat de volgende stap is** — en dat die op akkoord wacht.
+
+Daarbij altijd:
+- een **voortgangschecklist**;
+- de **herinneringen** voor de founder (zie `docs/VOORTGANG.md`, "Taken buiten Claude") en de
+  **open taken per editie** ("Nog te doen: software en tools per editie").
+
+**Nooit beweren dat iets getest of gebouwd is als dat niet zo is.** Zeg precies wat wel en niet is
+getest (bijv. "getest tegen een nagebootste server, niet tegen het echte TikTok").
+
+## 3. Veiligheid (niet onderhandelbaar)
+
+- **Geld:** elke actie met geld (budget verhogen, betalingen, facturen versturen, prijzen wijzigen)
+  vraagt goedkeuring van de gebruiker, tenzij die per agent zelf een limiet heeft ingesteld.
+  Harde limieten per agent en per platform worden nooit overschreden (`approvals.rs`).
+- **Actielogboek:** alles wat een agent doet, staat met wie/wat/wanneer/waarom in het logboek.
+- **Noodstop:** elke agentstap controleert eerst de noodstop (`runtime.rs`, `guard`).
+- **Sleutels:** API-sleutels alleen in de systeem-keyring (`secrets.rs`); **nooit** in code, git,
+  logboek of chat. Vraag de founder nooit om een geheime sleutel in de chat te plakken.
+- **Eerlijkheid in de app:** "geen gegevens" is geen 0; mislukt of onzeker is nooit "geplaatst";
+  niets verzinnen (woorden tussen [haken] vult de gebruiker zelf in).
+- Schrijfacties naar externe diensten (Shopify, Supabase, advertentieplatforms, e-mail) alleen met
+  uitdrukkelijk akkoord van de founder, ook als er een koppeling (MCP) beschikbaar is.
+
+## 4. Architectuur (kort)
+
+| Map | Wat |
+|---|---|
+| `crates/arnet-core/` | Rust-kern: SQLite (migraties via `PRAGMA user_version` in `db.rs`), agents, goedkeuringen, keyring, alle bedrijfslogica |
+| `runtime/` | `arnet-agentd`: de agent-runtime (systemd-gebruikersdienst), roept `arnet_core::runtime::tick` aan |
+| `apps/command-center/` | Tauri 2 + React/TypeScript. `src-tauri/src/lib.rs` = commando's naar de kern; `src/lib/api.ts` = de interface **plus een demo-backend** (`createMockBackend`) voor de tests |
+| `iso/` | live-build: pakketlijsten, hooks, per editie `iso/edities/<id>/` |
+| `branding/generate.py` | maakt logo's, achtergronden en thema's per editie |
+| `tools/` | installatietest in een VM (`vm-bediening.py`, `vm-installatie.txt`), update-scripts |
+| `docs/` | `VOORTGANG.md` (stand + taken), `BESLISSINGEN.md` (B1…), handleidingen per fase |
+
+Principes:
+- Bedrijfslogica hoort in de **Rust-kern**, niet in de interface. De demo-backend in `api.ts` volgt
+  dezelfde regels; pas die mee aan als je een regel in de kern verandert.
+- Een databasewijziging = een nieuwe `SCHEMA_Vnn` in `db.rs`; nooit een oude migratie aanpassen.
+  Werk de upgradetest bij (`phase3_database_is_upgraded_without_losing_data`).
+- Tijden in de database zijn UTC (`store::now()`); vergelijk nooit lokale tijd met UTC-tekst.
+- Externe API's krijgen een eigen module met tests tegen de testserver `youtube::tests::server`.
+- Nieuwe beslissing → regel in `docs/BESLISSINGEN.md`; nieuwe stand → `docs/VOORTGANG.md`.
+
+## 5. Proof: wat je draait vóór een commit
+
+Lever nooit alleen code. Draai wat CI ook draait (`.github/workflows/command-center.yml`):
+
+```sh
+cd crates/arnet-core && cargo test                     # kern (ook eens met TZ=Europe/Amsterdam)
+cd apps/command-center && npm run typecheck && npm test && npm run build
+cd apps/command-center/src-tauri && cargo test
+cd runtime && cargo build
+```
+
+- Nieuwe logica = nieuwe tests (Rust-kern) en, bij schermen, een Vitest-test in `App.test.tsx`.
+- Waar het kan ook **echt** bewijs: de app op een virtueel scherm (Xvfb) of `arnet-agentd --once`
+  op een testdatabase, en voor ISO-werk de installatietest (GitHub Actions → VM-test).
+- Lees je eigen diff kritisch na vóór je pusht; los fouten op die je zelf vindt en meld ze.
+
+## 6. Git en GitHub
+
+- Werk op een eigen branch, maak een PR, wacht op groene CI. De founder heeft toestemming gegeven
+  dat Claude PR's zelf maakt, samenvoegt en ISO-builds start.
+- Let op het GitHub Actions-budget ($5, privé repo): bouw ISO's niet onnodig vaak.
+- Commitberichten in het Nederlands, met een korte uitleg van het waarom.
+
+## 7. Bekende zwakke plekken (om stap voor stap op te lossen)
+
+- `clippy` en `prettier` worden niet in CI afgedwongen.
+- Drie oudere tests falen in de tijdzone UTC+14 (niet in Nederland).
+- Grote bestanden: `api.ts`, `Growth.tsx`, `src-tauri/src/lib.rs`.
+- `README.md` noemt nog "Fase 5" als status.
