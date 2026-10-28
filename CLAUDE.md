@@ -49,14 +49,14 @@ getest (bijv. "getest tegen een nagebootste server, niet tegen het echte TikTok"
 |---|---|
 | `crates/arnet-core/` | Rust-kern: SQLite (migraties via `PRAGMA user_version` in `db.rs`), agents, goedkeuringen, keyring, alle bedrijfslogica |
 | `runtime/` | `arnet-agentd`: de agent-runtime (systemd-gebruikersdienst), roept `arnet_core::runtime::tick` aan |
-| `apps/command-center/` | Tauri 2 + React/TypeScript. `src-tauri/src/lib.rs` = commando's naar de kern; `src/lib/api.ts` = de interface **plus een demo-backend** (`createMockBackend`) voor de tests |
+| `apps/command-center/` | Tauri 2 + React/TypeScript. `src-tauri/src/lib.rs` = commando's naar de kern; `src/lib/api.ts` = de koppeling met de kern, `src/lib/rules.ts` = gedeelde rekenregels, `src/lib/mock.ts` = een **demo-backend** (`createMockBackend`) voor de tests |
 | `iso/` | live-build: pakketlijsten, hooks, per editie `iso/edities/<id>/` |
 | `branding/generate.py` | maakt logo's, achtergronden en thema's per editie |
 | `tools/` | installatietest in een VM (`vm-bediening.py`, `vm-installatie.txt`), update-scripts |
 | `docs/` | `VOORTGANG.md` (stand + taken), `BESLISSINGEN.md` (B1…), `ARCHITECTUUR.md` (samenhang), handleidingen per fase |
 
 Principes:
-- Bedrijfslogica hoort in de **Rust-kern**, niet in de interface. De demo-backend in `api.ts` volgt
+- Bedrijfslogica hoort in de **Rust-kern**, niet in de interface. De demo-backend in `mock.ts` volgt
   dezelfde regels; pas die mee aan als je een regel in de kern verandert.
 - Een databasewijziging = een nieuwe `SCHEMA_Vnn` in `db.rs`; nooit een oude migratie aanpassen.
   Werk de upgradetest bij (`phase3_database_is_upgraded_without_losing_data`).
@@ -95,4 +95,5 @@ Eigen skills staan in `.claude/skills/` (bijv. `iso-bouwen-testen` voor ISO's bo
 
 - `prettier`/ESLint zitten niet in het project: de TypeScript-controle en de tests zijn de controle
   voor de interface. (Prettier nu invoeren zou ±30 bestanden herschrijven zonder echte winst.)
-- Grote bestanden: `api.ts`, `Growth.tsx`, `src-tauri/src/lib.rs`.
+- Grote bestanden: `mock.ts` (demo-backend, ±2800 regels), `Growth.tsx`, `src-tauri/src/lib.rs`.
+  `api.ts` is al opgesplitst (koppeling / `rules.ts` / `mock.ts`).
