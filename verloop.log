@@ -1,0 +1,91 @@
+[20:30:59] stap 1: start cd
+qemu-system-x86_64: -accel kvm: warning: Number of SMP cpus requested (4) exceeds the recommended cpus supported by KVM (2)
+qemu-system-x86_64: -accel kvm: warning: Number of hotpluggable cpus requested (4) exceeds the recommended cpus supported by KVM (2)
+[20:31:00] virtuele pc gestart vanaf cd
+[20:31:00] stap 2: zoek "Systeemstatus" 420
+[20:33:06] stap 3: foto live-bureaublad
+[20:33:06] stap 4: toets alt-f2
+[20:33:06] stap 5: wacht 4
+[20:33:10] stap 6: typ ARNET OS installeren
+[20:33:11] stap 7: wacht 4
+[20:33:15] stap 8: foto krunner
+[20:33:16] stap 9: toets ret
+[20:33:16] stap 10: als "Wachtwoord" 25 :: typ live\n
+[20:33:46]   (niet nodig)
+[20:33:46] stap 11: zoek "Volgende" 120
+[20:33:53] stap 12: foto welkom
+[20:33:53] stap 13: als "Editie kiezen" 5 :: klik-tot "Volgende" "Marketing Edition"
+[20:34:01]   (niet nodig)
+[20:34:01] stap 14: als "Editie kiezen" 2 :: klik "Design Edition"
+[20:34:08]   (niet nodig)
+[20:34:08] stap 15: als "Editie kiezen" 2 :: foto editiekeuze
+[20:34:15]   (niet nodig)
+[20:34:15] stap 16: klik-tot "Volgende" "Regio"
+[20:34:42] stap 17: foto locatie
+[20:34:43] stap 18: klik-tot "Volgende" "Keyboard model"
+[20:35:11] stap 19: foto toetsenbord
+[20:35:11] stap 20: klik-tot "Volgende" "Wis schijf"
+[20:35:42] stap 21: klik "Wis schijf" 10 -110 0
+[20:35:50] stap 22: wacht 3
+[20:35:53] stap 23: foto partities
+[20:35:53] stap 24: klik-tot "Volgende" "naam"
+[20:36:21] stap 25: klik "naam" 10 0 32
+[20:36:29] stap 26: typ Test Gebruiker
+[20:36:30] stap 27: wacht 1
+[20:36:31] stap 28: klik "wachtwoord" 10 0 32
+[20:36:39] stap 29: typ arnettest123
+[20:36:40] stap 30: toets tab
+[20:36:40] stap 31: typ arnettest123
+[20:36:41] stap 32: wacht 2
+[20:36:43] stap 33: foto gebruiker
+[20:36:43] stap 34: klik "Volgende"
+[20:36:51] stap 35: wacht 8
+[20:36:59] stap 36: foto samenvatting
+[20:36:59] stap 37: klik-laatste "Installeer" 20
+[20:37:11] stap 38: als "Nu installeren" 20 :: klik "Nu installeren" 5
+[20:37:51]   (niet nodig)
+[20:37:51] stap 39: wacht 60
+[20:38:51] stap 40: foto bezig-1
+[20:38:52] stap 41: wacht 240
+[20:42:52] stap 42: foto bezig-2
+[20:42:52] stap 43: zoek "Voltooid" 2700
+[20:43:34] stap 44: foto klaar
+[20:43:34] stap 45: stop
+[20:43:35] virtuele pc uit
+[20:43:35] stap 46: start schijf
+qemu-system-x86_64: -accel kvm: warning: Number of SMP cpus requested (4) exceeds the recommended cpus supported by KVM (2)
+qemu-system-x86_64: -accel kvm: warning: Number of hotpluggable cpus requested (4) exceeds the recommended cpus supported by KVM (2)
+[20:43:36] virtuele pc gestart vanaf schijf
+[20:43:36] stap 47: wacht 90
+[20:45:06] stap 48: foto inlogscherm
+[20:45:06] stap 49: wacht 75
+[20:46:21] stap 50: foto inlogscherm-rust
+[20:46:21] stap 51: klikxy 100 100
+[20:46:22] stap 52: wacht 3
+[20:46:25] stap 53: typ arnettest123\n
+[20:46:26] stap 54: zoek "Systeemstatus" 300
+[20:47:14] stap 55: wacht 20
+[20:47:34] stap 56: foto command-center
+[20:47:34] stap 57: toets alt-f2
+[20:47:34] stap 58: wacht 4
+[20:47:38] stap 59: typ konsole\n
+[20:47:39] stap 60: wacht 10
+[20:47:49] stap 61: typ clear; grep PRETTY /etc/os-release; echo agentd=$(systemctl --user is-active arnet-agentd); echo keyring=$(pgrep -c gnome-keyring); echo autolock=$(kreadconfig6 --file kscreenlockerrc --group Daemon --key Autolock --default true); echo browser=$(xdg-mime query default x-scheme-handler/https); echo kanaal=$(grep -h URIs /etc/apt/sources.list.d/arnet-os.sources 2>/dev/null | cut -d" " -f2); ls /usr/lib/arnet-os/whisper; df -h / | tail -1\n
+[20:48:24] stap 62: typ echo codium=$(codium --version 2>/dev/null | head -1) podman=$(podman --version 2>/dev/null | cut -d" " -f3) projecten=$(test -d ~/Projecten && echo ja) cups=$(systemctl is-active cups) groepen=$(id -nG | tr " " ,) pdftotext=$(pdftotext -v 2>&1 | head -1 | cut -d" " -f3)\n
+[20:48:46] stap 63: typ echo ontwerpen=$(test -d ~/Ontwerpen/Klaar-voor-web && echo ja) gimp=$(test -x /usr/bin/gimp && echo ja) inkscape=$(test -x /usr/bin/inkscape && echo ja) krita=$(test -x /usr/bin/krita && echo ja) blender=$(test -x /usr/bin/blender && echo ja) magick=$(convert -version 2>/dev/null | head -1 | cut -d" " -f3)\n
+[20:49:11] stap 64: typ echo lessen=$(test -d ~/Lessen/Hand-outs && echo ja) impress=$(test -x /usr/bin/soffice && echo ja) obs=$(test -x /usr/bin/obs && echo ja) xournalpp=$(test -x /usr/bin/xournalpp && echo ja) calibre=$(test -x /usr/bin/calibre && echo ja)\n
+[20:49:31] stap 65: typ echo producties=$(test -d ~/Producties/Klaar && echo ja) audacity=$(test -x /usr/bin/audacity && echo ja) ardour=$(ls /usr/bin/ardour* >/dev/null 2>&1 && echo ja) kdenlive=$(test -x /usr/bin/kdenlive && echo ja) handbrake=$(test -x /usr/bin/ghb && echo ja)\n
+[20:49:51] stap 66: typ echo thema=$(. /etc/arnet-os/thema; echo "$THEMA_NAAM $THEMA_ACCENT licht=$THEMA_LICHT") $(grep -m1 ^ColorScheme= /etc/xdg/kdeglobals) $(grep -m1 ^Theme= /etc/xdg/kdeglobals)\n
+[20:50:06] stap 67: typ echo flathub=$(flatpak remotes --columns=name | grep -x flathub) extra=$(for p in yt-dlp digikam jupyter-lab texstudio ghostwriter pandoc blender; do command -v $p >/dev/null && printf "%s," $p; done)\n
+[20:50:22] stap 68: typ echo inloglogo=$(grep -h ^logo= /usr/share/sddm/themes/debian-breeze/theme.conf.user | cut -d/ -f5) over=$(grep -h ^LogoPath= /etc/xdg/kcm-about-distrorc | cut -d/ -f7) logo=$(test -s /usr/share/arnet-os/login-logo.png && echo ja)\n
+[20:50:41] stap 69: wacht 5
+[20:50:46] stap 70: foto controles
+[20:50:46] stap 71: typ exit\n
+[20:50:46] stap 72: wacht 3
+[20:50:49] stap 73: toets meta_l
+[20:50:49] stap 74: wacht 4
+[20:50:53] stap 75: foto startmenu
+[20:50:53] stap 76: toets esc
+[20:50:53] stap 77: stop
+[20:50:53] virtuele pc uit
+[20:50:53] alle stappen gelukt
