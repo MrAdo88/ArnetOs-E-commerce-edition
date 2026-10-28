@@ -1,5 +1,5 @@
 # ARNET Desktop (B52): installers bouwen voor Windows, macOS en Linux, ze echt installeren en de
-# app starten. Alleen handmatig of bij een versie-tag (desktop-v*): een macOS-minuut telt ±10×,
+# app starten. Alleen handmatig, via de branch desktop-test of bij een versie-tag (desktop-v*): een macOS-minuut telt ±10×,
 # Windows ±2× van het budget. Los van de ISO-workflows: een ISO-fout blokkeert Desktop nooit.
 name: Desktop
 
@@ -13,6 +13,8 @@ on:
         default: alle
   push:
     tags: ["desktop-v*"]
+    # Proefbuild van een branch vóór die op main staat: git push origin <branch>:desktop-test
+    branches: [desktop-test]
 
 permissions:
   contents: write
