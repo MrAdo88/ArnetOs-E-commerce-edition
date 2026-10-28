@@ -166,10 +166,28 @@ pub fn inside(base: &Path, path: &str) -> Result<PathBuf, String> {
     inside_folder(base, path, DESIGN_DIR)
 }
 
+/// Volledig pad (symbolische links opgelost). Windows geeft zo'n pad terug als `\\?\C:\…`;
+/// dat voorvoegsel halen we weg, want de gebruiker ziet het pad in de app (B52).
+pub(crate) fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    let full = path.canonicalize()?;
+    if cfg!(windows) {
+        if let Some(plain) = without_verbatim_prefix(&full.to_string_lossy()) {
+            return Ok(PathBuf::from(plain));
+        }
+    }
+    Ok(full)
+}
+
+/// `\\?\C:\map` → `C:\map`. Netwerkpaden (`\\?\UNC\…`) blijven ongewijzigd.
+fn without_verbatim_prefix(text: &str) -> Option<String> {
+    let rest = text.strip_prefix(r"\\?\")?;
+    (!rest.starts_with(r"UNC\")).then(|| rest.to_string())
+}
+
 /// Pad binnen de map `base` (in de foutmelding `folder` genoemd), ook na symbolische links.
 pub(crate) fn inside_folder(base: &Path, path: &str, folder: &str) -> Result<PathBuf, String> {
-    let base = base.canonicalize().map_err(|_| format!("De map {folder} bestaat niet"))?;
-    let target = Path::new(path).canonicalize().map_err(|_| "Bestand niet gevonden".to_string())?;
+    let base = canonical(base).map_err(|_| format!("De map {folder} bestaat niet"))?;
+    let target = canonical(Path::new(path)).map_err(|_| "Bestand niet gevonden".to_string())?;
     if !target.starts_with(&base) || target == base {
         return Err(format!("Alleen bestanden uit je map {folder} kunnen hier gebruikt worden."));
     }
@@ -279,6 +297,13 @@ mod tests {
     }
 
     #[test]
+    fn windows_paths_lose_the_verbatim_prefix() {
+        assert_eq!(without_verbatim_prefix(r"\\?\C:\Users\a\Ontwerpen\x.png").as_deref(), Some(r"C:\Users\a\Ontwerpen\x.png"));
+        assert_eq!(without_verbatim_prefix(r"\\?\UNC\server\deel\x.png"), None);
+        assert_eq!(without_verbatim_prefix("/home/a/Ontwerpen/x.png"), None);
+    }
+
+    #[test]
     fn makes_light_web_versions_without_touching_the_original() {
         if run("convert", &["-version"], None, Duration::from_secs(5)).is_none() && run("magick", &["-version"], None, Duration::from_secs(5)).is_none() {
             eprintln!("ImageMagick ontbreekt: test overgeslagen");
@@ -295,8 +320,10 @@ mod tests {
         let before = std::fs::read(&src).unwrap();
         let r = export_for_web(&p, &base, src.to_str().unwrap(), 1600).unwrap();
         assert_eq!(r.files.len(), 2);
-        assert!(r.files[0].path.ends_with("Klaar-voor-web/Poster groot.webp"));
-        assert!(r.files[1].path.ends_with("Klaar-voor-web/Poster groot.jpg"));
+        // Per mapdeel vergelijken: Windows gebruikt \ in plaats van /.
+        assert!(Path::new(&r.files[0].path).ends_with(Path::new("Klaar-voor-web").join("Poster groot.webp")));
+        assert!(Path::new(&r.files[1].path).ends_with(Path::new("Klaar-voor-web").join("Poster groot.jpg")));
+        assert!(!r.files[0].path.starts_with(r"\\?\"), "geen Windows-voorvoegsel in wat de gebruiker ziet");
         for f in &r.files {
             assert!(f.bytes > 0 && f.bytes < r.original_bytes, "{f:?} kleiner dan {}", r.original_bytes);
             let id = run("identify", &["-format", "%w %h", &f.path], None, Duration::from_secs(10)).unwrap();

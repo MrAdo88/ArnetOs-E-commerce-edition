@@ -163,6 +163,20 @@ jobs:
           path: uit/
           retention-days: 7
 
+      # Een paar kerntests (video, clips) maken echte video's met FFmpeg.
+      - name: FFmpeg voor de kerntests
+        if: always()
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          case "${{ matrix.name }}" in
+            linux) sudo apt-get install -y -q --no-install-recommends ffmpeg ;;
+            macos) brew install ffmpeg ;;
+            windows) choco install ffmpeg -y --no-progress ;;
+          esac
+          ffmpeg -version | head -1
+
       # Na de rookproef, zodat installers ook bewaard blijven als een test op dit systeem faalt.
       - name: Tests van de kern op ${{ matrix.name }}
         if: always()
