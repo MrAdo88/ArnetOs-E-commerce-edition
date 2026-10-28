@@ -60,12 +60,12 @@ def mark(x, y, size, opacity=1.0, outline=False):
   </g>"""
 
 
-def wordmark(x, y, height, anchor="start"):
+def wordmark(x, y, height, anchor="start", os_color=None):
     """Woordmerk 'ARNET OS'. y is de basislijn, height de letterhoogte in px."""
     return f"""
   <text x="{x}" y="{y}" font-family="{FONT}" font-size="{height}" text-anchor="{anchor}"
         letter-spacing="{height * 0.06:.1f}">
-    <tspan font-weight="800" fill="{TEXT}">ARNET</tspan><tspan font-weight="300" fill="{TEAL}" dx="{height * 0.25:.1f}">OS</tspan>
+    <tspan font-weight="800" fill="{TEXT}">ARNET</tspan><tspan font-weight="300" fill="{os_color or TEAL}" dx="{height * 0.25:.1f}">OS</tspan>
   </text>"""
 
 
@@ -226,10 +226,18 @@ def logo(size=512):
     return svg(size, size, mark(0, 0, size))
 
 
-def banner(w, h):
+def banner(w, h, os_color=None):
     """Logo + woordmerk op transparante achtergrond (installer, bootscherm)."""
     m = h * 0.8
-    return svg(w, h, mark(0, h * 0.1, m) + wordmark(m * 1.25, h * 0.72, h * 0.5))
+    return svg(w, h, mark(0, h * 0.1, m) + wordmark(m * 1.25, h * 0.72, h * 0.5, os_color=os_color))
+
+
+@donker
+def login_logo(w, h):
+    """Logo onderaan het inlogscherm (SDDM), in plaats van Debians logo-text.svg. Het inlogscherm is
+    altijd donker, dus ook bij een licht thema lichte letters; ook "OS" licht, omdat de accentkleur
+    op sommige achtergronden (bijv. de golven van Business) wegvalt."""
+    return banner(w, h, os_color=WHITE)
 
 
 @donker
@@ -293,6 +301,9 @@ def main():
     # Opstartanimatie (Plymouth 'spinner'-thema toont watermark.png)
     write(tmp / "banner.svg", banner(740, 200))
     render(tmp / "banner.svg", CHROOT / "usr/share/arnet-os/plymouth-watermark.png", 370, 100)
+    # Inlogscherm (SDDM toont het ±60 px hoog; dubbele resolutie voor scherpe schermen)
+    write(tmp / "login-logo.svg", login_logo(740, 200))
+    render(tmp / "login-logo.svg", CHROOT / "usr/share/arnet-os/login-logo.png", 444, 120)
     if THEMA_UITVOER:
         shutil.rmtree(tmp)
         print(f"Thema klaargezet in {CHROOT}")
