@@ -100,10 +100,10 @@ sequenceDiagram
 | Niveau | Wat | Waar |
 |---|---|---|
 | Kern | ±300 tests met een database in het geheugen en een nagebootste server voor externe API's | `cargo test` in `crates/arnet-core` |
-| Interface | Vitest met de demo-backend (`createMockBackend` in `api.ts`) | `npm test` in `apps/command-center` |
+| Interface | Vitest met de demo-backend (`createMockBackend` in `mock.ts`) | `npm test` in `apps/command-center` |
 | Codekwaliteit | TypeScript-controle en clippy | CI (`command-center.yml`) |
 | Echte app | Het Command Center op een virtueel scherm (Xvfb), de runtime met `arnet-agentd --once` | handmatig door Claude |
 | Installatie | Volledige installatie in een virtuele computer met schermafbeeldingen | GitHub Actions → `vm-test.yml` |
 
-**Let op:** de demo-backend in `api.ts` bootst de regels van de kern na voor de interfacetests. Wie
+**Let op:** de demo-backend in `mock.ts` bootst de regels van de kern na voor de interfacetests. Wie
 een regel in de kern verandert, past die daar ook aan.

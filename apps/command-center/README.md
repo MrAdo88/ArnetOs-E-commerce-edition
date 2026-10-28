@@ -6,7 +6,7 @@ Desktop-app (Tauri 2 + React/TypeScript) en het welkomstscherm van ARNET OS.
 
 | Deel | Wat |
 |---|---|
-| `src/` | Interface (React). `lib/api.ts` praat met de Rust-kant; buiten Tauri een nep-backend. |
+| `src/` | Interface (React). `lib/api.ts` praat met de Rust-kant; buiten Tauri de nep-backend uit `lib/mock.ts`. Gedeelde rekenregels in `lib/rules.ts`. |
 | `src/lib/demo.ts` | Voorbeeldcijfers voor de demo-modus — **geen echte gegevens**. |
 | `src-tauri/src/store.rs` | Instellingen, noodstop en actielogboek (bestanden per gebruiker). |
 | `src-tauri/src/secrets.rs` | API-sleutels in de systeem-keyring (Secret Service). |
