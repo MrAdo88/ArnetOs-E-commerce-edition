@@ -73,6 +73,7 @@ cd crates/arnet-core && cargo test                     # kern (ook eens met TZ=E
 cd apps/command-center && npm run typecheck && npm test && npm run build
 cd apps/command-center/src-tauri && cargo test
 cd runtime && cargo build
+cargo clippy --all-targets -- -D warnings              # in crates/arnet-core, runtime en src-tauri
 ```
 
 - Nieuwe logica = nieuwe tests (Rust-kern) en, bij schermen, een Vitest-test in `App.test.tsx`.
@@ -89,7 +90,8 @@ cd runtime && cargo build
 
 ## 7. Bekende zwakke plekken (om stap voor stap op te lossen)
 
-- `clippy` en `prettier` worden niet in CI afgedwongen.
+- `prettier`/ESLint zitten niet in het project: de TypeScript-controle en de tests zijn de controle
+  voor de interface. (Prettier nu invoeren zou ±30 bestanden herschrijven zonder echte winst.)
 - Drie oudere tests falen in de tijdzone UTC+14 (niet in Nederland).
 - Grote bestanden: `api.ts`, `Growth.tsx`, `src-tauri/src/lib.rs`.
 - `README.md` noemt nog "Fase 5" als status.

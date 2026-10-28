@@ -328,7 +328,10 @@ pub mod tests {
     /// Geeft (adres, vastgelegde verzoeken: methode, pad, headers, lengte body).
     pub type Seen = Arc<Mutex<Vec<(String, String, String, usize)>>>;
 
-    pub fn server(responses: Vec<(&'static str, Vec<(&'static str, String)>, String)>) -> (String, Seen) {
+    /// Antwoord van de testserver: (status, extra headers, body).
+    pub type Response = (&'static str, Vec<(&'static str, String)>, String);
+
+    pub fn server(responses: Vec<Response>) -> (String, Seen) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let seen: Seen = Arc::new(Mutex::new(Vec::new()));
