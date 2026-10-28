@@ -42,7 +42,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 **Alle edities**
 - ✅ ISO's opnieuw gebouwd met fase 9A en Groei 10.1–10.5 (25-10): E-commerce `build-20261025-58`, Creators `-59`, Developer `-60`, Marketing `-61`, Business `-62`, Design `-63` (Education `-56` en Media `-57` hadden 9A al), Hybrid `-65`
 - ✅ Hybrid Edition na installatie getest, inclusief het thema van de gekozen editie (`build-20261025-65`, keuze Design)
-- ⏳ Debian-logo op het vergrendelscherm en in het startmenu vervangen door het ARNET-logo
+- ✅ Debian-logo op het inlogscherm en in het startmenu vervangen door het ARNET-logo (getest met E-commerce `build-20261028-66`; de andere edities krijgen het bij hun volgende build)
 - ⏳ Software Registry (250+ tools) met Edition Software Matrix en AI Agent Capability Matrix
 - ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
 - ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
@@ -261,7 +261,7 @@ VirtualBox/op echte hardware speelt dit naar verwachting niet.
 | Downloaden van het taalmodel vanuit de app zelf | — | ❌ **niet getest in de app** — de testomgeving blokkeert internet voor de app; de download zelf is wel getest (met curl, controlesom klopt) |
 
 Gezien tijdens de VM-test (nog niet opgelost, gepland voor Fase 7):
-- In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".
+- ~~In het startmenu staat links bovenin nog een klein **Debian-logo** naast "ARNET".~~ Opgelost (28-10, zie "ARNET-logo in plaats van Debian-logo").
 - De live-sessie **vergrendelt het scherm** na een paar minuten. Ontgrendelen kan met het wachtwoord `live`.
 
 ## Fase 8 (edities) — wat is getest (door Claude)
@@ -545,3 +545,19 @@ meldingen. Opgelost met één hulpfunctie `db::local_day_start()` (vandaag 00:00
 | Nieuwe test: begin van de dag is lokaal 00:00 en ligt nooit na "nu"; 304 kerntests geslaagd in UTC, Europe/Amsterdam, Pacific/Kiritimati (UTC+14) en America/Los_Angeles | cargo test | ✅ |
 | clippy zonder waarschuwingen (samen met PR #49) | cargo clippy | ✅ |
 | Echt nagespeeld tussen 00:00 en 02:00 op een pc | — | ❌ niet gedaan: de tests in UTC+14 bootsen dezelfde situatie na |
+
+## ARNET-logo in plaats van Debian-logo (28-10) — wat is getest (door Claude)
+
+Het inlogscherm (SDDM, thema debian-breeze) toonde na ±60 seconden zonder bediening onderaan
+"debian". Nu staat daar het ARNET OS-logo (`login-logo.png`, gemaakt door `generate.py` in de kleur
+van de editie). Het "Over dit systeem"-venster wijst naar het ARNET-pictogram.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| ISO E-commerce `build-20261028-66` gebouwd vanaf de branch | GitHub Actions | ✅ |
+| Volledige installatie: actief inlogscherm met ARNET-avatar, geen Debian-logo — [inlogscherm](img/logo-iso-20261028-inlogscherm.png) | GitHub (KVM) | ✅ |
+| **Vervaagd inlogscherm** (75 s gewacht, nieuwe teststap): onderaan "ARNET OS" met logo in plaats van "debian" — [vervaagd inlogscherm](img/logo-iso-20261028-inlogscherm-rust.png) | GitHub (KVM) | ✅ |
+| Startmenu: ARNET-pictogram bij de gebruiker, geen Debian-logo — [startmenu](img/logo-iso-20261028-startmenu.png) | GitHub (KVM) | ✅ |
+| Controleregel in Konsole: `inloglogo=login-logo.png over=apps logo=ja` (het Over-venster wijst naar `…/icons/hicolor/256x256/apps/arnet-os.png`) — [controles](img/logo-iso-20261028-controles.png) | GitHub (KVM) | ✅ |
+| Het "Over dit systeem"-venster zelf geopend en bekeken | — | ❌ niet gedaan: alleen de instelling is gecontroleerd |
+| Andere edities en Hybrid | — | ❌ niet gebouwd (budget): zelfde hook, krijgen het bij hun volgende build |

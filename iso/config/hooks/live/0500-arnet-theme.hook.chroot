@@ -127,6 +127,28 @@ for FACE in /etc/skel/.face /etc/skel/.face.icon /usr/share/sddm/faces/.face.ico
 	cp /usr/share/icons/hicolor/256x256/apps/arnet-os.png "$FACE"
 done
 
+# 7b. Inlogscherm: het Debian-logo onderaan (dat verschijnt als het scherm een tijdje stil staat)
+#     wordt het ARNET-logo. theme.conf.user gaat vóór theme.conf en hoort niet bij een pakket, dus
+#     updates laten hem staan. Het logo maakt branding/generate.py per editie (altijd lichte letters).
+SDDM_THEMA=/usr/share/sddm/themes/debian-breeze
+[ -d "$SDDM_THEMA" ] || { echo "SDDM-thema debian-breeze ontbreekt" >&2; exit 1; }
+[ -f /usr/share/arnet-os/login-logo.png ] || { echo "login-logo.png ontbreekt (branding/generate.py)" >&2; exit 1; }
+cat > "$SDDM_THEMA/theme.conf.user" <<'EOF'
+[General]
+showlogo=shown
+logo=/usr/share/arnet-os/login-logo.png
+EOF
+
+# 7c. Systeeminstellingen → Over dit systeem: ARNET-logo en -website in plaats van Debians embleem.
+#     Het bestand komt uit desktop-base; met een blijvende omleiding zetten updates het niet terug.
+dpkg-divert --quiet --local --rename --divert /etc/xdg/kcm-about-distrorc.debian --add /etc/xdg/kcm-about-distrorc
+cat > /etc/xdg/kcm-about-distrorc <<'EOF'
+[General]
+LogoPath=/usr/share/icons/hicolor/256x256/apps/arnet-os.png
+Website=https://github.com/MrAdo88/ArnetOs-E-commerce-edition
+Version=13
+EOF
+
 # 8. Agent-runtime voor iedere gebruiker automatisch starten (systemd --user)
 systemctl --global enable arnet-agentd.service
 

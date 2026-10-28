@@ -68,6 +68,12 @@ stop
 start schijf
 wacht 90
 foto inlogscherm
+# Na ±60 s zonder bediening vervaagt het inlogscherm en toont het alleen klok + logo
+# (daar stond eerst het Debian-logo; nu login-logo.png van ARNET).
+wacht 75
+foto inlogscherm-rust
+klikxy 100 100
+wacht 3
 typ arnettest123\n
 zoek "Systeemstatus" 300
 wacht 20
@@ -85,6 +91,7 @@ typ echo lessen=$(test -d ~/Lessen/Hand-outs && echo ja) impress=$(test -x /usr/
 typ echo producties=$(test -d ~/Producties/Klaar && echo ja) audacity=$(test -x /usr/bin/audacity && echo ja) ardour=$(ls /usr/bin/ardour* >/dev/null 2>&1 && echo ja) kdenlive=$(test -x /usr/bin/kdenlive && echo ja) handbrake=$(test -x /usr/bin/ghb && echo ja)\n
 typ echo thema=$(. /etc/arnet-os/thema; echo "$THEMA_NAAM $THEMA_ACCENT licht=$THEMA_LICHT") $(grep -m1 ^ColorScheme= /etc/xdg/kdeglobals) $(grep -m1 ^Theme= /etc/xdg/kdeglobals)\n
 typ echo flathub=$(flatpak remotes --columns=name | grep -x flathub) extra=$(for p in yt-dlp digikam jupyter-lab texstudio ghostwriter pandoc blender; do command -v $p >/dev/null && printf "%s," $p; done)\n
+typ echo inloglogo=$(grep -h ^logo= /usr/share/sddm/themes/debian-breeze/theme.conf.user | cut -d/ -f5) over=$(grep -h ^LogoPath= /etc/xdg/kcm-about-distrorc | cut -d/ -f7) logo=$(test -s /usr/share/arnet-os/login-logo.png && echo ja)\n
 wacht 5
 foto controles
 typ exit\n
