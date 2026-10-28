@@ -80,6 +80,8 @@ cd runtime && cargo build
   op een testdatabase, en voor ISO-werk de installatietest (GitHub Actions → VM-test).
 - Lees je eigen diff kritisch na vóór je pusht; los fouten op die je zelf vindt en meld ze.
 
+Eigen skills staan in `.claude/skills/` (bijv. `iso-bouwen-testen` voor ISO's bouwen en testen).
+
 ## 6. Git en GitHub
 
 - Werk op een eigen branch, maak een PR, wacht op groene CI. De founder heeft toestemming gegeven
