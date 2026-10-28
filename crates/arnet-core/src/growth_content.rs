@@ -480,6 +480,7 @@ pub fn refresh_stats(conn: &Connection, paths: &Paths, client: &dyn Publisher) -
 // --- YouTube koppelen en ontkoppelen ---
 
 /// Rondt het koppelen af na de terugkeer uit de browser: sleutel ophalen, bewaren, kanaal lezen.
+#[allow(clippy::too_many_arguments)]
 pub fn finish_connect(
     conn: &Connection,
     paths: &Paths,
