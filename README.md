@@ -4,20 +4,14 @@ Een installeerbaar besturingssysteem voor online ondernemers: webshop-eigenaren,
 Shopify-verkopers, dropshippers, video-editors, streamers en contentmakers.
 Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
 
-> Status: **Fase 5** — opstartbare ISO met het ARNET Command Center, de agent-runtime, de
-> CEO-agent met taken, goedkeuringen en uitgavenlimieten (demo-modus), de **Shopify-agent**
-> die je winkel **alleen leest** en de **Executive Assistant** die je meldingen stuurt via
-> WhatsApp en het bureaublad. Fase 6 (overige agents) is begonnen met de **Finance-agent**:
-> omzet, winst per product, uitgaven en een prognose, en de **Boekhouding-agent**: kasboek en
-> btw-overzicht per kwartaal, en de **Facturatie-agent**: facturen als PDF, versturen via je eigen
-> e-mail na goedkeuring, en betalingsherinneringen, en de **Klantenservice-agent**: klantmails lezen
-> en conceptantwoorden die pas na goedkeuring verstuurd worden, en de **Marketing-agent** (stap 1):
-> Meta-advertenties lezen en advies geven, SEO-controle en concepten voor social media en e-mail,
-> en de **Dropshipping-agent** (stap 1): openstaande bestellingen, inkooplijst per leverancier en
-> marge- en levertijdcontrole, en de **Video-agent** (stap 1): productvideo's uit je productfoto's,
-> stiltes wegknippen, shorts en Nederlandse ondertitels maken, allemaal op je eigen pc, en de **Stream-assistent** (stap 1):
-> livestreams plannen, meekijken met OBS, momenten markeren en clips maken, en de Twitch-chat meelezen.
-> Zie [`docs/VOORTGANG.md`](docs/VOORTGANG.md) voor de actuele stand.
+> Status: **Fase 10** — opstartbare ISO's voor 9 edities (E-commerce, Creators, Developer, Marketing,
+> Business, Design, Education, Media en Hybrid) met het **ARNET Command Center**, de agent-runtime en
+> agents met goedkeuringen en uitgavenlimieten: CEO, Shopify (alleen lezen), Executive Assistant,
+> Finance, Boekhouding, Facturatie, Klantenservice, Marketing, Dropshipping, Video, Stream, de
+> administratie (offertes, uren, bank, grootboek, btw-aangifte) en de **Growth Commander** (analyse,
+> plannen, video's, YouTube/TikTok/Pinterest na goedkeuring, meten, experimenten, groeigeheugen).
+> Zie [`docs/VOORTGANG.md`](docs/VOORTGANG.md) voor de actuele stand en
+> [`docs/ARCHITECTUUR.md`](docs/ARCHITECTUUR.md) voor hoe alles samenhangt.
 
 ![ARNET Command Center](docs/img/command-center-dashboard.png)
 
@@ -32,24 +26,31 @@ sudo ./iso/build.sh            # op Debian 13; uitvoer in iso/out/
 Of zonder eigen Linux-pc: GitHub → **Actions** → **ISO bouwen** → **Run workflow**.
 Testen in VirtualBox: [`docs/FASE-1-TESTEN.md`](docs/FASE-1-TESTEN.md).
 
-## Geplande mappenstructuur
+## Mappenstructuur
 
-Mappen worden pas aangemaakt in de fase waarin ze echt gevuld worden.
+| Map | Inhoud |
+|---|---|
+| `iso/` | live-build: pakketlijsten, hooks, installer; per editie `iso/edities/<editie>/` |
+| `branding/` | generator voor logo's, achtergronden, inlog- en opstartscherm per editie |
+| `apps/command-center/` | ARNET Command Center (Tauri 2 + React) |
+| `crates/arnet-core/` | gedeelde Rust-kern: database, agents, goedkeuringen, koppelingen |
+| `runtime/` | agent-runtime `arnet-agentd` (systemd-gebruikersdienst) |
+| `tools/` | installatietest in een virtuele computer, updatekanaal |
+| `docs/` | voortgang, beslissingen, architectuur, handleidingen |
+| `CLAUDE.md` | vaste werkregels voor Claude (Claude Code) |
 
-| Map | Inhoud | Fase |
-|---|---|---|
-| `iso/` | live-build configuratie: pakketlijsten, thema, installer ✅ | 1 |
-| `branding/` | generator voor logo, achtergronden, bootscherm ✅ | 1 |
-| `apps/command-center/` | ARNET Command Center (Tauri-desktop-app) ✅ | 2 |
-| `crates/arnet-core/` | gedeelde kern: opslag, keyring, database, agents, goedkeuringen, CEO-agent ✅ | 3 |
-| `runtime/` | agent-runtime `arnet-agentd` (systemd-gebruikersdienst) ✅ | 3 |
-| `agents/` | specialistische agents als losse modules | 4–6 |
-| `supabase/` | databaseschema als migraties (geen sleutels) | 2–3 |
-| `docs/` | beslissingen, voortgang, handleidingen | doorlopend |
+Uitleg per onderdeel: [`docs/ARCHITECTUUR.md`](docs/ARCHITECTUUR.md).
 
 ## Documentatie
 
 - [`docs/VOORTGANG.md`](docs/VOORTGANG.md) — voortgangschecklist per fase
+- [`docs/ARCHITECTUUR.md`](docs/ARCHITECTUUR.md) — hoe de onderdelen samenhangen
+- [`docs/BEVEILIGING.md`](docs/BEVEILIGING.md) — beveiliging
+- [`docs/ADMINISTRATIE.md`](docs/ADMINISTRATIE.md) — ARNET Administratie (offertes tot btw-aangifte)
+- [`docs/GROWTH-COMMANDER.md`](docs/GROWTH-COMMANDER.md) — de Growth Commander (fase 10)
+- [`docs/SOFTWARE-INVENTARIS.md`](docs/SOFTWARE-INVENTARIS.md) — software per editie
+- [`docs/UPDATES-INSTELLEN.md`](docs/UPDATES-INSTELLEN.md) — het updatekanaal
+- [`docs/RELEASE-NOTES.md`](docs/RELEASE-NOTES.md) — wat er per versie veranderd is
 - [`docs/BESLISSINGEN.md`](docs/BESLISSINGEN.md) — genomen en openstaande beslissingen
 - [`docs/FASE-0-AUDIT.md`](docs/FASE-0-AUDIT.md) — auditrapport Fase 0
 - [`docs/EDITIES.md`](docs/EDITIES.md) — de edities: basis + editie, en een ISO per editie bouwen

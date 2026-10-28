@@ -53,7 +53,7 @@ getest (bijv. "getest tegen een nagebootste server, niet tegen het echte TikTok"
 | `iso/` | live-build: pakketlijsten, hooks, per editie `iso/edities/<id>/` |
 | `branding/generate.py` | maakt logo's, achtergronden en thema's per editie |
 | `tools/` | installatietest in een VM (`vm-bediening.py`, `vm-installatie.txt`), update-scripts |
-| `docs/` | `VOORTGANG.md` (stand + taken), `BESLISSINGEN.md` (B1…), handleidingen per fase |
+| `docs/` | `VOORTGANG.md` (stand + taken), `BESLISSINGEN.md` (B1…), `ARCHITECTUUR.md` (samenhang), handleidingen per fase |
 
 Principes:
 - Bedrijfslogica hoort in de **Rust-kern**, niet in de interface. De demo-backend in `api.ts` volgt
@@ -92,4 +92,3 @@ cd runtime && cargo build
 - `clippy` en `prettier` worden niet in CI afgedwongen.
 - Drie oudere tests falen in de tijdzone UTC+14 (niet in Nederland).
 - Grote bestanden: `api.ts`, `Growth.tsx`, `src-tauri/src/lib.rs`.
-- `README.md` noemt nog "Fase 5" als status.
