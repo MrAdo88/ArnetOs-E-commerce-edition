@@ -5,9 +5,13 @@ Bij twijfel gaan deze regels voor op eigen inschatting.
 
 ## 1. Wie en hoe
 
-- **ARNET OS** is een Debian 13-besturingssysteem met AI-agents, in edities (E-commerce, Creators,
-  Developer, Marketing, Business, Design, Education, Media en Hybrid). Repository:
-  `MrAdo88/ArnetOs-E-commerce-edition`. Gebruik of lees **nooit** `MrAdo88/business-os`.
+- **Hoofdproduct (sinds 28-10, B52): ARNET Desktop** — één installeerbare app voor Windows, macOS
+  en Linux (Tauri + React + Rust-kern), met edities (E-commerce, Business, Marketing, enz.). De
+  Debian 13-distributie (ISO's) is een **optioneel bijproduct**: geen tijd aan ISO-problemen
+  besteden tenzij ze Desktop raken. Plan en stand: `docs/DESKTOP.md`.
+- Repository: `MrAdo88/ArnetOs-E-commerce-edition` (hier wordt gebouwd).
+  `MrAdo88/business-os` mag Claude **alleen lezen** om bruikbare code over te nemen; daar nooit
+  iets wijzigen, pushen of workflows starten. `ArnetOS-Unified-Edition` wordt niet gebruikt.
 - De founder is Nederlands, werkt alleen vanaf een iPhone en heeft weinig programmeerervaring.
   **Schrijf altijd in gewoon Nederlands**, zonder vakjargon (of leg het uit).
 - Claude doet het technische werk; de founder beslist.
@@ -88,7 +92,9 @@ Eigen skills staan in `.claude/skills/` (bijv. `iso-bouwen-testen` voor ISO's bo
 
 - Werk op een eigen branch, maak een PR, wacht op groene CI. De founder heeft toestemming gegeven
   dat Claude PR's zelf maakt, samenvoegt en ISO-builds start.
-- Let op het GitHub Actions-budget ($5, privé repo): bouw ISO's niet onnodig vaak.
+- Let op het GitHub Actions-budget ($5, privé repo): bouw ISO's niet onnodig vaak. Windows- en
+  macOS-builds (±2× en ±10× zo duur) alleen handmatig of bij een versie-tag, en alleen als er iets
+  nieuws te testen is. Installers voorlopig zonder ondertekening (gratis; met waarschuwing).
 - Commitberichten in het Nederlands, met een korte uitleg van het waarom.
 
 ## 7. Bekende zwakke plekken (om stap voor stap op te lossen)
