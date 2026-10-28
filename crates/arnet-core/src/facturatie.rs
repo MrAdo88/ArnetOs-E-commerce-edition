@@ -26,8 +26,10 @@ pub const BETAALD: &str = "betaald";
 pub const REMINDER_INTERVAL_DAYS: i64 = 7;
 pub const MAX_REMINDERS: i64 = 2;
 
-pub const FONT: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
-pub const FONT_BOLD: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+/// Lettertype voor PDF's, meegeleverd in de app (DejaVu, vrije licentie: `fonts/LICENSE-DejaVu.txt`),
+/// zodat facturen ook op Windows en macOS werken (B52).
+const FONT: &[u8] = include_bytes!("../fonts/DejaVuSans.ttf");
+const FONT_BOLD: &[u8] = include_bytes!("../fonts/DejaVuSans-Bold.ttf");
 
 /// Btw-tarieven op een factuurregel. `verlegd` = levering of dienst aan een ondernemer in een ander
 /// EU-land: geen btw op de factuur, de klant geeft de btw zelf aan (rubriek 3b en de ICP-opgaaf).
@@ -452,10 +454,9 @@ pub(crate) struct PdfDoc<'a> {
 
 pub(crate) fn render_pdf(settings: &Settings, d: &PdfDoc) -> Result<Vec<u8>, String> {
     use printpdf::{Line as PdfLine, Mm, PdfDocument, Point};
-    let font_err = |e: std::io::Error| format!("Lettertype voor de PDF ontbreekt ({FONT}): {e}");
     let (doc, page, layer) = PdfDocument::new(d.file_title.clone(), Mm(210.0), Mm(297.0), d.title);
-    let regular = doc.add_external_font(std::fs::File::open(FONT).map_err(font_err)?).map_err(|e| e.to_string())?;
-    let bold = doc.add_external_font(std::fs::File::open(FONT_BOLD).map_err(font_err)?).map_err(|e| e.to_string())?;
+    let regular = doc.add_external_font(std::io::Cursor::new(FONT)).map_err(|e| e.to_string())?;
+    let bold = doc.add_external_font(std::io::Cursor::new(FONT_BOLD)).map_err(|e| e.to_string())?;
     let l = doc.get_page(page).get_layer(layer);
     let text = |t: &str, size: f32, x: f32, y: f32, b: bool| l.use_text(t, size, Mm(x), Mm(y), if b { &bold } else { &regular });
     let rule = |y: f32| {
@@ -1039,10 +1040,6 @@ pub mod tests {
 
     #[test]
     fn pdf_contains_the_required_details() {
-        if !std::path::Path::new(FONT).exists() {
-            eprintln!("lettertype ontbreekt op deze computer; test overgeslagen");
-            return;
-        }
         let (_d, p, conn) = setup();
         let inv = concept(&conn, &p);
         let bytes = pdf(&company(), &inv, "2026-0001", "2026-10-21", "2026-11-04").unwrap();
@@ -1078,7 +1075,7 @@ pub mod tests {
         assert_eq!(c.totals.vat, vec![("verlegd".to_string(), 80_000, 0)]);
 
         // PDF: btw-nummer van de klant en de verplichte vermelding
-        if std::path::Path::new(FONT).exists() && std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
+        if std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
             let bytes = pdf(&company(), &c, "2026-0001", "2026-10-21", "2026-11-04").unwrap();
             let text = crate::inkoop::pdf_text(&bytes).unwrap();
             assert!(text.contains("Btw-nr. DE123456789"), "{text}");
@@ -1118,7 +1115,7 @@ pub mod tests {
         assert_eq!((c.totals.net_cents, c.totals.total_cents), (268_000, 269_620));
         assert!(c.totals.vat.contains(&("geen".to_string(), 250_000, 0)));
 
-        if std::path::Path::new(FONT).exists() && std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
+        if std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
             let bytes = pdf(&company(), &c, "2026-0002", "2026-10-21", "2026-11-04").unwrap();
             let text = crate::inkoop::pdf_text(&bytes).unwrap();
             assert!(text.contains(EXEMPT_TEXT), "{text}");

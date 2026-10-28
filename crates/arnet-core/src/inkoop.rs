@@ -634,9 +634,6 @@ mod tests {
             lines: vec![crate::facturatie::Line { description: "Printpapier".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() }],
             totals: crate::facturatie::totals(&[crate::facturatie::Line { description: "Printpapier".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() }]),
         };
-        if !std::path::Path::new(crate::facturatie::FONT).exists() {
-            return;
-        }
         let settings = crate::store::Settings {
             company_name: "Kantoorhuis & Co".into(),
             company_iban: "NL20INGB0001234567".into(),

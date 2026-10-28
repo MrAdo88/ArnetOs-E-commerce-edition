@@ -61,6 +61,79 @@ pub fn is_alive(status: &RuntimeStatus) -> bool {
         .unwrap_or(false)
 }
 
+/// Draait er al een andere runtime (ander proces, recente hartslag)?
+pub fn other_alive(paths: &Paths) -> bool {
+    read_status(paths).is_some_and(|s| s.pid != std::process::id() && is_alive(&s))
+}
+
+/// De vaste lus van de agent-runtime: elke `interval` seconden één ronde, met hartslag
+/// (`runtime.json`) en de overgangen van de noodstop in het logboek. Gebruikt door `arnet-agentd`
+/// (Linux, systemd-dienst) en door de app zelf als er geen dienst draait (Windows, macOS, of Linux
+/// zonder ARNET OS; B52). Met `yield_to_other` slaat deze lus rondes over zolang een andere runtime
+/// leeft, zodat nooit twee runtimes tegelijk werken. `once`: één ronde; dan `Err` bij een fout.
+pub fn run_loop(paths: &Paths, version: &str, interval: u64, opts: Options, once: bool, yield_to_other: bool) -> Result<(), String> {
+    let interval = interval.max(1);
+    let mut status = RuntimeStatus {
+        version: version.into(),
+        pid: std::process::id(),
+        started_at: crate::store::now(),
+        tick_seconds: interval,
+        ..Default::default()
+    };
+    if !once {
+        let _ = append_log(paths, "Agent-runtime", "Gestart", &format!("Versie {}", status.version));
+        // Stream-assistent: de Twitch-chat meelezen (alleen lezen) in een eigen draad; die luistert
+        // zelf naar de noodstop en naar het ingestelde kanaal.
+        let chat_paths = paths.clone();
+        std::thread::spawn(move || stream::chat_supervisor(&chat_paths, stream::TWITCH_CHAT_URL));
+    }
+    let mut conn = None;
+    let mut was_paused = false;
+    loop {
+        if yield_to_other && other_alive(paths) {
+            if once {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_secs(interval));
+            continue;
+        }
+        // Bij een databasefout de verbinding opnieuw openen in de volgende ronde.
+        if conn.is_none() {
+            conn = crate::db::open(paths).map_err(|e| status.last_error = Some(e)).ok();
+        }
+        if let Some(c) = &conn {
+            match tick(c, paths, &opts) {
+                Ok(report) => {
+                    status.paused = report.paused;
+                    status.last_error = None;
+                }
+                Err(e) => {
+                    eprintln!("Fout in ronde: {e}");
+                    status.last_error = Some(e);
+                    conn = None;
+                }
+            }
+        }
+        // Overgang naar/van pauze één keer vastleggen.
+        let paused = emergency_active(paths);
+        if paused != was_paused {
+            let action = if paused { "Gepauzeerd door noodstop" } else { "Hervat na noodstop" };
+            let _ = append_log(paths, "Agent-runtime", action, "");
+            was_paused = paused;
+        }
+        status.paused = paused;
+        status.demo_mode = load_settings(paths).map(|s| s.demo_mode).unwrap_or(false);
+        status.last_tick = crate::store::now();
+        if let Err(e) = write_status(paths, &status) {
+            eprintln!("Kan status niet schrijven: {e}");
+        }
+        if once {
+            return status.last_error.map_or(Ok(()), Err);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(interval));
+    }
+}
+
 #[derive(Debug, Default, PartialEq)]
 pub struct Report {
     pub paused: bool,
@@ -432,6 +505,29 @@ mod tests {
         save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, ..Settings::default() }).unwrap();
         let opts = Options { demo_interval_secs: 0, max_pending: 5, desktop_program: "true".into(), ..Options::default() };
         (d, p, open_in_memory().unwrap(), opts)
+    }
+
+    #[test]
+    fn run_loop_once_writes_a_heartbeat_and_yields_to_another_runtime() {
+        let (_d, p, _conn, opts) = setup();
+        // Eén ronde: hartslag met dit proces en de opgegeven versie.
+        run_loop(&p, "test 1", 15, opts, true, true).unwrap();
+        let s = read_status(&p).unwrap();
+        assert_eq!((s.pid, s.version.as_str(), s.tick_seconds), (std::process::id(), "test 1", 15));
+        assert!(is_alive(&s) && !other_alive(&p), "eigen hartslag telt niet als 'een andere runtime'");
+
+        // Een andere runtime (ander proces) leeft: de app-lus wijkt en schrijft niets.
+        let other = RuntimeStatus { pid: std::process::id() + 1, last_tick: crate::store::now(), tick_seconds: 15, version: "dienst".into(), ..Default::default() };
+        write_status(&p, &other).unwrap();
+        assert!(other_alive(&p));
+        let opts = Options { demo_interval_secs: 0, desktop_program: "true".into(), ..Options::default() };
+        run_loop(&p, "test 2", 15, opts, true, true).unwrap();
+        assert_eq!(read_status(&p).unwrap(), other, "geen tweede runtime tegelijk");
+
+        // Zonder wijken (de systemd-dienst) werkt de lus wel.
+        let opts = Options { demo_interval_secs: 0, desktop_program: "true".into(), ..Options::default() };
+        run_loop(&p, "dienst 2", 15, opts, true, false).unwrap();
+        assert_eq!(read_status(&p).unwrap().version, "dienst 2");
     }
 
     #[test]

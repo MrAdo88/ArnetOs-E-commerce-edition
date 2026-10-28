@@ -12,10 +12,6 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 dirs = "6"
 # Lokale database (B13); 'bundled' bouwt SQLite mee, zodat er geen systeembibliotheek nodig is
 rusqlite = { version = "0.40", features = ["bundled", "backup"] }
-# Systeem-keyring (Secret Service, in ARNET OS: GNOME Keyring), zonder OpenSSL
-keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
-# Rechtstreeks, om een standaard-keyring aan te maken als die nog niet bestaat
-dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
 # HTTP voor AI-aanbieders, met rustls i.p.v. OpenSSL
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls-tls", "hostname"] }
@@ -45,3 +41,16 @@ quick-xml = "0.42"
 [dev-dependencies]
 # Testcertificaten voor de versleutelde mailboxverbinding
 rcgen = "0.13"
+
+# Systeem-keyring per besturingssysteem (B52): Linux Secret Service (GNOME Keyring/KWallet),
+# Windows Credential Manager, macOS Keychain. Zonder OpenSSL.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+# Rechtstreeks, om een standaard-keyring aan te maken als die nog niet bestaat
+dbus-secret-service = { version = "4.1", features = ["crypto-rust"] }
+
+[target.'cfg(windows)'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }

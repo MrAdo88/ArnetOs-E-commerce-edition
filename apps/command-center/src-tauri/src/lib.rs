@@ -1,6 +1,7 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod groei;
+mod openen;
 mod net;
 
 use arnet_core::agents::{self, Agent, Platform};
@@ -144,13 +145,7 @@ fn recommended_open(id: String) -> Result<(), String> {
     if !aanbevolen::is_recommended(&edition::current().id, &id) {
         return Err("Deze app staat niet in de lijst van jouw editie".into());
     }
-    let mut child = std::process::Command::new("xdg-open")
-        .arg(aanbevolen::discover_url(&id))
-        .spawn()
-        .map_err(|_| "Ontdekken kon niet geopend worden".to_string())?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::openen::open(aanbevolen::discover_url(&id)).map_err(|_| "Ontdekken kon niet geopend worden".to_string())?;
     store::append_log(&paths()?, "gebruiker", "Aanbevolen app geopend in Ontdekken", &id)
 }
 
@@ -174,10 +169,7 @@ fn studio_open_file(path: String) -> Result<(), String> {
     if !target.is_file() {
         return Err("Bestand niet gevonden".into());
     }
-    let mut child = std::process::Command::new("xdg-open").arg(&target).spawn().map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::openen::open(&target).map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
     Ok(())
 }
 
@@ -206,10 +198,7 @@ fn lessons_open_file(path: String) -> Result<(), String> {
     if !target.is_file() {
         return Err("Bestand niet gevonden".into());
     }
-    let mut child = std::process::Command::new("xdg-open").arg(&target).spawn().map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::openen::open(&target).map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
     Ok(())
 }
 
@@ -250,10 +239,7 @@ fn media_open_file(path: String) -> Result<(), String> {
     if !target.is_file() {
         return Err("Bestand niet gevonden".into());
     }
-    let mut child = std::process::Command::new("xdg-open").arg(&target).spawn().map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::openen::open(&target).map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
     Ok(())
 }
 
@@ -758,10 +744,7 @@ fn purchase_open_attachment(id: i64) -> Result<(), String> {
     if !file.starts_with(&dir) {
         return Err("Deze PDF staat niet in de ARNET-map".into());
     }
-    let mut child = std::process::Command::new("xdg-open").arg(&file).spawn().map_err(|_| "Geen PDF-lezer gevonden".to_string())?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::openen::open(&file).map_err(|_| "Geen PDF-lezer gevonden".to_string())?;
     Ok(())
 }
 
@@ -1066,7 +1049,7 @@ fn video_open(path: Option<String>) -> Result<(), String> {
             folder
         }
     };
-    std::process::Command::new("xdg-open").arg(&target).spawn().map_err(|e| format!("Openen lukte niet: {e}"))?;
+    crate::openen::open(&target).map_err(|e| format!("Openen lukte niet: {e}"))?;
     Ok(())
 }
 
@@ -1259,12 +1242,25 @@ fn open_link(url: String) -> Result<(), String> {
     if !ok {
         return Err("Alleen webadressen (https://…) kunnen geopend worden".into());
     }
-    std::process::Command::new("xdg-open").arg(&url).spawn().map_err(|e| format!("Openen lukte niet: {e}"))?;
+    crate::openen::open(&url).map_err(|e| format!("Openen lukte niet: {e}"))?;
     Ok(())
+}
+
+/// Agent-runtime in de app zelf (B52). Op ARNET OS draait `arnet-agentd` als systemd-dienst;
+/// op Windows, macOS en gewone Linux-systemen niet. Daarom start de app altijd een eigen lus die
+/// wijkt zolang een andere runtime leeft: zo werken de agents zolang de app open is, en nooit
+/// twee runtimes tegelijk.
+fn start_runtime_in_app() {
+    let Ok(p) = paths() else { return };
+    std::thread::spawn(move || {
+        let version = concat!("app ", env!("CARGO_PKG_VERSION"));
+        let _ = runtime::run_loop(&p, version, 15, runtime::Options::default(), false, true);
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    start_runtime_in_app();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![

@@ -95,10 +95,7 @@ pub fn growth_open_asset(asset_id: i64) -> Result<(), String> {
     if !file.starts_with(&base) || !file.is_file() {
         return Err("Bestand niet gevonden".into());
     }
-    let mut child = std::process::Command::new("xdg-open").arg(file).spawn().map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::openen::open(file).map_err(|_| "Geen programma gevonden om dit te openen".to_string())?;
     Ok(())
 }
 
@@ -137,10 +134,7 @@ pub async fn growth_youtube_connect() -> Result<YoutubeAccount, String> {
     let settings = store::load_settings(&p)?;
     blocking(move || {
         let open = |url: &str| -> Result<(), String> {
-            let mut child = std::process::Command::new("xdg-open").arg(url).spawn().map_err(|_| "De browser kon niet geopend worden".to_string())?;
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
+            crate::openen::open(url).map_err(|_| "De browser kon niet geopend worden".to_string())?;
             Ok(())
         };
         growth_content::connect(&db::open(&p)?, &p, &settings, &Endpoints::default(), &open)
@@ -179,10 +173,7 @@ pub async fn growth_measure_connect() -> Result<(), String> {
     let settings = store::load_settings(&p)?;
     blocking(move || {
         let open = |url: &str| -> Result<(), String> {
-            let mut child = std::process::Command::new("xdg-open").arg(url).spawn().map_err(|_| "De browser kon niet geopend worden".to_string())?;
-            std::thread::spawn(move || {
-                let _ = child.wait();
-            });
+            crate::openen::open(url).map_err(|_| "De browser kon niet geopend worden".to_string())?;
             Ok(())
         };
         measure::connect(&db::open(&p)?, &p, &settings, &Endpoints::default(), &open)
@@ -262,10 +253,7 @@ pub fn growth_trends() -> Result<TrendRadar, String> {
 // --- Growth Commander 10.5: TikTok, Pinterest en het groeigeheugen ---
 
 fn open_browser(url: &str) -> Result<(), String> {
-    let mut child = std::process::Command::new("xdg-open").arg(url).spawn().map_err(|_| "De browser kon niet geopend worden".to_string())?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::openen::open(url).map_err(|_| "De browser kon niet geopend worden".to_string())?;
     Ok(())
 }
 

@@ -52,7 +52,7 @@ getest (bijv. "getest tegen een nagebootste server, niet tegen het echte TikTok"
 | Map | Wat |
 |---|---|
 | `crates/arnet-core/` | Rust-kern: SQLite (migraties via `PRAGMA user_version` in `db.rs`), agents, goedkeuringen, keyring, alle bedrijfslogica |
-| `runtime/` | `arnet-agentd`: de agent-runtime (systemd-gebruikersdienst), roept `arnet_core::runtime::tick` aan |
+| `runtime/` | `arnet-agentd`: de agent-runtime als systemd-gebruikersdienst (ARNET OS). Zelfde lus (`runtime::run_loop`) draait ook in de app zelf als er geen dienst leeft (Windows, macOS, gewone Linux) |
 | `apps/command-center/` | Tauri 2 + React/TypeScript. `src-tauri/src/lib.rs` = commando's naar de kern; `src/lib/api.ts` = de interface **plus een demo-backend** (`createMockBackend`) voor de tests |
 | `iso/` | live-build: pakketlijsten, hooks, per editie `iso/edities/<id>/` |
 | `branding/generate.py` | maakt logo's, achtergronden en thema's per editie |
@@ -64,6 +64,9 @@ Principes:
   dezelfde regels; pas die mee aan als je een regel in de kern verandert.
 - Een databasewijziging = een nieuwe `SCHEMA_Vnn` in `db.rs`; nooit een oude migratie aanpassen.
   Werk de upgradetest bij (`phase3_database_is_upgraded_without_losing_data`).
+- **Alle drie de besturingssystemen** (B52): geen vaste Linux-paden (`/usr`, `/etc`) of Linux-programma's
+  (`xdg-open`, `systemctl`, `flatpak`) zonder alternatief of nette melding op Windows/macOS. Bestanden en
+  links openen via `openen::open`; sleutels via `secrets.rs` (keyring per systeem); mappen via `dirs`.
 - Tijden in de database zijn UTC (`store::now()`); vergelijk nooit lokale tijd met UTC-tekst.
   "Vandaag" tegen een tijdstempel: `created_at >= db::local_day_start()`, niet `today()`.
 - Externe API's krijgen een eigen module met tests tegen de testserver `youtube::tests::server`.
