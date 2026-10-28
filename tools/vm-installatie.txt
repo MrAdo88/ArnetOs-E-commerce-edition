@@ -68,6 +68,12 @@ stop
 start schijf
 wacht 90
 foto inlogscherm
+# Na ±60 s zonder bediening vervaagt het inlogscherm en toont het alleen klok + logo
+# (daar stond eerst het Debian-logo; nu login-logo.png van ARNET).
+wacht 75
+foto inlogscherm-rust
+klikxy 100 100
+wacht 3
 typ arnettest123\n
 zoek "Systeemstatus" 300
 wacht 20
