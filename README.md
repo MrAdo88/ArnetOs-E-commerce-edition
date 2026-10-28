@@ -1,8 +1,11 @@
-# ARNET OS — E-commerce Edition
+# ARNET OS
 
-Een installeerbaar besturingssysteem voor online ondernemers: webshop-eigenaren,
-Shopify-verkopers, dropshippers, video-editors, streamers en contentmakers.
-Gebaseerd op Debian, met ingebouwde AI-agents die bedrijfstaken uitvoeren.
+Software voor online ondernemers met AI-agents die bedrijfstaken uitvoeren — met goedkeuringen,
+uitgavenlimieten, een actielogboek en een noodstop.
+
+**Nieuwe richting (28-10-2026):** het hoofdproduct wordt **ARNET Desktop**, één app voor Windows,
+macOS en Linux ("houd je eigen besturingssysteem"). De Debian-distributie hieronder blijft bestaan
+als optioneel bijproduct. Plan en stand: [`docs/DESKTOP.md`](docs/DESKTOP.md).
 
 > Status: **Fase 10** — opstartbare ISO's voor 9 edities (E-commerce, Creators, Developer, Marketing,
 > Business, Design, Education, Media en Hybrid) met het **ARNET Command Center**, de agent-runtime en

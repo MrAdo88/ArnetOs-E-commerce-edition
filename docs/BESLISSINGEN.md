@@ -7,6 +7,7 @@ zodat de geschiedenis zichtbaar blijft.
 
 | # | Datum | Beslissing | Reden |
 |---|---|---|---|
+| B52 | 2026-10-28 | **Nieuwe strategie: ARNET Desktop is het hoofdproduct** — een installeerbare app voor Windows 10/11, macOS en Linux, met ARNET Web als tweede kanaal en de Linux-distributie als optioneel bijproduct. Bestaand werk wordt hergebruikt, niet opnieuw gebouwd. Er wordt verder gebouwd in **deze** repository. `business-os` mag Claude **alleen lezen** (vervangt het leesverbod van B1/B2; schrijven blijft verboden). Installers eerst **zonder ondertekening**; dure builds (Windows/macOS) alleen handmatig. Geen betalingen of abonnementen tot de kern stabiel is. Plan: [`DESKTOP.md`](DESKTOP.md). | Meer gebruikers: niemand hoeft zijn besturingssysteem te vervangen. Gratis starten past bij het budget; ondertekening pas bij betalende klanten. |
 | B1 | 2026-10-20 | Alle ARNET OS-code komt in `MrAdo88/ArnetOs-E-commerce-edition`. De repo `business-os` wordt **niet** gebruikt of gelezen. | `business-os` wordt door een ander AI-project gebruikt; gescheiden houden voorkomt conflicten. |
 | B2 | 2026-10-20 | Command Center wordt **nieuw gebouwd** in deze repo (geen hergebruik van Business OS-code). | Volgt uit B1. |
 | B3 | 2026-10-20 | Eigen, **nieuw** Supabase-project in het account van de founder. Niet het bestaande project in Frankfurt en niet in regio Frankfurt. | Frankfurt-project is in gebruik door een ander AI-project. |
