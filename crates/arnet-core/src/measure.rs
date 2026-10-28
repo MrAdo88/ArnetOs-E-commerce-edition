@@ -53,7 +53,10 @@ fn int(v: &Value) -> i64 {
 
 // --- GA4 ---
 
-fn run_report(base: &str, token: &str, property: &str, body: Value) -> Result<Vec<(Vec<String>, Vec<Value>)>, String> {
+/// Eén GA4-rij: (dimensies, metingen).
+type ReportRow = (Vec<String>, Vec<Value>);
+
+fn run_report(base: &str, token: &str, property: &str, body: Value) -> Result<Vec<ReportRow>, String> {
     let r: Value = agent()
         .post(&format!("{base}/v1beta/properties/{property}:runReport"))
         .set("Authorization", &format!("Bearer {token}"))
@@ -262,7 +265,7 @@ pub const SYNC_HOURS: i64 = 6;
 pub fn sync_due(conn: &Connection) -> Result<bool, String> {
     let last: Option<String> = conn.query_row("SELECT last_attempt FROM ga_sync WHERE id = 1", [], |r| r.get(0)).optional().map_err(err)?.flatten();
     let limit = (chrono::Utc::now() - chrono::Duration::hours(SYNC_HOURS)).format("%Y-%m-%dT%H:%M:%S").to_string();
-    Ok(last.is_none_or(|l| l < limit))
+    Ok(last.map_or(true, |l| l < limit))
 }
 
 pub fn mark_attempt(conn: &Connection) -> Result<(), String> {
@@ -389,6 +392,7 @@ pub struct Overview {
 }
 
 pub fn comparison(conn: &Connection) -> Result<Option<Comparison>, String> {
+    #[allow(clippy::type_complexity)] // (van, tot, sessies, aankopen): één keer gebruikt
     let ga: Option<(Option<String>, Option<String>, Option<i64>, Option<i64>)> = conn
         .query_row("SELECT p7_from, p7_to, p7_sessions, p7_purchases FROM ga_sync WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
         .optional()
@@ -485,6 +489,7 @@ pub struct PageStats {
 }
 
 pub fn page_stats(conn: &Connection, url: &str) -> Result<Option<PageStats>, String> {
+    #[allow(clippy::type_complexity)] // periodes en ophaalmoment: één keer gebruikt
     let s: Option<(Option<String>, Option<String>, Option<String>, Option<String>, Option<String>)> = conn
         .query_row("SELECT period_from, period_to, gsc_from, gsc_to, last_sync FROM ga_sync WHERE id = 1 AND last_sync IS NOT NULL", [], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))

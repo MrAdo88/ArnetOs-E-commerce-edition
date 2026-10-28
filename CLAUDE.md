@@ -53,7 +53,7 @@ getest (bijv. "getest tegen een nagebootste server, niet tegen het echte TikTok"
 | `iso/` | live-build: pakketlijsten, hooks, per editie `iso/edities/<id>/` |
 | `branding/generate.py` | maakt logo's, achtergronden en thema's per editie |
 | `tools/` | installatietest in een VM (`vm-bediening.py`, `vm-installatie.txt`), update-scripts |
-| `docs/` | `VOORTGANG.md` (stand + taken), `BESLISSINGEN.md` (B1…), handleidingen per fase |
+| `docs/` | `VOORTGANG.md` (stand + taken), `BESLISSINGEN.md` (B1…), `ARCHITECTUUR.md` (samenhang), handleidingen per fase |
 
 Principes:
 - Bedrijfslogica hoort in de **Rust-kern**, niet in de interface. De demo-backend in `api.ts` volgt
@@ -73,12 +73,15 @@ cd crates/arnet-core && cargo test                     # kern (ook eens met TZ=E
 cd apps/command-center && npm run typecheck && npm test && npm run build
 cd apps/command-center/src-tauri && cargo test
 cd runtime && cargo build
+cargo clippy --all-targets -- -D warnings              # in crates/arnet-core, runtime en src-tauri
 ```
 
 - Nieuwe logica = nieuwe tests (Rust-kern) en, bij schermen, een Vitest-test in `App.test.tsx`.
 - Waar het kan ook **echt** bewijs: de app op een virtueel scherm (Xvfb) of `arnet-agentd --once`
   op een testdatabase, en voor ISO-werk de installatietest (GitHub Actions → VM-test).
 - Lees je eigen diff kritisch na vóór je pusht; los fouten op die je zelf vindt en meld ze.
+
+Eigen skills staan in `.claude/skills/` (bijv. `iso-bouwen-testen` voor ISO's bouwen en testen).
 
 ## 6. Git en GitHub
 
@@ -89,7 +92,7 @@ cd runtime && cargo build
 
 ## 7. Bekende zwakke plekken (om stap voor stap op te lossen)
 
-- `clippy` en `prettier` worden niet in CI afgedwongen.
+- `prettier`/ESLint zitten niet in het project: de TypeScript-controle en de tests zijn de controle
+  voor de interface. (Prettier nu invoeren zou ±30 bestanden herschrijven zonder echte winst.)
 - Drie oudere tests falen in de tijdzone UTC+14 (niet in Nederland).
 - Grote bestanden: `api.ts`, `Growth.tsx`, `src-tauri/src/lib.rs`.
-- `README.md` noemt nog "Fase 5" als status.
