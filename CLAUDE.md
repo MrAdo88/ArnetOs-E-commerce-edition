@@ -61,6 +61,7 @@ Principes:
 - Een databasewijziging = een nieuwe `SCHEMA_Vnn` in `db.rs`; nooit een oude migratie aanpassen.
   Werk de upgradetest bij (`phase3_database_is_upgraded_without_losing_data`).
 - Tijden in de database zijn UTC (`store::now()`); vergelijk nooit lokale tijd met UTC-tekst.
+  "Vandaag" tegen een tijdstempel: `created_at >= db::local_day_start()`, niet `today()`.
 - Externe API's krijgen een eigen module met tests tegen de testserver `youtube::tests::server`.
 - Nieuwe beslissing → regel in `docs/BESLISSINGEN.md`; nieuwe stand → `docs/VOORTGANG.md`.
 
@@ -94,5 +95,4 @@ Eigen skills staan in `.claude/skills/` (bijv. `iso-bouwen-testen` voor ISO's bo
 
 - `prettier`/ESLint zitten niet in het project: de TypeScript-controle en de tests zijn de controle
   voor de interface. (Prettier nu invoeren zou ±30 bestanden herschrijven zonder echte winst.)
-- Drie oudere tests falen in de tijdzone UTC+14 (niet in Nederland).
 - Grote bestanden: `api.ts`, `Growth.tsx`, `src-tauri/src/lib.rs`.

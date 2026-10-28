@@ -607,8 +607,11 @@ mod tests {
         }
         fn publish(&self, _: &Path, _: &str, _: &str) -> Result<String, String> {
             *self.published.borrow_mut() += 1;
-            // Echte publish_id's zijn uniek; per test-client een eigen ID.
-            self.publish.clone().map(|id| format!("{id}_{:p}", self))
+            // Echte publish_id's zijn uniek; elke upload krijgt een eigen ID. (Niet het geheugenadres
+            // van de client gebruiken: dat kan na het opruimen van een client opnieuw voorkomen.)
+            static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.publish.clone().map(|id| format!("{id}_{n}"))
         }
         fn status(&self, _: &str) -> Result<PostStatus, String> {
             self.statuses.borrow_mut().remove(0)
