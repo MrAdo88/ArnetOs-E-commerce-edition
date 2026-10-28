@@ -161,9 +161,10 @@ pub fn collect(conn: &Connection, settings: &Settings) -> Result<usize, String> 
     }
 
     if settings.notify_budget {
+        let since = crate::db::local_day_start();
         for a in approvals::list(conn, Some(GEBLOKKEERD), 100)? {
-            if !a.created_at.starts_with(&day) && !a.decided_at.as_deref().unwrap_or("").starts_with(&day) {
-                continue; // Alleen blokkades van vandaag.
+            if a.created_at < since && a.decided_at.as_deref().unwrap_or("") < since.as_str() {
+                continue; // Alleen blokkades van vandaag (tijdstempels zijn UTC).
             }
             let why = a.reason.as_deref().unwrap_or("harde limiet bereikt");
             add("budget", format!("geblokkeerd:{}", a.id), format!("Uitgave geblokkeerd — {}: {} ({why})", a.agent_name, a.title))?;

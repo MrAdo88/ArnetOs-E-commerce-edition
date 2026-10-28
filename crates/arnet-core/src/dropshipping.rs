@@ -6,7 +6,7 @@
 //!   liggen te lang stil. De gebruiker bestelt zelf bij de leverancier en vinkt dat hier aan.
 //! - Marge- en levertijdcontrole per product.
 
-use crate::db::{err, euro, today, Cents};
+use crate::db::{err, euro, Cents};
 use crate::store::{append_log, now, Paths, Settings};
 use crate::tasks;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -351,7 +351,7 @@ pub fn daily_check(conn: &Connection, paths: &Paths, settings: &Settings) -> Res
     let done: bool = conn
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM tasks WHERE agent_id = ?1 AND title = 'Dropshipping-controle' AND created_at >= ?2)",
-            params![AGENT_ID, today()],
+            params![AGENT_ID, crate::db::local_day_start()],
             |r| r.get(0),
         )
         .map_err(err)?;
