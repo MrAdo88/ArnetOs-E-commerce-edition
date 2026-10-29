@@ -626,3 +626,15 @@ Wens van de founder: agents opdrachten geven. Keuze founder: eerste versie allee
 | Scherm: balk op Agents, onbekende opdracht → melding, Begrijpen → "Dit gaat er gebeuren", Annuleren, Uitvoeren → concept bij Facturen, logboek | Vitest (demo-backend) | ✅ |
 | 324 kerntests (UTC en Amsterdam), 56 schermtests, typecontrole, build, clippy ×3 | lokaal | ✅ |
 | Met een **echte** Ollama op een pc (begrijpt een klein model de opdracht?) | — | ❌ nog niet: op de testmachine mocht Ollama niet geïnstalleerd worden; door de founder te proberen |
+
+## Opdrachtbalk: vragen (29-10) — wat is getest (door Claude)
+
+Keuze founder: vragen stellen in de opdrachtbalk (B55). Alleen lezen; ARNET rekent het antwoord zelf uit.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Verkoop zonder webshop → "geen webshop gekoppeld" (geen € 0); gekoppeld maar niet opgehaald → eerlijk; met bestellingen: vandaag / 7 / 30 dagen juist geteld, geannuleerde niet mee | cargo test, nagebootste Ollama | ✅ |
+| Facturen: open (verstuurd, niet betaald) met totaal, te laat met nummer en klant, concepten apart | cargo test | ✅ |
+| Goedkeuringen (leeg), open taken (demo apart genoemd), actielogboek van vandaag, onbekend onderwerp → nette melding; een vraag voert nooit iets uit | cargo test | ✅ |
+| Scherm: vraag → meteen antwoord zonder knop Uitvoeren | Vitest (demo-backend) | ✅ |
+| Met een echte Ollama op een pc | — | ❌ nog niet: door de founder te proberen (geen pc beschikbaar op 29-10) |

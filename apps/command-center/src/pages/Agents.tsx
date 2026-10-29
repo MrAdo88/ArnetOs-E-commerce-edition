@@ -241,7 +241,7 @@ function CommandBar() {
     });
   const execute = () =>
     run(async () => {
-      if (!proposal) return;
+      if (!proposal?.plan) return;
       setOutcome(await backend.commandExecute(proposal.plan));
       setProposal(null);
       setText("");
@@ -256,15 +256,22 @@ function CommandBar() {
       <p className="muted">
         Typ wat er moet gebeuren, bijvoorbeeld "maak een factuur voor Bakkerij De Vries: 2 uur advies à €75", "maak een
         groeiplan voor de tandenborstel" of "antwoord Jan dat zijn pakket morgen meegaat". Je ziet eerst wat er gaat
-        gebeuren. Er wordt alleen een concept gemaakt, nooit iets verstuurd of geplaatst. De AI kies je bij Instellingen.
+        gebeuren. Er wordt alleen een concept gemaakt, nooit iets verstuurd of geplaatst. Je kunt ook iets vragen, zoals
+        "hoe ging de verkoop deze week?" of "welke facturen zijn te laat?": het antwoord komt uit je eigen gegevens. De AI
+        kies je bij Instellingen.
       </p>
       <textarea aria-label="Opdracht" rows={3} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
       <div className="row">
         <button className="btn primary" disabled={busy || !text.trim()} onClick={understand}>
-          {busy && !proposal ? "Even denken…" : "Begrijpen"}
+          {busy && !proposal?.plan ? "Even denken…" : "Begrijpen"}
         </button>
       </div>
-      {proposal && (
+      {proposal && !proposal.plan && (
+        <p className="ok-text" role="status">
+          {proposal.summary}
+        </p>
+      )}
+      {proposal?.plan && (
         <div className="signal" role="note">
           <p>
             <strong>Dit gaat er gebeuren:</strong> {proposal.summary}

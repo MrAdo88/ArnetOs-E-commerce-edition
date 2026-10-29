@@ -2830,6 +2830,27 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       const t = text.trim();
       if (!t) throw "Typ eerst wat er moet gebeuren";
       const lower = t.toLowerCase();
+      if (t.endsWith("?")) {
+        // Vraag: alleen lezen, antwoord uit de (demo-)gegevens; niets uit te voeren.
+        let summary: string;
+        if (lower.includes("verkoop") || lower.includes("omzet")) {
+          summary = shopSynced
+            ? "Verkoop vandaag: 1 bestelling(en), samen € 49,90 (geannuleerde niet meegeteld). Bron: Shopify."
+            : "Er is geen webshop gekoppeld, dus ARNET heeft geen verkoopgegevens. Koppel Shopify bij Instellingen.";
+        } else if (lower.includes("factu")) {
+          const open = invoices.filter((i) => i.status === "verstuurd");
+          summary = open.length
+            ? `${open.length} verstuurde factuur/facturen nog niet betaald, samen ${formatCents(open.reduce((a, i) => a + i.totals.total_cents, 0))}.`
+            : "Er staan geen verstuurde, onbetaalde facturen open.";
+        } else if (lower.includes("goedkeur") || lower.includes("wacht")) {
+          const open = approvals.filter((a) => a.status === "wacht");
+          summary = open.length ? `${open.length} wacht(en) op je goedkeuring: ${open.map((a) => a.title).join("; ")}. Beslis bij Goedkeuringen.` : "Er wacht niets op je goedkeuring.";
+        } else {
+          throw "Over dat onderwerp kan ik nog geen vraag beantwoorden.";
+        }
+        append("Vraag beantwoord", `"${t}" (alleen gelezen)`, "opdrachtbalk");
+        return { summary, plan: null };
+      }
       if (lower.includes("factuur")) {
         const c = relations.find((r) => !r.archived && r.kind !== "leverancier" && lower.includes(r.name.toLowerCase()));
         if (!c) throw "Klant niet gevonden. Noem de naam zoals die bij Relaties staat.";

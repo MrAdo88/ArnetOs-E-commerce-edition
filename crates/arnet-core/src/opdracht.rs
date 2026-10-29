@@ -1,23 +1,24 @@
 //! De opdrachtbalk: de gebruiker typt in gewone taal wat er moet gebeuren; de gekozen AI
-//! (standaard Ollama, lokaal) kiest daarbij één actie uit een **vaste lijst**. Eerste versie:
-//! alleen concepten maken, die binnen ARNET blijven:
+//! (standaard Ollama, lokaal) kiest daarbij één actie uit een **vaste lijst**:
 //!
 //! - een conceptfactuur voor een bestaande klant (nooit versturen);
 //! - een groeiplan zonder budget voor een product;
-//! - een antwoord-concept op een open klantmail (nooit versturen).
+//! - een antwoord-concept op een open klantmail (nooit versturen);
+//! - een vraag over de eigen gegevens (verkoop, facturen, goedkeuringen, taken, logboek): alleen
+//!   lezen. Het antwoord rekent ARNET zelf uit; de AI kiest alleen het onderwerp en de periode.
 //!
-//! Twee stappen: `interpret` laat zien wat er gaat gebeuren (niets veranderd), `execute` voert
-//! het pas uit na "Uitvoeren". Regels:
+//! Twee stappen: `interpret` laat zien wat er gaat gebeuren (niets veranderd) of geeft meteen het
+//! antwoord op een vraag; `execute` voert een concept pas uit na "Uitvoeren". Regels:
 //! - de noodstop blokkeert beide stappen;
 //! - alles in het actielogboek;
 //! - de AI verzint niets: klanten, producten en berichten moeten in ARNET bestaan, en elke prijs
 //!   op een factuur moet letterlijk in de opdracht staan.
 
 use crate::ai::{self, Endpoints};
-use crate::db::{euro, today, Cents};
+use crate::db::{err, euro, local_day_start, today, Cents};
 use crate::facturatie::{self, Line, NewInvoice};
-use crate::store::{append_log, emergency_active, Paths, Settings};
-use crate::{growth, klantenservice, relaties};
+use crate::store::{append_log, emergency_active, read_log, Paths, Settings};
+use crate::{approvals, growth, klantenservice, relaties, shopify, tasks};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -27,22 +28,27 @@ pub const MAX_TEXT: usize = 2_000;
 
 const NOODSTOP: &str = "Noodstop actief: de opdrachtbalk is gepauzeerd";
 const KAN_NU: &str = "Wat de opdrachtbalk nu kan: een conceptfactuur maken voor een klant uit Relaties, \
-een groeiplan maken voor een product uit Groei, of een antwoord-concept schrijven op een klantmail.";
+een groeiplan maken voor een product uit Groei, een antwoord-concept schrijven op een klantmail, of een vraag \
+beantwoorden over je verkoop, facturen, goedkeuringen, taken of het actielogboek van vandaag.";
 
 const SYSTEM: &str = "Je vertaalt een opdracht van een ondernemer naar precies één actie voor de software ARNET. \
 Antwoord met alleen één JSON-object, zonder uitleg. Mogelijke acties:\n\
 {\"actie\": \"factuur_concept\", \"klant\": \"<naam uit de lijst klanten>\", \"regels\": [{\"omschrijving\": \"...\", \"aantal\": 1, \"prijs\": \"<prijs per stuk exclusief btw, precies zoals in de opdracht>\", \"btw\": \"hoog|laag|nul|geen\"}], \"notitie\": \"\"}\n\
 {\"actie\": \"groeiplan\", \"product\": \"<naam uit de lijst producten>\"}\n\
 {\"actie\": \"klantmail_concept\", \"bericht\": <nummer uit de lijst klantmails>, \"instructie\": \"<wat er in het antwoord moet staan>\"}\n\
+{\"actie\": \"vraag\", \"onderwerp\": \"verkoop|facturen|goedkeuringen|taken|logboek\", \"periode\": \"vandaag|week|maand\"}\n\
 {\"actie\": \"onbekend\"}\n\
+Een vraag (bijv. hoe ging de verkoop, welke facturen staan open of zijn te laat, wat wacht op goedkeuring, \
+welke taken lopen, wat gebeurde er vandaag) is altijd \"vraag\"; beantwoord die niet zelf. \
 Regels: verzin geen klanten, producten, berichten, aantallen of prijzen. Staat iets niet in de opdracht of de lijsten, \
 gebruik dan {\"actie\": \"onbekend\"}. Btw is \"hoog\" tenzij de opdracht iets anders zegt.";
 
-/// Wat er gaat gebeuren (de gebruiker ziet `summary` en kiest Uitvoeren of Annuleren).
+/// Wat er gaat gebeuren (de gebruiker ziet `summary` en kiest Uitvoeren of Annuleren). Zonder
+/// `plan` is het een vraag en is `summary` het antwoord: er valt niets uit te voeren.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Proposal {
     pub summary: String,
-    pub plan: Plan,
+    pub plan: Option<Plan>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
@@ -90,6 +96,13 @@ pub fn interpret(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
             let p = pick(&products, name, |p| &p.name).ok_or_else(|| not_found("Product", name, "Groei"))?;
             Plan::Groeiplan { product_id: p.id, product_name: p.name.clone() }
         }
+        "vraag" => {
+            let topic = v["onderwerp"].as_str().unwrap_or("").trim().to_lowercase();
+            let period = v["periode"].as_str().unwrap_or("").trim().to_lowercase();
+            let text_answer = answer_question(conn, paths, settings, &topic, &period)?;
+            append_log(paths, ACTOR, "Vraag beantwoord", &format!("\"{}\" → {topic} (alleen gelezen)", shorten(text, 200)))?;
+            return Ok(Proposal { summary: text_answer, plan: None });
+        }
         "klantmail_concept" => {
             let id = v["bericht"].as_i64().or_else(|| v["bericht"].as_str().and_then(|s| s.trim().parse().ok())).unwrap_or(0);
             let m = mails.iter().find(|m| m.id == id).ok_or("Die klantmail staat niet (meer) open bij Klantenservice")?;
@@ -100,7 +113,7 @@ pub fn interpret(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
     };
     let summary = summary(&plan);
     append_log(paths, ACTOR, "Opdracht begrepen", &format!("\"{}\" → {summary} (nog niet uitgevoerd)", shorten(text, 200)))?;
-    Ok(Proposal { summary, plan })
+    Ok(Proposal { summary, plan: Some(plan) })
 }
 
 /// Stap 2: na "Uitvoeren". Controleert alles opnieuw; maakt alleen een concept, verstuurt niets.
@@ -159,6 +172,117 @@ pub fn execute(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
     };
     append_log(paths, ACTOR, "Opdracht uitgevoerd", &format!("{} — {}", summary(plan), outcome.message))?;
     Ok(outcome)
+}
+
+/// Antwoord op een vraag, uitgerekend uit de eigen gegevens. Geen gegevens = dat zeggen, nooit 0 verzinnen.
+fn answer_question(conn: &Connection, paths: &Paths, settings: &Settings, topic: &str, period: &str) -> Result<String, String> {
+    match topic {
+        "verkoop" | "omzet" | "bestellingen" => sales_answer(conn, settings, period),
+        "facturen" | "factuur" => invoices_answer(conn),
+        "goedkeuringen" | "goedkeuring" => {
+            let open = approvals::list(conn, Some(approvals::WACHT), 50)?;
+            if open.is_empty() {
+                return Ok("Er wacht niets op je goedkeuring.".into());
+            }
+            let items: Vec<String> = open
+                .iter()
+                .take(5)
+                .map(|a| format!("{} ({}{})", a.title, a.agent_name, a.amount_cents.map(|c| format!(", {}", euro(c))).unwrap_or_default()))
+                .collect();
+            Ok(format!("{} wacht(en) op je goedkeuring: {}{}. Beslis bij Goedkeuringen.", open.len(), items.join("; "), more(open.len(), 5)))
+        }
+        "taken" | "taak" => {
+            let open: Vec<tasks::Task> = tasks::list(conn, 1_000)?.into_iter().filter(|t| tasks::OPEN.contains(&t.status.as_str())).collect();
+            if open.is_empty() {
+                return Ok("Er staan geen open taken.".into());
+            }
+            let demo = open.iter().filter(|t| t.demo).count();
+            let items: Vec<String> = open.iter().take(5).map(|t| format!("{} ({}, {})", t.title, t.agent_name, t.status.replace('_', " "))).collect();
+            Ok(format!(
+                "{} open taken{}: {}{}.",
+                open.len(),
+                if demo > 0 { format!(", waarvan {demo} uit de demo-modus (voorbeeldgegevens)") } else { String::new() },
+                items.join("; "),
+                more(open.len(), 5)
+            ))
+        }
+        "logboek" | "actielogboek" | "vandaag" => {
+            let start = local_day_start();
+            let today: Vec<_> = read_log(paths, 5_000)?.into_iter().filter(|e| e.time >= start).collect();
+            if today.is_empty() {
+                return Ok("Vandaag staat er nog niets in het actielogboek.".into());
+            }
+            let items: Vec<String> = today.iter().take(5).map(|e| format!("{} {}: {}", local_time(&e.time), e.actor, e.action)).collect();
+            Ok(format!("Vandaag {} regel(s) in het actielogboek. Laatste: {}{}.", today.len(), items.join("; "), more(today.len(), 5)))
+        }
+        _ => Err(format!("Over dat onderwerp kan ik nog geen vraag beantwoorden. {KAN_NU}")),
+    }
+}
+
+fn sales_answer(conn: &Connection, settings: &Settings, period: &str) -> Result<String, String> {
+    if !shopify::is_configured(settings) {
+        return Ok("Er is geen webshop gekoppeld, dus ARNET heeft geen verkoopgegevens. Koppel Shopify bij Instellingen.".into());
+    }
+    let s = shopify::summary(conn)?;
+    let Some(last_sync) = s.last_sync else {
+        return Ok("De webshop is gekoppeld, maar de bestellingen zijn nog niet opgehaald. Er zijn dus nog geen verkoopgegevens.".into());
+    };
+    let (back, label) = match period {
+        "week" => (6, "de afgelopen 7 dagen"),
+        "maand" => (29, "de afgelopen 30 dagen"),
+        _ => (0, "vandaag"),
+    };
+    let start = (chrono::Local::now() - chrono::Duration::days(back)).format("%Y-%m-%d").to_string();
+    let (cents, count): (Cents, i64) = conn
+        .query_row("SELECT COALESCE(SUM(total_cents), 0), COUNT(*) FROM shopify_orders WHERE day >= ?1 AND cancelled = 0", [&start], |r| Ok((r.get(0)?, r.get(1)?)))
+        .map_err(err)?;
+    let currency = s.currency.unwrap_or_else(|| "EUR".into());
+    let amount = if currency == "EUR" { euro(cents) } else { format!("{currency} {:.2}", cents as f64 / 100.0) };
+    Ok(format!(
+        "Verkoop {label}: {count} bestelling(en), samen {amount} (geannuleerde niet meegeteld). Bron: Shopify, laatst opgehaald {}.",
+        local_time(&last_sync)
+    ))
+}
+
+fn invoices_answer(conn: &Connection) -> Result<String, String> {
+    let all = facturatie::list(conn, 10_000)?;
+    let today = today();
+    let open: Vec<&facturatie::Invoice> = all.iter().filter(|i| i.status == facturatie::VERSTUURD).collect();
+    let late: Vec<&&facturatie::Invoice> = open.iter().filter(|i| i.due_date.as_deref().is_some_and(|d| d < today.as_str())).collect();
+    let concepts = all.iter().filter(|i| i.status == facturatie::CONCEPT).count();
+    let waiting = all.iter().filter(|i| i.status == facturatie::WACHT_OP_GOEDKEURING).count();
+    let mut parts = Vec::new();
+    if open.is_empty() {
+        parts.push("Er staan geen verstuurde, onbetaalde facturen open.".to_string());
+    } else {
+        let total: Cents = open.iter().map(|i| i.totals.total_cents).sum();
+        parts.push(format!("{} verstuurde factuur/facturen nog niet betaald, samen {}.", open.len(), euro(total)));
+        if late.is_empty() {
+            parts.push("Geen enkele is te laat.".into());
+        } else {
+            let items: Vec<String> = late
+                .iter()
+                .take(5)
+                .map(|i| format!("{} {} {} (vervallen {})", i.number.as_deref().unwrap_or("?"), i.customer_name, euro(i.totals.total_cents), i.due_date.as_deref().unwrap_or("?")))
+                .collect();
+            parts.push(format!("Te laat: {} — {}{}.", late.len(), items.join("; "), more(late.len(), 5)));
+        }
+    }
+    if concepts > 0 || waiting > 0 {
+        parts.push(format!("Verder {concepts} concept(en) en {waiting} die op goedkeuring wacht(en) om verstuurd te worden."));
+    }
+    Ok(parts.join(" "))
+}
+
+fn more(total: usize, shown: usize) -> String {
+    if total > shown { format!(" en nog {}", total - shown) } else { String::new() }
+}
+
+/// UTC-tijd uit de database of het logboek als lokale "dd-mm hh:mm" (onbekend formaat: ongewijzigd).
+fn local_time(utc: &str) -> String {
+    chrono::DateTime::parse_from_rfc3339(utc)
+        .map(|t| t.with_timezone(&chrono::Local).format("%d-%m %H:%M").to_string())
+        .unwrap_or_else(|_| utc.to_string())
 }
 
 fn invoice_plan(v: &Value, text: &str, customers: &[relaties::Relation]) -> Result<Plan, String> {
@@ -347,12 +471,12 @@ mod tests {
         let s = ollama(&[ai]);
         let text = "Maak een factuur voor Bakkerij De Vries: 2 uur webshop-advies à €75";
         let prop = interpret(&conn, &p, &s, &Endpoints::default(), text).unwrap();
-        assert!(matches!(&prop.plan, Plan::Factuur { relation_id, .. } if *relation_id == id));
+        assert!(matches!(&prop.plan, Some(Plan::Factuur { relation_id, .. }) if *relation_id == id));
         assert!(prop.summary.contains("2× Webshop-advies à € 75,00") || prop.summary.contains("2× Webshop-advies à €75,00"), "{}", prop.summary);
         assert!(prop.summary.contains("niet verstuurd"));
         assert!(facturatie::list(&conn, 10).unwrap().is_empty(), "voorstel verandert niets");
 
-        let out = execute(&conn, &p, &s, &Endpoints::default(), &prop.plan).unwrap();
+        let out = execute(&conn, &p, &s, &Endpoints::default(), prop.plan.as_ref().unwrap()).unwrap();
         assert_eq!(out.page, "Facturen");
         let invs = facturatie::list(&conn, 10).unwrap();
         assert_eq!(invs.len(), 1);
@@ -413,8 +537,8 @@ mod tests {
         let prod = growth::save_product(&conn, &p, None, growth::ProductInput { name: "Bamboe tandenborstel".into(), goal: "verkoop".into(), ..Default::default() }).unwrap();
         let s = ollama(&[json!({"actie": "groeiplan", "product": "tandenborstel"})]);
         let prop = interpret(&conn, &p, &s, &Endpoints::default(), "maak een groeiplan voor de tandenborstel").unwrap();
-        assert_eq!(prop.plan, Plan::Groeiplan { product_id: prod.id, product_name: "Bamboe tandenborstel".into() });
-        let out = execute(&conn, &p, &s, &Endpoints::default(), &prop.plan).unwrap();
+        assert_eq!(prop.plan, Some(Plan::Groeiplan { product_id: prod.id, product_name: "Bamboe tandenborstel".into() }));
+        let out = execute(&conn, &p, &s, &Endpoints::default(), prop.plan.as_ref().unwrap()).unwrap();
         assert_eq!(out.page, "Groei");
         assert!(!growth::plan(&conn, prod.id).unwrap().is_empty());
     }
@@ -431,10 +555,85 @@ mod tests {
         let s = ollama(&[json!({"actie": "klantmail_concept", "bericht": id, "instructie": "het pakket gaat morgen mee"}), json!("Beste Jan, je pakket gaat morgen mee. Groet, Groen & Co")]);
         let prop = interpret(&conn, &p, &s, &Endpoints::default(), "antwoord Jan dat zijn pakket morgen meegaat").unwrap();
         assert!(prop.summary.contains("Jan") && prop.summary.contains("morgen"));
-        execute(&conn, &p, &s, &Endpoints::default(), &prop.plan).unwrap();
+        execute(&conn, &p, &s, &Endpoints::default(), prop.plan.as_ref().unwrap()).unwrap();
         let m = klantenservice::get(&conn, id).unwrap();
         assert_eq!(m.status, klantenservice::CONCEPT);
         assert!(m.draft.contains("morgen mee"));
         assert_eq!(m.draft_source.as_deref(), Some("ai:ollama"));
+    }
+
+    fn ask(conn: &Connection, p: &Paths, s_extra: Settings, ai: Value, text: &str) -> Proposal {
+        let base = ollama(&[ai]);
+        let s = Settings { shopify_shop: s_extra.shopify_shop, ..base };
+        let prop = interpret(conn, p, &s, &Endpoints::default(), text).unwrap();
+        assert_eq!(prop.plan, None, "een vraag voert niets uit");
+        prop
+    }
+
+    #[test]
+    fn verkoop_zonder_webshop_is_geen_nul_en_met_webshop_uit_de_bestellingen() {
+        let (_d, p, conn) = setup();
+        let vraag = json!({"actie": "vraag", "onderwerp": "verkoop", "periode": "week"});
+        let a = ask(&conn, &p, Settings::default(), vraag.clone(), "hoe ging de verkoop deze week?");
+        assert!(a.summary.contains("geen webshop gekoppeld"), "{}", a.summary);
+        assert!(!a.summary.contains("€"), "geen verzonnen bedrag");
+
+        let shop = Settings { shopify_shop: "test.myshopify.com".into(), ..Settings::default() };
+        let a = ask(&conn, &p, shop.clone(), vraag.clone(), "hoe ging de verkoop deze week?");
+        assert!(a.summary.contains("nog niet opgehaald"), "{}", a.summary);
+
+        conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'Test', 'EUR', '2026-10-29T10:00:00Z')", []).unwrap();
+        let day = |back: i64| (chrono::Local::now() - chrono::Duration::days(back)).format("%Y-%m-%d").to_string();
+        for (id, back, cents, cancelled) in [("1", 0, 2_500, 0), ("2", 3, 4_000, 0), ("3", 3, 9_999, 1), ("4", 20, 1_000, 0)] {
+            conn.execute(
+                "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents) VALUES (?1, ?1, '2026-10-01T00:00:00Z', ?2, 'PAID', ?3, ?4)",
+                params![id, day(back), cancelled, cents],
+            )
+            .unwrap();
+        }
+        let a = ask(&conn, &p, shop.clone(), vraag, "hoe ging de verkoop deze week?");
+        assert!(a.summary.contains("afgelopen 7 dagen: 2 bestelling(en)") && a.summary.contains("65,00"), "{}", a.summary);
+        let a = ask(&conn, &p, shop.clone(), json!({"actie": "vraag", "onderwerp": "verkoop", "periode": "vandaag"}), "omzet vandaag?");
+        assert!(a.summary.contains("vandaag: 1 bestelling(en)") && a.summary.contains("25,00"), "{}", a.summary);
+        let a = ask(&conn, &p, shop, json!({"actie": "vraag", "onderwerp": "verkoop", "periode": "maand"}), "en deze maand?");
+        assert!(a.summary.contains("30 dagen: 3 bestelling(en)") && a.summary.contains("75,00"), "{}", a.summary);
+        assert!(read_log(&p, 10).unwrap().iter().any(|e| e.action == "Vraag beantwoord"));
+    }
+
+    #[test]
+    fn facturen_open_en_te_laat() {
+        let (_d, p, conn) = setup();
+        let vraag = json!({"actie": "vraag", "onderwerp": "facturen"});
+        let a = ask(&conn, &p, Settings::default(), vraag.clone(), "welke facturen staan open?");
+        assert!(a.summary.contains("geen verstuurde, onbetaalde facturen"), "{}", a.summary);
+        let line = || vec![Line { description: "Advies".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() }];
+        for name in ["Bakkerij De Vries", "Slagerij Jansen", "Concept BV"] {
+            facturatie::create_concept(&conn, &p, &NewInvoice { customer_name: name.into(), customer_email: "a@b.nl".into(), customer_address: String::new(), notes: String::new(), lines: line(), customer_vat_id: String::new() }).unwrap();
+        }
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-001', due_date = '2020-01-01' WHERE customer_name = 'Bakkerij De Vries'", []).unwrap();
+        conn.execute("UPDATE invoices SET status = 'verstuurd', number = '2026-002', due_date = '2999-01-01' WHERE customer_name = 'Slagerij Jansen'", []).unwrap();
+        let a = ask(&conn, &p, Settings::default(), vraag, "welke facturen zijn te laat?");
+        assert!(a.summary.contains("2 verstuurde factuur/facturen") && a.summary.contains("242,00"), "{}", a.summary);
+        assert!(a.summary.contains("Te laat: 1") && a.summary.contains("2026-001 Bakkerij De Vries"), "{}", a.summary);
+        assert!(!a.summary.contains("Slagerij Jansen"), "niet te laat");
+        assert!(a.summary.contains("1 concept(en)"), "{}", a.summary);
+    }
+
+    #[test]
+    fn goedkeuringen_taken_en_logboek() {
+        let (_d, p, conn) = setup();
+        let a = ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "goedkeuringen"}), "wat wacht op mij?");
+        assert_eq!(a.summary, "Er wacht niets op je goedkeuring.");
+        let a = ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "taken"}), "welke taken lopen?");
+        assert_eq!(a.summary, "Er staan geen open taken.");
+        tasks::create(&conn, "growth", "Product analyseren", "", false).unwrap();
+        tasks::create(&conn, "growth", "Voorbeeldtaak", "", true).unwrap();
+        let a = ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "taken"}), "welke taken lopen?");
+        assert!(a.summary.starts_with("2 open taken, waarvan 1 uit de demo-modus"), "{}", a.summary);
+        append_log(&p, "growth", "Plan gemaakt", "test").unwrap();
+        let a = ask(&conn, &p, Settings::default(), json!({"actie": "vraag", "onderwerp": "logboek"}), "wat gebeurde er vandaag?");
+        assert!(a.summary.contains("growth: Plan gemaakt"), "{}", a.summary);
+        let err = interpret(&conn, &p, &ollama(&[json!({"actie": "vraag", "onderwerp": "weer"})]), &Endpoints::default(), "wat voor weer wordt het?").unwrap_err();
+        assert!(err.contains("Over dat onderwerp"), "{err}");
     }
 }
