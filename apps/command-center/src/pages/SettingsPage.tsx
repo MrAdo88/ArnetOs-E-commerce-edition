@@ -471,7 +471,7 @@ export function SettingsPage() {
       <section className="card">
         <h2>Database (Supabase)</h2>
         <p className="muted">
-          Voor je ARNET-account, synchronisatie en back-up: het project van Business OS (B52). Alleen de anon-sleutel —
+          Voor je ARNET-account, synchronisatie en back-up: het project van Business OS. Alleen de anon-sleutel —
           nooit de service_role-sleutel.
         </p>
         <label className="field">
@@ -492,6 +492,23 @@ export function SettingsPage() {
       </section>
 
       <AccountCard />
+
+      <section className="card">
+        <h2>Netwerk (proxy)</h2>
+        <p className="muted">
+          Alleen nodig op een bedrijfsnetwerk dat internet via een proxy laat lopen. Vraag het adres aan je IT-afdeling.
+          Leeg laten = rechtstreeks (of de proxy die al op deze computer is ingesteld). Ollama op deze computer gaat nooit
+          via de proxy.
+        </p>
+        <label className="field">
+          <span>Proxy-adres</span>
+          <input
+            placeholder="http://proxy.bedrijf.nl:8080"
+            value={form.proxy_url}
+            onChange={(e) => update("proxy_url", e.target.value.trim())}
+          />
+        </label>
+      </section>
 
       <section className="card">
         <h2>Webshop (Shopify)</h2>

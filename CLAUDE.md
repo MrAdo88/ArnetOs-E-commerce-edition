@@ -66,7 +66,8 @@ Principes:
   Werk de upgradetest bij (`phase3_database_is_upgraded_without_losing_data`).
 - **Alle drie de besturingssystemen** (B52): geen vaste Linux-paden (`/usr`, `/etc`) of Linux-programma's
   (`xdg-open`, `systemctl`, `flatpak`) zonder alternatief of nette melding op Windows/macOS. Bestanden en
-  links openen via `openen::open`; sleutels via `secrets.rs` (keyring per systeem); mappen via `dirs`.
+  links openen via `openen::open`; sleutels via `secrets.rs` (keyring per systeem); mappen via `dirs`;
+  internetverbindingen via `http::agent` (proxy en systeemcertificaten), nooit een eigen `ureq::AgentBuilder`.
 - Tijden in de database zijn UTC (`store::now()`); vergelijk nooit lokale tijd met UTC-tekst.
   "Vandaag" tegen een tijdstempel: `created_at >= db::local_day_start()`, niet `today()`.
 - Externe API's krijgen een eigen module met tests tegen de testserver `youtube::tests::server`.

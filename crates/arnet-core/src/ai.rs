@@ -51,8 +51,8 @@ impl Default for Endpoints {
     }
 }
 
-fn agent(timeout_secs: u64) -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(timeout_secs)).build()
+fn agent(timeout_secs: u64) -> crate::http::Http {
+    crate::http::agent(Duration::from_secs(timeout_secs))
 }
 
 fn http_error(provider: &str, e: ureq::Error) -> String {

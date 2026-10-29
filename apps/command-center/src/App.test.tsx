@@ -419,6 +419,26 @@ describe("Command Center", () => {
     expect((await backend.readLog(1))[0].action).toBe("Uitgelogd bij ARNET-account");
   });
 
+  it("proxy voor een bedrijfsnetwerk: controle en geen wachtwoord in het logboek", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+
+    const proxy = (await screen.findByLabelText("Proxy-adres")) as HTMLInputElement;
+    fireEvent.change(proxy, { target: { value: "proxy.bedrijf.nl:8080" } });
+    nav("Instellingen opslaan");
+    expect(await screen.findByText(/De proxy begint met http:\/\//)).toBeTruthy();
+    expect((await backend.getSettings()).proxy_url).toBe("");
+
+    fireEvent.change(proxy, { target: { value: "http://jan:geheim@proxy.bedrijf.nl:8080" } });
+    nav("Instellingen opslaan");
+    await waitFor(async () => expect((await backend.getSettings()).proxy_url).toBe("http://jan:geheim@proxy.bedrijf.nl:8080"));
+    const log = await backend.readLog(5);
+    expect(log.some((l) => l.detail === "Proxy: (leeg) → http://***@proxy.bedrijf.nl:8080")).toBe(true);
+    expect(JSON.stringify(log)).not.toContain("geheim");
+  });
+
   it("slaat een gekozen AI-aanbieder meteen op en logt dat", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

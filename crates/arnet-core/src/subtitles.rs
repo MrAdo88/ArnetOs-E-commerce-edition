@@ -101,10 +101,7 @@ pub fn download_checked(url: &str, dest: &Path, size: u64, sha256: &str) -> Resu
     }
     std::fs::create_dir_all(dest.parent().ok_or("Ongeldige map")?).map_err(|e| e.to_string())?;
     let result = (|| {
-        let resp = ureq::AgentBuilder::new()
-            .timeout_connect(Duration::from_secs(20))
-            .timeout_read(Duration::from_secs(60))
-            .build()
+        let resp = crate::http::agent_with(|b| b.timeout_connect(Duration::from_secs(20)).timeout_read(Duration::from_secs(60)))
             .get(url)
             .call()
             .map_err(|e| match e {

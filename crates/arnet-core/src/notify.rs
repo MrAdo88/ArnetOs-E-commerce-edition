@@ -434,9 +434,7 @@ pub fn send_test(paths: &Paths, ch: &Channels) -> Result<Vec<ChannelResult>, Str
 
 /// WhatsApp via CallMeBot: een simpele GET met nummer, tekst en sleutel.
 pub fn send_whatsapp(w: &WhatsApp, text: &str) -> Result<(), String> {
-    let resp = ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(30))
-        .build()
+    let resp = crate::http::agent(Duration::from_secs(30))
         .get(&format!("{}/whatsapp.php", w.base.trim_end_matches('/')))
         .query("phone", &w.phone)
         .query("text", text)

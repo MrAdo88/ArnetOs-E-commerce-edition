@@ -109,9 +109,7 @@ impl AdWriter for MetaWriter {
         if !valid_id(campaign_id) {
             return Err("Ongeldig campagne-ID".into());
         }
-        let r: Value = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(30))
-            .build()
+        let r: Value = crate::http::agent(Duration::from_secs(30))
             .post(&format!("{}/{campaign_id}", self.base))
             .set("Authorization", &format!("Bearer {}", self.token))
             .send_form(&[("status", "PAUSED")])
@@ -128,9 +126,7 @@ impl AdWriter for MetaWriter {
         if !valid_id(campaign_id) {
             return Err("Ongeldig campagne-ID".into());
         }
-        let r: Value = ureq::AgentBuilder::new()
-            .timeout(Duration::from_secs(30))
-            .build()
+        let r: Value = crate::http::agent(Duration::from_secs(30))
             .get(&format!("{}/{campaign_id}?fields=effective_status", self.base))
             .set("Authorization", &format!("Bearer {}", self.token))
             .call()

@@ -31,8 +31,8 @@ pub const LOGIN_TIMEOUT: Duration = Duration::from_secs(300);
 /// Grootste video die ARNET plaatst (product- en plan-video's zijn veel kleiner).
 pub const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
-fn agent(timeout_secs: u64) -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(timeout_secs)).build()
+fn agent(timeout_secs: u64) -> crate::http::Http {
+    crate::http::agent(Duration::from_secs(timeout_secs))
 }
 
 /// Begrijpelijke foutmelding uit een antwoord van Google.

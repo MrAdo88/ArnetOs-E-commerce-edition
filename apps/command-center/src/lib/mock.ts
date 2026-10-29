@@ -430,6 +430,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     ai_model: "",
     ollama_url: "http://localhost:11434",
     supabase_url: "",
+    proxy_url: "",
     demo_mode: true,
     shopify_shop: "",
     shopify_client_id: "",
@@ -846,6 +847,13 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (next.supabase_url && !next.supabase_url.startsWith("https://")) {
         throw "Supabase-adres moet beginnen met https://";
       }
+      // Zelfde regels als http::validate_proxy in de kern.
+      const proxy = next.proxy_url.trim();
+      if (proxy && !/^https?:\/\/[^\s/]+(:\d+)?\/?$/.test(proxy)) {
+        throw proxy.startsWith("http")
+          ? "Dit lijkt geen geldig proxy-adres (bijv. http://proxy.bedrijf.nl:8080)"
+          : "De proxy begint met http:// (bijv. http://proxy.bedrijf.nl:8080)";
+      }
       if (next.whatsapp_phone && !/^\+\d{8,15}$/.test(next.whatsapp_phone.replace(/[\s()-]/g, ""))) {
         throw "WhatsApp-nummer moet beginnen met + en de landcode, bijv. +31612345678";
       }
@@ -864,6 +872,10 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         changes.push(`WhatsApp-nummer: ${settings.whatsapp_phone || "(leeg)"} → ${next.whatsapp_phone || "(leeg)"}`);
       if (next.supabase_url !== settings.supabase_url)
         changes.push(`Supabase-adres: ${settings.supabase_url || "(leeg)"} → ${next.supabase_url || "(leeg)"}`);
+      // Een wachtwoord in het proxy-adres komt nooit in het logboek (zoals in store.rs).
+      const hideLogin = (u: string) => u.replace(/^(\w+:\/\/)[^@/]*@/, "$1***@");
+      if (next.proxy_url !== settings.proxy_url)
+        changes.push(`Proxy: ${hideLogin(settings.proxy_url) || "(leeg)"} → ${hideLogin(next.proxy_url) || "(leeg)"}`);
       if (next.growth_mode !== settings.growth_mode) changes.push(`Groei: werkstand: ${settings.growth_mode} → ${next.growth_mode}`);
       if (next.growth_autopilot_max_per_day !== settings.growth_autopilot_max_per_day)
         changes.push(`Groei: autopilot video's per dag: ${settings.growth_autopilot_max_per_day} → ${next.growth_autopilot_max_per_day}`);

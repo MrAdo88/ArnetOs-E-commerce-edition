@@ -73,8 +73,8 @@ struct Session {
     email: String,
 }
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(20)).build()
+fn agent() -> crate::http::Http {
+    crate::http::agent(Duration::from_secs(20))
 }
 
 fn endpoint(base: &str, path: &str) -> String {

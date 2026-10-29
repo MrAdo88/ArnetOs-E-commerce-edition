@@ -21,6 +21,8 @@ printpdf = "0.7"
 imap = { version = "3.0.0-alpha.15", default-features = false }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
+# Certificaten van het besturingssysteem (bijv. van een bedrijfsproxy), naast webpki-roots
+rustls-native-certs = "0.8"
 mail-parser = "0.11"
 # Stream-agent: OBS (ws://, eigen pc) en Twitch-chat (wss://), wachtwoord-hash voor OBS
 tungstenite = { version = "0.28", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }

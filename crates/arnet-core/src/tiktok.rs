@@ -29,8 +29,8 @@ const CHUNK: u64 = 10 * MB;
 /// Langste titel (TikTok: 2200 UTF-16-tekens).
 pub const MAX_TITLE: usize = 2200;
 
-fn agent(timeout_secs: u64) -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(timeout_secs)).build()
+fn agent(timeout_secs: u64) -> crate::http::Http {
+    crate::http::agent(Duration::from_secs(timeout_secs))
 }
 
 /// Foutmelding uit een TikTok-antwoord: `{"error": {"code": "...", "message": "..."}}`.
