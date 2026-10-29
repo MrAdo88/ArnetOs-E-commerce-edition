@@ -594,3 +594,12 @@ Nieuwe strategie (B52): ARNET Desktop voor Windows, macOS en Linux. Plan: [`DESK
 | **Echte test door een proxy met eigen certificaat**: inloggen bij het echte Supabase-project vanuit de app-code, "ARNET Testorganisatie — eigenaar", vernieuwen, uitloggen (oude sessie daarna ongeldig). Faalde vóór deze wijziging op dezelfde machine | testmachine met proxy | ✅ |
 | Proxy-instelling van Windows/macOS zelf (systeeminstelling/PAC) automatisch lezen | — | ❌ niet gebouwd: adres in Instellingen invullen |
 
+## Werkstroom factuur → PDF → openen (29-10) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Kern: `facturatie::save_pdf` en `offertes::save_pdf` (uit de app naar de kern). Nieuwe test: factuur maken, PDF bewaren in een map met spatie en accent, opnieuw bewaren overschrijft (geen dubbele bestanden), inhoud "FACTUUR", klant en regel (met pdftotext) | cargo test (Linux) | ✅ |
+| Zelfde test op Windows en macOS | Desktop-run | ⏳ loopt |
+| App: na het bewaren opent de PDF in het standaard PDF-programma (`openen::open`); lukt dat niet, dan een eerlijke melding met de plek. Schermtest: knop PDF → "PDF bewaard in … (niet automatisch geopend)" in de demo | Vitest | ✅ |
+| PDF echt laten openen in een PDF-lezer op een pc of Mac | — | ❌ nog niet: testmachines hebben geen PDF-lezer; op de eigen pc van de founder te proberen |
+

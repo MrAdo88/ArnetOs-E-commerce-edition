@@ -1511,3 +1511,9 @@ export interface GrowthMemory {
   insights: Insight[];
   note: string | null;
 }
+
+/** Een bewaarde PDF (factuur of offerte) en of het openen in het PDF-programma gestart is. */
+export interface SavedPdf {
+  path: string;
+  opened: boolean;
+}
