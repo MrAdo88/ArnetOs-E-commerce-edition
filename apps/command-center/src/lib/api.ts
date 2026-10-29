@@ -14,6 +14,7 @@ import type {
   Briefing,
   BackupInfo,
   CommandOutcome,
+  CommandPlan,
   CommandProposal,
   Concept,
   SubtitleResult,
@@ -243,7 +244,7 @@ export interface Backend {
   marketingSyncNow(): Promise<MarketingOverview>;
   marketingConcept(productId: string, kind: "social" | "email"): Promise<Concept>;
   commandInterpret(text: string): Promise<CommandProposal>;
-  commandExecute(plan: CommandProposal["plan"]): Promise<CommandOutcome>;
+  commandExecute(plan: CommandPlan): Promise<CommandOutcome>;
   dropshipProducts(): Promise<ProductCheck[]>;
   dropshipOrders(): Promise<DropshipOrders>;
   dropshipSetSupplier(productId: string, supplier: Supplier | null): Promise<void>;

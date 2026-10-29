@@ -1518,11 +1518,14 @@ export interface SavedPdf {
   opened: boolean;
 }
 
-/** Opdrachtbalk: wat de AI begreep (de gebruiker kiest daarna Uitvoeren of Annuleren). */
+export type CommandPlan = { kind: "factuur" | "groeiplan" | "klantmail" } & Record<string, unknown>;
+
+/** Opdrachtbalk: wat de AI begreep (de gebruiker kiest daarna Uitvoeren of Annuleren). Zonder
+ * `plan` was het een vraag en is `summary` het antwoord (alleen gelezen, niets uit te voeren). */
 export interface CommandProposal {
   summary: string;
   /** Gaat ongewijzigd terug naar `commandExecute`; de kern controleert alles opnieuw. */
-  plan: { kind: "factuur" | "groeiplan" | "klantmail" } & Record<string, unknown>;
+  plan: CommandPlan | null;
 }
 
 export interface CommandOutcome {

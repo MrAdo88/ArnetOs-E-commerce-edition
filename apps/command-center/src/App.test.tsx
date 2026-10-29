@@ -785,6 +785,16 @@ describe("Command Center", () => {
     expect(await screen.findByText("Bakkerij De Vries")).toBeTruthy();
     nav("Actielogboek");
     expect(await screen.findByText("Opdracht uitgevoerd")).toBeTruthy();
+
+    // Vragen: meteen een antwoord uit de eigen gegevens, zonder Uitvoeren
+    nav("Agents");
+    fireEvent.change(await screen.findByLabelText("Opdracht"), { target: { value: "Hoe ging de verkoop deze week?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Begrijpen" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/geen webshop gekoppeld/);
+    expect(screen.queryByRole("button", { name: "Uitvoeren" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("Opdracht"), { target: { value: "Wat wacht er op mijn goedkeuring?" } });
+    fireEvent.click(screen.getByRole("button", { name: "Begrijpen" }));
+    expect(await screen.findByText(/wacht\(en\) op je goedkeuring|Er wacht niets/)).toBeTruthy();
   });
 
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
