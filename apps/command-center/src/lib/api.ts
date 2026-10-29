@@ -13,6 +13,8 @@ import type {
   VatOverview,
   Briefing,
   BackupInfo,
+  CommandOutcome,
+  CommandProposal,
   Concept,
   SubtitleResult,
   SubtitleStatus,
@@ -240,6 +242,8 @@ export interface Backend {
   marketingSeo(): Promise<SeoIssue[]>;
   marketingSyncNow(): Promise<MarketingOverview>;
   marketingConcept(productId: string, kind: "social" | "email"): Promise<Concept>;
+  commandInterpret(text: string): Promise<CommandProposal>;
+  commandExecute(plan: CommandProposal["plan"]): Promise<CommandOutcome>;
   dropshipProducts(): Promise<ProductCheck[]>;
   dropshipOrders(): Promise<DropshipOrders>;
   dropshipSetSupplier(productId: string, supplier: Supplier | null): Promise<void>;
@@ -460,6 +464,8 @@ export const tauriBackend: Backend = {
   marketingSeo: () => invoke("marketing_seo"),
   marketingSyncNow: () => invoke("marketing_sync_now"),
   marketingConcept: (productId, kind) => invoke("marketing_concept", { productId, kind }),
+  commandInterpret: (text) => invoke("command_interpret", { text }),
+  commandExecute: (plan) => invoke("command_execute", { plan }),
   dropshipProducts: () => invoke("dropship_products"),
   dropshipOrders: () => invoke("dropship_orders"),
   dropshipSetSupplier: (productId, supplier) => invoke("dropship_set_supplier", { productId, supplier }),

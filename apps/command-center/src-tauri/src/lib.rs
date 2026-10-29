@@ -23,6 +23,7 @@ use arnet_core::edutools::{self, LessonsOverview, Made};
 use arnet_core::mediatools::{self, MediaOverview, Podcast};
 use arnet_core::devtools::{self, DevOverview};
 use arnet_core::edition::{self, Edition};
+use arnet_core::opdracht::{self, Outcome as CommandOutcome, Plan as CommandPlan, Proposal as CommandProposal};
 use arnet_core::facturatie::{self, Invoice, NewInvoice};
 use arnet_core::finance::{self, Overview, Report};
 use arnet_core::klantenservice::{self, SupportMessage};
@@ -1005,6 +1006,22 @@ async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, 
     blocking(move || marketing::concept(&db::open(&p)?, &p, &settings, &Endpoints::default(), &product_id, &kind)).await
 }
 
+/// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
+#[tauri::command]
+async fn command_interpret(text: String) -> Result<CommandProposal, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || opdracht::interpret(&db::open(&p)?, &p, &settings, &Endpoints::default(), &text)).await
+}
+
+/// Opdrachtbalk, stap 2: na "Uitvoeren" het concept maken (verstuurt niets).
+#[tauri::command]
+async fn command_execute(plan: CommandPlan) -> Result<CommandOutcome, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || opdracht::execute(&db::open(&p)?, &p, &settings, &Endpoints::default(), &plan)).await
+}
+
 #[tauri::command]
 fn dropship_products() -> Result<Vec<ProductCheck>, String> {
     dropshipping::product_checks(&conn()?, &store::load_settings(&paths()?)?)
@@ -1485,6 +1502,8 @@ pub fn run() {
             marketing_seo,
             marketing_sync_now,
             marketing_concept,
+            command_interpret,
+            command_execute,
             dropship_products,
             dropship_orders,
             dropship_set_supplier,

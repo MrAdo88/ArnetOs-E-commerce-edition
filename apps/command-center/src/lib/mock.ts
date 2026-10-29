@@ -26,6 +26,7 @@ import {
   GROWTH_PLAYBOOKS,
 } from "./rules";
 import type {
+  NewInvoice,
   Account,
   AccountOrganization,
   Agent,
@@ -832,7 +833,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     },
   ];
 
-  return {
+  const api: Backend = {
     async getEdition() {
       return edition;
     },
@@ -2822,5 +2823,65 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         ? [{ id: "1", name: "#1001", created_at: now(), financial_status: "PAID", cancelled: false, total_cents: 4990 }]
         : [];
     },
+    // Opdrachtbalk (demo): een vaste woordherkenning in plaats van een echte AI, met dezelfde
+    // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
+    async commandInterpret(text) {
+      if (stop.active) throw "Noodstop actief: de opdrachtbalk is gepauzeerd";
+      const t = text.trim();
+      if (!t) throw "Typ eerst wat er moet gebeuren";
+      const lower = t.toLowerCase();
+      if (lower.includes("factuur")) {
+        const c = relations.find((r) => !r.archived && r.kind !== "leverancier" && lower.includes(r.name.toLowerCase()));
+        if (!c) throw "Klant niet gevonden. Noem de naam zoals die bij Relaties staat.";
+        const amounts = [...t.matchAll(/\d+(?:[.,]\d{1,2})?/g)].map((m) => Math.round(parseFloat(m[0].replace(",", ".")) * 100));
+        const price = amounts[amounts.length - 1];
+        if (!price) throw "Ik zie geen factuurregel. Zeg wat je levert en voor welke prijs, bijv. \"2 uur advies à €75\".";
+        const lines: NewInvoice["lines"] = [{ description: "Werkzaamheden", quantity: 1, unit_cents: price, vat_code: "hoog" }];
+        const total = invoiceTotals(lines).total_cents;
+        const summary = `Conceptfactuur voor ${c.name}: 1× Werkzaamheden à ${formatCents(price)} excl. btw (hoog). Totaal ${formatCents(total)} incl. btw. Wordt niet verstuurd.`;
+        append("Opdracht begrepen", `"${t}" → ${summary} (nog niet uitgevoerd)`, "opdrachtbalk");
+        return { summary, plan: { kind: "factuur", relation_id: c.id, customer_name: c.name, lines, notes: "" } };
+      }
+      if (lower.includes("groeiplan") || lower.includes("plan")) {
+        const p = growth.products.find((x) => lower.includes(x.name.toLowerCase()));
+        if (!p) throw "Product niet gevonden. Noem de naam zoals die bij Groei staat.";
+        const summary = `Groeiplan zonder budget voor ${p.name} (vanaf vandaag). Er wordt niets geplaatst.`;
+        append("Opdracht begrepen", `"${t}" → ${summary} (nog niet uitgevoerd)`, "opdrachtbalk");
+        return { summary, plan: { kind: "groeiplan", product_id: p.id, product_name: p.name } };
+      }
+      if (lower.includes("antwoord") || lower.includes("mail")) {
+        const m = support.find((x) => x.status === "nieuw" || x.status === "concept");
+        if (!m) throw "Die klantmail staat niet (meer) open bij Klantenservice";
+        const from = m.from_name || m.from_addr;
+        const summary = `Antwoord-concept op de mail van ${from} ("${m.subject}"). Wordt niet verstuurd.`;
+        append("Opdracht begrepen", `"${t}" → ${summary} (nog niet uitgevoerd)`, "opdrachtbalk");
+        return { summary, plan: { kind: "klantmail", message_id: m.id, from, subject: m.subject, instruction: "" } };
+      }
+      throw "Dat begreep ik niet als een opdracht die ik al kan uitvoeren. Wat de opdrachtbalk nu kan: een conceptfactuur maken voor een klant uit Relaties, een groeiplan maken voor een product uit Groei, of een antwoord-concept schrijven op een klantmail.";
+    },
+    async commandExecute(plan) {
+      if (stop.active) throw "Noodstop actief: de opdrachtbalk is gepauzeerd";
+      let out: { message: string; page: string };
+      if (plan.kind === "factuur") {
+        const c = relations.find((r) => r.id === plan.relation_id);
+        if (!c) throw "Relatie niet gevonden";
+        if (!c.email) throw `Vul eerst bij Relaties het e-mailadres van ${c.name} in`;
+        const inv = await api.invoiceCreate({ customer_name: c.name, customer_email: c.email, customer_address: c.address, notes: "", lines: plan.lines as NewInvoice["lines"], customer_vat_id: c.vat_id });
+        out = { message: `Conceptfactuur voor ${inv.customer_name} gemaakt (${formatCents(inv.totals.total_cents)} incl. btw). Nog niet verstuurd: controleer hem bij Facturen.`, page: "Facturen" };
+      } else if (plan.kind === "groeiplan") {
+        const items = await api.growthMakePlan(plan.product_id as number, new Date().toISOString().slice(0, 10));
+        out = { message: `Groeiplan voor ${plan.product_name} gemaakt: ${items.length} ideeën, niets geplaatst. Bekijk het bij Groei.`, page: "Groei" };
+      } else {
+        const m = support.find((x) => x.id === plan.message_id);
+        if (!m || (m.status !== "nieuw" && m.status !== "concept")) throw "Deze klantmail is al beantwoord of wacht op goedkeuring";
+        m.draft = `Beste ${m.from_name || "klant"},\n\nBedankt voor je bericht. [Antwoord]\n\nMet vriendelijke groet`;
+        m.draft_source = "ai:demo";
+        m.status = "concept";
+        out = { message: `Antwoord-concept voor ${plan.from} klaar. Nog niet verstuurd: lees en verstuur het bij Klantenservice.`, page: "Klantenservice" };
+      }
+      append("Opdracht uitgevoerd", out.message, "opdrachtbalk");
+      return out;
+    },
   };
+  return api;
 }

@@ -612,3 +612,17 @@ Nieuwe strategie (B52): ARNET Desktop voor Windows, macOS en Linux. Plan: [`DESK
 | Release [desktop-v0.2](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/desktop-v0.2) (preview) met 4 installers: `.exe` (6 MB), `.dmg` Apple Silicon (10 MB), `.deb` (11 MB), `.AppImage` (88 MB) | GitHub | ✅ |
 | Nieuw t.o.v. v0.1: inloggen met ARNET-account, proxy-instelling, factuur/offerte-PDF bewaren en openen | zie de secties hierboven | ✅ getest zoals daar beschreven |
 | Installeren, inloggen, PDF openen en YouTube koppelen op een echte pc of Mac | — | ❌ wacht op de founder |
+
+## Opdrachtbalk (29-10) — wat is getest (door Claude)
+
+Wens van de founder: agents opdrachten geven. Keuze founder: eerste versie alleen **concepten**, AI = **Ollama** (B54).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Kern `opdracht.rs`: factuuropdracht → eerst voorstel (verandert niets) → na Uitvoeren een conceptfactuur met de gegevens uit Relaties; logboek "Opdracht begrepen" en "Opdracht uitgevoerd" | cargo test, nagebootste Ollama | ✅ |
+| Verzonnen prijs, onbekende klant of verzonnen aantal → geweigerd met uitleg; "onbekend", onzin-antwoord, Ollama niet bereikbaar, lege opdracht → nette melding | cargo test | ✅ |
+| Noodstop blokkeert begrijpen én uitvoeren | cargo test | ✅ |
+| Groeiplan voor een bestaand product; antwoord-concept op een klantmail met de wens van de gebruiker (status concept, niet verstuurd, herkomst `ai:ollama`) | cargo test | ✅ |
+| Scherm: balk op Agents, onbekende opdracht → melding, Begrijpen → "Dit gaat er gebeuren", Annuleren, Uitvoeren → concept bij Facturen, logboek | Vitest (demo-backend) | ✅ |
+| 324 kerntests (UTC en Amsterdam), 56 schermtests, typecontrole, build, clippy ×3 | lokaal | ✅ |
+| Met een **echte** Ollama op een pc (begrijpt een klein model de opdracht?) | — | ❌ nog niet: op de testmachine mocht Ollama niet geïnstalleerd worden; door de founder te proberen |

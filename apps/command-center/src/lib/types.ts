@@ -1517,3 +1517,16 @@ export interface SavedPdf {
   path: string;
   opened: boolean;
 }
+
+/** Opdrachtbalk: wat de AI begreep (de gebruiker kiest daarna Uitvoeren of Annuleren). */
+export interface CommandProposal {
+  summary: string;
+  /** Gaat ongewijzigd terug naar `commandExecute`; de kern controleert alles opnieuw. */
+  plan: { kind: "factuur" | "groeiplan" | "klantmail" } & Record<string, unknown>;
+}
+
+export interface CommandOutcome {
+  message: string;
+  /** Pagina waar het concept staat: "Facturen", "Groei" of "Klantenservice". */
+  page: string;
+}
