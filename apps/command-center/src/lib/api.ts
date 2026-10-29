@@ -9,6 +9,10 @@ import type {
   AgentSettingsBundle,
   AgentTestResult,
   StoredAgentConfig,
+  NewWork,
+  WorkItem,
+  WorkStep,
+  WorkTool,
   Approval,
   ApprovalStatus,
   BookkeepingMeta,
@@ -203,6 +207,14 @@ export interface Backend {
   listAgents(): Promise<Agent[]>;
   setAgentLimits(agentId: string, autoLimitCents: number, hardLimitCents: number | null): Promise<Agent>;
   listPlatforms(): Promise<Platform[]>;
+  workList(): Promise<WorkItem[]>;
+  workSteps(id: number): Promise<WorkStep[]>;
+  workTools(): Promise<WorkTool[]>;
+  workCreate(work: NewWork): Promise<WorkItem>;
+  workCancel(id: number): Promise<WorkItem>;
+  workRetry(id: number): Promise<WorkItem>;
+  /** Meteen een ronde van de takenmotor draaien; geeft het aantal bewerkte werkstromen. */
+  workRunNow(): Promise<number>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -441,6 +453,13 @@ export const tauriBackend: Backend = {
   setAgentLimits: (agentId, autoLimitCents, hardLimitCents) =>
     invoke("set_agent_limits", { agentId, autoLimitCents, hardLimitCents }),
   listPlatforms: () => invoke("list_platforms"),
+  workList: () => invoke("work_list"),
+  workSteps: (id) => invoke("work_steps", { id }),
+  workTools: () => invoke("work_tools"),
+  workCreate: (work) => invoke("work_create", { work }),
+  workCancel: (id) => invoke("work_cancel", { id }),
+  workRetry: (id) => invoke("work_retry", { id }),
+  workRunNow: () => invoke("work_run_now"),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),

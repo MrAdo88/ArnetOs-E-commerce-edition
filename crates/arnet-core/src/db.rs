@@ -529,6 +529,50 @@ CREATE TABLE journal_lines (
 /// Fase 10.5: TikTok en Pinterest plaatsen (zie tiktok.rs, pinterest.rs, growth_channels.rs), het
 /// groeigeheugen en playbooks (growth_memory.rs). De publicatietabel wordt opnieuw opgebouwd omdat
 /// SQLite een CHECK niet kan aanpassen; alle bestaande publicaties blijven bewaard.
+/// Takenmotor (B61): werkstromen die agents zelf plannen, met gereedschap uitvoeren, delegeren
+/// en controleren. Elke stap staat vast (ook na een herstart).
+const SCHEMA_V26: &str = "
+CREATE TABLE work_items (
+    id                  INTEGER PRIMARY KEY,
+    parent_id           INTEGER REFERENCES work_items (id),
+    root_id             INTEGER,
+    agent_id            TEXT NOT NULL REFERENCES agents (id),
+    task_id             INTEGER REFERENCES tasks (id),
+    title               TEXT NOT NULL,
+    description         TEXT NOT NULL,
+    required_outputs    TEXT NOT NULL DEFAULT '',
+    acceptance_criteria TEXT NOT NULL DEFAULT '',
+    priority            INTEGER NOT NULL DEFAULT 2,
+    state               TEXT NOT NULL CHECK (state IN ('QUEUED', 'RUNNING', 'BLOCKED', 'VERIFYING', 'FAILED', 'COMPLETED', 'APPROVAL_REQUIRED', 'CANCELLED')),
+    depends_on          TEXT NOT NULL DEFAULT '[]',
+    permissions         TEXT NOT NULL DEFAULT '{}',
+    attempts            INTEGER NOT NULL DEFAULT 0,
+    max_attempts        INTEGER NOT NULL DEFAULT 3,
+    steps_used          INTEGER NOT NULL DEFAULT 0,
+    result              TEXT,
+    evidence            TEXT NOT NULL DEFAULT '[]',
+    next_action         TEXT NOT NULL DEFAULT '',
+    pending             TEXT,
+    approval_id         INTEGER,
+    lease_until         TEXT,
+    created_by          TEXT NOT NULL,
+    created_at          TEXT NOT NULL,
+    updated_at          TEXT NOT NULL
+);
+CREATE INDEX work_items_state ON work_items (state, priority);
+CREATE TABLE work_steps (
+    id          INTEGER PRIMARY KEY,
+    item_id     INTEGER NOT NULL REFERENCES work_items (id),
+    at          TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    tool        TEXT,
+    input       TEXT,
+    output      TEXT NOT NULL,
+    ok          INTEGER NOT NULL
+);
+CREATE INDEX work_steps_item ON work_steps (item_id);
+";
+
 /// Instellingen per agent (B60): model, prompts, autonomie, rechten en budget, met versies;
 /// AI-gebruik per agent (tokens en, als de gebruiker prijzen invult, kosten).
 const SCHEMA_V25: &str = "
@@ -1055,6 +1099,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V25} PRAGMA user_version = 25; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 26 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V26} PRAGMA user_version = 26; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1180,7 +1228,7 @@ mod tests {
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs), (25, 1, 5000, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs), (26, 1, 5000, 0, 0));
     }
 
     #[test]

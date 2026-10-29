@@ -30,6 +30,8 @@ import type {
   AgentConfig,
   AgentConfigVersion,
   StoredAgentConfig,
+  WorkItem,
+  WorkStep,
   Account,
   AccountOrganization,
   Agent,
@@ -852,6 +854,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     { id: "stream", name: "Stream-assistent", role: "Planning, chatmoderatie en clips", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
   ];
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
+  const workItems: WorkItem[] = [];
+  const workSteps = new Map<number, WorkStep[]>();
   // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
   const agentSettingsStore = new Map<string, { current: StoredAgentConfig; versions: (AgentConfigVersion & { config: AgentConfig })[]; calls: number; tokens: number }>();
   const agentStore = (agentId: string) => {
@@ -1091,6 +1095,69 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
       append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
       return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
+    },
+    // Takenmotor (demo): geen echte AI; laat zien hoe een werkstroom verloopt.
+    async workList() {
+      return [...workItems].reverse().map((w) => ({ ...w }));
+    },
+    async workSteps(id) {
+      return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
+    },
+    async workTools() {
+      return [
+        { id: "gegevens.vraag", category: "administratie", op: "lezen", description: "Eigen gegevens opvragen" },
+        { id: "agents.lijst", category: "agents", op: "lezen", description: "Welke agents er zijn" },
+        { id: "web.lezen", category: "web", op: "lezen", description: "Een openbare webpagina lezen" },
+        { id: "administratie.factuur_concept", category: "administratie", op: "schrijven", description: "Een conceptfactuur maken" },
+        { id: "groei.plan", category: "winkel", op: "schrijven", description: "Een groeiplan zonder budget maken" },
+        { id: "berichten.klantmail_concept", category: "berichten", op: "schrijven", description: "Een antwoord-concept schrijven" },
+      ];
+    },
+    async workCreate(w) {
+      if (!w.title.trim()) throw "Geef de werkstroom een korte titel (max. 200 tekens)";
+      if (!w.description.trim()) throw "Beschrijf wat er moet gebeuren (max. 5.000 tekens)";
+      const agent = agents.find((a) => a.id === w.agent_id);
+      if (!agent) throw `Onbekende agent: ${w.agent_id}`;
+      const id = workItems.length + 1;
+      const item: WorkItem = {
+        id, parent_id: null, root_id: id, agent_id: agent.id, agent_name: agent.name, task_id: null, title: w.title.trim(), description: w.description.trim(),
+        required_outputs: w.required_outputs, acceptance_criteria: w.acceptance_criteria, priority: w.priority, state: "QUEUED", depends_on: [], permissions: agentStore(agent.id).current.config.tools,
+        attempts: 0, max_attempts: 3, steps_used: 0, result: null, evidence: [], next_action: "", approval_id: null, created_by: "gebruiker", created_at: now(), updated_at: now(),
+      };
+      workItems.push(item);
+      workSteps.set(id, []);
+      append("Werkstroom gestart", `#${id} ${agent.name} → ${item.title}`);
+      return { ...item };
+    },
+    async workCancel(id) {
+      const w = workItems.find((x) => x.id === id);
+      if (!w) throw `Werkstroom ${id} bestaat niet`;
+      if (["COMPLETED", "FAILED", "CANCELLED"].includes(w.state)) throw "Deze werkstroom is al afgerond";
+      w.state = "CANCELLED";
+      w.next_action = "Geannuleerd door de gebruiker";
+      workSteps.get(id)?.push({ id: Date.now(), at: now(), kind: "notitie", tool: null, input: null, output: "Geannuleerd door de gebruiker", ok: true });
+      append("Werkstroom geannuleerd", `#${id} ${w.title}`);
+      return { ...w };
+    },
+    async workRetry(id) {
+      const w = workItems.find((x) => x.id === id);
+      if (!w || !["FAILED", "BLOCKED"].includes(w.state)) throw "Alleen een mislukte of geblokkeerde werkstroom kan opnieuw";
+      w.state = "QUEUED";
+      w.next_action = "";
+      return { ...w };
+    },
+    async workRunNow() {
+      if (stop.active) return 0;
+      const todo = workItems.filter((w) => w.state === "QUEUED").slice(0, 2);
+      for (const w of todo) {
+        const st = workSteps.get(w.id)!;
+        st.push({ id: st.length + 1, at: now(), kind: "gereedschap", tool: "agents.lijst", input: "{}", output: "Demo: er is geen echte AI gekoppeld; dit is een voorbeeld van een stap.", ok: true });
+        w.steps_used += 1;
+        w.state = "COMPLETED";
+        w.result = "Voorbeeldresultaat (demo): in de echte app plant de agent hier stappen met gereedschap en laat hij het resultaat controleren.";
+        append("Werkstroom afgerond", `#${w.id} ${w.title}`, w.agent_name);
+      }
+      return todo.length;
     },
     async listPlatforms() {
       return platforms.map((p) => ({ ...p }));

@@ -7,6 +7,7 @@ mod net;
 
 use arnet_core::account;
 use arnet_core::agentconfig;
+use arnet_core::werk;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
@@ -427,6 +428,54 @@ async fn agent_settings_test(agent_id: String, config: agentconfig::AgentConfig,
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     blocking(move || agentconfig::test_run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, &config, &prompt)).await
+}
+
+// --- Takenmotor (B61): werkstromen ---
+
+#[derive(Serialize)]
+struct WorkTool {
+    id: &'static str,
+    category: &'static str,
+    op: &'static str,
+    description: &'static str,
+}
+
+#[tauri::command]
+fn work_list() -> Result<Vec<werk::WorkItem>, String> {
+    werk::list(&conn()?, 100)
+}
+
+#[tauri::command]
+fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
+    werk::steps(&conn()?, id)
+}
+
+#[tauri::command]
+fn work_tools() -> Vec<WorkTool> {
+    werk::TOOLS.iter().map(|t| WorkTool { id: t.id, category: t.category, op: t.op, description: t.description }).collect()
+}
+
+#[tauri::command]
+fn work_create(work: werk::NewWork) -> Result<werk::WorkItem, String> {
+    werk::create(&conn()?, &paths()?, &work)
+}
+
+#[tauri::command]
+fn work_cancel(id: i64) -> Result<werk::WorkItem, String> {
+    werk::cancel(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn work_retry(id: i64) -> Result<werk::WorkItem, String> {
+    werk::retry(&conn()?, &paths()?, id)
+}
+
+/// Meteen een ronde draaien (anders pakt de agent-runtime het binnen een minuut op).
+#[tauri::command]
+async fn work_run_now() -> Result<usize, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || werk::step(&db::open(&p)?, &p, &settings, &Endpoints::default())).await
 }
 
 #[tauri::command]
@@ -1572,6 +1621,13 @@ pub fn run() {
             list_agents,
             set_agent_limits,
             agent_settings,
+            work_list,
+            work_steps,
+            work_tools,
+            work_create,
+            work_cancel,
+            work_retry,
+            work_run_now,
             agent_settings_save,
             agent_settings_restore,
             agent_settings_reset,

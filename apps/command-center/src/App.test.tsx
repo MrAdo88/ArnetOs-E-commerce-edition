@@ -57,7 +57,7 @@ describe("Command Center", () => {
       expect(within(menu).queryByRole("button", { name })).toBeNull();
     }
     nav("Agents");
-    expect(await screen.findByText("Stream-assistent")).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Stream-assistent" })).toBeTruthy();
     expect(screen.queryByText("Dropshipping")).toBeNull();
     cleanup();
 
@@ -931,6 +931,31 @@ describe("Command Center", () => {
     fireEvent.click(p.getByRole("button", { name: "Terugzetten" }));
     expect(await p.findByText(/Versie 1 teruggezet \(nu versie 3\)/)).toBeTruthy();
     expect((await backend.agentSettings("marketing")).stored.config.autonomy).toBe(0);
+  });
+
+  it("Werkstromen: starten, uitvoeren, stappen bekijken en annuleren", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.change(await screen.findByLabelText("Agent voor werkstroom"), { target: { value: "finance" } });
+    fireEvent.change(screen.getByLabelText("Titel werkstroom"), { target: { value: "Weekcijfers" } });
+    fireEvent.change(screen.getByLabelText("Omschrijving werkstroom"), { target: { value: "Zoek de verkoop van deze week op" } });
+    fireEvent.click(screen.getByRole("button", { name: "Werkstroom starten" }));
+    expect(await screen.findByText(/Werkstroom #1 staat in de wachtrij bij Finance/)).toBeTruthy();
+    expect(await screen.findByText("In de wachtrij")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Nu uitvoeren" }));
+    expect(await screen.findByText(/1 werkstroom\/-stromen bewerkt/)).toBeTruthy();
+    expect(await screen.findByText(/Voorbeeldresultaat \(demo\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Weekcijfers" }));
+    expect(await screen.findByText(/Demo: er is geen echte AI gekoppeld/)).toBeTruthy();
+    // Tweede werkstroom annuleren
+    fireEvent.change(screen.getByLabelText("Titel werkstroom"), { target: { value: "Iets anders" } });
+    fireEvent.change(screen.getByLabelText("Omschrijving werkstroom"), { target: { value: "Doe iets" } });
+    fireEvent.click(screen.getByRole("button", { name: "Werkstroom starten" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Annuleren" }));
+    expect(await screen.findByText(/Werkstroom #2 geannuleerd/)).toBeTruthy();
+    expect((await backend.workList()).find((w) => w.id === 2)?.state).toBe("CANCELLED");
   });
 
   it("Thema van de editie: kleuren via html[data-thema]", async () => {

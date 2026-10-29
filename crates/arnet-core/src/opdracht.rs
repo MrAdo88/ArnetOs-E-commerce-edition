@@ -175,7 +175,7 @@ pub fn execute(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
 }
 
 /// Antwoord op een vraag, uitgerekend uit de eigen gegevens. Geen gegevens = dat zeggen, nooit 0 verzinnen.
-fn answer_question(conn: &Connection, paths: &Paths, settings: &Settings, topic: &str, period: &str) -> Result<String, String> {
+pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Settings, topic: &str, period: &str) -> Result<String, String> {
     match topic {
         "verkoop" | "omzet" | "bestellingen" => sales_answer(conn, settings, period),
         "facturen" | "factuur" => invoices_answer(conn),
@@ -285,7 +285,7 @@ fn local_time(utc: &str) -> String {
         .unwrap_or_else(|_| utc.to_string())
 }
 
-fn invoice_plan(v: &Value, text: &str, customers: &[relaties::Relation]) -> Result<Plan, String> {
+pub(crate) fn invoice_plan(v: &Value, text: &str, customers: &[relaties::Relation]) -> Result<Plan, String> {
     let name = v["klant"].as_str().unwrap_or("");
     let c = pick(customers, name, |c| &c.name).ok_or_else(|| not_found("Klant", name, "Relaties"))?;
     let allowed = amounts_in(text);
@@ -339,7 +339,7 @@ fn summary(plan: &Plan) -> String {
     }
 }
 
-fn open_mails(conn: &Connection) -> Result<Vec<klantenservice::SupportMessage>, String> {
+pub(crate) fn open_mails(conn: &Connection) -> Result<Vec<klantenservice::SupportMessage>, String> {
     Ok(klantenservice::list(conn, 200)?
         .into_iter()
         .filter(|m| m.status == klantenservice::NIEUW || m.status == klantenservice::CONCEPT)
@@ -347,7 +347,7 @@ fn open_mails(conn: &Connection) -> Result<Vec<klantenservice::SupportMessage>, 
         .collect())
 }
 
-fn sender(m: &klantenservice::SupportMessage) -> String {
+pub(crate) fn sender(m: &klantenservice::SupportMessage) -> String {
     if m.from_name.trim().is_empty() { m.from_addr.clone() } else { m.from_name.clone() }
 }
 
@@ -369,7 +369,7 @@ fn shorten(s: &str, max: usize) -> String {
 }
 
 /// Eén item op naam: eerst precies (hoofdletters maken niet uit), anders het enige dat de naam bevat.
-fn pick<'a, T>(items: &'a [T], name: &str, get: impl Fn(&T) -> &String) -> Option<&'a T> {
+pub(crate) fn pick<'a, T>(items: &'a [T], name: &str, get: impl Fn(&T) -> &String) -> Option<&'a T> {
     let n = name.trim().to_lowercase();
     if n.is_empty() {
         return None;
@@ -385,7 +385,7 @@ fn pick<'a, T>(items: &'a [T], name: &str, get: impl Fn(&T) -> &String) -> Optio
 }
 
 /// Het eerste JSON-object in het antwoord (ook als het model er tekst of ``` omheen zet).
-fn parse_json(answer: &str) -> Option<Value> {
+pub(crate) fn parse_json(answer: &str) -> Option<Value> {
     let start = answer.find('{')?;
     let end = answer.rfind('}')?;
     serde_json::from_str::<Value>(answer.get(start..=end)?).ok().filter(Value::is_object)

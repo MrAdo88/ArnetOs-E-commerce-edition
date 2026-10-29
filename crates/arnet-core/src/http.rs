@@ -41,7 +41,7 @@ fn env(names: &[&str]) -> Option<String> {
 }
 
 /// Hostnaam uit een adres: `https://user@api.x.nl:443/pad` → `api.x.nl`.
-fn host_of(url: &str) -> String {
+pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
@@ -53,7 +53,7 @@ fn host_of(url: &str) -> String {
     host.to_ascii_lowercase()
 }
 
-fn is_local(host: &str) -> bool {
+pub(crate) fn is_local(host: &str) -> bool {
     host == "localhost" || host.ends_with(".localhost") || host == "::1" || host.starts_with("127.") || host == "0.0.0.0"
 }
 
