@@ -649,5 +649,6 @@ Keuze founder (B56). Handleiding voor de founder: [`DESKTOP-UPDATES.md`](DESKTOP
 | Scherm: melding bij een nieuwe versie, installeren pas na "Nu installeren"; `.deb` zonder installatieknop met downloadlink; niet ingesteld → eerlijke uitleg | Vitest | ✅ |
 | `tools/desktop-updatemanifest.py`: latest.json met Windows/macOS/Linux, spaties uit bestandsnamen, **zonder handtekening niet opgenomen** | lokaal met nepbestanden | ✅ |
 | `tauri signer generate --ci` maakt een sleutelpaar zonder vragen (wegwerpsleutel) | lokaal | ✅ |
-| Sleutel maken in GitHub, ondertekend bouwen, publiceren in het kanaal | GitHub | ⏳ wacht op de founder (stap 1–4 in de handleiding) en daarna een release |
+| Sleutel maken in GitHub (workflow "Desktop-updatesleutel maken", 29-10, na een token-rechtenfout eenmaal opnieuw) — geheim `TAURI_SIGNING_PRIVATE_KEY` opgeslagen, openbare sleutel `AA383CF06651932F` in `tauri.desktop.conf.json` | GitHub | ✅ |
+| Ondertekend bouwen en publiceren in het kanaal | GitHub | ⏳ bij de volgende release (desktop-v0.4) |
 | Een geïnstalleerde app werkt zichzelf echt bij | — | ❌ nog niet: kan pas vanaf de eerste versie met de sleutel erin, met een tweede versie daarna |
