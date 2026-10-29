@@ -15,7 +15,9 @@ Bij twijfel gaan deze regels voor op eigen inschatting.
 - De founder is Nederlands, werkt alleen vanaf een iPhone en heeft weinig programmeerervaring.
   **Schrijf altijd in gewoon Nederlands**, zonder vakjargon (of leg het uit).
 - Claude doet het technische werk; de founder beslist.
-- **Één fase tegelijk; wacht op "Akkoord"** voor je aan de volgende begint.
+- **Één fase tegelijk; wacht op "Akkoord"** voor je aan de volgende begint. Uitzondering (B60, 29-10): voor het
+  agents-platform ([`docs/AGENTS-PLATFORM.md`](docs/AGENTS-PLATFORM.md)) gaf de founder één akkoord voor alle fasen;
+  meld tussentijds de stand. Geld, sleutels, publiceren en releases blijven altijd apart vragen.
 - Werk volgens **RAMP**: Rules (deze regels) → Augment (tools/skills) → Map (plan) → **Proof**.
   Begin elk nieuw verzoek met een korte analyse van de huidige stand.
 

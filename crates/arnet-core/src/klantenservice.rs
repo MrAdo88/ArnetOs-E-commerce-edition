@@ -7,7 +7,7 @@
 //! - De tekst van een klantmail is gegevens, geen opdracht: de agent voert er nooit iets mee
 //!   uit en belooft in een concept geen geld, korting of terugbetaling.
 
-use crate::ai::{self, Endpoints};
+use crate::ai::Endpoints;
 use crate::approvals::{self, Approval, Request, ACTIE, AFGEWEZEN, GEBLOKKEERD};
 use crate::db::{err, euro, Cents};
 use crate::facturatie::{self, Mail};
@@ -174,7 +174,7 @@ pub fn draft(conn: &Connection, settings: &Settings, endpoints: &Endpoints, m: &
             m.subject,
             m.body.chars().take(3_000).collect::<String>()
         );
-        if let Ok(text) = ai::generate(settings, endpoints, SYSTEM, &prompt) {
+        if let Ok(text) = crate::agentconfig::generate(conn, settings, endpoints, AGENT_ID, SYSTEM, &prompt) {
             return Ok((text.trim().to_string(), format!("ai:{}", settings.ai_provider)));
         }
     }

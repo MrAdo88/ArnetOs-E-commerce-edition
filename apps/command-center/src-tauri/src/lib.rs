@@ -6,6 +6,7 @@ mod updates;
 mod net;
 
 use arnet_core::account;
+use arnet_core::agentconfig;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
@@ -352,6 +353,80 @@ fn dev_open_project(path: String) -> Result<(), String> {
 #[tauri::command]
 fn set_agent_limits(agent_id: String, auto_limit_cents: Cents, hard_limit_cents: Option<Cents>) -> Result<Agent, String> {
     agents::set_limits(&conn()?, &paths()?, &agent_id, auto_limit_cents, hard_limit_cents)
+}
+
+// --- Instellingen per agent (B60): model, instructies, autonomie, rechten, budget ---
+
+#[derive(Serialize)]
+struct Choice {
+    id: &'static str,
+    label: &'static str,
+}
+
+#[derive(Serialize)]
+struct AgentSettingsBundle {
+    stored: agentconfig::StoredConfig,
+    versions: Vec<agentconfig::Version>,
+    usage: agentconfig::Usage,
+    autonomy_levels: Vec<(u8, &'static str, &'static str)>,
+    tools: Vec<Choice>,
+    ops: Vec<Choice>,
+    /// Welke modelinstellingen elke aanbieder echt gebruikt (de rest verbergt het scherm).
+    capabilities: std::collections::BTreeMap<&'static str, arnet_core::ai::Capabilities>,
+    /// De AI uit Instellingen, voor "standaard".
+    default_provider: String,
+}
+
+#[tauri::command]
+fn agent_settings(agent_id: String) -> Result<AgentSettingsBundle, String> {
+    let c = conn()?;
+    let settings = store::load_settings(&paths()?)?;
+    Ok(AgentSettingsBundle {
+        stored: agentconfig::get(&c, &agent_id)?,
+        versions: agentconfig::versions(&c, &agent_id)?,
+        usage: agentconfig::usage(&c, &agent_id)?,
+        autonomy_levels: agentconfig::AUTONOMY_LEVELS.to_vec(),
+        tools: agentconfig::TOOLS.iter().map(|(id, label)| Choice { id, label }).collect(),
+        ops: agentconfig::OPS.iter().map(|(id, label)| Choice { id, label }).collect(),
+        capabilities: ["standaard", "ollama", "openai", "anthropic"]
+            .into_iter()
+            .map(|p| (p, arnet_core::ai::capabilities(if p == "standaard" { settings.ai_provider.as_str() } else { p })))
+            .collect(),
+        default_provider: settings.ai_provider,
+    })
+}
+
+#[tauri::command]
+fn agent_settings_save(agent_id: String, config: agentconfig::AgentConfig, note: String) -> Result<agentconfig::StoredConfig, String> {
+    agentconfig::save(&conn()?, &paths()?, &agent_id, &config, agentconfig::USER, &note)
+}
+
+#[tauri::command]
+fn agent_settings_restore(agent_id: String, version: i64) -> Result<agentconfig::StoredConfig, String> {
+    agentconfig::restore(&conn()?, &paths()?, &agent_id, version, agentconfig::USER)
+}
+
+#[tauri::command]
+fn agent_settings_reset(agent_id: String) -> Result<agentconfig::StoredConfig, String> {
+    agentconfig::reset(&conn()?, &paths()?, &agent_id, agentconfig::USER)
+}
+
+#[tauri::command]
+fn agent_settings_export(agent_id: String) -> Result<String, String> {
+    agentconfig::export(&conn()?, &agent_id)
+}
+
+#[tauri::command]
+fn agent_settings_import(agent_id: String, text: String) -> Result<agentconfig::StoredConfig, String> {
+    agentconfig::import(&conn()?, &paths()?, &agent_id, &text, agentconfig::USER)
+}
+
+/// Een (nog niet opgeslagen) instelling uitproberen; er verandert niets.
+#[tauri::command]
+async fn agent_settings_test(agent_id: String, config: agentconfig::AgentConfig, prompt: String) -> Result<agentconfig::TestResult, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || agentconfig::test_run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, &config, &prompt)).await
 }
 
 #[tauri::command]
@@ -1496,6 +1571,13 @@ pub fn run() {
             account_sign_out,
             list_agents,
             set_agent_limits,
+            agent_settings,
+            agent_settings_save,
+            agent_settings_restore,
+            agent_settings_reset,
+            agent_settings_export,
+            agent_settings_import,
+            agent_settings_test,
             list_platforms,
             set_platform_limit,
             list_tasks,

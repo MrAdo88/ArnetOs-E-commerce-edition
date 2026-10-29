@@ -5,6 +5,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { createMockBackend } from "./mock";
 import type {
   Agent,
+  AgentConfig,
+  AgentSettingsBundle,
+  AgentTestResult,
+  StoredAgentConfig,
   Approval,
   ApprovalStatus,
   BookkeepingMeta,
@@ -199,6 +203,14 @@ export interface Backend {
   listAgents(): Promise<Agent[]>;
   setAgentLimits(agentId: string, autoLimitCents: number, hardLimitCents: number | null): Promise<Agent>;
   listPlatforms(): Promise<Platform[]>;
+  agentSettings(agentId: string): Promise<AgentSettingsBundle>;
+  agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
+  agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
+  agentSettingsReset(agentId: string): Promise<StoredAgentConfig>;
+  agentSettingsExport(agentId: string): Promise<string>;
+  agentSettingsImport(agentId: string, text: string): Promise<StoredAgentConfig>;
+  /** Uitproberen zonder op te slaan; het AI-gebruik telt wel mee. */
+  agentSettingsTest(agentId: string, config: AgentConfig, prompt: string): Promise<AgentTestResult>;
   setPlatformLimit(platform: string, hardLimitCents: number | null): Promise<void>;
   listTasks(limit: number): Promise<Task[]>;
   listApprovals(status: ApprovalStatus | null, limit: number): Promise<Approval[]>;
@@ -429,6 +441,13 @@ export const tauriBackend: Backend = {
   setAgentLimits: (agentId, autoLimitCents, hardLimitCents) =>
     invoke("set_agent_limits", { agentId, autoLimitCents, hardLimitCents }),
   listPlatforms: () => invoke("list_platforms"),
+  agentSettings: (agentId) => invoke("agent_settings", { agentId }),
+  agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
+  agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),
+  agentSettingsReset: (agentId) => invoke("agent_settings_reset", { agentId }),
+  agentSettingsExport: (agentId) => invoke("agent_settings_export", { agentId }),
+  agentSettingsImport: (agentId, text) => invoke("agent_settings_import", { agentId, text }),
+  agentSettingsTest: (agentId, config, prompt) => invoke("agent_settings_test", { agentId, config, prompt }),
   setPlatformLimit: (platform, hardLimitCents) => invoke("set_platform_limit", { platform, hardLimitCents }),
   listTasks: (limit) => invoke("list_tasks", { limit }),
   listApprovals: (status, limit) => invoke("list_approvals", { status, limit }),

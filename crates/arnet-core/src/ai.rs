@@ -66,17 +66,66 @@ fn http_error(provider: &str, e: ureq::Error) -> String {
 
 /// Schrijft een tekst met de aanbieder uit de instellingen. De API-sleutel komt uit de keyring.
 pub fn generate(settings: &Settings, endpoints: &Endpoints, system: &str, prompt: &str) -> Result<String, String> {
-    match settings.ai_provider.as_str() {
-        "ollama" => ollama(&settings.ollama_url, &settings.ai_model, system, prompt),
+    let model = if settings.ai_provider == "ollama" { settings.ai_model.clone() } else { model_or_default(settings)? };
+    complete(settings, endpoints, &Request { provider: &settings.ai_provider, model: &model, system, prompt, ..Request::default() }).map(|c| c.text)
+}
+
+/// Eén aanroep met eigen instellingen (per agent, B60). Niet-ingevulde waarden: de standaard van de aanbieder.
+#[derive(Clone, Debug)]
+pub struct Request<'a> {
+    pub provider: &'a str,
+    /// Leeg: Ollama neemt het eerste gedownloade model, Claude het standaardmodel.
+    pub model: &'a str,
+    pub system: &'a str,
+    pub prompt: &'a str,
+    pub temperature: Option<f32>,
+    pub max_output_tokens: Option<u32>,
+    pub timeout_secs: u64,
+    /// Alleen Claude: "low", "medium" of "high".
+    pub effort: Option<&'a str>,
+}
+
+impl Default for Request<'_> {
+    fn default() -> Self {
+        Self { provider: "ollama", model: "", system: "", prompt: "", temperature: None, max_output_tokens: None, timeout_secs: 120, effort: None }
+    }
+}
+
+/// Antwoord met het gebruik zoals de aanbieder het meldt (0 als die niets meldt).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Completion {
+    pub text: String,
+    pub model: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+}
+
+/// Welke instellingen een aanbieder echt gebruikt; de rest verbergt de app (niet stilletjes negeren).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Capabilities {
+    pub temperature: bool,
+    pub max_output_tokens: bool,
+    pub effort: bool,
+}
+
+pub fn capabilities(provider: &str) -> Capabilities {
+    match provider {
+        "anthropic" => Capabilities { temperature: false, max_output_tokens: true, effort: true },
+        "openai" | "ollama" => Capabilities { temperature: true, max_output_tokens: true, effort: false },
+        _ => Capabilities { temperature: false, max_output_tokens: false, effort: false },
+    }
+}
+
+pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Result<Completion, String> {
+    match req.provider {
+        "ollama" => ollama_with(&settings.ollama_url, req),
         "anthropic" => {
             let key = secrets::get("anthropic_api_key")?.ok_or("Geen Claude API-sleutel ingesteld")?;
-            let model = model_or_default(settings)?;
-            anthropic(&endpoints.anthropic, &key, &model, system, prompt)
+            anthropic_with(&endpoints.anthropic, &key, req)
         }
         "openai" => {
             let key = secrets::get("openai_api_key")?.ok_or("Geen OpenAI API-sleutel ingesteld")?;
-            let model = model_or_default(settings)?;
-            openai(&endpoints.openai, &key, &model, system, prompt)
+            openai_with(&endpoints.openai, &key, req)
         }
         other => Err(format!("Onbekende AI-aanbieder: {other}")),
     }
@@ -91,10 +140,18 @@ fn model_or_default(settings: &Settings) -> Result<String, String> {
         .ok_or_else(|| "Kies eerst een model bij Instellingen".into())
 }
 
+fn tokens(v: &Value) -> u64 {
+    v.as_u64().unwrap_or(0)
+}
+
 /// Ollama: zonder ingesteld model wordt het eerste gedownloade model gebruikt.
 pub fn ollama(base_url: &str, model: &str, system: &str, prompt: &str) -> Result<String, String> {
+    ollama_with(base_url, &Request { model, system, prompt, timeout_secs: 300, ..Request::default() }).map(|c| c.text)
+}
+
+pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> {
     let base = base_url.trim_end_matches('/');
-    let model = if model.is_empty() {
+    let model = if req.model.is_empty() {
         let tags: Value = agent(5)
             .get(&format!("{base}/api/tags"))
             .call()
@@ -106,30 +163,47 @@ pub fn ollama(base_url: &str, model: &str, system: &str, prompt: &str) -> Result
             .ok_or("Ollama heeft nog geen model gedownload")?
             .to_string()
     } else {
-        model.to_string()
+        req.model.to_string()
     };
-    let body = json!({ "model": model, "system": system, "prompt": prompt, "stream": false });
-    let resp: Value = agent(300)
+    let mut options = serde_json::Map::new();
+    if let Some(t) = req.temperature {
+        options.insert("temperature".into(), json!(t));
+    }
+    if let Some(n) = req.max_output_tokens {
+        options.insert("num_predict".into(), json!(n));
+    }
+    let body = json!({ "model": model, "system": req.system, "prompt": req.prompt, "stream": false, "options": options });
+    let resp: Value = agent(req.timeout_secs.max(300))
         .post(&format!("{base}/api/generate"))
         .send_json(body)
         .map_err(|e| http_error("Ollama", e))?
         .into_json()
         .map_err(|_| "Ollama gaf een onverwacht antwoord")?;
-    non_empty(resp["response"].as_str())
+    Ok(Completion {
+        text: non_empty(resp["response"].as_str())?,
+        model,
+        input_tokens: tokens(&resp["prompt_eval_count"]),
+        output_tokens: tokens(&resp["eval_count"]),
+    })
 }
 
 /// Claude via de Messages API. Met server-side 'fallbacks' probeert de API bij een
 /// weigering automatisch een ander model; een weigering die overblijft wordt een fout.
 pub fn anthropic(base_url: &str, key: &str, model: &str, system: &str, prompt: &str) -> Result<String, String> {
+    anthropic_with(base_url, key, &Request { provider: "anthropic", model, system, prompt, ..Request::default() }).map(|c| c.text)
+}
+
+pub fn anthropic_with(base_url: &str, key: &str, req: &Request) -> Result<Completion, String> {
+    let model = if req.model.is_empty() { default_model("anthropic").unwrap_or_default() } else { req.model };
     let body = json!({
         "model": model,
-        "max_tokens": 16000,
-        "system": system,
-        "messages": [{ "role": "user", "content": prompt }],
-        "output_config": { "effort": "low" },
+        "max_tokens": req.max_output_tokens.unwrap_or(16000),
+        "system": req.system,
+        "messages": [{ "role": "user", "content": req.prompt }],
+        "output_config": { "effort": req.effort.unwrap_or("low") },
         "fallbacks": "default",
     });
-    let resp: Value = agent(120)
+    let resp: Value = agent(req.timeout_secs)
         .post(&format!("{}/v1/messages", base_url.trim_end_matches('/')))
         .set("x-api-key", key)
         .set("anthropic-version", "2023-06-01")
@@ -151,26 +225,49 @@ pub fn anthropic(base_url: &str, key: &str, model: &str, system: &str, prompt: &
                 .collect()
         })
         .unwrap_or_default();
-    non_empty(Some(&text.join("\n")))
+    Ok(Completion {
+        text: non_empty(Some(&text.join("\n")))?,
+        model: resp["model"].as_str().unwrap_or(model).to_string(),
+        input_tokens: tokens(&resp["usage"]["input_tokens"]),
+        output_tokens: tokens(&resp["usage"]["output_tokens"]),
+    })
 }
 
 /// OpenAI via de Chat Completions API.
 pub fn openai(base_url: &str, key: &str, model: &str, system: &str, prompt: &str) -> Result<String, String> {
-    let body = json!({
-        "model": model,
+    openai_with(base_url, key, &Request { provider: "openai", model, system, prompt, ..Request::default() }).map(|c| c.text)
+}
+
+pub fn openai_with(base_url: &str, key: &str, req: &Request) -> Result<Completion, String> {
+    if req.model.is_empty() {
+        return Err("Kies eerst een OpenAI-model".into());
+    }
+    let mut body = json!({
+        "model": req.model,
         "messages": [
-            { "role": "system", "content": system },
-            { "role": "user", "content": prompt },
+            { "role": "system", "content": req.system },
+            { "role": "user", "content": req.prompt },
         ],
     });
-    let resp: Value = agent(120)
+    if let Some(t) = req.temperature {
+        body["temperature"] = json!(t);
+    }
+    if let Some(n) = req.max_output_tokens {
+        body["max_completion_tokens"] = json!(n);
+    }
+    let resp: Value = agent(req.timeout_secs)
         .post(&format!("{}/v1/chat/completions", base_url.trim_end_matches('/')))
         .set("Authorization", &format!("Bearer {key}"))
         .send_json(body)
         .map_err(|e| http_error("OpenAI", e))?
         .into_json()
         .map_err(|_| "OpenAI gaf een onverwacht antwoord")?;
-    non_empty(resp["choices"][0]["message"]["content"].as_str())
+    Ok(Completion {
+        text: non_empty(resp["choices"][0]["message"]["content"].as_str())?,
+        model: resp["model"].as_str().unwrap_or(req.model).to_string(),
+        input_tokens: tokens(&resp["usage"]["prompt_tokens"]),
+        output_tokens: tokens(&resp["usage"]["completion_tokens"]),
+    })
 }
 
 fn non_empty(text: Option<&str>) -> Result<String, String> {

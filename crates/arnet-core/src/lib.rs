@@ -3,6 +3,7 @@
 pub mod aanbevolen;
 pub mod account;
 pub mod ad_actions;
+pub mod agentconfig;
 pub mod agents;
 pub mod ai;
 pub mod approvals;

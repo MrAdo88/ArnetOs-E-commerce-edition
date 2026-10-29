@@ -201,12 +201,17 @@ pub fn request(conn: &Connection, paths: &Paths, req: Request) -> Result<Approva
     }
     let agent = agents::get(conn, req.agent_id)?;
     let demo = tasks::get(conn, req.task_id)?.demo;
+    // Instellingen per agent (B60): zonder geldrecht geen uitgave; onder autonomie 2 nooit automatisch.
+    let may_pay = crate::agentconfig::permits(conn, &agent.id, "geld", "betalen")?;
+    let auto_allowed = crate::agentconfig::autonomy(conn, &agent.id)? >= 2;
 
     let (status, reason) = if req.kind == UITGAVE {
         let amount = req.amount_cents.unwrap_or(0);
-        if let Some(why) = hard_limit_violation(conn, &agent, req.platform, amount, demo)? {
+        if !may_pay {
+            (GEBLOKKEERD, Some(format!("{} heeft geen recht om geld uit te geven (Agents → Instellingen → Rechten)", agent.name)))
+        } else if let Some(why) = hard_limit_violation(conn, &agent, req.platform, amount, demo)? {
             (GEBLOKKEERD, Some(why))
-        } else if amount <= agent.auto_limit_cents - auto_spent_today(conn, &agent.id, demo)? {
+        } else if auto_allowed && amount <= agent.auto_limit_cents - auto_spent_today(conn, &agent.id, demo)? {
             (AUTOMATISCH, Some(format!("Binnen de automatische daglimiet van {}", euro(agent.auto_limit_cents))))
         } else {
             (WACHT, None)
@@ -400,6 +405,24 @@ mod tests {
         let a2 = request(&conn, &p, spend(task(&conn, "dropshipping"), "dropshipping", 2_000, Some("meta_ads"))).unwrap();
         assert_eq!((a1.status.as_str(), a2.status.as_str()), (AUTOMATISCH, GEBLOKKEERD));
         assert!(a2.reason.unwrap().contains("Meta Ads"));
+    }
+
+    #[test]
+    fn autonomie_en_geldrecht_per_agent() {
+        let (_d, p, conn) = setup();
+        agents::set_limits(&conn, &p, "marketing", 5_000, Some(10_000)).unwrap();
+        // Standaard (autonomie 2): binnen de automatische limiet gaat het door.
+        assert_eq!(request(&conn, &p, spend(task(&conn, "marketing"), "marketing", 1_000, None)).unwrap().status, AUTOMATISCH);
+        let mut cfg = crate::agentconfig::get(&conn, "marketing").unwrap().config;
+        cfg.autonomy = 1;
+        crate::agentconfig::save(&conn, &p, "marketing", &cfg, "gebruiker", "").unwrap();
+        assert_eq!(request(&conn, &p, spend(task(&conn, "marketing"), "marketing", 1_000, None)).unwrap().status, WACHT, "geassisteerd: altijd vragen");
+        cfg.autonomy = 4;
+        cfg.tools.remove("geld");
+        crate::agentconfig::save(&conn, &p, "marketing", &cfg, "gebruiker", "").unwrap();
+        let a = request(&conn, &p, spend(task(&conn, "marketing"), "marketing", 1_000, None)).unwrap();
+        assert_eq!(a.status, GEBLOKKEERD, "ook op het hoogste niveau: zonder geldrecht geen uitgave");
+        assert!(a.reason.unwrap().contains("geen recht om geld uit te geven"));
     }
 
     #[test]

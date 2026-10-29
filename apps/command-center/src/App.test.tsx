@@ -877,6 +877,62 @@ describe("Command Center", () => {
     expect((await backend.readLog(5)).some((l) => l.action === "Editie gekozen" && l.detail === "Business Edition")).toBe(true);
   });
 
+  it("Instellingen per agent: model, instructies, autonomie, rechten, testen, versies en export", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const panel = await screen.findByRole("region", { name: "Instellingen Marketing" });
+    const p = within(panel);
+    expect(await p.findByText(/standaard \(nog niet gewijzigd\)/)).toBeTruthy();
+
+    // Intelligentie: eigen model; Claude toont geen temperatuur (niet ondersteund), wel denkniveau
+    fireEvent.change(p.getByLabelText("AI-aanbieder"), { target: { value: "anthropic" } });
+    expect(p.queryByLabelText(/Creativiteit/)).toBeNull();
+    expect(p.getByLabelText("Denkniveau")).toBeTruthy();
+    fireEvent.change(p.getByLabelText("AI-aanbieder"), { target: { value: "ollama" } });
+    fireEvent.change(p.getByLabelText("Model"), { target: { value: "qwen2.5" } });
+
+    fireEvent.click(p.getByRole("tab", { name: "Instructies" }));
+    fireEvent.change(p.getByLabelText("Doelen en prioriteiten"), { target: { value: "Meer terugkerende klanten" } });
+    fireEvent.change(p.getByLabelText("Nooit doen"), { target: { value: "kortingen beloven" } });
+
+    fireEvent.click(p.getByRole("tab", { name: "Autonomie" }));
+    fireEvent.click(p.getByRole("radio", { name: /0 — Handmatig/ }));
+
+    fireEvent.click(p.getByRole("tab", { name: "Rechten" }));
+    const geld = p.getByLabelText("Geld uitgeven (advertenties, inkoop): betalen") as HTMLInputElement;
+    expect(geld.checked).toBe(true);
+    fireEvent.click(geld);
+
+    // Testen slaat niets op
+    fireEvent.change(p.getByLabelText("Testvraag"), { target: { value: "Stel je voor" } });
+    fireEvent.click(p.getByRole("button", { name: "Testen" }));
+    expect(await p.findByText("Testantwoord (demo) op: Stel je voor")).toBeTruthy();
+    expect((await backend.agentSettings("marketing")).stored.version).toBe(0);
+
+    fireEvent.click(p.getByRole("button", { name: "Opslaan" }));
+    expect(await p.findByText("Opgeslagen als versie 1.")).toBeTruthy();
+    const saved = (await backend.agentSettings("marketing")).stored.config;
+    expect(saved.autonomy).toBe(0);
+    expect(saved.tools.geld).toBeUndefined();
+    expect(saved.model.primary).toEqual({ provider: "ollama", model: "qwen2.5" });
+    expect(saved.prompts.prohibited).toEqual(["kortingen beloven"]);
+    expect((await backend.readLog(5)).some((l) => l.action === "Agent-instellingen gewijzigd" && l.detail.includes("autonomie 2 → 0"))).toBe(true);
+
+    // Versies: standaard terugzetten en exporteren/importeren
+    fireEvent.click(p.getByRole("tab", { name: "Versies" }));
+    fireEvent.click(p.getByRole("button", { name: "Standaard terugzetten" }));
+    expect(await p.findByText(/Standaardinstellingen teruggezet \(versie 2\)/)).toBeTruthy();
+    expect((await backend.agentSettings("marketing")).stored.config.autonomy).toBe(2);
+    fireEvent.click(p.getByRole("button", { name: "Exporteren" }));
+    await waitFor(() => expect((p.getByLabelText("Instellingen als tekst") as HTMLTextAreaElement).value).toContain("arnet_agent_config"));
+    fireEvent.click(p.getByRole("button", { name: "Terugzetten" }));
+    expect(await p.findByText(/Versie 1 teruggezet \(nu versie 3\)/)).toBeTruthy();
+    expect((await backend.agentSettings("marketing")).stored.config.autonomy).toBe(0);
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

@@ -6,7 +6,7 @@
 //!   zelf in Meta Advertentiebeheer. Budgetten echt aanpassen is stap 2 en volgt later.
 //! - SEO-controle en concepten gebruiken de Shopify-momentopname (alleen lezen).
 
-use crate::ai::{self, Endpoints};
+use crate::ai::Endpoints;
 use crate::db::{err, money, today, Cents};
 use crate::shopify::parse_money;
 use crate::store::{append_log, now, Paths, Settings};
@@ -474,7 +474,7 @@ pub fn concept(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
             low.map(|s| format!("nog {s} op voorraad")).unwrap_or_else(|| "niet vermelden".into()),
             "Noem geen korting of actie."
         );
-        if let Ok(text) = ai::generate(settings, endpoints, SYSTEM, &prompt) {
+        if let Ok(text) = crate::agentconfig::generate(conn, settings, endpoints, AGENT_ID, SYSTEM, &prompt) {
             let text = text.trim().to_string();
             let (subject, body) = match (kind, text.strip_prefix("Onderwerp:")) {
                 ("email", Some(rest)) => {

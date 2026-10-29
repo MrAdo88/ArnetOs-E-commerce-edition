@@ -529,6 +529,41 @@ CREATE TABLE journal_lines (
 /// Fase 10.5: TikTok en Pinterest plaatsen (zie tiktok.rs, pinterest.rs, growth_channels.rs), het
 /// groeigeheugen en playbooks (growth_memory.rs). De publicatietabel wordt opnieuw opgebouwd omdat
 /// SQLite een CHECK niet kan aanpassen; alle bestaande publicaties blijven bewaard.
+/// Instellingen per agent (B60): model, prompts, autonomie, rechten en budget, met versies;
+/// AI-gebruik per agent (tokens en, als de gebruiker prijzen invult, kosten).
+const SCHEMA_V25: &str = "
+CREATE TABLE agent_configs (
+    agent_id    TEXT PRIMARY KEY REFERENCES agents (id),
+    version     INTEGER NOT NULL,
+    config      TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    updated_by  TEXT NOT NULL
+);
+CREATE TABLE agent_config_versions (
+    id          INTEGER PRIMARY KEY,
+    agent_id    TEXT NOT NULL REFERENCES agents (id),
+    version     INTEGER NOT NULL,
+    config      TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    created_by  TEXT NOT NULL,
+    note        TEXT NOT NULL DEFAULT '',
+    UNIQUE (agent_id, version)
+);
+CREATE TABLE ai_usage (
+    id               INTEGER PRIMARY KEY,
+    agent_id         TEXT NOT NULL,
+    day              TEXT NOT NULL,
+    created_at       TEXT NOT NULL,
+    provider         TEXT NOT NULL,
+    model            TEXT NOT NULL,
+    input_tokens     INTEGER NOT NULL,
+    output_tokens    INTEGER NOT NULL,
+    cost_millicents  INTEGER,
+    kind             TEXT NOT NULL CHECK (kind IN ('taak', 'test'))
+);
+CREATE INDEX ai_usage_agent_day ON ai_usage (agent_id, day);
+";
+
 const SCHEMA_V24: &str = "
 CREATE TABLE growth_publications_new (
     id               INTEGER PRIMARY KEY,
@@ -1016,6 +1051,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V24} {SCHEMA_V24_BACKFILL} PRAGMA user_version = 24; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 25 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V25} PRAGMA user_version = 25; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1140,7 +1179,8 @@ mod tests {
         let limit: i64 =
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products), (24, 1, 5000, 0));
+        let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
+        assert_eq!((version, tasks, limit, products, configs), (25, 1, 5000, 0, 0));
     }
 
     #[test]
