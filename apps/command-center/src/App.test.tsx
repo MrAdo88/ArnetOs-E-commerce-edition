@@ -797,6 +797,44 @@ describe("Command Center", () => {
     expect(await screen.findByText(/wacht\(en\) op je goedkeuring|Er wacht niets/)).toBeTruthy();
   });
 
+  it("Updates: melding bij een nieuwe versie, installeren pas na een klik", async () => {
+    const backend = createMockBackend();
+    let installed = 0;
+    backend.updateCheck = async () => ({ configured: true, current: "0.4.0", version: "0.4.1", notes: "Kleine verbeteringen.", can_install: true, download_url: "https://x/" });
+    backend.updateInstall = async () => {
+      installed += 1;
+    };
+    render(<App backend={backend} />);
+    expect(await screen.findByText(/Er is een nieuwe versie van ARNET Desktop: 0.4.1/)).toBeTruthy();
+    expect(installed).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Bekijk bij Instellingen" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Controleren op updates" }));
+    expect(await screen.findByText(/Nieuwe versie 0.4.1/)).toBeTruthy();
+    expect(installed).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Nu installeren" }));
+    await waitFor(() => expect(installed).toBe(1));
+    cleanup();
+
+    // .deb op Linux: geen installatieknop, wel waar je hem downloadt
+    const deb = createMockBackend();
+    deb.updateCheck = async () => ({ configured: true, current: "0.4.0", version: "0.4.1", notes: null, can_install: false, download_url: "https://mrado88.github.io/arnet-os-updates/desktop/" });
+    render(<App backend={deb} />);
+    await screen.findByText(/Er is een nieuwe versie/);
+    nav("Instellingen");
+    fireEvent.click(await screen.findByRole("button", { name: "Controleren op updates" }));
+    expect(await screen.findByText(/kan zichzelf niet bijwerken/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Nu installeren" })).toBeNull();
+    cleanup();
+
+    // Niet ingesteld (demo): geen melding, wel eerlijke uitleg
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    expect(screen.queryByText(/Er is een nieuwe versie/)).toBeNull();
+    nav("Instellingen");
+    fireEvent.click(await screen.findByRole("button", { name: "Controleren op updates" }));
+    expect(await screen.findByText(/nog niet ingesteld/)).toBeTruthy();
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

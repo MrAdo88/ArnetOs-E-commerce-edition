@@ -77,15 +77,22 @@ jobs:
 
       - name: App bouwen (${{ matrix.bundles }})
         working-directory: apps/command-center
+        env:
+          # Ondertekening voor automatische updates (docs/DESKTOP-UPDATES.md). Zonder dit geheim
+          # wordt er gewoon gebouwd, maar zonder updatebestanden.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         run: |
           npm ci
-          npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.desktop.conf.json
+          extra=""
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then extra="--config src-tauri/tauri.updater.conf.json"; fi
+          npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.desktop.conf.json $extra
 
       - name: Installers verzamelen
         run: |
           mkdir -p uit
           b=apps/command-center/src-tauri/target/release/bundle
-          find "$b" -maxdepth 2 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} uit/ \;
+          find "$b" -maxdepth 2 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.sig' -o -name '*.app.tar.gz' \) -exec cp {} uit/ \;
           ls -la uit
           test -n "$(ls uit)"
 
@@ -237,3 +244,55 @@ jobs:
             uit/*.dmg
             uit/*.deb
             uit/*.AppImage
+
+  # Automatische updates: bij een release de ondertekende versies + latest.json op het openbare
+  # updatekanaal zetten (map desktop/ in arnet-os-updates, GitHub Pages). De broncode blijft privé.
+  updatekanaal:
+    needs: [bouw, release]
+    runs-on: ubuntu-24.04
+    env:
+      HAS_SIGN_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      HAS_DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY != '' }}
+      UPDATES_REPO: ${{ vars.ARNET_UPDATES_REPO || format('{0}/arnet-os-updates', github.repository_owner) }}
+    steps:
+      - name: Overslaan zonder sleutels
+        if: env.HAS_SIGN_KEY != 'true' || env.HAS_DEPLOY_KEY != 'true'
+        run: echo "::notice::Updatekanaal overgeslagen (sleutel ontbreekt, zie docs/DESKTOP-UPDATES.md)"
+      - uses: actions/checkout@v5
+        if: env.HAS_SIGN_KEY == 'true' && env.HAS_DEPLOY_KEY == 'true'
+      - uses: actions/download-artifact@v4
+        if: env.HAS_SIGN_KEY == 'true' && env.HAS_DEPLOY_KEY == 'true'
+        with:
+          path: uit
+          merge-multiple: true
+      - name: Publiceren in het updatekanaal
+        if: env.HAS_SIGN_KEY == 'true' && env.HAS_DEPLOY_KEY == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY }}
+          RELEASE: ${{ inputs.release || github.ref_name }}
+        run: |
+          set -e
+          versie=$(jq -r .version apps/command-center/src-tauri/tauri.desktop.conf.json)
+          owner="${UPDATES_REPO%%/*}"; name="${UPDATES_REPO#*/}"
+          url="https://$(echo "$owner" | tr 'A-Z' 'a-z').github.io/$name/desktop/"
+          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o StrictHostKeyChecking=accept-new"
+          # De rest van het kanaal (apt-updates van ARNET OS) blijft staan; alleen desktop/ wordt vervangen.
+          git clone -q --depth 1 "git@github.com:${UPDATES_REPO}.git" "$RUNNER_TEMP/kanaal"
+          rm -rf "$RUNNER_TEMP/kanaal/desktop" "$RUNNER_TEMP/kanaal/.git"
+          python3 -I tools/desktop-updatemanifest.py uit "$RUNNER_TEMP/kanaal/desktop" "$versie" "$url" "ARNET Desktop $RELEASE"
+          cd "$RUNNER_TEMP/kanaal"
+          git init -q -b main && git add -A
+          git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET Desktop ${versie}"
+          # Steeds één commit met alleen de nieuwste versies: de repository blijft klein.
+          git push -q -f "git@github.com:${UPDATES_REPO}.git" main
+          for i in $(seq 1 40); do
+            if curl -fsS "${url}latest.json" 2>/dev/null | jq -e --arg v "$versie" '.version == $v' >/dev/null; then
+              echo "Updatekanaal online met ARNET Desktop ${versie}: ${url}latest.json"
+              echo "### Updatekanaal: ARNET Desktop ${versie} ✅ (${url}latest.json)" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::GitHub Pages toont versie ${versie} na 10 minuten nog niet op ${url}latest.json"
+          exit 1

@@ -14,7 +14,10 @@
     ],
     "linux": {
       "deb": {
-        "depends": ["libdbus-1-3", "libnotify-bin"],
+        "depends": [
+          "libdbus-1-3",
+          "libnotify-bin"
+        ],
         "files": {
           "/usr/bin/arnet-agentd": null,
           "/usr/lib/systemd/user/arnet-agentd.service": null,
@@ -22,6 +25,17 @@
           "/usr/lib/arnet-os/whisper/whisper-cli-basis": null,
           "/usr/share/doc/arnet-command-center/whisper.cpp-LICENSE": null
         }
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://mrado88.github.io/arnet-os-updates/desktop/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
       }
     }
   }

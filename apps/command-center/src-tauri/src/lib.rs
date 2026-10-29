@@ -2,6 +2,7 @@
 
 mod groei;
 mod openen;
+mod updates;
 mod net;
 
 use arnet_core::account;
@@ -1329,7 +1330,10 @@ pub fn run() {
     start_runtime_in_app();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .setup(updates::setup)
         .invoke_handler(tauri::generate_handler![
+            updates::update_check,
+            updates::update_install,
             get_edition,
             recommended_apps,
             groei::growth_products,

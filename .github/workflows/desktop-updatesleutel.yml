@@ -1,0 +1,64 @@
+# Maakt eenmalig de ondertekensleutel voor de automatische updates van ARNET Desktop, volledig
+# binnen GitHub (geen pc nodig). De geheime sleutel wordt nergens getoond: hij gaat rechtstreeks
+# naar de geheimen van deze repository. Alleen de openbare sleutel staat in het verslag; die hoort
+# in apps/command-center/src-tauri/tauri.desktop.conf.json. Zie docs/DESKTOP-UPDATES.md.
+#
+# Nodig: het tijdelijke geheim ARNET_SETUP_TOKEN (fijnmazige token met "Secrets: Read and write"
+# op deze repository). Verwijder dat token na afloop weer.
+name: Desktop-updatesleutel maken
+
+on:
+  workflow_dispatch:
+    inputs:
+      vervangen:
+        description: "Bestaande sleutel vervangen (dan kunnen geïnstalleerde apps oudere updates niet meer controleren)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  sleutel:
+    runs-on: ubuntu-24.04
+    env:
+      GH_TOKEN: ${{ secrets.ARNET_SETUP_TOKEN }}
+      HAS_TOKEN: ${{ secrets.ARNET_SETUP_TOKEN != '' }}
+      HAS_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+      VERVANGEN: ${{ inputs.vervangen }}
+    steps:
+      - name: Controleren
+        run: |
+          if [ "$HAS_TOKEN" != "true" ]; then
+            echo "::error::Het geheim ARNET_SETUP_TOKEN ontbreekt. Volg docs/DESKTOP-UPDATES.md, stap 1 (iPhone)."
+            exit 1
+          fi
+          if [ "$HAS_KEY" = "true" ] && [ "$VERVANGEN" != "true" ]; then
+            echo "::error::Er staat al een sleutel (TAURI_SIGNING_PRIVATE_KEY). Er is niets veranderd."
+            exit 1
+          fi
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Sleutel maken en opslaan (de geheime sleutel wordt niet getoond)
+        run: |
+          set -e
+          umask 077
+          K="$RUNNER_TEMP/k"; mkdir -p "$K"
+          # Zonder wachtwoord (--ci): alleen GitHub tekent ermee, vanuit de geheimen.
+          npx --yes @tauri-apps/cli@2.12.3 signer generate --ci -w "$K/updater.key" > /dev/null
+          gh secret set TAURI_SIGNING_PRIVATE_KEY --repo "$GITHUB_REPOSITORY" < "$K/updater.key"
+          PUB=$(cat "$K/updater.key.pub")
+          rm -rf "$K"
+          echo "Openbare sleutel (niet geheim): $PUB"
+          {
+            echo "### Desktop-updatesleutel gemaakt ✅"
+            echo "- Geheim \`TAURI_SIGNING_PRIVATE_KEY\` opgeslagen"
+            echo "- Openbare sleutel (niet geheim, voor \`tauri.desktop.conf.json\`):"
+            echo ""
+            echo "\`$PUB\`"
+            echo ""
+            echo "- **Verwijder nu het tijdelijke token** (zie de handleiding, laatste stap)"
+          } >> "$GITHUB_STEP_SUMMARY"

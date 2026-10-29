@@ -638,3 +638,16 @@ Keuze founder: vragen stellen in de opdrachtbalk (B55). Alleen lezen; ARNET reke
 | Goedkeuringen (leeg), open taken (demo apart genoemd), actielogboek van vandaag, onbekend onderwerp → nette melding; een vraag voert nooit iets uit | cargo test | ✅ |
 | Scherm: vraag → meteen antwoord zonder knop Uitvoeren | Vitest (demo-backend) | ✅ |
 | Met een echte Ollama op een pc | — | ❌ nog niet: door de founder te proberen (geen pc beschikbaar op 29-10) |
+
+## Automatische updates ARNET Desktop (29-10) — wat is getest (door Claude)
+
+Keuze founder (B56). Handleiding voor de founder: [`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| App: updater alleen actief met een openbare sleutel; Desktop-instellingen wijzen naar `…/arnet-os-updates/desktop/latest.json`; de ISO-versie heeft geen updater (apt) | cargo test (src-tauri) | ✅ |
+| Scherm: melding bij een nieuwe versie, installeren pas na "Nu installeren"; `.deb` zonder installatieknop met downloadlink; niet ingesteld → eerlijke uitleg | Vitest | ✅ |
+| `tools/desktop-updatemanifest.py`: latest.json met Windows/macOS/Linux, spaties uit bestandsnamen, **zonder handtekening niet opgenomen** | lokaal met nepbestanden | ✅ |
+| `tauri signer generate --ci` maakt een sleutelpaar zonder vragen (wegwerpsleutel) | lokaal | ✅ |
+| Sleutel maken in GitHub, ondertekend bouwen, publiceren in het kanaal | GitHub | ⏳ wacht op de founder (stap 1–4 in de handleiding) en daarna een release |
+| Een geïnstalleerde app werkt zichzelf echt bij | — | ❌ nog niet: kan pas vanaf de eerste versie met de sleutel erin, met een tweede versie daarna |

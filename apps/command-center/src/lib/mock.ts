@@ -2823,6 +2823,13 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         ? [{ id: "1", name: "#1001", created_at: now(), financial_status: "PAID", cancelled: false, total_cents: 4990 }]
         : [];
     },
+    // De demo heeft geen updatekanaal: updates zijn "nog niet ingesteld".
+    async updateCheck() {
+      return { configured: false, current: "0.0.0-demo", version: null, notes: null, can_install: true, download_url: "https://mrado88.github.io/arnet-os-updates/desktop/" };
+    },
+    async updateInstall() {
+      throw "Automatische updates zijn in deze versie nog niet ingesteld";
+    },
     // Opdrachtbalk (demo): een vaste woordherkenning in plaats van een echte AI, met dezelfde
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
     async commandInterpret(text) {
