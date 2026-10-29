@@ -1,0 +1,205 @@
+# ARNET Desktop (B52): installers bouwen voor Windows, macOS en Linux, ze echt installeren en de
+# app starten. Alleen handmatig, via de branch desktop-test of bij een versie-tag (desktop-v*): een macOS-minuut telt ±10×,
+# Windows ±2× van het budget. Los van de ISO-workflows: een ISO-fout blokkeert Desktop nooit.
+name: Desktop
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Welke systemen"
+        type: choice
+        options: [alle, windows, macos, linux]
+        default: alle
+  push:
+    tags: ["desktop-v*"]
+    # Proefbuild van een branch vóór die op main staat: git push origin <branch>:desktop-test
+    branches: [desktop-test]
+
+permissions:
+  contents: write
+
+jobs:
+  kies:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          KEUZE: ${{ inputs.platforms || 'alle' }}
+        run: |
+          all='[{"name":"windows","os":"windows-2022","bundles":"nsis"},{"name":"macos","os":"macos-14","bundles":"dmg"},{"name":"linux","os":"ubuntu-22.04","bundles":"deb,appimage"}]'
+          if [ "$KEUZE" = alle ]; then m="$all"; else m=$(echo "$all" | jq -c --arg k "$KEUZE" 'map(select(.name == $k))'); fi
+          echo "matrix=$m" >> "$GITHUB_OUTPUT"
+
+  bouw:
+    needs: kies
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.kies.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/command-center/src-tauri -> target
+            crates/arnet-core -> target
+
+      - name: Systeembibliotheken (Linux)
+        if: matrix.name == 'linux'
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
+            | sudo tee /etc/apt/apt.conf.d/99arnet-tijdslimieten >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
+            librsvg2-dev libdbus-1-dev patchelf libfuse2 xvfb imagemagick
+
+      - name: App bouwen (${{ matrix.bundles }})
+        working-directory: apps/command-center
+        run: |
+          npm ci
+          npx tauri build --bundles ${{ matrix.bundles }} --config src-tauri/tauri.desktop.conf.json
+
+      - name: Installers verzamelen
+        run: |
+          mkdir -p uit
+          b=apps/command-center/src-tauri/target/release/bundle
+          find "$b" -maxdepth 2 -type f \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} uit/ \;
+          ls -la uit
+          test -n "$(ls uit)"
+
+      # --- Rookproef: installeren, starten, 45 s open laten, controleren dat de Rust-kant draait ---
+      # Bewijs dat de app echt werkt: de ingebouwde agent-runtime schrijft dan runtime.json met
+      # versie "app …" in de gegevensmap van het systeem.
+
+      - name: Installeren en starten (Windows)
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $inst = Get-ChildItem uit -Filter *.exe | Select-Object -First 1
+          Start-Process $inst.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 3 -Filter arnet-command-center.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Na installeren niet gevonden: arnet-command-center.exe" }
+          "Geïnstalleerd: $($exe.FullName)"
+          $p = Start-Process $exe.FullName -PassThru
+          Start-Sleep 45
+          if ($p.HasExited) { throw "De app is na het starten vanzelf gestopt (code $($p.ExitCode))" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          try {
+            $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size)
+            $bmp.Save("uit/scherm-windows.png")
+          } catch { "Schermafbeelding lukte niet: $_" }
+          $rt = Join-Path $env:APPDATA 'arnet-os\runtime.json'
+          if (-not (Test-Path $rt)) { throw "Geen hartslag: $rt ontbreekt" }
+          Get-Content $rt
+          if (-not (Select-String -Path $rt -Pattern '"version": "app ' -Quiet)) { throw "runtime.json is niet van de app" }
+          Stop-Process -Id $p.Id
+
+      - name: Installeren en starten (macOS)
+        if: matrix.name == 'macos'
+        run: |
+          dmg=$(ls uit/*.dmg | head -1)
+          hdiutil attach "$dmg" -nobrowse -mountpoint /Volumes/arnet
+          cp -R /Volumes/arnet/*.app /Applications/
+          hdiutil detach /Volumes/arnet
+          app=$(ls -d /Applications/ARNET*.app | head -1)
+          echo "Geïnstalleerd: $app"
+          "$app/Contents/MacOS/arnet-command-center" > app.log 2>&1 &
+          pid=$!
+          sleep 45
+          kill -0 $pid || { cat app.log; echo "De app is na het starten vanzelf gestopt"; exit 1; }
+          screencapture -x uit/scherm-macos.png || echo "Schermafbeelding lukte niet"
+          rt="$HOME/Library/Application Support/arnet-os/runtime.json"
+          cat "$rt"
+          grep -q '"version": "app ' "$rt"
+          kill $pid
+
+      - name: Installeren en starten (Linux .deb en .AppImage)
+        if: matrix.name == 'linux'
+        run: |
+          sudo apt-get install -y -q ./uit/*.deb
+          rt="$HOME/.local/share/arnet-os/runtime.json"
+          # proef <naam> <programma>: starten op een virtueel scherm, 45 s wachten, schermafbeelding, hartslag.
+          proef() {
+            naam=$1; shift
+            rm -f "$rt"
+            NAAM=$naam xvfb-run -a -s "-screen 0 1280x800x24" bash -c '
+              "$@" > app.log 2>&1 & pid=$!
+              sleep 45
+              kill -0 $pid || { cat app.log; echo "De app is na het starten vanzelf gestopt"; exit 1; }
+              import -window root "uit/scherm-linux-$NAAM.png" || true
+              kill $pid' _ "$@"
+            cat "$rt"
+            grep -q '"version": "app ' "$rt"
+          }
+          proef deb arnet-command-center
+          chmod +x uit/*.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 proef appimage "$(ls uit/*.AppImage | head -1)"
+
+      - name: Installers en schermafbeeldingen bewaren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arnet-desktop-${{ matrix.name }}
+          path: uit/
+          retention-days: 7
+
+      # Een paar kerntests (video, clips) maken echte video's met FFmpeg.
+      - name: FFmpeg voor de kerntests
+        if: always()
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          case "${{ matrix.name }}" in
+            linux) sudo apt-get install -y -q --no-install-recommends ffmpeg ;;
+            # 'ffmpeg' van Homebrew heeft geen tekstfilter (drawtext); 'ffmpeg-full' wel.
+            macos) brew install ffmpeg-full
+                   echo "$(brew --prefix ffmpeg-full)/bin" >> "$GITHUB_PATH"
+                   export PATH="$(brew --prefix ffmpeg-full)/bin:$PATH" ;;
+            windows) choco install ffmpeg -y --no-progress ;;
+          esac
+          ffmpeg -version | head -1
+          ffmpeg -hide_banner -filters | grep -q drawtext || { echo "Deze FFmpeg heeft geen drawtext"; exit 1; }
+
+      # Na de rookproef, zodat installers ook bewaard blijven als een test op dit systeem faalt.
+      - name: Tests van de kern op ${{ matrix.name }}
+        if: always()
+        working-directory: crates/arnet-core
+        run: cargo test
+
+  release:
+    needs: bouw
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: uit
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            uit/*.exe
+            uit/*.dmg
+            uit/*.deb
+            uit/*.AppImage

@@ -1,10 +1,10 @@
-//! API-sleutels in de systeem-keyring (Secret Service; in ARNET OS: GNOME Keyring).
+//! API-sleutels in de systeem-keyring: Secret Service op Linux (in ARNET OS: GNOME Keyring),
+//! Credential Manager op Windows, Keychain op macOS (B52).
 //!
 //! De gebruikersinterface kan sleutels alleen opslaan, verwijderen en zien óf ze bestaan.
 //! De waarde zelf gaat nooit terug naar de interface; alleen de Rust-kant leest hem
 //! wanneer een verbinding getest of (later) een agent gestart wordt.
 
-use dbus_secret_service::{EncryptionType, Error as SsError, SecretService};
 use serde::Serialize;
 
 const SERVICE: &str = "arnet-os";
@@ -49,34 +49,54 @@ pub fn validate_value(value: &str) -> Result<&str, String> {
     Ok(value)
 }
 
-/// Bestaat er al een standaard-keyring? Na inloggen met een wachtwoord maakt PAM die
-/// automatisch aan; bij automatisch inloggen (of de live-modus) nog niet.
+#[cfg(target_os = "linux")]
+use linux::{default_collection_exists, ensure_default_collection};
+
+/// Windows en macOS hebben altijd een eigen sleutelopslag per gebruiker; daar hoeft niets
+/// aangemaakt te worden.
+#[cfg(not(target_os = "linux"))]
 fn default_collection_exists() -> Result<bool, String> {
-    let ss = SecretService::connect(EncryptionType::Dh).map_err(unreachable)?;
-    match ss.get_default_collection() {
-        Ok(_) => Ok(true),
-        Err(SsError::NoResult) => Ok(false),
-        Err(e) => Err(unreachable(e)),
-    }
+    Ok(true)
 }
 
-/// Maakt de standaard-keyring aan als die ontbreekt. De keyring vraagt de gebruiker
-/// dan zelf om een wachtwoord; de app ziet dat wachtwoord nooit.
+#[cfg(not(target_os = "linux"))]
 fn ensure_default_collection() -> Result<(), String> {
-    let ss = SecretService::connect(EncryptionType::Dh).map_err(unreachable)?;
-    match ss.get_default_collection() {
-        Ok(_) => Ok(()),
-        Err(SsError::NoResult) => match ss.create_collection("ARNET OS", "default") {
-            Ok(_) => Ok(()),
-            Err(SsError::Prompt) => Err("Het aanmaken van de keyring is geannuleerd".into()),
-            Err(e) => Err(format!("Kon geen keyring aanmaken: {e}")),
-        },
-        Err(e) => Err(unreachable(e)),
-    }
+    Ok(())
 }
 
-fn unreachable(e: SsError) -> String {
-    format!("Keyring niet bereikbaar: {e}")
+#[cfg(target_os = "linux")]
+mod linux {
+    use dbus_secret_service::{EncryptionType, Error as SsError, SecretService};
+
+    /// Bestaat er al een standaard-keyring? Na inloggen met een wachtwoord maakt PAM die
+    /// automatisch aan; bij automatisch inloggen (of de live-modus) nog niet.
+    pub(super) fn default_collection_exists() -> Result<bool, String> {
+        let ss = SecretService::connect(EncryptionType::Dh).map_err(unreachable)?;
+        match ss.get_default_collection() {
+            Ok(_) => Ok(true),
+            Err(SsError::NoResult) => Ok(false),
+            Err(e) => Err(unreachable(e)),
+        }
+    }
+
+    /// Maakt de standaard-keyring aan als die ontbreekt. De keyring vraagt de gebruiker
+    /// dan zelf om een wachtwoord; de app ziet dat wachtwoord nooit.
+    pub(super) fn ensure_default_collection() -> Result<(), String> {
+        let ss = SecretService::connect(EncryptionType::Dh).map_err(unreachable)?;
+        match ss.get_default_collection() {
+            Ok(_) => Ok(()),
+            Err(SsError::NoResult) => match ss.create_collection("ARNET OS", "default") {
+                Ok(_) => Ok(()),
+                Err(SsError::Prompt) => Err("Het aanmaken van de keyring is geannuleerd".into()),
+                Err(e) => Err(format!("Kon geen keyring aanmaken: {e}")),
+            },
+            Err(e) => Err(unreachable(e)),
+        }
+    }
+
+    fn unreachable(e: SsError) -> String {
+        format!("Keyring niet bereikbaar: {e}")
+    }
 }
 
 fn entry(name: &str) -> Result<keyring::Entry, String> {

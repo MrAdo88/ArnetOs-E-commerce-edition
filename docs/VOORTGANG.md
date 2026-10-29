@@ -561,3 +561,20 @@ van de editie). Het "Over dit systeem"-venster wijst naar het ARNET-pictogram.
 | Controleregel in Konsole: `inloglogo=login-logo.png over=apps logo=ja` (het Over-venster wijst naar `…/icons/hicolor/256x256/apps/arnet-os.png`) — [controles](img/logo-iso-20261028-controles.png) | GitHub (KVM) | ✅ |
 | Het "Over dit systeem"-venster zelf geopend en bekeken | — | ❌ niet gedaan: alleen de instelling is gecontroleerd |
 | Andere edities en Hybrid | — | ❌ niet gebouwd (budget): zelfde hook, krijgen het bij hun volgende build |
+
+## ARNET Desktop batch 1 en 2 (28-10) — wat is getest (door Claude)
+
+Nieuwe strategie (B52): ARNET Desktop voor Windows, macOS en Linux. Plan: [`DESKTOP.md`](DESKTOP.md).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 306 kerntests (UTC en Amsterdam), clippy zonder waarschuwingen, 53 interfacetests, `arnet-agentd --once` werkt nog | lokaal (Linux) | ✅ |
+| `ARNET Desktop_1.0.0_amd64.deb` (pakket `arnet-desktop`, zonder ISO-onderdelen) geïnstalleerd met apt en gestart: dashboard, agent-runtime **Actief** via de ingebouwde lus, Groei-pagina laadt — [dashboard](img/desktop-linux-deb-dashboard.png), [groei](img/desktop-linux-deb-groei.png) | lokaal (Linux, virtueel scherm) | ✅ |
+| Desktop-run 1: **Windows** `.exe` gebouwd, stil geïnstalleerd, gestart, 45 s open, hartslag van de app — [schermafbeelding](img/desktop-windows-dashboard.png) | GitHub (windows-2022) | ✅ |
+| Desktop-run 1: **macOS** `.dmg` (Apple Silicon) gebouwd, geïnstalleerd in Programma's, gestart, hartslag — [schermafbeelding](img/desktop-macos-dashboard.png) | GitHub (macos-14) | ✅ |
+| Desktop-run 1: **Linux** `.deb` en `.AppImage` gebouwd, geïnstalleerd/gestart, hartslag — [AppImage](img/desktop-linux-appimage-dashboard.png) | GitHub (ubuntu-22.04) | ✅ |
+| Desktop-run 1: kerntests per systeem — Linux en macOS 302/305 (3× FFmpeg ontbrak op de testmachine), Windows 300/305 (ook 2× padnotatie). Opgelost: FFmpeg in de workflow, paden zonder `\\?\`, tests per mapdeel | GitHub | ⚠️ opgelost, opnieuw te draaien |
+| Desktop-run 2: Linux **groen** (ook de FFmpeg-tests). Met FFmpeg erbij bleken video's op Windows/macOS echt stuk: lettertype uit `/usr/share/fonts`, Windows-paden (`C:\…`) in het FFmpeg-filter, Homebrew-FFmpeg zonder tekstfilter. Opgelost: lettertype meegeleverd, FFmpeg draait in de werkmap en noemt bestanden alleen bij naam (ook bij ondertitels), `ffmpeg-full` op de Mac-testmachine; 2 tests per mapdeel / `magick identify` | GitHub | ⚠️ opgelost, run 3 |
+| Desktop-run 3: Linux groen; Windows en macOS 305/306. De laatste: een productnaam met `%` ("100% bamboe") gaf met FFmpeg 8 geen video (FFmpeg las `%` als variabele). Opgelost met `expansion=none`; foutmelding toont nu ook de echte FFmpeg-foutregel | GitHub | ⚠️ opgelost, run 4 |
+| Sleutels echt opslaan in Windows Credential Manager / macOS Keychain, factuur-PDF openen, video's maken op Windows/macOS | — | ❌ nog niet geprobeerd |
+| Installeren op een echte pc of Mac van de founder | — | ❌ wacht op de founder (zie DESKTOP.md: waarschuwing "onbekende ontwikkelaar") |

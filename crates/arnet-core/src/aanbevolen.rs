@@ -95,7 +95,12 @@ fn build(edition: &str, installed: &[String]) -> Vec<RecommendedApp> {
         .collect()
 }
 
+/// Aanbevolen apps komen van Flathub en worden via Ontdekken geïnstalleerd: dat bestaat alleen op
+/// Linux. Op Windows en macOS is de lijst leeg, zodat de app geen knop toont die niets doet (B52).
 pub fn overview(edition: &str) -> Vec<RecommendedApp> {
+    if !cfg!(target_os = "linux") {
+        return Vec::new();
+    }
     build(edition, &installed_ids())
 }
 

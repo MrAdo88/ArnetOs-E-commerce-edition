@@ -439,9 +439,6 @@ mod tests {
 
     #[test]
     fn makes_a_pdf_when_the_font_is_there() {
-        if !std::path::Path::new(facturatie::FONT).exists() {
-            return; // lettertype ontbreekt op deze testmachine; in ARNET OS zit het erin
-        }
         let (conn, _d, p, rel) = setup();
         let q = create(&conn, &p, &quote(rel)).unwrap();
         let bytes = pdf(&Settings::default(), &conn, q.id).unwrap();

@@ -240,7 +240,7 @@ pub fn qr_code(paths: &Paths, base: &Path, url: &str) -> Result<Made, String> {
         .light_color(qrcode::render::svg::Color("#ffffff"))
         .quiet_zone(true)
         .build();
-    let base = base.canonicalize().map_err(|_| format!("De map {LESSONS_DIR} bestaat niet"))?;
+    let base = crate::designtools::canonical(base).map_err(|_| format!("De map {LESSONS_DIR} bestaat niet"))?;
     let target = free_name(&handout_dir(&base)?, &qr_stem(&url), "svg");
     std::fs::write(&target, svg.as_bytes()).map_err(|e| format!("Kan de QR-code niet bewaren: {e}"))?;
     append_log(paths, "gebruiker", "QR-code gemaakt", &format!("{url} → {}", target.display()))?;
@@ -319,7 +319,9 @@ mod tests {
     fn makes_a_qr_code_without_overwriting() {
         let (_d, base, p) = setup();
         let a = qr_code(&p, &base, "https://forms.voorbeeld.nl/evaluatie").unwrap();
-        assert!(a.path.ends_with("Lessen/Hand-outs/qr-forms.voorbeeld.nl.svg"), "{}", a.path);
+        // Per mapdeel vergelijken: Windows gebruikt \ in plaats van /.
+        let want = Path::new("Lessen").join("Hand-outs").join("qr-forms.voorbeeld.nl.svg");
+        assert!(Path::new(&a.path).ends_with(&want) && !a.path.starts_with(r"\\?\"), "{}", a.path);
         let svg = std::fs::read_to_string(&a.path).unwrap();
         assert!(svg.starts_with("<?xml") && svg.contains("<svg") && svg.contains("#000000"));
         assert_eq!(a.bytes, svg.len() as u64);

@@ -32,24 +32,26 @@ macOS en Linux. De Linux-distributie (ISO) blijft bestaan als optioneel bijprodu
 - Demo-modus: de app toont voorbeeldgegevens als er niets gekoppeld is. Die mogen nooit als "echt"
   worden gepresenteerd.
 
-**Ontbreekt voor Windows en macOS (blokkades):**
+**Blokkades voor Windows en macOS** (stand na batch 1/2, PR #56):
 
-| Onderdeel | Probleem | Oplossing (gepland) |
+| Onderdeel | Probleem | Oplossing |
 |---|---|---|
-| Sleutels (`secrets.rs`) | Gebruikt alleen de Linux-keyring (Secret Service via D-Bus) | Per besturingssysteem: Windows Credential Manager, macOS Keychain, Linux Secret Service (crate `keyring` kan alle drie) |
-| Bestanden en links openen | 11× `xdg-open` (bestaat alleen op Linux) | Eén hulpfunctie die per systeem `explorer`/`open`/`xdg-open` kiest, of de Tauri-opener |
-| Agent-runtime | Alleen als systemd-dienst | Op Windows/macOS draait de runtime in de app zelf (zelfde `runtime::tick`), zolang de app open is |
-| Facturen (PDF) | Lettertype uit `/usr/share/fonts/...` | Lettertype meeleveren in de app |
-| Editie | Gelezen uit `/etc/arnet-os/editie` | Op Desktop: keuze in de app (bestand in de configuratiemap) |
-| Linux-gereedschap | `flatpak`, `systemctl`, `ffmpeg`, whisper in `/usr/lib/arnet-os` | Netjes melden "niet beschikbaar op dit systeem"; ffmpeg later meeleveren of laten installeren |
-| Installers | Alleen `.deb` | `nsis` (Windows `.exe`), `dmg` (macOS), `appimage` + `deb` (Linux) |
-| CI | Alles op `ubuntu` | Eigen workflow met Windows-, macOS- en Linux-builds (handmatig te starten, zuinig) |
+| Sleutels (`secrets.rs`) | Gebruikt alleen de Linux-keyring (Secret Service via D-Bus) | ✅ Per systeem: Windows Credential Manager, macOS Keychain, Linux Secret Service. Echte opslag op Windows/macOS nog niet met de hand geprobeerd |
+| Bestanden en links openen | 11× `xdg-open` (bestaat alleen op Linux) | ✅ `openen::open` (`explorer` / `open` / `xdg-open`) |
+| Agent-runtime | Alleen als systemd-dienst | ✅ `runtime::run_loop` in de app zelf zolang er geen andere runtime leeft; bewezen op alle drie ("Agent-runtime: Actief") |
+| Facturen (PDF) | Lettertype uit `/usr/share/fonts/...` | ✅ DejaVu meegeleverd; PDF-tests slagen op Windows en macOS |
+| Editie | Gelezen uit `/etc/arnet-os/editie` | ⏳ Zonder bestand: E-commerce (werkt). Keuze in de app volgt bij accounts/edities (batch 4) |
+| Linux-gereedschap | `flatpak`, `systemctl`, `ffmpeg`, whisper in `/usr/lib/arnet-os` | ✅ Aanbevolen apps (Flathub) alleen op Linux. ⏳ Video/ondertitels/podcast hebben FFmpeg/whisper nodig: op Windows/macOS nog niet meegeleverd (melding "niet gevonden") |
+| Installers | Alleen `.deb` | ✅ `.exe` (6 MB), `.dmg` Apple Silicon (9 MB), `.deb` (10 MB), `.AppImage` (88 MB). ⏳ macOS Intel, ondertekening, automatische updates |
+| CI | Alles op `ubuntu` | ✅ `desktop.yml`: bouwen, installeren, starten, hartslag, schermafbeelding, kerntests per systeem |
 
 **Niet in deze repository (nodig voor de mijlpaal):**
 - Inloggen en gebruikersaccounts, abonnementen/licenties.
-- "Business OS"-modules en eerdere Windows/macOS-builds: die zitten volgens de founder in
-  `MrAdo88/business-os`. Claude mag die nu **alleen lezen** (B52), maar de Claude GitHub-app heeft
-  er nog geen toegang toe. Tot dat geregeld is, wordt niets daarvan overgenomen.
+- `MrAdo88/business-os` (alleen gelezen, 28-10): een Next.js-webapp met Supabase. **Geen
+  Windows- of macOS-builds** (alle workflows draaien op Linux). Wel bruikbaar voor batch 4 en ARNET
+  Web: Supabase-inloggen, organisaties met rollen (viewer/member/admin/owner) en RLS, taken,
+  goedkeuringen via atomaire SQL-overgangen, activiteitenlog, Shopify-OAuth met versleutelde tokens,
+  een schema-only `subscriptions`-tabel en het Executive Assistant-schema.
 
 **Kan wachten (alleen ISO):** live-build, hooks, thema's per editie, installatietest in een VM,
 Calamares, GRUB/SDDM-branding.
