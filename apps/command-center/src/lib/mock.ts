@@ -26,6 +26,8 @@ import {
   GROWTH_PLAYBOOKS,
 } from "./rules";
 import type {
+  Account,
+  AccountOrganization,
   Agent,
   Approval,
   Transaction,
@@ -108,6 +110,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   tiktok_refresh_token: "TikTok-toegang (vernieuwingssleutel)",
   pinterest_app_secret: "Pinterest app secret (Pinterest-app)",
   pinterest_refresh_token: "Pinterest-toegang (vernieuwingssleutel)",
+  supabase_refresh_token: "ARNET-account (inlogsessie)",
 };
 
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
@@ -700,6 +703,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     { id: "2", title: "Yogamat Pro", status: "ACTIVE", inventory: 40, tracks_inventory: true, price_cents: 3900 },
   ];
   const secrets = new Set<SecretName>();
+  let account: Account | null = null;
+  const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
@@ -900,6 +905,29 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     },
     async testSupabase() {
       return { ok: false, message: "Voorbeeldweergave: geen verbinding met Supabase", models: [] };
+    },
+    // ARNET-account: zelfde regels als crates/arnet-core/src/account.rs, maar zonder echte Supabase.
+    async accountStatus() {
+      if (!account || !secrets.has("supabase_refresh_token")) return { signed_in: false, account: null, organizations: [], message: null };
+      return { signed_in: true, account: { ...account }, organizations: mockOrganizations(), message: null };
+    },
+    async accountSignIn(email, password) {
+      if (!settings.supabase_url || !secrets.has("supabase_anon_key"))
+        throw "Vul eerst bij Instellingen het Supabase-adres in en sla de Supabase anon-sleutel op";
+      const mail = email.trim();
+      if (mail.length > 254 || !mail.includes("@") || /\s/.test(mail)) throw "Vul een geldig e-mailadres in";
+      if (password.length < 8 || password.length > 128) throw "Het wachtwoord heeft 8 tot 128 tekens";
+      if (password === "fout-wachtwoord") throw "E-mailadres of wachtwoord klopt niet (of het account is nog niet bevestigd)";
+      account = { user_id: "demo-gebruiker", email: mail, signed_in_at: now() };
+      secrets.add("supabase_refresh_token");
+      append("Ingelogd bij ARNET-account", mail);
+      return { signed_in: true, account: { ...account }, organizations: mockOrganizations(), message: null };
+    },
+    async accountSignOut() {
+      const mail = account?.email ?? "";
+      account = null;
+      secrets.delete("supabase_refresh_token");
+      append("Uitgelogd bij ARNET-account", mail);
     },
     async listAgents() {
       return agents.filter((a) => edition.agents.includes(a.id)).map((a) => ({ ...a, kpi: { ...a.kpi } }));

@@ -88,7 +88,13 @@ elk op zijn eigen systeem installeert en opent (bewijs: log en schermafbeelding 
 - Eerste werkstroom van begin tot eind met echte gegevens, bijv. factuur maken → PDF → opslaan,
   of Shopify-bestellingen lezen → dagrapport.
 
-### Batch 4 — Accounts en edities (na toegang tot business-os)
+### Batch 4 — Accounts en edities (B53: Supabase-project van Business OS)
+
+**Stand 29-10:** inloggen gebouwd (`account.rs`, scherm in Instellingen): e-mail en wachtwoord,
+sessie vernieuwen, organisaties en rollen lezen, uitloggen. Getest tegen een nagebootste Supabase
+(4 kerntests) en in de interface (Vitest). **Nog niet tegen het echte project**: dat staat op
+pauze en moet eerst door de founder hersteld worden; daarna is een testaccount nodig.
+
 - Inloggen (Supabase Auth), editie en modules per account; licentiestructuur voorbereiden,
   **geen betalingen** tot de kern stabiel is.
 

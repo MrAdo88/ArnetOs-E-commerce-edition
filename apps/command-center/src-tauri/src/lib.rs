@@ -4,6 +4,7 @@ mod groei;
 mod openen;
 mod net;
 
+use arnet_core::account;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
@@ -116,6 +117,52 @@ async fn test_supabase() -> Result<net::CheckResult, String> {
     blocking(move || {
         let key = secrets::get("supabase_anon_key")?;
         Ok(net::test_supabase(&url, key.as_deref()))
+    })
+    .await
+}
+
+// --- ARNET-account (B52, batch 4): inloggen bij Supabase, zoals Business OS ---
+
+/// Supabase-adres en anon-sleutel uit Instellingen en keyring.
+fn account_project() -> Result<(String, String), String> {
+    let url = store::load_settings(&paths()?)?.supabase_url;
+    let key = secrets::get("supabase_anon_key")?;
+    match (url.is_empty(), key) {
+        (false, Some(key)) => Ok((url, key)),
+        _ => Err("Vul eerst bij Instellingen het Supabase-adres in en sla de Supabase anon-sleutel op".into()),
+    }
+}
+
+#[tauri::command]
+async fn account_status() -> Result<account::AccountStatus, String> {
+    let p = paths()?;
+    blocking(move || {
+        if account::load_account(&p).is_none() {
+            return Ok(account::AccountStatus::default());
+        }
+        let (url, key) = account_project()?;
+        account::status(&p, &account::Project { url: &url, anon_key: &key }, &account::Keyring)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn account_sign_in(email: String, password: String) -> Result<account::AccountStatus, String> {
+    let p = paths()?;
+    blocking(move || {
+        let (url, key) = account_project()?;
+        account::sign_in(&p, &account::Project { url: &url, anon_key: &key }, &account::Keyring, &email, &password)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn account_sign_out() -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        // Ook zonder Supabase-instellingen lokaal uitloggen.
+        let (url, key) = account_project().unwrap_or_default();
+        account::sign_out(&p, &account::Project { url: &url, anon_key: &key }, &account::Keyring)
     })
     .await
 }
@@ -1387,6 +1434,9 @@ pub fn run() {
             read_log,
             check_ollama,
             test_supabase,
+            account_status,
+            account_sign_in,
+            account_sign_out,
             list_agents,
             set_agent_limits,
             list_platforms,

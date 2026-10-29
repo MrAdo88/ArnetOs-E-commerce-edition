@@ -10,7 +10,7 @@ use serde::Serialize;
 const SERVICE: &str = "arnet-os";
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 17] = [
+pub const SECRETS: [(&str, &str); 18] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
     ("supabase_anon_key", "Supabase anon-sleutel"),
@@ -28,6 +28,7 @@ pub const SECRETS: [(&str, &str); 17] = [
     ("tiktok_refresh_token", "TikTok-toegang (vernieuwingssleutel)"),
     ("pinterest_app_secret", "Pinterest app secret (Pinterest-app)"),
     ("pinterest_refresh_token", "Pinterest-toegang (vernieuwingssleutel)"),
+    ("supabase_refresh_token", "ARNET-account (inlogsessie)"),
 ];
 
 pub fn label(name: &str) -> Result<&'static str, String> {

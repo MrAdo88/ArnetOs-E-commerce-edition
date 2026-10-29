@@ -384,6 +384,41 @@ describe("Command Center", () => {
     expect(JSON.stringify(log)).not.toContain("sk-ant-geheim");
   });
 
+  it("ARNET-account: inloggen zonder wachtwoord te bewaren, organisatie zien, uitloggen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+
+    const email = (await screen.findByLabelText("E-mailadres")) as HTMLInputElement;
+    const password = screen.getByLabelText("Wachtwoord") as HTMLInputElement;
+    expect(password.type).toBe("password");
+    fireEvent.change(email, { target: { value: "eigenaar@winkel.nl" } });
+    fireEvent.change(password, { target: { value: "geheim-wachtwoord" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inloggen" }));
+    // Zonder Supabase-instellingen: eerlijke uitleg, niet ingelogd.
+    expect(await screen.findByText(/Vul eerst bij Instellingen het Supabase-adres in/)).toBeTruthy();
+
+    await backend.saveSettings({ ...(await backend.getSettings()), supabase_url: "https://voorbeeld.supabase.co" });
+    await backend.setSecret("supabase_anon_key", "anon");
+    fireEvent.change(password, { target: { value: "fout-wachtwoord" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inloggen" }));
+    expect(await screen.findByText(/klopt niet/)).toBeTruthy();
+
+    fireEvent.change(password, { target: { value: "geheim-wachtwoord" } });
+    fireEvent.click(screen.getByRole("button", { name: "Inloggen" }));
+    expect(await screen.findByText("eigenaar@winkel.nl")).toBeTruthy();
+    expect(screen.getByText("Voorbeeld Winkel — eigenaar")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("geheim-wachtwoord");
+    expect(JSON.stringify(await backend.readLog(20))).not.toContain("geheim-wachtwoord");
+    expect((await backend.accountStatus()).signed_in).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Uitloggen" }));
+    expect(await screen.findByText("Uitgelogd")).toBeTruthy();
+    expect((await backend.accountStatus()).signed_in).toBe(false);
+    expect((await backend.readLog(1))[0].action).toBe("Uitgelogd bij ARNET-account");
+  });
+
   it("slaat een gekozen AI-aanbieder meteen op en logt dat", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

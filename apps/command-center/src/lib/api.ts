@@ -105,6 +105,7 @@ import type {
   RuntimeInfo,
   SecretName,
   SecretStatus,
+  AccountStatus,
   Settings,
   ShopInfo,
   SupportMessage,
@@ -183,6 +184,9 @@ export interface Backend {
   readLog(limit: number): Promise<LogEntry[]>;
   checkOllama(): Promise<CheckResult>;
   testSupabase(): Promise<CheckResult>;
+  accountStatus(): Promise<AccountStatus>;
+  accountSignIn(email: string, password: string): Promise<AccountStatus>;
+  accountSignOut(): Promise<void>;
   listAgents(): Promise<Agent[]>;
   setAgentLimits(agentId: string, autoLimitCents: number, hardLimitCents: number | null): Promise<Agent>;
   listPlatforms(): Promise<Platform[]>;
@@ -401,6 +405,9 @@ export const tauriBackend: Backend = {
   readLog: (limit) => invoke("read_log", { limit }),
   checkOllama: () => invoke("check_ollama"),
   testSupabase: () => invoke("test_supabase"),
+  accountStatus: () => invoke("account_status"),
+  accountSignIn: (email, password) => invoke("account_sign_in", { email, password }),
+  accountSignOut: () => invoke("account_sign_out"),
   listAgents: () => invoke("list_agents"),
   setAgentLimits: (agentId, autoLimitCents, hardLimitCents) =>
     invoke("set_agent_limits", { agentId, autoLimitCents, hardLimitCents }),
