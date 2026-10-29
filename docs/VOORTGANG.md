@@ -23,17 +23,20 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [x] Shopify: Dev Dashboard-app + dev-store `arnet-test` gemaakt en gekoppeld
 - [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
 - [x] Shopify Client-secret vernieuwd (29-10)
-- [ ] Shopify: het oude Partner API-token intrekken (als dat nog niet gebeurd is)
+- [x] Shopify: het oude Partner API-token ingetrokken (29-10)
 - [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 - [x] Google Cloud-project aangemaakt (29-10)
-- [ ] Google Cloud koppelen: OAuth-client (Desktop-app) maken en client-ID + secret invullen in ARNET → Groei → YouTube koppelen (stappen in [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md) §10)
+- [x] Google Cloud: OAuth-client (Desktop-app) gemaakt en client-ID + secret ingevuld in ARNET → Groei (29-10)
+- [ ] YouTube koppelen met desktop-v0.2.1 of nieuwer op de pc (in v0.2 opende de knop op Windows de map Documenten; opgelost)
 - [ ] In hetzelfde project Analytics Data API + Search Console API aanzetten, GA4-property-ID en Search Console-eigendom invullen (§11)
 - [ ] Optioneel: Meta-sleutel met `ads_management` (systeemgebruiker) om te laten pauzeren, en een stop-loss instellen (§11)
 - [ ] Optioneel: TikTok-app (developers.tiktok.com, Login Kit Desktop + Content Posting API) en/of Pinterest-app (developers.pinterest.com, zakelijk account) maken en koppelen (§13)
 - [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
 - [x] GitHub Actions-budget aangepast door de founder (29-10); blijf het verbruik af en toe controleren (Settings → Billing)
+- [x] Desktop-updatesleutel laten maken in GitHub ([`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md)) en het tijdelijke token + `ARNET_SETUP_TOKEN` weer verwijderd (29-10)
+- [ ] ARNET Desktop v0.4 (of nieuwer) op de eigen pc installeren en proberen: YouTube koppelen, opdrachtbalk met Ollama, factuur-PDF, inloggen, automatische update
 
 
 ## Nog te doen: software en tools per editie
