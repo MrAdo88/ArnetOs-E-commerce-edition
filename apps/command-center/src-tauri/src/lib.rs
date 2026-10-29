@@ -484,6 +484,11 @@ fn eval_delete_case(id: i64) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn eval_add_starter(agent_id: String) -> Result<usize, String> {
+    arnet_core::engineering::add_starter(&conn()?, &paths()?, &agent_id)
+}
+
+#[tauri::command]
 fn eval_results(run_id: i64) -> Result<Vec<evaluatie::EvalResult>, String> {
     evaluatie::results(&conn()?, run_id)
 }
@@ -1763,6 +1768,7 @@ pub fn run() {
             eval_add_case,
             eval_delete_case,
             eval_results,
+            eval_add_starter,
             eval_run,
             improve_overview,
             improve_set_policy,

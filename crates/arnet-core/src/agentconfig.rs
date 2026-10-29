@@ -164,6 +164,14 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
     for (t, o) in extra {
         tools.insert(t.to_string(), ops(o));
     }
+    // Engineering-team (B64): eigen rechten en instructies per rol.
+    let mut prompts = Prompts { role: agent.role.clone(), ..Prompts::default() };
+    if let (Some(eng), Some((system, escalation, prohibited))) = (crate::engineering::default_tools(&agent.id), crate::engineering::default_prompts(&agent.id)) {
+        for (t, o) in eng {
+            tools.insert(t.to_string(), ops(&o));
+        }
+        prompts = Prompts { system, role: agent.role.clone(), escalation, prohibited, ..Prompts::default() };
+    }
     if agent.hard_limit_cents != Some(0) {
         tools.insert("geld".to_string(), ops(&["betalen"]));
     }
@@ -178,7 +186,7 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
             effort: None,
             max_retries: 1,
         },
-        prompts: Prompts { role: agent.role.clone(), ..Prompts::default() },
+        prompts,
         tools,
         budget: Budget::default(),
     }

@@ -37,7 +37,12 @@ const DEVELOPER_PAGES: [&str; 17] = [
     "marketing", "notifications",
     "log", "settings",
 ];
-const DEVELOPER_AGENTS: [&str; 6] = ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"];
+const DEVELOPER_AGENTS: [&str; 19] = [
+    "ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie",
+    // Engineering-team (B64)
+    "eng_lead", "eng_architect", "eng_frontend", "eng_backend", "eng_ai", "eng_database", "eng_security", "eng_qa", "eng_devops", "eng_platform",
+    "eng_integratie", "eng_performance", "eng_release",
+];
 
 /// Marketing: marketeers, social media managers en bureaus. Geen webwinkel, klantenservice,
 /// dropshipping of livestream; wel campagnes, content (video) en de administratie (klanten factureren).
@@ -294,6 +299,7 @@ mod tests {
             assert!(e.pages.contains(&p), "{p} ontbreekt");
         }
         assert!(e.shows_agent("facturatie") && !e.shows_agent("shopify") && !e.shows_agent("video"));
+        assert!(e.shows_agent("eng_lead") && e.shows_agent("eng_release"), "engineering-team in de Developer Edition");
     }
 
     #[test]
@@ -372,7 +378,7 @@ mod tests {
             assert!(ALL_PAGES.contains(p), "{p}");
         }
         for a in CREATORS_AGENTS.iter().chain(DEVELOPER_AGENTS.iter()).chain(MARKETING_AGENTS.iter()).chain(BUSINESS_AGENTS.iter()).chain(DESIGN_AGENTS.iter()).chain(EDUCATION_AGENTS.iter()).chain(MEDIA_AGENTS.iter()) {
-            assert!(ALL_AGENTS.contains(a), "{a}");
+            assert!(ALL_AGENTS.contains(a) || crate::engineering::role(a).is_some(), "{a}");
         }
         // Menuvolgorde van de basis aanhouden is niet nodig, maar elke pagina maar één keer
         for pages in [&CREATORS_PAGES[..], &DEVELOPER_PAGES[..], &MARKETING_PAGES[..], &BUSINESS_PAGES[..], &DESIGN_PAGES[..], &EDUCATION_PAGES[..], &MEDIA_PAGES[..]] {

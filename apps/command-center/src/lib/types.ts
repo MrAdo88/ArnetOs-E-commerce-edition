@@ -7,6 +7,8 @@ export interface Settings {
   supabase_url: string;
   /** Proxy op een bedrijfsnetwerk, bijv. "http://proxy.bedrijf.nl:8080" (leeg = geen). */
   proxy_url: string;
+  /** Map met softwareprojecten voor het engineering-team (leeg = ~/Projecten). */
+  projects_dir: string;
   demo_mode: boolean;
   shopify_shop: string;
   shopify_client_id: string;

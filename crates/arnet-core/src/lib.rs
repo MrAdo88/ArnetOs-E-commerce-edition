@@ -19,6 +19,7 @@ pub mod designtools;
 pub mod devtools;
 pub mod dropshipping;
 pub mod edition;
+pub mod engineering;
 pub mod evaluatie;
 pub mod verbetering;
 pub mod edutools;

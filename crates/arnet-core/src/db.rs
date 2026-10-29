@@ -526,6 +526,25 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Engineering-team (B64): 13 agents voor softwareprojecten van klanten (Developer Edition); geen
+/// geld (harde limiet €0). Rollen en standaardinstellingen staan in engineering.rs.
+const SCHEMA_V29: &str = "
+INSERT OR IGNORE INTO agents (id, name, role, phase, auto_limit_cents, hard_limit_cents) VALUES
+    ('eng_lead', 'Engineering-lead', 'Verdeelt klantprojecten over het team, bewaakt samenhang en levert op', 11, 0, 0),
+    ('eng_architect', 'Software-architect', 'Structuur, technologiekeuzes en afwegingen van klantprojecten', 11, 0, 0),
+    ('eng_frontend', 'Frontend-ontwikkelaar', 'Schermen, gebruiksvriendelijkheid en toegankelijkheid', 11, 0, 0),
+    ('eng_backend', 'Backend-ontwikkelaar', 'Servers, API''s en bedrijfslogica', 11, 0, 0),
+    ('eng_ai', 'AI-engineer', 'AI-functies, prompts, evaluaties en kosten', 11, 0, 0),
+    ('eng_database', 'Database-specialist', 'Datamodel, migraties, prestaties en back-ups', 11, 0, 0),
+    ('eng_security', 'Security-specialist', 'Beveiliging: sleutels, rechten, kwetsbaarheden', 11, 0, 0),
+    ('eng_qa', 'QA- en testspecialist', 'Tests, kwaliteit en het reproduceren van fouten', 11, 0, 0),
+    ('eng_devops', 'DevOps-engineer', 'Bouwen, CI/CD, omgevingen en monitoring', 11, 0, 0),
+    ('eng_platform', 'Cross-platform-specialist', 'Werking op Windows, macOS, Linux en mobiel', 11, 0, 0),
+    ('eng_integratie', 'Integratiespecialist', 'Koppelingen met externe diensten en API''s', 11, 0, 0),
+    ('eng_performance', 'Performance-specialist', 'Snelheid, geheugen en schaalbaarheid', 11, 0, 0),
+    ('eng_release', 'Release-manager', 'Versies, wijzigingslijsten en opleveren', 11, 0, 0);
+";
+
 /// Verbeterlus (B63): voorstellen voor betere instructies, getest tegen de testset, met wie ze
 /// activeerde en of ze zijn teruggedraaid; plus het beleid per agent (alleen door de gebruiker).
 const SCHEMA_V28: &str = "
@@ -1192,6 +1211,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V28} PRAGMA user_version = 28; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 29 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V29} PRAGMA user_version = 29; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1279,11 +1302,11 @@ mod tests {
         let conn = open_in_memory().unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
         let platforms: i64 = conn.query_row("SELECT COUNT(*) FROM platform_limits", [], |r| r.get(0)).unwrap();
-        assert_eq!((agents, platforms), (12, 4));
+        assert_eq!((agents, platforms), (25, 4), "12 bedrijfsagents + 13 engineering (B64)");
         // Opnieuw migreren doet niets dubbel.
         migrate(&conn).unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
-        assert_eq!(agents, 12);
+        assert_eq!(agents, 25);
     }
 
     #[test]
@@ -1293,7 +1316,7 @@ mod tests {
         open(&paths).unwrap();
         let conn = open(&paths).unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
-        assert_eq!(agents, 12);
+        assert_eq!(agents, 25);
     }
 
     #[test]
@@ -1317,7 +1340,7 @@ mod tests {
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs), (28, 1, 5000, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs), (29, 1, 5000, 0, 0));
     }
 
     #[test]

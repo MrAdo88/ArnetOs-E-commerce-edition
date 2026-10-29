@@ -233,6 +233,8 @@ export interface Backend {
   evalOverview(agentId: string): Promise<EvalOverview>;
   evalAddCase(agentId: string, name: string, prompt: string, expected: string, method: EvalMethod): Promise<EvalCase>;
   evalDeleteCase(id: number): Promise<void>;
+  /** Startset testvragen voor een engineering-agent; geeft het aantal toegevoegde vragen. */
+  evalAddStarter(agentId: string): Promise<number>;
   evalResults(runId: number): Promise<EvalResult[]>;
   /** Testronde met de opgeslagen instelling, of met een concept (`config`) dat nog niet is opgeslagen. */
   evalRun(agentId: string, config: AgentConfig | null): Promise<EvalRun>;
@@ -498,6 +500,7 @@ export const tauriBackend: Backend = {
   evalOverview: (agentId) => invoke("eval_overview", { agentId }),
   evalAddCase: (agentId, name, prompt, expected, method) => invoke("eval_add_case", { agentId, name, prompt, expected, method }),
   evalDeleteCase: (id) => invoke("eval_delete_case", { id }),
+  evalAddStarter: (agentId) => invoke("eval_add_starter", { agentId }),
   evalResults: (runId) => invoke("eval_results", { runId }),
   evalRun: (agentId, config) => invoke("eval_run", { agentId, config }),
   improveOverview: (agentId) => invoke("improve_overview", { agentId }),

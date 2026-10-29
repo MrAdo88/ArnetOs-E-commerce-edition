@@ -263,6 +263,11 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
         >
           Testgeval toevoegen
         </button>
+        {agent.id.startsWith("eng_") && (
+          <button className="btn ghost" disabled={busy} onClick={() => run(async () => `${await backend.evalAddStarter(agent.id)} startvraag/-vragen toegevoegd.`)}>
+            Startset toevoegen
+          </button>
+        )}
         <button className="btn primary" disabled={busy || data.cases.length === 0} onClick={() => testRound(null)}>
           Testronde (opgeslagen instelling)
         </button>

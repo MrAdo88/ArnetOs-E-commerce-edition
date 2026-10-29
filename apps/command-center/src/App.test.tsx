@@ -1033,6 +1033,39 @@ describe("Command Center", () => {
     expect(await p.findByText("0 voorbeeld(en) in de trainingsset.")).toBeTruthy();
   });
 
+  it("Developer Edition: engineering-team met eigen rechten, startset en projectmap", async () => {
+    const backend = createMockBackend("developer");
+    render(<App backend={backend} />);
+    nav("Agents");
+    for (const name of ["Engineering-lead", "Security-specialist", "Release-manager"]) {
+      expect((await screen.findAllByText(name)).length).toBeGreaterThan(0);
+    }
+    expect((await backend.listAgents()).filter((a) => a.id.startsWith("eng_")).length).toBe(13);
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen QA- en testspecialist" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen QA- en testspecialist" }));
+    const cfg = (await backend.agentSettings("eng_qa")).stored.config;
+    expect(cfg.tools.bestanden).toContain("uitvoeren");
+    expect(cfg.tools.geld).toBeUndefined();
+    expect(cfg.prompts.prohibited.some((x) => x.includes("tests uitschakelen"))).toBe(true);
+    fireEvent.click(await p.findByRole("tab", { name: "Evaluaties" }));
+    fireEvent.click(await p.findByRole("button", { name: "Startset toevoegen" }));
+    expect(await p.findByText("2 startvraag/-vragen toegevoegd.")).toBeTruthy();
+    // Projectmap alleen in de Developer Edition
+    nav("Instellingen");
+    expect(await screen.findByText("Projecten (engineering-team)")).toBeTruthy();
+  });
+
+  it("E-commerce toont geen engineering-team", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    nav("Agents");
+    await screen.findAllByText("Klantenservice");
+    expect(screen.queryByText("Engineering-lead")).toBeNull();
+    nav("Instellingen");
+    await screen.findByText("Netwerk (proxy)");
+    expect(screen.queryByText("Projecten (engineering-team)")).toBeNull();
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
