@@ -114,7 +114,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   supabase_refresh_token: "ARNET-account (inlogsessie)",
 };
 
-const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0 });
+const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
 const ALL_PAGES = ["dashboard", "growth", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
@@ -752,6 +752,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       decided_at: null,
       decided_by: null,
       executed_at: null,
+      demo: false,
     };
     approvals.unshift(a);
     const pub: GrowthPublication = {
@@ -793,7 +794,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     { id: "boekhouding", name: "Boekhouding", role: "Transacties categoriseren en btw-overzicht NL/EU", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "finance", name: "Finance", role: "Cashflow, winst per product en prognoses", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "shopify", name: "Shopify", role: "Producten, voorraad en bestellingen (alleen lezen)", phase: 4, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
-    { id: "marketing", name: "Marketing", role: "Advertenties en campagnes", phase: 6, auto_limit_cents: 0, hard_limit_cents: 10_000, kpi: { ...kpi(), done: 3, open: 1 }, signal: null },
+    { id: "marketing", name: "Marketing", role: "Advertenties en campagnes", phase: 6, auto_limit_cents: 0, hard_limit_cents: 10_000, kpi: { ...kpi(), done: 3, open: 1, demo_tasks: 1 }, signal: null },
     {
       id: "dropshipping",
       name: "Dropshipping",
@@ -830,6 +831,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       decided_at: null,
       decided_by: null,
       executed_at: null,
+      demo: true,
     },
   ];
 
@@ -1339,6 +1341,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         decided_at: null,
         decided_by: null,
         executed_at: null,
+        demo: false,
       };
       approvals.unshift(a);
       invoiceApprovals.set(a.id, inv.id);
@@ -1424,6 +1427,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         decided_at: null,
         decided_by: null,
         executed_at: null,
+        demo: false,
       };
       approvals.unshift(a);
       supportApprovals.set(a.id, m.id);
@@ -2251,6 +2255,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         decided_at: null,
         decided_by: null,
         executed_at: null,
+        demo: false,
       };
       approvals.unshift(a);
       const pub: GrowthPublication = {
@@ -2689,6 +2694,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         decided_at: null,
         decided_by: null,
         executed_at: null,
+        demo: false,
       };
       approvals.unshift(a);
       const action: AdAction = {

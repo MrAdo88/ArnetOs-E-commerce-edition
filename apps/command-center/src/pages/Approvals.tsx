@@ -75,7 +75,10 @@ export function Approvals() {
               <span className="muted">{a.agent_name}-agent</span>
               <span className="muted">{formatDateTime(a.created_at)}</span>
             </div>
-            <h3>{a.title}</h3>
+            <h3>
+              {a.title} {a.demo && <span className="badge demo">Voorbeeld (demo)</span>}
+            </h3>
+            {a.demo && <p className="card-note">Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor je echte uitgaven.</p>}
             <p className="muted pre-line">{a.detail}</p>
             <Amount a={a} />
           </div>
@@ -108,7 +111,7 @@ export function Approvals() {
                   <td className="nowrap">{formatDateTime(a.decided_at ?? a.created_at)}</td>
                   <td>{a.agent_name}</td>
                   <td>
-                    {a.title}
+                    {a.title} {a.demo && <span className="badge demo">Demo</span>}
                     {a.amount_cents !== null && <span className="muted"> · {formatCents(a.amount_cents)}</span>}
                     {a.reason && <div className="card-note">{a.reason}</div>}
                   </td>

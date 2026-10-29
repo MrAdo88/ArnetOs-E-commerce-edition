@@ -488,7 +488,12 @@ mod tests {
     }
 
     fn spend(conn: &Connection, p: &Paths, cents: Cents) -> approvals::Approval {
-        let t = tasks::create(conn, "marketing", "Campagne", "", true).unwrap();
+        spend_in(conn, p, cents, true)
+    }
+
+    /// `demo`: voorbeeldtaak (eigen limieten, "[demo]" in meldingen) of een echte uitgave.
+    fn spend_in(conn: &Connection, p: &Paths, cents: Cents, demo: bool) -> approvals::Approval {
+        let t = tasks::create(conn, "marketing", "Campagne", "", demo).unwrap();
         let req = Request { task_id: t.id, agent_id: "marketing", kind: UITGAVE, title: "Meta Ads verhogen", detail: "", amount_cents: Some(cents), platform: Some("meta_ads") };
         approvals::request(conn, p, req).unwrap()
     }
@@ -530,8 +535,8 @@ mod tests {
     fn budget_warning_and_blocked_spending() {
         let (_d, p, conn) = setup();
         agents::set_limits(&conn, &p, "marketing", 10_000, Some(10_000)).unwrap();
-        spend(&conn, &p, 8_500); // automatisch goedgekeurd: 85% van €100
-        spend(&conn, &p, 5_000); // boven de harde limiet → geblokkeerd
+        spend_in(&conn, &p, 8_500, false); // automatisch goedgekeurd: 85% van €100
+        spend_in(&conn, &p, 5_000, false); // boven de harde limiet → geblokkeerd
         collect(&conn, &Settings { notify_approvals: false, ..Settings::default() }).unwrap();
         let texts: Vec<String> = list(&conn, 10).unwrap().into_iter().map(|n| n.text).collect();
         assert!(texts.iter().any(|t| t == "Budget Marketing: €85,00 van €100,00 vandaag gebruikt (85%)"), "{texts:?}");

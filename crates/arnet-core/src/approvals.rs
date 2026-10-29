@@ -43,6 +43,9 @@ pub struct Approval {
     pub decided_at: Option<String>,
     pub decided_by: Option<String>,
     pub executed_at: Option<String>,
+    /// Hoort bij een voorbeeldtaak uit de demo-modus: er gebeurt niets echt en het telt niet mee
+    /// voor de echte uitgaven en limieten.
+    pub demo: bool,
 }
 
 pub struct Request<'a> {
@@ -55,8 +58,9 @@ pub struct Request<'a> {
     pub platform: Option<&'a str>,
 }
 
-const SELECT: &str = "SELECT ap.*, a.name AS agent_name, p.label AS platform_label FROM approvals ap \
-                      JOIN agents a ON a.id = ap.agent_id LEFT JOIN platform_limits p ON p.platform = ap.platform";
+const SELECT: &str = "SELECT ap.*, a.name AS agent_name, p.label AS platform_label, COALESCE(t.demo, 0) AS is_demo FROM approvals ap \
+                      JOIN agents a ON a.id = ap.agent_id LEFT JOIN platform_limits p ON p.platform = ap.platform \
+                      LEFT JOIN tasks t ON t.id = ap.task_id";
 
 fn from_row(r: &Row) -> rusqlite::Result<Approval> {
     Ok(Approval {
@@ -76,6 +80,7 @@ fn from_row(r: &Row) -> rusqlite::Result<Approval> {
         decided_at: r.get("decided_at")?,
         decided_by: r.get("decided_by")?,
         executed_at: r.get("executed_at")?,
+        demo: r.get("is_demo")?,
     })
 }
 
@@ -97,31 +102,52 @@ pub fn pending_count(conn: &Connection) -> Result<i64, String> {
     conn.query_row("SELECT COUNT(*) FROM approvals WHERE status = ?1", [WACHT], |r| r.get(0)).map_err(err)
 }
 
-/// Uitgaven van vandaag die doorgaan (goedgekeurd of automatisch), per agent en/of platform.
-pub fn spent_today(conn: &Connection, agent_id: Option<&str>, platform: Option<&str>) -> Result<Cents, String> {
+/// Hoeveel van de wachtende goedkeuringen uit de demo-modus komen.
+pub fn pending_demo_count(conn: &Connection) -> Result<i64, String> {
     conn.query_row(
-        "SELECT COALESCE(SUM(amount_cents), 0) FROM approvals \
-         WHERE day = ?1 AND kind = ?2 AND status IN (?3, ?4) \
-         AND (?5 IS NULL OR agent_id = ?5) AND (?6 IS NULL OR platform = ?6)",
-        params![today(), UITGAVE, GOEDGEKEURD, AUTOMATISCH, agent_id, platform],
+        &format!("SELECT COUNT(*) FROM approvals WHERE status = ?1 AND {DEMO_TASK}"),
+        params![WACHT, true],
         |r| r.get(0),
     )
     .map_err(err)
 }
 
-fn auto_spent_today(conn: &Connection, agent_id: &str) -> Result<Cents, String> {
+/// Voorwaarde "hoort (niet) bij een demotaak"; de waarde staat steeds als ?2-achtige parameter `demo`.
+const DEMO_TASK: &str = "task_id IN (SELECT id FROM tasks WHERE demo = ?2)";
+
+/// Echte uitgaven van vandaag die doorgaan (goedgekeurd of automatisch), per agent en/of platform.
+/// Demo-uitgaven tellen niet mee (B57).
+pub fn spent_today(conn: &Connection, agent_id: Option<&str>, platform: Option<&str>) -> Result<Cents, String> {
+    spent_today_in(conn, agent_id, platform, false)
+}
+
+/// Uitgaven van vandaag binnen dezelfde wereld: echt (`demo = false`) of demo.
+fn spent_today_in(conn: &Connection, agent_id: Option<&str>, platform: Option<&str>, demo: bool) -> Result<Cents, String> {
     conn.query_row(
-        "SELECT COALESCE(SUM(amount_cents), 0) FROM approvals WHERE day = ?1 AND agent_id = ?2 AND status = ?3",
-        params![today(), agent_id, AUTOMATISCH],
+        &format!(
+            "SELECT COALESCE(SUM(amount_cents), 0) FROM approvals \
+             WHERE day = ?1 AND {DEMO_TASK} AND kind = ?3 AND status IN (?4, ?5) \
+             AND (?6 IS NULL OR agent_id = ?6) AND (?7 IS NULL OR platform = ?7)"
+        ),
+        params![today(), demo, UITGAVE, GOEDGEKEURD, AUTOMATISCH, agent_id, platform],
+        |r| r.get(0),
+    )
+    .map_err(err)
+}
+
+fn auto_spent_today(conn: &Connection, agent_id: &str, demo: bool) -> Result<Cents, String> {
+    conn.query_row(
+        &format!("SELECT COALESCE(SUM(amount_cents), 0) FROM approvals WHERE day = ?1 AND {DEMO_TASK} AND agent_id = ?3 AND status = ?4"),
+        params![today(), demo, agent_id, AUTOMATISCH],
         |r| r.get(0),
     )
     .map_err(err)
 }
 
 /// Geeft de reden terug als deze uitgave een harde limiet zou overschrijden.
-fn hard_limit_violation(conn: &Connection, agent: &Agent, platform: Option<&str>, amount: Cents) -> Result<Option<String>, String> {
+fn hard_limit_violation(conn: &Connection, agent: &Agent, platform: Option<&str>, amount: Cents, demo: bool) -> Result<Option<String>, String> {
     if let Some(limit) = agent.hard_limit_cents {
-        let spent = spent_today(conn, Some(&agent.id), None)?;
+        let spent = spent_today_in(conn, Some(&agent.id), None, demo)?;
         if spent + amount > limit {
             return Ok(Some(format!(
                 "Harde daglimiet van {} ({}) zou worden overschreden: al {} uitgegeven, aangevraagd {}",
@@ -139,7 +165,7 @@ fn hard_limit_violation(conn: &Connection, agent: &Agent, platform: Option<&str>
             })
             .map_err(|_| format!("Onbekend platform: {p}"))?;
         if let Some(limit) = limit {
-            let spent = spent_today(conn, None, Some(p))?;
+            let spent = spent_today_in(conn, None, Some(p), demo)?;
             if spent + amount > limit {
                 return Ok(Some(format!(
                     "Harde daglimiet voor {label} ({}) zou worden overschreden: al {} uitgegeven, aangevraagd {}",
@@ -151,6 +177,11 @@ fn hard_limit_violation(conn: &Connection, agent: &Agent, platform: Option<&str>
         }
     }
     Ok(None)
+}
+
+/// Logregels van demo-goedkeuringen herkenbaar maken: "Goedgekeurd (demo)".
+fn demo_label(action: &str, demo: bool) -> String {
+    if demo { format!("{action} (demo)") } else { action.to_string() }
 }
 
 fn amount_text(a: Option<Cents>) -> String {
@@ -169,12 +200,13 @@ pub fn request(conn: &Connection, paths: &Paths, req: Request) -> Result<Approva
         return Err("Een uitgave moet een bedrag groter dan nul hebben".into());
     }
     let agent = agents::get(conn, req.agent_id)?;
+    let demo = tasks::get(conn, req.task_id)?.demo;
 
     let (status, reason) = if req.kind == UITGAVE {
         let amount = req.amount_cents.unwrap_or(0);
-        if let Some(why) = hard_limit_violation(conn, &agent, req.platform, amount)? {
+        if let Some(why) = hard_limit_violation(conn, &agent, req.platform, amount, demo)? {
             (GEBLOKKEERD, Some(why))
-        } else if amount <= agent.auto_limit_cents - auto_spent_today(conn, &agent.id)? {
+        } else if amount <= agent.auto_limit_cents - auto_spent_today(conn, &agent.id, demo)? {
             (AUTOMATISCH, Some(format!("Binnen de automatische daglimiet van {}", euro(agent.auto_limit_cents))))
         } else {
             (WACHT, None)
@@ -217,7 +249,7 @@ pub fn request(conn: &Connection, paths: &Paths, req: Request) -> Result<Approva
     if let Some(r) = &reason {
         detail.push_str(&format!(" — {r}"));
     }
-    append_log(paths, &agent.name, action, &detail)?;
+    append_log(paths, &agent.name, &demo_label(action, demo), &detail)?;
     Ok(approval)
 }
 
@@ -233,7 +265,7 @@ pub fn decide(conn: &Connection, paths: &Paths, id: i64, approve: bool, by: &str
     } else if current.kind == UITGAVE {
         let agent = agents::get(conn, &current.agent_id)?;
         let amount = current.amount_cents.unwrap_or(0);
-        match hard_limit_violation(conn, &agent, current.platform.as_deref(), amount)? {
+        match hard_limit_violation(conn, &agent, current.platform.as_deref(), amount, current.demo)? {
             Some(why) => (GEBLOKKEERD, Some(why), tasks::GEBLOKKEERD, "Goedkeuring geblokkeerd door harde limiet"),
             None => (GOEDGEKEURD, None, tasks::BEZIG, "Goedgekeurd"),
         }
@@ -260,7 +292,7 @@ pub fn decide(conn: &Connection, paths: &Paths, id: i64, approve: bool, by: &str
     if let Some(r) = &reason {
         detail.push_str(&format!(" — {r}"));
     }
-    append_log(paths, by, action, &detail)?;
+    append_log(paths, by, &demo_label(action, current.demo), &detail)?;
     get(conn, id)
 }
 
@@ -303,7 +335,7 @@ mod tests {
     }
 
     fn task(conn: &Connection, agent: &str) -> i64 {
-        tasks::create(conn, agent, "Taak", "", true).unwrap().id
+        tasks::create(conn, agent, "Taak", "", false).unwrap().id
     }
 
     #[test]
@@ -368,6 +400,29 @@ mod tests {
         let a2 = request(&conn, &p, spend(task(&conn, "dropshipping"), "dropshipping", 2_000, Some("meta_ads"))).unwrap();
         assert_eq!((a1.status.as_str(), a2.status.as_str()), (AUTOMATISCH, GEBLOKKEERD));
         assert!(a2.reason.unwrap().contains("Meta Ads"));
+    }
+
+    #[test]
+    fn demo_uitgaven_tellen_niet_mee_voor_echte_limieten() {
+        let (_d, p, conn) = setup(); // marketing: hard €100/dag
+        let demo_task = tasks::create(&conn, "marketing", "Voorbeeld", "", true).unwrap().id;
+        let d = request(&conn, &p, spend(demo_task, "marketing", 9_000, None)).unwrap();
+        assert!(d.demo);
+        assert_eq!(read_log(&p, 1).unwrap()[0].action, "Goedkeuring gevraagd (demo)");
+        assert_eq!(decide(&conn, &p, d.id, true, "gebruiker").unwrap().status, GOEDGEKEURD);
+        assert_eq!(read_log(&p, 1).unwrap()[0].action, "Goedgekeurd (demo)");
+        // De goedgekeurde demo-uitgave van €90 is geen echte uitgave...
+        assert_eq!(spent_today(&conn, Some("marketing"), None).unwrap(), 0);
+        assert_eq!(agents::get(&conn, "marketing").unwrap().kpi.spent_today_cents, 0);
+        // ...en houdt een echte uitgave van €80 niet tegen.
+        let echt = request(&conn, &p, spend(task(&conn, "marketing"), "marketing", 8_000, None)).unwrap();
+        assert!(!echt.demo);
+        assert_eq!(decide(&conn, &p, echt.id, true, "gebruiker").unwrap().status, GOEDGEKEURD);
+        assert_eq!(read_log(&p, 1).unwrap()[0].action, "Goedgekeurd");
+        // Binnen de demo gelden de limieten ook: €90 + €20 > €100.
+        let d2 = request(&conn, &p, spend(tasks::create(&conn, "marketing", "Voorbeeld", "", true).unwrap().id, "marketing", 2_000, None)).unwrap();
+        assert_eq!(d2.status, GEBLOKKEERD);
+        assert_eq!(pending_demo_count(&conn).unwrap(), 0);
     }
 
     #[test]

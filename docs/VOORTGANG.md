@@ -652,3 +652,15 @@ Keuze founder (B56). Handleiding voor de founder: [`DESKTOP-UPDATES.md`](DESKTOP
 | Sleutel maken in GitHub (workflow "Desktop-updatesleutel maken", 29-10, na een token-rechtenfout eenmaal opnieuw) — geheim `TAURI_SIGNING_PRIVATE_KEY` opgeslagen, openbare sleutel `AA383CF06651932F` in `tauri.desktop.conf.json` | GitHub | ✅ |
 | Ondertekend bouwen en publiceren in het kanaal | GitHub | ⏳ bij de volgende release (desktop-v0.4) |
 | Een geïnstalleerde app werkt zichzelf echt bij | — | ❌ nog niet: kan pas vanaf de eerste versie met de sleutel erin, met een tweede versie daarna |
+
+## Demo en echt gescheiden (29-10) — wat is getest (door Claude)
+
+Keuze founder (B57). Gevonden: een goedgekeurde **demo**-uitgave telde mee voor de **echte** daglimiet en "vandaag uitgegeven", en verzonnen mislukte demotaken gaven een echte waarschuwing ("onderpresteert").
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Demo-uitgave van €90 goedgekeurd → echte uitgaven blijven €0 en een echte uitgave van €80 gaat gewoon door; binnen de demo gelden de limieten wel (€90 + €20 > €100 → geblokkeerd); logboek "Goedkeuring gevraagd (demo)" / "Goedgekeurd (demo)" | cargo test | ✅ |
+| Cijfers per agent tellen alleen echte taken; demotaken apart (`demo_tasks`); 6 mislukte demotaken geven geen waarschuwing | cargo test | ✅ |
+| Demo-scenario: alle goedkeuringen herkend als demo, geen signaal bij Dropshipping | cargo test (runtime) | ✅ |
+| Scherm: "Voorbeeld (demo)" bij goedkeuringen met uitleg, "Demo" in de geschiedenis, demotaken apart op Agents | Vitest | ✅ |
+| 329 kerntests (UTC en Amsterdam), 58 schermtests, typecontrole, build, clippy ×3 | lokaal | ✅ |

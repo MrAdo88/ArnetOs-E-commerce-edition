@@ -84,7 +84,8 @@ Linux-tests precies zo blijven slagen als nu.
 elk op zijn eigen systeem installeert en opent (bewijs: log en schermafbeelding uit CI).
 
 ### Batch 3 — Echt werk in plaats van demo
-- Duidelijke scheiding demo/echt in de interface (label "voorbeeldgegevens").
+- ✅ (29-10, B57) Duidelijke scheiding demo/echt: demo telt nooit mee voor echte uitgaven, limieten,
+  cijfers per agent en waarschuwingen; overal het label "demo"/"voorbeeld".
 - Eerste werkstroom van begin tot eind met echte gegevens, bijv. factuur maken → PDF → opslaan,
   of Shopify-bestellingen lezen → dagrapport.
 

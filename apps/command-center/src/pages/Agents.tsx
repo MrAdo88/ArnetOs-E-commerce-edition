@@ -166,6 +166,12 @@ function AgentCard({ agent, onChanged }: { agent: Agent; onChanged: () => void }
             Vandaag uitgegeven: {formatCents(k.spent_today_cents)}
             <br />
             Automatisch tot {formatCents(agent.auto_limit_cents)} · hard {limitText(agent.hard_limit_cents)} per dag
+            {k.demo_tasks > 0 && (
+              <>
+                <br />
+                Plus {k.demo_tasks} voorbeeldtaak/-taken uit de demo-modus (niet meegeteld)
+              </>
+            )}
           </div>
           <button className="btn ghost" aria-label={`Limieten ${agent.name} wijzigen`} onClick={() => setEditing(true)}>
             <Pencil size={14} aria-hidden /> Limieten
