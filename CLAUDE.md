@@ -95,7 +95,7 @@ Eigen skills staan in `.claude/skills/` (bijv. `iso-bouwen-testen` voor ISO's bo
 
 - Werk op een eigen branch, maak een PR, wacht op groene CI. De founder heeft toestemming gegeven
   dat Claude PR's zelf maakt, samenvoegt en ISO-builds start.
-- Let op het GitHub Actions-budget ($5, privé repo): bouw ISO's niet onnodig vaak. Windows- en
+- Let op het GitHub Actions-budget (privé repo; door de founder verhoogd op 29-10, maar blijf zuinig): bouw ISO's niet onnodig vaak. Windows- en
   macOS-builds (±2× en ±10× zo duur) alleen handmatig of bij een versie-tag, en alleen als er iets
   nieuws te testen is. Installers voorlopig zonder ondertekening (gratis; met waarschuwing).
 - Commitberichten in het Nederlands, met een korte uitleg van het waarom.
