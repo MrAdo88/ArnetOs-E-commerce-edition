@@ -592,7 +592,7 @@ Nieuwe strategie (B52): ARNET Desktop voor Windows, macOS en Linux. Plan: [`DESK
 | Alle 14 internetverbindingen van de kern (en de verbindingstest van de app) via `http.rs`: proxy uit Instellingen of omgeving, lokaal en `NO_PROXY` rechtstreeks, systeemcertificaten erbij; 5 nieuwe tests (adres, lokaal, `NO_PROXY`, voorrang, controle) | cargo test | ✅ |
 | Proxy-instelling: ongeldig adres geweigerd, wachtwoord in het proxy-adres nooit in het logboek (kern en interface) | cargo test + Vitest | ✅ |
 | **Echte test door een proxy met eigen certificaat**: inloggen bij het echte Supabase-project vanuit de app-code, "ARNET Testorganisatie — eigenaar", vernieuwen, uitloggen (oude sessie daarna ongeldig). Faalde vóór deze wijziging op dezelfde machine | testmachine met proxy | ✅ |
-| Proxy-instelling van Windows/macOS zelf (systeeminstelling/PAC) automatisch lezen | — | ❌ niet gebouwd: adres in Instellingen invullen |
+| Proxy-instelling van Windows/macOS zelf automatisch lezen | — | ✅ gebouwd 29-10 (B58), zie hieronder; PAC-bestanden niet (eerlijke melding) |
 
 ## Werkstroom factuur → PDF → openen (29-10) — wat is getest (door Claude)
 
@@ -665,3 +665,16 @@ Keuze founder (B57). Gevonden: een goedgekeurde **demo**-uitgave telde mee voor 
 | Demo-scenario: alle goedkeuringen herkend als demo, geen signaal bij Dropshipping | cargo test (runtime) | ✅ |
 | Scherm: "Voorbeeld (demo)" bij goedkeuringen met uitleg, "Demo" in de geschiedenis, demotaken apart op Agents | Vitest | ✅ |
 | 329 kerntests (UTC en Amsterdam), 58 schermtests, typecontrole, build, clippy ×3 | lokaal | ✅ |
+
+## Proxy van Windows en macOS (29-10) — wat is getest (door Claude)
+
+Keuze founder (B58).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Windows-registeruitvoer: één proxy voor alles, per protocol (`http=…;https=…`), uitgezet = geen proxy, uitzonderingen (`*.domein`, `10.*`, `<local>`), PAC herkend | cargo test (voorbeelduitvoer) | ✅ |
+| macOS `scutil --proxy`: HTTP/HTTPS met poort, uitzonderingenlijst, "eenvoudige namen" (`<local>`), zonder proxy, alleen PAC | cargo test (voorbeelduitvoer) | ✅ |
+| Volgorde Instellingen → omgeving → systeem; uitzonderingen en Ollama (lokaal) rechtstreeks; status voor Instellingen met gemaskeerd wachtwoord | cargo test (`http.rs`) | ✅ |
+| De Windows- en macOS-code compileert (zonder waarschuwingen) voor `x86_64-pc-windows-gnu` en `x86_64-apple-darwin`; ook `openen.rs` (Windows-browserfix) | rustc, lokaal | ✅ |
+| Scherm: "Nu in gebruik: …" (geen / ingevuld / systeem) en de PAC-melding | Vitest | ✅ |
+| Echt lezen op een Windows-pc of Mac met een proxy | — | ❌ nog niet: de testmachines van GitHub hebben geen proxy ingesteld; op een bedrijfs-pc te proberen |

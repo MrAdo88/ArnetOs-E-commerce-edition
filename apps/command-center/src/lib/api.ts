@@ -18,6 +18,7 @@ import type {
   CommandProposal,
   Concept,
   UpdateInfo,
+  ProxyStatus,
   SubtitleResult,
   SubtitleStatus,
   NewStream,
@@ -244,6 +245,7 @@ export interface Backend {
   marketingSeo(): Promise<SeoIssue[]>;
   marketingSyncNow(): Promise<MarketingOverview>;
   marketingConcept(productId: string, kind: "social" | "email"): Promise<Concept>;
+  proxyStatus(): Promise<ProxyStatus>;
   updateCheck(): Promise<UpdateInfo>;
   /** Downloadt, controleert de handtekening, installeert en herstart de app. */
   updateInstall(): Promise<void>;
@@ -469,6 +471,7 @@ export const tauriBackend: Backend = {
   marketingSeo: () => invoke("marketing_seo"),
   marketingSyncNow: () => invoke("marketing_sync_now"),
   marketingConcept: (productId, kind) => invoke("marketing_concept", { productId, kind }),
+  proxyStatus: () => invoke("proxy_status"),
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   commandInterpret: (text) => invoke("command_interpret", { text }),
