@@ -22,8 +22,8 @@ pub const DAYS: i64 = 28;
 /// Search Console loopt een paar dagen achter.
 const GSC_LAG_DAYS: i64 = 3;
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(60)).build()
+fn agent() -> crate::http::Http {
+    crate::http::agent(Duration::from_secs(60))
 }
 
 fn google_error(service: &str, e: ureq::Error) -> String {

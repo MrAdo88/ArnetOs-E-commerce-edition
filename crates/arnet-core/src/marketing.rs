@@ -57,9 +57,7 @@ fn meta_error(e: ureq::Error) -> String {
 
 /// Alleen lezen: een GET-verzoek naar de Meta Graph API. Er bestaat bewust geen POST-variant.
 fn meta_get(url: &str, token: &str) -> Result<Value, String> {
-    ureq::AgentBuilder::new()
-        .timeout(Duration::from_secs(30))
-        .build()
+    crate::http::agent(Duration::from_secs(30))
         .get(url)
         .set("Authorization", &format!("Bearer {token}"))
         .call()

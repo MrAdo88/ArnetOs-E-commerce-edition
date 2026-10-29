@@ -1299,6 +1299,10 @@ fn open_link(url: String) -> Result<(), String> {
 /// twee runtimes tegelijk.
 fn start_runtime_in_app() {
     let Ok(p) = paths() else { return };
+    // Proxy uit Instellingen meteen bij het starten, vóór de eerste verbinding.
+    if let Ok(s) = store::load_settings(&p) {
+        arnet_core::http::set_proxy(&s.proxy_url);
+    }
     std::thread::spawn(move || {
         let version = concat!("app ", env!("CARGO_PKG_VERSION"));
         let _ = runtime::run_loop(&p, version, 15, runtime::Options::default(), false, true);

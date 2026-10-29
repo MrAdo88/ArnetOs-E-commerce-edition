@@ -59,6 +59,9 @@ pub struct Settings {
     pub ai_model: String,
     pub ollama_url: String,
     pub supabase_url: String,
+    /// Proxy voor internetverbindingen op een bedrijfsnetwerk, bijv. "http://proxy.bedrijf.nl:8080"
+    /// (leeg = geen, of de proxy uit de omgevingsvariabelen; zie `http.rs`).
+    pub proxy_url: String,
     pub demo_mode: bool,
     /// Shopify-winkel, bijv. "mijnwinkel.myshopify.com" (leeg = niet gekoppeld).
     pub shopify_shop: String,
@@ -151,6 +154,7 @@ impl Default for Settings {
             ai_model: String::new(),
             ollama_url: "http://localhost:11434".into(),
             supabase_url: String::new(),
+            proxy_url: String::new(),
             demo_mode: true,
             shopify_shop: String::new(),
             shopify_client_id: String::new(),
@@ -293,6 +297,7 @@ impl Settings {
         if !self.supabase_url.is_empty() && !self.supabase_url.starts_with("https://") {
             return Err("Supabase-adres moet beginnen met https://".into());
         }
+        crate::http::validate_proxy(&self.proxy_url)?;
         Ok(())
     }
 
@@ -308,6 +313,12 @@ impl Settings {
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
         cmp("Ollama-adres", self.ollama_url.clone(), new.ollama_url.clone());
         cmp("Supabase-adres", self.supabase_url.clone(), new.supabase_url.clone());
+        // Een wachtwoord in het proxy-adres komt nooit in het logboek.
+        let hide_login = |u: &str| match u.split_once("://").and_then(|(s, r)| r.rsplit_once('@').map(|(_, h)| format!("{s}://***@{h}"))) {
+            Some(masked) => masked,
+            None => u.to_string(),
+        };
+        cmp("Proxy", hide_login(&self.proxy_url), hide_login(&new.proxy_url));
         cmp("Demo-modus", onoff(self.demo_mode), onoff(new.demo_mode));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
@@ -453,6 +464,8 @@ pub fn save_settings(paths: &Paths, new: &Settings) -> Result<Vec<String>, Strin
     let old = load_settings(paths)?;
     let changes = old.diff(new);
     write_json(&paths.settings_file(), new)?;
+    // Nieuwe proxy meteen gebruiken (de runtime leest hem ook elke ronde opnieuw).
+    crate::http::set_proxy(&new.proxy_url);
     for change in &changes {
         append_log(paths, "gebruiker", "Instelling gewijzigd", change)?;
     }
@@ -552,6 +565,17 @@ mod tests {
         assert_eq!(load_settings(&paths).unwrap(), Settings::default());
         assert!(!load_emergency_stop(&paths).unwrap().active);
         assert!(read_log(&paths, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn proxy_wordt_gecontroleerd_en_wachtwoord_nooit_gelogd() {
+        let bad = Settings { proxy_url: "proxy.bedrijf.nl:8080".into(), ..Settings::default() };
+        assert!(bad.validate().unwrap_err().contains("http://"));
+        let new = Settings { proxy_url: "http://jan:geheim@proxy.bedrijf.nl:8080".into(), ..Settings::default() };
+        assert!(new.validate().is_ok());
+        let changes = Settings::default().diff(&new);
+        assert!(changes.iter().any(|c| c.contains("Proxy") && c.contains("http://***@proxy.bedrijf.nl:8080")), "{changes:?}");
+        assert!(changes.iter().all(|c| !c.contains("geheim")), "{changes:?}");
     }
 
     #[test]

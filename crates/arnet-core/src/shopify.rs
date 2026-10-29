@@ -53,8 +53,8 @@ pub fn is_configured(settings: &Settings) -> bool {
     !settings.shopify_shop.is_empty()
 }
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build()
+fn agent() -> crate::http::Http {
+    crate::http::agent(Duration::from_secs(30))
 }
 
 fn http_error(e: ureq::Error) -> String {

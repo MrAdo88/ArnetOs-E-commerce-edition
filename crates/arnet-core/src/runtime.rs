@@ -97,6 +97,10 @@ pub fn run_loop(paths: &Paths, version: &str, interval: u64, opts: Options, once
             std::thread::sleep(std::time::Duration::from_secs(interval));
             continue;
         }
+        // Proxy uit Instellingen (bedrijfsnetwerk) voor alle internetverbindingen van deze ronde.
+        if let Ok(s) = load_settings(paths) {
+            crate::http::set_proxy(&s.proxy_url);
+        }
         // Bij een databasefout de verbinding opnieuw openen in de volgende ronde.
         if conn.is_none() {
             conn = crate::db::open(paths).map_err(|e| status.last_error = Some(e)).ok();

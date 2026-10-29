@@ -16,8 +16,9 @@ impl CheckResult {
     }
 }
 
-fn agent() -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(5)).build()
+/// Via de centrale verbinding van de kern: proxy en systeemcertificaten (B52).
+fn agent() -> arnet_core::http::Http {
+    arnet_core::http::agent(Duration::from_secs(5))
 }
 
 fn join(base: &str, path: &str) -> String {

@@ -5,6 +5,8 @@ export interface Settings {
   ai_model: string;
   ollama_url: string;
   supabase_url: string;
+  /** Proxy op een bedrijfsnetwerk, bijv. "http://proxy.bedrijf.nl:8080" (leeg = geen). */
+  proxy_url: string;
   demo_mode: boolean;
   shopify_shop: string;
   shopify_client_id: string;

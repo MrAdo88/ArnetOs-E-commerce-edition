@@ -28,8 +28,8 @@ pub const MAX_DESCRIPTION: usize = 500;
 /// Grootste afbeelding die ARNET meestuurt.
 pub const MAX_IMAGE_BYTES: u64 = 20 * 1024 * 1024;
 
-fn agent(timeout_secs: u64) -> ureq::Agent {
-    ureq::AgentBuilder::new().timeout(Duration::from_secs(timeout_secs)).build()
+fn agent(timeout_secs: u64) -> crate::http::Http {
+    crate::http::agent(Duration::from_secs(timeout_secs))
 }
 
 fn http_error(e: ureq::Error) -> String {

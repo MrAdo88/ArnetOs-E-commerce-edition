@@ -105,9 +105,12 @@ founder) testorganisatie "ARNET Testorganisatie" aangemaakt met dezelfde stappen
 — de vorm die `account.rs` leest (de app toont "ARNET Testorganisatie — eigenaar"). Extra test
 `echt_supabase_inloggen_vernieuwen_uitloggen` (alleen met testgegevens, niet in CI).
 
-**Bekend:** de Rust-kern gebruikt geen systeemproxy (`ureq` zonder proxy, eigen certificatenlijst).
-Op een bedrijfsnetwerk dat alles via een proxy stuurt, kan ARNET dus geen verbinding maken. Op te
-lossen vóór v1.0 (proxy uit het systeem en systeemcertificaten).
+**Proxy (opgelost 29-10):** alle internetverbindingen van de kern lopen via `http.rs`: proxy uit
+Instellingen of `HTTPS_PROXY`/`ALL_PROXY` (lokale adressen en `NO_PROXY` rechtstreeks) en de
+certificaten van het besturingssysteem naast de meegeleverde lijst. Bewezen op een machine met een
+proxy met eigen certificaat: de echte Supabase-test (inloggen, organisatie, vernieuwen, uitloggen)
+slaagt vanuit de app-code. **Nog niet:** de proxy-instelling van Windows/macOS zelf (systeeminstelling,
+PAC-bestand) wordt niet automatisch gelezen; dan het adres in Instellingen invullen.
 
 - Inloggen (Supabase Auth), editie en modules per account; licentiestructuur voorbereiden,
   **geen betalingen** tot de kern stabiel is.

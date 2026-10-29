@@ -145,7 +145,7 @@ fn record(conn: &Connection, paths: &Paths, title: &str, detail: &str) -> Result
 
 /// Downloadt de productfoto's (alleen https). Geeft de paden in de tijdelijke map.
 pub(crate) fn download_images(urls: &[String], dir: &Path) -> Result<Vec<PathBuf>, String> {
-    let agent = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).build();
+    let agent = crate::http::agent(Duration::from_secs(30));
     let mut out = Vec::new();
     for (i, url) in urls.iter().take(MAX_IMAGES).enumerate() {
         if !url.starts_with("https://") {
