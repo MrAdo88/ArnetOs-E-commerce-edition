@@ -1,6 +1,6 @@
 {
   "productName": "ARNET Desktop",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "bundle": {
     "shortDescription": "AI-agents voor je bedrijf, op je eigen computer",
     "longDescription": "ARNET Desktop: overzicht van je bedrijf, AI-agents met goedkeuringen en uitgavenlimieten, actielogboek, noodstop en administratie. Voor Windows, macOS en Linux.",
@@ -30,7 +30,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEFBMzgzQ0YwNjY1MTkzMkYKUldRdmsxRm04RHc0cXFONUpEZndCYU83M014R1BpdlN2bnpUaCtZdC90azB5VktxZDJDUFZ0d0gK",
       "endpoints": [
         "https://mrado88.github.io/arnet-os-updates/desktop/latest.json"
       ],

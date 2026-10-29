@@ -232,6 +232,12 @@ jobs:
             conceptfactuur, groeiplan of antwoord op een klantmail. Je ziet eerst wat er
             gebeurt; er wordt nooit iets verstuurd of geplaatst.
 
+            v0.4: vragen stellen in de opdrachtbalk ("hoe ging de verkoop deze week?",
+            "welke facturen zijn te laat?"); het antwoord rekent ARNET zelf uit. En
+            automatische updates: ARNET meldt een nieuwe versie en installeert die na jouw
+            klik (Instellingen → Updates), alleen met een geldige handtekening. Deze versie
+            installeer je nog één keer met de hand; daarna gaat het vanzelf.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
