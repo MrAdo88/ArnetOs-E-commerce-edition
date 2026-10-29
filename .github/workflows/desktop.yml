@@ -220,11 +220,17 @@ jobs:
             v0.2.1: op Windows openen "YouTube koppelen" en de andere koppelknoppen nu de
             browser (eerder opende de map Documenten).
 
+            v0.3: opdrachtbalk op de pagina Agents. Typ wat er moet gebeuren; de AI uit
+            Instellingen (bijv. Ollama, gratis op je eigen pc) maakt er een concept van:
+            conceptfactuur, groeiplan of antwoord op een klantmail. Je ziet eerst wat er
+            gebeurt; er wordt nooit iets verstuurd of geplaatst.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
 
-            Nog niet klaar: inloggen en PDF openen nog niet op een echte pc of Mac geprobeerd,
+            Nog niet klaar: inloggen, PDF openen en de opdrachtbalk met een echte Ollama nog niet
+            op een echte pc of Mac geprobeerd,
             geen automatische updates, macOS alleen Apple Silicon.
           files: |
             uit/*.exe

@@ -1,6 +1,6 @@
 {
   "productName": "ARNET Desktop",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "bundle": {
     "shortDescription": "AI-agents voor je bedrijf, op je eigen computer",
     "longDescription": "ARNET Desktop: overzicht van je bedrijf, AI-agents met goedkeuringen en uitgavenlimieten, actielogboek, noodstop en administratie. Voor Windows, macOS en Linux.",
