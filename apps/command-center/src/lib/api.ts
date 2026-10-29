@@ -13,6 +13,9 @@ import type {
   WorkItem,
   WorkStep,
   WorkTool,
+  Improvement,
+  ImproveOverview,
+  ImprovePolicy,
   Memory,
   NewMemory,
   EvalCase,
@@ -233,6 +236,15 @@ export interface Backend {
   evalResults(runId: number): Promise<EvalResult[]>;
   /** Testronde met de opgeslagen instelling, of met een concept (`config`) dat nog niet is opgeslagen. */
   evalRun(agentId: string, config: AgentConfig | null): Promise<EvalRun>;
+  improveOverview(agentId: string): Promise<ImproveOverview>;
+  improveSetPolicy(agentId: string, mode: ImprovePolicy): Promise<string>;
+  improvePropose(agentId: string): Promise<Improvement>;
+  improveTest(id: number): Promise<Improvement>;
+  improveActivate(id: number): Promise<Improvement>;
+  improveReject(id: number): Promise<Improvement>;
+  improveRollBack(id: number): Promise<Improvement>;
+  /** Trainingsset (JSONL) uit geslaagde antwoorden; alleen bekijken, er wordt niets geüpload. */
+  improveDataset(agentId: string): Promise<{ text: string; count: number }>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -488,6 +500,14 @@ export const tauriBackend: Backend = {
   evalDeleteCase: (id) => invoke("eval_delete_case", { id }),
   evalResults: (runId) => invoke("eval_results", { runId }),
   evalRun: (agentId, config) => invoke("eval_run", { agentId, config }),
+  improveOverview: (agentId) => invoke("improve_overview", { agentId }),
+  improveSetPolicy: (agentId, mode) => invoke("improve_set_policy", { agentId, mode }),
+  improvePropose: (agentId) => invoke("improve_propose", { agentId }),
+  improveTest: (id) => invoke("improve_test", { id }),
+  improveActivate: (id) => invoke("improve_activate", { id }),
+  improveReject: (id) => invoke("improve_reject", { id }),
+  improveRollBack: (id) => invoke("improve_roll_back", { id }),
+  improveDataset: (agentId) => invoke("improve_dataset", { agentId }),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),

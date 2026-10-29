@@ -526,6 +526,36 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Verbeterlus (B63): voorstellen voor betere instructies, getest tegen de testset, met wie ze
+/// activeerde en of ze zijn teruggedraaid; plus het beleid per agent (alleen door de gebruiker).
+const SCHEMA_V28: &str = "
+CREATE TABLE improvements (
+    id                INTEGER PRIMARY KEY,
+    agent_id          TEXT NOT NULL REFERENCES agents (id),
+    base_version      INTEGER NOT NULL,
+    candidate         TEXT NOT NULL,
+    reason            TEXT NOT NULL,
+    learned_from      TEXT NOT NULL,
+    status            TEXT NOT NULL CHECK (status IN ('voorgesteld', 'aanbevolen', 'afgewezen', 'geactiveerd', 'teruggedraaid')),
+    score_before      INTEGER,
+    score_after       INTEGER,
+    run_before        INTEGER,
+    run_after         INTEGER,
+    activated_version INTEGER,
+    activated_by      TEXT,
+    activated_at      TEXT,
+    note              TEXT NOT NULL DEFAULT '',
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL
+);
+CREATE INDEX improvements_agent ON improvements (agent_id, status);
+CREATE TABLE improvement_policy (
+    agent_id    TEXT PRIMARY KEY REFERENCES agents (id),
+    mode        TEXT NOT NULL CHECK (mode IN ('uit', 'voorstellen', 'automatisch')),
+    updated_at  TEXT NOT NULL
+);
+";
+
 /// Geheugen en evaluaties per agent (B62): kennis met bron (alleen goedgekeurd gebruikt), testsets,
 /// testrondes met score, kosten en tijd.
 const SCHEMA_V27: &str = "
@@ -1158,6 +1188,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V27} PRAGMA user_version = 27; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 28 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V28} PRAGMA user_version = 28; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1283,7 +1317,7 @@ mod tests {
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs), (27, 1, 5000, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs), (28, 1, 5000, 0, 0));
     }
 
     #[test]

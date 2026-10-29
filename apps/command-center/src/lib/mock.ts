@@ -31,6 +31,8 @@ import type {
   AgentConfigVersion,
   StoredAgentConfig,
   WorkItem,
+  Improvement,
+  ImprovePolicy,
   Memory,
   NewMemory,
   EvalCase,
@@ -866,6 +868,25 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const evalCases: EvalCase[] = [];
   const evalRuns: EvalRun[] = [];
   const evalResultsByRun = new Map<number, EvalResult[]>();
+  // Verbeterlus (B63), zelfde regels als verbetering.rs
+  const improvements: Improvement[] = [];
+  const improvePolicy = new Map<string, ImprovePolicy>();
+  const improveFailures = (agentId: string) => {
+    const last = evalRuns.filter((r) => r.agent_id === agentId && r.config_label !== "concept").at(-1);
+    const fromEval = last
+      ? (evalResultsByRun.get(last.id) ?? []).filter((r) => !r.passed).map((r) => {
+          const c = evalCases.find((x) => x.id === r.case_id);
+          return `Testvraag "${r.case_name}": ${c?.prompt ?? ""} | goed als: ${c?.expected ?? ""} | uitkomst: ${r.reason}`;
+        })
+      : [];
+    const fromWork = workItems.filter((w) => w.agent_id === agentId && w.parent_id === null && w.state === "FAILED").map((w) => `Werkstroom "${w.title}" mislukt: ${w.next_action}`);
+    return [...fromEval.slice(0, 8), ...fromWork.slice(0, 5)];
+  };
+  const improvement = (id: number) => {
+    const i = improvements.find((x) => x.id === id);
+    if (!i) throw `Verbetervoorstel ${id} bestaat niet`;
+    return i;
+  };
   const looksSecret = (t: string) => {
     const l = t.toLowerCase();
     return ["sk-", "sk_live", "ghp_", "github_pat_", "xoxb-", "akia", "-----begin", "shpat_", "shpss_", "wachtwoord:", "password:", "api key:", "api-sleutel:"].some((x) => l.includes(x));
@@ -1120,6 +1141,103 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       return (evalResultsByRun.get(runId) ?? []).map((r) => ({ ...r }));
     },
     // Demo: geen echte AI. Het antwoord herhaalt de vraag; "bevat" wordt echt nagekeken, een AI-oordeel kan niet.
+    async improveOverview(agentId) {
+      return {
+        items: improvements.filter((i) => i.agent_id === agentId).reverse().map((i) => structuredClone(i)),
+        policy: improvePolicy.get(agentId) ?? "uit",
+        modes: [
+          { id: "uit", label: "Uit: alleen als jij op 'Verbetering voorstellen' drukt" },
+          { id: "voorstellen", label: "Zelf voorstellen en testen (hooguit 1× per dag); jij activeert" },
+          { id: "automatisch", label: "Zelf voorstellen, testen én activeren als het beter scoort; terugdraaien bij achteruitgang" },
+        ],
+        failures: improveFailures(agentId),
+      };
+    },
+    async improveSetPolicy(agentId, mode) {
+      if (!["uit", "voorstellen", "automatisch"].includes(mode)) throw "Kies uit, voorstellen of automatisch";
+      improvePolicy.set(agentId, mode);
+      append("Beleid verbeterlus", `${agents.find((a) => a.id === agentId)?.name ?? agentId}: ${mode}`);
+      return mode;
+    },
+    // Demo: geen echte AI; het voorstel is een vast voorbeeld.
+    async improvePropose(agentId) {
+      const agent = agents.find((a) => a.id === agentId);
+      if (!agent) throw `Onbekende agent: ${agentId}`;
+      if (improvements.some((i) => i.agent_id === agentId && (i.status === "voorgesteld" || i.status === "aanbevolen")))
+        throw `Voor ${agent.name} ligt al een voorstel klaar; test, activeer of wijs dat eerst af`;
+      const fails = improveFailures(agentId);
+      if (!fails.length) throw `${agent.name} heeft geen recente fouten om van te leren (mislukte testvragen of werkstromen)`;
+      const st = agentStore(agentId);
+      const p = st.current.config.prompts;
+      const i: Improvement = {
+        id: improvements.length + 1, agent_id: agentId, base_version: st.current.version,
+        candidate: { role: `${p.role || agent.role} (demo-voorstel)`, goals: p.goals || "Correcte, volledige antwoorden", style: p.style || "Kort en duidelijk" },
+        reason: "Demo: zonder gekoppelde AI is dit een voorbeeldvoorstel.", learned_from: fails, status: "voorgesteld",
+        score_before: null, score_after: null, activated_version: null, activated_by: null, activated_at: null, note: "", created_at: now(), updated_at: now(),
+      };
+      improvements.push(i);
+      append("Verbetering voorgesteld", `#${i.id} op basis van ${fails.length} fout(en)`, agent.name);
+      return structuredClone(i);
+    },
+    async improveTest(id) {
+      const i = improvement(id);
+      if (i.status !== "voorgesteld") throw "Alleen een nieuw voorstel kan getest worden";
+      const st = agentStore(i.agent_id);
+      if (st.current.version !== i.base_version) {
+        Object.assign(i, { status: "afgewezen", note: "De instellingen zijn intussen gewijzigd; maak een nieuw voorstel" });
+        return structuredClone(i);
+      }
+      if (!evalCases.some((c) => c.agent_id === i.agent_id)) throw "Leg eerst testvragen vast (tabblad Evaluaties); zonder testset kan niets eerlijk vergeleken worden";
+      const before = await api.evalRun(i.agent_id, null);
+      const draft = structuredClone(st.current.config);
+      Object.assign(draft.prompts, i.candidate);
+      const after = await api.evalRun(i.agent_id, draft);
+      const better = after.score > before.score;
+      const note = `Testset: nu ${before.score}%, met voorstel ${after.score}%`;
+      Object.assign(i, { score_before: before.score, score_after: after.score, status: better ? "aanbevolen" : "afgewezen", note: better ? note : `${note}: geen verbetering`, updated_at: now() });
+      append(better ? "Verbetering aanbevolen" : "Verbetering afgewezen", `#${id}: ${note}`, "verbeterlus");
+      if (better && improvePolicy.get(i.agent_id) === "automatisch") return api.improveActivate(id);
+      return structuredClone(i);
+    },
+    async improveActivate(id) {
+      const i = improvement(id);
+      if (i.status !== "aanbevolen") throw "Alleen een aanbevolen voorstel (beter getest) kan geactiveerd worden";
+      const st = agentStore(i.agent_id);
+      const cfg = structuredClone(st.current.config);
+      Object.assign(cfg.prompts, i.candidate);
+      const saved = await api.agentSettingsSave(i.agent_id, cfg, `verbetering #${id}`);
+      Object.assign(i, { status: "geactiveerd", activated_version: saved.version, activated_by: "gebruiker", activated_at: now(), updated_at: now() });
+      return structuredClone(i);
+    },
+    async improveReject(id) {
+      const i = improvement(id);
+      if (i.status !== "voorgesteld" && i.status !== "aanbevolen") throw "Dit voorstel is al afgehandeld";
+      Object.assign(i, { status: "afgewezen", note: "Afgewezen door de gebruiker", updated_at: now() });
+      append("Verbetering afgewezen", `#${id}`);
+      return structuredClone(i);
+    },
+    async improveRollBack(id) {
+      const i = improvement(id);
+      if (i.status !== "geactiveerd") throw "Alleen een geactiveerde verbetering kan teruggedraaid worden";
+      if (agentStore(i.agent_id).current.version !== i.activated_version) throw "De instellingen zijn na de verbetering nog gewijzigd; kies zelf een versie bij Versies";
+      await api.agentSettingsRestore(i.agent_id, i.base_version).catch(() => api.agentSettingsReset(i.agent_id));
+      Object.assign(i, { status: "teruggedraaid", note: "Teruggedraaid door de gebruiker", updated_at: now() });
+      return structuredClone(i);
+    },
+    async improveDataset(agentId) {
+      const pairs: [string, string][] = [];
+      for (const c of evalCases.filter((x) => x.agent_id === agentId)) {
+        const ok = [...evalResultsByRun.values()].flat().filter((r) => r.case_id === c.id && r.passed && r.output).at(-1);
+        if (ok) pairs.push([c.prompt, ok.output]);
+      }
+      for (const w of workItems.filter((x) => x.agent_id === agentId && x.parent_id === null && x.state === "COMPLETED" && x.result)) pairs.push([w.description, w.result!]);
+      const agent = agents.find((a) => a.id === agentId);
+      const system = `Je bent ${agent?.name ?? agentId} in ARNET: ${agent?.role ?? ""}`;
+      const lines = pairs
+        .filter(([q, a]) => !looksSecret(q) && !looksSecret(a))
+        .map(([q, a]) => JSON.stringify({ messages: [{ role: "system", content: system }, { role: "user", content: q }, { role: "assistant", content: a }] }));
+      return { text: lines.join("\n"), count: lines.length };
+    },
     async evalRun(agentId, config) {
       const agent = agents.find((a) => a.id === agentId);
       if (!agent) throw `Onbekende agent: ${agentId}`;

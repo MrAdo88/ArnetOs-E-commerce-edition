@@ -10,6 +10,7 @@ use arnet_core::agentconfig;
 use arnet_core::werk;
 use arnet_core::evaluatie;
 use arnet_core::geheugen;
+use arnet_core::verbetering;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
@@ -493,6 +494,73 @@ async fn eval_run(agent_id: String, config: Option<agentconfig::AgentConfig>) ->
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     blocking(move || evaluatie::run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, config.as_ref())).await
+}
+
+// --- Verbeterlus (B63) ---
+
+#[derive(Serialize)]
+struct ImproveBundle {
+    items: Vec<verbetering::Improvement>,
+    policy: String,
+    modes: Vec<Choice>,
+    failures: Vec<String>,
+}
+
+#[tauri::command]
+fn improve_overview(agent_id: String) -> Result<ImproveBundle, String> {
+    let c = conn()?;
+    Ok(ImproveBundle {
+        items: verbetering::list(&c, &agent_id)?,
+        policy: verbetering::policy(&c, &agent_id)?,
+        modes: verbetering::MODES.iter().map(|(id, label)| Choice { id, label }).collect(),
+        failures: verbetering::failures(&c, &agent_id)?,
+    })
+}
+
+#[tauri::command]
+fn improve_set_policy(agent_id: String, mode: String) -> Result<String, String> {
+    verbetering::set_policy(&conn()?, &paths()?, &agent_id, &mode, agentconfig::USER)
+}
+
+#[tauri::command]
+async fn improve_propose(agent_id: String) -> Result<verbetering::Improvement, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || verbetering::propose(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id)).await
+}
+
+#[tauri::command]
+async fn improve_test(id: i64) -> Result<verbetering::Improvement, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || verbetering::test(&db::open(&p)?, &p, &settings, &Endpoints::default(), id)).await
+}
+
+#[tauri::command]
+fn improve_activate(id: i64) -> Result<verbetering::Improvement, String> {
+    verbetering::activate(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn improve_reject(id: i64) -> Result<verbetering::Improvement, String> {
+    verbetering::reject(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn improve_roll_back(id: i64) -> Result<verbetering::Improvement, String> {
+    verbetering::roll_back(&conn()?, &paths()?, id, "Teruggedraaid door de gebruiker")
+}
+
+#[derive(Serialize)]
+struct Dataset {
+    text: String,
+    count: usize,
+}
+
+#[tauri::command]
+fn improve_dataset(agent_id: String) -> Result<Dataset, String> {
+    let (text, count) = verbetering::dataset(&conn()?, &agent_id)?;
+    Ok(Dataset { text, count })
 }
 
 // --- Takenmotor (B61): werkstromen ---
@@ -1696,6 +1764,14 @@ pub fn run() {
             eval_delete_case,
             eval_results,
             eval_run,
+            improve_overview,
+            improve_set_policy,
+            improve_propose,
+            improve_test,
+            improve_activate,
+            improve_reject,
+            improve_roll_back,
+            improve_dataset,
             work_list,
             work_steps,
             work_tools,

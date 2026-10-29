@@ -20,6 +20,7 @@ pub mod devtools;
 pub mod dropshipping;
 pub mod edition;
 pub mod evaluatie;
+pub mod verbetering;
 pub mod edutools;
 pub mod facturatie;
 pub mod geheugen;
