@@ -708,3 +708,27 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | CEO-briefing, Groei-plan, klantmail, marketingconcept en opdrachtbalk gebruiken het model en de instructies van hun agent | cargo test (bestaande tests blijven slagen) | ✅ |
 | Scherm: paneel per agent met tabbladen, Claude verbergt temperatuur, testen, opslaan, versies, export | Vitest | ✅ |
 | Met een echte AI-aanbieder op een pc | — | ❌ nog niet: door de founder te proberen |
+
+## Release desktop-v0.4.1 (29-10) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 11: alle drie gebouwd, geïnstalleerd, gestart, kerntests; release desktop-v0.4.1 | GitHub | ✅ |
+| `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
+| Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
+
+## Agents-platform fase 2: takenmotor (29-10) — wat is getest (door Claude)
+
+B61. Tests tegen een nagebootste Ollama.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Plannen → gereedschap (eigen gegevens) → klaar → controle tegen criteria → afgerond; zichtbaar op Taken; logboek | cargo test | ✅ |
+| Klaar zonder bewijs telt niet; na de pogingen → mislukt met oorzaak | cargo test | ✅ |
+| Autonomie 1: maken vraagt goedkeuring; na goedkeuren voert de motor de stap uit en gaat verder | cargo test | ✅ |
+| Zonder recht geen gereedschap; verzonnen prijs op een factuur geweigerd | cargo test | ✅ |
+| Delegeren alleen op niveau 4; deeltaak bij een andere agent; ouder wacht en gaat verder met de uitkomst | cargo test | ✅ |
+| Noodstop, annuleren (met deeltaken), herstel na onderbreking, AI-budget op → netjes geblokkeerd | cargo test | ✅ |
+| Webpagina lezen: tekst zonder scripts/opmaak; eigen netwerk (localhost, 192.168…, .lan) en niet-http geweigerd | cargo test | ✅ |
+| Scherm: werkstroom starten, uitvoeren, stappen bekijken, annuleren | Vitest | ✅ |
+| Met een echte AI (komt een klein lokaal model door een hele werkstroom?) | — | ❌ nog niet: op een pc te proberen |

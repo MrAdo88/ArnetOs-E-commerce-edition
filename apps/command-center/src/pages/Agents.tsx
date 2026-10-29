@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { AlertTriangle, Pencil, Settings2, Sparkles } from "lucide-react";
 import { AgentSettings } from "./AgentSettings";
+import { WorkPanel } from "./WorkPanel";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { centsToInput, formatCents, parseEuroInput } from "../lib/format";
@@ -331,6 +332,7 @@ export function Agents() {
         automatische limiet instelt.
       </p>
       <CommandBar />
+      {agents.data && <WorkPanel agents={agents.data} />}
       {agents.error && <div className="error-banner">{agents.error}</div>}
       <div className="grid three">
         {agents.data?.map((a) => <AgentCard key={a.id} agent={a} onChanged={agents.reload} onSettings={() => setOpen(a.id)} />)}

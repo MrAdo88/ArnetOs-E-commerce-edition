@@ -1,0 +1,190 @@
+import { useCallback, useState } from "react";
+import { Workflow } from "lucide-react";
+import { useApp } from "../App";
+import { errorText } from "../lib/api";
+import { formatDateTime } from "../lib/format";
+import { usePolled } from "../lib/hooks";
+import type { Agent, WorkItem, WorkState, WorkStep } from "../lib/types";
+
+const STATE: Record<WorkState, { label: string; tone: string }> = {
+  QUEUED: { label: "In de wachtrij", tone: "off" },
+  RUNNING: { label: "Bezig", tone: "ok" },
+  BLOCKED: { label: "Geblokkeerd", tone: "demo" },
+  VERIFYING: { label: "Wordt gecontroleerd", tone: "ok" },
+  FAILED: { label: "Mislukt", tone: "danger" },
+  COMPLETED: { label: "Klaar", tone: "ok" },
+  APPROVAL_REQUIRED: { label: "Wacht op goedkeuring", tone: "demo" },
+  CANCELLED: { label: "Geannuleerd", tone: "off" },
+};
+
+const KIND: Record<string, string> = {
+  gereedschap: "Gereedschap",
+  controle: "Controle",
+  fout: "Fout",
+  notitie: "Notitie",
+  goedkeuring: "Goedkeuring",
+  delegatie: "Delegatie",
+};
+
+function Steps({ id }: { id: number }) {
+  const { backend } = useApp();
+  const steps = usePolled(useCallback(() => backend.workSteps(id), [backend, id]), 5000);
+  if (!steps.data?.length) return <p className="muted">Nog geen stappen.</p>;
+  return (
+    <ol className="stack">
+      {steps.data.map((s: WorkStep) => (
+        <li key={s.id}>
+          <span className={`badge ${s.ok ? "ok" : "danger"}`}>{KIND[s.kind] ?? s.kind}</span> {s.tool && <code>{s.tool}</code>}{" "}
+          <span className="muted">{formatDateTime(s.at)}</span>
+          <div className="pre-line">{s.output}</div>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Takenmotor (B61): werkstromen aanmaken, volgen, annuleren en opnieuw starten. */
+export function WorkPanel({ agents }: { agents: Agent[] }) {
+  const { backend } = useApp();
+  const items = usePolled(useCallback(() => backend.workList(), [backend]), 5000);
+  const [form, setForm] = useState({ agent_id: "ceo", title: "", description: "", required_outputs: "", acceptance_criteria: "", priority: 2 });
+  const [open, setOpen] = useState<number | null>(null);
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      setMessage({ ok: true, text: await f() });
+      items.reload();
+    } catch (e) {
+      setMessage({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <h2 className="section-title">
+        <Workflow size={16} aria-hidden /> Werkstromen
+      </h2>
+      <p className="muted">
+        Geef een agent een opdracht die hij zelf afwerkt: hij plant stappen, gebruikt alleen het gereedschap waarvoor hij rechten heeft,
+        vraagt goedkeuring waar zijn autonomie dat vraagt en laat het resultaat controleren tegen jouw criteria. Elke stap is hieronder te
+        volgen; de noodstop houdt alles tegen.
+      </p>
+      <div className="grid three">
+        <label className="field">
+          <span>Agent</span>
+          <select aria-label="Agent voor werkstroom" value={form.agent_id} onChange={(e) => setForm({ ...form, agent_id: e.target.value })}>
+            {agents.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="field">
+          <span>Titel</span>
+          <input aria-label="Titel werkstroom" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Prioriteit</span>
+          <select aria-label="Prioriteit" value={form.priority} onChange={(e) => setForm({ ...form, priority: Number(e.target.value) })}>
+            <option value={3}>Hoog</option>
+            <option value={2}>Normaal</option>
+            <option value={1}>Laag</option>
+          </select>
+        </label>
+      </div>
+      <label className="field">
+        <span>Wat moet er gebeuren?</span>
+        <textarea aria-label="Omschrijving werkstroom" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+      </label>
+      <div className="grid three">
+        <label className="field">
+          <span>Gewenst resultaat (optioneel)</span>
+          <input aria-label="Gewenst resultaat" value={form.required_outputs} onChange={(e) => setForm({ ...form, required_outputs: e.target.value })} />
+        </label>
+        <label className="field">
+          <span>Wanneer is het goed? (criteria, optioneel)</span>
+          <input aria-label="Criteria" value={form.acceptance_criteria} onChange={(e) => setForm({ ...form, acceptance_criteria: e.target.value })} />
+        </label>
+      </div>
+      <div className="row">
+        <button
+          className="btn primary"
+          disabled={busy || !form.title.trim() || !form.description.trim()}
+          onClick={() =>
+            run(async () => {
+              const w = await backend.workCreate(form);
+              setForm({ ...form, title: "", description: "", required_outputs: "", acceptance_criteria: "" });
+              return `Werkstroom #${w.id} staat in de wachtrij bij ${w.agent_name}.`;
+            })
+          }
+        >
+          Werkstroom starten
+        </button>
+        <button className="btn ghost" disabled={busy} onClick={() => run(async () => `${await backend.workRunNow()} werkstroom/-stromen bewerkt.`)}>
+          Nu uitvoeren
+        </button>
+      </div>
+      {message && (
+        <p className={message.ok ? "ok-text" : "error-text"} role="status">
+          {message.text}
+        </p>
+      )}
+
+      {items.data && items.data.length > 0 && (
+        <table className="log-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Agent</th>
+              <th>Werkstroom</th>
+              <th>Status</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {items.data.map((w: WorkItem) => (
+              <tr key={w.id}>
+                <td>{w.id}</td>
+                <td>{w.agent_name}</td>
+                <td>
+                  <button className="btn ghost" aria-expanded={open === w.id} onClick={() => setOpen(open === w.id ? null : w.id)}>
+                    {w.title}
+                  </button>
+                  {w.parent_id && <span className="muted"> (deeltaak van #{w.parent_id})</span>}
+                  {w.result && <div className="pre-line">{w.result}</div>}
+                  {w.next_action && <div className="card-note">{w.next_action}</div>}
+                  {open === w.id && <Steps id={w.id} />}
+                </td>
+                <td>
+                  <span className={`badge ${STATE[w.state].tone}`}>{STATE[w.state].label}</span>
+                  <div className="card-note">
+                    stap {w.steps_used} · poging {w.attempts + 1}/{w.max_attempts}
+                  </div>
+                </td>
+                <td>
+                  {!["COMPLETED", "FAILED", "CANCELLED"].includes(w.state) && (
+                    <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Werkstroom #${(await backend.workCancel(w.id)).id} geannuleerd.`)}>
+                      Annuleren
+                    </button>
+                  )}
+                  {["FAILED", "BLOCKED"].includes(w.state) && (
+                    <button className="btn ghost" disabled={busy} onClick={() => run(async () => `Werkstroom #${(await backend.workRetry(w.id)).id} staat weer in de wachtrij.`)}>
+                      Opnieuw
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}

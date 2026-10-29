@@ -1648,3 +1648,59 @@ export interface AgentTestResult {
   millis: number;
   cost_cents: number | null;
 }
+
+/** Takenmotor (B61): een werkstroom die een agent zelf plant, uitvoert en laat controleren. */
+export type WorkState = "QUEUED" | "RUNNING" | "BLOCKED" | "VERIFYING" | "FAILED" | "COMPLETED" | "APPROVAL_REQUIRED" | "CANCELLED";
+
+export interface WorkItem {
+  id: number;
+  parent_id: number | null;
+  root_id: number;
+  agent_id: string;
+  agent_name: string;
+  task_id: number | null;
+  title: string;
+  description: string;
+  required_outputs: string;
+  acceptance_criteria: string;
+  priority: number;
+  state: WorkState;
+  depends_on: number[];
+  permissions: Record<string, string[]> | null;
+  attempts: number;
+  max_attempts: number;
+  steps_used: number;
+  result: string | null;
+  evidence: string[];
+  next_action: string;
+  approval_id: number | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface WorkStep {
+  id: number;
+  at: string;
+  kind: string;
+  tool: string | null;
+  input: string | null;
+  output: string;
+  ok: boolean;
+}
+
+export interface NewWork {
+  agent_id: string;
+  title: string;
+  description: string;
+  required_outputs: string;
+  acceptance_criteria: string;
+  priority: number;
+}
+
+export interface WorkTool {
+  id: string;
+  category: string;
+  op: string;
+  description: string;
+}

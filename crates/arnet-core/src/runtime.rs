@@ -141,6 +141,8 @@ pub fn run_loop(paths: &Paths, version: &str, interval: u64, opts: Options, once
 #[derive(Debug, Default, PartialEq)]
 pub struct Report {
     pub paused: bool,
+    /// Aantal werkstromen dat de takenmotor in deze ronde bewerkte.
+    pub work: usize,
     pub executed: usize,
     /// Shopify gesynchroniseerd in deze ronde: Some(Ok) gelukt, Some(Err) mislukt.
     pub shopify: Option<Result<(), String>>,
@@ -278,6 +280,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
             growth_channels::poll_tiktok(conn, paths, &c)?;
         }
     }
+
+    // 1a2. Takenmotor (B61): werkstromen die agents zelf plannen en uitvoeren.
+    guard(paths)?;
+    report.work = crate::werk::step(conn, paths, &settings, &opts.endpoints)?;
 
     // 1b. Facturatie-agent: afgewezen verzendingen terug naar concept, herinneringen aanvragen.
     guard(paths)?;
