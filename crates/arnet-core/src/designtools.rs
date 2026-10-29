@@ -326,7 +326,10 @@ mod tests {
         assert!(!r.files[0].path.starts_with(r"\\?\"), "geen Windows-voorvoegsel in wat de gebruiker ziet");
         for f in &r.files {
             assert!(f.bytes > 0 && f.bytes < r.original_bytes, "{f:?} kleiner dan {}", r.original_bytes);
-            let id = run("identify", &["-format", "%w %h", &f.path], None, Duration::from_secs(10)).unwrap();
+            // ImageMagick 7 (o.a. Windows) heeft alleen `magick identify`.
+            let id = run("identify", &["-format", "%w %h", &f.path], None, Duration::from_secs(10))
+                .or_else(|| run("magick", &["identify", "-format", "%w %h", &f.path], None, Duration::from_secs(10)))
+                .unwrap();
             assert_eq!(id.trim(), "1600 1067", "{}", f.path);
         }
         assert_eq!(std::fs::read(&src).unwrap(), before, "origineel onveranderd");
