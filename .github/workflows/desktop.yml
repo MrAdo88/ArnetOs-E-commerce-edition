@@ -11,6 +11,10 @@ on:
         type: choice
         options: [alle, windows, macos, linux]
         default: alle
+      release:
+        description: "Releasenaam (bijv. desktop-v0.1). Leeg = alleen bouwen en testen. Alleen met 'alle'."
+        type: string
+        default: ""
   push:
     tags: ["desktop-v*"]
     # Proefbuild van een branch vóór die op main staat: git push origin <branch>:desktop-test
@@ -189,7 +193,9 @@ jobs:
 
   release:
     needs: bouw
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    # Bij een tag desktop-v*, of handmatig met een releasenaam (dan maakt deze job de tag zelf aan
+    # op de geteste commit). Alleen als alle drie de systemen geslaagd zijn.
+    if: startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'workflow_dispatch' && startsWith(inputs.release, 'desktop-v') && inputs.platforms == 'alle')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -198,7 +204,9 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
-          name: ARNET Desktop ${{ github.ref_name }} (preview)
+          tag_name: ${{ inputs.release || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          name: ARNET Desktop ${{ inputs.release || github.ref_name }} (preview)
           prerelease: true
           body: |
             Eerste preview van ARNET Desktop voor Windows, macOS (Apple Silicon) en Linux.
