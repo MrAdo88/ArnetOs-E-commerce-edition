@@ -691,3 +691,20 @@ Keuze founder (B58).
 | De Windows- en macOS-code compileert (zonder waarschuwingen) voor `x86_64-pc-windows-gnu` en `x86_64-apple-darwin`; ook `openen.rs` (Windows-browserfix) | rustc, lokaal | ✅ |
 | Scherm: "Nu in gebruik: …" (geen / ingevuld / systeem) en de PAC-melding | Vitest | ✅ |
 | Echt lezen op een Windows-pc of Mac met een proxy | — | ❌ nog niet: de testmachines van GitHub hebben geen proxy ingesteld; op een bedrijfs-pc te proberen |
+
+## Agents-platform fase 1: instellingen per agent (29-10) — wat is getest (door Claude)
+
+Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Standaard = gedrag van vóór B60 (autonomie 2, geld alleen bij een harde limiet > €0) | cargo test | ✅ |
+| Alleen de gebruiker wijzigt (een agent niet); versies, logboek met wat er veranderde (o.a. "-geld:betalen"), geen versie als er niets veranderde, terugzetten, standaard | cargo test | ✅ |
+| Ongeldige waarden geweigerd (autonomie, aanbieder, temperatuur, wachttijd, onbekend gereedschap/handeling, negatief bedrag) | cargo test | ✅ |
+| Export/import (zonder sleutels), import door een agent geweigerd | cargo test | ✅ |
+| Eigen model en temperatuur gaan echt mee naar de aanbieder; gebruik geteld; tokenbudget stopt aanroepen; eurobudget zonder prijs = eerlijke melding (kosten "onbekend", niet €0) | cargo test (nagebootste Ollama) | ✅ |
+| Reservemodel bij een fout; zonder AI-recht geen aanroep; uitproberen slaat niets op | cargo test | ✅ |
+| Autonomie 1 → uitgave wacht ook binnen de automatische limiet; autonomie 4 zonder geldrecht → geblokkeerd | cargo test (`approvals.rs`) | ✅ |
+| CEO-briefing, Groei-plan, klantmail, marketingconcept en opdrachtbalk gebruiken het model en de instructies van hun agent | cargo test (bestaande tests blijven slagen) | ✅ |
+| Scherm: paneel per agent met tabbladen, Claude verbergt temperatuur, testen, opslaan, versies, export | Vitest | ✅ |
+| Met een echte AI-aanbieder op een pc | — | ❌ nog niet: door de founder te proberen |

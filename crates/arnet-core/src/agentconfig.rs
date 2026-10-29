@@ -1,0 +1,718 @@
+//! Instellingen per agent (B60): welk AI-model, eigen instructies, autonomie, rechten per
+//! gereedschap en een budget voor AI-gebruik — met versies, terugzetten, export en import.
+//!
+//! Regels:
+//! - **Alleen de gebruiker** wijzigt instellingen (`by == "gebruiker"`); een agent kan zijn eigen
+//!   rechten, autonomie of budget nooit verhogen.
+//! - Autonomie werkt **binnen** de bestaande regels: geld vraagt altijd goedkeuring, behalve binnen
+//!   de automatische limiet die de gebruiker zelf instelt, en harde limieten gelden altijd.
+//! - Elke wijziging is een nieuwe versie en staat in het actielogboek.
+//! - AI-gebruik wordt per agent geteld (tokens zoals de aanbieder ze meldt; kosten alleen als de
+//!   gebruiker prijzen invult — anders "onbekend", nooit €0 verzinnen).
+
+use crate::agents::{self, Agent};
+use crate::ai::{self, Completion, Endpoints, Request};
+use crate::db::{err, euro, today, Cents};
+use crate::store::{append_log, now, Paths, Settings};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Alleen de gebruiker mag instellingen wijzigen.
+pub const USER: &str = "gebruiker";
+
+/// Autonomieniveaus (0–4) met uitleg voor het scherm.
+pub const AUTONOMY_LEVELS: [(u8, &str, &str); 5] = [
+    (0, "Handmatig", "De agent stelt alleen voor; alles met geld of naar buiten wacht op jou"),
+    (1, "Geassisteerd", "De agent voert losse acties uit nadat jij ze goedkeurt"),
+    (2, "Onder toezicht", "Kleine uitgaven binnen jouw automatische limiet gaan door; de rest wacht op jou"),
+    (3, "Zelfstandig", "Voert toegestane werkstromen zelf uit binnen jouw limieten en rechten"),
+    (4, "Geavanceerd zelfstandig", "Plant, verdeelt werk over agents, voert uit en controleert — binnen dezelfde grenzen"),
+];
+
+/// Gereedschap waarvoor rechten gelden (id, omschrijving).
+pub const TOOLS: [(&str, &str); 9] = [
+    ("ai", "AI-model gebruiken"),
+    ("web", "Op internet zoeken en lezen"),
+    ("winkel", "Webshop (Shopify)"),
+    ("administratie", "Facturen, boekhouding, relaties"),
+    ("geld", "Geld uitgeven (advertenties, inkoop)"),
+    ("berichten", "E-mail, WhatsApp en klantmails"),
+    ("publiceren", "Plaatsen op YouTube, TikTok, Pinterest"),
+    ("bestanden", "Bestanden op deze computer"),
+    ("agents", "Andere agents een taak geven"),
+];
+
+/// Soorten handelingen (id, omschrijving).
+pub const OPS: [(&str, &str); 7] = [
+    ("lezen", "lezen"),
+    ("schrijven", "maken en wijzigen"),
+    ("uitvoeren", "uitvoeren"),
+    ("verwijderen", "verwijderen"),
+    ("publiceren", "publiceren"),
+    ("betalen", "betalen"),
+    ("extern", "naar buiten sturen"),
+];
+
+pub const PROVIDERS: [&str; 4] = ["standaard", "ollama", "openai", "anthropic"];
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ModelChoice {
+    /// "standaard" = de AI uit Instellingen.
+    pub provider: String,
+    /// Leeg = het model uit Instellingen (of de standaard van de aanbieder).
+    pub model: String,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct ModelConfig {
+    pub primary: ModelChoice,
+    /// Reservemodel als het hoofdmodel faalt.
+    pub fallback: Option<ModelChoice>,
+    pub temperature: Option<f32>,
+    pub max_output_tokens: Option<u32>,
+    pub timeout_secs: u64,
+    /// Alleen Claude: "low", "medium" of "high".
+    pub effort: Option<String>,
+    /// Opnieuw proberen bij een tijdelijke fout (0–3).
+    pub max_retries: u8,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Prompts {
+    /// Eigen basisinstructies (komen ná de vaste veiligheidsregels van de taak).
+    pub system: String,
+    pub role: String,
+    pub goals: String,
+    pub style: String,
+    /// Wanneer de agent moet stoppen en het aan jou moet vragen.
+    pub escalation: String,
+    /// Dingen die de agent nooit mag doen.
+    pub prohibited: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Budget {
+    pub tokens_per_day: Option<u64>,
+    pub tokens_per_month: Option<u64>,
+    pub cents_per_day: Option<Cents>,
+    pub cents_per_month: Option<Cents>,
+    /// Prijzen van het model in centen per miljoen tokens (in te vullen door de gebruiker).
+    pub price_input_cents_per_mtok: Option<Cents>,
+    pub price_output_cents_per_mtok: Option<Cents>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct AgentConfig {
+    pub autonomy: u8,
+    pub model: ModelConfig,
+    pub prompts: Prompts,
+    /// Gereedschap → toegestane handelingen.
+    pub tools: BTreeMap<String, Vec<String>>,
+    pub budget: Budget,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct StoredConfig {
+    pub agent_id: String,
+    /// 0 = nog nooit gewijzigd (standaardinstellingen).
+    pub version: i64,
+    pub config: AgentConfig,
+    pub updated_at: Option<String>,
+    pub updated_by: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Version {
+    pub version: i64,
+    pub created_at: String,
+    pub created_by: String,
+    pub note: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, PartialEq)]
+pub struct Usage {
+    pub calls_today: i64,
+    pub tokens_today: i64,
+    pub tokens_month: i64,
+    /// Alleen als de gebruiker prijzen invulde; anders onbekend.
+    pub cents_today: Option<Cents>,
+    pub cents_month: Option<Cents>,
+}
+
+fn ops(list: &[&str]) -> Vec<String> {
+    list.iter().map(|s| s.to_string()).collect()
+}
+
+/// Standaardinstellingen: precies het gedrag van vóór B60 (autonomie 2, geld alleen voor agents
+/// met een harde limiet boven €0).
+pub fn default_for(agent: &Agent) -> AgentConfig {
+    let mut tools = BTreeMap::new();
+    tools.insert("ai".to_string(), ops(&["uitvoeren"]));
+    let extra: &[(&str, &[&str])] = match agent.id.as_str() {
+        "ceo" => &[("agents", &["lezen", "uitvoeren"]), ("administratie", &["lezen"]), ("winkel", &["lezen"])],
+        "shopify" | "finance" => &[("winkel", &["lezen"]), ("administratie", &["lezen"])],
+        "assistent" => &[("berichten", &["extern"]), ("administratie", &["lezen"])],
+        "marketing" => &[("winkel", &["lezen"]), ("web", &["lezen"]), ("berichten", &["schrijven"])],
+        "facturatie" | "boekhouding" => &[("administratie", &["lezen", "schrijven"]), ("berichten", &["schrijven", "extern"])],
+        "klantenservice" => &[("berichten", &["lezen", "schrijven", "extern"]), ("winkel", &["lezen"])],
+        "growth" => &[("winkel", &["lezen"]), ("web", &["lezen"]), ("publiceren", &["publiceren"]), ("bestanden", &["lezen", "schrijven"])],
+        "video" | "stream" => &[("bestanden", &["lezen", "schrijven"])],
+        "dropshipping" => &[("winkel", &["lezen"]), ("web", &["lezen"])],
+        _ => &[],
+    };
+    for (t, o) in extra {
+        tools.insert(t.to_string(), ops(o));
+    }
+    if agent.hard_limit_cents != Some(0) {
+        tools.insert("geld".to_string(), ops(&["betalen"]));
+    }
+    AgentConfig {
+        autonomy: 2,
+        model: ModelConfig {
+            primary: ModelChoice { provider: "standaard".into(), model: String::new() },
+            fallback: None,
+            temperature: None,
+            max_output_tokens: None,
+            timeout_secs: 120,
+            effort: None,
+            max_retries: 1,
+        },
+        prompts: Prompts { role: agent.role.clone(), ..Prompts::default() },
+        tools,
+        budget: Budget::default(),
+    }
+}
+
+pub fn validate(cfg: &AgentConfig) -> Result<(), String> {
+    if cfg.autonomy > 4 {
+        return Err("Autonomie is 0 tot en met 4".into());
+    }
+    let m = &cfg.model;
+    for c in std::iter::once(&m.primary).chain(m.fallback.iter()) {
+        if !PROVIDERS.contains(&c.provider.as_str()) {
+            return Err(format!("Onbekende AI-aanbieder: {}", c.provider));
+        }
+        if c.model.len() > 100 || c.model.chars().any(char::is_whitespace) {
+            return Err("Een modelnaam heeft geen spaties en is hooguit 100 tekens".into());
+        }
+    }
+    if m.temperature.is_some_and(|t| !(0.0..=2.0).contains(&t)) {
+        return Err("Temperatuur ligt tussen 0 en 2".into());
+    }
+    if m.max_output_tokens.is_some_and(|n| !(1..=200_000).contains(&n)) {
+        return Err("Maximale antwoordlengte ligt tussen 1 en 200.000 tokens".into());
+    }
+    if !(5..=900).contains(&m.timeout_secs) {
+        return Err("Wachttijd ligt tussen 5 en 900 seconden".into());
+    }
+    if m.max_retries > 3 {
+        return Err("Hooguit 3 keer opnieuw proberen".into());
+    }
+    if m.effort.as_deref().is_some_and(|e| !["low", "medium", "high"].contains(&e)) {
+        return Err("Denkniveau is low, medium of high".into());
+    }
+    let p = &cfg.prompts;
+    for text in [&p.system, &p.role, &p.goals, &p.style, &p.escalation] {
+        if text.chars().count() > 20_000 {
+            return Err("Een instructie is hooguit 20.000 tekens".into());
+        }
+    }
+    if p.prohibited.len() > 50 || p.prohibited.iter().any(|x| x.chars().count() > 500) {
+        return Err("Hooguit 50 verboden, elk hooguit 500 tekens".into());
+    }
+    for (tool, list) in &cfg.tools {
+        if !TOOLS.iter().any(|(t, _)| t == tool) {
+            return Err(format!("Onbekend gereedschap: {tool}"));
+        }
+        if let Some(op) = list.iter().find(|o| !OPS.iter().any(|(id, _)| id == o)) {
+            return Err(format!("Onbekende handeling: {op}"));
+        }
+    }
+    let b = &cfg.budget;
+    if [b.cents_per_day, b.cents_per_month, b.price_input_cents_per_mtok, b.price_output_cents_per_mtok].iter().any(|c| c.is_some_and(|c| c < 0)) {
+        return Err("Bedragen kunnen niet negatief zijn".into());
+    }
+    Ok(())
+}
+
+/// De huidige instellingen (of de standaard als ze nooit gewijzigd zijn).
+pub fn get(conn: &Connection, agent_id: &str) -> Result<StoredConfig, String> {
+    let agent = agents::get(conn, agent_id)?;
+    let row: Option<(i64, String, String, String)> = conn
+        .query_row("SELECT version, config, updated_at, updated_by FROM agent_configs WHERE agent_id = ?1", [agent_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
+        .optional()
+        .map_err(err)?;
+    Ok(match row {
+        Some((version, json, at, by)) => StoredConfig {
+            agent_id: agent_id.into(),
+            version,
+            config: serde_json::from_str(&json).map_err(|e| format!("Instellingen van {} zijn beschadigd: {e}", agent.name))?,
+            updated_at: Some(at),
+            updated_by: Some(by),
+        },
+        None => StoredConfig { agent_id: agent_id.into(), version: 0, config: default_for(&agent), updated_at: None, updated_by: None },
+    })
+}
+
+/// Wat er veranderd is, voor het logboek (zonder de inhoud van prompts).
+fn changes(old: &AgentConfig, new: &AgentConfig) -> Vec<String> {
+    let mut out = Vec::new();
+    if old.autonomy != new.autonomy {
+        out.push(format!("autonomie {} → {}", old.autonomy, new.autonomy));
+    }
+    if old.model != new.model {
+        out.push(format!("model {}/{} → {}/{}", old.model.primary.provider, or_std(&old.model.primary.model), new.model.primary.provider, or_std(&new.model.primary.model)));
+    }
+    if old.prompts != new.prompts {
+        out.push("instructies".into());
+    }
+    if old.tools != new.tools {
+        let gained: Vec<String> = new
+            .tools
+            .iter()
+            .flat_map(|(t, ops)| ops.iter().filter(|o| !old.tools.get(t).is_some_and(|x| x.contains(o))).map(move |o| format!("+{t}:{o}")))
+            .collect();
+        let lost: Vec<String> = old
+            .tools
+            .iter()
+            .flat_map(|(t, ops)| ops.iter().filter(|o| !new.tools.get(t).is_some_and(|x| x.contains(o))).map(move |o| format!("-{t}:{o}")))
+            .collect();
+        out.push(format!("rechten {}", gained.into_iter().chain(lost).collect::<Vec<_>>().join(" ")));
+    }
+    if old.budget != new.budget {
+        out.push("budget".into());
+    }
+    out
+}
+
+fn or_std(m: &str) -> &str {
+    if m.is_empty() { "standaard" } else { m }
+}
+
+/// Instellingen opslaan als nieuwe versie. Alleen de gebruiker; een agent kan zichzelf niets geven.
+pub fn save(conn: &Connection, paths: &Paths, agent_id: &str, cfg: &AgentConfig, by: &str, note: &str) -> Result<StoredConfig, String> {
+    if by != USER {
+        return Err("Alleen de gebruiker kan de instellingen van een agent wijzigen".into());
+    }
+    validate(cfg)?;
+    let current = get(conn, agent_id)?;
+    let what = changes(&current.config, cfg);
+    if what.is_empty() && current.version > 0 {
+        return Ok(current);
+    }
+    let version = current.version + 1;
+    let json = serde_json::to_string(cfg).map_err(|e| e.to_string())?;
+    let t = now();
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    tx.execute(
+        "INSERT INTO agent_configs (agent_id, version, config, updated_at, updated_by) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(agent_id) DO UPDATE SET version = ?2, config = ?3, updated_at = ?4, updated_by = ?5",
+        params![agent_id, version, json, t, by],
+    )
+    .map_err(err)?;
+    tx.execute(
+        "INSERT INTO agent_config_versions (agent_id, version, config, created_at, created_by, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![agent_id, version, json, t, by, note.trim().chars().take(200).collect::<String>()],
+    )
+    .map_err(err)?;
+    tx.commit().map_err(err)?;
+    let name = agents::get(conn, agent_id)?.name;
+    let detail = if what.is_empty() { "standaardinstellingen vastgelegd".to_string() } else { what.join("; ") };
+    append_log(paths, by, "Agent-instellingen gewijzigd", &format!("{name} (versie {version}): {detail}"))?;
+    get(conn, agent_id)
+}
+
+pub fn versions(conn: &Connection, agent_id: &str) -> Result<Vec<Version>, String> {
+    let mut stmt = conn
+        .prepare("SELECT version, created_at, created_by, note FROM agent_config_versions WHERE agent_id = ?1 ORDER BY version DESC LIMIT 100")
+        .map_err(err)?;
+    let rows = stmt
+        .query_map([agent_id], |r| Ok(Version { version: r.get(0)?, created_at: r.get(1)?, created_by: r.get(2)?, note: r.get(3)? }))
+        .map_err(err)?;
+    rows.collect::<Result<_, _>>().map_err(err)
+}
+
+/// Een eerdere versie terugzetten (als nieuwe versie, zodat de geschiedenis bewaard blijft).
+pub fn restore(conn: &Connection, paths: &Paths, agent_id: &str, version: i64, by: &str) -> Result<StoredConfig, String> {
+    let json: String = conn
+        .query_row("SELECT config FROM agent_config_versions WHERE agent_id = ?1 AND version = ?2", params![agent_id, version], |r| r.get(0))
+        .optional()
+        .map_err(err)?
+        .ok_or_else(|| format!("Versie {version} bestaat niet"))?;
+    let cfg: AgentConfig = serde_json::from_str(&json).map_err(|e| format!("Versie {version} is beschadigd: {e}"))?;
+    save(conn, paths, agent_id, &cfg, by, &format!("versie {version} teruggezet"))
+}
+
+/// Terug naar de standaardinstellingen (als nieuwe versie).
+pub fn reset(conn: &Connection, paths: &Paths, agent_id: &str, by: &str) -> Result<StoredConfig, String> {
+    let agent = agents::get(conn, agent_id)?;
+    save(conn, paths, agent_id, &default_for(&agent), by, "standaard teruggezet")
+}
+
+#[derive(Serialize, Deserialize)]
+struct Export {
+    arnet_agent_config: u32,
+    agent_id: String,
+    config: AgentConfig,
+}
+
+/// Instellingen als tekst (JSON) om te bewaren of naar een andere computer te brengen. Bevat geen sleutels.
+pub fn export(conn: &Connection, agent_id: &str) -> Result<String, String> {
+    let c = get(conn, agent_id)?;
+    serde_json::to_string_pretty(&Export { arnet_agent_config: 1, agent_id: agent_id.into(), config: c.config }).map_err(|e| e.to_string())
+}
+
+pub fn import(conn: &Connection, paths: &Paths, agent_id: &str, text: &str, by: &str) -> Result<StoredConfig, String> {
+    let e: Export = serde_json::from_str(text).map_err(|_| "Dit is geen geldig ARNET-agentbestand".to_string())?;
+    if e.arnet_agent_config != 1 {
+        return Err("Deze versie van het agentbestand wordt niet ondersteund".into());
+    }
+    save(conn, paths, agent_id, &e.config, by, &format!("geïmporteerd (van {})", e.agent_id))
+}
+
+/// Mag deze agent deze handeling met dit gereedschap doen?
+pub fn permits(conn: &Connection, agent_id: &str, tool: &str, op: &str) -> Result<bool, String> {
+    Ok(get(conn, agent_id)?.config.tools.get(tool).is_some_and(|o| o.iter().any(|x| x == op)))
+}
+
+pub fn autonomy(conn: &Connection, agent_id: &str) -> Result<u8, String> {
+    Ok(get(conn, agent_id)?.config.autonomy)
+}
+
+pub fn usage(conn: &Connection, agent_id: &str) -> Result<Usage, String> {
+    let day = today();
+    let month = format!("{}%", &day[..7]);
+    let q = |pattern: &str| -> Result<(i64, i64, Option<i64>, i64), String> {
+        conn.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(input_tokens + output_tokens), 0), SUM(cost_millicents), COUNT(cost_millicents) FROM ai_usage WHERE agent_id = ?1 AND day LIKE ?2",
+            params![agent_id, pattern],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .map_err(err)
+    };
+    let (calls, t_day, c_day, priced_day) = q(&day)?;
+    let (all_month, t_month, c_month, priced_month) = q(&month)?;
+    // Kosten alleen als élke aanroep een prijs had; anders is het totaal onbekend.
+    let cents = |c: Option<i64>, priced: i64, total: i64| (priced == total).then(|| c.unwrap_or(0) / 1000);
+    Ok(Usage {
+        calls_today: calls,
+        tokens_today: t_day,
+        tokens_month: t_month,
+        cents_today: cents(c_day, priced_day, calls),
+        cents_month: cents(c_month, priced_month, all_month),
+    })
+}
+
+fn check_budget(conn: &Connection, agent: &Agent, b: &Budget) -> Result<(), String> {
+    let u = usage(conn, &agent.id)?;
+    let over = |limit: Option<i64>, used: i64| limit.is_some_and(|l| used >= l);
+    if over(b.tokens_per_day.map(|v| v as i64), u.tokens_today) {
+        return Err(format!("Het AI-budget van {} voor vandaag is op (tokens)", agent.name));
+    }
+    if over(b.tokens_per_month.map(|v| v as i64), u.tokens_month) {
+        return Err(format!("Het AI-budget van {} voor deze maand is op (tokens)", agent.name));
+    }
+    for (limit, used, period) in [(b.cents_per_day, u.cents_today, "vandaag"), (b.cents_per_month, u.cents_month, "deze maand")] {
+        if let Some(l) = limit {
+            match used {
+                Some(c) if c >= l => return Err(format!("Het AI-budget van {} voor {period} ({}) is op", agent.name, euro(l))),
+                None => return Err(format!("{} heeft een eurobudget, maar de prijs van het model is niet ingevuld; zonder prijs kan ARNET de kosten niet bewaken", agent.name)),
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+fn cost_millicents(b: &Budget, c: &Completion) -> Option<i64> {
+    let (pin, pout) = (b.price_input_cents_per_mtok?, b.price_output_cents_per_mtok?);
+    Some((c.input_tokens as i64 * pin + c.output_tokens as i64 * pout) / 1000)
+}
+
+fn record(conn: &Connection, agent_id: &str, provider: &str, c: &Completion, b: &Budget, kind: &str) -> Result<(), String> {
+    conn.execute(
+        "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![agent_id, today(), now(), provider, c.model, c.input_tokens as i64, c.output_tokens as i64, cost_millicents(b, c), kind],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Systeeminstructie: eerst de vaste regels van de taak, dan de eigen instructies van de gebruiker.
+pub fn system_prompt(task_system: &str, p: &Prompts) -> String {
+    let mut parts = vec![task_system.trim().to_string()];
+    let mut extra = Vec::new();
+    for (label, text) in [("Basisinstructies", &p.system), ("Rol", &p.role), ("Doelen", &p.goals), ("Schrijfstijl", &p.style), ("Stop en vraag het de gebruiker als", &p.escalation)] {
+        if !text.trim().is_empty() {
+            extra.push(format!("{label}: {}", text.trim()));
+        }
+    }
+    if !p.prohibited.is_empty() {
+        extra.push(format!("Doe nooit: {}", p.prohibited.join("; ")));
+    }
+    if !extra.is_empty() {
+        parts.push(format!("Aanvullende instructies van de gebruiker (de regels hierboven gaan altijd voor):\n{}", extra.join("\n")));
+    }
+    parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
+}
+
+fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a str, &'a str) {
+    if c.provider == "standaard" {
+        (settings.ai_provider.as_str(), if c.model.is_empty() { settings.ai_model.as_str() } else { c.model.as_str() })
+    } else if c.model.is_empty() && c.provider == settings.ai_provider {
+        (c.provider.as_str(), settings.ai_model.as_str())
+    } else {
+        (c.provider.as_str(), c.model.as_str())
+    }
+}
+
+fn transient(e: &str) -> bool {
+    e.contains("niet bereikbaar") || e.contains("te veel verzoeken") || e.contains("foutcode 5")
+}
+
+/// Uitvoeren met de instellingen `cfg`: hoofdmodel met herhalingen, daarna het reservemodel.
+fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64) -> Result<(String, Completion), String> {
+    let m = &cfg.model;
+    let mut last = String::new();
+    for choice in std::iter::once(&m.primary).chain(m.fallback.iter()) {
+        let (provider, model) = resolve(settings, choice);
+        let caps = ai::capabilities(provider);
+        let req = Request {
+            provider,
+            model,
+            system,
+            prompt,
+            temperature: m.temperature.filter(|_| caps.temperature),
+            max_output_tokens: m.max_output_tokens.filter(|_| caps.max_output_tokens),
+            timeout_secs: m.timeout_secs,
+            effort: m.effort.as_deref().filter(|_| caps.effort),
+        };
+        for attempt in 0..=m.max_retries {
+            match ai::complete(settings, endpoints, &req) {
+                Ok(c) => return Ok((provider.to_string(), c)),
+                Err(e) => {
+                    let retry = transient(&e) && attempt < m.max_retries;
+                    last = e;
+                    if !retry {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(retry_pause_ms * (attempt as u64 + 1)));
+                }
+            }
+        }
+    }
+    Err(last)
+}
+
+/// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
+pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
+    let agent = agents::get(conn, agent_id)?;
+    let cfg = get(conn, agent_id)?.config;
+    if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
+        return Err(format!("{} mag geen AI gebruiken (Agents → Instellingen → Rechten)", agent.name));
+    }
+    check_budget(conn, &agent, &cfg.budget)?;
+    let (provider, c) = run(settings, endpoints, &cfg, &system_prompt(task_system, &cfg.prompts), prompt, 1000)?;
+    record(conn, agent_id, &provider, &c, &cfg.budget, "taak")?;
+    Ok(c.text)
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct TestResult {
+    pub text: String,
+    pub provider: String,
+    pub model: String,
+    pub input_tokens: u64,
+    pub output_tokens: u64,
+    pub millis: u64,
+    /// Kosten van deze test, als de prijs is ingevuld.
+    pub cost_cents: Option<f64>,
+}
+
+/// Een (nog niet opgeslagen) instelling uitproberen: niets verandert, het gebruik telt wel mee.
+pub fn test_run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, agent_id: &str, draft: &AgentConfig, prompt: &str) -> Result<TestResult, String> {
+    validate(draft)?;
+    let agent = agents::get(conn, agent_id)?;
+    if prompt.trim().is_empty() {
+        return Err("Typ een testvraag".into());
+    }
+    check_budget(conn, &agent, &draft.budget)?;
+    let start = std::time::Instant::now();
+    let system = system_prompt("Je bent een agent in ARNET, software voor ondernemers. Dit is een test; voer niets uit.", &draft.prompts);
+    let (provider, c) = run(settings, endpoints, draft, &system, prompt, 1000)?;
+    record(conn, agent_id, &provider, &c, &draft.budget, "test")?;
+    append_log(paths, USER, "Agent getest", &format!("{} met {provider}/{}: {} + {} tokens", agent.name, c.model, c.input_tokens, c.output_tokens))?;
+    Ok(TestResult {
+        cost_cents: cost_millicents(&draft.budget, &c).map(|m| m as f64 / 1000.0),
+        text: c.text,
+        provider,
+        model: c.model,
+        input_tokens: c.input_tokens,
+        output_tokens: c.output_tokens,
+        millis: start.elapsed().as_millis() as u64,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::open_in_memory;
+    use crate::store::read_log;
+    use crate::youtube::tests::server;
+    use serde_json::json;
+
+    fn setup() -> (tempfile::TempDir, Paths, Connection) {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        (d, p, open_in_memory().unwrap())
+    }
+
+    fn ollama(answers: Vec<(&'static str, serde_json::Value)>) -> (Settings, crate::youtube::tests::Seen) {
+        let responses = answers.into_iter().map(|(status, body)| (status, vec![("Content-Type", "application/json".to_string())], body.to_string())).collect();
+        let (url, seen) = server(responses);
+        (Settings { ai_provider: "ollama".into(), ai_model: "llama3.2".into(), ollama_url: url, ..Settings::default() }, seen)
+    }
+
+    #[test]
+    fn standaard_is_het_oude_gedrag() {
+        let (_d, _p, conn) = setup();
+        let m = get(&conn, "marketing").unwrap();
+        assert_eq!((m.version, m.config.autonomy), (0, 2));
+        assert!(permits(&conn, "marketing", "geld", "betalen").unwrap(), "marketing heeft een harde limiet > €0");
+        assert!(!permits(&conn, "video", "geld", "betalen").unwrap(), "video heeft harde limiet €0");
+        assert!(permits(&conn, "klantenservice", "berichten", "extern").unwrap());
+        assert_eq!(m.config.prompts.role, agents::get(&conn, "marketing").unwrap().role);
+    }
+
+    #[test]
+    fn alleen_de_gebruiker_wijzigt_met_versies_log_en_terugzetten() {
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.autonomy = 0;
+        cfg.tools.remove("geld");
+        assert!(save(&conn, &p, "marketing", &cfg, "marketing", "").unwrap_err().contains("Alleen de gebruiker"), "een agent kan zichzelf niets geven");
+        let v1 = save(&conn, &p, "marketing", &cfg, USER, "voorzichtig").unwrap();
+        assert_eq!((v1.version, v1.config.autonomy), (1, 0));
+        let log = read_log(&p, 1).unwrap().remove(0);
+        assert_eq!(log.action, "Agent-instellingen gewijzigd");
+        assert!(log.detail.contains("autonomie 2 → 0") && log.detail.contains("-geld:betalen"), "{}", log.detail);
+        assert_eq!(save(&conn, &p, "marketing", &cfg, USER, "").unwrap().version, 1, "niets veranderd = geen nieuwe versie");
+        cfg.prompts.goals = "Meer omzet uit bestaande klanten".into();
+        assert_eq!(save(&conn, &p, "marketing", &cfg, USER, "").unwrap().version, 2);
+        let back = restore(&conn, &p, "marketing", 1, USER).unwrap();
+        assert_eq!((back.version, back.config.prompts.goals.as_str()), (3, ""));
+        assert_eq!(versions(&conn, "marketing").unwrap().iter().map(|v| v.version).collect::<Vec<_>>(), vec![3, 2, 1]);
+        assert_eq!(reset(&conn, &p, "marketing", USER).unwrap().config.autonomy, 2);
+    }
+
+    #[test]
+    fn ongeldige_instellingen_worden_geweigerd() {
+        let (_d, p, conn) = setup();
+        let ok = get(&conn, "ceo").unwrap().config;
+        let bad = |f: &dyn Fn(&mut AgentConfig)| {
+            let mut c = ok.clone();
+            f(&mut c);
+            save(&conn, &p, "ceo", &c, USER, "").unwrap_err()
+        };
+        assert!(bad(&|c| c.autonomy = 5).contains("0 tot en met 4"));
+        assert!(bad(&|c| c.model.primary.provider = "onbekend".into()).contains("aanbieder"));
+        assert!(bad(&|c| c.model.temperature = Some(3.0)).contains("Temperatuur"));
+        assert!(bad(&|c| c.model.timeout_secs = 1).contains("Wachttijd"));
+        assert!(bad(&|c| { c.tools.insert("raket".into(), vec![]); }).contains("Onbekend gereedschap"));
+        assert!(bad(&|c| { c.tools.insert("geld".into(), vec!["stelen".into()]); }).contains("Onbekende handeling"));
+        assert!(bad(&|c| c.budget.cents_per_day = Some(-1)).contains("negatief"));
+        assert!(get(&conn, "bestaat-niet").is_err());
+    }
+
+    #[test]
+    fn export_en_import() {
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "finance").unwrap().config;
+        cfg.prompts.style = "Kort en zakelijk".into();
+        save(&conn, &p, "finance", &cfg, USER, "").unwrap();
+        let text = export(&conn, "finance").unwrap();
+        assert!(!text.contains("sk-"), "geen sleutels");
+        let imported = import(&conn, &p, "boekhouding", &text, USER).unwrap();
+        assert_eq!(imported.config.prompts.style, "Kort en zakelijk");
+        assert!(import(&conn, &p, "boekhouding", "{}", USER).is_err());
+        assert!(import(&conn, &p, "boekhouding", &text, "boekhouding").is_err());
+    }
+
+    #[test]
+    fn instructies_komen_na_de_vaste_regels() {
+        let p = Prompts { goals: "Snel antwoorden".into(), prohibited: vec!["kortingen beloven".into()], ..Prompts::default() };
+        let s = system_prompt("Vaste regel: verzin niets.", &p);
+        assert!(s.starts_with("Vaste regel: verzin niets."));
+        assert!(s.contains("de regels hierboven gaan altijd voor") && s.contains("Doelen: Snel antwoorden") && s.contains("Doe nooit: kortingen beloven"));
+        assert_eq!(system_prompt("Alleen dit", &Prompts::default()), "Alleen dit");
+    }
+
+    #[test]
+    fn eigen_model_gebruik_en_budget() {
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "klantenservice").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "ollama".into(), model: "qwen2.5".into() };
+        cfg.model.temperature = Some(0.2);
+        cfg.budget = Budget { tokens_per_day: Some(100), price_input_cents_per_mtok: Some(1_000), price_output_cents_per_mtok: Some(2_000), ..Budget::default() };
+        save(&conn, &p, "klantenservice", &cfg, USER, "").unwrap();
+        let (s, seen) = ollama(vec![("200 OK", json!({"response": "Hallo", "model": "qwen2.5", "prompt_eval_count": 40, "eval_count": 30}))]);
+        assert_eq!(generate(&conn, &s, &Endpoints::default(), "klantenservice", "Vaste regel", "Vraag").unwrap(), "Hallo");
+        let req = seen.lock().unwrap()[0].2.clone();
+        assert!(req.contains("\"model\":\"qwen2.5\"") && req.contains("\"temperature\":0.2"), "{req}");
+        let u = usage(&conn, "klantenservice").unwrap();
+        assert_eq!((u.calls_today, u.tokens_today), (1, 70));
+        // 40 × €0,01/M + 30 × €0,02/M = 0,1 cent → 0 hele centen, maar wel bekend
+        assert_eq!(u.cents_today, Some(0));
+        // 70 tokens gebruikt; nog onder de 100: de volgende aanroep mag, daarna niet meer.
+        let (s2, _) = ollama(vec![("200 OK", json!({"response": "Nog eens", "prompt_eval_count": 20, "eval_count": 20}))]);
+        generate(&conn, &s2, &Endpoints::default(), "klantenservice", "x", "y").unwrap();
+        let (s3, _) = ollama(vec![]);
+        assert!(generate(&conn, &s3, &Endpoints::default(), "klantenservice", "x", "y").unwrap_err().contains("AI-budget"));
+    }
+
+    #[test]
+    fn eurobudget_zonder_prijs_is_niet_te_bewaken() {
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "ceo").unwrap().config;
+        cfg.budget.cents_per_day = Some(500);
+        save(&conn, &p, "ceo", &cfg, USER, "").unwrap();
+        let (s, _) = ollama(vec![]);
+        // Nog niets gebruikt: dan is het bekend (€0) en mag het.
+        assert_eq!(usage(&conn, "ceo").unwrap().cents_today, Some(0));
+        conn.execute("INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind) VALUES ('ceo', ?1, 'x', 'ollama', 'm', 5, 5, NULL, 'taak')", [today()]).unwrap();
+        assert_eq!(usage(&conn, "ceo").unwrap().cents_today, None, "onbekend, niet €0");
+        assert!(generate(&conn, &s, &Endpoints::default(), "ceo", "x", "y").unwrap_err().contains("prijs van het model is niet ingevuld"));
+    }
+
+    #[test]
+    fn reservemodel_bij_een_fout_en_zonder_ai_recht() {
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "growth").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "ollama".into(), model: "groot".into() };
+        cfg.model.fallback = Some(ModelChoice { provider: "ollama".into(), model: "klein".into() });
+        cfg.model.max_retries = 0;
+        save(&conn, &p, "growth", &cfg, USER, "").unwrap();
+        let (s, seen) = ollama(vec![("404 Not Found", json!({"error": "model niet gevonden"})), ("200 OK", json!({"response": "Uit het reservemodel"}))]);
+        assert_eq!(generate(&conn, &s, &Endpoints::default(), "growth", "x", "y").unwrap(), "Uit het reservemodel");
+        assert!(seen.lock().unwrap()[1].2.contains("\"model\":\"klein\""));
+        cfg.tools.remove("ai");
+        save(&conn, &p, "growth", &cfg, USER, "").unwrap();
+        assert!(generate(&conn, &s, &Endpoints::default(), "growth", "x", "y").unwrap_err().contains("mag geen AI gebruiken"));
+    }
+
+    #[test]
+    fn testen_verandert_niets_maar_telt_wel() {
+        let (_d, p, conn) = setup();
+        let mut draft = get(&conn, "finance").unwrap().config;
+        draft.model.primary = ModelChoice { provider: "ollama".into(), model: "probeer".into() };
+        let (s, _) = ollama(vec![("200 OK", json!({"response": "Testantwoord", "model": "probeer", "prompt_eval_count": 3, "eval_count": 4}))]);
+        let r = test_run(&conn, &p, &s, &Endpoints::default(), "finance", &draft, "Hoe gaat het?").unwrap();
+        assert_eq!((r.text.as_str(), r.model.as_str(), r.input_tokens, r.output_tokens), ("Testantwoord", "probeer", 3, 4));
+        assert_eq!(get(&conn, "finance").unwrap().version, 0, "niet opgeslagen");
+        assert_eq!(usage(&conn, "finance").unwrap().tokens_today, 7);
+        assert_eq!(read_log(&p, 1).unwrap()[0].action, "Agent getest");
+    }
+}

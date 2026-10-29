@@ -1564,3 +1564,87 @@ export interface ProxyStatus {
   /** PAC-bestand van het systeem; dat voert ARNET niet uit. */
   pac: string | null;
 }
+
+/** Instellingen per agent (B60). */
+export interface ModelChoice {
+  /** "standaard" = de AI uit Instellingen */
+  provider: string;
+  /** Leeg = model uit Instellingen of de standaard van de aanbieder */
+  model: string;
+}
+
+export interface AgentConfig {
+  autonomy: number;
+  model: {
+    primary: ModelChoice;
+    fallback: ModelChoice | null;
+    temperature: number | null;
+    max_output_tokens: number | null;
+    timeout_secs: number;
+    effort: string | null;
+    max_retries: number;
+  };
+  prompts: { system: string; role: string; goals: string; style: string; escalation: string; prohibited: string[] };
+  /** Gereedschap → toegestane handelingen */
+  tools: Record<string, string[]>;
+  budget: {
+    tokens_per_day: number | null;
+    tokens_per_month: number | null;
+    cents_per_day: number | null;
+    cents_per_month: number | null;
+    price_input_cents_per_mtok: number | null;
+    price_output_cents_per_mtok: number | null;
+  };
+}
+
+export interface StoredAgentConfig {
+  agent_id: string;
+  /** 0 = nog nooit gewijzigd */
+  version: number;
+  config: AgentConfig;
+  updated_at: string | null;
+  updated_by: string | null;
+}
+
+export interface AgentConfigVersion {
+  version: number;
+  created_at: string;
+  created_by: string;
+  note: string;
+}
+
+export interface AgentUsage {
+  calls_today: number;
+  tokens_today: number;
+  tokens_month: number;
+  /** null = onbekend (prijs niet ingevuld), nooit €0 verzinnen */
+  cents_today: number | null;
+  cents_month: number | null;
+}
+
+export interface AiCapabilities {
+  temperature: boolean;
+  max_output_tokens: boolean;
+  effort: boolean;
+}
+
+export interface AgentSettingsBundle {
+  stored: StoredAgentConfig;
+  versions: AgentConfigVersion[];
+  usage: AgentUsage;
+  autonomy_levels: [number, string, string][];
+  tools: { id: string; label: string }[];
+  ops: { id: string; label: string }[];
+  capabilities: Record<string, AiCapabilities>;
+  default_provider: string;
+}
+
+export interface AgentTestResult {
+  text: string;
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  millis: number;
+  cost_cents: number | null;
+}

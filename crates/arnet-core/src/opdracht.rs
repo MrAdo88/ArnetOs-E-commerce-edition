@@ -14,7 +14,7 @@
 //! - de AI verzint niets: klanten, producten en berichten moeten in ARNET bestaan, en elke prijs
 //!   op een factuur moet letterlijk in de opdracht staan.
 
-use crate::ai::{self, Endpoints};
+use crate::ai::Endpoints;
 use crate::db::{err, euro, local_day_start, today, Cents};
 use crate::facturatie::{self, Line, NewInvoice};
 use crate::store::{append_log, emergency_active, read_log, Paths, Settings};
@@ -87,7 +87,7 @@ pub fn interpret(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
         list_or_none(products.iter().take(50).map(|p| p.name.clone())),
         list_or_none(mails.iter().map(|m| format!("{}: {} — {}", m.id, sender(m), m.subject))),
     );
-    let answer = ai::generate(settings, endpoints, SYSTEM, &prompt).map_err(|e| format!("De AI kon de opdracht niet lezen: {e}"))?;
+    let answer = crate::agentconfig::generate(conn, settings, endpoints, "ceo", SYSTEM, &prompt).map_err(|e| format!("De AI kon de opdracht niet lezen: {e}"))?;
     let v = parse_json(&answer).ok_or("De AI gaf geen bruikbaar antwoord. Probeer het iets anders te zeggen.")?;
     let plan = match v["actie"].as_str().unwrap_or("") {
         "factuur_concept" => invoice_plan(&v, text, &customers)?,
@@ -165,7 +165,7 @@ pub fn execute(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
                 m.subject,
                 m.body.chars().take(3_000).collect::<String>()
             );
-            let text = ai::generate(settings, endpoints, klantenservice::SYSTEM, &prompt).map_err(|e| format!("Het antwoord schrijven lukte niet: {e}"))?;
+            let text = crate::agentconfig::generate(conn, settings, endpoints, klantenservice::AGENT_ID, klantenservice::SYSTEM, &prompt).map_err(|e| format!("Het antwoord schrijven lukte niet: {e}"))?;
             klantenservice::save_draft_from(conn, m.id, &text, &format!("ai:{}", settings.ai_provider))?;
             Outcome { message: format!("Antwoord-concept voor {} klaar. Nog niet verstuurd: lees en verstuur het bij Klantenservice.", sender(&m)), page: "Klantenservice".into() }
         }

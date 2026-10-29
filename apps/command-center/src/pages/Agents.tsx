@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { AlertTriangle, Pencil, Sparkles } from "lucide-react";
+import { AlertTriangle, Pencil, Settings2, Sparkles } from "lucide-react";
+import { AgentSettings } from "./AgentSettings";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { centsToInput, formatCents, parseEuroInput } from "../lib/format";
@@ -118,7 +119,7 @@ function AgentBadge({ agent }: { agent: Agent }) {
   );
 }
 
-function AgentCard({ agent, onChanged }: { agent: Agent; onChanged: () => void }) {
+function AgentCard({ agent, onChanged, onSettings }: { agent: Agent; onChanged: () => void; onSettings: () => void }) {
   const [editing, setEditing] = useState(false);
   const k = agent.kpi;
   const finished = k.done + k.failed;
@@ -173,6 +174,9 @@ function AgentCard({ agent, onChanged }: { agent: Agent; onChanged: () => void }
               </>
             )}
           </div>
+          <button className="btn ghost" aria-label={`Instellingen ${agent.name}`} onClick={onSettings}>
+            <Settings2 size={14} aria-hidden /> Instellingen
+          </button>
           <button className="btn ghost" aria-label={`Limieten ${agent.name} wijzigen`} onClick={() => setEditing(true)}>
             <Pencil size={14} aria-hidden /> Limieten
           </button>
@@ -317,6 +321,7 @@ export function Agents() {
   const loadPlatforms = useCallback(() => backend.listPlatforms(), [backend]);
   const agents = usePolled(loadAgents);
   const platforms = usePolled(loadPlatforms, 15000);
+  const [open, setOpen] = useState<string | null>(null);
 
   return (
     <div className="stack">
@@ -328,8 +333,11 @@ export function Agents() {
       <CommandBar />
       {agents.error && <div className="error-banner">{agents.error}</div>}
       <div className="grid three">
-        {agents.data?.map((a) => <AgentCard key={a.id} agent={a} onChanged={agents.reload} />)}
+        {agents.data?.map((a) => <AgentCard key={a.id} agent={a} onChanged={agents.reload} onSettings={() => setOpen(a.id)} />)}
       </div>
+      {open && agents.data?.find((a) => a.id === open) && (
+        <AgentSettings key={open} agent={agents.data.find((a) => a.id === open)!} onClose={() => setOpen(null)} />
+      )}
 
       <section>
         <h2 className="section-title">Harde limieten per platform</h2>

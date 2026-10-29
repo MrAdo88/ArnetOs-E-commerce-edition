@@ -2,7 +2,7 @@
 //! een dagelijkse briefing voor de gebruiker.
 
 use crate::agents;
-use crate::ai::{self, Endpoints};
+use crate::ai::Endpoints;
 use crate::approvals;
 use crate::db::{err, euro, today};
 use crate::store::{append_log, now, Paths, Settings};
@@ -139,7 +139,7 @@ pub fn daily_briefing(conn: &Connection, paths: &Paths, settings: &Settings, end
     }
     let lines = facts(conn)?;
     let prompt = format!("Feiten van vandaag ({day}):\n{}", lines.join("\n"));
-    let (source, text) = match ai::generate(settings, endpoints, SYSTEM, &prompt) {
+    let (source, text) = match crate::agentconfig::generate(conn, settings, endpoints, "ceo", SYSTEM, &prompt) {
         Ok(text) => (format!("ai:{}", settings.ai_provider), text),
         Err(why) => {
             append_log(paths, CEO, "AI niet gebruikt voor briefing", &format!("{why} — vaste tekst gebruikt"))?;

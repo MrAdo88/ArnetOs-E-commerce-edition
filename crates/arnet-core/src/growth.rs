@@ -12,7 +12,7 @@
 //!   een analyse die bleef hangen (bijv. na een herstart) wordt "onderbroken".
 //! - De noodstop houdt ook de Growth Commander tegen.
 
-use crate::ai::{self, Endpoints};
+use crate::ai::Endpoints;
 use crate::db::{err, money, Cents};
 use crate::dropshipping::VAT_PCT;
 use crate::store::{append_log, load_emergency_stop, now, Paths, Settings};
@@ -1124,7 +1124,7 @@ pub fn make_plan_with(conn: &Connection, paths: &Paths, settings: &Settings, end
             pb.name,
             steps.iter().map(|x| x.2).collect::<Vec<_>>().join("; ")
         );
-        if let Ok(text) = ai::generate(settings, endpoints, PLAN_SYSTEM, &prompt) {
+        if let Ok(text) = crate::agentconfig::generate(conn, settings, endpoints, AGENT_ID, PLAN_SYSTEM, &prompt) {
             let lines: Vec<String> = text.lines().map(|l| l.trim().trim_matches('"').to_string()).filter(|l| !l.is_empty()).collect();
             if lines.len() >= steps.len() {
                 hooks = lines.into_iter().take(steps.len()).collect();

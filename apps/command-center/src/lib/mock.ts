@@ -27,6 +27,9 @@ import {
 } from "./rules";
 import type {
   NewInvoice,
+  AgentConfig,
+  AgentConfigVersion,
+  StoredAgentConfig,
   Account,
   AccountOrganization,
   Agent,
@@ -307,6 +310,46 @@ function mockAnalyze(p: GrowthProduct, shop: ShopProduct | undefined, costs: Map
     add("zichtbaarheid", "let_op", "vermoeden", "Waarschijnlijk te weinig zichtbaarheid", "Het product is online en klaar, maar er is in 30 dagen niets verkocht. Zeker weten kan pas met bezoekerscijfers.", "Begin met het plan zonder budget.");
   }
   return { diagnosis, findings: f };
+}
+
+const AUTONOMY_LEVELS: [number, string, string][] = [
+  [0, "Handmatig", "De agent stelt alleen voor; alles met geld of naar buiten wacht op jou"],
+  [1, "Geassisteerd", "De agent voert losse acties uit nadat jij ze goedkeurt"],
+  [2, "Onder toezicht", "Kleine uitgaven binnen jouw automatische limiet gaan door; de rest wacht op jou"],
+  [3, "Zelfstandig", "Voert toegestane werkstromen zelf uit binnen jouw limieten en rechten"],
+  [4, "Geavanceerd zelfstandig", "Plant, verdeelt werk over agents, voert uit en controleert — binnen dezelfde grenzen"],
+];
+const AGENT_TOOLS = [
+  { id: "ai", label: "AI-model gebruiken" },
+  { id: "web", label: "Op internet zoeken en lezen" },
+  { id: "winkel", label: "Webshop (Shopify)" },
+  { id: "administratie", label: "Facturen, boekhouding, relaties" },
+  { id: "geld", label: "Geld uitgeven (advertenties, inkoop)" },
+  { id: "berichten", label: "E-mail, WhatsApp en klantmails" },
+  { id: "publiceren", label: "Plaatsen op YouTube, TikTok, Pinterest" },
+  { id: "bestanden", label: "Bestanden op deze computer" },
+  { id: "agents", label: "Andere agents een taak geven" },
+];
+const AGENT_OPS = [
+  { id: "lezen", label: "lezen" },
+  { id: "schrijven", label: "maken en wijzigen" },
+  { id: "uitvoeren", label: "uitvoeren" },
+  { id: "verwijderen", label: "verwijderen" },
+  { id: "publiceren", label: "publiceren" },
+  { id: "betalen", label: "betalen" },
+  { id: "extern", label: "naar buiten sturen" },
+];
+
+function mockAgentConfig(agent: Agent): AgentConfig {
+  const tools: Record<string, string[]> = { ai: ["uitvoeren"] };
+  if (agent.hard_limit_cents !== 0) tools.geld = ["betalen"];
+  return {
+    autonomy: 2,
+    model: { primary: { provider: "standaard", model: "" }, fallback: null, temperature: null, max_output_tokens: null, timeout_secs: 120, effort: null, max_retries: 1 },
+    prompts: { system: "", role: agent.role, goals: "", style: "", escalation: "", prohibited: [] },
+    tools,
+    budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
+  };
 }
 
 export function createMockBackend(editionId = "e-commerce"): Backend {
@@ -809,6 +852,18 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     { id: "stream", name: "Stream-assistent", role: "Planning, chatmoderatie en clips", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
   ];
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
+  // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
+  const agentSettingsStore = new Map<string, { current: StoredAgentConfig; versions: (AgentConfigVersion & { config: AgentConfig })[]; calls: number; tokens: number }>();
+  const agentStore = (agentId: string) => {
+    const agent = agents.find((a) => a.id === agentId);
+    if (!agent) throw `Onbekende agent: ${agentId}`;
+    let st = agentSettingsStore.get(agentId);
+    if (!st) {
+      st = { current: { agent_id: agentId, version: 0, config: mockAgentConfig(agent), updated_at: null, updated_by: null }, versions: [], calls: 0, tokens: 0 };
+      agentSettingsStore.set(agentId, st);
+    }
+    return st;
+  };
   const tasks: Task[] = [
     { id: 2, agent_id: "marketing", agent_name: "Marketing", title: "Campagne analyseren", detail: "", status: "wacht_op_goedkeuring", demo: true, result: null, created_at: now(), updated_at: now() },
     { id: 1, agent_id: "dropshipping", agent_name: "Dropshipping", title: "Leverancier zoeken", detail: "", status: "mislukt", demo: true, result: "Geen reactie", created_at: now(), updated_at: now() },
@@ -969,6 +1024,73 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       a.hard_limit_cents = hardLimitCents;
       append("Limieten gewijzigd", a.name);
       return { ...a };
+    },
+    async agentSettings(agentId) {
+      const st = agentStore(agentId);
+      return {
+        stored: { ...st.current, config: structuredClone(st.current.config) },
+        versions: [...st.versions].reverse(),
+        usage: { calls_today: st.calls, tokens_today: st.tokens, tokens_month: st.tokens, cents_today: null, cents_month: null },
+        autonomy_levels: AUTONOMY_LEVELS,
+        tools: AGENT_TOOLS,
+        ops: AGENT_OPS,
+        capabilities: {
+          standaard: { temperature: true, max_output_tokens: true, effort: false },
+          ollama: { temperature: true, max_output_tokens: true, effort: false },
+          openai: { temperature: true, max_output_tokens: true, effort: false },
+          anthropic: { temperature: false, max_output_tokens: true, effort: true },
+        },
+        default_provider: settings.ai_provider,
+      };
+    },
+    async agentSettingsSave(agentId, config, note) {
+      if (config.autonomy < 0 || config.autonomy > 4) throw "Autonomie is 0 tot en met 4";
+      if (config.model.temperature !== null && (config.model.temperature < 0 || config.model.temperature > 2)) throw "Temperatuur ligt tussen 0 en 2";
+      if (config.model.timeout_secs < 5 || config.model.timeout_secs > 900) throw "Wachttijd ligt tussen 5 en 900 seconden";
+      const st = agentStore(agentId);
+      if (JSON.stringify(st.current.config) === JSON.stringify(config) && st.current.version > 0) return st.current;
+      const name = agents.find((a) => a.id === agentId)?.name ?? agentId;
+      const what: string[] = [];
+      if (st.current.config.autonomy !== config.autonomy) what.push(`autonomie ${st.current.config.autonomy} → ${config.autonomy}`);
+      if (JSON.stringify(st.current.config.tools) !== JSON.stringify(config.tools)) what.push("rechten");
+      if (JSON.stringify(st.current.config.prompts) !== JSON.stringify(config.prompts)) what.push("instructies");
+      if (JSON.stringify(st.current.config.model) !== JSON.stringify(config.model)) what.push("model");
+      if (JSON.stringify(st.current.config.budget) !== JSON.stringify(config.budget)) what.push("budget");
+      const version = st.current.version + 1;
+      st.current = { agent_id: agentId, version, config: structuredClone(config), updated_at: now(), updated_by: "gebruiker" };
+      st.versions.push({ version, created_at: now(), created_by: "gebruiker", note, config: structuredClone(config) });
+      append("Agent-instellingen gewijzigd", `${name} (versie ${version}): ${what.join("; ") || "standaardinstellingen vastgelegd"}`);
+      return st.current;
+    },
+    async agentSettingsRestore(agentId, version) {
+      const v = agentStore(agentId).versions.find((x) => x.version === version);
+      if (!v) throw `Versie ${version} bestaat niet`;
+      return api.agentSettingsSave(agentId, structuredClone(v.config), `versie ${version} teruggezet`);
+    },
+    async agentSettingsReset(agentId) {
+      return api.agentSettingsSave(agentId, mockAgentConfig(agents.find((a) => a.id === agentId)!), "standaard teruggezet");
+    },
+    async agentSettingsExport(agentId) {
+      return JSON.stringify({ arnet_agent_config: 1, agent_id: agentId, config: agentStore(agentId).current.config }, null, 2);
+    },
+    async agentSettingsImport(agentId, text) {
+      let parsed: { arnet_agent_config?: number; agent_id?: string; config?: AgentConfig };
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        throw "Dit is geen geldig ARNET-agentbestand";
+      }
+      if (parsed.arnet_agent_config !== 1 || !parsed.config) throw "Dit is geen geldig ARNET-agentbestand";
+      return api.agentSettingsSave(agentId, parsed.config, `geïmporteerd (van ${parsed.agent_id})`);
+    },
+    async agentSettingsTest(agentId, config, prompt) {
+      if (!prompt.trim()) throw "Typ een testvraag";
+      const st = agentStore(agentId);
+      st.calls += 1;
+      st.tokens += 30;
+      const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
+      append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
+      return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
     },
     async listPlatforms() {
       return platforms.map((p) => ({ ...p }));
