@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
-import type { Agent, AgentConfig, EvalMethod, EvalOverview, EvalResult, Memory, MemoryKind, NewMemory } from "../lib/types";
+import type { Agent, AgentConfig, EvalMethod, EvalOverview, EvalResult, ImproveOverview, ImprovePolicy, Improvement, Memory, MemoryKind, NewMemory } from "../lib/types";
 
 const KINDS: [MemoryKind, string][] = [
   ["feit", "Feit"],
@@ -316,6 +316,166 @@ export function EvalTab({ agent, draft, changed }: { agent: Agent; draft: AgentC
           </tbody>
         </table>
       )}
+    </div>
+  );
+}
+
+const STATUS: Record<Improvement["status"], { label: string; tone: string }> = {
+  voorgesteld: { label: "Voorgesteld, nog niet getest", tone: "demo" },
+  aanbevolen: { label: "Aanbevolen (beter getest)", tone: "ok" },
+  afgewezen: { label: "Afgewezen", tone: "off" },
+  geactiveerd: { label: "In gebruik", tone: "ok" },
+  teruggedraaid: { label: "Teruggedraaid", tone: "danger" },
+};
+
+/** Verbeterlus (B63): betere instructies uit fouten, eerst getest; geen modeltraining. */
+export function ImproveTab({ agent, onConfigChanged }: { agent: Agent; onConfigChanged: () => Promise<void> }) {
+  const { backend } = useApp();
+  const [data, setData] = useState<ImproveOverview | null>(null);
+  const [dataset, setDataset] = useState<{ text: string; count: number } | null>(null);
+  const load = useCallback(async () => setData(await backend.improveOverview(agent.id)), [backend, agent.id]);
+  const { message, setMessage, busy, run } = useRunner(load);
+
+  useEffect(() => {
+    load().catch((e) => setMessage({ ok: false, text: errorText(e) }));
+  }, [load, setMessage]);
+
+  if (!data) return <Status message={message} />;
+  const changing = (f: () => Promise<string>) =>
+    run(async () => {
+      const text = await f();
+      await onConfigChanged();
+      return text;
+    });
+  return (
+    <div className="stack">
+      <p className="muted">
+        {agent.name} kan leren van zijn fouten door betere instructies (rol, doelen, stijl) voor te stellen. Elk voorstel wordt eerst getest
+        tegen jouw testvragen; alleen als het beter scoort wordt het aanbevolen. Rechten, autonomie, budget, model, verboden en escalatie
+        kan de verbeterlus nooit wijzigen. Dit is geen training van het AI-model zelf.
+      </p>
+      <label className="field">
+        <span>Hoeveel mag de verbeterlus zelf?</span>
+        <select
+          aria-label="Beleid verbeterlus"
+          value={data.policy}
+          disabled={busy}
+          onChange={(e) => {
+            const mode = e.target.value as ImprovePolicy;
+            run(async () => {
+              await backend.improveSetPolicy(agent.id, mode);
+              return `Beleid opgeslagen: ${data.modes.find((m) => m.id === mode)?.label ?? mode}.`;
+            });
+          }}
+        >
+          {data.modes.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <h3>Recente fouten ({data.failures.length})</h3>
+      {data.failures.length === 0 ? (
+        <p className="muted">Geen recente fouten in testrondes of werkstromen: er valt nu niets te leren.</p>
+      ) : (
+        <ul className="stack">
+          {data.failures.map((f, i) => (
+            <li key={i} className="pre-line">
+              {f}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="row">
+        <button
+          className="btn primary"
+          disabled={busy || data.failures.length === 0}
+          onClick={() => run(async () => `Voorstel #${(await backend.improvePropose(agent.id)).id} gemaakt. Test het voordat je het gebruikt.`)}
+        >
+          Verbetering voorstellen
+        </button>
+      </div>
+      <Status message={message} />
+
+      {data.items.map((i) => (
+        <div key={i.id} className="signal" aria-label={`Voorstel ${i.id}`}>
+          <p>
+            <strong>Voorstel #{i.id}</strong> <span className={`badge ${STATUS[i.status].tone}`}>{STATUS[i.status].label}</span>{" "}
+            <span className="muted">{formatDateTime(i.created_at)}</span>
+          </p>
+          {i.reason && <p className="pre-line">{i.reason}</p>}
+          <dl className="stack">
+            <div>
+              <dt className="muted">Rol</dt>
+              <dd className="pre-line">{i.candidate.role}</dd>
+            </div>
+            <div>
+              <dt className="muted">Doelen</dt>
+              <dd className="pre-line">{i.candidate.goals}</dd>
+            </div>
+            <div>
+              <dt className="muted">Stijl</dt>
+              <dd className="pre-line">{i.candidate.style}</dd>
+            </div>
+          </dl>
+          {i.score_before !== null && i.score_after !== null && (
+            <p className="card-note">
+              Testset: nu {i.score_before}%, met voorstel {i.score_after}%
+            </p>
+          )}
+          {i.note && <p className="card-note">{i.note}</p>}
+          {i.activated_by && (
+            <p className="card-note">
+              Geactiveerd door {i.activated_by} als versie {i.activated_version}
+            </p>
+          )}
+          <div className="row">
+            {i.status === "voorgesteld" && (
+              <button className="btn primary" disabled={busy} onClick={() => run(async () => (await backend.improveTest(i.id)).note)}>
+                Voorstel testen
+              </button>
+            )}
+            {i.status === "aanbevolen" && (
+              <button className="btn primary" disabled={busy} onClick={() => changing(async () => `Voorstel #${i.id} in gebruik als versie ${(await backend.improveActivate(i.id)).activated_version}.`)}>
+                Activeren
+              </button>
+            )}
+            {(i.status === "voorgesteld" || i.status === "aanbevolen") && (
+              <button className="btn ghost" disabled={busy} onClick={() => run(async () => (await backend.improveReject(i.id), `Voorstel #${i.id} afgewezen.`))}>
+                Afwijzen
+              </button>
+            )}
+            {i.status === "geactiveerd" && (
+              <button className="btn ghost" disabled={busy} onClick={() => changing(async () => (await backend.improveRollBack(i.id), `Voorstel #${i.id} teruggedraaid.`))}>
+                Terugdraaien
+              </button>
+            )}
+          </div>
+        </div>
+      ))}
+
+      <h3>Echte modeltraining (fine-tuning)</h3>
+      <p className="muted">
+        Sommige aanbieders kunnen een model echt bijtrainen. Dat kost geld en is daarom niet ingebouwd zonder jouw aparte akkoord. Wel kun je hier
+        bekijken welke trainingsset ARNET zou gebruiken: alleen geslaagde testantwoorden en afgeronde werkstromen, zonder sleutels. Er wordt
+        niets verstuurd.
+      </p>
+      <button
+        className="btn ghost"
+        disabled={busy}
+        onClick={() =>
+          run(async () => {
+            const d = await backend.improveDataset(agent.id);
+            setDataset(d);
+            return `${d.count} voorbeeld(en) in de trainingsset.`;
+          })
+        }
+      >
+        Trainingsset bekijken
+      </button>
+      {dataset && dataset.count > 0 && <textarea aria-label="Trainingsset" rows={5} readOnly value={dataset.text} />}
     </div>
   );
 }

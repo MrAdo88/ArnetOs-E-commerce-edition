@@ -2,10 +2,10 @@ import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { centsToInput, formatCents, formatDateTime, parseEuroInput } from "../lib/format";
-import { EvalTab, MemoryTab } from "./AgentKnowledge";
+import { EvalTab, ImproveTab, MemoryTab } from "./AgentKnowledge";
 import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult } from "../lib/types";
 
-type Tab = "intelligentie" | "instructies" | "autonomie" | "rechten" | "budget" | "geheugen" | "evaluaties" | "geschiedenis";
+type Tab = "intelligentie" | "instructies" | "autonomie" | "rechten" | "budget" | "geheugen" | "evaluaties" | "verbeteren" | "geschiedenis";
 const TABS: [Tab, string][] = [
   ["intelligentie", "Intelligentie"],
   ["instructies", "Instructies"],
@@ -14,6 +14,7 @@ const TABS: [Tab, string][] = [
   ["budget", "Budget en gebruik"],
   ["geheugen", "Geheugen"],
   ["evaluaties", "Evaluaties"],
+  ["verbeteren", "Verbeteren"],
   ["geschiedenis", "Versies"],
 ];
 
@@ -303,6 +304,8 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
       {tab === "geheugen" && <MemoryTab agent={agent} />}
 
       {tab === "evaluaties" && <EvalTab agent={agent} draft={draft} changed={changed} />}
+
+      {tab === "verbeteren" && <ImproveTab agent={agent} onConfigChanged={load} />}
 
       {tab === "geschiedenis" && (
         <div className="stack">

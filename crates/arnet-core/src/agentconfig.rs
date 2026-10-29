@@ -297,6 +297,12 @@ pub fn save(conn: &Connection, paths: &Paths, agent_id: &str, cfg: &AgentConfig,
     if by != USER {
         return Err("Alleen de gebruiker kan de instellingen van een agent wijzigen".into());
     }
+    store_version(conn, paths, agent_id, cfg, by, note)
+}
+
+/// Een versie vastleggen zonder de controle op wie het doet. Alleen voor de verbeterlus (B63), die
+/// uitsluitend rol/doelen/stijl wijzigt en alleen volgens het beleid dat de gebruiker koos.
+pub(crate) fn store_version(conn: &Connection, paths: &Paths, agent_id: &str, cfg: &AgentConfig, by: &str, note: &str) -> Result<StoredConfig, String> {
     validate(cfg)?;
     let current = get(conn, agent_id)?;
     let what = changes(&current.config, cfg);

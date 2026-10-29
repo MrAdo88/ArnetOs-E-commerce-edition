@@ -717,6 +717,22 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Agents-platform fase 4: verbeterlus (29-10) — wat is getest (door Claude)
+
+B63. Tests tegen een nagebootste Ollama; scherm in de demo-backend.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Voorstel uit fouten → testen (huidig 0%, voorstel 100%) → aanbevolen → activeren: alleen rol/doelen/stijl veranderen; rechten, autonomie, budget, verboden en escalatie gelijk | cargo test | ✅ |
+| Niet beter → afgewezen, niet te activeren; zonder fouten geen voorstel; maar één open voorstel tegelijk | cargo test | ✅ |
+| Voorstel zonder JSON of met iets dat op een sleutel lijkt geweigerd | cargo test | ✅ |
+| Beleid alleen door de gebruiker; "automatisch": runtime stelt voor, test, activeert; bij achteruitgang automatisch teruggedraaid; hooguit 1 voorstel per dag | cargo test | ✅ |
+| Terugdraaien door de gebruiker zet de oude instructies terug als nieuwe versie | cargo test | ✅ |
+| Trainingsset bevat alleen geslaagde antwoorden | cargo test | ✅ |
+| Scherm: tabblad Verbeteren (fouten, voorstel, testen, beleid, trainingsset) | Vitest | ✅ |
+| Echte fine-tuning bij een aanbieder | — | ❌ niet gebouwd: kost geld, wacht op akkoord van de founder |
+| Met een echte AI-aanbieder op een pc | — | ❌ nog niet: door de founder te proberen |
+
 ## Agents-platform fase 3: geheugen en evaluaties (29-10) — wat is getest (door Claude)
 
 B62. Tests tegen een nagebootste Ollama; scherm in de demo-backend.

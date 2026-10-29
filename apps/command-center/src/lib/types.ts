@@ -1774,3 +1774,32 @@ export interface EvalOverview {
   runs: EvalRun[];
   regression: string | null;
 }
+
+/** Verbeterlus (B63): betere instructies voorstellen, testen, activeren of terugdraaien. */
+export type ImprovementStatus = "voorgesteld" | "aanbevolen" | "afgewezen" | "geactiveerd" | "teruggedraaid";
+export type ImprovePolicy = "uit" | "voorstellen" | "automatisch";
+
+export interface Improvement {
+  id: number;
+  agent_id: string;
+  base_version: number;
+  candidate: { role: string; goals: string; style: string };
+  reason: string;
+  learned_from: string[];
+  status: ImprovementStatus;
+  score_before: number | null;
+  score_after: number | null;
+  activated_version: number | null;
+  activated_by: string | null;
+  activated_at: string | null;
+  note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ImproveOverview {
+  items: Improvement[];
+  policy: ImprovePolicy;
+  modes: { id: ImprovePolicy; label: string }[];
+  failures: string[];
+}

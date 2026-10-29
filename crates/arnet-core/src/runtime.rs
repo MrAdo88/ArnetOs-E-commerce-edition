@@ -143,6 +143,8 @@ pub struct Report {
     pub paused: bool,
     /// Aantal werkstromen dat de takenmotor in deze ronde bewerkte.
     pub work: usize,
+    /// Acties van de verbeterlus (B63): voorstellen, testen, terugdraaien.
+    pub improvements: usize,
     pub executed: usize,
     /// Shopify gesynchroniseerd in deze ronde: Some(Ok) gelukt, Some(Err) mislukt.
     pub shopify: Option<Result<(), String>>,
@@ -284,6 +286,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // 1a2. Takenmotor (B61): werkstromen die agents zelf plannen en uitvoeren.
     guard(paths)?;
     report.work = crate::werk::step(conn, paths, &settings, &opts.endpoints)?;
+
+    // 1a3. Verbeterlus (B63): alleen voor agents waarvoor de gebruiker het beleid aanzette.
+    guard(paths)?;
+    report.improvements = crate::verbetering::tick(conn, paths, &settings, &opts.endpoints)?;
 
     // 1b. Facturatie-agent: afgewezen verzendingen terug naar concept, herinneringen aanvragen.
     guard(paths)?;

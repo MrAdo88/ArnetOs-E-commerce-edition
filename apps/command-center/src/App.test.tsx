@@ -1003,6 +1003,36 @@ describe("Command Center", () => {
     expect((await backend.readLog(5)).some((l) => l.action === "Evaluatie gedaan")).toBe(true);
   });
 
+  it("Verbeterlus: voorstel uit fouten, testen tegen de testset, beleid en trainingsset", async () => {
+    const backend = createMockBackend();
+    await backend.evalAddCase("marketing", "Btw", "Wat is het btw-tarief?", "21%", "bevat");
+    await backend.evalRun("marketing", null);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Verbeteren" }));
+    expect(await p.findByText("Recente fouten (1)")).toBeTruthy();
+    expect(p.getByText(/Ontbreekt: 21%/)).toBeTruthy();
+
+    fireEvent.click(p.getByRole("button", { name: "Verbetering voorstellen" }));
+    expect(await p.findByText(/Voorstel #1 gemaakt/)).toBeTruthy();
+    expect(p.getByText("Voorgesteld, nog niet getest")).toBeTruthy();
+    // Demo-voorstel scoort niet beter → afgewezen; instellingen blijven ongewijzigd
+    fireEvent.click(p.getByRole("button", { name: "Voorstel testen" }));
+    expect((await p.findAllByText(/nu 0%, met voorstel 0%: geen verbetering/)).length).toBeGreaterThan(0);
+    expect(p.queryByRole("button", { name: "Activeren" })).toBeNull();
+    expect((await backend.agentSettings("marketing")).stored.version).toBe(0);
+
+    fireEvent.change(p.getByLabelText("Beleid verbeterlus"), { target: { value: "voorstellen" } });
+    expect(await p.findByText(/Beleid opgeslagen: Zelf voorstellen/)).toBeTruthy();
+    expect((await backend.improveOverview("marketing")).policy).toBe("voorstellen");
+
+    fireEvent.click(p.getByRole("button", { name: "Trainingsset bekijken" }));
+    expect(await p.findByText("0 voorbeeld(en) in de trainingsset.")).toBeTruthy();
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
