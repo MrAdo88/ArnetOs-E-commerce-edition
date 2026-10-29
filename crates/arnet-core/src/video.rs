@@ -89,8 +89,20 @@ pub(crate) fn run_in(ffmpeg: &str, args: &[String], dir: Option<&Path>) -> Resul
     })?;
     let stderr = String::from_utf8_lossy(&out.stderr).to_string();
     if !out.status.success() {
-        let last: Vec<&str> = stderr.lines().rev().take(3).collect();
-        return Err(format!("FFmpeg gaf een fout: {}", last.into_iter().rev().collect::<Vec<_>>().join(" / ")));
+        // De echte oorzaak staat vaak eerder dan de laatste regels ("Conversion failed!").
+        let lines: Vec<&str> = stderr.lines().collect();
+        let mut shown: Vec<&str> = lines
+            .iter()
+            .copied()
+            .filter(|l| ["Error", "error", "Invalid", "Stray", "No such"].iter().any(|w| l.contains(w)))
+            .take(2)
+            .collect();
+        for l in lines.iter().rev().take(3).rev() {
+            if !shown.contains(l) {
+                shown.push(l);
+            }
+        }
+        return Err(format!("FFmpeg gaf een fout: {}", shown.join(" / ")));
     }
     Ok(stderr)
 }
@@ -215,7 +227,9 @@ pub fn render_slides(ffmpeg: &str, s: &Slides, work: &Path, out: &Path) -> Resul
 
     let fade = format!("fade=t=in:st=0:d=0.3,fade=t=out:st={}:d=0.3", SLIDE_SECS - 0.3);
     let draw = |file: &str, size: u32, y: &str| {
-        format!("drawtext=fontfile={font}:textfile={file}:fontsize={size}:fontcolor=white:line_spacing=12:box=1:boxcolor=black@0.55:boxborderw=24:x=(w-text_w)/2:y={y}")
+        // expansion=none: de tekst is letterlijk; anders leest FFmpeg 8 een '%' (bijv. "100% bamboe")
+        // als variabele en maakt hij geen video.
+        format!("drawtext=fontfile={font}:textfile={file}:expansion=none:fontsize={size}:fontcolor=white:line_spacing=12:box=1:boxcolor=black@0.55:boxborderw=24:x=(w-text_w)/2:y={y}")
     };
     let mut graph = Vec::new();
     for i in 0..n {
