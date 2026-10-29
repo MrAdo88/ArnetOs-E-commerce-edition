@@ -613,7 +613,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("Vul inkoopprijzen in")).toBeTruthy();
     expect(screen.getByText(/rekent alleen/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Inkoopprijs Yogamat Pro"), { target: { value: "15" } });
-    nav("Opslaan");
+    fireEvent.click(await screen.findByRole("button", { name: "Opslaan" }));
     expect(await screen.findByText("61%")).toBeTruthy();
     await waitFor(() => expect((screen.getByLabelText("Inkoopprijs Yogamat Pro") as HTMLInputElement).value).toBe("15,00"));
     expect(screen.getByText("Marge 61% · 1 zonder inkoopprijs")).toBeTruthy();

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ShieldCheck, TrendingDown, TrendingUp } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -13,7 +13,14 @@ function CostInput({ product, onSaved }: { product: ProductProfit; onSaved: () =
   const [error, setError] = useState<string | null>(null);
   const changed = value !== centsToInput(product.cost_cents);
   // Na opslaan (of een nieuwe ronde van de agent) de opgeslagen waarde netjes tonen: "15" → "15,00".
-  useEffect(() => setValue(centsToInput(product.cost_cents)), [product.cost_cents]);
+  // Alleen als de opgeslagen prijs echt verandert, niet bij het eerste tonen: anders kan wat de
+  // gebruiker al typte weer verdwijnen (op een trage computer).
+  const shown = useRef(product.cost_cents);
+  useEffect(() => {
+    if (shown.current === product.cost_cents) return;
+    shown.current = product.cost_cents;
+    setValue(centsToInput(product.cost_cents));
+  }, [product.cost_cents]);
 
   const save = async () => {
     const cents = parseEuroInput(value);
