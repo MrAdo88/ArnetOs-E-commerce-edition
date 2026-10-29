@@ -228,20 +228,25 @@ pub fn make(conn: &Connection, paths: &Paths, ffmpeg: &str, whisper: &Path, mode
     std::fs::write(&srt_path, &srt).map_err(|e| e.to_string())?;
 
     let video_result = if burn {
-        // Het .srt-bestand staat in de tijdelijke map met een eenvoudige naam, dus het pad in het
-        // filter heeft geen tekens die FFmpeg anders zou lezen.
+        // Het .srt-bestand staat in de tijdelijke map met een eenvoudige naam; FFmpeg draait in die
+        // map en noemt het alleen bij naam. Zo hoeft er niets ontsnapt te worden, ook niet `C:\…`
+        // op Windows (B52).
         // libass rekent in een vlak van 288 punten hoog; staand beeld is smal, dus daar kleiner.
         let (size, margin) = if portrait { (10, 60) } else { (16, 18) };
         let style = format!("FontName=DejaVu Sans,Bold=1,FontSize={size},PrimaryColour=&H00FFFFFF,OutlineColour=&H00000000,BorderStyle=1,Outline=2,Shadow=0,MarginV={margin}");
-        let filter = format!("subtitles=filename={}:force_style='{style}'", srt_tmp.to_string_lossy().replace(':', "\\:"));
+        let srt_name = srt_tmp.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let filter = format!("subtitles=filename={srt_name}:force_style='{style}'");
         let path = video::free_path(out_dir, &format!("{stem}-ondertiteld"), "mp4");
-        video::run(
+        let path = std::path::absolute(&path).unwrap_or(path);
+        let input_abs = std::path::absolute(input).unwrap_or_else(|_| input.to_path_buf());
+        video::run_in(
             ffmpeg,
             &[
-                "-hide_banner", "-y", "-i", &input.to_string_lossy(), "-vf", &filter, "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
+                "-hide_banner", "-y", "-i", &input_abs.to_string_lossy(), "-vf", &filter, "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-pix_fmt", "yuv420p",
                 "-c:a", "aac", "-movflags", "+faststart", &path.to_string_lossy(),
             ]
             .map(String::from),
+            srt_tmp.parent(),
         )?;
         let (secs, _) = video::probe(ffmpeg, &path)?;
         Some(VideoResult { path: path.to_string_lossy().into(), seconds: secs, detail: format!("{} ondertitels in beeld", cues.len()), caption: None })

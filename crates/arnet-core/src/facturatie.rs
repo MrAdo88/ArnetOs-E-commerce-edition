@@ -29,7 +29,7 @@ pub const MAX_REMINDERS: i64 = 2;
 /// Lettertype voor PDF's, meegeleverd in de app (DejaVu, vrije licentie: `fonts/LICENSE-DejaVu.txt`),
 /// zodat facturen ook op Windows en macOS werken (B52).
 const FONT: &[u8] = include_bytes!("../fonts/DejaVuSans.ttf");
-const FONT_BOLD: &[u8] = include_bytes!("../fonts/DejaVuSans-Bold.ttf");
+pub(crate) const FONT_BOLD: &[u8] = include_bytes!("../fonts/DejaVuSans-Bold.ttf");
 
 /// Btw-tarieven op een factuurregel. `verlegd` = levering of dienst aan een ondernemer in een ander
 /// EU-land: geen btw op de factuur, de klant geeft de btw zelf aan (rubriek 3b en de ICP-opgaaf).

@@ -372,7 +372,8 @@ mod tests {
         ffmpeg(&["-f", "lavfi", "-i", "sine=f=220:d=20", "-f", "lavfi", "-i", "anoisesrc=d=20:a=0.05", "-filter_complex", "amix=inputs=2,volume=-24dB", src.to_str().unwrap()]);
         let before = std::fs::read(&src).unwrap();
         let r = podcast_ready(&p, &base, src.to_str().unwrap()).unwrap();
-        assert!(r.path.ends_with("Producties/Klaar/aflevering 12.mp3"), "{}", r.path);
+        // Per mapdeel vergelijken: Windows gebruikt \ in plaats van /.
+        assert!(Path::new(&r.path).ends_with(Path::new("Producties").join("Klaar").join("aflevering 12.mp3")), "{}", r.path);
         assert!(r.loudness_before < -25.0, "zacht origineel: {}", r.loudness_before);
         assert!((r.loudness_after - TARGET_LUFS).abs() < 1.0, "na: {}", r.loudness_after);
         assert!((r.seconds - 20.0).abs() < 0.5, "{}", r.seconds);

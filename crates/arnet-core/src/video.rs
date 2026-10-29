@@ -18,7 +18,8 @@ use std::time::Duration;
 
 pub const AGENT_ID: &str = "video";
 pub const FFMPEG: &str = "ffmpeg";
-pub const FONT: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+/// Naam van het meegeleverde lettertype (DejaVu Sans Bold) in de werkmap van FFmpeg.
+const FONT_FILE: &str = "lettertype.ttf";
 /// Seconden per productfoto en voor het slotbeeld.
 pub const SLIDE_SECS: f64 = 2.5;
 pub const MAX_IMAGES: usize = 8;
@@ -66,22 +67,22 @@ pub(crate) fn free_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     p
 }
 
-/// Pad of tekst binnen een FFmpeg-filter: \ ' : , [ ] ; moeten ge-escaped worden.
-fn filter_escape(s: &str) -> String {
-    let mut out = String::new();
-    for c in s.chars() {
-        if matches!(c, '\\' | '\'' | ':' | ',' | '[' | ']' | ';' | '=') {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
+pub(crate) fn run(ffmpeg: &str, args: &[String]) -> Result<String, String> {
+    run_in(ffmpeg, args, None)
 }
 
-pub(crate) fn run(ffmpeg: &str, args: &[String]) -> Result<String, String> {
-    let out = Command::new(ffmpeg).args(args).output().map_err(|e| {
+/// Zoals `run`, maar in de map `dir`: dan kunnen tekst- en lettertypebestanden in een filter
+/// zonder pad worden genoemd. Een volledig pad (zeker `C:\…` op Windows) zou dubbel ontsnapt
+/// moeten worden; zo is dat nergens nodig (B52).
+pub(crate) fn run_in(ffmpeg: &str, args: &[String], dir: Option<&Path>) -> Result<String, String> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(args);
+    if let Some(d) = dir {
+        cmd.current_dir(d);
+    }
+    let out = cmd.output().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            "FFmpeg is niet gevonden — installeer het met: sudo apt install ffmpeg".to_string()
+            "FFmpeg is niet gevonden — installeer FFmpeg (op Linux: sudo apt install ffmpeg)".to_string()
         } else {
             format!("FFmpeg kon niet starten: {e}")
         }
@@ -188,19 +189,23 @@ pub fn render_slides(ffmpeg: &str, s: &Slides, work: &Path, out: &Path) -> Resul
     if s.images.is_empty() {
         return Err("Dit product heeft geen foto's in Shopify — voeg er een toe en haal de winkelgegevens opnieuw op".into());
     }
+    // Teksten en lettertype staan in de werkmap; FFmpeg draait daar en noemt ze alleen bij naam.
     let text = |name: &str, content: &str| -> Result<String, String> {
-        let p = work.join(name);
-        std::fs::write(&p, content).map_err(|e| e.to_string())?;
-        Ok(filter_escape(&p.to_string_lossy()))
+        std::fs::write(work.join(name), content).map_err(|e| e.to_string())?;
+        Ok(name.to_string())
     };
-    let font = filter_escape(FONT);
+    std::fs::write(work.join(FONT_FILE), crate::facturatie::FONT_BOLD).map_err(|e| e.to_string())?;
+    let font = FONT_FILE;
+    // Invoer en uitvoer met een volledig pad, omdat FFmpeg in de werkmap start.
+    let images: Vec<PathBuf> = s.images.iter().map(|i| std::path::absolute(i).unwrap_or_else(|_| i.clone())).collect();
+    let out = std::path::absolute(out).unwrap_or_else(|_| out.to_path_buf());
     let title_file = text("titel.txt", &wrap(s.title, 22))?;
     let price_file = s.price.as_deref().map(|p| text("prijs.txt", p)).transpose()?;
     let end_file = text("slot.txt", s.end_line)?;
     let company_file = text("bedrijf.txt", s.company)?;
 
     let mut args: Vec<String> = vec!["-hide_banner".into(), "-y".into()];
-    for img in s.images {
+    for img in &images {
         args.extend(["-loop", "1", "-t", &SLIDE_SECS.to_string(), "-i"].map(String::from));
         args.push(img.to_string_lossy().into());
     }
@@ -242,7 +247,7 @@ pub fn render_slides(ffmpeg: &str, s: &Slides, work: &Path, out: &Path) -> Resul
     args.extend(["-map", "[out]", "-map", &format!("{}:a", n + 1), "-shortest"].map(String::from));
     args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"].map(String::from));
     args.push(out.to_string_lossy().into());
-    run(ffmpeg, &args)?;
+    run_in(ffmpeg, &args, Some(work))?;
     Ok(SLIDE_SECS * (n + 1) as f64)
 }
 
@@ -494,7 +499,6 @@ mod tests {
         assert_eq!(slug("../../etc/passwd"), "etc-passwd");
         assert_eq!(slug("???"), "video");
         assert_eq!(wrap("Bamboe telefoonhoes met extra stevige rand voor iPhone", 22), "Bamboe telefoonhoes\nmet extra stevige rand\nvoor iPhone");
-        assert_eq!(filter_escape("/tmp/a:b'c"), "/tmp/a\\:b\\'c");
         assert_eq!(parse_duration("  Duration: 00:01:02.50, start: 0"), Some(62.5));
     }
 
@@ -513,7 +517,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(remove_silences(&conn, &p, FFMPEG, Path::new("/etc/passwd"), dir.path()).unwrap_err().starts_with("Kies een videobestand"));
         assert_eq!(remove_silences(&conn, &p, FFMPEG, &dir.path().join("weg.mp4"), dir.path()).unwrap_err(), "Het videobestand is niet gevonden");
-        assert!(run("bestaat-niet-ffmpeg", &[]).unwrap_err().contains("sudo apt install ffmpeg"));
+        assert!(run("bestaat-niet-ffmpeg", &[]).unwrap_err().contains("installeer FFmpeg"));
     }
 
     #[test]
