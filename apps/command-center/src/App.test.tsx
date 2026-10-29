@@ -858,6 +858,25 @@ describe("Command Center", () => {
     expect(await screen.findByText(/Plus 1 voorbeeldtaak\/-taken uit de demo-modus \(niet meegeteld\)/)).toBeTruthy();
   });
 
+  it("Editie kiezen in ARNET Desktop: menu, agents en kleuren passen zich meteen aan", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const menu = screen.getByRole("navigation");
+    expect(within(menu).getByRole("button", { name: "Webshop" })).toBeTruthy();
+    nav("Instellingen");
+    const select = (await screen.findByLabelText("Editie")) as HTMLSelectElement;
+    expect(select.value).toBe("e-commerce");
+    expect(select.options.length).toBe(8);
+    fireEvent.change(select, { target: { value: "business" } });
+    expect(await screen.findByText(/Je werkt nu met de Business Edition/)).toBeTruthy();
+    await waitFor(() => expect(within(menu).queryByRole("button", { name: "Webshop" })).toBeNull());
+    expect(within(menu).getByRole("button", { name: "Facturen" })).toBeTruthy();
+    await waitFor(() => expect(document.documentElement.dataset.thema).toBe("business"));
+    expect((await backend.getEdition()).id).toBe("business");
+    expect((await backend.readLog(5)).some((l) => l.action === "Editie gekozen" && l.detail === "Business Edition")).toBe(true);
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

@@ -62,6 +62,8 @@ interface AppState {
   /** Welke editie er draait (null: nog niet geladen of onbekend). */
   edition: Edition | null;
   reloadSettings: () => Promise<void>;
+  /** Na het kiezen van een andere editie: menu, agents en kleuren meteen aanpassen. */
+  setEdition: (edition: Edition) => void;
   stop: EmergencyStop | null;
   setStop: (stop: EmergencyStop) => void;
   navigate: (page: Page) => void;
@@ -144,6 +146,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     settings,
     edition,
     reloadSettings,
+    setEdition,
     stop,
     setStop,
     navigate: setPage,

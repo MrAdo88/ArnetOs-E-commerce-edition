@@ -40,7 +40,7 @@ macOS en Linux. De Linux-distributie (ISO) blijft bestaan als optioneel bijprodu
 | Bestanden en links openen | 11× `xdg-open` (bestaat alleen op Linux) | ✅ `openen::open` (`explorer` / `open` / `xdg-open`) |
 | Agent-runtime | Alleen als systemd-dienst | ✅ `runtime::run_loop` in de app zelf zolang er geen andere runtime leeft; bewezen op alle drie ("Agent-runtime: Actief") |
 | Facturen (PDF) | Lettertype uit `/usr/share/fonts/...` | ✅ DejaVu meegeleverd; PDF-tests slagen op Windows en macOS |
-| Editie | Gelezen uit `/etc/arnet-os/editie` | ⏳ Zonder bestand: E-commerce (werkt). Keuze in de app volgt bij accounts/edities (batch 4) |
+| Editie | Gelezen uit `/etc/arnet-os/editie` | ✅ (29-10, B59) Kiezen in Instellingen (8 edities); op ARNET OS blijft de editie van de installatie gelden |
 | Linux-gereedschap | `flatpak`, `systemctl`, `ffmpeg`, whisper in `/usr/lib/arnet-os` | ✅ Aanbevolen apps (Flathub) alleen op Linux. ⏳ Video/ondertitels/podcast hebben FFmpeg/whisper nodig: op Windows/macOS nog niet meegeleverd (melding "niet gevonden") |
 | Installers | Alleen `.deb` | ✅ `.exe` (6 MB), `.dmg` Apple Silicon (9 MB), `.deb` (10 MB), `.AppImage` (88 MB); releases desktop-v0.1 en desktop-v0.2 (29-10). ⏳ macOS Intel, ondertekening, automatische updates |
 | CI | Alles op `ubuntu` | ✅ `desktop.yml`: bouwen, installeren, starten, hartslag, schermafbeelding, kerntests per systeem |

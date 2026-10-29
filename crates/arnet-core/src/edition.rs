@@ -4,7 +4,8 @@
 //! (bijv. bij ontwikkelen), dan is het de E-commerce Edition. Een onbekende editie toont alles.
 
 use serde::Serialize;
-use std::path::Path;
+use crate::store::{append_log, Paths};
+use std::path::{Path, PathBuf};
 
 pub const EDITION_FILE: &str = "/etc/arnet-os/editie";
 
@@ -105,10 +106,63 @@ impl Edition {
     }
 }
 
-/// De editie van deze computer. `ARNET_EDITIE_BESTAND` kan een ander bestand aanwijzen (tests, ontwikkelen).
+/// De edities die je in ARNET Desktop kunt kiezen (id, naam). Hybrid is alleen een live-sessie van de ISO.
+pub const CHOICES: [(&str, &str); 8] = [
+    ("e-commerce", "E-commerce Edition"),
+    ("business", "Business Edition"),
+    ("creators", "Creators Edition"),
+    ("marketing", "Marketing Edition"),
+    ("developer", "Developer Edition"),
+    ("design", "Design Edition"),
+    ("education", "Education Edition"),
+    ("media", "Media Edition"),
+];
+
+/// Bestand met de editie die de gebruiker in ARNET Desktop koos (zelfde opmaak als op de ISO).
+pub fn user_file(paths: &Paths) -> PathBuf {
+    paths.config_dir.join("editie")
+}
+
+/// De editie van deze computer:
+/// 1. `ARNET_EDITIE_BESTAND` (tests, ontwikkelen);
+/// 2. ARNET OS (ISO): `/etc/arnet-os/editie`, gekozen bij de installatie;
+/// 3. ARNET Desktop: de keuze in Instellingen (`<configuratiemap>/editie`, B59);
+/// 4. anders E-commerce (alles zichtbaar).
 pub fn current() -> Edition {
-    let file = std::env::var("ARNET_EDITIE_BESTAND").unwrap_or_else(|_| EDITION_FILE.to_string());
-    load(Path::new(&file))
+    if let Ok(file) = std::env::var("ARNET_EDITIE_BESTAND") {
+        return load(Path::new(&file));
+    }
+    let user = Paths::for_user().map(|p| user_file(&p)).unwrap_or_default();
+    load(&pick(Path::new(EDITION_FILE), &user))
+}
+
+fn pick(system: &Path, user: &Path) -> PathBuf {
+    if system.is_file() { system.to_path_buf() } else { user.to_path_buf() }
+}
+
+/// Mag de gebruiker de editie kiezen? Niet op ARNET OS: daar hoort de editie bij de installatie.
+pub fn choosable() -> bool {
+    std::env::var_os("ARNET_EDITIE_BESTAND").is_none() && !Path::new(EDITION_FILE).is_file()
+}
+
+/// Editie kiezen in ARNET Desktop: bewaard op deze computer en in het actielogboek.
+pub fn choose(paths: &Paths, id: &str) -> Result<Edition, String> {
+    if !choosable() {
+        return Err("Op ARNET OS hoort de editie bij de installatie en kan hij hier niet gewijzigd worden".into());
+    }
+    choose_in(paths, id)
+}
+
+fn choose_in(paths: &Paths, id: &str) -> Result<Edition, String> {
+    let (id, name) = CHOICES.iter().find(|(i, _)| *i == id).ok_or_else(|| format!("Onbekende editie: {id}"))?;
+    std::fs::create_dir_all(&paths.config_dir).map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.config_dir.display()))?;
+    let file = user_file(paths);
+    let tmp = file.with_extension("nieuw");
+    std::fs::write(&tmp, format!("# Gekozen in ARNET Desktop (Instellingen)\nID={id}\nNAAM=\"{name}\"\n"))
+        .and_then(|_| std::fs::rename(&tmp, &file))
+        .map_err(|e| format!("Kan de editie niet opslaan: {e}"))?;
+    append_log(paths, "gebruiker", "Editie gekozen", name)?;
+    Ok(load(&file))
 }
 
 pub fn load(file: &Path) -> Edition {
@@ -155,6 +209,37 @@ mod tests {
         let f = tempfile::NamedTempFile::new().unwrap();
         std::fs::write(f.path(), text).unwrap();
         f
+    }
+
+    #[test]
+    fn desktop_editie_kiezen_bewaren_en_loggen() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let geen_iso = d.path().join("etc-arnet-os-editie");
+        // Nog niets gekozen: E-commerce met alles.
+        assert_eq!(load(&pick(&geen_iso, &user_file(&p))).id, "e-commerce");
+        let e = choose_in(&p, "business").unwrap();
+        assert_eq!((e.id.as_str(), e.name.as_str()), ("business", "Business Edition"));
+        assert!(!e.pages.contains(&"webshop") && e.pages.contains(&"invoices"));
+        // Na herstarten leest de app dezelfde keuze terug.
+        let opnieuw = load(&pick(&geen_iso, &user_file(&p)));
+        assert_eq!((opnieuw.id.as_str(), opnieuw.name.as_str()), ("business", "Business Edition"));
+        assert!(crate::store::read_log(&p, 1).unwrap()[0].detail == "Business Edition");
+        assert!(choose_in(&p, "hybrid").unwrap_err().contains("Onbekende editie"));
+        assert!(choose_in(&p, "../etc").is_err());
+        // Op ARNET OS (ISO) gaat het bestand van de installatie voor.
+        let iso = write("ID=media\nNAAM=\"Media Edition\"\n");
+        assert_eq!(load(&pick(iso.path(), &user_file(&p))).id, "media");
+    }
+
+    #[test]
+    fn alle_keuzes_hebben_een_eigen_menu_of_alles() {
+        for (id, name) in CHOICES {
+            let f = write(&format!("ID={id}\nNAAM=\"{name}\"\n"));
+            let e = load(f.path());
+            assert_eq!(e.name, name);
+            assert!(e.pages.contains(&"settings") && e.pages.contains(&"dashboard"), "{id}");
+        }
     }
 
     #[test]

@@ -99,6 +99,7 @@ import type {
   ChannelResult,
   CheckResult,
   Edition,
+  EditionOptions,
   EmergencyStop,
   FinanceOverview,
   FinanceReport,
@@ -127,6 +128,8 @@ export { createMockBackend, mockEdition } from "./mock";
 
 export interface Backend {
   getEdition(): Promise<Edition>;
+  editionOptions(): Promise<EditionOptions>;
+  editionChoose(id: string): Promise<Edition>;
   /** Aanbevolen apps (Flathub) voor deze editie */
   recommendedApps(): Promise<RecommendedApp[]>;
   /** Opent de app in Ontdekken (alleen apps uit de lijst van de editie) */
@@ -360,6 +363,8 @@ export interface Backend {
 
 export const tauriBackend: Backend = {
   getEdition: () => invoke("get_edition"),
+  editionOptions: () => invoke("edition_options"),
+  editionChoose: (id) => invoke("edition_choose", { id }),
   recommendedApps: () => invoke("recommended_apps"),
   recommendedOpen: (id) => invoke("recommended_open", { id }),
   growthProducts: () => invoke("growth_products"),

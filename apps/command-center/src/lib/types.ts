@@ -745,6 +745,12 @@ export interface Edition {
   agents: string[];
 }
 
+/** Editie kiezen in ARNET Desktop (Instellingen); op ARNET OS hoort hij bij de installatie. */
+export interface EditionOptions {
+  choosable: boolean;
+  choices: { id: string; name: string }[];
+}
+
 /** Developer Edition: werkplek (alleen lezen, zie crates/arnet-core/src/devtools.rs). */
 export interface DevTool {
   id: string;

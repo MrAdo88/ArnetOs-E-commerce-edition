@@ -238,6 +238,11 @@ jobs:
             klik (Instellingen → Updates), alleen met een geldige handtekening. Deze versie
             installeer je nog één keer met de hand; daarna gaat het vanzelf.
 
+            v0.4.1: editie kiezen in Instellingen (alle 8 edities), proxy van Windows/macOS
+            automatisch, demo-voorbeelden tellen nooit mee voor echte cijfers, en de Mac
+            in het updatekanaal. Vanaf v0.4 kun je deze versie via Instellingen → Updates
+            installeren.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
