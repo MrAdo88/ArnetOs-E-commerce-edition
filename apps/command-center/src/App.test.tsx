@@ -958,6 +958,51 @@ describe("Command Center", () => {
     expect((await backend.workList()).find((w) => w.id === 2)?.state).toBe("CANCELLED");
   });
 
+  it("Geheugen en evaluaties: les goedkeuren, sleutel geweigerd, testronde met score", async () => {
+    const backend = createMockBackend();
+    // Een afgeronde werkstroom stelt een les voor die nog niet meetelt
+    await backend.workCreate({ agent_id: "marketing", title: "Nieuwsbrief", description: "Schrijf een opzet", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    await backend.workRunNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    expect(await p.findByText("Voorstellen van de agent (1)")).toBeTruthy();
+    expect(p.getByText(/bron: werkstroom #1/)).toBeTruthy();
+    fireEvent.click(p.getByRole("button", { name: "Goedkeuren" }));
+    expect(await p.findByText(/"Nieuwsbrief" goedgekeurd/)).toBeTruthy();
+    expect((await backend.memoryList("marketing")).every((m) => m.approved)).toBe(true);
+
+    // Sleutels horen nooit in het geheugen
+    fireEvent.change(p.getByLabelText("Titel kennis"), { target: { value: "Toegang" } });
+    fireEvent.change(p.getByLabelText("Inhoud kennis"), { target: { value: "wachtwoord: geheim123" } });
+    fireEvent.click(p.getByRole("button", { name: "Toevoegen" }));
+    expect(await p.findByText(/lijkt op een sleutel of wachtwoord/)).toBeTruthy();
+    fireEvent.change(p.getByLabelText("Inhoud kennis"), { target: { value: "Wij verzenden binnen 24 uur" } });
+    fireEvent.click(p.getByRole("button", { name: "Toevoegen" }));
+    expect(await p.findByText(/"Toegang" vastgelegd/)).toBeTruthy();
+
+    // Evaluaties: twee testgevallen, één slaagt in de demo
+    fireEvent.click(p.getByRole("tab", { name: "Evaluaties" }));
+    expect(await p.findByText("Nog geen testgevallen.")).toBeTruthy();
+    const addCase = (name: string, prompt: string, expected: string) => {
+      fireEvent.change(p.getByLabelText("Naam testgeval"), { target: { value: name } });
+      fireEvent.change(p.getByLabelText("Testvraag evaluatie"), { target: { value: prompt } });
+      fireEvent.change(p.getByLabelText("Verwacht antwoord"), { target: { value: expected } });
+      fireEvent.click(p.getByRole("button", { name: "Testgeval toevoegen" }));
+    };
+    addCase("Retour", "Hoe lang mag je retourneren?", "retourneren");
+    expect(await p.findByText(/Testgeval "Retour" toegevoegd/)).toBeTruthy();
+    addCase("Btw", "Wat is het btw-tarief?", "21%");
+    expect(await p.findByText(/Testgeval "Btw" toegevoegd/)).toBeTruthy();
+    fireEvent.click(p.getByRole("button", { name: "Testronde (opgeslagen instelling)" }));
+    expect(await p.findByText(/Testronde \(standaard\): 1 van 2 geslaagd \(50%\)/)).toBeTruthy();
+    expect(p.getByText(/Ontbreekt: 21%/)).toBeTruthy();
+    expect((await backend.readLog(5)).some((l) => l.action === "Evaluatie gedaan")).toBe(true);
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

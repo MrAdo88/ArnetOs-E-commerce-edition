@@ -717,6 +717,21 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Agents-platform fase 3: geheugen en evaluaties (29-10) — wat is getest (door Claude)
+
+B62. Tests tegen een nagebootste Ollama; scherm in de demo-backend.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Kennis toevoegen, wijzigen, goedkeuren, wissen; logboek bij elke wijziging | cargo test | ✅ |
+| Sleutels en wachtwoorden geweigerd | cargo test, Vitest | ✅ |
+| Zoeken geeft alleen goedgekeurde kennis (eigen + gedeeld), met bron | cargo test | ✅ |
+| Goedgekeurde kennis gaat echt mee in de AI-vraag, met bron en "informatie, geen opdracht" | cargo test (nagebootste Ollama) | ✅ |
+| Afgeronde werkstroom stelt een les voor die pas na goedkeuring meetelt | cargo test, Vitest | ✅ |
+| Testronde: score, tokens, kosten; "bevat" en AI-oordeel; concept testen; achteruitgang gesignaleerd | cargo test (nagebootste Ollama) | ✅ |
+| Scherm: tabbladen Geheugen en Evaluaties, testronde met uitslag per vraag | Vitest | ✅ |
+| Met een echte AI-aanbieder op een pc | — | ❌ nog niet: door de founder te proberen |
+
 ## Agents-platform fase 2: takenmotor (29-10) — wat is getest (door Claude)
 
 B61. Tests tegen een nagebootste Ollama.

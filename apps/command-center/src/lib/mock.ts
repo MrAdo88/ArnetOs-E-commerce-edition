@@ -31,6 +31,11 @@ import type {
   AgentConfigVersion,
   StoredAgentConfig,
   WorkItem,
+  Memory,
+  NewMemory,
+  EvalCase,
+  EvalRun,
+  EvalResult,
   WorkStep,
   Account,
   AccountOrganization,
@@ -856,6 +861,29 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
   const workItems: WorkItem[] = [];
   const workSteps = new Map<number, WorkStep[]>();
+  // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
+  const memories: Memory[] = [];
+  const evalCases: EvalCase[] = [];
+  const evalRuns: EvalRun[] = [];
+  const evalResultsByRun = new Map<number, EvalResult[]>();
+  const looksSecret = (t: string) => {
+    const l = t.toLowerCase();
+    return ["sk-", "sk_live", "ghp_", "github_pat_", "xoxb-", "akia", "-----begin", "shpat_", "shpss_", "wachtwoord:", "password:", "api key:", "api-sleutel:"].some((x) => l.includes(x));
+  };
+  const checkMemory = (n: NewMemory) => {
+    if (!["feit", "les", "voorkeur", "project"].includes(n.kind)) throw "Kies een soort: feit, les, voorkeur of project";
+    if (!n.title.trim() || n.title.length > 200) throw "Geef een korte titel (max. 200 tekens)";
+    if (!n.content.trim() || n.content.length > 5000) throw "Inhoud is 1 tot 5.000 tekens";
+    if (n.kind === "project" && !n.project.trim()) throw "Geef de projectnaam op";
+    if (looksSecret(n.title) || looksSecret(n.content) || looksSecret(n.source))
+      throw "Dit lijkt op een sleutel of wachtwoord. Die worden nooit in het geheugen bewaard; gebruik Instellingen → Sleutels";
+  };
+  const memoryOwner = (m: Memory) => (m.agent_id ? (agents.find((a) => a.id === m.agent_id)?.name ?? m.agent_id) : "gedeeld");
+  const containsAll = (output: string, expected: string): [boolean, string] => {
+    const out = output.toLowerCase();
+    const missing = expected.split(/[,\n]/).map((t) => t.trim()).filter((t) => t && !out.includes(t.toLowerCase()));
+    return missing.length ? [false, `Ontbreekt: ${missing.join(", ")}`] : [true, "Alles gevonden"];
+  };
   // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
   const agentSettingsStore = new Map<string, { current: StoredAgentConfig; versions: (AgentConfigVersion & { config: AgentConfig })[]; calls: number; tokens: number }>();
   const agentStore = (agentId: string) => {
@@ -1029,6 +1057,93 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       append("Limieten gewijzigd", a.name);
       return { ...a };
     },
+    async memoryList(agentId) {
+      const own = memories.filter((m) => m.agent_id === null || m.agent_id === agentId);
+      return own.sort((a, b) => Number(a.approved) - Number(b.approved) || b.id - a.id).map((m) => ({ ...m }));
+    },
+    async memoryAdd(n) {
+      checkMemory(n);
+      const t = now();
+      const m: Memory = { id: memories.length + 1, agent_id: n.agent_id, kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || "gebruiker", approved: true, created_by: "gebruiker", created_at: t, updated_at: t };
+      memories.push(m);
+      append("Kennis toegevoegd", `${memoryOwner(m)}: ${m.title}`);
+      return { ...m };
+    },
+    async memoryUpdate(id, n) {
+      checkMemory(n);
+      const m = memories.find((x) => x.id === id);
+      if (!m) throw `Herinnering ${id} bestaat niet`;
+      Object.assign(m, { kind: n.kind, project: n.project.trim(), title: n.title.trim(), content: n.content.trim(), source: n.source.trim() || m.source, updated_at: now() });
+      append("Kennis gewijzigd", `${memoryOwner(m)}: ${m.title}`);
+      return { ...m };
+    },
+    async memoryApprove(id) {
+      const m = memories.find((x) => x.id === id);
+      if (!m) throw `Herinnering ${id} bestaat niet`;
+      m.approved = true;
+      append("Kennis goedgekeurd", `${memoryOwner(m)}: ${m.title}`);
+      return { ...m };
+    },
+    async memoryDelete(id) {
+      const i = memories.findIndex((x) => x.id === id);
+      if (i < 0) throw `Herinnering ${id} bestaat niet`;
+      const [m] = memories.splice(i, 1);
+      append("Kennis gewist", `${memoryOwner(m)}: ${m.title}`);
+    },
+    async evalOverview(agentId) {
+      const runs = evalRuns.filter((r) => r.agent_id === agentId).reverse();
+      const done = runs.filter((r) => r.config_label !== "concept");
+      const best = done.slice(1).reduce<EvalRun | null>((b, r) => (!b || r.score > b.score ? r : b), null);
+      const regression =
+        done[0] && best && done[0].score + 10 <= best.score
+          ? `Achteruitgang: de laatste testronde (${done[0].config_label}) scoort ${done[0].score}%, eerder ${best.score}% (${best.config_label}). Zet zo nodig een eerdere versie terug.`
+          : null;
+      return { cases: evalCases.filter((c) => c.agent_id === agentId).map((c) => ({ ...c })), runs: runs.map((r) => ({ ...r })), regression };
+    },
+    async evalAddCase(agentId, name, prompt, expected, method) {
+      const agent = agents.find((a) => a.id === agentId);
+      if (!agent) throw `Onbekende agent: ${agentId}`;
+      if (!name.trim() || name.length > 120) throw "Geef het testgeval een korte naam";
+      if (!prompt.trim() || prompt.length > 5000 || !expected.trim() || expected.length > 2000) throw "Vul de vraag (max. 5.000 tekens) en wat er goed is (max. 2.000) in";
+      if (evalCases.filter((c) => c.agent_id === agentId).length >= 50) throw "Hooguit 50 testgevallen per agent";
+      const c: EvalCase = { id: evalCases.length + 1, agent_id: agentId, name: name.trim(), prompt: prompt.trim(), expected: expected.trim(), method, created_at: now() };
+      evalCases.push(c);
+      append("Testgeval toegevoegd", `${agent.name}: ${c.name}`);
+      return { ...c };
+    },
+    async evalDeleteCase(id) {
+      const i = evalCases.findIndex((c) => c.id === id);
+      if (i < 0) throw "Testgeval bestaat niet";
+      append("Testgeval verwijderd", evalCases.splice(i, 1)[0].name);
+    },
+    async evalResults(runId) {
+      return (evalResultsByRun.get(runId) ?? []).map((r) => ({ ...r }));
+    },
+    // Demo: geen echte AI. Het antwoord herhaalt de vraag; "bevat" wordt echt nagekeken, een AI-oordeel kan niet.
+    async evalRun(agentId, config) {
+      const agent = agents.find((a) => a.id === agentId);
+      if (!agent) throw `Onbekende agent: ${agentId}`;
+      const cases = evalCases.filter((c) => c.agent_id === agentId);
+      if (!cases.length) throw `${agent.name} heeft nog geen testgevallen`;
+      const st = agentStore(agentId);
+      const label = config ? "concept" : st.current.version === 0 ? "standaard" : `versie ${st.current.version}`;
+      const results: EvalResult[] = cases.map((c) => {
+        const output = `Testantwoord (demo) op: ${c.prompt}`;
+        const [passed, reason] = c.method === "bevat" ? containsAll(output, c.expected) : [false, "Demo: zonder gekoppelde AI is er geen AI-oordeel"];
+        return { case_id: c.id, case_name: c.name, output, passed, reason, tokens: 30, millis: 5 };
+      });
+      st.calls += cases.length;
+      st.tokens += 30 * cases.length;
+      const passed = results.filter((r) => r.passed).length;
+      const run: EvalRun = {
+        id: evalRuns.length + 1, agent_id: agentId, config_label: label, started_at: now(), finished_at: now(), cases: cases.length, passed,
+        score: Math.floor((passed * 100) / cases.length), tokens: 30 * cases.length, millis: 5 * cases.length, cost_cents: null, note: "",
+      };
+      evalRuns.push(run);
+      evalResultsByRun.set(run.id, results);
+      append("Evaluatie gedaan", `${agent.name} (${label}): ${passed}/${cases.length} geslaagd (${run.score}%)`);
+      return { ...run };
+    },
     async agentSettings(agentId) {
       const st = agentStore(agentId);
       return {
@@ -1156,6 +1271,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         w.state = "COMPLETED";
         w.result = "Voorbeeldresultaat (demo): in de echte app plant de agent hier stappen met gereedschap en laat hij het resultaat controleren.";
         append("Werkstroom afgerond", `#${w.id} ${w.title}`, w.agent_name);
+        memories.push({ id: memories.length + 1, agent_id: w.agent_id, kind: "les", project: "", title: w.title, content: `Gelukt: ${w.result}`, source: `werkstroom #${w.id}`, approved: false, created_by: w.agent_id, created_at: now(), updated_at: now() });
+        append("Kennis voorgesteld", `${w.agent_name}: ${w.title}`, w.agent_id);
       }
       return todo.length;
     },

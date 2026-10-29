@@ -526,9 +526,57 @@ CREATE TABLE journal_lines (
 );
 ";
 
-/// Fase 10.5: TikTok en Pinterest plaatsen (zie tiktok.rs, pinterest.rs, growth_channels.rs), het
-/// groeigeheugen en playbooks (growth_memory.rs). De publicatietabel wordt opnieuw opgebouwd omdat
-/// SQLite een CHECK niet kan aanpassen; alle bestaande publicaties blijven bewaard.
+/// Geheugen en evaluaties per agent (B62): kennis met bron (alleen goedgekeurd gebruikt), testsets,
+/// testrondes met score, kosten en tijd.
+const SCHEMA_V27: &str = "
+CREATE TABLE agent_memories (
+    id          INTEGER PRIMARY KEY,
+    agent_id    TEXT REFERENCES agents (id),
+    kind        TEXT NOT NULL CHECK (kind IN ('feit', 'les', 'voorkeur', 'project')),
+    project     TEXT NOT NULL DEFAULT '',
+    title       TEXT NOT NULL,
+    content     TEXT NOT NULL,
+    source      TEXT NOT NULL,
+    approved    INTEGER NOT NULL DEFAULT 0,
+    created_by  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE INDEX agent_memories_agent ON agent_memories (agent_id, approved);
+CREATE TABLE eval_cases (
+    id          INTEGER PRIMARY KEY,
+    agent_id    TEXT NOT NULL REFERENCES agents (id),
+    name        TEXT NOT NULL,
+    prompt      TEXT NOT NULL,
+    expected    TEXT NOT NULL,
+    method      TEXT NOT NULL CHECK (method IN ('bevat', 'ai-oordeel')),
+    created_at  TEXT NOT NULL
+);
+CREATE TABLE eval_runs (
+    id              INTEGER PRIMARY KEY,
+    agent_id        TEXT NOT NULL REFERENCES agents (id),
+    config_label    TEXT NOT NULL,
+    started_at      TEXT NOT NULL,
+    finished_at     TEXT,
+    cases           INTEGER NOT NULL DEFAULT 0,
+    passed          INTEGER NOT NULL DEFAULT 0,
+    tokens          INTEGER NOT NULL DEFAULT 0,
+    millis          INTEGER NOT NULL DEFAULT 0,
+    cost_millicents INTEGER,
+    note            TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE eval_results (
+    id          INTEGER PRIMARY KEY,
+    run_id      INTEGER NOT NULL REFERENCES eval_runs (id),
+    case_id     INTEGER NOT NULL,
+    output      TEXT NOT NULL,
+    passed      INTEGER NOT NULL,
+    reason      TEXT NOT NULL,
+    tokens      INTEGER NOT NULL,
+    millis      INTEGER NOT NULL
+);
+";
+
 /// Takenmotor (B61): werkstromen die agents zelf plannen, met gereedschap uitvoeren, delegeren
 /// en controleren. Elke stap staat vast (ook na een herstart).
 const SCHEMA_V26: &str = "
@@ -608,6 +656,9 @@ CREATE TABLE ai_usage (
 CREATE INDEX ai_usage_agent_day ON ai_usage (agent_id, day);
 ";
 
+/// Fase 10.5: TikTok en Pinterest plaatsen (zie tiktok.rs, pinterest.rs, growth_channels.rs), het
+/// groeigeheugen en playbooks (growth_memory.rs). De publicatietabel wordt opnieuw opgebouwd omdat
+/// SQLite een CHECK niet kan aanpassen; alle bestaande publicaties blijven bewaard.
 const SCHEMA_V24: &str = "
 CREATE TABLE growth_publications_new (
     id               INTEGER PRIMARY KEY,
@@ -1103,6 +1154,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V26} PRAGMA user_version = 26; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 27 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V27} PRAGMA user_version = 27; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1228,7 +1283,7 @@ mod tests {
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs), (26, 1, 5000, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs), (27, 1, 5000, 0, 0));
     }
 
     #[test]

@@ -13,6 +13,13 @@ import type {
   WorkItem,
   WorkStep,
   WorkTool,
+  Memory,
+  NewMemory,
+  EvalCase,
+  EvalMethod,
+  EvalOverview,
+  EvalResult,
+  EvalRun,
   Approval,
   ApprovalStatus,
   BookkeepingMeta,
@@ -215,6 +222,17 @@ export interface Backend {
   workRetry(id: number): Promise<WorkItem>;
   /** Meteen een ronde van de takenmotor draaien; geeft het aantal bewerkte werkstromen. */
   workRunNow(): Promise<number>;
+  memoryList(agentId: string | null): Promise<Memory[]>;
+  memoryAdd(memory: NewMemory): Promise<Memory>;
+  memoryUpdate(id: number, memory: NewMemory): Promise<Memory>;
+  memoryApprove(id: number): Promise<Memory>;
+  memoryDelete(id: number): Promise<void>;
+  evalOverview(agentId: string): Promise<EvalOverview>;
+  evalAddCase(agentId: string, name: string, prompt: string, expected: string, method: EvalMethod): Promise<EvalCase>;
+  evalDeleteCase(id: number): Promise<void>;
+  evalResults(runId: number): Promise<EvalResult[]>;
+  /** Testronde met de opgeslagen instelling, of met een concept (`config`) dat nog niet is opgeslagen. */
+  evalRun(agentId: string, config: AgentConfig | null): Promise<EvalRun>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -460,6 +478,16 @@ export const tauriBackend: Backend = {
   workCancel: (id) => invoke("work_cancel", { id }),
   workRetry: (id) => invoke("work_retry", { id }),
   workRunNow: () => invoke("work_run_now"),
+  memoryList: (agentId) => invoke("memory_list", { agentId }),
+  memoryAdd: (memory) => invoke("memory_add", { memory }),
+  memoryUpdate: (id, memory) => invoke("memory_update", { id, memory }),
+  memoryApprove: (id) => invoke("memory_approve", { id }),
+  memoryDelete: (id) => invoke("memory_delete", { id }),
+  evalOverview: (agentId) => invoke("eval_overview", { agentId }),
+  evalAddCase: (agentId, name, prompt, expected, method) => invoke("eval_add_case", { agentId, name, prompt, expected, method }),
+  evalDeleteCase: (id) => invoke("eval_delete_case", { id }),
+  evalResults: (runId) => invoke("eval_results", { runId }),
+  evalRun: (agentId, config) => invoke("eval_run", { agentId, config }),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),
