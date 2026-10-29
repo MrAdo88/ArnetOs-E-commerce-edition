@@ -209,16 +209,20 @@ jobs:
           name: ARNET Desktop ${{ inputs.release || github.ref_name }} (preview)
           prerelease: true
           body: |
-            Eerste preview van ARNET Desktop voor Windows, macOS (Apple Silicon) en Linux.
+            Preview van ARNET Desktop voor Windows, macOS (Apple Silicon) en Linux.
             Elke installer is in GitHub Actions echt geïnstalleerd en gestart, en de kerntests
             zijn op elk systeem geslaagd.
+
+            Nieuw sinds desktop-v0.1: inloggen met een ARNET-account (Instellingen), werken
+            achter een bedrijfsproxy (Instellingen → Netwerk), en bij een factuur of offerte
+            wordt de PDF bewaard in Documenten/ARNET en meteen geopend.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
 
-            Nog niet klaar: inloggen alleen getest tegen een nagebootste server, geen
-            automatische updates, macOS alleen Apple Silicon.
+            Nog niet klaar: inloggen en PDF openen nog niet op een echte pc of Mac geprobeerd,
+            geen automatische updates, macOS alleen Apple Silicon.
           files: |
             uit/*.exe
             uit/*.dmg
