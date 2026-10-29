@@ -22,16 +22,18 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [ ] ISO testen in VirtualBox (Fase 1–3), vooral een **volledige installatie**
 - [x] Shopify: Dev Dashboard-app + dev-store `arnet-test` gemaakt en gekoppeld
 - [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
-- [ ] Shopify Client-secret vernieuwen (stond in de chat) en het Partner API-token intrekken
+- [x] Shopify Client-secret vernieuwd (29-10)
+- [ ] Shopify: het oude Partner API-token intrekken (als dat nog niet gebeurd is)
 - [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
-- [ ] Google Cloud-project voor YouTube aanmaken en koppelen (stappen in [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md) §10)
+- [x] Google Cloud-project aangemaakt (29-10)
+- [ ] Google Cloud koppelen: OAuth-client (Desktop-app) maken en client-ID + secret invullen in ARNET → Groei → YouTube koppelen (stappen in [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md) §10)
 - [ ] In hetzelfde project Analytics Data API + Search Console API aanzetten, GA4-property-ID en Search Console-eigendom invullen (§11)
 - [ ] Optioneel: Meta-sleutel met `ads_management` (systeemgebruiker) om te laten pauzeren, en een stop-loss instellen (§11)
 - [ ] Optioneel: TikTok-app (developers.tiktok.com, Login Kit Desktop + Content Posting API) en/of Pinterest-app (developers.pinterest.com, zakelijk account) maken en koppelen (§13)
 - [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
-- [ ] GitHub Actions-verbruik controleren (Settings → Billing; budget $5)
+- [x] GitHub Actions-budget aangepast door de founder (29-10); blijf het verbruik af en toe controleren (Settings → Billing)
 
 
 ## Nog te doen: software en tools per editie
