@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Check, FileText, Pencil, Plus, Receipt, Send, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, invoiceTotals } from "../lib/api";
-import { centsToInput, formatCents, parseEuroInput } from "../lib/format";
+import { centsToInput, formatCents, parseEuroInput, pdfMessage } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { InvoiceLine, NewQuote, Quote, QuoteStatus } from "../lib/types";
 
@@ -253,7 +253,7 @@ export function Quotes() {
                     <button
                       className="btn ghost small"
                       aria-label={`PDF ${q.number}`}
-                      onClick={() => act(async () => `PDF opgeslagen: ${await backend.quotePdf(q.id)}`, "")}
+                      onClick={() => act(async () => pdfMessage(await backend.quotePdf(q.id)), "")}
                     >
                       <FileText size={14} aria-hidden /> PDF
                     </button>

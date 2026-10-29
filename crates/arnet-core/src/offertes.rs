@@ -277,6 +277,16 @@ pub fn to_invoice(conn: &Connection, paths: &Paths, id: i64) -> Result<Invoice, 
     Ok(inv)
 }
 
+/// Bewaart de offerte als PDF in `dir` en geeft het pad terug (zie `facturatie::save_pdf`).
+pub fn save_pdf(conn: &Connection, settings: &Settings, id: i64, dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let q = get(conn, id)?;
+    let bytes = pdf(settings, conn, id)?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Map {} maken mislukt: {e}", dir.display()))?;
+    let path = dir.join(format!("offerte-{}.pdf", q.number));
+    std::fs::write(&path, bytes).map_err(|e| format!("PDF bewaren mislukt: {e}"))?;
+    Ok(path)
+}
+
 pub fn pdf(settings: &Settings, conn: &Connection, id: i64) -> Result<Vec<u8>, String> {
     let q = get(conn, id)?;
     let rel = relaties::get(conn, q.relation_id)?;

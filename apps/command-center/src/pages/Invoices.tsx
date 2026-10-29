@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { FileText, Plus, Send, ShieldCheck, Trash2, X } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, invoiceTotals } from "../lib/api";
-import { formatCents, parseEuroInput } from "../lib/format";
+import { formatCents, parseEuroInput, pdfMessage } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { Invoice, InvoiceLine } from "../lib/types";
 
@@ -295,7 +295,7 @@ export function Invoices() {
                             Betaald
                           </button>
                         )}
-                        <button className="btn ghost small" aria-label={`PDF ${inv.number ?? inv.customer_name}`} onClick={() => act(() => backend.invoicePreview(inv.id), "PDF opgeslagen")}>
+                        <button className="btn ghost small" aria-label={`PDF ${inv.number ?? inv.customer_name}`} onClick={() => act(async () => pdfMessage(await backend.invoicePreview(inv.id)), "Factuur")}>
                           <FileText size={14} aria-hidden /> PDF
                         </button>
                       </div>

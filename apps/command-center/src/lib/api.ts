@@ -105,6 +105,7 @@ import type {
   RuntimeInfo,
   SecretName,
   SecretStatus,
+  SavedPdf,
   AccountStatus,
   Settings,
   ShopInfo,
@@ -227,7 +228,7 @@ export interface Backend {
   invoiceMarkPaid(id: number): Promise<void>;
   invoiceRequestSend(id: number): Promise<Approval>;
   invoiceMissingSettings(): Promise<string[]>;
-  invoicePreview(id: number): Promise<string>;
+  invoicePreview(id: number): Promise<SavedPdf>;
   smtpTest(): Promise<string>;
   supportList(): Promise<SupportMessage[]>;
   supportStatus(): Promise<SupportState>;
@@ -343,7 +344,7 @@ export interface Backend {
   /** Geaccepteerde offerte → conceptfactuur */
   quoteInvoice(id: number): Promise<Invoice>;
   /** PDF opslaan; geeft het pad */
-  quotePdf(id: number): Promise<string>;
+  quotePdf(id: number): Promise<SavedPdf>;
 }
 
 export const tauriBackend: Backend = {

@@ -62,3 +62,8 @@ export function readBase64(file: File): Promise<string> {
     r.readAsDataURL(file);
   });
 }
+
+/** Melding na het bewaren van een PDF: geopend, of alleen bewaard (met de plek). */
+export function pdfMessage(saved: { path: string; opened: boolean }): string {
+  return saved.opened ? `PDF bewaard en geopend: ${saved.path}` : `PDF bewaard in ${saved.path} (niet automatisch geopend)`;
+}

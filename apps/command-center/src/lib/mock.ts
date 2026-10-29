@@ -1348,7 +1348,10 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       return missing();
     },
     async invoicePreview(id) {
-      return `/home/arnet/Documenten/ARNET/facturen/factuur-CONCEPT-${id}.pdf`;
+      // Voorbeeldweergave: er wordt geen echt bestand bewaard of geopend.
+      const inv = invoices.find((x) => x.id === id);
+      if (!inv) throw "Factuur niet gevonden";
+      return { path: `/home/demo/Documenten/ARNET/facturen/factuur-${inv.number ?? "CONCEPT"}-${id}.pdf`, opened: false };
     },
     async smtpTest() {
       if (missing().includes("e-mailserver (SMTP)")) throw "Vul eerst de e-mailserver, gebruikersnaam en het wachtwoord in";
@@ -1938,7 +1941,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     async quotePdf(id) {
       const q = quotes.find((x) => x.id === id);
       if (!q) throw "Offerte niet gevonden";
-      return `/home/demo/Documenten/ARNET/offertes/offerte-${q.number}.pdf`;
+      return { path: `/home/demo/Documenten/ARNET/offertes/offerte-${q.number}.pdf`, opened: false };
     },
     async hoursList(fromDay) {
       return entriesNow()

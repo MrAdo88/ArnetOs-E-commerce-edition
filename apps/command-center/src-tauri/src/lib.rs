@@ -575,21 +575,25 @@ async fn invoice_missing_settings() -> Result<Vec<&'static str>, String> {
     blocking(move || Ok(facturatie::missing_settings(&settings, secrets::get("smtp_password")?.is_some()))).await
 }
 
-/// Voorbeeld als PDF in ~/Documenten/ARNET/facturen; geeft het pad terug.
+/// Een bewaarde PDF, en of het openen in het standaard PDF-programma gestart is.
+#[derive(Serialize)]
+struct SavedPdf {
+    path: String,
+    opened: bool,
+}
+
+/// Opent een net bewaarde PDF met het standaard PDF-programma (Windows, macOS en Linux).
+fn open_saved(path: std::path::PathBuf) -> SavedPdf {
+    let opened = crate::openen::open(&path).is_ok();
+    SavedPdf { path: path.display().to_string(), opened }
+}
+
+/// Factuur als PDF in Documenten/ARNET/facturen, daarna openen.
 #[tauri::command]
-fn invoice_preview(id: i64) -> Result<String, String> {
-    let p = paths()?;
-    let settings = store::load_settings(&p)?;
-    let inv = facturatie::get(&conn()?, id)?;
-    let number = inv.number.clone().unwrap_or_else(|| "CONCEPT".into());
-    let issue = inv.issue_date.clone().unwrap_or_else(db::today);
-    let due = inv.due_date.clone().unwrap_or_else(|| issue.clone());
-    let bytes = facturatie::pdf(&settings, &inv, &number, &issue, &due)?;
+fn invoice_preview(id: i64) -> Result<SavedPdf, String> {
+    let settings = store::load_settings(&paths()?)?;
     let dir = boekhouding::default_export_dir().join("facturen");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("factuur-{}-{}.pdf", number, inv.id));
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(path.display().to_string())
+    Ok(open_saved(facturatie::save_pdf(&conn()?, &settings, id, &dir)?))
 }
 
 /// Testmail naar het eigen bedrijfsadres, om de e-mailinstellingen te controleren.
@@ -895,18 +899,12 @@ fn quote_invoice(id: i64) -> Result<arnet_core::facturatie::Invoice, String> {
     offertes::to_invoice(&conn()?, &paths()?, id)
 }
 
-/// Offerte als PDF in ~/Documenten/ARNET/offertes; geeft het pad terug.
+/// Offerte als PDF in Documenten/ARNET/offertes, daarna openen.
 #[tauri::command]
-fn quote_pdf(id: i64) -> Result<String, String> {
+fn quote_pdf(id: i64) -> Result<SavedPdf, String> {
     let settings = store::load_settings(&paths()?)?;
-    let c = conn()?;
-    let q = offertes::get(&c, id)?;
-    let bytes = offertes::pdf(&settings, &c, id)?;
     let dir = boekhouding::default_export_dir().join("offertes");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let path = dir.join(format!("offerte-{}.pdf", q.number));
-    std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-    Ok(path.display().to_string())
+    Ok(open_saved(offertes::save_pdf(&conn()?, &settings, id, &dir)?))
 }
 
 /// Urenregistratie (Business Edition): registraties vanaf een dag (JJJJ-MM-DD), nieuwste eerst.

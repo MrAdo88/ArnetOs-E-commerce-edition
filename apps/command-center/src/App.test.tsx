@@ -196,6 +196,9 @@ describe("Command Center", () => {
     // Factuurformulier vult e-mail en adres in uit Relaties
     nav("Facturen");
     expect(await screen.findByText("€ 1.452,00")).toBeTruthy();
+    // PDF van de conceptfactuur: eerlijke melding (de demo bewaart en opent niets echt).
+    fireEvent.click(screen.getByRole("button", { name: "PDF Van Dijk Advies" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Factuur: PDF bewaard in .*factuur-CONCEPT-\d+\.pdf \(niet automatisch geopend\)/);
     const klant = screen.getByPlaceholderText("Naam of bedrijf") as HTMLInputElement;
     fireEvent.change(klant, { target: { value: "van dijk advies" } });
     expect((screen.getByPlaceholderText("klant@voorbeeld.nl") as HTMLInputElement).value).toBe("info@vandijk.nl");

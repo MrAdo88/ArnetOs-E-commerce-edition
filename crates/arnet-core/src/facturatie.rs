@@ -401,6 +401,20 @@ fn vat_label(code: &str) -> &'static str {
     }
 }
 
+/// Bewaart de factuur (een concept als "CONCEPT") als PDF in `dir` en geeft het pad terug.
+/// De app opent hem daarna met het standaard PDF-programma (B52: Windows, macOS en Linux).
+pub fn save_pdf(conn: &Connection, settings: &Settings, id: i64, dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+    let inv = get(conn, id)?;
+    let number = inv.number.clone().unwrap_or_else(|| "CONCEPT".into());
+    let issue = inv.issue_date.clone().unwrap_or_else(crate::db::today);
+    let due = inv.due_date.clone().unwrap_or_else(|| issue.clone());
+    let bytes = pdf(settings, &inv, &number, &issue, &due)?;
+    std::fs::create_dir_all(dir).map_err(|e| format!("Map {} maken mislukt: {e}", dir.display()))?;
+    let path = dir.join(format!("factuur-{number}-{}.pdf", inv.id));
+    std::fs::write(&path, bytes).map_err(|e| format!("PDF bewaren mislukt: {e}"))?;
+    Ok(path)
+}
+
 /// De factuur als PDF (A4) met alle gegevens die een Nederlandse factuur nodig heeft.
 pub fn pdf(settings: &Settings, inv: &Invoice, number: &str, issue: &str, due: &str) -> Result<Vec<u8>, String> {
     let iban = iban_groups(&settings.company_iban);
@@ -1036,6 +1050,29 @@ pub mod tests {
         let inv = concept(&conn, &p);
         conn.execute("UPDATE invoices SET status = 'verstuurd' WHERE id = ?1", [inv.id]).unwrap();
         assert!(delete_concept(&conn, &p, inv.id).is_err());
+    }
+
+    /// Werkstroom van begin tot eind, op elk besturingssysteem (Desktop-CI): factuur maken, als PDF
+    /// bewaren in een map met spatie en accent (valkuil op Windows), en de inhoud controleren.
+    #[test]
+    fn factuur_maken_en_als_pdf_bewaren() {
+        let (d, p, conn) = setup();
+        let inv = concept(&conn, &p);
+        let dir = d.path().join("Mijn Documenten").join("ARNET é").join("facturen");
+        let path = save_pdf(&conn, &company(), inv.id, &dir).unwrap();
+        assert_eq!(path, dir.join(format!("factuur-CONCEPT-{}.pdf", inv.id)));
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"%PDF") && bytes.len() > 1_000);
+        // Nog een keer: zelfde bestand, overschreven (geen dubbele bestanden).
+        assert_eq!(save_pdf(&conn, &company(), inv.id, &dir).unwrap(), path);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        // Inhoud lezen waar pdftotext bestaat (Linux-CI); elders volstaat de PDF-controle hierboven.
+        if let Ok(text) = crate::inkoop::pdf_text(&bytes) {
+            for want in ["FACTUUR", "Bakkerij De Vries", "Webshop-advies", "CONCEPT"] {
+                assert!(text.contains(want), "{want} ontbreekt in:\n{text}");
+            }
+        }
+        assert!(save_pdf(&conn, &company(), 999, &dir).is_err(), "onbekende factuur");
     }
 
     #[test]
