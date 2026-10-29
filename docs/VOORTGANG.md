@@ -578,6 +578,7 @@ Nieuwe strategie (B52): ARNET Desktop voor Windows, macOS en Linux. Plan: [`DESK
 | Desktop-run 3: Linux groen; Windows en macOS 305/306. De laatste: een productnaam met `%` ("100% bamboe") gaf met FFmpeg 8 geen video (FFmpeg las `%` als variabele). Opgelost met `expansion=none`; foutmelding toont nu ook de echte FFmpeg-foutregel | GitHub | ✅ opgelost (run 4) |
 | **Desktop-run 4: alles groen** — Windows, macOS en Linux: bouwen, installeren, starten, hartslag, en **306/306 kerntests op elk systeem** (ook video's met echte FFmpeg) | GitHub | ✅ |
 | ARNET-account: inloggen, sessie vernieuwen, organisaties lezen, uitloggen — tegen een nagebootste Supabase (4 kerntests) en in de interface (Vitest) | lokaal | ✅ |
-| ARNET-account tegen het echte Supabase-project `business-os` | — | ❌ wacht: project staat op pauze (founder herstart het) |
+| ARNET-account tegen het echte Supabase-project `business-os`: fout wachtwoord geweigerd, inloggen, vernieuwen, organisatie "ARNET Testorganisatie — eigenaar" gelezen, zonder inlog geen toegang (zelfde aanroepen als `account.rs`, met curl: de testmachine laat de app zelf niet naar buiten) | Supabase (echt) | ✅ |
+| Inloggen in de geïnstalleerde app op een gewone pc of Mac | — | ❌ nog niet gedaan |
 | Sleutels echt opslaan in Windows Credential Manager / macOS Keychain, factuur-PDF openen, video's maken op Windows/macOS | — | ❌ nog niet geprobeerd |
 | Installeren op een echte pc of Mac van de founder | — | ❌ wacht op de founder (zie DESKTOP.md: waarschuwing "onbekende ontwikkelaar") |

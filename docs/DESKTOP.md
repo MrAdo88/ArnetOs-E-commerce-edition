@@ -98,8 +98,11 @@ pauze en moet eerst door de founder hersteld worden; daarna is een testaccount n
 **Stand 29-10 (later):** project hersteld; testgebruiker `arnet-test@arnet-desktop.invalid` (geen
 echte mailbox) aangemaakt. Met precies de aanroepen van `account.rs` gecontroleerd tegen het echte
 project: fout wachtwoord → 400, inloggen geeft de verwachte velden, organisaties lezen werkt (nog
-leeg), vernieuwen geeft een nieuwe sleutel, zonder inlog geen toegang (RLS). Een testorganisatie
-aanmaken (`bootstrap_organization`) wacht op toestemming. Extra test
+leeg), vernieuwen geeft een nieuwe sleutel, zonder inlog geen toegang (RLS). Daarna (akkoord
+founder) testorganisatie "ARNET Testorganisatie" aangemaakt met dezelfde stappen als
+`bootstrap_organization`; ingelogd als de testgebruiker geeft Supabase precies
+`[{"organization_id": …, "role": "owner", "organizations": {"name": "ARNET Testorganisatie"}}]`
+— de vorm die `account.rs` leest (de app toont "ARNET Testorganisatie — eigenaar"). Extra test
 `echt_supabase_inloggen_vernieuwen_uitloggen` (alleen met testgegevens, niet in CI).
 
 **Bekend:** de Rust-kern gebruikt geen systeemproxy (`ureq` zonder proxy, eigen certificatenlijst).
