@@ -182,6 +182,32 @@ fn get_edition() -> Edition {
     edition::current()
 }
 
+#[derive(Serialize)]
+struct EditionChoice {
+    id: &'static str,
+    name: &'static str,
+}
+
+#[derive(Serialize)]
+struct EditionOptions {
+    /// Niet op ARNET OS: daar hoort de editie bij de installatie.
+    choosable: bool,
+    choices: Vec<EditionChoice>,
+}
+
+#[tauri::command]
+fn edition_options() -> EditionOptions {
+    EditionOptions {
+        choosable: edition::choosable(),
+        choices: edition::CHOICES.iter().map(|(id, name)| EditionChoice { id, name }).collect(),
+    }
+}
+
+#[tauri::command]
+fn edition_choose(id: String) -> Result<Edition, String> {
+    edition::choose(&paths()?, &id)
+}
+
 /// Aanbevolen apps (Flathub) voor deze editie, met of ze al geïnstalleerd zijn.
 #[tauri::command]
 async fn recommended_apps() -> Result<Vec<RecommendedApp>, String> {
@@ -1335,6 +1361,8 @@ pub fn run() {
             updates::update_check,
             updates::update_install,
             get_edition,
+            edition_options,
+            edition_choose,
             recommended_apps,
             groei::growth_products,
             groei::growth_save_product,

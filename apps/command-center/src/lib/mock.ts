@@ -310,7 +310,7 @@ function mockAnalyze(p: GrowthProduct, shop: ShopProduct | undefined, costs: Map
 }
 
 export function createMockBackend(editionId = "e-commerce"): Backend {
-  const edition = mockEdition(editionId);
+  let edition = mockEdition(editionId);
   let utmLinks: UtmLink[] = [];
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
   let utmId = 0;
@@ -837,6 +837,19 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
 
   const api: Backend = {
     async getEdition() {
+      return edition;
+    },
+    async editionOptions() {
+      return {
+        choosable: true,
+        choices: ["e-commerce", "business", "creators", "marketing", "developer", "design", "education", "media"].map((id) => ({ id, name: mockEdition(id).name })),
+      };
+    },
+    async editionChoose(id) {
+      const known = ["e-commerce", "business", "creators", "marketing", "developer", "design", "education", "media"];
+      if (!known.includes(id)) throw `Onbekende editie: ${id}`;
+      edition = mockEdition(id);
+      append("Editie gekozen", edition.name);
       return edition;
     },
     async getSettings() {

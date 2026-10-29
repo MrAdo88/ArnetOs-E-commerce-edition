@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { AccountStatus, AiProvider, CheckResult, SecretName, SecretStatus, Settings, UpdateInfo } from "../lib/types";
+import type { AccountStatus, AiProvider, CheckResult, SecretName, SecretStatus, Settings, UpdateInfo, EditionOptions } from "../lib/types";
 
 const MODEL_HINTS: Record<AiProvider, string> = {
   ollama: "Leeg = het eerste model dat je in Ollama hebt gedownload",
@@ -19,6 +19,59 @@ const PROVIDERS: { id: AiProvider; label: string; note: string }[] = [
 type Feedback = { ok: boolean; text: string } | null;
 
 const ROLES: Record<string, string> = { owner: "eigenaar", admin: "beheerder", member: "lid", viewer: "alleen lezen" };
+
+/** Editie kiezen (ARNET Desktop): menu, agents en kleuren passen zich meteen aan. */
+function EditionCard() {
+  const { backend, edition, setEdition } = useApp();
+  const [options, setOptions] = useState<EditionOptions | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+
+  useEffect(() => {
+    backend
+      .editionOptions()
+      .then(setOptions)
+      .catch(() => setOptions(null));
+  }, [backend]);
+
+  if (!options || !edition) return null;
+  const choose = async (id: string) => {
+    setFeedback(null);
+    try {
+      const e = await backend.editionChoose(id);
+      setEdition(e);
+      setFeedback({ ok: true, text: `Je werkt nu met de ${e.name}. Het menu en de agents zijn aangepast; je gegevens blijven gewoon bewaard.` });
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+
+  return (
+    <section className="card">
+      <h2>Editie</h2>
+      {options.choosable ? (
+        <>
+          <p className="muted">
+            Kies welke editie bij je werk past. Dat bepaalt welke pagina's en agents je ziet en de kleuren. Je gegevens
+            blijven bewaard als je wisselt.
+          </p>
+          <label className="field">
+            <span>Editie</span>
+            <select value={edition.id} onChange={(e) => choose(e.target.value)}>
+              {options.choices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </>
+      ) : (
+        <p className="muted">Je werkt met de {edition.name}. Op ARNET OS hoort de editie bij de installatie.</p>
+      )}
+      <Message feedback={feedback} />
+    </section>
+  );
+}
 
 /** Automatische updates: controleren, en pas na een klik installeren (ondertekend). */
 function UpdateCard() {
@@ -558,6 +611,8 @@ export function SettingsPage() {
         </button>
         {supabase && <Message feedback={{ ok: supabase.ok, text: supabase.message }} />}
       </section>
+
+      <EditionCard />
 
       <AccountCard />
 

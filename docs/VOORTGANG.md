@@ -665,3 +665,14 @@ Keuze founder (B57). Gevonden: een goedgekeurde **demo**-uitgave telde mee voor 
 | Demo-scenario: alle goedkeuringen herkend als demo, geen signaal bij Dropshipping | cargo test (runtime) | ✅ |
 | Scherm: "Voorbeeld (demo)" bij goedkeuringen met uitleg, "Demo" in de geschiedenis, demotaken apart op Agents | Vitest | ✅ |
 | 329 kerntests (UTC en Amsterdam), 58 schermtests, typecontrole, build, clippy ×3 | lokaal | ✅ |
+
+## Editie kiezen in ARNET Desktop (29-10) — wat is getest (door Claude)
+
+Akkoord founder (B59).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Kiezen, bewaren en na herstarten terug lezen (Business: geen webshop, wel facturen); logboek "Editie gekozen"; onbekende of onveilige keuze geweigerd; op ARNET OS gaat het ISO-bestand voor | cargo test | ✅ |
+| Alle 8 keuzes geven een geldig menu met eigen naam | cargo test | ✅ |
+| Scherm: 8 edities in Instellingen, kiezen past menu en kleuren direct aan | Vitest | ✅ |
+| Kiezen in de geïnstalleerde app op Windows/macOS | — | ❌ nog niet: kan vanaf de volgende Desktop-versie |
