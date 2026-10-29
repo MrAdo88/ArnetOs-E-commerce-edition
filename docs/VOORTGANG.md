@@ -650,5 +650,6 @@ Keuze founder (B56). Handleiding voor de founder: [`DESKTOP-UPDATES.md`](DESKTOP
 | `tools/desktop-updatemanifest.py`: latest.json met Windows/macOS/Linux, spaties uit bestandsnamen, **zonder handtekening niet opgenomen** | lokaal met nepbestanden | ✅ |
 | `tauri signer generate --ci` maakt een sleutelpaar zonder vragen (wegwerpsleutel) | lokaal | ✅ |
 | Sleutel maken in GitHub (workflow "Desktop-updatesleutel maken", 29-10, na een token-rechtenfout eenmaal opnieuw) — geheim `TAURI_SIGNING_PRIVATE_KEY` opgeslagen, openbare sleutel `AA383CF06651932F` in `tauri.desktop.conf.json` | GitHub | ✅ |
-| Ondertekend bouwen en publiceren in het kanaal | GitHub | ⏳ bij de volgende release (desktop-v0.4) |
+| Desktop-run 10 (release desktop-v0.4): ondertekend gebouwd op alle drie, installeren/starten/kerntests groen; `latest.json` 0.4.0 online met **Windows** en **Linux-AppImage** (bestanden downloadbaar); apt-kanaal van ARNET OS onaangetast (`Packages`, `InRelease`) | GitHub | ✅ |
+| macOS in het updatekanaal | GitHub | ❌ ontbrak in v0.4: het updatebestand (`.app.tar.gz`) komt alleen met bouwdoel `app`; opgelost (`app,dmg`), vanaf de volgende release |
 | Een geïnstalleerde app werkt zichzelf echt bij | — | ❌ nog niet: kan pas vanaf de eerste versie met de sleutel erin, met een tweede versie daarna |
