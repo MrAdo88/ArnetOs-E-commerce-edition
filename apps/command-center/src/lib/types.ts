@@ -1556,3 +1556,11 @@ export interface UpdateInfo {
   can_install: boolean;
   download_url: string;
 }
+
+/** Welke proxy ARNET nu gebruikt (een wachtwoord in het adres wordt nooit getoond). */
+export interface ProxyStatus {
+  source: "instelling" | "omgeving" | "systeem" | "geen";
+  proxy: string | null;
+  /** PAC-bestand van het systeem; dat voert ARNET niet uit. */
+  pac: string | null;
+}

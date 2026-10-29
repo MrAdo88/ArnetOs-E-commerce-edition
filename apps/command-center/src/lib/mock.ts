@@ -2842,6 +2842,12 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         ? [{ id: "1", name: "#1001", created_at: now(), financial_status: "PAID", cancelled: false, total_cents: 4990 }]
         : [];
     },
+    async proxyStatus() {
+      const p = settings.proxy_url.trim();
+      return p
+        ? { source: "instelling" as const, proxy: p.replace(/\/\/[^@/]*@/, "//***@"), pac: null }
+        : { source: "geen" as const, proxy: null, pac: null };
+    },
     // De demo heeft geen updatekanaal: updates zijn "nog niet ingesteld".
     async updateCheck() {
       return { configured: false, current: "0.0.0-demo", version: null, notes: null, can_install: true, download_url: "https://mrado88.github.io/arnet-os-updates/desktop/" };

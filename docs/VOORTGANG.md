@@ -23,17 +23,20 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [x] Shopify: Dev Dashboard-app + dev-store `arnet-test` gemaakt en gekoppeld
 - [ ] Shopify: een paar testproducten (één met voorraad ≤ 5) en een testbestelling toevoegen
 - [x] Shopify Client-secret vernieuwd (29-10)
-- [ ] Shopify: het oude Partner API-token intrekken (als dat nog niet gebeurd is)
+- [x] Shopify: het oude Partner API-token ingetrokken (29-10)
 - [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 - [x] Google Cloud-project aangemaakt (29-10)
-- [ ] Google Cloud koppelen: OAuth-client (Desktop-app) maken en client-ID + secret invullen in ARNET → Groei → YouTube koppelen (stappen in [`GROWTH-COMMANDER.md`](GROWTH-COMMANDER.md) §10)
+- [x] Google Cloud: OAuth-client (Desktop-app) gemaakt en client-ID + secret ingevuld in ARNET → Groei (29-10)
+- [ ] YouTube koppelen met desktop-v0.2.1 of nieuwer op de pc (in v0.2 opende de knop op Windows de map Documenten; opgelost)
 - [ ] In hetzelfde project Analytics Data API + Search Console API aanzetten, GA4-property-ID en Search Console-eigendom invullen (§11)
 - [ ] Optioneel: Meta-sleutel met `ads_management` (systeemgebruiker) om te laten pauzeren, en een stop-loss instellen (§11)
 - [ ] Optioneel: TikTok-app (developers.tiktok.com, Login Kit Desktop + Content Posting API) en/of Pinterest-app (developers.pinterest.com, zakelijk account) maken en koppelen (§13)
 - [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
 - [x] GitHub Actions-budget aangepast door de founder (29-10); blijf het verbruik af en toe controleren (Settings → Billing)
+- [x] Desktop-updatesleutel laten maken in GitHub ([`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md)) en het tijdelijke token + `ARNET_SETUP_TOKEN` weer verwijderd (29-10)
+- [ ] ARNET Desktop v0.4 (of nieuwer) op de eigen pc installeren en proberen: YouTube koppelen, opdrachtbalk met Ollama, factuur-PDF, inloggen, automatische update
 
 
 ## Nog te doen: software en tools per editie
@@ -592,7 +595,7 @@ Nieuwe strategie (B52): ARNET Desktop voor Windows, macOS en Linux. Plan: [`DESK
 | Alle 14 internetverbindingen van de kern (en de verbindingstest van de app) via `http.rs`: proxy uit Instellingen of omgeving, lokaal en `NO_PROXY` rechtstreeks, systeemcertificaten erbij; 5 nieuwe tests (adres, lokaal, `NO_PROXY`, voorrang, controle) | cargo test | ✅ |
 | Proxy-instelling: ongeldig adres geweigerd, wachtwoord in het proxy-adres nooit in het logboek (kern en interface) | cargo test + Vitest | ✅ |
 | **Echte test door een proxy met eigen certificaat**: inloggen bij het echte Supabase-project vanuit de app-code, "ARNET Testorganisatie — eigenaar", vernieuwen, uitloggen (oude sessie daarna ongeldig). Faalde vóór deze wijziging op dezelfde machine | testmachine met proxy | ✅ |
-| Proxy-instelling van Windows/macOS zelf (systeeminstelling/PAC) automatisch lezen | — | ❌ niet gebouwd: adres in Instellingen invullen |
+| Proxy-instelling van Windows/macOS zelf automatisch lezen | — | ✅ gebouwd 29-10 (B58), zie hieronder; PAC-bestanden niet (eerlijke melding) |
 
 ## Werkstroom factuur → PDF → openen (29-10) — wat is getest (door Claude)
 
@@ -676,3 +679,15 @@ Akkoord founder (B59).
 | Alle 8 keuzes geven een geldig menu met eigen naam | cargo test | ✅ |
 | Scherm: 8 edities in Instellingen, kiezen past menu en kleuren direct aan | Vitest | ✅ |
 | Kiezen in de geïnstalleerde app op Windows/macOS | — | ❌ nog niet: kan vanaf de volgende Desktop-versie |
+## Proxy van Windows en macOS (29-10) — wat is getest (door Claude)
+
+Keuze founder (B58).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Windows-registeruitvoer: één proxy voor alles, per protocol (`http=…;https=…`), uitgezet = geen proxy, uitzonderingen (`*.domein`, `10.*`, `<local>`), PAC herkend | cargo test (voorbeelduitvoer) | ✅ |
+| macOS `scutil --proxy`: HTTP/HTTPS met poort, uitzonderingenlijst, "eenvoudige namen" (`<local>`), zonder proxy, alleen PAC | cargo test (voorbeelduitvoer) | ✅ |
+| Volgorde Instellingen → omgeving → systeem; uitzonderingen en Ollama (lokaal) rechtstreeks; status voor Instellingen met gemaskeerd wachtwoord | cargo test (`http.rs`) | ✅ |
+| De Windows- en macOS-code compileert (zonder waarschuwingen) voor `x86_64-pc-windows-gnu` en `x86_64-apple-darwin`; ook `openen.rs` (Windows-browserfix) | rustc, lokaal | ✅ |
+| Scherm: "Nu in gebruik: …" (geen / ingevuld / systeem) en de PAC-melding | Vitest | ✅ |
+| Echt lezen op een Windows-pc of Mac met een proxy | — | ❌ nog niet: de testmachines van GitHub hebben geen proxy ingesteld; op een bedrijfs-pc te proberen |

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { AccountStatus, AiProvider, CheckResult, SecretName, SecretStatus, Settings, UpdateInfo, EditionOptions } from "../lib/types";
+import type { AccountStatus, AiProvider, CheckResult, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, UpdateInfo } from "../lib/types";
 
 const MODEL_HINTS: Record<AiProvider, string> = {
   ollama: "Leeg = het eerste model dat je in Ollama hebt gedownload",
@@ -70,6 +70,33 @@ function EditionCard() {
       )}
       <Message feedback={feedback} />
     </section>
+  );
+}
+
+const PROXY_SOURCE: Record<ProxyStatus["source"], string> = {
+  instelling: "hieronder ingevuld",
+  omgeving: "uit de omgevingsvariabelen (HTTPS_PROXY)",
+  systeem: "de instelling van deze computer",
+  geen: "",
+};
+
+/** Welke proxy nu wordt gebruikt (na opslaan bijgewerkt). */
+function ProxyNow({ saved }: { saved: string }) {
+  const { backend } = useApp();
+  const [status, setStatus] = useState<ProxyStatus | null>(null);
+  useEffect(() => {
+    backend
+      .proxyStatus()
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, [backend, saved]);
+  if (!status) return null;
+  return (
+    <p className="card-note" role="status">
+      {status.proxy ? `Nu in gebruik: ${status.proxy} (${PROXY_SOURCE[status.source]}).` : "Nu in gebruik: geen proxy (rechtstreeks)."}
+      {status.pac &&
+        ` Deze computer gebruikt een automatisch configuratiebestand (${status.pac}); dat kan ARNET niet lezen. Werkt internet niet? Vul dan het proxy-adres hieronder in.`}
+    </p>
   );
 }
 
@@ -621,10 +648,11 @@ export function SettingsPage() {
       <section className="card">
         <h2>Netwerk (proxy)</h2>
         <p className="muted">
-          Alleen nodig op een bedrijfsnetwerk dat internet via een proxy laat lopen. Vraag het adres aan je IT-afdeling.
-          Leeg laten = rechtstreeks (of de proxy die al op deze computer is ingesteld). Ollama op deze computer gaat nooit
-          via de proxy.
+          Alleen nodig op een bedrijfsnetwerk dat internet via een proxy laat lopen. Leeg laten = de proxy die op deze
+          computer is ingesteld (Windows: Internetopties, Mac: Netwerk → Proxy's), anders rechtstreeks. Ollama op deze
+          computer gaat nooit via de proxy.
         </p>
+        <ProxyNow saved={settings?.proxy_url ?? ""} />
         <label className="field">
           <span>Proxy-adres</span>
           <input

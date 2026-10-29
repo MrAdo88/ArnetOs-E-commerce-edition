@@ -1033,6 +1033,12 @@ async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, 
     blocking(move || marketing::concept(&db::open(&p)?, &p, &settings, &Endpoints::default(), &product_id, &kind)).await
 }
 
+/// Welke proxy ARNET nu gebruikt: Instellingen, omgeving of de instelling van Windows/macOS.
+#[tauri::command]
+async fn proxy_status() -> Result<arnet_core::http::ProxyStatus, String> {
+    blocking(|| Ok(arnet_core::http::status())).await
+}
+
 /// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
 #[tauri::command]
 async fn command_interpret(text: String) -> Result<CommandProposal, String> {
@@ -1534,6 +1540,7 @@ pub fn run() {
             marketing_seo,
             marketing_sync_now,
             marketing_concept,
+            proxy_status,
             command_interpret,
             command_execute,
             dropship_products,
