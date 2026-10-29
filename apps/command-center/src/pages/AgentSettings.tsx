@@ -2,15 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { centsToInput, formatCents, formatDateTime, parseEuroInput } from "../lib/format";
+import { EvalTab, MemoryTab } from "./AgentKnowledge";
 import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult } from "../lib/types";
 
-type Tab = "intelligentie" | "instructies" | "autonomie" | "rechten" | "budget" | "geschiedenis";
+type Tab = "intelligentie" | "instructies" | "autonomie" | "rechten" | "budget" | "geheugen" | "evaluaties" | "geschiedenis";
 const TABS: [Tab, string][] = [
   ["intelligentie", "Intelligentie"],
   ["instructies", "Instructies"],
   ["autonomie", "Autonomie"],
   ["rechten", "Rechten"],
   ["budget", "Budget en gebruik"],
+  ["geheugen", "Geheugen"],
+  ["evaluaties", "Evaluaties"],
   ["geschiedenis", "Versies"],
 ];
 
@@ -296,6 +299,10 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           <p className="card-note">Ollama op je eigen computer is gratis: laat de prijs dan leeg of op 0.</p>
         </div>
       )}
+
+      {tab === "geheugen" && <MemoryTab agent={agent} />}
+
+      {tab === "evaluaties" && <EvalTab agent={agent} draft={draft} changed={changed} />}
 
       {tab === "geschiedenis" && (
         <div className="stack">

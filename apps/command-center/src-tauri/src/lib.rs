@@ -8,6 +8,8 @@ mod net;
 use arnet_core::account;
 use arnet_core::agentconfig;
 use arnet_core::werk;
+use arnet_core::evaluatie;
+use arnet_core::geheugen;
 use arnet_core::agents::{self, Agent, Platform};
 use arnet_core::backup::{self, BackupInfo};
 use arnet_core::approvals::{self, Approval};
@@ -428,6 +430,69 @@ async fn agent_settings_test(agent_id: String, config: agentconfig::AgentConfig,
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     blocking(move || agentconfig::test_run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, &config, &prompt)).await
+}
+
+// --- Geheugen en evaluaties (B62) ---
+
+#[tauri::command]
+fn memory_list(agent_id: Option<String>) -> Result<Vec<geheugen::Memory>, String> {
+    geheugen::list(&conn()?, agent_id.as_deref())
+}
+
+#[tauri::command]
+fn memory_add(memory: geheugen::NewMemory) -> Result<geheugen::Memory, String> {
+    geheugen::add(&conn()?, &paths()?, &memory)
+}
+
+#[tauri::command]
+fn memory_update(id: i64, memory: geheugen::NewMemory) -> Result<geheugen::Memory, String> {
+    geheugen::update(&conn()?, &paths()?, id, &memory)
+}
+
+#[tauri::command]
+fn memory_approve(id: i64) -> Result<geheugen::Memory, String> {
+    geheugen::approve(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn memory_delete(id: i64) -> Result<(), String> {
+    geheugen::delete(&conn()?, &paths()?, id)
+}
+
+#[derive(Serialize)]
+struct EvalBundle {
+    cases: Vec<evaluatie::EvalCase>,
+    runs: Vec<evaluatie::EvalRun>,
+    regression: Option<String>,
+}
+
+#[tauri::command]
+fn eval_overview(agent_id: String) -> Result<EvalBundle, String> {
+    let c = conn()?;
+    Ok(EvalBundle { cases: evaluatie::list_cases(&c, &agent_id)?, runs: evaluatie::runs(&c, &agent_id)?, regression: evaluatie::regression(&c, &agent_id)? })
+}
+
+#[tauri::command]
+fn eval_add_case(agent_id: String, name: String, prompt: String, expected: String, method: String) -> Result<evaluatie::EvalCase, String> {
+    evaluatie::add_case(&conn()?, &paths()?, &agent_id, &name, &prompt, &expected, &method)
+}
+
+#[tauri::command]
+fn eval_delete_case(id: i64) -> Result<(), String> {
+    evaluatie::delete_case(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn eval_results(run_id: i64) -> Result<Vec<evaluatie::EvalResult>, String> {
+    evaluatie::results(&conn()?, run_id)
+}
+
+/// Testronde: de opgeslagen instelling, of een concept (`config`) dat nog niet is opgeslagen.
+#[tauri::command]
+async fn eval_run(agent_id: String, config: Option<agentconfig::AgentConfig>) -> Result<evaluatie::EvalRun, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || evaluatie::run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, config.as_ref())).await
 }
 
 // --- Takenmotor (B61): werkstromen ---
@@ -1621,6 +1686,16 @@ pub fn run() {
             list_agents,
             set_agent_limits,
             agent_settings,
+            memory_list,
+            memory_add,
+            memory_update,
+            memory_approve,
+            memory_delete,
+            eval_overview,
+            eval_add_case,
+            eval_delete_case,
+            eval_results,
+            eval_run,
             work_list,
             work_steps,
             work_tools,

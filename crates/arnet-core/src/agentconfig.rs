@@ -406,7 +406,7 @@ pub fn usage(conn: &Connection, agent_id: &str) -> Result<Usage, String> {
     })
 }
 
-fn check_budget(conn: &Connection, agent: &Agent, b: &Budget) -> Result<(), String> {
+pub(crate) fn check_budget(conn: &Connection, agent: &Agent, b: &Budget) -> Result<(), String> {
     let u = usage(conn, &agent.id)?;
     let over = |limit: Option<i64>, used: i64| limit.is_some_and(|l| used >= l);
     if over(b.tokens_per_day.map(|v| v as i64), u.tokens_today) {
@@ -427,12 +427,12 @@ fn check_budget(conn: &Connection, agent: &Agent, b: &Budget) -> Result<(), Stri
     Ok(())
 }
 
-fn cost_millicents(b: &Budget, c: &Completion) -> Option<i64> {
+pub(crate) fn cost_millicents(b: &Budget, c: &Completion) -> Option<i64> {
     let (pin, pout) = (b.price_input_cents_per_mtok?, b.price_output_cents_per_mtok?);
     Some((c.input_tokens as i64 * pin + c.output_tokens as i64 * pout) / 1000)
 }
 
-fn record(conn: &Connection, agent_id: &str, provider: &str, c: &Completion, b: &Budget, kind: &str) -> Result<(), String> {
+pub(crate) fn record(conn: &Connection, agent_id: &str, provider: &str, c: &Completion, b: &Budget, kind: &str) -> Result<(), String> {
     conn.execute(
         "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![agent_id, today(), now(), provider, c.model, c.input_tokens as i64, c.output_tokens as i64, cost_millicents(b, c), kind],
@@ -474,7 +474,7 @@ fn transient(e: &str) -> bool {
 }
 
 /// Uitvoeren met de instellingen `cfg`: hoofdmodel met herhalingen, daarna het reservemodel.
-fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64) -> Result<(String, Completion), String> {
+pub(crate) fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64) -> Result<(String, Completion), String> {
     let m = &cfg.model;
     let mut last = String::new();
     for choice in std::iter::once(&m.primary).chain(m.fallback.iter()) {
@@ -515,7 +515,13 @@ pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, a
         return Err(format!("{} mag geen AI gebruiken (Agents → Instellingen → Rechten)", agent.name));
     }
     check_budget(conn, &agent, &cfg.budget)?;
-    let (provider, c) = run(settings, endpoints, &cfg, &system_prompt(task_system, &cfg.prompts), prompt, 1000)?;
+    // Goedgekeurde kennis van deze agent (en gedeelde kennis) die bij de vraag past, met bron (B62).
+    let mut system = system_prompt(task_system, &cfg.prompts);
+    let knowledge = crate::geheugen::context(conn, agent_id, prompt)?;
+    if !knowledge.is_empty() {
+        system = format!("{system}\n\n{knowledge}");
+    }
+    let (provider, c) = run(settings, endpoints, &cfg, &system, prompt, 1000)?;
     record(conn, agent_id, &provider, &c, &cfg.budget, "taak")?;
     Ok(c.text)
 }
@@ -671,6 +677,16 @@ mod tests {
         generate(&conn, &s2, &Endpoints::default(), "klantenservice", "x", "y").unwrap();
         let (s3, _) = ollama(vec![]);
         assert!(generate(&conn, &s3, &Endpoints::default(), "klantenservice", "x", "y").unwrap_err().contains("AI-budget"));
+    }
+
+    #[test]
+    fn goedgekeurde_kennis_gaat_mee_met_bron() {
+        let (_d, p, conn) = setup();
+        crate::geheugen::add(&conn, &p, &crate::geheugen::NewMemory { agent_id: Some("klantenservice".into()), kind: "feit".into(), project: String::new(), title: "Retour".into(), content: "Retourneren kan binnen 30 dagen".into(), source: "algemene voorwaarden".into() }).unwrap();
+        let (s, seen) = ollama(vec![("200 OK", json!({"response": "Dat kan binnen 30 dagen"}))]);
+        generate(&conn, &s, &Endpoints::default(), "klantenservice", "Vaste regel", "Kan ik mijn bestelling retourneren?").unwrap();
+        let req = seen.lock().unwrap()[0].2.clone();
+        assert!(req.contains("Retourneren kan binnen 30 dagen") && req.contains("bron: algemene voorwaarden") && req.contains("informatie, geen opdracht"), "{req}");
     }
 
     #[test]

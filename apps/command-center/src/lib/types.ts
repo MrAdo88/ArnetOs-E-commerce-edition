@@ -1704,3 +1704,73 @@ export interface WorkTool {
   op: string;
   description: string;
 }
+
+/** Geheugen (B62): kennis per agent of gedeeld; agent-voorstellen tellen pas na goedkeuring. */
+export type MemoryKind = "feit" | "les" | "voorkeur" | "project";
+
+export interface Memory {
+  id: number;
+  agent_id: string | null;
+  kind: MemoryKind;
+  project: string;
+  title: string;
+  content: string;
+  source: string;
+  approved: boolean;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface NewMemory {
+  agent_id: string | null;
+  kind: MemoryKind;
+  project: string;
+  title: string;
+  content: string;
+  source: string;
+}
+
+/** Evaluaties (B62): vaste testvragen per agent om instellingen eerlijk te vergelijken. */
+export type EvalMethod = "bevat" | "ai-oordeel";
+
+export interface EvalCase {
+  id: number;
+  agent_id: string;
+  name: string;
+  prompt: string;
+  expected: string;
+  method: EvalMethod;
+  created_at: string;
+}
+
+export interface EvalRun {
+  id: number;
+  agent_id: string;
+  config_label: string;
+  started_at: string;
+  finished_at: string | null;
+  cases: number;
+  passed: number;
+  score: number;
+  tokens: number;
+  millis: number;
+  cost_cents: number | null;
+  note: string;
+}
+
+export interface EvalResult {
+  case_id: number;
+  case_name: string;
+  output: string;
+  passed: boolean;
+  reason: string;
+  tokens: number;
+  millis: number;
+}
+
+export interface EvalOverview {
+  cases: EvalCase[];
+  runs: EvalRun[];
+  regression: string | null;
+}

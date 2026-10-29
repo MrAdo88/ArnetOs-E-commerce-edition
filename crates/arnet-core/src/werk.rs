@@ -500,6 +500,7 @@ fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) ->
         let msg = format!("Mislukt na {} pogingen. Laatste oorzaak: {why}", fresh.attempts);
         set_state(conn, &fresh, FAILED, &msg)?;
         append_log(paths, &fresh.agent_name, "Werkstroom mislukt", &format!("#{} {}: {why}", fresh.id, fresh.title))?;
+        propose_lesson(conn, paths, &fresh, &format!("Mislukt: {why}"));
     } else {
         set_state(conn, &fresh, QUEUED, &format!("Nieuwe poging: {why}"))?;
     }
@@ -715,7 +716,29 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
     let done = get(conn, item.id)?;
     set_state(conn, &done, COMPLETED, "")?;
     append_log(paths, &done.agent_name, "Werkstroom afgerond", &format!("#{} {}: {}", done.id, done.title, shorten(result, 300)))?;
+    propose_lesson(conn, paths, &done, &format!("Gelukt: {}", shorten(result, 1_000)));
     Ok(())
+}
+
+/// Leren (B62): na een hoofdtaak stelt de agent een les voor. Die telt pas mee als de gebruiker
+/// hem goedkeurt (Agents → Instellingen → Geheugen). Een mislukte voorstel-poging stopt niets.
+fn propose_lesson(conn: &Connection, paths: &Paths, item: &WorkItem, content: &str) {
+    if item.parent_id.is_some() {
+        return;
+    }
+    let _ = crate::geheugen::propose(
+        conn,
+        paths,
+        &crate::geheugen::NewMemory {
+            agent_id: Some(item.agent_id.clone()),
+            kind: "les".into(),
+            project: String::new(),
+            title: shorten(&item.title, 150),
+            content: content.chars().take(4_000).collect(),
+            source: format!("werkstroom #{}", item.id),
+        },
+        &item.agent_id,
+    );
 }
 
 // ---------------------------------------------------------------- gereedschap
@@ -884,6 +907,8 @@ mod tests {
         assert!(st.iter().any(|s| s.kind == "gereedschap" && s.ok && s.output.contains("geen verstuurde, onbetaalde facturen")));
         assert!(st.iter().any(|s| s.kind == "controle" && s.ok));
         assert_eq!(tasks::get(&conn, done.task_id.unwrap()).unwrap().status, tasks::KLAAR, "zichtbaar op Taken");
+        let lessons = crate::geheugen::list(&conn, Some("finance")).unwrap();
+        assert!(lessons.iter().any(|m| m.kind == "les" && !m.approved && m.source == format!("werkstroom #{}", item.id)), "les voorgesteld, nog niet goedgekeurd");
         let log = read_log(&p, 20).unwrap();
         assert!(log.iter().any(|e| e.action == "Werkstroom afgerond") && log.iter().any(|e| e.action == "Gereedschap gebruikt"));
     }
