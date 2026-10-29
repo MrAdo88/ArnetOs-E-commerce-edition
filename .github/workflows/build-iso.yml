@@ -113,6 +113,10 @@ jobs:
           tools/publiceer-updates.sh "$RUNNER_TEMP/updates" iso/config/packages.chroot/arnet-command-center_*.deb
           install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
           export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o StrictHostKeyChecking=accept-new"
+          # Het updatekanaal van ARNET Desktop (map desktop/) laten staan.
+          if git clone -q --depth 1 "git@github.com:${UPDATES_REPO}.git" "$RUNNER_TEMP/oud" && [ -d "$RUNNER_TEMP/oud/desktop" ]; then
+            cp -r "$RUNNER_TEMP/oud/desktop" "$RUNNER_TEMP/updates/"
+          fi
           cd "$RUNNER_TEMP/updates"
           git init -q -b main && git add -A
           git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET OS ${RELEASE_TAG}"

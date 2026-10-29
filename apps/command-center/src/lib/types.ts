@@ -1533,3 +1533,16 @@ export interface CommandOutcome {
   /** Pagina waar het concept staat: "Facturen", "Groei" of "Klantenservice". */
   page: string;
 }
+
+/** Automatische updates van ARNET Desktop (alleen ondertekende versies, installeren na een klik). */
+export interface UpdateInfo {
+  /** Updates ingesteld in deze versie van de app? */
+  configured: boolean;
+  current: string;
+  /** Nieuwere versie, als die er is. */
+  version: string | null;
+  notes: string | null;
+  /** Kan deze installatie zichzelf bijwerken? (niet bij een Linux-.deb) */
+  can_install: boolean;
+  download_url: string;
+}

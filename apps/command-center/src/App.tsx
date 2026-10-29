@@ -84,6 +84,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [stop, setStop] = useState<EmergencyStop | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [newVersion, setNewVersion] = useState<string | null>(null);
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
 
@@ -99,6 +100,14 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     const id = setInterval(refreshPending, 5000);
     return () => clearInterval(id);
   }, [refreshPending]);
+
+  // Eén keer bij het opstarten kijken of er een nieuwe versie is (installeren pas na een klik bij Instellingen).
+  useEffect(() => {
+    backend
+      .updateCheck()
+      .then((u) => setNewVersion(u.configured ? u.version : null))
+      .catch(() => setNewVersion(null));
+  }, [backend]);
 
   useEffect(() => {
     backend
@@ -190,6 +199,14 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             <div className="stop-banner" role="alert">
               <strong>Noodstop actief</strong> sinds {stop.since ? formatDateTime(stop.since) : "onbekend"} — alle
               agents zijn gepauzeerd. Reden: {stop.reason}
+            </div>
+          )}
+          {newVersion && page !== "settings" && (
+            <div className="signal" role="note">
+              Er is een nieuwe versie van ARNET Desktop: {newVersion}.{" "}
+              <button className="btn ghost" onClick={() => setPage("settings")}>
+                Bekijk bij Instellingen
+              </button>
             </div>
           )}
           {error && (

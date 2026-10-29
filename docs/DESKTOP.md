@@ -115,9 +115,13 @@ PAC-bestand) wordt niet automatisch gelezen; dan het adres in Instellingen invul
 - Inloggen (Supabase Auth), editie en modules per account; licentiestructuur voorbereiden,
   **geen betalingen** tot de kern stabiel is.
 
+### Automatische updates (29-10, B56)
+Gebouwd: Tauri-updater, ondertekend, via het openbare kanaal `arnet-os-updates/desktop/`; installeren
+na een klik. Wacht op de sleutel (founder, [`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md)).
+
 ### Later
-- ARNET Web (prioriteit 4), ISO met Desktop voorgeïnstalleerd (prioriteit 5), automatische
-  updates met ondertekening.
+- ARNET Web (prioriteit 4), ISO met Desktop voorgeïnstalleerd (prioriteit 5), ondertekening van de
+  installers zelf (Windows/macOS-certificaat, kost geld).
 
 ## Kosten en CI-regels
 

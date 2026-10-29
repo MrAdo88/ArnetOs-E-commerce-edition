@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { AccountStatus, AiProvider, CheckResult, SecretName, SecretStatus, Settings } from "../lib/types";
+import type { AccountStatus, AiProvider, CheckResult, SecretName, SecretStatus, Settings, UpdateInfo } from "../lib/types";
 
 const MODEL_HINTS: Record<AiProvider, string> = {
   ollama: "Leeg = het eerste model dat je in Ollama hebt gedownload",
@@ -19,6 +19,74 @@ const PROVIDERS: { id: AiProvider; label: string; note: string }[] = [
 type Feedback = { ok: boolean; text: string } | null;
 
 const ROLES: Record<string, string> = { owner: "eigenaar", admin: "beheerder", member: "lid", viewer: "alleen lezen" };
+
+/** Automatische updates: controleren, en pas na een klik installeren (ondertekend). */
+function UpdateCard() {
+  const { backend } = useApp();
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [busy, setBusy] = useState(false);
+
+  const check = async () => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const i = await backend.updateCheck();
+      setInfo(i);
+      if (i.configured && !i.version) setFeedback({ ok: true, text: `Je hebt de nieuwste versie (${i.current}).` });
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const install = async () => {
+    setBusy(true);
+    setFeedback({ ok: true, text: "Downloaden en controleren… ARNET start daarna opnieuw." });
+    try {
+      await backend.updateInstall();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="card">
+      <h2>Updates</h2>
+      <p className="muted">
+        ARNET Desktop kijkt bij het opstarten of er een nieuwe versie is. Installeren gebeurt alleen als jij op "Nu
+        installeren" klikt. Elke update is ondertekend; zonder geldige handtekening installeert ARNET niets.
+      </p>
+      {info && !info.configured && (
+        <p className="muted">Automatische updates zijn in deze versie nog niet ingesteld. Download nieuwe versies via GitHub.</p>
+      )}
+      {info?.version && (
+        <div className="signal" role="note">
+          <p>
+            <strong>Nieuwe versie {info.version}</strong> (je hebt {info.current}).
+            {info.notes ? ` ${info.notes}` : ""}
+          </p>
+          {info.can_install ? (
+            <button className="btn primary" disabled={busy} onClick={install}>
+              Nu installeren
+            </button>
+          ) : (
+            <p className="muted">
+              Deze installatie (.deb) kan zichzelf niet bijwerken. Download de nieuwe versie op {info.download_url}
+            </p>
+          )}
+        </div>
+      )}
+      <div className="row">
+        <button className="btn ghost" disabled={busy} onClick={check}>
+          Controleren op updates
+        </button>
+      </div>
+      <Message feedback={feedback} />
+    </section>
+  );
+}
 
 /** ARNET-account: inloggen met hetzelfde account als Business OS (Supabase). */
 function AccountCard() {
@@ -492,6 +560,8 @@ export function SettingsPage() {
       </section>
 
       <AccountCard />
+
+      <UpdateCard />
 
       <section className="card">
         <h2>Netwerk (proxy)</h2>
