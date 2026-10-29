@@ -603,3 +603,12 @@ Nieuwe strategie (B52): ARNET Desktop voor Windows, macOS en Linux. Plan: [`DESK
 | App: na het bewaren opent de PDF in het standaard PDF-programma (`openen::open`); lukt dat niet, dan een eerlijke melding met de plek. Schermtest: knop PDF → "PDF bewaard in … (niet automatisch geopend)" in de demo | Vitest | ✅ |
 | PDF echt laten openen in een PDF-lezer op een pc of Mac | — | ❌ nog niet: testmachines hebben geen PDF-lezer; op de eigen pc van de founder te proberen |
 
+
+## Release desktop-v0.2 (29-10) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 7 op main (commit 128b280, versie 0.2.0): Windows, macOS en Linux bouwen, installeren, starten, hartslag en alle kerntests | GitHub | ✅ |
+| Release [desktop-v0.2](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/desktop-v0.2) (preview) met 4 installers: `.exe` (6 MB), `.dmg` Apple Silicon (10 MB), `.deb` (11 MB), `.AppImage` (88 MB) | GitHub | ✅ |
+| Nieuw t.o.v. v0.1: inloggen met ARNET-account, proxy-instelling, factuur/offerte-PDF bewaren en openen | zie de secties hierboven | ✅ getest zoals daar beschreven |
+| Installeren, inloggen, PDF openen en YouTube koppelen op een echte pc of Mac | — | ❌ wacht op de founder |
