@@ -338,6 +338,34 @@ mod tests {
         assert_eq!(store.get().unwrap().as_deref(), Some("vernieuw-2"));
     }
 
+    /// Echte test tegen een Supabase-project (niet in CI). Draaien met:
+    /// `ARNET_TEST_SUPABASE_URL=… ARNET_TEST_SUPABASE_ANON=… ARNET_TEST_EMAIL=… ARNET_TEST_PASSWORD=…
+    ///  cargo test echt_supabase -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn echt_supabase_inloggen_vernieuwen_uitloggen() {
+        let env = |k: &str| std::env::var(k).unwrap_or_else(|_| panic!("{k} ontbreekt"));
+        let (url, anon) = (env("ARNET_TEST_SUPABASE_URL"), env("ARNET_TEST_SUPABASE_ANON"));
+        let project = Project { url: &url, anon_key: &anon };
+        let (_d, p) = setup();
+        let store = Memory::default();
+        let e = sign_in(&p, &project, &store, &env("ARNET_TEST_EMAIL"), "zeker-niet-het-wachtwoord").unwrap_err();
+        assert!(e.contains("klopt niet"), "{e}");
+        let s = sign_in(&p, &project, &store, &env("ARNET_TEST_EMAIL"), &env("ARNET_TEST_PASSWORD")).unwrap();
+        println!("ingelogd: {:?}, organisaties: {:?}, melding: {:?}", s.account.as_ref().map(|a| &a.email), s.organizations, s.message);
+        assert!(s.signed_in && s.message.is_none());
+        let first = store.get().unwrap();
+        let s = status(&p, &project, &store).unwrap();
+        assert!(s.signed_in && s.message.is_none());
+        assert_ne!(store.get().unwrap(), first, "Supabase geeft bij vernieuwen een nieuwe sleutel");
+        sign_out(&p, &project, &store).unwrap();
+        assert!(store.get().unwrap().is_none());
+        // Na uitloggen werkt de oude sleutel niet meer bij Supabase.
+        store.set(&first.unwrap()).unwrap();
+        save_account(&p, &Account { user_id: "x".into(), email: "x".into(), signed_in_at: now() }).unwrap();
+        assert!(!status(&p, &project, &store).unwrap().signed_in);
+    }
+
     #[test]
     fn verlopen_sessie_logt_uit_en_uitloggen_vergeet_alles() {
         let (_d, p) = setup();
