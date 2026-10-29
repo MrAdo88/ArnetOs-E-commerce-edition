@@ -110,8 +110,8 @@ founder) testorganisatie "ARNET Testorganisatie" aangemaakt met dezelfde stappen
 Instellingen of `HTTPS_PROXY`/`ALL_PROXY` (lokale adressen en `NO_PROXY` rechtstreeks) en de
 certificaten van het besturingssysteem naast de meegeleverde lijst. Bewezen op een machine met een
 proxy met eigen certificaat: de echte Supabase-test (inloggen, organisatie, vernieuwen, uitloggen)
-slaagt vanuit de app-code. **Nog niet:** de proxy-instelling van Windows/macOS zelf (systeeminstelling,
-PAC-bestand) wordt niet automatisch gelezen; dan het adres in Instellingen invullen.
+slaagt vanuit de app-code. Sinds 29-10 (B58) leest ARNET ook de proxy-instelling van Windows en macOS
+zelf; alleen een PAC-bestand niet (dan het adres in Instellingen invullen).
 
 - Inloggen (Supabase Auth), editie en modules per account; licentiestructuur voorbereiden,
   **geen betalingen** tot de kern stabiel is.

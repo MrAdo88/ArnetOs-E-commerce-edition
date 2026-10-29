@@ -45,6 +45,7 @@ pub mod shopify;
 pub mod store;
 pub mod stream;
 pub mod subtitles;
+pub mod systeemproxy;
 pub mod tasks;
 pub mod uren;
 pub mod utm;

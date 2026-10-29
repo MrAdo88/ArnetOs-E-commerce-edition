@@ -427,6 +427,7 @@ describe("Command Center", () => {
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     nav("Instellingen");
+    expect(await screen.findByText("Nu in gebruik: geen proxy (rechtstreeks).")).toBeTruthy();
 
     const proxy = (await screen.findByLabelText("Proxy-adres")) as HTMLInputElement;
     fireEvent.change(proxy, { target: { value: "proxy.bedrijf.nl:8080" } });
@@ -440,6 +441,18 @@ describe("Command Center", () => {
     const log = await backend.readLog(5);
     expect(log.some((l) => l.detail === "Proxy: (leeg) → http://***@proxy.bedrijf.nl:8080")).toBe(true);
     expect(JSON.stringify(log)).not.toContain("geheim");
+    expect(await screen.findByText("Nu in gebruik: http://***@proxy.bedrijf.nl:8080 (hieronder ingevuld).")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("geheim@");
+    cleanup();
+
+    // Proxy van Windows/macOS met een PAC-bestand: eerlijk melden dat ARNET dat niet leest
+    const pac = createMockBackend();
+    pac.proxyStatus = async () => ({ source: "systeem", proxy: "http://proxy.bedrijf.nl:3128", pac: "http://wpad/wpad.dat" });
+    render(<App backend={pac} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+    expect(await screen.findByText(/Nu in gebruik: http:\/\/proxy.bedrijf.nl:3128 \(de instelling van deze computer\)/)).toBeTruthy();
+    expect(screen.getByText(/automatisch configuratiebestand \(http:\/\/wpad\/wpad.dat\); dat kan ARNET niet lezen/)).toBeTruthy();
   });
 
   it("slaat een gekozen AI-aanbieder meteen op en logt dat", async () => {
