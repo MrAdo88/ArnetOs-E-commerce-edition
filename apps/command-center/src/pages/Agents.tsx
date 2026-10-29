@@ -1,10 +1,11 @@
 import { useCallback, useState } from "react";
-import { AlertTriangle, Pencil } from "lucide-react";
+import { AlertTriangle, Pencil, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { centsToInput, formatCents, parseEuroInput } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Agent, Platform } from "../lib/types";
+import type { Page } from "../App";
+import type { Agent, CommandOutcome, CommandProposal, Platform } from "../lib/types";
 
 function limitText(cents: number | null): string {
   return cents === null ? "geen" : formatCents(cents);
@@ -210,6 +211,93 @@ function PlatformRow({ p, onChanged }: { p: Platform; onChanged: () => void }) {
   );
 }
 
+const OUTCOME_PAGE: Record<string, Page> = { Facturen: "invoices", Groei: "growth", Klantenservice: "support" };
+
+/** Opdrachtbalk: typ wat er moet gebeuren; eerst zie je wat de AI begreep, pas na "Uitvoeren" gebeurt het. */
+function CommandBar() {
+  const { backend, navigate } = useApp();
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [proposal, setProposal] = useState<CommandProposal | null>(null);
+  const [outcome, setOutcome] = useState<CommandOutcome | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const understand = () =>
+    run(async () => {
+      setOutcome(null);
+      setProposal(null);
+      setProposal(await backend.commandInterpret(text));
+    });
+  const execute = () =>
+    run(async () => {
+      if (!proposal) return;
+      setOutcome(await backend.commandExecute(proposal.plan));
+      setProposal(null);
+      setText("");
+    });
+  const page = outcome ? OUTCOME_PAGE[outcome.page] : undefined;
+
+  return (
+    <section className="card">
+      <h2 className="section-title">
+        <Sparkles size={16} aria-hidden /> Opdracht geven
+      </h2>
+      <p className="muted">
+        Typ wat er moet gebeuren, bijvoorbeeld "maak een factuur voor Bakkerij De Vries: 2 uur advies à €75", "maak een
+        groeiplan voor de tandenborstel" of "antwoord Jan dat zijn pakket morgen meegaat". Je ziet eerst wat er gaat
+        gebeuren. Er wordt alleen een concept gemaakt, nooit iets verstuurd of geplaatst. De AI kies je bij Instellingen.
+      </p>
+      <textarea aria-label="Opdracht" rows={3} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} />
+      <div className="row">
+        <button className="btn primary" disabled={busy || !text.trim()} onClick={understand}>
+          {busy && !proposal ? "Even denken…" : "Begrijpen"}
+        </button>
+      </div>
+      {proposal && (
+        <div className="signal" role="note">
+          <p>
+            <strong>Dit gaat er gebeuren:</strong> {proposal.summary}
+          </p>
+          <div className="row">
+            <button className="btn primary" disabled={busy} onClick={execute}>
+              Uitvoeren
+            </button>
+            <button className="btn ghost" disabled={busy} onClick={() => setProposal(null)}>
+              Annuleren
+            </button>
+          </div>
+        </div>
+      )}
+      {outcome && (
+        <p className="ok-text" role="status">
+          {outcome.message}{" "}
+          {page && (
+            <button className="btn ghost" onClick={() => navigate(page)}>
+              Bekijk bij {outcome.page}
+            </button>
+          )}
+        </p>
+      )}
+      {error && (
+        <p className="error-text" role="status">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function Agents() {
   const { backend } = useApp();
   const loadAgents = useCallback(() => backend.listAgents(), [backend]);
@@ -224,6 +312,7 @@ export function Agents() {
         dan krijg je een waarschuwing met een voorstel. Uitgaven vragen altijd jouw goedkeuring, tenzij je hieronder een
         automatische limiet instelt.
       </p>
+      <CommandBar />
       {agents.error && <div className="error-banner">{agents.error}</div>}
       <div className="grid three">
         {agents.data?.map((a) => <AgentCard key={a.id} agent={a} onChanged={agents.reload} />)}

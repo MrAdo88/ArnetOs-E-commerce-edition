@@ -756,6 +756,37 @@ describe("Command Center", () => {
     expect(screen.getByText("Hand-out gemaakt")).toBeTruthy();
   });
 
+  it("Opdrachtbalk: eerst zien wat er gebeurt, dan alleen een concept maken", async () => {
+    const backend = createMockBackend();
+    await backend.relationCreate({ kind: "klant", name: "Bakkerij De Vries", contact: "", email: "info@devries.nl", phone: "", address: "", kvk: "", vat_id: "", iban: "", payment_days: 14, notes: "" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    const opdracht = await screen.findByLabelText("Opdracht");
+
+    fireEvent.change(opdracht, { target: { value: "Zet €500 op mijn advertenties" } });
+    fireEvent.click(screen.getByRole("button", { name: "Begrijpen" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Wat de opdrachtbalk nu kan/);
+
+    fireEvent.change(opdracht, { target: { value: "Maak een factuur voor Bakkerij De Vries: advies à €75" } });
+    fireEvent.click(screen.getByRole("button", { name: "Begrijpen" }));
+    expect(await screen.findByText(/Conceptfactuur voor Bakkerij De Vries: 1× Werkzaamheden/)).toBeTruthy();
+    expect((await backend.invoicesList()).length).toBe(0);
+    fireEvent.click(screen.getByRole("button", { name: "Annuleren" }));
+    expect(screen.queryByText(/Dit gaat er gebeuren/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Begrijpen" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Uitvoeren" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Conceptfactuur voor Bakkerij De Vries gemaakt .* Nog niet verstuurd/);
+    const invoices = await backend.invoicesList();
+    expect(invoices.length).toBe(1);
+    expect(invoices[0].status).toBe("concept");
+    fireEvent.click(screen.getByRole("button", { name: "Bekijk bij Facturen" }));
+    expect(await screen.findByText("Bakkerij De Vries")).toBeTruthy();
+    nav("Actielogboek");
+    expect(await screen.findByText("Opdracht uitgevoerd")).toBeTruthy();
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

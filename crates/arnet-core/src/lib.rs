@@ -37,6 +37,7 @@ pub mod measure;
 pub mod mediatools;
 pub mod notify;
 pub mod offertes;
+pub mod opdracht;
 pub mod relaties;
 pub mod runtime;
 pub mod secrets;
