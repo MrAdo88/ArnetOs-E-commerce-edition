@@ -217,6 +217,9 @@ jobs:
             achter een bedrijfsproxy (Instellingen → Netwerk), en bij een factuur of offerte
             wordt de PDF bewaard in Documenten/ARNET en meteen geopend.
 
+            v0.2.1: op Windows openen "YouTube koppelen" en de andere koppelknoppen nu de
+            browser (eerder opende de map Documenten).
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

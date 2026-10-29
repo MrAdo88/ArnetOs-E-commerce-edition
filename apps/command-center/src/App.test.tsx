@@ -759,7 +759,8 @@ describe("Command Center", () => {
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
-    expect(document.documentElement.dataset.thema).toBe("business");
+    // De editie komt los van het dashboard binnen: wachten tot het thema gezet is.
+    await waitFor(() => expect(document.documentElement.dataset.thema).toBe("business"));
   });
 
   it("Groei: zelf ingevuld product zonder koppelingen — geen verzonnen cijfers, plan zonder budget", async () => {
