@@ -73,8 +73,13 @@ fn facts(conn: &Connection) -> Result<Vec<String>, String> {
     let done: i64 = all.iter().map(|a| a.kpi.done).sum();
     let failed: i64 = all.iter().map(|a| a.kpi.failed).sum();
     let open: i64 = all.iter().map(|a| a.kpi.open).sum();
+    let demo_pending = approvals::pending_demo_count(conn)?;
     let mut lines = vec![
-        format!("Goedkeuringen die op de gebruiker wachten: {pending}"),
+        if demo_pending > 0 {
+            format!("Goedkeuringen die op de gebruiker wachten: {pending}, waarvan {demo_pending} voorbeelden uit de demo-modus")
+        } else {
+            format!("Goedkeuringen die op de gebruiker wachten: {pending}")
+        },
         format!("Taken afgerond: {done}, mislukt: {failed}, nog open: {open}"),
         format!("Goedgekeurde uitgaven vandaag: {}", euro(spent)),
     ];
@@ -164,8 +169,22 @@ mod tests {
     }
 
     fn finish(conn: &Connection, agent: &str, status: &str) {
-        let t = tasks::create(conn, agent, "x", "", true).unwrap();
+        finish_in(conn, agent, status, false)
+    }
+
+    fn finish_in(conn: &Connection, agent: &str, status: &str, demo: bool) {
+        let t = tasks::create(conn, agent, "x", "", demo).unwrap();
         tasks::set_status(conn, t.id, status, None).unwrap();
+    }
+
+    #[test]
+    fn demo_taken_geven_geen_waarschuwing() {
+        let (_d, p, conn) = setup();
+        for _ in 0..6 {
+            finish_in(&conn, "dropshipping", tasks::MISLUKT, true);
+        }
+        assert!(evaluate(&conn, &p).unwrap().is_empty(), "verzonnen voorbeeldtaken mogen geen echte waarschuwing geven");
+        assert!(agents::get(&conn, "dropshipping").unwrap().signal.is_none());
     }
 
     #[test]

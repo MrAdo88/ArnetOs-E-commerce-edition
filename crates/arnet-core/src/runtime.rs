@@ -458,7 +458,7 @@ fn demo_due(conn: &Connection, opts: &Options) -> Result<bool, String> {
 fn demo_step(conn: &Connection, paths: &Paths) -> Result<i64, String> {
     let step = demo::step(&crate::edition::current().id, tasks::demo_count(conn)?);
     let task = tasks::create(conn, step.agent, step.task, "Voorbeeldtaak (demo-modus)", true)?;
-    append_log(paths, CEO, "Taak toegewezen", &format!("{} → {}", task.agent_name, task.title))?;
+    append_log(paths, CEO, "Taak toegewezen (demo)", &format!("{} → {}", task.agent_name, task.title))?;
     tasks::set_status(conn, task.id, tasks::BEZIG, None)?;
     match &step.outcome {
         Outcome::Done(result) => {
@@ -560,8 +560,11 @@ mod tests {
         // (dropshipping hard €25 → wacht), Google €80 (wacht: marketing €100, niets goedgekeurd).
         assert_eq!(all.len(), 5);
         assert!(all.iter().all(|a| a.status == WACHT));
-        // Dropshipping: 3 mislukt, 0 klaar — nog geen signaal (pas vanaf 4 afgeronde taken).
-        assert_eq!(crate::agents::get(&conn, "dropshipping").unwrap().kpi.failed, 3);
+        // Dropshipping: 3 demotaken mislukt — die tellen niet als echte cijfers en geven geen signaal.
+        let drop = crate::agents::get(&conn, "dropshipping").unwrap();
+        assert_eq!((drop.kpi.failed, drop.kpi.demo_tasks), (0, 4));
+        assert!(drop.signal.is_none());
+        assert!(all.iter().all(|a| a.demo), "alle goedkeuringen komen uit de demo");
     }
 
     #[test]

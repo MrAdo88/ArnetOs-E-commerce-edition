@@ -16,6 +16,8 @@ pub struct Kpi {
     /// Aandeel mislukte taken van alle afgeronde taken (0.0–1.0).
     pub failure_rate: f64,
     pub spent_today_cents: Cents,
+    /// Voorbeeldtaken uit de demo-modus; die tellen hierboven niet mee (B57).
+    pub demo_tasks: i64,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -42,7 +44,8 @@ pub struct Platform {
 pub fn kpi(conn: &Connection, agent_id: &str) -> Result<Kpi, String> {
     let count = |statuses: &[&str]| -> Result<i64, String> {
         let marks = vec!["?"; statuses.len()].join(",");
-        let sql = format!("SELECT COUNT(*) FROM tasks WHERE agent_id = ? AND status IN ({marks})");
+        // Alleen echte taken: voorbeeldtaken uit de demo-modus mogen geen cijfers of waarschuwingen geven.
+        let sql = format!("SELECT COUNT(*) FROM tasks WHERE agent_id = ? AND demo = 0 AND status IN ({marks})");
         let mut values: Vec<&dyn rusqlite::ToSql> = vec![&agent_id];
         values.extend(statuses.iter().map(|s| s as &dyn rusqlite::ToSql));
         conn.query_row(&sql, values.as_slice(), |r| r.get(0)).map_err(err)
@@ -59,6 +62,7 @@ pub fn kpi(conn: &Connection, agent_id: &str) -> Result<Kpi, String> {
         open,
         failure_rate: if finished == 0 { 0.0 } else { failed as f64 / finished as f64 },
         spent_today_cents: approvals::spent_today(conn, Some(agent_id), None)?,
+        demo_tasks: conn.query_row("SELECT COUNT(*) FROM tasks WHERE agent_id = ?1 AND demo = 1", [agent_id], |r| r.get(0)).map_err(err)?,
     })
 }
 
@@ -192,11 +196,16 @@ mod tests {
     fn kpis_count_task_outcomes() {
         let conn = open_in_memory().unwrap();
         for status in [tasks::KLAAR, tasks::KLAAR, tasks::MISLUKT, tasks::BEZIG, tasks::AFGEWEZEN] {
-            let t = tasks::create(&conn, "dropshipping", "x", "", true).unwrap();
+            let t = tasks::create(&conn, "dropshipping", "x", "", false).unwrap();
             tasks::set_status(&conn, t.id, status, None).unwrap();
         }
+        // Voorbeeldtaken uit de demo-modus tellen niet mee, maar worden apart geteld.
+        for _ in 0..3 {
+            let t = tasks::create(&conn, "dropshipping", "demo", "", true).unwrap();
+            tasks::set_status(&conn, t.id, tasks::MISLUKT, None).unwrap();
+        }
         let k = kpi(&conn, "dropshipping").unwrap();
-        assert_eq!((k.done, k.failed, k.open, k.rejected), (2, 1, 1, 1));
+        assert_eq!((k.done, k.failed, k.open, k.rejected, k.demo_tasks), (2, 1, 1, 1, 3));
         assert!((k.failure_rate - 1.0 / 3.0).abs() < 1e-9);
     }
 

@@ -140,6 +140,8 @@ export interface Kpi {
   open: number;
   failure_rate: number;
   spent_today_cents: number;
+  /** Voorbeeldtaken uit de demo-modus; die tellen hierboven niet mee. */
+  demo_tasks: number;
 }
 
 export interface Agent {
@@ -194,6 +196,8 @@ export interface Approval {
   decided_at: string | null;
   decided_by: string | null;
   executed_at: string | null;
+  /** Voorbeeld uit de demo-modus: er gebeurt niets echt en het telt niet mee voor echte uitgaven. */
+  demo: boolean;
 }
 
 export interface RuntimeStatus {

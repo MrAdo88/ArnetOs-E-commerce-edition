@@ -835,6 +835,16 @@ describe("Command Center", () => {
     expect(await screen.findByText(/nog niet ingesteld/)).toBeTruthy();
   });
 
+  it("Demo en echt gescheiden: voorbeeldgoedkeuringen en -taken zijn herkenbaar en tellen niet mee", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click(screen.getByRole("button", { name: /Goedkeuringen/ }));
+    expect(await screen.findByText("Voorbeeld (demo)")).toBeTruthy();
+    expect(screen.getByText(/er gebeurt niets echt en het telt niet mee voor je echte uitgaven/)).toBeTruthy();
+    nav("Agents");
+    expect(await screen.findByText(/Plus 1 voorbeeldtaak\/-taken uit de demo-modus \(niet meegeteld\)/)).toBeTruthy();
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
