@@ -198,6 +198,19 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          name: ARNET Desktop ${{ github.ref_name }} (preview)
+          prerelease: true
+          body: |
+            Eerste preview van ARNET Desktop voor Windows, macOS (Apple Silicon) en Linux.
+            Elke installer is in GitHub Actions echt geïnstalleerd en gestart, en de kerntests
+            zijn op elk systeem geslaagd.
+
+            **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
+            (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
+            (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
+
+            Nog niet klaar: inloggen alleen getest tegen een nagebootste server, geen
+            automatische updates, macOS alleen Apple Silicon.
           files: |
             uit/*.exe
             uit/*.dmg
