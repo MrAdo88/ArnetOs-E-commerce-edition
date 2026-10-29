@@ -81,7 +81,28 @@ export type SecretName =
   | "tiktok_client_secret"
   | "tiktok_refresh_token"
   | "pinterest_app_secret"
-  | "pinterest_refresh_token";
+  | "pinterest_refresh_token"
+  | "supabase_refresh_token";
+
+/** ARNET-account (Supabase, zelfde accounts en organisaties als Business OS). */
+export interface Account {
+  user_id: string;
+  email: string;
+  signed_in_at: string;
+}
+
+export interface AccountOrganization {
+  id: string;
+  name: string;
+  role: "owner" | "admin" | "member" | "viewer" | string;
+}
+
+export interface AccountStatus {
+  signed_in: boolean;
+  account: Account | null;
+  organizations: AccountOrganization[];
+  message: string | null;
+}
 
 export interface SecretStatus {
   name: SecretName;

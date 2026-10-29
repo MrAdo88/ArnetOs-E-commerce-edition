@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, PlugZap, Save, Trash2 } from "lucide-react";
+import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { AiProvider, CheckResult, SecretName, SecretStatus, Settings } from "../lib/types";
+import type { AccountStatus, AiProvider, CheckResult, SecretName, SecretStatus, Settings } from "../lib/types";
 
 const MODEL_HINTS: Record<AiProvider, string> = {
   ollama: "Leeg = het eerste model dat je in Ollama hebt gedownload",
@@ -17,6 +17,103 @@ const PROVIDERS: { id: AiProvider; label: string; note: string }[] = [
 ];
 
 type Feedback = { ok: boolean; text: string } | null;
+
+const ROLES: Record<string, string> = { owner: "eigenaar", admin: "beheerder", member: "lid", viewer: "alleen lezen" };
+
+/** ARNET-account: inloggen met hetzelfde account als Business OS (Supabase). */
+function AccountCard() {
+  const { backend } = useApp();
+  const [status, setStatus] = useState<AccountStatus | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    backend
+      .accountStatus()
+      .then(setStatus)
+      .catch((e) => setFeedback({ ok: false, text: errorText(e) }));
+  }, [backend]);
+
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setFeedback(null);
+    try {
+      await f();
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const signIn = () =>
+    run(async () => {
+      const s = await backend.accountSignIn(email, password);
+      setPassword("");
+      setStatus(s);
+    });
+
+  const signOut = () =>
+    run(async () => {
+      await backend.accountSignOut();
+      setStatus({ signed_in: false, account: null, organizations: [], message: null });
+      setFeedback({ ok: true, text: "Uitgelogd" });
+    });
+
+  return (
+    <section className="card">
+      <h2>ARNET-account</h2>
+      <p className="muted">
+        Inloggen met je account van Business OS (Supabase). Je wachtwoord wordt niet bewaard; alleen een inlogsessie in
+        de keyring van deze computer.
+      </p>
+      {status?.signed_in && status.account ? (
+        <>
+          <p>
+            Ingelogd als <strong>{status.account.email}</strong>
+          </p>
+          {status.organizations.length > 0 ? (
+            <ul>
+              {status.organizations.map((o) => (
+                <li key={o.id}>
+                  {o.name} — {ROLES[o.role] ?? o.role}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            !status.message && <p className="muted">Nog geen organisatie gekoppeld aan dit account.</p>
+          )}
+          <button className="btn ghost" disabled={busy} onClick={signOut}>
+            <LogOut size={16} aria-hidden /> Uitloggen
+          </button>
+        </>
+      ) : (
+        <>
+          <label className="field">
+            <span>E-mailadres</span>
+            <input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Wachtwoord</span>
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </label>
+          <button className="btn" disabled={busy || !email || !password} onClick={signIn}>
+            <LogIn size={16} aria-hidden /> Inloggen
+          </button>
+        </>
+      )}
+      {status?.message && <Message feedback={{ ok: false, text: status.message }} />}
+      <Message feedback={feedback} />
+    </section>
+  );
+}
 
 function BackupCard() {
   const { backend, reloadSettings } = useApp();
@@ -374,7 +471,7 @@ export function SettingsPage() {
       <section className="card">
         <h2>Database (Supabase)</h2>
         <p className="muted">
-          Voor synchronisatie en back-up. Gebruik je eigen ARNET-project (niet in Frankfurt). Alleen de anon-sleutel —
+          Voor je ARNET-account, synchronisatie en back-up: het project van Business OS (B52). Alleen de anon-sleutel —
           nooit de service_role-sleutel.
         </p>
         <label className="field">
@@ -393,6 +490,8 @@ export function SettingsPage() {
         </button>
         {supabase && <Message feedback={{ ok: supabase.ok, text: supabase.message }} />}
       </section>
+
+      <AccountCard />
 
       <section className="card">
         <h2>Webshop (Shopify)</h2>
