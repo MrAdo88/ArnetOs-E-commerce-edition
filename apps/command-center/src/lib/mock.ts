@@ -19,6 +19,8 @@ import {
   formatMinutes,
   hoursAmount,
   mondayOf,
+  weekOf,
+  CONTENT_CHANNELS,
   utmValue,
   buildUtm,
   ratePct,
@@ -40,6 +42,7 @@ import type {
   CreativeScene,
   Improvement,
   QuickTask,
+  ContentPost,
   LearnLesson,
   LearnSource,
   ImprovePolicy,
@@ -1012,6 +1015,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
   const evalCases: EvalCase[] = [];
+  const contentPosts: ContentPost[] = [];
   const evalRuns: EvalRun[] = [];
   const evalResultsByRun = new Map<number, EvalResult[]>();
   // Creative Studio (demo): geen echte motor; laat zien hoe de wachtrij werkt.
@@ -1360,6 +1364,57 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         n++;
       }
       return n;
+    },
+    // Contentkalender (B69). Demo: geen echte AI; voorbeeldposts, zelfde regels als de kern
+    // (1-3 kanalen, 7 dagen, gebruikte posts blijven staan, ARNET plaatst niets).
+    async contentMake(date, topic, audience, channels) {
+      const week = weekOf(date);
+      if (!topic.trim() || topic.trim().length > 300) throw "Waarover gaan de posts? (product, actie of thema; max. 300 tekens)";
+      if (!channels.length || channels.length > 3) throw "Kies 1 tot 3 kanalen";
+      for (const c of channels) if (!CONTENT_CHANNELS.some(([id]) => id === c)) throw `Onbekend kanaal: ${c}`;
+      const ts = now();
+      for (const c of channels) {
+        for (let i = contentPosts.length - 1; i >= 0; i--) if (contentPosts[i].week === week && contentPosts[i].channel === c && contentPosts[i].status !== "gebruikt") contentPosts.splice(i, 1);
+        for (let day = 1; day <= 7; day++) {
+          if (contentPosts.some((p) => p.week === week && p.channel === c && p.day === day)) continue;
+          const id = contentPosts.length ? Math.max(...contentPosts.map((p) => p.id)) + 1 : 1;
+          const text = `Demo-post (zonder gekoppelde AI) over ${topic.trim()}${audience.trim() ? ` voor ${audience.trim()}` : ""}. [vul zelf aan]`;
+          contentPosts.push({ id, week, channel: c, day, topic: topic.trim(), text, hashtags: ["#demo"], image_idea: `Foto van ${topic.trim()}`, status: "concept", created_at: ts, updated_at: ts });
+        }
+      }
+      append("Contentkalender gemaakt", `week van ${week}, ${channels.length} kana(a)l(en): ${topic.trim()} (concepten, niets geplaatst)`, "Marketing");
+      return api.contentWeek(week);
+    },
+    async contentWeek(date) {
+      const week = weekOf(date);
+      return contentPosts.filter((p) => p.week === week).sort((a, b) => a.channel.localeCompare(b.channel) || a.day - b.day).map((p) => ({ ...p, hashtags: [...p.hashtags] }));
+    },
+    async contentWeeks() {
+      return [...new Set(contentPosts.map((p) => p.week))].sort().reverse();
+    },
+    async contentUpdate(id, text, hashtags) {
+      const p = contentPosts.find((x) => x.id === id);
+      if (!p) throw `Post #${id} bestaat niet`;
+      if (!text.trim() || text.trim().length > 2200) throw "Tekst is 1 tot 2.200 tekens";
+      p.text = text.trim();
+      p.hashtags = hashtags.map((t) => t.trim().replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, "")).filter((t) => t && t.length <= 40).slice(0, 10).map((t) => `#${t}`);
+      p.updated_at = now();
+      return { ...p, hashtags: [...p.hashtags] };
+    },
+    async contentStatus(id, status) {
+      const p = contentPosts.find((x) => x.id === id);
+      if (!p) throw `Post #${id} bestaat niet`;
+      if (status !== "concept" && status !== "gebruikt") throw "Status is concept of gebruikt";
+      p.status = status;
+      p.updated_at = now();
+      if (status === "gebruikt") append("Post gebruikt", `${p.channel} dag ${p.day} (${p.week}): door de gebruiker zelf geplaatst`, "gebruiker");
+      return { ...p, hashtags: [...p.hashtags] };
+    },
+    async contentDeleteWeek(week) {
+      const before = contentPosts.length;
+      for (let i = contentPosts.length - 1; i >= 0; i--) if (contentPosts[i].week === week) contentPosts.splice(i, 1);
+      append("Contentkalender gewist", `week van ${week}: ${before - contentPosts.length} post(s)`, "gebruiker");
+      return before - contentPosts.length;
     },
     async learnOverview() {
       const strip = ({ text: _t, hash: _h, ...rest }: LearnSource & { text: string; hash: string }) => ({ ...rest, agents: [...rest.agents] });

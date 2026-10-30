@@ -121,6 +121,36 @@ describe("Command Center", () => {
     expect(await screen.findByRole("button", { name: "Link zomer-actie instagram verwijderen" })).toBeTruthy();
   });
 
+  it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
+    const backend = createMockBackend("marketing");
+    render(<App backend={backend} />);
+    expect(await screen.findByText("Marketing Edition")).toBeTruthy();
+    nav("Marketing");
+    expect(await screen.findByText("Contentkalender")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Maak week" }));
+    expect((await screen.findByText(/Waarover gaan de posts/)).className).toContain("error-text");
+    fireEvent.change(screen.getByLabelText("Week van"), { target: { value: "2026-10-30" } });
+    fireEvent.change(screen.getByLabelText("Onderwerp van de week"), { target: { value: "bamboe tandenborstel" } });
+    fireEvent.click(screen.getByLabelText("TikTok"));
+    fireEvent.click(screen.getByRole("button", { name: "Maak week" }));
+    expect(await screen.findByText(/14 concept\(en\) klaar\. Er is niets geplaatst/)).toBeTruthy();
+    const insta = within(screen.getByRole("region", { name: "Kalender Instagram" }));
+    expect(insta.getAllByRole("group")).toHaveLength(7);
+    expect(within(screen.getByRole("region", { name: "Kalender TikTok" })).getAllByRole("group")).toHaveLength(7);
+    fireEvent.click(insta.getByRole("button", { name: "Bewerk Instagram maandag" }));
+    fireEvent.change(insta.getByLabelText("Tekst Instagram maandag"), { target: { value: "Eigen tekst" } });
+    fireEvent.change(insta.getByLabelText("Hashtags Instagram maandag"), { target: { value: "bamboe #zero waste" } });
+    fireEvent.click(insta.getByRole("button", { name: "Opslaan" }));
+    expect(await insta.findByText("Eigen tekst")).toBeTruthy();
+    expect(insta.getByText("#bamboe #zero #waste")).toBeTruthy();
+    fireEvent.click(insta.getByRole("button", { name: "Gebruikt Instagram maandag" }));
+    expect(await insta.findByRole("button", { name: "Terug naar concept Instagram maandag" })).toBeTruthy();
+    const week = await backend.contentWeek("2026-10-26");
+    expect(week.filter((p) => p.status === "gebruikt").map((p) => [p.channel, p.day])).toEqual([["instagram", 1]]);
+    const log = await backend.readLog(20);
+    expect(log.some((e) => e.action === "Contentkalender gemaakt" && e.detail.includes("niets geplaatst"))).toBe(true);
+  });
+
   it("Business Edition: uren bijhouden en er een conceptfactuur van maken", async () => {
     render(<App backend={createMockBackend("business")} />);
     expect(await screen.findByText("Business Edition")).toBeTruthy();

@@ -2018,6 +2018,24 @@ export interface QuickResult {
   task_ref: number;
 }
 
+// ---- Contentkalender (B69) ----
+export interface ContentPost {
+  id: number;
+  /** Maandag van de week, JJJJ-MM-DD. */
+  week: string;
+  channel: string;
+  /** 1 = maandag … 7 = zondag. */
+  day: number;
+  topic: string;
+  text: string;
+  hashtags: string[];
+  image_idea: string;
+  /** "concept" of "gebruikt" (door de gebruiker zelf geplaatst; ARNET plaatst niets). */
+  status: "concept" | "gebruikt";
+  created_at: string;
+  updated_at: string;
+}
+
 // ---- Learning Studio (B68) ----
 
 export type LearnScope = "prive" | "gedeeld" | "organisatie";

@@ -2,6 +2,7 @@
 
 mod creative;
 mod snel;
+mod contentkalender;
 mod leren;
 mod groei;
 mod openen;
@@ -1639,6 +1640,12 @@ pub fn run() {
             snel::quick_tasks,
             snel::quick_run,
             snel::quick_benchmark,
+            contentkalender::content_make,
+            contentkalender::content_week,
+            contentkalender::content_weeks,
+            contentkalender::content_update,
+            contentkalender::content_status,
+            contentkalender::content_delete_week,
             leren::learn_overview,
             leren::learn_add,
             leren::learn_analyze,

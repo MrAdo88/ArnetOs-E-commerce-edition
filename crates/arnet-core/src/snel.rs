@@ -71,7 +71,7 @@ pub fn get(id: &str) -> Result<QuickTask, String> {
 
 /// Taken voor één agent (of alle).
 pub fn for_agent(agent_id: Option<&str>) -> Vec<QuickTask> {
-    catalog().into_iter().filter(|t| agent_id.is_none_or(|a| t.agent_id == a)).collect()
+    catalog().into_iter().filter(|t| agent_id.map(|a| t.agent_id == a).unwrap_or(true)).collect()
 }
 
 /// De opdracht invullen; verplichte velden moeten gevuld zijn, lege optionele velden worden "(niet opgegeven)".
