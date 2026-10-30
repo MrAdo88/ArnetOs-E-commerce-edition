@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, Sparkles, Inbox, TrendingUp, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, GraduationCap, Sparkles, Inbox, TrendingUp, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { Edition, EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -26,14 +26,16 @@ import { Marketing } from "./pages/Marketing";
 import { Dropshipping } from "./pages/Dropshipping";
 import { Video } from "./pages/Video";
 import { Creative } from "./pages/Creative";
+import { Learning } from "./pages/Learning";
 import { Stream } from "./pages/Stream";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "creative" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "creative" | "learning" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "creative", label: "Creative Studio", icon: Sparkles },
+  { id: "learning", label: "Learning Studio", icon: GraduationCap },
   { id: "growth", label: "Groei", icon: TrendingUp },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "tasks", label: "Taken", icon: ListChecks },
@@ -128,7 +130,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   }, [edition]);
 
   // Alleen de pagina's van deze editie (zonder editiegegevens: alles).
-  const nav = edition ? NAV.filter((n) => edition.pages.includes(n.id)) : NAV;
+  // De Learning Studio hoort bij de kern en staat in elke editie (B68).
+  const nav = edition ? NAV.filter((n) => n.id === "learning" || edition.pages.includes(n.id)) : NAV;
 
   const reloadSettings = useCallback(async () => {
     setSettings(await backend.getSettings());
@@ -241,6 +244,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "dropshipping" && <Dropshipping />}
             {page === "video" && <Video />}
             {page === "creative" && <Creative />}
+            {page === "learning" && <Learning />}
             {page === "stream" && <Stream />}
             {page === "notifications" && <Notifications />}
             {page === "log" && <ActionLog />}

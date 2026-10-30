@@ -528,6 +528,54 @@ CREATE TABLE journal_lines (
 
 /// Creative Studio (B65): opdrachten (maken en downloaden) in één wachtrij, projecten en scènes
 /// (storyboard). Gemaakte bestanden staan op schijf; hier alleen de paden.
+/// Learning Studio (B68): kennisbronnen van de gebruiker, in stukken (met vector voor zoeken op
+/// betekenis), voorgestelde lessen per agent, en instellingen (leren aan/uit, model).
+const SCHEMA_V31: &str = "
+CREATE TABLE learn_sources (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT NOT NULL CHECK (kind IN ('tekst', 'pdf', 'document', 'spreadsheet', 'web', 'youtube', 'audio', 'ervaring')),
+    title         TEXT NOT NULL,
+    origin        TEXT NOT NULL,
+    scope         TEXT NOT NULL CHECK (scope IN ('prive', 'gedeeld', 'organisatie')),
+    agents        TEXT NOT NULL DEFAULT '[]',
+    content_hash  TEXT NOT NULL UNIQUE,
+    quality       INTEGER NOT NULL CHECK (quality BETWEEN 0 AND 100),
+    quality_note  TEXT NOT NULL DEFAULT '',
+    flagged       INTEGER NOT NULL DEFAULT 0,
+    active        INTEGER NOT NULL DEFAULT 1,
+    chars         INTEGER NOT NULL,
+    analyzed      INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL,
+    updated_at    TEXT NOT NULL
+);
+CREATE TABLE learn_chunks (
+    id           INTEGER PRIMARY KEY,
+    source_id    INTEGER NOT NULL REFERENCES learn_sources (id),
+    position     INTEGER NOT NULL,
+    text         TEXT NOT NULL,
+    embedding    BLOB,
+    embed_model  TEXT
+);
+CREATE INDEX learn_chunks_source ON learn_chunks (source_id);
+CREATE TABLE learn_lessons (
+    id              INTEGER PRIMARY KEY,
+    source_id       INTEGER NOT NULL REFERENCES learn_sources (id),
+    agent_id        TEXT NOT NULL REFERENCES agents (id),
+    title           TEXT NOT NULL,
+    content         TEXT NOT NULL,
+    kind            TEXT NOT NULL,
+    relevance       INTEGER NOT NULL DEFAULT 50,
+    status          TEXT NOT NULL CHECK (status IN ('voorgesteld', 'goedgekeurd', 'afgewezen')),
+    memory_id       INTEGER,
+    improvement_id  INTEGER,
+    created_at      TEXT NOT NULL
+);
+CREATE TABLE learn_state (
+    key    TEXT PRIMARY KEY,
+    value  TEXT NOT NULL
+);
+";
+
 const SCHEMA_V30: &str = "
 CREATE TABLE studio_projects (
     id          INTEGER PRIMARY KEY,
@@ -1266,6 +1314,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V30} PRAGMA user_version = 30; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 31 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V31} PRAGMA user_version = 31; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1391,7 +1443,8 @@ mod tests {
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs), (30, 1, 5000, 0, 0));
+        let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
+        assert_eq!((version, tasks, limit, products, configs, sources), (31, 1, 5000, 0, 0, 0));
     }
 
     #[test]
