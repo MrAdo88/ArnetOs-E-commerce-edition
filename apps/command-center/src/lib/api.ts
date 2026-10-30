@@ -13,6 +13,14 @@ import type {
   WorkItem,
   WorkStep,
   WorkTool,
+  CreativeAsset,
+  CreativeJob,
+  CreativeMontage,
+  CreativeOverview,
+  CreativeParams,
+  CreativeProject,
+  CreativePublication,
+  CreativeScene,
   Improvement,
   ImproveOverview,
   ImprovePolicy,
@@ -247,6 +255,30 @@ export interface Backend {
   improveRollBack(id: number): Promise<Improvement>;
   /** Trainingsset (JSONL) uit geslaagde antwoorden; alleen bekijken, er wordt niets geüpload. */
   improveDataset(agentId: string): Promise<{ text: string; count: number }>;
+  /** Creative Studio (B65). `refresh` = hardware opnieuw meten. */
+  creativeOverview(refresh: boolean): Promise<CreativeOverview>;
+  /** Alleen na een klik: motor ("motor", "") of model ("model", id) downloaden. */
+  creativeDownload(kind: "motor" | "model", modelId: string): Promise<CreativeJob>;
+  creativeModelRemove(modelId: string): Promise<number>;
+  creativeCreate(kind: "afbeelding" | "video" | "opschalen", modelId: string, params: CreativeParams, projectId: number | null, sceneId: number | null): Promise<CreativeJob>;
+  creativeMontage(params: CreativeMontage, projectId: number | null): Promise<CreativeJob>;
+  creativeJobs(limit: number): Promise<CreativeJob[]>;
+  creativeCancel(id: number): Promise<CreativeJob>;
+  creativeAssets(limit: number): Promise<CreativeAsset[]>;
+  /** Data-URL van een eigen resultaat (afbeelding of video). */
+  creativePreview(path: string): Promise<string>;
+  creativeOpen(path: string): Promise<void>;
+  creativeOpenFolder(): Promise<void>;
+  creativePickFile(kind: "afbeelding" | "muziek"): Promise<string | null>;
+  creativeProjects(): Promise<CreativeProject[]>;
+  creativeProjectCreate(name: string, brief: string): Promise<CreativeProject>;
+  creativeProjectDelete(id: number): Promise<void>;
+  creativeScenes(projectId: number): Promise<CreativeScene[]>;
+  creativeScenesSave(projectId: number, scenes: CreativeScene[]): Promise<CreativeScene[]>;
+  /** Creative Director: storyboard uit een idee of script (AI; er wordt niets gemaakt). */
+  creativeStoryboard(projectId: number, script: string): Promise<CreativeScene[]>;
+  creativeImprovePrompt(text: string): Promise<string>;
+  creativePublication(about: string): Promise<CreativePublication>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -511,6 +543,26 @@ export const tauriBackend: Backend = {
   improveReject: (id) => invoke("improve_reject", { id }),
   improveRollBack: (id) => invoke("improve_roll_back", { id }),
   improveDataset: (agentId) => invoke("improve_dataset", { agentId }),
+  creativeOverview: (refresh) => invoke("creative_overview", { refresh }),
+  creativeDownload: (kind, modelId) => invoke("creative_download", { kind, modelId }),
+  creativeModelRemove: (modelId) => invoke("creative_model_remove", { modelId }),
+  creativeCreate: (kind, modelId, params, projectId, sceneId) => invoke("creative_create", { kind, modelId, params, projectId, sceneId }),
+  creativeMontage: (params, projectId) => invoke("creative_montage", { params, projectId }),
+  creativeJobs: (limit) => invoke("creative_jobs", { limit }),
+  creativeCancel: (id) => invoke("creative_cancel", { id }),
+  creativeAssets: (limit) => invoke("creative_assets", { limit }),
+  creativePreview: (path) => invoke("creative_preview", { path }),
+  creativeOpen: (path) => invoke("creative_open", { path }),
+  creativeOpenFolder: () => invoke("creative_open_folder"),
+  creativePickFile: (kind) => invoke("creative_pick_file", { kind }),
+  creativeProjects: () => invoke("creative_projects"),
+  creativeProjectCreate: (name, brief) => invoke("creative_project_create", { name, brief }),
+  creativeProjectDelete: (id) => invoke("creative_project_delete", { id }),
+  creativeScenes: (projectId) => invoke("creative_scenes", { projectId }),
+  creativeScenesSave: (projectId, scenes) => invoke("creative_scenes_save", { projectId, scenes }),
+  creativeStoryboard: (projectId, script) => invoke("creative_storyboard", { projectId, script }),
+  creativeImprovePrompt: (text) => invoke("creative_improve_prompt", { text }),
+  creativePublication: (about) => invoke("creative_publication", { about }),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),

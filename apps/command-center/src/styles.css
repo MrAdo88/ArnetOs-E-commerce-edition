@@ -976,3 +976,17 @@ html[data-thema="media"] {
   padding: 0;
   margin: 0;
 }
+
+/* Creative Studio (B65) */
+.creative-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.creative-media {
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  border-radius: 8px;
+  background: var(--surface-2, #0001);
+}

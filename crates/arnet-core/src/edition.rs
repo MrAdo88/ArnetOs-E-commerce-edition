@@ -10,25 +10,25 @@ use std::path::{Path, PathBuf};
 pub const EDITION_FILE: &str = "/etc/arnet-os/editie";
 
 /// Alle pagina's van het Command Center, in menuvolgorde.
-pub const ALL_PAGES: [&str; 23] = [
-    "dashboard", "growth", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours",
+pub const ALL_PAGES: [&str; 24] = [
+    "dashboard", "creative", "growth", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours",
     "relations", "support",
     "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings",
 ];
 
 /// Alle agents (zelfde id's als in de database).
-pub const ALL_AGENTS: [&str; 12] = [
-    "ceo", "growth", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping",
+pub const ALL_AGENTS: [&str; 13] = [
+    "ceo", "creative", "growth", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping",
     "klantenservice", "stream",
 ];
 
 /// Creators: geen webwinkel, klantenservice of dropshipping; wel video, livestream, marketing en de
 /// administratie (sponsordeals factureren, inkomsten boeken).
-const CREATORS_PAGES: [&str; 16] = [
-    "dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices",
+const CREATORS_PAGES: [&str; 17] = [
+    "dashboard", "creative", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices",
     "purchases", "notifications", "log", "settings",
 ];
-const CREATORS_AGENTS: [&str; 8] = ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"];
+const CREATORS_AGENTS: [&str; 9] = ["ceo", "creative", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"];
 
 /// Developer: freelancers en kleine teams die software bouwen. Geen webwinkel, klantenservice,
 /// dropshipping, video of livestream; wel de administratie (uren factureren, btw) en marketing.
@@ -46,12 +46,12 @@ const DEVELOPER_AGENTS: [&str; 19] = [
 
 /// Marketing: marketeers, social media managers en bureaus. Geen webwinkel, klantenservice,
 /// dropshipping of livestream; wel campagnes, content (video) en de administratie (klanten factureren).
-const MARKETING_PAGES: [&str; 19] = [
-    "dashboard", "growth", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes",
+const MARKETING_PAGES: [&str; 20] = [
+    "dashboard", "creative", "growth", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes",
     "hours", "relations",
     "notifications", "log", "settings",
 ];
-const MARKETING_AGENTS: [&str; 8] = ["ceo", "growth", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
+const MARKETING_AGENTS: [&str; 9] = ["ceo", "creative", "growth", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
 
 /// Business: MKB, freelancers, consultants en kantoorprofessionals. Administratie, uren, facturen en
 /// klantcontact per e-mail; geen webwinkel, dropshipping, marketing, video of livestream.
@@ -65,12 +65,12 @@ const BUSINESS_AGENTS: [&str; 6] = ["ceo", "assistent", "finance", "boekhouding"
 /// Design: grafisch ontwerpers, illustratoren, fotografen en studio's. Geen webwinkel, klantenservice,
 /// dropshipping of livestream; wel marketing (portfolio en campagnes), video (korte presentaties) en de
 /// administratie (offertes, uren, facturen).
-const DESIGN_PAGES: [&str; 18] = [
-    "dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes",
+const DESIGN_PAGES: [&str; 19] = [
+    "dashboard", "creative", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes",
     "hours", "relations",
     "notifications", "log", "settings",
 ];
-const DESIGN_AGENTS: [&str; 7] = ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
+const DESIGN_AGENTS: [&str; 8] = ["ceo", "creative", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"];
 
 /// Education: trainers, coaches, docenten en cursusmakers. Geen webwinkel, dropshipping of livestream;
 /// wel lesvideo's, marketing (cursussen aankondigen), klantenservice (vragen van deelnemers per e-mail)
@@ -85,12 +85,12 @@ const EDUCATION_AGENTS: [&str; 8] = ["ceo", "assistent", "marketing", "video", "
 /// Media: podcasters, radiomakers, journalisten en video- en audioproducenten. Geen webwinkel,
 /// klantenservice of dropshipping; wel video, livestream (live-uitzendingen), marketing en de
 /// administratie (producties voor klanten: offertes, uren, facturen).
-const MEDIA_PAGES: [&str; 19] = [
-    "dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases",
+const MEDIA_PAGES: [&str; 20] = [
+    "dashboard", "creative", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases",
     "quotes", "hours", "relations",
     "notifications", "log", "settings",
 ];
-const MEDIA_AGENTS: [&str; 8] = ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"];
+const MEDIA_AGENTS: [&str; 9] = ["ceo", "creative", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"];
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Edition {

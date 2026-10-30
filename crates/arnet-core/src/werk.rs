@@ -53,7 +53,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 12] = [
+pub const TOOLS: [Tool; 15] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -138,6 +138,28 @@ pub const TOOLS: [Tool; 12] = [
         op: "uitvoeren",
         description: "De eigen tests van een project draaien (vaste opdracht: cargo test, npm test, go test of pytest)",
         input: r#"{"project": "naam"}"#,
+    },
+    // Creative Studio (B65): lokaal maken; altijd eerst goedkeuring (uitvoeren).
+    Tool {
+        id: "studio.storyboard",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een storyboard (scènes) maken in een Studio-project; er wordt nog niets gemaakt",
+        input: r#"{"project": "naam", "script": "idee of script"}"#,
+    },
+    Tool {
+        id: "studio.afbeelding",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een afbeelding laten maken in de Creative Studio (lokaal; alleen met een geïnstalleerd model)",
+        input: r#"{"model": "z_image_turbo", "prompt": "Engelse beschrijving", "stijl": "product", "project": "optioneel"}"#,
+    },
+    Tool {
+        id: "studio.video",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een korte video laten maken in de Creative Studio (lokaal; alleen met een geïnstalleerd videomodel)",
+        input: r#"{"model": "wan22_5b", "prompt": "Engelse beschrijving", "camera": "pan", "project": "optioneel"}"#,
     },
 ];
 
@@ -825,11 +847,42 @@ fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
         "project.zoeken" => engineering::search(&engineering::projects_dir(settings), text(input, "project"), text(input, "tekst")),
         "project.voorstel" => engineering::write_proposal(&engineering::projects_dir(settings), text(input, "project"), item.root_id, text(input, "titel"), text(input, "inhoud")),
         "project.testen" => engineering::run_checks(&engineering::projects_dir(settings), text(input, "project")),
+        "studio.storyboard" => {
+            let project = studio_project(conn, paths, text(input, "project"), &item.agent_id)?;
+            crate::creative::storyboard(conn, paths, settings, endpoints, project, text(input, "script"))
+                .map(|s| format!("Storyboard met {} scène(s) in project #{project}: {}", s.len(), s.iter().map(|x| x.title.as_str()).collect::<Vec<_>>().join(", ")))
+        }
+        "studio.afbeelding" | "studio.video" => {
+            let kind = if name == "studio.video" { "video" } else { "afbeelding" };
+            let project = if text(input, "project").is_empty() { None } else { Some(studio_project(conn, paths, text(input, "project"), &item.agent_id)?) };
+            let p = crate::studio::GenParams {
+                prompt: text(input, "prompt").into(),
+                style: text(input, "stijl").into(),
+                camera: text(input, "camera").into(),
+                preset: "midden".into(),
+                count: 1,
+                ..Default::default()
+            };
+            crate::studio::create(conn, paths, settings, kind, text(input, "model"), &p, project, None, &item.agent_id)
+                .map(|j| format!("Studio-opdracht #{} staat in de wachtrij ({kind}); het resultaat verschijnt in Studio → Bibliotheek. Nog niet klaar.", j.id))
+        }
         _ => Err("Onbekend gereedschap".into()),
     }?;
     append_log(paths, &item.agent_name, "Gereedschap gebruikt", &format!("#{} {name}: {}", item.id, shorten(&out, 200)))?;
     let _ = klantenservice::AGENT_ID; // (klantmail-concepten lopen via de klantenservice-agent)
     Ok(out)
+}
+
+/// Studio-project op naam (of nieuw, als het nog niet bestaat).
+fn studio_project(conn: &Connection, paths: &Paths, name: &str, by: &str) -> Result<i64, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Geef de naam van het project".into());
+    }
+    if let Some(p) = crate::studio::projects(conn)?.into_iter().find(|p| p.name.eq_ignore_ascii_case(name)) {
+        return Ok(p.id);
+    }
+    crate::studio::project_create(conn, paths, name, "", by).map(|p| p.id)
 }
 
 fn text<'a>(input: &'a Value, key: &str) -> &'a str {
@@ -1036,6 +1089,29 @@ mod tests {
         let be = create(&conn, &p, &work("eng_backend", "Tests", "")).unwrap();
         step(&conn, &p, &with_dir(ai(vec![json!({"actie": "gereedschap", "naam": "project.testen", "invoer": {"project": "winkel"}}), json!({"actie": "blokkeren", "reden": "geen recht"})])), &Endpoints::default()).unwrap();
         assert!(steps(&conn, be.id).unwrap().iter().any(|s| s.output.contains("Geen recht: bestanden uitvoeren")));
+    }
+
+    #[test]
+    fn creative_director_maakt_storyboard_en_vraagt_goedkeuring_voor_beelden() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "creative", |c| c.autonomy = 4);
+        let item = create(&conn, &p, &work("creative", "Campagne", "")).unwrap();
+        let board = json!({"scenes": [{"titel": "Opening", "beschrijving": "a cup of tea", "camera": "pan", "seconden": 3}]});
+        // Storyboard (schrijven) mag direct; daarna een afbeelding (uitvoeren) → goedkeuring
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "studio.storyboard", "invoer": {"project": "Thee", "script": "nieuwe thee"}}),
+            board,
+            json!({"actie": "gereedschap", "naam": "studio.afbeelding", "invoer": {"model": "z_image_turbo", "prompt": "a cup of tea", "project": "Thee"}}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let pr = crate::studio::projects(&conn).unwrap();
+        assert!(!pr.is_empty(), "{:?}", steps(&conn, item.id).unwrap().iter().map(|s| s.output.clone()).collect::<Vec<_>>());
+        assert_eq!(pr[0].name, "Thee");
+        let sc = crate::studio::scenes(&conn, pr[0].id).unwrap();
+        assert!(!sc.is_empty(), "{:?}", steps(&conn, item.id).unwrap().iter().map(|s| s.output.clone()).collect::<Vec<_>>());
+        assert_eq!(sc[0].title, "Opening");
+        assert_eq!(get(&conn, item.id).unwrap().state, APPROVAL_REQUIRED, "beelden maken vraagt altijd goedkeuring");
+        assert!(crate::studio::list(&conn, 10).unwrap().is_empty(), "nog niets in de wachtrij");
     }
 
     #[test]

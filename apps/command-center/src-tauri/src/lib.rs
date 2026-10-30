@@ -1,5 +1,6 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
+mod creative;
 mod groei;
 mod openen;
 mod updates;
@@ -1622,6 +1623,7 @@ fn start_runtime_in_app() {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     start_runtime_in_app();
+    creative::start_workers();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(updates::setup)
@@ -1632,6 +1634,26 @@ pub fn run() {
             edition_options,
             edition_choose,
             recommended_apps,
+            creative::creative_overview,
+            creative::creative_pick_file,
+            creative::creative_download,
+            creative::creative_model_remove,
+            creative::creative_create,
+            creative::creative_montage,
+            creative::creative_jobs,
+            creative::creative_cancel,
+            creative::creative_assets,
+            creative::creative_preview,
+            creative::creative_open,
+            creative::creative_open_folder,
+            creative::creative_projects,
+            creative::creative_project_create,
+            creative::creative_project_delete,
+            creative::creative_scenes,
+            creative::creative_scenes_save,
+            creative::creative_storyboard,
+            creative::creative_improve_prompt,
+            creative::creative_publication,
             groei::growth_products,
             groei::growth_save_product,
             groei::growth_delete_product,

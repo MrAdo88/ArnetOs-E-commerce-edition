@@ -158,6 +158,8 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
         "klantenservice" => &[("berichten", &["lezen", "schrijven", "extern"]), ("winkel", &["lezen"])],
         "growth" => &[("winkel", &["lezen"]), ("web", &["lezen"]), ("publiceren", &["publiceren"]), ("bestanden", &["lezen", "schrijven"])],
         "video" | "stream" => &[("bestanden", &["lezen", "schrijven"])],
+        // Maken in de Studio is "uitvoeren": altijd eerst goedkeuring (B65).
+        "creative" => &[("web", &["lezen"]), ("bestanden", &["lezen", "schrijven", "uitvoeren"])],
         "dropshipping" => &[("winkel", &["lezen"]), ("web", &["lezen"])],
         _ => &[],
     };
