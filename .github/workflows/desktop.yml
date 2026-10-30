@@ -313,6 +313,12 @@ jobs:
             ruimte weer goed gelezen, en als GitHub tijdelijk geen verzoeken toelaat staat er
             uitleg in gewone taal.
 
+            v0.7: Learning Studio. Je agents werken meteen; hier maak je ze optioneel slimmer met
+            je eigen kennis: tekst, PDF, Word, Excel/CSV, webpagina's, YouTube-ondertitels en eigen
+            geluid. Jij kiest voor welke agents, en een les telt pas na jouw goedkeuring (met bron).
+            Een les kan een vaardigheid worden, maar alleen na een betere testscore, en altijd terug
+            te draaien. Bronnen kunnen nooit rechten, budget of regels van een agent veranderen.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
