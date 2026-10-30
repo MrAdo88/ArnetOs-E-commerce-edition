@@ -1,6 +1,6 @@
 # Plan: ARNET OS tegenover Sintra AI (benchmark)
 
-Status: **fase 0–3 akkoord founder (30-10, B69)**, met de regels uit §7. Fase 4–6 vragen apart akkoord.
+Status: **fase 0–3 gebouwd (30-10, B69)**, met de regels uit §7; nog niet uitgebracht (eerst schermafbeeldingen naar de founder). Fase 4–6 vragen apart akkoord.
 Opgesteld 30-10-2026.
 
 ## 1. Waarom Sintra AI als meetlat
@@ -128,6 +128,21 @@ in fase 0). "ARNET nu" is gemeten of eerlijk geschat.
 - Beelden via de Creative Studio als die geïnstalleerd is, anders een beeldbeschrijving.
 - Merkstem uit de Learning Studio: goedgekeurde lessen over toon en doelgroep.
 - Inplannen pas in fase 5 (koppelingen). Tot dan "klaar om te kopiëren".
+
+### Stand na fase 0–3 (30-10)
+
+| Meetpunt | Was | Nu (eerlijk) |
+|---|---|---|
+| M1 tijd tot eerste resultaat | ±20–30 min | wizard ±2 min + AI installeren; met een al geïnstalleerde AI waarschijnlijk ≤ 10 min — **nog niet met een stopwatch op een echte pc gemeten** |
+| M2 stappen tot eerste resultaat | ±15 | 4 klikken in de wizard (3× Volgende, "Maak mijn dagbriefing"); AI installeren en sleutel invullen komen daar nog bij |
+| M4 kant-en-klare taken | enkele | **30** (13 agents met taken) |
+| M5 week aan posts | los per post | ✅ week per kanaal (1–3 kanalen) met tekst, hashtags en beeldidee; beelden via de Creative Studio (zelf starten) |
+| M10 kwaliteit | per agent | testset "Sintra-taken" toe te voegen per agent; **score met een echt model nog niet gemeten** |
+
+Gebouwd:
+- Fase 1: `pages/Welcome.tsx`, instellingen `welcome_done` en `simple_view` (`store.rs`).
+- Fase 2: `data/snelle-taken.json`, `snel.rs`, `pages/QuickTasks.tsx`.
+- Fase 3: `contentkalender.rs` (schema 32), `pages/ContentCalendar.tsx`.
 
 ### Fase 4: Telefoon (M3)
 - Een kleine **web-app voor de telefoon** (PWA) met alleen:
