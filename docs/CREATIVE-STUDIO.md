@@ -66,7 +66,7 @@ Bewust **niet** opgenomen:
 | Achtergrond weghalen/vervangen | ❌ nog niet (kandidaat: rembg, MIT) |
 | ComfyUI als tweede motor | ❌ later (keuze founder: eerst stable-diffusion.cpp) |
 | AMD-kaarten | ⚠️ via Vulkan; ROCm-versie niet aangeboden |
-| Mac | ⚠️ alleen Apple Silicon met **macOS 15.5 of nieuwer** (eis van de motor); de app zegt dat vóór de download. Intel-Macs: Creative Studio (nog) niet |
+| Mac | ⚠️ alleen Apple Silicon, en de motor vraagt de macOS-versie waarop de makers hem bouwen (30-10: eerst 15.5, 's middags al **26.6**). De app controleert dat vóór de download en zegt wat je moet doen. Intel-Macs: Creative Studio (nog) niet. Keuze open: zelf een Mac-motor bouwen voor oudere macOS (zie VOORTGANG) |
 
 ## Zelf testen (op een pc met videokaart)
 
