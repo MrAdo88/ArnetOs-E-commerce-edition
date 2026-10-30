@@ -252,12 +252,19 @@ jobs:
             engineering-team van 13 agents dat projecten leest, voorstellen opslaat en tests
             draait na goedkeuring. Geen modeltraining; alles getest tegen een nagebootste AI.
 
+            v0.6: Creative Studio. Afbeeldingen en video's maken op je eigen computer, gratis en
+            zonder abonnement: de AI-motor (stable-diffusion.cpp) en open modellen (Z-Image Turbo,
+            FLUX.1 schnell, SDXL, SD 1.5, Wan 2.2/2.1, Real-ESRGAN) installeer je met één klik,
+            alleen als jij dat wilt en altijd gecontroleerd. Projecten met storyboard van de
+            Creative Director, montage (samenvoegen, inkorten, muziek) en een bibliotheek.
+            Nog niet geprobeerd met een echte videokaart.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
 
-            Nog niet klaar: inloggen, PDF openen, de agents met een echte AI en het zelf
-            bijwerken nog niet op een echte pc of Mac geprobeerd; macOS alleen Apple Silicon.
+            Nog niet klaar: inloggen, PDF openen, de agents met een echte AI, de Creative Studio
+            en het zelf bijwerken nog niet op een echte pc of Mac geprobeerd; macOS alleen Apple Silicon.
           files: |
             uit/*.exe
             uit/*.dmg
