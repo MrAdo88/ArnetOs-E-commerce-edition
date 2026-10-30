@@ -308,8 +308,8 @@ jobs:
             uitleg voor Windows en Mac (niet alleen Linux).
 
             v0.6.2: Creative Studio gebruikt een vaste, geteste versie van de AI-motor (niet
-            elke dag een nieuwe). Op de Mac zegt de app vóór de download welke macOS nodig is
-            (motor alleen voor Macs met Apple-chip). Op Windows worden werkgeheugen en vrije
+            elke dag een nieuwe). Op de Mac vraagt de motor een Apple-chip en macOS 26.6 of nieuwer;
+            de app zegt dat vóór de download. Op Windows worden werkgeheugen en vrije
             ruimte weer goed gelezen, en als GitHub tijdelijk geen verzoeken toelaat staat er
             uitleg in gewone taal.
 
