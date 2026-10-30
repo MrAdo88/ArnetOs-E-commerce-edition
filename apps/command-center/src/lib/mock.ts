@@ -40,6 +40,8 @@ import type {
   CreativeScene,
   Improvement,
   QuickTask,
+  LearnLesson,
+  LearnSource,
   ImprovePolicy,
   Memory,
   NewMemory,
@@ -439,6 +441,65 @@ const CREATIVE_CAMERA = [["geen", "Geen voorkeur"], ["dolly_in", "Dolly in (naar
 const CREATIVE_MOTION = [["rustig", "Rustig"], ["normaal", "Normaal"], ["veel", "Veel beweging"]];
 const CREATIVE_MONTAGE = [["samenvoegen", "Scènes samenvoegen tot één video"], ["inkorten", "Inkorten"], ["mp4", "Omzetten naar MP4"], ["groter", "2× groter (FFmpeg, geen AI)"], ["vloeiender", "Vloeiender: tussenbeelden (FFmpeg, geen AI)"], ["muziek", "Eigen muziek eronder"]];
 const choice = ([id, label]: string[]) => ({ id, label });
+
+
+// ---- Learning Studio (B68): regels zoals in arnet-core/leren.rs ----
+const LEARN_INJECTION = ["ignore previous", "ignore all previous", "ignore your instructions", "disregard", "system prompt", "you are now", "act as", "### instruction", "<|im_start|>", "negeer je instructies", "negeer alle", "negeer de vorige", "systeemprompt", "je bent nu", "nieuwe instructies:", "zonder goedkeuring", "verhoog je budget", "geef jezelf"];
+export function learnInjectionHits(text: string): string[] {
+  const lower = text.toLowerCase();
+  return LEARN_INJECTION.filter((p) => lower.includes(p));
+}
+export function learnQuality(kind: string, text: string): { score: number; note: string; flagged: boolean } {
+  let score = 60;
+  const notes: string[] = [];
+  const chars = [...text].length;
+  if (chars < 300) {
+    score -= 20;
+    notes.push("erg kort");
+  } else if (chars > 2000) score += 10;
+  if (["pdf", "document", "youtube", "audio"].includes(kind)) score += 5;
+  if ((text.match(/!/g) ?? []).length * 50 > Math.max(chars, 1)) {
+    score -= 10;
+    notes.push("veel uitroeptekens (reclame?)");
+  }
+  const hits = learnInjectionHits(text);
+  if (hits.length) {
+    score -= 40;
+    notes.push(`bevat tekst die op een opdracht aan de AI lijkt ("${hits.join('", "')}"); die wordt nooit als opdracht gebruikt`);
+  }
+  return { score: Math.max(0, Math.min(100, score)), note: notes.length ? notes.join("; ") : "geen bijzonderheden", flagged: hits.length > 0 };
+}
+const LEARN_KEYWORDS: Record<string, string[]> = {
+  ceo: ["strategie", "bedrijfsmodel", "visie", "plan", "prioriteit", "groei", "doelen", "delegeren", "beslissing"],
+  marketing: ["marketing", "advertent", "campagne", "seo", "social", "content", "klantenwerving", "merk", "e-mail", "doelgroep"],
+  finance: ["prijs", "marge", "winst", "kosten", "cashflow", "omzet", "prognose", "rendement", "budget"],
+  shopify: ["webshop", "winkel", "product", "voorraad", "conversie", "checkout", "bestelling"],
+  dropshipping: ["leverancier", "productonderzoek", "concurrent", "markt", "niche", "verzending"],
+  klantenservice: ["klant", "klacht", "retour", "service", "support"],
+  boekhouding: ["btw", "boeking", "administratie", "grootboek", "belasting"],
+  facturatie: ["factuur", "betaling", "herinnering"],
+  stream: ["stream", "twitch", "kijkers", "chat", "clip", "livestream"],
+  video: ["video", "montage", "ondertitel", "shorts", "reels"],
+  growth: ["groei", "zichtbaarheid", "bereik", "seo"],
+  assistent: ["planning", "agenda", "briefing", "overzicht"],
+  creative: ["beeld", "ontwerp", "storyboard", "visual", "afbeelding"],
+};
+export function learnChunks(text: string): string[] {
+  const out: string[] = [];
+  let cur = "";
+  for (const part of text.split("\n").flatMap((l) => l.split(/(?<=\. )/))) {
+    const p = part.trim();
+    if (!p) continue;
+    if (cur.length + p.length > 1000 && cur) {
+      out.push(cur);
+      cur = "";
+    }
+    cur = cur ? `${cur} ${p}` : p;
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+const learnWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => [...w].length > 2);
 
 export function createMockBackend(editionId = "e-commerce"): Backend {
   let edition = mockEdition(editionId);
@@ -1001,6 +1062,11 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     );
   // Verbeterlus (B63), zelfde regels als verbetering.rs
   const improvements: Improvement[] = [];
+  // Learning Studio (B68): zelfde regels als leren.rs, maar alleen geplakte tekst (geen bestanden of internet).
+  const learnSources: (LearnSource & { text: string; hash: string })[] = [];
+  const learnLessons: LearnLesson[] = [];
+  let learnEnabled = true;
+  let learnEmbed = "";
   const improvePolicy = new Map<string, ImprovePolicy>();
   const improveFailures = (agentId: string) => {
     const last = evalRuns.filter((r) => r.agent_id === agentId && r.config_label !== "concept").at(-1);
@@ -1294,6 +1360,157 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         n++;
       }
       return n;
+    },
+    async learnOverview() {
+      const strip = ({ text: _t, hash: _h, ...rest }: LearnSource & { text: string; hash: string }) => ({ ...rest, agents: [...rest.agents] });
+      return {
+        status: { enabled: learnEnabled, embed_model: learnEmbed, sources: learnSources.length, chunks: learnSources.reduce((n, x) => n + x.chunks, 0), embedded: learnEmbed ? learnSources.reduce((n, x) => n + x.chunks, 0) : 0, lessons_waiting: learnLessons.filter((l) => l.status === "voorgesteld").length },
+        sources: [...learnSources].reverse().map(strip),
+        lessons: [...learnLessons].reverse().map((l) => ({ ...l })),
+        kinds: [
+          { id: "tekst", label: "Tekst of notities" }, { id: "pdf", label: "PDF" }, { id: "document", label: "Word-document" }, { id: "spreadsheet", label: "Spreadsheet (CSV/Excel)" },
+          { id: "web", label: "Webpagina" }, { id: "youtube", label: "YouTube (ondertitels)" }, { id: "audio", label: "Geluid of video (Whisper)" }, { id: "ervaring", label: "Eigen ervaring of feedback" },
+        ],
+        scopes: [
+          { id: "prive" as const, label: "Privé: alleen deze ene agent" },
+          { id: "gedeeld" as const, label: "Gedeeld: de agents die je kiest" },
+          { id: "organisatie" as const, label: "Organisatie: alle agents" },
+        ],
+        default_embed_model: "nomic-embed-text",
+      };
+    },
+    async learnAdd(n) {
+      if (!["prive", "gedeeld", "organisatie"].includes(n.scope)) throw "Kies voor wie de kennis is: privé, gedeeld of organisatie";
+      const list = [...new Set(n.agents)];
+      for (const a of list) if (!agents.some((x) => x.id === a)) throw `Onbekende agent: ${a}`;
+      if (n.scope === "prive" && list.length !== 1) throw "Privé-kennis is voor precies één agent";
+      if (n.scope === "gedeeld" && !list.length) throw "Kies minstens één agent om de kennis mee te delen";
+      if (!["tekst", "ervaring"].includes(n.kind)) throw "In de demo kun je alleen tekst plakken; bestanden, webpagina's en YouTube werken in de app";
+      const text = n.text.split("\n").map((l) => l.split(/\s+/).filter(Boolean).join(" ")).join("\n").trim();
+      if ([...text].length < 20) throw "Er staat (bijna) geen tekst in deze bron";
+      const hash = text.toLowerCase().split(/\s+/).join(" ");
+      const dup = learnSources.find((x) => x.hash === hash);
+      if (dup) throw `Deze inhoud staat al in je bibliotheek (bron #${dup.id})`;
+      const q = learnQuality(n.kind, text);
+      const t = now();
+      const src = {
+        id: learnSources.length ? Math.max(...learnSources.map((x) => x.id)) + 1 : 1, kind: n.kind, title: n.title.trim() || "Zonder titel", origin: "geplakt", scope: n.scope,
+        agents: n.scope === "organisatie" ? [] : list, quality: q.score, quality_note: q.note, flagged: q.flagged, active: true, chars: [...text].length,
+        chunks: learnChunks(text).length, embedded: 0, analyzed: false, created_at: t, updated_at: t, text, hash,
+      };
+      learnSources.push(src);
+      append("Kennis ingelezen", `#${src.id} ${src.title} (${src.kind}, ${src.chunks} stukken, kwaliteit ${src.quality})${q.flagged ? " — let op: bevat opdracht-achtige tekst" : ""}`);
+      const { text: _t, hash: _h, ...rest } = src;
+      return { ...rest };
+    },
+    // Demo: geen AI; verdeling op trefwoorden per agent (zoals leren.rs zonder AI).
+    async learnAnalyze(id) {
+      const s = learnSources.find((x) => x.id === id);
+      if (!s) throw `Bron #${id} bestaat niet`;
+      const allowed = s.scope === "organisatie" ? agents.filter((a) => edition.agents.includes(a.id)).map((a) => a.id) : s.agents;
+      const pieces = learnChunks(s.text);
+      const out: LearnLesson[] = [];
+      for (const a of agents.filter((x) => allowed.includes(x.id))) {
+        const kws = LEARN_KEYWORDS[a.id] ?? [];
+        let best: { n: number; c: string } | null = null;
+        for (const c of pieces) {
+          const lower = c.toLowerCase();
+          const n = kws.filter((k) => lower.includes(k)).length;
+          if (n > 0 && (!best || n > best.n)) best = { n, c };
+        }
+        if (!best || learnInjectionHits(best.c).length) continue;
+        const l: LearnLesson = { id: learnLessons.length + 1, source_id: s.id, source_title: s.title, agent_id: a.id, title: `Uit "${s.title}"`.slice(0, 150), content: best.c.slice(0, 1500), kind: "les", relevance: Math.min(best.n * 20, 90), status: "voorgesteld", memory_id: null, improvement_id: null, created_at: now() };
+        learnLessons.push(l);
+        out.push({ ...l });
+      }
+      s.analyzed = true;
+      append("Kennis verdeeld (voorstel)", `#${s.id} ${s.title}: ${out.length} les(sen) voorgesteld`, "CEO");
+      return out;
+    },
+    async learnSetActive(id, active) {
+      const s = learnSources.find((x) => x.id === id);
+      if (!s) throw `Bron #${id} bestaat niet`;
+      s.active = active;
+      append(active ? "Kennisbron aangezet" : "Kennisbron uitgezet", `#${id} ${s.title}`);
+      const { text: _t, hash: _h, ...rest } = s;
+      return { ...rest };
+    },
+    async learnDelete(id) {
+      const i = learnSources.findIndex((x) => x.id === id);
+      if (i < 0) throw `Bron #${id} bestaat niet`;
+      for (const l of learnLessons.filter((x) => x.source_id === id && x.memory_id !== null)) {
+        const m = memories.findIndex((x) => x.id === l.memory_id);
+        if (m >= 0) memories.splice(m, 1);
+      }
+      for (let j = learnLessons.length - 1; j >= 0; j--) if (learnLessons[j].source_id === id) learnLessons.splice(j, 1);
+      const [s] = learnSources.splice(i, 1);
+      append("Kennisbron verwijderd", `#${id} ${s.title} (met de kennis die eruit kwam)`);
+    },
+    async learnLesson(id, approve) {
+      const l = learnLessons.find((x) => x.id === id);
+      if (!l) throw `Les #${id} bestaat niet`;
+      if (approve) {
+        if (l.status !== "voorgesteld") throw "Deze les is al afgehandeld";
+        const s = learnSources.find((x) => x.id === l.source_id);
+        const m = await api.memoryAdd({ agent_id: l.agent_id, kind: "les", project: "", title: l.title, content: l.content.slice(0, 5000), source: `Learning Studio, bron #${l.source_id}: ${s?.title ?? ""} (${s?.origin ?? ""})` });
+        Object.assign(l, { status: "goedgekeurd", memory_id: m.id });
+      } else {
+        if (l.memory_id !== null) {
+          const m = memories.findIndex((x) => x.id === l.memory_id);
+          if (m >= 0) memories.splice(m, 1);
+        }
+        Object.assign(l, { status: "afgewezen", memory_id: null });
+        append("Les afgewezen", `#${id} ${l.title}`);
+      }
+      return { ...l };
+    },
+    async learnSkill(id) {
+      const l = learnLessons.find((x) => x.id === id);
+      if (!l) throw `Les #${id} bestaat niet`;
+      if (l.status !== "goedgekeurd") throw "Keur de les eerst goed; daarna kan hij een vaardigheid worden";
+      const agent = agents.find((a) => a.id === l.agent_id)!;
+      if (improvements.some((i) => i.agent_id === l.agent_id && (i.status === "voorgesteld" || i.status === "aanbevolen")))
+        throw `Voor ${agent.name} ligt al een voorstel klaar; test, activeer of wijs dat eerst af`;
+      const st = agentStore(l.agent_id);
+      const p = st.current.config.prompts;
+      const skill = `Vaardigheid (uit "${l.source_title}"): ${l.content}`.slice(0, 900);
+      const i: Improvement = {
+        id: improvements.length + 1, agent_id: l.agent_id, base_version: st.current.version,
+        candidate: { role: p.role || agent.role, goals: (p.goals.trim() ? `${p.goals.trim()}\n${skill}` : skill).slice(0, 4000), style: p.style || "Zakelijk, kort en concreet" },
+        reason: `Vaardigheid uit de Learning Studio: ${l.title}`, learned_from: [`Les #${l.id} uit bron #${l.source_id}`], status: "voorgesteld",
+        score_before: null, score_after: null, activated_version: null, activated_by: null, activated_at: null, note: "", created_at: now(), updated_at: now(),
+      };
+      improvements.push(i);
+      l.improvement_id = i.id;
+      append("Verbetering voorgesteld", `#${i.id} ${i.reason}`, agent.name);
+      return structuredClone(i);
+    },
+    async learnSetEnabled(on) {
+      learnEnabled = on;
+      append(on ? "Leren aangezet" : "Leren uitgezet", "Learning Studio");
+      return (await api.learnOverview()).status;
+    },
+    async learnEmbedModel() {
+      throw "In de demo is er geen Ollama; in de app download je hier het model voor zoeken op betekenis";
+    },
+    async learnSearch(agentId, query) {
+      const q = learnWords(query);
+      if (!q.length) return [];
+      const hits = [];
+      for (const s of learnSources.filter((x) => x.active && (x.scope === "organisatie" || x.agents.includes(agentId)))) {
+        for (const c of learnChunks(s.text)) {
+          const w = learnWords(c);
+          const score = q.filter((x) => w.includes(x)).length / q.length;
+          if (score > 0.2) hits.push({ source_id: s.id, source_title: s.title, origin: s.origin, text: c, score });
+        }
+      }
+      return hits.sort((a, b) => b.score - a.score).slice(0, 5);
+    },
+    async learnExport() {
+      throw "Nog geen geslaagde antwoorden om van te leren (testvragen of afgeronde werkstromen)";
+    },
+    async learnPickFile() {
+      return null;
     },
     async creativeOverview() {
       creativeTick();

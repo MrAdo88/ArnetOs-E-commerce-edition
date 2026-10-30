@@ -719,6 +719,23 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Learning Studio (30-10, B68) — wat is getest (door Claude)
+
+`docs/LEARNING-STUDIO.md`. Getest met kerntests en Vitest; nagebootste YouTube en Ollama. **Niet** getest met een echte YouTube-video, een echt Ollama-model of Whisper op Windows/Mac.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| A: zonder kennis werken de agents gewoon | cargo test | ✅ |
+| B: echte PDF inlezen (printpdf → pdf-extract), bron bewaard, terug te vinden, dubbel herkend | cargo test | ✅ |
+| C: YouTube-ondertitels (nagebootst), lessen per agent, vaardigheid voorgesteld; zonder ondertitels een duidelijke melding | cargo test | ✅ |
+| D: privé/gedeeld/organisatie; AI-voorstel voor een niet-toegestane agent genegeerd | cargo test | ✅ |
+| E: kwaadaardige bron gemarkeerd, opdracht-les gefilterd, rechten/budget/verboden ongewijzigd | cargo test | ✅ |
+| F: leren uit = agents zoals zonder bibliotheek | cargo test | ✅ |
+| G+H: vaardigheid getest (0% → 100%), geactiveerd, teruggedraaid; testrondes en logboek | cargo test | ✅ |
+| Zoeken op betekenis (vectoren via nagebootste Ollama), Word/Excel/CSV lezen, trainingsset traint niets | cargo test | ✅ |
+| Scherm: inlezen, dubbel, verdelen, goedkeuren, vaardigheid, testen per agent, opdracht-achtige bron, leren uit, verwijderen; in elke editie | Vitest (demo) | ✅ |
+| Database-upgrade naar schema 31 zonder verlies | cargo test | ✅ |
+
 ## Release desktop-v0.6.2 (30-10) — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |

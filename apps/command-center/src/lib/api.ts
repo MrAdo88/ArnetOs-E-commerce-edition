@@ -24,6 +24,12 @@ import type {
   Improvement,
   QuickResult,
   QuickTask,
+  LearnHit,
+  LearnLesson,
+  LearnOverview,
+  LearnSource,
+  LearnStatus,
+  NewLearnSource,
   ImproveOverview,
   ImprovePolicy,
   Memory,
@@ -261,6 +267,18 @@ export interface Backend {
   quickTasks(): Promise<QuickTask[]>;
   quickRun(taskId: string, values: Record<string, string>): Promise<QuickResult>;
   quickBenchmark(agentId: string): Promise<number>;
+  learnOverview(): Promise<LearnOverview>;
+  learnAdd(source: NewLearnSource): Promise<LearnSource>;
+  learnAnalyze(id: number): Promise<LearnLesson[]>;
+  learnSetActive(id: number, active: boolean): Promise<LearnSource>;
+  learnDelete(id: number): Promise<void>;
+  learnLesson(id: number, approve: boolean): Promise<LearnLesson>;
+  learnSkill(id: number): Promise<Improvement>;
+  learnSetEnabled(on: boolean): Promise<LearnStatus>;
+  learnEmbedModel(model: string): Promise<LearnStatus>;
+  learnSearch(agentId: string, query: string): Promise<LearnHit[]>;
+  learnExport(agentId: string): Promise<[string, string]>;
+  learnPickFile(): Promise<string | null>;
   creativeOverview(refresh: boolean): Promise<CreativeOverview>;
   /** Alleen na een klik: motor ("motor", "") of model ("model", id) downloaden. */
   creativeDownload(kind: "motor" | "model", modelId: string): Promise<CreativeJob>;
@@ -551,6 +569,18 @@ export const tauriBackend: Backend = {
   quickTasks: () => invoke("quick_tasks"),
   quickRun: (taskId, values) => invoke("quick_run", { taskId, values }),
   quickBenchmark: (agentId) => invoke("quick_benchmark", { agentId }),
+  learnOverview: () => invoke("learn_overview"),
+  learnAdd: (source) => invoke("learn_add", { source }),
+  learnAnalyze: (id) => invoke("learn_analyze", { id }),
+  learnSetActive: (id, active) => invoke("learn_set_active", { id, active }),
+  learnDelete: (id) => invoke("learn_delete", { id }),
+  learnLesson: (id, approve) => invoke("learn_lesson", { id, approve }),
+  learnSkill: (id) => invoke("learn_skill", { id }),
+  learnSetEnabled: (on) => invoke("learn_set_enabled", { on }),
+  learnEmbedModel: (model) => invoke("learn_embed_model", { model }),
+  learnSearch: (agentId, query) => invoke("learn_search", { agentId, query }),
+  learnExport: (agentId) => invoke("learn_export", { agentId }),
+  learnPickFile: () => invoke("learn_pick_file"),
   creativeOverview: (refresh) => invoke("creative_overview", { refresh }),
   creativeDownload: (kind, modelId) => invoke("creative_download", { kind, modelId }),
   creativeModelRemove: (modelId) => invoke("creative_model_remove", { modelId }),
