@@ -158,6 +158,8 @@ pub fn parse_df(text: &str) -> Option<u64> {
 
 /// Draait een hulpprogramma kort en zonder zichtbaar venster; None als het niet bestaat of faalt.
 fn probe(program: &str, args: &[&str]) -> Option<String> {
+    // PowerShell start op Windows soms traag (eerste keer, virusscanner).
+    let secs = if program == "powershell" { 20 } else { 8 };
     let mut cmd = Command::new(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     #[cfg(target_os = "windows")]
@@ -166,7 +168,7 @@ fn probe(program: &str, args: &[&str]) -> Option<String> {
         cmd.creation_flags(0x0800_0000);
     }
     let mut child = cmd.spawn().ok()?;
-    let end = Instant::now() + Duration::from_secs(8);
+    let end = Instant::now() + Duration::from_secs(secs);
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
@@ -197,9 +199,7 @@ pub fn detect(storage: &Path) -> Hardware {
             probe("sysctl", &["-n", "hw.memsize"]).and_then(|s| s.trim().parse::<u64>().ok()).map(|b| b / (1024 * 1024))
         }
         "windows" => {
-            let ram = probe("powershell", &["-NoProfile", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"])
-                .and_then(|s| s.trim().parse::<u64>().ok())
-                .map(|b| b / (1024 * 1024));
+            let ram = windows_ram_mb();
             let others = probe("powershell", &["-NoProfile", "-Command", "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json"])
                 .map(|o| parse_windows_video(&o))
                 .unwrap_or_default();
@@ -230,11 +230,41 @@ pub fn free_disk(path: &Path) -> Option<u64> {
         p = p.parent()?.to_path_buf();
     }
     if cfg!(windows) {
-        let drive: String = p.to_string_lossy().chars().take(1).collect();
-        probe("powershell", &["-NoProfile", "-Command", &format!("(Get-PSDrive -Name '{drive}').Free")]).and_then(|s| s.trim().parse::<u64>().ok()).map(|b| b / (1024 * 1024))
+        windows_free_disk_mb(&p)
     } else {
         probe("df", &["-Pk", &p.to_string_lossy()]).and_then(|t| parse_df(&t))
     }
+}
+
+// Werkgeheugen en vrije ruimte op Windows rechtstreeks bij het systeem opvragen: PowerShell bleek
+// op een echte Windows-computer te traag (B66, beide "onbekend").
+#[cfg(windows)]
+fn windows_ram_mb() -> Option<u64> {
+    use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    // SAFETY: MEMORYSTATUSEX is een gewone C-struct; dwLength moet vooraf gezet zijn.
+    let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+    m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+    (unsafe { GlobalMemoryStatusEx(&mut m) } != 0).then_some(m.ullTotalPhys / (1024 * 1024))
+}
+
+#[cfg(not(windows))]
+fn windows_ram_mb() -> Option<u64> {
+    None
+}
+
+#[cfg(windows)]
+fn windows_free_disk_mb(path: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    // SAFETY: nul-afgesloten pad; de andere uitvoerwaarden mogen leeg zijn.
+    (unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) } != 0).then_some(free / (1024 * 1024))
+}
+
+#[cfg(not(windows))]
+fn windows_free_disk_mb(_path: &Path) -> Option<u64> {
+    None
 }
 
 /// Bruikbaar videogeheugen in MB: de grootste kaart; bij Apple Silicon ±65% van het werkgeheugen.
@@ -319,12 +349,18 @@ pub fn sha_of_digest(d: Option<&str>) -> Option<String> {
 }
 
 pub fn fetch_release(api: &str) -> Result<Release, String> {
-    let resp = crate::http::agent(Duration::from_secs(30))
-        .get(api)
-        .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", "ARNET-Desktop")
-        .call()
-        .map_err(|e| format!("Release-informatie van GitHub niet op te halen: {e}"))?;
+    let mut req = crate::http::agent(Duration::from_secs(30)).get(api).set("Accept", "application/vnd.github+json").set("User-Agent", "ARNET-Desktop");
+    // Zonder sleutel staat GitHub 60 verzoeken per uur per internetadres toe; gedeelde adressen
+    // (kantoor, testcomputers) zitten daar soms aan. Een eigen GITHUB_TOKEN wordt dan gebruikt.
+    if let Ok(token) = std::env::var("GITHUB_TOKEN") {
+        if !token.trim().is_empty() {
+            req = req.set("Authorization", &format!("Bearer {}", token.trim()));
+        }
+    }
+    let resp = req.call().map_err(|e| match e {
+        ureq::Error::Status(403 | 429, _) => "GitHub laat vanaf dit internetadres even geen verzoeken meer toe (limiet per uur). Probeer het over een uur opnieuw.".to_string(),
+        e => format!("Release-informatie van GitHub niet op te halen: {e}"),
+    })?;
     resp.into_json().map_err(|e| format!("Release-informatie onleesbaar: {e}"))
 }
 
@@ -645,6 +681,9 @@ pub(crate) mod tests {
         let r = fetch_release(&format!("{url}/repos/x/releases/latest")).unwrap();
         assert_eq!(r.tag_name, "master-600-abc1234");
         assert!(seen.lock().unwrap()[0].1.contains("/releases/latest"));
+        // Limiet van GitHub bereikt: een uitleg, geen technische foutcode.
+        let (url, _) = server(vec![("403 Forbidden", vec![], "{\"message\":\"API rate limit exceeded\"}".into())]);
+        assert!(fetch_release(&format!("{url}/repos/x/releases/latest")).unwrap_err().starts_with("GitHub laat vanaf dit internetadres even geen verzoeken"));
     }
 
     #[test]

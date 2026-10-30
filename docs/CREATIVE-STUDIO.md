@@ -84,9 +84,10 @@ Bewust **niet** opgenomen:
 
 ## Benchmarks
 
-Nog niet gemeten: in de werkomgeving van Claude en op GitHub is geen videokaart. Wat de founder
-meet, komt in deze tabel.
+Met videokaart nog niet gemeten (op GitHub is geen videokaart). Wat de founder meet, komt in deze
+tabel. Ter vergelijking een echte meting zonder videokaart:
 
 | Computer | Videokaart | Model | Kwaliteit | Tijd | Opmerking |
 |---|---|---|---|---|---|
-| — | — | — | — | — | nog niet getest |
+| GitHub Windows Server 2022 (4 kernen) | geen (processor) | SD 1.5 | 256×256, 4 stappen | 9 min 23 s | workflow "Echt testen" run 2, 30-10 |
+| idem | geen (processor) | Real-ESRGAN ×4 | 256 → 1024 | 4 min 49 s | idem |

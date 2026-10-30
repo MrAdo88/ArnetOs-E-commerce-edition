@@ -726,14 +726,17 @@ Op echte computers van GitHub (Windows Server 2022, Mac met Apple Silicon, Ubunt
 | Test | Waar | Resultaat |
 |---|---|---|
 | Factuur-PDF (map met é en spatie) openen met de code van de app; het PDF-programma van het systeem draait | GitHub: Windows, Mac (Voorvertoning), Linux (Evince) | ✅ (run 1) |
-| Agents met echte AI: Ollama + qwen2.5:1.5b — AI-instellingen maken, werkstroom CEO | GitHub: Mac, Linux | ✅ (run 1); Windows: installatie van Ollama bleef hangen (workflow hersteld) |
+| Agents met echte AI: Ollama + qwen2.5:1.5b — AI-instellingen maken, werkstroom CEO | GitHub: Mac, Linux (runs 1 en 2) | ✅; Windows: Ollama-pad brak in de testopzet (hersteld, volgende run) |
 | — eerlijk: het kleine model (1,5B) gebruikte in de werkstroom een niet-bestaande actie en gaf geen bruikbaar storyboard (geen JSON). Voor echt werk is een groter model nodig (bijv. qwen2.5:7b) | GitHub | ⚠️ |
-| Creative Studio: motor downloaden (sha256), installeren en starten op de processor | GitHub: Linux ✅ (stable-diffusion.cpp master-1028) · Mac ❌ motor start niet (oorzaak: melding van het systeem staat nu in de fout; volgende run) | 🔄 |
-| Creative Studio: SD 1.5 + Real-ESRGAN downloaden, afbeelding 256×256 maken en 4× opschalen | GitHub: Linux — schijf vol (±3 GB vrij; workflow maakt nu ruimte) | 🔄 |
+| **Creative Studio op Windows (zonder videokaart)**: motor (cpu) gedownload en gestart (21 s), SD 1.5 gedownload met sha256 (3 min 13 s), **afbeelding 256×256 gemaakt** (4 stappen, 9 min 23 s), **4× opgeschaald naar 1024×1024** (4 min 49 s). Beelden in de bijlage `bewijs-windows` | GitHub: Windows Server 2022 (run 2) | ✅ |
+| Creative Studio op Mac en Linux | GitHub (run 2): GitHub weigerde de motor-informatie (limiet van 60 verzoeken per uur, gedeelde computers). De app zegt dat nu in gewone taal; de test gebruikt een sleutel | 🔄 |
+| Vondst: op Windows bleven werkgeheugen en vrije ruimte "onbekend" (PowerShell te traag) → nu rechtstreeks bij Windows opgevraagd; de echte test controleert dat ze bekend zijn | GitHub Windows | 🔄 hersteld, volgende run |
+| Vondst: Mac-motor startte in run 1 niet; de app toont nu de systeemmelding — oorzaak volgt uit de volgende run | GitHub Mac | 🔄 |
 | Inloggen, vernieuwen en uitloggen bij het echte ARNET-account | GitHub | ⏳ wacht op de testgeheimen van de founder |
 | Release desktop-v0.6.1: 4 installers (Windows, **universele Mac**, .deb, AppImage); `latest.json` 0.6.1 met windows, darwin-aarch64, **darwin-x86_64** en linux | GitHub + curl | ✅ |
 | Universele Mac-app geïnstalleerd en gestart op een **Intel-Mac** (macos-15-intel), hartslag | GitHub | ✅ |
-| Zelf bijwerken (testversie 99.0.0) | GitHub | ❌ de job kreeg twee keer geen computer toegewezen (geen log, budget was het niet); verplaatst naar een eigen workflow `zelf-bijwerken.yml` die de installers uit de release haalt |
+| Zelf bijwerken: geïnstalleerde 0.6.1 vindt de update in het echte kanaal, downloadt hem en controleert de handtekening — en **weigert terecht** een nep-versie (99.0.0 met handtekening van 0.6.1) | GitHub: Windows, Mac, Linux | ✅ (beveiliging werkt) |
+| Zelf bijwerken tot en met installeren: de vorige release werkt zichzelf bij naar de nieuwe (workflow `zelf-bijwerken.yml`, na elke release) | GitHub | ⏳ bij de volgende release (eerste versie met de testhaak is 0.6.1) |
 
 ## Release desktop-v0.6 (30-10) — wat is gecontroleerd (door Claude)
 

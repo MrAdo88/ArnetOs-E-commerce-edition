@@ -1095,6 +1095,7 @@ mod tests {
         let settings = Settings { studio_models_dir: d.path().join("modellen").to_string_lossy().into(), studio_output_dir: d.path().join("uit").to_string_lossy().into(), ..Settings::default() };
         let hw = studio_engine::detect(d.path());
         println!("Hardware: {hw:?} → klasse {:?}, motorversie {}", studio_engine::tier(&hw), studio_engine::variant(&hw));
+        assert!(hw.ram_mb.is_some() && hw.free_disk_mb.is_some(), "werkgeheugen en vrije ruimte moeten bekend zijn: {hw:?}");
         let step = |downloads: bool| {
             let t = Instant::now();
             let j = work_once(&conn, &p, &settings, downloads).unwrap().expect("geen opdracht opgepakt");

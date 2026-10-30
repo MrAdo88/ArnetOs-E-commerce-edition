@@ -372,10 +372,8 @@ jobs:
           echo "::error::GitHub Pages toont versie ${versie} na 10 minuten nog niet op ${url}latest.json"
           exit 1
 
-  # Zelf bijwerken echt testen met de zojuist gepubliceerde installers (B66).
+  # Zelf bijwerken echt testen: de vorige release werkt zichzelf bij naar deze (B66).
   zelf-bijwerken:
     needs: updatekanaal
     uses: ./.github/workflows/zelf-bijwerken.yml
-    with:
-      release: ${{ inputs.release || github.ref_name }}
     secrets: inherit
