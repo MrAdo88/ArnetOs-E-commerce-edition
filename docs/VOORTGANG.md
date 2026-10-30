@@ -733,7 +733,7 @@ Op echte computers van GitHub (Windows Server 2022, Mac met Apple Silicon, Ubunt
 | Inloggen, vernieuwen en uitloggen bij het echte ARNET-account | GitHub | ⏳ wacht op de testgeheimen van de founder |
 | Release desktop-v0.6.1: 4 installers (Windows, **universele Mac**, .deb, AppImage); `latest.json` 0.6.1 met windows, darwin-aarch64, **darwin-x86_64** en linux | GitHub + curl | ✅ |
 | Universele Mac-app geïnstalleerd en gestart op een **Intel-Mac** (macos-15-intel), hartslag | GitHub | ✅ |
-| Zelf bijwerken (testversie 99.0.0) | GitHub | ❌ de job kreeg twee keer geen computer toegewezen (geen log); wordt onderzocht |
+| Zelf bijwerken (testversie 99.0.0) | GitHub | ❌ de job kreeg twee keer geen computer toegewezen (geen log, budget was het niet); verplaatst naar een eigen workflow `zelf-bijwerken.yml` die de installers uit de release haalt |
 
 ## Release desktop-v0.6 (30-10) — wat is gecontroleerd (door Claude)
 
