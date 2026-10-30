@@ -1076,6 +1076,55 @@ mod tests {
         assert_eq!(get(&conn, a.id).unwrap().state, "mislukt");
     }
 
+    /// Breedte en hoogte uit de kop van een PNG.
+    fn png_size(path: &str) -> (u32, u32) {
+        let b = std::fs::read(path).unwrap();
+        assert!(b.starts_with(b"\x89PNG\r\n\x1a\n"), "geen PNG: {path}");
+        (u32::from_be_bytes(b[16..20].try_into().unwrap()), u32::from_be_bytes(b[20..24].try_into().unwrap()))
+    }
+
+    /// Echte test (workflow "Echt testen"): de motor van GitHub en SD 1.5 + Real-ESRGAN van Hugging
+    /// Face downloaden (met sha256-controle), echt een afbeelding maken en die 4× vergroten — via
+    /// dezelfde wachtrij als de app. Gebruikt ±4,5 GB en een paar minuten.
+    #[test]
+    #[ignore]
+    fn echt_motor_model_afbeelding_en_opschalen() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let conn = crate::db::open(&p).unwrap();
+        let settings = Settings { studio_models_dir: d.path().join("modellen").to_string_lossy().into(), studio_output_dir: d.path().join("uit").to_string_lossy().into(), ..Settings::default() };
+        let hw = studio_engine::detect(d.path());
+        println!("Hardware: {hw:?} → klasse {:?}, motorversie {}", studio_engine::tier(&hw), studio_engine::variant(&hw));
+        let step = |downloads: bool| {
+            let t = Instant::now();
+            let j = work_once(&conn, &p, &settings, downloads).unwrap().expect("geen opdracht opgepakt");
+            println!("#{} {} {}: {} — {} ({:.0} s)", j.id, j.kind, j.model_id, j.state, j.message, t.elapsed().as_secs_f64());
+            assert_eq!(j.state, "klaar", "{}", j.message);
+            j
+        };
+        request_download(&conn, &p, "motor", "").unwrap();
+        step(true);
+        let engine = studio_engine::installed(&p).unwrap();
+        println!("Motor: {} ({}) — {}", engine.version, engine.variant, studio_engine::self_test(&engine).unwrap());
+        for m in ["sd15", "realesrgan_x4"] {
+            request_download(&conn, &p, "model", m).unwrap();
+            step(true);
+        }
+        let gen = GenParams { prompt: "a red apple on a wooden table, photo".into(), preset: "laag".into(), width: Some(256), height: Some(256), steps: Some(4), seed: Some(42), count: 1, ..GenParams::default() };
+        create(&conn, &p, &settings, "afbeelding", "sd15", &gen, None, None, USER).unwrap();
+        let img = step(false);
+        assert_eq!(png_size(&img.outputs[0]), (256, 256));
+        let up = GenParams { init_image: Some(img.outputs[0].clone()), ..GenParams::default() };
+        create(&conn, &p, &settings, "opschalen", "realesrgan_x4", &up, None, None, USER).unwrap();
+        let big = step(false);
+        assert_eq!(png_size(&big.outputs[0]), (1024, 1024));
+        if let Ok(dir) = std::env::var("ARNET_TEST_RESULT_DIR") {
+            for (i, f) in [&img.outputs[0], &big.outputs[0]].iter().enumerate() {
+                let _ = std::fs::copy(f, Path::new(&dir).join(format!("studio-{i}.png")));
+            }
+        }
+    }
+
     #[test]
     fn projecten_en_storyboard() {
         let (_d, p, conn) = setup();

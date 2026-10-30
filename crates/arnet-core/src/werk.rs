@@ -1114,6 +1114,43 @@ mod tests {
         assert!(crate::studio::list(&conn, 10).unwrap().is_empty(), "nog niets in de wachtrij");
     }
 
+    /// Echte test (workflow "Echt testen"): agents met een echte AI via Ollama op deze computer
+    /// (`ARNET_TEST_OLLAMA_MODEL`, standaard qwen2.5:1.5b). Controleert dat alles echt verbonden is:
+    /// antwoord + verbruik, een werkstroom die stappen zet, en een storyboard. Hoe goed een klein
+    /// model het doet, staat in de uitvoer (niet elk klein model geeft altijd bruikbare JSON).
+    #[test]
+    #[ignore]
+    fn echt_ollama_agents_werkstroom_en_storyboard() {
+        let (_d, p, conn) = setup();
+        let model = std::env::var("ARNET_TEST_OLLAMA_MODEL").unwrap_or_else(|_| "qwen2.5:1.5b".into());
+        let url = std::env::var("ARNET_TEST_OLLAMA_URL").unwrap_or_else(|_| "http://127.0.0.1:11434".into());
+        let s = Settings { ai_provider: "ollama".into(), ai_model: model.clone(), ollama_url: url, ..Settings::default() };
+        let text = agentconfig::generate(&conn, &s, &Endpoints::default(), "marketing", "Je schrijft kort, in het Nederlands.", "Schrijf één zin over een nieuwe zomercollectie.").unwrap();
+        println!("Antwoord van {model}: {text}");
+        assert!(!text.trim().is_empty());
+        let usage = agentconfig::usage(&conn, "marketing").unwrap();
+        assert!(usage.tokens_today > 0, "verbruik niet geteld");
+        let item = create(&conn, &p, &NewWork { agent_id: "ceo".into(), title: "Overzicht".into(), description: "Zoek met het gereedschap op hoeveel goedkeuringen er openstaan en meld dat in één zin.".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }).unwrap();
+        for _ in 0..4 {
+            step(&conn, &p, &s, &Endpoints::default()).unwrap();
+            if [COMPLETED, FAILED, BLOCKED, APPROVAL_REQUIRED].contains(&get(&conn, item.id).unwrap().state.as_str()) {
+                break;
+            }
+        }
+        let done = get(&conn, item.id).unwrap();
+        let all = steps(&conn, item.id).unwrap();
+        println!("Werkstroom: {} — {:?}", done.state, done.result.as_deref().unwrap_or(&done.next_action));
+        for st in &all {
+            println!("  stap [{}] {:?}: {}", st.kind, st.tool, st.output.chars().take(200).collect::<String>());
+        }
+        assert!(!all.is_empty(), "de werkstroom zette geen enkele stap");
+        let pr = crate::studio::project_create(&conn, &p, "Echt", "", "gebruiker").unwrap();
+        match crate::creative::storyboard(&conn, &p, &s, &Endpoints::default(), pr.id, "Drie korte shots van een kop thee in de ochtendzon") {
+            Ok(sc) => println!("Storyboard: {}", sc.iter().map(|x| format!("{} [{}]", x.title, x.camera)).collect::<Vec<_>>().join(" | ")),
+            Err(e) => println!("Storyboard niet gelukt met {model}: {e}"),
+        }
+    }
+
     #[test]
     fn zonder_recht_geen_gereedschap_en_verzonnen_prijs_geweigerd() {
         let (_d, p, conn) = setup();

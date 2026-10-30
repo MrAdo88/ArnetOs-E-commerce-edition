@@ -68,4 +68,14 @@ mod tests {
         let pdf = r"C:\Users\Jan\Documents\ARNET\facturen\factuur-1.pdf";
         assert_eq!(windows_command(OsStr::new(pdf)), ("explorer", vec![OsString::from(pdf)]));
     }
+
+    /// Echte test (workflow "Echt testen"): opent `ARNET_TEST_OPEN` met precies dezelfde code als
+    /// de app. De workflow controleert daarna of het PDF-programma van het systeem echt draait.
+    #[test]
+    #[ignore]
+    fn echt_openen_met_het_standaardprogramma() {
+        let target = std::env::var_os("ARNET_TEST_OPEN").expect("ARNET_TEST_OPEN ontbreekt");
+        open(&target).unwrap();
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
 }

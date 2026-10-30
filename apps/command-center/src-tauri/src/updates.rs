@@ -106,8 +106,49 @@ pub async fn update_install(app: AppHandle) -> Result<(), String> {
 pub fn setup<R: Runtime>(app: &mut tauri::App<R>) -> Result<(), Box<dyn std::error::Error>> {
     if configured(app.config()) {
         app.handle().plugin(tauri_plugin_updater::Builder::new().build())?;
+        self_test(app.handle());
     }
     Ok(())
+}
+
+/// Alleen voor de automatische test van het zelf bijwerken (workflow Desktop, job "Zelf bijwerken"):
+/// met `ARNET_UPDATE_TEST_ENDPOINT` (https) en `ARNET_UPDATE_TEST_RESULT` zoekt de app meteen een
+/// update op dat adres, installeert die zonder klik, schrijft de uitkomst in het bestand en stopt.
+/// De handtekening wordt net zo gecontroleerd als altijd (zelfde openbare sleutel); zonder geldige
+/// handtekening wordt niets geïnstalleerd. Zonder deze variabelen gebeurt er niets.
+fn self_test<R: Runtime>(app: &AppHandle<R>) {
+    let (Ok(endpoint), Ok(result)) = (std::env::var("ARNET_UPDATE_TEST_ENDPOINT"), std::env::var("ARNET_UPDATE_TEST_RESULT")) else {
+        return;
+    };
+    let app = app.clone();
+    // Na het installeren start Windows de app opnieuw (met dezelfde omgeving): dan niet nog eens.
+    if let Ok(before) = std::fs::read_to_string(&result) {
+        if !before.trim().is_empty() {
+            let _ = std::fs::write(&result, format!("{} | na herstart {}", before.trim(), app.package_info().version));
+            app.exit(0);
+            return;
+        }
+    }
+    tauri::async_runtime::spawn(async move {
+        let write = |t: &str| {
+            let _ = std::fs::write(&result, t);
+        };
+        let outcome: Result<String, String> = async {
+            let url: tauri::Url = endpoint.parse().map_err(|e| format!("ongeldig adres: {e}"))?;
+            let found = app.updater_builder().endpoints(vec![url]).map_err(error_text)?.build().map_err(error_text)?.check().await.map_err(error_text)?;
+            let Some(update) = found else { return Ok("geen update".into()) };
+            // Op Windows sluit de app tijdens het installeren; daarom eerst vastleggen wat er gevonden is.
+            write(&format!("gevonden {}", update.version));
+            update.download_and_install(|_, _| {}, || {}).await.map_err(error_text)?;
+            Ok(format!("geinstalleerd {}", update.version))
+        }
+        .await;
+        match outcome {
+            Ok(t) => write(&t),
+            Err(e) => write(&format!("fout: {e}")),
+        }
+        app.exit(0);
+    });
 }
 
 #[cfg(test)]

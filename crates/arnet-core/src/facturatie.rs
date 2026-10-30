@@ -1054,6 +1054,19 @@ pub mod tests {
 
     /// Werkstroom van begin tot eind, op elk besturingssysteem (Desktop-CI): factuur maken, als PDF
     /// bewaren in een map met spatie en accent (valkuil op Windows), en de inhoud controleren.
+    /// Echte test (workflow "Echt testen"): een factuur-PDF in `ARNET_TEST_PDF_DIR` zetten; de
+    /// workflow opent die daarna met het standaardprogramma van Windows, macOS of Linux.
+    #[test]
+    #[ignore]
+    fn echte_pdf_voor_openen() {
+        let (_d, p, conn) = setup();
+        let inv = concept(&conn, &p);
+        let dir = std::path::PathBuf::from(std::env::var("ARNET_TEST_PDF_DIR").expect("ARNET_TEST_PDF_DIR ontbreekt")).join("ARNET é");
+        let path = save_pdf(&conn, &company(), inv.id, &dir).unwrap();
+        assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF"));
+        println!("PDF: {}", path.display());
+    }
+
     #[test]
     fn factuur_maken_en_als_pdf_bewaren() {
         let (d, p, conn) = setup();

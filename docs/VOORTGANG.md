@@ -719,6 +719,19 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Echt testen op echte computers (30-10, B66) — wat is getest (door Claude)
+
+Op echte computers van GitHub (Windows Server 2022, Mac met Apple Silicon, Ubuntu 24.04), **zonder videokaart**. Workflow "Echt testen" (handmatig).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Factuur-PDF (map met é en spatie) openen met de code van de app; het PDF-programma van het systeem draait | GitHub (3 systemen) | ⏳ |
+| Agents met echte AI: Ollama + qwen2.5:1.5b — AI-instellingen maken, werkstroom CEO, storyboard | GitHub (3 systemen) | ⏳ |
+| Creative Studio: echte motor + SD 1.5 en Real-ESRGAN downloaden (sha256), afbeelding 256×256 maken en 4× opschalen, op de processor | GitHub (3 systemen) | ⏳ |
+| Inloggen, vernieuwen en uitloggen bij het echte ARNET-account | GitHub | ⏳ wacht op de testgeheimen van de founder |
+| Universele Mac-app gestart op een Intel-Mac | GitHub (bij de volgende release) | ⏳ |
+| Zelf bijwerken: geïnstalleerde app installeert testversie 99.0.0 uit het echte kanaal (Windows, Mac, Linux AppImage) | GitHub (bij de volgende release) | ⏳ |
+
 ## Release desktop-v0.6 (30-10) — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |
