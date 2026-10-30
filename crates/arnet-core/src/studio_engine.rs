@@ -320,6 +320,44 @@ pub struct Release {
 }
 
 /// Het motorpakket voor dit systeem en deze versie; bij CUDA ook de CUDA-bibliotheken.
+/// Laagste macOS-versie waarvoor het Mac-pakket gebouwd is, uit de naam
+/// (bijv. "sd-master-…-bin-Darwin-macOS-15.5-arm64.zip" → 15.5).
+pub fn macos_minimum(asset_name: &str) -> Option<(u32, u32)> {
+    let rest = &asset_name[asset_name.find("-macOS-")? + 7..];
+    let version = rest.split('-').next()?;
+    let mut parts = version.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().and_then(|m| m.parse().ok()).unwrap_or(0);
+    Some((major, minor))
+}
+
+/// macOS-versie van deze computer (`sw_vers -productVersion`); None op andere systemen of onbekend.
+pub fn macos_version() -> Option<(u32, u32)> {
+    if !cfg!(target_os = "macos") {
+        return None;
+    }
+    let text = probe("sw_vers", &["-productVersion"])?;
+    let mut parts = text.trim().split('.');
+    Some((parts.next()?.parse().ok()?, parts.next().and_then(|m| m.parse().ok()).unwrap_or(0)))
+}
+
+/// Past het Mac-pakket op deze Mac? (B66: het pakket vraagt een nieuwere macOS dan de Mac van
+/// GitHub had en startte dan niet; nu zegt de app dat vóór de download.) Onbekend = niet tegenhouden.
+pub fn check_mac_package(asset_name: &str, arch: &str, current: Option<(u32, u32)>) -> Result<(), String> {
+    if arch == "x86_64" && asset_name.contains("arm64") {
+        return Err("De AI-motor is er voor de Mac alleen voor Apple Silicon (M1 of nieuwer); op een Intel-Mac werkt de Creative Studio (nog) niet".into());
+    }
+    if let (Some(min), Some(cur)) = (macos_minimum(asset_name), current) {
+        if cur < min {
+            return Err(format!(
+                "De AI-motor vraagt macOS {}.{} of nieuwer; deze Mac heeft macOS {}.{}. Werk macOS bij via Systeeminstellingen → Algemeen → Software-update",
+                min.0, min.1, cur.0, cur.1
+            ));
+        }
+    }
+    Ok(())
+}
+
 pub fn pick_assets(release: &Release, os: &str, variant: &str) -> Result<Vec<Asset>, String> {
     let zips: Vec<&Asset> = release.assets.iter().filter(|a| a.name.ends_with(".zip") && a.name.starts_with("sd-")).collect();
     let main = match (os, variant) {
@@ -672,6 +710,20 @@ pub(crate) mod tests {
         no_digest.assets[1].digest = None;
         assert!(pick_assets(&no_digest, "windows", "cuda12").unwrap_err().contains("controlegetal"));
         assert!(pick_assets(&r, "freebsd", "cpu").is_err());
+    }
+
+    #[test]
+    fn mac_pakket_past_alleen_op_een_nieuwe_genoeg_apple_silicon_mac() {
+        let name = "sd-master-abc1234-bin-Darwin-macOS-15.5-arm64.zip";
+        assert_eq!(macos_minimum(name), Some((15, 5)));
+        assert_eq!(macos_minimum("sd-master-x-bin-Darwin-macOS-14-arm64.zip"), Some((14, 0)));
+        assert_eq!(macos_minimum("sd-master-x-bin-win-cpu-x64.zip"), None);
+        assert!(check_mac_package(name, "aarch64", Some((15, 6))).is_ok());
+        assert!(check_mac_package(name, "aarch64", Some((26, 0))).is_ok());
+        assert!(check_mac_package(name, "aarch64", None).is_ok(), "onbekend houdt niet tegen");
+        let e = check_mac_package(name, "aarch64", Some((14, 7))).unwrap_err();
+        assert!(e.contains("macOS 15.5 of nieuwer") && e.contains("macOS 14.7"), "{e}");
+        assert!(check_mac_package(name, "x86_64", Some((15, 6))).unwrap_err().contains("Intel-Mac"));
     }
 
     #[test]

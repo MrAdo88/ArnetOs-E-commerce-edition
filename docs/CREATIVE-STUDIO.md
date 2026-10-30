@@ -66,6 +66,7 @@ Bewust **niet** opgenomen:
 | Achtergrond weghalen/vervangen | ❌ nog niet (kandidaat: rembg, MIT) |
 | ComfyUI als tweede motor | ❌ later (keuze founder: eerst stable-diffusion.cpp) |
 | AMD-kaarten | ⚠️ via Vulkan; ROCm-versie niet aangeboden |
+| Mac | ⚠️ alleen Apple Silicon met **macOS 15.5 of nieuwer** (eis van de motor); de app zegt dat vóór de download. Intel-Macs: Creative Studio (nog) niet |
 
 ## Zelf testen (op een pc met videokaart)
 
@@ -91,3 +92,4 @@ tabel. Ter vergelijking een echte meting zonder videokaart:
 |---|---|---|---|---|---|
 | GitHub Windows Server 2022 (4 kernen) | geen (processor) | SD 1.5 | 256×256, 4 stappen | 9 min 23 s | workflow "Echt testen" run 2, 30-10 |
 | idem | geen (processor) | Real-ESRGAN ×4 | 256 → 1024 | 4 min 49 s | idem |
+| GitHub Ubuntu 24.04 (4 kernen) | geen (processor) | SD 1.5 + Real-ESRGAN, inclusief downloads | 256×256 → 1024 | 8 min 51 s samen | run 3 |

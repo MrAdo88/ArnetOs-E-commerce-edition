@@ -1,5 +1,5 @@
 # Echt testen (B66): de onderdelen die eerder alleen tegen nagebootste servers waren getest, nu op
-# echte Windows-, Mac- (Apple Silicon) en Linux-computers van GitHub. Die hebben geen videokaart:
+# echte Windows-, Mac- (Apple Silicon, macOS 15: de AI-motor vraagt dat) en Linux-computers van GitHub. Die hebben geen videokaart:
 # de Creative Studio draait daar op de processor (traag, klein beeld), net als op een pc zonder kaart.
 #
 # - PDF openen: een echte factuur-PDF (map met é en spatie) openen met de code van de app; het
@@ -35,7 +35,7 @@ jobs:
         env:
           KEUZE: ${{ inputs.systemen }}
         run: |
-          all='[{"name":"windows","os":"windows-2022"},{"name":"macos","os":"macos-14"},{"name":"linux","os":"ubuntu-24.04"}]'
+          all='[{"name":"windows","os":"windows-2022"},{"name":"macos","os":"macos-15"},{"name":"linux","os":"ubuntu-24.04"}]'
           if [ "$KEUZE" = alle ]; then m="$all"; else m=$(echo "$all" | jq -c --arg k "$KEUZE" 'map(select(.name == $k))'); fi
           echo "matrix=$m" >> "$GITHUB_OUTPUT"
 

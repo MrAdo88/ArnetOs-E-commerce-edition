@@ -511,6 +511,9 @@ fn download_engine(conn: &Connection, paths: &Paths, job: &Job) -> Result<Vec<St
     set_progress(conn, job.id, 0.0, "Nieuwste versie opzoeken bij GitHub…");
     let release = studio_engine::latest_release()?;
     let assets = studio_engine::pick_assets(&release, &hw.os, variant)?;
+    if hw.os == "macos" {
+        studio_engine::check_mac_package(&assets[0].name, &hw.arch, studio_engine::macos_version())?;
+    }
     let tmp = studio_engine::engine_dir(paths).join("download");
     let total: u64 = assets.iter().map(|a| a.size).sum();
     let mut done = 0u64;
