@@ -311,8 +311,9 @@ jobs:
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
 
-            Nog niet klaar: inloggen, PDF openen, de agents met een echte AI, de Creative Studio
-            en het zelf bijwerken nog niet op een echte pc of Mac geprobeerd; macOS alleen Apple Silicon.
+            Getest op echte computers van GitHub (zonder videokaart, zie docs/VOORTGANG.md): PDF openen,
+            agents met een echte gratis AI (Ollama) en de Mac-app op Apple Silicon én Intel.
+            Nog niet klaar: inloggen met echte gegevens, de Creative Studio op een pc met videokaart.
           files: |
             uit/*.exe
             uit/*.dmg
@@ -371,146 +372,10 @@ jobs:
           echo "::error::GitHub Pages toont versie ${versie} na 10 minuten nog niet op ${url}latest.json"
           exit 1
 
-  # --- Zelf bijwerken echt testen (B66) ---
-  # Een tijdelijke testversie 99.0.0 in het echte updatekanaal (desktop-test/) die naar de echte,
-  # ondertekende bestanden van deze release wijst. De geïnstalleerde app zoekt die met
-  # ARNET_UPDATE_TEST_ENDPOINT op, controleert de handtekening en installeert hem zonder klik.
-  bijwerken-voorbereiden:
-    needs: updatekanaal
-    runs-on: ubuntu-24.04
-    outputs:
-      url: ${{ steps.t.outputs.url }}
-    env:
-      HAS_SIGN_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
-      HAS_DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY != '' }}
-      UPDATES_REPO: ${{ vars.ARNET_UPDATES_REPO || format('{0}/arnet-os-updates', github.repository_owner) }}
-    steps:
-      - name: Testversie 99.0.0 in het kanaal zetten
-        id: t
-        if: env.HAS_SIGN_KEY == 'true' && env.HAS_DEPLOY_KEY == 'true'
-        env:
-          DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY }}
-        run: |
-          set -e
-          owner="${UPDATES_REPO%%/*}"; name="${UPDATES_REPO#*/}"
-          base="https://$(echo "$owner" | tr 'A-Z' 'a-z').github.io/$name"
-          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o StrictHostKeyChecking=accept-new"
-          git clone -q --depth 1 "git@github.com:${UPDATES_REPO}.git" kanaal
-          mkdir -p kanaal/desktop-test
-          jq '.version = "99.0.0" | .notes = "Test van het zelf bijwerken (geen echte versie)"' kanaal/desktop/latest.json > kanaal/desktop-test/latest.json
-          cat kanaal/desktop-test/latest.json
-          cd kanaal
-          git add -A && git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "Test zelf bijwerken"
-          git push -q "git@github.com:${UPDATES_REPO}.git" HEAD:main
-          url="$base/desktop-test/latest.json"
-          for i in $(seq 1 40); do
-            if curl -fsS "$url?nc=$i" 2>/dev/null | jq -e '.version == "99.0.0"' >/dev/null; then
-              echo "url=$url" >> "$GITHUB_OUTPUT"; exit 0
-            fi
-            sleep 15
-          done
-          echo "::error::Testversie verschijnt niet op $url"; exit 1
-
+  # Zelf bijwerken echt testen met de zojuist gepubliceerde installers (B66).
   zelf-bijwerken:
-    needs: bijwerken-voorbereiden
-    if: needs.bijwerken-voorbereiden.outputs.url != ''
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: windows, os: windows-2022 }
-          - { name: macos, os: macos-14 }
-          - { name: linux, os: ubuntu-22.04 }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
-    env:
-      ARNET_UPDATE_TEST_ENDPOINT: ${{ needs.bijwerken-voorbereiden.outputs.url }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: arnet-desktop-${{ matrix.name }}
-          path: uit
-      - name: Bijwerken op Windows
-        if: matrix.name == 'windows'
-        shell: pwsh
-        run: |
-          $inst = Get-ChildItem uit -Filter *-setup.exe | Select-Object -First 1
-          Start-Process $inst.FullName -ArgumentList '/S' -Wait
-          $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 3 -Filter arnet-command-center.exe -ErrorAction SilentlyContinue | Select-Object -First 1
-          $un = Join-Path $exe.DirectoryName 'uninstall.exe'
-          $before = (Get-Item $un).LastWriteTimeUtc
-          Start-Sleep 2
-          $env:ARNET_UPDATE_TEST_RESULT = Join-Path $env:RUNNER_TEMP 'bijwerken.txt'
-          Start-Process $exe.FullName
-          $t = ''
-          for ($i = 0; $i -lt 60; $i++) {
-            Start-Sleep 5
-            if (Test-Path $env:ARNET_UPDATE_TEST_RESULT) { $t = Get-Content $env:ARNET_UPDATE_TEST_RESULT -Raw; if ($t -match 'na herstart|fout|geen update') { break } }
-          }
-          "Uitkomst: $t"
-          Get-Process arnet-command-center -ErrorAction SilentlyContinue | Stop-Process -Force
-          if ($t -notmatch 'gevonden 99\.0\.0') { throw "De update is niet gevonden of niet gestart" }
-          if ($t -match 'fout') { throw "Bijwerken mislukte: $t" }
-          $after = (Get-Item $un).LastWriteTimeUtc
-          if ($after -le $before) { throw "Het installatieprogramma van de update heeft niets vervangen" }
-          "### Windows: zelf bijwerken ✅ ($t)" >> $env:GITHUB_STEP_SUMMARY
-      - name: Bijwerken op macOS
-        if: matrix.name == 'macos'
-        run: |
-          dmg=$(ls uit/*.dmg | head -1)
-          hdiutil attach "$dmg" -nobrowse -mountpoint /Volumes/arnet
-          cp -R /Volumes/arnet/*.app /Applications/
-          hdiutil detach /Volumes/arnet
-          app=$(ls -d /Applications/ARNET*.app | head -1)
-          bin="$app/Contents/MacOS/arnet-command-center"
-          before=$(stat -f %i "$bin")
-          export ARNET_UPDATE_TEST_RESULT="$RUNNER_TEMP/bijwerken.txt"
-          "$bin" > app.log 2>&1 &
-          pid=$!
-          for i in $(seq 1 60); do sleep 5; kill -0 $pid 2>/dev/null || break; done
-          kill $pid 2>/dev/null || true
-          t=$(cat "$ARNET_UPDATE_TEST_RESULT" 2>/dev/null || true)
-          echo "Uitkomst: $t"
-          echo "$t" | grep -q 'geinstalleerd 99.0.0' || { cat app.log; echo "Bijwerken mislukte"; exit 1; }
-          after=$(stat -f %i "$bin")
-          [ "$before" != "$after" ] || { echo "De app is niet vervangen"; exit 1; }
-          echo "### macOS: zelf bijwerken ✅ ($t)" >> "$GITHUB_STEP_SUMMARY"
-      - name: Bijwerken op Linux (AppImage)
-        if: matrix.name == 'linux'
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends libfuse2 xvfb libwebkit2gtk-4.1-0
-          cp "$(ls uit/*.AppImage | head -1)" "$HOME/ARNET.AppImage"
-          chmod +x "$HOME/ARNET.AppImage"
-          before=$(stat -c %i "$HOME/ARNET.AppImage")
-          export ARNET_UPDATE_TEST_RESULT="$RUNNER_TEMP/bijwerken.txt"
-          timeout 300 xvfb-run -a "$HOME/ARNET.AppImage" > app.log 2>&1 || true
-          t=$(cat "$ARNET_UPDATE_TEST_RESULT" 2>/dev/null || true)
-          echo "Uitkomst: $t"
-          echo "$t" | grep -q 'geinstalleerd 99.0.0' || { tail -50 app.log; echo "Bijwerken mislukte"; exit 1; }
-          after=$(stat -c %i "$HOME/ARNET.AppImage")
-          [ "$before" != "$after" ] || { echo "De AppImage is niet vervangen"; exit 1; }
-          echo "### Linux (AppImage): zelf bijwerken ✅ ($t)" >> "$GITHUB_STEP_SUMMARY"
-
-  bijwerken-opruimen:
-    needs: [bijwerken-voorbereiden, zelf-bijwerken]
-    if: always() && needs.bijwerken-voorbereiden.outputs.url != ''
-    runs-on: ubuntu-24.04
-    env:
-      UPDATES_REPO: ${{ vars.ARNET_UPDATES_REPO || format('{0}/arnet-os-updates', github.repository_owner) }}
-    steps:
-      - name: Testversie uit het kanaal halen
-        env:
-          DEPLOY_KEY: ${{ secrets.ARNET_UPDATES_DEPLOY_KEY }}
-        run: |
-          set -e
-          install -m 600 /dev/null "$RUNNER_TEMP/deploy_key"; printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
-          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/deploy_key -o StrictHostKeyChecking=accept-new"
-          git clone -q --depth 1 "git@github.com:${UPDATES_REPO}.git" kanaal
-          cd kanaal
-          if [ -d desktop-test ]; then
-            git rm -rq desktop-test
-            git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "Test zelf bijwerken opgeruimd"
-            git push -q "git@github.com:${UPDATES_REPO}.git" HEAD:main
-          fi
+    needs: updatekanaal
+    uses: ./.github/workflows/zelf-bijwerken.yml
+    with:
+      release: ${{ inputs.release || github.ref_name }}
+    secrets: inherit

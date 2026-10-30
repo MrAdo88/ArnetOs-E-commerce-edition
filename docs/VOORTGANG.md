@@ -725,12 +725,15 @@ Op echte computers van GitHub (Windows Server 2022, Mac met Apple Silicon, Ubunt
 
 | Test | Waar | Resultaat |
 |---|---|---|
-| Factuur-PDF (map met é en spatie) openen met de code van de app; het PDF-programma van het systeem draait | GitHub (3 systemen) | ⏳ |
-| Agents met echte AI: Ollama + qwen2.5:1.5b — AI-instellingen maken, werkstroom CEO, storyboard | GitHub (3 systemen) | ⏳ |
-| Creative Studio: echte motor + SD 1.5 en Real-ESRGAN downloaden (sha256), afbeelding 256×256 maken en 4× opschalen, op de processor | GitHub (3 systemen) | ⏳ |
+| Factuur-PDF (map met é en spatie) openen met de code van de app; het PDF-programma van het systeem draait | GitHub: Windows, Mac (Voorvertoning), Linux (Evince) | ✅ (run 1) |
+| Agents met echte AI: Ollama + qwen2.5:1.5b — AI-instellingen maken, werkstroom CEO | GitHub: Mac, Linux | ✅ (run 1); Windows: installatie van Ollama bleef hangen (workflow hersteld) |
+| — eerlijk: het kleine model (1,5B) gebruikte in de werkstroom een niet-bestaande actie en gaf geen bruikbaar storyboard (geen JSON). Voor echt werk is een groter model nodig (bijv. qwen2.5:7b) | GitHub | ⚠️ |
+| Creative Studio: motor downloaden (sha256), installeren en starten op de processor | GitHub: Linux ✅ (stable-diffusion.cpp master-1028) · Mac ❌ motor start niet (oorzaak: melding van het systeem staat nu in de fout; volgende run) | 🔄 |
+| Creative Studio: SD 1.5 + Real-ESRGAN downloaden, afbeelding 256×256 maken en 4× opschalen | GitHub: Linux — schijf vol (±3 GB vrij; workflow maakt nu ruimte) | 🔄 |
 | Inloggen, vernieuwen en uitloggen bij het echte ARNET-account | GitHub | ⏳ wacht op de testgeheimen van de founder |
-| Universele Mac-app gestart op een Intel-Mac | GitHub (bij de volgende release) | ⏳ |
-| Zelf bijwerken: geïnstalleerde app installeert testversie 99.0.0 uit het echte kanaal (Windows, Mac, Linux AppImage) | GitHub (bij de volgende release) | ⏳ |
+| Release desktop-v0.6.1: 4 installers (Windows, **universele Mac**, .deb, AppImage); `latest.json` 0.6.1 met windows, darwin-aarch64, **darwin-x86_64** en linux | GitHub + curl | ✅ |
+| Universele Mac-app geïnstalleerd en gestart op een **Intel-Mac** (macos-15-intel), hartslag | GitHub | ✅ |
+| Zelf bijwerken (testversie 99.0.0) | GitHub | ❌ de job kreeg twee keer geen computer toegewezen (geen log, budget was het niet); verplaatst naar een eigen workflow `zelf-bijwerken.yml` die de installers uit de release haalt |
 
 ## Release desktop-v0.6 (30-10) — wat is gecontroleerd (door Claude)
 
