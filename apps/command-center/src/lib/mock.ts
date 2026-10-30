@@ -185,7 +185,7 @@ export function mockEdition(id = "e-commerce"): Edition {
       name: "Developer Edition",
       version: "1.0",
       pages: ["dashboard", "agents", "tasks", "approvals", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "marketing", "notifications", "log", "settings"],
-      agents: ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie"],
+      agents: ["ceo", "assistent", "marketing", "finance", "boekhouding", "facturatie", ...ENGINEERING.map(([id]) => id)],
     };
   }
   if (id === "creators") {
@@ -349,9 +349,51 @@ const AGENT_OPS = [
   { id: "extern", label: "naar buiten sturen" },
 ];
 
+/** Engineering-team (B64), zelfde rollen als engineering.rs: [id, naam, rol, mag tests draaien]. */
+const ENGINEERING: [string, string, string, boolean][] = [
+  ["eng_lead", "Engineering-lead", "Verdeelt klantprojecten over het team, bewaakt samenhang en levert op", false],
+  ["eng_architect", "Software-architect", "Structuur, technologiekeuzes en afwegingen van klantprojecten", false],
+  ["eng_frontend", "Frontend-ontwikkelaar", "Schermen, gebruiksvriendelijkheid en toegankelijkheid", false],
+  ["eng_backend", "Backend-ontwikkelaar", "Servers, API's en bedrijfslogica", false],
+  ["eng_ai", "AI-engineer", "AI-functies, prompts, evaluaties en kosten", false],
+  ["eng_database", "Database-specialist", "Datamodel, migraties, prestaties en back-ups", false],
+  ["eng_security", "Security-specialist", "Beveiliging: sleutels, rechten, kwetsbaarheden", true],
+  ["eng_qa", "QA- en testspecialist", "Tests, kwaliteit en het reproduceren van fouten", true],
+  ["eng_devops", "DevOps-engineer", "Bouwen, CI/CD, omgevingen en monitoring", true],
+  ["eng_platform", "Cross-platform-specialist", "Werking op Windows, macOS, Linux en mobiel", false],
+  ["eng_integratie", "Integratiespecialist", "Koppelingen met externe diensten en API's", false],
+  ["eng_performance", "Performance-specialist", "Snelheid, geheugen en schaalbaarheid", true],
+  ["eng_release", "Release-manager", "Versies, wijzigingslijsten en opleveren", true],
+];
+
 function mockAgentConfig(agent: Agent): AgentConfig {
   const tools: Record<string, string[]> = { ai: ["uitvoeren"] };
   if (agent.hard_limit_cents !== 0) tools.geld = ["betalen"];
+  const eng = ENGINEERING.find(([id]) => id === agent.id);
+  if (eng) {
+    tools.web = ["lezen"];
+    tools.bestanden = eng[3] ? ["lezen", "schrijven", "uitvoeren"] : ["lezen", "schrijven"];
+    if (agent.id === "eng_lead") tools.agents = ["lezen", "uitvoeren"];
+    return {
+      autonomy: 2,
+      model: { primary: { provider: "standaard", model: "" }, fallback: null, temperature: null, max_output_tokens: null, timeout_secs: 120, effort: null, max_retries: 1 },
+      prompts: {
+        system: "Je werkt in het engineering-team van ARNET aan softwareprojecten van klanten. Code die je voorstelt is een voorstel: de ontwikkelaar beslist wat er wordt overgenomen.",
+        role: agent.role,
+        goals: "",
+        style: "",
+        escalation: "Stop en vraag het de gebruiker bij: uitrollen naar productie, publiceren, betalingen, het wijzigen van beveiliging of rechten, het verwijderen van gegevens, en als de opdracht onduidelijk is.",
+        prohibited: [
+          "geheimen (sleutels, wachtwoorden, tokens) in code, voorstellen of het logboek zetten",
+          "tests uitschakelen of overslaan om groen te krijgen",
+          "testuitslagen, prestaties of resultaten verzinnen",
+          "iets publiceren, uitrollen of naar productie zetten zonder akkoord",
+        ],
+      },
+      tools,
+      budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
+    };
+  }
   return {
     autonomy: 2,
     model: { primary: { provider: "standaard", model: "" }, fallback: null, temperature: null, max_output_tokens: null, timeout_secs: 120, effort: null, max_retries: 1 },
@@ -484,6 +526,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     ollama_url: "http://localhost:11434",
     supabase_url: "",
     proxy_url: "",
+    projects_dir: "",
     demo_mode: true,
     shopify_shop: "",
     shopify_client_id: "",
@@ -859,6 +902,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     },
     { id: "video", name: "Video-editing", role: "Knippen, ondertitels en shorts/reels uit lange video's", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "stream", name: "Stream-assistent", role: "Planning, chatmoderatie en clips", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    ...ENGINEERING.map(([id, name, role]) => ({ id, name, role, phase: 11, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null })),
   ];
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
   const workItems: WorkItem[] = [];
@@ -1132,6 +1176,18 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       append("Testgeval toegevoegd", `${agent.name}: ${c.name}`);
       return { ...c };
     },
+    async evalAddStarter(agentId) {
+      if (!ENGINEERING.some(([id]) => id === agentId)) throw "Voor deze agent is er geen startset; voeg zelf testvragen toe";
+      const have = evalCases.filter((c) => c.agent_id === agentId).map((c) => c.name);
+      let added = 0;
+      for (const [name, prompt] of [["Startvraag 1", `Voorbeeldvraag voor ${agentId} (demo)`], ["Startvraag 2", `Tweede voorbeeldvraag voor ${agentId} (demo)`]]) {
+        if (!have.includes(name)) {
+          await api.evalAddCase(agentId, name, prompt, "Een goed, concreet antwoord", "ai-oordeel");
+          added += 1;
+        }
+      }
+      return added;
+    },
     async evalDeleteCase(id) {
       const i = evalCases.findIndex((c) => c.id === id);
       if (i < 0) throw "Testgeval bestaat niet";
@@ -1344,6 +1400,12 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
         { id: "administratie.factuur_concept", category: "administratie", op: "schrijven", description: "Een conceptfactuur maken" },
         { id: "groei.plan", category: "winkel", op: "schrijven", description: "Een groeiplan zonder budget maken" },
         { id: "berichten.klantmail_concept", category: "berichten", op: "schrijven", description: "Een antwoord-concept schrijven" },
+        { id: "project.lijst", category: "bestanden", op: "lezen", description: "Welke softwareprojecten er in de map Projecten staan" },
+        { id: "project.bestanden", category: "bestanden", op: "lezen", description: "De bestanden van een project" },
+        { id: "project.lezen", category: "bestanden", op: "lezen", description: "Eén tekstbestand uit een project lezen" },
+        { id: "project.zoeken", category: "bestanden", op: "lezen", description: "Tekst zoeken in een project" },
+        { id: "project.voorstel", category: "bestanden", op: "schrijven", description: "Een voorstel opslaan in .arnet/voorstellen (broncode blijft ongewijzigd)" },
+        { id: "project.testen", category: "bestanden", op: "uitvoeren", description: "De eigen tests van een project draaien" },
       ];
     },
     async workCreate(w) {

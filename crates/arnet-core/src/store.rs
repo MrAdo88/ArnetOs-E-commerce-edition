@@ -62,6 +62,8 @@ pub struct Settings {
     /// Proxy voor internetverbindingen op een bedrijfsnetwerk, bijv. "http://proxy.bedrijf.nl:8080"
     /// (leeg = geen, of de proxy uit de omgevingsvariabelen; zie `http.rs`).
     pub proxy_url: String,
+    /// Map met softwareprojecten voor het engineering-team (B64); leeg = ~/Projecten.
+    pub projects_dir: String,
     pub demo_mode: bool,
     /// Shopify-winkel, bijv. "mijnwinkel.myshopify.com" (leeg = niet gekoppeld).
     pub shopify_shop: String,
@@ -155,6 +157,7 @@ impl Default for Settings {
             ollama_url: "http://localhost:11434".into(),
             supabase_url: String::new(),
             proxy_url: String::new(),
+            projects_dir: String::new(),
             demo_mode: true,
             shopify_shop: String::new(),
             shopify_client_id: String::new(),
@@ -298,6 +301,9 @@ impl Settings {
             return Err("Supabase-adres moet beginnen met https://".into());
         }
         crate::http::validate_proxy(&self.proxy_url)?;
+        if !self.projects_dir.trim().is_empty() && !std::path::Path::new(self.projects_dir.trim()).is_absolute() {
+            return Err("Projectmap: geef een volledig pad, bijv. C:\\Users\\naam\\Projecten of /home/naam/Projecten".into());
+        }
         Ok(())
     }
 
@@ -319,6 +325,7 @@ impl Settings {
             None => u.to_string(),
         };
         cmp("Proxy", hide_login(&self.proxy_url), hide_login(&new.proxy_url));
+        cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
         cmp("Demo-modus", onoff(self.demo_mode), onoff(new.demo_mode));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());

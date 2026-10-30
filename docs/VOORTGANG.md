@@ -70,9 +70,11 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ⏳ Publiceren op TikTok (Content Posting API, goedkeuring van TikTok nodig); YouTube ✅ (10.2)
 
 **Developer**
+- ✅ Engineering-team van 13 agents (B64): lezen, voorstellen en tests draaien (met goedkeuring) in ~/Projecten
 - ⏳ "AI-codeerhulp installeren" met één klik (Aider, Continue, Cline, Roo Code, OpenHands)
-- ⏳ Coding/Review/Testing-agents in een afgeschermde Podman-container
-- ⏳ DevOps-agent (branch, PR, CI, deploy) met goedkeuring
+- ⏳ Voorstellen direct als codewijziging toepassen (nu: voorstel-bestand; de ontwikkelaar neemt over) — vraagt akkoord
+- ⏳ Tests draaien in een afgeschermde Podman-container (nu: gewoon op de computer, na goedkeuring)
+- ⏳ DevOps (branch, PR, CI, deploy) met goedkeuring
 
 **Design**
 - ⏳ Knop "Achtergrond weg" (rembg) en vectoriseren (vtracer)
@@ -716,6 +718,21 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Desktop-run 11: alle drie gebouwd, geïnstalleerd, gestart, kerntests; release desktop-v0.4.1 | GitHub | ✅ |
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
+
+## Agents-platform fase 5: engineering-team (29-10) — wat is getest (door Claude)
+
+B64. Tests tegen een nagebootste Ollama en een echte projectmap; scherm in de demo-backend.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| 13 rollen; alleen de lead mag delegeren; tests draaien alleen QA, security, DevOps, performance en release; nooit geld of publiceren; vaste verboden en escalatie | cargo test | ✅ |
+| Database: 13 nieuwe agents (schema 29) zonder bestaande gegevens te raken; alleen zichtbaar in de Developer Edition | cargo test, Vitest | ✅ |
+| Lezen alleen binnen het project: geen `..`, geen symlink naar buiten, geen `.env`/sleutelbestanden, geen bestand met iets dat op een wachtwoord lijkt; node_modules overgeslagen | cargo test | ✅ |
+| Voorstel komt in `.arnet/voorstellen/`, broncode blijft ongewijzigd; voorstel met sleutel geweigerd | cargo test | ✅ |
+| **Echte** `cargo test` op een klein project: geslaagd en mislukt worden eerlijk gemeld | cargo test | ✅ |
+| Werkstroom: backend-agent leest een bestand en slaat een voorstel op; tests draaien vraagt altijd goedkeuring (ook op autonomie 4); zonder recht geweigerd | cargo test (nagebootste Ollama) | ✅ |
+| Startset testvragen per rol; projectmap instelbaar (alleen in de Developer Edition zichtbaar) | cargo test, Vitest | ✅ |
+| Met een echte AI op een echt klantproject | — | ❌ nog niet: door de founder te proberen |
 
 ## Agents-platform fase 4: verbeterlus (29-10) — wat is getest (door Claude)
 

@@ -424,7 +424,7 @@ function SecretField({ status, onChanged }: { status: SecretStatus; onChanged: (
 }
 
 export function SettingsPage() {
-  const { backend, settings, reloadSettings } = useApp();
+  const { backend, settings, reloadSettings, edition } = useApp();
   const [form, setForm] = useState<Settings | null>(settings);
   const [secrets, setSecrets] = useState<SecretStatus[]>([]);
   const [keyringError, setKeyringError] = useState<string | null>(null);
@@ -662,6 +662,21 @@ export function SettingsPage() {
           />
         </label>
       </section>
+
+      {edition?.agents.includes("eng_lead") && (
+        <section className="card">
+          <h2>Projecten (engineering-team)</h2>
+          <p className="muted">
+            De engineering-agents lezen alleen projecten in deze map, slaan voorstellen op in <code>.arnet/voorstellen</code> van het project
+            en wijzigen je broncode niet. Sleutelbestanden (zoals <code>.env</code>) lezen ze nooit. Leeg laten = de map Projecten in je
+            persoonlijke map.
+          </p>
+          <label className="field">
+            <span>Projectmap</span>
+            <input placeholder="bijv. C:\Users\naam\Projecten" value={form.projects_dir} onChange={(e) => update("projects_dir", e.target.value.trim())} />
+          </label>
+        </section>
+      )}
 
       <section className="card">
         <h2>Webshop (Shopify)</h2>

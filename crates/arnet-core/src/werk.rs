@@ -18,7 +18,7 @@ use crate::approvals::{self, Request as ApprovalRequest, ACTIE};
 use crate::db::err;
 use crate::opdracht::{self, Plan};
 use crate::store::{append_log, emergency_active, now, Paths, Settings};
-use crate::{agents, growth, klantenservice, relaties, tasks};
+use crate::{agents, engineering, growth, klantenservice, relaties, tasks};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -53,7 +53,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 6] = [
+pub const TOOLS: [Tool; 12] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -95,6 +95,49 @@ pub const TOOLS: [Tool; 6] = [
         op: "schrijven",
         description: "Een antwoord-concept schrijven op een open klantmail (wordt niet verstuurd)",
         input: r#"{"bericht": 12, "instructie": "wat erin moet staan"}"#,
+    },
+    // Engineering-team (B64): projecten in ~/Projecten (zie engineering.rs).
+    Tool {
+        id: "project.lijst",
+        category: "bestanden",
+        op: "lezen",
+        description: "Welke softwareprojecten er in de map Projecten staan",
+        input: "{}",
+    },
+    Tool {
+        id: "project.bestanden",
+        category: "bestanden",
+        op: "lezen",
+        description: "De bestanden van een project (zonder sleutelbestanden, node_modules en dergelijke)",
+        input: r#"{"project": "naam", "map": "optioneel, bijv. src"}"#,
+    },
+    Tool {
+        id: "project.lezen",
+        category: "bestanden",
+        op: "lezen",
+        description: "Eén tekstbestand uit een project lezen (max. 64 KB; geen sleutelbestanden)",
+        input: r#"{"project": "naam", "pad": "src/main.rs"}"#,
+    },
+    Tool {
+        id: "project.zoeken",
+        category: "bestanden",
+        op: "lezen",
+        description: "Tekst zoeken in de bestanden van een project",
+        input: r#"{"project": "naam", "tekst": "zoekwoord"}"#,
+    },
+    Tool {
+        id: "project.voorstel",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een voorstel (uitleg en codewijziging als diff) opslaan in .arnet/voorstellen van het project; de broncode zelf wordt niet gewijzigd",
+        input: r#"{"project": "naam", "titel": "korte titel", "inhoud": "uitleg en diff"}"#,
+    },
+    Tool {
+        id: "project.testen",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "De eigen tests van een project draaien (vaste opdracht: cargo test, npm test, go test of pytest)",
+        input: r#"{"project": "naam"}"#,
     },
 ];
 
@@ -467,7 +510,8 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
         .collect();
     let may_delegate = cfg.autonomy >= 4 && cfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren"));
     let delegates = if may_delegate {
-        let list: Vec<String> = agents::list(conn)?.into_iter().filter(|a| a.id != item.agent_id).map(|a| format!("{} ({})", a.id, a.role)).collect();
+        let edition = crate::edition::current();
+        let list: Vec<String> = agents::list(conn)?.into_iter().filter(|a| a.id != item.agent_id && edition.shows_agent(&a.id)).map(|a| format!("{} ({})", a.id, a.role)).collect();
         format!("Je mag delegeren aan: {}", list.join("; "))
     } else {
         "Delegeren mag niet.".into()
@@ -754,7 +798,7 @@ fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     }
     let out = match name {
         "gegevens.vraag" => opdracht::answer_question(conn, paths, settings, input["onderwerp"].as_str().unwrap_or(""), input["periode"].as_str().unwrap_or("")),
-        "agents.lijst" => Ok(agents::list(conn)?.into_iter().map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
+        "agents.lijst" => Ok(agents::list(conn)?.into_iter().filter(|a| crate::edition::current().shows_agent(&a.id)).map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
         "web.lezen" => read_web(input["url"].as_str().unwrap_or(""), false),
         "administratie.factuur_concept" => {
             let customers: Vec<relaties::Relation> = relaties::list(conn, false)?.into_iter().filter(|r| r.is_customer()).collect();
@@ -775,11 +819,21 @@ fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
             let plan = Plan::Klantmail { message_id: m.id, from: opdracht::sender(&m), subject: m.subject.clone(), instruction: input["instructie"].as_str().unwrap_or("").chars().take(500).collect() };
             opdracht::execute(conn, paths, settings, endpoints, &plan).map(|o| o.message)
         }
+        "project.lijst" => engineering::list_projects(&engineering::projects_dir(settings)),
+        "project.bestanden" => engineering::list_files(&engineering::projects_dir(settings), text(input, "project"), text(input, "map")),
+        "project.lezen" => engineering::read_file(&engineering::projects_dir(settings), text(input, "project"), text(input, "pad")),
+        "project.zoeken" => engineering::search(&engineering::projects_dir(settings), text(input, "project"), text(input, "tekst")),
+        "project.voorstel" => engineering::write_proposal(&engineering::projects_dir(settings), text(input, "project"), item.root_id, text(input, "titel"), text(input, "inhoud")),
+        "project.testen" => engineering::run_checks(&engineering::projects_dir(settings), text(input, "project")),
         _ => Err("Onbekend gereedschap".into()),
     }?;
     append_log(paths, &item.agent_name, "Gereedschap gebruikt", &format!("#{} {name}: {}", item.id, shorten(&out, 200)))?;
     let _ = klantenservice::AGENT_ID; // (klantmail-concepten lopen via de klantenservice-agent)
     Ok(out)
+}
+
+fn text<'a>(input: &'a Value, key: &str) -> &'a str {
+    input[key].as_str().unwrap_or("")
 }
 
 /// Adressen in het eigen netwerk mag de agent niet lezen (geen toegang tot router, NAS, intranet).
@@ -948,6 +1002,40 @@ mod tests {
         assert_eq!(crate::facturatie::list(&conn, 10).unwrap().len(), 1);
         assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED);
         assert!(steps(&conn, item.id).unwrap().iter().any(|s| s.output.starts_with("(na goedkeuring) Conceptfactuur")));
+    }
+
+    #[test]
+    fn engineering_agent_leest_project_en_slaat_voorstel_op_testen_vraagt_goedkeuring() {
+        let (d, p, conn) = setup();
+        let base = d.path().join("Projecten");
+        std::fs::create_dir_all(base.join("winkel/src")).unwrap();
+        std::fs::write(base.join("winkel/src/api.rs"), "fn prijs() -> u32 { 0 }\n").unwrap();
+        let with_dir = |mut s: Settings| {
+            s.projects_dir = base.to_string_lossy().into_owned();
+            s
+        };
+        let item = create(&conn, &p, &work("eng_backend", "Prijsfout", "")).unwrap();
+        let s = with_dir(ai(vec![
+            json!({"actie": "gereedschap", "naam": "project.lezen", "invoer": {"project": "winkel", "pad": "src/api.rs"}}),
+            json!({"actie": "gereedschap", "naam": "project.voorstel", "invoer": {"project": "winkel", "titel": "Prijs berekenen", "inhoud": "```diff\n- 0\n+ berekend\n```"}}),
+            json!({"actie": "klaar", "resultaat": "Voorstel opgeslagen", "bewijs": ["project.voorstel"]}),
+        ]));
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED);
+        let all = steps(&conn, item.id).unwrap();
+        assert!(all.iter().any(|s| s.output.contains("fn prijs()")), "bestand gelezen");
+        assert!(base.join(format!("winkel/.arnet/voorstellen/{}-prijs-berekenen.md", item.id)).is_file());
+        assert_eq!(std::fs::read_to_string(base.join("winkel/src/api.rs")).unwrap(), "fn prijs() -> u32 { 0 }\n", "broncode ongewijzigd");
+
+        // Tests draaien = uitvoeren: altijd eerst goedkeuring, ook op autonomie 4
+        give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        let qa = create(&conn, &p, &work("eng_qa", "Tests", "")).unwrap();
+        step(&conn, &p, &with_dir(ai(vec![json!({"actie": "gereedschap", "naam": "project.testen", "invoer": {"project": "winkel"}})])), &Endpoints::default()).unwrap();
+        assert_eq!(get(&conn, qa.id).unwrap().state, APPROVAL_REQUIRED);
+        // De backend-agent mag geen tests draaien (geen recht)
+        let be = create(&conn, &p, &work("eng_backend", "Tests", "")).unwrap();
+        step(&conn, &p, &with_dir(ai(vec![json!({"actie": "gereedschap", "naam": "project.testen", "invoer": {"project": "winkel"}}), json!({"actie": "blokkeren", "reden": "geen recht"})])), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, be.id).unwrap().iter().any(|s| s.output.contains("Geen recht: bestanden uitvoeren")));
     }
 
     #[test]
