@@ -259,6 +259,10 @@ jobs:
             Creative Director, montage (samenvoegen, inkorten, muziek) en een bibliotheek.
             Nog niet geprobeerd met een echte videokaart.
 
+            v0.6.1: storyboard bewaart je wijzigingen en toont gemaakte scènebeelden vanzelf,
+            4× vergrote beelden staan bij de resultaten, en als FFmpeg ontbreekt staat er
+            uitleg voor Windows en Mac (niet alleen Linux).
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
