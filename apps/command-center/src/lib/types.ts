@@ -59,6 +59,10 @@ export interface Settings {
   pinterest_app_id: string;
   /** Pins in de testomgeving (sandbox) */
   pinterest_sandbox: boolean;
+  /** Welkomstwizard gezien of overgeslagen (alleen nieuwe gebruikers krijgen hem). */
+  welcome_done: boolean;
+  /** Eenvoudige weergave: alleen de belangrijkste pagina's in het menu. */
+  simple_view: boolean;
   marketing_ai: boolean;
   notify_marketing: boolean;
   dropship_stale_days: number;

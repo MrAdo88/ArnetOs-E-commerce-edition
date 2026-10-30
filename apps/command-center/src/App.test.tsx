@@ -121,6 +121,47 @@ describe("Command Center", () => {
     expect(await screen.findByRole("button", { name: "Link zomer-actie instagram verwijderen" })).toBeTruthy();
   });
 
+  it("Welkomstwizard: alleen voor nieuwe gebruikers, met eerste resultaat en eenvoudige weergave", async () => {
+    const backend = createMockBackend("e-commerce", { newUser: true });
+    render(<App backend={backend} />);
+    const wizard = within(await screen.findByRole("dialog", { name: "Welkom bij ARNET" }));
+    fireEvent.change(wizard.getByLabelText("Naam van je bedrijf"), { target: { value: "Groene Tanden" } });
+    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
+    fireEvent.click(wizard.getByLabelText("Claude (betaald, per gebruik)"));
+    expect(wizard.getByText(/nooit hier of in een chat/)).toBeTruthy();
+    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
+    fireEvent.change(wizard.getByLabelText("Shopify-winkel"), { target: { value: "groenetanden.myshopify.com" } });
+    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
+    fireEvent.click(wizard.getByRole("button", { name: "Maak mijn dagbriefing" }));
+    expect(await wizard.findByText(/Demo-concept "Dagbriefing"/)).toBeTruthy();
+    expect(wizard.getAllByRole("listitem").length).toBe(3);
+    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
+    expect(wizard.getByText(/rode knop rechtsboven/)).toBeTruthy();
+    fireEvent.click(wizard.getByLabelText(/Eenvoudige weergave/));
+    fireEvent.click(wizard.getByRole("button", { name: "Klaar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Welkom bij ARNET" })).toBeNull());
+    const s = await backend.getSettings();
+    expect([s.welcome_done, s.company_name, s.ai_provider, s.shopify_shop, s.simple_view]).toEqual([true, "Groene Tanden", "anthropic", "groenetanden.myshopify.com", true]);
+    // Eenvoudige weergave: minder menu-items, de rest bestaat nog (Instellingen blijft er altijd).
+    const menu = screen.getByRole("navigation");
+    expect(within(menu).queryByRole("button", { name: "Creative Studio" })).toBeNull();
+    expect(within(menu).getByRole("button", { name: "Instellingen" })).toBeTruthy();
+  });
+
+  it("Welkomstwizard: overslaan, en bestaande gebruikers zien hem niet", async () => {
+    const backend = createMockBackend("e-commerce", { newUser: true });
+    const { unmount } = render(<App backend={backend} />);
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Welkom bij ARNET" })).getByRole("button", { name: "Overslaan" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const s = await backend.getSettings();
+    expect([s.welcome_done, s.company_name, s.simple_view]).toEqual([true, "", false]);
+    unmount();
+    render(<App backend={createMockBackend("e-commerce")} />);
+    expect(await screen.findByText("E-commerce Edition")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Welkom bij ARNET" })).toBeNull();
+    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Creative Studio" })).toBeTruthy();
+  });
+
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
     const backend = createMockBackend("marketing");
     render(<App backend={backend} />);

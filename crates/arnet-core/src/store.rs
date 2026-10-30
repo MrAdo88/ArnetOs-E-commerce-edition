@@ -153,6 +153,16 @@ pub struct Settings {
     pub pinterest_app_id: String,
     /// Pins in de testomgeving (sandbox) maken: niemand ziet ze. Standaard aan (Trial-toegang).
     pub pinterest_sandbox: bool,
+    /// Welkomstwizard gezien of overgeslagen (B69). Nieuwe installatie: nee. Een bestaand
+    /// instellingenbestand zonder dit veld is van een bestaande gebruiker: die krijgt hem niet.
+    #[serde(default = "welcome_seen")]
+    pub welcome_done: bool,
+    /// Eenvoudige weergave: alleen de belangrijkste pagina's in het menu (B69, standaard uit).
+    pub simple_view: bool,
+}
+
+fn welcome_seen() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -205,6 +215,8 @@ impl Default for Settings {
             tiktok_client_key: String::new(),
             pinterest_app_id: String::new(),
             pinterest_sandbox: true,
+            welcome_done: false,
+            simple_view: false,
             youtube_client_id: String::new(),
             meta_ad_account_id: String::new(),
             marketing_ai: false,
@@ -380,6 +392,8 @@ impl Settings {
         cmp("TikTok client key", self.tiktok_client_key.clone(), new.tiktok_client_key.clone());
         cmp("Pinterest app-ID", self.pinterest_app_id.clone(), new.pinterest_app_id.clone());
         cmp("Pinterest testomgeving (sandbox)", onoff(self.pinterest_sandbox), onoff(new.pinterest_sandbox));
+        cmp("Welkomstwizard afgerond", onoff(self.welcome_done), onoff(new.welcome_done));
+        cmp("Eenvoudige weergave", onoff(self.simple_view), onoff(new.simple_view));
         cmp("Groei: autopilot video's per dag", self.growth_autopilot_max_per_day.to_string(), new.growth_autopilot_max_per_day.to_string());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
         cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));
@@ -616,6 +630,20 @@ mod tests {
         // Nogmaals hetzelfde opslaan levert geen nieuwe logregels op.
         assert!(save_settings(&paths, &new).unwrap().is_empty());
         assert_eq!(read_log(&paths, 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn welkomstwizard_alleen_voor_nieuwe_gebruikers() {
+        // Nieuwe installatie (geen instellingenbestand): wizard tonen, eenvoudige weergave uit.
+        let (_d, paths) = temp_paths();
+        let fresh = load_settings(&paths).unwrap();
+        assert!(!fresh.welcome_done && !fresh.simple_view);
+        // Bestaand bestand van vóór de wizard (veld ontbreekt): geen wizard.
+        let old: Settings = serde_json::from_str(r#"{"ai_provider":"anthropic","demo_mode":false}"#).unwrap();
+        assert!(old.welcome_done && !old.simple_view);
+        let done = Settings { welcome_done: true, ..fresh };
+        assert_eq!(save_settings(&paths, &done).unwrap(), vec!["Welkomstwizard afgerond: uit → aan"]);
+        assert!(load_settings(&paths).unwrap().welcome_done);
     }
 
     #[test]

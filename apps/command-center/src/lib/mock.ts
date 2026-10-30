@@ -504,7 +504,8 @@ export function learnChunks(text: string): string[] {
 }
 const learnWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => [...w].length > 2);
 
-export function createMockBackend(editionId = "e-commerce"): Backend {
+/** `newUser`: zoals een nieuwe installatie (welkomstwizard nog niet gezien). */
+export function createMockBackend(editionId = "e-commerce", { newUser = false }: { newUser?: boolean } = {}): Backend {
   let edition = mockEdition(editionId);
   let utmLinks: UtmLink[] = [];
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
@@ -671,6 +672,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     tiktok_client_key: "",
     pinterest_app_id: "",
     pinterest_sandbox: true,
+    welcome_done: !newUser,
+    simple_view: false,
     marketing_ai: false,
     notify_marketing: true,
     dropship_stale_days: 2,
@@ -1204,6 +1207,10 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (next.growth_mode !== settings.growth_mode) changes.push(`Groei: werkstand: ${settings.growth_mode} → ${next.growth_mode}`);
       if (next.growth_autopilot_max_per_day !== settings.growth_autopilot_max_per_day)
         changes.push(`Groei: autopilot video's per dag: ${settings.growth_autopilot_max_per_day} → ${next.growth_autopilot_max_per_day}`);
+      const onoff = (b: boolean) => (b ? "aan" : "uit");
+      if (next.company_name !== settings.company_name) changes.push(`Bedrijfsnaam: ${settings.company_name || "(leeg)"} → ${next.company_name || "(leeg)"}`);
+      if (next.welcome_done !== settings.welcome_done) changes.push(`Welkomstwizard afgerond: ${onoff(settings.welcome_done)} → ${onoff(next.welcome_done)}`);
+      if (next.simple_view !== settings.simple_view) changes.push(`Eenvoudige weergave: ${onoff(settings.simple_view)} → ${onoff(next.simple_view)}`);
       changes.forEach((c) => append("Instelling gewijzigd", c));
       settings = { ...next };
       return changes;
