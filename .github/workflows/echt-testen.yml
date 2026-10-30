@@ -67,6 +67,13 @@ jobs:
             apps/command-center/src-tauri -> target
             crates/arnet-core -> target
 
+      # De Linux-computer van GitHub heeft na het bouwen maar ±3 GB vrij; de modellen zijn ±4,5 GB.
+      - name: Ruimte maken (Linux)
+        if: matrix.name == 'linux'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
       - name: Systeembibliotheken en PDF-programma (Linux)
         if: matrix.name == 'linux'
         env:
@@ -133,14 +140,18 @@ jobs:
       - name: Ollama installeren en model ophalen
         if: success() || failure()
         id: ollama
+        timeout-minutes: 15
         run: |
           case "${{ matrix.name }}" in
             linux) curl -fsSL https://ollama.com/install.sh | sh ;;
             macos) brew install ollama; (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
             windows)
               curl -fsSL -o "$RUNNER_TEMP/OllamaSetup.exe" https://ollama.com/download/OllamaSetup.exe
-              pwsh -NoProfile -Command "Start-Process '$RUNNER_TEMP\\OllamaSetup.exe' -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -Wait"
+              # Niet wachten op het installatieprogramma: dat start Ollama zelf en blijft dan "bezig".
+              pwsh -NoProfile -Command "Start-Process '$RUNNER_TEMP\\OllamaSetup.exe' -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES'"
               dir="$LOCALAPPDATA/Programs/Ollama"
+              for i in $(seq 1 60); do [ -f "$dir/ollama.exe" ] && break; sleep 5; done
+              sleep 10
               echo "$dir" >> "$GITHUB_PATH"; export PATH="$dir:$PATH"
               (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
           esac
@@ -158,6 +169,7 @@ jobs:
       # --- 3. Creative Studio: echte motor, echte modellen, op de processor ---
       - name: Creative Studio (motor, modellen, afbeelding, opschalen)
         if: success() || failure()
+        timeout-minutes: 40
         working-directory: crates/arnet-core
         env:
           ARNET_TEST_RESULT_DIR: ${{ github.workspace }}/bewijs

@@ -465,10 +465,21 @@ pub fn self_test(info: &EngineInfo) -> Result<String, String> {
     }
     let out = child.wait_with_output().map_err(|_| fail())?;
     if !out.status.success() {
-        return Err(fail());
+        // De eerste foutregel van het systeem erbij (bijv. "Library not loaded" of een te oude
+        // macOS-versie), zodat de gebruiker en wij zien wat er echt ontbreekt.
+        return Err(match start_failure_reason(&String::from_utf8_lossy(&out.stderr)) {
+            Some(r) => format!("{} Melding: {r}", fail()),
+            None => fail(),
+        });
     }
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     Ok(text.trim().chars().take(200).collect())
+}
+
+/// Eerste niet-lege regel van de foutuitvoer, ingekort.
+fn start_failure_reason(stderr: &str) -> Option<String> {
+    let line = stderr.lines().map(str::trim).find(|l| !l.is_empty())?;
+    Some(line.chars().take(200).collect())
 }
 
 // ---------------------------------------------------------------- downloaden
@@ -685,6 +696,14 @@ pub(crate) mod tests {
         assert!(!zpath.exists(), "pakket opgeruimd");
         #[cfg(unix)]
         assert!(self_test(&info).unwrap().contains("version test"));
+        // Start de motor niet, dan staat de echte melding van het systeem in de fout.
+        #[cfg(unix)]
+        {
+            std::fs::write(&info.cli, "#!/bin/sh\necho\necho 'dyld: Library not loaded: libfoo.dylib' >&2\nexit 1\n").unwrap();
+            let e = self_test(&info).unwrap_err();
+            assert!(e.starts_with("De motor start niet op deze computer"), "{e}");
+            assert!(e.ends_with("Melding: dyld: Library not loaded: libfoo.dylib"), "{e}");
+        }
 
         let evil = d.path().join("evil.zip");
         {

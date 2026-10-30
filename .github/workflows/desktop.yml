@@ -311,8 +311,9 @@ jobs:
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
 
-            Nog niet klaar: inloggen, PDF openen, de agents met een echte AI, de Creative Studio
-            en het zelf bijwerken nog niet op een echte pc of Mac geprobeerd; macOS alleen Apple Silicon.
+            Getest op echte computers van GitHub (zonder videokaart, zie docs/VOORTGANG.md): PDF openen,
+            agents met een echte gratis AI (Ollama) en de Mac-app op Apple Silicon én Intel.
+            Nog niet klaar: inloggen met echte gegevens, de Creative Studio op een pc met videokaart.
           files: |
             uit/*.exe
             uit/*.dmg
