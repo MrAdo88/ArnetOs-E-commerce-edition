@@ -307,13 +307,21 @@ jobs:
             4× vergrote beelden staan bij de resultaten, en als FFmpeg ontbreekt staat er
             uitleg voor Windows en Mac (niet alleen Linux).
 
+            v0.6.2: Creative Studio gebruikt een vaste, geteste versie van de AI-motor (niet
+            elke dag een nieuwe). Op de Mac vraagt de motor een Apple-chip en macOS 26.6 of nieuwer;
+            de app zegt dat vóór de download. Op Windows worden werkgeheugen en vrije
+            ruimte weer goed gelezen, en als GitHub tijdelijk geen verzoeken toelaat staat er
+            uitleg in gewone taal.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
 
-            Getest op echte computers van GitHub (zonder videokaart, zie docs/VOORTGANG.md): PDF openen,
-            agents met een echte gratis AI (Ollama) en de Mac-app op Apple Silicon én Intel.
-            Nog niet klaar: inloggen met echte gegevens, de Creative Studio op een pc met videokaart.
+            Echt getest (zie docs/VOORTGANG.md): inloggen met een echt account, PDF openen,
+            agents met een echte gratis AI (Ollama) op Windows, Mac en Linux, een echte
+            afbeelding maken en vergroten op Windows en Linux (zonder videokaart), en de Mac-app
+            op Apple Silicon én Intel. Nog niet klaar: de Creative Studio op een pc met
+            videokaart en op een echte Mac.
           files: |
             uit/*.exe
             uit/*.dmg

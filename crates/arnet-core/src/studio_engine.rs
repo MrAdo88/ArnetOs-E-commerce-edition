@@ -4,7 +4,7 @@
 //!
 //! - Hardware: besturingssysteem, videokaart(en) met geheugen, werkgeheugen en vrije schijfruimte.
 //!   Wat niet te meten is, blijft `None` ("onbekend"), nooit 0.
-//! - Motor: de nieuwste release van leejet/stable-diffusion.cpp op GitHub. Het pakket moet een
+//! - Motor: een vaste, door ARNET geteste release (`ENGINE_TAG`) van leejet/stable-diffusion.cpp. Het pakket moet een
 //!   sha256 (`digest`) van GitHub hebben; na het downloaden wordt die gecontroleerd, anders wordt
 //!   er niets geïnstalleerd.
 //! - Downloads (ook modellen, zie studio_models.rs): met voortgang, hervatten na onderbreking,
@@ -21,7 +21,11 @@ use std::time::{Duration, Instant};
 
 pub const ENGINE_REPO: &str = "leejet/stable-diffusion.cpp";
 pub const ENGINE_LICENSE: &str = "MIT";
-const RELEASE_API: &str = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest";
+/// Vaste, door ARNET geteste versie van de motor (keuze founder 30-10, "A met vaste versie"): niet
+/// automatisch de nieuwste, want die verandert soms per dag en kan andere eisen hebben (bijv. een
+/// nieuwere macOS). Een nieuwe versie gaat pas hierin na de workflow "Echt testen".
+pub const ENGINE_TAG: &str = "master-1028-37bc88b";
+const RELEASE_API: &str = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/tags/";
 
 // ---------------------------------------------------------------- hardware
 
@@ -402,8 +406,19 @@ pub fn fetch_release(api: &str) -> Result<Release, String> {
     resp.into_json().map_err(|e| format!("Release-informatie onleesbaar: {e}"))
 }
 
-pub fn latest_release() -> Result<Release, String> {
-    fetch_release(RELEASE_API)
+/// De vaste motorversie (ENGINE_TAG) bij GitHub opvragen; ARNET_ENGINE_TAG kan een andere tag
+/// opgeven om een nieuwe versie eerst te testen.
+pub fn pinned_release() -> Result<Release, String> {
+    let tag = std::env::var("ARNET_ENGINE_TAG").ok().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| ENGINE_TAG.to_string());
+    release_by_tag(RELEASE_API, tag.trim())
+}
+
+fn release_by_tag(api: &str, tag: &str) -> Result<Release, String> {
+    let release = fetch_release(&format!("{api}{tag}"))?;
+    if release.tag_name != tag {
+        return Err(format!("GitHub gaf motorversie {} in plaats van {tag}", release.tag_name));
+    }
+    Ok(release)
 }
 
 // ---------------------------------------------------------------- mappen
@@ -729,10 +744,17 @@ pub(crate) mod tests {
     #[test]
     fn release_ophalen_bij_nagebootste_github() {
         let body = serde_json::to_string(&release()).unwrap();
-        let (url, seen) = server(vec![("200 OK", vec![("Content-Type", "application/json".to_string())], body)]);
+        let (url, seen) = server(vec![("200 OK", vec![("Content-Type", "application/json".to_string())], body.clone())]);
         let r = fetch_release(&format!("{url}/repos/x/releases/latest")).unwrap();
         assert_eq!(r.tag_name, "master-600-abc1234");
         assert!(seen.lock().unwrap()[0].1.contains("/releases/latest"));
+        // Vaste versie: precies die tag, en een andere versie in het antwoord wordt geweigerd.
+        let (url, seen) = server(vec![("200 OK", vec![("Content-Type", "application/json".to_string())], body.clone())]);
+        assert_eq!(release_by_tag(&format!("{url}/repos/x/releases/tags/"), "master-600-abc1234").unwrap().tag_name, "master-600-abc1234");
+        assert!(seen.lock().unwrap()[0].1.contains("/releases/tags/master-600-abc1234"));
+        let (url, _) = server(vec![("200 OK", vec![("Content-Type", "application/json".to_string())], body)]);
+        assert!(release_by_tag(&format!("{url}/repos/x/releases/tags/"), "master-700-def").unwrap_err().contains("in plaats van master-700-def"));
+        assert!(ENGINE_TAG.starts_with("master-"));
         // Limiet van GitHub bereikt: een uitleg, geen technische foutcode.
         let (url, _) = server(vec![("403 Forbidden", vec![], "{\"message\":\"API rate limit exceeded\"}".into())]);
         assert!(fetch_release(&format!("{url}/repos/x/releases/latest")).unwrap_err().starts_with("GitHub laat vanaf dit internetadres even geen verzoeken"));

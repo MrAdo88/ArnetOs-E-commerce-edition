@@ -11,7 +11,7 @@ Design en Media. Tabbladen: AI-afbeeldingen · AI-video's · Projecten · Montag
 
 | Onderdeel | Wat | Code |
 |---|---|---|
-| AI-motor | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (MIT): één programma (`sd-cli`), geen Python/CUDA zelf installeren. Versie per computer: CUDA (NVIDIA op Windows), Vulkan (AMD/Intel, en NVIDIA op Linux), Metal (Mac), of alleen processor | `studio_engine.rs` |
+| AI-motor | [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp) (MIT), **vaste geteste versie** `master-1028-37bc88b` (B67): één programma (`sd-cli`), geen Python/CUDA zelf installeren. Versie per computer: CUDA (NVIDIA op Windows), Vulkan (AMD/Intel, en NVIDIA op Linux), Metal (Mac), of alleen processor | `studio_engine.rs` |
 | Hardware | Videokaart(en) en videogeheugen, werkgeheugen, vrije schijfruimte → klasse Processor/Laag/Midden/Hoog. Onbekend blijft "onbekend" | `studio_engine.rs` |
 | Modellen | Vaste catalogus met bron, grootte, sha256 en licentie (zie hieronder) | `studio_models.rs` |
 | Wachtrij | Eén rij voor maken/montage, één voor downloads. Voortgang, annuleren (proces stoppen), herstel na herstart | `studio.rs` |
@@ -66,7 +66,7 @@ Bewust **niet** opgenomen:
 | Achtergrond weghalen/vervangen | ❌ nog niet (kandidaat: rembg, MIT) |
 | ComfyUI als tweede motor | ❌ later (keuze founder: eerst stable-diffusion.cpp) |
 | AMD-kaarten | ⚠️ via Vulkan; ROCm-versie niet aangeboden |
-| Mac | ⚠️ alleen Apple Silicon, en de motor vraagt de macOS-versie waarop de makers hem bouwen (30-10: eerst 15.5, 's middags al **26.6**). De app controleert dat vóór de download en zegt wat je moet doen. Intel-Macs: Creative Studio (nog) niet. Keuze open: zelf een Mac-motor bouwen voor oudere macOS (zie VOORTGANG) |
+| Mac | ⚠️ alleen Apple Silicon met **macOS 26.6 of nieuwer** (eis van de vaste motorversie; gratis bij te werken via Software-update). De app controleert dat vóór de download en zegt wat je moet doen. Intel-Macs: Creative Studio (nog) niet. Op een echte Mac nog niet geprobeerd (de Macs van GitHub hebben geen echte grafische chip). Keuze founder (B67): geen eigen Mac-motor; vaste versie |
 
 ## Zelf testen (op een pc met videokaart)
 
