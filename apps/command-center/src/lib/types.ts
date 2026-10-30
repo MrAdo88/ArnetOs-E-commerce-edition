@@ -9,6 +9,10 @@ export interface Settings {
   proxy_url: string;
   /** Map met softwareprojecten voor het engineering-team (leeg = ~/Projecten). */
   projects_dir: string;
+  /** Map voor de AI-modellen van de Creative Studio (leeg = gegevensmap van ARNET). */
+  studio_models_dir: string;
+  studio_output_dir: string;
+  studio_low_memory: boolean;
   demo_mode: boolean;
   shopify_shop: string;
   shopify_client_id: string;
@@ -1804,4 +1808,184 @@ export interface ImproveOverview {
   policy: ImprovePolicy;
   modes: { id: ImprovePolicy; label: string }[];
   failures: string[];
+}
+
+/** Creative Studio (B65): lokaal afbeeldingen en video's maken. */
+export interface CreativeGpu {
+  name: string;
+  vendor: string;
+  vram_mb: number | null;
+}
+
+export interface CreativeHardware {
+  os: string;
+  arch: string;
+  gpus: CreativeGpu[];
+  ram_mb: number | null;
+  free_disk_mb: number | null;
+  unified_memory: boolean;
+}
+
+export type CreativeTier = "processor" | "laag" | "midden" | "hoog";
+
+export interface CreativePreset {
+  width: number;
+  height: number;
+  steps: number;
+  frames: number;
+}
+
+export interface CreativeModelFile {
+  role: string;
+  file: string;
+  url: string;
+  size: number;
+  sha256: string;
+}
+
+export interface CreativeModel {
+  id: string;
+  name: string;
+  kind: "afbeelding" | "video" | "opschalen";
+  description: string;
+  license: string;
+  commercial: boolean;
+  license_note: string;
+  min_vram_mb: number;
+  cpu_ok: boolean;
+  caps: string[];
+  cfg_scale: number;
+  sampler: string | null;
+  flow_shift: number | null;
+  fps: number;
+  low: CreativePreset;
+  medium: CreativePreset;
+  high: CreativePreset;
+  files: CreativeModelFile[];
+}
+
+export interface CreativeModelStatus {
+  model: CreativeModel;
+  installed: boolean;
+  missing_bytes: number;
+  total_bytes: number;
+  fits: boolean;
+  fit_note: string;
+}
+
+export interface CreativeEngine {
+  version: string;
+  variant: string;
+  cli: string;
+  installed_at: string;
+}
+
+export interface CreativeChoice {
+  id: string;
+  label: string;
+}
+
+export interface CreativeOverview {
+  hardware: CreativeHardware;
+  tier: CreativeTier;
+  variant: string;
+  engine: CreativeEngine | null;
+  engine_license: string;
+  models: CreativeModelStatus[];
+  models_dir: string;
+  output_dir: string;
+  styles: CreativeChoice[];
+  camera: CreativeChoice[];
+  motion: CreativeChoice[];
+  montage: CreativeChoice[];
+}
+
+export interface CreativeParams {
+  prompt: string;
+  negative: string;
+  preset: "laag" | "midden" | "hoog";
+  width: number | null;
+  height: number | null;
+  steps: number | null;
+  cfg_scale: number | null;
+  seed: number | null;
+  count: number;
+  style: string;
+  init_image: string | null;
+  strength: number | null;
+  mask: string | null;
+  frames: number | null;
+  camera: string;
+  motion: string;
+}
+
+export type CreativeJobKind = "afbeelding" | "video" | "opschalen" | "montage" | "motor" | "model";
+export type CreativeJobState = "wachtrij" | "bezig" | "klaar" | "mislukt" | "geannuleerd";
+
+export interface CreativeJob {
+  id: number;
+  project_id: number | null;
+  scene_id: number | null;
+  kind: CreativeJobKind;
+  model_id: string;
+  params: Record<string, unknown>;
+  state: CreativeJobState;
+  progress: number;
+  message: string;
+  outputs: string[];
+  created_by: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  seconds: number | null;
+}
+
+export interface CreativeAsset {
+  path: string;
+  kind: "afbeelding" | "video";
+  job_id: number;
+  project_id: number | null;
+  prompt: string;
+  model_id: string;
+  created_at: string;
+  exists: boolean;
+}
+
+export interface CreativeProject {
+  id: number;
+  name: string;
+  brief: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CreativeScene {
+  id: number;
+  project_id: number;
+  position: number;
+  title: string;
+  prompt: string;
+  camera: string;
+  seconds: number;
+  image_path: string | null;
+  video_path: string | null;
+  notes: string;
+}
+
+export interface CreativeMontage {
+  action: string;
+  inputs: string[];
+  start: number;
+  end: number;
+  width: number;
+  height: number;
+  fps: number;
+  audio: string | null;
+  title: string;
+}
+
+export interface CreativePublication {
+  titels: string[];
+  beschrijving: string;
+  hashtags: string[];
 }

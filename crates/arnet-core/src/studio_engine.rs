@@ -1,0 +1,699 @@
+//! Creative Studio (B65): de lokale AI-motor. Herkent de hardware, kiest de juiste versie van
+//! stable-diffusion.cpp (MIT-licentie; één programma, geen Python) en installeert die alleen na
+//! akkoord van de gebruiker.
+//!
+//! - Hardware: besturingssysteem, videokaart(en) met geheugen, werkgeheugen en vrije schijfruimte.
+//!   Wat niet te meten is, blijft `None` ("onbekend"), nooit 0.
+//! - Motor: de nieuwste release van leejet/stable-diffusion.cpp op GitHub. Het pakket moet een
+//!   sha256 (`digest`) van GitHub hebben; na het downloaden wordt die gecontroleerd, anders wordt
+//!   er niets geïnstalleerd.
+//! - Downloads (ook modellen, zie studio_models.rs): met voortgang, hervatten na onderbreking,
+//!   annuleren en sha256-controle. Een half bestand heet `.part` en wordt nooit gebruikt.
+
+use crate::store::Paths;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+pub const ENGINE_REPO: &str = "leejet/stable-diffusion.cpp";
+pub const ENGINE_LICENSE: &str = "MIT";
+const RELEASE_API: &str = "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest";
+
+// ---------------------------------------------------------------- hardware
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Gpu {
+    pub name: String,
+    /// nvidia, amd, intel, apple of anders
+    pub vendor: String,
+    /// Videogeheugen in MB; None = onbekend.
+    pub vram_mb: Option<u64>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Hardware {
+    pub os: String,
+    pub arch: String,
+    pub gpus: Vec<Gpu>,
+    pub ram_mb: Option<u64>,
+    pub free_disk_mb: Option<u64>,
+    /// Apple Silicon: videokaart en werkgeheugen delen hetzelfde geheugen.
+    pub unified_memory: bool,
+}
+
+/// Prestatieklasse voor de kwaliteitsvoorinstellingen.
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Tier {
+    /// Geen bruikbare videokaart: alleen de processor (traag).
+    Processor,
+    /// Tot ±6 GB videogeheugen.
+    Laag,
+    /// ±6–12 GB.
+    Midden,
+    /// 12 GB of meer.
+    Hoog,
+}
+
+fn vendor_of(name: &str) -> String {
+    let n = name.to_lowercase();
+    if n.contains("nvidia") || n.contains("geforce") || n.contains("quadro") || n.contains("rtx") || n.contains("tesla") {
+        "nvidia"
+    } else if n.contains("amd") || n.contains("radeon") || n.contains("advanced micro devices") {
+        "amd"
+    } else if n.contains("intel") {
+        "intel"
+    } else if n.contains("apple") {
+        "apple"
+    } else {
+        "anders"
+    }
+    .into()
+}
+
+/// `nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits`
+pub fn parse_nvidia_smi(out: &str) -> Vec<Gpu> {
+    out.lines()
+        .filter_map(|l| {
+            let (name, mem) = l.rsplit_once(',')?;
+            let name = name.trim();
+            (!name.is_empty()).then(|| Gpu { name: name.into(), vendor: "nvidia".into(), vram_mb: mem.trim().parse().ok() })
+        })
+        .collect()
+}
+
+/// `system_profiler SPDisplaysDataType -json` (macOS).
+pub fn parse_macos_displays(json: &str) -> Vec<Gpu> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return Vec::new() };
+    v["SPDisplaysDataType"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|g| {
+                    let name = g["sppci_model"].as_str().or_else(|| g["_name"].as_str())?.to_string();
+                    let vram = g["spdisplays_vram"].as_str().or_else(|| g["spdisplays_vram_shared"].as_str()).and_then(parse_size_mb);
+                    Some(Gpu { vendor: vendor_of(&name), name, vram_mb: vram })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// "8 GB", "1536 MB" → MB.
+fn parse_size_mb(s: &str) -> Option<u64> {
+    let mut it = s.split_whitespace();
+    let n: f64 = it.next()?.replace(',', ".").parse().ok()?;
+    match it.next()?.to_ascii_uppercase().as_str() {
+        "GB" => Some((n * 1024.0) as u64),
+        "MB" => Some(n as u64),
+        _ => None,
+    }
+}
+
+/// PowerShell `Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json`.
+/// AdapterRAM is bij grote kaarten afgekapt op 4 GB; bij NVIDIA geldt nvidia-smi.
+pub fn parse_windows_video(json: &str) -> Vec<Gpu> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return Vec::new() };
+    let list = if v.is_array() { v.as_array().cloned().unwrap_or_default() } else { vec![v] };
+    list.iter()
+        .filter_map(|g| {
+            let name = g["Name"].as_str()?.trim().to_string();
+            let ram = g["AdapterRAM"].as_u64().filter(|r| *r > 0).map(|r| r / (1024 * 1024));
+            // Afgekapt (4095 MB) = onbekend boven 4 GB: liever onbekend dan te laag.
+            let ram = ram.filter(|r| *r < 4095);
+            Some(Gpu { vendor: vendor_of(&name), name, vram_mb: ram })
+        })
+        .filter(|g| !g.name.to_lowercase().contains("basic display") && !g.name.to_lowercase().contains("remote"))
+        .collect()
+}
+
+/// `lspci -mm` (Linux): regels met VGA/3D/Display.
+pub fn parse_lspci(out: &str) -> Vec<Gpu> {
+    out.lines()
+        .filter(|l| l.contains("VGA") || l.contains("3D controller") || l.contains("Display controller"))
+        .filter_map(|l| {
+            let parts: Vec<&str> = l.split('"').filter(|p| !p.trim().is_empty()).collect();
+            // slot, klasse, fabrikant, apparaat, …
+            let vendor = parts.get(2)?.trim();
+            let device = parts.get(3).map(|d| d.trim()).unwrap_or("");
+            let name = format!("{vendor} {device}").trim().to_string();
+            Some(Gpu { vendor: vendor_of(&name), name, vram_mb: None })
+        })
+        .collect()
+}
+
+/// `/proc/meminfo` → MB.
+pub fn parse_meminfo(text: &str) -> Option<u64> {
+    text.lines().find(|l| l.starts_with("MemTotal:"))?.split_whitespace().nth(1)?.parse::<u64>().ok().map(|kb| kb / 1024)
+}
+
+/// `df -Pk <map>` → vrije MB.
+pub fn parse_df(text: &str) -> Option<u64> {
+    text.lines().nth(1)?.split_whitespace().nth(3)?.parse::<u64>().ok().map(|kb| kb / 1024)
+}
+
+/// Draait een hulpprogramma kort en zonder zichtbaar venster; None als het niet bestaat of faalt.
+fn probe(program: &str, args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = cmd.spawn().ok()?;
+    let end = Instant::now() + Duration::from_secs(8);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(25)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    let out = child.wait_with_output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Meet de hardware van deze computer (een paar seconden).
+pub fn detect(storage: &Path) -> Hardware {
+    let os = std::env::consts::OS.to_string();
+    let arch = std::env::consts::ARCH.to_string();
+    let mut gpus = probe("nvidia-smi", &["--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]).map(|o| parse_nvidia_smi(&o)).unwrap_or_default();
+    let mut unified = false;
+    let ram_mb = match os.as_str() {
+        "macos" => {
+            if gpus.is_empty() {
+                gpus = probe("system_profiler", &["SPDisplaysDataType", "-json"]).map(|o| parse_macos_displays(&o)).unwrap_or_default();
+            }
+            unified = arch == "aarch64";
+            probe("sysctl", &["-n", "hw.memsize"]).and_then(|s| s.trim().parse::<u64>().ok()).map(|b| b / (1024 * 1024))
+        }
+        "windows" => {
+            let ram = probe("powershell", &["-NoProfile", "-Command", "(Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory"])
+                .and_then(|s| s.trim().parse::<u64>().ok())
+                .map(|b| b / (1024 * 1024));
+            let others = probe("powershell", &["-NoProfile", "-Command", "Get-CimInstance Win32_VideoController | Select-Object Name,AdapterRAM | ConvertTo-Json"])
+                .map(|o| parse_windows_video(&o))
+                .unwrap_or_default();
+            for g in others {
+                if !(g.vendor == "nvidia" && gpus.iter().any(|n| n.vendor == "nvidia")) {
+                    gpus.push(g);
+                }
+            }
+            ram
+        }
+        _ => {
+            let others = probe("lspci", &["-mm"]).map(|o| parse_lspci(&o)).unwrap_or_default();
+            for g in others {
+                if !(g.vendor == "nvidia" && gpus.iter().any(|n| n.vendor == "nvidia")) {
+                    gpus.push(g);
+                }
+            }
+            std::fs::read_to_string("/proc/meminfo").ok().and_then(|t| parse_meminfo(&t))
+        }
+    };
+    Hardware { os, arch, gpus, ram_mb, free_disk_mb: free_disk(storage), unified_memory: unified }
+}
+
+/// Vrije schijfruimte op de plek waar modellen komen.
+pub fn free_disk(path: &Path) -> Option<u64> {
+    let mut p = path.to_path_buf();
+    while !p.exists() {
+        p = p.parent()?.to_path_buf();
+    }
+    if cfg!(windows) {
+        let drive: String = p.to_string_lossy().chars().take(1).collect();
+        probe("powershell", &["-NoProfile", "-Command", &format!("(Get-PSDrive -Name '{drive}').Free")]).and_then(|s| s.trim().parse::<u64>().ok()).map(|b| b / (1024 * 1024))
+    } else {
+        probe("df", &["-Pk", &p.to_string_lossy()]).and_then(|t| parse_df(&t))
+    }
+}
+
+/// Bruikbaar videogeheugen in MB: de grootste kaart; bij Apple Silicon ±65% van het werkgeheugen.
+pub fn usable_vram(hw: &Hardware) -> Option<u64> {
+    if hw.unified_memory {
+        return hw.ram_mb.map(|r| r * 65 / 100);
+    }
+    hw.gpus.iter().filter(|g| g.vendor != "anders").filter_map(|g| g.vram_mb).max()
+}
+
+pub fn tier(hw: &Hardware) -> Tier {
+    let has_gpu = hw.unified_memory || hw.gpus.iter().any(|g| matches!(g.vendor.as_str(), "nvidia" | "amd" | "intel" | "apple"));
+    if !has_gpu {
+        return Tier::Processor;
+    }
+    match usable_vram(hw) {
+        // Kaart gevonden maar geheugen onbekend (bijv. AMD op Linux): voorzichtig "laag".
+        None => Tier::Laag,
+        Some(v) if v >= 12 * 1024 => Tier::Hoog,
+        Some(v) if v >= 6 * 1024 => Tier::Midden,
+        Some(_) => Tier::Laag,
+    }
+}
+
+/// Welke versie van de motor bij deze computer past.
+pub fn variant(hw: &Hardware) -> &'static str {
+    let nvidia = hw.gpus.iter().any(|g| g.vendor == "nvidia");
+    let other_gpu = hw.gpus.iter().any(|g| matches!(g.vendor.as_str(), "amd" | "intel"));
+    match hw.os.as_str() {
+        "macos" => "metal",
+        "windows" if nvidia => "cuda12",
+        "windows" | "linux" if nvidia || other_gpu => "vulkan",
+        _ => "cpu",
+    }
+}
+
+// ---------------------------------------------------------------- motor (release)
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Asset {
+    pub name: String,
+    pub size: u64,
+    pub browser_download_url: String,
+    /// "sha256:…" (GitHub)
+    #[serde(default)]
+    pub digest: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct Release {
+    pub tag_name: String,
+    pub assets: Vec<Asset>,
+}
+
+/// Het motorpakket voor dit systeem en deze versie; bij CUDA ook de CUDA-bibliotheken.
+pub fn pick_assets(release: &Release, os: &str, variant: &str) -> Result<Vec<Asset>, String> {
+    let zips: Vec<&Asset> = release.assets.iter().filter(|a| a.name.ends_with(".zip") && a.name.starts_with("sd-")).collect();
+    let main = match (os, variant) {
+        ("windows", v) => zips.iter().find(|a| a.name.ends_with(&format!("-bin-win-{v}-x64.zip"))).or_else(|| zips.iter().find(|a| a.name.ends_with("-bin-win-cpu-x64.zip"))),
+        ("macos", _) => zips.iter().find(|a| a.name.contains("-bin-Darwin-")),
+        ("linux", "vulkan") => zips.iter().find(|a| a.name.contains("-bin-Linux-") && a.name.ends_with("-x86_64-vulkan.zip")),
+        ("linux", _) => zips.iter().find(|a| a.name.contains("-bin-Linux-") && a.name.ends_with("-x86_64.zip")),
+        _ => None,
+    }
+    .ok_or_else(|| format!("Geen motorpakket voor {os} ({variant}) in release {}", release.tag_name))?;
+    let mut out = vec![(*main).clone()];
+    if os == "windows" && main.name.contains("-cuda12-") {
+        let rt = release.assets.iter().find(|a| a.name.starts_with("cudart-") && a.name.ends_with(".zip")).ok_or("CUDA-bibliotheken ontbreken in deze release")?;
+        out.push(rt.clone());
+    }
+    for a in &out {
+        if sha_of_digest(a.digest.as_deref()).is_none() {
+            return Err(format!("GitHub geeft geen controlegetal (sha256) voor {}; zonder controle installeert ARNET niets", a.name));
+        }
+    }
+    Ok(out)
+}
+
+pub fn sha_of_digest(d: Option<&str>) -> Option<String> {
+    let h = d?.strip_prefix("sha256:")?.to_ascii_lowercase();
+    (h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())).then_some(h)
+}
+
+pub fn fetch_release(api: &str) -> Result<Release, String> {
+    let resp = crate::http::agent(Duration::from_secs(30))
+        .get(api)
+        .set("Accept", "application/vnd.github+json")
+        .set("User-Agent", "ARNET-Desktop")
+        .call()
+        .map_err(|e| format!("Release-informatie van GitHub niet op te halen: {e}"))?;
+    resp.into_json().map_err(|e| format!("Release-informatie onleesbaar: {e}"))
+}
+
+pub fn latest_release() -> Result<Release, String> {
+    fetch_release(RELEASE_API)
+}
+
+// ---------------------------------------------------------------- mappen
+
+pub fn studio_dir(paths: &Paths) -> PathBuf {
+    paths.data_dir.join("studio")
+}
+
+pub fn engine_dir(paths: &Paths) -> PathBuf {
+    studio_dir(paths).join("motor")
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct EngineInfo {
+    pub version: String,
+    pub variant: String,
+    /// Volledig pad naar sd-cli.
+    pub cli: String,
+    pub installed_at: String,
+}
+
+fn info_file(paths: &Paths) -> PathBuf {
+    engine_dir(paths).join("motor.json")
+}
+
+/// De geïnstalleerde motor, als het programma er nog is.
+pub fn installed(paths: &Paths) -> Option<EngineInfo> {
+    let info: EngineInfo = serde_json::from_str(&std::fs::read_to_string(info_file(paths)).ok()?).ok()?;
+    Path::new(&info.cli).is_file().then_some(info)
+}
+
+pub fn cli_name() -> &'static str {
+    if cfg!(windows) { "sd-cli.exe" } else { "sd-cli" }
+}
+
+fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            if let Some(f) = find_file(&p, name) {
+                return Some(f);
+            }
+        } else if e.file_name() == name {
+            return Some(p);
+        }
+    }
+    None
+}
+
+/// Uitpakken; namen die buiten de doelmap zouden komen worden geweigerd.
+pub fn unzip(zip_file: &Path, dest: &Path) -> Result<(), String> {
+    let f = std::fs::File::open(zip_file).map_err(|e| e.to_string())?;
+    let mut z = zip::ZipArchive::new(f).map_err(|e| format!("Pakket is geen geldig zip-bestand: {e}"))?;
+    for i in 0..z.len() {
+        let mut entry = z.by_index(i).map_err(|e| e.to_string())?;
+        let Some(rel) = entry.enclosed_name() else {
+            return Err(format!("Onveilige naam in pakket: {}", entry.name().unwrap_or_default()));
+        };
+        let out = dest.join(rel);
+        if entry.is_dir() {
+            std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            continue;
+        }
+        if let Some(parent) = out.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let mut w = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+        std::io::copy(&mut entry, &mut w).map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        if let Some(mode) = entry.unix_mode() {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode & 0o755));
+        }
+    }
+    Ok(())
+}
+
+/// Installeert de motor uit gedownloade, gecontroleerde pakketten.
+pub fn install_from(paths: &Paths, tag: &str, variant: &str, zips: &[PathBuf]) -> Result<EngineInfo, String> {
+    let dir = engine_dir(paths).join(crate::video::slug(tag));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| format!("Oude motormap niet op te ruimen: {e}"))?;
+    }
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for z in zips {
+        unzip(z, &dir)?;
+    }
+    let cli = find_file(&dir, cli_name()).ok_or_else(|| format!("{} ontbreekt in het pakket", cli_name()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    let info = EngineInfo { version: tag.into(), variant: variant.into(), cli: cli.to_string_lossy().into_owned(), installed_at: crate::store::now() };
+    std::fs::write(info_file(paths), serde_json::to_string_pretty(&info).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    for z in zips {
+        let _ = std::fs::remove_file(z);
+    }
+    Ok(info)
+}
+
+/// De motor starten: werkmap = zijn eigen map, zodat de meegeleverde bibliotheken (DLL/.so/.dylib)
+/// gevonden worden; zonder zichtbaar venster op Windows.
+pub fn engine_command(cli: &str) -> Command {
+    let mut cmd = Command::new(cli);
+    if let Some(dir) = Path::new(cli).parent() {
+        cmd.current_dir(dir);
+        if cfg!(target_os = "linux") {
+            cmd.env("LD_LIBRARY_PATH", dir);
+        } else if cfg!(target_os = "macos") {
+            cmd.env("DYLD_LIBRARY_PATH", dir);
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    cmd
+}
+
+/// Werkt de motor? (`sd-cli --version`, hooguit 20 seconden)
+pub fn self_test(info: &EngineInfo) -> Result<String, String> {
+    let fail = || "De motor start niet op deze computer (ontbrekende bibliotheek of stuurprogramma?)".to_string();
+    let mut child = engine_command(&info.cli).arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|_| fail())?;
+    let end = Instant::now() + Duration::from_secs(20);
+    while child.try_wait().map_err(|_| fail())?.is_none() {
+        if Instant::now() > end {
+            let _ = child.kill();
+            return Err(fail());
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let out = child.wait_with_output().map_err(|_| fail())?;
+    if !out.status.success() {
+        return Err(fail());
+    }
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    Ok(text.trim().chars().take(200).collect())
+}
+
+// ---------------------------------------------------------------- downloaden
+
+/// Voortgang: (gedownload, totaal).
+pub type Progress<'a> = &'a mut dyn FnMut(u64, u64);
+
+/// Downloadt met hervatten, annuleren en sha256-controle. Pas na een kloppend controlegetal krijgt
+/// het bestand zijn echte naam.
+pub fn download(url: &str, dest: &Path, sha256: &str, size: u64, cancel: &AtomicBool, progress: Progress) -> Result<(), String> {
+    if dest.is_file() && file_sha256(dest)? == sha256 {
+        progress(size, size);
+        return Ok(());
+    }
+    let part = dest.with_extension(format!("{}.part", dest.extension().and_then(|e| e.to_str()).unwrap_or("")));
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("Map niet te maken: {e}"))?;
+    }
+    let mut have = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+    if size > 0 && have > size {
+        let _ = std::fs::remove_file(&part);
+        have = 0;
+    }
+    if size == 0 || have < size {
+        let http = crate::http::agent_with(|b| b.timeout_connect(Duration::from_secs(30)).timeout_read(Duration::from_secs(120)));
+        let mut req = http.get(url).set("User-Agent", "ARNET-Desktop");
+        if have > 0 {
+            req = req.set("Range", &format!("bytes={have}-"));
+        }
+        let resp = req.call().map_err(|e| format!("Download mislukt: {e}"))?;
+        if have > 0 && resp.status() != 206 {
+            have = 0; // server negeert hervatten: opnieuw beginnen
+        }
+        let mut file = std::fs::OpenOptions::new().create(true).write(true).append(have > 0).truncate(have == 0).open(&part).map_err(|e| e.to_string())?;
+        let mut reader = resp.into_reader();
+        let mut buf = vec![0u8; 1 << 16];
+        let mut done = have;
+        let mut last = Instant::now();
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return Err("Geannuleerd".into());
+            }
+            let n = reader.read(&mut buf).map_err(|e| format!("Download onderbroken: {e} (opnieuw starten gaat verder waar het bleef)"))?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n]).map_err(|e| format!("Schrijven mislukt (schijf vol?): {e}"))?;
+            done += n as u64;
+            if last.elapsed() > Duration::from_millis(300) {
+                progress(done, size);
+                last = Instant::now();
+            }
+        }
+        file.flush().map_err(|e| e.to_string())?;
+        progress(done, size);
+    }
+    let got = file_sha256(&part)?;
+    if got != sha256 {
+        let _ = std::fs::remove_file(&part);
+        return Err(format!("Controlegetal klopt niet (verwacht {}…, gekregen {}…); bestand verwijderd", &sha256[..12.min(sha256.len())], &got[..12]));
+    }
+    std::fs::rename(&part, dest).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub fn file_sha256(path: &Path) -> Result<String, String> {
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = f.read(&mut buf).map_err(|e| e.to_string())?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", h.finalize()))
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::youtube::tests::server;
+
+    fn hw(os: &str, gpus: Vec<Gpu>, ram: Option<u64>) -> Hardware {
+        Hardware { os: os.into(), arch: if os == "macos" { "aarch64".into() } else { "x86_64".into() }, gpus, ram_mb: ram, free_disk_mb: None, unified_memory: os == "macos" }
+    }
+
+    #[test]
+    fn hardware_uitvoer_lezen() {
+        let n = parse_nvidia_smi("NVIDIA GeForce RTX 4070, 12282\nNVIDIA GeForce RTX 3060, 12288\n");
+        assert_eq!(n[0], Gpu { name: "NVIDIA GeForce RTX 4070".into(), vendor: "nvidia".into(), vram_mb: Some(12282) });
+        assert_eq!(n.len(), 2);
+        let w = parse_windows_video(r#"[{"Name":"AMD Radeon RX 6600","AdapterRAM":4293918720},{"Name":"Intel(R) UHD Graphics 770","AdapterRAM":1073741824},{"Name":"Microsoft Basic Display Adapter","AdapterRAM":0}]"#);
+        assert_eq!(w.len(), 2);
+        assert_eq!((w[0].vendor.as_str(), w[0].vram_mb), ("amd", None), "4 GB-grens = onbekend, niet 4 GB");
+        assert_eq!(w[1].vram_mb, Some(1024));
+        let single = parse_windows_video(r#"{"Name":"NVIDIA GeForce GTX 1650","AdapterRAM":4294967296}"#);
+        assert_eq!(single[0].vendor, "nvidia");
+        let m = parse_macos_displays(r#"{"SPDisplaysDataType":[{"_name":"Apple M2","sppci_model":"Apple M2","spdisplays_vram_shared":"8 GB"}]}"#);
+        assert_eq!((m[0].vendor.as_str(), m[0].vram_mb), ("apple", Some(8192)));
+        let l = parse_lspci("00:02.0 \"VGA compatible controller\" \"Intel Corporation\" \"Alder Lake-P GT2\" -r0c\n01:00.0 \"3D controller\" \"NVIDIA Corporation\" \"GA107M [GeForce RTX 3050 Mobile]\"\n00:1f.3 \"Audio device\" \"Intel\" \"x\"");
+        assert_eq!(l.iter().map(|g| g.vendor.as_str()).collect::<Vec<_>>(), vec!["intel", "nvidia"]);
+        assert_eq!(parse_meminfo("MemTotal:       16303448 kB\nMemFree: 1 kB"), Some(15921));
+        assert_eq!(parse_df("Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/sda1 100 50 2097152 50% /"), Some(2048));
+        assert_eq!(parse_meminfo("x"), None, "onbekend blijft onbekend");
+    }
+
+    #[test]
+    fn klasse_en_motorversie_per_computer() {
+        let nv = |mb| vec![Gpu { name: "NVIDIA RTX".into(), vendor: "nvidia".into(), vram_mb: Some(mb) }];
+        assert_eq!(tier(&hw("windows", nv(4096), Some(16000))), Tier::Laag);
+        assert_eq!(tier(&hw("windows", nv(8192), Some(16000))), Tier::Midden);
+        assert_eq!(tier(&hw("linux", nv(24576), Some(64000))), Tier::Hoog);
+        assert_eq!(tier(&hw("linux", vec![], Some(16000))), Tier::Processor);
+        assert_eq!(tier(&hw("linux", vec![Gpu { name: "AMD".into(), vendor: "amd".into(), vram_mb: None }], None)), Tier::Laag, "onbekend geheugen: voorzichtig");
+        assert_eq!(tier(&hw("macos", vec![], Some(16384))), Tier::Midden, "Apple M met 16 GB gedeeld");
+        assert_eq!(tier(&hw("macos", vec![], Some(32768))), Tier::Hoog);
+        assert_eq!(variant(&hw("windows", nv(8192), None)), "cuda12");
+        assert_eq!(variant(&hw("windows", vec![Gpu { name: "AMD".into(), vendor: "amd".into(), vram_mb: None }], None)), "vulkan");
+        assert_eq!(variant(&hw("linux", nv(8192), None)), "vulkan");
+        assert_eq!(variant(&hw("linux", vec![], None)), "cpu");
+        assert_eq!(variant(&hw("macos", vec![], None)), "metal");
+    }
+
+    fn release() -> Release {
+        let a = |name: &str, digest: Option<&str>| Asset { name: name.into(), size: 10, browser_download_url: format!("https://example.org/{name}"), digest: digest.map(String::from) };
+        let d = Some("sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        Release {
+            tag_name: "master-600-abc1234".into(),
+            assets: vec![
+                a("sd-master-abc1234-bin-win-cpu-x64.zip", d),
+                a("sd-master-abc1234-bin-win-cuda12-x64.zip", d),
+                a("sd-master-abc1234-bin-win-vulkan-x64.zip", d),
+                a("cudart-sd-bin-win-cu12-x64.zip", d),
+                a("sd-master-abc1234-bin-Linux-Ubuntu-24.04-x86_64.zip", d),
+                a("sd-master-abc1234-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip", d),
+                a("sd-master-abc1234-bin-Linux-Ubuntu-24.04-x86_64-rocm-6.4.zip", d),
+                a("sd-master-abc1234-bin-Darwin-macOS-15.5-arm64.zip", d),
+            ],
+        }
+    }
+
+    #[test]
+    fn juiste_pakket_en_altijd_met_controlegetal() {
+        let r = release();
+        let names = |v: Vec<Asset>| v.into_iter().map(|a| a.name).collect::<Vec<_>>();
+        assert_eq!(names(pick_assets(&r, "windows", "cuda12").unwrap()), vec!["sd-master-abc1234-bin-win-cuda12-x64.zip", "cudart-sd-bin-win-cu12-x64.zip"]);
+        assert_eq!(names(pick_assets(&r, "windows", "vulkan").unwrap()), vec!["sd-master-abc1234-bin-win-vulkan-x64.zip"]);
+        assert_eq!(names(pick_assets(&r, "linux", "vulkan").unwrap()), vec!["sd-master-abc1234-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip"]);
+        assert_eq!(names(pick_assets(&r, "linux", "cpu").unwrap()), vec!["sd-master-abc1234-bin-Linux-Ubuntu-24.04-x86_64.zip"]);
+        assert_eq!(names(pick_assets(&r, "macos", "metal").unwrap()), vec!["sd-master-abc1234-bin-Darwin-macOS-15.5-arm64.zip"]);
+        let mut no_digest = r.clone();
+        no_digest.assets[1].digest = None;
+        assert!(pick_assets(&no_digest, "windows", "cuda12").unwrap_err().contains("controlegetal"));
+        assert!(pick_assets(&r, "freebsd", "cpu").is_err());
+    }
+
+    #[test]
+    fn release_ophalen_bij_nagebootste_github() {
+        let body = serde_json::to_string(&release()).unwrap();
+        let (url, seen) = server(vec![("200 OK", vec![("Content-Type", "application/json".to_string())], body)]);
+        let r = fetch_release(&format!("{url}/repos/x/releases/latest")).unwrap();
+        assert_eq!(r.tag_name, "master-600-abc1234");
+        assert!(seen.lock().unwrap()[0].1.contains("/releases/latest"));
+    }
+
+    #[test]
+    fn download_controleert_en_hervat() {
+        let d = tempfile::tempdir().unwrap();
+        let data = b"hallo wereld, dit is een model".to_vec();
+        let sha = format!("{:x}", Sha256::digest(&data));
+        let (url, _) = server(vec![("200 OK", vec![("Content-Type", "application/octet-stream".to_string())], String::from_utf8(data.clone()).unwrap())]);
+        let dest = d.path().join("m/model.gguf");
+        let mut seen = (0, 0);
+        download(&format!("{url}/model"), &dest, &sha, data.len() as u64, &AtomicBool::new(false), &mut |a, b| seen = (a, b)).unwrap();
+        assert_eq!(std::fs::read(&dest).unwrap(), data);
+        assert_eq!(seen, (data.len() as u64, data.len() as u64));
+        // Verkeerd controlegetal: niets bewaard
+        let (url2, _) = server(vec![("200 OK", vec![], "anders".to_string())]);
+        let bad = d.path().join("m/ander.gguf");
+        let err = download(&format!("{url2}/x"), &bad, &sha, 6, &AtomicBool::new(false), &mut |_, _| {}).unwrap_err();
+        assert!(err.contains("Controlegetal klopt niet"), "{err}");
+        assert!(!bad.exists() && !d.path().join("m/ander.gguf.part").exists());
+        // Hervatten: de helft staat er al; de server geeft 206 met de rest
+        let half = d.path().join("m/hervat.gguf.part");
+        std::fs::write(&half, &data[..10]).unwrap();
+        let (url3, seen3) = server(vec![("206 Partial Content", vec![], String::from_utf8(data[10..].to_vec()).unwrap())]);
+        download(&format!("{url3}/x"), &d.path().join("m/hervat.gguf"), &sha, data.len() as u64, &AtomicBool::new(false), &mut |_, _| {}).unwrap();
+        assert!(seen3.lock().unwrap()[0].2.to_lowercase().contains("range: bytes=10-"));
+        assert_eq!(std::fs::read(d.path().join("m/hervat.gguf")).unwrap(), data);
+        // Annuleren
+        let (url4, _) = server(vec![("200 OK", vec![], "abc".to_string())]);
+        assert_eq!(download(&format!("{url4}/x"), &d.path().join("m/c.gguf"), &sha, 3, &AtomicBool::new(true), &mut |_, _| {}).unwrap_err(), "Geannuleerd");
+    }
+
+    #[test]
+    fn installeren_uit_zip_en_onveilige_namen_geweigerd() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let zpath = d.path().join("motor.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&zpath).unwrap());
+            let o = zip::write::SimpleFileOptions::default().unix_permissions(0o755);
+            z.start_file(format!("build/bin/{}", cli_name()), o).unwrap();
+            z.write_all(b"#!/bin/sh\necho 'stable-diffusion.cpp version test'\n").unwrap();
+            z.start_file("build/bin/libstable-diffusion.so", o).unwrap();
+            z.write_all(b"lib").unwrap();
+            z.finish().unwrap();
+        }
+        let info = install_from(&p, "master-600-abc1234", "cpu", std::slice::from_ref(&zpath)).unwrap();
+        assert!(info.cli.ends_with(cli_name()));
+        assert_eq!(installed(&p).unwrap().version, "master-600-abc1234");
+        assert!(!zpath.exists(), "pakket opgeruimd");
+        #[cfg(unix)]
+        assert!(self_test(&info).unwrap().contains("version test"));
+
+        let evil = d.path().join("evil.zip");
+        {
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&evil).unwrap());
+            z.start_file("../../buiten.txt", zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(b"x").unwrap();
+            z.finish().unwrap();
+        }
+        assert!(unzip(&evil, &d.path().join("doel")).unwrap_err().contains("Onveilige naam"));
+        assert!(!d.path().join("buiten.txt").exists());
+    }
+}

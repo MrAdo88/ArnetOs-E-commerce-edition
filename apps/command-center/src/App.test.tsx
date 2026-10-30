@@ -1066,6 +1066,57 @@ describe("Command Center", () => {
     expect(screen.queryByText("Projecten (engineering-team)")).toBeNull();
   });
 
+  it("Creative Studio: motor en model alleen na een klik, afbeelding maken, naar video, storyboard", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    nav("Creative Studio");
+    expect(await screen.findByText(/Motor: niet geïnstalleerd/)).toBeTruthy();
+    // Zonder motor en model kan er niets gemaakt worden
+    expect((screen.getByRole("button", { name: "Afbeelding maken" }) as HTMLButtonElement).disabled).toBe(true);
+    await expect(backend.creativeCreate("afbeelding", "z_image_turbo", { prompt: "x", negative: "", preset: "midden", width: null, height: null, steps: null, cfg_scale: null, seed: null, count: 1, style: "geen", init_image: null, strength: null, mask: null, frames: null, camera: "geen", motion: "normaal" }, null, null)).rejects.toMatch(/motor/);
+
+    fireEvent.click(screen.getByRole("tab", { name: /Modellen/ }));
+    expect((await screen.findAllByText(/Licentie: Apache-2.0/)).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Motor installeren" }));
+    expect(await screen.findByText(/Motor wordt gedownload/)).toBeTruthy();
+    const models = within(screen.getByRole("region", { name: "Modellen" }));
+    fireEvent.click(models.getAllByRole("button", { name: /^Downloaden/ })[0]);
+    expect(confirm).toHaveBeenCalled();
+    await waitFor(async () => expect((await backend.creativeOverview(false)).models.find((m) => m.model.id === "z_image_turbo")?.installed).toBe(true));
+    expect(await screen.findByText(/Motor: geïnstalleerd/)).toBeTruthy();
+    expect((await backend.readLog(20)).some((l) => l.detail.includes("z_image_turbo downloaden"))).toBe(true);
+
+    // Afbeelding maken
+    fireEvent.click(screen.getByRole("tab", { name: /AI-afbeeldingen/ }));
+    fireEvent.change(await screen.findByLabelText("Beschrijving afbeelding"), { target: { value: "a red bicycle" } });
+    fireEvent.click(screen.getByRole("button", { name: "Verbeter beschrijving" }));
+    expect(await screen.findByText(/verbeterd door de Creative Director/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Verhouding"), { target: { value: "16:9" } });
+    fireEvent.click(screen.getByRole("button", { name: "Afbeelding maken" }));
+    expect(await screen.findByText(/staat in de wachtrij \(768×432\)/)).toBeTruthy();
+    expect((await screen.findAllByAltText(/Resultaat/, {}, { timeout: 4000 })).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Naar video" }));
+    expect(await screen.findByText(/^\d+\.png$/)).toBeTruthy();
+    expect((screen.getByRole("tab", { name: /AI-video's/ }) as HTMLElement).getAttribute("aria-selected")).toBe("true");
+
+    // Project met storyboard van de Creative Director
+    fireEvent.click(screen.getByRole("tab", { name: /Projecten/ }));
+    fireEvent.change(await screen.findByLabelText("Projectnaam"), { target: { value: "Zomer" } });
+    fireEvent.click(screen.getByRole("button", { name: "Project maken" }));
+    fireEvent.change(await screen.findByLabelText("Script"), { target: { value: "Drie korte shots van onze zomercollectie" } });
+    fireEvent.click(screen.getByRole("button", { name: /Storyboard maken/ }));
+    expect(await screen.findByText(/Storyboard met 3 scène/)).toBeTruthy();
+    expect((screen.getByLabelText("Camera scène 1") as HTMLSelectElement).value).toBe("dolly_in");
+    confirm.mockRestore();
+  });
+
+  it("Creative Studio niet in de Business Edition", async () => {
+    render(<App backend={createMockBackend("business")} />);
+    await screen.findByText("Jouw week");
+    expect(screen.queryByRole("button", { name: "Creative Studio" })).toBeNull();
+  });
+
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");

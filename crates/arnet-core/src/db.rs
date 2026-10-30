@@ -526,6 +526,53 @@ CREATE TABLE journal_lines (
 );
 ";
 
+/// Creative Studio (B65): opdrachten (maken en downloaden) in één wachtrij, projecten en scènes
+/// (storyboard). Gemaakte bestanden staan op schijf; hier alleen de paden.
+const SCHEMA_V30: &str = "
+CREATE TABLE studio_projects (
+    id          INTEGER PRIMARY KEY,
+    name        TEXT NOT NULL,
+    brief       TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE studio_scenes (
+    id          INTEGER PRIMARY KEY,
+    project_id  INTEGER NOT NULL REFERENCES studio_projects (id),
+    position    INTEGER NOT NULL DEFAULT 0,
+    title       TEXT NOT NULL,
+    prompt      TEXT NOT NULL,
+    camera      TEXT NOT NULL DEFAULT '',
+    seconds     REAL NOT NULL DEFAULT 0,
+    image_path  TEXT,
+    video_path  TEXT,
+    notes       TEXT NOT NULL DEFAULT '',
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE studio_jobs (
+    id          INTEGER PRIMARY KEY,
+    project_id  INTEGER REFERENCES studio_projects (id),
+    scene_id    INTEGER,
+    kind        TEXT NOT NULL CHECK (kind IN ('afbeelding', 'video', 'opschalen', 'montage', 'motor', 'model')),
+    model_id    TEXT NOT NULL DEFAULT '',
+    params      TEXT NOT NULL DEFAULT '{}',
+    state       TEXT NOT NULL CHECK (state IN ('wachtrij', 'bezig', 'klaar', 'mislukt', 'geannuleerd')),
+    cancel      INTEGER NOT NULL DEFAULT 0,
+    progress    REAL NOT NULL DEFAULT 0,
+    message     TEXT NOT NULL DEFAULT '',
+    outputs     TEXT NOT NULL DEFAULT '[]',
+    created_by  TEXT NOT NULL,
+    created_at  TEXT NOT NULL,
+    started_at  TEXT,
+    finished_at TEXT,
+    seconds     REAL
+);
+CREATE INDEX studio_jobs_state ON studio_jobs (state, kind);
+INSERT OR IGNORE INTO agents (id, name, role, phase, auto_limit_cents, hard_limit_cents)
+VALUES ('creative', 'Creative Director', 'Storyboards, prompts en beelden/video''s maken in de Creative Studio (lokaal, gratis)', 12, 0, 0);
+";
+
 /// Engineering-team (B64): 13 agents voor softwareprojecten van klanten (Developer Edition); geen
 /// geld (harde limiet €0). Rollen en standaardinstellingen staan in engineering.rs.
 const SCHEMA_V29: &str = "
@@ -1215,6 +1262,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V29} PRAGMA user_version = 29; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 30 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V30} PRAGMA user_version = 30; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1302,11 +1353,11 @@ mod tests {
         let conn = open_in_memory().unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
         let platforms: i64 = conn.query_row("SELECT COUNT(*) FROM platform_limits", [], |r| r.get(0)).unwrap();
-        assert_eq!((agents, platforms), (25, 4), "12 bedrijfsagents + 13 engineering (B64)");
+        assert_eq!((agents, platforms), (26, 4), "12 bedrijfsagents + 13 engineering (B64) + Creative Director (B65)");
         // Opnieuw migreren doet niets dubbel.
         migrate(&conn).unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
-        assert_eq!(agents, 25);
+        assert_eq!(agents, 26);
     }
 
     #[test]
@@ -1316,7 +1367,7 @@ mod tests {
         open(&paths).unwrap();
         let conn = open(&paths).unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
-        assert_eq!(agents, 25);
+        assert_eq!(agents, 26);
     }
 
     #[test]
@@ -1340,7 +1391,7 @@ mod tests {
             conn.query_row("SELECT auto_limit_cents FROM agents WHERE id = 'marketing'", [], |r| r.get(0)).unwrap();
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs), (29, 1, 5000, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs), (30, 1, 5000, 0, 0));
     }
 
     #[test]

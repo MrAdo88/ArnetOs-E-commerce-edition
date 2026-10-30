@@ -719,6 +719,26 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Creative Studio (30-10) — wat is getest (door Claude)
+
+B65, `docs/CREATIVE-STUDIO.md`. **Niet getest met een echte videokaart of echte modellen** (geen GPU hier of op GitHub; de founder test op een pc).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Hardware lezen (nvidia-smi, Windows, macOS, lspci, geheugen, schijf); onbekend blijft onbekend; klasse en motorversie per computer | cargo test | ✅ |
+| Juiste motorpakket per systeem uit een GitHub-release; zonder sha256 van GitHub wordt niets geïnstalleerd | cargo test (nagebootste GitHub) | ✅ |
+| Downloaden met sha256-controle, hervatten (Range) en annuleren; fout controlegetal → bestand weg | cargo test (nagebootste server) | ✅ |
+| Uitpakken; onveilige namen (`../`) geweigerd; motor-zelftest | cargo test | ✅ |
+| Catalogus: 7 modellen, alle zakelijk bruikbaar, sha256 en grootte per bestand; gedeelde bestanden één keer; verwijderen laat gedeelde staan | cargo test | ✅ |
+| Opdracht → sd-cli-opties per model (Z-Image, SDXL, Wan, opschalen); alle gebruikte opties bestaan in de broncode van sd-cli | cargo test + controle broncode | ✅ |
+| Invoercontrole (lege prompt, formaat, inpainting/negatief alleen waar het kan, bestandstype) | cargo test | ✅ |
+| Wachtrij met nep-motor: voortgang, resultaat, fout met uitleg (te weinig geheugen), "gelukt maar geen bestand" = mislukt, annuleren stopt het proces, herstel na herstart | cargo test | ✅ |
+| **Echte montage met FFmpeg**: twee clips samenvoegen (≈ 2 s) en inkorten | cargo test | ✅ |
+| Creative Director: storyboard uit script, prompt verbeteren, titels; beelden maken in een werkstroom vraagt goedkeuring | cargo test (nagebootste Ollama) | ✅ |
+| Scherm: motor en model pas na een klik, afbeelding maken, naar video, project + storyboard; niet in de Business Edition | Vitest (demo) | ✅ |
+| sd-cli hier bouwen en draaien | — | ❌ geweigerd (code van buitenaf uitvoeren); alleen de broncode gecontroleerd |
+| Echte afbeelding/video op een pc met videokaart, benchmarks | — | ❌ nog niet: door de founder (zie testlijst in CREATIVE-STUDIO.md) |
+
 ## Agents-platform fase 5: engineering-team (29-10) — wat is getest (door Claude)
 
 B64. Tests tegen een nagebootste Ollama en een echte projectmap; scherm in de demo-backend.

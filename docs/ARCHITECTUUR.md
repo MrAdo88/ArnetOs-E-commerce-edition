@@ -82,6 +82,7 @@ sequenceDiagram
 | Basis | `db` (database), `store` (instellingen, noodstop, logboek), `secrets` (keyring), `backup`, `edition` (welke editie), `ai` (Ollama, OpenAI, Claude) |
 | Veiligheid en sturing | `approvals` (goedkeuringen en limieten), `agents` (limieten en KPI's), `tasks`, `ceo` (CEO-agent), `runtime` (één ronde), `notify` (meldingen), `demo` |
 | Agents-platform | `agentconfig` (model, instructies, autonomie, rechten, budget per agent), `werk` (takenmotor), `geheugen` (kennis met bron, voorstellen wachten op goedkeuring), `evaluatie` (testvragen, scores, achteruitgang), `verbetering` (verbeterlus: voorstellen, testen, activeren, terugdraaien), `engineering` (13 engineering-agents en projectgereedschap), `opdracht` (opdrachtbalk) |
+| Creative Studio | `studio` (wachtrij, opdrachten, projecten), `studio_engine` (hardware, motor, downloads), `studio_models` (catalogus), `studio_video` (montage), `creative` (Creative Director) |
 | Webshop en verkoop | `shopify` (alleen lezen), `dropshipping`, `marketing`, `utm`, `klantenservice` |
 | Administratie | `finance`, `boekhouding`, `facturatie`, `offertes`, `relaties`, `uren`, `bank`, `grootboek`, `inkoop`, `btwaangifte`, `auditfile` |
 | Groei (Growth Commander) | `growth` (analyse, plan, playbooks), `growth_content` (video's, YouTube), `measure` (GA4, Search Console), `ad_actions` (pauzeren, stop-loss), `growth_auto` (experimenten, trendradar, autopilot), `growth_channels` (TikTok, Pinterest), `growth_memory` (groeigeheugen) |

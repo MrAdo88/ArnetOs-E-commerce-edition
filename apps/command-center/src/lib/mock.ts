@@ -31,6 +31,11 @@ import type {
   AgentConfigVersion,
   StoredAgentConfig,
   WorkItem,
+  CreativeAsset,
+  CreativeJob,
+  CreativeModel,
+  CreativeProject,
+  CreativeScene,
   Improvement,
   ImprovePolicy,
   Memory,
@@ -129,8 +134,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
 const kpi = () => ({ done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 });
 
 /** Nep-backend met dezelfde regels als de Rust-kant (validatie, logboek). */
-const ALL_PAGES = ["dashboard", "growth", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
-const ALL_AGENTS = ["ceo", "growth", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
+const ALL_PAGES = ["dashboard", "creative", "growth", "agents", "tasks", "approvals", "webshop", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "support", "marketing", "dropshipping", "video", "stream", "notifications", "log", "settings"];
+const ALL_AGENTS = ["ceo", "creative", "growth", "shopify", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie", "dropshipping", "klantenservice", "stream"];
 
 /** Zelfde profielen als crates/arnet-core/src/edition.rs (voor de demo in de browser en de tests). */
 export function mockEdition(id = "e-commerce"): Edition {
@@ -139,8 +144,8 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Media Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
-      agents: ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
+      pages: ["dashboard", "creative", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      agents: ["ceo", "creative", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
   if (id === "education") {
@@ -157,8 +162,8 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Design Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
-      agents: ["ceo", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
+      pages: ["dashboard", "creative", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      agents: ["ceo", "creative", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
     };
   }
   if (id === "business") {
@@ -175,8 +180,8 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Marketing Edition",
       version: "1.0",
-      pages: ["dashboard", "growth", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
-      agents: ["ceo", "growth", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
+      pages: ["dashboard", "creative", "growth", "agents", "tasks", "approvals", "marketing", "video", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "quotes", "hours", "relations", "notifications", "log", "settings"],
+      agents: ["ceo", "creative", "growth", "assistent", "marketing", "video", "finance", "boekhouding", "facturatie"],
     };
   }
   if (id === "developer") {
@@ -193,8 +198,8 @@ export function mockEdition(id = "e-commerce"): Edition {
       id,
       name: "Creators Edition",
       version: "1.0",
-      pages: ["dashboard", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "notifications", "log", "settings"],
-      agents: ["ceo", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
+      pages: ["dashboard", "creative", "agents", "tasks", "approvals", "video", "stream", "marketing", "finance", "bookkeeping", "bank", "ledger", "invoices", "purchases", "notifications", "log", "settings"],
+      agents: ["ceo", "creative", "assistent", "video", "stream", "marketing", "finance", "boekhouding", "facturatie"],
     };
   }
   return { id, name: "E-commerce Edition", version: "1.0", pages: ALL_PAGES, agents: ALL_AGENTS };
@@ -369,6 +374,10 @@ const ENGINEERING: [string, string, string, boolean][] = [
 function mockAgentConfig(agent: Agent): AgentConfig {
   const tools: Record<string, string[]> = { ai: ["uitvoeren"] };
   if (agent.hard_limit_cents !== 0) tools.geld = ["betalen"];
+  if (agent.id === "creative") {
+    tools.web = ["lezen"];
+    tools.bestanden = ["lezen", "schrijven", "uitvoeren"];
+  }
   const eng = ENGINEERING.find(([id]) => id === agent.id);
   if (eng) {
     tools.web = ["lezen"];
@@ -402,6 +411,31 @@ function mockAgentConfig(agent: Agent): AgentConfig {
     budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
   };
 }
+
+/** Creative Studio (B65), zelfde catalogus als studio_models.rs (verkort tot wat de demo nodig heeft). */
+const CREATIVE_MODELS: CreativeModel[] = (
+  [
+    ["z_image_turbo", "Z-Image Turbo", "afbeelding", "Apache-2.0", 4096, false, ["tekst", "beeld"], 6_696_835_812, [512, 768, 1024], 8, 0],
+    ["flux_schnell", "FLUX.1 schnell", "afbeelding", "Apache-2.0", 8192, false, ["tekst", "beeld"], 10_023_138_332, [512, 768, 1024], 4, 0],
+    ["sdxl", "Stable Diffusion XL", "afbeelding", "CreativeML Open RAIL++-M", 6144, false, ["tekst", "beeld", "inpainting", "negatief"], 7_272_719_496, [768, 1024, 1024], 25, 0],
+    ["sd15", "Stable Diffusion 1.5", "afbeelding", "CreativeML Open RAIL-M", 2048, true, ["tekst", "beeld", "inpainting", "negatief"], 4_265_146_304, [512, 512, 768], 20, 0],
+    ["wan22_5b", "Wan 2.2 (5B)", "video", "Apache-2.0", 8192, false, ["tekst-video", "beeld-video", "negatief"], 8_497_662_272, [832, 832, 1280], 20, 24],
+    ["wan21_1_3b", "Wan 2.1 (1.3B)", "video", "Apache-2.0", 6144, false, ["tekst-video", "negatief"], 6_747_264_190, [832, 832, 832], 25, 16],
+    ["realesrgan_x4", "Real-ESRGAN ×4 (opschalen)", "opschalen", "BSD-3-Clause", 0, true, ["opschalen"], 67_040_989, [0, 0, 0], 0, 0],
+  ] as [string, string, CreativeModel["kind"], string, number, boolean, string[], number, number[], number, number][]
+).map(([id, name, kind, license, min_vram_mb, cpu_ok, caps, size, w, steps, fps]) => ({
+  id, name, kind, description: `${name} (demo-catalogus)`, license, commercial: true, license_note: license, min_vram_mb, cpu_ok, caps,
+  cfg_scale: 1, sampler: null, flow_shift: null, fps,
+  low: { width: w[0], height: kind === "video" ? 480 : w[0], steps, frames: kind === "video" ? 25 : 0 },
+  medium: { width: w[1], height: kind === "video" ? 480 : w[1], steps, frames: kind === "video" ? 49 : 0 },
+  high: { width: w[2], height: kind === "video" ? 704 : w[2], steps, frames: kind === "video" ? 73 : 0 },
+  files: [{ role: "model", file: `${id}.gguf`, url: `https://huggingface.co/demo/${id}`, size, sha256: "0".repeat(64) }],
+}));
+const CREATIVE_STYLES = [["geen", "Geen"], ["foto", "Fotorealistisch"], ["film", "Filmisch"], ["illustratie", "Illustratie"], ["anime", "Anime"], ["product", "Productfoto"], ["advertentie", "Advertentie"]];
+const CREATIVE_CAMERA = [["geen", "Geen voorkeur"], ["dolly_in", "Dolly in (naar voren)"], ["dolly_out", "Dolly uit (naar achteren)"], ["orbit", "Rondcirkelen (orbit)"], ["pan", "Pannen (links/rechts)"], ["tilt", "Kantelen (op/neer)"], ["zoom", "Inzoomen"], ["volgen", "Volgen (tracking)"], ["kraan", "Kraan (crane)"]];
+const CREATIVE_MOTION = [["rustig", "Rustig"], ["normaal", "Normaal"], ["veel", "Veel beweging"]];
+const CREATIVE_MONTAGE = [["samenvoegen", "Scènes samenvoegen tot één video"], ["inkorten", "Inkorten"], ["mp4", "Omzetten naar MP4"], ["groter", "2× groter (FFmpeg, geen AI)"], ["vloeiender", "Vloeiender: tussenbeelden (FFmpeg, geen AI)"], ["muziek", "Eigen muziek eronder"]];
+const choice = ([id, label]: string[]) => ({ id, label });
 
 export function createMockBackend(editionId = "e-commerce"): Backend {
   let edition = mockEdition(editionId);
@@ -527,6 +561,9 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     supabase_url: "",
     proxy_url: "",
     projects_dir: "",
+    studio_models_dir: "",
+    studio_output_dir: "",
+    studio_low_memory: false,
     demo_mode: true,
     shopify_shop: "",
     shopify_client_id: "",
@@ -882,6 +919,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
 
   const agents: Agent[] = [
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
+    { id: "creative", name: "Creative Director", role: "Storyboards, prompts en beelden/video's maken in de Creative Studio (lokaal, gratis)", phase: 12, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "growth", name: "Growth Commander", role: "Zichtbaarheid en groei: onderzoek, diagnose, plan en meten (eerst alleen advies)", phase: 10, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "assistent", name: "Executive Assistant", role: "Briefings en meldingen via WhatsApp en het bureaublad", phase: 5, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "klantenservice", name: "Klantenservice", role: "E-mail en chat beantwoorden", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -912,6 +950,52 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   const evalCases: EvalCase[] = [];
   const evalRuns: EvalRun[] = [];
   const evalResultsByRun = new Map<number, EvalResult[]>();
+  // Creative Studio (demo): geen echte motor; laat zien hoe de wachtrij werkt.
+  const creative = {
+    engine: null as null | { version: string; variant: string; cli: string; installed_at: string },
+    installed: new Set<string>(),
+    jobs: [] as CreativeJob[],
+    projects: [] as CreativeProject[],
+    scenes: [] as CreativeScene[],
+  };
+  const creativeJob = (fields: Partial<CreativeJob> & Pick<CreativeJob, "kind" | "model_id">): CreativeJob => {
+    const job: CreativeJob = { id: creative.jobs.length + 1, project_id: null, scene_id: null, params: {}, state: "wachtrij", progress: 0, message: "", outputs: [], created_by: "gebruiker", created_at: now(), started_at: null, finished_at: null, seconds: null, ...fields };
+    creative.jobs.push(job);
+    return job;
+  };
+  // Demo-"werker": rondt wachtende opdrachten af bij het opvragen van de lijst.
+  const creativeTick = () => {
+    for (const j of creative.jobs.filter((x) => x.state === "wachtrij")) {
+      j.state = "klaar";
+      j.progress = 1;
+      j.finished_at = now();
+      j.seconds = 1;
+      if (j.kind === "motor") {
+        creative.engine = { version: "demo", variant: "cpu", cli: "/demo/sd-cli", installed_at: now() };
+        j.message = "Demo: er is niets gedownload of geïnstalleerd";
+      } else if (j.kind === "model") {
+        creative.installed.add(j.model_id);
+        j.message = "Demo: er is niets gedownload";
+      } else {
+        const ext = j.kind === "video" || j.kind === "montage" ? (j.kind === "montage" ? "mp4" : "webm") : "png";
+        const count = j.kind === "afbeelding" ? Math.max(1, Number(j.params.count ?? 1)) : 1;
+        j.outputs = Array.from({ length: count }, (_, i) => `/demo/ARNET Studio/${j.id}${count > 1 ? `_${i}` : ""}.${ext}`);
+        j.message = "Demo: voorbeeldresultaat, niet echt gemaakt";
+        if (j.scene_id) {
+          const sc = creative.scenes.find((x) => x.id === j.scene_id);
+          if (sc) {
+            if (j.kind === "video") sc.video_path = j.outputs[0];
+            else sc.image_path = j.outputs[0];
+          }
+        }
+      }
+      append(`Studio-opdracht ${j.state}`, `#${j.id} ${j.kind}`);
+    }
+  };
+  const creativeAssets = (): CreativeAsset[] =>
+    [...creative.jobs].reverse().filter((j) => j.state === "klaar" && !["motor", "model"].includes(j.kind)).flatMap((j) =>
+      j.outputs.map((path) => ({ path, kind: (/\.(webm|mp4)$/.test(path) ? "video" : "afbeelding") as CreativeAsset["kind"], job_id: j.id, project_id: j.project_id, prompt: String(j.params.prompt ?? ""), model_id: j.model_id, created_at: j.created_at, exists: true })),
+    );
   // Verbeterlus (B63), zelfde regels als verbetering.rs
   const improvements: Improvement[] = [];
   const improvePolicy = new Map<string, ImprovePolicy>();
@@ -1175,6 +1259,140 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       evalCases.push(c);
       append("Testgeval toegevoegd", `${agent.name}: ${c.name}`);
       return { ...c };
+    },
+    async creativeOverview() {
+      creativeTick();
+      return {
+        hardware: { os: "linux", arch: "x86_64", gpus: [{ name: "Demo-videokaart", vendor: "nvidia", vram_mb: 8192 }], ram_mb: 16384, free_disk_mb: 200_000, unified_memory: false },
+        tier: "midden" as const,
+        variant: "vulkan",
+        engine: creative.engine,
+        engine_license: "MIT",
+        models: CREATIVE_MODELS.map((model) => {
+          const installed = creative.installed.has(model.id);
+          const total = model.files.reduce((a, f) => a + f.size, 0);
+          const fits = model.min_vram_mb <= 8192;
+          return { model, installed, missing_bytes: installed ? 0 : total, total_bytes: total, fits, fit_note: fits ? "Past (8 GB videogeheugen)" : `Vraagt ±${model.min_vram_mb / 1024} GB videogeheugen; deze computer heeft 8 GB` };
+        }),
+        models_dir: "/demo/modellen",
+        output_dir: "/demo/ARNET Studio",
+        styles: CREATIVE_STYLES.map(choice),
+        camera: CREATIVE_CAMERA.map(choice),
+        motion: CREATIVE_MOTION.map(choice),
+        montage: CREATIVE_MONTAGE.map(choice),
+      };
+    },
+    async creativeDownload(kind, modelId) {
+      if (kind === "model" && !CREATIVE_MODELS.some((m) => m.id === modelId)) throw "Onbekend model";
+      if (creative.jobs.some((j) => j.kind === kind && j.model_id === modelId && ["wachtrij", "bezig"].includes(j.state))) throw "Deze download staat al in de wachtrij";
+      append("Studio-opdracht", kind === "motor" ? "AI-motor downloaden" : `model ${modelId} downloaden`);
+      return { ...creativeJob({ kind, model_id: modelId }) };
+    },
+    async creativeModelRemove(modelId) {
+      const m = CREATIVE_MODELS.find((x) => x.id === modelId);
+      if (!m) throw "Onbekend model";
+      creative.installed.delete(modelId);
+      append("Model verwijderd", m.name);
+      return m.files.reduce((a, f) => a + f.size, 0);
+    },
+    async creativeCreate(kind, modelId, params, projectId, sceneId) {
+      const m = CREATIVE_MODELS.find((x) => x.id === modelId);
+      if (!m) throw "Onbekend model";
+      if (kind !== "opschalen" && !params.prompt.trim()) throw "Beschrijf wat je wilt zien";
+      if (m.kind !== kind) throw `${m.name} is geen model voor ${kind}`;
+      if (params.count > 4) throw "Hooguit 4 varianten per keer";
+      if (params.init_image && kind === "video" && !m.caps.includes("beeld-video")) throw `${m.name} kan niet met een invoerbeeld werken`;
+      if (params.mask && !m.caps.includes("inpainting")) throw `${m.name} kan geen gebied vervangen (inpainting); kies SDXL of SD 1.5`;
+      if (params.negative.trim() && kind === "afbeelding" && !m.caps.includes("negatief")) throw `${m.name} gebruikt geen negatieve beschrijving; laat dat veld leeg`;
+      if (kind === "opschalen" && !params.init_image) throw "Kies de afbeelding die groter moet";
+      if (!creative.engine) throw "De AI-motor is nog niet geïnstalleerd (Studio → Modellen → Motor installeren)";
+      if (!creative.installed.has(modelId)) throw `${m.name} is nog niet (volledig) gedownload; ga naar Studio → Modellen`;
+      append("Studio-opdracht", `${kind} met ${m.name}: ${params.prompt.slice(0, 80)}`);
+      return { ...creativeJob({ kind, model_id: modelId, params: { ...params }, project_id: projectId, scene_id: sceneId }) };
+    },
+    async creativeMontage(params, projectId) {
+      if (!CREATIVE_MONTAGE.some(([id]) => id === params.action)) throw "Onbekende montage";
+      const own = new Set(creativeAssets().map((a) => a.path));
+      if (params.inputs.some((i) => !own.has(i))) throw "Alleen video's uit de Studio kunnen gemonteerd worden";
+      if (params.action === "samenvoegen" && params.inputs.length < 2) throw "Kies minstens twee video's om samen te voegen";
+      if (params.action !== "samenvoegen" && params.inputs.length !== 1) throw "Kies precies één video";
+      if (params.action === "inkorten" && params.end <= params.start) throw "Kies één video en een eind dat na het begin ligt";
+      if (params.action === "muziek" && !params.audio) throw "Kies een muziekbestand";
+      return { ...creativeJob({ kind: "montage", model_id: "ffmpeg", params: { ...params }, project_id: projectId }) };
+    },
+    async creativeJobs(limit) {
+      creativeTick();
+      return [...creative.jobs].reverse().slice(0, limit).map((j) => ({ ...j }));
+    },
+    async creativeCancel(id) {
+      const j = creative.jobs.find((x) => x.id === id);
+      if (!j) throw `Opdracht ${id} bestaat niet`;
+      if (j.state !== "wachtrij" && j.state !== "bezig") throw "Deze opdracht is al afgerond";
+      j.state = "geannuleerd";
+      j.message = "Geannuleerd";
+      return { ...j };
+    },
+    async creativeAssets(limit) {
+      creativeTick();
+      return creativeAssets().slice(0, limit);
+    },
+    async creativePreview(path) {
+      if (!creativeAssets().some((a) => a.path === path)) throw "Alleen bestanden uit de Studio";
+      return "data:image/svg+xml;utf8," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="100%" height="100%" fill="#ddd"/><text x="50%" y="50%" text-anchor="middle" font-family="sans-serif">Voorbeeld (demo)</text></svg>');
+    },
+    async creativeOpen(path) {
+      if (!creativeAssets().some((a) => a.path === path)) throw "Alleen bestanden uit de Studio";
+    },
+    async creativeOpenFolder() {},
+    async creativePickFile(kind) {
+      return kind === "muziek" ? "/demo/muziek.mp3" : "/demo/foto.png";
+    },
+    async creativeProjects() {
+      return [...creative.projects].reverse().map((p) => ({ ...p }));
+    },
+    async creativeProjectCreate(name, brief) {
+      if (!name.trim() || name.length > 120) throw "Geef het project een naam (max. 120 tekens)";
+      const p: CreativeProject = { id: creative.projects.length + 1, name: name.trim(), brief: brief.trim(), created_at: now(), updated_at: now() };
+      creative.projects.push(p);
+      append("Studio-project gemaakt", p.name);
+      return { ...p };
+    },
+    async creativeProjectDelete(id) {
+      const i = creative.projects.findIndex((p) => p.id === id);
+      if (i < 0) throw `Project ${id} bestaat niet`;
+      append("Studio-project verwijderd", `${creative.projects[i].name} (bestanden blijven bewaard)`);
+      creative.projects.splice(i, 1);
+      creative.scenes = creative.scenes.filter((s) => s.project_id !== id);
+    },
+    async creativeScenes(projectId) {
+      return creative.scenes.filter((s) => s.project_id === projectId).sort((a, b) => a.position - b.position).map((s) => ({ ...s }));
+    },
+    async creativeScenesSave(projectId, list) {
+      if (!creative.projects.some((p) => p.id === projectId)) throw `Project ${projectId} bestaat niet`;
+      for (const sc of list) {
+        if (!sc.title.trim()) throw "Geef de scène een korte titel";
+        if (!sc.prompt.trim()) throw "Beschrijf wat er in de scène gebeurt (max. 2.000 tekens)";
+      }
+      const others = creative.scenes.filter((s) => s.project_id !== projectId);
+      let next = Math.max(0, ...creative.scenes.map((s) => s.id)) + 1;
+      const saved = list.map((sc, i) => ({ ...sc, id: sc.id > 0 ? sc.id : next++, project_id: projectId, position: i }));
+      creative.scenes = [...others, ...saved];
+      append("Storyboard opgeslagen", `project #${projectId}: ${list.length} scène(s)`);
+      return saved.map((s) => ({ ...s }));
+    },
+    async creativeStoryboard(projectId, script) {
+      if (!script.trim()) throw "Geef een idee of script (max. 8.000 tekens)";
+      const existing = await api.creativeScenes(projectId);
+      const demo = ["Opening", "Midden", "Slot"].map((title, i) => ({ id: 0, project_id: projectId, position: 0, title, prompt: `Demo-scène ${i + 1}: ${script.trim().slice(0, 60)}`, camera: ["dolly_in", "pan", "dolly_out"][i], seconds: 4, image_path: null, video_path: null, notes: "Demo: zonder echte AI" }));
+      return api.creativeScenesSave(projectId, [...existing, ...demo]);
+    },
+    async creativeImprovePrompt(text) {
+      if (!text.trim()) throw "Typ eerst een beschrijving (max. 2.000 tekens)";
+      return `${text.trim()}, detailed, natural light (demo-voorstel)`;
+    },
+    async creativePublication(about) {
+      if (!about.trim()) throw "Beschrijf waar de video of afbeelding over gaat";
+      return { titels: [`${about} (demo 1)`, `${about} (demo 2)`, `${about} (demo 3)`], beschrijving: "Demo: zonder echte AI", hashtags: ["#demo"] };
     },
     async evalAddStarter(agentId) {
       if (!ENGINEERING.some(([id]) => id === agentId)) throw "Voor deze agent is er geen startset; voeg zelf testvragen toe";

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, Inbox, TrendingUp, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, Sparkles, Inbox, TrendingUp, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { Edition, EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -25,13 +25,15 @@ import { Support } from "./pages/Support";
 import { Marketing } from "./pages/Marketing";
 import { Dropshipping } from "./pages/Dropshipping";
 import { Video } from "./pages/Video";
+import { Creative } from "./pages/Creative";
 import { Stream } from "./pages/Stream";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "creative" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "creative", label: "Creative Studio", icon: Sparkles },
   { id: "growth", label: "Groei", icon: TrendingUp },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "tasks", label: "Taken", icon: ListChecks },
@@ -238,6 +240,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "marketing" && <Marketing />}
             {page === "dropshipping" && <Dropshipping />}
             {page === "video" && <Video />}
+            {page === "creative" && <Creative />}
             {page === "stream" && <Stream />}
             {page === "notifications" && <Notifications />}
             {page === "log" && <ActionLog />}
