@@ -726,12 +726,12 @@ Op echte computers van GitHub (Windows Server 2022, Mac met Apple Silicon, Ubunt
 | Test | Waar | Resultaat |
 |---|---|---|
 | Factuur-PDF (map met é en spatie) openen met de code van de app; het PDF-programma van het systeem draait | GitHub: Windows, Mac (Voorvertoning), Linux (Evince) | ✅ (run 1) |
-| Agents met echte AI: Ollama + qwen2.5:1.5b — AI-instellingen maken, werkstroom CEO | GitHub: Mac, Linux (runs 1 en 2) | ✅; Windows: Ollama-pad brak in de testopzet (hersteld, volgende run) |
+| Agents met echte AI: Ollama + qwen2.5:1.5b — AI-instellingen maken, werkstroom CEO | GitHub: **Windows, Mac en Linux** (run 3) | ✅ |
 | — eerlijk: het kleine model (1,5B) gebruikte in de werkstroom een niet-bestaande actie en gaf geen bruikbaar storyboard (geen JSON). Voor echt werk is een groter model nodig (bijv. qwen2.5:7b) | GitHub | ⚠️ |
-| **Creative Studio op Windows (zonder videokaart)**: motor (cpu) gedownload en gestart (21 s), SD 1.5 gedownload met sha256 (3 min 13 s), **afbeelding 256×256 gemaakt** (4 stappen, 9 min 23 s), **4× opgeschaald naar 1024×1024** (4 min 49 s). Beelden in de bijlage `bewijs-windows` | GitHub: Windows Server 2022 (run 2) | ✅ |
-| Creative Studio op Mac en Linux | GitHub (run 2): GitHub weigerde de motor-informatie (limiet van 60 verzoeken per uur, gedeelde computers). De app zegt dat nu in gewone taal; de test gebruikt een sleutel | 🔄 |
-| Vondst: op Windows bleven werkgeheugen en vrije ruimte "onbekend" (PowerShell te traag) → nu rechtstreeks bij Windows opgevraagd; de echte test controleert dat ze bekend zijn | GitHub Windows | 🔄 hersteld, volgende run |
-| Vondst: Mac-motor startte in run 1 niet; de app toont nu de systeemmelding — oorzaak volgt uit de volgende run | GitHub Mac | 🔄 |
+| **Creative Studio zonder videokaart**: motor (cpu) downloaden en starten, SD 1.5 + Real-ESRGAN downloaden met sha256, **afbeelding 256×256 maken** en **4× opschalen naar 1024×1024**. Beelden in de bijlagen `bewijs-windows` / `bewijs-linux` | GitHub: **Windows** (run 2 en 3), **Linux** (run 3) | ✅ |
+| Windows: werkgeheugen en vrije ruimte worden nu gelezen (run 2: "onbekend"; nu rechtstreeks bij Windows, de test eist het) | GitHub Windows (run 3) | ✅ |
+| GitHub-limiet (60 verzoeken/uur) bij het ophalen van de motor: uitleg in gewone taal; test met sleutel | GitHub (run 3) | ✅ |
+| **Mac: oorzaak gevonden** — de AI-motor (stable-diffusion.cpp voor de Mac) is gebouwd voor **macOS 15.5 of nieuwer** en start niet op macOS 14 ("Symbol not found: MTLResidencySetDescriptor"). Ook is hij er alleen voor Apple Silicon. De app controleert dit nu vóór de download en zegt wat je moet doen (macOS bijwerken) | GitHub Mac macOS 14 (run 3) | ✅ melding · Mac-test nu op macOS 15 (run 4) |
 | Inloggen, vernieuwen en uitloggen bij het echte ARNET-account | GitHub | ⏳ wacht op de testgeheimen van de founder |
 | Release desktop-v0.6.1: 4 installers (Windows, **universele Mac**, .deb, AppImage); `latest.json` 0.6.1 met windows, darwin-aarch64, **darwin-x86_64** en linux | GitHub + curl | ✅ |
 | Universele Mac-app geïnstalleerd en gestart op een **Intel-Mac** (macos-15-intel), hartslag | GitHub | ✅ |
