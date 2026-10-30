@@ -229,6 +229,27 @@ pub fn propose(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
     Ok(imp)
 }
 
+/// Een voorstel van buiten de verbeterlus (bijv. een vaardigheid uit de Learning Studio, B68).
+/// Zelfde regels als `propose`: alleen rol/doelen/stijl, gevalideerd, en het moet daarna eerst
+/// getest worden (`test`) voordat het geactiveerd kan worden.
+pub fn propose_candidate(conn: &Connection, paths: &Paths, agent_id: &str, cand: &Candidate, reason: &str, learned_from: &[String]) -> Result<Improvement, String> {
+    let agent = agents::get(conn, agent_id)?;
+    if list(conn, agent_id)?.iter().any(|i| i.status == "voorgesteld" || i.status == "aanbevolen") {
+        return Err(format!("Voor {} ligt al een voorstel klaar; test, activeer of wijs dat eerst af", agent.name));
+    }
+    validate(cand)?;
+    let stored = agentconfig::get(conn, agent_id)?;
+    let t = now();
+    conn.execute(
+        "INSERT INTO improvements (agent_id, base_version, candidate, reason, learned_from, status, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, 'voorgesteld', ?6, ?6)",
+        params![agent_id, stored.version, json!(cand).to_string(), shorten(reason, 1_000), json!(learned_from).to_string(), t],
+    )
+    .map_err(err)?;
+    let imp = get(conn, conn.last_insert_rowid())?;
+    append_log(paths, &agent.name, "Verbetering voorgesteld", &format!("#{} {}", imp.id, shorten(reason, 120)))?;
+    Ok(imp)
+}
+
 fn or_none(s: &str) -> &str {
     if s.trim().is_empty() { "(geen)" } else { s }
 }

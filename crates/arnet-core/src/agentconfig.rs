@@ -533,7 +533,8 @@ pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, a
     check_budget(conn, &agent, &cfg.budget)?;
     // Goedgekeurde kennis van deze agent (en gedeelde kennis) die bij de vraag past, met bron (B62).
     let mut system = system_prompt(task_system, &cfg.prompts);
-    let knowledge = crate::geheugen::context(conn, agent_id, prompt)?;
+    // Plus passende stukken uit de Learning Studio als leren aan staat (B68).
+    let knowledge = crate::leren::context(conn, settings, agent_id, prompt)?;
     if !knowledge.is_empty() {
         system = format!("{system}\n\n{knowledge}");
     }

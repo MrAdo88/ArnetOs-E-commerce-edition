@@ -909,6 +909,11 @@ pub fn private_host(host: &str) -> bool {
 
 /// Tekst van een openbare webpagina (zonder opmaak, ingekort).
 pub fn read_web(url: &str, allow_private: bool) -> Result<String, String> {
+    web_text(url, allow_private, 300_000, 6_000)
+}
+
+/// Tekst van een openbare webpagina: hooguit `max_bytes` lezen, hooguit `max_chars` teruggeven.
+pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize) -> Result<String, String> {
     let u = url.trim();
     if !(u.starts_with("https://") || u.starts_with("http://")) {
         return Err("Alleen http- en https-adressen".into());
@@ -918,7 +923,7 @@ pub fn read_web(url: &str, allow_private: bool) -> Result<String, String> {
     }
     let resp = crate::http::agent(std::time::Duration::from_secs(20)).get(u).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
     let mut body = String::new();
-    std::io::Read::read_to_string(&mut std::io::Read::take(resp.into_reader(), 300_000), &mut body).map_err(|_| "Pagina kon niet gelezen worden")?;
+    std::io::Read::read_to_string(&mut std::io::Read::take(resp.into_reader(), max_bytes), &mut body).map_err(|_| "Pagina kon niet gelezen worden")?;
     let mut text = String::new();
     let mut in_tag = false;
     let lower = body.to_ascii_lowercase();
@@ -958,7 +963,7 @@ pub fn read_web(url: &str, allow_private: bool) -> Result<String, String> {
     if clean.is_empty() {
         return Err("Geen leesbare tekst op deze pagina".into());
     }
-    Ok(shorten(&clean, 6_000))
+    Ok(shorten(&clean, max_chars))
 }
 
 #[cfg(test)]

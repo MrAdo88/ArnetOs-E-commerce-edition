@@ -172,7 +172,7 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         let start = std::time::Instant::now();
         // Zelfde kennis als in het echte werk, zodat de score eerlijk is (B62).
         let mut system = agentconfig::system_prompt(EVAL_SYSTEM, &cfg.prompts);
-        let knowledge = crate::geheugen::context(conn, agent_id, &c.prompt)?;
+        let knowledge = crate::leren::context(conn, settings, agent_id, &c.prompt)?;
         if !knowledge.is_empty() {
             system = format!("{system}\n\n{knowledge}");
         }
