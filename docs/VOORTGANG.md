@@ -719,6 +719,14 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Release desktop-v0.6 (30-10) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 13: alle drie gebouwd, geïnstalleerd, gestart, kerntests; release desktop-v0.6 (Creative Studio) | GitHub | ✅ |
+| `latest.json` 0.6.0 met Windows, macOS én Linux; apt-kanaal (InRelease) bereikbaar | curl | ✅ |
+| Creative Studio met een echte videokaart; bijwerken naar 0.6 op een echte pc | — | ❌ nog niet: door de founder te proberen |
+
 ## Release desktop-v0.5 (30-10) — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |
