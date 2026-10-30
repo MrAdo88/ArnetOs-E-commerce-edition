@@ -719,6 +719,15 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Release desktop-v0.6.2 (30-10) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 18: alle drie gebouwd, geïnstalleerd, gestart, kerntests; universele Mac-app ook op een Intel-Mac gestart; release desktop-v0.6.2 | GitHub | ✅ |
+| `latest.json` 0.6.2 met windows, darwin-aarch64, darwin-x86_64 en linux | curl | ✅ |
+| Mac-bouw op macos-15: op macos-14 kreeg de job twee keer geen computer (zonder melding) | GitHub | ✅ opgelost (PR #94) |
+| Zelf bijwerken van 0.6.1 naar 0.6.2 (zie tabel "Echt testen") | GitHub | ✅ |
+
 ## Echt testen op echte computers (30-10, B66) — wat is getest (door Claude)
 
 Op echte computers van GitHub (Windows Server 2022, Mac met Apple Silicon, Ubuntu 24.04), **zonder videokaart**. Workflow "Echt testen" (handmatig).
@@ -739,7 +748,7 @@ Op echte computers van GitHub (Windows Server 2022, Mac met Apple Silicon, Ubunt
 | Release desktop-v0.6.1: 4 installers (Windows, **universele Mac**, .deb, AppImage); `latest.json` 0.6.1 met windows, darwin-aarch64, **darwin-x86_64** en linux | GitHub + curl | ✅ |
 | Universele Mac-app geïnstalleerd en gestart op een **Intel-Mac** (macos-15-intel), hartslag | GitHub | ✅ |
 | Zelf bijwerken: geïnstalleerde 0.6.1 vindt de update in het echte kanaal, downloadt hem en controleert de handtekening — en **weigert terecht** een nep-versie (99.0.0 met handtekening van 0.6.1) | GitHub: Windows, Mac, Linux | ✅ (beveiliging werkt) |
-| Zelf bijwerken tot en met installeren: de vorige release werkt zichzelf bij naar de nieuwe (workflow `zelf-bijwerken.yml`, na elke release) | GitHub | ⏳ bij de volgende release (eerste versie met de testhaak is 0.6.1) |
+| **Zelf bijwerken 0.6.1 → 0.6.2 tot en met installeren** via het echte updatekanaal: Mac (macOS 15) "geinstalleerd 0.6.2" en app vervangen; Linux (AppImage) "geinstalleerd 0.6.2" en bestand vervangen; Windows "gevonden 0.6.2" en het installatieprogramma heeft de app vervangen (opnieuw opstarten van de app daarna niet bevestigd binnen 5 min) | GitHub (desktop-run 18) | ✅ |
 
 ## Release desktop-v0.6 (30-10) — wat is gecontroleerd (door Claude)
 
