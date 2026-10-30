@@ -3,7 +3,7 @@
 
 Gebruik: desktop-updatemanifest.py <map met installers en .sig-bestanden> <uitvoermap> <versie> <basis-url> [notities]
 
-- Windows: *-setup.exe (NSIS), macOS: *.app.tar.gz, Linux: *.AppImage — elk met een .sig ernaast
+- Windows: *-setup.exe (NSIS), macOS: *.app.tar.gz (universeel → ook darwin-x86_64), Linux: *.AppImage — elk met een .sig ernaast
   (gemaakt door `tauri build` met TAURI_SIGNING_PRIVATE_KEY).
 - Spaties in bestandsnamen worden '-' (veilige adressen).
 - Zonder handtekening wordt een bestand niet opgenomen: de app installeert alleen ondertekende updates.
@@ -36,6 +36,9 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
         name = f.name.replace(" ", "-")
         shutil.copyfile(f, out / name)
         platforms[key] = {"signature": sig.read_text().strip(), "url": base_url.rstrip("/") + "/" + name}
+        # Universele Mac-app (Apple Silicon + Intel, zie _universal.dmg): ook voor Intel-Macs.
+        if key == "darwin-aarch64" and any(p.name.endswith("_universal.dmg") for p in src.iterdir()):
+            platforms["darwin-x86_64"] = dict(platforms[key])
     if not platforms:
         raise SystemExit("Geen ondertekende installers gevonden (ontbreekt TAURI_SIGNING_PRIVATE_KEY?)")
     manifest = {

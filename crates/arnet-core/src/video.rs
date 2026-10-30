@@ -543,7 +543,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(remove_silences(&conn, &p, FFMPEG, Path::new("/etc/passwd"), dir.path()).unwrap_err().starts_with("Kies een videobestand"));
         assert_eq!(remove_silences(&conn, &p, FFMPEG, &dir.path().join("weg.mp4"), dir.path()).unwrap_err(), "Het videobestand is niet gevonden");
-        assert!(run("bestaat-niet-ffmpeg", &[]).unwrap_err().contains("Installeer FFmpeg (op Linux: sudo apt install ffmpeg)"));
+        // De installatietip hoort bij het systeem waarop de app draait (ook op Windows en Mac getest).
+        assert_eq!(run("bestaat-niet-ffmpeg", &[]).unwrap_err(), ffmpeg_missing());
+        assert!(ffmpeg_missing().starts_with("FFmpeg is niet gevonden. Installeer FFmpeg (op "));
     }
 
     #[test]

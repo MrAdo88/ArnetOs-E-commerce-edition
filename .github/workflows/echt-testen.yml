@@ -1,0 +1,189 @@
+# Echt testen (B66): de onderdelen die eerder alleen tegen nagebootste servers waren getest, nu op
+# echte Windows-, Mac- (Apple Silicon) en Linux-computers van GitHub. Die hebben geen videokaart:
+# de Creative Studio draait daar op de processor (traag, klein beeld), net als op een pc zonder kaart.
+#
+# - PDF openen: een echte factuur-PDF (map met é en spatie) openen met de code van de app; het
+#   PDF-programma van het systeem moet echt draaien (plus schermafbeelding).
+# - Agents met echte AI: Ollama met een klein gratis model (qwen2.5:1.5b): AI-instellingen maken,
+#   een werkstroom en een storyboard.
+# - Creative Studio: de echte motor (stable-diffusion.cpp) en echte modellen downloaden (sha256),
+#   een afbeelding maken (SD 1.5) en 4× opschalen (Real-ESRGAN). De beelden komen in de bijlage.
+# - Inloggen: alleen als de founder de testgeheimen ARNET_TEST_* in GitHub heeft gezet.
+#
+# Alleen handmatig: kost Actions-minuten (macOS ±10×) en downloadt ±6 GB per computer.
+name: Echt testen
+
+on:
+  workflow_dispatch:
+    inputs:
+      systemen:
+        description: "Welke systemen"
+        type: choice
+        options: [alle, windows, macos, linux]
+        default: alle
+
+permissions:
+  contents: read
+
+jobs:
+  kies:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          KEUZE: ${{ inputs.systemen }}
+        run: |
+          all='[{"name":"windows","os":"windows-2022"},{"name":"macos","os":"macos-14"},{"name":"linux","os":"ubuntu-24.04"}]'
+          if [ "$KEUZE" = alle ]; then m="$all"; else m=$(echo "$all" | jq -c --arg k "$KEUZE" 'map(select(.name == $k))'); fi
+          echo "matrix=$m" >> "$GITHUB_OUTPUT"
+
+  test:
+    needs: kies
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.kies.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    env:
+      BEWIJS: ${{ github.workspace }}/bewijs
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      ARNET_TEST_SUPABASE_URL: ${{ secrets.ARNET_TEST_SUPABASE_URL }}
+      ARNET_TEST_SUPABASE_ANON: ${{ secrets.ARNET_TEST_SUPABASE_ANON }}
+      ARNET_TEST_EMAIL: ${{ secrets.ARNET_TEST_EMAIL }}
+      ARNET_TEST_PASSWORD: ${{ secrets.ARNET_TEST_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/command-center/src-tauri -> target
+            crates/arnet-core -> target
+
+      - name: Systeembibliotheken en PDF-programma (Linux)
+        if: matrix.name == 'linux'
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
+            librsvg2-dev libdbus-1-dev xvfb imagemagick evince xdg-utils dbus-x11
+          xdg-mime default org.gnome.Evince.desktop application/pdf
+          xdg-mime query default application/pdf
+
+      - name: Tests klaarzetten (bouwen)
+        run: |
+          mkdir -p "$BEWIJS"
+          (cd crates/arnet-core && cargo test --no-run -q)
+          (cd apps/command-center/src-tauri && mkdir -p ../dist && cargo test --no-run -q)
+
+      # --- 1. PDF openen ---
+      - name: PDF maken en openen met het standaardprogramma
+        id: pdf
+        run: |
+          set -o pipefail
+          export ARNET_TEST_PDF_DIR="$RUNNER_TEMP/pdf"
+          (cd crates/arnet-core && cargo test -q --lib echte_pdf_voor_openen -- --ignored --nocapture) | tee pdf.log
+          pdf=$(grep -o 'PDF: .*' pdf.log | head -1 | cut -c6-)
+          test -s "$pdf" && head -c 5 "$pdf" | grep -q '%PDF' || { echo "Geen geldige PDF: $pdf"; exit 1; }
+          cp "$pdf" "$BEWIJS/"
+          echo "PDF=$pdf" >> "$GITHUB_ENV"
+          cd apps/command-center/src-tauri
+          case "${{ matrix.name }}" in
+            linux)
+              ARNET_TEST_OPEN="$pdf" xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session bash -c '
+                cargo test -q --lib echt_openen -- --ignored --nocapture
+                sleep 12
+                pgrep -a evince | tee "$RUNNER_TEMP/viewer.txt"
+                import -window root "$BEWIJS/pdf-linux.png" || true'
+              grep -q "factuur" "$RUNNER_TEMP/viewer.txt" || { echo "Het PDF-programma (Evince) draait niet met de factuur"; exit 1; }
+              ;;
+            macos)
+              ARNET_TEST_OPEN="$pdf" cargo test -q --lib echt_openen -- --ignored --nocapture
+              sleep 12
+              pgrep -lx Preview || { echo "Voorvertoning draait niet"; exit 1; }
+              screencapture -x "$BEWIJS/pdf-macos.png" || true
+              ;;
+            windows)
+              ARNET_TEST_OPEN="$(cygpath -w "$pdf")" cargo test -q --lib echt_openen -- --ignored --nocapture
+              sleep 15
+              pwsh -NoProfile -Command '
+                $p = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*factuur-*" }
+                $p | Select-Object Name, ProcessId, CommandLine | Format-List
+                Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+                try {
+                  $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                  $bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+                  [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size)
+                  $bmp.Save("$env:BEWIJS\pdf-windows.png")
+                } catch { "Schermafbeelding lukte niet: $_" }
+                if (-not $p) { throw "Geen programma heeft de factuur-PDF geopend" }'
+              ;;
+          esac
+          echo "- PDF openen: ✅ geopend door het PDF-programma van het systeem" >> "$GITHUB_STEP_SUMMARY"
+
+      # --- 2. Agents met een echte AI (Ollama, gratis model) ---
+      - name: Ollama installeren en model ophalen
+        if: success() || failure()
+        id: ollama
+        run: |
+          case "${{ matrix.name }}" in
+            linux) curl -fsSL https://ollama.com/install.sh | sh ;;
+            macos) brew install ollama; (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
+            windows)
+              curl -fsSL -o "$RUNNER_TEMP/OllamaSetup.exe" https://ollama.com/download/OllamaSetup.exe
+              pwsh -NoProfile -Command "Start-Process '$RUNNER_TEMP\\OllamaSetup.exe' -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES' -Wait"
+              dir="$LOCALAPPDATA/Programs/Ollama"
+              echo "$dir" >> "$GITHUB_PATH"; export PATH="$dir:$PATH"
+              (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
+          esac
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
+          ollama pull qwen2.5:1.5b
+
+      - name: Agents met echte AI
+        if: steps.ollama.outcome == 'success'
+        working-directory: crates/arnet-core
+        run: |
+          set -o pipefail
+          cargo test -q --lib echt_ollama -- --ignored --nocapture | tee "$BEWIJS/agents-${{ matrix.name }}.txt"
+          echo "- Agents met echte AI (Ollama qwen2.5:1.5b): ✅" >> "$GITHUB_STEP_SUMMARY"
+
+      # --- 3. Creative Studio: echte motor, echte modellen, op de processor ---
+      - name: Creative Studio (motor, modellen, afbeelding, opschalen)
+        if: success() || failure()
+        working-directory: crates/arnet-core
+        env:
+          ARNET_TEST_RESULT_DIR: ${{ github.workspace }}/bewijs
+        run: |
+          set -o pipefail
+          start=$(date +%s)
+          cargo test -q --lib echt_motor -- --ignored --nocapture | tee "$BEWIJS/studio-${{ matrix.name }}.txt"
+          echo "- Creative Studio: ✅ motor + SD 1.5 (256×256) + 4× opschalen, $(( $(date +%s) - start )) s in totaal (zonder videokaart)" >> "$GITHUB_STEP_SUMMARY"
+
+      # --- 4. Inloggen (alleen met de testgeheimen van de founder) ---
+      - name: Inloggen bij het echte ARNET-account
+        if: success() || failure()
+        working-directory: crates/arnet-core
+        run: |
+          if [ -z "$ARNET_TEST_SUPABASE_URL" ] || [ -z "$ARNET_TEST_PASSWORD" ]; then
+            echo "::notice::Inloggen overgeslagen: de testgeheimen ARNET_TEST_* staan nog niet in GitHub"
+            echo "- Inloggen: ⏭️ overgeslagen (testgeheimen ontbreken)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          cargo test -q --lib echt_supabase -- --ignored
+          echo "- Inloggen, vernieuwen en uitloggen: ✅" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bewijs bewaren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bewijs-${{ matrix.name }}
+          path: bewijs/
+          retention-days: 14
