@@ -192,7 +192,7 @@ export function ContentCalendar() {
       {shown.map((c) => (
         <div key={c} className="stack" role="region" aria-label={`Kalender ${channelName(c)}`}>
           <h3>{channelName(c)}</h3>
-          <div className="grid">
+          <div className="grid three">
             {posts
               .filter((p) => p.channel === c)
               .map((p) => (
