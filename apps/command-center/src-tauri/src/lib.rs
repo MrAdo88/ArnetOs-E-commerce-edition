@@ -1,6 +1,7 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod creative;
+mod leren;
 mod groei;
 mod openen;
 mod updates;
@@ -1634,6 +1635,18 @@ pub fn run() {
             edition_options,
             edition_choose,
             recommended_apps,
+            leren::learn_overview,
+            leren::learn_add,
+            leren::learn_analyze,
+            leren::learn_set_active,
+            leren::learn_delete,
+            leren::learn_lesson,
+            leren::learn_skill,
+            leren::learn_set_enabled,
+            leren::learn_embed_model,
+            leren::learn_search,
+            leren::learn_export,
+            leren::learn_pick_file,
             creative::creative_overview,
             creative::creative_pick_file,
             creative::creative_download,

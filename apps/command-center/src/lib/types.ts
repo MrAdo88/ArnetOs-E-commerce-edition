@@ -1989,3 +1989,79 @@ export interface CreativePublication {
   beschrijving: string;
   hashtags: string[];
 }
+
+// ---- Learning Studio (B68) ----
+
+export type LearnScope = "prive" | "gedeeld" | "organisatie";
+export type LearnLessonStatus = "voorgesteld" | "goedgekeurd" | "afgewezen";
+
+export interface LearnSource {
+  id: number;
+  kind: string;
+  title: string;
+  origin: string;
+  scope: LearnScope;
+  agents: string[];
+  quality: number;
+  quality_note: string;
+  flagged: boolean;
+  active: boolean;
+  chars: number;
+  chunks: number;
+  embedded: number;
+  analyzed: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LearnLesson {
+  id: number;
+  source_id: number;
+  source_title: string;
+  agent_id: string;
+  title: string;
+  content: string;
+  kind: string;
+  relevance: number;
+  status: LearnLessonStatus;
+  memory_id: number | null;
+  improvement_id: number | null;
+  created_at: string;
+}
+
+export interface LearnHit {
+  source_id: number;
+  source_title: string;
+  origin: string;
+  text: string;
+  score: number;
+}
+
+export interface LearnStatus {
+  enabled: boolean;
+  embed_model: string;
+  sources: number;
+  chunks: number;
+  embedded: number;
+  lessons_waiting: number;
+}
+
+export interface LearnOverview {
+  status: LearnStatus;
+  sources: LearnSource[];
+  lessons: LearnLesson[];
+  kinds: { id: string; label: string }[];
+  scopes: { id: LearnScope; label: string }[];
+  default_embed_model: string;
+}
+
+/** kind: tekst, ervaring, bestand (pdf/docx/csv/xlsx/geluid), web of youtube. */
+export interface NewLearnSource {
+  kind: string;
+  title: string;
+  text: string;
+  file: string;
+  url: string;
+  scope: LearnScope;
+  agents: string[];
+}

@@ -218,8 +218,21 @@ fn xml_text(xml: &str, tag: &str, para: &str) -> String {
     // Eenvoudig en robuust: tekst tussen <tag ...>…</tag>, met een witregel bij elk einde van `para`.
     let mut out = String::new();
     let mut rest = xml;
+    // Alleen precies deze tag: "<w:t>" of "<w:t ...>", niet "<w:tbl>" of "<w:tab/>".
+    let find_open = |hay: &str| {
+        let pat = format!("<{tag}");
+        let mut from = 0;
+        while let Some(i) = hay[from..].find(&pat) {
+            let at = from + i;
+            match hay[at + pat.len()..].chars().next() {
+                Some('>') | Some(' ') | Some('/') => return Some(at),
+                _ => from = at + pat.len(),
+            }
+        }
+        None
+    };
     loop {
-        let open = rest.find(&format!("<{tag}"));
+        let open = find_open(rest);
         let close_para = rest.find(&format!("</{para}>"));
         match (open, close_para) {
             (Some(o), Some(c)) if c < o => {
@@ -1235,10 +1248,10 @@ mod tests {
             z.finish().unwrap();
             path
         };
-        let docx = make_zip("plan.docx", &[("word/document.xml", "<w:document><w:body><w:p><w:r><w:t>Marketingplan</w:t></w:r></w:p><w:p><w:r><w:t xml:space=\"preserve\">SEO &amp; content </w:t></w:r><w:r><w:t>eerst</w:t></w:r></w:p></w:body></w:document>")]);
+        let docx = make_zip("plan.docx", &[("word/document.xml", "<w:document><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>Cel</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p><w:r><w:tab/><w:t>Marketingplan</w:t></w:r></w:p><w:p><w:r><w:t xml:space=\"preserve\">SEO &amp; content </w:t></w:r><w:r><w:t>eerst</w:t></w:r></w:p></w:body></w:document>")]);
         let (k, t) = extract_file(&p, &docx).unwrap();
         assert_eq!(k, "document");
-        assert!(t.contains("Marketingplan") && t.contains("SEO & content eerst"), "{t}");
+        assert!(t.contains("Cel") && t.contains("Marketingplan") && t.contains("SEO & content eerst") && !t.contains("<w:"), "{t}");
         let xlsx = make_zip(
             "omzet.xlsx",
             &[
