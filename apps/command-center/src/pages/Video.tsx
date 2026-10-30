@@ -9,6 +9,13 @@ import type { SubtitleResult, VideoResult } from "../lib/types";
 type Feedback = { ok: boolean; text: string } | null;
 
 const fileName = (path: string) => path.split("/").pop() ?? path;
+
+/** Installatie-uitleg voor FFmpeg per besturingssysteem (B52). */
+export function ffmpegHint(ua = typeof navigator === "undefined" ? "" : navigator.userAgent): string {
+  if (/Windows/i.test(ua)) return "Op Windows: open PowerShell, typ winget install Gyan.FFmpeg en start ARNET daarna opnieuw.";
+  if (/Mac OS X|Macintosh/i.test(ua)) return "Op de Mac: installeer Homebrew (brew.sh) en typ in Terminal brew install ffmpeg.";
+  return "Op Linux: sudo apt install ffmpeg (in ARNET OS zit het standaard).";
+}
 const seconds = (s: number) => `${Math.round(s)} seconden`;
 
 function Result({ results, onOpen }: { results: VideoResult[]; onOpen: (path: string) => void }) {
@@ -199,7 +206,7 @@ export function Video() {
 
       {status.data && !status.data.ffmpeg && (
         <div className="card warning" role="note">
-          FFmpeg ontbreekt. Installeer het met <code>sudo apt install ffmpeg</code> (in ARNET OS zit het standaard).
+          FFmpeg ontbreekt. {ffmpegHint()}
         </div>
       )}
       {busy && (

@@ -67,6 +67,18 @@ pub(crate) fn free_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
     p
 }
 
+/// Uitleg per besturingssysteem als FFmpeg ontbreekt (B52: nooit alleen een Linux-opdracht).
+pub fn ffmpeg_missing() -> String {
+    let how = if cfg!(target_os = "windows") {
+        "op Windows: open PowerShell en typ  winget install Gyan.FFmpeg  en start ARNET daarna opnieuw"
+    } else if cfg!(target_os = "macos") {
+        "op de Mac: installeer Homebrew (brew.sh) en typ in Terminal  brew install ffmpeg"
+    } else {
+        "op Linux: sudo apt install ffmpeg"
+    };
+    format!("FFmpeg is niet gevonden. Installeer FFmpeg ({how}).")
+}
+
 pub(crate) fn run(ffmpeg: &str, args: &[String]) -> Result<String, String> {
     run_in(ffmpeg, args, None)
 }
@@ -82,7 +94,7 @@ pub(crate) fn run_in(ffmpeg: &str, args: &[String], dir: Option<&Path>) -> Resul
     }
     let out = cmd.output().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
-            "FFmpeg is niet gevonden — installeer FFmpeg (op Linux: sudo apt install ffmpeg)".to_string()
+            ffmpeg_missing()
         } else {
             format!("FFmpeg kon niet starten: {e}")
         }
@@ -531,7 +543,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         assert!(remove_silences(&conn, &p, FFMPEG, Path::new("/etc/passwd"), dir.path()).unwrap_err().starts_with("Kies een videobestand"));
         assert_eq!(remove_silences(&conn, &p, FFMPEG, &dir.path().join("weg.mp4"), dir.path()).unwrap_err(), "Het videobestand is niet gevonden");
-        assert!(run("bestaat-niet-ffmpeg", &[]).unwrap_err().contains("installeer FFmpeg"));
+        assert!(run("bestaat-niet-ffmpeg", &[]).unwrap_err().contains("Installeer FFmpeg (op Linux: sudo apt install ffmpeg)"));
     }
 
     #[test]

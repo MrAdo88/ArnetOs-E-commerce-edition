@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
+import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } from "./lib/format";
 
@@ -1108,7 +1109,20 @@ describe("Command Center", () => {
     fireEvent.click(screen.getByRole("button", { name: /Storyboard maken/ }));
     expect(await screen.findByText(/Storyboard met 3 scène/)).toBeTruthy();
     expect((screen.getByLabelText("Camera scène 1") as HTMLSelectElement).value).toBe("dolly_in");
+    // Niet-opgeslagen wijziging blijft staan als een scènebeeld klaar is; het beeld verschijnt vanzelf
+    fireEvent.change(screen.getByLabelText("Titel scène 2"), { target: { value: "Nieuwe titel" } });
+    const before = screen.queryAllByAltText(/Resultaat/).length;
+    fireEvent.click(screen.getAllByRole("button", { name: "Beeld maken" })[0]);
+    expect(await screen.findByText(/Beeld voor "Opening" in de wachtrij/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryAllByAltText(/Resultaat/).length).toBeGreaterThan(before), { timeout: 5000 });
+    expect((screen.getByLabelText("Titel scène 2") as HTMLInputElement).value).toBe("Nieuwe titel");
     confirm.mockRestore();
+  });
+
+  it("FFmpeg-uitleg past bij het besturingssysteem", () => {
+    expect(ffmpegHint("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toContain("winget");
+    expect(ffmpegHint("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)")).toContain("brew");
+    expect(ffmpegHint("Mozilla/5.0 (X11; Linux x86_64)")).toContain("apt");
   });
 
   it("Creative Studio niet in de Business Edition", async () => {

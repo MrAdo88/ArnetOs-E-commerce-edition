@@ -374,7 +374,9 @@ function CreateForm({
 
 function Results({ jobs, kind, onUseAsStart, onUpscale }: { jobs: CreativeJob[]; kind: string; onUseAsStart?: (path: string) => void; onUpscale?: (path: string) => void }) {
   const { backend } = useApp();
-  const done = jobs.filter((j) => j.kind === kind && (j.state === "klaar" || j.state === "mislukt")).slice(0, 8);
+  // Bij afbeeldingen ook de opgeschaalde versies tonen.
+  const kinds = kind === "afbeelding" ? ["afbeelding", "opschalen"] : [kind];
+  const done = jobs.filter((j) => kinds.includes(j.kind) && (j.state === "klaar" || j.state === "mislukt")).slice(0, 8);
   if (done.length === 0) return <p className="muted">Nog geen resultaten.</p>;
   return (
     <div className="creative-grid">
@@ -543,13 +545,28 @@ function ProjectsTab({ overview, jobs }: { overview: CreativeOverview; jobs: Cre
   const loadScenes = useCallback(async () => {
     if (current !== null) setScenes(await backend.creativeScenes(current));
   }, [backend, current]);
-  const { message, busy, run } = useAction(() => {
-    projects.reload();
-    void loadScenes();
-  });
+  // Na een knop alleen de projectlijst verversen; scènes worden alleen bij kiezen/opslaan opnieuw geladen,
+  // zodat niet-opgeslagen wijzigingen blijven staan.
+  const { message, busy, run } = useAction(() => projects.reload());
   useEffect(() => {
     void loadScenes();
-  }, [loadScenes, jobs.length]);
+  }, [loadScenes]);
+  // Klaar met een scènebeeld of -video: alleen die paden bijwerken, zodat niet-opgeslagen wijzigingen blijven staan.
+  const finishedForScenes = jobs.filter((j) => j.scene_id !== null && j.state === "klaar").length;
+  useEffect(() => {
+    if (current === null || finishedForScenes === 0) return;
+    backend
+      .creativeScenes(current)
+      .then((fresh) =>
+        setScenes((old) =>
+          old.map((s) => {
+            const f = fresh.find((x) => x.id === s.id);
+            return f ? { ...s, image_path: f.image_path, video_path: f.video_path } : s;
+          }),
+        ),
+      )
+      .catch(() => undefined);
+  }, [backend, current, finishedForScenes]);
   const imageModel = overview.models.find((m) => m.model.kind === "afbeelding" && m.installed)?.model.id;
   const videoModel = overview.models.find((m) => m.model.kind === "video" && m.installed && m.model.caps.includes("beeld-video"))?.model.id ?? overview.models.find((m) => m.model.kind === "video" && m.installed)?.model.id;
   const setScene = (i: number, patch: Partial<CreativeScene>) => setScenes(scenes.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -705,7 +722,11 @@ function ProjectsTab({ overview, jobs }: { overview: CreativeOverview; jobs: Cre
           </ol>
           {scenes.length > 0 && (!imageModel || !videoModel) && <p className="card-note">Download eerst een beeld- en videomodel (tabblad Modellen) om scènes te maken.</p>}
           <div className="row">
-            <button className="btn primary" disabled={busy || scenes.length === 0} onClick={() => run(async () => `${(await backend.creativeScenesSave(project.id, scenes)).length} scène(s) opgeslagen.`)}>
+            <button className="btn primary" disabled={busy || scenes.length === 0} onClick={() => run(async () => {
+              const saved = await backend.creativeScenesSave(project.id, scenes);
+              setScenes(saved);
+              return `${saved.length} scène(s) opgeslagen.`;
+            })}>
               Storyboard opslaan
             </button>
             <button
