@@ -33,7 +33,7 @@ jobs:
         env:
           KEUZE: ${{ inputs.platforms || 'alle' }}
         run: |
-          all='[{"name":"windows","os":"windows-2022","bundles":"nsis"},{"name":"macos","os":"macos-14","bundles":"app,dmg","target":"universal-apple-darwin"},{"name":"linux","os":"ubuntu-22.04","bundles":"deb,appimage"}]'
+          all='[{"name":"windows","os":"windows-2022","bundles":"nsis"},{"name":"macos","os":"macos-15","bundles":"app,dmg","target":"universal-apple-darwin"},{"name":"linux","os":"ubuntu-22.04","bundles":"deb,appimage"}]'
           if [ "$KEUZE" = alle ]; then m="$all"; else m=$(echo "$all" | jq -c --arg k "$KEUZE" 'map(select(.name == $k))'); fi
           echo "matrix=$m" >> "$GITHUB_OUTPUT"
 
