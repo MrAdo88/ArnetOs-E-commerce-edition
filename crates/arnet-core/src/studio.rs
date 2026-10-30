@@ -508,8 +508,8 @@ pub fn work_once(conn: &Connection, paths: &Paths, settings: &Settings, download
 fn download_engine(conn: &Connection, paths: &Paths, job: &Job) -> Result<Vec<String>, String> {
     let hw = studio_engine::detect(&studio_engine::studio_dir(paths));
     let variant = studio_engine::variant(&hw);
-    set_progress(conn, job.id, 0.0, "Nieuwste versie opzoeken bij GitHub…");
-    let release = studio_engine::latest_release()?;
+    set_progress(conn, job.id, 0.0, "Motorversie opzoeken bij GitHub…");
+    let release = studio_engine::pinned_release()?;
     let assets = studio_engine::pick_assets(&release, &hw.os, variant)?;
     if hw.os == "macos" {
         studio_engine::check_mac_package(&assets[0].name, &hw.arch, studio_engine::macos_version())?;
