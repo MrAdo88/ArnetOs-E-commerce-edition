@@ -58,7 +58,7 @@ jobs:
       matrix:
         include:
           - { name: windows, os: windows-2022, patroon: "-setup.exe" }
-          - { name: macos, os: macos-14, patroon: ".dmg" }
+          - { name: macos, os: macos-15, patroon: ".dmg" }
           - { name: linux, os: ubuntu-22.04, patroon: ".AppImage" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
