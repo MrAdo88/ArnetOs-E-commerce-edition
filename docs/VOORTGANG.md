@@ -744,6 +744,8 @@ B65, `docs/CREATIVE-STUDIO.md`. **Niet getest met een echte videokaart of echte 
 | **Echte montage met FFmpeg**: twee clips samenvoegen (≈ 2 s) en inkorten | cargo test | ✅ |
 | Creative Director: storyboard uit script, prompt verbeteren, titels; beelden maken in een werkstroom vraagt goedkeuring | cargo test (nagebootste Ollama) | ✅ |
 | Scherm: motor en model pas na een klik, afbeelding maken, naar video, project + storyboard; niet in de Business Edition | Vitest (demo) | ✅ |
+| Kern compileert voor **Windows** (x86_64-pc-windows-gnu), clippy `-D warnings` schoon — dekt de Windows-code van de Studio (geen zichtbaar venster bij het starten van de motor) | cargo clippy --target (MinGW) | ✅ |
+| macOS: geen Mac-specifieke code in de Studio; de Unix-code is dezelfde als op Linux en daar getest. Echte Mac-bouw volgt bij de volgende release | — | ⚠️ |
 | sd-cli hier bouwen en draaien | — | ❌ geweigerd (code van buitenaf uitvoeren); alleen de broncode gecontroleerd |
 | Echte afbeelding/video op een pc met videokaart, benchmarks | — | ❌ nog niet: door de founder (zie testlijst in CREATIVE-STUDIO.md) |
 
