@@ -1,6 +1,7 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod creative;
+mod snel;
 mod groei;
 mod openen;
 mod updates;
@@ -1634,6 +1635,9 @@ pub fn run() {
             edition_options,
             edition_choose,
             recommended_apps,
+            snel::quick_tasks,
+            snel::quick_run,
+            snel::quick_benchmark,
             creative::creative_overview,
             creative::creative_pick_file,
             creative::creative_download,

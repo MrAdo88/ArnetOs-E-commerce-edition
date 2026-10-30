@@ -3,6 +3,8 @@
 
 import type { Backend } from "./api";
 import { formatCents } from "./format";
+// Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
+import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -37,6 +39,7 @@ import type {
   CreativeProject,
   CreativeScene,
   Improvement,
+  QuickTask,
   ImprovePolicy,
   Memory,
   NewMemory,
@@ -1259,6 +1262,38 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       evalCases.push(c);
       append("Testgeval toegevoegd", `${agent.name}: ${c.name}`);
       return { ...c };
+    },
+    async quickTasks() {
+      return QUICK_TASKS.map(({ template: _t, test_prompt: _p, test_expected: _e, ...t }) => ({ ...t, fields: t.fields.map((f) => ({ ...f })) })) as QuickTask[];
+    },
+    // Demo: geen echte AI; een voorbeeldconcept, zelfde regels (verplichte velden, als taak vastgelegd, niets verstuurd).
+    async quickRun(taskId, values) {
+      const t = QUICK_TASKS.find((x) => x.id === taskId);
+      if (!t) throw `Onbekende taak: ${taskId}`;
+      for (const f of t.fields) {
+        const v = (values[f.id] ?? "").trim();
+        if (!v && f.required) throw `Vul "${f.label}" in`;
+      }
+      const agent = agents.find((a) => a.id === t.agent_id);
+      if (!agent) throw `Onbekende agent: ${t.agent_id}`;
+      const filled = t.fields.map((f) => `${f.label}: ${(values[f.id] ?? "").trim() || "(niet opgegeven)"}`).join("; ");
+      const text = `Demo-concept "${t.title}" (zonder gekoppelde AI).${filled ? ` ${filled}.` : ""} Koppel een AI bij Instellingen voor een echt concept.${t.uses_data ? " Cijfers: nog geen gegevens." : ""}`;
+      const ts = now();
+      const task: Task = { id: tasks.length ? Math.max(...tasks.map((x) => x.id)) + 1 : 1, agent_id: agent.id, agent_name: agent.name, title: `Concept: ${t.title}`, detail: "Kant-en-klare taak — concept gemaakt, er is niets verstuurd of geplaatst", status: "klaar", demo: false, result: text, created_at: ts, updated_at: ts };
+      tasks.push(task);
+      append("Kant-en-klare taak", `${t.title} (concept, niets verstuurd)`, agent.name);
+      return { task_id: t.id, agent_id: t.agent_id, title: t.title, text, task_ref: task.id };
+    },
+    async quickBenchmark(agentId) {
+      if (!agents.some((a) => a.id === agentId)) throw `Onbekende agent: ${agentId}`;
+      let n = 0;
+      for (const t of QUICK_TASKS.filter((x) => x.agent_id === agentId)) {
+        const name = `Benchmark: ${t.title}`;
+        if (evalCases.some((c) => c.agent_id === agentId && c.name === name)) continue;
+        await api.evalAddCase(agentId, name, t.test_prompt, t.test_expected, "bevat");
+        n++;
+      }
+      return n;
     },
     async creativeOverview() {
       creativeTick();

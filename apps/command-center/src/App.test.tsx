@@ -1119,6 +1119,45 @@ describe("Command Center", () => {
     confirm.mockRestore();
   });
 
+  it("Kant-en-klare taken: concept maken zonder versturen, verplichte velden, testvragen toevoegen", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    nav("Agents");
+    expect(await screen.findByText("Kant-en-klare taken")).toBeTruthy();
+    // De opdrachtbalk en de agentkaarten blijven gewoon staan (niets vervangen).
+    expect(screen.getAllByText("Marketing").length).toBeGreaterThan(0);
+    fireEvent.click(await screen.findByRole("button", { name: /^Week aan posts/ }));
+    const form = within(await screen.findByRole("region", { name: "Taak Week aan posts" }));
+    fireEvent.click(form.getByRole("button", { name: "Maak concept" }));
+    expect(await form.findByText('Vul "Product of dienst" in')).toBeTruthy();
+    fireEvent.change(form.getByLabelText("Product of dienst"), { target: { value: "bamboe tandenborstel" } });
+    fireEvent.change(form.getByLabelText("Kanaal"), { target: { value: "Instagram" } });
+    fireEvent.click(form.getByRole("button", { name: "Maak concept" }));
+    expect(await form.findByText(/Er is niets verstuurd of geplaatst/)).toBeTruthy();
+    expect(form.getByText(/Demo-concept "Week aan posts"/)).toBeTruthy();
+    expect((await backend.listTasks(50)).some((t) => t.title === "Concept: Week aan posts" && t.status === "klaar")).toBe(true);
+    expect((await backend.readLog(10)).some((l) => l.action === "Kant-en-klare taak")).toBe(true);
+
+    // Testvragen per agent toevoegen (benchmark), zonder dubbelen
+    fireEvent.change(screen.getByLabelText("Taken van agent"), { target: { value: "finance" } });
+    expect(screen.getByRole("button", { name: "Winst deze maand" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Testvragen toevoegen (kwaliteit meten)" }));
+    expect(await screen.findByText(/3 testvraag\/-vragen toegevoegd aan Evaluaties van Finance/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Testvragen toevoegen (kwaliteit meten)" }));
+    expect(await screen.findByText("De testvragen staan er al.")).toBeTruthy();
+  });
+
+  it("Kant-en-klare taken: zelfde lijst als de kern, alleen agents van de editie", async () => {
+    const all = await createMockBackend("e-commerce").quickTasks();
+    expect(all.length).toBeGreaterThanOrEqual(30);
+    expect(all.filter((t) => t.benchmark).length).toBe(20);
+    render(<App backend={createMockBackend("business")} />);
+    await screen.findByText("Jouw week");
+    nav("Agents");
+    expect(await screen.findByText("Kant-en-klare taken")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Livestream-aankondiging/ })).toBeNull();
+  });
+
   it("FFmpeg-uitleg past bij het besturingssysteem", () => {
     expect(ffmpegHint("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toContain("winget");
     expect(ffmpegHint("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)")).toContain("brew");

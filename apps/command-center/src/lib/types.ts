@@ -1989,3 +1989,31 @@ export interface CreativePublication {
   beschrijving: string;
   hashtags: string[];
 }
+
+// ---- Kant-en-klare taken (B69) ----
+
+export interface QuickField {
+  id: string;
+  label: string;
+  placeholder: string;
+  long: boolean;
+  required: boolean;
+}
+
+export interface QuickTask {
+  id: string;
+  agent_id: string;
+  title: string;
+  description: string;
+  fields: QuickField[];
+  benchmark: boolean;
+  uses_data: boolean;
+}
+
+export interface QuickResult {
+  task_id: string;
+  agent_id: string;
+  title: string;
+  text: string;
+  task_ref: number;
+}

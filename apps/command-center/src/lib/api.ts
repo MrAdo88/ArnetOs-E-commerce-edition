@@ -22,6 +22,8 @@ import type {
   CreativePublication,
   CreativeScene,
   Improvement,
+  QuickResult,
+  QuickTask,
   ImproveOverview,
   ImprovePolicy,
   Memory,
@@ -256,6 +258,9 @@ export interface Backend {
   /** Trainingsset (JSONL) uit geslaagde antwoorden; alleen bekijken, er wordt niets geüpload. */
   improveDataset(agentId: string): Promise<{ text: string; count: number }>;
   /** Creative Studio (B65). `refresh` = hardware opnieuw meten. */
+  quickTasks(): Promise<QuickTask[]>;
+  quickRun(taskId: string, values: Record<string, string>): Promise<QuickResult>;
+  quickBenchmark(agentId: string): Promise<number>;
   creativeOverview(refresh: boolean): Promise<CreativeOverview>;
   /** Alleen na een klik: motor ("motor", "") of model ("model", id) downloaden. */
   creativeDownload(kind: "motor" | "model", modelId: string): Promise<CreativeJob>;
@@ -543,6 +548,9 @@ export const tauriBackend: Backend = {
   improveReject: (id) => invoke("improve_reject", { id }),
   improveRollBack: (id) => invoke("improve_roll_back", { id }),
   improveDataset: (agentId) => invoke("improve_dataset", { agentId }),
+  quickTasks: () => invoke("quick_tasks"),
+  quickRun: (taskId, values) => invoke("quick_run", { taskId, values }),
+  quickBenchmark: (agentId) => invoke("quick_benchmark", { agentId }),
   creativeOverview: (refresh) => invoke("creative_overview", { refresh }),
   creativeDownload: (kind, modelId) => invoke("creative_download", { kind, modelId }),
   creativeModelRemove: (modelId) => invoke("creative_model_remove", { modelId }),
