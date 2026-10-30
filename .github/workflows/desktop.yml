@@ -243,13 +243,21 @@ jobs:
             in het updatekanaal. Vanaf v0.4 kun je deze versie via Instellingen → Updates
             installeren.
 
+            v0.5: agents-platform. Per agent instellen: AI-model, instructies, autonomie
+            (0–4), rechten en budget, met versies om terug te zetten. Werkstromen: een agent
+            werkt een opdracht zelf in stappen af en vraagt goedkeuring waar nodig. Geheugen
+            (kennis met bron; voorstellen van agents tellen pas na jouw goedkeuring) en
+            evaluaties (testvragen met score, tokens, tijd en kosten). Verbeterlus: betere
+            instructies uit fouten, eerst getest, altijd terug te draaien. Developer Edition:
+            engineering-team van 13 agents dat projecten leest, voorstellen opslaat en tests
+            draait na goedkeuring. Geen modeltraining; alles getest tegen een nagebootste AI.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
 
-            Nog niet klaar: inloggen, PDF openen en de opdrachtbalk met een echte Ollama nog niet
-            op een echte pc of Mac geprobeerd,
-            geen automatische updates, macOS alleen Apple Silicon.
+            Nog niet klaar: inloggen, PDF openen, de agents met een echte AI en het zelf
+            bijwerken nog niet op een echte pc of Mac geprobeerd; macOS alleen Apple Silicon.
           files: |
             uit/*.exe
             uit/*.dmg
