@@ -149,10 +149,11 @@ jobs:
               curl -fsSL -o "$RUNNER_TEMP/OllamaSetup.exe" https://ollama.com/download/OllamaSetup.exe
               # Niet wachten op het installatieprogramma: dat start Ollama zelf en blijft dan "bezig".
               pwsh -NoProfile -Command "Start-Process '$RUNNER_TEMP\\OllamaSetup.exe' -ArgumentList '/VERYSILENT','/NORESTART','/SUPPRESSMSGBOXES'"
-              dir="$LOCALAPPDATA/Programs/Ollama"
+              # Unix-vorm van het pad: "C:\..." bevat een ':' en breekt PATH in bash.
+              dir="$(cygpath -u "$LOCALAPPDATA")/Programs/Ollama"
               for i in $(seq 1 60); do [ -f "$dir/ollama.exe" ] && break; sleep 5; done
               sleep 10
-              echo "$dir" >> "$GITHUB_PATH"; export PATH="$dir:$PATH"
+              cygpath -w "$dir" >> "$GITHUB_PATH"; export PATH="$dir:$PATH"
               (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &) ;;
           esac
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
@@ -173,6 +174,8 @@ jobs:
         working-directory: crates/arnet-core
         env:
           ARNET_TEST_RESULT_DIR: ${{ github.workspace }}/bewijs
+          # Gedeelde GitHub-computers zitten vaak aan de limiet van 60 verzoeken per uur.
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail
           start=$(date +%s)
