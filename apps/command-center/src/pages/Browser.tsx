@@ -30,7 +30,7 @@ function AgentPanel({ url, setUrl, agents }: { url: string; setUrl: (u: string) 
     }
   };
   return (
-    <section className="card stack" role="region" aria-label="Agent bij deze pagina">
+    <section className="card stack agent-side" role="region" aria-label="Agent bij deze pagina">
       <h2 className="section-title">
         <Bot size={18} aria-hidden /> Agent bij deze pagina
       </h2>
@@ -129,7 +129,7 @@ export function Browser() {
     });
 
   return (
-    <div className="grid two">
+    <div className="browser-layout">
       <div className="stack">
         <section className="card stack" role="region" aria-label="Adresbalk">
           <h2 className="section-title">

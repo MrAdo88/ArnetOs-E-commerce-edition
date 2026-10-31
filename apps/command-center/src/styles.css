@@ -177,6 +177,35 @@ nav {
   max-width: 760px;
 }
 
+/* In een kolom groeien invoervelden niet in de hoogte (flex: 1 is voor rijen bedoeld). */
+.stack > input,
+.stack > select,
+.stack > textarea {
+  flex: none;
+}
+
+/* Browser: links de pagina's, rechts de agent (blijft in beeld bij scrollen). */
+.browser-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.browser-layout > .agent-side {
+  position: sticky;
+  top: 16px;
+}
+
+@media (max-width: 900px) {
+  .browser-layout {
+    grid-template-columns: 1fr;
+  }
+  .browser-layout > .agent-side {
+    position: static;
+  }
+}
+
 .row {
   display: flex;
   gap: 10px;
