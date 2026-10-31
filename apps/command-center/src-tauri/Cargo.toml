@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["unstable"] }
 # Bestandskiezer (video kiezen) — officiële Tauri-plugin
 tauri-plugin-dialog = "2"
 # Automatische updates van ARNET Desktop (ondertekend, via het openbare updatekanaal)

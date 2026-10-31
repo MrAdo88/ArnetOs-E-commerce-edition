@@ -1,3 +1,4 @@
+import { DashboardBrowser } from "./DashboardBrowser";
 import { useCallback, useEffect, useState } from "react";
 import { AppWindow, AudioLines, Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, Mic, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
@@ -881,6 +882,7 @@ export function Dashboard() {
         </section>
       )}
 
+      <DashboardBrowser />
       <Recommended />
     </div>
   );

@@ -365,6 +365,36 @@ describe("Command Center", () => {
     expect(await panel.findByText(/Onderzoeksopdracht #\d+ gegeven/)).toBeTruthy();
   });
 
+  it("Dashboard: ingebouwde browser met tabbladen, adresbalk en AI-assistent", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const block = within(await screen.findByRole("region", { name: "ARNET Browser" }));
+    fireEvent.click(block.getByRole("button", { name: "ChatGPT" }));
+    expect(await block.findByRole("tab", { name: /chatgpt\.com/ })).toBeTruthy();
+    await waitFor(() => expect((block.getByLabelText("Adres van dit tabblad") as HTMLInputElement).value).toBe("https://chatgpt.com/"));
+    // Tweede tabblad via +, met een foute en daarna een goede invoer.
+    fireEvent.click(block.getByRole("button", { name: "Nieuw tabblad" }));
+    fireEvent.change(block.getByLabelText("Nieuw tabblad: adres of zoekwoorden"), { target: { value: "javascript:alert(1)" } });
+    fireEvent.click(block.getByRole("button", { name: "Openen" }));
+    expect(await block.findByText("ARNET Browser opent alleen http- en https-adressen")).toBeTruthy();
+    fireEvent.change(block.getByLabelText("Nieuw tabblad: adres of zoekwoorden"), { target: { value: "admin.shopify.com" } });
+    fireEvent.click(block.getByRole("button", { name: "Openen" }));
+    expect(await block.findByRole("tab", { name: /admin\.shopify\.com/, selected: true })).toBeTruthy();
+    expect((await backend.browserEmbedTabs()).map((t) => t.url)).toEqual(["https://chatgpt.com/", "https://admin.shopify.com"]);
+    // Wisselen, de assistent vraagt over het actieve tabblad, sluiten.
+    fireEvent.click(block.getByRole("button", { name: /^chatgpt\.com$/ }));
+    await waitFor(() => expect((block.getByLabelText("Adres van dit tabblad") as HTMLInputElement).value).toBe("https://chatgpt.com/"));
+    fireEvent.change(block.getByLabelText("Vraag aan de assistent"), { target: { value: "Wat kan ik hier doen?" } });
+    fireEvent.click(block.getByRole("button", { name: "Vraag" }));
+    expect(await block.findByText(/Demo-antwoord .* https:\/\/chatgpt\.com\//)).toBeTruthy();
+    fireEvent.click(block.getByRole("button", { name: "Sluit chatgpt.com" }));
+    await waitFor(async () => expect((await backend.browserEmbedTabs()).length).toBe(1));
+    // In een eigen venster verder: tabblad weg hier, venster bij Browser.
+    fireEvent.click(block.getByRole("button", { name: "Openen in eigen venster" }));
+    await waitFor(async () => expect((await backend.browserEmbedTabs()).length).toBe(0));
+    expect((await backend.browserTabs()).map((t) => t.url)).toEqual(["https://admin.shopify.com"]);
+  });
+
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
     const backend = createMockBackend("marketing");
     render(<App backend={backend} />);

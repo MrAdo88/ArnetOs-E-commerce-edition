@@ -1681,6 +1681,26 @@ fn mcp_new_token() -> Result<String, String> {
     Ok(t)
 }
 
+/// Het hoofdvenster, in code gemaakt (niet in tauri.conf.json): een venster met de ARNET-webweergave
+/// als "kind" die altijd de hele ruimte vult. Zo kunnen ingebouwde tabbladen van de browser op het
+/// Dashboard (B72) op een vaste plek komen, ook op Linux (daar zou een gewoon webvenster de ruimte
+/// in tweeën delen).
+fn main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
+    let window = tauri::window::WindowBuilder::new(app, "main")
+        .title("ARNET Command Center")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(960.0, 600.0)
+        .maximized(true)
+        .build()?;
+    let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
+    window.add_child(
+        tauri::webview::WebviewBuilder::new("main", tauri::WebviewUrl::App(Default::default())).auto_resize(),
+        tauri::LogicalPosition::new(0.0, 0.0),
+        size,
+    )?;
+    Ok(())
+}
+
 pub fn run() {
     if let Ok(p) = paths() {
         std::thread::spawn(move || arnet_core::mcp::http_supervisor(p));
@@ -1690,6 +1710,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            main_window(app)?;
             updates::setup(app)?;
             // `--browser <adres>`: dat adres meteen in ARNET Browser openen (bijv. vanaf een snelkoppeling).
             let args: Vec<String> = std::env::args().collect();
@@ -1916,6 +1937,12 @@ pub fn run() {
             browser::browser_open_workspace,
             browser::browser_ask,
             browser::browser_assign,
+            browser::browser_embed_open,
+            browser::browser_embed_mode,
+            browser::browser_embed_tabs,
+            browser::browser_embed_show,
+            browser::browser_embed_go,
+            browser::browser_embed_action,
             test_supabase,
             account_status,
             account_sign_in,
