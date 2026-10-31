@@ -811,6 +811,16 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Scherm: inlezen, dubbel, verdelen, goedkeuren, vaardigheid, testen per agent, opdracht-achtige bron, leren uit, verwijderen; in elke editie | Vitest (demo) | ✅ |
 | Database-upgrade naar schema 31 zonder verlies | cargo test | ✅ |
 
+## Release desktop-v0.8.0 (31-10, AI Connect, Browser en Apps) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 20: alle drie gebouwd, geïnstalleerd, gestart, kerntests; universele Mac-app ook op een Intel-Mac gestart; release desktop-v0.8.0 met 4 installers | GitHub | ✅ |
+| `latest.json` 0.8.0 met windows, darwin-aarch64, darwin-x86_64 en linux | curl | ✅ |
+| Zelf bijwerken van 0.7.0 naar 0.8.0: Mac "geinstalleerd 0.8.0", Linux "geinstalleerd 0.8.0", Windows "gevonden 0.8.0" en bestanden vervangen | GitHub | ✅ |
+| Nieuw hoofdvenster (in code gemaakt, nodig voor de ingebouwde browser) start op Windows en Mac (Intel): dashboard met welkomstwizard en nieuwe menu-items | schermafbeeldingen | ✅ |
+| Ingebouwde browser op het dashboard (tabblad openen) op Windows en Mac | — | ❌ nog niet getest: de installatietest opent geen tabblad; alleen op Linux bewezen (daar als apart venster) |
+
 ## Release desktop-v0.7.0 (30-10, Learning Studio) — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |
