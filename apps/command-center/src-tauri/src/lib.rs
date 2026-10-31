@@ -97,6 +97,11 @@ fn save_settings(settings: Settings) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
+fn patch_settings(patch: serde_json::Map<String, serde_json::Value>) -> Result<Vec<String>, String> {
+    store::patch_settings(&paths()?, &patch)
+}
+
+#[tauri::command]
 async fn secret_status() -> Result<Vec<secrets::SecretStatus>, String> {
     blocking(secrets::status).await
 }
@@ -1917,6 +1922,7 @@ pub fn run() {
             utm_delete,
             get_settings,
             save_settings,
+            patch_settings,
             secret_status,
             set_secret,
             delete_secret,

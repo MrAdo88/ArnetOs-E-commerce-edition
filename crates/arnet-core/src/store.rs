@@ -556,8 +556,30 @@ pub fn load_settings(paths: &Paths) -> Result<Settings, String> {
     read_json(&paths.settings_file())
 }
 
-/// Slaat instellingen op en logt elke wijziging. Geeft de gewijzigde velden terug.
+/// Serialiseer alle instellingenwrites in dit desktopproces.
+static SETTINGS_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Bestaande full-object opslag blijft werken; UI-wijzigingen gebruiken patch_settings.
 pub fn save_settings(paths: &Paths, new: &Settings) -> Result<Vec<String>, String> {
+    let _lock = SETTINGS_WRITES.lock().map_err(|_| "Instellingenopslag is geblokkeerd".to_string())?;
+    save_settings_locked(paths, new)
+}
+
+/// Wijzig alleen opgegeven velden op de laatste opgeslagen versie.
+pub fn patch_settings(paths: &Paths, patch: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<String>, String> {
+    let _lock = SETTINGS_WRITES.lock().map_err(|_| "Instellingenopslag is geblokkeerd".to_string())?;
+    let current = load_settings(paths)?;
+    let mut object = serde_json::to_value(&current).map_err(|e| e.to_string())?;
+    let map = object.as_object_mut().ok_or("Instellingen hebben geen geldig objectformaat")?;
+    for (key, value) in patch {
+        if !map.contains_key(key) { return Err(format!("Onbekende instelling: {key}")); }
+        map.insert(key.clone(), value.clone());
+    }
+    let next: Settings = serde_json::from_value(object).map_err(|e| format!("Ongeldige instelling: {e}"))?;
+    save_settings_locked(paths, &next)
+}
+
+fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, String> {
     new.validate()?;
     let old = load_settings(paths)?;
     let changes = old.diff(new);
@@ -687,6 +709,24 @@ mod tests {
         for worker in workers { worker.join().unwrap().unwrap(); }
         let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert!(stored["revision"].as_i64().is_some(), "eindbestand moet leesbare JSON bevatten");
+    }
+
+    #[test]
+    fn partiele_instellingen_bewaren_andere_velden_en_weigeren_onbekende() {
+        let (_d, paths) = temp_paths();
+        let mut first = serde_json::Map::new();
+        first.insert("microsoft_client_id".into(), serde_json::json!("microsoft-123"));
+        patch_settings(&paths, &first).unwrap();
+        let mut second = serde_json::Map::new();
+        second.insert("simple_view".into(), serde_json::json!(true));
+        patch_settings(&paths, &second).unwrap();
+        let saved = load_settings(&paths).unwrap();
+        assert!(saved.simple_view);
+        assert_eq!(saved.microsoft_client_id, "microsoft-123");
+        let mut invalid = serde_json::Map::new();
+        invalid.insert("niet_bestaand".into(), serde_json::json!(123));
+        assert!(patch_settings(&paths, &invalid).unwrap_err().contains("Onbekende instelling"));
+        assert_eq!(load_settings(&paths).unwrap(), saved);
     }
 
     #[test]

@@ -467,8 +467,11 @@ impl Performer for WebhookClient {
         }
         let slot = p["slot"].as_i64().unwrap_or(0);
         let url = (self.url)(slot)?;
+        check_webhook_url(&url)?;
         let body = json!({ "bron": "ARNET", "bericht": p["bericht"], "gegevens": p["gegevens"], "verstuurd_op": now() });
-        let r = http(30).post(&url).send_json(body).map_err(|e| http_error("De webhook", e))?;
+        // Een externe webhook mag geen redirect volgen naar een interne dienst.
+        let agent = crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(30)).redirects(0));
+        let r = agent.post(&url).send_json(body).map_err(|e| http_error("De webhook", e))?;
         Ok(format!("ontvangen (HTTP {})", r.status()))
     }
 }

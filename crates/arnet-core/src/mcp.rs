@@ -381,13 +381,20 @@ fn same(a: &str, b: &str) -> bool {
 }
 
 /// Toegestane Origin: geen (niet uit een browser) of deze computer zelf.
+fn local_host(authority: &str) -> bool {
+    let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+    (host == "localhost" || host == "127.0.0.1")
+        && !authority.contains('@')
+        && !authority.contains('/')
+        && (port.is_empty() || port.parse::<u16>().ok().is_some_and(|v| v > 0))
+}
+
 fn origin_ok(origin: Option<&str>) -> bool {
     match origin {
         None => true,
-        Some(o) => {
-            let host = o.split("://").nth(1).unwrap_or("").split(['/', ':']).next().unwrap_or("");
-            host == "localhost" || host == "127.0.0.1"
-        }
+        Some(o) => o.strip_prefix("http://")
+            .or_else(|| o.strip_prefix("https://"))
+            .is_some_and(local_host),
     }
 }
 
@@ -405,6 +412,11 @@ pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: 
     let header = |k: &str| headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     if path.split('?').next() != Some("/mcp") {
         return http_reply("404 Not Found", r#"{"error":"niet gevonden"}"#, "");
+    }
+    // Host moet een loopback-adres zijn, ook als een pagina via DNS-rebinding
+    // een lokaal IP probeert te bereiken. Bearer-auth blijft verplicht.
+    if header("host").is_some_and(|host| !local_host(host)) {
+        return http_reply("403 Forbidden", r#"{"error":"ongeldige host"}"#, "");
     }
     if !origin_ok(header("origin")) {
         let _ = append_log(&sess.paths, "AI-koppeling (http)", "AI-koppeling geweigerd", "verzoek vanuit een andere website (Origin)");
@@ -613,6 +625,19 @@ mod tests {
         serve(p.clone(), Endpoints::default(), "kapot{\n".as_bytes(), &mut out).unwrap();
         assert!(String::from_utf8(out).unwrap().contains("-32700"));
         assert_eq!(claude_config("C:\\ARNET\\arnet.exe")["mcpServers"]["arnet"]["args"][0], "--mcp");
+    }
+
+    #[test]
+    fn mcp_http_weigert_misleidende_origin_en_host() {
+        assert!(origin_ok(None));
+        assert!(origin_ok(Some("http://localhost:1420")));
+        assert!(origin_ok(Some("http://127.0.0.1:8765")));
+        for bad in ["https://localhost.example.org", "http://localhost@aanvaller.nl",
+                    "http://localhost:abc", "file://localhost", "null", "http://[::1]"] {
+            assert!(!origin_ok(Some(bad)), "{bad}");
+        }
+        assert!(!local_host("localhost.evil:8765"));
+        assert!(local_host("127.0.0.1:8765"));
     }
 
     #[test]

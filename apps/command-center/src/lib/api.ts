@@ -248,6 +248,7 @@ export interface Backend {
   growthLessonDelete(id: number): Promise<void>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
+  patchSettings(patch: Partial<Settings>): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
   setSecret(name: SecretName, value: string): Promise<void>;
   deleteSecret(name: SecretName): Promise<void>;
@@ -627,6 +628,7 @@ export const tauriBackend: Backend = {
   growthLessonDelete: (id) => invoke("growth_lesson_delete", { id }),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
+  patchSettings: (patch) => invoke("patch_settings", { patch }),
   secretStatus: () => invoke("secret_status"),
   setSecret: (name, value) => invoke("set_secret", { name, value }),
   deleteSecret: (name) => invoke("delete_secret", { name }),
