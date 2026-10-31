@@ -811,6 +811,16 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Scherm: inlezen, dubbel, verdelen, goedkeuren, vaardigheid, testen per agent, opdracht-achtige bron, leren uit, verwijderen; in elke editie | Vitest (demo) | ✅ |
 | Database-upgrade naar schema 31 zonder verlies | cargo test | ✅ |
 
+## Release desktop-v0.9.0 (31-10, nieuwe gebruikerservaring) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 21: alle drie gebouwd, geïnstalleerd, gestart, kerntests; Intel-Mac gestart; release met 4 installers | GitHub | ✅ |
+| `latest.json` 0.9.0 met windows, darwin-aarch64, darwin-x86_64 en linux | curl | ✅ |
+| Zelf bijwerken 0.8.0 → 0.9.0: Mac en Linux "geinstalleerd 0.9.0", Windows "gevonden 0.9.0" en bestanden vervangen | GitHub | ✅ |
+| Nieuw menu en Home op Windows en Intel-Mac (echte kern; Mac toont ⌘ K): [Windows](img/v09-windows.png), [Mac](img/v09-mac-intel.png) | schermafbeeldingen | ✅ |
+| Op een smal Windows-venster (1024 px) loopt het label "Demo-modus" over twee regels | schermafbeelding | ⚠️ klein, volgt |
+
 ## Nieuwe gebruikerservaring (31-10, B73) — wat is getest (door Claude)
 
 Zie [`UX-ONTWERP.md`](UX-ONTWERP.md) (functiekaart: alle 28 oude pagina's hebben een vaste plek).

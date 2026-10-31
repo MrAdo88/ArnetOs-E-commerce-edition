@@ -370,6 +370,7 @@ nav {
   display: flex;
   gap: 8px;
   align-items: center;
+  white-space: nowrap;
 }
 
 .icon-btn {
