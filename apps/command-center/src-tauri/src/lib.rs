@@ -6,6 +6,7 @@ mod contentkalender;
 mod onderzoek;
 mod apps;
 mod aiconnect;
+mod browser;
 mod leren;
 mod groei;
 mod openen;
@@ -1688,7 +1689,17 @@ pub fn run() {
     creative::start_workers();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(updates::setup)
+        .setup(|app| {
+            updates::setup(app)?;
+            // `--browser <adres>`: dat adres meteen in ARNET Browser openen (bijv. vanaf een snelkoppeling).
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(url) = args.iter().position(|a| a == "--browser").and_then(|i| args.get(i + 1)) {
+                if let Err(e) = browser::open_from_start(app.handle(), url) {
+                    eprintln!("ARNET Browser: {e}");
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             updates::update_check,
             updates::update_install,
@@ -1890,6 +1901,21 @@ pub fn run() {
             aiconnect::ollama_unload,
             aiconnect::ollama_benchmark,
             aiconnect::ollama_open_download,
+            browser::browser_open,
+            browser::browser_tabs,
+            browser::browser_go,
+            browser::browser_action,
+            browser::browser_bookmarks,
+            browser::browser_add_bookmark,
+            browser::browser_delete_bookmark,
+            browser::browser_history,
+            browser::browser_clear_history,
+            browser::browser_workspaces,
+            browser::browser_save_workspace,
+            browser::browser_delete_workspace,
+            browser::browser_open_workspace,
+            browser::browser_ask,
+            browser::browser_assign,
             test_supabase,
             account_status,
             account_sign_in,

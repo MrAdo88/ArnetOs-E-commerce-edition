@@ -237,6 +237,40 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
   );
 }
 
+/** Activiteitencentrum: wat AI-koppelingen, de browser en de AI-modellen recent deden (uit het logboek). */
+function Activity() {
+  const { backend } = useApp();
+  const [items, setItems] = useState<{ time: string; actor: string; action: string; detail: string }[]>([]);
+  useEffect(() => {
+    backend
+      .readLog(300)
+      .then((l) => setItems(l.filter((e) => e.actor.startsWith("AI-koppeling") || /browser|AI-model|AI-koppeling|Pagina gelezen|Werkstroom gestart/i.test(e.action)).slice(0, 25)))
+      .catch(() => setItems([]));
+  }, [backend]);
+  return (
+    <section className="card stack" role="region" aria-label="Activiteit">
+      <h2 className="section-title">Activiteit van AI-koppelingen en browser</h2>
+      {items.length === 0 ? (
+        <p className="muted">Nog niets. Alles wat een assistent, de browser of een agent hier doet, verschijnt hier en in het Actielogboek.</p>
+      ) : (
+        <table className="log-table">
+          <tbody>
+            {items.map((e, i) => (
+              <tr key={i}>
+                <td className="nowrap">{e.time.replace("T", " ").slice(0, 16)}</td>
+                <td>
+                  <strong>{e.action}</strong> <span className="muted">· {e.actor}</span>
+                  <div className="muted">{e.detail}</div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 export function AiConnect() {
   const { backend } = useApp();
   const [o, setO] = useState<AiConnectOverview | null>(null);
@@ -259,6 +293,7 @@ export function AiConnect() {
       <Providers />
       {o && <Ollama o={o} reload={reload} />}
       <McpCard />
+      <Activity />
     </div>
   );
 }

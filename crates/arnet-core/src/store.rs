@@ -173,6 +173,8 @@ pub struct Settings {
     /// Online-variant van de AI-koppeling (HTTP op 127.0.0.1, met toegangssleutel). Standaard uit.
     pub mcp_http_enabled: bool,
     pub mcp_http_port: u16,
+    /// Zoekmachine van ARNET Browser (zie `browser::SEARCH_ENGINES`).
+    pub browser_engine: String,
 }
 
 fn welcome_seen() -> bool {
@@ -238,6 +240,7 @@ impl Default for Settings {
             mcp_scopes: vec!["lezen".to_string()],
             mcp_http_enabled: false,
             mcp_http_port: 8765,
+            browser_engine: "duckduckgo".into(),
             youtube_client_id: String::new(),
             meta_ad_account_id: String::new(),
             marketing_ai: false,
@@ -273,6 +276,9 @@ impl Settings {
         let compat = self.ai_compat_url.trim();
         if !compat.is_empty() && !((compat.starts_with("http://") || compat.starts_with("https://")) && compat.len() <= 300 && !compat.chars().any(char::is_whitespace)) {
             return Err("Het adres van je eigen AI begint met http:// of https://, bijv. http://localhost:1234/v1".into());
+        }
+        if !crate::browser::SEARCH_ENGINES.iter().any(|(id, ..)| *id == self.browser_engine) {
+            return Err("Onbekende zoekmachine".into());
         }
         if self.mcp_http_port < 1024 {
             return Err("Kies voor de AI-koppeling een poort van 1024 of hoger".into());
@@ -442,6 +448,7 @@ impl Settings {
         cmp("AI-koppeling: rechten", self.mcp_scopes.join(", "), new.mcp_scopes.join(", "));
         cmp("AI-koppeling online-variant", onoff(self.mcp_http_enabled), onoff(new.mcp_http_enabled));
         cmp("AI-koppeling poort", self.mcp_http_port.to_string(), new.mcp_http_port.to_string());
+        cmp("Zoekmachine browser", self.browser_engine.clone(), new.browser_engine.clone());
         cmp("Groei: autopilot video's per dag", self.growth_autopilot_max_per_day.to_string(), new.growth_autopilot_max_per_day.to_string());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
         cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));

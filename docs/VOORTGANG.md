@@ -733,7 +733,7 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Eigen adres gecontroleerd; wachtwoord in het adres niet in het logboek | cargo test | ✅ |
 | Scherm: aanbieder kiezen, privacy-uitleg, sleutel ontbreekt, eigen adres verplicht | Vitest (demo) | ✅ |
 
-## AI Connect fase 1–5: MCP-brug, Ollama-beheer, kostenmodus (31-10, B72) — wat is getest (door Claude)
+## AI Connect fase 1–12: MCP-brug, Ollama-beheer, kostenmodus, ARNET Browser (31-10, B72) — wat is getest (door Claude)
 
 `docs/AI-CONNECT.md`.
 
@@ -744,6 +744,10 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | **Echt**: gebouwde app met `--mcp`, MCP-berichten via stdin: gereedschap volgens rechten, opdracht #1 aan Marketing, weigering gelogd | lokaal (Linux) | ✅ |
 | Instellingen → AI Connect: aan/uit, rechten, configuratie voor de Claude-app, online-variant, nieuwe sleutel | Vitest (demo) | ✅ |
 | Met de echte Claude-app (Windows/Mac) | — | ⏳ founder |
+| Fase 6–9: browser-regels (adresbalk, bladwijzers, geschiedenis, werkruimtes, agent leest pagina als data met injectiepoging) | cargo test | ✅ |
+| **Echt**: app met `--browser` op een virtueel scherm; testpagina probeert `read_log` → geweigerd door Tauri; bezoek en paginatitel in de geschiedenis ([schermfoto](img/browser-proef.png)) | lokaal (Linux, Xvfb) | ✅ (fout gevonden: eerst werd de venstertitel bewaard i.p.v. de paginatitel; opgelost) |
+| Scherm Browser en activiteitencentrum | Vitest (demo) | ✅ |
+| Windows en macOS | — | ⏳ bij de volgende release-run |
 | Fase 4–5: Ollama-beheer (status, aanbevelingen per hardware, downloaden met voortgang, verwijderen, vrijmaken, snelheidstest) en kostenmodus (gratis/gemengd/betaald) | cargo test (nagebootste Ollama), Vitest | ✅ (inschatfout gevonden: op 8 GB werd niets aangeraden; geheugenbehoefte gecorrigeerd) |
 
 ## App-koppelingen A1–A6 (31-10, B71) — wat is getest (door Claude)

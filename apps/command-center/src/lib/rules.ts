@@ -383,3 +383,43 @@ export const AI_PROVIDERS: AiProviderInfo[] = [
 
 export const aiProvider = (id: string): AiProviderInfo | undefined => AI_PROVIDERS.find((p) => p.id === id);
 
+// ---- ARNET Browser (B72, zelfde regels als browser.rs) ----
+export const SEARCH_ENGINES: [string, string, string][] = [
+  ["duckduckgo", "DuckDuckGo", "https://duckduckgo.com/?q={q}"],
+  ["google", "Google", "https://www.google.com/search?q={q}"],
+  ["bing", "Bing", "https://www.bing.com/search?q={q}"],
+  ["startpage", "Startpage", "https://www.startpage.com/do/search?q={q}"],
+  ["ecosia", "Ecosia", "https://www.ecosia.org/search?q={q}"],
+];
+
+export const AI_HUB: [string, string, string, string][] = [
+  ["chatgpt", "ChatGPT", "https://chatgpt.com/", "OpenAI; met je eigen ChatGPT-account"],
+  ["claude", "Claude", "https://claude.ai/", "Anthropic; met je eigen Claude-account"],
+  ["gemini", "Gemini", "https://gemini.google.com/", "Google; met je Google-account"],
+  ["perplexity", "Perplexity", "https://www.perplexity.ai/", "Zoeken met bronnen"],
+  ["copilot", "Microsoft Copilot", "https://copilot.microsoft.com/", "Microsoft; met je Microsoft-account"],
+  ["grok", "Grok", "https://grok.com/", "xAI; met je X- of Grok-account"],
+];
+
+/** Alleen http(s), geen inlog in het adres (browser::check_url). */
+export function checkUrl(url: string): string {
+  const u = url.trim();
+  const m = /^https?:\/\/([^/?#]*)/i.exec(u);
+  if (!m) throw "ARNET Browser opent alleen http- en https-adressen";
+  if (!m[1] || m[1].includes("@") || u.length > 4000 || /[\s\u0000-\u001f]/.test(u)) throw "Dit is geen geldig webadres";
+  return u;
+}
+
+/** Adresbalk: een adres of anders zoeken (browser::resolve_input). */
+export function resolveInput(input: string, engine: string): string {
+  const t = input.trim();
+  if (!t || t.length > 2000) throw "Typ een adres of zoekwoorden";
+  const lower = t.toLowerCase();
+  if (lower.startsWith("http://") || lower.startsWith("https://")) return checkUrl(t);
+  if (lower.includes("://") || /^(javascript|data|file):/.test(lower)) throw "ARNET Browser opent alleen http- en https-adressen";
+  const first = t.split("/")[0];
+  if (!t.includes(" ") && first.includes(".") && !first.startsWith(".") && !first.endsWith(".") && /^[\p{L}\p{N}.:-]+$/u.test(first)) return checkUrl(`https://${t}`);
+  const tmpl = SEARCH_ENGINES.find((e) => e[0] === engine)?.[2] ?? SEARCH_ENGINES[0][2];
+  return tmpl.replace("{q}", encodeURIComponent(t));
+}
+

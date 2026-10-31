@@ -21,6 +21,8 @@ import {
   mondayOf,
   weekOf,
   CONTENT_CHANNELS,
+  resolveInput,
+  checkUrl,
   AI_PROVIDERS,
   utmValue,
   buildUtm,
@@ -704,6 +706,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     mcp_scopes: ["lezen"],
     mcp_http_enabled: false,
     mcp_http_port: 8765,
+    browser_engine: "duckduckgo",
     marketing_ai: false,
     notify_marketing: true,
     dropship_stale_days: 2,
@@ -1051,6 +1054,23 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const contentPosts: ContentPost[] = [];
   // AI Connect (B72). Demo: Ollama draait met één model; downloaden gaat meteen naar 100%.
   const ollamaModels: { name: string; size_mb: number; modified: string; parameters: string; quantization: string }[] = [{ name: "llama3.2:3b", size_mb: 1926, modified: "2026-10-30T10:00:00Z", parameters: "3.2B", quantization: "Q4_K_M" }];
+  // ARNET Browser (B72). Demo: geen echte vensters, wel dezelfde regels voor adressen en gegevens.
+  const browserTabs: { label: string; url: string; title: string; private: boolean; profile: string }[] = [];
+  const browserBookmarks: { id: number; title: string; url: string; created_at: string }[] = [];
+  const browserHistory: { id: number; url: string; title: string; visited_at: string }[] = [];
+  const browserWorkspaces: { id: string; name: string; urls: string[]; agent_id: string; builtin: boolean }[] = [];
+  let browserNext = 1;
+  const BUILTIN_WORKSPACES = [
+    { id: "e-commerce", name: "E-commerce", agent_id: "shopify", urls: ["https://admin.shopify.com/", "https://partner.bol.com/", "https://business.facebook.com/", "https://analytics.google.com/", "https://cjdropshipping.com/"], builtin: true },
+    { id: "streamers", name: "Streamers", agent_id: "stream", urls: ["https://dashboard.twitch.tv/", "https://studio.youtube.com/", "https://discord.com/app", "https://www.tiktok.com/tiktokstudio"], builtin: true },
+    { id: "business", name: "Business", agent_id: "assistent", urls: ["https://mail.google.com/", "https://outlook.live.com/", "https://calendar.google.com/", "https://www.kvk.nl/", "https://www.belastingdienst.nl/"], builtin: true },
+  ];
+  const browserOpenUrl = (url: string, isPrivate: boolean, profile: string) => {
+    const tab = { label: `web-${browserNext++}`, url, title: url.replace(/^https?:\/\//, "").split("/")[0], private: isPrivate, profile: isPrivate ? "privé" : profile || "standaard" };
+    browserTabs.push(tab);
+    if (!isPrivate && browserHistory[0]?.url !== url) browserHistory.unshift({ id: browserHistory.length + 1, url, title: tab.title, visited_at: now() });
+    return { ...tab };
+  };
   const ollamaPulls: { name: string; status: string; completed: number; total: number; done: boolean; error: string | null }[] = [];
   const OLLAMA_CATALOG: [string, string, number, number][] = [
     ["llama3.2:3b", "Klein en snel; korte teksten en samenvattingen", 2000, 3500],
@@ -1293,6 +1313,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (next.welcome_done !== settings.welcome_done) changes.push(`Welkomstwizard afgerond: ${onoff(settings.welcome_done)} → ${onoff(next.welcome_done)}`);
       if (next.simple_view !== settings.simple_view) changes.push(`Eenvoudige weergave: ${onoff(settings.simple_view)} → ${onoff(next.simple_view)}`);
       if (next.mcp_scopes.some((x) => !["lezen", "taken", "voorstellen"].includes(x))) throw "Onbekend recht voor de AI-koppeling";
+      if (!["duckduckgo", "google", "bing", "startpage", "ecosia"].includes(next.browser_engine)) throw "Onbekende zoekmachine";
       if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
       if (next.mcp_http_enabled !== settings.mcp_http_enabled) changes.push(`AI-koppeling online-variant: ${onoff(settings.mcp_http_enabled)} → ${onoff(next.mcp_http_enabled)}`);
       if (next.mcp_enabled !== settings.mcp_enabled) changes.push(`AI-koppeling (MCP): ${onoff(settings.mcp_enabled)} → ${onoff(next.mcp_enabled)}`);
@@ -1397,6 +1418,84 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       return { model: name, tokens_per_second: 25, load_seconds: 1.5, total_seconds: 4, answer: "Demo: lage kosten, persoonlijk contact en snelle keuzes." };
     },
     async ollamaOpenDownload() {},
+    async browserOpen(input, isPrivate, profile) {
+      return browserOpenUrl(resolveInput(input, settings.browser_engine), isPrivate, profile);
+    },
+    async browserTabs() {
+      return browserTabs.map((t) => ({ ...t }));
+    },
+    async browserGo(label, input) {
+      const t = browserTabs.find((x) => x.label === label);
+      if (!t) throw "Dit venster is al gesloten";
+      t.url = resolveInput(input, settings.browser_engine);
+      if (!t.private) browserHistory.unshift({ id: browserHistory.length + 1, url: t.url, title: t.url, visited_at: now() });
+    },
+    async browserAction(label, action) {
+      const i = browserTabs.findIndex((x) => x.label === label);
+      if (i < 0) throw "Dit venster is al gesloten";
+      if (action === "sluiten") browserTabs.splice(i, 1);
+    },
+    async browserBookmarks() {
+      return [...browserBookmarks].sort((a, b) => a.title.localeCompare(b.title));
+    },
+    async browserAddBookmark(title, url) {
+      const u = checkUrl(url);
+      const existing = browserBookmarks.find((b) => b.url === u);
+      if (existing) return { ...existing };
+      const b = { id: browserBookmarks.length + 1, title: title.trim() || u.replace(/^https?:\/\//, "").split("/")[0], url: u, created_at: now() };
+      browserBookmarks.push(b);
+      return { ...b };
+    },
+    async browserDeleteBookmark(id) {
+      const i = browserBookmarks.findIndex((b) => b.id === id);
+      if (i >= 0) browserBookmarks.splice(i, 1);
+    },
+    async browserHistory(query) {
+      const q = query.trim().toLowerCase();
+      return browserHistory.filter((v) => !q || v.url.toLowerCase().includes(q) || v.title.toLowerCase().includes(q)).slice(0, 100);
+    },
+    async browserClearHistory() {
+      const n = browserHistory.length;
+      browserHistory.length = 0;
+      append("Browsergeschiedenis gewist", `${n} bezoek(en)`);
+      return n;
+    },
+    async browserWorkspaces() {
+      return [...BUILTIN_WORKSPACES, ...browserWorkspaces].map((w) => ({ ...w, urls: [...w.urls] }));
+    },
+    async browserSaveWorkspace(name, urls, agentId) {
+      const n = name.trim();
+      if (!n || n.length > 60) throw "Naam van de werkruimte: 1 tot 60 tekens";
+      if (!urls.length || urls.length > 30) throw "Een werkruimte heeft 1 tot 30 pagina's";
+      const w = { id: `eigen-${browserWorkspaces.length + 1}`, name: n, urls: urls.map(checkUrl), agent_id: agentId, builtin: false };
+      browserWorkspaces.push(w);
+      append("Werkruimte bewaard", `${n}: ${urls.length} pagina('s)`);
+      return { ...w };
+    },
+    async browserDeleteWorkspace(id) {
+      if (!id.startsWith("eigen-")) throw "Vaste werkruimtes kunnen niet weg";
+      const i = browserWorkspaces.findIndex((w) => w.id === id);
+      if (i >= 0) browserWorkspaces.splice(i, 1);
+    },
+    async browserOpenWorkspace(id) {
+      const w = [...BUILTIN_WORKSPACES, ...browserWorkspaces].find((x) => x.id === id);
+      if (!w) throw "Werkruimte niet gevonden";
+      return w.urls.map((u) => browserOpenUrl(u, false, "standaard"));
+    },
+    async browserAsk(agentId, url, question) {
+      const u = checkUrl(url);
+      const agent = agents.find((a) => a.id === agentId);
+      if (!agent) throw `Onbekende agent: ${agentId}`;
+      if (!question.trim()) throw "Stel een vraag van 1 tot 2.000 tekens";
+      append("Pagina gelezen (browser)", `${u}: ${question.trim().slice(0, 120)}`, agent.name);
+      return { agent: agent.name, text: `Demo-antwoord (zonder gekoppelde AI) over ${u}.`, note: "De agent las de openbare versie van de pagina (zonder jouw inlog of cookies). Ingelogde inhoud ziet de agent niet." };
+    },
+    async browserAssign(agentId, url, instruction) {
+      const u = checkUrl(url);
+      if (!instruction.trim()) throw "Beschrijf de opdracht (1 tot 2.000 tekens)";
+      const w = await api.workCreate({ agent_id: agentId, title: instruction.trim().slice(0, 80), description: `${instruction.trim()}\n\nStartpagina: ${u}`, required_outputs: "Een kort verslag met bronnen (adressen)", acceptance_criteria: "", priority: 2 });
+      return w.id;
+    },
     async mcpNewToken() {
       secrets.add("mcp_access_token");
       append("Nieuwe toegangssleutel AI-koppeling", "de vorige werkt niet meer");

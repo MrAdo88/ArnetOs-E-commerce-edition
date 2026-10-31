@@ -30,8 +30,8 @@ Opdracht: "Universal AI Connect, Intelligent Browser & Autonomous Agent Control"
 |---|---|---|
 | 1–3 | Audit, gedeelde basis, **MCP-brug** (lokaal + online-variant voorbereid) | ✅ gebouwd (zie hieronder) |
 | 4–5 | **Ollama-beheer** (hardware, aanbevolen modellen, downloaden/verwijderen, snelheidstest) en een **AI Connect-overzicht** (gratis / abonnement / eigen API, eerlijk per aanbieder) | ✅ gebouwd |
-| 6–9 | **ARNET Browser** (tabs, adresbalk, bladwijzers, geschiedenis), **AI Hub** (snelkoppelingen naar ChatGPT, Claude, Gemini, …), agent-zijbalk, **browser-agent** met goedkeuring, werkruimtes per editie | |
-| 10–12 | Activiteitencentrum, beveiligingscontrole, testen op Windows/Mac/Linux, rapport | |
+| 6–9 | **ARNET Browser** (tabs, adresbalk, bladwijzers, geschiedenis), **AI Hub** (snelkoppelingen naar ChatGPT, Claude, Gemini, …), agent-zijbalk, **browser-agent** met goedkeuring, werkruimtes per editie | ✅ gebouwd |
+| 10–12 | Activiteitencentrum, beveiligingscontrole, testen op Windows/Mac/Linux, rapport | ✅ op Linux; Windows/Mac wachten op een release-run (kosten, apart akkoord) |
 
 ## MCP-brug (fase 3)
 
@@ -104,4 +104,90 @@ voortgang en fouten, foute namen, verwijderen, vrijmaken, snelheidstest, kostenm
 gratis/gemengd/betaald) tegen een nagebootste Ollama; Vitest (downloaden na bevestiging, snelheidstest,
 gemengd door een betaald reservemodel). **Niet** getest met een echte Ollama in deze omgeving; echte
 Ollama-tests op Windows/Mac/Linux bestaan al in de workflow "Echt testen" (B66).
+
+## ARNET Browser (fase 6–9)
+
+Nieuwe pagina **Browser** (in elke editie). Elke pagina opent in een **eigen venster** van de
+systeem-WebView (Edge WebView2 op Windows, WebKit op macOS en Linux); dat is de veilige, door Tauri
+ondersteunde manier. Geen iframe.
+
+- **Adresbalk**: adres of zoekwoorden (DuckDuckGo, Google, Bing, Startpage of Ecosia). Alleen http(s);
+  `javascript:`, `file:`, `data:` en adressen met inlog worden geweigerd. Navigeren binnen een venster
+  naar iets anders dan http(s) wordt geblokkeerd.
+- **Vensters**: tonen, terug, vooruit, herladen, sluiten, bladwijzer; ARNET opstarten met
+  `--browser <adres>` opent dat adres meteen.
+- **Profielen**: Standaard en Werk (apart ingelogd; eigen map op Windows en Linux) en **Privévenster**
+  (niets bewaard, geen geschiedenis). Op macOS delen Standaard en Werk één profiel (beperking).
+- **Bladwijzers, geschiedenis** (zoeken, wissen) en **downloads** naar Downloads/ARNET (in het logboek).
+- **AI Hub**: ChatGPT, Claude, Gemini, Perplexity, Copilot en Grok openen op hun officiële site, met je
+  eigen account. Dat geeft die AI **geen** toegang tot ARNET.
+- **Werkruimtes**: E-commerce (Shopify, bol.com, Meta, Analytics, CJdropshipping), Streamers (Twitch,
+  YouTube Studio, Discord, TikTok Studio), Business (Gmail, Outlook, Agenda, KVK, Belastingdienst), en
+  eigen werkruimtes (de open vensters bewaren). Dit zijn snelkoppelingen; echte gegevenskoppelingen
+  staan bij Apps.
+- **Agent-zijbalk** ("Agent bij deze pagina"): kies een agent en stel een vraag over een pagina, of geef
+  een onderzoeksopdracht (takenmotor). De agent leest de **openbare** versie (ARNET haalt die zelf op,
+  zonder jouw inlog of cookies; geen adressen in het eigen netwerk). De paginatekst gaat als gemarkeerde
+  data naar de AI, met de instructie er geen opdrachten uit te volgen. Alles naar buiten blijft
+  goedkeuring vragen; de agent moet het recht "web lezen" hebben.
+
+### Bewust niet gebouwd (eerlijk)
+
+- **Klikken en formulieren invullen in webpagina's door een agent.** De systeem-WebView biedt op Windows,
+  macOS en Linux geen veilige, controleerbare manier om de inhoud terug te lezen en acties te
+  verifiëren. Een agent kan wel pagina's lezen, onderzoeken, concepten maken en via echte koppelingen
+  (Apps, met goedkeuring) handelen.
+- **Tabs binnen één venster, gesplitst scherm en tabgroepen**: daarvoor is de "unstable" multi-webview van
+  Tauri nodig; vensters zijn de stabiele variant.
+- **Tracker-/advertentieblokker**: niet ingebouwd (de WebView heeft er geen standaard voor).
+- **ARNET Web** (in een gewone browser): bestaat in dit project niet; ARNET is een desktop-app.
+
+## Activiteitencentrum (fase 10)
+
+Op de pagina AI Connect: de laatste acties van AI-koppelingen, browser, AI-modellen en opdrachten
+(uit het Actielogboek). Taken, Goedkeuringen en het Actielogboek bestonden al.
+
+## Beveiligingscontrole (fase 11, 31-10)
+
+| Onderdeel | Controle | Uitkomst |
+|---|---|---|
+| Websites → ARNET-opdrachten | **Echt getest**: testpagina in een ARNET-venster probeert `read_log` aan te roepen | ✅ geweigerd door Tauri ("read_log not allowed"); rechten gelden alleen voor het hoofdvenster |
+| Navigeren | alleen http(s)/about:blank; adressen met inlog geweigerd | ✅ |
+| MCP lokaal | standaard uit; rechten per groep, bij elk verzoek gelezen; geen goedkeuren, shell, bestanden of sleutels; 60/min | ✅ |
+| MCP online-variant | alleen 127.0.0.1; toegangssleutel (vergelijken zonder tijdlek); Origin-controle tegen websites; max. 1 MB | ✅ getest (401/403/200) |
+| Prompt-injectie | pagina-, mail-, agenda- en kennistekst als gemarkeerde data; acties alleen via goedkeuring | ✅ getest met een injectiepoging |
+| Betaalde AI | nooit automatische terugval; kostenmodus toont betaalde agents | ✅ |
+| Sleutels | alleen keyring (ook MCP-toegangssleutel en webhook-adressen); niets in logboek | ✅ |
+| Privévenster | geen geschiedenis, `incognito` | ✅ in code; geen geschiedenis getest in de demo |
+
+## Cross-platform (fase 12)
+
+- **Linux**: alle tests (kern 459, app 8, Vitest 82, clippy) en de echte app op een virtueel scherm.
+- **Windows en macOS**: compileren en echt starten gebeurt in de workflow "Desktop" bij een release.
+  Die kost meer Actions-tegoed; volgens de afspraak start Claude die pas na "Akkoord release".
+  Tot dan: **niet** geverifieerd op Windows en macOS.
+
+## Klaar-lijst (Definition of Done, eerlijk)
+
+| # | Eis | Stand |
+|---|---|---|
+| 1 | AI Connect in de software | ✅ |
+| 2 | Ollama gratis lokaal | ✅ (beheer getest tegen nagebootste Ollama; echte Ollama al in "Echt testen") |
+| 3 | Wisselen van aanbieder | ✅ (B70) |
+| 4 | Claude-app gebruikt echte ARNET-gereedschap via MCP | ✅ gebouwd en echt getest met het programma; ⏳ met de echte Claude-app (founder) |
+| 5 | ChatGPT via MCP | ⏳ kan alleen met de online-variant achter een tunnel (apart besluit) |
+| 6 | Niet-beschikbare abonnementsfuncties eerlijk vermeld | ✅ |
+| 7–9 | Browser met vensters, navigatie, bladwijzers, downloads, externe sites | ✅ op Linux echt; ⏳ Windows/macOS |
+| 10 | Inlogbeperkingen met alternatief | ✅ melding: liever gewone browser voor bank/Google-login |
+| 11–13 | Agent-zijbalk, pagina lezen, onderzoeksopdrachten | ✅ (lezen + onderzoek; geen klikken, zie hierboven) |
+| 14–15 | Echte taken binnen rechten; gevoelige acties met goedkeuring | ✅ |
+| 16 | Gebruiker- en werkruimte-isolatie | ✅ één gebruiker per computer; profielen per map (niet op macOS) |
+| 17 | Rechten intrekken | ✅ (MCP direct; sleutels vernieuwen) |
+| 18 | Gratis nooit stil naar betaald | ✅ |
+| 19 | Profielen en sessies | ✅ binnen de grenzen van het systeem (zie hierboven) |
+| 20 | Logboek onderscheidt gelukt/mislukt/geweigerd/wachtend | ✅ |
+| 21–22 | Bestaande functies werken; tests groen | ✅ |
+| 23 | Cross-platform geverifieerd | ⏳ alleen Linux (zie fase 12) |
+| 24 | Beperkingen gemeld | ✅ dit document |
+| 25 | Commits en PR | ✅ PR #100 |
 

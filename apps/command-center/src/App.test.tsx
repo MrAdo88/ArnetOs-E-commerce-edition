@@ -324,6 +324,45 @@ describe("Command Center", () => {
     nav("AI Connect");
     expect(await screen.findByText(/Kostenmodus: Gemengd/)).toBeTruthy();
     expect(screen.getByText(/Marketing: Claude \(Anthropic\) \(reservemodel\)/)).toBeTruthy();
+    expect(await within(screen.getByRole("region", { name: "Activiteit" })).findByText("AI-model gedownload")).toBeTruthy();
+  });
+
+  it("Browser: adresbalk, AI Hub, werkruimte, bladwijzer, geschiedenis en een agent bij de pagina", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Browser");
+    const bar = within(await screen.findByRole("region", { name: "Adresbalk" }));
+    fireEvent.change(bar.getByLabelText("Adres of zoekwoorden"), { target: { value: "javascript:alert(1)" } });
+    fireEvent.click(bar.getByRole("button", { name: "Openen" }));
+    expect(await bar.findByText("ARNET Browser opent alleen http- en https-adressen")).toBeTruthy();
+    fireEvent.change(bar.getByLabelText("Adres of zoekwoorden"), { target: { value: "bamboe tandenborstel" } });
+    fireEvent.click(bar.getByRole("button", { name: "Openen" }));
+    const open = within(screen.getByRole("region", { name: "Open vensters" }));
+    expect(await open.findByText(/duckduckgo\.com\/\?q=bamboe%20tandenborstel/)).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("region", { name: "AI Hub" })).getByRole("button", { name: "Claude" }));
+    expect(await open.findByText(/https:\/\/claude\.ai\//)).toBeTruthy();
+    // Privévenster: niet in de geschiedenis.
+    fireEvent.change(bar.getByLabelText("Profiel"), { target: { value: "prive" } });
+    fireEvent.change(bar.getByLabelText("Adres of zoekwoorden"), { target: { value: "geheim.nl" } });
+    fireEvent.click(bar.getByRole("button", { name: "Openen" }));
+    expect(await open.findByText(/privé$/)).toBeTruthy();
+    expect((await backend.browserHistory("geheim")).length).toBe(0);
+    fireEvent.click(open.getByRole("button", { name: "Bladwijzer https://claude.ai/" }));
+    expect(await screen.findByText(/★ claude\.ai/)).toBeTruthy();
+    fireEvent.change(open.getByLabelText("Naam voor deze werkruimte"), { target: { value: "Onderzoek" } });
+    fireEvent.click(open.getByRole("button", { name: "Werkruimte bewaren" }));
+    expect(await within(screen.getByRole("region", { name: "Werkruimtes" })).findByText("Onderzoek")).toBeTruthy();
+    expect((await backend.browserWorkspaces()).find((w) => w.name === "Onderzoek")!.urls).toHaveLength(2);
+    // Agent bij de pagina: vraag en onderzoeksopdracht.
+    const panel = within(screen.getByRole("region", { name: "Agent bij deze pagina" }));
+    fireEvent.change(panel.getByLabelText("Pagina-adres voor de agent"), { target: { value: "https://concurrent.nl/" } });
+    fireEvent.change(panel.getByLabelText("Vraag of opdracht"), { target: { value: "Wat kost de tandenborstel?" } });
+    fireEvent.click(panel.getByRole("button", { name: "Vraag over deze pagina" }));
+    expect(await panel.findByText(/Demo-antwoord .* https:\/\/concurrent\.nl\//)).toBeTruthy();
+    expect(panel.getByText(/Ingelogde inhoud ziet de agent niet/)).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Onderzoeksopdracht geven" }));
+    expect(await panel.findByText(/Onderzoeksopdracht #\d+ gegeven/)).toBeTruthy();
   });
 
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {

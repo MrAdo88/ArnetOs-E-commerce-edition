@@ -76,6 +76,8 @@ export interface Settings {
   /** Online-variant (HTTP op 127.0.0.1 met toegangssleutel). */
   mcp_http_enabled: boolean;
   mcp_http_port: number;
+  /** Zoekmachine van ARNET Browser. */
+  browser_engine: string;
   marketing_ai: boolean;
   notify_marketing: boolean;
   dropship_stale_days: number;
@@ -2098,6 +2100,39 @@ export interface Benchmark {
   load_seconds: number;
   total_seconds: number;
   answer: string;
+}
+
+// ---- ARNET Browser (B72) ----
+export interface BrowserTab {
+  label: string;
+  url: string;
+  title: string;
+  private: boolean;
+  profile: string;
+}
+export interface Bookmark {
+  id: number;
+  title: string;
+  url: string;
+  created_at: string;
+}
+export interface Visit {
+  id: number;
+  url: string;
+  title: string;
+  visited_at: string;
+}
+export interface BrowserWorkspace {
+  id: string;
+  name: string;
+  urls: string[];
+  agent_id: string;
+  builtin: boolean;
+}
+export interface PageAnswer {
+  agent: string;
+  text: string;
+  note: string;
 }
 
 export interface McpInfo {

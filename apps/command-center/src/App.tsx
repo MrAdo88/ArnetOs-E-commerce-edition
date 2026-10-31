@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, Cpu, GraduationCap, Plug, Sparkles, Inbox, TrendingUp, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { Bell, Cpu, Globe, GraduationCap, Plug, Sparkles, Inbox, TrendingUp, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
 import type { Edition, EmergencyStop, Settings } from "./lib/types";
 import { EmergencyButton } from "./components/EmergencyButton";
@@ -25,6 +25,7 @@ import { Support } from "./pages/Support";
 import { Welcome } from "./pages/Welcome";
 import { Apps } from "./pages/Apps";
 import { AiConnect } from "./pages/AiConnect";
+import { Browser } from "./pages/Browser";
 import { Marketing } from "./pages/Marketing";
 import { Dropshipping } from "./pages/Dropshipping";
 import { Video } from "./pages/Video";
@@ -33,7 +34,7 @@ import { Learning } from "./pages/Learning";
 import { Stream } from "./pages/Stream";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "creative" | "learning" | "apps" | "aiconnect" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
+export type Page = "dashboard" | "creative" | "learning" | "apps" | "aiconnect" | "browser" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
 
 /** Pagina's in de eenvoudige weergave (als de editie ze heeft). */
 const SIMPLE_PAGES: Page[] = ["dashboard", "apps", "agents", "tasks", "approvals", "webshop", "marketing", "notifications", "log", "settings"];
@@ -44,6 +45,7 @@ const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "learning", label: "Learning Studio", icon: GraduationCap },
   { id: "apps", label: "Apps", icon: Plug },
   { id: "aiconnect", label: "AI Connect", icon: Cpu },
+  { id: "browser", label: "Browser", icon: Globe },
   { id: "growth", label: "Groei", icon: TrendingUp },
   { id: "agents", label: "Agents", icon: Bot },
   { id: "tasks", label: "Taken", icon: ListChecks },
@@ -139,7 +141,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
 
   // Alleen de pagina's van deze editie (zonder editiegegevens: alles).
   // De Learning Studio hoort bij de kern en staat in elke editie (B68).
-  const all = edition ? NAV.filter((n) => n.id === "learning" || n.id === "apps" || n.id === "aiconnect" || edition.pages.includes(n.id)) : NAV;
+  const all = edition ? NAV.filter((n) => n.id === "learning" || n.id === "apps" || n.id === "aiconnect" || n.id === "browser" || edition.pages.includes(n.id)) : NAV;
   // Eenvoudige weergave (B69): alleen de belangrijkste pagina's; de huidige pagina blijft altijd zichtbaar.
   const nav = settings?.simple_view ? all.filter((n) => SIMPLE_PAGES.includes(n.id) || n.id === page) : all;
 
@@ -258,6 +260,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "learning" && <Learning />}
             {page === "apps" && <Apps />}
             {page === "aiconnect" && <AiConnect />}
+            {page === "browser" && <Browser />}
             {page === "stream" && <Stream />}
             {page === "notifications" && <Notifications />}
             {page === "log" && <ActionLog />}
