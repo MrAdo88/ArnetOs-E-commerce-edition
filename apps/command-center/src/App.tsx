@@ -1,8 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
-import { Bell, Cpu, Globe, GraduationCap, Plug, Sparkles, Inbox, TrendingUp, BookOpen, BookText, Clock, Landmark, ClipboardList, Users, Clapperboard, Megaphone, Package, Radio, Bot, FileText, Headphones, CheckCircle2, LayoutDashboard, ListChecks, ScrollText, Settings as SettingsIcon, Store, Wallet } from "lucide-react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { backend as defaultBackend, errorText, type Backend } from "./lib/api";
-import type { Edition, EmergencyStop, Settings } from "./lib/types";
-import { EmergencyButton } from "./components/EmergencyButton";
+import { DEFAULT_WEERGAVE } from "./lib/rules";
+import type { Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
+import { allowedPages, groupOf, PAGES, SIMPLE_PAGES, type Page } from "./lib/navigatie";
+import { rememberRecent } from "./lib/recent";
+import { Sidebar } from "./components/Sidebar";
+import { Topbar } from "./components/Topbar";
+import { CommandPalette } from "./components/CommandPalette";
 import { Dashboard } from "./pages/Dashboard";
 import { Agents } from "./pages/Agents";
 import { Tasks } from "./pages/Tasks";
@@ -32,43 +36,12 @@ import { Video } from "./pages/Video";
 import { Creative } from "./pages/Creative";
 import { Learning } from "./pages/Learning";
 import { Stream } from "./pages/Stream";
+import { Launcher } from "./pages/Launcher";
+import { Projects } from "./pages/Projects";
+import { Workspace } from "./pages/Workspace";
 import { formatDateTime } from "./lib/format";
 
-export type Page = "dashboard" | "creative" | "learning" | "apps" | "aiconnect" | "browser" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
-
-/** Pagina's in de eenvoudige weergave (als de editie ze heeft). */
-const SIMPLE_PAGES: Page[] = ["dashboard", "apps", "agents", "tasks", "approvals", "webshop", "marketing", "notifications", "log", "settings"];
-
-const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "creative", label: "Creative Studio", icon: Sparkles },
-  { id: "learning", label: "Learning Studio", icon: GraduationCap },
-  { id: "apps", label: "Apps", icon: Plug },
-  { id: "aiconnect", label: "AI Connect", icon: Cpu },
-  { id: "browser", label: "Browser", icon: Globe },
-  { id: "growth", label: "Groei", icon: TrendingUp },
-  { id: "agents", label: "Agents", icon: Bot },
-  { id: "tasks", label: "Taken", icon: ListChecks },
-  { id: "approvals", label: "Goedkeuringen", icon: CheckCircle2 },
-  { id: "webshop", label: "Webshop", icon: Store },
-  { id: "finance", label: "Financiën", icon: Wallet },
-  { id: "bookkeeping", label: "Boekhouding", icon: BookOpen },
-  { id: "bank", label: "Bank", icon: Landmark },
-  { id: "ledger", label: "Grootboek", icon: BookText },
-  { id: "invoices", label: "Facturen", icon: FileText },
-  { id: "purchases", label: "Inkoop", icon: Inbox },
-  { id: "quotes", label: "Offertes", icon: ClipboardList },
-  { id: "hours", label: "Uren", icon: Clock },
-  { id: "relations", label: "Relaties", icon: Users },
-  { id: "support", label: "Klantenservice", icon: Headphones },
-  { id: "marketing", label: "Marketing", icon: Megaphone },
-  { id: "dropshipping", label: "Dropshipping", icon: Package },
-  { id: "video", label: "Video", icon: Clapperboard },
-  { id: "stream", label: "Livestream", icon: Radio },
-  { id: "notifications", label: "Meldingen", icon: Bell },
-  { id: "log", label: "Actielogboek", icon: ScrollText },
-  { id: "settings", label: "Instellingen", icon: SettingsIcon },
-];
+export type { Page } from "./lib/navigatie";
 
 interface AppState {
   backend: Backend;
@@ -80,11 +53,24 @@ interface AppState {
   setEdition: (edition: Edition) => void;
   stop: EmergencyStop | null;
   setStop: (stop: EmergencyStop) => void;
-  navigate: (page: Page) => void;
+  /** Naar een pagina; `focus` opent iets op die pagina (bijv. een agent in de AI Workspace). */
+  navigate: (page: Page, focus?: string | null) => void;
+  page: Page;
+  focus: string | null;
+  /** Pagina's in het menu (deze editie en modus). */
+  pages: Page[];
+  /** Alle pagina's van deze editie (ook in de eenvoudige modus bereikbaar via Applicaties en zoeken). */
+  allPages: Page[];
   /** Aantal goedkeuringen dat op de gebruiker wacht (ververst automatisch). */
   pendingApprovals: number | null;
   /** Na een actie: tellers direct verversen. */
   onChange: () => void;
+  weergave: Weergave;
+  /** Weergave aanpassen (wordt meteen bewaard). */
+  setWeergave: (patch: Partial<Weergave>) => void;
+  /** Eenvoudige of professionele modus (instelling simple_view). */
+  setSimple: (simple: boolean) => Promise<void>;
+  openSearch: () => void;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -97,12 +83,15 @@ export function useApp(): AppState {
 
 export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [page, setPage] = useState<Page>("dashboard");
+  const [focus, setFocus] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [stop, setStop] = useState<EmergencyStop | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newVersion, setNewVersion] = useState<string | null>(null);
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
+  const [weergave, setW] = useState<Weergave>(DEFAULT_WEERGAVE);
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const refreshPending = useCallback(() => {
     backend
@@ -130,20 +119,44 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
       .getEdition()
       .then(setEdition)
       .catch(() => setEdition(null));
+    backend
+      .weergaveGet()
+      .then(setW)
+      .catch(() => setW(DEFAULT_WEERGAVE));
   }, [backend]);
 
-  // Kleuren van de editie (styles.css, html[data-thema]); onbekende edities en Hybrid: ARNET-standaard
+  // Accentkleur van de editie (styles.css, html[data-thema]); onbekende edities en Hybrid: ARNET-standaard
   useEffect(() => {
     const root = document.documentElement;
     if (edition) root.dataset.thema = edition.id;
     else delete root.dataset.thema;
   }, [edition]);
 
-  // Alleen de pagina's van deze editie (zonder editiegegevens: alles).
-  // De Learning Studio hoort bij de kern en staat in elke editie (B68).
-  const all = edition ? NAV.filter((n) => n.id === "learning" || n.id === "apps" || n.id === "aiconnect" || n.id === "browser" || edition.pages.includes(n.id)) : NAV;
-  // Eenvoudige weergave (B69): alleen de belangrijkste pagina's; de huidige pagina blijft altijd zichtbaar.
-  const nav = settings?.simple_view ? all.filter((n) => SIMPLE_PAGES.includes(n.id) || n.id === page) : all;
+  // Licht/donker (ook "zoals het systeem"), dichtheid en beweging
+  useEffect(() => {
+    const root = document.documentElement;
+    const mq = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-color-scheme: light)") : null;
+    const apply = () => {
+      root.dataset.kleur = weergave.theme === "systeem" ? (mq?.matches ? "licht" : "donker") : weergave.theme;
+    };
+    apply();
+    root.dataset.dichtheid = weergave.density;
+    root.dataset.beweging = weergave.motion ? "aan" : "uit";
+    mq?.addEventListener?.("change", apply);
+    return () => mq?.removeEventListener?.("change", apply);
+  }, [weergave.theme, weergave.density, weergave.motion]);
+
+  // Ctrl+K (Windows/Linux) of Cmd+K (Mac): zoeken op elke pagina
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const reloadSettings = useCallback(async () => {
     setSettings(await backend.getSettings());
@@ -158,6 +171,56 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
       .catch((e) => setError(errorText(e)));
   }, [backend]);
 
+  // Meteen tonen, daarna bewaren; mislukt bewaren: terug naar wat er was, met uitleg.
+  const current = useRef(weergave);
+  current.current = weergave;
+  const setWeergave = useCallback(
+    (patch: Partial<Weergave>) => {
+      const old = current.current;
+      const next = { ...old, ...patch };
+      current.current = next;
+      setW(next);
+      backend
+        .weergaveSave(next)
+        .then((saved) => {
+          current.current = saved;
+          setW(saved);
+        })
+        .catch((e) => {
+          current.current = old;
+          setW(old);
+          setError(errorText(e));
+        });
+    },
+    [backend],
+  );
+
+  const setSimple = useCallback(
+    async (simple: boolean) => {
+      if (!settings || settings.simple_view === simple) return;
+      try {
+        await backend.saveSettings({ ...settings, simple_view: simple });
+        await reloadSettings();
+      } catch (e) {
+        setError(errorText(e));
+      }
+    },
+    [backend, settings, reloadSettings],
+  );
+
+  const navigate = useCallback((to: Page, f: string | null = null) => {
+    setPage(to);
+    setFocus(f);
+    rememberRecent(to);
+    setSearchOpen(false);
+  }, []);
+
+  // Alleen de pagina's van deze editie; in de eenvoudige modus een korter menu (B69).
+  // De huidige pagina blijft altijd zichtbaar; alles blijft bereikbaar via Applicaties en zoeken.
+  const editionPages = useMemo(() => allowedPages(edition ? edition.pages : null), [edition]);
+  const simple = settings?.simple_view ?? false;
+  const pages = useMemo(() => (simple ? editionPages.filter((p) => SIMPLE_PAGES.includes(p) || p === page) : editionPages), [simple, editionPages, page]);
+
   const state: AppState = {
     backend,
     settings,
@@ -166,54 +229,29 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     setEdition,
     stop,
     setStop,
-    navigate: setPage,
+    navigate,
+    page,
+    focus,
+    pages,
+    allPages: editionPages,
     pendingApprovals,
     onChange: refreshPending,
+    weergave,
+    setWeergave,
+    setSimple,
+    openSearch: () => setSearchOpen(true),
   };
+
+  const info = PAGES[page];
+  const group = groupOf(page);
 
   return (
     <AppContext.Provider value={state}>
-      <div className="shell">
-        <aside className="sidebar">
-          <div className="brand">
-            <img src="/logo.svg" alt="" width={36} height={36} />
-            <div>
-              <div className="brand-name">ARNET</div>
-              <div className="brand-sub">Command Center</div>
-            </div>
-          </div>
-          <nav>
-            {nav.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                className={`nav-item${page === id ? " active" : ""}`}
-                onClick={() => setPage(id)}
-                aria-current={page === id ? "page" : undefined}
-              >
-                <Icon size={18} aria-hidden />
-                {label}
-                {id === "approvals" && pendingApprovals ? (
-                  <span className="nav-count" aria-label={`${pendingApprovals} wachtend`}>
-                    {pendingApprovals}
-                  </span>
-                ) : null}
-              </button>
-            ))}
-          </nav>
-          <div className="sidebar-foot">
-            ARNET OS {edition?.version ?? "1.0"}
-            {edition && <div className="sidebar-edition">{edition.name}</div>}
-          </div>
-        </aside>
+      <div className={`shell${weergave.sidebar_collapsed ? " collapsed" : ""}`}>
+        <Sidebar editionPages={editionPages} />
 
         <main className="main">
-          <header className="topbar">
-            <h1>{NAV.find((n) => n.id === page)?.label}</h1>
-            <div className="topbar-right">
-              {settings?.demo_mode && <span className="badge demo">Demo-modus</span>}
-              <EmergencyButton />
-            </div>
-          </header>
+          <Topbar />
 
           {stop?.active && (
             <div className="stop-banner" role="alert">
@@ -222,9 +260,9 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             </div>
           )}
           {newVersion && page !== "settings" && (
-            <div className="signal" role="note">
+            <div className="signal update-signal" role="note">
               Er is een nieuwe versie van ARNET Desktop: {newVersion}.{" "}
-              <button className="btn ghost" onClick={() => setPage("settings")}>
+              <button className="btn ghost" onClick={() => navigate("settings")}>
                 Bekijk bij Instellingen
               </button>
             </div>
@@ -237,7 +275,20 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
 
           <div className="content">
             {settings && !settings.welcome_done && <Welcome settings={settings} />}
+            {page !== "dashboard" && (
+              <header className="page-head">
+                {group.id !== "settings" && group.id !== "projects" && (
+                  <div className="crumbs">
+                    {group.label} › {info.label}
+                  </div>
+                )}
+                <h1>{page === "workspace" ? "AI Workspace" : page === "launcher" ? "Applicaties" : info.label}</h1>
+              </header>
+            )}
             {page === "dashboard" && <Dashboard />}
+            {page === "workspace" && <Workspace />}
+            {page === "launcher" && <Launcher />}
+            {page === "projects" && <Projects />}
             {page === "growth" && <Growth />}
             {page === "agents" && <Agents />}
             {page === "tasks" && <Tasks />}
@@ -268,6 +319,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           </div>
         </main>
       </div>
+      {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
     </AppContext.Provider>
   );
 }

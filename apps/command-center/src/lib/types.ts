@@ -2342,3 +2342,18 @@ export interface NewLearnSource {
   scope: LearnScope;
   agents: string[];
 }
+
+/** Weergave-voorkeuren (B73, eigen bestand naast de instellingen; zie arnet-core/weergave.rs). */
+export type ThemeChoice = "donker" | "licht" | "systeem";
+export type HomeBlock = "vandaag" | "agents" | "activiteit" | "snelstart" | "aanbevolen" | "bedrijf" | "systeem" | "browser";
+export interface Weergave {
+  theme: ThemeChoice;
+  density: "ruim" | "compact";
+  sidebar_collapsed: boolean;
+  pinned: string[];
+  motion: boolean;
+  hidden_blocks: HomeBlock[];
+  block_order: HomeBlock[];
+  display_name: string;
+  assistant_name: string;
+}

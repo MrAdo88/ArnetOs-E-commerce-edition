@@ -529,7 +529,7 @@ pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, String> {
+pub(crate) fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, String> {
     match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} is beschadigd: {e}", path.display())),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(T::default()),
@@ -539,7 +539,7 @@ fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, S
 
 /// Schrijft eerst naar een tijdelijk bestand en hernoemt dan, zodat een lezer
 /// (bijv. de agent-runtime) nooit een half geschreven bestand ziet.
-fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let dir = path.parent().ok_or("Ongeldig pad")?;
     fs::create_dir_all(dir).map_err(|e| format!("Kan {} niet aanmaken: {e}", dir.display()))?;
     let tmp = path.with_extension("tmp");

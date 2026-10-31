@@ -13,6 +13,8 @@ import type {
   InvoiceLine,
   AiProvider,
   SecretName,
+  HomeBlock,
+  Weergave,
 } from "./types";
 
 
@@ -423,3 +425,59 @@ export function resolveInput(input: string, engine: string): string {
   return tmpl.replace("{q}", encodeURIComponent(t));
 }
 
+
+/** Blokken op Home in de standaardvolgorde (zelfde lijst als weergave::BLOCKS in de kern). */
+export const HOME_BLOCKS: HomeBlock[] = ["vandaag", "agents", "activiteit", "snelstart", "aanbevolen", "bedrijf", "systeem", "browser"];
+
+export const DEFAULT_WEERGAVE: Weergave = {
+  theme: "donker",
+  density: "ruim",
+  sidebar_collapsed: false,
+  pinned: [],
+  motion: true,
+  hidden_blocks: [],
+  block_order: [...HOME_BLOCKS],
+  display_name: "",
+  assistant_name: "ARIA",
+};
+
+/** Aanbeveling op Home (B73): altijd afgeleid uit echte gegevens, nooit verzonnen. */
+export interface HomeSuggestion {
+  id: string;
+  title: string;
+  text: string;
+  /** Pagina-ID uit navigatie.ts */
+  page: string;
+  tone: "warn" | "ai" | "ok";
+}
+
+export interface SuggestionInput {
+  pendingApprovals: number;
+  agentSignals: { name: string; signal: string }[];
+  aiReady: boolean | null;
+  lowStock: string[];
+  lateInvoices: number;
+  shopLinked: boolean;
+  hasShopPage: boolean;
+  hasInvoices: boolean;
+}
+
+/** Hoogstens drie aanbevelingen, belangrijkste eerst. */
+export function homeSuggestions(i: SuggestionInput): HomeSuggestion[] {
+  const out: HomeSuggestion[] = [];
+  if (i.pendingApprovals > 0)
+    out.push({ id: "akkoord", title: `${i.pendingApprovals} ${i.pendingApprovals === 1 ? "ding wacht" : "dingen wachten"} op jouw akkoord`, text: "Bekijk en beslis; agents gaan pas daarna verder", page: "approvals", tone: "warn" });
+  for (const s of i.agentSignals.slice(0, 1)) out.push({ id: `signaal-${s.name}`, title: `${s.name}: let op`, text: s.signal, page: "workspace", tone: "warn" });
+  if (i.aiReady === false) out.push({ id: "ai", title: "Kies je AI", text: "Gratis op je eigen computer (Ollama) of met je eigen sleutel", page: "aiconnect", tone: "ai" });
+  if (i.lowStock.length > 0)
+    out.push({ id: "voorraad", title: `${i.lowStock.length} ${i.lowStock.length === 1 ? "product is" : "producten zijn"} bijna op`, text: i.lowStock.slice(0, 3).join(", "), page: "webshop", tone: "warn" });
+  if (i.hasInvoices && i.lateInvoices > 0)
+    out.push({ id: "facturen", title: `${i.lateInvoices} ${i.lateInvoices === 1 ? "factuur is" : "facturen zijn"} te laat betaald`, text: "Stuur een herinnering (pas na jouw akkoord)", page: "invoices", tone: "warn" });
+  if (i.hasShopPage && !i.shopLinked) out.push({ id: "winkel", title: "Koppel je webshop", text: "Dan zie je echte bestellingen in plaats van voorbeelden", page: "settings", tone: "ai" });
+  return out.slice(0, 3);
+}
+
+/** Begroeting bij het uur van de dag. */
+export function greeting(hour: number): string {
+  return hour < 6 ? "Goedenacht" : hour < 12 ? "Goedemorgen" : hour < 18 ? "Goedemiddag" : "Goedenavond";
+}

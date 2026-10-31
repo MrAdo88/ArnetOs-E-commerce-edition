@@ -811,6 +811,21 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Scherm: inlezen, dubbel, verdelen, goedkeuren, vaardigheid, testen per agent, opdracht-achtige bron, leren uit, verwijderen; in elke editie | Vitest (demo) | ✅ |
 | Database-upgrade naar schema 31 zonder verlies | cargo test | ✅ |
 
+## Nieuwe gebruikerservaring (31-10, B73) — wat is getest (door Claude)
+
+Zie [`UX-ONTWERP.md`](UX-ONTWERP.md) (functiekaart: alle 28 oude pagina's hebben een vaste plek).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Zeven hoofdgroepen; alle oude pagina's bereikbaar; per editie alleen de eigen pagina's | Vitest | ✅ |
+| Zoeken (Ctrl/Cmd + K): pagina's, trefwoorden en agents, zonder AI; vraag aan de assistent eerst begrijpen | Vitest | ✅ |
+| Vastpinnen, zijbalk inklappen, licht/donker bewaard; foute weergavekeuzes geweigerd | Vitest + cargo test | ✅ |
+| Eenvoudige ↔ professionele modus: zelfde functies, alles via Applicaties | Vitest | ✅ |
+| Home aanpassen (verbergen, volgorde, standaard herstellen) | Vitest | ✅ |
+| AI Workspace: echte status per agent; opdracht wordt een werkstroom voor die agent | Vitest | ✅ |
+| Echte app (Linux, Xvfb, echte kern): nieuw Home; thema-knop schrijft `weergave.json` | Xvfb | ✅ |
+| Windows en Mac | — | ⏳ bij de volgende build |
+
 ## Release desktop-v0.8.0 (31-10, AI Connect, Browser en Apps) — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |

@@ -1,0 +1,206 @@
+//! Weergave-voorkeuren van de interface (B73): licht of donker, dichtheid, ingeklapte zijbalk,
+//! vastgepinde pagina's, welke blokken op Home staan, beweging en de naam in de begroeting.
+//!
+//! Bewust een eigen bestand naast `instellingen.json`: deze keuzes veranderen vaak met één klik
+//! (zijbalk inklappen, iets vastpinnen) en mogen een half ingevuld formulier bij Instellingen
+//! nooit overschrijven. Ze raken geen geld, sleutels of agents; daarom geen regel in het
+//! actielogboek per klik. Een beschadigd bestand geeft de standaardweergave (nooit een lege app).
+
+use crate::store::{read_json, write_json, Paths};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+pub const THEMES: [&str; 3] = ["donker", "licht", "systeem"];
+pub const DENSITIES: [&str; 2] = ["ruim", "compact"];
+/// Blokken op Home die de gebruiker kan verbergen of verplaatsen.
+pub const BLOCKS: [&str; 8] = ["vandaag", "agents", "activiteit", "snelstart", "aanbevolen", "bedrijf", "systeem", "browser"];
+pub const MAX_PINNED: usize = 12;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Weergave {
+    pub theme: String,
+    pub density: String,
+    pub sidebar_collapsed: bool,
+    /// Pagina-ID's (bijv. "invoices") in Snel starten en bovenaan de zijbalk.
+    pub pinned: Vec<String>,
+    /// Bewegende agents en overgangen. Uit = rustig scherm (ook als het systeem minder beweging vraagt).
+    pub motion: bool,
+    pub hidden_blocks: Vec<String>,
+    pub block_order: Vec<String>,
+    /// Naam in de begroeting ("Goedemiddag, Sanne"); leeg = zonder naam.
+    pub display_name: String,
+    pub assistant_name: String,
+}
+
+impl Default for Weergave {
+    fn default() -> Self {
+        Self {
+            theme: "donker".into(),
+            density: "ruim".into(),
+            sidebar_collapsed: false,
+            pinned: Vec::new(),
+            motion: true,
+            hidden_blocks: Vec::new(),
+            block_order: BLOCKS.iter().map(|b| b.to_string()).collect(),
+            display_name: String::new(),
+            assistant_name: "ARIA".into(),
+        }
+    }
+}
+
+fn page_id(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 40 && s.chars().all(|c| c.is_ascii_lowercase() || c == '-' || c == '_')
+}
+
+fn plain_text(s: &str, max: usize) -> bool {
+    s.chars().count() <= max && !s.chars().any(char::is_control)
+}
+
+impl Weergave {
+    pub fn validate(&self) -> Result<(), String> {
+        if !THEMES.contains(&self.theme.as_str()) {
+            return Err("Kies donker, licht of systeem".into());
+        }
+        if !DENSITIES.contains(&self.density.as_str()) {
+            return Err("Kies ruim of compact".into());
+        }
+        if self.pinned.len() > MAX_PINNED {
+            return Err(format!("Je kunt maximaal {MAX_PINNED} apps vastpinnen"));
+        }
+        if !self.pinned.iter().all(|p| page_id(p)) {
+            return Err("Onbekende pagina bij vastgepinde apps".into());
+        }
+        if !self.hidden_blocks.iter().chain(&self.block_order).all(|b| BLOCKS.contains(&b.as_str())) {
+            return Err("Onbekend blok op Home".into());
+        }
+        if !plain_text(&self.display_name, 40) {
+            return Err("Je naam mag maximaal 40 tekens zijn".into());
+        }
+        let name = self.assistant_name.trim();
+        if name.is_empty() || !plain_text(name, 20) {
+            return Err("De naam van de assistent is 1 tot 20 tekens".into());
+        }
+        Ok(())
+    }
+
+    /// Dubbele waarden weg en blokken die in een oudere volgorde ontbreken achteraan erbij,
+    /// zodat een nieuw blok na een update nooit onvindbaar is.
+    fn normalized(mut self) -> Self {
+        dedup(&mut self.pinned);
+        dedup(&mut self.hidden_blocks);
+        dedup(&mut self.block_order);
+        for b in BLOCKS {
+            if !self.block_order.iter().any(|x| x == b) {
+                self.block_order.push(b.to_string());
+            }
+        }
+        self.display_name = self.display_name.trim().to_string();
+        self.assistant_name = self.assistant_name.trim().to_string();
+        self
+    }
+}
+
+fn dedup(list: &mut Vec<String>) {
+    let mut seen = std::collections::HashSet::new();
+    list.retain(|x| seen.insert(x.clone()));
+}
+
+fn file(paths: &Paths) -> PathBuf {
+    paths.config_dir.join("weergave.json")
+}
+
+pub fn load(paths: &Paths) -> Weergave {
+    match read_json::<Weergave>(&file(paths)) {
+        Ok(w) if w.validate().is_ok() => w.normalized(),
+        _ => Weergave::default(),
+    }
+}
+
+pub fn save(paths: &Paths, new: &Weergave) -> Result<Weergave, String> {
+    let w = new.clone().normalized();
+    w.validate()?;
+    write_json(&file(paths), &w)?;
+    Ok(w)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp() -> (tempfile::TempDir, Paths) {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths {
+            config_dir: dir.path().join("config"),
+            data_dir: dir.path().join("data"),
+        };
+        (dir, paths)
+    }
+
+    #[test]
+    fn standaard_en_bewaren() {
+        let (_d, p) = temp();
+        let w = load(&p);
+        assert_eq!(w, Weergave::default());
+        assert_eq!(w.block_order.len(), BLOCKS.len());
+        let mut nieuw = w.clone();
+        nieuw.theme = "licht".into();
+        nieuw.pinned = vec!["invoices".into(), "webshop".into(), "invoices".into()];
+        nieuw.display_name = "  Sanne ".into();
+        let saved = save(&p, &nieuw).unwrap();
+        assert_eq!(saved.pinned, vec!["invoices", "webshop"]);
+        assert_eq!(saved.display_name, "Sanne");
+        assert_eq!(load(&p), saved);
+    }
+
+    #[test]
+    fn foute_keuzes_worden_geweigerd() {
+        let (_d, p) = temp();
+        let ok = Weergave::default();
+        for bad in [
+            Weergave { theme: "paars".into(), ..ok.clone() },
+            Weergave {
+                density: "piepklein".into(),
+                ..ok.clone()
+            },
+            Weergave {
+                pinned: (b'a'..=b'm').map(|c| format!("p{}", c as char)).collect(),
+                ..ok.clone()
+            },
+            Weergave {
+                pinned: vec!["../etc".into()],
+                ..ok.clone()
+            },
+            Weergave {
+                hidden_blocks: vec!["onbekend".into()],
+                ..ok.clone()
+            },
+            Weergave {
+                assistant_name: "   ".into(),
+                ..ok.clone()
+            },
+            Weergave {
+                display_name: "a\u{7}b".into(),
+                ..ok.clone()
+            },
+        ] {
+            assert!(save(&p, &bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(load(&p), Weergave::default(), "niets bewaard");
+    }
+
+    #[test]
+    fn beschadigd_of_oud_bestand_geeft_een_bruikbare_weergave() {
+        let (_d, p) = temp();
+        std::fs::create_dir_all(&p.config_dir).unwrap();
+        std::fs::write(file(&p), "{kapot").unwrap();
+        assert_eq!(load(&p), Weergave::default());
+        // Oude volgorde zonder nieuwere blokken: die komen er achteraan bij.
+        std::fs::write(file(&p), r#"{"block_order":["agents","vandaag"],"theme":"licht"}"#).unwrap();
+        let w = load(&p);
+        assert_eq!(&w.block_order[..2], &["agents", "vandaag"]);
+        assert_eq!(w.block_order.len(), BLOCKS.len());
+        assert_eq!(w.theme, "licht");
+        assert_eq!(w.assistant_name, "ARIA");
+    }
+}

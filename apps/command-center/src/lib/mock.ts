@@ -31,6 +31,8 @@ import {
   EMPTY_GROWTH_INPUT,
   GROWTH_DIAGNOSES,
   GROWTH_PLAYBOOKS,
+  HOME_BLOCKS,
+  DEFAULT_WEERGAVE,
 } from "./rules";
 import type {
   NewInvoice,
@@ -125,6 +127,7 @@ import type {
   ShopProduct,
   ShopSummary,
   Task,
+  Weergave,
 } from "./types";
 
 const SECRET_LABELS: Record<SecretName, string> = {
@@ -1243,7 +1246,26 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
   ];
 
+  let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
+    async weergaveGet() {
+      return { ...weergave };
+    },
+    async weergaveSave(w) {
+      // Zelfde regels als arnet-core/weergave.rs
+      const uniq = <T,>(l: T[]) => [...new Set(l)];
+      const next: Weergave = { ...w, pinned: uniq(w.pinned), hidden_blocks: uniq(w.hidden_blocks), block_order: uniq(w.block_order), display_name: w.display_name.trim(), assistant_name: w.assistant_name.trim() };
+      for (const b of HOME_BLOCKS) if (!next.block_order.includes(b)) next.block_order.push(b);
+      if (!["donker", "licht", "systeem"].includes(next.theme)) throw "Kies donker, licht of systeem";
+      if (!["ruim", "compact"].includes(next.density)) throw "Kies ruim of compact";
+      if (next.pinned.length > 12) throw "Je kunt maximaal 12 apps vastpinnen";
+      if (!next.pinned.every((x) => /^[a-z_-]{1,40}$/.test(x))) throw "Onbekende pagina bij vastgepinde apps";
+      if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";
+      if ([...next.display_name].length > 40) throw "Je naam mag maximaal 40 tekens zijn";
+      if (!next.assistant_name || [...next.assistant_name].length > 20) throw "De naam van de assistent is 1 tot 20 tekens";
+      weergave = next;
+      return { ...weergave };
+    },
     async getEdition() {
       return edition;
     },
