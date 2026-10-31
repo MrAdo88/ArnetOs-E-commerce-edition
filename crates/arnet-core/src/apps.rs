@@ -403,6 +403,16 @@ pub fn check_webhook_url(url: &str) -> Result<String, String> {
     {
         return Err("Dit is geen geldig webhook-adres".into());
     }
+    // Blokkeer directe IP-literals naar interne netwerken, ook over HTTPS.
+    // DNS-resolutie en rebinding vereisen daarnaast bescherming op verbindingsniveau.
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        if ip != std::net::Ipv4Addr::LOCALHOST {
+            return Err("Webhook-adressen met directe IP-adressen zijn niet toegestaan".into());
+        }
+        if scheme != "http" {
+            return Err("Loopback-webhooks gebruiken http://127.0.0.1".into());
+        }
+    }
     if scheme == "http" && host != "localhost" && host != "127.0.0.1" {
         return Err("Onversleutelde webhooks mogen alleen naar localhost of 127.0.0.1".into());
     }
@@ -575,6 +585,21 @@ pub(crate) mod tests {
         assert_eq!(step(&conn).unwrap(), 1);
         assert_eq!(get_action(&conn, rejected.id).unwrap().status, "afgewezen");
         assert_eq!(actions(&conn, 10).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn webhook_weigert_directe_interne_ip_adressen() {
+        for url in [
+            "https://127.0.0.1/hook",
+            "https://10.0.0.1/hook",
+            "https://192.168.1.10/hook",
+            "https://169.254.169.254/latest/meta-data",
+            "https://8.8.8.8/hook",
+        ] {
+            assert!(check_webhook_url(url).is_err(), "{url}");
+        }
+        assert!(check_webhook_url("http://127.0.0.1:5678/hook").is_ok());
+        assert!(check_webhook_url("https://hooks.zapier.com/hook").is_ok());
     }
 
     #[test]
