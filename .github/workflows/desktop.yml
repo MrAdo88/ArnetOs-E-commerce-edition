@@ -330,6 +330,13 @@ jobs:
             en plaatsen alleen na jouw goedkeuring. Verder: welkomstwizard voor nieuwe gebruikers,
             kant-en-klare taken, contentkalender en bronnen zoeken (Education).
 
+            v0.9: nieuwe gebruikerservaring. Menu in zeven groepen (Home, AI Workspace, Applicaties,
+            Workflows, Projecten, Activiteit, Instellingen); alle pagina's blijven bestaan, "Apps" heet
+            nu Koppelingen. Zoeken met Ctrl+K (Mac: Cmd+K), ook zonder AI. Nieuw Home met assistent,
+            agentstatus, activiteit en snel starten, aan te passen. Eenvoudige of professionele modus,
+            licht of donker thema en compacte weergave (profiel linksonder). AI Workspace met een
+            pagina per agent; de statusring toont wat de agent echt doet.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
