@@ -337,6 +337,10 @@ jobs:
             licht of donker thema en compacte weergave (profiel linksonder). AI Workspace met een
             pagina per agent; de statusring toont wat de agent echt doet.
 
+            v0.9.1: de 13 agents hebben een eigen portret dat rustig meebeweegt met wat ze echt doen
+            (rust, bezig, wacht op jou, let op, klaar). Uit te zetten met Avataranimaties (profiel
+            linksonder); alles lokaal, zonder internet.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
