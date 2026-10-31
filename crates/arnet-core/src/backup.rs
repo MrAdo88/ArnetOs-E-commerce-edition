@@ -108,6 +108,14 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
         return Err("Zet eerst de noodstop aan, zodat geen agent iets doet tijdens het terugzetten".into());
     }
     let archive = open(password, file)?;
+    // Preflight voordat de bestaande database ook maar één wijziging krijgt:
+    // malformed/ongeldige instellingen en een kapotte migratie moeten veilig falen.
+    let restored_settings = archive.settings.as_deref().map(|raw| {
+        let s: crate::store::Settings = serde_json::from_str(raw)
+            .map_err(|e| format!("Instellingen in de back-up zijn beschadigd: {e}"))?;
+        s.validate().map_err(|e| format!("Instellingen in de back-up zijn ongeldig: {e}"))?;
+        Ok::<_, String>(s)
+    }).transpose()?;
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
     let db = work.path().join("arnet.db");
     std::fs::write(&db, b64().decode(&archive.database).map_err(|_| "De back-up is onleesbaar")?).map_err(|e| e.to_string())?;
@@ -116,15 +124,18 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
     if ok != "ok" {
         return Err("De database in de back-up is beschadigd".into());
     }
+    // Voer alle forward-only migraties op de tijdelijke database uit. Een fout
+    // mag de bestaande database niet halverwege een restore beschadigen.
+    crate::db::migrate(&src).map_err(|e| format!("Database in de back-up kan niet worden bijgewerkt: {e}"))?;
     {
         let backup = rusqlite::backup::Backup::new(&src, conn).map_err(|e| format!("Terugzetten mislukt: {e}"))?;
         backup.run_to_completion(256, std::time::Duration::from_millis(5), None).map_err(|e| format!("Terugzetten mislukt: {e}"))?;
     }
-    // Oudere back-up? Dan de database bijwerken naar de huidige versie.
-    crate::db::migrate(conn)?;
-    if let Some(s) = &archive.settings {
-        std::fs::create_dir_all(&paths.config_dir).map_err(|e| e.to_string())?;
-        std::fs::write(paths.settings_file(), s).map_err(|e| e.to_string())?;
+    if let Some(settings) = &restored_settings {
+        // Gebruik dezelfde unieke tijdelijke bestanden als normale instellingenopslag.
+        // Dit voorkomt gedeeltelijk geschreven instellingen.json bestanden.
+        crate::store::write_json(&paths.settings_file(), settings)?;
+        crate::http::set_proxy(&settings.proxy_url);
     }
     let log_missing = std::fs::metadata(paths.log_file()).map(|m| m.len() == 0).unwrap_or(true);
     if let (true, Some(log)) = (log_missing, &archive.log) {
@@ -172,6 +183,27 @@ mod tests {
         assert_eq!(load_settings(&p2).unwrap().company_name, "Arnet Test BV");
         assert!(crate::tasks::list(&conn2, 10).unwrap().iter().any(|t| t.title == "Bewaar mij"));
         assert_eq!(read_log(&p2, 1).unwrap()[0].action, "Back-up teruggezet");
+    }
+
+    #[test]
+    fn ongeldige_instellingen_in_backup_veranderen_bestaande_data_niet() {
+        let (source_dir, source) = setup();
+        let source_conn = crate::db::open(&source).unwrap();
+        crate::tasks::create(&source_conn, "finance", "Back-uptaak", "", false).unwrap();
+        std::fs::create_dir_all(&source.config_dir).unwrap();
+        std::fs::write(source.settings_file(), "{ongeldige json").unwrap();
+        let file = source_dir.path().join("ongeldig.arnetbak");
+        create(&source_conn, &source, "een lang wachtwoord", &file).unwrap();
+
+        let (_target_dir, target) = setup();
+        let mut destination = crate::db::open(&target).unwrap();
+        let own = crate::tasks::create(&destination, "finance", "Bestaande taak", "", false).unwrap();
+        save_settings(&target, &Settings { company_name: "Bestaande winkel".into(), ..Settings::default() }).unwrap();
+        set_emergency_stop(&target, true, "testrestore").unwrap();
+        assert!(restore(&mut destination, &target, "een lang wachtwoord", &file)
+            .unwrap_err().contains("Instellingen in de back-up zijn beschadigd"));
+        assert_eq!(crate::tasks::get(&destination, own.id).unwrap().title, "Bestaande taak");
+        assert_eq!(load_settings(&target).unwrap().company_name, "Bestaande winkel");
     }
 
     #[test]

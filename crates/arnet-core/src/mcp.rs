@@ -386,7 +386,7 @@ fn local_host(authority: &str) -> bool {
     (host == "localhost" || host == "127.0.0.1")
         && !authority.contains('@')
         && !authority.contains('/')
-        && (port.is_empty() || port.parse::<u16>().ok().is_some_and(|v| v > 0))
+        && (!authority.contains(':') || port.parse::<u16>().ok().is_some_and(|v| v > 0))
 }
 
 fn origin_ok(origin: Option<&str>) -> bool {
@@ -415,7 +415,7 @@ pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: 
     }
     // Host moet een loopback-adres zijn, ook als een pagina via DNS-rebinding
     // een lokaal IP probeert te bereiken. Bearer-auth blijft verplicht.
-    if header("host").is_some_and(|host| !local_host(host)) {
+    if !header("host").is_some_and(local_host) {
         return http_reply("403 Forbidden", r#"{"error":"ongeldige host"}"#, "");
     }
     if !origin_ok(header("origin")) {
@@ -637,6 +637,8 @@ mod tests {
             assert!(!origin_ok(Some(bad)), "{bad}");
         }
         assert!(!local_host("localhost.evil:8765"));
+        assert!(!local_host("localhost:"));
+        assert!(!origin_ok(Some("http://localhost:")));
         assert!(local_host("127.0.0.1:8765"));
     }
 

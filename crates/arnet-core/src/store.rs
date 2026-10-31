@@ -715,14 +715,14 @@ mod tests {
     fn partiele_instellingen_bewaren_andere_velden_en_weigeren_onbekende() {
         let (_d, paths) = temp_paths();
         let mut first = serde_json::Map::new();
-        first.insert("microsoft_client_id".into(), serde_json::json!("microsoft-123"));
+        first.insert("microsoft_client_id".into(), serde_json::json!("12345678-abcd-1234-abcd-1234567890ab"));
         patch_settings(&paths, &first).unwrap();
         let mut second = serde_json::Map::new();
         second.insert("simple_view".into(), serde_json::json!(true));
         patch_settings(&paths, &second).unwrap();
         let saved = load_settings(&paths).unwrap();
         assert!(saved.simple_view);
-        assert_eq!(saved.microsoft_client_id, "microsoft-123");
+        assert_eq!(saved.microsoft_client_id, "12345678-abcd-1234-abcd-1234567890ab");
         let mut invalid = serde_json::Map::new();
         invalid.insert("niet_bestaand".into(), serde_json::json!(123));
         assert!(patch_settings(&paths, &invalid).unwrap_err().contains("Onbekende instelling"));
