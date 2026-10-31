@@ -1285,6 +1285,10 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     async getSettings() {
       return { ...settings };
     },
+    async patchSettings(patch) {
+      // Vervang alleen gevraagde velden in de actuele staat.
+      return this.saveSettings({ ...settings, ...patch });
+    },
     async saveSettings(next) {
       if (!["adviseur", "geassisteerd", "autopilot"].includes(next.growth_mode)) throw "Onbekende werkstand voor Groei: kies adviseur, geassisteerd of autopilot";
       if (next.growth_autopilot_max_per_day < 0 || next.growth_autopilot_max_per_day > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";

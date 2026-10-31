@@ -63,7 +63,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
   const linked = (app: string) => overview?.accounts.find((a) => a.app === app) ?? null;
   const saveSetting = async (patch: Partial<NonNullable<typeof settings>>) => {
     if (!settings) return;
-    await backend.saveSettings({ ...settings, ...patch });
+    await backend.patchSettings(patch);
     await reloadSettings();
   };
   const connect = (app: string, before?: () => Promise<void>) =>

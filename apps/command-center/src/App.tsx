@@ -199,7 +199,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     async (simple: boolean) => {
       if (!settings || settings.simple_view === simple) return;
       try {
-        await backend.saveSettings({ ...settings, simple_view: simple });
+        await backend.patchSettings({ simple_view: simple });
         await reloadSettings();
       } catch (e) {
         setError(errorText(e));

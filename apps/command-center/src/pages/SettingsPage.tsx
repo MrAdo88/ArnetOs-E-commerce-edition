@@ -30,7 +30,7 @@ export function McpCard() {
   const save = async (patch: Partial<Settings>) => {
     setFeedback(null);
     try {
-      await backend.saveSettings({ ...settings, ...patch });
+      await backend.patchSettings(patch);
       await reloadSettings();
       setFeedback({ ok: true, text: "Opgeslagen; geldt meteen, ook voor een assistent die al verbonden is." });
     } catch (e) {
@@ -564,6 +564,15 @@ function WeergaveCard() {
   );
 }
 
+/** Schrijf alleen de velden terug die de gebruiker werkelijk heeft aangepast. */
+function changedSettings(baseline: Settings, next: Settings): Partial<Settings> {
+  return Object.fromEntries(
+    (Object.keys(next) as (keyof Settings)[])
+      .filter((key) => JSON.stringify(next[key]) !== JSON.stringify(baseline[key]))
+      .map((key) => [key, next[key]]),
+  ) as Partial<Settings>;
+}
+
 export function SettingsPage() {
   const { backend, settings, reloadSettings, edition } = useApp();
   const [form, setForm] = useState<Settings | null>(settings);
@@ -608,7 +617,7 @@ export function SettingsPage() {
   /** Slaat op en geeft true terug als dat lukte. */
   const save = async (next: Settings = form): Promise<boolean> => {
     try {
-      const changes = await backend.saveSettings(next);
+      const changes = await backend.patchSettings(changedSettings(settings ?? next, next));
       await reloadSettings();
       setSaved({ ok: true, text: changes.length ? `Opgeslagen (${changes.length} wijziging(en))` : "Niets gewijzigd" });
       return true;
@@ -631,7 +640,8 @@ export function SettingsPage() {
     try {
       // Eerst opslaan; lukt dat niet, dan de reden bij deze kaart tonen (niet alleen onderaan).
       try {
-        await backend.saveSettings({ ...form, ...patch });
+        const next = { ...form, ...patch };
+        await backend.patchSettings(changedSettings(settings ?? next, next));
         await reloadSettings();
       } catch (e) {
         set({ ok: false, message: errorText(e), models: [] });

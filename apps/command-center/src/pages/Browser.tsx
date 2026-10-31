@@ -174,7 +174,7 @@ export function Browser() {
               <select
                 aria-label="Zoekmachine"
                 value={settings?.browser_engine ?? "duckduckgo"}
-                onChange={(e) => settings && void backend.saveSettings({ ...settings, browser_engine: e.target.value }).then(reloadSettings)}
+                onChange={(e) => settings && void backend.patchSettings({ browser_engine: e.target.value }).then(reloadSettings)}
               >
                 {SEARCH_ENGINES.map(([id, name]) => (
                   <option key={id} value={id}>
