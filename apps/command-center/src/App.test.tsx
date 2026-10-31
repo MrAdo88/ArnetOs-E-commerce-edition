@@ -784,7 +784,10 @@ describe("Command Center", () => {
     expect(await screen.findByText("Vul eerst de Google Gemini API-sleutel in")).toBeTruthy();
     // Eigen adres: zonder adres niet op te slaan, met adres wel.
     fireEvent.click(screen.getByRole("radio", { name: /^Eigen AI-adres/ }));
-    expect(await screen.findByText(/Vul het adres van je eigen AI in/)).toBeTruthy();
+    // Nog niets opgeslagen: eerst het adres invullen.
+    expect((await backend.getSettings()).ai_provider).toBe("gemini");
+    fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
+    expect(await ai.findByText(/Vul het adres van je eigen AI in/)).toBeTruthy();
     expect((await backend.getSettings()).ai_provider).toBe("gemini");
     fireEvent.change(ai.getByPlaceholderText(/localhost:1234/), { target: { value: "http://localhost:1234/v1" } });
     fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
