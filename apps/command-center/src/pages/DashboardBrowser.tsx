@@ -24,8 +24,11 @@ function boundsOf(el: HTMLElement | null): EmbedBounds | null {
   const r = el.getBoundingClientRect();
   const top = Math.max(r.top, document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0, 0);
   const bottom = Math.min(r.bottom, window.innerHeight);
-  if (r.width < 50 || bottom - top < 120) return null;
-  return { x: Math.round(r.left), y: Math.round(top), width: Math.round(r.width), height: Math.round(bottom - top) };
+  const left = Math.max(0, r.left);
+  const right = Math.min(r.right, window.innerWidth);
+  // Een native WebView mag nooit buiten het zichtbare vlak over andere knoppen liggen.
+  if (right - left < 50 || bottom - top < 120) return null;
+  return { x: Math.round(left), y: Math.round(top), width: Math.round(right - left), height: Math.round(bottom - top) };
 }
 
 function Assistant({ url }: { url: string }) {
@@ -90,6 +93,7 @@ export function DashboardBrowser() {
   const [adding, setAdding] = useState(false);
   const [newInput, setNewInput] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [mode, setMode] = useState<"ingebouwd" | "venster">("ingebouwd");
   const holder = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -140,11 +144,23 @@ export function DashboardBrowser() {
   };
   const open = (input: string) =>
     run(async () => {
+      setNotice(null);
       holder.current?.scrollIntoView?.({ block: "nearest" });
       const b = boundsOf(holder.current) ?? { x: 0, y: 0, width: 800, height: 520 };
-      const t = await backend.browserEmbedOpen(input, b);
-      await reload();
-      setActive(t.label);
+      try {
+        const t = await backend.browserEmbedOpen(input, b);
+        await reload();
+        setActive(t.label);
+      } catch (embedError) {
+        // Native child-WebViews zijn niet op ieder systeem betrouwbaar. De normale
+        // Browser-app kan hetzelfde adres dan in een zelfstandig venster openen.
+        try {
+          await backend.browserOpen(input, false, "standaard");
+        } catch (windowError) {
+          throw new Error(`Ingebouwde browser: ${errorText(embedError)}. Eigen venster: ${errorText(windowError)}`);
+        }
+        setNotice("De website is in een eigen browservenster geopend omdat de ingebouwde weergave niet beschikbaar is.");
+      }
       setAdding(false);
       setNewInput("");
     });
@@ -218,10 +234,16 @@ export function DashboardBrowser() {
           </button>
         </div>
         {error && (
-          <p className="error-text" role="status">
+          <p className="error-text" role="alert">
             {error}
           </p>
         )}
+        {notice && <p className="muted" role="status">{notice}</p>}
+        <div className="row" role="group" aria-label="AI-websites" style={{ flexWrap: "wrap" }}>
+          {QUICK.map(([name, url]) => (
+            <button key={name} className="btn ghost small" onClick={() => void open(url)}>{name}</button>
+          ))}
+        </div>
         <div className="embed-body">
           <div ref={holder} className="embed-page" aria-label="Website">
             {activeTab ? (
@@ -239,13 +261,6 @@ export function DashboardBrowser() {
             ) : (
               <div className="stack" style={{ alignItems: "center" }}>
                 <strong>Open een website in ARNET</strong>
-                <div className="row" style={{ justifyContent: "center" }}>
-                  {QUICK.map(([name, url]) => (
-                    <button key={name} className="btn" onClick={() => void open(url)}>
-                      {name}
-                    </button>
-                  ))}
-                </div>
                 <span className="muted">Je logt in met je eigen account. Websites hebben geen toegang tot ARNET.</span>
               </div>
             )}
