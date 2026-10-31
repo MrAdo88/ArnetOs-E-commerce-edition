@@ -1266,9 +1266,13 @@ fn prepare(conn: Connection) -> Result<Connection, String> {
 pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
     if version < 1 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V1} PRAGMA user_version = 1; COMMIT;"))
-            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
-        seed(conn)?;
+        // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
+        // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
+        let tx = conn.unchecked_transaction().map_err(err)?;
+        tx.execute_batch(SCHEMA_V1).map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+        seed(&tx)?;
+        tx.pragma_update(None, "user_version", 1).map_err(err)?;
+        tx.commit().map_err(err)?;
     }
     if version < 2 {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V2} PRAGMA user_version = 2; COMMIT;"))

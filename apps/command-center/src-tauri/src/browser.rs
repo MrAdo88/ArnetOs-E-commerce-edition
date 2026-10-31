@@ -483,3 +483,15 @@ pub fn browser_embed_action(app: AppHandle, label: String, action: String) -> Re
         other => Err(format!("Onbekende actie: {other}")),
     }
 }
+
+#[cfg(test)]
+mod security_capability_tests {
+    #[test]
+    fn alleen_eigen_hoofdwebview_heeft_tauri_capability() {
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        assert_eq!(capability["webviews"], serde_json::json!(["main"]));
+        assert!(capability.get("windows").is_none(), "Window-wide permissions geven ook externe child-WebViews toegang");
+        assert!(capability.get("remote").is_none(), "Externe websites mogen geen ARNET IPC-rechten krijgen");
+    }
+}

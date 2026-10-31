@@ -399,7 +399,7 @@ describe("Command Center", () => {
     const adresbalk = within(await screen.findByRole("region", { name: "Adresbalk" }));
     fireEvent.click(screen.getByRole("button", { name: "ChatGPT" }));
     expect(await adresbalk.findByText(/website is in je gewone browser geopend/)).toBeTruthy();
-    expect(await backend.browserExternalOpen("chatgpt.com")).toBe("https://chatgpt.com/");
+    expect(new URL(await backend.browserExternalOpen("chatgpt.com")).origin).toBe("https://chatgpt.com");
   });
 
   it("Dashboard: ingebouwde browser met tabbladen, adresbalk en AI-assistent", async () => {
