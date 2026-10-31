@@ -39,6 +39,7 @@ pub mod microsoft;
 pub mod notion;
 pub mod meta_posts;
 pub mod apps_gebruik;
+pub mod mcp;
 pub mod leren;
 pub mod finance;
 pub mod growth;

@@ -27,6 +27,7 @@ import type {
   ContentPost,
   ResearchSource,
   AppAction,
+  McpInfo,
   AppAccount,
   AppsOverview,
   AppWebhook,
@@ -243,6 +244,10 @@ export interface Backend {
   checkOllama(): Promise<CheckResult>;
   /** Betaalde of eigen AI: modellenlijst ophalen (kost niets). */
   checkAi(provider: AiProvider): Promise<CheckResult>;
+  /** AI-koppeling (MCP): pad van deze app en de configuratie voor de Claude-app. */
+  mcpInfo(): Promise<McpInfo>;
+  /** Nieuwe toegangssleutel voor de online-variant; wordt één keer getoond. */
+  mcpNewToken(): Promise<string>;
   testSupabase(): Promise<CheckResult>;
   accountStatus(): Promise<AccountStatus>;
   accountSignIn(email: string, password: string): Promise<AccountStatus>;
@@ -581,6 +586,8 @@ export const tauriBackend: Backend = {
   readLog: (limit) => invoke("read_log", { limit }),
   checkOllama: () => invoke("check_ollama"),
   checkAi: (provider) => invoke("check_ai", { provider }),
+  mcpInfo: () => invoke("mcp_info"),
+  mcpNewToken: () => invoke("mcp_new_token"),
   testSupabase: () => invoke("test_supabase"),
   accountStatus: () => invoke("account_status"),
   accountSignIn: (email, password) => invoke("account_sign_in", { email, password }),

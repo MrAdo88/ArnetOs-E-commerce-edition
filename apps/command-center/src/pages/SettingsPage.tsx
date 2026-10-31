@@ -3,11 +3,111 @@ import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, P
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider } from "../lib/rules";
-import type { AccountStatus, CheckResult, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, UpdateInfo } from "../lib/types";
+import type { AccountStatus, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, UpdateInfo } from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
 
 const ROLES: Record<string, string> = { owner: "eigenaar", admin: "beheerder", member: "lid", viewer: "alleen lezen" };
+
+const MCP_SCOPES: [string, string][] = [
+  ["lezen", "Gegevens lezen: agents, taken, verkoop, goedkeuringen, logboek, kennis, agenda en mail"],
+  ["taken", "Een agent een opdracht geven (de agent werkt met zijn eigen rechten en goedkeuringen)"],
+  ["voorstellen", "Een mail of webhook voorstellen (wordt pas verstuurd na jouw goedkeuring)"],
+];
+
+/** AI-koppeling (MCP, B72): de Claude-app (of een andere assistent) mag ARNET-gereedschap gebruiken. */
+function McpCard() {
+  const { backend, settings, reloadSettings } = useApp();
+  const [info, setInfo] = useState<McpInfo | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  const [copied, setCopied] = useState(false);
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    backend.mcpInfo().then(setInfo).catch(() => setInfo(null));
+  }, [backend]);
+  if (!settings) return null;
+  const save = async (patch: Partial<Settings>) => {
+    setFeedback(null);
+    try {
+      await backend.saveSettings({ ...settings, ...patch });
+      await reloadSettings();
+      setFeedback({ ok: true, text: "Opgeslagen; geldt meteen, ook voor een assistent die al verbonden is." });
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+  const toggle = (id: string) => save({ mcp_scopes: settings.mcp_scopes.includes(id) ? settings.mcp_scopes.filter((x) => x !== id) : [...settings.mcp_scopes, id] });
+  return (
+    <section className="card" role="region" aria-label="AI Connect">
+      <h2>AI Connect: Claude-app en andere assistenten</h2>
+      <p className="muted">
+        Laat een AI-assistent op deze computer (bijv. de Claude-app voor Windows of Mac) met ARNET werken via MCP, een open standaard. De assistent kan alleen wat jij
+        hieronder aanzet. Geld uitgeven, versturen en plaatsen wachten altijd op jouw goedkeuring in ARNET, en alles staat in het logboek. De noodstop aanzetten mag
+        een assistent altijd; uitzetten alleen jij.
+      </p>
+      <label className="toggle">
+        <input type="checkbox" checked={settings.mcp_enabled} onChange={(e) => void save({ mcp_enabled: e.target.checked })} />
+        <span>
+          <strong>AI-koppeling aan</strong>
+          <span className="muted block">Uit = een verbonden assistent ziet niets (alleen de noodstop).</span>
+        </span>
+      </label>
+      {MCP_SCOPES.map(([id, text]) => (
+        <label key={id} className="toggle">
+          <input type="checkbox" disabled={!settings.mcp_enabled} checked={settings.mcp_scopes.includes(id)} onChange={() => void toggle(id)} />
+          <span>
+            <strong>{id[0].toUpperCase() + id.slice(1)}</strong>
+            <span className="muted block">{text}</span>
+          </span>
+        </label>
+      ))}
+      {info && (
+        <div className="stack">
+          <p className="muted">
+            Claude-app: Instellingen → Ontwikkelaar → Configuratie bewerken, plak dit in claude_desktop_config.json en start de Claude-app opnieuw. (ChatGPT kan
+            alleen via een online adres verbinden; dat staat nog niet aan.)
+          </p>
+          <pre className="concept" aria-label="Configuratie voor de Claude-app">{info.config}</pre>
+          <button className="btn ghost" onClick={() => void navigator.clipboard?.writeText(info.config).then(() => setCopied(true), () => setCopied(false))}>
+            {copied ? "Gekopieerd" : "Kopiëren"}
+          </button>
+        </div>
+      )}
+      <h3>Online-variant (voorbereid)</h3>
+      <p className="muted">
+        Voor assistenten die via een internetadres verbinden (zoals ChatGPT of Claude op internet). ARNET luistert dan alleen op deze computer
+        (http://127.0.0.1:{settings.mcp_http_port}/mcp), met een geheime toegangssleutel. Om het echt online bereikbaar te maken is een beveiligde tunnel of server nodig:
+        dat zet ARNET niet zelf aan en vraagt een apart besluit.
+      </p>
+      <label className="toggle">
+        <input type="checkbox" disabled={!settings.mcp_enabled} checked={settings.mcp_http_enabled} onChange={(e) => void save({ mcp_http_enabled: e.target.checked })} />
+        <span>
+          <strong>Online-variant aan (alleen op deze computer)</strong>
+          <span className="muted block">Dezelfde rechten als hierboven; elk verzoek zonder geldige sleutel of vanuit een website wordt geweigerd en gelogd.</span>
+        </span>
+      </label>
+      <div className="row">
+        <button
+          className="btn ghost"
+          onClick={() =>
+            backend
+              .mcpNewToken()
+              .then((t) => setToken(t))
+              .catch((e) => setFeedback({ ok: false, text: errorText(e) }))
+          }
+        >
+          Nieuwe toegangssleutel maken
+        </button>
+      </div>
+      {token && (
+        <p className="ok-text" role="status">
+          Nieuwe sleutel (alleen nu zichtbaar; de vorige werkt niet meer): <code aria-label="Toegangssleutel">{token}</code>
+        </p>
+      )}
+      {feedback && <Message feedback={feedback} />}
+    </section>
+  );
+}
 
 /** Editie kiezen (ARNET Desktop): menu, agents en kleuren passen zich meteen aan. */
 function EditionCard() {
@@ -658,6 +758,8 @@ export function SettingsPage() {
         </button>
         {supabase && <Message feedback={{ ok: supabase.ok, text: supabase.message }} />}
       </section>
+
+      <McpCard />
 
       <EditionCard />
 

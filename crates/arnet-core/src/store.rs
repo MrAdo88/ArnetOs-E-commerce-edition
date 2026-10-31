@@ -166,6 +166,13 @@ pub struct Settings {
     pub welcome_done: bool,
     /// Eenvoudige weergave: alleen de belangrijkste pagina's in het menu (B69, standaard uit).
     pub simple_view: bool,
+    /// AI-koppeling (MCP, B72): externe assistenten mogen ARNET-gereedschap gebruiken. Standaard uit.
+    pub mcp_enabled: bool,
+    /// Rechten van de AI-koppeling: "lezen", "taken", "voorstellen" (zie `mcp::SCOPES`).
+    pub mcp_scopes: Vec<String>,
+    /// Online-variant van de AI-koppeling (HTTP op 127.0.0.1, met toegangssleutel). Standaard uit.
+    pub mcp_http_enabled: bool,
+    pub mcp_http_port: u16,
 }
 
 fn welcome_seen() -> bool {
@@ -227,6 +234,10 @@ impl Default for Settings {
             meta_page_id: String::new(),
             welcome_done: false,
             simple_view: false,
+            mcp_enabled: false,
+            mcp_scopes: vec!["lezen".to_string()],
+            mcp_http_enabled: false,
+            mcp_http_port: 8765,
             youtube_client_id: String::new(),
             meta_ad_account_id: String::new(),
             marketing_ai: false,
@@ -262,6 +273,12 @@ impl Settings {
         let compat = self.ai_compat_url.trim();
         if !compat.is_empty() && !((compat.starts_with("http://") || compat.starts_with("https://")) && compat.len() <= 300 && !compat.chars().any(char::is_whitespace)) {
             return Err("Het adres van je eigen AI begint met http:// of https://, bijv. http://localhost:1234/v1".into());
+        }
+        if self.mcp_http_port < 1024 {
+            return Err("Kies voor de AI-koppeling een poort van 1024 of hoger".into());
+        }
+        if self.mcp_scopes.iter().any(|s| !crate::mcp::SCOPES.iter().any(|(id, _)| id == s)) {
+            return Err("Onbekend recht voor de AI-koppeling".into());
         }
         if self.ai_provider == "compatibel" && compat.is_empty() {
             return Err("Vul het adres van je eigen AI in (bijv. http://localhost:1234/v1 voor LM Studio)".into());
@@ -421,6 +438,10 @@ impl Settings {
         cmp("Facebook-pagina-ID", self.meta_page_id.clone(), new.meta_page_id.clone());
         cmp("Welkomstwizard afgerond", onoff(self.welcome_done), onoff(new.welcome_done));
         cmp("Eenvoudige weergave", onoff(self.simple_view), onoff(new.simple_view));
+        cmp("AI-koppeling (MCP)", onoff(self.mcp_enabled), onoff(new.mcp_enabled));
+        cmp("AI-koppeling: rechten", self.mcp_scopes.join(", "), new.mcp_scopes.join(", "));
+        cmp("AI-koppeling online-variant", onoff(self.mcp_http_enabled), onoff(new.mcp_http_enabled));
+        cmp("AI-koppeling poort", self.mcp_http_port.to_string(), new.mcp_http_port.to_string());
         cmp("Groei: autopilot video's per dag", self.growth_autopilot_max_per_day.to_string(), new.growth_autopilot_max_per_day.to_string());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
         cmp("Melding: advertentie-advies", onoff(self.notify_marketing), onoff(new.notify_marketing));

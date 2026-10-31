@@ -138,6 +138,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   webhook_url_3: "Webhook-adres 3",
   webhook_url_4: "Webhook-adres 4",
   webhook_url_5: "Webhook-adres 5",
+  mcp_access_token: "Toegangssleutel AI-koppeling (online-variant)",
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
   groq_api_key: "Groq API-sleutel",
@@ -699,6 +700,10 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     meta_page_id: "",
     welcome_done: !newUser,
     simple_view: false,
+    mcp_enabled: false,
+    mcp_scopes: ["lezen"],
+    mcp_http_enabled: false,
+    mcp_http_port: 8765,
     marketing_ai: false,
     notify_marketing: true,
     dropship_stale_days: 2,
@@ -1274,6 +1279,11 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (next.company_name !== settings.company_name) changes.push(`Bedrijfsnaam: ${settings.company_name || "(leeg)"} → ${next.company_name || "(leeg)"}`);
       if (next.welcome_done !== settings.welcome_done) changes.push(`Welkomstwizard afgerond: ${onoff(settings.welcome_done)} → ${onoff(next.welcome_done)}`);
       if (next.simple_view !== settings.simple_view) changes.push(`Eenvoudige weergave: ${onoff(settings.simple_view)} → ${onoff(next.simple_view)}`);
+      if (next.mcp_scopes.some((x) => !["lezen", "taken", "voorstellen"].includes(x))) throw "Onbekend recht voor de AI-koppeling";
+      if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
+      if (next.mcp_http_enabled !== settings.mcp_http_enabled) changes.push(`AI-koppeling online-variant: ${onoff(settings.mcp_http_enabled)} → ${onoff(next.mcp_http_enabled)}`);
+      if (next.mcp_enabled !== settings.mcp_enabled) changes.push(`AI-koppeling (MCP): ${onoff(settings.mcp_enabled)} → ${onoff(next.mcp_enabled)}`);
+      if (next.mcp_scopes.join(", ") !== settings.mcp_scopes.join(", ")) changes.push(`AI-koppeling: rechten: ${settings.mcp_scopes.join(", ")} → ${next.mcp_scopes.join(", ")}`);
       changes.forEach((c) => append("Instelling gewijzigd", c));
       settings = { ...next };
       return changes;
@@ -1308,6 +1318,15 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       return [...log].reverse().slice(0, limit);
     },
     // Demo: geen echte aanbieder; zelfde volgorde van controles als ai::check in de kern.
+    async mcpNewToken() {
+      secrets.add("mcp_access_token");
+      append("Nieuwe toegangssleutel AI-koppeling", "de vorige werkt niet meer");
+      return "demo-" + Math.random().toString(36).slice(2).padEnd(43, "x");
+    },
+    async mcpInfo() {
+      const exe = "C:\\Program Files\\ARNET Desktop\\arnet-command-center.exe";
+      return { exe, config: JSON.stringify({ mcpServers: { arnet: { command: exe, args: ["--mcp"] } } }, null, 2) };
+    },
     async checkAi(provider) {
       const info = AI_PROVIDERS.find((p) => p.id === provider);
       if (!info || !info.secret) throw `Onbekende AI-aanbieder: ${provider}`;

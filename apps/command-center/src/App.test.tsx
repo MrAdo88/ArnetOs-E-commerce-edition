@@ -279,6 +279,30 @@ describe("Command Center", () => {
     expect(acts.map((a) => a.kind)).toEqual(["instagram_post", "webhook"]);
   });
 
+  it("AI Connect: AI-koppeling standaard uit, rechten aan en uit, configuratie voor de Claude-app", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+    const card = within(await screen.findByRole("region", { name: "AI Connect" }));
+    const toggle = card.getByLabelText(/AI-koppeling aan/) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect((card.getByLabelText(/^Taken/) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).mcp_enabled).toBe(true));
+    fireEvent.click(card.getByLabelText(/^Taken/));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toEqual(["lezen", "taken"]));
+    fireEvent.click(card.getByLabelText(/^Lezen/));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toEqual(["taken"]));
+    expect(card.getByLabelText("Configuratie voor de Claude-app").textContent).toContain('"--mcp"');
+    fireEvent.click(card.getByLabelText(/Online-variant aan/));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_http_enabled).toBe(true));
+    fireEvent.click(card.getByRole("button", { name: "Nieuwe toegangssleutel maken" }));
+    expect((await card.findByLabelText("Toegangssleutel")).textContent!.length).toBeGreaterThan(40);
+    const log = await backend.readLog(10);
+    expect(log.some((e) => e.detail.startsWith("AI-koppeling (MCP): uit → aan"))).toBe(true);
+  });
+
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
     const backend = createMockBackend("marketing");
     render(<App backend={backend} />);

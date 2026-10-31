@@ -28,6 +28,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 - [x] Google Cloud-project aangemaakt (29-10)
+- [ ] AI-koppeling proberen met de Claude-app op Windows of Mac (Instellingen → AI Connect → configuratie kopiëren)
 - [ ] Apps koppelen (zie `docs/KOPPELINGEN.md` → "Wat de founder zelf moet doen"): Google-API's aanzetten, Microsoft-app, Meta-app + paginasleutel, Notion-integratie, eventueel een Zapier-webhook
 - [x] Google Cloud: OAuth-client (Desktop-app) gemaakt en client-ID + secret ingevuld in ARNET → Groei (29-10)
 - [ ] YouTube koppelen met desktop-v0.2.1 of nieuwer op de pc (in v0.2 opende de knop op Windows de map Documenten; opgelost)
@@ -731,6 +732,18 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Verbinding testen = modellenlijst ophalen (kost niets); eigen adres via de instellingen | cargo test | ✅ |
 | Eigen adres gecontroleerd; wachtwoord in het adres niet in het logboek | cargo test | ✅ |
 | Scherm: aanbieder kiezen, privacy-uitleg, sleutel ontbreekt, eigen adres verplicht | Vitest (demo) | ✅ |
+
+## AI Connect fase 1–3: MCP-brug (31-10, B72) — wat is getest (door Claude)
+
+`docs/AI-CONNECT.md`.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| MCP: handdruk, standaard dicht, rechten per groep, intrekken werkt meteen, opdracht aan een agent, noodstop, geen onbekend gereedschap, te veel aanroepen | cargo test | ✅ |
+| Online-variant: zonder/verkeerde sleutel 401, vanaf een andere website 403, met sleutel 200, gelogd | cargo test (echte HTTP op 127.0.0.1) | ✅ |
+| **Echt**: gebouwde app met `--mcp`, MCP-berichten via stdin: gereedschap volgens rechten, opdracht #1 aan Marketing, weigering gelogd | lokaal (Linux) | ✅ |
+| Instellingen → AI Connect: aan/uit, rechten, configuratie voor de Claude-app, online-variant, nieuwe sleutel | Vitest (demo) | ✅ |
+| Met de echte Claude-app (Windows/Mac) | — | ⏳ founder |
 
 ## App-koppelingen A1–A6 (31-10, B71) — wat is getest (door Claude)
 
