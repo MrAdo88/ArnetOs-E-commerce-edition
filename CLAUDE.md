@@ -17,7 +17,7 @@ Bij twijfel gaan deze regels voor op eigen inschatting.
 - Claude doet het technische werk; de founder beslist.
 - **Één fase tegelijk; wacht op "Akkoord"** voor je aan de volgende begint. Uitzondering (B60, 29-10): voor het
   agents-platform ([`docs/AGENTS-PLATFORM.md`](docs/AGENTS-PLATFORM.md)) gaf de founder één akkoord voor alle fasen;
-  meld tussentijds de stand. Zo ook voor de Creative Studio (B65, [`docs/CREATIVE-STUDIO.md`](docs/CREATIVE-STUDIO.md)). Geld, sleutels, publiceren, releases en grote downloads blijven altijd apart vragen.
+  meld tussentijds de stand. Zo ook voor de Creative Studio (B65, [`docs/CREATIVE-STUDIO.md`](docs/CREATIVE-STUDIO.md)) en de Sintra-benchmark fase 0–3 (B69, [`docs/BENCHMARK-SINTRA.md`](docs/BENCHMARK-SINTRA.md)). Geld, sleutels, publiceren, releases en grote downloads blijven altijd apart vragen.
 - Werk volgens **RAMP**: Rules (deze regels) → Augment (tools/skills) → Map (plan) → **Proof**.
   Begin elk nieuw verzoek met een korte analyse van de huidige stand.
 

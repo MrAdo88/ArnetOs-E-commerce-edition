@@ -59,6 +59,10 @@ export interface Settings {
   pinterest_app_id: string;
   /** Pins in de testomgeving (sandbox) */
   pinterest_sandbox: boolean;
+  /** Welkomstwizard gezien of overgeslagen (alleen nieuwe gebruikers krijgen hem). */
+  welcome_done: boolean;
+  /** Eenvoudige weergave: alleen de belangrijkste pagina's in het menu. */
+  simple_view: boolean;
   marketing_ai: boolean;
   notify_marketing: boolean;
   dropship_stale_days: number;
@@ -1988,6 +1992,52 @@ export interface CreativePublication {
   titels: string[];
   beschrijving: string;
   hashtags: string[];
+}
+
+// ---- Kant-en-klare taken (B69) ----
+
+export interface QuickField {
+  id: string;
+  label: string;
+  placeholder: string;
+  long: boolean;
+  required: boolean;
+}
+
+export interface QuickTask {
+  id: string;
+  agent_id: string;
+  title: string;
+  description: string;
+  fields: QuickField[];
+  benchmark: boolean;
+  uses_data: boolean;
+}
+
+export interface QuickResult {
+  task_id: string;
+  agent_id: string;
+  title: string;
+  text: string;
+  task_ref: number;
+}
+
+// ---- Contentkalender (B69) ----
+export interface ContentPost {
+  id: number;
+  /** Maandag van de week, JJJJ-MM-DD. */
+  week: string;
+  channel: string;
+  /** 1 = maandag … 7 = zondag. */
+  day: number;
+  topic: string;
+  text: string;
+  hashtags: string[];
+  image_idea: string;
+  /** "concept" of "gebruikt" (door de gebruiker zelf geplaatst; ARNET plaatst niets). */
+  status: "concept" | "gebruikt";
+  created_at: string;
+  updated_at: string;
 }
 
 // ---- Learning Studio (B68) ----

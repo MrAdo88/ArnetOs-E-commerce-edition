@@ -30,6 +30,8 @@ pub mod verbetering;
 pub mod edutools;
 pub mod facturatie;
 pub mod geheugen;
+pub mod snel;
+pub mod contentkalender;
 pub mod leren;
 pub mod finance;
 pub mod growth;

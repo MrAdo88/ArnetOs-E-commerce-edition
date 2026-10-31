@@ -121,6 +121,77 @@ describe("Command Center", () => {
     expect(await screen.findByRole("button", { name: "Link zomer-actie instagram verwijderen" })).toBeTruthy();
   });
 
+  it("Welkomstwizard: alleen voor nieuwe gebruikers, met eerste resultaat en eenvoudige weergave", async () => {
+    const backend = createMockBackend("e-commerce", { newUser: true });
+    render(<App backend={backend} />);
+    const wizard = within(await screen.findByRole("dialog", { name: "Welkom bij ARNET" }));
+    fireEvent.change(wizard.getByLabelText("Naam van je bedrijf"), { target: { value: "Groene Tanden" } });
+    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
+    fireEvent.click(wizard.getByLabelText("Claude (betaald, per gebruik)"));
+    expect(wizard.getByText(/nooit hier of in een chat/)).toBeTruthy();
+    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
+    fireEvent.change(wizard.getByLabelText("Shopify-winkel"), { target: { value: "groenetanden.myshopify.com" } });
+    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
+    fireEvent.click(wizard.getByRole("button", { name: "Maak mijn dagbriefing" }));
+    expect(await wizard.findByText(/Demo-concept "Dagbriefing"/)).toBeTruthy();
+    expect(wizard.getAllByRole("listitem").length).toBe(3);
+    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
+    expect(wizard.getByText(/rode knop rechtsboven/)).toBeTruthy();
+    fireEvent.click(wizard.getByLabelText(/Eenvoudige weergave/));
+    fireEvent.click(wizard.getByRole("button", { name: "Klaar" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Welkom bij ARNET" })).toBeNull());
+    const s = await backend.getSettings();
+    expect([s.welcome_done, s.company_name, s.ai_provider, s.shopify_shop, s.simple_view]).toEqual([true, "Groene Tanden", "anthropic", "groenetanden.myshopify.com", true]);
+    // Eenvoudige weergave: minder menu-items, de rest bestaat nog (Instellingen blijft er altijd).
+    const menu = screen.getByRole("navigation");
+    expect(within(menu).queryByRole("button", { name: "Creative Studio" })).toBeNull();
+    expect(within(menu).getByRole("button", { name: "Instellingen" })).toBeTruthy();
+  });
+
+  it("Welkomstwizard: overslaan, en bestaande gebruikers zien hem niet", async () => {
+    const backend = createMockBackend("e-commerce", { newUser: true });
+    const { unmount } = render(<App backend={backend} />);
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Welkom bij ARNET" })).getByRole("button", { name: "Overslaan" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const s = await backend.getSettings();
+    expect([s.welcome_done, s.company_name, s.simple_view]).toEqual([true, "", false]);
+    unmount();
+    render(<App backend={createMockBackend("e-commerce")} />);
+    expect(await screen.findByText("E-commerce Edition")).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Welkom bij ARNET" })).toBeNull();
+    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Creative Studio" })).toBeTruthy();
+  });
+
+  it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
+    const backend = createMockBackend("marketing");
+    render(<App backend={backend} />);
+    expect(await screen.findByText("Marketing Edition")).toBeTruthy();
+    nav("Marketing");
+    expect(await screen.findByText("Contentkalender")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Maak week" }));
+    expect((await screen.findByText(/Waarover gaan de posts/)).className).toContain("error-text");
+    fireEvent.change(screen.getByLabelText("Week van"), { target: { value: "2026-10-30" } });
+    fireEvent.change(screen.getByLabelText("Onderwerp van de week"), { target: { value: "bamboe tandenborstel" } });
+    fireEvent.click(screen.getByLabelText("TikTok"));
+    fireEvent.click(screen.getByRole("button", { name: "Maak week" }));
+    expect(await screen.findByText(/14 concept\(en\) klaar\. Er is niets geplaatst/)).toBeTruthy();
+    const insta = within(screen.getByRole("region", { name: "Kalender Instagram" }));
+    expect(insta.getAllByRole("group")).toHaveLength(7);
+    expect(within(screen.getByRole("region", { name: "Kalender TikTok" })).getAllByRole("group")).toHaveLength(7);
+    fireEvent.click(insta.getByRole("button", { name: "Bewerk Instagram maandag" }));
+    fireEvent.change(insta.getByLabelText("Tekst Instagram maandag"), { target: { value: "Eigen tekst" } });
+    fireEvent.change(insta.getByLabelText("Hashtags Instagram maandag"), { target: { value: "bamboe #zero waste" } });
+    fireEvent.click(insta.getByRole("button", { name: "Opslaan" }));
+    expect(await insta.findByText("Eigen tekst")).toBeTruthy();
+    expect(insta.getByText("#bamboe #zero #waste")).toBeTruthy();
+    fireEvent.click(insta.getByRole("button", { name: "Gebruikt Instagram maandag" }));
+    expect(await insta.findByRole("button", { name: "Terug naar concept Instagram maandag" })).toBeTruthy();
+    const week = await backend.contentWeek("2026-10-26");
+    expect(week.filter((p) => p.status === "gebruikt").map((p) => [p.channel, p.day])).toEqual([["instagram", 1]]);
+    const log = await backend.readLog(20);
+    expect(log.some((e) => e.action === "Contentkalender gemaakt" && e.detail.includes("niets geplaatst"))).toBe(true);
+  });
+
   it("Business Edition: uren bijhouden en er een conceptfactuur van maken", async () => {
     render(<App backend={createMockBackend("business")} />);
     expect(await screen.findByText("Business Edition")).toBeTruthy();
@@ -1117,6 +1188,45 @@ describe("Command Center", () => {
     await waitFor(() => expect(screen.queryAllByAltText(/Resultaat/).length).toBeGreaterThan(before), { timeout: 5000 });
     expect((screen.getByLabelText("Titel scène 2") as HTMLInputElement).value).toBe("Nieuwe titel");
     confirm.mockRestore();
+  });
+
+  it("Kant-en-klare taken: concept maken zonder versturen, verplichte velden, testvragen toevoegen", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    nav("Agents");
+    expect(await screen.findByText("Kant-en-klare taken")).toBeTruthy();
+    // De opdrachtbalk en de agentkaarten blijven gewoon staan (niets vervangen).
+    expect(screen.getAllByText("Marketing").length).toBeGreaterThan(0);
+    fireEvent.click(await screen.findByRole("button", { name: /^Week aan posts/ }));
+    const form = within(await screen.findByRole("region", { name: "Taak Week aan posts" }));
+    fireEvent.click(form.getByRole("button", { name: "Maak concept" }));
+    expect(await form.findByText('Vul "Product of dienst" in')).toBeTruthy();
+    fireEvent.change(form.getByLabelText("Product of dienst"), { target: { value: "bamboe tandenborstel" } });
+    fireEvent.change(form.getByLabelText("Kanaal"), { target: { value: "Instagram" } });
+    fireEvent.click(form.getByRole("button", { name: "Maak concept" }));
+    expect(await form.findByText(/Er is niets verstuurd of geplaatst/)).toBeTruthy();
+    expect(form.getByText(/Demo-concept "Week aan posts"/)).toBeTruthy();
+    expect((await backend.listTasks(50)).some((t) => t.title === "Concept: Week aan posts" && t.status === "klaar")).toBe(true);
+    expect((await backend.readLog(10)).some((l) => l.action === "Kant-en-klare taak")).toBe(true);
+
+    // Testvragen per agent toevoegen (benchmark), zonder dubbelen
+    fireEvent.change(screen.getByLabelText("Taken van agent"), { target: { value: "finance" } });
+    expect(screen.getByRole("button", { name: "Winst deze maand" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Testvragen toevoegen (kwaliteit meten)" }));
+    expect(await screen.findByText(/3 testvraag\/-vragen toegevoegd aan Evaluaties van Finance/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Testvragen toevoegen (kwaliteit meten)" }));
+    expect(await screen.findByText("De testvragen staan er al.")).toBeTruthy();
+  });
+
+  it("Kant-en-klare taken: zelfde lijst als de kern, alleen agents van de editie", async () => {
+    const all = await createMockBackend("e-commerce").quickTasks();
+    expect(all.length).toBeGreaterThanOrEqual(30);
+    expect(all.filter((t) => t.benchmark).length).toBe(20);
+    render(<App backend={createMockBackend("business")} />);
+    await screen.findByText("Jouw week");
+    nav("Agents");
+    expect(await screen.findByText("Kant-en-klare taken")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Livestream-aankondiging/ })).toBeNull();
   });
 
   it("Learning Studio: leeg werkt, inlezen, verdelen, goedkeuren, vaardigheid, uitzetten en verwijderen", async () => {

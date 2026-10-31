@@ -990,3 +990,14 @@ html[data-thema="media"] {
   border-radius: 8px;
   background: var(--surface-2, #0001);
 }
+
+/* Concept van een kant-en-klare taak (B69): lange tekst netjes afbreken. */
+pre.concept {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-family: inherit;
+  margin: 0;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--panel-2, rgba(127, 127, 127, 0.08));
+}

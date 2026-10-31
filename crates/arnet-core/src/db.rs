@@ -528,6 +528,24 @@ CREATE TABLE journal_lines (
 
 /// Creative Studio (B65): opdrachten (maken en downloaden) in één wachtrij, projecten en scènes
 /// (storyboard). Gemaakte bestanden staan op schijf; hier alleen de paden.
+/// Contentkalender (B69): een week aan social-mediaposts per kanaal, als concept.
+const SCHEMA_V32: &str = "
+CREATE TABLE content_posts (
+    id          INTEGER PRIMARY KEY,
+    week        TEXT NOT NULL,
+    channel     TEXT NOT NULL,
+    day         INTEGER NOT NULL CHECK (day BETWEEN 1 AND 7),
+    topic       TEXT NOT NULL,
+    text        TEXT NOT NULL,
+    hashtags    TEXT NOT NULL DEFAULT '[]',
+    image_idea  TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL CHECK (status IN ('concept', 'gebruikt')),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL,
+    UNIQUE (week, channel, day)
+);
+";
+
 /// Learning Studio (B68): kennisbronnen van de gebruiker, in stukken (met vector voor zoeken op
 /// betekenis), voorgestelde lessen per agent, en instellingen (leren aan/uit, model).
 const SCHEMA_V31: &str = "
@@ -1318,6 +1336,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V31} PRAGMA user_version = 31; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 32 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V32} PRAGMA user_version = 32; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1444,7 +1466,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (31, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (32, 1, 5000, 0, 0, 0));
     }
 
     #[test]

@@ -22,6 +22,7 @@ import { Ledger } from "./pages/Ledger";
 import { Quotes } from "./pages/Quotes";
 import { Relations } from "./pages/Relations";
 import { Support } from "./pages/Support";
+import { Welcome } from "./pages/Welcome";
 import { Marketing } from "./pages/Marketing";
 import { Dropshipping } from "./pages/Dropshipping";
 import { Video } from "./pages/Video";
@@ -31,6 +32,9 @@ import { Stream } from "./pages/Stream";
 import { formatDateTime } from "./lib/format";
 
 export type Page = "dashboard" | "creative" | "learning" | "growth" | "agents" | "tasks" | "approvals" | "webshop" | "finance" | "bookkeeping" | "bank" | "ledger" | "invoices" | "purchases" | "quotes" | "hours" | "relations" | "support" | "marketing" | "dropshipping" | "video" | "stream" | "notifications" | "log" | "settings";
+
+/** Pagina's in de eenvoudige weergave (als de editie ze heeft). */
+const SIMPLE_PAGES: Page[] = ["dashboard", "agents", "tasks", "approvals", "webshop", "marketing", "notifications", "log", "settings"];
 
 const NAV: { id: Page; label: string; icon: typeof Bot }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -131,7 +135,9 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
 
   // Alleen de pagina's van deze editie (zonder editiegegevens: alles).
   // De Learning Studio hoort bij de kern en staat in elke editie (B68).
-  const nav = edition ? NAV.filter((n) => n.id === "learning" || edition.pages.includes(n.id)) : NAV;
+  const all = edition ? NAV.filter((n) => n.id === "learning" || edition.pages.includes(n.id)) : NAV;
+  // Eenvoudige weergave (B69): alleen de belangrijkste pagina's; de huidige pagina blijft altijd zichtbaar.
+  const nav = settings?.simple_view ? all.filter((n) => SIMPLE_PAGES.includes(n.id) || n.id === page) : all;
 
   const reloadSettings = useCallback(async () => {
     setSettings(await backend.getSettings());
@@ -224,6 +230,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           )}
 
           <div className="content">
+            {settings && !settings.welcome_done && <Welcome settings={settings} />}
             {page === "dashboard" && <Dashboard />}
             {page === "growth" && <Growth />}
             {page === "agents" && <Agents />}

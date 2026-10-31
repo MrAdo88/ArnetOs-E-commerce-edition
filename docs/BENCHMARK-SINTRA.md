@@ -1,6 +1,6 @@
 # Plan: ARNET OS tegenover Sintra AI (benchmark)
 
-Status: **voorstel, wacht op akkoord van de founder** (per fase, tenzij de founder één akkoord geeft).
+Status: **fase 0–3 gebouwd (30-10, B69)**, met de regels uit §7; nog niet uitgebracht (eerst schermafbeeldingen naar de founder). Fase 4–6 vragen apart akkoord.
 Opgesteld 30-10-2026.
 
 ## 1. Waarom Sintra AI als meetlat
@@ -16,6 +16,52 @@ en werkt op de **telefoon**. Daar ligt de achterstand.
 
 > Let op: de gegevens over Sintra komen uit de kennis van Claude (tot medio 2026). Prijzen en
 > functies kunnen veranderd zijn. Fase 0 controleert ze, zonder iets te betalen of te kopen.
+
+
+## Fase 0: resultaat (gemeten 30-10-2026, openbare site sintra.ai)
+
+Bron: sintra.ai en sintra.ai/pricing (eigen beweringen van Sintra, niet onafhankelijk gecontroleerd), plus reviews.
+
+| Onderdeel | Sintra AI |
+|---|---|
+| Helpers | 12: Buddy (bedrijfsontwikkeling), Cassie (klantenservice), Commet (e-commerce), Dexter (data), Emmie (e-mailmarketing), Gigi (persoonlijke groei), Milli (verkoop), Penn (teksten), Scouty (werving), Seomi (SEO), Soshie (social media), Vizzy (assistent) |
+| Kennis | "Brain AI": één geheugen voor het hele team (documenten, tone of voice, huisstijl) |
+| Kant-en-klare taken | ±90 "power-ups" en per helper "use cases" (één klik), o.a. landingspagina, verlaten-winkelwagen-mail, SEO-audit, videoscript, social planning |
+| Koppelingen | "1000+" beloofd; in de pakketten "15+" (o.a. Facebook, Instagram, Gmail, Google Agenda, Outlook, Google Drive, Notion) |
+| Telefoon | iOS- en Android-app, web |
+| Start | 4 stappen: bedrijf beschrijven → tools koppelen → regels en goedkeuringsniveaus → "laat het werk doen"; "van start tot waarde in minuten" |
+| Veiligheid | "approval levels" bij de regels; verder niets over geldlimieten, noodstop of logboek op de site |
+| Prijs | $97/mnd (nu "50% korting": $48,50), 3 mnd $23,60/mnd, 12 mnd $15,60/mnd; 1 helper $39/mnd; 250 credits per maand (extra te koop); 14 dagen geld terug, geen gratis proef |
+| Taal | "100+ talen" |
+
+Bijgewerkte meetpunten: M4 Sintra ±90 power-ups; M7 Sintra $15,60–48,50 per maand (+ credits).
+
+### Benchmark-testset: 20 "Sintra-taken"
+
+Elke taak wordt een kant-en-klare taak in ARNET (fase 2) met een testvraag in Evaluaties (B62).
+
+| # | Taak (zoals Sintra die belooft) | ARNET-agent |
+|---|---|---|
+| 1 | Week aan social-mediaposts voor een product | Marketing |
+| 2 | Bijschriften en hashtags voor één post | Marketing |
+| 3 | Advertentietekst (3 varianten) | Marketing |
+| 4 | E-mailcampagne (onderwerp + tekst) | Marketing |
+| 5 | Verlaten-winkelwagen-mail | Marketing |
+| 6 | SEO-titel en metabeschrijving voor een productpagina | Marketing |
+| 7 | Productbeschrijving | Shopify |
+| 8 | Antwoord op een klantmail | Klantenservice |
+| 9 | Antwoord op een negatieve review | Klantenservice |
+| 10 | Veelgestelde vragen (FAQ) voor de winkel | Klantenservice |
+| 11 | Productidee onderzoeken | Dropshipping |
+| 12 | Concurrent vergelijken | Dropshipping |
+| 13 | Winst per product deze maand | Finance |
+| 14 | Prijsvoorstel met marge | Finance |
+| 15 | Weekplan met prioriteiten | CEO |
+| 16 | Bedrijfsdoelen voor het kwartaal | CEO |
+| 17 | Dagbriefing | Assistent |
+| 18 | Videoscript voor een short | Video |
+| 19 | Livestream-aankondiging | Stream |
+| 20 | Blogartikel (opzet) | Marketing |
 
 ## 2. Positionering (keuze founder)
 
@@ -83,6 +129,21 @@ in fase 0). "ARNET nu" is gemeten of eerlijk geschat.
 - Merkstem uit de Learning Studio: goedgekeurde lessen over toon en doelgroep.
 - Inplannen pas in fase 5 (koppelingen). Tot dan "klaar om te kopiëren".
 
+### Stand na fase 0–3 (30-10)
+
+| Meetpunt | Was | Nu (eerlijk) |
+|---|---|---|
+| M1 tijd tot eerste resultaat | ±20–30 min | wizard ±2 min + AI installeren; met een al geïnstalleerde AI waarschijnlijk ≤ 10 min — **nog niet met een stopwatch op een echte pc gemeten** |
+| M2 stappen tot eerste resultaat | ±15 | 4 klikken in de wizard (3× Volgende, "Maak mijn dagbriefing"); AI installeren en sleutel invullen komen daar nog bij |
+| M4 kant-en-klare taken | enkele | **30** (13 agents met taken) |
+| M5 week aan posts | los per post | ✅ week per kanaal (1–3 kanalen) met tekst, hashtags en beeldidee; beelden via de Creative Studio (zelf starten) |
+| M10 kwaliteit | per agent | testset "Sintra-taken" toe te voegen per agent; **score met een echt model nog niet gemeten** |
+
+Gebouwd:
+- Fase 1: `pages/Welcome.tsx`, instellingen `welcome_done` en `simple_view` (`store.rs`).
+- Fase 2: `data/snelle-taken.json`, `snel.rs`, `pages/QuickTasks.tsx`.
+- Fase 3: `contentkalender.rs` (schema 32), `pages/ContentCalendar.tsx`.
+
 ### Fase 4: Telefoon (M3)
 - Een kleine **web-app voor de telefoon** (PWA) met alleen:
   - het dashboard;
@@ -135,3 +196,11 @@ in fase 0). "ARNET nu" is gemeten of eerlijk geschat.
 | 7 Benchmark herhalen | doorlopend | GitHub Actions-minuten | nee (wel zuinig) |
 
 Releases blijven altijd apart: "Akkoord release".
+
+## 7. Regels bij het bouwen (akkoord founder, B69)
+
+1. Geen bestaande functie verdwijnt of verhuist zonder akkoord van de founder; alleen toevoegen.
+2. Nieuwe dingen op hun logische plek (taken bij de agent, kalender bij Marketing); geen nieuwe menu-items tenzij het echt niet anders kan.
+3. "Eenvoudige weergave" als keuze; standaard blijft alles zoals nu.
+4. Alle bestaande tests blijven slagen; nieuwe dingen krijgen eigen tests.
+5. Fase 1 en 2: eerst schermafbeeldingen naar de founder vóór een release.

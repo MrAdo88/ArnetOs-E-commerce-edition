@@ -1023,6 +1023,13 @@ export function SettingsPage() {
             </span>
           </span>
         </label>
+        <label className="toggle">
+          <input type="checkbox" checked={form.simple_view} onChange={(e) => choose("simple_view", e.target.checked)} />
+          <span>
+            <strong>Eenvoudige weergave</strong>
+            <span className="muted block">Alleen de belangrijkste pagina's in het menu. De andere pagina's blijven bestaan.</span>
+          </span>
+        </label>
         <div className="row">
           {confirmClear ? (
             <>

@@ -3,6 +3,8 @@
 
 import type { Backend } from "./api";
 import { formatCents } from "./format";
+// Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
+import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -17,6 +19,8 @@ import {
   formatMinutes,
   hoursAmount,
   mondayOf,
+  weekOf,
+  CONTENT_CHANNELS,
   utmValue,
   buildUtm,
   ratePct,
@@ -37,6 +41,8 @@ import type {
   CreativeProject,
   CreativeScene,
   Improvement,
+  QuickTask,
+  ContentPost,
   LearnLesson,
   LearnSource,
   ImprovePolicy,
@@ -498,7 +504,8 @@ export function learnChunks(text: string): string[] {
 }
 const learnWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => [...w].length > 2);
 
-export function createMockBackend(editionId = "e-commerce"): Backend {
+/** `newUser`: zoals een nieuwe installatie (welkomstwizard nog niet gezien). */
+export function createMockBackend(editionId = "e-commerce", { newUser = false }: { newUser?: boolean } = {}): Backend {
   let edition = mockEdition(editionId);
   let utmLinks: UtmLink[] = [];
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
@@ -665,6 +672,8 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
     tiktok_client_key: "",
     pinterest_app_id: "",
     pinterest_sandbox: true,
+    welcome_done: !newUser,
+    simple_view: false,
     marketing_ai: false,
     notify_marketing: true,
     dropship_stale_days: 2,
@@ -1009,6 +1018,7 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
   const evalCases: EvalCase[] = [];
+  const contentPosts: ContentPost[] = [];
   const evalRuns: EvalRun[] = [];
   const evalResultsByRun = new Map<number, EvalResult[]>();
   // Creative Studio (demo): geen echte motor; laat zien hoe de wachtrij werkt.
@@ -1197,6 +1207,10 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       if (next.growth_mode !== settings.growth_mode) changes.push(`Groei: werkstand: ${settings.growth_mode} → ${next.growth_mode}`);
       if (next.growth_autopilot_max_per_day !== settings.growth_autopilot_max_per_day)
         changes.push(`Groei: autopilot video's per dag: ${settings.growth_autopilot_max_per_day} → ${next.growth_autopilot_max_per_day}`);
+      const onoff = (b: boolean) => (b ? "aan" : "uit");
+      if (next.company_name !== settings.company_name) changes.push(`Bedrijfsnaam: ${settings.company_name || "(leeg)"} → ${next.company_name || "(leeg)"}`);
+      if (next.welcome_done !== settings.welcome_done) changes.push(`Welkomstwizard afgerond: ${onoff(settings.welcome_done)} → ${onoff(next.welcome_done)}`);
+      if (next.simple_view !== settings.simple_view) changes.push(`Eenvoudige weergave: ${onoff(settings.simple_view)} → ${onoff(next.simple_view)}`);
       changes.forEach((c) => append("Instelling gewijzigd", c));
       settings = { ...next };
       return changes;
@@ -1325,6 +1339,89 @@ export function createMockBackend(editionId = "e-commerce"): Backend {
       evalCases.push(c);
       append("Testgeval toegevoegd", `${agent.name}: ${c.name}`);
       return { ...c };
+    },
+    async quickTasks() {
+      return QUICK_TASKS.map(({ template: _t, test_prompt: _p, test_expected: _e, ...t }) => ({ ...t, fields: t.fields.map((f) => ({ ...f })) })) as QuickTask[];
+    },
+    // Demo: geen echte AI; een voorbeeldconcept, zelfde regels (verplichte velden, als taak vastgelegd, niets verstuurd).
+    async quickRun(taskId, values) {
+      const t = QUICK_TASKS.find((x) => x.id === taskId);
+      if (!t) throw `Onbekende taak: ${taskId}`;
+      for (const f of t.fields) {
+        const v = (values[f.id] ?? "").trim();
+        if (!v && f.required) throw `Vul "${f.label}" in`;
+      }
+      const agent = agents.find((a) => a.id === t.agent_id);
+      if (!agent) throw `Onbekende agent: ${t.agent_id}`;
+      const filled = t.fields.map((f) => `${f.label}: ${(values[f.id] ?? "").trim() || "(niet opgegeven)"}`).join("; ");
+      const text = `Demo-concept "${t.title}" (zonder gekoppelde AI).${filled ? ` ${filled}.` : ""} Koppel een AI bij Instellingen voor een echt concept.${t.uses_data ? " Cijfers: nog geen gegevens." : ""}`;
+      const ts = now();
+      const task: Task = { id: tasks.length ? Math.max(...tasks.map((x) => x.id)) + 1 : 1, agent_id: agent.id, agent_name: agent.name, title: `Concept: ${t.title}`, detail: "Kant-en-klare taak — concept gemaakt, er is niets verstuurd of geplaatst", status: "klaar", demo: false, result: text, created_at: ts, updated_at: ts };
+      tasks.push(task);
+      append("Kant-en-klare taak", `${t.title} (concept, niets verstuurd)`, agent.name);
+      return { task_id: t.id, agent_id: t.agent_id, title: t.title, text, task_ref: task.id };
+    },
+    async quickBenchmark(agentId) {
+      if (!agents.some((a) => a.id === agentId)) throw `Onbekende agent: ${agentId}`;
+      let n = 0;
+      for (const t of QUICK_TASKS.filter((x) => x.agent_id === agentId)) {
+        const name = `Benchmark: ${t.title}`;
+        if (evalCases.some((c) => c.agent_id === agentId && c.name === name)) continue;
+        await api.evalAddCase(agentId, name, t.test_prompt, t.test_expected, "bevat");
+        n++;
+      }
+      return n;
+    },
+    // Contentkalender (B69). Demo: geen echte AI; voorbeeldposts, zelfde regels als de kern
+    // (1-3 kanalen, 7 dagen, gebruikte posts blijven staan, ARNET plaatst niets).
+    async contentMake(date, topic, audience, channels) {
+      const week = weekOf(date);
+      if (!topic.trim() || topic.trim().length > 300) throw "Waarover gaan de posts? (product, actie of thema; max. 300 tekens)";
+      if (!channels.length || channels.length > 3) throw "Kies 1 tot 3 kanalen";
+      for (const c of channels) if (!CONTENT_CHANNELS.some(([id]) => id === c)) throw `Onbekend kanaal: ${c}`;
+      const ts = now();
+      for (const c of channels) {
+        for (let i = contentPosts.length - 1; i >= 0; i--) if (contentPosts[i].week === week && contentPosts[i].channel === c && contentPosts[i].status !== "gebruikt") contentPosts.splice(i, 1);
+        for (let day = 1; day <= 7; day++) {
+          if (contentPosts.some((p) => p.week === week && p.channel === c && p.day === day)) continue;
+          const id = contentPosts.length ? Math.max(...contentPosts.map((p) => p.id)) + 1 : 1;
+          const text = `Demo-post (zonder gekoppelde AI) over ${topic.trim()}${audience.trim() ? ` voor ${audience.trim()}` : ""}. [vul zelf aan]`;
+          contentPosts.push({ id, week, channel: c, day, topic: topic.trim(), text, hashtags: ["#demo"], image_idea: `Foto van ${topic.trim()}`, status: "concept", created_at: ts, updated_at: ts });
+        }
+      }
+      append("Contentkalender gemaakt", `week van ${week}, ${channels.length} kana(a)l(en): ${topic.trim()} (concepten, niets geplaatst)`, "Marketing");
+      return api.contentWeek(week);
+    },
+    async contentWeek(date) {
+      const week = weekOf(date);
+      return contentPosts.filter((p) => p.week === week).sort((a, b) => a.channel.localeCompare(b.channel) || a.day - b.day).map((p) => ({ ...p, hashtags: [...p.hashtags] }));
+    },
+    async contentWeeks() {
+      return [...new Set(contentPosts.map((p) => p.week))].sort().reverse();
+    },
+    async contentUpdate(id, text, hashtags) {
+      const p = contentPosts.find((x) => x.id === id);
+      if (!p) throw `Post #${id} bestaat niet`;
+      if (!text.trim() || text.trim().length > 2200) throw "Tekst is 1 tot 2.200 tekens";
+      p.text = text.trim();
+      p.hashtags = hashtags.map((t) => t.trim().replace(/^#+/, "").replace(/[^\p{L}\p{N}_]/gu, "")).filter((t) => t && t.length <= 40).slice(0, 10).map((t) => `#${t}`);
+      p.updated_at = now();
+      return { ...p, hashtags: [...p.hashtags] };
+    },
+    async contentStatus(id, status) {
+      const p = contentPosts.find((x) => x.id === id);
+      if (!p) throw `Post #${id} bestaat niet`;
+      if (status !== "concept" && status !== "gebruikt") throw "Status is concept of gebruikt";
+      p.status = status;
+      p.updated_at = now();
+      if (status === "gebruikt") append("Post gebruikt", `${p.channel} dag ${p.day} (${p.week}): door de gebruiker zelf geplaatst`, "gebruiker");
+      return { ...p, hashtags: [...p.hashtags] };
+    },
+    async contentDeleteWeek(week) {
+      const before = contentPosts.length;
+      for (let i = contentPosts.length - 1; i >= 0; i--) if (contentPosts[i].week === week) contentPosts.splice(i, 1);
+      append("Contentkalender gewist", `week van ${week}: ${before - contentPosts.length} post(s)`, "gebruiker");
+      return before - contentPosts.length;
     },
     async learnOverview() {
       const strip = ({ text: _t, hash: _h, ...rest }: LearnSource & { text: string; hash: string }) => ({ ...rest, agents: [...rest.agents] });

@@ -719,6 +719,22 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Sintra-benchmark fase 0–3 (30-10, B69) — wat is getest (door Claude)
+
+`docs/BENCHMARK-SINTRA.md`. Alles **toegevoegd**, niets bestaands vervangen (regels §7). Getest met kerntests en Vitest met een nagebootste AI (Ollama-testserver) en de demo-backend; **niet** met een echte AI en nog **niet** op een echt scherm bekeken (schermafbeeldingen volgen vóór een release, regel 5).
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Fase 0: Sintra nagemeten op de openbare site (helpers, power-ups, prijzen); 20 benchmarktaken vastgelegd | docs | ✅ |
+| Fase 2: 30 kant-en-klare taken (20 benchmark), elke taak bij een bestaande agent, alle velden in de opdracht; verplichte velden; concept als taak vastgelegd, niets verstuurd; zonder webshopcijfers zegt de AI "nog geen gegevens" | cargo test | ✅ |
+| Fase 2: benchmark-testvragen toevoegen aan Evaluaties, zonder dubbelen | cargo test, Vitest | ✅ |
+| Fase 2: scherm "Kant-en-klare taken" op de Agents-pagina (filter, invullen, concept, kopiëren) | Vitest (demo) | ✅ |
+| Fase 3: contentkalender — week berekenen, AI-antwoord controleren (7 dagen, geen dubbele dagen, hashtags opgeschoond), 2 kanalen, aanpassen, "zelf geplaatst", opnieuw maken vervangt alleen concepten, logboek "niets geplaatst" | cargo test | ✅ |
+| Fase 3: scherm "Contentkalender" onderaan Marketing | Vitest (demo) | ✅ |
+| Fase 1: welkomstwizard alleen voor nieuwe gebruikers (bestaand instellingenbestand = geen wizard), overslaan, 5 stappen, dagbriefing als eerste resultaat, eenvoudige weergave (standaard uit) | cargo test, Vitest (demo) | ✅ |
+| Database-upgrade naar schema 32 zonder verlies | cargo test | ✅ |
+| Kern 416 tests (ook met TZ=Europe/Amsterdam), app 8, Vitest 75, clippy schoon (kern, app, runtime) | lokaal | ✅ |
+
 ## Learning Studio (30-10, B68) — wat is getest (door Claude)
 
 `docs/LEARNING-STUDIO.md`. Getest met kerntests en Vitest; nagebootste YouTube en Ollama. **Niet** getest met een echte YouTube-video, een echt Ollama-model of Whisper op Windows/Mac.

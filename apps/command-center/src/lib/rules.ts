@@ -341,3 +341,15 @@ export const GROWTH_PLAYBOOKS: Playbook[] = [
     ],
   },
 ];
+
+// ---- Contentkalender (B69) ----
+export const CONTENT_CHANNELS: [string, string][] = [["instagram", "Instagram"], ["tiktok", "TikTok"], ["facebook", "Facebook"], ["linkedin", "LinkedIn"], ["x", "X (Twitter)"]];
+
+/** Maandag van de week van een datum (JJJJ-MM-DD), zoals `contentkalender::week_of` in de kern. */
+export function weekOf(date: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  const d = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+  if (!d || d.getUTCMonth() !== +m![2] - 1) throw "Geef een datum als JJJJ-MM-DD";
+  d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
+  return d.toISOString().slice(0, 10);
+}

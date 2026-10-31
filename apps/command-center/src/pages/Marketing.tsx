@@ -5,6 +5,7 @@ import { errorText } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { Concept, NewUtmLink } from "../lib/types";
+import { ContentCalendar } from "./ContentCalendar";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -395,6 +396,7 @@ export function Marketing() {
       <UtmBuilder />
       {hasShop && <Seo />}
       {hasShop && <Concepts />}
+      <ContentCalendar />
     </div>
   );
 }

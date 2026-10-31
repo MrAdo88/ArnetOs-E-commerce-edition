@@ -22,6 +22,9 @@ import type {
   CreativePublication,
   CreativeScene,
   Improvement,
+  QuickResult,
+  ContentPost,
+  QuickTask,
   LearnHit,
   LearnLesson,
   LearnOverview,
@@ -262,6 +265,15 @@ export interface Backend {
   /** Trainingsset (JSONL) uit geslaagde antwoorden; alleen bekijken, er wordt niets geüpload. */
   improveDataset(agentId: string): Promise<{ text: string; count: number }>;
   /** Creative Studio (B65). `refresh` = hardware opnieuw meten. */
+  quickTasks(): Promise<QuickTask[]>;
+  quickRun(taskId: string, values: Record<string, string>): Promise<QuickResult>;
+  quickBenchmark(agentId: string): Promise<number>;
+  contentMake(date: string, topic: string, audience: string, channels: string[]): Promise<ContentPost[]>;
+  contentWeek(date: string): Promise<ContentPost[]>;
+  contentWeeks(): Promise<string[]>;
+  contentUpdate(id: number, text: string, hashtags: string[]): Promise<ContentPost>;
+  contentStatus(id: number, status: "concept" | "gebruikt"): Promise<ContentPost>;
+  contentDeleteWeek(week: string): Promise<number>;
   learnOverview(): Promise<LearnOverview>;
   learnAdd(source: NewLearnSource): Promise<LearnSource>;
   learnAnalyze(id: number): Promise<LearnLesson[]>;
@@ -561,6 +573,15 @@ export const tauriBackend: Backend = {
   improveReject: (id) => invoke("improve_reject", { id }),
   improveRollBack: (id) => invoke("improve_roll_back", { id }),
   improveDataset: (agentId) => invoke("improve_dataset", { agentId }),
+  quickTasks: () => invoke("quick_tasks"),
+  quickRun: (taskId, values) => invoke("quick_run", { taskId, values }),
+  quickBenchmark: (agentId) => invoke("quick_benchmark", { agentId }),
+  contentMake: (date, topic, audience, channels) => invoke("content_make", { date, topic, audience, channels }),
+  contentWeek: (date) => invoke("content_week", { date }),
+  contentWeeks: () => invoke("content_weeks"),
+  contentUpdate: (id, text, hashtags) => invoke("content_update", { id, text, hashtags }),
+  contentStatus: (id, status) => invoke("content_status", { id, status }),
+  contentDeleteWeek: (week) => invoke("content_delete_week", { week }),
   learnOverview: () => invoke("learn_overview"),
   learnAdd: (source) => invoke("learn_add", { source }),
   learnAnalyze: (id) => invoke("learn_analyze", { id }),
