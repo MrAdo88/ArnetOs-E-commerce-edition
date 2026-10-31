@@ -1,13 +1,44 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
+import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } from "./lib/format";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  localStorage.clear();
+});
 
-const nav = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+// Naar een pagina via het nieuwe menu (B73): eerst de hoofdgroep, dan de pagina in die groep.
+// Oude namen blijven werken: Dashboard = Home, Apps = Koppelingen.
+const RENAMED: Record<string, string> = { Dashboard: "Home", Apps: "Koppelingen" };
+const exact = (n: string) => new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(, \\d+ wachtend)?$`);
+const mainMenu = () => screen.getByRole("navigation", { name: "Hoofdmenu" });
+const nav = (name: string) => {
+  const label = RENAMED[name] ?? name;
+  const menu = mainMenu();
+  const direct = within(menu).queryAllByRole("button", { name: exact(label) });
+  if (direct.length) return fireEvent.click(direct[0]);
+  const page = (Object.keys(PAGES) as Page[]).find((p) => PAGES[p].label === label);
+  if (!page) return fireEvent.click(screen.getByRole("button", { name }));
+  fireEvent.click(within(menu).getByRole("button", { name: exact(groupOf(page).label) }));
+  fireEvent.click(within(menu).getByRole("button", { name: exact(label) }));
+};
+/** Alle pagina's die via het menu bereikbaar zijn (elke groep even openklappen; daarna terug naar Home). */
+const menuLabels = () => {
+  const labels = new Set<string>();
+  for (const g of GROUPS) {
+    const b = within(mainMenu()).queryByRole("button", { name: exact(g.label) });
+    if (!b) continue;
+    fireEvent.click(b);
+    labels.add(g.label);
+    for (const x of within(mainMenu()).getAllByRole("button")) labels.add((x.getAttribute("aria-label") ?? x.textContent ?? "").replace(/, \d+ wachtend$/, ""));
+  }
+  fireEvent.click(within(mainMenu()).getByRole("button", { name: "Home" }));
+  return labels;
+};
 
 describe("format", () => {
   it("toont bedragen in euro's", () => {
@@ -50,13 +81,9 @@ describe("Command Center", () => {
   it("toont per editie alleen de eigen pagina's en agents", async () => {
     render(<App backend={createMockBackend("creators")} />);
     expect(await screen.findByText("Creators Edition")).toBeTruthy();
-    const menu = screen.getByRole("navigation");
-    for (const name of ["Video", "Livestream", "Facturen", "Goedkeuringen", "Actielogboek", "Instellingen"]) {
-      expect(within(menu).getByRole("button", { name: new RegExp(name) })).toBeTruthy();
-    }
-    for (const name of ["Webshop", "Dropshipping", "Klantenservice"]) {
-      expect(within(menu).queryByRole("button", { name })).toBeNull();
-    }
+    const labels = menuLabels();
+    for (const name of ["Video", "Livestream", "Facturen", "Goedkeuringen", "Actielogboek", "Instellingen"]) expect(labels.has(name), name).toBe(true);
+    for (const name of ["Webshop", "Dropshipping", "Klantenservice"]) expect(labels.has(name), name).toBe(false);
     nav("Agents");
     expect(await screen.findByRole("heading", { name: "Stream-assistent" })).toBeTruthy();
     expect(screen.queryByText("Dropshipping")).toBeNull();
@@ -72,7 +99,7 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend()} />);
     expect(await screen.findByText("E-commerce Edition")).toBeTruthy();
     expect(screen.getByText(/Bedrijf vandaag/)).toBeTruthy();
-    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Webshop" })).toBeTruthy();
+    expect(menuLabels().has("Webshop")).toBe(true);
   });
 
   it("toont de werkplek van de Developer Edition", async () => {
@@ -85,11 +112,9 @@ describe("Command Center", () => {
     expect(screen.getByText("VSCodium")).toBeTruthy();
     expect(screen.getByText("sudo systemctl start postgresql")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "klantportaal openen in VSCodium" }));
-    const menu = screen.getByRole("navigation");
-    for (const name of ["Webshop", "Dropshipping", "Klantenservice", "Video", "Livestream"]) {
-      expect(within(menu).queryByRole("button", { name })).toBeNull();
-    }
-    expect(within(menu).getByRole("button", { name: /Facturen/ })).toBeTruthy();
+    const labels = menuLabels();
+    for (const name of ["Webshop", "Dropshipping", "Klantenservice", "Video", "Livestream"]) expect(labels.has(name), name).toBe(false);
+    expect(labels.has("Facturen")).toBe(true);
   });
 
   it("Marketing Edition: campagnes op het dashboard en UTM-links maken", async () => {
@@ -97,10 +122,8 @@ describe("Command Center", () => {
     expect(await screen.findByText("Marketing Edition")).toBeTruthy();
     expect(await screen.findByText("Jouw campagnes")).toBeTruthy();
     expect(screen.queryByText(/Bedrijf vandaag/)).toBeNull();
-    const menu = screen.getByRole("navigation");
-    for (const name of ["Webshop", "Dropshipping", "Klantenservice", "Livestream"]) {
-      expect(within(menu).queryByRole("button", { name })).toBeNull();
-    }
+    const labels = menuLabels();
+    for (const name of ["Webshop", "Dropshipping", "Klantenservice", "Livestream"]) expect(labels.has(name), name).toBe(false);
     nav("Marketing");
     // Zonder webshop geen SEO-controle van producten
     expect(await screen.findByText("Campagnelinks (UTM)")).toBeTruthy();
@@ -143,9 +166,9 @@ describe("Command Center", () => {
     const s = await backend.getSettings();
     expect([s.welcome_done, s.company_name, s.ai_provider, s.shopify_shop, s.simple_view]).toEqual([true, "Groene Tanden", "anthropic", "groenetanden.myshopify.com", true]);
     // Eenvoudige weergave: minder menu-items, de rest bestaat nog (Instellingen blijft er altijd).
-    const menu = screen.getByRole("navigation");
-    expect(within(menu).queryByRole("button", { name: "Creative Studio" })).toBeNull();
-    expect(within(menu).getByRole("button", { name: "Instellingen" })).toBeTruthy();
+    const labels = menuLabels();
+    expect(labels.has("Creative Studio")).toBe(false);
+    expect(labels.has("Instellingen")).toBe(true);
   });
 
   it("Welkomstwizard: overslaan, en bestaande gebruikers zien hem niet", async () => {
@@ -159,7 +182,7 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("e-commerce")} />);
     expect(await screen.findByText("E-commerce Edition")).toBeTruthy();
     expect(screen.queryByRole("dialog", { name: "Welkom bij ARNET" })).toBeNull();
-    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Creative Studio" })).toBeTruthy();
+    expect(menuLabels().has("Creative Studio")).toBe(true);
   });
 
   it("Education: bronnen zoeken, BibTeX, antwoord met bronnen en flashcards voor Anki", async () => {
@@ -429,11 +452,9 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("business")} />);
     expect(await screen.findByText("Business Edition")).toBeTruthy();
     expect(await screen.findByText("Jouw week")).toBeTruthy();
-    const menu = screen.getByRole("navigation");
-    for (const name of ["Webshop", "Dropshipping", "Marketing", "Video", "Livestream"]) {
-      expect(within(menu).queryByRole("button", { name })).toBeNull();
-    }
-    expect(within(menu).getByRole("button", { name: /Klantenservice/ })).toBeTruthy();
+    const labels = menuLabels();
+    for (const name of ["Webshop", "Dropshipping", "Marketing", "Video", "Livestream"]) expect(labels.has(name), name).toBe(false);
+    expect(labels.has("Klantenservice")).toBe(true);
     nav("Uren");
     const field = (label: string) => screen.getByLabelText(new RegExp(label));
     fireEvent.change(await screen.findByLabelText(/Klant/), { target: { value: "Bakkerij De Molen" } });
@@ -813,14 +834,14 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    await screen.findByLabelText("1 wachtend");
-    fireEvent.click(screen.getByRole("button", { name: /Goedkeuringen/ }));
+    await screen.findByRole("button", { name: "Activiteit, 1 wachtend" });
+    nav("Goedkeuringen");
 
     expect(await screen.findByText("Meta Ads-dagbudget verhogen")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Goedkeuren" }));
     expect(await screen.findByText("Goedgekeurd: Meta Ads-dagbudget verhogen")).toBeTruthy();
     expect(await screen.findByText("Er wachten geen acties op je goedkeuring.")).toBeTruthy();
-    await waitFor(() => expect(screen.queryByLabelText("1 wachtend")).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /1 wachtend/ })).toBeNull());
     expect((await backend.readLog(1))[0].action).toBe("Goedgekeurd");
   });
 
@@ -1062,9 +1083,9 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("design")} />);
     expect(await screen.findByText("Jouw studio")).toBeTruthy();
     expect(screen.getByText("Jouw week")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Webshop" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Klantenservice" })).toBeNull();
-    for (const page of ["Offertes", "Uren", "Facturen", "Marketing"]) expect(screen.getByRole("button", { name: page })).toBeTruthy();
+    const labels = menuLabels();
+    expect(labels.has("Webshop") || labels.has("Klantenservice")).toBe(false);
+    for (const page of ["Offertes", "Uren", "Facturen", "Marketing"]) expect(labels.has(page), page).toBe(true);
     expect(await screen.findByText("logo-definitief.svg")).toBeTruthy();
     expect(screen.getByText("Blender")).toBeTruthy();
     // Een SVG kan niet direct naar web; een PNG wel
@@ -1080,9 +1101,9 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("education")} />);
     expect(await screen.findByText("Jouw lessen")).toBeTruthy();
     expect(screen.getByText("Jouw week")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Webshop" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Livestream" })).toBeNull();
-    for (const page of ["Klantenservice", "Offertes", "Uren", "Facturen", "Marketing"]) expect(screen.getByRole("button", { name: page })).toBeTruthy();
+    const labels = menuLabels();
+    expect(labels.has("Webshop") || labels.has("Livestream")).toBe(false);
+    for (const page of ["Klantenservice", "Offertes", "Uren", "Facturen", "Marketing"]) expect(labels.has(page), page).toBe(true);
     expect(await screen.findByText("dag 2 - prioriteiten.odp")).toBeTruthy();
     expect(screen.getByText("LibreOffice Impress")).toBeTruthy();
     // Van een video kan geen hand-out
@@ -1182,7 +1203,7 @@ describe("Command Center", () => {
   it("Demo en echt gescheiden: voorbeeldgoedkeuringen en -taken zijn herkenbaar en tellen niet mee", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
-    fireEvent.click(screen.getByRole("button", { name: /Goedkeuringen/ }));
+    nav("Goedkeuringen");
     expect(await screen.findByText("Voorbeeld (demo)")).toBeTruthy();
     expect(screen.getByText(/er gebeurt niets echt en het telt niet mee voor je echte uitgaven/)).toBeTruthy();
     nav("Agents");
@@ -1193,16 +1214,15 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    const menu = screen.getByRole("navigation");
-    expect(within(menu).getByRole("button", { name: "Webshop" })).toBeTruthy();
+    expect(menuLabels().has("Webshop")).toBe(true);
     nav("Instellingen");
     const select = (await screen.findByLabelText("Editie")) as HTMLSelectElement;
     expect(select.value).toBe("e-commerce");
     expect(select.options.length).toBe(8);
     fireEvent.change(select, { target: { value: "business" } });
     expect(await screen.findByText(/Je werkt nu met de Business Edition/)).toBeTruthy();
-    await waitFor(() => expect(within(menu).queryByRole("button", { name: "Webshop" })).toBeNull());
-    expect(within(menu).getByRole("button", { name: "Facturen" })).toBeTruthy();
+    await waitFor(() => expect(menuLabels().has("Webshop")).toBe(false));
+    expect(menuLabels().has("Facturen")).toBe(true);
     await waitFor(() => expect(document.documentElement.dataset.thema).toBe("business"));
     expect((await backend.getEdition()).id).toBe("business");
     expect((await backend.readLog(5)).some((l) => l.action === "Editie gekozen" && l.detail === "Business Edition")).toBe(true);
@@ -1564,7 +1584,7 @@ describe("Command Center", () => {
   it("Learning Studio staat in elke editie", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
-    expect(screen.getByRole("button", { name: "Learning Studio" })).toBeTruthy();
+    expect(menuLabels().has("Learning Studio")).toBe(true);
   });
 
   it("FFmpeg-uitleg past bij het besturingssysteem", () => {
@@ -1576,7 +1596,7 @@ describe("Command Center", () => {
   it("Creative Studio niet in de Business Edition", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
-    expect(screen.queryByRole("button", { name: "Creative Studio" })).toBeNull();
+    expect(menuLabels().has("Creative Studio")).toBe(false);
   });
 
   it("Thema van de editie: kleuren via html[data-thema]", async () => {
@@ -1683,7 +1703,7 @@ describe("Command Center", () => {
     fireEvent.click(screen.getByRole("button", { name: "Goedkeuring vragen" }));
     expect((await screen.findAllByRole("status")).some((x) => /niet twee keer/.test(x.textContent ?? ""))).toBe(true);
 
-    fireEvent.click(within(screen.getByRole("navigation")).getByRole("button", { name: /^Goedkeuringen/ }));
+    nav("Goedkeuringen");
     expect(await screen.findByText(/Video plaatsen op YouTube: "Telefoon vaak kapot gevallen\?"/)).toBeTruthy();
     const list = await backend.listApprovals("wacht", 10);
     await backend.decideApproval(list.find((a) => a.agent_id === "growth")!.id, true);
@@ -1871,11 +1891,11 @@ describe("Command Center", () => {
   it("Groei: in E-commerce en Marketing, niet in Business", async () => {
     render(<App backend={createMockBackend("business")} />);
     await screen.findByText("Jouw week");
-    expect(within(screen.getByRole("navigation")).queryByRole("button", { name: "Groei" })).toBeNull();
+    expect(menuLabels().has("Groei")).toBe(false);
     cleanup();
     render(<App backend={createMockBackend("marketing")} />);
     await screen.findByText("Jouw campagnes");
-    expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Groei" })).toBeTruthy();
+    expect(menuLabels().has("Groei")).toBe(true);
   });
 
   it("Aanbevolen apps: lijst per editie, geïnstalleerd herkend, openen in Ontdekken gelogd", async () => {
@@ -1904,9 +1924,9 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend("media")} />);
     expect(await screen.findByText("Jouw producties")).toBeTruthy();
     expect(screen.getByText("Jouw week")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Webshop" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Klantenservice" })).toBeNull();
-    for (const page of ["Video", "Livestream", "Offertes", "Uren", "Facturen"]) expect(screen.getByRole("button", { name: page })).toBeTruthy();
+    const labels = menuLabels();
+    expect(labels.has("Webshop") || labels.has("Klantenservice")).toBe(false);
+    for (const page of ["Video", "Livestream", "Offertes", "Uren", "Facturen"]) expect(labels.has(page), page).toBe(true);
     expect(await screen.findByText("aflevering 12 - ruwe opname.wav")).toBeTruthy();
     expect(screen.getByText("Ardour")).toBeTruthy();
     // Een Ardour-sessie is geen opname
@@ -1987,7 +2007,7 @@ describe("Command Center", () => {
     await waitFor(() => expect(screen.queryByText(/ontbreekt nog/)).toBeNull());
     nav("Versturen");
     expect(await screen.findByText("Wacht op goedkeuring")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /^Goedkeuringen/ }));
+    nav("Goedkeuringen");
     expect(await screen.findByText(/Factuur versturen aan Bakkerij De Vries/)).toBeTruthy();
     const card = screen.getByText(/Factuur versturen aan Bakkerij De Vries/).closest(".card") as HTMLElement;
     fireEvent.click(within(card).getByRole("button", { name: "Goedkeuren" }));
@@ -2036,7 +2056,7 @@ describe("Command Center", () => {
     expect(await screen.findByText(/Goedkeuring gevraagd/)).toBeTruthy();
     expect((screen.getByLabelText("Antwoord") as HTMLTextAreaElement).disabled).toBe(true);
 
-    fireEvent.click(screen.getByRole("button", { name: /^Goedkeuringen/ }));
+    nav("Goedkeuringen");
     const card = (await screen.findByText(/Antwoord sturen aan jan@klant.nl/)).closest(".card") as HTMLElement;
     expect(within(card).getByText(/Je pakket komt morgen/)).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "Goedkeuren" }));
@@ -2261,5 +2281,104 @@ describe("Command Center", () => {
 
     nav("Actielogboek");
     expect(await screen.findByText("Back-up gemaakt")).toBeTruthy();
+  });
+});
+
+describe("Nieuwe schil en Home (B73)", () => {
+  it("menu met zeven groepen; elke bestaande pagina blijft bereikbaar", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const menu = mainMenu();
+    for (const g of ["Home", "AI Workspace", "Applicaties", "Workflows", "Projecten", "Activiteit", "Instellingen"]) expect(within(menu).getByRole("button", { name: exact(g) })).toBeTruthy();
+    // Alle 28 oude pagina's zitten in een groep
+    const all = menuLabels();
+    for (const old of ["Creative Studio", "Learning Studio", "Koppelingen", "AI Connect", "Browser", "Groei", "Agents", "Taken", "Goedkeuringen", "Webshop", "Financiën", "Boekhouding", "Bank", "Grootboek", "Facturen", "Inkoop", "Offertes", "Uren", "Relaties", "Klantenservice", "Marketing", "Dropshipping", "Video", "Livestream", "Meldingen", "Actielogboek", "Instellingen"])
+      expect(all.has(old), old).toBe(true);
+  });
+
+  it("zoeken met Ctrl+K vindt pagina's en agents, ook zonder AI", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const box = await screen.findByRole("combobox", { name: /Zoek een app/ });
+    fireEvent.change(box, { target: { value: "factuur" } });
+    expect(screen.getByRole("option", { name: /Facturen/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /Vraag ARIA/ })).toBeTruthy();
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
+    // Agent zoeken opent zijn pagina in de AI Workspace
+    fireEvent.click(screen.getByRole("button", { name: /Zoeken in ARNET/ }));
+    fireEvent.change(await screen.findByRole("combobox", { name: /Zoek een app/ }), { target: { value: "dropship" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Agent/ }));
+    expect(await screen.findByRole("button", { name: /Alle agents/ })).toBeTruthy();
+    expect(screen.getByText("Let op", { selector: ".state-pill" })).toBeTruthy();
+  });
+
+  it("vastpinnen, zijbalk inklappen en thema worden bewaard", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Alle applicaties");
+    fireEvent.click(await screen.findByRole("button", { name: "Offertes vastpinnen" }));
+    expect(await within(mainMenu()).findByRole("button", { name: "Offertes (vastgepind)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Zijbalk inklappen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Licht thema" }));
+    await waitFor(() => expect(document.documentElement.dataset.kleur).toBe("licht"));
+    await waitFor(async () => {
+      const w = await backend.weergaveGet();
+      expect([w.pinned, w.sidebar_collapsed, w.theme]).toEqual([["quotes"], true, "licht"]);
+    });
+    await expect(backend.weergaveSave({ ...(await backend.weergaveGet()), theme: "paars" as never })).rejects.toBe("Kies donker, licht of systeem");
+    await expect(backend.weergaveSave({ ...(await backend.weergaveGet()), hidden_blocks: ["onbekend" as never] })).rejects.toBe("Onbekend blok op Home");
+  });
+
+  it("eenvoudige en professionele modus delen dezelfde functies", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click(screen.getByRole("button", { name: /Profiel en weergave/ }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Modus" })).getByRole("button", { name: "Eenvoudig" }));
+    expect(await screen.findByText(/Wat wil je vandaag doen\?/)).toBeTruthy();
+    expect(screen.queryByText("Systeemstatus")).toBeNull();
+    expect(screen.getByText(/1 ding wacht op jouw akkoord/)).toBeTruthy();
+    expect((await backend.getSettings()).simple_view).toBe(true);
+    // Ook in de eenvoudige modus alles bereikbaar via Applicaties
+    nav("Applicaties");
+    expect(await screen.findByRole("button", { name: "Boekhouding vastpinnen" })).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("group", { name: "Modus" })).getByRole("button", { name: "Professioneel" }));
+    await waitFor(async () => expect((await backend.getSettings()).simple_view).toBe(false));
+  });
+
+  it("Home aanpassen: blok verbergen en standaard herstellen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click(screen.getByRole("button", { name: "Home aanpassen" }));
+    fireEvent.click(screen.getByRole("button", { name: "Systeemstatus en briefing verbergen" }));
+    await waitFor(() => expect(screen.queryByText("Systeemstatus")).toBeNull());
+    expect((await backend.weergaveGet()).hidden_blocks).toEqual(["systeem"]);
+    fireEvent.click(screen.getByRole("button", { name: /Standaard herstellen/ }));
+    expect(await screen.findByText("Systeemstatus")).toBeTruthy();
+  });
+
+  it("AI Workspace toont de echte status en een opdracht gaat naar die agent", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Workspace");
+    // Marketing heeft een wachtende goedkeuring (demo), de rest rust: niets verzonnen
+    fireEvent.click(await screen.findByRole("button", { name: "Marketing: Wacht op jou" }));
+    expect(await screen.findByText("Meta Ads-dagbudget verhogen")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox", { name: "Opdracht voor Marketing" }), { target: { value: "Maak drie ideeën voor een najaarsactie" } });
+    fireEvent.click(screen.getByRole("button", { name: "Opdracht geven" }));
+    expect((await screen.findByRole("status")).textContent).toMatch(/Werkstroom #\d+ staat in de wachtrij bij Marketing/);
+    expect((await backend.workList())[0].agent_id).toBe("marketing");
+  });
+
+  it("Projecten: leeg is eerlijk leeg en verwijst naar waar je begint", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("Projecten");
+    expect(await screen.findByText(/Nog geen projecten/)).toBeTruthy();
   });
 });

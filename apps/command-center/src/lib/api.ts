@@ -180,12 +180,16 @@ import type {
   ShopProduct,
   ShopSummary,
   Task,
+  Weergave,
 } from "./types";
 
 export * from "./rules";
 export { createMockBackend, mockEdition } from "./mock";
 
 export interface Backend {
+  /** Weergave-voorkeuren (B73): licht/donker, zijbalk, vastgepinde apps, blokken op Home. */
+  weergaveGet(): Promise<Weergave>;
+  weergaveSave(w: Weergave): Promise<Weergave>;
   getEdition(): Promise<Edition>;
   editionOptions(): Promise<EditionOptions>;
   editionChoose(id: string): Promise<Edition>;
@@ -568,6 +572,8 @@ export interface Backend {
 }
 
 export const tauriBackend: Backend = {
+  weergaveGet: () => invoke("weergave_get"),
+  weergaveSave: (weergave) => invoke("weergave_save", { weergave }),
   getEdition: () => invoke("get_edition"),
   editionOptions: () => invoke("edition_options"),
   editionChoose: (id) => invoke("edition_choose", { id }),

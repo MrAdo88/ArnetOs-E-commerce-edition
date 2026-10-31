@@ -77,6 +77,16 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
 }
 
 #[tauri::command]
+fn weergave_get() -> Result<arnet_core::weergave::Weergave, String> {
+    Ok(arnet_core::weergave::load(&paths()?))
+}
+
+#[tauri::command]
+fn weergave_save(weergave: arnet_core::weergave::Weergave) -> Result<arnet_core::weergave::Weergave, String> {
+    arnet_core::weergave::save(&paths()?, &weergave)
+}
+
+#[tauri::command]
 fn get_settings() -> Result<Settings, String> {
     store::load_settings(&paths()?)
 }
@@ -1725,6 +1735,8 @@ pub fn run() {
             updates::update_check,
             updates::update_install,
             get_edition,
+            weergave_get,
+            weergave_save,
             edition_options,
             edition_choose,
             recommended_apps,

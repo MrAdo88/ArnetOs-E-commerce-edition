@@ -535,9 +535,10 @@ function ModelsTab({ overview, jobs, reload }: { overview: CreativeOverview; job
 }
 
 function ProjectsTab({ overview, jobs }: { overview: CreativeOverview; jobs: CreativeJob[] }) {
-  const { backend } = useApp();
+  const { backend, focus } = useApp();
   const projects = usePolled(useCallback(() => backend.creativeProjects(), [backend]), 10000);
-  const [current, setCurrent] = useState<number | null>(null);
+  // Geopend vanuit Projecten (B73): meteen dat project kiezen.
+  const [current, setCurrent] = useState<number | null>(focus?.startsWith("project:") ? Number(focus.slice(8)) || null : null);
   const [scenes, setScenes] = useState<CreativeScene[]>([]);
   const [form, setForm] = useState({ name: "", brief: "" });
   const [script, setScript] = useState("");
@@ -907,8 +908,8 @@ function LibraryTab({ assets }: { assets: CreativeAsset[] }) {
 
 /** Creative Studio (B65): afbeeldingen en video's maken op de eigen computer, gratis. */
 export function Creative() {
-  const { backend } = useApp();
-  const [tab, setTab] = useState<Tab>("afbeeldingen");
+  const { backend, focus } = useApp();
+  const [tab, setTab] = useState<Tab>(focus?.startsWith("project:") ? "projecten" : "afbeeldingen");
   const [overview, setOverview] = useState<CreativeOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [videoStart, setVideoStart] = useState<Partial<CreativeParams> | undefined>(undefined);

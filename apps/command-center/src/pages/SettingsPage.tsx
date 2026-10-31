@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import { AI_PROVIDERS, aiProvider } from "../lib/rules";
-import type { AccountStatus, AiProvider, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, UpdateInfo } from "../lib/types";
+import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
+import { Segmented } from "../components/ProfileMenu";
+import type { AccountStatus, AiProvider, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UpdateInfo } from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -509,6 +510,56 @@ export function SecretField({ status, onChanged }: { status: SecretStatus; onCha
       </div>
       <Message feedback={feedback} />
     </div>
+  );
+}
+
+/** Weergave (B73): naam, assistent, thema, ruimte, beweging en Home. Wordt meteen bewaard. */
+function WeergaveCard() {
+  const { weergave, setWeergave, focus } = useApp();
+  const ref = useRef<HTMLElement>(null);
+  const [names, setNames] = useState({ display_name: weergave.display_name, assistant_name: weergave.assistant_name });
+  useEffect(() => setNames({ display_name: weergave.display_name, assistant_name: weergave.assistant_name }), [weergave.display_name, weergave.assistant_name]);
+  useEffect(() => {
+    if (focus === "weergave") ref.current?.scrollIntoView?.({ block: "start" });
+  }, [focus]);
+  const changed = names.display_name.trim() !== weergave.display_name || names.assistant_name.trim() !== weergave.assistant_name;
+
+  return (
+    <section className="card" ref={ref} aria-label="Weergave">
+      <h2>Weergave</h2>
+      <p className="muted">Hoe ARNET eruitziet. Je keuzes worden meteen bewaard en gelden alleen op deze computer.</p>
+      <div className="form-grid">
+        <label className="field">
+          <span>Je naam (in de begroeting)</span>
+          <input value={names.display_name} maxLength={40} onChange={(e) => setNames({ ...names, display_name: e.target.value })} placeholder="bijv. Sanne" />
+        </label>
+        <label className="field">
+          <span>Naam van de assistent</span>
+          <input value={names.assistant_name} maxLength={20} onChange={(e) => setNames({ ...names, assistant_name: e.target.value })} />
+        </label>
+      </div>
+      {changed && (
+        <div className="row">
+          <button className="btn primary" disabled={!names.assistant_name.trim()} onClick={() => setWeergave({ display_name: names.display_name.trim(), assistant_name: names.assistant_name.trim() })}>
+            Namen bewaren
+          </button>
+        </div>
+      )}
+      <div className="form-grid">
+        <Segmented<ThemeChoice> label="Thema" value={weergave.theme} options={[["donker", "Donker"], ["licht", "Licht"], ["systeem", "Zoals het systeem"]]} onChange={(theme) => setWeergave({ theme })} />
+        <Segmented label="Ruimte" value={weergave.density} options={[["ruim", "Ruim"], ["compact", "Compact"]]} onChange={(density) => setWeergave({ density })} />
+        <Segmented label="Beweging (agents, overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
+      </div>
+      <p className="card-note">
+        Vraagt je computer om minder beweging, dan staat beweging altijd uit. Vastgepinde apps kies je bij Applicaties; de blokken op Home via "Home
+        aanpassen" onderaan Home.
+      </p>
+      <div className="row">
+        <button className="btn ghost small" onClick={() => setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name })}>
+          Standaardweergave herstellen
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -1154,6 +1205,8 @@ export function SettingsPage() {
         </label>
       </section>
 
+      <WeergaveCard />
+
       <BackupCard />
 
       <section className="card">
@@ -1171,8 +1224,11 @@ export function SettingsPage() {
         <label className="toggle">
           <input type="checkbox" checked={form.simple_view} onChange={(e) => choose("simple_view", e.target.checked)} />
           <span>
-            <strong>Eenvoudige weergave</strong>
-            <span className="muted block">Alleen de belangrijkste pagina's in het menu. De andere pagina's blijven bestaan.</span>
+            <strong>Eenvoudige modus</strong>
+            <span className="muted block">
+              Een rustig Home met grote knoppen en de assistent, en een korter menu. Alle andere onderdelen blijven bereikbaar via
+              Applicaties en zoeken (Ctrl + K). Ook te wisselen via je profiel linksonder.
+            </span>
           </span>
         </label>
         <div className="row">

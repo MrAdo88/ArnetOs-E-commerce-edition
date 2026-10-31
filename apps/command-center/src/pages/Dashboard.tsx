@@ -728,27 +728,24 @@ function DevWorkplace() {
   );
 }
 
-export function Dashboard() {
-  const { backend, settings, stop, navigate, pendingApprovals, edition } = useApp();
+/** Is de gekozen AI klaar? (Ollama bereikbaar, of een sleutel/adres ingesteld.) Null: nog onbekend. */
+export function useAiStatus() {
+  const { backend, settings } = useApp();
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [secrets, setSecrets] = useState<SecretStatus[] | null>(null);
   const [keyringError, setKeyringError] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const runtime = usePolled(useCallback(() => backend.runtimeStatus(), [backend]));
-  const briefing = usePolled(useCallback(() => backend.latestBriefing(), [backend]), 30000);
-  const shop = usePolled(useCallback(() => backend.shopifySummary(), [backend]), 30000);
 
   useEffect(() => {
     backend.checkOllama().then(setOllama).catch((e) => setError(errorText(e)));
     backend.secretStatus().then(setSecrets).catch(() => setKeyringError(true));
   }, [backend]);
 
-  if (!settings) return <p className="muted">Laden…</p>;
-
-  const provider = settings.ai_provider;
+  const provider = settings?.ai_provider ?? "ollama";
   const keyStored = (name: string) => secrets?.find((s) => s.name === name)?.stored ?? false;
+  const known = provider === "ollama" ? ollama !== null : secrets !== null || keyringError;
   const aiReady =
-    provider === "ollama" ? ollama?.ok ?? false : provider === "compatibel" ? settings.ai_compat_url !== "" : keyStored(aiProvider(provider)?.secret ?? "");
+    provider === "ollama" ? ollama?.ok ?? false : provider === "compatibel" ? (settings?.ai_compat_url ?? "") !== "" : keyStored(aiProvider(provider)?.secret ?? "");
   const aiNote =
     provider === "ollama"
       ? ollama?.message ?? "Controleren…"
@@ -759,27 +756,32 @@ export function Dashboard() {
             ? "Eigen AI-adres ingesteld"
             : "API-sleutel staat in de keyring"
           : "Nog geen API-sleutel ingesteld";
-  const supabaseReady = settings.supabase_url !== "" && keyStored("supabase_anon_key");
-  const rt = runtimeCard(runtime.data);
-  const realShop = settings.shopify_shop && shop.data?.last_sync ? shop.data : null;
+  const supabaseReady = (settings?.supabase_url ?? "") !== "" && keyStored("supabase_anon_key");
+  return { provider, aiReady: known ? aiReady : null, aiNote, supabaseReady, error };
+}
 
-  const k = demoKpis;
-  const adPct = budgetPercent(k.adSpendToday, k.adBudgetToday);
+/** Systeemstatus, briefing van de CEO-agent en goedkeuringen (professionele modus). */
+export function SystemSection() {
+  const { backend, settings, stop, navigate, pendingApprovals } = useApp();
+  const ai = useAiStatus();
+  const runtime = usePolled(useCallback(() => backend.runtimeStatus(), [backend]));
+  const briefing = usePolled(useCallback(() => backend.latestBriefing(), [backend]), 30000);
+  if (!settings) return null;
+  const rt = runtimeCard(runtime.data);
 
   return (
-    <div className="stack">
-      {error && <div className="error-banner">{error}</div>}
-
+    <>
+      {ai.error && <div className="error-banner">{ai.error}</div>}
       <section>
         <h2 className="section-title">Systeemstatus</h2>
         <div className="grid four">
-          <StatusCard icon={Cpu} title="AI-aanbieder" value={aiProvider(provider)?.label ?? provider} note={aiNote} tone={aiReady ? "ok" : "warn"} />
+          <StatusCard icon={Cpu} title="AI-aanbieder" value={aiProvider(ai.provider)?.label ?? ai.provider} note={ai.aiNote} tone={ai.aiReady ? "ok" : "warn"} />
           <StatusCard
             icon={Database}
             title="Database (Supabase)"
-            value={supabaseReady ? "Ingesteld" : "Niet gekoppeld"}
-            note={supabaseReady ? "Test de verbinding bij Instellingen" : "Koppel je project bij Instellingen"}
-            tone={supabaseReady ? "ok" : "off"}
+            value={ai.supabaseReady ? "Ingesteld" : "Niet gekoppeld"}
+            note={ai.supabaseReady ? "Test de verbinding bij Instellingen" : "Koppel je project bij Instellingen"}
+            tone={ai.supabaseReady ? "ok" : "off"}
           />
           <StatusCard icon={Server} title="Agent-runtime" value={rt.value} note={rt.note} tone={rt.tone} />
           <StatusCard
@@ -815,7 +817,21 @@ export function Dashboard() {
           <div className="card-note">Bekijk goedkeuringen →</div>
         </button>
       </section>
+    </>
+  );
+}
 
+/** Het deel per editie: winkelcijfers, content, week, studio, lessen of producties (echte gegevens of duidelijk gemarkeerde voorbeelden). */
+export function EditionSection() {
+  const { backend, settings, edition } = useApp();
+  const shop = usePolled(useCallback(() => backend.shopifySummary(), [backend]), 30000);
+  if (!settings) return null;
+  const realShop = settings.shopify_shop && shop.data?.last_sync ? shop.data : null;
+  const k = demoKpis;
+  const adPct = budgetPercent(k.adSpendToday, k.adBudgetToday);
+
+  return (
+    <>
       {edition?.id === "creators" ? (
         <ContentToday />
       ) : edition?.id === "developer" ? (
@@ -881,9 +897,10 @@ export function Dashboard() {
           )}
         </section>
       )}
-
-      <DashboardBrowser />
       <Recommended />
-    </div>
+    </>
   );
 }
+
+export { DashboardBrowser };
+export { Home as Dashboard } from "./Home";
