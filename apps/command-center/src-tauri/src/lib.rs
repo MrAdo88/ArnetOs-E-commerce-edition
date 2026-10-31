@@ -5,6 +5,8 @@ mod snel;
 mod contentkalender;
 mod onderzoek;
 mod apps;
+mod aiconnect;
+mod browser;
 mod leren;
 mod groei;
 mod openen;
@@ -1639,12 +1641,65 @@ fn start_runtime_in_app() {
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
+/// AI-koppeling (MCP) via stdin/stdout, zonder venster en zonder agent-runtime. Geeft de exitcode.
+pub fn run_mcp() -> i32 {
+    let result = paths().and_then(|p| {
+        arnet_core::http::set_proxy(&store::load_settings(&p).map(|s| s.proxy_url).unwrap_or_default());
+        arnet_core::mcp::serve(p, Endpoints::default(), std::io::stdin().lock(), std::io::stdout().lock())
+    });
+    match result {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("ARNET AI-koppeling: {e}");
+            1
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct McpInfo {
+    /// Pad van deze app, voor de configuratie van de Claude-app.
+    exe: String,
+    /// Kant-en-klare inhoud voor claude_desktop_config.json.
+    config: String,
+}
+
+#[tauri::command]
+fn mcp_info() -> Result<McpInfo, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
+    let config = serde_json::to_string_pretty(&arnet_core::mcp::claude_config(&exe)).map_err(|e| e.to_string())?;
+    Ok(McpInfo { exe, config })
+}
+
+/// Nieuwe toegangssleutel voor de online-variant van de AI-koppeling: in de keyring, en één keer
+/// getoond zodat de gebruiker hem in de assistent kan invullen. De oude sleutel werkt meteen niet meer.
+#[tauri::command]
+fn mcp_new_token() -> Result<String, String> {
+    let t = arnet_core::mcp::new_token();
+    secrets::set(arnet_core::mcp::TOKEN_SECRET, &t)?;
+    store::append_log(&paths()?, "gebruiker", "Nieuwe toegangssleutel AI-koppeling", "de vorige werkt niet meer")?;
+    Ok(t)
+}
+
 pub fn run() {
+    if let Ok(p) = paths() {
+        std::thread::spawn(move || arnet_core::mcp::http_supervisor(p));
+    }
     start_runtime_in_app();
     creative::start_workers();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .setup(updates::setup)
+        .setup(|app| {
+            updates::setup(app)?;
+            // `--browser <adres>`: dat adres meteen in ARNET Browser openen (bijv. vanaf een snelkoppeling).
+            let args: Vec<String> = std::env::args().collect();
+            if let Some(url) = args.iter().position(|a| a == "--browser").and_then(|i| args.get(i + 1)) {
+                if let Err(e) = browser::open_from_start(app.handle(), url) {
+                    eprintln!("ARNET Browser: {e}");
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             updates::update_check,
             updates::update_install,
@@ -1837,6 +1892,30 @@ pub fn run() {
             read_log,
             check_ollama,
             check_ai,
+            mcp_info,
+            mcp_new_token,
+            aiconnect::aiconnect_overview,
+            aiconnect::ollama_pull,
+            aiconnect::ollama_pull_progress,
+            aiconnect::ollama_delete,
+            aiconnect::ollama_unload,
+            aiconnect::ollama_benchmark,
+            aiconnect::ollama_open_download,
+            browser::browser_open,
+            browser::browser_tabs,
+            browser::browser_go,
+            browser::browser_action,
+            browser::browser_bookmarks,
+            browser::browser_add_bookmark,
+            browser::browser_delete_bookmark,
+            browser::browser_history,
+            browser::browser_clear_history,
+            browser::browser_workspaces,
+            browser::browser_save_workspace,
+            browser::browser_delete_workspace,
+            browser::browser_open_workspace,
+            browser::browser_ask,
+            browser::browser_assign,
             test_supabase,
             account_status,
             account_sign_in,

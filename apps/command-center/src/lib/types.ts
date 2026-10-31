@@ -69,6 +69,15 @@ export interface Settings {
   welcome_done: boolean;
   /** Eenvoudige weergave: alleen de belangrijkste pagina's in het menu. */
   simple_view: boolean;
+  /** AI-koppeling (MCP, B72): externe assistenten mogen ARNET-gereedschap gebruiken. Standaard uit. */
+  mcp_enabled: boolean;
+  /** "lezen", "taken", "voorstellen" */
+  mcp_scopes: string[];
+  /** Online-variant (HTTP op 127.0.0.1 met toegangssleutel). */
+  mcp_http_enabled: boolean;
+  mcp_http_port: number;
+  /** Zoekmachine van ARNET Browser. */
+  browser_engine: string;
   marketing_ai: boolean;
   notify_marketing: boolean;
   dropship_stale_days: number;
@@ -99,6 +108,7 @@ export type SecretName =
   | "webhook_url_3"
   | "webhook_url_4"
   | "webhook_url_5"
+  | "mcp_access_token"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -2040,6 +2050,94 @@ export interface QuickResult {
   title: string;
   text: string;
   task_ref: number;
+}
+
+export interface OllamaModel {
+  name: string;
+  size_mb: number;
+  modified: string;
+  parameters: string;
+  quantization: string;
+}
+export interface OllamaStatus {
+  running: boolean;
+  version: string | null;
+  models: OllamaModel[];
+  loaded: { name: string; size_mb: number; vram_mb: number; expires_at: string }[];
+  message: string;
+}
+export interface ModelRecommendation {
+  name: string;
+  description: string;
+  approx_mb: number;
+  needs_mb: number;
+  fit: "aanrader" | "past" | "zwaar" | "te_groot";
+  installed: boolean;
+}
+export interface Billing {
+  mode: "gratis" | "gemengd" | "betaald";
+  default_provider: string;
+  paid: { agent: string; provider: string; role: string }[];
+  explanation: string;
+}
+export interface AiConnectOverview {
+  billing: Billing;
+  ollama: OllamaStatus;
+  hardware: CreativeHardware;
+  recommendations: ModelRecommendation[];
+}
+export interface PullProgress {
+  name: string;
+  status: string;
+  completed: number;
+  total: number;
+  done: boolean;
+  error: string | null;
+}
+export interface Benchmark {
+  model: string;
+  tokens_per_second: number;
+  load_seconds: number;
+  total_seconds: number;
+  answer: string;
+}
+
+// ---- ARNET Browser (B72) ----
+export interface BrowserTab {
+  label: string;
+  url: string;
+  title: string;
+  private: boolean;
+  profile: string;
+}
+export interface Bookmark {
+  id: number;
+  title: string;
+  url: string;
+  created_at: string;
+}
+export interface Visit {
+  id: number;
+  url: string;
+  title: string;
+  visited_at: string;
+}
+export interface BrowserWorkspace {
+  id: string;
+  name: string;
+  urls: string[];
+  agent_id: string;
+  builtin: boolean;
+}
+export interface PageAnswer {
+  agent: string;
+  text: string;
+  note: string;
+}
+
+export interface McpInfo {
+  exe: string;
+  config: string;
 }
 
 // ---- App-koppelingen (B71) ----

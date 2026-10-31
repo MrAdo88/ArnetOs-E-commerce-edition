@@ -528,6 +528,29 @@ CREATE TABLE journal_lines (
 
 /// Creative Studio (B65): opdrachten (maken en downloaden) in één wachtrij, projecten en scènes
 /// (storyboard). Gemaakte bestanden staan op schijf; hier alleen de paden.
+/// ARNET Browser (B72): bladwijzers, geschiedenis en eigen werkruimtes.
+const SCHEMA_V34: &str = "
+CREATE TABLE browser_bookmarks (
+    id         INTEGER PRIMARY KEY,
+    title      TEXT NOT NULL,
+    url        TEXT NOT NULL UNIQUE,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE browser_history (
+    id         INTEGER PRIMARY KEY,
+    url        TEXT NOT NULL,
+    title      TEXT NOT NULL DEFAULT '',
+    visited_at TEXT NOT NULL
+);
+CREATE TABLE browser_workspaces (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL,
+    urls       TEXT NOT NULL,
+    agent_id   TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+";
+
 /// App-koppelingen (B71): gekoppelde accounts, acties met goedkeuring en webhooks.
 const SCHEMA_V33: &str = "
 CREATE TABLE app_accounts (
@@ -1375,6 +1398,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V33} PRAGMA user_version = 33; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 34 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V34} PRAGMA user_version = 34; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1501,7 +1528,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (33, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (34, 1, 5000, 0, 0, 0));
     }
 
     #[test]

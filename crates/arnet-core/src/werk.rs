@@ -401,6 +401,13 @@ pub fn create(conn: &Connection, paths: &Paths, n: &NewWork) -> Result<WorkItem,
     Ok(item)
 }
 
+/// Zoals `create`, maar namens iemand anders dan de gebruiker (bijv. de AI-koppeling, B72).
+pub fn create_by(conn: &Connection, paths: &Paths, n: &NewWork, by: &str) -> Result<WorkItem, String> {
+    let item = insert(conn, n, None, by)?;
+    append_log(paths, by, "Werkstroom gestart", &format!("#{} {} → {}", item.id, item.agent_name, item.title))?;
+    Ok(item)
+}
+
 fn finished(state: &str) -> bool {
     [COMPLETED, FAILED, CANCELLED].contains(&state)
 }

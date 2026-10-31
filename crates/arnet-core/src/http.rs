@@ -182,6 +182,10 @@ impl Http {
     pub fn put(&self, url: &str) -> ureq::Request {
         self.for_url(url).put(url)
     }
+
+    pub fn delete(&self, url: &str) -> ureq::Request {
+        self.for_url(url).delete(url)
+    }
 }
 
 #[cfg(test)]

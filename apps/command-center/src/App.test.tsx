@@ -279,6 +279,92 @@ describe("Command Center", () => {
     expect(acts.map((a) => a.kind)).toEqual(["instagram_post", "webhook"]);
   });
 
+  it("AI Connect: AI-koppeling standaard uit, rechten aan en uit, configuratie voor de Claude-app", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const card = within(await screen.findByRole("region", { name: "AI Connect" }));
+    const toggle = card.getByLabelText(/AI-koppeling aan/) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    expect((card.getByLabelText(/^Taken/) as HTMLInputElement).disabled).toBe(true);
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).mcp_enabled).toBe(true));
+    fireEvent.click(card.getByLabelText(/^Taken/));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toEqual(["lezen", "taken"]));
+    fireEvent.click(card.getByLabelText(/^Lezen/));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toEqual(["taken"]));
+    expect(card.getByLabelText("Configuratie voor de Claude-app").textContent).toContain('"--mcp"');
+    fireEvent.click(card.getByLabelText(/Online-variant aan/));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_http_enabled).toBe(true));
+    fireEvent.click(card.getByRole("button", { name: "Nieuwe toegangssleutel maken" }));
+    expect((await card.findByLabelText("Toegangssleutel")).textContent!.length).toBeGreaterThan(40);
+    const log = await backend.readLog(10);
+    expect(log.some((e) => e.detail.startsWith("AI-koppeling (MCP): uit → aan"))).toBe(true);
+  });
+
+  it("AI Connect: gratis kostenmodus, Ollama-model downloaden na bevestiging, snelheidstest, betaald reservemodel zichtbaar", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    expect(await screen.findByText(/Kostenmodus: Gratis/)).toBeTruthy();
+    const ollama = within(screen.getByRole("region", { name: "Ollama" }));
+    const recs = within(ollama.getByRole("table", { name: "Aanbevolen modellen" }));
+    expect(recs.getByText("Aanrader voor deze computer")).toBeTruthy();
+    fireEvent.click(recs.getByRole("button", { name: "Download qwen2.5:7b" }));
+    fireEvent.click(recs.getByRole("button", { name: /Ja, ± 4,6 GB downloaden/ }));
+    await waitFor(() => expect(within(ollama.getByRole("table", { name: "Geïnstalleerde modellen" })).getByText("qwen2.5:7b")).toBeTruthy());
+    fireEvent.click(ollama.getByRole("button", { name: "Snelheidstest qwen2.5:7b" }));
+    expect(await ollama.findByText(/25 woorden per seconde/)).toBeTruthy();
+    // Een betaald reservemodel bij één agent: de kostenmodus zegt het eerlijk.
+    const cfg = (await backend.agentSettings("marketing")).stored.config;
+    await backend.agentSettingsSave("marketing", { ...cfg, model: { ...cfg.model, fallback: { provider: "anthropic", model: "" } } }, "reserve");
+    nav("Dashboard");
+    nav("AI Connect");
+    expect(await screen.findByText(/Kostenmodus: Gemengd/)).toBeTruthy();
+    expect(screen.getByText(/Marketing: Claude \(Anthropic\) \(reservemodel\)/)).toBeTruthy();
+    expect(await within(screen.getByRole("region", { name: "Activiteit" })).findByText("AI-model gedownload")).toBeTruthy();
+  });
+
+  it("Browser: adresbalk, AI Hub, werkruimte, bladwijzer, geschiedenis en een agent bij de pagina", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Browser");
+    const bar = within(await screen.findByRole("region", { name: "Adresbalk" }));
+    fireEvent.change(bar.getByLabelText("Adres of zoekwoorden"), { target: { value: "javascript:alert(1)" } });
+    fireEvent.click(bar.getByRole("button", { name: "Openen" }));
+    expect(await bar.findByText("ARNET Browser opent alleen http- en https-adressen")).toBeTruthy();
+    fireEvent.change(bar.getByLabelText("Adres of zoekwoorden"), { target: { value: "bamboe tandenborstel" } });
+    fireEvent.click(bar.getByRole("button", { name: "Openen" }));
+    const open = within(screen.getByRole("region", { name: "Open vensters" }));
+    expect(await open.findByText(/duckduckgo\.com\/\?q=bamboe%20tandenborstel/)).toBeTruthy();
+    fireEvent.click(within(screen.getByRole("region", { name: "AI Hub" })).getByRole("button", { name: "Claude" }));
+    expect(await open.findByText(/https:\/\/claude\.ai\//)).toBeTruthy();
+    // Privévenster: niet in de geschiedenis.
+    fireEvent.change(bar.getByLabelText("Profiel"), { target: { value: "prive" } });
+    fireEvent.change(bar.getByLabelText("Adres of zoekwoorden"), { target: { value: "geheim.nl" } });
+    fireEvent.click(bar.getByRole("button", { name: "Openen" }));
+    expect(await open.findByText(/privé$/)).toBeTruthy();
+    expect((await backend.browserHistory("geheim")).length).toBe(0);
+    fireEvent.click(open.getByRole("button", { name: "Bladwijzer https://claude.ai/" }));
+    expect(await screen.findByText(/★ claude\.ai/)).toBeTruthy();
+    fireEvent.change(open.getByLabelText("Naam voor deze werkruimte"), { target: { value: "Onderzoek" } });
+    fireEvent.click(open.getByRole("button", { name: "Werkruimte bewaren" }));
+    expect(await within(screen.getByRole("region", { name: "Werkruimtes" })).findByText("Onderzoek")).toBeTruthy();
+    expect((await backend.browserWorkspaces()).find((w) => w.name === "Onderzoek")!.urls).toHaveLength(2);
+    // Agent bij de pagina: vraag en onderzoeksopdracht.
+    const panel = within(screen.getByRole("region", { name: "Agent bij deze pagina" }));
+    fireEvent.change(panel.getByLabelText("Pagina-adres voor de agent"), { target: { value: "https://concurrent.nl/" } });
+    fireEvent.change(panel.getByLabelText("Vraag of opdracht"), { target: { value: "Wat kost de tandenborstel?" } });
+    fireEvent.click(panel.getByRole("button", { name: "Vraag over deze pagina" }));
+    expect(await panel.findByText(/Demo-antwoord .* https:\/\/concurrent\.nl\//)).toBeTruthy();
+    expect(panel.getByText(/Ingelogde inhoud ziet de agent niet/)).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Onderzoeksopdracht geven" }));
+    expect(await panel.findByText(/Onderzoeksopdracht #\d+ gegeven/)).toBeTruthy();
+  });
+
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
     const backend = createMockBackend("marketing");
     render(<App backend={backend} />);

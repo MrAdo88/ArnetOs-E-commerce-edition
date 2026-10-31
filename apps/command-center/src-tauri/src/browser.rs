@@ -1,0 +1,257 @@
+//! ARNET Browser (B72): webpagina's in eigen vensters van de systeem-WebView (Edge WebView2 op
+//! Windows, WebKit op macOS en Linux). De regels (adressen, bladwijzers, geschiedenis, werkruimtes,
+//! agent en pagina) staan in de kern (arnet-core/browser.rs).
+//!
+//! Veiligheid:
+//! - Websites krijgen **geen** toegang tot ARNET-opdrachten: de rechten (capabilities) gelden alleen
+//!   voor het hoofdvenster "main"; browservensters heten "web-<n>".
+//! - Navigeren alleen naar http(s) (en about:blank); andere soorten adressen worden geblokkeerd.
+//! - Een profiel per map op Windows en Linux; privévensters bewaren niets (geen geschiedenis, geen
+//!   cookies na sluiten). Op macOS delen gewone vensters één profiel (beperking van het systeem).
+//! - Downloads gaan naar Downloads/ARNET en staan in het logboek.
+
+use super::{blocking, paths};
+use arnet_core::ai::Endpoints;
+use arnet_core::browser::{self, Bookmark, PageAnswer, Visit, Workspace};
+use arnet_core::{db, store};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, OnceLock};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+#[derive(Clone, Serialize)]
+pub struct Tab {
+    label: String,
+    url: String,
+    title: String,
+    private: bool,
+    profile: String,
+}
+
+fn tabs() -> &'static Mutex<BTreeMap<String, Tab>> {
+    static T: OnceLock<Mutex<BTreeMap<String, Tab>>> = OnceLock::new();
+    T.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+static NEXT: AtomicU32 = AtomicU32::new(1);
+
+fn profile_name(p: &str) -> String {
+    let p: String = p.trim().chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(30).collect();
+    if p.is_empty() {
+        "standaard".into()
+    } else {
+        p.to_lowercase()
+    }
+}
+
+fn update(label: &str, f: impl FnOnce(&mut Tab)) {
+    if let Ok(mut t) = tabs().lock() {
+        if let Some(tab) = t.get_mut(label) {
+            f(tab);
+        }
+    }
+}
+
+fn open_window(app: &AppHandle, url: &str, private: bool, profile: &str) -> Result<Tab, String> {
+    let url = browser::check_url(url)?;
+    let parsed: tauri::Url = url.parse().map_err(|_| "Dit is geen geldig webadres".to_string())?;
+    let label = format!("web-{}", NEXT.fetch_add(1, Ordering::SeqCst));
+    let profile = if private { "privé".to_string() } else { profile_name(profile) };
+    let p = paths()?;
+    let mut b = WebviewWindowBuilder::new(app, &label, WebviewUrl::External(parsed))
+        .title(format!("ARNET Browser — {}", browser::host(&url)))
+        .inner_size(1200.0, 820.0)
+        .on_navigation(|u| matches!(u.scheme(), "http" | "https") || u.as_str() == "about:blank")
+        .on_download({
+            let p = p.clone();
+            move |_w, event| {
+                match event {
+                    tauri::webview::DownloadEvent::Requested { url, destination } => {
+                        if let Some(dir) = browser::download_dir() {
+                            let _ = std::fs::create_dir_all(&dir);
+                            let name = destination.file_name().map(|n| n.to_owned()).unwrap_or_else(|| "download".into());
+                            *destination = dir.join(name);
+                        }
+                        let _ = store::append_log(&p, "gebruiker", "Download gestart (browser)", url.as_str());
+                    }
+                    tauri::webview::DownloadEvent::Finished { url, success, .. } => {
+                        let _ = store::append_log(&p, "gebruiker", if success { "Download klaar (browser)" } else { "Download mislukt (browser)" }, url.as_str());
+                    }
+                    _ => {}
+                }
+                true
+            }
+        })
+        .on_document_title_changed({
+            let p = p.clone();
+            move |w, title| {
+                let label = w.label().to_string();
+                let (mut url, mut private_tab) = (String::new(), true);
+                update(&label, |t| {
+                    t.title = title.clone();
+                    url = t.url.clone();
+                    private_tab = t.private;
+                });
+                if !private_tab {
+                    if let Ok(conn) = db::open(&p) {
+                        let _ = browser::record_visit(&conn, &url, &title);
+                    }
+                }
+            }
+        })
+        .on_page_load({
+            let p = p.clone();
+            move |w, payload| {
+                if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                    return;
+                }
+                let url = payload.url().to_string();
+                let label = w.label().to_string();
+                let mut private_tab = true;
+                let mut title = String::new();
+                update(&label, |t| {
+                    t.url = url.clone();
+                    title = t.title.clone();
+                    private_tab = t.private;
+                });
+                if !private_tab {
+                    if let Ok(conn) = db::open(&p) {
+                        let _ = browser::record_visit(&conn, &url, &title);
+                    }
+                }
+            }
+        });
+    if private {
+        b = b.incognito(true);
+    } else {
+        #[cfg(not(target_os = "macos"))]
+        {
+            b = b.data_directory(p.data_dir.join("browser").join(&profile));
+        }
+    }
+    let window = b.build().map_err(|e| format!("Het browservenster kon niet openen: {e}"))?;
+    let tab = Tab { label: label.clone(), url: url.clone(), title: String::new(), private, profile };
+    tabs().lock().map_err(|e| e.to_string())?.insert(label.clone(), tab.clone());
+    window.on_window_event(move |e| {
+        if let tauri::WindowEvent::Destroyed = e {
+            if let Ok(mut t) = tabs().lock() {
+                t.remove(&label);
+            }
+        }
+    });
+    Ok(tab)
+}
+
+/// Bij het starten met `--browser <adres>`.
+pub fn open_from_start(app: &AppHandle, url: &str) -> Result<Tab, String> {
+    open_window(app, &browser::check_url(url)?, false, "standaard")
+}
+
+fn engine() -> String {
+    paths().and_then(|p| store::load_settings(&p)).map(|s| s.browser_engine).unwrap_or_else(|_| "duckduckgo".into())
+}
+
+/// Adres of zoekwoorden openen in een nieuw venster.
+#[tauri::command]
+pub fn browser_open(app: AppHandle, input: String, private: bool, profile: String) -> Result<Tab, String> {
+    let url = browser::resolve_input(&input, &engine())?;
+    open_window(&app, &url, private, &profile)
+}
+
+#[tauri::command]
+pub fn browser_tabs(app: AppHandle) -> Result<Vec<Tab>, String> {
+    let mut t = tabs().lock().map_err(|e| e.to_string())?;
+    t.retain(|label, _| app.get_webview_window(label).is_some());
+    Ok(t.values().cloned().collect())
+}
+
+fn window(app: &AppHandle, label: &str) -> Result<tauri::WebviewWindow, String> {
+    if !label.starts_with("web-") {
+        return Err("Dit is geen browservenster".into());
+    }
+    app.get_webview_window(label).ok_or_else(|| "Dit venster is al gesloten".into())
+}
+
+/// Navigeren in een bestaand venster: adres of zoekwoorden; terug, vooruit, herladen.
+#[tauri::command]
+pub fn browser_go(app: AppHandle, label: String, input: String) -> Result<(), String> {
+    let w = window(&app, &label)?;
+    let url = browser::resolve_input(&input, &engine())?;
+    w.navigate(url.parse().map_err(|_| "Dit is geen geldig webadres".to_string())?).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn browser_action(app: AppHandle, label: String, action: String) -> Result<(), String> {
+    let w = window(&app, &label)?;
+    match action.as_str() {
+        "terug" => w.eval("history.back()").map_err(|e| e.to_string()),
+        "vooruit" => w.eval("history.forward()").map_err(|e| e.to_string()),
+        "herladen" => w.eval("location.reload()").map_err(|e| e.to_string()),
+        "voorgrond" => w.set_focus().map_err(|e| e.to_string()),
+        "sluiten" => w.close().map_err(|e| e.to_string()),
+        other => Err(format!("Onbekende actie: {other}")),
+    }
+}
+
+#[tauri::command]
+pub fn browser_bookmarks() -> Result<Vec<Bookmark>, String> {
+    browser::bookmarks(&db::open(&paths()?)?)
+}
+
+#[tauri::command]
+pub fn browser_add_bookmark(title: String, url: String) -> Result<Bookmark, String> {
+    browser::add_bookmark(&db::open(&paths()?)?, &title, &url)
+}
+
+#[tauri::command]
+pub fn browser_delete_bookmark(id: i64) -> Result<(), String> {
+    browser::delete_bookmark(&db::open(&paths()?)?, id)
+}
+
+#[tauri::command]
+pub fn browser_history(query: String) -> Result<Vec<Visit>, String> {
+    browser::history(&db::open(&paths()?)?, &query, 100)
+}
+
+#[tauri::command]
+pub fn browser_clear_history() -> Result<usize, String> {
+    let p = paths()?;
+    browser::clear_history(&db::open(&p)?, &p)
+}
+
+#[tauri::command]
+pub fn browser_workspaces() -> Result<Vec<Workspace>, String> {
+    browser::workspaces(&db::open(&paths()?)?)
+}
+
+#[tauri::command]
+pub fn browser_save_workspace(name: String, urls: Vec<String>, agent_id: String) -> Result<Workspace, String> {
+    let p = paths()?;
+    browser::save_workspace(&db::open(&p)?, &p, &name, &urls, &agent_id)
+}
+
+#[tauri::command]
+pub fn browser_delete_workspace(id: String) -> Result<(), String> {
+    browser::delete_workspace(&db::open(&paths()?)?, &id)
+}
+
+/// Alle pagina's van een werkruimte openen.
+#[tauri::command]
+pub fn browser_open_workspace(app: AppHandle, id: String) -> Result<Vec<Tab>, String> {
+    let w = browser::workspaces(&db::open(&paths()?)?)?.into_iter().find(|w| w.id == id).ok_or("Werkruimte niet gevonden")?;
+    w.urls.iter().map(|u| open_window(&app, u, false, "standaard")).collect()
+}
+
+#[tauri::command]
+pub async fn browser_ask(agent_id: String, url: String, question: String) -> Result<PageAnswer, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || browser::ask_about_page(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, &url, &question)).await
+}
+
+#[tauri::command]
+pub async fn browser_assign(agent_id: String, url: String, instruction: String) -> Result<i64, String> {
+    let p = paths()?;
+    blocking(move || browser::assign_research(&db::open(&p)?, &p, &agent_id, &url, &instruction).map(|w| w.id)).await
+}

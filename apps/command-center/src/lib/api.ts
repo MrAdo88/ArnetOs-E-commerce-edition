@@ -27,6 +27,15 @@ import type {
   ContentPost,
   ResearchSource,
   AppAction,
+  McpInfo,
+  BrowserTab,
+  Bookmark,
+  Visit,
+  BrowserWorkspace,
+  PageAnswer,
+  AiConnectOverview,
+  PullProgress,
+  Benchmark,
   AppAccount,
   AppsOverview,
   AppWebhook,
@@ -243,6 +252,34 @@ export interface Backend {
   checkOllama(): Promise<CheckResult>;
   /** Betaalde of eigen AI: modellenlijst ophalen (kost niets). */
   checkAi(provider: AiProvider): Promise<CheckResult>;
+  /** AI-koppeling (MCP): pad van deze app en de configuratie voor de Claude-app. */
+  mcpInfo(): Promise<McpInfo>;
+  /** Nieuwe toegangssleutel voor de online-variant; wordt één keer getoond. */
+  mcpNewToken(): Promise<string>;
+  /** AI Connect (B72): kostenmodus, Ollama, hardware en aanbevolen modellen. */
+  aiconnectOverview(): Promise<AiConnectOverview>;
+  ollamaPull(name: string): Promise<void>;
+  ollamaPullProgress(): Promise<PullProgress[]>;
+  ollamaDelete(name: string): Promise<void>;
+  ollamaUnload(name: string): Promise<void>;
+  ollamaBenchmark(name: string): Promise<Benchmark>;
+  ollamaOpenDownload(): Promise<void>;
+  /** ARNET Browser (B72): vensters met de systeem-WebView; websites hebben geen toegang tot ARNET. */
+  browserOpen(input: string, isPrivate: boolean, profile: string): Promise<BrowserTab>;
+  browserTabs(): Promise<BrowserTab[]>;
+  browserGo(label: string, input: string): Promise<void>;
+  browserAction(label: string, action: "terug" | "vooruit" | "herladen" | "voorgrond" | "sluiten"): Promise<void>;
+  browserBookmarks(): Promise<Bookmark[]>;
+  browserAddBookmark(title: string, url: string): Promise<Bookmark>;
+  browserDeleteBookmark(id: number): Promise<void>;
+  browserHistory(query: string): Promise<Visit[]>;
+  browserClearHistory(): Promise<number>;
+  browserWorkspaces(): Promise<BrowserWorkspace[]>;
+  browserSaveWorkspace(name: string, urls: string[], agentId: string): Promise<BrowserWorkspace>;
+  browserDeleteWorkspace(id: string): Promise<void>;
+  browserOpenWorkspace(id: string): Promise<BrowserTab[]>;
+  browserAsk(agentId: string, url: string, question: string): Promise<PageAnswer>;
+  browserAssign(agentId: string, url: string, instruction: string): Promise<number>;
   testSupabase(): Promise<CheckResult>;
   accountStatus(): Promise<AccountStatus>;
   accountSignIn(email: string, password: string): Promise<AccountStatus>;
@@ -581,6 +618,30 @@ export const tauriBackend: Backend = {
   readLog: (limit) => invoke("read_log", { limit }),
   checkOllama: () => invoke("check_ollama"),
   checkAi: (provider) => invoke("check_ai", { provider }),
+  mcpInfo: () => invoke("mcp_info"),
+  mcpNewToken: () => invoke("mcp_new_token"),
+  aiconnectOverview: () => invoke("aiconnect_overview"),
+  ollamaPull: (name) => invoke("ollama_pull", { name }),
+  ollamaPullProgress: () => invoke("ollama_pull_progress"),
+  ollamaDelete: (name) => invoke("ollama_delete", { name }),
+  ollamaUnload: (name) => invoke("ollama_unload", { name }),
+  ollamaBenchmark: (name) => invoke("ollama_benchmark", { name }),
+  ollamaOpenDownload: () => invoke("ollama_open_download"),
+  browserOpen: (input, isPrivate, profile) => invoke("browser_open", { input, private: isPrivate, profile }),
+  browserTabs: () => invoke("browser_tabs"),
+  browserGo: (label, input) => invoke("browser_go", { label, input }),
+  browserAction: (label, action) => invoke("browser_action", { label, action }),
+  browserBookmarks: () => invoke("browser_bookmarks"),
+  browserAddBookmark: (title, url) => invoke("browser_add_bookmark", { title, url }),
+  browserDeleteBookmark: (id) => invoke("browser_delete_bookmark", { id }),
+  browserHistory: (query) => invoke("browser_history", { query }),
+  browserClearHistory: () => invoke("browser_clear_history"),
+  browserWorkspaces: () => invoke("browser_workspaces"),
+  browserSaveWorkspace: (name, urls, agentId) => invoke("browser_save_workspace", { name, urls, agentId }),
+  browserDeleteWorkspace: (id) => invoke("browser_delete_workspace", { id }),
+  browserOpenWorkspace: (id) => invoke("browser_open_workspace", { id }),
+  browserAsk: (agentId, url, question) => invoke("browser_ask", { agentId, url, question }),
+  browserAssign: (agentId, url, instruction) => invoke("browser_assign", { agentId, url, instruction }),
   testSupabase: () => invoke("test_supabase"),
   accountStatus: () => invoke("account_status"),
   accountSignIn: (email, password) => invoke("account_sign_in", { email, password }),
