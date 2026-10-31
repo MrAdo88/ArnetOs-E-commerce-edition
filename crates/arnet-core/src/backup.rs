@@ -134,6 +134,19 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
     // Voer alle forward-only migraties op de tijdelijke database uit. Een fout
     // mag de bestaande database niet halverwege een restore beschadigen.
     crate::db::migrate(&src).map_err(|e| format!("Database in de back-up kan niet worden bijgewerkt: {e}"))?;
+    // Migraties kunnen een eerder geldige back-up alsnog ongeldig maken.
+    // Controleer daarom opnieuw voordat de live database wordt aangeraakt.
+    let migrated_ok: String = src.query_row("PRAGMA integrity_check", [], |r| r.get(0))
+        .map_err(|e| format!("Databasecontrole na migratie mislukt: {e}"))?;
+    if migrated_ok != "ok" {
+        return Err("De gemigreerde database in de back-up is beschadigd".into());
+    }
+    let foreign_key_errors: i64 = src.query_row(
+        "SELECT COUNT(*) FROM pragma_foreign_key_check", [], |r| r.get(0)
+    ).map_err(|e| format!("Referentiecontrole na migratie mislukt: {e}"))?;
+    if foreign_key_errors != 0 {
+        return Err("De gemigreerde database bevat ongeldige verwijzingen".into());
+    }
     {
         let backup = rusqlite::backup::Backup::new(&src, conn).map_err(|e| format!("Terugzetten mislukt: {e}"))?;
         backup.run_to_completion(256, std::time::Duration::from_millis(5), None).map_err(|e| format!("Terugzetten mislukt: {e}"))?;
