@@ -24,8 +24,10 @@ const STATUS: Record<string, string> = {
 function useRun() {
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<Note>(null);
+  const [noteKey, setNoteKey] = useState<string | null>(null);
   const run = async (key: string, f: () => Promise<string | void>) => {
     setBusy(key);
+    setNoteKey(key);
     setNote(null);
     try {
       const msg = await f();
@@ -41,7 +43,7 @@ function useRun() {
       {note.text}
     </p>
   );
-  return { busy, run, view };
+  return { busy, run, view, viewFor: (key: string) => noteKey === key ? view : null };
 }
 
 const PROPOSED = "Voorstel gemaakt: het wacht bij Goedkeuringen. Er is nog niets verstuurd of geplaatst.";
@@ -51,7 +53,10 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
   const [secrets, setSecrets] = useState<SecretStatus[]>([]);
   const [msId, setMsId] = useState(settings?.microsoft_client_id ?? "");
   const [pageId, setPageId] = useState(settings?.meta_page_id ?? "");
-  const { busy, run, view } = useRun();
+  // Settings worden asynchroon geladen: toon bestaande IDs zodra ze beschikbaar zijn.
+  useEffect(() => setMsId(settings?.microsoft_client_id ?? ""), [settings?.microsoft_client_id]);
+  useEffect(() => setPageId(settings?.meta_page_id ?? ""), [settings?.meta_page_id]);
+  const { busy, run, viewFor } = useRun();
   const loadSecrets = useCallback(() => void backend.secretStatus().then(setSecrets).catch(() => setSecrets([])), [backend]);
   useEffect(loadSecrets, [loadSecrets]);
   const secret = (n: SecretName) => secrets.find((s) => s.name === n);
@@ -111,6 +116,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("google")}>
                 {busy === "google" ? "Wacht op Google…" : "Koppelen met Google"}
               </button>
+              {viewFor("google")}
             </>
           )}
         </div>
@@ -127,6 +133,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("microsoft", () => saveSetting({ microsoft_client_id: msId }))}>
                 {busy === "microsoft" ? "Wacht op Microsoft…" : "Koppelen met Microsoft"}
               </button>
+              {viewFor("microsoft")}
             </>
           )}
         </div>
@@ -144,6 +151,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("meta", () => saveSetting({ meta_page_id: pageId }))}>
                 Koppelen met Facebook
               </button>
+              {viewFor("meta")}
             </>
           )}
         </div>
@@ -157,11 +165,11 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("notion")}>
                 Koppelen met Notion
               </button>
+              {viewFor("notion")}
             </>
           )}
         </div>
       </div>
-      {view}
     </section>
   );
 }
