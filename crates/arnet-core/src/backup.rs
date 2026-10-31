@@ -80,7 +80,14 @@ pub fn create(conn: &Connection, paths: &Paths, password: &str, dest: &Path) -> 
     out.extend_from_slice(&salt);
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&sealed);
-    std::fs::write(dest, &out).map_err(|e| format!("Back-up opslaan mislukt: {e}"))?;
+    // Maak geen gedeeltelijk .arnetbak-bestand zichtbaar bij een crash of volle schijf.
+    // persist_noclobber voorkomt bovendien overschrijven bij gelijktijdige opslag.
+    use std::io::Write;
+    let dir = dest.parent().ok_or("Ongeldig back-uppad")?;
+    let mut staging = tempfile::NamedTempFile::new_in(dir).map_err(|e| format!("Back-up voorbereiden mislukt: {e}"))?;
+    staging.write_all(&out).map_err(|e| format!("Back-up schrijven mislukt: {e}"))?;
+    staging.as_file().sync_all().map_err(|e| format!("Back-up synchroniseren mislukt: {e}"))?;
+    staging.persist_noclobber(dest).map_err(|e| format!("Back-up opslaan mislukt: {e}"))?;
     append_log(paths, "gebruiker", "Back-up gemaakt", &format!("{} (versleuteld, zonder API-sleutels)", dest.display()))?;
     Ok(BackupInfo { path: dest.to_string_lossy().into(), size_bytes: out.len() as u64, created_at: archive.created_at })
 }
@@ -169,8 +176,10 @@ mod tests {
         assert!(create(&conn, &p, "kort", &file).unwrap_err().contains("minstens 10"));
         let info = create(&conn, &p, "een lang wachtwoord", &file).unwrap();
         assert!(info.size_bytes > 100);
+        let original = std::fs::read(&file).unwrap();
         assert!(create(&conn, &p, "een lang wachtwoord", &file).is_err(), "nooit overschrijven");
         let raw = std::fs::read(&file).unwrap();
+        assert_eq!(raw, original, "een bestaande back-up mag nooit overschreven worden");
         assert!(!raw.windows(13).any(|w| w == b"Arnet Test BV"), "inhoud is versleuteld");
 
         // Andere pc: lege database en instellingen.
