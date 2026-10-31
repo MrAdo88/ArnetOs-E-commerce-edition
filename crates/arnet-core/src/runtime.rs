@@ -499,13 +499,14 @@ fn demo_step(conn: &Connection, paths: &Paths) -> Result<i64, String> {
     Ok(task.id)
 }
 
-/// Verwijdert alle demotaken en hun goedkeuringen (bijv. als de gebruiker opnieuw wil beginnen).
+/// Verwijdert uitsluitend demotaken en hun goedkeuringen.
+/// CEO-signalen kunnen op echte winkelgegevens berusten en hebben geen demo-vlag:
+/// deze gegevens mogen daarom nooit ongezien mee gewist worden.
 pub fn clear_demo(conn: &Connection, paths: &Paths) -> Result<(), String> {
     conn.execute_batch(
         "BEGIN;
          DELETE FROM approvals WHERE task_id IN (SELECT id FROM tasks WHERE demo = 1);
          DELETE FROM tasks WHERE demo = 1;
-         DELETE FROM signals;
          COMMIT;",
     )
     .map_err(err)?;
@@ -776,6 +777,40 @@ mod tests {
         save_settings(&p, &s).unwrap();
         tick(&conn, &p, &opts).unwrap();
         assert!(notify::list(&conn, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn clear_demo_bewaart_echte_taken_goedkeuringen_en_signalen() {
+        let (_d, p, conn, _opts) = setup();
+        let real = tasks::create(&conn, "assistent", "Echte taak", "", false).unwrap();
+        let demo = tasks::create(&conn, "assistent", "Voorbeeldtaak", "", true).unwrap();
+        for task_id in [real.id, demo.id] {
+            approvals::request(
+                &conn,
+                &p,
+                Request {
+                    task_id,
+                    agent_id: "assistent",
+                    kind: ACTIE,
+                    title: "Voorstel",
+                    detail: "Test",
+                    amount_cents: None,
+                    platform: None,
+                },
+            ).unwrap();
+        }
+        conn.execute(
+            "INSERT INTO signals (agent_id, day, message, created_at) VALUES (?1, ?2, ?3, ?4)",
+            rusqlite::params!["ceo", "2026-10-31", "Echt verkoopsignaal", now()],
+        ).unwrap();
+
+        clear_demo(&conn, &p).unwrap();
+
+        assert!(tasks::get(&conn, real.id).is_ok(), "echte taak blijft bestaan");
+        assert!(tasks::get(&conn, demo.id).is_err(), "demotaak wordt gewist");
+        assert_eq!(approvals::pending_count(&conn).unwrap(), 1, "echte goedkeuring blijft bestaan");
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM signals WHERE message = 'Echt verkoopsignaal'", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1, "echte CEO-signalen mogen niet verdwijnen");
     }
 
     #[test]
