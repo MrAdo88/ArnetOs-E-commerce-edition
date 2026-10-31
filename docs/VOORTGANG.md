@@ -774,6 +774,14 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Scherm: inlezen, dubbel, verdelen, goedkeuren, vaardigheid, testen per agent, opdracht-achtige bron, leren uit, verwijderen; in elke editie | Vitest (demo) | ✅ |
 | Database-upgrade naar schema 31 zonder verlies | cargo test | ✅ |
 
+## Release desktop-v0.7.0 (30-10, Learning Studio) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 19: alle drie gebouwd, geïnstalleerd, gestart, kerntests; universele Mac-app ook op een Intel-Mac gestart; release desktop-v0.7.0 met 4 installers | GitHub | ✅ |
+| `latest.json` 0.7.0 met windows, darwin-aarch64, darwin-x86_64 en linux | curl | ✅ |
+| Zelf bijwerken van 0.6.2 naar 0.7.0: Mac "geinstalleerd 0.7.0", Linux "geinstalleerd 0.7.0", Windows "gevonden 0.7.0" en bestanden vervangen | GitHub | ✅ |
+
 ## Release desktop-v0.6.2 (30-10) — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |
