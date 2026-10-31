@@ -1,4 +1,6 @@
-//! Tekst laten schrijven door de gekozen AI-aanbieder: Ollama (lokaal), OpenAI of Claude.
+//! Tekst laten schrijven door de gekozen AI-aanbieder: Ollama (lokaal), OpenAI, Claude, of een
+//! aanbieder met een OpenAI-compatibele API (Gemini, Mistral, OpenRouter, Groq of een eigen adres
+//! zoals LM Studio; K1 in docs/KOPPELINGEN.md).
 //!
 //! Gebruikt voor korte teksten zoals de dagelijkse briefing van de CEO-agent. Faalt de
 //! aanroep, dan valt de aanroeper terug op een vaste tekst — agents werken altijd door.
@@ -10,6 +12,21 @@ use std::time::Duration;
 
 pub const ANTHROPIC_URL: &str = "https://api.anthropic.com";
 pub const OPENAI_URL: &str = "https://api.openai.com";
+
+/// Aanbieders met een OpenAI-compatibele API: (id, naam, adres met versie, sleutelnaam in de keyring).
+/// "compatibel" heeft geen vast adres: dat vult de gebruiker in (`Settings::ai_compat_url`), en de
+/// sleutel is daar optioneel (LM Studio en vLLM op eigen computer hebben er geen).
+pub const COMPATIBLE: [(&str, &str, &str, &str); 5] = [
+    ("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini_api_key"),
+    ("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral_api_key"),
+    ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter_api_key"),
+    ("groq", "Groq", "https://api.groq.com/openai/v1", "groq_api_key"),
+    ("compatibel", "Eigen AI-adres", "", "compatibel_api_key"),
+];
+
+pub fn compatible(provider: &str) -> Option<(&'static str, &'static str, &'static str, &'static str)> {
+    COMPATIBLE.iter().copied().find(|(id, ..)| *id == provider)
+}
 
 /// Standaardmodel per aanbieder als de gebruiker niets kiest. Voor OpenAI is er geen
 /// standaard: de gebruiker kiest zelf een model bij Instellingen.
@@ -39,6 +56,16 @@ pub struct Endpoints {
     /// Pinterest API v5 (ook voor inloggen) en de testomgeving (sandbox)
     pub pinterest: String,
     pub pinterest_sandbox: String,
+    /// Bronnen zoeken (K7): OpenAlex, Crossref en arXiv.
+    pub openalex: String,
+    pub crossref: String,
+    pub arxiv: String,
+    /// App-koppelingen (B71): Microsoft-inloggen, Microsoft Graph en Notion.
+    pub microsoft_login: String,
+    pub graph: String,
+    pub notion: String,
+    /// Alleen in tests: één adres voor alle OpenAI-compatibele aanbieders.
+    pub compatible: Option<String>,
 }
 
 impl Default for Endpoints {
@@ -47,6 +74,13 @@ impl Default for Endpoints {
             tiktok: crate::tiktok::API_BASE.into(),
             pinterest: crate::pinterest::API_BASE.into(),
             pinterest_sandbox: crate::pinterest::SANDBOX_BASE.into(),
+            openalex: crate::onderzoek::OPENALEX_URL.into(),
+            crossref: crate::onderzoek::CROSSREF_URL.into(),
+            arxiv: crate::onderzoek::ARXIV_URL.into(),
+            microsoft_login: crate::microsoft::LOGIN_URL.into(),
+            graph: crate::microsoft::GRAPH_URL.into(),
+            notion: crate::notion::API_URL.into(),
+            compatible: None,
         }
     }
 }
@@ -112,6 +146,7 @@ pub fn capabilities(provider: &str) -> Capabilities {
     match provider {
         "anthropic" => Capabilities { temperature: false, max_output_tokens: true, effort: true },
         "openai" | "ollama" => Capabilities { temperature: true, max_output_tokens: true, effort: false },
+        p if compatible(p).is_some() => Capabilities { temperature: true, max_output_tokens: true, effort: false },
         _ => Capabilities { temperature: false, max_output_tokens: false, effort: false },
     }
 }
@@ -127,8 +162,104 @@ pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Re
             let key = secrets::get("openai_api_key")?.ok_or("Geen OpenAI API-sleutel ingesteld")?;
             openai_with(&endpoints.openai, &key, req)
         }
-        other => Err(format!("Onbekende AI-aanbieder: {other}")),
+        other => match compatible(other) {
+            Some((id, label, _, secret)) => {
+                let base = compatible_base(settings, endpoints, id)?;
+                let key = optional_key(id, secret)?;
+                if key.is_none() && id != "compatibel" {
+                    return Err(format!("Geen {label} API-sleutel ingesteld"));
+                }
+                compatible_with(label, &base, key.as_deref(), req)
+            }
+            None => Err(format!("Onbekende AI-aanbieder: {other}")),
+        },
     }
+}
+
+/// Sleutel uit de keyring. Bij een eigen adres is die optioneel: een onbereikbare keyring telt daar
+/// als "geen sleutel" (vraagt de server er toch een, dan meldt die dat zelf).
+fn optional_key(provider: &str, secret: &str) -> Result<Option<String>, String> {
+    match secrets::get(secret) {
+        Err(_) if provider == "compatibel" => Ok(None),
+        other => other,
+    }
+}
+
+/// Het adres van een OpenAI-compatibele aanbieder (tests: `endpoints.compatible`).
+pub fn compatible_base(settings: &Settings, endpoints: &Endpoints, provider: &str) -> Result<String, String> {
+    if let Some(url) = &endpoints.compatible {
+        return Ok(url.clone());
+    }
+    match compatible(provider) {
+        Some(("compatibel", ..)) if settings.ai_compat_url.trim().is_empty() => Err("Vul eerst het adres van je eigen AI in bij Instellingen".into()),
+        Some(("compatibel", ..)) => Ok(settings.ai_compat_url.trim().trim_end_matches('/').to_string()),
+        Some((_, _, base, _)) => Ok(base.to_string()),
+        None => Err(format!("Onbekende AI-aanbieder: {provider}")),
+    }
+}
+
+/// Een OpenAI-compatibele Chat Completions API (`{base}/chat/completions`). `max_tokens` in plaats
+/// van `max_completion_tokens`: dat kennen alle compatibele aanbieders.
+pub fn compatible_with(label: &str, base: &str, key: Option<&str>, req: &Request) -> Result<Completion, String> {
+    if req.model.is_empty() {
+        return Err(format!("Kies eerst een {label}-model (knop \"Verbinding testen\" toont welke er zijn)"));
+    }
+    let mut body = json!({
+        "model": req.model,
+        "messages": [
+            { "role": "system", "content": req.system },
+            { "role": "user", "content": req.prompt },
+        ],
+    });
+    if let Some(t) = req.temperature {
+        body["temperature"] = json!(t);
+    }
+    if let Some(n) = req.max_output_tokens {
+        body["max_tokens"] = json!(n);
+    }
+    let mut call = agent(req.timeout_secs).post(&format!("{}/chat/completions", base.trim_end_matches('/')));
+    if let Some(k) = key {
+        call = call.set("Authorization", &format!("Bearer {k}"));
+    }
+    let resp: Value = call.send_json(body).map_err(|e| http_error(label, e))?.into_json().map_err(|_| format!("{label} gaf een onverwacht antwoord"))?;
+    Ok(Completion {
+        text: non_empty(resp["choices"][0]["message"]["content"].as_str())?,
+        model: resp["model"].as_str().unwrap_or(req.model).to_string(),
+        input_tokens: tokens(&resp["usage"]["prompt_tokens"]),
+        output_tokens: tokens(&resp["usage"]["completion_tokens"]),
+    })
+}
+
+/// Verbinding met een betaalde of eigen AI testen zonder tekst te laten schrijven (kost niets):
+/// de lijst met modellen ophalen. Geeft een melding en de modelnamen (hooguit 200) terug.
+pub fn check(settings: &Settings, endpoints: &Endpoints, provider: &str) -> Result<(String, Vec<String>), String> {
+    let (label, url, key, auth): (String, String, Option<String>, &str) = match provider {
+        "openai" => ("OpenAI".into(), format!("{}/v1/models", endpoints.openai.trim_end_matches('/')), secrets::get("openai_api_key")?, "bearer"),
+        "anthropic" => ("Claude".into(), format!("{}/v1/models?limit=100", endpoints.anthropic.trim_end_matches('/')), secrets::get("anthropic_api_key")?, "anthropic"),
+        p => match compatible(p) {
+            Some((id, label, _, secret)) => (label.into(), format!("{}/models", compatible_base(settings, endpoints, id)?), optional_key(id, secret)?, if id == "compatibel" { "optional" } else { "bearer" }),
+            None => return Err(format!("Onbekende AI-aanbieder: {p}")),
+        },
+    };
+    if key.is_none() && auth != "optional" {
+        return Err(format!("Vul eerst de {label} API-sleutel in"));
+    }
+    let mut call = agent(10).get(&url);
+    match (auth, &key) {
+        ("anthropic", Some(k)) => call = call.set("x-api-key", k).set("anthropic-version", "2023-06-01"),
+        (_, Some(k)) => call = call.set("Authorization", &format!("Bearer {k}")),
+        _ => {}
+    }
+    let resp: Value = call.call().map_err(|e| http_error(&label, e))?.into_json().map_err(|_| format!("Er antwoordt iets, maar niet zoals {label}"))?;
+    let mut models: Vec<String> = resp["data"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|m| m["id"].as_str()).map(|id| id.trim_start_matches("models/").to_string()).take(200).collect())
+        .unwrap_or_default();
+    models.sort();
+    if models.is_empty() {
+        return Ok((format!("{label} is bereikbaar, maar gaf geen modellen terug"), models));
+    }
+    Ok((format!("{label} werkt: {} model(len) beschikbaar", models.len()), models))
 }
 
 fn model_or_default(settings: &Settings) -> Result<String, String> {
@@ -395,5 +526,57 @@ pub mod tests {
         assert_eq!(model_or_default(&s).unwrap(), "claude-opus-5-5");
         let s = Settings { ai_provider: "anthropic".into(), ai_model: "claude-haiku-5-5".into(), ..Settings::default() };
         assert_eq!(model_or_default(&s).unwrap(), "claude-haiku-5-5");
+    }
+
+    #[test]
+    fn compatibele_aanbieder_verzoek_antwoord_en_sleutel() {
+        let ok = json!({"model": "mistral-small", "choices": [{"message": {"content": " Hallo "}}], "usage": {"prompt_tokens": 12, "completion_tokens": 3}}).to_string();
+        let (url, handle) = serve(vec![("200 OK", ok.clone()), ("200 OK", ok)]);
+        let req = Request { provider: "mistral", model: "mistral-small", system: "sys", prompt: "vraag", max_output_tokens: Some(50), temperature: Some(0.2), ..Request::default() };
+        let c = compatible_with("Mistral", &format!("{url}/v1/"), Some("geheim-123"), &req).unwrap();
+        assert_eq!((c.text.as_str(), c.input_tokens, c.output_tokens), ("Hallo", 12, 3));
+        // Eigen adres zonder sleutel (LM Studio): geen Authorization-kop.
+        compatible_with("Eigen AI-adres", &url, None, &req).unwrap();
+        let reqs = handle.join().unwrap();
+        assert!(reqs[0].starts_with("POST /v1/chat/completions"), "{}", reqs[0]);
+        assert!(reqs[0].to_lowercase().contains("authorization: bearer geheim-123"));
+        assert!(reqs[0].contains("\"max_tokens\":50") && reqs[0].contains("\"role\":\"system\""));
+        assert!(reqs[1].starts_with("POST /chat/completions") && !reqs[1].to_lowercase().contains("authorization"));
+        // Zonder model: duidelijke melding, geen verzoek.
+        let e = compatible_with("Groq", &url, Some("x"), &Request { model: "", ..req.clone() }).unwrap_err();
+        assert!(e.contains("Kies eerst een Groq-model"), "{e}");
+    }
+
+    #[test]
+    fn compatibele_fouten_in_gewone_taal() {
+        let (url, _h) = serve(vec![("401 Unauthorized", "{}".into()), ("429 Too Many Requests", "{}".into())]);
+        let req = Request { model: "m", ..Request::default() };
+        assert_eq!(compatible_with("Gemini", &url, Some("x"), &req).unwrap_err(), "Gemini weigert de API-sleutel");
+        assert_eq!(compatible_with("Gemini", &url, Some("x"), &req).unwrap_err(), "Gemini: te veel verzoeken of tegoed op");
+    }
+
+    #[test]
+    fn eigen_adres_via_instellingen_en_verbinding_testen() {
+        let models = json!({"object": "list", "data": [{"id": "qwen2.5-7b"}, {"id": "models/gemini-x"}]}).to_string();
+        let answer = json!({"choices": [{"message": {"content": "ok"}}]}).to_string();
+        let (url, handle) = serve(vec![("200 OK", models), ("200 OK", answer)]);
+        let settings = Settings { ai_provider: "compatibel".into(), ai_model: "qwen2.5-7b".into(), ai_compat_url: format!("{url}/v1/"), ..Settings::default() };
+        let e = Endpoints::default();
+        let (msg, list) = check(&settings, &e, "compatibel").unwrap();
+        assert_eq!(list, vec!["gemini-x", "qwen2.5-7b"]);
+        assert!(msg.contains("werkt: 2 model"), "{msg}");
+        assert_eq!(generate(&settings, &e, "sys", "hoi").unwrap(), "ok");
+        let reqs = handle.join().unwrap();
+        assert!(reqs[0].starts_with("GET /v1/models") && reqs[1].starts_with("POST /v1/chat/completions"));
+        // Zonder adres: duidelijke melding; vaste adressen voor de bekende aanbieders.
+        let empty = Settings { ai_compat_url: String::new(), ..settings };
+        assert!(compatible_base(&empty, &e, "compatibel").unwrap_err().contains("adres van je eigen AI"));
+        assert_eq!(compatible_base(&empty, &e, "mistral").unwrap(), "https://api.mistral.ai/v1");
+        assert!(compatible_base(&empty, &e, "onbekend").is_err());
+        assert!(capabilities("groq").temperature && !capabilities("groq").effort);
+        // Elke compatibele aanbieder heeft een sleutelnaam die de keyring kent.
+        for (_, _, _, secret) in COMPATIBLE {
+            assert!(crate::secrets::label(secret).is_ok(), "{secret}");
+        }
     }
 }

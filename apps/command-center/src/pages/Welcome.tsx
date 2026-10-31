@@ -124,6 +124,7 @@ export function Welcome({ settings }: { settings: Settings }) {
             </label>
           ))}
           {aiHelp && <p className="muted">{aiHelp}</p>}
+          <p className="muted">Ook Google Gemini, Mistral, OpenRouter, Groq of een eigen AI-adres (bijv. LM Studio) kun je kiezen bij Instellingen → AI-aanbieder.</p>
         </div>
       )}
 

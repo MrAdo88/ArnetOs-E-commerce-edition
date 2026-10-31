@@ -162,6 +162,123 @@ describe("Command Center", () => {
     expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Creative Studio" })).toBeTruthy();
   });
 
+  it("Education: bronnen zoeken, BibTeX, antwoord met bronnen en flashcards voor Anki", async () => {
+    const backend = createMockBackend("education");
+    render(<App backend={backend} />);
+    const bronnen = within(await screen.findByRole("region", { name: "Bronnen" }));
+    fireEvent.change(bronnen.getByLabelText("Zoekwoorden"), { target: { value: "fotosynthese" } });
+    fireEvent.click(bronnen.getByRole("button", { name: "Zoeken" }));
+    expect(await bronnen.findByText("Voorbeeldbron over fotosynthese")).toBeTruthy();
+    expect(bronnen.getByText(/Niet meegedaan: Voorbeeldweergave: Crossref/)).toBeTruthy();
+    fireEvent.click(bronnen.getByLabelText("Gebruik Tweede voorbeeld: fotosynthese"));
+    fireEvent.click(bronnen.getByRole("button", { name: "Bewaar als BibTeX (Zotero)" }));
+    expect(await bronnen.findByText(/1 bron\(nen\) bewaard: bronnen.bib/)).toBeTruthy();
+    fireEvent.change(bronnen.getByLabelText("Vraag over de bronnen"), { target: { value: "Wat doen bladeren?" } });
+    fireEvent.click(bronnen.getByRole("button", { name: "Antwoord met bronnen" }));
+    expect(await bronnen.findByText(/Demo-antwoord .* \[1\]/)).toBeTruthy();
+    expect(bronnen.getByText(/Gebruikte bronnen: \[1\]/)).toBeTruthy();
+    const kaarten = within(screen.getByRole("region", { name: "Flashcards" }));
+    fireEvent.change(kaarten.getByLabelText("Lesstof voor flashcards"), { target: { value: "te kort" } });
+    fireEvent.click(kaarten.getByRole("button", { name: "Maak flashcards" }));
+    expect(await kaarten.findByText(/50 tot 20.000 tekens/)).toBeTruthy();
+    fireEvent.change(kaarten.getByLabelText("Lesstof voor flashcards"), { target: { value: "Bladeren vangen licht met chlorofyl. ".repeat(3) } });
+    fireEvent.click(kaarten.getByRole("button", { name: "Maak flashcards" }));
+    fireEvent.click(await kaarten.findByRole("button", { name: "Bewaar voor Anki" }));
+    expect(await kaarten.findByText(/2 kaart\(en\) bewaard: flashcards-anki.txt/)).toBeTruthy();
+    expect((await backend.readLog(5)).some((e) => e.action === "Bronnen gezocht")).toBe(true);
+  });
+
+  it("Apps: Outlook koppelen, mail beantwoorden en afspraak maken alleen via goedkeuring", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Apps");
+    const koppel = within(await screen.findByRole("region", { name: "Koppelingen" }));
+    fireEvent.click(koppel.getByRole("button", { name: "Koppelen met Google" }));
+    expect(await koppel.findByText(/client-ID van je Google Cloud-project/)).toBeTruthy();
+    fireEvent.change(koppel.getByLabelText("Microsoft toepassings-ID"), { target: { value: "12345678-abcd-1234-abcd-1234567890ab" } });
+    fireEvent.click(koppel.getByRole("button", { name: "Koppelen met Microsoft" }));
+    expect(await koppel.findByText("Gekoppeld: demo@outlook.com")).toBeTruthy();
+    // Mail: ophalen, concept door de Assistent, versturen = voorstel.
+    const mail = within(await screen.findByRole("region", { name: "Mail" }));
+    fireEvent.click(mail.getByRole("button", { name: "Ongelezen mail ophalen" }));
+    fireEvent.click(await mail.findByRole("button", { name: "Beantwoord Bestelling 1042" }));
+    expect((mail.getByLabelText("Aan") as HTMLInputElement).value).toBe("jan@bakkerij.nl");
+    expect((mail.getByLabelText("Onderwerp") as HTMLInputElement).value).toBe("Re: Bestelling 1042");
+    fireEvent.click(mail.getByRole("button", { name: "Laat de Assistent een concept schrijven" }));
+    await waitFor(() => expect((mail.getByLabelText("Tekst van de mail") as HTMLTextAreaElement).value).toContain("Demo-concept"));
+    fireEvent.click(mail.getByRole("button", { name: /Versturen \(vraagt goedkeuring\)/ }));
+    expect(await mail.findByText(/Er is nog niets verstuurd of geplaatst/)).toBeTruthy();
+    // Agenda: lezen en een afspraak voorstellen.
+    const agenda = within(screen.getByRole("region", { name: "Agenda" }));
+    fireEvent.click(agenda.getByRole("button", { name: "Komende 7 dagen" }));
+    expect(await agenda.findByText("Overleg leverancier (demo)")).toBeTruthy();
+    fireEvent.change(agenda.getByLabelText("Titel van de afspraak"), { target: { value: "Bel Jan" } });
+    fireEvent.change(agenda.getByLabelText("Begin"), { target: { value: "2026-11-02T10:00" } });
+    fireEvent.change(agenda.getByLabelText("Einde"), { target: { value: "2026-11-02T09:00" } });
+    fireEvent.click(agenda.getByRole("button", { name: /Afspraak maken/ }));
+    expect(await agenda.findByText("Het einde ligt na het begin")).toBeTruthy();
+    fireEvent.change(agenda.getByLabelText("Einde"), { target: { value: "2026-11-02T10:30" } });
+    fireEvent.click(agenda.getByRole("button", { name: /Afspraak maken/ }));
+    expect(await agenda.findByText(/Er is nog niets verstuurd/)).toBeTruthy();
+    // Bestanden uit OneDrive naar de Learning Studio.
+    const files = within(screen.getByRole("region", { name: "Bestanden en Notion" }));
+    fireEvent.change(files.getByLabelText("Zoek een bestand of pagina"), { target: { value: "prijslijst" } });
+    fireEvent.click(files.getByRole("button", { name: "Zoeken" }));
+    fireEvent.click(await files.findByRole("button", { name: /naar Learning Studio/ }));
+    expect(await files.findByText(/In de Learning Studio gezet/)).toBeTruthy();
+    // Twee voorstellen wachten; na goedkeuring "Gedaan" (demo: niets echt verstuurd).
+    const waiting = (await backend.listApprovals("wacht", 100)).filter((a) => /Mail versturen|Afspraak maken/.test(a.title));
+    expect(waiting.length).toBe(2);
+    await backend.decideApproval(waiting[0].id, true);
+    const o = await backend.appsOverview();
+    expect(o.actions.map((a) => a.status).sort()).toEqual(["gedaan", "wacht_op_goedkeuring"]);
+  });
+
+  it("Apps: webhook naar Zapier en een post inplannen vanuit de contentkalender", async () => {
+    const backend = createMockBackend("marketing");
+    render(<App backend={backend} />);
+    expect(await screen.findByText("Marketing Edition")).toBeTruthy();
+    nav("Apps");
+    const hooks = within(await screen.findByRole("region", { name: "Zapier, Make en n8n" }));
+    fireEvent.change(hooks.getByLabelText("Naam van de webhook"), { target: { value: "Zapier: Sheets" } });
+    fireEvent.change(hooks.getByLabelText("Webhook-adres"), { target: { value: "http://hooks.zapier.com/x" } });
+    fireEvent.click(hooks.getByRole("button", { name: "Webhook bewaren" }));
+    expect(await hooks.findByText(/begint met https:\/\//)).toBeTruthy();
+    fireEvent.change(hooks.getByLabelText("Webhook-adres"), { target: { value: "https://hooks.zapier.com/hooks/catch/1/abc/" } });
+    fireEvent.click(hooks.getByRole("button", { name: "Webhook bewaren" }));
+    expect(await hooks.findByText("hooks.zapier.com", { exact: false })).toBeTruthy();
+    fireEvent.change(hooks.getByLabelText("Bericht voor Zapier: Sheets"), { target: { value: "Testbericht" } });
+    fireEvent.click(hooks.getByRole("button", { name: /Sturen \(vraagt goedkeuring\)/ }));
+    expect(await hooks.findByText(/Er is nog niets verstuurd/)).toBeTruthy();
+    expect((await backend.secretStatus()).find((x) => x.name === "webhook_url_1")?.stored).toBe(true);
+    // Facebook/Instagram koppelen (pagina-ID + sleutel), dan een post uit de kalender inplannen.
+    await backend.setSecret("meta_page_token", "x");
+    await backend.saveSettings({ ...(await backend.getSettings()), meta_page_id: "123" });
+    await backend.appsConnect("meta");
+    nav("Marketing");
+    fireEvent.change(await screen.findByLabelText("Onderwerp van de week"), { target: { value: "bamboe tandenborstel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Maak week" }));
+    const insta = within(await screen.findByRole("region", { name: "Kalender Instagram" }));
+    fireEvent.click(insta.getByRole("button", { name: "Inplannen Instagram maandag" }));
+    fireEvent.change(insta.getByLabelText("Plaatsen op"), { target: { value: "instagram" } });
+    fireEvent.click(insta.getByRole("button", { name: /Inplannen \(vraagt goedkeuring\)/ }));
+    // De demopost heeft nog "[vul zelf aan]": eerst invullen.
+    expect(await insta.findByText(/tussen \[haken\]/)).toBeTruthy();
+    fireEvent.click(insta.getByRole("button", { name: "Bewerk Instagram maandag" }));
+    fireEvent.change(insta.getByLabelText("Tekst Instagram maandag"), { target: { value: "Nieuw: bamboe!" } });
+    fireEvent.click(insta.getByRole("button", { name: "Opslaan" }));
+    fireEvent.click(await insta.findByRole("button", { name: "Inplannen Instagram maandag" }));
+    fireEvent.change(insta.getByLabelText("Plaatsen op"), { target: { value: "instagram" } });
+    fireEvent.click(insta.getByRole("button", { name: /Inplannen \(vraagt goedkeuring\)/ }));
+    expect(await insta.findByText(/openbaar https-adres/)).toBeTruthy();
+    fireEvent.change(insta.getByLabelText("Foto-adres (https)"), { target: { value: "https://winkel.nl/foto.jpg" } });
+    fireEvent.click(insta.getByRole("button", { name: /Inplannen \(vraagt goedkeuring\)/ }));
+    expect(await insta.findByText(/Er is nog niets geplaatst/)).toBeTruthy();
+    const acts = (await backend.appsOverview()).actions;
+    expect(acts.map((a) => a.kind)).toEqual(["instagram_post", "webhook"]);
+  });
+
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
     const backend = createMockBackend("marketing");
     render(<App backend={backend} />);
@@ -533,9 +650,32 @@ describe("Command Center", () => {
     await screen.findByText("Systeemstatus");
     nav("Instellingen");
 
-    fireEvent.click(await screen.findByRole("radio", { name: /OpenAI/ }));
+    fireEvent.click(await screen.findByRole("radio", { name: /^OpenAI/ }));
     await waitFor(async () => expect((await backend.getSettings()).ai_provider).toBe("openai"));
     expect((await backend.readLog(1))[0].detail).toBe("AI-aanbieder: ollama → openai");
+  });
+
+  it("andere AI-aanbieders: Gemini met sleutel, eigen adres, privacy-uitleg en per agent te kiezen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+    fireEvent.click(await screen.findByRole("radio", { name: /^Google Gemini/ }));
+    await waitFor(async () => expect((await backend.getSettings()).ai_provider).toBe("gemini"));
+    const ai = within(screen.getByRole("radiogroup", { name: "AI-aanbieder" }).closest("section") as HTMLElement);
+    expect(ai.getByRole("note").textContent).toContain("gaan de opdrachten van je agents");
+    fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
+    expect(await screen.findByText("Vul eerst de Google Gemini API-sleutel in")).toBeTruthy();
+    // Eigen adres: zonder adres niet op te slaan, met adres wel.
+    fireEvent.click(screen.getByRole("radio", { name: /^Eigen AI-adres/ }));
+    expect(await screen.findByText(/Vul het adres van je eigen AI in/)).toBeTruthy();
+    expect((await backend.getSettings()).ai_provider).toBe("gemini");
+    fireEvent.change(ai.getByPlaceholderText(/localhost:1234/), { target: { value: "http://localhost:1234/v1" } });
+    fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
+    expect(await screen.findByText("Voorbeeldweergave: geen echte verbinding met Eigen AI-adres")).toBeTruthy();
+    const s = await backend.getSettings();
+    expect([s.ai_provider, s.ai_compat_url]).toEqual(["compatibel", "http://localhost:1234/v1"]);
+    expect((await backend.secretStatus()).some((x) => x.name === "mistral_api_key")).toBe(true);
   });
 
   it("legt uit wat er mis is als de keyring niet bereikbaar is", async () => {

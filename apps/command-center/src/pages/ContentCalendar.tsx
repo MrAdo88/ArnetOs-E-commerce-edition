@@ -11,13 +11,51 @@ import type { ContentPost } from "../lib/types";
 const DAYS = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"];
 const channelName = (id: string) => CONTENT_CHANNELS.find(([c]) => c === id)?.[1] ?? id;
 
-function PostCard({ post, onSaved }: { post: ContentPost; onSaved: (p: ContentPost) => void }) {
+/** Inplannen op Facebook of Instagram (B71): wordt een voorstel dat op goedkeuring wacht. */
+function Schedule({ text, instagram, onClose }: { text: string; instagram: string | null; onClose: () => void }) {
+  const { backend } = useApp();
+  const [network, setNetwork] = useState("facebook");
+  const [when, setWhen] = useState("");
+  const [imageUrl, setImageUrl] = useState("");
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const plan = () =>
+    backend
+      .appsMetaPropose(network, text, "", imageUrl, when)
+      .then(() => setNote({ ok: true, text: "Voorstel gemaakt: het wacht bij Goedkeuringen. Er is nog niets geplaatst." }))
+      .catch((e) => setNote({ ok: false, text: errorText(e) }));
+  return (
+    <div className="stack" role="group" aria-label="Inplannen">
+      <select aria-label="Plaatsen op" value={network} onChange={(e) => setNetwork(e.target.value)}>
+        <option value="facebook">Facebook</option>
+        {instagram && <option value="instagram">Instagram (@{instagram})</option>}
+      </select>
+      <input type="datetime-local" aria-label="Moment (leeg = na goedkeuring)" value={when} onChange={(e) => setWhen(e.target.value)} />
+      {network === "instagram" && <input aria-label="Foto-adres (https)" placeholder="https://… (openbare foto, bijv. uit je webshop)" value={imageUrl} onChange={(e) => setImageUrl(e.target.value)} />}
+      <div className="row">
+        <button className="btn primary" onClick={() => void plan()}>
+          Inplannen (vraagt goedkeuring)
+        </button>
+        <button className="btn ghost" onClick={onClose}>
+          Sluiten
+        </button>
+      </div>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function PostCard({ post, onSaved, meta }: { post: ContentPost; onSaved: (p: ContentPost) => void; meta: { instagram: string | null } | null }) {
   const { backend } = useApp();
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(post.text);
   const [tags, setTags] = useState(post.hashtags.join(" "));
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [scheduling, setScheduling] = useState(false);
   const label = `${channelName(post.channel)} ${DAYS[post.day - 1]}`;
   const full = `${post.text}${post.hashtags.length ? `\n\n${post.hashtags.join(" ")}` : ""}`;
   const act = (p: Promise<ContentPost>) =>
@@ -66,7 +104,13 @@ function PostCard({ post, onSaved }: { post: ContentPost; onSaved: (p: ContentPo
             >
               {post.status === "gebruikt" ? "Terug naar concept" : "Zelf geplaatst"}
             </button>
+            {meta && !scheduling && (
+              <button className="btn ghost" aria-label={`Inplannen ${label}`} onClick={() => setScheduling(true)}>
+                Inplannen
+              </button>
+            )}
           </div>
+          {meta && scheduling && <Schedule text={full} instagram={meta.instagram} onClose={() => setScheduling(false)} />}
         </>
       )}
       {error && (
@@ -88,6 +132,13 @@ export function ContentCalendar() {
   const [weeks, setWeeks] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [meta, setMeta] = useState<{ instagram: string | null } | null>(null);
+  useEffect(() => {
+    backend
+      .appsOverview()
+      .then((o) => setMeta(o.accounts.some((a) => a.app === "meta") ? { instagram: o.instagram } : null))
+      .catch(() => setMeta(null));
+  }, [backend]);
 
   const load = useCallback(
     async (d: string) => {
@@ -123,8 +174,8 @@ export function ContentCalendar() {
         <CalendarDays size={18} aria-hidden /> Contentkalender
       </h2>
       <p className="muted">
-        De Marketing-agent schrijft een week aan posts (tekst, hashtags en een beeldidee) voor 1 tot 3 kanalen. Het blijven concepten:
-        ARNET plaatst niets.
+        De Marketing-agent schrijft een week aan posts (tekst, hashtags en een beeldidee) voor 1 tot 3 kanalen. Het blijven concepten: ARNET plaatst
+        niets, tenzij je Facebook of Instagram koppelt (pagina Apps) en een post inplant en goedkeurt.
       </p>
       <div className="row">
         <label className="field">
@@ -196,7 +247,7 @@ export function ContentCalendar() {
             {posts
               .filter((p) => p.channel === c)
               .map((p) => (
-                <PostCard key={`${p.id}-${p.updated_at}`} post={p} onSaved={(saved) => setPosts((all) => all.map((x) => (x.id === saved.id ? saved : x)))} />
+                <PostCard key={`${p.id}-${p.updated_at}`} post={p} meta={meta} onSaved={(saved) => setPosts((all) => all.map((x) => (x.id === saved.id ? saved : x)))} />
               ))}
           </div>
         </div>

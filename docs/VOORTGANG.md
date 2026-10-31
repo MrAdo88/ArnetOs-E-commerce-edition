@@ -28,6 +28,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 - [x] Google Cloud-project aangemaakt (29-10)
+- [ ] Apps koppelen (zie `docs/KOPPELINGEN.md` → "Wat de founder zelf moet doen"): Google-API's aanzetten, Microsoft-app, Meta-app + paginasleutel, Notion-integratie, eventueel een Zapier-webhook
 - [x] Google Cloud: OAuth-client (Desktop-app) gemaakt en client-ID + secret ingevuld in ARNET → Groei (29-10)
 - [ ] YouTube koppelen met desktop-v0.2.1 of nieuwer op de pc (in v0.2 opende de knop op Windows de map Documenten; opgelost)
 - [ ] In hetzelfde project Analytics Data API + Search Console API aanzetten, GA4-property-ID en Search Console-eigendom invullen (§11)
@@ -93,8 +94,8 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ⏳ Documenten herkennen en archiveren (OCR)
 
 **Education**
-- ⏳ Research-agent met bronvermelding (OpenAlex, Crossref, arXiv, Semantic Scholar)
-- ⏳ Flashcards exporteren naar Anki; citeren via Zotero/BibTeX
+- ✅ Bronnen zoeken met bronvermelding (OpenAlex, Crossref, arXiv; K7). Semantic Scholar nog niet
+- ✅ Flashcards exporteren naar Anki; bronnen als BibTeX voor Zotero (K7)
 - ⏳ Knop "College uitschrijven" (whisper.cpp)
 
 **Media**
@@ -719,6 +720,44 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Koppelingen K1: AI-aanbieders (31-10, B70) — wat is getest (door Claude)
+
+`docs/KOPPELINGEN.md`. Getest tegen een nagebootste server en met de demo-backend; **niet** met echte sleutels.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Gemini, Mistral, OpenRouter, Groq en eigen adres: verzoek naar `/chat/completions`, sleutel in de kop, eigen adres zonder sleutel, tokens geteld | cargo test | ✅ |
+| Fouten in gewone taal (sleutel geweigerd, tegoed op); zonder model een duidelijke melding | cargo test | ✅ |
+| Verbinding testen = modellenlijst ophalen (kost niets); eigen adres via de instellingen | cargo test | ✅ |
+| Eigen adres gecontroleerd; wachtwoord in het adres niet in het logboek | cargo test | ✅ |
+| Scherm: aanbieder kiezen, privacy-uitleg, sleutel ontbreekt, eigen adres verplicht | Vitest (demo) | ✅ |
+
+## App-koppelingen A1–A6 (31-10, B71) — wat is getest (door Claude)
+
+`docs/KOPPELINGEN.md`. Getest tegen nagebootste servers en met de demo-backend; **niet** met echte accounts.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Basis: voorstel = taak + goedkeuring (wacht altijd), na "ja" één keer uitgevoerd, mislukt/onzeker/afgewezen, gepland moment | cargo test | ✅ |
+| Gmail: ongelezen mail, platte tekst boven HTML, versturen als UTF-8 in hetzelfde gesprek, geen extra mailkoppen; Agenda lezen/maken; Drive zoeken en lezen | cargo test | ✅ (fout gevonden en opgelost: bij HTML + tekst werd eerst de HTML gelezen) |
+| Microsoft: inloggen zonder geheim, nieuwe vernieuwingssleutel bewaard, Outlook lezen/antwoorden/versturen, agenda, OneDrive | cargo test | ✅ |
+| Facebook (tekst en foto) en Instagram (twee stappen + controle), koppelen met/zonder Instagram, controles vooraf | cargo test | ✅ |
+| Notion: koppelen, zoeken, pagina lezen (meerdere bladzijden), pagina maken via goedkeuring | cargo test | ✅ |
+| Webhook: adres alleen in de keyring, https verplicht, versturen met JSON | cargo test | ✅ |
+| Agents: gereedschap apps.agenda / apps.mail / apps.webhook; dagbriefing met agenda | cargo test | ✅ |
+| Scherm Apps: koppelen, mail beantwoorden, afspraak, OneDrive → Learning Studio, webhook, post inplannen vanuit de contentkalender | Vitest (demo) | ✅ |
+| Database-upgrade naar schema 33 zonder verlies | cargo test | ✅ |
+
+## Koppelingen K7: bronnen zoeken voor Education (31-10, B70) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| OpenAlex, Crossref en arXiv lezen (samenvatting uit OpenAlex-index, JATS-tags weg, Atom-feed); dubbele DOI één keer; één bron faalt → melding, rest telt; alle falen → fout | cargo test | ✅ |
+| **Echte** zoekopdracht "photosynthesis" bij alle drie: 28 bronnen, geen fouten | cargo test --ignored, echt internet | ✅ |
+| BibTeX (sleutels, speciale tekens, @article/@misc) en Anki-bestand; nooit overschrijven | cargo test | ✅ |
+| Antwoord met bronnen: verwijzing naar niet-bestaande bron gemeld; flashcards uit JSON | cargo test (nagebootste AI) | ✅ |
+| Scherm: zoeken, bron uitvinken, BibTeX, antwoord, flashcards, Anki | Vitest (demo) | ✅ |
+
 ## Sintra-benchmark fase 0–3 (30-10, B69) — wat is getest (door Claude)
 
 `docs/BENCHMARK-SINTRA.md`. Alles **toegevoegd**, niets bestaands vervangen (regels §7). Getest met kerntests en Vitest met een nagebootste AI (Ollama-testserver) en de demo-backend; **niet** met een echte AI en nog **niet** op een echt scherm bekeken (schermafbeeldingen volgen vóór een release, regel 5).
@@ -751,6 +790,14 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Zoeken op betekenis (vectoren via nagebootste Ollama), Word/Excel/CSV lezen, trainingsset traint niets | cargo test | ✅ |
 | Scherm: inlezen, dubbel, verdelen, goedkeuren, vaardigheid, testen per agent, opdracht-achtige bron, leren uit, verwijderen; in elke editie | Vitest (demo) | ✅ |
 | Database-upgrade naar schema 31 zonder verlies | cargo test | ✅ |
+
+## Release desktop-v0.7.0 (30-10, Learning Studio) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 19: alle drie gebouwd, geïnstalleerd, gestart, kerntests; universele Mac-app ook op een Intel-Mac gestart; release desktop-v0.7.0 met 4 installers | GitHub | ✅ |
+| `latest.json` 0.7.0 met windows, darwin-aarch64, darwin-x86_64 en linux | curl | ✅ |
+| Zelf bijwerken van 0.6.2 naar 0.7.0: Mac "geinstalleerd 0.7.0", Linux "geinstalleerd 0.7.0", Windows "gevonden 0.7.0" en bestanden vervangen | GitHub | ✅ |
 
 ## Release desktop-v0.6.2 (30-10) — wat is gecontroleerd (door Claude)
 

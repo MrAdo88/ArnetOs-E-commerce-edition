@@ -136,6 +136,7 @@ in fase 0). "ARNET nu" is gemeten of eerlijk geschat.
 | M1 tijd tot eerste resultaat | ±20–30 min | wizard ±2 min + AI installeren; met een al geïnstalleerde AI waarschijnlijk ≤ 10 min — **nog niet met een stopwatch op een echte pc gemeten** |
 | M2 stappen tot eerste resultaat | ±15 | 4 klikken in de wizard (3× Volgende, "Maak mijn dagbriefing"); AI installeren en sleutel invullen komen daar nog bij |
 | M4 kant-en-klare taken | enkele | **30** (13 agents met taken) |
+| M6 koppelingen | Shopify (lezen), YouTube | Gmail, Outlook, Google Agenda, Outlook-agenda, Facebook, Instagram, Drive, OneDrive, Notion en Zapier/Make/n8n gebouwd (B71); **werkend pas na de apps van de founder** |
 | M5 week aan posts | los per post | ✅ week per kanaal (1–3 kanalen) met tekst, hashtags en beeldidee; beelden via de Creative Studio (zelf starten) |
 | M10 kwaliteit | per agent | testset "Sintra-taken" toe te voegen per agent; **score met een echt model nog niet gemeten** |
 

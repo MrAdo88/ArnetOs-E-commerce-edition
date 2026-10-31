@@ -11,6 +11,8 @@ import type {
   AccountKind,
   LedgerLine,
   InvoiceLine,
+  AiProvider,
+  SecretName,
 } from "./types";
 
 
@@ -353,3 +355,31 @@ export function weekOf(date: string): string {
   d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
   return d.toISOString().slice(0, 10);
 }
+
+// ---- AI-aanbieders (K1, zelfde lijst als ai.rs / store::AI_PROVIDERS) ----
+export interface AiProviderInfo {
+  id: AiProvider;
+  label: string;
+  note: string;
+  /** Sleutel in de keyring; null = geen (Ollama). */
+  secret: SecretName | null;
+  /** Sleutel verplicht (bij een eigen adres optioneel). */
+  keyRequired: boolean;
+  modelHint: string;
+  /** Gaan je gegevens naar een andere partij? */
+  external: boolean;
+}
+
+export const AI_PROVIDERS: AiProviderInfo[] = [
+  { id: "ollama", label: "Ollama (lokaal)", note: "Gratis en offline. AI draait op deze computer.", secret: null, keyRequired: false, modelHint: "Leeg = het eerste model dat je in Ollama hebt gedownload", external: false },
+  { id: "openai", label: "OpenAI", note: "Met je eigen API-sleutel. Kosten per gebruik bij OpenAI.", secret: "openai_api_key", keyRequired: true, modelHint: "Verplicht: kies een model (knop Verbinding testen toont ze)", external: true },
+  { id: "anthropic", label: "Claude (Anthropic)", note: "Met je eigen API-sleutel. Kosten per gebruik bij Anthropic.", secret: "anthropic_api_key", keyRequired: true, modelHint: "Leeg = claude-opus-5-5", external: true },
+  { id: "gemini", label: "Google Gemini", note: "Met je eigen API-sleutel (Google AI Studio). Kosten per gebruik bij Google.", secret: "gemini_api_key", keyRequired: true, modelHint: "Verplicht: kies een model (knop Verbinding testen toont ze)", external: true },
+  { id: "mistral", label: "Mistral", note: "Europese aanbieder. Met je eigen API-sleutel; kosten per gebruik.", secret: "mistral_api_key", keyRequired: true, modelHint: "Verplicht: kies een model (knop Verbinding testen toont ze)", external: true },
+  { id: "openrouter", label: "OpenRouter", note: "Eén sleutel voor honderden modellen (o.a. Llama, DeepSeek, Qwen). Kosten per gebruik.", secret: "openrouter_api_key", keyRequired: true, modelHint: "Verplicht, bijv. aanbieder/model (knop Verbinding testen toont ze)", external: true },
+  { id: "groq", label: "Groq", note: "Zeer snelle open modellen. Met je eigen API-sleutel; kosten per gebruik.", secret: "groq_api_key", keyRequired: true, modelHint: "Verplicht: kies een model (knop Verbinding testen toont ze)", external: true },
+  { id: "compatibel", label: "Eigen AI-adres", note: "Elke AI met een OpenAI-compatibele API: LM Studio of vLLM op je eigen computer of server, Azure, enz.", secret: "compatibel_api_key", keyRequired: false, modelHint: "Verplicht: de naam van het model op jouw server", external: true },
+];
+
+export const aiProvider = (id: string): AiProviderInfo | undefined => AI_PROVIDERS.find((p) => p.id === id);
+

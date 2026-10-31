@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
+import { AI_PROVIDERS } from "../lib/rules";
 import { centsToInput, formatCents, formatDateTime, parseEuroInput } from "../lib/format";
 import { EvalTab, ImproveTab, MemoryTab } from "./AgentKnowledge";
 import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult } from "../lib/types";
@@ -18,12 +19,7 @@ const TABS: [Tab, string][] = [
   ["geschiedenis", "Versies"],
 ];
 
-const PROVIDERS: [string, string][] = [
-  ["standaard", "Zoals bij Instellingen"],
-  ["ollama", "Ollama (op deze computer)"],
-  ["openai", "OpenAI"],
-  ["anthropic", "Claude"],
-];
+const PROVIDERS: [string, string][] = [["standaard", "Zoals bij Instellingen"], ...AI_PROVIDERS.map((p): [string, string] => [p.id, p.id === "ollama" ? "Ollama (op deze computer)" : p.label])];
 
 const numOrNull = (v: string): number | null => {
   const t = v.trim();

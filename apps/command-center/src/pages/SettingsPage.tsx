@@ -2,19 +2,8 @@ import { useEffect, useState } from "react";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { AccountStatus, AiProvider, CheckResult, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, UpdateInfo } from "../lib/types";
-
-const MODEL_HINTS: Record<AiProvider, string> = {
-  ollama: "Leeg = het eerste model dat je in Ollama hebt gedownload",
-  anthropic: "Leeg = claude-opus-5-5",
-  openai: "Verplicht: vul de naam van het OpenAI-model in dat je wilt gebruiken",
-};
-
-const PROVIDERS: { id: AiProvider; label: string; note: string }[] = [
-  { id: "ollama", label: "Ollama (lokaal)", note: "Gratis en offline. AI draait op deze computer." },
-  { id: "openai", label: "OpenAI", note: "Met je eigen API-sleutel. Kosten per gebruik bij OpenAI." },
-  { id: "anthropic", label: "Claude (Anthropic)", note: "Met je eigen API-sleutel. Kosten per gebruik bij Anthropic." },
-];
+import { AI_PROVIDERS, aiProvider } from "../lib/rules";
+import type { AccountStatus, CheckResult, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, UpdateInfo } from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -362,7 +351,7 @@ function Message({ feedback }: { feedback: Feedback }) {
 }
 
 /** Invoerveld voor één sleutel. De opgeslagen waarde wordt nooit getoond. */
-function SecretField({ status, onChanged }: { status: SecretStatus; onChanged: () => void }) {
+export function SecretField({ status, onChanged }: { status: SecretStatus; onChanged: () => void }) {
   const { backend } = useApp();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -430,6 +419,7 @@ export function SettingsPage() {
   const [keyringError, setKeyringError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Feedback>(null);
   const [ollama, setOllama] = useState<CheckResult | null>(null);
+  const [aiCheck, setAiCheck] = useState<CheckResult | null>(null);
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
@@ -550,8 +540,8 @@ export function SettingsPage() {
   };
 
   const secret = (name: SecretName) => secrets.find((s) => s.name === name);
-  const providerKey: SecretName | null =
-    form.ai_provider === "openai" ? "openai_api_key" : form.ai_provider === "anthropic" ? "anthropic_api_key" : null;
+  const info = aiProvider(form.ai_provider);
+  const providerKey: SecretName | null = info?.secret ?? null;
 
   return (
     <div className="stack narrow">
@@ -568,13 +558,13 @@ export function SettingsPage() {
         <h2>AI-aanbieder</h2>
         <p className="muted">Kies welke AI de agents gebruiken. Je kunt later altijd wisselen.</p>
         <div className="choices" role="radiogroup" aria-label="AI-aanbieder">
-          {PROVIDERS.map((p) => (
+          {AI_PROVIDERS.map((p) => (
             <label key={p.id} className={`choice${form.ai_provider === p.id ? " selected" : ""}`}>
               <input
                 type="radio"
                 name="provider"
                 checked={form.ai_provider === p.id}
-                onChange={() => choose("ai_provider", p.id)}
+                onChange={() => (setAiCheck(null), choose("ai_provider", p.id))}
               />
               <span>
                 <strong>{p.label}</strong>
@@ -587,7 +577,7 @@ export function SettingsPage() {
         <label className="field">
           <span>Model</span>
           <input
-            placeholder={MODEL_HINTS[form.ai_provider]}
+            placeholder={info?.modelHint}
             value={form.ai_model}
             onChange={(e) => update("ai_model", e.target.value.trim())}
           />
@@ -612,7 +602,37 @@ export function SettingsPage() {
             )}
           </>
         ) : (
-          providerKey && secret(providerKey) && <SecretField status={secret(providerKey)!} onChanged={loadSecrets} />
+          <>
+            {info?.external && (
+              <p className="muted" role="note">
+                Let op: met {info.label} gaan de opdrachten van je agents (en de gegevens die erin staan) naar die aanbieder. Wil je dat
+                niet, kies dan Ollama. Kosten bewaak je per agent bij Agents → Instellingen → Budget.
+              </p>
+            )}
+            {form.ai_provider === "compatibel" && (
+              <label className="field">
+                <span>Adres van je eigen AI</span>
+                <input
+                  placeholder="bijv. http://localhost:1234/v1 (LM Studio)"
+                  value={form.ai_compat_url}
+                  onChange={(e) => update("ai_compat_url", e.target.value.trim())}
+                />
+              </label>
+            )}
+            {providerKey && secret(providerKey) && <SecretField status={secret(providerKey)!} onChanged={loadSecrets} />}
+            <button
+              className="btn ghost"
+              disabled={busy}
+              onClick={() => void test(() => backend.checkAi(form.ai_provider), setAiCheck)}
+            >
+              <PlugZap size={16} aria-hidden /> Verbinding testen
+            </button>
+            {aiCheck && (
+              <Message
+                feedback={{ ok: aiCheck.ok, text: aiCheck.models.length ? `${aiCheck.message}. Bijvoorbeeld: ${aiCheck.models.slice(0, 12).join(", ")}` : aiCheck.message }}
+              />
+            )}
+          </>
         )}
       </section>
 

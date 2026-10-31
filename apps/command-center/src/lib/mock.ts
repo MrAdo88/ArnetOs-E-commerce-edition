@@ -21,6 +21,7 @@ import {
   mondayOf,
   weekOf,
   CONTENT_CHANNELS,
+  AI_PROVIDERS,
   utmValue,
   buildUtm,
   ratePct,
@@ -43,6 +44,12 @@ import type {
   Improvement,
   QuickTask,
   ContentPost,
+  ResearchSource,
+  AppAction,
+  LearnScope,
+  AppAccount,
+  AppWebhook,
+  MailItem,
   LearnLesson,
   LearnSource,
   ImprovePolicy,
@@ -121,6 +128,20 @@ import type {
 const SECRET_LABELS: Record<SecretName, string> = {
   openai_api_key: "OpenAI API-sleutel",
   anthropic_api_key: "Claude (Anthropic) API-sleutel",
+  gemini_api_key: "Google Gemini API-sleutel",
+  google_workspace_refresh_token: "Google-toegang voor Gmail, Agenda en Drive",
+  microsoft_refresh_token: "Microsoft-toegang voor Outlook, Agenda en OneDrive",
+  meta_page_token: "Facebook-paginasleutel (posts plaatsen)",
+  notion_token: "Notion-integratiesleutel",
+  webhook_url_1: "Webhook-adres 1",
+  webhook_url_2: "Webhook-adres 2",
+  webhook_url_3: "Webhook-adres 3",
+  webhook_url_4: "Webhook-adres 4",
+  webhook_url_5: "Webhook-adres 5",
+  mistral_api_key: "Mistral API-sleutel",
+  openrouter_api_key: "OpenRouter API-sleutel",
+  groq_api_key: "Groq API-sleutel",
+  compatibel_api_key: "Sleutel eigen AI-adres (optioneel)",
   supabase_anon_key: "Supabase anon-sleutel",
   shopify_client_secret: "Shopify Client-secret",
   shopify_access_token: "Shopify Admin API-sleutel (oude custom app)",
@@ -351,6 +372,7 @@ const AGENT_TOOLS = [
   { id: "publiceren", label: "Plaatsen op YouTube, TikTok, Pinterest" },
   { id: "bestanden", label: "Bestanden op deze computer" },
   { id: "agents", label: "Andere agents een taak geven" },
+  { id: "apps", label: "Gekoppelde apps (mail, agenda, Zapier/Make/n8n)" },
 ];
 const AGENT_OPS = [
   { id: "lezen", label: "lezen" },
@@ -626,6 +648,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     ai_provider: "ollama",
     ai_model: "",
     ollama_url: "http://localhost:11434",
+    ai_compat_url: "",
     supabase_url: "",
     proxy_url: "",
     projects_dir: "",
@@ -672,6 +695,8 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     tiktok_client_key: "",
     pinterest_app_id: "",
     pinterest_sandbox: true,
+    microsoft_client_id: "",
+    meta_page_id: "",
     welcome_done: !newUser,
     simple_view: false,
     marketing_ai: false,
@@ -1019,6 +1044,38 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const memories: Memory[] = [];
   const evalCases: EvalCase[] = [];
   const contentPosts: ContentPost[] = [];
+  // App-koppelingen (B71). Demo: niets gaat echt naar buiten.
+  const appAccounts: AppAccount[] = [];
+  const appActions: AppAction[] = [];
+  const appWebhooks: AppWebhook[] = [];
+  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n" };
+  const appRequire = (app: string) => {
+    const a = appAccounts.find((x) => x.app === app);
+    if (!a) throw `Koppel eerst ${appName[app] ?? app} (pagina Apps)`;
+    return a;
+  };
+  const appPropose = (agentId: string, app: AppAction["app"], kind: string, title: string, detail: string, payload: Record<string, unknown>, due: string | null): AppAction => {
+    const agent = agents.find((x) => x.id === agentId);
+    const a: Approval = { id: approvals.length + 900, task_id: 0, agent_id: agentId, agent_name: agent?.name ?? agentId, kind: "actie", title, detail, amount_cents: null, platform: null, platform_label: null, status: "wacht", reason: null, created_at: now(), decided_at: null, decided_by: null, executed_at: null, demo: false };
+    approvals.unshift(a);
+    const act: AppAction = { id: appActions.length + 1, app, kind, title, payload, status: "wacht_op_goedkeuring", due_at: due, result: null, error: null, approval_id: a.id, task_id: 0, created_at: now(), updated_at: now() };
+    appActions.unshift(act);
+    append("Voorstel (wacht op goedkeuring)", `${appName[app]}: ${title}`, agent?.name ?? agentId);
+    return { ...act };
+  };
+  const appEmail = (s: string) => {
+    const t = s.trim();
+    if (!/^[^\s<>,;"@]+@[^\s<>,;"@]+\.[^\s<>,;"@]+$/.test(t)) throw `"${t}" is geen geldig e-mailadres`;
+    return t;
+  };
+  const appLine = (s: string, what: string, max: number) => {
+    const t = s.trim();
+    if (!t || t.length > max || /[\r\n]/.test(t)) throw `${what}: 1 tot ${max} tekens, op één regel`;
+    return t;
+  };
+  const demoMail = (app: "google" | "microsoft"): MailItem[] => [
+    { app, id: `${app}-1`, thread: `${app}-t1`, from: "Jan de Vries <jan@bakkerij.nl>", from_address: "jan@bakkerij.nl", subject: "Bestelling 1042", date: now(), snippet: "Hoi, waar blijft mijn pakket? (demo)" },
+  ];
   const evalRuns: EvalRun[] = [];
   const evalResultsByRun = new Map<number, EvalResult[]>();
   // Creative Studio (demo): geen echte motor; laat zien hoe de wachtrij werkt.
@@ -1172,6 +1229,10 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (next.growth_autopilot_max_per_day < 0 || next.growth_autopilot_max_per_day > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";
       if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
       if (/\s/.test(next.tiktok_client_key)) throw "De TikTok client key bestaat uit letters en cijfers, zonder spaties (developers.tiktok.com → je app)";
+      if (!AI_PROVIDERS.some((p) => p.id === next.ai_provider)) throw `Onbekende AI-aanbieder: ${next.ai_provider}`;
+      const compat = next.ai_compat_url.trim();
+      if (compat && !/^https?:\/\/\S+$/.test(compat)) throw "Het adres van je eigen AI begint met http:// of https://, bijv. http://localhost:1234/v1";
+      if (next.ai_provider === "compatibel" && !compat) throw "Vul het adres van je eigen AI in (bijv. http://localhost:1234/v1 voor LM Studio)";
       if (next.supabase_url && !next.supabase_url.startsWith("https://")) {
         throw "Supabase-adres moet beginnen met https://";
       }
@@ -1204,6 +1265,8 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       const hideLogin = (u: string) => u.replace(/^(\w+:\/\/)[^@/]*@/, "$1***@");
       if (next.proxy_url !== settings.proxy_url)
         changes.push(`Proxy: ${hideLogin(settings.proxy_url) || "(leeg)"} → ${hideLogin(next.proxy_url) || "(leeg)"}`);
+      if (next.ai_compat_url !== settings.ai_compat_url)
+        changes.push(`Eigen AI-adres: ${hideLogin(settings.ai_compat_url) || "(leeg)"} → ${hideLogin(next.ai_compat_url) || "(leeg)"}`);
       if (next.growth_mode !== settings.growth_mode) changes.push(`Groei: werkstand: ${settings.growth_mode} → ${next.growth_mode}`);
       if (next.growth_autopilot_max_per_day !== settings.growth_autopilot_max_per_day)
         changes.push(`Groei: autopilot video's per dag: ${settings.growth_autopilot_max_per_day} → ${next.growth_autopilot_max_per_day}`);
@@ -1243,6 +1306,14 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     async readLog(limit) {
       return [...log].reverse().slice(0, limit);
+    },
+    // Demo: geen echte aanbieder; zelfde volgorde van controles als ai::check in de kern.
+    async checkAi(provider) {
+      const info = AI_PROVIDERS.find((p) => p.id === provider);
+      if (!info || !info.secret) throw `Onbekende AI-aanbieder: ${provider}`;
+      if (provider === "compatibel" && !settings.ai_compat_url.trim()) return { ok: false, message: "Vul eerst het adres van je eigen AI in bij Instellingen", models: [] };
+      if (info.keyRequired && !secrets.has(info.secret)) return { ok: false, message: `Vul eerst de ${info.label} API-sleutel in`, models: [] };
+      return { ok: false, message: `Voorbeeldweergave: geen echte verbinding met ${info.label}`, models: [] };
     },
     async checkOllama() {
       return { ok: false, message: "Voorbeeldweergave: geen verbinding met Ollama", models: [] };
@@ -1422,6 +1493,154 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       for (let i = contentPosts.length - 1; i >= 0; i--) if (contentPosts[i].week === week) contentPosts.splice(i, 1);
       append("Contentkalender gewist", `week van ${week}: ${before - contentPosts.length} post(s)`, "gebruiker");
       return before - contentPosts.length;
+    },
+    // ---- App-koppelingen (B71). Demo: koppelen controleert dezelfde instellingen als de kern, verder niets echt. ----
+    async appsOverview() {
+      return { accounts: appAccounts.map((a) => ({ ...a })), actions: appActions.map((a) => ({ ...a })), webhooks: appWebhooks.map((w) => ({ ...w })), instagram: appAccounts.some((a) => a.app === "meta") ? "demowinkel" : null };
+    },
+    async appsConnect(app) {
+      const need: Record<string, () => void> = {
+        google: () => {
+          if (!settings.youtube_client_id) throw "Vul eerst de client-ID van je Google Cloud-project in (Instellingen → Groei → YouTube; dezelfde geldt voor Gmail, Agenda en Drive)";
+        },
+        microsoft: () => {
+          if (!settings.microsoft_client_id) throw "Vul eerst de toepassings-ID (client-ID) van je Microsoft-app in (pagina Apps)";
+        },
+        meta: () => {
+          if (!settings.meta_page_id) throw "Vul eerst het Facebook-pagina-ID in";
+          if (!secrets.has("meta_page_token")) throw "Sla eerst de Facebook-paginasleutel op";
+        },
+        notion: () => {
+          if (!secrets.has("notion_token")) throw "Sla eerst de Notion-integratiesleutel op (pagina Apps)";
+        },
+      };
+      if (!need[app]) throw `Onbekende app: ${app}`;
+      need[app]();
+      const account = { google: "demo@gmail.com", microsoft: "demo@outlook.com", meta: "Demowinkel", notion: "Demo-werkgebied" }[app as "google"] ?? app;
+      const acc: AppAccount = { app: app as AppAccount["app"], account, detail: app === "meta" ? "Facebook-pagina \"Demowinkel\" en Instagram @demowinkel (demo)" : "demo", connected_at: now() };
+      const i = appAccounts.findIndex((x) => x.app === app);
+      if (i >= 0) appAccounts[i] = acc;
+      else appAccounts.push(acc);
+      append("App gekoppeld", `${appName[app]}: ${account}`);
+      return { ...acc };
+    },
+    async appsDisconnect(app) {
+      const i = appAccounts.findIndex((x) => x.app === app);
+      if (i >= 0) appAccounts.splice(i, 1);
+      append("App ontkoppeld", appName[app] ?? app);
+    },
+    async appsInbox() {
+      const linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
+      if (!linked.length) throw "Koppel eerst Gmail of Outlook (pagina Apps)";
+      return { items: linked.flatMap((a) => demoMail(a.app as "google")), warnings: [] };
+    },
+    async appsMailDraft(mail, instruction) {
+      return `Beste Jan,\n\nDemo-concept (zonder gekoppelde AI) op "${mail.subject}".${instruction.trim() ? ` ${instruction.trim()}` : ""}\n\nMet vriendelijke groet`;
+    },
+    async appsMailSummary(mails) {
+      if (!mails.length) throw "Er is geen ongelezen mail om samen te vatten";
+      return mails.map((m) => `- ${m.from}: ${m.subject} (demo-samenvatting)`).join("\n");
+    },
+    async appsProposeMail(app, to, subject, body, reply) {
+      const acc = appRequire(app);
+      const t = appEmail(to);
+      const subj = appLine(subject, "Onderwerp", 200);
+      if (!body.trim()) throw "Tekst: 1 tot 50.000 tekens";
+      if (/\[[^\]]+\]/.test(body)) throw "Vul eerst de woorden tussen [haken] in";
+      return appPropose("assistent", app as AppAction["app"], "mail_versturen", `Mail versturen aan ${t}`, `Van ${acc.account} aan ${t}: "${subj}" — ${body.trim().slice(0, 300)}`, { to: t, subject: subj, body: body.trim(), thread: reply?.thread ?? "" }, null);
+    },
+    async appsAgenda(days) {
+      const linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
+      if (!linked.length) throw "Koppel eerst Google of Microsoft (pagina Apps)";
+      const d = new Date();
+      const day = (h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).toISOString();
+      return { items: [{ app: linked[0].app, id: "e1", title: "Overleg leverancier (demo)", start: day(10), end: day(11), location: "Utrecht", all_day: false }].slice(0, days > 0 ? 1 : 0), warnings: [] };
+    },
+    async appsProposeEvent(app, title, start, end, location, description) {
+      const acc = appRequire(app);
+      const t = appLine(title, "Titel", 200);
+      if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(end)) throw "Geef datum en tijd als JJJJ-MM-DDTUU:MM";
+      if (end <= start) throw "Het einde ligt na het begin";
+      return appPropose("assistent", app as AppAction["app"], "afspraak_maken", `Afspraak maken: ${t}`, `In de agenda van ${acc.account}: "${t}" van ${start.replace("T", " ")} tot ${end.replace("T", " ")}`, { title: t, start, end, location, description }, null);
+    },
+    async appsFiles(app, query) {
+      appRequire(app);
+      appLine(query, "Zoekwoord", 100);
+      return [{ app: app as AppAction["app"], id: "f1", name: `Prijslijst ${query.trim()} (demo).docx`, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", modified: now(), size: 12_000 }];
+    },
+    async appsImportFile(app, id, scope, agentIds) {
+      appRequire(app);
+      return api.learnAdd({ kind: "tekst", title: `${app === "google" ? "Google Drive" : "OneDrive"}: bestand ${id} (demo)`, text: "Demo-inhoud uit een gekoppeld bestand: prijzen en afspraken van het bedrijf.", file: "", url: "", scope: scope as LearnScope, agents: agentIds });
+    },
+    async appsNotionSearch(query) {
+      appRequire("notion");
+      return [{ id: "1f2eab", title: `Merkstem ${query.trim()} (demo)`.trim(), url: "https://www.notion.so/demo", edited: now() }];
+    },
+    async appsNotionImport(id, scope, agentIds) {
+      appRequire("notion");
+      return api.learnAdd({ kind: "tekst", title: `Notion: pagina ${id} (demo)`, text: "Demo-inhoud uit Notion: onze toon is vriendelijk, kort en zonder jargon.", file: "", url: "", scope: scope as LearnScope, agents: agentIds });
+    },
+    async appsNotionPropose(parent, parentTitle, title, text) {
+      appRequire("notion");
+      const t = appLine(title, "Titel", 200);
+      if (!text.trim()) throw "Tekst: 1 tot 100.000 tekens";
+      return appPropose("assistent", "notion", "notion_pagina", `Notion-pagina maken: ${t}`, `Onder "${parentTitle}": ${t}`, { parent, title: t, text }, null);
+    },
+    async appsMetaPropose(network, text, imageFile, imageUrl, when) {
+      const acc = appRequire("meta");
+      const tx = text.trim();
+      if (/\[[^\]]+\]/.test(tx)) throw "Vul eerst de woorden tussen [haken] in";
+      let due: string | null = null;
+      if (when.trim()) {
+        const t = new Date(when);
+        const ahead = t.getTime() - Date.now();
+        if (isNaN(ahead) || ahead < 60_000 || ahead > 60 * 86_400_000) throw "Kies een moment tussen nu en 60 dagen vooruit";
+        due = t.toISOString();
+      }
+      const moment = due ? `op ${when.replace("T", " om ")} (ARNET moet dan aan staan)` : "meteen na goedkeuring";
+      if (network === "facebook") {
+        if (!tx || tx.length > 5000) throw "Tekst voor Facebook: 1 tot 5.000 tekens";
+        return appPropose("marketing", "meta", "facebook_post", `Facebook-post op "${acc.account}"`, `${moment}: ${tx.slice(0, 300)}`, { text: tx, image_file: imageFile }, due);
+      }
+      if (network === "instagram") {
+        if (tx.length > 2200) throw "Tekst voor Instagram: hooguit 2.200 tekens";
+        if (!/^https:\/\/\S+$/.test(imageUrl.trim())) throw "Instagram haalt de foto zelf op: geef een openbaar https-adres van een JPG (bijv. de productfoto in je webshop)";
+        return appPropose("marketing", "meta", "instagram_post", "Instagram-post op @demowinkel", `${moment}, foto ${imageUrl.trim()}: ${tx.slice(0, 300)}`, { text: tx, image_url: imageUrl.trim() }, due);
+      }
+      throw "Kies Facebook of Instagram";
+    },
+    async appsWebhookSet(slot, name, url) {
+      if (slot < 1 || slot > 5) throw "Kies plek 1 tot 5";
+      const n = appLine(name, "Naam", 60);
+      const u = url.trim();
+      const local = /^http:\/\/(localhost|127\.0\.0\.1)/.test(u);
+      if (!u.startsWith("https://") && !local) throw "Een webhook-adres begint met https:// (alleen n8n op deze computer mag http://localhost)";
+      const host = u.replace(/^https?:\/\//, "").split(/[/?#:]/)[0];
+      if (!host || u.includes("@") || /\s/.test(u)) throw "Dit is geen geldig webhook-adres";
+      secrets.add(`webhook_url_${slot}` as SecretName);
+      const w: AppWebhook = { slot, name: n, host, created_at: now() };
+      const i = appWebhooks.findIndex((x) => x.slot === slot);
+      if (i >= 0) appWebhooks[i] = w;
+      else appWebhooks.push(w);
+      if (!appAccounts.some((a) => a.app === "webhook")) appAccounts.push({ app: "webhook", account: "webhooks", detail: "", connected_at: now() });
+      append("Webhook bewaard", `${n} (${host})`);
+      return { ...w };
+    },
+    async appsWebhookDelete(slot) {
+      const i = appWebhooks.findIndex((x) => x.slot === slot);
+      if (i >= 0) appWebhooks.splice(i, 1);
+      secrets.delete(`webhook_url_${slot}` as SecretName);
+      if (!appWebhooks.length) {
+        const j = appAccounts.findIndex((a) => a.app === "webhook");
+        if (j >= 0) appAccounts.splice(j, 1);
+      }
+      append("Webhook verwijderd", `plek ${slot}`);
+    },
+    async appsWebhookPropose(slot, message) {
+      const w = appWebhooks.find((x) => x.slot === slot);
+      if (!w) throw "Deze webhook bestaat niet (meer)";
+      if (!message.trim()) throw "Bericht: 1 tot 5.000 tekens";
+      return appPropose("assistent", "webhook", "webhook", `Naar ${w.name} sturen`, `Webhook "${w.name}" (${w.host}): ${message.trim().slice(0, 200)}`, { slot, bericht: message.trim() }, null);
     },
     async learnOverview() {
       const strip = ({ text: _t, hash: _h, ...rest }: LearnSource & { text: string; hash: string }) => ({ ...rest, agents: [...rest.agents] });
@@ -2020,6 +2239,11 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
           sm.replied_at = now();
           append("Antwoord verstuurd", `Antwoord verstuurd aan ${sm.from_addr} — Re: ${sm.subject}`, "Klantenservice");
         } else sm.error = "Versturen afgewezen";
+      }
+      const act = appActions.find((x) => x.approval_id === a.id);
+      if (act) {
+        // Demo: de echte app voert dit uit via de agent-runtime (op het geplande moment).
+        Object.assign(act, approve ? { status: "gedaan", result: "demo: er is niets echt verstuurd of geplaatst", updated_at: now() } : { status: "afgewezen", updated_at: now() });
       }
       const aa = growth.adActions.find((x) => x.approval_id === a.id);
       if (aa) {
@@ -3175,6 +3399,43 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (!m || u.length > 500) throw "Dit is geen geldige link";
       append("QR-code gemaakt", u);
       return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
+    },
+    // Bronnen zoeken (K7). Demo: vaste voorbeeldbronnen, zelfde invoerregels als onderzoek.rs.
+    async researchSearch(query, origins) {
+      const q = query.trim();
+      if (q.length < 3 || q.length > 300) throw "Zoek op minstens 3 en hooguit 300 tekens";
+      if (!origins.length) throw "Kies minstens één bron";
+      const all: ResearchSource[] = [
+        { origin: "openalex", title: `Voorbeeldbron over ${q}`, authors: ["A. Demo", "B. Voorbeeld"], year: 2021, doi: "10.0000/demo.1", url: "https://doi.org/10.0000/demo.1", venue: "Tijdschrift (demo)", summary: "Demo-samenvatting: in de voorbeeldweergave zoekt ARNET niet echt.", open_access: true },
+        { origin: "arxiv", title: `Tweede voorbeeld: ${q}`, authors: ["C. Proef"], year: 2023, doi: "", url: "https://arxiv.org/abs/0000.00000", venue: "arXiv (voorpublicatie, niet altijd beoordeeld)", summary: "", open_access: true },
+      ];
+      const demo = all.filter((s) => origins.includes(s.origin));
+      append("Bronnen gezocht", `"${q}": ${demo.length} bron(nen)`);
+      return { sources: demo, warnings: origins.includes("crossref") ? ["Voorbeeldweergave: Crossref doet niet mee"] : [] };
+    },
+    async researchAnswer(question, sources) {
+      if (question.trim().length < 3) throw "Stel een vraag van 3 tot 1.000 tekens";
+      if (!sources.length || sources.length > 20) throw "Kies 1 tot 20 bronnen om het antwoord op te baseren";
+      append("Antwoord met bronnen", `${sources.length} bron(nen), 1 verwijzing(en)`, "Assistent");
+      return { text: `Demo-antwoord (zonder gekoppelde AI) op "${question.trim()}", gebaseerd op ${sources[0].title} [1].`, cited: [1], unknown_refs: [] };
+    },
+    async researchCards(text) {
+      const t = text.trim();
+      if (t.length < 50 || t.length > 20000) throw "Plak een tekst van 50 tot 20.000 tekens";
+      return [
+        { front: "Demo-vraag 1 (zonder gekoppelde AI)", back: t.slice(0, 60) },
+        { front: "Demo-vraag 2", back: "Koppel een AI bij Instellingen voor echte kaarten" },
+      ];
+    },
+    async researchSaveBibtex(sources) {
+      if (!sources.length || sources.length > 200) throw "Kies 1 tot 200 bronnen";
+      append("Bronnen bewaard (BibTeX)", `${sources.length} bron(nen) → /home/demo/Lessen/Hand-outs/bronnen.bib`);
+      return { path: "/home/demo/Lessen/Hand-outs/bronnen.bib", bytes: 300 * sources.length };
+    },
+    async researchSaveAnki(cards) {
+      if (!cards.length || cards.length > 200) throw "Kies 1 tot 200 kaarten";
+      append("Flashcards bewaard (Anki)", `${cards.length} kaart(en) → /home/demo/Lessen/Hand-outs/flashcards-anki.txt`);
+      return { path: "/home/demo/Lessen/Hand-outs/flashcards-anki.txt", bytes: 80 * cards.length };
     },
     async growthProducts() {
       return growth.products.map((p) => ({ ...p }));

@@ -3,6 +3,8 @@
 mod creative;
 mod snel;
 mod contentkalender;
+mod onderzoek;
+mod apps;
 mod leren;
 mod groei;
 mod openen;
@@ -120,6 +122,19 @@ fn read_log(limit: usize) -> Result<Vec<LogEntry>, String> {
 async fn check_ollama() -> Result<net::CheckResult, String> {
     let url = store::load_settings(&paths()?)?.ollama_url;
     blocking(move || Ok(net::check_ollama(&url))).await
+}
+
+/// Verbinding met een betaalde of eigen AI testen: alleen de modellenlijst ophalen (kost niets).
+#[tauri::command]
+async fn check_ai(provider: String) -> Result<net::CheckResult, String> {
+    let settings = store::load_settings(&paths()?)?;
+    blocking(move || {
+        Ok(match arnet_core::ai::check(&settings, &Endpoints::default(), &provider) {
+            Ok((message, models)) => net::CheckResult { ok: true, message, models },
+            Err(message) => net::CheckResult { ok: false, message, models: Vec::new() },
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1646,6 +1661,29 @@ pub fn run() {
             contentkalender::content_update,
             contentkalender::content_status,
             contentkalender::content_delete_week,
+            onderzoek::research_search,
+            onderzoek::research_answer,
+            onderzoek::research_cards,
+            onderzoek::research_save_bibtex,
+            onderzoek::research_save_anki,
+            apps::apps_overview,
+            apps::apps_connect,
+            apps::apps_disconnect,
+            apps::apps_inbox,
+            apps::apps_mail_draft,
+            apps::apps_mail_summary,
+            apps::apps_propose_mail,
+            apps::apps_agenda,
+            apps::apps_propose_event,
+            apps::apps_files,
+            apps::apps_import_file,
+            apps::apps_notion_search,
+            apps::apps_notion_import,
+            apps::apps_notion_propose,
+            apps::apps_meta_propose,
+            apps::apps_webhook_set,
+            apps::apps_webhook_delete,
+            apps::apps_webhook_propose,
             leren::learn_overview,
             leren::learn_add,
             leren::learn_analyze,
@@ -1798,6 +1836,7 @@ pub fn run() {
             set_emergency_stop,
             read_log,
             check_ollama,
+            check_ai,
             test_supabase,
             account_status,
             account_sign_in,

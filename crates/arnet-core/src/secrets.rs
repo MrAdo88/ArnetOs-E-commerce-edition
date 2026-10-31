@@ -10,9 +10,14 @@ use serde::Serialize;
 const SERVICE: &str = "arnet-os";
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 18] = [
+pub const SECRETS: [(&str, &str); 32] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
+    ("gemini_api_key", "Google Gemini API-sleutel"),
+    ("mistral_api_key", "Mistral API-sleutel"),
+    ("openrouter_api_key", "OpenRouter API-sleutel"),
+    ("groq_api_key", "Groq API-sleutel"),
+    ("compatibel_api_key", "Sleutel eigen AI-adres (optioneel)"),
     ("supabase_anon_key", "Supabase anon-sleutel"),
     ("shopify_client_secret", "Shopify Client-secret"),
     ("shopify_access_token", "Shopify Admin API-sleutel (oude custom app)"),
@@ -29,6 +34,15 @@ pub const SECRETS: [(&str, &str); 18] = [
     ("pinterest_app_secret", "Pinterest app secret (Pinterest-app)"),
     ("pinterest_refresh_token", "Pinterest-toegang (vernieuwingssleutel)"),
     ("supabase_refresh_token", "ARNET-account (inlogsessie)"),
+    ("google_workspace_refresh_token", "Google-toegang voor Gmail, Agenda en Drive"),
+    ("microsoft_refresh_token", "Microsoft-toegang voor Outlook, Agenda en OneDrive"),
+    ("meta_page_token", "Facebook-paginasleutel (posts plaatsen)"),
+    ("notion_token", "Notion-integratiesleutel"),
+    ("webhook_url_1", "Webhook-adres 1"),
+    ("webhook_url_2", "Webhook-adres 2"),
+    ("webhook_url_3", "Webhook-adres 3"),
+    ("webhook_url_4", "Webhook-adres 4"),
+    ("webhook_url_5", "Webhook-adres 5"),
 ];
 
 pub fn label(name: &str) -> Result<&'static str, String> {

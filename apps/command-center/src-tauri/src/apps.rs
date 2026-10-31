@@ -1,0 +1,170 @@
+//! Tauri-commando's voor de app-koppelingen (B71). Alleen doorgeven aan de kern
+//! (arnet-core/apps.rs, apps_gebruik.rs, google_werk.rs, microsoft.rs, meta_posts.rs, notion.rs).
+
+use super::{blocking, paths};
+use arnet_core::ai::Endpoints;
+use arnet_core::apps::{self, Action, AppAccount, EventItem, FileItem, MailItem, Webhook};
+use arnet_core::apps_gebruik::{self as gebruik, Listed};
+use arnet_core::leren::Source;
+use arnet_core::notion::Page;
+use arnet_core::{db, google_werk, meta_posts, microsoft, notion, store};
+use serde::Serialize;
+
+fn open_browser(url: &str) -> Result<(), String> {
+    crate::openen::open(url).map_err(|_| "De browser kon niet geopend worden".to_string())?;
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct AppsOverview {
+    accounts: Vec<AppAccount>,
+    actions: Vec<Action>,
+    webhooks: Vec<Webhook>,
+    /// Instagram-gebruikersnaam als die aan de Facebook-pagina hangt.
+    instagram: Option<String>,
+}
+
+#[tauri::command]
+pub async fn apps_overview() -> Result<AppsOverview, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        Ok(AppsOverview {
+            accounts: apps::accounts(&conn)?.into_iter().filter(|a| a.app != "meta_instagram").collect(),
+            actions: apps::actions(&conn, 30)?,
+            webhooks: apps::webhooks(&conn)?,
+            instagram: meta_posts::instagram(&conn)?.map(|(_, u)| u),
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_connect(app: String) -> Result<AppAccount, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        let e = Endpoints::default();
+        match app.as_str() {
+            "google" => google_werk::connect(&conn, &p, &settings, &e, &open_browser),
+            "microsoft" => microsoft::connect(&conn, &p, &settings, &e, &open_browser),
+            "meta" => meta_posts::connect(&conn, &p, &e.meta, &settings.meta_page_id, &arnet_core::secrets::get(meta_posts::SECRET)?.ok_or("Sla eerst de Facebook-paginasleutel op")?),
+            "notion" => notion::connect(&conn, &p, &e.notion, &notion::token()?),
+            other => Err(format!("Onbekende app: {other}")),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_disconnect(app: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        match app.as_str() {
+            "google" => google_werk::disconnect(&conn, &p, &Endpoints::default()),
+            "microsoft" => microsoft::disconnect(&conn, &p),
+            "meta" => meta_posts::disconnect(&conn, &p),
+            "notion" => notion::disconnect(&conn, &p),
+            other => Err(format!("Onbekende app: {other}")),
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn apps_inbox() -> Result<Listed<MailItem>, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || gebruik::inbox(&db::open(&p)?, &settings, &Endpoints::default())).await
+}
+
+#[tauri::command]
+pub async fn apps_mail_draft(mail: MailItem, instruction: String) -> Result<String, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || gebruik::draft_reply(&db::open(&p)?, &settings, &Endpoints::default(), &mail, &instruction)).await
+}
+
+#[tauri::command]
+pub async fn apps_mail_summary(mails: Vec<MailItem>) -> Result<String, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || gebruik::summarize(&db::open(&p)?, &settings, &Endpoints::default(), &mails)).await
+}
+
+#[tauri::command]
+pub async fn apps_propose_mail(app: String, to: String, subject: String, body: String, reply: Option<MailItem>) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || gebruik::propose_mail(&db::open(&p)?, &p, &app, &to, &subject, &body, reply.as_ref())).await
+}
+
+#[tauri::command]
+pub async fn apps_agenda(days: i64) -> Result<Listed<EventItem>, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || gebruik::agenda(&db::open(&p)?, &settings, &Endpoints::default(), days)).await
+}
+
+#[tauri::command]
+pub async fn apps_propose_event(app: String, title: String, start: String, end: String, location: String, description: String) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || gebruik::propose_event(&db::open(&p)?, &p, &app, &title, &start, &end, &location, &description)).await
+}
+
+#[tauri::command]
+pub async fn apps_files(app: String, query: String) -> Result<Vec<FileItem>, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || gebruik::search_files(&db::open(&p)?, &settings, &Endpoints::default(), &app, &query)).await
+}
+
+#[tauri::command]
+pub async fn apps_import_file(app: String, id: String, scope: String, agents: Vec<String>) -> Result<Source, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || gebruik::import_file(&db::open(&p)?, &p, &settings, &Endpoints::default(), &app, &id, &scope, &agents)).await
+}
+
+#[tauri::command]
+pub async fn apps_notion_search(query: String) -> Result<Vec<Page>, String> {
+    let p = paths()?;
+    blocking(move || gebruik::notion_search(&db::open(&p)?, &Endpoints::default(), &query)).await
+}
+
+#[tauri::command]
+pub async fn apps_notion_import(id: String, scope: String, agents: Vec<String>) -> Result<Source, String> {
+    let p = paths()?;
+    blocking(move || gebruik::notion_import(&db::open(&p)?, &p, &Endpoints::default(), &id, &scope, &agents)).await
+}
+
+#[tauri::command]
+pub async fn apps_notion_propose(parent: String, parent_title: String, title: String, text: String) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || notion::propose_page(&db::open(&p)?, &p, gebruik::AGENT_ID, &parent, &parent_title, &title, &text)).await
+}
+
+#[tauri::command]
+pub async fn apps_meta_propose(network: String, text: String, image_file: String, image_url: String, when: String) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || meta_posts::propose_post(&db::open(&p)?, &p, &network, &text, &image_file, &image_url, &when)).await
+}
+
+#[tauri::command]
+pub async fn apps_webhook_set(slot: i64, name: String, url: String) -> Result<Webhook, String> {
+    let p = paths()?;
+    blocking(move || apps::set_webhook(&db::open(&p)?, &p, slot, &name, &url, &|k, v| arnet_core::secrets::set(k, v))).await
+}
+
+#[tauri::command]
+pub async fn apps_webhook_delete(slot: i64) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || apps::delete_webhook(&db::open(&p)?, &p, slot)).await
+}
+
+#[tauri::command]
+pub async fn apps_webhook_propose(slot: i64, message: String) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || apps::propose_webhook(&db::open(&p)?, &p, gebruik::AGENT_ID, slot, &message, &serde_json::json!({}))).await
+}

@@ -163,7 +163,7 @@ pub fn inside(base: &Path, path: &str) -> Result<PathBuf, String> {
     inside_folder(base, path, LESSONS_DIR)
 }
 
-fn handout_dir(base: &Path) -> Result<PathBuf, String> {
+pub(crate) fn handout_dir(base: &Path) -> Result<PathBuf, String> {
     let dir = base.join(HANDOUT_DIR);
     std::fs::create_dir_all(&dir).map_err(|e| format!("Kan {} niet aanmaken: {e}", dir.display()))?;
     Ok(dir)
