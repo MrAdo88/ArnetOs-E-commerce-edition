@@ -467,6 +467,11 @@ function SimpleHome({ data }: { data: HomeData }) {
           </button>
         ) : null}
         <QuickStart large />
+        <section className="card stack" aria-label="Browser en AI-websites">
+          <h2>Browser en AI-websites</h2>
+          <p className="muted">ChatGPT, Claude en andere websites blijven ook in eenvoudige modus bereikbaar.</p>
+          <button className="btn primary" onClick={() => navigate("browser")}>Browser openen</button>
+        </section>
         <Today data={data} />
       </div>
       <aside className="card simple-side">
