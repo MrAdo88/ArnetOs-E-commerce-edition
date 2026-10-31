@@ -323,7 +323,9 @@ jobs:
             je eigen sleutel bij OpenAI, Claude, Gemini, Mistral, OpenRouter of Groq); de pagina AI
             Connect toont of je gratis werkt, beheert lokale modellen en laat de Claude-app ARNET
             bedienen (AI-koppeling, standaard uit, alleen met jouw rechten). Nieuwe pagina Browser met
-            AI Hub en werkruimtes; websites hebben geen toegang tot ARNET. Nieuwe pagina Apps: Gmail,
+            AI Hub en werkruimtes, en op het Dashboard een browser met tabbladen en AI-assistent (op
+            Windows en macOS ingebouwd, op Linux in een eigen venster); websites hebben geen toegang tot
+            ARNET. Nieuwe pagina Apps: Gmail,
             Outlook, agenda, Instagram/Facebook, Drive, OneDrive, Notion en Zapier/Make/n8n; versturen
             en plaatsen alleen na jouw goedkeuring. Verder: welkomstwizard voor nieuwe gebruikers,
             kant-en-klare taken, contentkalender en bronnen zoeken (Education).
