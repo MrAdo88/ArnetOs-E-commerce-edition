@@ -157,6 +157,8 @@ export function DashboardBrowser() {
         try {
           await backend.browserOpen(input, false, "standaard");
         } catch (windowError) {
+          // Een ongeldig adres mag geen tweede, verwarrende foutmelding opleveren.
+          if (errorText(windowError) === errorText(embedError)) throw embedError;
           throw new Error(`Ingebouwde browser: ${errorText(embedError)}. Eigen venster: ${errorText(windowError)}`);
         }
         setNotice("De website is in een eigen browservenster geopend omdat de ingebouwde weergave niet beschikbaar is.");
