@@ -542,10 +542,14 @@ pub(crate) fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> 
 pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let dir = path.parent().ok_or("Ongeldig pad")?;
     fs::create_dir_all(dir).map_err(|e| format!("Kan {} niet aanmaken: {e}", dir.display()))?;
-    let tmp = path.with_extension("tmp");
+    // Uniek tijdelijk bestand in dezelfde map: parallelle schrijvers mogen niet elkaars
+    // vaste .tmp-bestand overschrijven of verwijderen. Persist vervangt het doel atomisch.
+    let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| format!("Kan {} niet aanmaken: {e}", dir.display()))?;
     let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-    fs::write(&tmp, text).map_err(|e| format!("Kan {} niet schrijven: {e}", tmp.display()))?;
-    fs::rename(&tmp, path).map_err(|e| format!("Kan {} niet opslaan: {e}", path.display()))
+    tmp.write_all(text.as_bytes()).map_err(|e| format!("Tijdelijke opslag mislukt: {e}"))?;
+    tmp.as_file().sync_all().map_err(|e| format!("Tijdelijke opslag synchroniseren mislukt: {e}"))?;
+    tmp.persist(path).map_err(|e| format!("Kan {} niet opslaan: {e}", path.display()))?;
+    Ok(())
 }
 
 pub fn load_settings(paths: &Paths) -> Result<Settings, String> {
@@ -670,6 +674,19 @@ mod tests {
         let changes = Settings::default().diff(&new);
         assert!(changes.iter().any(|c| c.contains("Proxy") && c.contains("http://***@proxy.bedrijf.nl:8080")), "{changes:?}");
         assert!(changes.iter().all(|c| !c.contains("geheim")), "{changes:?}");
+    }
+
+    #[test]
+    fn parallelle_json_schrijvers_hebben_geen_gedeelde_tmp_bestandsnaam() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("instellingen.json");
+        let workers: Vec<_> = (0..12).map(|i| {
+            let path = path.clone();
+            std::thread::spawn(move || write_json(&path, &serde_json::json!({"revision": i})))
+        }).collect();
+        for worker in workers { worker.join().unwrap().unwrap(); }
+        let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(stored["revision"].as_i64().is_some(), "eindbestand moet leesbare JSON bevatten");
     }
 
     #[test]
