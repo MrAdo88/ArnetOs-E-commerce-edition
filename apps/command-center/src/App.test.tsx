@@ -2386,6 +2386,9 @@ describe("Nieuwe schil en Home (B73)", () => {
   });
 });
 
+// Portretbestanden die echt in public/agents/ staan (Vite leest de map; niets wordt geladen).
+const PORTRAIT_FILES = import.meta.glob("../public/agents/*.webp");
+
 describe("Agentportretten (B74)", () => {
   it("koppeling toestand → beweging is expliciet; onbekend is neutraal", () => {
     expect(["rust", "bezig", "wacht", "letop", "voltooid", "gepauzeerd", "iets-anders", null].map(avatarMotion)).toEqual(["rust", "bezig", "wacht", "fout", "voltooid", "gepauzeerd", "neutraal", "neutraal"]);
@@ -2394,8 +2397,11 @@ describe("Agentportretten (B74)", () => {
     expect(Object.keys(AGENT_AVATARS).sort()).toEqual([...ids].sort());
     const phases = ids.map((i) => `${AGENT_AVATARS[i].phase}/${AGENT_AVATARS[i].period}`);
     expect(new Set(phases).size).toBe(13);
-    // Geen externe adressen
-    expect(Object.values(AGENT_AVATARS).every((a) => a.file === null || /^[a-z-]+\.(webp|png)$/.test(a.file))).toBe(true);
+    // Elk portret bestaat als lokaal bestand en hoort bij zijn eigen ID
+    for (const id of ids) {
+      expect(AGENT_AVATARS[id].file).toBe(`${id}.webp`);
+      expect(`../public/agents/${id}.webp` in PORTRAIT_FILES, id).toBe(true);
+    }
   });
 
   it("'Klaar' alleen kort na echt afgerond werk, daarna weer rust", () => {
@@ -2427,7 +2433,9 @@ describe("Agentportretten (B74)", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "Avataranimaties" })).getByRole("button", { name: "Uit" }));
     await waitFor(() => expect(document.querySelectorAll(".agent-avatar:not(.still)").length).toBe(0));
     expect((await backend.weergaveGet()).avatar_motion).toBe(false);
-    // Geen portret van buiten: alleen lokale bestanden of de eigen tekening
-    for (const img of document.querySelectorAll(".agent-avatar img")) expect((img as HTMLImageElement).getAttribute("src")).toMatch(/^\/agents\//);
+    // Elke agent krijgt zijn eigen, lokale portret (geen adres van buiten)
+    const imgs = [...document.querySelectorAll(".agent-tile .agent-avatar")].map((a) => [(a as HTMLElement).dataset.agent, a.querySelector("img")?.getAttribute("src")]);
+    expect(imgs.length).toBe(13);
+    for (const [id, src] of imgs) expect(src).toBe(`/agents/${id}.webp`);
   });
 });

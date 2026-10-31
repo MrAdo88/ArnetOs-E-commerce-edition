@@ -156,3 +156,31 @@ Nieuwe pagina's: **AI Workspace › Overzicht** met een pagina per agent, **Alle
   - in de oude situatie stonden 28 knoppen onder elkaar.
 - **Overige pagina's**: ze krijgen de nieuwe kleuren, kaarten en knoppen, maar hun indeling is nog de oude.
 - **Edities**: Streamers/Creators heeft nog geen eigen dashboard-indeling, alleen de bestaande blokken en een eigen accentkleur.
+
+## 9. Bewegende agentportretten (B74)
+
+![AI Workspace met portretten](img/avatars-workspace.png)
+
+- De 13 personages komen uit de afbeelding van de founder (origineel ongewijzigd in `branding/agents/`), uitgesneden met `tools/avatars-uitsnijden.py` naar `apps/command-center/public/agents/<agent-id>.webp`.
+- Component `AgentAvatar` (`agentId`, `status`, `size`, `animated`, `className`):
+  - koppeling toestand → beweging in `avatarMotion()`;
+  - een onbekende toestand blijft stil en neutraal.
+- Bewegingen:
+
+| Toestand | Beweging |
+|---|---|
+| Rust | Ademen, ±1,5 px |
+| Bezig | Draaiende ring |
+| Wacht op jou | Amberkleurige puls |
+| Let op | Stilstaande rode rand met waarschuwingsteken |
+| Klaar | Eén groene bevestiging (tot 2 minuten na afgerond werk) |
+| Gepauzeerd | Grijs, met pauzeteken |
+
+- De status staat er altijd ook als tekst met een pictogram. Naast de naam is het portret decoratief, zodat schermlezers niets dubbel voorlezen.
+- Elke agent heeft een eigen vaste fase en duur, zodat ze niet tegelijk bewegen.
+- **Stil**: buiten beeld, als het venster verborgen is, bij "minder beweging" van het systeem, en met Beweging of Avataranimaties uit (profiel en Instellingen → Weergave).
+- **Geen knipperen of mondbeweging**: daarvoor zouden aparte lagen voor ogen en mond nodig zijn.
+- **Getest**:
+  - Vitest: alle 13 portretten bestaan en horen bij hun eigen agent; echte status op het portret; Avataranimaties uit = stil.
+  - Chromium: geen externe verzoeken; een echte opdracht aan de CEO-agent zet het portret op "Bezig".
+- **Nog niet getest**: Windows en Mac, en het pauzeren bij een verborgen venster in de echte app.

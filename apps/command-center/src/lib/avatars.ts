@@ -1,5 +1,6 @@
 // Agentportretten (B74): één centrale lijst van agent-ID → lokaal bestand en vaste animatiefase.
 // De bestanden staan in public/agents/ en worden meegeleverd met de app: geen externe URL's.
+// Gemaakt met tools/avatars-uitsnijden.py uit branding/agents/origineel.png (aangeleverd door de founder).
 // `file: null` = nog geen portret; dan tekent het component een eenvoudige figuur.
 
 export interface AvatarAsset {
@@ -15,19 +16,19 @@ export interface AvatarAsset {
 
 /** De 13 bedrijfsagents met een personage (ID's zoals in arnet-core/db.rs). */
 export const AGENT_AVATARS: Record<string, AvatarAsset> = {
-  marketing: { file: null, phase: 0.0, period: 7.0, hue: ["#f472b6", "#7c3aed"] },
-  dropshipping: { file: null, phase: 1.3, period: 7.6, hue: ["#22d3ee", "#0e7490"] },
-  ceo: { file: null, phase: 2.6, period: 8.2, hue: ["#60a5fa", "#1d4ed8"] },
-  creative: { file: null, phase: 3.9, period: 6.8, hue: ["#facc15", "#a16207"] },
-  growth: { file: null, phase: 0.7, period: 7.3, hue: ["#34d399", "#047857"] },
-  assistent: { file: null, phase: 2.0, period: 7.9, hue: ["#a78bfa", "#5b21b6"] },
-  klantenservice: { file: null, phase: 3.3, period: 6.6, hue: ["#fb7185", "#be123c"] },
-  facturatie: { file: null, phase: 4.6, period: 8.4, hue: ["#38bdf8", "#0369a1"] },
-  boekhouding: { file: null, phase: 1.0, period: 7.1, hue: ["#fb923c", "#c2410c"] },
-  finance: { file: null, phase: 2.3, period: 7.7, hue: ["#4ade80", "#15803d"] },
-  shopify: { file: null, phase: 3.6, period: 6.9, hue: ["#a3e635", "#4d7c0f"] },
-  video: { file: null, phase: 4.9, period: 8.0, hue: ["#f87171", "#b91c1c"] },
-  stream: { file: null, phase: 0.4, period: 7.4, hue: ["#c084fc", "#7e22ce"] },
+  marketing: { file: "marketing.webp", phase: 0.0, period: 7.0, hue: ["#f472b6", "#7c3aed"] },
+  dropshipping: { file: "dropshipping.webp", phase: 1.3, period: 7.6, hue: ["#22d3ee", "#0e7490"] },
+  ceo: { file: "ceo.webp", phase: 2.6, period: 8.2, hue: ["#60a5fa", "#1d4ed8"] },
+  creative: { file: "creative.webp", phase: 3.9, period: 6.8, hue: ["#facc15", "#a16207"] },
+  growth: { file: "growth.webp", phase: 0.7, period: 7.3, hue: ["#34d399", "#047857"] },
+  assistent: { file: "assistent.webp", phase: 2.0, period: 7.9, hue: ["#a78bfa", "#5b21b6"] },
+  klantenservice: { file: "klantenservice.webp", phase: 3.3, period: 6.6, hue: ["#fb7185", "#be123c"] },
+  facturatie: { file: "facturatie.webp", phase: 4.6, period: 8.4, hue: ["#38bdf8", "#0369a1"] },
+  boekhouding: { file: "boekhouding.webp", phase: 1.0, period: 7.1, hue: ["#fb923c", "#c2410c"] },
+  finance: { file: "finance.webp", phase: 2.3, period: 7.7, hue: ["#4ade80", "#15803d"] },
+  shopify: { file: "shopify.webp", phase: 3.6, period: 6.9, hue: ["#a3e635", "#4d7c0f"] },
+  video: { file: "video.webp", phase: 4.9, period: 8.0, hue: ["#f87171", "#b91c1c"] },
+  stream: { file: "stream.webp", phase: 0.4, period: 7.4, hue: ["#c084fc", "#7e22ce"] },
 };
 
 const OTHER_HUES: [string, string][] = [

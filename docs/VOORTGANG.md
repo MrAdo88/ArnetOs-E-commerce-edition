@@ -825,6 +825,7 @@ Zie [`UX-ONTWERP.md`](UX-ONTWERP.md) (functiekaart: alle 28 oude pagina's hebben
 | AI Workspace: echte status per agent; opdracht wordt een werkstroom voor die agent | Vitest | ✅ |
 | Echte app (Linux, Xvfb, echte kern): nieuw Home; thema-knop schrijft `weergave.json` | Xvfb | ✅ |
 | Windows en Mac | — | ⏳ bij de volgende build |
+| Agentportretten (B74): 13 eigen portretten, beweging volgens echte status, Avataranimaties uit = stil, geen externe verzoeken | Vitest + Chromium | ✅ (Windows/Mac nog niet) |
 
 ## Release desktop-v0.8.0 (31-10, AI Connect, Browser en Apps) — wat is gecontroleerd (door Claude)
 
