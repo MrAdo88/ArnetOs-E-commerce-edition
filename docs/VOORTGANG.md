@@ -811,6 +811,16 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Scherm: inlezen, dubbel, verdelen, goedkeuren, vaardigheid, testen per agent, opdracht-achtige bron, leren uit, verwijderen; in elke editie | Vitest (demo) | ✅ |
 | Database-upgrade naar schema 31 zonder verlies | cargo test | ✅ |
 
+## Release desktop-v0.9.1 (31-10, agentportretten) — wat is gecontroleerd (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Desktop-run 22: alle drie gebouwd, geïnstalleerd, gestart, kerntests; Intel-Mac gestart; release met 4 installers | GitHub | ✅ |
+| `latest.json` 0.9.1 met windows, darwin-aarch64, darwin-x86_64 en linux | curl | ✅ |
+| Zelf bijwerken 0.9.0 → 0.9.1: Mac en Linux "geinstalleerd 0.9.1", Windows "gevonden 0.9.1" en bestanden vervangen | GitHub | ✅ |
+| Portretten zitten in de geïnstalleerde app (Intel-Mac, Home → AI Agent Status): [schermafbeelding](img/v091-mac-intel.png) | schermafbeelding | ✅ |
+| Beweging en pauzeren op Windows/Mac zelf bekeken | — | ⏳ (schermafbeelding is stilstaand) |
+
 ## Release desktop-v0.9.0 (31-10, nieuwe gebruikerservaring) — wat is gecontroleerd (door Claude)
 
 | Test | Waar | Resultaat |
