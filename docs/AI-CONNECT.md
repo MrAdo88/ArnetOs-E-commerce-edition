@@ -191,3 +191,21 @@ Op de pagina AI Connect: de laatste acties van AI-koppelingen, browser, AI-model
 | 24 | Beperkingen gemeld | ✅ dit document |
 | 25 | Commits en PR | ✅ PR #100 |
 
+## Browser op het Dashboard (ontwerp founder, 31-10)
+
+Onder de cijfers op het Dashboard: **tabbladen** (met +), een **adresbalk** (terug, vooruit,
+herladen, slotje, openen in eigen venster), een groot vlak met de **website** en rechts de
+**AI-assistent** (agent kiezen, vraag over de pagina; taken alleen na goedkeuring). Snelknoppen:
+ChatGPT, Claude, Shopify, Gemini, Perplexity.
+
+- **Windows en macOS**: de website staat ingebouwd in het vlak (Tauri "child webview", onderdeel
+  `unstable`), op de plek van het vlak; bij scrollen schuift hij mee, alleen het zichtbare deel.
+  Het hoofdvenster wordt daarvoor in code gemaakt (`main_window` in `src-tauri/src/lib.rs`) in plaats
+  van in `tauri.conf.json`. **Nog niet getest op Windows en macOS**: dat gebeurt in de release-run.
+- **Linux**: Tauri zet een ingebouwde webweergave daar in een stapel (de helft van het venster) in
+  plaats van op de plek; gezien in de echte app op een virtueel scherm. Daarom opent de website op
+  Linux in een eigen venster naast ARNET; het blok toont dat en haalt het venster naar voren.
+- **Echt getest (Linux, Xvfb)**: de nieuwe opbouw van het hoofdvenster, de welkomstwizard, het blok,
+  een pagina openen via de adresbalk, en dezelfde testpagina die `read_log` probeert: **geweigerd**,
+  ook ingebouwd. Bezoek en paginatitel in de geschiedenis.
+

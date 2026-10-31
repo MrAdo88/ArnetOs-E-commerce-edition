@@ -2110,6 +2110,13 @@ export interface BrowserTab {
   private: boolean;
   profile: string;
 }
+/** Plek van het ingebouwde tabblad in het venster (CSS-pixels). */
+export interface EmbedBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
 export interface Bookmark {
   id: number;
   title: string;

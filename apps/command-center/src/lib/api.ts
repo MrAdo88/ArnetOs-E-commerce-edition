@@ -29,6 +29,7 @@ import type {
   AppAction,
   McpInfo,
   BrowserTab,
+  EmbedBounds,
   Bookmark,
   Visit,
   BrowserWorkspace,
@@ -280,6 +281,15 @@ export interface Backend {
   browserOpenWorkspace(id: string): Promise<BrowserTab[]>;
   browserAsk(agentId: string, url: string, question: string): Promise<PageAnswer>;
   browserAssign(agentId: string, url: string, instruction: string): Promise<number>;
+  /** Ingebouwde tabbladen op het Dashboard (B72). */
+  browserEmbedOpen(input: string, bounds: EmbedBounds): Promise<BrowserTab>;
+  browserEmbedTabs(): Promise<BrowserTab[]>;
+  /** "ingebouwd" (Windows, macOS) of "venster" (Linux: eigen venster naast ARNET). */
+  browserEmbedMode(): Promise<"ingebouwd" | "venster">;
+  /** Label leeg = alles verbergen. */
+  browserEmbedShow(label: string, bounds: EmbedBounds | null): Promise<void>;
+  browserEmbedGo(label: string, input: string): Promise<void>;
+  browserEmbedAction(label: string, action: "terug" | "vooruit" | "herladen" | "sluiten" | "venster"): Promise<void>;
   testSupabase(): Promise<CheckResult>;
   accountStatus(): Promise<AccountStatus>;
   accountSignIn(email: string, password: string): Promise<AccountStatus>;
@@ -642,6 +652,12 @@ export const tauriBackend: Backend = {
   browserOpenWorkspace: (id) => invoke("browser_open_workspace", { id }),
   browserAsk: (agentId, url, question) => invoke("browser_ask", { agentId, url, question }),
   browserAssign: (agentId, url, instruction) => invoke("browser_assign", { agentId, url, instruction }),
+  browserEmbedOpen: (input, bounds) => invoke("browser_embed_open", { input, bounds }),
+  browserEmbedTabs: () => invoke("browser_embed_tabs"),
+  browserEmbedMode: () => invoke("browser_embed_mode"),
+  browserEmbedShow: (label, bounds) => invoke("browser_embed_show", { label, bounds }),
+  browserEmbedGo: (label, input) => invoke("browser_embed_go", { label, input }),
+  browserEmbedAction: (label, action) => invoke("browser_embed_action", { label, action }),
   testSupabase: () => invoke("test_supabase"),
   accountStatus: () => invoke("account_status"),
   accountSignIn: (email, password) => invoke("account_sign_in", { email, password }),

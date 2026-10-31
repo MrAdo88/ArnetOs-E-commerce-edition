@@ -9,6 +9,10 @@
 //! - Een profiel per map op Windows en Linux; privévensters bewaren niets (geen geschiedenis, geen
 //!   cookies na sluiten). Op macOS delen gewone vensters één profiel (beperking van het systeem).
 //! - Downloads gaan naar Downloads/ARNET en staan in het logboek.
+//!
+//! Ingebouwd op het Dashboard (B72, ontwerp founder): tabbladen als "child webviews" in het
+//! hoofdvenster ("embed-<n>"), op de plek die de interface doorgeeft. Alleen het actieve tabblad is
+//! zichtbaar. Ook daar geldt: een website kan geen ARNET-opdrachten aanroepen (echt getest).
 
 use super::{blocking, paths};
 use arnet_core::ai::Endpoints;
@@ -254,4 +258,220 @@ pub async fn browser_ask(agent_id: String, url: String, question: String) -> Res
 pub async fn browser_assign(agent_id: String, url: String, instruction: String) -> Result<i64, String> {
     let p = paths()?;
     blocking(move || browser::assign_research(&db::open(&p)?, &p, &agent_id, &url, &instruction).map(|w| w.id)).await
+}
+
+// --- Ingebouwd in het hoofdvenster (Dashboard) ---
+//
+// Op Windows en macOS komt het tabblad als webweergave op een vaste plek in het hoofdvenster. Op Linux
+// zet Tauri (onderdeel "unstable") zo'n webweergave in een stapel in plaats van op de plek: daar opent
+// het tabblad in een eigen venster (gezien in de echte app op een virtueel scherm, 31-10).
+
+/// Ingebouwd mogelijk op dit systeem?
+pub const EMBED: bool = cfg!(not(target_os = "linux"));
+
+#[tauri::command]
+pub fn browser_embed_mode() -> &'static str {
+    if EMBED {
+        "ingebouwd"
+    } else {
+        "venster"
+    }
+}
+
+#[derive(Clone, Copy, serde::Deserialize)]
+pub struct Bounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+fn embeds() -> &'static Mutex<BTreeMap<String, Tab>> {
+    static E: OnceLock<Mutex<BTreeMap<String, Tab>>> = OnceLock::new();
+    E.get_or_init(|| Mutex::new(BTreeMap::new()))
+}
+
+fn update_embed(label: &str, f: impl FnOnce(&mut Tab)) {
+    if let Ok(mut t) = embeds().lock() {
+        if let Some(tab) = t.get_mut(label) {
+            f(tab);
+        }
+    }
+}
+
+fn embed_view(app: &AppHandle, label: &str) -> Result<tauri::Webview, String> {
+    if !label.starts_with("embed-") {
+        return Err("Dit is geen ingebouwd tabblad".into());
+    }
+    app.get_webview(label).ok_or_else(|| "Dit tabblad is al gesloten".into())
+}
+
+fn place(view: &tauri::Webview, b: Bounds) -> Result<(), String> {
+    view.set_position(tauri::LogicalPosition::new(b.x, b.y)).map_err(|e| e.to_string())?;
+    view.set_size(tauri::LogicalSize::new(b.width.max(50.0), b.height.max(50.0))).map_err(|e| e.to_string())
+}
+
+/// Alleen `label` tonen (op `bounds`); alle andere ingebouwde tabbladen verbergen.
+fn show_only(app: &AppHandle, label: Option<&str>, bounds: Option<Bounds>) -> Result<(), String> {
+    let labels: Vec<String> = embeds().lock().map_err(|e| e.to_string())?.keys().cloned().collect();
+    for l in labels {
+        if let Some(v) = app.get_webview(&l) {
+            if Some(l.as_str()) == label {
+                if let Some(b) = bounds {
+                    place(&v, b)?;
+                }
+                v.show().map_err(|e| e.to_string())?;
+            } else {
+                v.hide().map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Nieuw ingebouwd tabblad op het Dashboard.
+#[tauri::command]
+pub fn browser_embed_open(app: AppHandle, input: String, bounds: Bounds) -> Result<Tab, String> {
+    let url = browser::resolve_input(&input, &engine())?;
+    if !EMBED {
+        return open_window(&app, &url, false, "standaard");
+    }
+    let parsed: tauri::Url = url.parse().map_err(|_| "Dit is geen geldig webadres".to_string())?;
+    let window = app.get_window("main").ok_or("Het hoofdvenster is niet gevonden")?;
+    let label = format!("embed-{}", NEXT.fetch_add(1, Ordering::SeqCst));
+    let p = paths()?;
+    #[allow(unused_mut)]
+    let mut b = tauri::webview::WebviewBuilder::new(&label, WebviewUrl::External(parsed))
+        .on_navigation(|u| matches!(u.scheme(), "http" | "https") || u.as_str() == "about:blank")
+        .on_download({
+            let p = p.clone();
+            move |_w, event| {
+                match event {
+                    tauri::webview::DownloadEvent::Requested { url, destination } => {
+                        if let Some(dir) = browser::download_dir() {
+                            let _ = std::fs::create_dir_all(&dir);
+                            let name = destination.file_name().map(|n| n.to_owned()).unwrap_or_else(|| "download".into());
+                            *destination = dir.join(name);
+                        }
+                        let _ = store::append_log(&p, "gebruiker", "Download gestart (browser)", url.as_str());
+                    }
+                    tauri::webview::DownloadEvent::Finished { url, success, .. } => {
+                        let _ = store::append_log(&p, "gebruiker", if success { "Download klaar (browser)" } else { "Download mislukt (browser)" }, url.as_str());
+                    }
+                    _ => {}
+                }
+                true
+            }
+        })
+        .on_document_title_changed({
+            let p = p.clone();
+            move |w, title| {
+                let label = w.label().to_string();
+                let mut url = String::new();
+                update_embed(&label, |t| {
+                    t.title = title.clone();
+                    url = t.url.clone();
+                });
+                if let Ok(conn) = db::open(&p) {
+                    let _ = browser::record_visit(&conn, &url, &title);
+                }
+            }
+        })
+        .on_page_load({
+            let p = p.clone();
+            move |w, payload| {
+                if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                    return;
+                }
+                let url = payload.url().to_string();
+                let label = w.label().to_string();
+                let mut title = String::new();
+                update_embed(&label, |t| {
+                    t.url = url.clone();
+                    title = t.title.clone();
+                });
+                if let Ok(conn) = db::open(&p) {
+                    let _ = browser::record_visit(&conn, &url, &title);
+                }
+            }
+        });
+    #[cfg(not(target_os = "macos"))]
+    {
+        b = b.data_directory(p.data_dir.join("browser").join("standaard"));
+    }
+    window
+        .add_child(b, tauri::LogicalPosition::new(bounds.x, bounds.y), tauri::LogicalSize::new(bounds.width.max(50.0), bounds.height.max(50.0)))
+        .map_err(|e| format!("Het ingebouwde tabblad kon niet openen: {e}. Gebruik het pijltje voor een eigen venster."))?;
+    let tab = Tab { label: label.clone(), url: url.clone(), title: browser::host(&url), private: false, profile: "standaard".into() };
+    embeds().lock().map_err(|e| e.to_string())?.insert(label.clone(), tab.clone());
+    show_only(&app, Some(&label), Some(bounds))?;
+    Ok(tab)
+}
+
+#[tauri::command]
+pub fn browser_embed_tabs(app: AppHandle) -> Result<Vec<Tab>, String> {
+    if !EMBED {
+        return browser_tabs(app);
+    }
+    let mut t = embeds().lock().map_err(|e| e.to_string())?;
+    t.retain(|label, _| app.get_webview(label).is_some());
+    Ok(t.values().cloned().collect())
+}
+
+/// Tabblad tonen op deze plek (bij wisselen, scrollen of een ander venstergrootte); `label` leeg =
+/// alles verbergen (bijv. als het blok uit beeld is of je naar een andere pagina gaat).
+#[tauri::command]
+pub fn browser_embed_show(app: AppHandle, label: String, bounds: Option<Bounds>) -> Result<(), String> {
+    if !EMBED {
+        // Eigen vensters: niets te verplaatsen (en geen focus stelen bij scrollen).
+        return Ok(());
+    }
+    if label.is_empty() {
+        return show_only(&app, None, None);
+    }
+    embed_view(&app, &label)?;
+    show_only(&app, Some(&label), bounds)
+}
+
+#[tauri::command]
+pub fn browser_embed_go(app: AppHandle, label: String, input: String) -> Result<(), String> {
+    if !EMBED {
+        return browser_go(app, label, input);
+    }
+    let v = embed_view(&app, &label)?;
+    let url = browser::resolve_input(&input, &engine())?;
+    v.navigate(url.parse().map_err(|_| "Dit is geen geldig webadres".to_string())?).map_err(|e| e.to_string())?;
+    update_embed(&label, |t| t.url = url.clone());
+    Ok(())
+}
+
+/// terug, vooruit, herladen, sluiten, of "venster": in een eigen venster verder (en hier sluiten).
+#[tauri::command]
+pub fn browser_embed_action(app: AppHandle, label: String, action: String) -> Result<(), String> {
+    if !EMBED {
+        let action = if action == "venster" { "voorgrond".to_string() } else { action };
+        return browser_action(app, label, action);
+    }
+    let v = embed_view(&app, &label)?;
+    let remove = || {
+        if let Ok(mut t) = embeds().lock() {
+            t.remove(&label);
+        }
+    };
+    match action.as_str() {
+        "terug" => v.eval("history.back()").map_err(|e| e.to_string()),
+        "vooruit" => v.eval("history.forward()").map_err(|e| e.to_string()),
+        "herladen" => v.eval("location.reload()").map_err(|e| e.to_string()),
+        "sluiten" => {
+            remove();
+            v.close().map_err(|e| e.to_string())
+        }
+        "venster" => {
+            let url = v.url().map_err(|e| e.to_string())?.to_string();
+            open_window(&app, &url, false, "standaard")?;
+            remove();
+            v.close().map_err(|e| e.to_string())
+        }
+        other => Err(format!("Onbekende actie: {other}")),
+    }
 }

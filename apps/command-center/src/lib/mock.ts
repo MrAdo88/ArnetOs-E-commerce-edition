@@ -1060,6 +1060,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const browserHistory: { id: number; url: string; title: string; visited_at: string }[] = [];
   const browserWorkspaces: { id: string; name: string; urls: string[]; agent_id: string; builtin: boolean }[] = [];
   let browserNext = 1;
+  const embedTabs: { label: string; url: string; title: string; private: boolean; profile: string }[] = [];
   const BUILTIN_WORKSPACES = [
     { id: "e-commerce", name: "E-commerce", agent_id: "shopify", urls: ["https://admin.shopify.com/", "https://partner.bol.com/", "https://business.facebook.com/", "https://analytics.google.com/", "https://cjdropshipping.com/"], builtin: true },
     { id: "streamers", name: "Streamers", agent_id: "stream", urls: ["https://dashboard.twitch.tv/", "https://studio.youtube.com/", "https://discord.com/app", "https://www.tiktok.com/tiktokstudio"], builtin: true },
@@ -1489,6 +1490,38 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (!question.trim()) throw "Stel een vraag van 1 tot 2.000 tekens";
       append("Pagina gelezen (browser)", `${u}: ${question.trim().slice(0, 120)}`, agent.name);
       return { agent: agent.name, text: `Demo-antwoord (zonder gekoppelde AI) over ${u}.`, note: "De agent las de openbare versie van de pagina (zonder jouw inlog of cookies). Ingelogde inhoud ziet de agent niet." };
+    },
+    // Ingebouwd (demo): dezelfde regels voor adressen; er verschijnt geen echte website.
+    async browserEmbedOpen(input) {
+      const url = resolveInput(input, settings.browser_engine);
+      const tab = { label: `embed-${browserNext++}`, url, title: url.replace(/^https?:\/\//, "").split("/")[0], private: false, profile: "standaard" };
+      embedTabs.push(tab);
+      if (browserHistory[0]?.url !== url) browserHistory.unshift({ id: browserHistory.length + 1, url, title: tab.title, visited_at: now() });
+      return { ...tab };
+    },
+    async browserEmbedMode() {
+      return "ingebouwd" as const;
+    },
+    async browserEmbedTabs() {
+      return embedTabs.map((t) => ({ ...t }));
+    },
+    async browserEmbedShow(label) {
+      if (label && !embedTabs.some((t) => t.label === label)) throw "Dit tabblad is al gesloten";
+    },
+    async browserEmbedGo(label, input) {
+      const t = embedTabs.find((x) => x.label === label);
+      if (!t) throw "Dit tabblad is al gesloten";
+      t.url = resolveInput(input, settings.browser_engine);
+      t.title = t.url.replace(/^https?:\/\//, "").split("/")[0];
+    },
+    async browserEmbedAction(label, action) {
+      const i = embedTabs.findIndex((x) => x.label === label);
+      if (i < 0) throw "Dit tabblad is al gesloten";
+      if (action === "sluiten") embedTabs.splice(i, 1);
+      if (action === "venster") {
+        browserOpenUrl(embedTabs[i].url, false, "standaard");
+        embedTabs.splice(i, 1);
+      }
     },
     async browserAssign(agentId, url, instruction) {
       const u = checkUrl(url);

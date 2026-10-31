@@ -747,6 +747,8 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Fase 6–9: browser-regels (adresbalk, bladwijzers, geschiedenis, werkruimtes, agent leest pagina als data met injectiepoging) | cargo test | ✅ |
 | **Echt**: app met `--browser` op een virtueel scherm; testpagina probeert `read_log` → geweigerd door Tauri; bezoek en paginatitel in de geschiedenis ([schermfoto](img/browser-proef.png)) | lokaal (Linux, Xvfb) | ✅ (fout gevonden: eerst werd de venstertitel bewaard i.p.v. de paginatitel; opgelost) |
 | Scherm Browser en activiteitencentrum | Vitest (demo) | ✅ |
+| Browser op het Dashboard (ontwerp founder): tabbladen, adresbalk, website, AI-assistent | Vitest (demo) + **echt** in de app op Xvfb (Linux) | ✅ op Linux in eigen venster; ingebouwde weergave op Linux bleek onbruikbaar (Tauri stapelt hem), daarom eigen venster daar |
+| Ingebouwde pagina probeert `read_log` | **echt** (Linux) | ✅ geweigerd |
 | Windows en macOS | — | ⏳ bij de volgende release-run |
 | Fase 4–5: Ollama-beheer (status, aanbevelingen per hardware, downloaden met voortgang, verwijderen, vrijmaken, snelheidstest) en kostenmodus (gratis/gemengd/betaald) | cargo test (nagebootste Ollama), Vitest | ✅ (inschatfout gevonden: op 8 GB werd niets aangeraden; geheugenbehoefte gecorrigeerd) |
 

@@ -177,6 +177,35 @@ nav {
   max-width: 760px;
 }
 
+/* In een kolom groeien invoervelden niet in de hoogte (flex: 1 is voor rijen bedoeld). */
+.stack > input,
+.stack > select,
+.stack > textarea {
+  flex: none;
+}
+
+/* Browser: links de pagina's, rechts de agent (blijft in beeld bij scrollen). */
+.browser-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.browser-layout > .agent-side {
+  position: sticky;
+  top: 16px;
+}
+
+@media (max-width: 900px) {
+  .browser-layout {
+    grid-template-columns: 1fr;
+  }
+  .browser-layout > .agent-side {
+    position: static;
+  }
+}
+
 .row {
   display: flex;
   gap: 10px;
@@ -1000,4 +1029,84 @@ pre.concept {
   padding: 12px;
   border-radius: 8px;
   background: var(--panel-2, rgba(127, 127, 127, 0.08));
+}
+
+/* ARNET Browser op het Dashboard (B72) */
+.embed-tabs {
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.embed-tab {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+.embed-tab.active {
+  background: var(--bg);
+}
+.embed-tab-title,
+.embed-tab-close {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  padding: 10px 6px 10px 14px;
+  max-width: 220px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.embed-tab-close {
+  padding: 10px 12px 10px 6px;
+  opacity: 0.6;
+}
+.embed-address {
+  align-items: center;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 6px 10px;
+  gap: 6px;
+}
+.embed-address input {
+  border: 0;
+  background: transparent;
+}
+.embed-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 300px;
+  gap: 12px;
+  align-items: start;
+}
+.embed-page {
+  height: min(560px, calc(100vh - 140px));
+  min-height: 320px;
+  background: #000;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  overflow: hidden;
+}
+.embed-assistant {
+  background: var(--bg);
+  gap: 10px;
+}
+.embed-bubble {
+  background: rgba(70, 224, 107, 0.1);
+  border-radius: 12px;
+  padding: 12px;
+}
+@media (max-width: 900px) {
+  .embed-body {
+    grid-template-columns: 1fr;
+  }
 }
