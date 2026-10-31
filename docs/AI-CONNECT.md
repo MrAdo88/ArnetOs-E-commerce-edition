@@ -29,7 +29,7 @@ Opdracht: "Universal AI Connect, Intelligent Browser & Autonomous Agent Control"
 | Fase | Wat | Stand |
 |---|---|---|
 | 1–3 | Audit, gedeelde basis, **MCP-brug** (lokaal + online-variant voorbereid) | ✅ gebouwd (zie hieronder) |
-| 4–5 | **Ollama-beheer** (hardware, aanbevolen modellen, downloaden/verwijderen, snelheidstest) en een **AI Connect-overzicht** (gratis / abonnement / eigen API, eerlijk per aanbieder) | volgende |
+| 4–5 | **Ollama-beheer** (hardware, aanbevolen modellen, downloaden/verwijderen, snelheidstest) en een **AI Connect-overzicht** (gratis / abonnement / eigen API, eerlijk per aanbieder) | ✅ gebouwd |
 | 6–9 | **ARNET Browser** (tabs, adresbalk, bladwijzers, geschiedenis), **AI Hub** (snelkoppelingen naar ChatGPT, Claude, Gemini, …), agent-zijbalk, **browser-agent** met goedkeuring, werkruimtes per editie | |
 | 10–12 | Activiteitencentrum, beveiligingscontrole, testen op Windows/Mac/Linux, rapport | |
 
@@ -82,3 +82,26 @@ op internet kunnen niet bij `127.0.0.1`) is een beveiligde tunnel of server nodi
   Marketing gegeven, mail voorstellen geweigerd (recht stond uit), alles in het logboek.
 - **Niet** getest met de echte Claude-app (die draait niet in deze testomgeving); de founder kan dat
   op Windows of Mac doen met de configuratie uit Instellingen → AI Connect.
+
+## Ollama-beheer en kostenmodus (fase 4–5)
+
+Nieuwe pagina **AI Connect** (in elke editie) met:
+
+- **Kostenmodus** bovenaan: *Gratis* (alle agents lokaal), *Gemengd* (standaard lokaal, maar een agent
+  heeft een betaald hoofd- of reservemodel; die worden bij naam genoemd) of *Betaald*. Een eigen adres
+  op deze computer (LM Studio) telt als gratis. ARNET schakelt nooit vanzelf over naar betaald: een
+  agent gebruikt alleen wat de gebruiker instelde (`ollama_beheer::billing`).
+- **Aanbieders**: wat er is, wat lokaal is, of de sleutel is ingesteld, en eerlijk over abonnementen.
+- **Ollama**: draait het (versie), geïnstalleerde en geladen modellen, hardware (werkgeheugen,
+  videokaart, schijf), **aanbevolen modellen** per computer (aanrader / past / zwaar / te groot, met
+  ± download- en geheugengrootte), **downloaden** na een tweede klik met de grootte erbij, voortgang,
+  **snelheidstest** (woorden per seconde), **geheugen vrijmaken** en **verwijderen**. Niet
+  geïnstalleerd: knop naar de officiële site (ollama.com/download).
+- De AI-koppeling (MCP) staat nu ook op deze pagina.
+
+Getest: kerntests (status, aanbevelingen bij laptop/gamer-pc/Mac/weinig schijf, downloaden met
+voortgang en fouten, foute namen, verwijderen, vrijmaken, snelheidstest, kostenmodus
+gratis/gemengd/betaald) tegen een nagebootste Ollama; Vitest (downloaden na bevestiging, snelheidstest,
+gemengd door een betaald reservemodel). **Niet** getest met een echte Ollama in deze omgeving; echte
+Ollama-tests op Windows/Mac/Linux bestaan al in de workflow "Echt testen" (B66).
+

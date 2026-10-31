@@ -28,6 +28,9 @@ import type {
   ResearchSource,
   AppAction,
   McpInfo,
+  AiConnectOverview,
+  PullProgress,
+  Benchmark,
   AppAccount,
   AppsOverview,
   AppWebhook,
@@ -248,6 +251,14 @@ export interface Backend {
   mcpInfo(): Promise<McpInfo>;
   /** Nieuwe toegangssleutel voor de online-variant; wordt één keer getoond. */
   mcpNewToken(): Promise<string>;
+  /** AI Connect (B72): kostenmodus, Ollama, hardware en aanbevolen modellen. */
+  aiconnectOverview(): Promise<AiConnectOverview>;
+  ollamaPull(name: string): Promise<void>;
+  ollamaPullProgress(): Promise<PullProgress[]>;
+  ollamaDelete(name: string): Promise<void>;
+  ollamaUnload(name: string): Promise<void>;
+  ollamaBenchmark(name: string): Promise<Benchmark>;
+  ollamaOpenDownload(): Promise<void>;
   testSupabase(): Promise<CheckResult>;
   accountStatus(): Promise<AccountStatus>;
   accountSignIn(email: string, password: string): Promise<AccountStatus>;
@@ -588,6 +599,13 @@ export const tauriBackend: Backend = {
   checkAi: (provider) => invoke("check_ai", { provider }),
   mcpInfo: () => invoke("mcp_info"),
   mcpNewToken: () => invoke("mcp_new_token"),
+  aiconnectOverview: () => invoke("aiconnect_overview"),
+  ollamaPull: (name) => invoke("ollama_pull", { name }),
+  ollamaPullProgress: () => invoke("ollama_pull_progress"),
+  ollamaDelete: (name) => invoke("ollama_delete", { name }),
+  ollamaUnload: (name) => invoke("ollama_unload", { name }),
+  ollamaBenchmark: (name) => invoke("ollama_benchmark", { name }),
+  ollamaOpenDownload: () => invoke("ollama_open_download"),
   testSupabase: () => invoke("test_supabase"),
   accountStatus: () => invoke("account_status"),
   accountSignIn: (email, password) => invoke("account_sign_in", { email, password }),

@@ -2050,6 +2050,56 @@ export interface QuickResult {
   task_ref: number;
 }
 
+export interface OllamaModel {
+  name: string;
+  size_mb: number;
+  modified: string;
+  parameters: string;
+  quantization: string;
+}
+export interface OllamaStatus {
+  running: boolean;
+  version: string | null;
+  models: OllamaModel[];
+  loaded: { name: string; size_mb: number; vram_mb: number; expires_at: string }[];
+  message: string;
+}
+export interface ModelRecommendation {
+  name: string;
+  description: string;
+  approx_mb: number;
+  needs_mb: number;
+  fit: "aanrader" | "past" | "zwaar" | "te_groot";
+  installed: boolean;
+}
+export interface Billing {
+  mode: "gratis" | "gemengd" | "betaald";
+  default_provider: string;
+  paid: { agent: string; provider: string; role: string }[];
+  explanation: string;
+}
+export interface AiConnectOverview {
+  billing: Billing;
+  ollama: OllamaStatus;
+  hardware: CreativeHardware;
+  recommendations: ModelRecommendation[];
+}
+export interface PullProgress {
+  name: string;
+  status: string;
+  completed: number;
+  total: number;
+  done: boolean;
+  error: string | null;
+}
+export interface Benchmark {
+  model: string;
+  tokens_per_second: number;
+  load_seconds: number;
+  total_seconds: number;
+  answer: string;
+}
+
 export interface McpInfo {
   exe: string;
   config: string;

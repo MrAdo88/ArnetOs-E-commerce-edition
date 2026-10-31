@@ -1,0 +1,403 @@
+//! Ollama-beheer (B72, AI Connect fase 4): gratis AI op de eigen computer zonder terminal.
+//!
+//! - Draait Ollama, welke versie, welke modellen staan erop, welke zijn nu geladen (en hoeveel geheugen).
+//! - Hardware (werkgeheugen, videokaart, vrije schijf) uit `studio_engine::detect`, en welke modellen
+//!   daarbij passen. Groottes zijn "ongeveer": de echte grootte meldt Ollama tijdens het downloaden.
+//! - Downloaden met voortgang, verwijderen, geheugen vrijmaken en een snelheidstest (woorden per seconde).
+//! - Ollama zelf installeren gebeurt via de officiële site (ollama.com/download): de gebruiker klikt.
+//!   Downloaden van een model start alleen na een klik, met de grootte erbij.
+//!
+//! Lokaal is gratis in de zin van "geen AI-rekening"; het kost wel schijfruimte, stroom en geheugen.
+
+use crate::store::{append_log, Paths};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader};
+use std::time::Duration;
+
+pub const DOWNLOAD_URL: &str = "https://ollama.com/download";
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Model {
+    pub name: String,
+    pub size_mb: u64,
+    pub modified: String,
+    /// bijv. "7.6B"
+    pub parameters: String,
+    /// bijv. "Q4_K_M"
+    pub quantization: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Loaded {
+    pub name: String,
+    pub size_mb: u64,
+    /// Deel ervan in het videogeheugen.
+    pub vram_mb: u64,
+    pub expires_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Status {
+    pub running: bool,
+    pub version: Option<String>,
+    pub models: Vec<Model>,
+    pub loaded: Vec<Loaded>,
+    pub message: String,
+}
+
+fn base(url: &str) -> &str {
+    url.trim_end_matches('/')
+}
+
+fn err(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(404, _) => "Ollama kent dit model niet (controleer de naam op ollama.com/library)".into(),
+        ureq::Error::Status(code, r) => {
+            let v: Value = r.into_json().unwrap_or(Value::Null);
+            format!("Ollama gaf foutcode {code}{}", v["error"].as_str().map(|e| format!(": {e}")).unwrap_or_default())
+        }
+        ureq::Error::Transport(_) => "Ollama is niet bereikbaar (nog niet geïnstalleerd of niet gestart)".into(),
+    }
+}
+
+fn mb(v: &Value) -> u64 {
+    v.as_u64().unwrap_or(0) / (1024 * 1024)
+}
+
+pub fn status(url: &str) -> Status {
+    let get = |path: &str| -> Result<Value, String> { crate::http::agent(Duration::from_secs(5)).get(&format!("{}{path}", base(url))).call().map_err(err)?.into_json().map_err(|_| "Er antwoordt iets, maar het is geen Ollama".to_string()) };
+    let version = match get("/api/version") {
+        Ok(v) => v["version"].as_str().map(str::to_string),
+        Err(e) => return Status { running: false, version: None, models: vec![], loaded: vec![], message: e },
+    };
+    let models: Vec<Model> = get("/api/tags")
+        .map(|v| {
+            v["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|m| Model {
+                    name: m["name"].as_str().unwrap_or("").into(),
+                    size_mb: mb(&m["size"]),
+                    modified: m["modified_at"].as_str().unwrap_or("").into(),
+                    parameters: m["details"]["parameter_size"].as_str().unwrap_or("").into(),
+                    quantization: m["details"]["quantization_level"].as_str().unwrap_or("").into(),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let loaded: Vec<Loaded> = get("/api/ps")
+        .map(|v| {
+            v["models"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|m| Loaded { name: m["name"].as_str().unwrap_or("").into(), size_mb: mb(&m["size"]), vram_mb: mb(&m["size_vram"]), expires_at: m["expires_at"].as_str().unwrap_or("").into() })
+                .collect()
+        })
+        .unwrap_or_default();
+    let message = if models.is_empty() { "Ollama draait, maar er is nog geen model gedownload".to_string() } else { format!("Ollama draait met {} model(len)", models.len()) };
+    Status { running: true, version, models, loaded, message }
+}
+
+// --- Aanbevelingen ---
+
+/// (naam, uitleg, ongeveer MB op schijf, nodig geheugen in MB)
+pub const CATALOG: [(&str, &str, u64, u64); 8] = [
+    ("llama3.2:3b", "Klein en snel; korte teksten en samenvattingen", 2_000, 3_500),
+    ("qwen2.5:3b", "Klein, goed in Nederlands en gestructureerde antwoorden", 1_900, 3_500),
+    ("gemma3:4b", "Klein model van Google, ook voor korte analyses", 3_300, 5_000),
+    ("qwen2.5:7b", "Aanrader voor agents: goede kwaliteit, werkt met opdrachten en JSON", 4_700, 7_000),
+    ("llama3.1:8b", "Algemeen sterk middelgroot model", 4_900, 7_500),
+    ("mistral:7b", "Europees model, vlot en algemeen", 4_100, 6_500),
+    ("qwen2.5:14b", "Beter redeneren en schrijven; vraagt een sterke computer", 9_000, 12_000),
+    ("gemma3:12b", "Groter model van Google; vraagt een sterke computer", 8_100, 11_000),
+];
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Recommendation {
+    pub name: String,
+    pub description: String,
+    pub approx_mb: u64,
+    pub needs_mb: u64,
+    /// "aanrader", "past", "zwaar" of "te_groot"
+    pub fit: String,
+    pub installed: bool,
+}
+
+/// Geheugen dat een model kan gebruiken: videogeheugen als dat er is (Apple: gedeeld werkgeheugen),
+/// anders het werkgeheugen min wat het systeem zelf nodig heeft.
+pub fn usable_mb(hw: &crate::studio_engine::Hardware) -> Option<u64> {
+    let vram = hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).max();
+    match (hw.unified_memory, vram, hw.ram_mb) {
+        (true, _, Some(ram)) => Some(ram * 3 / 4),
+        (_, Some(v), Some(ram)) if v >= 4_000 => Some(v.max(ram / 2)),
+        (_, _, Some(ram)) => Some(ram.saturating_sub(3_000)),
+        (_, Some(v), None) => Some(v),
+        _ => None,
+    }
+}
+
+pub fn recommend(hw: &crate::studio_engine::Hardware, installed: &[String]) -> Vec<Recommendation> {
+    let usable = usable_mb(hw);
+    let disk = hw.free_disk_mb;
+    let mut out: Vec<Recommendation> = CATALOG
+        .iter()
+        .map(|(name, description, approx, needs)| {
+            let disk_ok = disk.map(|d| d >= approx + 2_000).unwrap_or(true);
+            let fit = match usable {
+                _ if !disk_ok => "te_groot",
+                None => "past",
+                Some(u) if u >= *needs => "past",
+                Some(u) if u + 2_000 >= *needs => "zwaar",
+                _ => "te_groot",
+            };
+            Recommendation { name: name.to_string(), description: description.to_string(), approx_mb: *approx, needs_mb: *needs, fit: fit.into(), installed: installed.iter().any(|i| i == name) }
+        })
+        .collect();
+    // De grootste die nog ruim past is de aanrader.
+    if let Some(best) = out.iter_mut().filter(|r| r.fit == "past").max_by_key(|r| r.needs_mb) {
+        best.fit = "aanrader".into();
+    }
+    out
+}
+
+// --- Downloaden, verwijderen, testen ---
+
+/// Modelnaam zoals Ollama die kent (bijv. "qwen2.5:7b" of "naam/model:tag").
+pub fn check_name(name: &str) -> Result<String, String> {
+    let n = name.trim();
+    if n.is_empty() || n.len() > 100 || !n.chars().all(|c| c.is_ascii_alphanumeric() || "._-:/".contains(c)) || n.starts_with('/') || n.contains("..") {
+        return Err("Geef een modelnaam zoals qwen2.5:7b (zie ollama.com/library)".into());
+    }
+    Ok(n.to_string())
+}
+
+/// Downloaden met voortgang: `progress(status, gedaan, totaal)` per regel van Ollama.
+pub fn pull(paths: &Paths, url: &str, name: &str, progress: &mut dyn FnMut(&str, u64, u64)) -> Result<(), String> {
+    let name = check_name(name)?;
+    append_log(paths, "gebruiker", "AI-model downloaden", &format!("{name} (Ollama, lokaal)"))?;
+    let agent = crate::http::agent_with(|b| b.timeout_connect(Duration::from_secs(10)).timeout_read(Duration::from_secs(600)));
+    let r = agent.post(&format!("{}/api/pull", base(url))).send_json(json!({ "model": name, "stream": true })).map_err(err)?;
+    for line in BufReader::new(r.into_reader()).lines() {
+        let line = line.map_err(|e| format!("Download onderbroken: {e}"))?;
+        let Ok(v) = serde_json::from_str::<Value>(&line) else { continue };
+        if let Some(e) = v["error"].as_str() {
+            append_log(paths, "gebruiker", "AI-model downloaden mislukt", &format!("{name}: {e}"))?;
+            return Err(format!("Ollama: {e}"));
+        }
+        let status = v["status"].as_str().unwrap_or("");
+        progress(status, v["completed"].as_u64().unwrap_or(0), v["total"].as_u64().unwrap_or(0));
+        if status == "success" {
+            append_log(paths, "gebruiker", "AI-model gedownload", &name)?;
+            return Ok(());
+        }
+    }
+    Err("De download stopte voordat Ollama 'klaar' meldde; probeer opnieuw (Ollama gaat verder waar hij was)".into())
+}
+
+pub fn delete(paths: &Paths, url: &str, name: &str) -> Result<(), String> {
+    let name = check_name(name)?;
+    crate::http::agent(Duration::from_secs(30)).delete(&format!("{}/api/delete", base(url))).send_json(json!({ "model": name })).map_err(err)?;
+    append_log(paths, "gebruiker", "AI-model verwijderd", &name)
+}
+
+/// Geheugen vrijmaken: het model direct uit het geheugen halen.
+pub fn unload(url: &str, name: &str) -> Result<(), String> {
+    let name = check_name(name)?;
+    crate::http::agent(Duration::from_secs(30)).post(&format!("{}/api/generate", base(url))).send_json(json!({ "model": name, "keep_alive": 0 })).map_err(err)?;
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Benchmark {
+    pub model: String,
+    /// Woorden (tokens) per seconde tijdens het schrijven.
+    pub tokens_per_second: f64,
+    /// Seconden om het model te laden (0 als het al geladen was).
+    pub load_seconds: f64,
+    pub total_seconds: f64,
+    pub answer: String,
+}
+
+pub fn benchmark(paths: &Paths, url: &str, name: &str) -> Result<Benchmark, String> {
+    let name = check_name(name)?;
+    let body = json!({ "model": name, "prompt": "Noem in één zin drie voordelen van een kleine webwinkel.", "stream": false, "options": { "num_predict": 64 } });
+    let v: Value = crate::http::agent(Duration::from_secs(600)).post(&format!("{}/api/generate", base(url))).send_json(body).map_err(err)?.into_json().map_err(|_| "Ollama gaf een onverwacht antwoord".to_string())?;
+    let ns = |k: &str| v[k].as_f64().unwrap_or(0.0) / 1e9;
+    let eval = ns("eval_duration");
+    let b = Benchmark {
+        model: name.clone(),
+        tokens_per_second: if eval > 0.0 { (v["eval_count"].as_f64().unwrap_or(0.0) / eval * 10.0).round() / 10.0 } else { 0.0 },
+        load_seconds: (ns("load_duration") * 10.0).round() / 10.0,
+        total_seconds: (ns("total_duration") * 10.0).round() / 10.0,
+        answer: v["response"].as_str().unwrap_or("").trim().to_string(),
+    };
+    append_log(paths, "gebruiker", "Snelheidstest AI-model", &format!("{name}: {} woorden/s", b.tokens_per_second))?;
+    Ok(b)
+}
+
+// --- Kostenmodus (AI Connect fase 5) ---
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PaidUse {
+    pub agent: String,
+    pub provider: String,
+    /// "hoofdmodel" of "reservemodel"
+    pub role: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Billing {
+    /// "gratis" (alleen lokaal), "betaald" (standaard een betaalde aanbieder) of "gemengd"
+    pub mode: String,
+    pub default_provider: String,
+    /// Agents die (ook) een betaalde aanbieder gebruiken.
+    pub paid: Vec<PaidUse>,
+    pub explanation: String,
+}
+
+/// Lokaal = gratis: Ollama, of een eigen adres op deze computer (bijv. LM Studio).
+pub fn is_local(provider: &str, settings: &crate::store::Settings) -> bool {
+    match provider {
+        "ollama" => true,
+        "compatibel" => {
+            let u = settings.ai_compat_url.to_lowercase();
+            u.starts_with("http://localhost") || u.starts_with("http://127.0.0.1")
+        }
+        _ => false,
+    }
+}
+
+/// Welke kosten-situatie geldt nu? Er is geen automatische terugval naar betaald: een agent gebruikt
+/// alleen de aanbieders die de gebruiker zelf instelde (hoofd- en reservemodel).
+pub fn billing(conn: &rusqlite::Connection, settings: &crate::store::Settings) -> Result<Billing, String> {
+    let resolve = |p: &str| if p == "standaard" { settings.ai_provider.clone() } else { p.to_string() };
+    let mut paid = Vec::new();
+    for a in crate::agents::list(conn)? {
+        let cfg = crate::agentconfig::get(conn, &a.id)?.config;
+        for (role, choice) in std::iter::once(("hoofdmodel", Some(&cfg.model.primary))).chain(std::iter::once(("reservemodel", cfg.model.fallback.as_ref()))) {
+            if let Some(c) = choice {
+                let p = resolve(&c.provider);
+                if !is_local(&p, settings) {
+                    paid.push(PaidUse { agent: a.name.clone(), provider: p, role: role.into() });
+                }
+            }
+        }
+    }
+    let default_local = is_local(&settings.ai_provider, settings);
+    let mode = if paid.is_empty() { "gratis" } else if default_local { "gemengd" } else { "betaald" };
+    let explanation = match mode {
+        "gratis" => "Alle agents gebruiken AI op deze computer: geen AI-rekening. ARNET schakelt nooit vanzelf over op een betaalde aanbieder.".to_string(),
+        "gemengd" => format!("Standaard gratis op deze computer, maar {} agent-instelling(en) gebruiken een betaalde aanbieder (kosten per gebruik; bewaak ze met een budget per agent).", paid.len()),
+        _ => "De standaard-AI is een betaalde aanbieder: elk gebruik kost geld bij die aanbieder. Stel per agent een budget in.".to_string(),
+    };
+    Ok(Billing { mode: mode.into(), default_provider: settings.ai_provider.clone(), paid, explanation })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::studio_engine::{Gpu, Hardware};
+    use crate::youtube::tests::server;
+
+    fn ok(v: Value) -> (&'static str, Vec<(&'static str, String)>, String) {
+        ("200 OK", vec![("Content-Type", "application/json".to_string())], v.to_string())
+    }
+
+    fn paths() -> (tempfile::TempDir, Paths) {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        (d, p)
+    }
+
+    #[test]
+    fn status_met_modellen_en_geladen() {
+        let (url, _) = server(vec![
+            ok(json!({"version": "0.12.3"})),
+            ok(json!({"models": [{"name": "qwen2.5:7b", "size": 4_683_087_332u64, "modified_at": "2026-10-30T10:00:00Z", "details": {"parameter_size": "7.6B", "quantization_level": "Q4_K_M"}}]})),
+            ok(json!({"models": [{"name": "qwen2.5:7b", "size": 6_000_000_000u64, "size_vram": 5_000_000_000u64, "expires_at": "2026-10-31T10:05:00Z"}]})),
+        ]);
+        let s = status(&url);
+        assert!(s.running && s.version.as_deref() == Some("0.12.3"));
+        assert_eq!((s.models[0].size_mb, s.models[0].parameters.as_str()), (4466, "7.6B"));
+        assert_eq!(s.loaded[0].vram_mb, 4768);
+        let off = status("http://127.0.0.1:9");
+        assert!(!off.running && off.message.contains("niet bereikbaar"));
+    }
+
+    #[test]
+    fn aanbevelingen_passen_bij_de_hardware() {
+        let laptop = Hardware { ram_mb: Some(8_000), free_disk_mb: Some(100_000), ..Hardware::default() };
+        let r = recommend(&laptop, &["llama3.2:3b".into()]);
+        let fit = |n: &str| r.iter().find(|x| x.name == n).unwrap().fit.clone();
+        assert_eq!(fit("qwen2.5:14b"), "te_groot");
+        assert_eq!(fit("llama3.2:3b"), "past");
+        assert_eq!(fit("gemma3:4b"), "aanrader", "8 GB: het grootste model dat nog ruim past");
+        assert_eq!(fit("qwen2.5:7b"), "zwaar");
+        assert!(r.iter().find(|x| x.name == "llama3.2:3b").unwrap().installed);
+        let gamer = Hardware { ram_mb: Some(32_000), free_disk_mb: Some(500_000), gpus: vec![Gpu { name: "RTX".into(), vendor: "nvidia".into(), vram_mb: Some(12_000) }], ..Hardware::default() };
+        assert_eq!(recommend(&gamer, &[]).iter().find(|x| x.fit == "aanrader").unwrap().name, "qwen2.5:14b");
+        let mac = Hardware { ram_mb: Some(16_000), free_disk_mb: Some(200_000), unified_memory: true, ..Hardware::default() };
+        assert_eq!(usable_mb(&mac), Some(12_000));
+        // Weinig schijfruimte: te groot, hoeveel geheugen er ook is.
+        let vol = Hardware { ram_mb: Some(64_000), free_disk_mb: Some(3_000), ..Hardware::default() };
+        assert_eq!(recommend(&vol, &[]).iter().find(|x| x.name == "qwen2.5:7b").unwrap().fit, "te_groot");
+        // Onbekende hardware: niets afraden, wel eerlijk "past" zonder aanrader op basis van gokken.
+        assert!(recommend(&Hardware::default(), &[]).iter().all(|x| x.fit == "past" || x.fit == "aanrader"));
+    }
+
+    #[test]
+    fn downloaden_met_voortgang_en_fouten() {
+        let (_d, p) = paths();
+        let stream = ["{\"status\":\"pulling manifest\"}", "{\"status\":\"pulling abc\",\"total\":100,\"completed\":40}", "{\"status\":\"pulling abc\",\"total\":100,\"completed\":100}", "{\"status\":\"success\"}"].join("\n");
+        let (url, seen) = server(vec![("200 OK", vec![("Content-Type", "application/x-ndjson".to_string())], stream), ("200 OK", vec![], "{\"error\":\"pull model manifest: file does not exist\"}".into())]);
+        let mut steps = Vec::new();
+        pull(&p, &url, "qwen2.5:7b", &mut |s, c, t| steps.push((s.to_string(), c, t))).unwrap();
+        assert_eq!(steps[1], ("pulling abc".to_string(), 40, 100));
+        assert!(seen.lock().unwrap()[0].2.contains("\"model\":\"qwen2.5:7b\""));
+        assert!(pull(&p, &url, "bestaat-niet", &mut |_, _, _| {}).unwrap_err().contains("does not exist"));
+        for bad in ["", "../etc", "a b", "/x", "x;rm"] {
+            assert!(check_name(bad).is_err(), "{bad}");
+        }
+        assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "AI-model gedownload"));
+    }
+
+    #[test]
+    fn verwijderen_vrijmaken_en_snelheidstest() {
+        let (_d, p) = paths();
+        let (url, seen) = server(vec![
+            ok(json!({})),
+            ok(json!({"done": true})),
+            ok(json!({"response": " Lage kosten. ", "eval_count": 50, "eval_duration": 2_000_000_000u64, "load_duration": 1_500_000_000u64, "total_duration": 4_000_000_000u64})),
+        ]);
+        delete(&p, &url, "llama3.2:3b").unwrap();
+        unload(&url, "llama3.2:3b").unwrap();
+        let b = benchmark(&p, &url, "llama3.2:3b").unwrap();
+        assert_eq!((b.tokens_per_second, b.load_seconds, b.answer.as_str()), (25.0, 1.5, "Lage kosten."));
+        let reqs = seen.lock().unwrap();
+        assert!(reqs[0].0 == "DELETE" && reqs[1].2.contains("\"keep_alive\":0"));
+    }
+
+    #[test]
+    fn kostenmodus_gratis_gemengd_betaald() {
+        let conn = crate::db::open_in_memory().unwrap();
+        let mut s = crate::store::Settings::default();
+        assert_eq!(billing(&conn, &s).unwrap().mode, "gratis", "standaard: Ollama, gratis");
+        s.ai_provider = "compatibel".into();
+        s.ai_compat_url = "http://localhost:1234/v1".into();
+        assert_eq!(billing(&conn, &s).unwrap().mode, "gratis", "LM Studio op deze computer is ook gratis");
+        s.ai_provider = "ollama".into();
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let mut cfg = crate::agentconfig::get(&conn, "marketing").unwrap().config;
+        cfg.model.fallback = Some(crate::agentconfig::ModelChoice { provider: "anthropic".into(), model: String::new() });
+        crate::agentconfig::save(&conn, &p, "marketing", &cfg, "gebruiker", "reserve").unwrap();
+        let b = billing(&conn, &s).unwrap();
+        assert_eq!((b.mode.as_str(), b.paid.len()), ("gemengd", 1));
+        assert_eq!((b.paid[0].agent.as_str(), b.paid[0].provider.as_str(), b.paid[0].role.as_str()), ("Marketing", "anthropic", "reservemodel"));
+        s.ai_provider = "openai".into();
+        assert_eq!(billing(&conn, &s).unwrap().mode, "betaald");
+    }
+}

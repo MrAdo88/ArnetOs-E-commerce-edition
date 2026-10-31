@@ -283,7 +283,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    nav("AI Connect");
     const card = within(await screen.findByRole("region", { name: "AI Connect" }));
     const toggle = card.getByLabelText(/AI-koppeling aan/) as HTMLInputElement;
     expect(toggle.checked).toBe(false);
@@ -301,6 +301,29 @@ describe("Command Center", () => {
     expect((await card.findByLabelText("Toegangssleutel")).textContent!.length).toBeGreaterThan(40);
     const log = await backend.readLog(10);
     expect(log.some((e) => e.detail.startsWith("AI-koppeling (MCP): uit → aan"))).toBe(true);
+  });
+
+  it("AI Connect: gratis kostenmodus, Ollama-model downloaden na bevestiging, snelheidstest, betaald reservemodel zichtbaar", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    expect(await screen.findByText(/Kostenmodus: Gratis/)).toBeTruthy();
+    const ollama = within(screen.getByRole("region", { name: "Ollama" }));
+    const recs = within(ollama.getByRole("table", { name: "Aanbevolen modellen" }));
+    expect(recs.getByText("Aanrader voor deze computer")).toBeTruthy();
+    fireEvent.click(recs.getByRole("button", { name: "Download qwen2.5:7b" }));
+    fireEvent.click(recs.getByRole("button", { name: /Ja, ± 4,6 GB downloaden/ }));
+    await waitFor(() => expect(within(ollama.getByRole("table", { name: "Geïnstalleerde modellen" })).getByText("qwen2.5:7b")).toBeTruthy());
+    fireEvent.click(ollama.getByRole("button", { name: "Snelheidstest qwen2.5:7b" }));
+    expect(await ollama.findByText(/25 woorden per seconde/)).toBeTruthy();
+    // Een betaald reservemodel bij één agent: de kostenmodus zegt het eerlijk.
+    const cfg = (await backend.agentSettings("marketing")).stored.config;
+    await backend.agentSettingsSave("marketing", { ...cfg, model: { ...cfg.model, fallback: { provider: "anthropic", model: "" } } }, "reserve");
+    nav("Dashboard");
+    nav("AI Connect");
+    expect(await screen.findByText(/Kostenmodus: Gemengd/)).toBeTruthy();
+    expect(screen.getByText(/Marketing: Claude \(Anthropic\) \(reservemodel\)/)).toBeTruthy();
   });
 
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {

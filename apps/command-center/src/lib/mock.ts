@@ -1049,6 +1049,19 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const memories: Memory[] = [];
   const evalCases: EvalCase[] = [];
   const contentPosts: ContentPost[] = [];
+  // AI Connect (B72). Demo: Ollama draait met één model; downloaden gaat meteen naar 100%.
+  const ollamaModels: { name: string; size_mb: number; modified: string; parameters: string; quantization: string }[] = [{ name: "llama3.2:3b", size_mb: 1926, modified: "2026-10-30T10:00:00Z", parameters: "3.2B", quantization: "Q4_K_M" }];
+  const ollamaPulls: { name: string; status: string; completed: number; total: number; done: boolean; error: string | null }[] = [];
+  const OLLAMA_CATALOG: [string, string, number, number][] = [
+    ["llama3.2:3b", "Klein en snel; korte teksten en samenvattingen", 2000, 3500],
+    ["qwen2.5:3b", "Klein, goed in Nederlands en gestructureerde antwoorden", 1900, 3500],
+    ["gemma3:4b", "Klein model van Google, ook voor korte analyses", 3300, 5000],
+    ["qwen2.5:7b", "Aanrader voor agents: goede kwaliteit, werkt met opdrachten en JSON", 4700, 7000],
+    ["llama3.1:8b", "Algemeen sterk middelgroot model", 4900, 7500],
+    ["mistral:7b", "Europees model, vlot en algemeen", 4100, 6500],
+    ["qwen2.5:14b", "Beter redeneren en schrijven; vraagt een sterke computer", 9000, 12000],
+    ["gemma3:12b", "Groter model van Google; vraagt een sterke computer", 8100, 11000],
+  ];
   // App-koppelingen (B71). Demo: niets gaat echt naar buiten.
   const appAccounts: AppAccount[] = [];
   const appActions: AppAction[] = [];
@@ -1318,6 +1331,72 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       return [...log].reverse().slice(0, limit);
     },
     // Demo: geen echte aanbieder; zelfde volgorde van controles als ai::check in de kern.
+    // Zelfde regels als ollama_beheer.rs (aanbevelingen, kostenmodus); geen echte Ollama.
+    async aiconnectOverview() {
+      const hardware = { os: "linux", arch: "x86_64", gpus: [{ name: "Demo-videokaart", vendor: "nvidia", vram_mb: 8192 }], ram_mb: 16384, free_disk_mb: 200_000, unified_memory: false };
+      const usable = Math.max(8192, 16384 / 2);
+      const recs = OLLAMA_CATALOG.map(([name, description, approx, needs]) => ({
+        name,
+        description,
+        approx_mb: approx,
+        needs_mb: needs,
+        fit: (usable >= needs ? "past" : usable + 2000 >= needs ? "zwaar" : "te_groot") as "past" | "zwaar" | "te_groot" | "aanrader",
+        installed: ollamaModels.some((m) => m.name === name),
+      }));
+      const best = recs.filter((r) => r.fit === "past").sort((a, b) => b.needs_mb - a.needs_mb)[0];
+      if (best) best.fit = "aanrader";
+      const paid: { agent: string; provider: string; role: string }[] = [];
+      for (const [agentId, store] of agentSettingsStore) {
+        const c = store.current;
+        const resolve = (p: string) => (p === "standaard" ? settings.ai_provider : p);
+        const local = (p: string) => p === "ollama" || (p === "compatibel" && /^http:\/\/(localhost|127\.0\.0\.1)/.test(settings.ai_compat_url));
+        const name = agents.find((a) => a.id === agentId)?.name ?? agentId;
+        if (!local(resolve(c.config.model.primary.provider))) paid.push({ agent: name, provider: resolve(c.config.model.primary.provider), role: "hoofdmodel" });
+        if (c.config.model.fallback && !local(resolve(c.config.model.fallback.provider))) paid.push({ agent: name, provider: resolve(c.config.model.fallback.provider), role: "reservemodel" });
+      }
+      const defaultLocal = settings.ai_provider === "ollama" || (settings.ai_provider === "compatibel" && /^http:\/\/(localhost|127\.0\.0\.1)/.test(settings.ai_compat_url));
+      const allPaid = !defaultLocal ? agents.map((a) => ({ agent: a.name, provider: settings.ai_provider, role: "hoofdmodel" })) : paid;
+      const mode = allPaid.length === 0 ? "gratis" : defaultLocal ? "gemengd" : "betaald";
+      const explanation =
+        mode === "gratis"
+          ? "Alle agents gebruiken AI op deze computer: geen AI-rekening. ARNET schakelt nooit vanzelf over op een betaalde aanbieder."
+          : mode === "gemengd"
+            ? `Standaard gratis op deze computer, maar ${allPaid.length} agent-instelling(en) gebruiken een betaalde aanbieder (kosten per gebruik; bewaak ze met een budget per agent).`
+            : "De standaard-AI is een betaalde aanbieder: elk gebruik kost geld bij die aanbieder. Stel per agent een budget in.";
+      return {
+        billing: { mode, default_provider: settings.ai_provider, paid: allPaid, explanation },
+        ollama: { running: true, version: "demo", models: ollamaModels.map((m) => ({ ...m })), loaded: [], message: `Ollama draait met ${ollamaModels.length} model(len) (demo)` },
+        hardware,
+        recommendations: recs,
+      };
+    },
+    async ollamaPull(name) {
+      if (!/^[A-Za-z0-9._:/-]{1,100}$/.test(name.trim()) || name.includes("..")) throw "Geef een modelnaam zoals qwen2.5:7b (zie ollama.com/library)";
+      const n = name.trim();
+      const size = (OLLAMA_CATALOG.find((c) => c[0] === n)?.[2] ?? 1000) * 1024 * 1024;
+      const i = ollamaPulls.findIndex((x) => x.name === n);
+      const done = { name: n, status: "success", completed: size, total: size, done: true, error: null };
+      if (i >= 0) ollamaPulls[i] = done;
+      else ollamaPulls.push(done);
+      if (!ollamaModels.some((m) => m.name === n)) ollamaModels.push({ name: n, size_mb: size / 1024 / 1024, modified: now(), parameters: "", quantization: "" });
+      append("AI-model gedownload", n);
+    },
+    async ollamaPullProgress() {
+      return ollamaPulls.map((x) => ({ ...x }));
+    },
+    async ollamaDelete(name) {
+      const i = ollamaModels.findIndex((m) => m.name === name);
+      if (i < 0) throw "Ollama kent dit model niet (controleer de naam op ollama.com/library)";
+      ollamaModels.splice(i, 1);
+      append("AI-model verwijderd", name);
+    },
+    async ollamaUnload() {},
+    async ollamaBenchmark(name) {
+      if (!ollamaModels.some((m) => m.name === name)) throw "Ollama kent dit model niet (controleer de naam op ollama.com/library)";
+      append("Snelheidstest AI-model", `${name}: 25 woorden/s (demo)`);
+      return { model: name, tokens_per_second: 25, load_seconds: 1.5, total_seconds: 4, answer: "Demo: lage kosten, persoonlijk contact en snelle keuzes." };
+    },
+    async ollamaOpenDownload() {},
     async mcpNewToken() {
       secrets.add("mcp_access_token");
       append("Nieuwe toegangssleutel AI-koppeling", "de vorige werkt niet meer");

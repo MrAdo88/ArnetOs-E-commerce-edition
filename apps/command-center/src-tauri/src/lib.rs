@@ -5,6 +5,7 @@ mod snel;
 mod contentkalender;
 mod onderzoek;
 mod apps;
+mod aiconnect;
 mod leren;
 mod groei;
 mod openen;
@@ -1882,6 +1883,13 @@ pub fn run() {
             check_ai,
             mcp_info,
             mcp_new_token,
+            aiconnect::aiconnect_overview,
+            aiconnect::ollama_pull,
+            aiconnect::ollama_pull_progress,
+            aiconnect::ollama_delete,
+            aiconnect::ollama_unload,
+            aiconnect::ollama_benchmark,
+            aiconnect::ollama_open_download,
             test_supabase,
             account_status,
             account_sign_in,

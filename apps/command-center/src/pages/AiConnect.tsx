@@ -1,0 +1,264 @@
+import { useCallback, useEffect, useState } from "react";
+import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
+import { useApp } from "../App";
+import { errorText } from "../lib/api";
+import { AI_PROVIDERS } from "../lib/rules";
+import type { AiConnectOverview, Benchmark, PullProgress, SecretStatus } from "../lib/types";
+import { McpCard } from "./SettingsPage";
+
+// AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
+// (Ollama) en laat de Claude-app met ARNET werken (MCP). Niets schakelt vanzelf over naar betaald.
+
+type Note = { ok: boolean; text: string } | null;
+
+const gb = (mb: number) => `${(mb / 1024).toFixed(1).replace(".", ",")} GB`;
+const FIT: Record<string, string> = { aanrader: "Aanrader voor deze computer", past: "Past", zwaar: "Zwaar (traag)", te_groot: "Te groot voor deze computer" };
+const MODE: Record<string, string> = { gratis: "Gratis (op deze computer)", gemengd: "Gemengd: deels betaald", betaald: "Betaald (per gebruik)" };
+
+function Billing({ o }: { o: AiConnectOverview }) {
+  const b = o.billing;
+  return (
+    <section className={`card stack${b.mode === "gratis" ? "" : " warning"}`} role="region" aria-label="Kostenmodus">
+      <h2 className="section-title">
+        <Cpu size={18} aria-hidden /> Kostenmodus: {MODE[b.mode]}
+      </h2>
+      <p>{b.explanation}</p>
+      {b.paid.length > 0 && (
+        <ul>
+          {b.paid.map((p, i) => (
+            <li key={i}>
+              {p.agent}: {AI_PROVIDERS.find((x) => x.id === p.provider)?.label ?? p.provider} ({p.role})
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Providers() {
+  const { backend, settings, navigate } = useApp();
+  const [secrets, setSecrets] = useState<SecretStatus[]>([]);
+  useEffect(() => {
+    backend.secretStatus().then(setSecrets).catch(() => setSecrets([]));
+  }, [backend]);
+  const stored = (n: string | null) => !!n && secrets.some((s) => s.name === n && s.stored);
+  return (
+    <section className="card stack" role="region" aria-label="Aanbieders">
+      <h2 className="section-title">Aanbieders</h2>
+      <table className="log-table">
+        <tbody>
+          {AI_PROVIDERS.map((p) => (
+            <tr key={p.id}>
+              <td>
+                <strong>{p.label}</strong>
+                {settings?.ai_provider === p.id && <span className="badge ok"> standaard</span>}
+                <div className="muted">{p.note}</div>
+              </td>
+              <td className="nowrap">{!p.external ? "Op deze computer" : p.secret && stored(p.secret) ? "Sleutel ingesteld" : p.keyRequired ? "Geen sleutel" : "Eigen adres"}</td>
+            </tr>
+          ))}
+          <tr>
+            <td>
+              <strong>ChatGPT- of Claude-abonnement</strong>
+              <div className="muted">
+                Een abonnement geeft andere programma's geen toegang tot het AI-model; ARNET kan er dus geen tekst mee laten schrijven. Wel kan de Claude-app (met je
+                abonnement) ARNET bedienen via de AI-koppeling hieronder. ChatGPT kan dat alleen via een online adres (nog niet aan).
+              </div>
+            </td>
+            <td className="nowrap">Via AI-koppeling</td>
+          </tr>
+        </tbody>
+      </table>
+      <button className="btn ghost" onClick={() => navigate("settings")}>
+        Standaard-AI en sleutels kiezen bij Instellingen
+      </button>
+    </section>
+  );
+}
+
+function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
+  const { backend } = useApp();
+  const [pulls, setPulls] = useState<PullProgress[]>([]);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [bench, setBench] = useState<Benchmark | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<Note>(null);
+  const active = pulls.some((p) => !p.done);
+  useEffect(() => {
+    backend.ollamaPullProgress().then(setPulls).catch(() => setPulls([]));
+  }, [backend]);
+  useEffect(() => {
+    if (!active) return;
+    const t = setInterval(() => {
+      backend
+        .ollamaPullProgress()
+        .then((p) => {
+          setPulls(p);
+          if (p.every((x) => x.done)) reload();
+        })
+        .catch(() => undefined);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [active, backend, reload]);
+  const run = async (key: string, f: () => Promise<string | void>) => {
+    setBusy(key);
+    setNote(null);
+    try {
+      const m = await f();
+      if (m) setNote({ ok: true, text: m });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  const hw = o.hardware;
+  const gpu = hw.gpus.map((g) => `${g.name}${g.vram_mb ? ` (${gb(g.vram_mb)})` : ""}`).join(", ");
+  return (
+    <section className="card stack" role="region" aria-label="Ollama">
+      <h2 className="section-title">Gratis AI op deze computer (Ollama)</h2>
+      <p className="muted">
+        Geen AI-rekening, je gegevens blijven op je computer. Het kost wel schijfruimte, stroom en geheugen. Deze computer: werkgeheugen{" "}
+        {hw.ram_mb ? gb(hw.ram_mb) : "onbekend"}, videokaart {gpu || "geen of onbekend"}, vrije schijf {hw.free_disk_mb ? gb(hw.free_disk_mb) : "onbekend"}.
+      </p>
+      {!o.ollama.running ? (
+        <div className="stack">
+          <p className="error-text" role="status">
+            {o.ollama.message}
+          </p>
+          <div className="row">
+            <button className="btn primary" onClick={() => void backend.ollamaOpenDownload()}>
+              Ollama installeren (officiële site)
+            </button>
+            <button className="btn ghost" onClick={reload}>
+              Opnieuw controleren
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <p className="ok-text">
+            {o.ollama.message}
+            {o.ollama.version ? ` · versie ${o.ollama.version}` : ""}
+          </p>
+          {o.ollama.models.length > 0 && (
+            <table className="log-table" aria-label="Geïnstalleerde modellen">
+              <tbody>
+                {o.ollama.models.map((m) => (
+                  <tr key={m.name}>
+                    <td>
+                      <strong>{m.name}</strong>
+                      <div className="muted">
+                        {gb(m.size_mb)}
+                        {m.parameters ? ` · ${m.parameters}` : ""}
+                        {o.ollama.loaded.some((l) => l.name === m.name) ? " · nu geladen" : ""}
+                      </div>
+                    </td>
+                    <td className="nowrap">
+                      <button className="btn ghost small" aria-label={`Snelheidstest ${m.name}`} disabled={busy !== null} onClick={() => void run(`b${m.name}`, async () => setBench(await backend.ollamaBenchmark(m.name)))}>
+                        <Gauge size={14} aria-hidden /> {busy === `b${m.name}` ? "Testen…" : "Snelheidstest"}
+                      </button>
+                      {o.ollama.loaded.some((l) => l.name === m.name) && (
+                        <button className="btn ghost small" disabled={busy !== null} onClick={() => void run(`u${m.name}`, async () => (await backend.ollamaUnload(m.name), reload(), "Geheugen vrijgemaakt"))}>
+                          Geheugen vrijmaken
+                        </button>
+                      )}
+                      <button className="btn ghost small" aria-label={`Verwijder ${m.name}`} disabled={busy !== null} onClick={() => void run(`d${m.name}`, async () => (await backend.ollamaDelete(m.name), reload(), `${m.name} verwijderd`))}>
+                        <Trash2 size={14} aria-hidden />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          {bench && (
+            <p className="muted" role="status">
+              {bench.model}: {String(bench.tokens_per_second).replace(".", ",")} woorden per seconde (laden {String(bench.load_seconds).replace(".", ",")} s). Antwoord: "{bench.answer}"
+            </p>
+          )}
+          <h3>Modellen voor deze computer</h3>
+          <table className="log-table" aria-label="Aanbevolen modellen">
+            <tbody>
+              {o.recommendations.map((r) => {
+                const p = pulls.find((x) => x.name === r.name);
+                return (
+                  <tr key={r.name}>
+                    <td>
+                      <strong>{r.name}</strong> <span className={`badge ${r.fit === "aanrader" ? "ok" : r.fit === "te_groot" ? "off" : ""}`}>{FIT[r.fit]}</span>
+                      <div className="muted">
+                        {r.description} · ± {gb(r.approx_mb)} download, ± {gb(r.needs_mb)} geheugen
+                      </div>
+                      {p && !p.done && (
+                        <div className="muted" role="status">
+                          {p.status}
+                          {p.total > 0 ? ` · ${Math.round((p.completed / p.total) * 100)}%` : ""}
+                        </div>
+                      )}
+                      {p?.error && <div className="error-text">{p.error}</div>}
+                    </td>
+                    <td className="nowrap">
+                      {r.installed ? (
+                        <span className="badge ok">Geïnstalleerd</span>
+                      ) : confirm === r.name ? (
+                        <button
+                          className="btn primary small"
+                          onClick={() =>
+                            void run(`p${r.name}`, async () => {
+                              setConfirm(null);
+                              await backend.ollamaPull(r.name);
+                              setPulls(await backend.ollamaPullProgress());
+                              reload();
+                            })
+                          }
+                        >
+                          Ja, ± {gb(r.approx_mb)} downloaden
+                        </button>
+                      ) : (
+                        <button className="btn ghost small" aria-label={`Download ${r.name}`} disabled={r.fit === "te_groot" || !!(p && !p.done)} onClick={() => setConfirm(r.name)}>
+                          <Download size={14} aria-hidden /> Downloaden
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </>
+      )}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
+export function AiConnect() {
+  const { backend } = useApp();
+  const [o, setO] = useState<AiConnectOverview | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const reload = useCallback(() => {
+    backend
+      .aiconnectOverview()
+      .then((x) => (setO(x), setError(null)))
+      .catch((e) => setError(errorText(e)));
+  }, [backend]);
+  useEffect(reload, [reload]);
+  return (
+    <div className="stack">
+      <p className="lead">
+        Jij kiest de AI. ARNET levert de werkplek, het gereedschap en de controle: <strong>gratis op je eigen computer</strong>, of met je eigen sleutel bij een betaalde
+        aanbieder. ARNET schakelt nooit vanzelf over naar betaald.
+      </p>
+      {error && <p className="error-text">{error}</p>}
+      {o && <Billing o={o} />}
+      <Providers />
+      {o && <Ollama o={o} reload={reload} />}
+      <McpCard />
+    </div>
+  );
+}

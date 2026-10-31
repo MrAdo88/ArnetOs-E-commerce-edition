@@ -16,7 +16,7 @@ const MCP_SCOPES: [string, string][] = [
 ];
 
 /** AI-koppeling (MCP, B72): de Claude-app (of een andere assistent) mag ARNET-gereedschap gebruiken. */
-function McpCard() {
+export function McpCard() {
   const { backend, settings, reloadSettings } = useApp();
   const [info, setInfo] = useState<McpInfo | null>(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
@@ -758,8 +758,6 @@ export function SettingsPage() {
         </button>
         {supabase && <Message feedback={{ ok: supabase.ok, text: supabase.message }} />}
       </section>
-
-      <McpCard />
 
       <EditionCard />
 
