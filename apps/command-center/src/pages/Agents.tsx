@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { AlertTriangle, Pencil, Settings2, Sparkles } from "lucide-react";
 import { AgentSettings } from "./AgentSettings";
+import { AgentAvatar, agentState, type AgentState } from "../components/AgentAvatar";
 import { WorkPanel } from "./WorkPanel";
 import { QuickTasks } from "./QuickTasks";
 import { useApp } from "../App";
@@ -121,14 +122,15 @@ function AgentBadge({ agent }: { agent: Agent }) {
   );
 }
 
-function AgentCard({ agent, onChanged, onSettings }: { agent: Agent; onChanged: () => void; onSettings: () => void }) {
+function AgentCard({ agent, state, onChanged, onSettings }: { agent: Agent; state: AgentState; onChanged: () => void; onSettings: () => void }) {
   const [editing, setEditing] = useState(false);
   const k = agent.kpi;
   const finished = k.done + k.failed;
   return (
     <div className={`card agent-card${agent.signal ? " flagged" : ""}`}>
       <div className="agent-head">
-        <h3>{agent.name}</h3>
+        <AgentAvatar agentId={agent.id} status={state} size={40} />
+        <h3 className="grow">{agent.name}</h3>
         <AgentBadge agent={agent} />
       </div>
       <p className="muted">{agent.role}</p>
@@ -323,6 +325,12 @@ export function Agents() {
   const loadPlatforms = useCallback(() => backend.listPlatforms(), [backend]);
   const agents = usePolled(loadAgents);
   const platforms = usePolled(loadPlatforms, 15000);
+  // Echte toestand per agent voor het portret (zelfde regels als de AI Workspace)
+  const { stop } = useApp();
+  const work = usePolled(useCallback(() => backend.workList(), [backend]), 5000);
+  const tasks = usePolled(useCallback(() => backend.listTasks(200), [backend]), 5000);
+  const waiting = usePolled(useCallback(() => backend.listApprovals("wacht", 200), [backend]), 5000);
+  const stateOf = (a: Agent) => agentState(a, work.data ?? [], tasks.data ?? [], waiting.data ?? [], stop);
   const [open, setOpen] = useState<string | null>(null);
 
   return (
@@ -337,7 +345,7 @@ export function Agents() {
       {agents.data && <WorkPanel agents={agents.data} />}
       {agents.error && <div className="error-banner">{agents.error}</div>}
       <div className="grid three">
-        {agents.data?.map((a) => <AgentCard key={a.id} agent={a} onChanged={agents.reload} onSettings={() => setOpen(a.id)} />)}
+        {agents.data?.map((a) => <AgentCard key={a.id} agent={a} state={stateOf(a)} onChanged={agents.reload} onSettings={() => setOpen(a.id)} />)}
       </div>
       {open && agents.data?.find((a) => a.id === open) && (
         <AgentSettings key={open} agent={agents.data.find((a) => a.id === open)!} onClose={() => setOpen(null)} />
