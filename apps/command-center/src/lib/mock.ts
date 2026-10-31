@@ -1444,6 +1444,11 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     async browserOpen(input, isPrivate, profile) {
       return browserOpenUrl(resolveInput(input, settings.browser_engine), isPrivate, profile);
     },
+    async browserExternalOpen(input) {
+      const url = resolveInput(input, settings.browser_engine);
+      append("Website geopend in gewone browser", url);
+      return url;
+    },
     async browserTabs() {
       return browserTabs.map((t) => ({ ...t }));
     },

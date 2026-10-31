@@ -1935,6 +1935,7 @@ pub fn run() {
             aiconnect::ollama_benchmark,
             aiconnect::ollama_open_download,
             browser::browser_open,
+            browser::browser_external_open,
             browser::browser_tabs,
             browser::browser_go,
             browser::browser_action,

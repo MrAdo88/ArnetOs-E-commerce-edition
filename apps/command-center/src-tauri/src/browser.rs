@@ -163,6 +163,14 @@ pub fn browser_open(app: AppHandle, input: String, private: bool, profile: Strin
     open_window(&app, &url, private, &profile)
 }
 
+/// Fallback voor websites die de systeem-WebView niet kan openen of inloggen.
+#[tauri::command]
+pub fn browser_external_open(input: String) -> Result<String, String> {
+    let url = browser::resolve_input(&input, &engine())?;
+    crate::openen::open(&url).map_err(|e| format!("De standaardbrowser kon niet geopend worden: {e}"))?;
+    Ok(url)
+}
+
 #[tauri::command]
 pub fn browser_tabs(app: AppHandle) -> Result<Vec<Tab>, String> {
     let mut t = tabs().lock().map_err(|e| e.to_string())?;

@@ -391,6 +391,17 @@ describe("Command Center", () => {
     expect(await panel.findByText(/Onderzoeksopdracht #\d+ gegeven/)).toBeTruthy();
   });
 
+  it("Browser: als de WebView niet start, gaat ChatGPT naar de gewone browser", async () => {
+    const backend = createMockBackend();
+    backend.browserOpen = async () => { throw new Error("WebView2 ontbreekt"); };
+    render(<App backend={backend} />);
+    nav("Browser");
+    const adresbalk = within(await screen.findByRole("region", { name: "Adresbalk" }));
+    fireEvent.click(screen.getByRole("button", { name: "ChatGPT" }));
+    expect(await adresbalk.findByText(/website is in je gewone browser geopend/)).toBeTruthy();
+    expect(await backend.browserExternalOpen("chatgpt.com")).toBe("https://chatgpt.com/");
+  });
+
   it("Dashboard: ingebouwde browser met tabbladen, adresbalk en AI-assistent", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

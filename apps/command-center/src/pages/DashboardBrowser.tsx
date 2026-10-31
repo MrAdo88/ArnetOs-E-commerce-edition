@@ -156,12 +156,17 @@ export function DashboardBrowser() {
         // Browser-app kan hetzelfde adres dan in een zelfstandig venster openen.
         try {
           await backend.browserOpen(input, false, "standaard");
+          setNotice("De website is in een eigen browservenster geopend omdat de ingebouwde weergave niet beschikbaar is.");
         } catch (windowError) {
-          // Een ongeldig adres mag geen tweede, verwarrende foutmelding opleveren.
+          // Een ongeldig adres hoort niet in een browserfallback thuis.
           if (errorText(windowError) === errorText(embedError)) throw embedError;
-          throw new Error(`Ingebouwde browser: ${errorText(embedError)}. Eigen venster: ${errorText(windowError)}`);
+          try {
+            await backend.browserExternalOpen(input);
+            setNotice("De website is in je gewone browser geopend omdat ARNET geen browservenster kon starten.");
+          } catch (externalError) {
+            throw new Error(`ARNET Browser: ${errorText(embedError)}. Eigen venster: ${errorText(windowError)}. Standaardbrowser: ${errorText(externalError)}`);
+          }
         }
-        setNotice("De website is in een eigen browservenster geopend omdat de ingebouwde weergave niet beschikbaar is.");
       }
       setAdding(false);
       setNewInput("");
