@@ -2,13 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import { AppWindow, AudioLines, Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, Mic, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, formatMinutes } from "../lib/api";
+import { aiProvider } from "../lib/rules";
 import { demoKpis } from "../lib/demo";
 import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { CheckResult, DesignFile, LessonFile, MediaFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 import { PLATFORMS } from "./Stream";
 
-const PROVIDER_NAMES = { ollama: "Ollama (lokaal)", openai: "OpenAI", anthropic: "Claude (Anthropic)" };
 const DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
 const WEEKDAY = ["zo", "ma", "di", "wo", "do", "vr", "za"];
 
@@ -746,14 +746,16 @@ export function Dashboard() {
   const provider = settings.ai_provider;
   const keyStored = (name: string) => secrets?.find((s) => s.name === name)?.stored ?? false;
   const aiReady =
-    provider === "ollama" ? ollama?.ok ?? false : keyStored(provider === "openai" ? "openai_api_key" : "anthropic_api_key");
+    provider === "ollama" ? ollama?.ok ?? false : provider === "compatibel" ? settings.ai_compat_url !== "" : keyStored(aiProvider(provider)?.secret ?? "");
   const aiNote =
     provider === "ollama"
       ? ollama?.message ?? "Controleren…"
       : keyringError
         ? "Systeem-keyring niet bereikbaar"
         : aiReady
-          ? "API-sleutel staat in de keyring"
+          ? provider === "compatibel"
+            ? "Eigen AI-adres ingesteld"
+            : "API-sleutel staat in de keyring"
           : "Nog geen API-sleutel ingesteld";
   const supabaseReady = settings.supabase_url !== "" && keyStored("supabase_anon_key");
   const rt = runtimeCard(runtime.data);
@@ -769,7 +771,7 @@ export function Dashboard() {
       <section>
         <h2 className="section-title">Systeemstatus</h2>
         <div className="grid four">
-          <StatusCard icon={Cpu} title="AI-aanbieder" value={PROVIDER_NAMES[provider]} note={aiNote} tone={aiReady ? "ok" : "warn"} />
+          <StatusCard icon={Cpu} title="AI-aanbieder" value={aiProvider(provider)?.label ?? provider} note={aiNote} tone={aiReady ? "ok" : "warn"} />
           <StatusCard
             icon={Database}
             title="Database (Supabase)"

@@ -12,7 +12,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-pub const AI_PROVIDERS: [&str; 3] = ["ollama", "openai", "anthropic"];
+pub const AI_PROVIDERS: [&str; 8] = ["ollama", "openai", "anthropic", "gemini", "mistral", "openrouter", "groq", "compatibel"];
 
 #[derive(Clone)]
 pub struct Paths {
@@ -58,6 +58,9 @@ pub struct Settings {
     /// Leeg = standaardmodel van de aanbieder (zie `ai::default_model`).
     pub ai_model: String,
     pub ollama_url: String,
+    /// Adres van een eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. LM Studio:
+    /// "http://localhost:1234/v1". Leeg = niet ingesteld.
+    pub ai_compat_url: String,
     pub supabase_url: String,
     /// Proxy voor internetverbindingen op een bedrijfsnetwerk, bijv. "http://proxy.bedrijf.nl:8080"
     /// (leeg = geen, of de proxy uit de omgevingsvariabelen; zie `http.rs`).
@@ -171,6 +174,7 @@ impl Default for Settings {
             ai_provider: "ollama".into(),
             ai_model: String::new(),
             ollama_url: "http://localhost:11434".into(),
+            ai_compat_url: String::new(),
             supabase_url: String::new(),
             proxy_url: String::new(),
             projects_dir: String::new(),
@@ -241,6 +245,13 @@ impl Settings {
         }
         if !(self.ollama_url.starts_with("http://") || self.ollama_url.starts_with("https://")) {
             return Err("Ollama-adres moet beginnen met http:// of https://".into());
+        }
+        let compat = self.ai_compat_url.trim();
+        if !compat.is_empty() && !((compat.starts_with("http://") || compat.starts_with("https://")) && compat.len() <= 300 && !compat.chars().any(char::is_whitespace)) {
+            return Err("Het adres van je eigen AI begint met http:// of https://, bijv. http://localhost:1234/v1".into());
+        }
+        if self.ai_provider == "compatibel" && compat.is_empty() {
+            return Err("Vul het adres van je eigen AI in (bijv. http://localhost:1234/v1 voor LM Studio)".into());
         }
         if self.ai_model.len() > 100 || self.ai_model.chars().any(char::is_whitespace) {
             return Err("Ongeldige modelnaam".into());
@@ -352,6 +363,7 @@ impl Settings {
             None => u.to_string(),
         };
         cmp("Proxy", hide_login(&self.proxy_url), hide_login(&new.proxy_url));
+        cmp("Eigen AI-adres", hide_login(&self.ai_compat_url), hide_login(&new.ai_compat_url));
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
         cmp("Modelmap Studio", self.studio_models_dir.clone(), new.studio_models_dir.clone());
         cmp("Uitvoermap Studio", self.studio_output_dir.clone(), new.studio_output_dir.clone());
@@ -630,6 +642,19 @@ mod tests {
         // Nogmaals hetzelfde opslaan levert geen nieuwe logregels op.
         assert!(save_settings(&paths, &new).unwrap().is_empty());
         assert_eq!(read_log(&paths, 10).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn eigen_ai_adres_wordt_gecontroleerd() {
+        let ok = Settings { ai_provider: "compatibel".into(), ai_compat_url: "http://localhost:1234/v1".into(), ..Settings::default() };
+        assert!(ok.validate().is_ok());
+        assert!(Settings { ai_compat_url: String::new(), ..ok.clone() }.validate().unwrap_err().contains("adres van je eigen AI"));
+        assert!(Settings { ai_compat_url: "localhost:1234".into(), ..ok.clone() }.validate().is_err());
+        for p in ["gemini", "mistral", "openrouter", "groq"] {
+            assert!(Settings { ai_provider: p.into(), ..Settings::default() }.validate().is_ok(), "{p}");
+        }
+        let masked = Settings::default().diff(&Settings { ai_compat_url: "https://gebruiker:geheim@ai.bedrijf.nl/v1".into(), ..Settings::default() });
+        assert!(masked.iter().any(|c| c.contains("***@ai.bedrijf.nl")) && masked.iter().all(|c| !c.contains("geheim")), "{masked:?}");
     }
 
     #[test]

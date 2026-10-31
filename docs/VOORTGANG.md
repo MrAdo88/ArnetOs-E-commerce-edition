@@ -719,6 +719,18 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | `latest.json` 0.4.1 met **Windows, macOS én Linux** (macOS-updatebestand 10,9 MB te downloaden); apt-kanaal ARNET OS intact | curl | ✅ |
 | Een geïnstalleerde v0.4 die zichzelf bijwerkt naar 0.4.1 | — | ❌ nog niet: door de founder op een pc te proberen |
 
+## Koppelingen K1: AI-aanbieders (31-10, B70) — wat is getest (door Claude)
+
+`docs/KOPPELINGEN.md`. Getest tegen een nagebootste server en met de demo-backend; **niet** met echte sleutels.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Gemini, Mistral, OpenRouter, Groq en eigen adres: verzoek naar `/chat/completions`, sleutel in de kop, eigen adres zonder sleutel, tokens geteld | cargo test | ✅ |
+| Fouten in gewone taal (sleutel geweigerd, tegoed op); zonder model een duidelijke melding | cargo test | ✅ |
+| Verbinding testen = modellenlijst ophalen (kost niets); eigen adres via de instellingen | cargo test | ✅ |
+| Eigen adres gecontroleerd; wachtwoord in het adres niet in het logboek | cargo test | ✅ |
+| Scherm: aanbieder kiezen, privacy-uitleg, sleutel ontbreekt, eigen adres verplicht | Vitest (demo) | ✅ |
+
 ## Sintra-benchmark fase 0–3 (30-10, B69) — wat is getest (door Claude)
 
 `docs/BENCHMARK-SINTRA.md`. Alles **toegevoegd**, niets bestaands vervangen (regels §7). Getest met kerntests en Vitest met een nagebootste AI (Ollama-testserver) en de demo-backend; **niet** met een echte AI en nog **niet** op een echt scherm bekeken (schermafbeeldingen volgen vóór een release, regel 5).

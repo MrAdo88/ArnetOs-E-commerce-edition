@@ -54,7 +54,7 @@ pub const OPS: [(&str, &str); 7] = [
     ("extern", "naar buiten sturen"),
 ];
 
-pub const PROVIDERS: [&str; 4] = ["standaard", "ollama", "openai", "anthropic"];
+pub const PROVIDERS: [&str; 9] = ["standaard", "ollama", "openai", "anthropic", "gemini", "mistral", "openrouter", "groq", "compatibel"];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ModelChoice {

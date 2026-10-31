@@ -122,6 +122,19 @@ async fn check_ollama() -> Result<net::CheckResult, String> {
     blocking(move || Ok(net::check_ollama(&url))).await
 }
 
+/// Verbinding met een betaalde of eigen AI testen: alleen de modellenlijst ophalen (kost niets).
+#[tauri::command]
+async fn check_ai(provider: String) -> Result<net::CheckResult, String> {
+    let settings = store::load_settings(&paths()?)?;
+    blocking(move || {
+        Ok(match arnet_core::ai::check(&settings, &Endpoints::default(), &provider) {
+            Ok((message, models)) => net::CheckResult { ok: true, message, models },
+            Err(message) => net::CheckResult { ok: false, message, models: Vec::new() },
+        })
+    })
+    .await
+}
+
 #[tauri::command]
 async fn test_supabase() -> Result<net::CheckResult, String> {
     let url = store::load_settings(&paths()?)?.supabase_url;
@@ -1798,6 +1811,7 @@ pub fn run() {
             set_emergency_stop,
             read_log,
             check_ollama,
+            check_ai,
             test_supabase,
             account_status,
             account_sign_in,

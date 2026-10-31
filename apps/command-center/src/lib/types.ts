@@ -1,9 +1,11 @@
-export type AiProvider = "ollama" | "openai" | "anthropic";
+export type AiProvider = "ollama" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "groq" | "compatibel";
 
 export interface Settings {
   ai_provider: AiProvider;
   ai_model: string;
   ollama_url: string;
+  /** Eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. "http://localhost:1234/v1". */
+  ai_compat_url: string;
   supabase_url: string;
   /** Proxy op een bedrijfsnetwerk, bijv. "http://proxy.bedrijf.nl:8080" (leeg = geen). */
   proxy_url: string;
@@ -79,6 +81,11 @@ export interface Settings {
 export type SecretName =
   | "openai_api_key"
   | "anthropic_api_key"
+  | "gemini_api_key"
+  | "mistral_api_key"
+  | "openrouter_api_key"
+  | "groq_api_key"
+  | "compatibel_api_key"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"

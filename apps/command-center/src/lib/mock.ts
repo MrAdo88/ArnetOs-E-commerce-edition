@@ -21,6 +21,7 @@ import {
   mondayOf,
   weekOf,
   CONTENT_CHANNELS,
+  AI_PROVIDERS,
   utmValue,
   buildUtm,
   ratePct,
@@ -121,6 +122,11 @@ import type {
 const SECRET_LABELS: Record<SecretName, string> = {
   openai_api_key: "OpenAI API-sleutel",
   anthropic_api_key: "Claude (Anthropic) API-sleutel",
+  gemini_api_key: "Google Gemini API-sleutel",
+  mistral_api_key: "Mistral API-sleutel",
+  openrouter_api_key: "OpenRouter API-sleutel",
+  groq_api_key: "Groq API-sleutel",
+  compatibel_api_key: "Sleutel eigen AI-adres (optioneel)",
   supabase_anon_key: "Supabase anon-sleutel",
   shopify_client_secret: "Shopify Client-secret",
   shopify_access_token: "Shopify Admin API-sleutel (oude custom app)",
@@ -626,6 +632,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     ai_provider: "ollama",
     ai_model: "",
     ollama_url: "http://localhost:11434",
+    ai_compat_url: "",
     supabase_url: "",
     proxy_url: "",
     projects_dir: "",
@@ -1172,6 +1179,10 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (next.growth_autopilot_max_per_day < 0 || next.growth_autopilot_max_per_day > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";
       if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
       if (/\s/.test(next.tiktok_client_key)) throw "De TikTok client key bestaat uit letters en cijfers, zonder spaties (developers.tiktok.com → je app)";
+      if (!AI_PROVIDERS.some((p) => p.id === next.ai_provider)) throw `Onbekende AI-aanbieder: ${next.ai_provider}`;
+      const compat = next.ai_compat_url.trim();
+      if (compat && !/^https?:\/\/\S+$/.test(compat)) throw "Het adres van je eigen AI begint met http:// of https://, bijv. http://localhost:1234/v1";
+      if (next.ai_provider === "compatibel" && !compat) throw "Vul het adres van je eigen AI in (bijv. http://localhost:1234/v1 voor LM Studio)";
       if (next.supabase_url && !next.supabase_url.startsWith("https://")) {
         throw "Supabase-adres moet beginnen met https://";
       }
@@ -1204,6 +1215,8 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       const hideLogin = (u: string) => u.replace(/^(\w+:\/\/)[^@/]*@/, "$1***@");
       if (next.proxy_url !== settings.proxy_url)
         changes.push(`Proxy: ${hideLogin(settings.proxy_url) || "(leeg)"} → ${hideLogin(next.proxy_url) || "(leeg)"}`);
+      if (next.ai_compat_url !== settings.ai_compat_url)
+        changes.push(`Eigen AI-adres: ${hideLogin(settings.ai_compat_url) || "(leeg)"} → ${hideLogin(next.ai_compat_url) || "(leeg)"}`);
       if (next.growth_mode !== settings.growth_mode) changes.push(`Groei: werkstand: ${settings.growth_mode} → ${next.growth_mode}`);
       if (next.growth_autopilot_max_per_day !== settings.growth_autopilot_max_per_day)
         changes.push(`Groei: autopilot video's per dag: ${settings.growth_autopilot_max_per_day} → ${next.growth_autopilot_max_per_day}`);
@@ -1243,6 +1256,14 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     async readLog(limit) {
       return [...log].reverse().slice(0, limit);
+    },
+    // Demo: geen echte aanbieder; zelfde volgorde van controles als ai::check in de kern.
+    async checkAi(provider) {
+      const info = AI_PROVIDERS.find((p) => p.id === provider);
+      if (!info || !info.secret) throw `Onbekende AI-aanbieder: ${provider}`;
+      if (provider === "compatibel" && !settings.ai_compat_url.trim()) return { ok: false, message: "Vul eerst het adres van je eigen AI in bij Instellingen", models: [] };
+      if (info.keyRequired && !secrets.has(info.secret)) return { ok: false, message: `Vul eerst de ${info.label} API-sleutel in`, models: [] };
+      return { ok: false, message: `Voorbeeldweergave: geen echte verbinding met ${info.label}`, models: [] };
     },
     async checkOllama() {
       return { ok: false, message: "Voorbeeldweergave: geen verbinding met Ollama", models: [] };

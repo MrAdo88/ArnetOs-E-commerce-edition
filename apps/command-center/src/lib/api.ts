@@ -23,6 +23,7 @@ import type {
   CreativeScene,
   Improvement,
   QuickResult,
+  AiProvider,
   ContentPost,
   QuickTask,
   LearnHit,
@@ -227,6 +228,8 @@ export interface Backend {
   setEmergencyStop(active: boolean, reason: string): Promise<EmergencyStop>;
   readLog(limit: number): Promise<LogEntry[]>;
   checkOllama(): Promise<CheckResult>;
+  /** Betaalde of eigen AI: modellenlijst ophalen (kost niets). */
+  checkAi(provider: AiProvider): Promise<CheckResult>;
   testSupabase(): Promise<CheckResult>;
   accountStatus(): Promise<AccountStatus>;
   accountSignIn(email: string, password: string): Promise<AccountStatus>;
@@ -539,6 +542,7 @@ export const tauriBackend: Backend = {
   setEmergencyStop: (active, reason) => invoke("set_emergency_stop", { active, reason }),
   readLog: (limit) => invoke("read_log", { limit }),
   checkOllama: () => invoke("check_ollama"),
+  checkAi: (provider) => invoke("check_ai", { provider }),
   testSupabase: () => invoke("test_supabase"),
   accountStatus: () => invoke("account_status"),
   accountSignIn: (email, password) => invoke("account_sign_in", { email, password }),
