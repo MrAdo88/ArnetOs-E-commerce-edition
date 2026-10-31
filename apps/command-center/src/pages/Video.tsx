@@ -87,7 +87,7 @@ function Subtitles({ onMade }: { onMade: () => void }) {
   const choose = (id: "base" | "small") =>
     act("opslaan", async () => {
       if (!settings) return;
-      await backend.saveSettings({ ...settings, subtitle_model: id });
+      await backend.patchSettings({ subtitle_model: id });
       await reloadSettings();
     });
 

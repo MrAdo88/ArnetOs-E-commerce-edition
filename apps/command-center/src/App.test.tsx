@@ -214,6 +214,16 @@ describe("Command Center", () => {
     expect((await backend.readLog(5)).some((e) => e.action === "Bronnen gezocht")).toBe(true);
   });
 
+  it("Gerichte instellingenpatch bewaart recentere koppelingsgegevens", async () => {
+    const backend = createMockBackend();
+    const stale = await backend.getSettings();
+    await backend.patchSettings({ microsoft_client_id: "koppeling-123" });
+    await backend.patchSettings({ simple_view: true });
+    expect((await backend.getSettings()).microsoft_client_id).toBe("koppeling-123");
+    expect((await backend.getSettings()).simple_view).toBe(true);
+    expect(stale.microsoft_client_id).not.toBe("koppeling-123");
+  });
+
   it("Apps: Outlook koppelen, mail beantwoorden en afspraak maken alleen via goedkeuring", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
