@@ -573,9 +573,16 @@ function changedSettings(baseline: Settings, next: Settings): Partial<Settings> 
   ) as Partial<Settings>;
 }
 
+/** Bewaar niet-opgeslagen invoer als een andere kaart de serverinstellingen ververst. */
+export function mergeSettingsDraft(previous: Settings | null, draft: Settings | null, latest: Settings | null): Settings | null {
+  if (!draft || !previous || !latest) return latest;
+  return { ...latest, ...changedSettings(previous, draft) };
+}
+
 export function SettingsPage() {
   const { backend, settings, reloadSettings, edition } = useApp();
   const [form, setForm] = useState<Settings | null>(settings);
+  const lastServerSettings = useRef<Settings | null>(settings);
   const [secrets, setSecrets] = useState<SecretStatus[]>([]);
   const [keyringError, setKeyringError] = useState<string | null>(null);
   const [saved, setSaved] = useState<Feedback>(null);
@@ -602,7 +609,10 @@ export function SettingsPage() {
         setKeyringError(errorText(e));
       });
 
-  useEffect(() => setForm(settings), [settings]);
+  useEffect(() => {
+    setForm((draft) => mergeSettingsDraft(lastServerSettings.current, draft, settings));
+    lastServerSettings.current = settings;
+  }, [settings]);
   useEffect(() => {
     loadSecrets();
   }, [backend]);
