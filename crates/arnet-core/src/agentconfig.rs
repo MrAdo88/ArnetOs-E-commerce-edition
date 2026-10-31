@@ -31,7 +31,7 @@ pub const AUTONOMY_LEVELS: [(u8, &str, &str); 5] = [
 ];
 
 /// Gereedschap waarvoor rechten gelden (id, omschrijving).
-pub const TOOLS: [(&str, &str); 9] = [
+pub const TOOLS: [(&str, &str); 10] = [
     ("ai", "AI-model gebruiken"),
     ("web", "Op internet zoeken en lezen"),
     ("winkel", "Webshop (Shopify)"),
@@ -41,6 +41,7 @@ pub const TOOLS: [(&str, &str); 9] = [
     ("publiceren", "Plaatsen op YouTube, TikTok, Pinterest"),
     ("bestanden", "Bestanden op deze computer"),
     ("agents", "Andere agents een taak geven"),
+    ("apps", "Gekoppelde apps (mail, agenda, Zapier/Make/n8n)"),
 ];
 
 /// Soorten handelingen (id, omschrijving).
@@ -150,9 +151,9 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
     let mut tools = BTreeMap::new();
     tools.insert("ai".to_string(), ops(&["uitvoeren"]));
     let extra: &[(&str, &[&str])] = match agent.id.as_str() {
-        "ceo" => &[("agents", &["lezen", "uitvoeren"]), ("administratie", &["lezen"]), ("winkel", &["lezen"])],
+        "ceo" => &[("agents", &["lezen", "uitvoeren"]), ("administratie", &["lezen"]), ("winkel", &["lezen"]), ("apps", &["lezen"])],
         "shopify" | "finance" => &[("winkel", &["lezen"]), ("administratie", &["lezen"])],
-        "assistent" => &[("berichten", &["extern"]), ("administratie", &["lezen"])],
+        "assistent" => &[("berichten", &["extern"]), ("administratie", &["lezen"]), ("apps", &["lezen", "schrijven"])],
         "marketing" => &[("winkel", &["lezen"]), ("web", &["lezen"]), ("berichten", &["schrijven"])],
         "facturatie" | "boekhouding" => &[("administratie", &["lezen", "schrijven"]), ("berichten", &["schrijven", "extern"])],
         "klantenservice" => &[("berichten", &["lezen", "schrijven", "extern"]), ("winkel", &["lezen"])],

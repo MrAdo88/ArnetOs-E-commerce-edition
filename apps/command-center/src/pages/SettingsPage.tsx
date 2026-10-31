@@ -351,7 +351,7 @@ function Message({ feedback }: { feedback: Feedback }) {
 }
 
 /** Invoerveld voor één sleutel. De opgeslagen waarde wordt nooit getoond. */
-function SecretField({ status, onChanged }: { status: SecretStatus; onChanged: () => void }) {
+export function SecretField({ status, onChanged }: { status: SecretStatus; onChanged: () => void }) {
   const { backend } = useApp();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);

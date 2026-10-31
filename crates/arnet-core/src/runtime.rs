@@ -244,6 +244,11 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
         guard(paths)?;
         let task = tasks::get(conn, a.task_id)?;
         if !task.demo {
+            // App-koppelingen (B71): mail, afspraken, posts, Notion, webhooks (ongeacht de agent).
+            if crate::apps::execute(conn, paths, &a, &|app| crate::apps_gebruik::performer(&settings, &opts.endpoints, app))? {
+                report.executed += 1;
+                continue;
+            }
             // Echte uitvoering: per agent. Facturatie verstuurt goedgekeurde facturen en herinneringen.
             let send = |m: &facturatie::Mail| send_mail(&settings, m);
             let done = match a.agent_id.as_str() {
@@ -275,6 +280,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     growth_content::step(conn)?;
     ad_actions::step(conn)?;
+    crate::apps::step(conn)?;
     // TikTok verwerkt video's na het uploaden; elke paar minuten navragen of ze geplaatst zijn.
     if growth_channels::poll_due(conn)? {
         guard(paths)?;

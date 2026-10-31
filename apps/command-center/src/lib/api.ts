@@ -26,6 +26,15 @@ import type {
   AiProvider,
   ContentPost,
   ResearchSource,
+  AppAction,
+  AppAccount,
+  AppsOverview,
+  AppWebhook,
+  MailItem,
+  EventItem,
+  FileItem,
+  NotionPage,
+  Listed,
   ResearchResult,
   ResearchAnswer,
   FlashCard,
@@ -425,6 +434,25 @@ export interface Backend {
   researchCards(text: string): Promise<FlashCard[]>;
   researchSaveBibtex(sources: ResearchSource[]): Promise<Made>;
   researchSaveAnki(cards: FlashCard[]): Promise<Made>;
+  /** App-koppelingen (B71). Lezen mag; alles naar buiten wordt een voorstel met goedkeuring. */
+  appsOverview(): Promise<AppsOverview>;
+  appsConnect(app: string): Promise<AppAccount>;
+  appsDisconnect(app: string): Promise<void>;
+  appsInbox(): Promise<Listed<MailItem>>;
+  appsMailDraft(mail: MailItem, instruction: string): Promise<string>;
+  appsMailSummary(mails: MailItem[]): Promise<string>;
+  appsProposeMail(app: string, to: string, subject: string, body: string, reply: MailItem | null): Promise<AppAction>;
+  appsAgenda(days: number): Promise<Listed<EventItem>>;
+  appsProposeEvent(app: string, title: string, start: string, end: string, location: string, description: string): Promise<AppAction>;
+  appsFiles(app: string, query: string): Promise<FileItem[]>;
+  appsImportFile(app: string, id: string, scope: string, agents: string[]): Promise<LearnSource>;
+  appsNotionSearch(query: string): Promise<NotionPage[]>;
+  appsNotionImport(id: string, scope: string, agents: string[]): Promise<LearnSource>;
+  appsNotionPropose(parent: string, parentTitle: string, title: string, text: string): Promise<AppAction>;
+  appsMetaPropose(network: string, text: string, imageFile: string, imageUrl: string, when: string): Promise<AppAction>;
+  appsWebhookSet(slot: number, name: string, url: string): Promise<AppWebhook>;
+  appsWebhookDelete(slot: number): Promise<void>;
+  appsWebhookPropose(slot: number, message: string): Promise<AppAction>;
   /** Media Edition */
   mediaOverview(): Promise<MediaOverview>;
   mediaOpenFile(path: string): Promise<void>;
@@ -716,6 +744,24 @@ export const tauriBackend: Backend = {
   researchCards: (text) => invoke("research_cards", { text }),
   researchSaveBibtex: (sources) => invoke("research_save_bibtex", { sources }),
   researchSaveAnki: (cards) => invoke("research_save_anki", { cards }),
+  appsOverview: () => invoke("apps_overview"),
+  appsConnect: (app) => invoke("apps_connect", { app }),
+  appsDisconnect: (app) => invoke("apps_disconnect", { app }),
+  appsInbox: () => invoke("apps_inbox"),
+  appsMailDraft: (mail, instruction) => invoke("apps_mail_draft", { mail, instruction }),
+  appsMailSummary: (mails) => invoke("apps_mail_summary", { mails }),
+  appsProposeMail: (app, to, subject, body, reply) => invoke("apps_propose_mail", { app, to, subject, body, reply }),
+  appsAgenda: (days) => invoke("apps_agenda", { days }),
+  appsProposeEvent: (app, title, start, end, location, description) => invoke("apps_propose_event", { app, title, start, end, location, description }),
+  appsFiles: (app, query) => invoke("apps_files", { app, query }),
+  appsImportFile: (app, id, scope, agents) => invoke("apps_import_file", { app, id, scope, agents }),
+  appsNotionSearch: (query) => invoke("apps_notion_search", { query }),
+  appsNotionImport: (id, scope, agents) => invoke("apps_notion_import", { id, scope, agents }),
+  appsNotionPropose: (parent, parentTitle, title, text) => invoke("apps_notion_propose", { parent, parentTitle, title, text }),
+  appsMetaPropose: (network, text, imageFile, imageUrl, when) => invoke("apps_meta_propose", { network, text, imageFile, imageUrl, when }),
+  appsWebhookSet: (slot, name, url) => invoke("apps_webhook_set", { slot, name, url }),
+  appsWebhookDelete: (slot) => invoke("apps_webhook_delete", { slot }),
+  appsWebhookPropose: (slot, message) => invoke("apps_webhook_propose", { slot, message }),
   mediaOverview: () => invoke("media_overview"),
   mediaOpenFile: (path) => invoke("media_open_file", { path }),
   mediaPodcast: (path) => invoke("media_podcast", { path }),

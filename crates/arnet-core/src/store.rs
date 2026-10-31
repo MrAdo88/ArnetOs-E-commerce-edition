@@ -156,6 +156,10 @@ pub struct Settings {
     pub pinterest_app_id: String,
     /// Pins in de testomgeving (sandbox) maken: niemand ziet ze. Standaard aan (Trial-toegang).
     pub pinterest_sandbox: bool,
+    /// Microsoft-app (Entra, desktop): toepassings-ID, niet geheim (B71).
+    pub microsoft_client_id: String,
+    /// Facebook-pagina-ID voor posts (B71); de paginasleutel staat in de keyring.
+    pub meta_page_id: String,
     /// Welkomstwizard gezien of overgeslagen (B69). Nieuwe installatie: nee. Een bestaand
     /// instellingenbestand zonder dit veld is van een bestaande gebruiker: die krijgt hem niet.
     #[serde(default = "welcome_seen")]
@@ -219,6 +223,8 @@ impl Default for Settings {
             tiktok_client_key: String::new(),
             pinterest_app_id: String::new(),
             pinterest_sandbox: true,
+            microsoft_client_id: String::new(),
+            meta_page_id: String::new(),
             welcome_done: false,
             simple_view: false,
             youtube_client_id: String::new(),
@@ -240,6 +246,13 @@ impl Default for Settings {
 
 impl Settings {
     pub fn validate(&self) -> Result<(), String> {
+        let ms = self.microsoft_client_id.trim();
+        if !ms.is_empty() && !(ms.len() == 36 && ms.chars().all(|c| c.is_ascii_hexdigit() || c == '-')) {
+            return Err("De toepassings-ID van Microsoft ziet eruit als 12345678-abcd-1234-abcd-1234567890ab (Entra → App-registraties → Overzicht)".into());
+        }
+        if !self.meta_page_id.is_empty() && !(self.meta_page_id.len() <= 30 && self.meta_page_id.chars().all(|c| c.is_ascii_digit())) {
+            return Err("Het Facebook-pagina-ID bestaat alleen uit cijfers (Facebook-pagina → Info → Pagina-transparantie)".into());
+        }
         if !AI_PROVIDERS.contains(&self.ai_provider.as_str()) {
             return Err(format!("Onbekende AI-aanbieder: {}", self.ai_provider));
         }
@@ -404,6 +417,8 @@ impl Settings {
         cmp("TikTok client key", self.tiktok_client_key.clone(), new.tiktok_client_key.clone());
         cmp("Pinterest app-ID", self.pinterest_app_id.clone(), new.pinterest_app_id.clone());
         cmp("Pinterest testomgeving (sandbox)", onoff(self.pinterest_sandbox), onoff(new.pinterest_sandbox));
+        cmp("Microsoft-app (client-ID)", self.microsoft_client_id.clone(), new.microsoft_client_id.clone());
+        cmp("Facebook-pagina-ID", self.meta_page_id.clone(), new.meta_page_id.clone());
         cmp("Welkomstwizard afgerond", onoff(self.welcome_done), onoff(new.welcome_done));
         cmp("Eenvoudige weergave", onoff(self.simple_view), onoff(new.simple_view));
         cmp("Groei: autopilot video's per dag", self.growth_autopilot_max_per_day.to_string(), new.growth_autopilot_max_per_day.to_string());

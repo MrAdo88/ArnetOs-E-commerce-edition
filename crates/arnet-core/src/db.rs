@@ -528,6 +528,37 @@ CREATE TABLE journal_lines (
 
 /// Creative Studio (B65): opdrachten (maken en downloaden) in één wachtrij, projecten en scènes
 /// (storyboard). Gemaakte bestanden staan op schijf; hier alleen de paden.
+/// App-koppelingen (B71): gekoppelde accounts, acties met goedkeuring en webhooks.
+const SCHEMA_V33: &str = "
+CREATE TABLE app_accounts (
+    app          TEXT PRIMARY KEY,
+    account      TEXT NOT NULL,
+    detail       TEXT NOT NULL DEFAULT '',
+    connected_at TEXT NOT NULL
+);
+CREATE TABLE app_actions (
+    id          INTEGER PRIMARY KEY,
+    app         TEXT NOT NULL,
+    kind        TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    payload     TEXT NOT NULL,
+    status      TEXT NOT NULL CHECK (status IN ('wacht_op_goedkeuring', 'bezig', 'gedaan', 'mislukt', 'onzeker', 'afgewezen')),
+    due_at      TEXT,
+    result      TEXT,
+    error       TEXT,
+    approval_id INTEGER NOT NULL UNIQUE REFERENCES approvals(id),
+    task_id     INTEGER NOT NULL REFERENCES tasks(id),
+    created_at  TEXT NOT NULL,
+    updated_at  TEXT NOT NULL
+);
+CREATE TABLE app_webhooks (
+    slot       INTEGER PRIMARY KEY CHECK (slot BETWEEN 1 AND 5),
+    name       TEXT NOT NULL,
+    host       TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+";
+
 /// Contentkalender (B69): een week aan social-mediaposts per kanaal, als concept.
 const SCHEMA_V32: &str = "
 CREATE TABLE content_posts (
@@ -1340,6 +1371,10 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
         conn.execute_batch(&format!("BEGIN; {SCHEMA_V32} PRAGMA user_version = 32; COMMIT;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
+    if version < 33 {
+        conn.execute_batch(&format!("BEGIN; {SCHEMA_V33} PRAGMA user_version = 33; COMMIT;"))
+            .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
     Ok(())
 }
 
@@ -1466,7 +1501,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (32, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (33, 1, 5000, 0, 0, 0));
     }
 
     #[test]

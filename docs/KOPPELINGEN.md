@@ -1,6 +1,6 @@
 # Plan: koppelingen per editie
 
-Status: **K1 en K7 gebouwd (31-10, B70)**. Opdracht founder: "Bouw alle belangrijke koppelingen die nodig zijn voor edities".
+Status: **K1 en K7 gebouwd (31-10, B70); app-koppelingen A1–A6 gebouwd (31-10, B71)**. Opdracht founder: "Bouw alle belangrijke koppelingen die nodig zijn voor edities".
 Elke stap hieronder is een fase; per fase meldt Claude de stand.
 
 ## Vaste regels (gelden voor elke koppeling)
@@ -59,4 +59,52 @@ worden, maar écht werken pas met de apps en sleutels van de founder.
 - **Getest**: kerntests tegen een nagebootste server; **echt** getest op 31-10 tegen de echte OpenAlex,
   Crossref en arXiv (`cargo test -- --ignored echte_bronnen`: 28 bronnen, alle drie deden mee).
   Antwoord en flashcards alleen met een nagebootste AI.
+
+## App-koppelingen A1–A6 (B71): waar Sintra meer had
+
+Akkoord founder (31-10): "Akkoord voor alle zes". Nieuwe pagina **Apps** (in elke editie).
+
+| | Koppeling | Lezen (op jouw vraag) | Naar buiten (altijd na goedkeuring) |
+|---|---|---|---|
+| A1 | Gmail en Outlook | ongelezen mail, tekst, samenvatting door de Assistent | mail versturen / antwoorden (concept door de Assistent) |
+| A2 | Google Agenda en Outlook-agenda | komende dagen; agenda van vandaag in de dagbriefing | afspraak maken |
+| A3 | Facebook en Instagram | — | post plaatsen of inplannen (ook vanuit de contentkalender) |
+| A4 | Google Drive en OneDrive | zoeken; bestand naar de Learning Studio (PDF, Word, Excel, CSV, Google-documenten) | — |
+| A5 | Notion | zoeken; pagina naar de Learning Studio | nieuwe pagina maken |
+| A6 | Zapier, Make, n8n | — | bericht naar een webhook (tot 5 adressen) |
+
+Ook de agents kunnen ermee werken (takenmotor): `apps.agenda` en `apps.mail` (lezen) en `apps.webhook`
+(maakt een voorstel). Nieuw recht "apps" per agent; standaard: Assistent lezen + voorstellen, CEO lezen.
+
+Hoe het werkt (`apps.rs`): elk voorstel = taak + goedkeuring + actie. Na "ja" voert de agent-runtime
+het één keer uit (eerst als uitgevoerd gemarkeerd, dus nooit dubbel). Een time-out of onbereikbare
+dienst = **onzeker** (kijk zelf), nooit "gedaan". Een ingeplande post wacht tot het moment; ARNET moet
+dan aan staan. Sleutels alleen in de keyring; webhook-adressen ook (ze zijn geheim).
+
+### Wat de founder zelf moet doen om het echt te gebruiken
+
+1. **Google** (Gmail, Agenda, Drive): in het bestaande Google Cloud-project de Gmail API, Google
+   Calendar API en Google Drive API aanzetten; in "OAuth-toestemmingsscherm" jezelf als testgebruiker
+   toevoegen. Client-ID en -secret zijn dezelfde als voor YouTube. Daarna Apps → "Koppelen met Google".
+2. **Microsoft** (Outlook, Agenda, OneDrive): op entra.microsoft.com → App-registraties → Nieuwe
+   registratie; accounttype "persoonlijke én werk-/schoolaccounts"; platform "Mobiele en
+   desktoptoepassingen" met omleiding `http://localhost`. De toepassings-ID invullen in Apps.
+3. **Facebook/Instagram**: een Meta-app (developers.facebook.com) met de rechten `pages_manage_posts`,
+   `pages_read_engagement`, `instagram_basic`, `instagram_content_publish`; een paginasleutel (Page
+   access token) maken en in Apps bewaren, plus het pagina-ID. Instagram moet een bedrijfs- of
+   creatoraccount zijn dat aan de pagina hangt.
+4. **Notion**: notion.so/my-integrations → nieuwe interne integratie → sleutel in Apps bewaren; daarna
+   in Notion de pagina's delen met die integratie.
+5. **Zapier/Make/n8n**: een "Catch Hook" / "Custom webhook" / "Webhook"-stap maken en het adres in Apps
+   plakken.
+
+### Getest
+
+Kerntests tegen een nagebootste server voor elke dienst (verzoeken, rechten, sleutels in de kop,
+fouten in gewone taal, mail als UTF-8 in hetzelfde gesprek, geen extra mailkoppen inbouwen,
+geannuleerde afspraken, Drive-export, OneDrive, Notion-bladzijden, Facebook met foto, Instagram in twee
+stappen met controle, webhook zonder geheim adres in de database), de goedkeuringsstroom (wacht altijd,
+nooit dubbel, mislukt/onzeker/afgewezen, gepland) en schermtests (Vitest). **Niet getest met echte
+accounts** van Google, Microsoft, Meta, Notion of Zapier: dat kan pas als de founder de stappen
+hierboven heeft gedaan.
 

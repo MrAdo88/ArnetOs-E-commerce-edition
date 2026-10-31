@@ -60,6 +60,10 @@ pub struct Endpoints {
     pub openalex: String,
     pub crossref: String,
     pub arxiv: String,
+    /// App-koppelingen (B71): Microsoft-inloggen, Microsoft Graph en Notion.
+    pub microsoft_login: String,
+    pub graph: String,
+    pub notion: String,
     /// Alleen in tests: één adres voor alle OpenAI-compatibele aanbieders.
     pub compatible: Option<String>,
 }
@@ -73,6 +77,9 @@ impl Default for Endpoints {
             openalex: crate::onderzoek::OPENALEX_URL.into(),
             crossref: crate::onderzoek::CROSSREF_URL.into(),
             arxiv: crate::onderzoek::ARXIV_URL.into(),
+            microsoft_login: crate::microsoft::LOGIN_URL.into(),
+            graph: crate::microsoft::GRAPH_URL.into(),
+            notion: crate::notion::API_URL.into(),
             compatible: None,
         }
     }

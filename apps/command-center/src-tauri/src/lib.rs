@@ -4,6 +4,7 @@ mod creative;
 mod snel;
 mod contentkalender;
 mod onderzoek;
+mod apps;
 mod leren;
 mod groei;
 mod openen;
@@ -1665,6 +1666,24 @@ pub fn run() {
             onderzoek::research_cards,
             onderzoek::research_save_bibtex,
             onderzoek::research_save_anki,
+            apps::apps_overview,
+            apps::apps_connect,
+            apps::apps_disconnect,
+            apps::apps_inbox,
+            apps::apps_mail_draft,
+            apps::apps_mail_summary,
+            apps::apps_propose_mail,
+            apps::apps_agenda,
+            apps::apps_propose_event,
+            apps::apps_files,
+            apps::apps_import_file,
+            apps::apps_notion_search,
+            apps::apps_notion_import,
+            apps::apps_notion_propose,
+            apps::apps_meta_propose,
+            apps::apps_webhook_set,
+            apps::apps_webhook_delete,
+            apps::apps_webhook_propose,
             leren::learn_overview,
             leren::learn_add,
             leren::learn_analyze,

@@ -61,6 +61,10 @@ export interface Settings {
   pinterest_app_id: string;
   /** Pins in de testomgeving (sandbox) */
   pinterest_sandbox: boolean;
+  /** Microsoft-app (Entra, desktop): toepassings-ID (B71). */
+  microsoft_client_id: string;
+  /** Facebook-pagina-ID voor posts (B71). */
+  meta_page_id: string;
   /** Welkomstwizard gezien of overgeslagen (alleen nieuwe gebruikers krijgen hem). */
   welcome_done: boolean;
   /** Eenvoudige weergave: alleen de belangrijkste pagina's in het menu. */
@@ -86,6 +90,15 @@ export type SecretName =
   | "openrouter_api_key"
   | "groq_api_key"
   | "compatibel_api_key"
+  | "google_workspace_refresh_token"
+  | "microsoft_refresh_token"
+  | "meta_page_token"
+  | "notion_token"
+  | "webhook_url_1"
+  | "webhook_url_2"
+  | "webhook_url_3"
+  | "webhook_url_4"
+  | "webhook_url_5"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -2027,6 +2040,79 @@ export interface QuickResult {
   title: string;
   text: string;
   task_ref: number;
+}
+
+// ---- App-koppelingen (B71) ----
+export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook";
+export interface AppAccount {
+  app: AppId;
+  account: string;
+  detail: string;
+  connected_at: string;
+}
+export interface AppAction {
+  id: number;
+  app: AppId;
+  kind: string;
+  title: string;
+  payload: Record<string, unknown>;
+  status: "wacht_op_goedkeuring" | "bezig" | "gedaan" | "mislukt" | "onzeker" | "afgewezen";
+  due_at: string | null;
+  result: string | null;
+  error: string | null;
+  approval_id: number;
+  task_id: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface AppWebhook {
+  slot: number;
+  name: string;
+  host: string;
+  created_at: string;
+}
+export interface AppsOverview {
+  accounts: AppAccount[];
+  actions: AppAction[];
+  webhooks: AppWebhook[];
+  instagram: string | null;
+}
+export interface MailItem {
+  app: AppId;
+  id: string;
+  thread: string;
+  from: string;
+  from_address: string;
+  subject: string;
+  date: string;
+  snippet: string;
+}
+export interface EventItem {
+  app: AppId;
+  id: string;
+  title: string;
+  start: string;
+  end: string;
+  location: string;
+  all_day: boolean;
+}
+export interface FileItem {
+  app: AppId;
+  id: string;
+  name: string;
+  mime: string;
+  modified: string;
+  size: number | null;
+}
+export interface NotionPage {
+  id: string;
+  title: string;
+  url: string;
+  edited: string;
+}
+export interface Listed<T> {
+  items: T[];
+  warnings: string[];
 }
 
 // ---- Bronnen zoeken (K7) ----

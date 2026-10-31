@@ -28,6 +28,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
 - [x] Google Cloud-project aangemaakt (29-10)
+- [ ] Apps koppelen (zie `docs/KOPPELINGEN.md` → "Wat de founder zelf moet doen"): Google-API's aanzetten, Microsoft-app, Meta-app + paginasleutel, Notion-integratie, eventueel een Zapier-webhook
 - [x] Google Cloud: OAuth-client (Desktop-app) gemaakt en client-ID + secret ingevuld in ARNET → Groei (29-10)
 - [ ] YouTube koppelen met desktop-v0.2.1 of nieuwer op de pc (in v0.2 opende de knop op Windows de map Documenten; opgelost)
 - [ ] In hetzelfde project Analytics Data API + Search Console API aanzetten, GA4-property-ID en Search Console-eigendom invullen (§11)
@@ -730,6 +731,22 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Verbinding testen = modellenlijst ophalen (kost niets); eigen adres via de instellingen | cargo test | ✅ |
 | Eigen adres gecontroleerd; wachtwoord in het adres niet in het logboek | cargo test | ✅ |
 | Scherm: aanbieder kiezen, privacy-uitleg, sleutel ontbreekt, eigen adres verplicht | Vitest (demo) | ✅ |
+
+## App-koppelingen A1–A6 (31-10, B71) — wat is getest (door Claude)
+
+`docs/KOPPELINGEN.md`. Getest tegen nagebootste servers en met de demo-backend; **niet** met echte accounts.
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| Basis: voorstel = taak + goedkeuring (wacht altijd), na "ja" één keer uitgevoerd, mislukt/onzeker/afgewezen, gepland moment | cargo test | ✅ |
+| Gmail: ongelezen mail, platte tekst boven HTML, versturen als UTF-8 in hetzelfde gesprek, geen extra mailkoppen; Agenda lezen/maken; Drive zoeken en lezen | cargo test | ✅ (fout gevonden en opgelost: bij HTML + tekst werd eerst de HTML gelezen) |
+| Microsoft: inloggen zonder geheim, nieuwe vernieuwingssleutel bewaard, Outlook lezen/antwoorden/versturen, agenda, OneDrive | cargo test | ✅ |
+| Facebook (tekst en foto) en Instagram (twee stappen + controle), koppelen met/zonder Instagram, controles vooraf | cargo test | ✅ |
+| Notion: koppelen, zoeken, pagina lezen (meerdere bladzijden), pagina maken via goedkeuring | cargo test | ✅ |
+| Webhook: adres alleen in de keyring, https verplicht, versturen met JSON | cargo test | ✅ |
+| Agents: gereedschap apps.agenda / apps.mail / apps.webhook; dagbriefing met agenda | cargo test | ✅ |
+| Scherm Apps: koppelen, mail beantwoorden, afspraak, OneDrive → Learning Studio, webhook, post inplannen vanuit de contentkalender | Vitest (demo) | ✅ |
+| Database-upgrade naar schema 33 zonder verlies | cargo test | ✅ |
 
 ## Koppelingen K7: bronnen zoeken voor Education (31-10, B70) — wat is getest (door Claude)
 

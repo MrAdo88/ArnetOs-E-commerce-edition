@@ -53,7 +53,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 15] = [
+pub const TOOLS: [Tool; 18] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -95,6 +95,28 @@ pub const TOOLS: [Tool; 15] = [
         op: "schrijven",
         description: "Een antwoord-concept schrijven op een open klantmail (wordt niet verstuurd)",
         input: r#"{"bericht": 12, "instructie": "wat erin moet staan"}"#,
+    },
+    // App-koppelingen (B71): lezen mag, naar buiten gaat alleen via een voorstel met goedkeuring.
+    Tool {
+        id: "apps.agenda",
+        category: "apps",
+        op: "lezen",
+        description: "Afspraken uit de gekoppelde Google- of Outlook-agenda lezen",
+        input: r#"{"dagen": 7}"#,
+    },
+    Tool {
+        id: "apps.mail",
+        category: "apps",
+        op: "lezen",
+        description: "Ongelezen mail uit de gekoppelde Gmail of Outlook lezen (afzender, onderwerp, begin)",
+        input: "{}",
+    },
+    Tool {
+        id: "apps.webhook",
+        category: "apps",
+        op: "schrijven",
+        description: "Een voorstel maken om gegevens naar een gekoppelde Zapier-, Make- of n8n-webhook te sturen (verstuurd pas na goedkeuring)",
+        input: r#"{"webhook": 1, "bericht": "korte uitleg", "gegevens": {}}"#,
     },
     // Engineering-team (B64): projecten in ~/Projecten (zie engineering.rs).
     Tool {
@@ -840,6 +862,20 @@ fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
             let m = opdracht::open_mails(conn)?.into_iter().find(|m| m.id == id).ok_or("Die klantmail staat niet (meer) open")?;
             let plan = Plan::Klantmail { message_id: m.id, from: opdracht::sender(&m), subject: m.subject.clone(), instruction: input["instructie"].as_str().unwrap_or("").chars().take(500).collect() };
             opdracht::execute(conn, paths, settings, endpoints, &plan).map(|o| o.message)
+        }
+        "apps.agenda" => {
+            let l = crate::apps_gebruik::agenda(conn, settings, endpoints, input["dagen"].as_i64().unwrap_or(7))?;
+            let lines: Vec<String> = l.items.iter().map(|e| format!("- {} tot {}: {}{}", e.start, e.end, e.title, if e.location.is_empty() { String::new() } else { format!(" ({})", e.location) })).collect();
+            Ok(format!("{} afspraak/afspraken{}:\n{}", lines.len(), if l.warnings.is_empty() { String::new() } else { format!(" (niet meegedaan: {})", l.warnings.join("; ")) }, lines.join("\n")))
+        }
+        "apps.mail" => {
+            let l = crate::apps_gebruik::inbox(conn, settings, endpoints)?;
+            let lines: Vec<String> = l.items.iter().map(|m| format!("- {} | {} | {}", m.from, m.subject, m.snippet.chars().take(200).collect::<String>())).collect();
+            Ok(format!("{} ongelezen mail(s){}:\n{}", lines.len(), if l.warnings.is_empty() { String::new() } else { format!(" (niet meegedaan: {})", l.warnings.join("; ")) }, lines.join("\n")))
+        }
+        "apps.webhook" => {
+            let a = crate::apps::propose_webhook(conn, paths, &item.agent_id, input["webhook"].as_i64().unwrap_or(0), text(input, "bericht"), &input["gegevens"])?;
+            Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets verstuurd", a.title, a.approval_id))
         }
         "project.lijst" => engineering::list_projects(&engineering::projects_dir(settings)),
         "project.bestanden" => engineering::list_files(&engineering::projects_dir(settings), text(input, "project"), text(input, "map")),

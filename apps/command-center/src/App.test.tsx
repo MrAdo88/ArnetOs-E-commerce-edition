@@ -188,6 +188,97 @@ describe("Command Center", () => {
     expect((await backend.readLog(5)).some((e) => e.action === "Bronnen gezocht")).toBe(true);
   });
 
+  it("Apps: Outlook koppelen, mail beantwoorden en afspraak maken alleen via goedkeuring", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Apps");
+    const koppel = within(await screen.findByRole("region", { name: "Koppelingen" }));
+    fireEvent.click(koppel.getByRole("button", { name: "Koppelen met Google" }));
+    expect(await koppel.findByText(/client-ID van je Google Cloud-project/)).toBeTruthy();
+    fireEvent.change(koppel.getByLabelText("Microsoft toepassings-ID"), { target: { value: "12345678-abcd-1234-abcd-1234567890ab" } });
+    fireEvent.click(koppel.getByRole("button", { name: "Koppelen met Microsoft" }));
+    expect(await koppel.findByText("Gekoppeld: demo@outlook.com")).toBeTruthy();
+    // Mail: ophalen, concept door de Assistent, versturen = voorstel.
+    const mail = within(await screen.findByRole("region", { name: "Mail" }));
+    fireEvent.click(mail.getByRole("button", { name: "Ongelezen mail ophalen" }));
+    fireEvent.click(await mail.findByRole("button", { name: "Beantwoord Bestelling 1042" }));
+    expect((mail.getByLabelText("Aan") as HTMLInputElement).value).toBe("jan@bakkerij.nl");
+    expect((mail.getByLabelText("Onderwerp") as HTMLInputElement).value).toBe("Re: Bestelling 1042");
+    fireEvent.click(mail.getByRole("button", { name: "Laat de Assistent een concept schrijven" }));
+    await waitFor(() => expect((mail.getByLabelText("Tekst van de mail") as HTMLTextAreaElement).value).toContain("Demo-concept"));
+    fireEvent.click(mail.getByRole("button", { name: /Versturen \(vraagt goedkeuring\)/ }));
+    expect(await mail.findByText(/Er is nog niets verstuurd of geplaatst/)).toBeTruthy();
+    // Agenda: lezen en een afspraak voorstellen.
+    const agenda = within(screen.getByRole("region", { name: "Agenda" }));
+    fireEvent.click(agenda.getByRole("button", { name: "Komende 7 dagen" }));
+    expect(await agenda.findByText("Overleg leverancier (demo)")).toBeTruthy();
+    fireEvent.change(agenda.getByLabelText("Titel van de afspraak"), { target: { value: "Bel Jan" } });
+    fireEvent.change(agenda.getByLabelText("Begin"), { target: { value: "2026-11-02T10:00" } });
+    fireEvent.change(agenda.getByLabelText("Einde"), { target: { value: "2026-11-02T09:00" } });
+    fireEvent.click(agenda.getByRole("button", { name: /Afspraak maken/ }));
+    expect(await agenda.findByText("Het einde ligt na het begin")).toBeTruthy();
+    fireEvent.change(agenda.getByLabelText("Einde"), { target: { value: "2026-11-02T10:30" } });
+    fireEvent.click(agenda.getByRole("button", { name: /Afspraak maken/ }));
+    expect(await agenda.findByText(/Er is nog niets verstuurd/)).toBeTruthy();
+    // Bestanden uit OneDrive naar de Learning Studio.
+    const files = within(screen.getByRole("region", { name: "Bestanden en Notion" }));
+    fireEvent.change(files.getByLabelText("Zoek een bestand of pagina"), { target: { value: "prijslijst" } });
+    fireEvent.click(files.getByRole("button", { name: "Zoeken" }));
+    fireEvent.click(await files.findByRole("button", { name: /naar Learning Studio/ }));
+    expect(await files.findByText(/In de Learning Studio gezet/)).toBeTruthy();
+    // Twee voorstellen wachten; na goedkeuring "Gedaan" (demo: niets echt verstuurd).
+    const waiting = (await backend.listApprovals("wacht", 100)).filter((a) => /Mail versturen|Afspraak maken/.test(a.title));
+    expect(waiting.length).toBe(2);
+    await backend.decideApproval(waiting[0].id, true);
+    const o = await backend.appsOverview();
+    expect(o.actions.map((a) => a.status).sort()).toEqual(["gedaan", "wacht_op_goedkeuring"]);
+  });
+
+  it("Apps: webhook naar Zapier en een post inplannen vanuit de contentkalender", async () => {
+    const backend = createMockBackend("marketing");
+    render(<App backend={backend} />);
+    expect(await screen.findByText("Marketing Edition")).toBeTruthy();
+    nav("Apps");
+    const hooks = within(await screen.findByRole("region", { name: "Zapier, Make en n8n" }));
+    fireEvent.change(hooks.getByLabelText("Naam van de webhook"), { target: { value: "Zapier: Sheets" } });
+    fireEvent.change(hooks.getByLabelText("Webhook-adres"), { target: { value: "http://hooks.zapier.com/x" } });
+    fireEvent.click(hooks.getByRole("button", { name: "Webhook bewaren" }));
+    expect(await hooks.findByText(/begint met https:\/\//)).toBeTruthy();
+    fireEvent.change(hooks.getByLabelText("Webhook-adres"), { target: { value: "https://hooks.zapier.com/hooks/catch/1/abc/" } });
+    fireEvent.click(hooks.getByRole("button", { name: "Webhook bewaren" }));
+    expect(await hooks.findByText("hooks.zapier.com", { exact: false })).toBeTruthy();
+    fireEvent.change(hooks.getByLabelText("Bericht voor Zapier: Sheets"), { target: { value: "Testbericht" } });
+    fireEvent.click(hooks.getByRole("button", { name: /Sturen \(vraagt goedkeuring\)/ }));
+    expect(await hooks.findByText(/Er is nog niets verstuurd/)).toBeTruthy();
+    expect((await backend.secretStatus()).find((x) => x.name === "webhook_url_1")?.stored).toBe(true);
+    // Facebook/Instagram koppelen (pagina-ID + sleutel), dan een post uit de kalender inplannen.
+    await backend.setSecret("meta_page_token", "x");
+    await backend.saveSettings({ ...(await backend.getSettings()), meta_page_id: "123" });
+    await backend.appsConnect("meta");
+    nav("Marketing");
+    fireEvent.change(await screen.findByLabelText("Onderwerp van de week"), { target: { value: "bamboe tandenborstel" } });
+    fireEvent.click(screen.getByRole("button", { name: "Maak week" }));
+    const insta = within(await screen.findByRole("region", { name: "Kalender Instagram" }));
+    fireEvent.click(insta.getByRole("button", { name: "Inplannen Instagram maandag" }));
+    fireEvent.change(insta.getByLabelText("Plaatsen op"), { target: { value: "instagram" } });
+    fireEvent.click(insta.getByRole("button", { name: /Inplannen \(vraagt goedkeuring\)/ }));
+    // De demopost heeft nog "[vul zelf aan]": eerst invullen.
+    expect(await insta.findByText(/tussen \[haken\]/)).toBeTruthy();
+    fireEvent.click(insta.getByRole("button", { name: "Bewerk Instagram maandag" }));
+    fireEvent.change(insta.getByLabelText("Tekst Instagram maandag"), { target: { value: "Nieuw: bamboe!" } });
+    fireEvent.click(insta.getByRole("button", { name: "Opslaan" }));
+    fireEvent.click(await insta.findByRole("button", { name: "Inplannen Instagram maandag" }));
+    fireEvent.change(insta.getByLabelText("Plaatsen op"), { target: { value: "instagram" } });
+    fireEvent.click(insta.getByRole("button", { name: /Inplannen \(vraagt goedkeuring\)/ }));
+    expect(await insta.findByText(/openbaar https-adres/)).toBeTruthy();
+    fireEvent.change(insta.getByLabelText("Foto-adres (https)"), { target: { value: "https://winkel.nl/foto.jpg" } });
+    fireEvent.click(insta.getByRole("button", { name: /Inplannen \(vraagt goedkeuring\)/ }));
+    expect(await insta.findByText(/Er is nog niets geplaatst/)).toBeTruthy();
+    const acts = (await backend.appsOverview()).actions;
+    expect(acts.map((a) => a.kind)).toEqual(["instagram_post", "webhook"]);
+  });
+
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
     const backend = createMockBackend("marketing");
     render(<App backend={backend} />);

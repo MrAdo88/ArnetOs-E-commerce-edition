@@ -106,6 +106,12 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
     if task.uses_data {
         prompt = format!("{prompt}\n\n{}", data(conn));
     }
+    // Dagbriefing: ook de echte agenda van vandaag, als Google of Microsoft gekoppeld is (B71).
+    if task.id == "dagbriefing" {
+        if let Some(agenda) = crate::apps_gebruik::agenda_today_text(conn, settings, endpoints) {
+            prompt = format!("{prompt}\n\n{agenda}");
+        }
+    }
     let text = crate::agentconfig::generate(conn, settings, endpoints, &task.agent_id, SYSTEM, &prompt)?;
     let rec = crate::tasks::create(conn, &task.agent_id, &format!("Concept: {}", task.title), "Kant-en-klare taak — concept gemaakt, er is niets verstuurd of geplaatst", false)?;
     crate::tasks::set_status(conn, rec.id, crate::tasks::KLAAR, Some(&text.chars().take(2_000).collect::<String>()))?;
