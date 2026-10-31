@@ -26,6 +26,8 @@ pub struct Weergave {
     pub pinned: Vec<String>,
     /// Bewegende agents en overgangen. Uit = rustig scherm (ook als het systeem minder beweging vraagt).
     pub motion: bool,
+    /// Avataranimaties (B74): de portretten van de agents bewegen met hun toestand. Uit = stilstaand.
+    pub avatar_motion: bool,
     pub hidden_blocks: Vec<String>,
     pub block_order: Vec<String>,
     /// Naam in de begroeting ("Goedemiddag, Sanne"); leeg = zonder naam.
@@ -41,6 +43,7 @@ impl Default for Weergave {
             sidebar_collapsed: false,
             pinned: Vec::new(),
             motion: true,
+            avatar_motion: true,
             hidden_blocks: Vec::new(),
             block_order: BLOCKS.iter().map(|b| b.to_string()).collect(),
             display_name: String::new(),
@@ -202,5 +205,6 @@ mod tests {
         assert_eq!(w.block_order.len(), BLOCKS.len());
         assert_eq!(w.theme, "licht");
         assert_eq!(w.assistant_name, "ARIA");
+        assert!(w.avatar_motion, "oud bestand zonder het veld: avataranimaties aan");
     }
 }

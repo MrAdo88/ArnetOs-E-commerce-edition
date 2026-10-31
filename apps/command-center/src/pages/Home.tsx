@@ -246,7 +246,7 @@ function Today({ data }: { data: HomeData }) {
 
 function AgentStatus({ data }: { data: HomeData }) {
   const { navigate } = useApp();
-  const order = ["wacht", "bezig", "letop", "gepauzeerd", "rust"];
+  const order = ["wacht", "bezig", "letop", "voltooid", "gepauzeerd", "rust"];
   const list = [...data.list].sort((a, b) => order.indexOf(data.states.get(a.id)!) - order.indexOf(data.states.get(b.id)!)).slice(0, 5);
   return (
     <section className="card panel">
@@ -263,7 +263,7 @@ function AgentStatus({ data }: { data: HomeData }) {
         const pct = cur && st === "bezig" ? workProgress(cur, data.w) : null;
         return (
           <button key={a.id} className="agent-row" onClick={() => navigate("workspace", a.id)}>
-            <AgentAvatar id={a.id} state={st} size={38} />
+            <AgentAvatar agentId={a.id} status={st} size={38} />
             <span className="agent-row-text">
               {a.name}
               <small>{st === "rust" ? STATE_LABEL.rust : cur && st !== "wacht" ? cur.title : STATE_LABEL[st]}</small>

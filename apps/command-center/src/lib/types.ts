@@ -2352,6 +2352,8 @@ export interface Weergave {
   sidebar_collapsed: boolean;
   pinned: string[];
   motion: boolean;
+  /** Avataranimaties (B74) */
+  avatar_motion: boolean;
   hidden_blocks: HomeBlock[];
   block_order: HomeBlock[];
   display_name: string;

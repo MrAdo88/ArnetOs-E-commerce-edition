@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Circle, Hand, ListChecks, LoaderCircle, MessageSquarePlus, Plug, Settings, UserCog, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Circle, Hand, ListChecks, LoaderCircle, MessageSquarePlus, Moon, OctagonPause, Plug, Settings, TriangleAlert, UserCog, XCircle } from "lucide-react";
 import { useApp } from "../App";
 import { AgentAvatar, agentState, currentWork, STATE_LABEL, workProgress, type AgentState } from "../components/AgentAvatar";
 import { errorText } from "../lib/api";
@@ -8,12 +8,15 @@ import { usePolled } from "../lib/hooks";
 import type { Agent, WorkItem, WorkStep } from "../lib/types";
 import { AgentSettings } from "./AgentSettings";
 
-const TONE: Record<AgentState, string> = { bezig: "b", wacht: "w", letop: "e", rust: "g", gepauzeerd: "e" };
+const TONE: Record<AgentState, string> = { bezig: "b", wacht: "w", letop: "e", rust: "g", gepauzeerd: "e", voltooid: "o" };
+const STATE_ICON: Record<AgentState, typeof Hand> = { bezig: LoaderCircle, wacht: Hand, letop: TriangleAlert, rust: Moon, gepauzeerd: OctagonPause, voltooid: CheckCircle2 };
 
+/** Status als tekst met pictogram (kleur alleen is niet genoeg). */
 export function StatePill({ state }: { state: AgentState }) {
+  const Icon = STATE_ICON[state];
   return (
     <span className={`state-pill ${TONE[state]}`}>
-      <i aria-hidden /> {STATE_LABEL[state]}
+      <Icon size={12} aria-hidden /> {STATE_LABEL[state]}
     </span>
   );
 }
@@ -58,7 +61,7 @@ export function Workspace() {
 
   if (selected) return <AgentDetail agent={selected} state={states.get(selected.id) ?? "rust"} work={w} onBack={() => navigate("workspace")} />;
 
-  const order: AgentState[] = ["wacht", "letop", "bezig", "gepauzeerd", "rust"];
+  const order: AgentState[] = ["wacht", "letop", "bezig", "voltooid", "gepauzeerd", "rust"];
   const sorted = [...list].sort((a, b) => order.indexOf(states.get(a.id)!) - order.indexOf(states.get(b.id)!));
   const recent = w.filter((x) => x.parent_id === null).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
   const busy = list.filter((a) => states.get(a.id) === "bezig").length;
@@ -79,7 +82,7 @@ export function Workspace() {
           const pct = cur && st === "bezig" ? workProgress(cur, w) : null;
           return (
             <button key={a.id} className="card agent-tile" onClick={() => navigate("workspace", a.id)} aria-label={`${a.name}: ${STATE_LABEL[st]}`}>
-              <AgentAvatar id={a.id} state={st} size={52} />
+              <AgentAvatar agentId={a.id} status={st} size={52} />
               <b>{a.name}</b>
               <span className="card-note clamp">{a.role}</span>
               <span className="agent-now">{cur && st !== "rust" ? cur.title : a.kpi.done > 0 ? `${a.kpi.done} taken afgerond` : "Nog geen taken"}</span>
@@ -97,7 +100,7 @@ export function Workspace() {
           ) : (
             recent.map((r) => (
               <button key={r.id} className="row-button" onClick={() => navigate("workspace", r.agent_id)}>
-                <AgentAvatar id={r.agent_id} state={states.get(r.agent_id) ?? "rust"} size={32} />
+                <AgentAvatar agentId={r.agent_id} status={states.get(r.agent_id) ?? "rust"} size={32} />
                 <span className="grow">
                   {r.title}
                   <small>
@@ -179,7 +182,7 @@ function AgentDetail({ agent, state, work, onBack }: { agent: Agent; state: Agen
         <button className="btn ghost small" onClick={onBack}>
           <ArrowLeft size={15} aria-hidden /> Alle agents
         </button>
-        <AgentAvatar id={agent.id} state={state} size={44} />
+        <AgentAvatar agentId={agent.id} status={state} size={44} />
         <div className="grow">
           <h2 className="agent-title">
             {agent.name} <StatePill state={state} />
@@ -202,7 +205,7 @@ function AgentDetail({ agent, state, work, onBack }: { agent: Agent; state: Agen
         <div className="agent-detail">
           <section className="card agent-portrait">
             <div className="portrait">
-              <AgentAvatar id={agent.id} state={state} size={150} label={`${agent.name}, ${STATE_LABEL[state]}`} />
+              <AgentAvatar agentId={agent.id} status={state} size={150} />
             </div>
             <b className="agent-big-name">{agent.name}</b>
             <span className="muted">{agent.role}</span>

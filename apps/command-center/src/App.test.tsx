@@ -2,6 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
+import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
+import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
+import type { WorkItem } from "./lib/types";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } from "./lib/format";
@@ -2380,5 +2383,51 @@ describe("Nieuwe schil en Home (B73)", () => {
     await screen.findByText("Systeemstatus");
     nav("Projecten");
     expect(await screen.findByText(/Nog geen projecten/)).toBeTruthy();
+  });
+});
+
+describe("Agentportretten (B74)", () => {
+  it("koppeling toestand → beweging is expliciet; onbekend is neutraal", () => {
+    expect(["rust", "bezig", "wacht", "letop", "voltooid", "gepauzeerd", "iets-anders", null].map(avatarMotion)).toEqual(["rust", "bezig", "wacht", "fout", "voltooid", "gepauzeerd", "neutraal", "neutraal"]);
+    // Alle 13 bedrijfsagents hebben een eigen vaste fase (niet synchroon)
+    const ids = ["marketing", "dropshipping", "ceo", "creative", "growth", "assistent", "klantenservice", "facturatie", "boekhouding", "finance", "shopify", "video", "stream"];
+    expect(Object.keys(AGENT_AVATARS).sort()).toEqual([...ids].sort());
+    const phases = ids.map((i) => `${AGENT_AVATARS[i].phase}/${AGENT_AVATARS[i].period}`);
+    expect(new Set(phases).size).toBe(13);
+    // Geen externe adressen
+    expect(Object.values(AGENT_AVATARS).every((a) => a.file === null || /^[a-z-]+\.(webp|png)$/.test(a.file))).toBe(true);
+  });
+
+  it("'Klaar' alleen kort na echt afgerond werk, daarna weer rust", () => {
+    const agent = { id: "finance", name: "Finance", role: "", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: { done: 1, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 }, signal: null };
+    const done = { id: 1, parent_id: null, agent_id: "finance", state: "COMPLETED", updated_at: "2026-10-31T12:00:00Z" } as unknown as WorkItem;
+    const t = Date.parse("2026-10-31T12:00:30Z");
+    expect(agentState(agent, [done], [], [], null, t)).toBe("voltooid");
+    expect(agentState(agent, [done], [], [], null, t + DONE_WINDOW_MS)).toBe("rust");
+    expect(agentState(agent, [done], [], [], { active: true, since: null, reason: "test" }, t)).toBe("gepauzeerd");
+    expect(agentState({ ...agent, signal: "let op" }, [done], [], [], null, t)).toBe("letop");
+  });
+
+  it("AI Workspace: echte status op het portret; Avataranimaties uit = volledig stil", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Workspace");
+    const tile = await screen.findByRole("button", { name: "Marketing: Wacht op jou" });
+    const avatar = tile.querySelector(".agent-avatar") as HTMLElement;
+    expect(avatar.dataset.motion).toBe("wacht");
+    expect(avatar.getAttribute("aria-hidden")).toBe("true"); // naam en status staan er al als tekst
+    expect(avatar.classList.contains("still")).toBe(false);
+    expect(within(tile).getByText("Wacht op jou")).toBeTruthy();
+    // Dropshipping heeft een signaal: stilstaande waarschuwing met markering
+    const drop = screen.getByRole("button", { name: "Dropshipping: Let op" }).querySelector(".agent-avatar") as HTMLElement;
+    expect([drop.dataset.motion, !!drop.querySelector(".av-badge.fout")]).toEqual(["fout", true]);
+    // Instelling uit: alle portretten stil, en bewaard
+    fireEvent.click(screen.getByRole("button", { name: /Profiel en weergave/ }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Avataranimaties" })).getByRole("button", { name: "Uit" }));
+    await waitFor(() => expect(document.querySelectorAll(".agent-avatar:not(.still)").length).toBe(0));
+    expect((await backend.weergaveGet()).avatar_motion).toBe(false);
+    // Geen portret van buiten: alleen lokale bestanden of de eigen tekening
+    for (const img of document.querySelectorAll(".agent-avatar img")) expect((img as HTMLImageElement).getAttribute("src")).toMatch(/^\/agents\//);
   });
 });

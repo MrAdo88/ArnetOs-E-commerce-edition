@@ -546,12 +546,13 @@ function WeergaveCard() {
         </div>
       )}
       <div className="form-grid">
-        <Segmented<ThemeChoice> label="Thema" value={weergave.theme} options={[["donker", "Donker"], ["licht", "Licht"], ["systeem", "Zoals het systeem"]]} onChange={(theme) => setWeergave({ theme })} />
+        <Segmented<ThemeChoice> label="Thema" value={weergave.theme} options={[["donker", "Donker"], ["licht", "Licht"], ["systeem", "Systeem"]]} onChange={(theme) => setWeergave({ theme })} />
         <Segmented label="Ruimte" value={weergave.density} options={[["ruim", "Ruim"], ["compact", "Compact"]]} onChange={(density) => setWeergave({ density })} />
-        <Segmented label="Beweging (agents, overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
+        <Segmented label="Beweging (overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
+        <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />
       </div>
       <p className="card-note">
-        Vraagt je computer om minder beweging, dan staat beweging altijd uit. Vastgepinde apps kies je bij Applicaties; de blokken op Home via "Home
+        Avataranimaties: de portretten van de agents bewegen rustig mee met wat ze doen; uit = stilstaande portretten. Vraagt je computer om minder beweging, of staat Beweging uit, dan staat alles stil. Vastgepinde apps kies je bij Applicaties; de blokken op Home via "Home
         aanpassen" onderaan Home.
       </p>
       <div className="row">

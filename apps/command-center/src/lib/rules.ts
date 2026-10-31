@@ -435,6 +435,7 @@ export const DEFAULT_WEERGAVE: Weergave = {
   sidebar_collapsed: false,
   pinned: [],
   motion: true,
+  avatar_motion: true,
   hidden_blocks: [],
   block_order: [...HOME_BLOCKS],
   display_name: "",
