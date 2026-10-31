@@ -107,6 +107,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
         <div className="card stack" role="group" aria-label="Google">
           <strong>Google: Gmail, Agenda en Drive</strong>
           {state(linked("google"), "google")}
+          {viewFor("google")}
           {!linked("google") && (
             <>
               <p className="muted">
@@ -116,13 +117,14 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("google")}>
                 {busy === "google" ? "Wacht op Google…" : "Koppelen met Google"}
               </button>
-              {viewFor("google")}
+
             </>
           )}
         </div>
         <div className="card stack" role="group" aria-label="Microsoft">
           <strong>Microsoft: Outlook, Agenda en OneDrive</strong>
           {state(linked("microsoft"), "microsoft")}
+          {viewFor("microsoft")}
           {!linked("microsoft") && (
             <>
               <p className="muted">Maak in Microsoft Entra een gratis app-registratie (Mobiele en desktoptoepassingen, omleiding http://localhost) en vul de toepassings-ID in.</p>
@@ -133,13 +135,14 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("microsoft", () => saveSetting({ microsoft_client_id: msId }))}>
                 {busy === "microsoft" ? "Wacht op Microsoft…" : "Koppelen met Microsoft"}
               </button>
-              {viewFor("microsoft")}
+
             </>
           )}
         </div>
         <div className="card stack" role="group" aria-label="Instagram en Facebook">
           <strong>Instagram en Facebook</strong>
           {state(linked("meta"), "meta")}
+          {viewFor("meta")}
           {!linked("meta") && (
             <>
               <p className="muted">Posts op je Facebook-pagina en het Instagram-bedrijfsaccount dat eraan hangt. Elke post vraagt jouw goedkeuring.</p>
@@ -151,13 +154,14 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("meta", () => saveSetting({ meta_page_id: pageId }))}>
                 Koppelen met Facebook
               </button>
-              {viewFor("meta")}
+
             </>
           )}
         </div>
         <div className="card stack" role="group" aria-label="Notion">
           <strong>Notion</strong>
           {state(linked("notion"), "notion")}
+          {viewFor("notion")}
           {!linked("notion") && (
             <>
               <p className="muted">Maak in Notion een interne integratie, kopieer de sleutel en deel daarna zelf de pagina's die ARNET mag zien met die integratie.</p>
@@ -165,7 +169,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("notion")}>
                 Koppelen met Notion
               </button>
-              {viewFor("notion")}
+
             </>
           )}
         </div>
