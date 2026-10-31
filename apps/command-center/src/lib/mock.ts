@@ -44,6 +44,7 @@ import type {
   Improvement,
   QuickTask,
   ContentPost,
+  ResearchSource,
   LearnLesson,
   LearnSource,
   ImprovePolicy,
@@ -3196,6 +3197,43 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (!m || u.length > 500) throw "Dit is geen geldige link";
       append("QR-code gemaakt", u);
       return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
+    },
+    // Bronnen zoeken (K7). Demo: vaste voorbeeldbronnen, zelfde invoerregels als onderzoek.rs.
+    async researchSearch(query, origins) {
+      const q = query.trim();
+      if (q.length < 3 || q.length > 300) throw "Zoek op minstens 3 en hooguit 300 tekens";
+      if (!origins.length) throw "Kies minstens één bron";
+      const all: ResearchSource[] = [
+        { origin: "openalex", title: `Voorbeeldbron over ${q}`, authors: ["A. Demo", "B. Voorbeeld"], year: 2021, doi: "10.0000/demo.1", url: "https://doi.org/10.0000/demo.1", venue: "Tijdschrift (demo)", summary: "Demo-samenvatting: in de voorbeeldweergave zoekt ARNET niet echt.", open_access: true },
+        { origin: "arxiv", title: `Tweede voorbeeld: ${q}`, authors: ["C. Proef"], year: 2023, doi: "", url: "https://arxiv.org/abs/0000.00000", venue: "arXiv (voorpublicatie, niet altijd beoordeeld)", summary: "", open_access: true },
+      ];
+      const demo = all.filter((s) => origins.includes(s.origin));
+      append("Bronnen gezocht", `"${q}": ${demo.length} bron(nen)`);
+      return { sources: demo, warnings: origins.includes("crossref") ? ["Voorbeeldweergave: Crossref doet niet mee"] : [] };
+    },
+    async researchAnswer(question, sources) {
+      if (question.trim().length < 3) throw "Stel een vraag van 3 tot 1.000 tekens";
+      if (!sources.length || sources.length > 20) throw "Kies 1 tot 20 bronnen om het antwoord op te baseren";
+      append("Antwoord met bronnen", `${sources.length} bron(nen), 1 verwijzing(en)`, "Assistent");
+      return { text: `Demo-antwoord (zonder gekoppelde AI) op "${question.trim()}", gebaseerd op ${sources[0].title} [1].`, cited: [1], unknown_refs: [] };
+    },
+    async researchCards(text) {
+      const t = text.trim();
+      if (t.length < 50 || t.length > 20000) throw "Plak een tekst van 50 tot 20.000 tekens";
+      return [
+        { front: "Demo-vraag 1 (zonder gekoppelde AI)", back: t.slice(0, 60) },
+        { front: "Demo-vraag 2", back: "Koppel een AI bij Instellingen voor echte kaarten" },
+      ];
+    },
+    async researchSaveBibtex(sources) {
+      if (!sources.length || sources.length > 200) throw "Kies 1 tot 200 bronnen";
+      append("Bronnen bewaard (BibTeX)", `${sources.length} bron(nen) → /home/demo/Lessen/Hand-outs/bronnen.bib`);
+      return { path: "/home/demo/Lessen/Hand-outs/bronnen.bib", bytes: 300 * sources.length };
+    },
+    async researchSaveAnki(cards) {
+      if (!cards.length || cards.length > 200) throw "Kies 1 tot 200 kaarten";
+      append("Flashcards bewaard (Anki)", `${cards.length} kaart(en) → /home/demo/Lessen/Hand-outs/flashcards-anki.txt`);
+      return { path: "/home/demo/Lessen/Hand-outs/flashcards-anki.txt", bytes: 80 * cards.length };
     },
     async growthProducts() {
       return growth.products.map((p) => ({ ...p }));

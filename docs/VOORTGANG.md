@@ -93,8 +93,8 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ⏳ Documenten herkennen en archiveren (OCR)
 
 **Education**
-- ⏳ Research-agent met bronvermelding (OpenAlex, Crossref, arXiv, Semantic Scholar)
-- ⏳ Flashcards exporteren naar Anki; citeren via Zotero/BibTeX
+- ✅ Bronnen zoeken met bronvermelding (OpenAlex, Crossref, arXiv; K7). Semantic Scholar nog niet
+- ✅ Flashcards exporteren naar Anki; bronnen als BibTeX voor Zotero (K7)
 - ⏳ Knop "College uitschrijven" (whisper.cpp)
 
 **Media**
@@ -730,6 +730,16 @@ Opdracht founder (B60, [`AGENTS-PLATFORM.md`](AGENTS-PLATFORM.md)).
 | Verbinding testen = modellenlijst ophalen (kost niets); eigen adres via de instellingen | cargo test | ✅ |
 | Eigen adres gecontroleerd; wachtwoord in het adres niet in het logboek | cargo test | ✅ |
 | Scherm: aanbieder kiezen, privacy-uitleg, sleutel ontbreekt, eigen adres verplicht | Vitest (demo) | ✅ |
+
+## Koppelingen K7: bronnen zoeken voor Education (31-10, B70) — wat is getest (door Claude)
+
+| Test | Waar | Resultaat |
+|---|---|---|
+| OpenAlex, Crossref en arXiv lezen (samenvatting uit OpenAlex-index, JATS-tags weg, Atom-feed); dubbele DOI één keer; één bron faalt → melding, rest telt; alle falen → fout | cargo test | ✅ |
+| **Echte** zoekopdracht "photosynthesis" bij alle drie: 28 bronnen, geen fouten | cargo test --ignored, echt internet | ✅ |
+| BibTeX (sleutels, speciale tekens, @article/@misc) en Anki-bestand; nooit overschrijven | cargo test | ✅ |
+| Antwoord met bronnen: verwijzing naar niet-bestaande bron gemeld; flashcards uit JSON | cargo test (nagebootste AI) | ✅ |
+| Scherm: zoeken, bron uitvinken, BibTeX, antwoord, flashcards, Anki | Vitest (demo) | ✅ |
 
 ## Sintra-benchmark fase 0–3 (30-10, B69) — wat is getest (door Claude)
 

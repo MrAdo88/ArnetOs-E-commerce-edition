@@ -1,6 +1,6 @@
 # Plan: koppelingen per editie
 
-Status: **K1 gebouwd (31-10, B70)**. Opdracht founder: "Bouw alle belangrijke koppelingen die nodig zijn voor edities".
+Status: **K1 en K7 gebouwd (31-10, B70)**. Opdracht founder: "Bouw alle belangrijke koppelingen die nodig zijn voor edities".
 Elke stap hieronder is een fase; per fase meldt Claude de stand.
 
 ## Vaste regels (gelden voor elke koppeling)
@@ -25,7 +25,7 @@ Elke stap hieronder is een fase; per fase meldt Claude de stand.
 | K4 | **Webshop schrijven en marktplaatsen**: Shopify prijs, voorraad en product wijzigen (goedkeuring per wijziging); **bol.com** Retailer API eerst lezen (bestellingen, voorraad) | E-commerce | Shopify-app met schrijfrechten; bol.com-verkopersaccount met API-sleutel |
 | K5 | **Dropshipping-leveranciers**: CJdropshipping, Printful en Printify lezen (producten, prijzen, bestelstatus) | E-commerce | Accounts en API-sleutels bij de leveranciers |
 | K6 | **Advertenties lezen**: Google Ads en Merchant Center, TikTok Ads; alleen cijfers en advies | Marketing, E-commerce | Google Ads-managersaccount + developer token (wacht al); TikTok for Business |
-| K7 | **Onderzoek en onderwijs (gratis, geen sleutel)**: OpenAlex, Crossref, arXiv; export naar Anki en BibTeX (Zotero) | Education | Niets |
+| **K7** ✅ | **Onderzoek en onderwijs (gratis, geen sleutel)**: OpenAlex, Crossref, arXiv; export naar Anki en BibTeX (Zotero) | Education | Niets |
 | K8 | **Streamen en video**: Twitch-chat modereren via de officiële API, TikTok plaatsen (code klaar, wacht op goedkeuring TikTok) | Creators, Media | Twitch-app; goedkeuring door TikTok |
 
 Volgorde: K7 kan meteen echt getest worden (geen sleutels). K2–K6 kunnen gebouwd en nagebootst getest
@@ -44,3 +44,19 @@ worden, maar écht werken pas met de apps en sleutels van de founder.
 - **Getest**: kerntests tegen een nagebootste server (verzoek, sleutel in de kop, zonder sleutel,
   fouten, modellenlijst, eigen adres via instellingen); Vitest (keuze, sleutel ontbreekt, eigen adres).
   **Niet getest** met echte sleutels van Gemini, Mistral, OpenRouter of Groq.
+
+## K7: wat is gebouwd (31-10)
+
+- Kern `onderzoek.rs`: zoeken in OpenAlex, Crossref en arXiv (gratis, zonder sleutel, alleen lezen),
+  dubbele DOI's en titels één keer. Een bron die niet antwoordt stopt de zoekopdracht niet; de app
+  meldt welke niet meedeed. Falen alle bronnen, dan een fout (geen lege lijst die op "niets gevonden" lijkt).
+- **BibTeX** (Zotero, JabRef, LaTeX) en **Anki** (tekstbestand met tabs) in Lessen/Hand-outs; nooit
+  iets overschrijven.
+- **Antwoord met bronvermelding** door de Assistent: alleen de aangevinkte bronnen, verwijzingen [n];
+  een verwijzing naar een bron die er niet is, of een antwoord zonder verwijzing, wordt gemeld.
+- **Flashcards** uit geplakte lesstof (Assistent, JSON gecontroleerd).
+- App: "Bronnen zoeken" op het dashboard van de Education-editie, naast Jouw lessen.
+- **Getest**: kerntests tegen een nagebootste server; **echt** getest op 31-10 tegen de echte OpenAlex,
+  Crossref en arXiv (`cargo test -- --ignored echte_bronnen`: 28 bronnen, alle drie deden mee).
+  Antwoord en flashcards alleen met een nagebootste AI.
+

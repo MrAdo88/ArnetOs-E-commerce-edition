@@ -162,6 +162,32 @@ describe("Command Center", () => {
     expect(within(screen.getByRole("navigation")).getByRole("button", { name: "Creative Studio" })).toBeTruthy();
   });
 
+  it("Education: bronnen zoeken, BibTeX, antwoord met bronnen en flashcards voor Anki", async () => {
+    const backend = createMockBackend("education");
+    render(<App backend={backend} />);
+    const bronnen = within(await screen.findByRole("region", { name: "Bronnen" }));
+    fireEvent.change(bronnen.getByLabelText("Zoekwoorden"), { target: { value: "fotosynthese" } });
+    fireEvent.click(bronnen.getByRole("button", { name: "Zoeken" }));
+    expect(await bronnen.findByText("Voorbeeldbron over fotosynthese")).toBeTruthy();
+    expect(bronnen.getByText(/Niet meegedaan: Voorbeeldweergave: Crossref/)).toBeTruthy();
+    fireEvent.click(bronnen.getByLabelText("Gebruik Tweede voorbeeld: fotosynthese"));
+    fireEvent.click(bronnen.getByRole("button", { name: "Bewaar als BibTeX (Zotero)" }));
+    expect(await bronnen.findByText(/1 bron\(nen\) bewaard: bronnen.bib/)).toBeTruthy();
+    fireEvent.change(bronnen.getByLabelText("Vraag over de bronnen"), { target: { value: "Wat doen bladeren?" } });
+    fireEvent.click(bronnen.getByRole("button", { name: "Antwoord met bronnen" }));
+    expect(await bronnen.findByText(/Demo-antwoord .* \[1\]/)).toBeTruthy();
+    expect(bronnen.getByText(/Gebruikte bronnen: \[1\]/)).toBeTruthy();
+    const kaarten = within(screen.getByRole("region", { name: "Flashcards" }));
+    fireEvent.change(kaarten.getByLabelText("Lesstof voor flashcards"), { target: { value: "te kort" } });
+    fireEvent.click(kaarten.getByRole("button", { name: "Maak flashcards" }));
+    expect(await kaarten.findByText(/50 tot 20.000 tekens/)).toBeTruthy();
+    fireEvent.change(kaarten.getByLabelText("Lesstof voor flashcards"), { target: { value: "Bladeren vangen licht met chlorofyl. ".repeat(3) } });
+    fireEvent.click(kaarten.getByRole("button", { name: "Maak flashcards" }));
+    fireEvent.click(await kaarten.findByRole("button", { name: "Bewaar voor Anki" }));
+    expect(await kaarten.findByText(/2 kaart\(en\) bewaard: flashcards-anki.txt/)).toBeTruthy();
+    expect((await backend.readLog(5)).some((e) => e.action === "Bronnen gezocht")).toBe(true);
+  });
+
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
     const backend = createMockBackend("marketing");
     render(<App backend={backend} />);

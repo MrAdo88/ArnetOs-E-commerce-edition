@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AppWindow, AudioLines, Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, Mic, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
 import { useApp } from "../App";
 import { errorText, formatMinutes } from "../lib/api";
+import { Research } from "./Research";
 import { aiProvider } from "../lib/rules";
 import { demoKpis } from "../lib/demo";
 import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } from "../lib/format";
@@ -830,6 +831,7 @@ export function Dashboard() {
       ) : edition?.id === "education" ? (
         <>
           <Lessons />
+          <Research />
           <Week />
         </>
       ) : edition?.id === "media" ? (

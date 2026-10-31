@@ -56,6 +56,10 @@ pub struct Endpoints {
     /// Pinterest API v5 (ook voor inloggen) en de testomgeving (sandbox)
     pub pinterest: String,
     pub pinterest_sandbox: String,
+    /// Bronnen zoeken (K7): OpenAlex, Crossref en arXiv.
+    pub openalex: String,
+    pub crossref: String,
+    pub arxiv: String,
     /// Alleen in tests: één adres voor alle OpenAI-compatibele aanbieders.
     pub compatible: Option<String>,
 }
@@ -66,6 +70,9 @@ impl Default for Endpoints {
             tiktok: crate::tiktok::API_BASE.into(),
             pinterest: crate::pinterest::API_BASE.into(),
             pinterest_sandbox: crate::pinterest::SANDBOX_BASE.into(),
+            openalex: crate::onderzoek::OPENALEX_URL.into(),
+            crossref: crate::onderzoek::CROSSREF_URL.into(),
+            arxiv: crate::onderzoek::ARXIV_URL.into(),
             compatible: None,
         }
     }

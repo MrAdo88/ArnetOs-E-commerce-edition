@@ -2029,6 +2029,35 @@ export interface QuickResult {
   task_ref: number;
 }
 
+// ---- Bronnen zoeken (K7) ----
+export type ResearchOrigin = "openalex" | "crossref" | "arxiv";
+export interface ResearchSource {
+  origin: ResearchOrigin;
+  title: string;
+  authors: string[];
+  year: number | null;
+  doi: string;
+  url: string;
+  venue: string;
+  summary: string;
+  open_access: boolean;
+}
+export interface ResearchResult {
+  sources: ResearchSource[];
+  /** Bronnen die niet meededen, met de reden. */
+  warnings: string[];
+}
+export interface ResearchAnswer {
+  text: string;
+  cited: number[];
+  /** Verwijzingen naar bronnen die niet bestaan. */
+  unknown_refs: number[];
+}
+export interface FlashCard {
+  front: string;
+  back: string;
+}
+
 // ---- Contentkalender (B69) ----
 export interface ContentPost {
   id: number;

@@ -25,6 +25,10 @@ import type {
   QuickResult,
   AiProvider,
   ContentPost,
+  ResearchSource,
+  ResearchResult,
+  ResearchAnswer,
+  FlashCard,
   QuickTask,
   LearnHit,
   LearnLesson,
@@ -415,6 +419,12 @@ export interface Backend {
   lessonsOpenFile(path: string): Promise<void>;
   lessonsHandout(path: string): Promise<Made>;
   lessonsQr(url: string): Promise<Made>;
+  /** Bronnen zoeken in OpenAlex, Crossref en arXiv (K7, alleen lezen). */
+  researchSearch(query: string, origins: string[]): Promise<ResearchResult>;
+  researchAnswer(question: string, sources: ResearchSource[]): Promise<ResearchAnswer>;
+  researchCards(text: string): Promise<FlashCard[]>;
+  researchSaveBibtex(sources: ResearchSource[]): Promise<Made>;
+  researchSaveAnki(cards: FlashCard[]): Promise<Made>;
   /** Media Edition */
   mediaOverview(): Promise<MediaOverview>;
   mediaOpenFile(path: string): Promise<void>;
@@ -701,6 +711,11 @@ export const tauriBackend: Backend = {
   lessonsOpenFile: (path) => invoke("lessons_open_file", { path }),
   lessonsHandout: (path) => invoke("lessons_handout", { path }),
   lessonsQr: (url) => invoke("lessons_qr", { url }),
+  researchSearch: (query, origins) => invoke("research_search", { query, origins }),
+  researchAnswer: (question, sources) => invoke("research_answer", { question, sources }),
+  researchCards: (text) => invoke("research_cards", { text }),
+  researchSaveBibtex: (sources) => invoke("research_save_bibtex", { sources }),
+  researchSaveAnki: (cards) => invoke("research_save_anki", { cards }),
   mediaOverview: () => invoke("media_overview"),
   mediaOpenFile: (path) => invoke("media_open_file", { path }),
   mediaPodcast: (path) => invoke("media_podcast", { path }),

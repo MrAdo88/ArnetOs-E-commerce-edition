@@ -3,6 +3,7 @@
 mod creative;
 mod snel;
 mod contentkalender;
+mod onderzoek;
 mod leren;
 mod groei;
 mod openen;
@@ -1659,6 +1660,11 @@ pub fn run() {
             contentkalender::content_update,
             contentkalender::content_status,
             contentkalender::content_delete_week,
+            onderzoek::research_search,
+            onderzoek::research_answer,
+            onderzoek::research_cards,
+            onderzoek::research_save_bibtex,
+            onderzoek::research_save_anki,
             leren::learn_overview,
             leren::learn_add,
             leren::learn_analyze,

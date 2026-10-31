@@ -32,6 +32,7 @@ pub mod facturatie;
 pub mod geheugen;
 pub mod snel;
 pub mod contentkalender;
+pub mod onderzoek;
 pub mod leren;
 pub mod finance;
 pub mod growth;
