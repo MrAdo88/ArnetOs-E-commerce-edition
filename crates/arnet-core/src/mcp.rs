@@ -519,6 +519,16 @@ fn http_reply(status: &str, body: &str, extra: &str) -> Vec<u8> {
 /// dubbele veiligheidsheaders of onduidelijke lengte (request smuggling).
 fn http_body_length(raw_head: &str) -> Result<usize, Vec<u8>> {
     let bad = || http_reply("400 Bad Request", r#"{"error":"ongeldige HTTP-headers"}"#, "");
+    // MCP Streamable HTTP: GET/DELETE zonder request body moet 405 opleveren,
+    // niet 411 Length Required. Houd de server bewust POST-only.
+    let mut request = raw_head.lines().next().unwrap_or("").split_whitespace();
+    let (method, path, version) = (request.next(), request.next(), request.next());
+    if method.is_none() || path.is_none() || version != Some("HTTP/1.1") || request.next().is_some() {
+        return Err(bad());
+    }
+    if method != Some("POST") {
+        return Err(http_reply("405 Method Not Allowed", r#"{"error":"alleen POST"}"#, "Allow: POST\r\n"));
+    }
     let mut size = None;
     let mut content_type = None;
     let mut seen_host = false;
@@ -959,6 +969,27 @@ mod tests {
         );
         assert!(status(&too_large, payload.as_bytes()).starts_with("HTTP/1.1 413"));
         assert!(status(&head.replace("application/json", "text/plain"), payload.as_bytes()).starts_with("HTTP/1.1 415"));
+    }
+
+    #[test]
+    fn mcp_http_get_zonder_body_is_405_voor_mcp_client() {
+        // MCP Streamable HTTP staat een 405 toe als de server geen SSE via GET biedt.
+        // Dit moet ook zonder Content-Length werken (GET heeft geen JSON-body).
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let sender = std::thread::spawn(move || {
+            let mut client = std::net::TcpStream::connect(addr).unwrap();
+            client.write_all(b"GET /mcp HTTP/1.1\r\nHost: localhost:8765\r\nAccept: text/event-stream\r\n\r\n").unwrap();
+            client.shutdown(std::net::Shutdown::Write).unwrap();
+        });
+        let (mut stream, _) = listener.accept().unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let reply = read_http_request(&mut stream).unwrap_err();
+        let response = String::from_utf8(reply).unwrap();
+        assert!(response.starts_with("HTTP/1.1 405 Method Not Allowed"), "{response}");
+        assert!(response.contains("Allow: POST\r\n"));
+        sender.join().unwrap();
     }
 
     #[test]
