@@ -8,6 +8,8 @@ on:
       - "crates/**"
       - "runtime/**"
       - "tools/check-pdf-reader.py"
+      - "tools/pr112-windows-ui.mjs"
+      - "tools/check-native-runtime.py"
       - ".github/workflows/pr112-native-acceptance.yml"
 
 permissions:
@@ -100,6 +102,9 @@ jobs:
             cargo test --locked --lib "${module}::tests::" -- --nocapture 2>&1 | tee "$BEWIJS/test-$module.log"
           done
           cargo test --locked --lib facturatie::tests::echte_pdf_voor_openen -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/pdf-generation.log"
+          if [ "$RUNNER_OS" = Linux ]; then
+            cargo test --locked --lib onderzoek::tests::echte_bronnen -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/real-research.log"
+          fi
           find "$ARNET_TEST_PDF_DIR" -name '*.pdf' -type f > "$BEWIJS/pdf-paths.txt"
           test -s "$BEWIJS/pdf-paths.txt"
 
@@ -122,6 +127,16 @@ jobs:
           else
             cargo test --locked --lib secrets::tests::keyring_round_trip -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/keyring.log"
           fi
+
+      - name: Windows WebView2-testbibliotheek klaarzetten zonder browserdownload
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $acceptanceTools = Join-Path $env:RUNNER_TEMP 'pr112-webview-tools'
+          npm install --prefix $acceptanceTools --no-save --ignore-scripts playwright-core@1.62.1
+          if ($LASTEXITCODE -ne 0) { throw 'Testbibliotheek installeren mislukt' }
+          "PLAYWRIGHT_CORE_ENTRY=$(Join-Path $acceptanceTools 'node_modules/playwright-core/index.mjs')" >> $env:GITHUB_ENV
 
       - name: Ongesigneerde proefinstallers bouwen
         working-directory: apps/command-center
@@ -161,6 +176,7 @@ jobs:
           New-Item -ItemType Directory -Path $acceptanceProfile | Out-Null
           '{"active":true,"reason":"Geïsoleerde PR112-acceptatie"}' | Set-Content (Join-Path $acceptanceProfile 'noodstop.json') -Encoding utf8
           $started = [DateTime]::UtcNow
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'
           $p = Start-Process $exe.FullName -PassThru
           try {
             Start-Sleep 45
@@ -180,8 +196,12 @@ jobs:
               $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
               $bmp.Save((Join-Path $env:BEWIJS 'app-windows.png'))
             } finally { $graphics.Dispose(); $bmp.Dispose() }
+            $env:ARNET_ACCEPTANCE_EXE = $exe.FullName
+            $env:ARNET_ACCEPTANCE_FIRST_PID = "$($p.Id)"
+            node tools/pr112-windows-ui.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Twee native vensters hebben de instellingenacceptatie niet doorstaan' }
           } finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id } }
-          'PASS: NSIS geïnstalleerd, appvenster en actuele gepauzeerde runtime bevestigd.' >> $env:GITHUB_STEP_SUMMARY
+          'PASS: NSIS, appvenster, verse gepauzeerde runtime en twee echte native WebViews met SQLite-conflict/reload/retry bevestigd.' >> $env:GITHUB_STEP_SUMMARY
 
       - name: macOS installeren, starten, hartslag en schermafbeelding
         if: matrix.name == 'macos'
@@ -236,13 +256,14 @@ jobs:
             xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -euo pipefail -c '
               started=$(date +%s)
               "$@" > "$BEWIJS/app-linux-$PR112_KIND.log" 2>&1 & pid=$!
-              trap '\''kill "$pid" 2>/dev/null || :'\'' EXIT
+              native_pid=""
+              trap '\''if [ -n "$native_pid" ]; then kill "$native_pid" 2>/dev/null || :; fi; kill "$pid" 2>/dev/null || :'\'' EXIT
               sleep 45
-              kill -0 "$pid"
-              xdotool search --onlyvisible --pid "$pid" > "$BEWIJS/windows-linux-$PR112_KIND.txt"
               rt="$XDG_DATA_HOME/arnet-os/runtime.json"
-              python3 -c '\''import datetime,json,sys; s=json.load(open(sys.argv[1])); assert s["pid"]==int(sys.argv[2]) and s["version"].startswith("app "); assert s["paused"] and not s["last_error"]; assert datetime.datetime.fromisoformat(s["last_tick"].replace("Z","+00:00")).timestamp()>=int(sys.argv[3])'\'' "$rt" "$pid" "$started"
+              native_pid=$(python3 tools/check-native-runtime.py "$rt" "$pid" "$started")
               cp "$rt" "$BEWIJS/runtime-linux-$PR112_KIND.json"
+              ps -p "$pid,$native_pid" -o pid,ppid,comm > "$BEWIJS/process-linux-$PR112_KIND.txt"
+              xdotool search --onlyvisible --pid "$native_pid" > "$BEWIJS/windows-linux-$PR112_KIND.txt"
               import -window root "$BEWIJS/app-linux-$PR112_KIND.png"
               test -s "$BEWIJS/app-linux-$PR112_KIND.png"
             ' _ "$@"

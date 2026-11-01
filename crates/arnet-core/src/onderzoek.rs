@@ -589,11 +589,14 @@ mod tests {
     #[ignore]
     fn echte_bronnen() {
         let (_d, p, _) = setup();
-        let r = search(&p, &Endpoints::default(), "photosynthesis", &["openalex".into(), "crossref".into(), "arxiv".into()]).unwrap();
-        println!("{} bronnen, waarschuwingen: {:?}", r.sources.len(), r.warnings);
-        for s in r.sources.iter().take(5) {
-            println!("- [{}] {} ({:?}) doi={}", s.origin, s.title, s.year, s.doi);
+        // Elke aanbieder moet afzonderlijk slagen: één werkende bron verbergt geen storing elders.
+        for provider in ["openalex", "crossref", "arxiv"] {
+            let r = search(&p, &Endpoints::default(), "photosynthesis", &[provider.into()])
+                .unwrap_or_else(|e| panic!("{provider} niet bevestigd: {e}"));
+            assert!(r.warnings.is_empty(), "{provider}: {:?}", r.warnings);
+            assert!(!r.sources.is_empty(), "{provider}: geen bronnen");
+            println!("PASS {provider}: {} bronnen", r.sources.len());
         }
-        assert!(!r.sources.is_empty());
     }
 }
+

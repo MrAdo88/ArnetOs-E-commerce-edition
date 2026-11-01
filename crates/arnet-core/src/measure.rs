@@ -265,7 +265,7 @@ pub const SYNC_HOURS: i64 = 6;
 pub fn sync_due(conn: &Connection) -> Result<bool, String> {
     let last: Option<String> = conn.query_row("SELECT last_attempt FROM ga_sync WHERE id = 1", [], |r| r.get(0)).optional().map_err(err)?.flatten();
     let limit = (chrono::Utc::now() - chrono::Duration::hours(SYNC_HOURS)).format("%Y-%m-%dT%H:%M:%S").to_string();
-    Ok(last.map_or(true, |l| l < limit))
+    Ok(last.is_none_or(|l| l < limit))
 }
 
 pub fn mark_attempt(conn: &Connection) -> Result<(), String> {
@@ -646,3 +646,4 @@ mod tests {
         assert!(sync_search_console(&conn, &url, "tok", "https://w.nl/").unwrap_err().contains("koppel opnieuw"));
     }
 }
+

@@ -546,6 +546,14 @@ pub(crate) fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> 
 pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let dir = path.parent().ok_or("Ongeldig pad")?;
     fs::create_dir_all(dir).map_err(|e| format!("Kan {} niet aanmaken: {e}", dir.display()))?;
+    // Windows kan concurrerende vervangingen van hetzelfde doel weigeren, ook
+    // met unieke stagingbestanden. Eén eigen lock per doel serialiseert alleen
+    // deze publicatie; gebruik niet de instellingenlock die de aanroeper kan houden.
+    use fs2::FileExt;
+    let name = path.file_name().ok_or("Ongeldige bestandsnaam")?.to_string_lossy();
+    let publish_lock = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .open(dir.join(format!(".{name}.publish.lock"))).map_err(|e| e.to_string())?;
+    publish_lock.lock_exclusive().map_err(|e| format!("Opslagvergrendeling mislukt: {e}"))?;
     // Uniek tijdelijk bestand in dezelfde map: parallelle schrijvers mogen niet elkaars
     // vaste .tmp-bestand overschrijven of verwijderen. Persist vervangt het doel atomisch.
     let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| format!("Kan {} niet aanmaken: {e}", dir.display()))?;

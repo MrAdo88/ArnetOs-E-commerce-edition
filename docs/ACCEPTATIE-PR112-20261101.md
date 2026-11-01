@@ -54,3 +54,11 @@ De interface bewaart conflicten ook bij herhaald verversen en heeft een explicie
 De drie lockbestanden zijn bijgewerkt naar pdf-extract 0.12.1 / lopdf 0.42.0. De lockketencontrole is op alle drie PASS; bouwen/Rust-regressies volgen in CI. Rust-version is verhoogd naar 1.85 vanwege de directe nieuwe parservereiste; de volledige afhankelijkheidsboom is hier niet op de minimale compiler gecertificeerd.
 
 De nieuwe native workflow test uitsluitend PR112 op de exacte head-commit, zonder release/deploy, met tijdelijke runnerprofielen, noodstop aan, installatie/start/hartslag/screenshot en veilige sleutelopslag. OAuth is expliciet NOT_RUN zolang concrete testkoppeling en interactieve aanmelding ontbreken. Mac-test betreft de native hostarchitectuur; Intel, fysieke touchpad en stroomuitval blijven NOT_RUN. De daadwerkelijke CI-resultaten bepalen welke voorbereide tests PASS zijn.
+
+## Eerste gecombineerde CI en platformcorrectie
+
+Commit 4b54391: interface 104 PASS; Linux-kern 490 PASS, 0 FAIL, 8 overgeslagen. Clippy vond drie bestaande map_or-expressies die door de verhoging van rust-version naar 1.85 met is_none_or kunnen worden vereenvoudigd; die zijn zonder gedrag te veranderen aangepast. De Windows-run vond een echte race bij parallelle JSON-publicatie. write_json gebruikt nu een eigen procesoverschrijdende lock per doelbestand. De oorspronkelijke parallelle regressietest blijft ongewijzigd.
+
+De native Windows-proef is uitgebreid met twee afzonderlijke geïnstalleerde appprocessen/WebView2-vensters. Een Playwright-CDP-test gebruikt de echte Tauri-IPC en SQLite, schrijft via de zichtbare instellingeninterface, eist afwijzing van de oude versie, controleert de bewaarde databasewaarde en test expliciet herladen en opnieuw opslaan. Alleen een wegwerp-runnerprofiel met noodstop aan wordt gebruikt. Dit is nog geen fysieke touchpadtest. Deze nieuwe proef wacht op uitvoering.
+
+De openbare onderzoekstest controleert voortaan OpenAlex, Crossref en arXiv afzonderlijk; een werkende dienst kan een storing bij een andere niet verbergen. De Linux-native-run voert deze internettest expliciet uit.
