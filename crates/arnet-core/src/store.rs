@@ -564,7 +564,7 @@ static SETTINGS_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn settings_process_lock(paths: &Paths) -> Result<std::fs::File, String> {
     use fs2::FileExt;
     fs::create_dir_all(&paths.config_dir).map_err(|e| e.to_string())?;
-    let file = OpenOptions::new().read(true).write(true).create(true)
+    let file = OpenOptions::new().read(true).write(true).create(true).truncate(false)
         .open(paths.config_dir.join("instellingen.lock")).map_err(|e| e.to_string())?;
     file.lock_exclusive().map_err(|e| format!("Instellingenvergrendeling mislukt: {e}"))?;
     Ok(file)
