@@ -754,7 +754,7 @@ mod tests {
                        "GEHEIME_TITEL_TOKEN", "ANDERE_VERBORGEN_INVOER"] {
             assert!(!detail.contains(secret), "gevoelige werkstroomdata mag niet naar MCP: {secret}");
         }
-        let parsed: Value = serde_json::from_str(detail.split_once('\\n').unwrap().1).unwrap();
+        let parsed: Value = serde_json::from_str(detail.split_once('\n').unwrap().1).unwrap();
         assert_eq!(parsed["oudere_stappen_weggelaten"], 5);
         assert_eq!(parsed["recentste_stappen"].as_array().unwrap().len(), 50);
         assert_eq!(parsed["recentste_stappen"][0]["gereedschap"], "web.lezen");
