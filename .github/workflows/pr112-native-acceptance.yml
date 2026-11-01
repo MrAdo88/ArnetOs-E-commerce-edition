@@ -9,6 +9,7 @@ on:
       - "runtime/**"
       - "tools/check-pdf-reader.py"
       - "tools/pr112-windows-ui.mjs"
+      - "tools/pr112-windows-pdf.mjs"
       - "tools/check-native-runtime.py"
       - ".github/workflows/pr112-native-acceptance.yml"
 
@@ -275,6 +276,7 @@ jobs:
           echo 'PASS: deb en AppImage afzonderlijk gestart; native X11-vensters, verse gepauzeerde hartslagen en screenshots bevestigd.' >> "$GITHUB_STEP_SUMMARY"
 
       - name: Synthetische PDF met echt standaardprogramma openen
+        timeout-minutes: 25
         working-directory: apps/command-center/src-tauri
         env:
           PLATFORM: ${{ matrix.name }}
@@ -286,23 +288,19 @@ jobs:
           case "$PLATFORM" in
             windows)
               export ARNET_TEST_OPEN="$(cygpath -w "$pdf")"
-              cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/pdf-open.log"
-              pwsh -NoProfile -Command '
-                $ErrorActionPreference="Stop"
-                Start-Sleep 12
-                $filename=[IO.Path]::GetFileName($env:ARNET_TEST_OPEN)
-                $viewers=Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$filename*" }
-                if (-not $viewers) { throw "Geen viewerproces voor de synthetische factuur" }
-                $viewers | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json | Set-Content (Join-Path $env:BEWIJS "pdf-viewer-windows.json")
-                Add-Type -AssemblyName System.Windows.Forms,System.Drawing
-                $s=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-                $bmp=New-Object System.Drawing.Bitmap $s.Width,$s.Height
-                $g=[System.Drawing.Graphics]::FromImage($bmp)
-                try { $g.CopyFromScreen($s.Location,[System.Drawing.Point]::Empty,$s.Size); $bmp.Save((Join-Path $env:BEWIJS "pdf-windows.png")) } finally { $g.Dispose(); $bmp.Dispose() }
-              '
+              node ../../../tools/pr112-windows-pdf.mjs prepare
+              # Native viewers can inherit stdout. A regular file cannot keep a tee pipe open.
+              if ! cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture > "$BEWIJS/pdf-open.log" 2>&1; then
+                cat "$BEWIJS/pdf-open.log"; exit 1
+              fi
+              cat "$BEWIJS/pdf-open.log"
+              node ../../../tools/pr112-windows-pdf.mjs verify
               ;;
             macos)
-              ARNET_TEST_OPEN="$pdf" cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/pdf-open.log"
+              if ! ARNET_TEST_OPEN="$pdf" cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture > "$BEWIJS/pdf-open.log" 2>&1; then
+                cat "$BEWIJS/pdf-open.log"; exit 1
+              fi
+              cat "$BEWIJS/pdf-open.log"
               sleep 12
               pgrep -lx Preview > "$BEWIJS/pdf-viewer-macos.txt"
               screencapture -x "$BEWIJS/pdf-macos.png"
@@ -311,7 +309,10 @@ jobs:
             linux)
               export ARNET_TEST_OPEN="$pdf"
               xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -euo pipefail -c '
-                cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/pdf-open.log"
+                if ! cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture > "$BEWIJS/pdf-open.log" 2>&1; then
+                  cat "$BEWIJS/pdf-open.log"; exit 1
+                fi
+                cat "$BEWIJS/pdf-open.log"
                 sleep 12
                 pgrep -a evince | tee "$BEWIJS/pdf-viewer-linux.txt"
                 grep -q factuur "$BEWIJS/pdf-viewer-linux.txt"

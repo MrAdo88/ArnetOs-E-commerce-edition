@@ -1,4 +1,25 @@
-# Punt 4 — overgeslagen tests en audituitzonderingen
+# Acceptatiestatus en beoordeling van open tests
+
+## Actuele stand na commit 93579ae
+
+De oudere reviewnotities hieronder zijn historisch. De implementatie en lockbestanden zijn inmiddels gebouwd en getest. De gewone CI-run [41299844474](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/actions/runs/41299844474) is volledig groen: 490 kerntests, 104 interfacetests, 9 desktoptests, Clippy, builds, drie PDF-readerketencontroles en audits volgens de hieronder beschreven uitzonderingen.
+
+| Acceptatiepunt | Vastgesteld bewijs en grens |
+|---|---|
+| 1. Herstel oude back-up en crashherstel | PASS voor een geïsoleerde, geldig versleutelde schema34-fixture, tien procescrashgevallen, opslagfouten en herstel na heropenen. Geen klantback-up of fysieke stroomuitval getest. Database, instellingen en logverplichting delen één SQL-commit; het logbestand wordt herstelbaar en ontdubbeld gepubliceerd. |
+| 2. Twee vensters en verouderde instellingen | PASS met twee daadwerkelijk geïnstalleerde Windows-appprocessen, afzonderlijke WebViews, echte Tauri-IPC en SQLite: oude invoer geweigerd, actuele opslag behouden, expliciet herladen en opnieuw opslaan bevestigd. Ook de parallelle JSON-schrijftest is op Windows groen. |
+| 3. Native installatie, vensters en integraties | Windows NSIS, macOS DMG op hostarchitectuur, Linux deb en AppImage starten daadwerkelijk met venster, verse gepauzeerde hartslag en screenshot. Veilige echte keyringtests zijn op alle drie platformen groen. Mac-PDF is visueel bevestigd. Windows PDF-routing startte Edge, maar de screenshot toonde een welkomstscherm: zichtbare factuur dus nog geen PASS. Linux PDF-opening liep nog; de testharnascorrectie hieronder moet opnieuw worden uitgevoerd. OAuth, tokenrefresh, echte AI-inference, fysieke touchpad en Intel-Mac zijn NOT_RUN. |
+| 4. Tests, uitzonderingen en logherstel beoordelen | Review/remediatie PASS: bereikbare PDF-readerkwetsbaarheid opgelost, lockketen afgedwongen, keyringtest geïsoleerd en logherstel duurzaam gemaakt. Zeven ingeperkte audituitzonderingen blijven expliciete beperkingen; glib-onbereikbaarheid is niet bewezen. |
+
+In native run [41299844486](https://github.com/MrAdo88/ArnetOs-E-commerce-edition/actions/runs/41299844486) is de publieke onderzoekstest met OpenAlex, Crossref en arXiv ieder afzonderlijk geslaagd. Synthetische factuurgeneratie en de veilige sleutelopslagtest slagen eveneens. De vijf nog niet uitgevoerde oorspronkelijke omgevingstests zijn Supabase-account, OBS, Studio, Whisper en Ollama. De aanwezige lokale modelcache is op zichzelf geen bewijs van werkende inference. Een bestaande ARNET-testkoppeling is aangeboden, maar project/account en configuratielocatie zijn nog niet aangewezen; workflowgereedheid rapporteert uitsluitend `false`, zonder geheimen te lezen.
+
+## Laatste correctie van het PDF-testharnas
+
+Een viewerproces of groene test alleen bewijst geen zichtbare factuur. De Windows-proef start voortaan de browser op de tijdelijke runner zonder eerste-startscherm, gebruikt daarna ongewijzigd de echte Rust-opener en eist een door die opener gemaakte target voor precies het factuurpad plus een zichtbaar PDF-pluginoppervlak. De test navigeert niet zelf naar het bestand. De screenshot moet daarna handmatig de herkenbare synthetische factuur tonen voordat rendering PASS krijgt.
+
+Uitvoer van de openertest gaat naar een regulier logbestand in plaats van een tee-pipe, zodat een GUI-kindproces de afsluiting niet kan vasthouden. De PDF-stap krijgt een eigen tijdslimiet. Dit verandert uitsluitend het acceptatieharnas; productiecode blijft gelijk aan 93579ae. De nieuwe run bepaalt de einduitslag; het losse eindrapport en de PR-beschrijving worden daarop bijgewerkt zonder extra codepush. Niet mergen of deployen zolang volledige acceptatie ontbreekt.
+
+## Historische review bij basiscommit 4bf8fcc
 
 Beoordeeld tegen broncode van PR #112, basiscommit `4bf8fcc`. Geen echte sleutels gelezen of geschreven. Geen externe accounts of generatie gestart. Deze review heeft zelf geen Rust-tests uitgevoerd: een lokale toolchain was bij aanvang niet beschikbaar. Nieuwe wijzigingen wachten op lockfilegeneratie en echte uitvoering door de coördinator/CI.
 
