@@ -559,15 +559,28 @@ pub fn load_settings(paths: &Paths) -> Result<Settings, String> {
 /// Serialiseer alle instellingenwrites in dit desktopproces.
 static SETTINGS_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// Vergrendel ook tussen afzonderlijke desktopprocessen. Het lockbestand blijft bestaan;
+/// het OS geeft de exclusieve lock automatisch vrij wanneer het proces eindigt.
+fn settings_process_lock(paths: &Paths) -> Result<std::fs::File, String> {
+    use fs2::FileExt;
+    fs::create_dir_all(&paths.config_dir).map_err(|e| e.to_string())?;
+    let file = OpenOptions::new().read(true).write(true).create(true)
+        .open(paths.config_dir.join("instellingen.lock")).map_err(|e| e.to_string())?;
+    file.lock_exclusive().map_err(|e| format!("Instellingenvergrendeling mislukt: {e}"))?;
+    Ok(file)
+}
+
 /// Bestaande full-object opslag blijft werken; UI-wijzigingen gebruiken patch_settings.
 pub fn save_settings(paths: &Paths, new: &Settings) -> Result<Vec<String>, String> {
     let _lock = SETTINGS_WRITES.lock().map_err(|_| "Instellingenopslag is geblokkeerd".to_string())?;
+    let _process_lock = settings_process_lock(paths)?;
     save_settings_locked(paths, new)
 }
 
 /// Wijzig alleen opgegeven velden op de laatste opgeslagen versie.
 pub fn patch_settings(paths: &Paths, patch: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<String>, String> {
     let _lock = SETTINGS_WRITES.lock().map_err(|_| "Instellingenopslag is geblokkeerd".to_string())?;
+    let _process_lock = settings_process_lock(paths)?;
     let current = load_settings(paths)?;
     let mut object = serde_json::to_value(&current).map_err(|e| e.to_string())?;
     let map = object.as_object_mut().ok_or("Instellingen hebben geen geldig objectformaat")?;
