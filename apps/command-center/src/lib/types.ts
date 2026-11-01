@@ -1,6 +1,8 @@
 export type AiProvider = "ollama" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "groq" | "compatibel";
 
 export interface Settings {
+  /** Opaque opslagversie, terugsturen bij wijzigingen. */
+  revision?: string;
   ai_provider: AiProvider;
   ai_model: string;
   ollama_url: string;
@@ -2359,3 +2361,4 @@ export interface Weergave {
   display_name: string;
   assistant_name: string;
 }
+

@@ -98,6 +98,7 @@ fn save_settings(settings: Settings) -> Result<Vec<String>, String> {
 
 #[tauri::command]
 fn patch_settings(patch: serde_json::Map<String, serde_json::Value>) -> Result<Vec<String>, String> {
+    if !patch.contains_key("revision") { return Err("Laad de instellingen opnieuw voordat je wijzigingen opslaat.".into()); }
     store::patch_settings(&paths()?, &patch)
 }
 
@@ -2078,3 +2079,4 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten");
 }
+

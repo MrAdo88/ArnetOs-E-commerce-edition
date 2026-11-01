@@ -480,8 +480,11 @@ impl Performer for WebhookClient {
         check_webhook_url(&url)?;
         let body = json!({ "bron": "ARNET", "bericht": p["bericht"], "gegevens": p["gegevens"], "verstuurd_op": now() });
         // Een externe webhook mag geen redirect volgen naar een interne dienst.
-        let agent = crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(30)).redirects(0));
+        let agent = crate::http::webhook_agent(&url)?;
         let r = agent.post(&url).send_json(body).map_err(|e| http_error("De webhook", e))?;
+        if !(200..300).contains(&r.status()) {
+            return Err(format!("De webhook is niet bevestigd (HTTP {}); redirects worden niet gevolgd", r.status()));
+        }
         Ok(format!("ontvangen (HTTP {})", r.status()))
     }
 }
@@ -626,3 +629,4 @@ pub(crate) mod tests {
         assert!(propose_webhook(&conn, &p, "assistent", 1, "x", &json!({})).is_err());
     }
 }
+

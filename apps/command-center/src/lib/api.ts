@@ -628,7 +628,10 @@ export const tauriBackend: Backend = {
   growthLessonDelete: (id) => invoke("growth_lesson_delete", { id }),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
-  patchSettings: (patch) => invoke("patch_settings", { patch }),
+  patchSettings: (patch) => {
+    if (patch.revision === undefined) return Promise.reject("Laad de instellingen opnieuw voordat je wijzigingen opslaat.");
+    return invoke("patch_settings", { patch });
+  },
   secretStatus: () => invoke("secret_status"),
   setSecret: (name, value) => invoke("set_secret", { name, value }),
   deleteSecret: (name) => invoke("delete_secret", { name }),
@@ -925,3 +928,4 @@ export function errorText(e: unknown): string {
   if (e instanceof Error) return e.message;
   return "Onbekende fout";
 }
+

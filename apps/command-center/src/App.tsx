@@ -200,7 +200,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     async (simple: boolean) => {
       if (!settings || settings.simple_view === simple) return;
       try {
-        await backend.patchSettings({ simple_view: simple });
+        await backend.patchSettings({ revision: settings.revision ?? "", simple_view: simple });
         await reloadSettings();
       } catch (e) {
         setError(errorText(e));
@@ -326,3 +326,4 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     </AppContext.Provider>
   );
 }
+

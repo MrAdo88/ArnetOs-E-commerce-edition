@@ -49,7 +49,7 @@ export function Welcome({ settings }: { settings: Settings }) {
       const patch: Partial<Settings> = skipped
         ? { welcome_done: true }
         : { company_name: company.trim(), ai_provider: ai === "later" ? settings.ai_provider : ai, shopify_shop: shop.trim(), simple_view: simple, welcome_done: true };
-      await backend.patchSettings(patch);
+      await backend.patchSettings({ ...patch, revision: settings.revision ?? "" });
       await reloadSettings();
       navigate("dashboard");
     } catch (e) {
@@ -217,3 +217,4 @@ export function Welcome({ settings }: { settings: Settings }) {
     </section>
   );
 }
+

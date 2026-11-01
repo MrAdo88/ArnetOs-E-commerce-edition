@@ -87,7 +87,7 @@ function Subtitles({ onMade }: { onMade: () => void }) {
   const choose = (id: "base" | "small") =>
     act("opslaan", async () => {
       if (!settings) return;
-      await backend.patchSettings({ subtitle_model: id });
+      await backend.patchSettings({ revision: settings.revision ?? "", subtitle_model: id });
       await reloadSettings();
     });
 
@@ -307,3 +307,4 @@ export function Video() {
     </div>
   );
 }
+

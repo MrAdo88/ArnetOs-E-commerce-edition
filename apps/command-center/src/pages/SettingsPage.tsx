@@ -30,7 +30,7 @@ export function McpCard() {
   const save = async (patch: Partial<Settings>) => {
     setFeedback(null);
     try {
-      await backend.patchSettings(patch);
+      await backend.patchSettings({ ...patch, revision: settings.revision ?? "" });
       await reloadSettings();
       setFeedback({ ok: true, text: "Opgeslagen; geldt meteen, ook voor een assistent die al verbonden is." });
     } catch (e) {
@@ -576,7 +576,11 @@ function changedSettings(baseline: Settings, next: Settings): Partial<Settings> 
 /** Bewaar niet-opgeslagen invoer als een andere kaart de serverinstellingen ververst. */
 export function mergeSettingsDraft(previous: Settings | null, draft: Settings | null, latest: Settings | null): Settings | null {
   if (!draft || !previous || !latest) return latest;
-  return { ...latest, ...changedSettings(previous, draft) };
+  const patch = changedSettings(previous, draft);
+  const conflicts = (Object.keys(patch) as (keyof Settings)[]).some((key) =>
+    key !== "revision" && JSON.stringify(previous[key]) !== JSON.stringify(latest[key]) && JSON.stringify(draft[key]) !== JSON.stringify(latest[key]),
+  );
+  return { ...latest, ...patch, revision: conflicts ? draft.revision : latest.revision };
 }
 
 export function SettingsPage() {
@@ -627,7 +631,7 @@ export function SettingsPage() {
   /** Slaat op en geeft true terug als dat lukte. */
   const save = async (next: Settings = form): Promise<boolean> => {
     try {
-      const changes = await backend.patchSettings(changedSettings(settings ?? next, next));
+      const changes = await backend.patchSettings({ ...changedSettings(settings ?? next, next), revision: next.revision ?? "" });
       await reloadSettings();
       setSaved({ ok: true, text: changes.length ? `Opgeslagen (${changes.length} wijziging(en))` : "Niets gewijzigd" });
       return true;
@@ -651,7 +655,7 @@ export function SettingsPage() {
       // Eerst opslaan; lukt dat niet, dan de reden bij deze kaart tonen (niet alleen onderaan).
       try {
         const next = { ...form, ...patch };
-        await backend.patchSettings(changedSettings(settings ?? next, next));
+        await backend.patchSettings({ ...changedSettings(settings ?? next, next), revision: next.revision ?? "" });
         await reloadSettings();
       } catch (e) {
         set({ ok: false, message: errorText(e), models: [] });
@@ -1281,3 +1285,4 @@ export function SettingsPage() {
     </div>
   );
 }
+

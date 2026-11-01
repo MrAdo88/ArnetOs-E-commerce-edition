@@ -55,15 +55,27 @@ pub fn create(conn: &Connection, paths: &Paths, password: &str, dest: &Path) -> 
     if dest.exists() {
         return Err("Er staat al een bestand met deze naam — kies een andere naam".into());
     }
+    let _settings_lock = crate::store::settings_write_lock(paths)?;
     // Een consistente kopie van de database, ook terwijl de agents draaien.
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
     let copy = work.path().join("arnet.db");
     conn.execute("VACUUM INTO ?1", [copy.to_string_lossy()]).map_err(|e| format!("Database kopiëren mislukt: {e}"))?;
+    let snapshot = Connection::open(&copy).map_err(|e| e.to_string())?;
+    use rusqlite::OptionalExtension;
+    let settings: Option<String> = snapshot.query_row("SELECT payload FROM settings_state WHERE id=1", [], |r| r.get(0)).optional().map_err(crate::db::err)?;
+    let settings = match settings {
+        Some(raw) => Some(raw),
+        None => match std::fs::read_to_string(paths.settings_file()) {
+            Ok(raw) => Some(raw),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("Instellingen lezen mislukt: {e}")),
+        },
+    };
     let archive = Archive {
         created_at: now(),
         version: env!("CARGO_PKG_VERSION").into(),
         database: b64().encode(std::fs::read(&copy).map_err(|e| e.to_string())?),
-        settings: std::fs::read_to_string(paths.settings_file()).ok(),
+        settings,
         log: std::fs::read_to_string(paths.log_file()).ok(),
     };
     let plain = serde_json::to_vec(&archive).map_err(|e| e.to_string())?;
@@ -147,24 +159,62 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
     if foreign_key_errors != 0 {
         return Err("De gemigreerde database bevat ongeldige verwijzingen".into());
     }
+    // De instellingen staan IN dezelfde SQLite-commit als de teruggezette gegevens.
+    // Geen rename van een live WAL-bestand en geen tweede bestandscommit achteraf.
+    let _settings_lock = crate::store::settings_write_lock(paths)?;
+    if !emergency_active(paths) {
+        return Err("De noodstop is intussen opgeheven; terugzetten afgebroken".into());
+    }
+    if !conn.is_autocommit() {
+        return Err("Sluit de lopende databasetransactie voordat je een back-up terugzet".into());
+    }
+    let settings = match restored_settings {
+        Some(settings) => settings,
+        None => crate::store::load_settings(paths)?,
+    };
+    crate::store::store_settings_in(&src, &settings)?;
+    // FULL is nodig voor een duurzame WAL-commit bij stroomuitval.
+    conn.pragma_update(None, "synchronous", "FULL").map_err(crate::db::err)?;
+    #[cfg(test)]
+    crash_checkpoint("before");
     {
         let backup = rusqlite::backup::Backup::new(&src, conn).map_err(|e| format!("Terugzetten mislukt: {e}"))?;
-        backup.run_to_completion(256, std::time::Duration::from_millis(5), None).map_err(|e| format!("Terugzetten mislukt: {e}"))?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            // Drop rolt onvoltooide kopieën terug; SQLite publiceert uitsluitend bij Done.
+            match backup.step(256).map_err(|e| format!("Terugzetten mislukt: {e}"))? {
+                rusqlite::backup::StepResult::Done => break,
+                rusqlite::backup::StepResult::More if std::time::Instant::now() < deadline => {
+                    #[cfg(test)]
+                    crash_checkpoint("during");
+                }
+                _ => return Err("De database is in gebruik; terugzetten veilig afgebroken, probeer opnieuw".into()),
+            }
+        }
     }
-    if let Some(settings) = &restored_settings {
-        // Gebruik dezelfde unieke tijdelijke bestanden als normale instellingenopslag.
-        // Dit voorkomt gedeeltelijk geschreven instellingen.json bestanden.
-        crate::store::write_json(&paths.settings_file(), settings)?;
-        crate::http::set_proxy(&settings.proxy_url);
-    }
+    #[cfg(test)]
+    crash_checkpoint("after");
+    crate::http::set_proxy(&settings.proxy_url);
     let log_missing = std::fs::metadata(paths.log_file()).map(|m| m.len() == 0).unwrap_or(true);
     if let (true, Some(log)) = (log_missing, &archive.log) {
         std::fs::create_dir_all(&paths.data_dir).map_err(|e| e.to_string())?;
-        std::fs::write(paths.log_file(), log).map_err(|e| e.to_string())?;
+        use std::io::Write;
+        let mut staging = tempfile::NamedTempFile::new_in(&paths.data_dir).map_err(|e| e.to_string())?;
+        staging.write_all(log.as_bytes()).map_err(|e| e.to_string())?;
+        staging.as_file().sync_all().map_err(|e| e.to_string())?;
+        staging.persist(paths.log_file()).map_err(|e| e.to_string())?;
     }
     let detail = format!("{} (gemaakt {}). Vul je API-sleutels opnieuw in bij Instellingen.", file.display(), archive.created_at);
     append_log(paths, "gebruiker", "Back-up teruggezet", &detail)?;
     Ok(archive.created_at)
+}
+
+#[cfg(test)]
+fn crash_checkpoint(stage: &str) {
+    if std::env::var("ARNET_TEST_RESTORE_CRASH").as_deref() == Ok(stage) {
+        // Geen destructors: simuleert een abrupt beëindigd proces tijdens herstel.
+        std::process::exit(86);
+    }
 }
 
 #[cfg(test)]
@@ -176,6 +226,74 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         (d, p)
+    }
+
+    #[test]
+    fn crash_restore_worker() {
+        let Ok(root) = std::env::var("ARNET_TEST_RESTORE_ROOT") else { return };
+        let root = std::path::PathBuf::from(root);
+        let paths = Paths { config_dir: root.join("c"), data_dir: root.join("d") };
+        let mut conn = crate::db::open(&paths).unwrap();
+        restore(&mut conn, &paths, "een lang wachtwoord", &root.join("source.arnetbak")).unwrap();
+        panic!("Het proces had bij het crashpunt moeten stoppen");
+    }
+
+    #[test]
+    fn abrupt_restore_preserves_database_and_settings_as_one_commit() {
+        let (source_dir, source) = setup();
+        let source_conn = crate::db::open(&source).unwrap();
+        crate::tasks::create(&source_conn, "finance", "Nieuwe taak", "", false).unwrap();
+        source_conn.execute_batch("CREATE TABLE crash_payload(value BLOB); INSERT INTO crash_payload VALUES(zeroblob(3000000));").unwrap();
+        save_settings(&source, &Settings { company_name: "Nieuwe winkel".into(), ..Settings::default() }).unwrap();
+        let file = source_dir.path().join("source.arnetbak");
+        create(&source_conn, &source, "een lang wachtwoord", &file).unwrap();
+        for stage in ["before", "during", "after"] {
+            let (target_dir, target) = setup();
+            let target_conn = crate::db::open(&target).unwrap();
+            crate::tasks::create(&target_conn, "finance", "Oude taak", "", false).unwrap();
+            save_settings(&target, &Settings { company_name: "Oude winkel".into(), ..Settings::default() }).unwrap();
+            let stale = load_settings(&target).unwrap();
+            set_emergency_stop(&target, true, "crashtest").unwrap();
+            drop(target_conn);
+            std::fs::copy(&file, target_dir.path().join("source.arnetbak")).unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "backup::tests::crash_restore_worker", "--nocapture"])
+                .env("ARNET_TEST_RESTORE_ROOT", target_dir.path())
+                .env("ARNET_TEST_RESTORE_CRASH", stage).status().unwrap();
+            assert_eq!(status.code(), Some(86), "{stage}");
+            let reopened = crate::db::open(&target).unwrap();
+            let settings = load_settings(&target).unwrap();
+            let tasks = crate::tasks::list(&reopened, 10).unwrap();
+            let committed = stage == "after";
+            assert_eq!(settings.company_name, if committed { "Nieuwe winkel" } else { "Oude winkel" }, "{stage}");
+            assert_eq!(tasks[0].title, if committed { "Nieuwe taak" } else { "Oude taak" }, "{stage}");
+            let integrity: String = reopened.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+            assert_eq!(integrity, "ok");
+            if committed {
+                assert_ne!(settings.revision, stale.revision);
+                assert!(save_settings(&target, &stale).unwrap_err().contains("intussen"));
+            }
+        }
+    }
+
+    #[test]
+    fn failed_restore_with_busy_writer_keeps_both_old_values() {
+        let (source_dir, source) = setup();
+        let source_conn = crate::db::open(&source).unwrap();
+        save_settings(&source, &Settings { company_name: "Nieuw".into(), ..Settings::default() }).unwrap();
+        let file = source_dir.path().join("busy.arnetbak");
+        create(&source_conn, &source, "een lang wachtwoord", &file).unwrap();
+        let (_target_dir, target) = setup();
+        let mut target_conn = crate::db::open(&target).unwrap();
+        save_settings(&target, &Settings { company_name: "Oud".into(), ..Settings::default() }).unwrap();
+        crate::tasks::create(&target_conn, "finance", "Bewaren", "", false).unwrap();
+        set_emergency_stop(&target, true, "test").unwrap();
+        let writer = crate::db::open(&target).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert!(restore(&mut target_conn, &target, "een lang wachtwoord", &file).is_err());
+        writer.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(load_settings(&target).unwrap().company_name, "Oud");
+        assert_eq!(crate::tasks::list(&target_conn, 10).unwrap()[0].title, "Bewaren");
     }
 
     #[test]
@@ -247,3 +365,4 @@ mod tests {
         assert_eq!(restore(&mut conn, &p, "een lang wachtwoord", &other).unwrap_err(), "Dit is geen ARNET-back-up");
     }
 }
+

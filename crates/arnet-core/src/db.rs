@@ -1249,6 +1249,7 @@ pub fn open(paths: &Paths) -> Result<Connection, String> {
     let conn = Connection::open(paths.db_file()).map_err(|e| format!("Kan de database niet openen: {e}"))?;
     conn.busy_timeout(Duration::from_secs(5)).map_err(err)?;
     conn.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
+    conn.pragma_update(None, "synchronous", "FULL").map_err(err)?;
     prepare(conn)
 }
 
@@ -1264,147 +1265,156 @@ fn prepare(conn: Connection) -> Result<Connection, String> {
 }
 
 pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
+    // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    migrate_locked(&tx)?;
+    tx.commit().map_err(err)
+}
+
+fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
+    if version > 35 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
-        let tx = conn.unchecked_transaction().map_err(err)?;
-        tx.execute_batch(SCHEMA_V1).map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
-        seed(&tx)?;
-        tx.pragma_update(None, "user_version", 1).map_err(err)?;
-        tx.commit().map_err(err)?;
+        conn.execute_batch(SCHEMA_V1).map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+        seed(conn)?;
+        conn.pragma_update(None, "user_version", 1).map_err(err)?;
     }
     if version < 2 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V2} PRAGMA user_version = 2; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V2} PRAGMA user_version = 2;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 3 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V3} PRAGMA user_version = 3; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V3} PRAGMA user_version = 3;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 4 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V4} PRAGMA user_version = 4; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V4} PRAGMA user_version = 4;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 5 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V5} PRAGMA user_version = 5; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V5} PRAGMA user_version = 5;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 6 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V6} PRAGMA user_version = 6; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V6} PRAGMA user_version = 6;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 7 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V7} PRAGMA user_version = 7; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V7} PRAGMA user_version = 7;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 8 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V8} PRAGMA user_version = 8; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V8} PRAGMA user_version = 8;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 9 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V9} PRAGMA user_version = 9; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V9} PRAGMA user_version = 9;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 10 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V10} PRAGMA user_version = 10; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V10} PRAGMA user_version = 10;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 11 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V11} PRAGMA user_version = 11; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V11} PRAGMA user_version = 11;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 12 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V12} PRAGMA user_version = 12; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V12} PRAGMA user_version = 12;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 13 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V13} PRAGMA user_version = 13; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V13} PRAGMA user_version = 13;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 14 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V14} PRAGMA user_version = 14; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V14} PRAGMA user_version = 14;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 15 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V15} PRAGMA user_version = 15; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V15} PRAGMA user_version = 15;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 16 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V16} PRAGMA user_version = 16; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V16} PRAGMA user_version = 16;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 17 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V17} PRAGMA user_version = 17; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V17} PRAGMA user_version = 17;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 18 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V18} PRAGMA user_version = 18; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V18} PRAGMA user_version = 18;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 19 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V19} PRAGMA user_version = 19; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V19} PRAGMA user_version = 19;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 20 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V20} PRAGMA user_version = 20; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V20} PRAGMA user_version = 20;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 21 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V21} PRAGMA user_version = 21; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V21} PRAGMA user_version = 21;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 22 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V22} PRAGMA user_version = 22; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V22} PRAGMA user_version = 22;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 23 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V23} PRAGMA user_version = 23; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V23} PRAGMA user_version = 23;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 24 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V24} {SCHEMA_V24_BACKFILL} PRAGMA user_version = 24; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V24} {SCHEMA_V24_BACKFILL} PRAGMA user_version = 24;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 25 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V25} PRAGMA user_version = 25; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V25} PRAGMA user_version = 25;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 26 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V26} PRAGMA user_version = 26; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V26} PRAGMA user_version = 26;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 27 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V27} PRAGMA user_version = 27; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V27} PRAGMA user_version = 27;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 28 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V28} PRAGMA user_version = 28; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V28} PRAGMA user_version = 28;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 29 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V29} PRAGMA user_version = 29; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V29} PRAGMA user_version = 29;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 30 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V30} PRAGMA user_version = 30; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V30} PRAGMA user_version = 30;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 31 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V31} PRAGMA user_version = 31; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V31} PRAGMA user_version = 31;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 32 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V32} PRAGMA user_version = 32; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V32} PRAGMA user_version = 32;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 33 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V33} PRAGMA user_version = 33; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V33} PRAGMA user_version = 33;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 34 {
-        conn.execute_batch(&format!("BEGIN; {SCHEMA_V34} PRAGMA user_version = 34; COMMIT;"))
+        conn.execute_batch(&format!("{SCHEMA_V34} PRAGMA user_version = 34;"))
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
+    }
+    if version < 35 {
+        conn.execute_batch("CREATE TABLE settings_state (id INTEGER PRIMARY KEY CHECK(id = 1), payload TEXT NOT NULL); PRAGMA user_version = 35;").map_err(err)?;
     }
     Ok(())
 }
@@ -1478,6 +1488,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn failed_migration_rolls_back_schema_and_version() {
+        let conn = Connection::open_in_memory().unwrap();
+        // Laat de laatste migratie falen, nadat alle eerdere stappen zijn uitgevoerd.
+        conn.execute("CREATE TABLE settings_state(existing TEXT)", []).unwrap();
+        assert!(migrate(&conn).is_err());
+        assert!(conn.is_autocommit());
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        let agents: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name='agents'", [], |r| r.get(0)).unwrap();
+        assert_eq!((version, agents), (0, 0));
+        conn.execute("DROP TABLE settings_state", []).unwrap();
+        migrate(&conn).unwrap();
+    }
+
+    #[test]
+    fn newer_database_is_never_silently_downgraded() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "user_version", 999).unwrap();
+        assert!(migrate(&conn).unwrap_err().contains("nieuwere"));
+        assert!(conn.is_autocommit());
+    }
+
+    #[test]
     fn local_day_start_is_local_midnight_in_utc() {
         let start = local_day_start();
         assert!(start.ends_with('Z') && start.len() == 20, "{start}");
@@ -1532,7 +1564,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (34, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (35, 1, 5000, 0, 0, 0));
     }
 
     #[test]
@@ -1547,3 +1579,4 @@ mod tests {
         assert_eq!(money(5, "EUR"), "€0,05");
     }
 }
+

@@ -744,7 +744,7 @@ function YoutubeCard() {
   const saveCredentials = () =>
     run(async () => {
       if (!settings) throw "Instellingen nog niet geladen";
-      await backend.patchSettings({ youtube_client_id: (clientId ?? s?.client_id ?? "").trim() });
+      await backend.patchSettings({ revision: settings.revision ?? "", youtube_client_id: (clientId ?? s?.client_id ?? "").trim() });
       await reloadSettings();
       if (secret.trim()) await backend.setSecret("youtube_client_secret", secret.trim());
       setSecret("");
@@ -872,7 +872,7 @@ function MeasureCard() {
   const save = () =>
     run(async () => {
       if (!settings) throw "Instellingen nog niet geladen";
-      await backend.patchSettings({ ga4_property_id: ga.trim(), search_console_site: site.trim() });
+      await backend.patchSettings({ revision: settings.revision ?? "", ga4_property_id: ga.trim(), search_console_site: site.trim() });
       await reloadSettings();
       setForm(null);
       return "Opgeslagen";
@@ -1034,7 +1034,7 @@ function AdsCard() {
       const amount = parseEuroInput(stopLoss.amount);
       const roas = Number(stopLoss.roas.replace(",", "."));
       if (amount === undefined || !Number.isFinite(roas) || roas < 0 || roas > 10) throw "Vul een bedrag in (bijv. 50) en een ROAS tussen 0 en 10 (bijv. 1,0)";
-      await backend.patchSettings({ stop_loss_cents: amount ?? 0, stop_loss_min_roas_pct: Math.round(roas * 100), stop_loss_auto_pause: stopLoss.auto });
+      await backend.patchSettings({ revision: settings.revision ?? "", stop_loss_cents: amount ?? 0, stop_loss_min_roas_pct: Math.round(roas * 100), stop_loss_auto_pause: stopLoss.auto });
       await reloadSettings();
       setSl(null);
       return amount ? "Stop-loss opgeslagen" : "Stop-loss staat uit";
@@ -1184,7 +1184,7 @@ function ModeCard() {
       const max = Number(form.max);
       if (!Number.isInteger(max) || max < 0 || max > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";
       if (form.mode === "autopilot" && mode !== "autopilot" && !window.confirm(`Autopilot aanzetten? ARNET zet dan zelf tot ${max} geplande video('s) per dag privé op YouTube. Geen kosten; de noodstop pauzeert alles.`)) return;
-      await backend.patchSettings({ growth_mode: form.mode, growth_autopilot_max_per_day: max });
+      await backend.patchSettings({ revision: settings.revision ?? "", growth_mode: form.mode, growth_autopilot_max_per_day: max });
       await reloadSettings();
       setDraft(null);
       setFeedback({ ok: true, text: `Stand: ${MODES[form.mode].label}` });
@@ -1649,7 +1649,7 @@ function TiktokCard() {
   const save = () =>
     run(async () => {
       if (!settings) throw "Instellingen nog niet geladen";
-      await backend.patchSettings({ tiktok_client_key: (key ?? s?.client_key ?? "").trim() });
+      await backend.patchSettings({ revision: settings.revision ?? "", tiktok_client_key: (key ?? s?.client_key ?? "").trim() });
       await reloadSettings();
       if (secret.trim()) await backend.setSecret("tiktok_client_secret", secret.trim());
       setSecret("");
@@ -1720,7 +1720,7 @@ function PinterestCard() {
   const save = () =>
     run(async () => {
       if (!settings) throw "Instellingen nog niet geladen";
-      await backend.patchSettings({ pinterest_app_id: (appId ?? s?.app_id ?? "").trim(), pinterest_sandbox: sandbox ?? s?.sandbox ?? true });
+      await backend.patchSettings({ revision: settings.revision ?? "", pinterest_app_id: (appId ?? s?.app_id ?? "").trim(), pinterest_sandbox: sandbox ?? s?.sandbox ?? true });
       await reloadSettings();
       if (secret.trim()) await backend.setSecret("pinterest_app_secret", secret.trim());
       setSecret("");
@@ -1896,3 +1896,4 @@ export function Growth() {
     </div>
   );
 }
+

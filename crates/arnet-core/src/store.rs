@@ -1,10 +1,10 @@
 //! Lokale opslag van ARNET OS: instellingen, noodstop en actielogboek.
 //!
 //! Bestanden (per gebruiker):
-//!   ~/.config/arnet-os/instellingen.json   — instellingen zonder geheimen
+//!   ~/.config/arnet-os/instellingen.json   — alleen import van installaties vóór schema 35
 //!   ~/.config/arnet-os/noodstop.json       — noodstop; de agent-runtime MOET dit lezen
 //!   ~/.local/share/arnet-os/actielogboek.jsonl — één regel per actie, alleen toevoegen
-//!   ~/.local/share/arnet-os/arnet.db       — taken, goedkeuringen, agents (SQLite)
+//!   ~/.local/share/arnet-os/arnet.db       — instellingen, taken, goedkeuringen, agents (SQLite)
 //!   ~/.local/share/arnet-os/runtime.json   — hartslag van de agent-runtime
 
 use serde::{Deserialize, Serialize};
@@ -54,6 +54,9 @@ impl Paths {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Opaque versie voor optimistische conflictcontrole; nooit door de gebruiker wijzigen.
+    #[serde(default)]
+    pub revision: String,
     pub ai_provider: String,
     /// Leeg = standaardmodel van de aanbieder (zie `ai::default_model`).
     pub ai_model: String,
@@ -184,6 +187,7 @@ fn welcome_seen() -> bool {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            revision: String::new(),
             ai_provider: "ollama".into(),
             ai_model: String::new(),
             ollama_url: "http://localhost:11434".into(),
@@ -553,7 +557,36 @@ pub(crate) fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), Str
 }
 
 pub fn load_settings(paths: &Paths) -> Result<Settings, String> {
+    if paths.db_file().try_exists().map_err(|e| e.to_string())? {
+        let conn = rusqlite::Connection::open_with_flags(paths.db_file(), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(crate::db::err)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(crate::db::err)?;
+        return settings_from(&conn, paths);
+    }
     read_json(&paths.settings_file())
+}
+
+fn settings_from(conn: &rusqlite::Connection, paths: &Paths) -> Result<Settings, String> {
+    use rusqlite::OptionalExtension;
+    let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings_state')", [], |r| r.get(0)).map_err(crate::db::err)?;
+    if exists {
+        let raw: Option<String> = conn.query_row("SELECT payload FROM settings_state WHERE id=1", [], |r| r.get(0)).optional().map_err(crate::db::err)?;
+        if let Some(raw) = raw {
+            return serde_json::from_str(&raw).map_err(|e| format!("Instellingen in de database zijn beschadigd: {e}"));
+        }
+    }
+    // Alleen de eerste keer: oudere installaties gebruiken instellingen.json.
+    read_json(&paths.settings_file())
+}
+
+pub(crate) fn store_settings_in(conn: &rusqlite::Connection, settings: &Settings) -> Result<(), String> {
+    use rand_core::RngCore;
+    let mut next = settings.clone();
+    let mut nonce = [0u8; 16];
+    rand_core::OsRng.try_fill_bytes(&mut nonce).map_err(|e| e.to_string())?;
+    next.revision = nonce.iter().map(|b| format!("{b:02x}")).collect();
+    let raw = serde_json::to_string(&next).map_err(|e| e.to_string())?;
+    conn.execute("INSERT INTO settings_state(id, payload) VALUES(1, ?1) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", [raw]).map_err(crate::db::err)?;
+    Ok(())
 }
 
 /// Serialiseer alle instellingenwrites in dit desktopproces.
@@ -570,17 +603,27 @@ fn settings_process_lock(paths: &Paths) -> Result<std::fs::File, String> {
     Ok(file)
 }
 
-/// Bestaande full-object opslag blijft werken; UI-wijzigingen gebruiken patch_settings.
+pub(crate) struct SettingsWriteGuard {
+    _thread: std::sync::MutexGuard<'static, ()>,
+    _process: std::fs::File,
+}
+
+pub(crate) fn settings_write_lock(paths: &Paths) -> Result<SettingsWriteGuard, String> {
+    let thread = SETTINGS_WRITES.lock().map_err(|_| "Instellingenopslag is geblokkeerd".to_string())?;
+    let process = settings_process_lock(paths)?;
+    Ok(SettingsWriteGuard { _thread: thread, _process: process })
+}
+
+/// Volledige vervanging vereist de versie die de aanroeper heeft gelezen.
 pub fn save_settings(paths: &Paths, new: &Settings) -> Result<Vec<String>, String> {
-    let _lock = SETTINGS_WRITES.lock().map_err(|_| "Instellingenopslag is geblokkeerd".to_string())?;
-    let _process_lock = settings_process_lock(paths)?;
+    let _lock = settings_write_lock(paths)?;
     save_settings_locked(paths, new)
 }
 
-/// Wijzig alleen opgegeven velden op de laatste opgeslagen versie.
+/// Patches zonder revision zijn expliciete server-side wijzigingen op de laatste versie.
+/// De desktop stuurt altijd de gelezen revision mee, ook voor één veld.
 pub fn patch_settings(paths: &Paths, patch: &serde_json::Map<String, serde_json::Value>) -> Result<Vec<String>, String> {
-    let _lock = SETTINGS_WRITES.lock().map_err(|_| "Instellingenopslag is geblokkeerd".to_string())?;
-    let _process_lock = settings_process_lock(paths)?;
+    let _lock = settings_write_lock(paths)?;
     let current = load_settings(paths)?;
     let mut object = serde_json::to_value(&current).map_err(|e| e.to_string())?;
     let map = object.as_object_mut().ok_or("Instellingen hebben geen geldig objectformaat")?;
@@ -594,10 +637,18 @@ pub fn patch_settings(paths: &Paths, patch: &serde_json::Map<String, serde_json:
 
 fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, String> {
     new.validate()?;
-    let old = load_settings(paths)?;
+    let conn = crate::db::open(paths)?;
+    let tx = rusqlite::Transaction::new_unchecked(&conn, rusqlite::TransactionBehavior::Immediate).map_err(crate::db::err)?;
+    let old = settings_from(&tx, paths)?;
+    if new.revision != old.revision {
+        return Err("Instellingen zijn intussen door een ander venster of proces gewijzigd. Laad de instellingen opnieuw en probeer nogmaals.".into());
+    }
     let changes = old.diff(new);
-    write_json(&paths.settings_file(), new)?;
-    // Nieuwe proxy meteen gebruiken (de runtime leest hem ook elke ronde opnieuw).
+    // Importeer ook ongewijzigde oude JSON, zodat volgende restores één bron hebben.
+    if !changes.is_empty() || old.revision.is_empty() {
+        store_settings_in(&tx, new)?;
+    }
+    tx.commit().map_err(crate::db::err)?;
     crate::http::set_proxy(&new.proxy_url);
     for change in &changes {
         append_log(paths, "gebruiker", "Instelling gewijzigd", change)?;
@@ -693,6 +744,76 @@ mod tests {
     }
 
     #[test]
+    fn stale_process_worker() {
+        let Ok(root) = std::env::var("ARNET_TEST_SETTINGS_ROOT") else { return };
+        let root = std::path::PathBuf::from(root);
+        let paths = Paths { config_dir: root.join("config"), data_dir: root.join("data") };
+        let snapshot: Settings = serde_json::from_str(&std::fs::read_to_string(root.join("stale.json")).unwrap()).unwrap();
+        assert!(save_settings(&paths, &snapshot).unwrap_err().contains("intussen"));
+        assert_eq!(load_settings(&paths).unwrap().company_name, "Ander proces");
+    }
+
+    #[test]
+    fn parallel_process_worker() {
+        let Ok(root) = std::env::var("ARNET_TEST_PARALLEL_SETTINGS") else { return };
+        let root = std::path::PathBuf::from(root);
+        let paths = Paths { config_dir: root.join("config"), data_dir: root.join("data") };
+        for _ in 0..10 {
+            patch_settings(&paths, serde_json::json!({"simple_view": true}).as_object().unwrap()).unwrap();
+        }
+    }
+
+    #[test]
+    fn concurrent_process_patches_preserve_independent_fields() {
+        let (dir, paths) = temp_paths();
+        save_settings(&paths, &Settings::default()).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "store::tests::parallel_process_worker", "--nocapture"])
+            .env("ARNET_TEST_PARALLEL_SETTINGS", dir.path()).spawn().unwrap();
+        for _ in 0..10 {
+            patch_settings(&paths, serde_json::json!({"company_name": "Parallel proces"}).as_object().unwrap()).unwrap();
+        }
+        assert!(child.wait().unwrap().success());
+        let saved = load_settings(&paths).unwrap();
+        assert_eq!(saved.company_name, "Parallel proces");
+        assert!(saved.simple_view);
+    }
+
+    #[test]
+    fn stale_full_save_and_patch_are_rejected_across_processes() {
+        let (dir, paths) = temp_paths();
+        let stale = load_settings(&paths).unwrap();
+        save_settings(&paths, &Settings { company_name: "Ander proces".into(), ..stale.clone() }).unwrap();
+        std::fs::write(dir.path().join("stale.json"), serde_json::to_vec(&stale).unwrap()).unwrap();
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "store::tests::stale_process_worker", "--nocapture"])
+            .env("ARNET_TEST_SETTINGS_ROOT", dir.path()).status().unwrap();
+        assert!(status.success());
+        let patch = serde_json::json!({"revision": stale.revision, "simple_view": true});
+        assert!(patch_settings(&paths, patch.as_object().unwrap()).unwrap_err().contains("intussen"));
+        let current = load_settings(&paths).unwrap();
+        assert!(!current.simple_view);
+        let patch = serde_json::json!({"revision": current.revision, "simple_view": true});
+        patch_settings(&paths, patch.as_object().unwrap()).unwrap();
+        assert_eq!(load_settings(&paths).unwrap().company_name, "Ander proces");
+        assert!(load_settings(&paths).unwrap().simple_view);
+    }
+
+    #[test]
+    fn legacy_json_is_imported_once_and_database_errors_do_not_fall_back() {
+        let (_dir, paths) = temp_paths();
+        write_json(&paths.settings_file(), &Settings { company_name: "Oude JSON".into(), ..Settings::default() }).unwrap();
+        let mut settings = load_settings(&paths).unwrap();
+        settings.simple_view = true;
+        save_settings(&paths, &settings).unwrap();
+        std::fs::write(paths.settings_file(), "{kapot").unwrap();
+        assert_eq!(load_settings(&paths).unwrap().company_name, "Oude JSON");
+        let conn = crate::db::open(&paths).unwrap();
+        conn.execute("UPDATE settings_state SET payload='{kapot'", []).unwrap();
+        assert!(load_settings(&paths).unwrap_err().contains("beschadigd"));
+    }
+
+    #[test]
     fn defaults_when_nothing_saved() {
         let (_d, paths) = temp_paths();
         assert_eq!(load_settings(&paths).unwrap(), Settings::default());
@@ -748,12 +869,15 @@ mod tests {
         let new = Settings { ai_provider: "anthropic".into(), demo_mode: false, ..Settings::default() };
         let changes = save_settings(&paths, &new).unwrap();
         assert_eq!(changes, vec!["AI-aanbieder: ollama → anthropic", "Demo-modus: aan → uit"]);
-        assert_eq!(load_settings(&paths).unwrap(), new);
+        let saved = load_settings(&paths).unwrap();
+        assert!(!saved.revision.is_empty());
+        assert_eq!(saved.ai_provider, new.ai_provider);
+        assert_eq!(saved.demo_mode, new.demo_mode);
         let log = read_log(&paths, 10).unwrap();
         assert_eq!(log.len(), 2);
         assert_eq!(log[0].detail, "Demo-modus: aan → uit");
         // Nogmaals hetzelfde opslaan levert geen nieuwe logregels op.
-        assert!(save_settings(&paths, &new).unwrap().is_empty());
+        assert!(save_settings(&paths, &saved).unwrap().is_empty());
         assert_eq!(read_log(&paths, 10).unwrap().len(), 2);
     }
 
@@ -831,3 +955,4 @@ mod tests {
         assert_eq!(log.iter().map(|e| e.detail.as_str()).collect::<Vec<_>>(), ["4", "3", "2"]);
     }
 }
+

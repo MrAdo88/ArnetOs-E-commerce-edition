@@ -696,7 +696,7 @@ mod tests {
     fn approved_invoice_is_sent_by_the_runtime_but_not_during_emergency_stop() {
         let (_d, p, conn, opts) = setup();
         let (port, h) = crate::facturatie::tests::smtp_server(1);
-        let s = Settings { demo_mode: false, smtp_port: port, ..crate::facturatie::tests::company() };
+        let s = Settings { revision: load_settings(&p).unwrap().revision, demo_mode: false, smtp_port: port, ..crate::facturatie::tests::company() };
         save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, ..s.clone() }).unwrap();
         let line = facturatie::Line { description: "Advies".into(), quantity: 1, unit_cents: 10_000, vat_code: "hoog".into() };
         let new = facturatie::NewInvoice { customer_vat_id: String::new(), customer_name: "Klant".into(), customer_email: "klant@example.nl".into(), customer_address: String::new(), notes: String::new(), lines: vec![line] };
@@ -720,6 +720,7 @@ mod tests {
         let (imap_port, _log) = klantenservice::tests::imap_server(raw);
         let (smtp_port, smtp) = crate::facturatie::tests::smtp_server(1);
         let s = Settings {
+            revision: load_settings(&p).unwrap().revision,
             demo_mode: false,
             support_enabled: true,
             imap_host: "127.0.0.1".into(),
@@ -824,3 +825,4 @@ mod tests {
         assert_eq!(approvals::pending_count(&conn).unwrap(), 0);
     }
 }
+
