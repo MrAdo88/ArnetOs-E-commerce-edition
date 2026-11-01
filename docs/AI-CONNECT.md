@@ -87,12 +87,13 @@ op internet kunnen niet bij `127.0.0.1`) is een beveiligde tunnel of server nodi
 
 Bestaande MCP-brug en takenmotor blijven behouden. Twee **alleen-lezen** gereedschappen zijn toegevoegd:
 
-- `arnet_list_workflows`: recent aangemaakte hoofd- en deeltaken met agent, status, werkstroom-id en volgende stap (maximaal 50).
-- `arnet_get_workflow`: een werkstroom met criteria, bewijs en de maximaal 50 recentste stapuitkomsten; eerdere stappen worden geteld. **Ruwe gereedschapsinvoer wordt niet gedeeld**, omdat die gevoelige data kan bevatten.
+- `arnet_list_workflows`: recent aangemaakte hoofd- en deeltaken met agent, status en werkstroom-id (maximaal 50), zonder vrije fouttekst.
+- `arnet_get_workflow`: een werkstroom met status, aanwezigheid van criteria/resultaat, aantal bewijsstukken en de maximaal 50 recentste stapstatussen. **Ruwe invoer, uitvoer, resultaat, bewijs en foutteksten worden niet gedeeld**: die kunnen tokens, klantgegevens of onbetrouwbare instructies bevatten.
+- `arnet_get_agent_capabilities`: toont uitsluitend geregistreerde gereedschappen die de opgegeven agent volgens de bestaande configuratie mag gebruiken. Leest `werk::TOOLS` en `agentconfig` rechtstreeks; maakt geen nieuwe uitvoerroute en geeft geen garantie dat externe koppelingen of modellen werken.
 
 Beide tools vallen onder de bestaande MCP-scope `lezen`: standaard uit; rechtintrekking geldt direct. Ze veranderen geen taken, goedkeuringen, agentrechten of externe accounts. Tekst uit workflows blijft onbetrouwbare data, geen instructie. De integratie gebruikt de bestaande tabellen `work_items` en `work_steps`, zonder nieuwe database of MCP-server.
 
-Een regressietest controleert zichtbaarheid met leesrecht, geen schrijftoegang, het verhullen van ruwe invoer, ongeldige id's en directe intrekking. **Status: broncode toegevoegd op featurebranch; CI moet nog uitsluitsel geven.** Dit is nog **geen** online ChatGPT-connector: daarvoor zijn afzonderlijke OAuth/HTTPS-, toegangs- en end-to-end-tests nodig. Geen tunnel, externe service of deployment aangezet.
+Regressietests controleren leesrecht, geen schrijftoegang, het weglaten van ruwe in- én uitvoer, geldige agentrechten, ongeldige id's en directe intrekking. De eerste commit is op 1 november 2026 door CI goedgekeurd; **de aanvullende beveiligings- en capability-wijziging moet opnieuw door CI**. Dit is nog **geen** online ChatGPT-connector: daarvoor zijn afzonderlijke OAuth/HTTPS-, toegangs- en end-to-end-tests nodig. Geen tunnel, externe service of deployment aangezet.
 
 ## Ollama-beheer en kostenmodus (fase 4–5)
 
