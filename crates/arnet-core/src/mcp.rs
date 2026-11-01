@@ -936,7 +936,7 @@ mod tests {
             "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAuthorization: Bearer geheim\r\nContent-Type: application/json\r\nContent-Length: {}",
             payload.len()
         );
-        let status = |hdr: &str, data: &[u8]| -> String {
+        let mut status = |hdr: &str, data: &[u8]| -> String {
             String::from_utf8(handle_http(&mut sess, &conn, hdr, data, "geheim")).unwrap()
         };
         assert!(status(&head, payload.as_bytes()).starts_with("HTTP/1.1 200"));
