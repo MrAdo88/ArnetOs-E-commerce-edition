@@ -1243,6 +1243,9 @@ CREATE TABLE purchase_lines (
 ALTER TABLE bank_transactions ADD COLUMN purchase_id INTEGER;
 ";
 
+/// Instellingen delen vanaf schema 35 de atomische herstelcommit met bedrijfsgegevens.
+const SCHEMA_V35: &str = "CREATE TABLE settings_state (id INTEGER PRIMARY KEY CHECK(id = 1), payload TEXT NOT NULL);";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1414,7 +1417,7 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
             .map_err(|e| format!("Database bijwerken is mislukt: {e}"))?;
     }
     if version < 35 {
-        conn.execute_batch("CREATE TABLE settings_state (id INTEGER PRIMARY KEY CHECK(id = 1), payload TEXT NOT NULL); PRAGMA user_version = 35;").map_err(err)?;
+        conn.execute_batch(&format!("{SCHEMA_V35} PRAGMA user_version = 35;")).map_err(err)?;
     }
     Ok(())
 }

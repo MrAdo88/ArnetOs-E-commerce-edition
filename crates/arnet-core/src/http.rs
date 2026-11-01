@@ -308,7 +308,8 @@ mod tests {
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             let mut request = [0; 4096];
-            socket.read(&mut request).unwrap();
+            let received = socket.read(&mut request).unwrap();
+            assert!(received > 0, "de testserver moet een echte HTTP-aanvraag ontvangen");
             socket.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
         });
         let a = build_webhook_agent(&url, None, |_| panic!("localhost mag nooit DNS gebruiken")).unwrap();

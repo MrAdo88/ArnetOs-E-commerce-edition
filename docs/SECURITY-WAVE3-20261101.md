@@ -16,6 +16,7 @@ Niet samenvoegen of uitbrengen zonder volledige acceptatie.
 
 - Lokale controle: schema's 1–35 uitgevoerd in één SQLite-transactie; integriteitscontrole, verwijzingscontrole en alle 26 agents geslaagd. Diffcontrole geslaagd.
 - Lokale interfacecontrole na de versieoverdrachtcorrectie: 101 tests PASS, TypeScript PASS, productiebuild PASS. De drie aanvankelijk mislukte integratietests slagen ook afzonderlijk. Testbronnen zijn met de exacte PR-branch vergeleken; pakketversies volgen het bestaande lockbestand.
+- CI op `d72d9d9`: interface PASS; Rust-kern 482 PASS, 0 FAIL, 8 expliciet overgeslagen tests. Clippy wees alleen een niet-gecontroleerd aantal gelezen bytes in de nieuwe testserver af; dat is gecorrigeerd. De daaropvolgende volledige CI-run bepaalt de eindstatus.
 - Nieuwe Rust-regressies: abrupt proces beëindigen vóór/tijdens/na herstel, database en instellingen als één geheel heropenen, bezette schrijver, migratiefout en rollback, nieuwe databaseversie, oude instellingenversies uit een afzonderlijk proces, gelijktijdige patches uit twee processen, oude JSON-import en corrupte SQL-instellingen.
 - Nieuwe netwerkregressies: interne/mapped/NAT64/transition/multicast-adressen, gemengde DNS-antwoorden, rebound-antwoorden, werkelijke verbindingsweigering vóór TCP, proxyweigering, NO_PROXY en vastgezet localhost zonder DNS of redirects.
 - Nieuwe interfaceregressies: oude volledige saves en patches weigeren; conflicterende concepten behouden hun oude versie.
