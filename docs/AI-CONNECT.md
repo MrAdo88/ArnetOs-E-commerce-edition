@@ -85,15 +85,21 @@ op internet kunnen niet bij `127.0.0.1`) is een beveiligde tunnel of server nodi
 
 ### Uitbreiding: werkstroominspectie via MCP (upgradebatch 1, 1 november 2026)
 
-Bestaande MCP-brug en takenmotor blijven behouden. Twee **alleen-lezen** gereedschappen zijn toegevoegd:
+Bestaande MCP-brug en takenmotor blijven behouden. Drie **alleen-lezen** gereedschappen zijn toegevoegd:
 
-- `arnet_list_workflows`: recent aangemaakte hoofd- en deeltaken met agent, status en werkstroom-id (maximaal 50), zonder vrije fouttekst.
-- `arnet_get_workflow`: een werkstroom met status, aanwezigheid van criteria/resultaat, aantal bewijsstukken en de maximaal 50 recentste stapstatussen. **Ruwe invoer, uitvoer, resultaat, bewijs en foutteksten worden niet gedeeld**: die kunnen tokens, klantgegevens of onbetrouwbare instructies bevatten.
+- `arnet_list_workflows`: recent aangemaakte hoofd- en deeltaken met agent-id, status en werkstroom-id (maximaal 50), zonder vrije taaknaam, fouttekst of resultaat.
+- `arnet_get_workflow`: een werkstroom met status, aanwezigheid van criteria/resultaat, aantal bewijsstukken en de maximaal 50 recentste stapstatussen. **Ruwe invoer, uitvoer, titel, resultaat, bewijs en foutteksten worden niet gedeeld**: die kunnen tokens, klantgegevens of onbetrouwbare instructies bevatten. De database vraagt uitsluitend de recentste 50 statussen op; eerdere stappen worden geteld. Tool-identificaties worden alleen getoond als ze in het vaste ARNET-register bestaan.
 - `arnet_get_agent_capabilities`: toont uitsluitend geregistreerde gereedschappen die de opgegeven agent volgens de bestaande configuratie mag gebruiken. Leest `werk::TOOLS` en `agentconfig` rechtstreeks; maakt geen nieuwe uitvoerroute en geeft geen garantie dat externe koppelingen of modellen werken.
 
-Beide tools vallen onder de bestaande MCP-scope `lezen`: standaard uit; rechtintrekking geldt direct. Ze veranderen geen taken, goedkeuringen, agentrechten of externe accounts. Tekst uit workflows blijft onbetrouwbare data, geen instructie. De integratie gebruikt de bestaande tabellen `work_items` en `work_steps`, zonder nieuwe database of MCP-server.
+Alle drie de tools vallen onder de bestaande MCP-scope `lezen`: standaard uit; rechtintrekking geldt direct. Ze veranderen geen taken, goedkeuringen, agentrechten of externe accounts. Tekst uit workflows blijft onbetrouwbare data, geen instructie. De integratie gebruikt de bestaande tabellen `work_items` en `work_steps`, zonder nieuwe database of MCP-server.
 
-Regressietests controleren leesrecht, geen schrijftoegang, het weglaten van ruwe in- én uitvoer, geldige agentrechten, ongeldige id's en directe intrekking. De eerste commit is op 1 november 2026 door CI goedgekeurd; **de aanvullende beveiligings- en capability-wijziging moet opnieuw door CI**. Dit is nog **geen** online ChatGPT-connector: daarvoor zijn afzonderlijke OAuth/HTTPS-, toegangs- en end-to-end-tests nodig. Geen tunnel, externe service of deployment aangezet.
+Regressietests controleren leesrecht, geen schrijftoegang, het weglaten van vrije taaknamen en ruwe in- én uitvoer, de SQL-limiet bij 55 stappen, geldige agentrechten, ongeldige id's en directe intrekking. De eerste commit is op 1 november 2026 door CI goedgekeurd; **de aanvullende beveiligings- en capability-wijziging moet opnieuw door CI**. Dit is nog **geen** online ChatGPT-connector: daarvoor zijn afzonderlijke OAuth/HTTPS-, toegangs- en end-to-end-tests nodig. Geen tunnel, externe service of deployment aangezet.
+
+### Beveiligingsreview PR #114 — afbakening
+
+De drie nieuwe introspectie-tools geven geen nieuwe uitvoerrechten en vermijden vrije tekst uit werkstromen. Ze delen alleen minimale metadata, onder het bestaande `lezen`-recht. Dit is géén algemene garantie dat alle **al bestaande** MCP-leestools geen vertrouwelijke inhoud teruggeven: `arnet_get_tasks`, `arnet_get_task_status`, `arnet_get_activity`, mail en Learning Studio kunnen nog volledige taak- of gebruikersinhoud leveren als hun bijbehorende rechten zijn toegekend. De gebruiker moet die bestaande rechten bewust activeren. Extra gegevensclassificatie per agent of bron is een aparte vervolghardening; niet inbegrepen in PR #114.
+
+De bestaande MCP-HTTP-dienst luistert alleen op 127.0.0.1 met een sleutel. Voor online ChatGPT-verkeer is de huidige lokale sleutelopzet **niet productiegeschikt** zonder afzonderlijke HTTPS/OAuth-, identiteit-, tenantisolatie-, tokenbeheer- en end-to-end-acceptatietests. Laat de PR op draft en publiceer geen poort of tunnel totdat die controles voltooid zijn.
 
 ## Ollama-beheer en kostenmodus (fase 4–5)
 

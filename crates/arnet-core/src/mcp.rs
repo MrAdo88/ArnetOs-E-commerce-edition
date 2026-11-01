@@ -210,8 +210,8 @@ fn call(sess: &Session, conn: &Connection, name: &str, a: &Value) -> Result<Stri
                 .into_iter()
                 .map(|w| json!({
                     "id": w.id,
-                    "agent": w.agent_name,
-                    "titel": w.title,
+                    "agent": w.agent_id,
+                    "titel_aanwezig": !w.title.is_empty(),
                     "status": w.state,
                     "hoofdopdracht": w.root_id,
                     "ouder": w.parent_id,
@@ -224,25 +224,37 @@ fn call(sess: &Session, conn: &Connection, name: &str, a: &Value) -> Result<Stri
             let id = a["id"].as_i64().filter(|v| *v > 0)
                 .ok_or_else(|| "Geef een geldig positief werkstroom-id".to_string())?;
             let w = crate::werk::get(conn, id)?;
-            let steps = crate::werk::steps(conn, id)?;
-            let skipped = steps.len().saturating_sub(50);
-            let recent_steps: Vec<Value> = steps
-                .into_iter()
-                .skip(skipped)
-                .map(|s| json!({
-                    "tijd": s.at,
-                    "soort": s.kind,
-                    "gereedschap": s.tool,
-                    "geslaagd": s.ok,
-                    "uitkomst_aanwezig": !s.output.is_empty()
+            // Selecteer alleen veilige metadata, niet de ruwe in-/uitvoer van een stap.
+            // Beperk de SQL-query zelf: grote werkstromen mogen geen onbegrensde
+            // geschiedenis in het MCP-proces laden.
+            let total: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM work_steps WHERE item_id = ?1",
+                [id],
+                |r| r.get(0),
+            ).map_err(|e| e.to_string())?;
+            let mut stmt = conn.prepare(
+                "SELECT at, kind, tool, ok, CASE WHEN length(output) > 0 THEN 1 ELSE 0 END \
+                 FROM work_steps WHERE item_id = ?1 ORDER BY id DESC LIMIT 50",
+            ).map_err(|e| e.to_string())?;
+            let mut recent_steps: Vec<Value> = stmt.query_map([id], |r| {
+                let registered_tool: Option<String> = r.get(2)?;
+                Ok(json!({
+                    "tijd": r.get::<_, String>(0)?,
+                    "soort": r.get::<_, String>(1)?,
+                    "gereedschap": registered_tool.as_deref().and_then(crate::werk::tool).map(|t| t.id),
+                    "geslaagd": r.get::<_, bool>(3)?,
+                    "uitkomst_aanwezig": r.get::<_, i64>(4)? != 0
                 }))
-                .collect();
+            }).map_err(|e| e.to_string())?
+                .collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())?;
+            recent_steps.reverse();
+            let skipped = total.saturating_sub(recent_steps.len() as i64);
             // Geen vrije tekst uit input, output, resultaat, bewijs of fouten delen:
             // deze velden kunnen tokens, klantgegevens of prompt-injecties bevatten.
             let detail = json!({
                 "id": w.id,
-                "titel": w.title,
-                "agent": w.agent_name,
+                "titel_aanwezig": !w.title.is_empty(),
+                "agent": w.agent_id,
                 "status": w.state,
                 "hoofdopdracht": w.root_id,
                 "ouder": w.parent_id,
@@ -698,7 +710,7 @@ mod tests {
             &p,
             &crate::werk::NewWork {
                 agent_id: "marketing".into(),
-                title: "Leveranciers vergelijken".into(),
+                title: "Leveranciers vergelijken GEHEIME_TITEL_TOKEN".into(),
                 description: "Onderzoek geschikte leveranciers".into(),
                 required_outputs: "Vergelijking".into(),
                 acceptance_criteria: "Bronnen per leverancier".into(),
@@ -710,6 +722,14 @@ mod tests {
             rusqlite::params![w.id, crate::store::now(), "gereedschap", "web.lezen",
                 r#"{"token":"VERBORGEN_INVOER"}"#, "Publieke bron gevonden", true],
         ).unwrap();
+        // Meer dan 50 stappen bewijzen dat de query werkelijk beperkt is.
+        for _ in 0..54 {
+            conn.execute(
+                "INSERT INTO work_steps (item_id, at, kind, tool, input, output, ok) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                rusqlite::params![w.id, crate::store::now(), "gereedschap", "web.lezen",
+                    "ANDERE_VERBORGEN_INVOER", "GEHEIME_STAP_UITVOER", true],
+            ).unwrap();
+        }
         drop(conn);
 
         let r = run(&p, &[
@@ -726,11 +746,18 @@ mod tests {
         assert!(names.contains(&"arnet_get_workflow"));
         assert!(!names.contains(&"arnet_assign_task"), "leesrecht geeft geen schrijftoegang");
         let overview = r[2]["result"]["content"][0]["text"].as_str().unwrap();
-        assert!(overview.contains("Leveranciers vergelijken") && overview.contains("QUEUED"));
+        assert!(overview.contains("QUEUED") && overview.contains("titel_aanwezig"));
+        assert!(!overview.contains("GEHEIME_TITEL_TOKEN"), "vrije titeltekst mag niet in de lijst");
         let detail = r[3]["result"]["content"][0]["text"].as_str().unwrap();
         assert!(detail.contains("criteria_ingesteld") && detail.contains("uitkomst_aanwezig"));
-        assert!(!detail.contains("VERBORGEN_INVOER"), "ruwe gereedschapsinvoer mag niet naar externe AI");
-        assert!(!detail.contains("Publieke bron gevonden"), "ruwe gereedschapsuitvoer mag geen gevoelige data lekken");
+        for secret in ["VERBORGEN_INVOER", "Publieke bron gevonden", "GEHEIME_STAP_UITVOER",
+                       "GEHEIME_TITEL_TOKEN", "ANDERE_VERBORGEN_INVOER"] {
+            assert!(!detail.contains(secret), "gevoelige werkstroomdata mag niet naar MCP: {secret}");
+        }
+        let parsed: Value = serde_json::from_str(detail.split_once('\\n').unwrap().1).unwrap();
+        assert_eq!(parsed["oudere_stappen_weggelaten"], 5);
+        assert_eq!(parsed["recentste_stappen"].as_array().unwrap().len(), 50);
+        assert_eq!(parsed["recentste_stappen"][0]["gereedschap"], "web.lezen");
         assert_eq!(r[4]["result"]["isError"], true, "ongeldige ids moeten weigeren");
         assert_eq!(r[5]["result"]["isError"], true, "alleen lezen mag geen opdracht starten");
         assert_eq!(crate::werk::list(&crate::db::open(&p).unwrap(), 10).unwrap().len(), 1);
