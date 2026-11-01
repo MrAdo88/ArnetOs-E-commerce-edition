@@ -15,6 +15,7 @@ Niet samenvoegen of uitbrengen zonder volledige acceptatie.
 ## Bewijs en grenzen
 
 - Lokale controle: schema's 1–35 uitgevoerd in één SQLite-transactie; integriteitscontrole, verwijzingscontrole en alle 26 agents geslaagd. Diffcontrole geslaagd.
+- Lokale interfacecontrole na de versieoverdrachtcorrectie: 101 tests PASS, TypeScript PASS, productiebuild PASS. De drie aanvankelijk mislukte integratietests slagen ook afzonderlijk. Testbronnen zijn met de exacte PR-branch vergeleken; pakketversies volgen het bestaande lockbestand.
 - Nieuwe Rust-regressies: abrupt proces beëindigen vóór/tijdens/na herstel, database en instellingen als één geheel heropenen, bezette schrijver, migratiefout en rollback, nieuwe databaseversie, oude instellingenversies uit een afzonderlijk proces, gelijktijdige patches uit twee processen, oude JSON-import en corrupte SQL-instellingen.
 - Nieuwe netwerkregressies: interne/mapped/NAT64/transition/multicast-adressen, gemengde DNS-antwoorden, rebound-antwoorden, werkelijke verbindingsweigering vóór TCP, proxyweigering, NO_PROXY en vastgezet localhost zonder DNS of redirects.
 - Nieuwe interfaceregressies: oude volledige saves en patches weigeren; conflicterende concepten behouden hun oude versie.

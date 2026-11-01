@@ -833,6 +833,7 @@ describe("Command Center", () => {
     nav("Instellingen");
     fireEvent.click(await screen.findByRole("radio", { name: /^Google Gemini/ }));
     await waitFor(async () => expect((await backend.getSettings()).ai_provider).toBe("gemini"));
+    await screen.findByText(/Opgeslagen/); // wacht tot de automatische opslag én versieoverdracht klaar zijn
     const ai = within(screen.getByRole("radiogroup", { name: "AI-aanbieder" }).closest("section") as HTMLElement);
     expect(ai.getByRole("note").textContent).toContain("gaan de opdrachten van je agents");
     fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
@@ -1002,6 +1003,7 @@ describe("Command Center", () => {
     fireEvent.change(phone, { target: { value: "" } });
     fireEvent.click(within(card).getByLabelText(/Meldingen op het bureaublad/));
     await waitFor(() => expect(within(card).getByLabelText(/Meldingen op het bureaublad/)).toHaveProperty("checked", false));
+    await screen.findByText(/Opgeslagen|Niets gewijzigd/); // de keuze wordt asynchroon opgeslagen
     fireEvent.click(within(card).getByRole("button", { name: "Testbericht sturen" }));
     expect(await within(card).findByText(/Er is geen kanaal ingesteld/)).toBeTruthy();
   });
@@ -2488,3 +2490,4 @@ describe("Agentportretten (B74)", () => {
     for (const [id, src] of imgs) expect(src).toBe(`/agents/${id}.webp`);
   });
 });
+

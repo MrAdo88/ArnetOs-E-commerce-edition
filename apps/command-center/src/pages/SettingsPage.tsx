@@ -614,7 +614,8 @@ export function SettingsPage() {
       });
 
   useEffect(() => {
-    setForm((draft) => mergeSettingsDraft(lastServerSettings.current, draft, settings));
+    const previous = lastServerSettings.current;
+    setForm((draft) => mergeSettingsDraft(previous, draft, settings));
     lastServerSettings.current = settings;
   }, [settings]);
   useEffect(() => {
@@ -632,6 +633,9 @@ export function SettingsPage() {
   const save = async (next: Settings = form): Promise<boolean> => {
     try {
       const changes = await backend.patchSettings({ ...changedSettings(settings ?? next, next), revision: next.revision ?? "" });
+      const fresh = await backend.getSettings();
+      setForm((draft) => mergeSettingsDraft(settings, draft, fresh));
+      lastServerSettings.current = fresh;
       await reloadSettings();
       setSaved({ ok: true, text: changes.length ? `Opgeslagen (${changes.length} wijziging(en))` : "Niets gewijzigd" });
       return true;
@@ -656,6 +660,9 @@ export function SettingsPage() {
       try {
         const next = { ...form, ...patch };
         await backend.patchSettings({ ...changedSettings(settings ?? next, next), revision: next.revision ?? "" });
+        const fresh = await backend.getSettings();
+        setForm((draft) => mergeSettingsDraft(settings, draft, fresh));
+        lastServerSettings.current = fresh;
         await reloadSettings();
       } catch (e) {
         set({ ok: false, message: errorText(e), models: [] });

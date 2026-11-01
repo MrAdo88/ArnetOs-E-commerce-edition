@@ -1291,6 +1291,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     async saveSettings(next) {
       if ((next.revision ?? "") !== (settings.revision ?? "")) throw "Instellingen zijn intussen door een ander venster of proces gewijzigd. Laad de instellingen opnieuw en probeer nogmaals.";
+      if ((Object.keys(next) as (keyof typeof next)[]).every((key) => key === "revision" || JSON.stringify(next[key]) === JSON.stringify(settings[key]))) return [];
       if (!["adviseur", "geassisteerd", "autopilot"].includes(next.growth_mode)) throw "Onbekende werkstand voor Groei: kies adviseur, geassisteerd of autopilot";
       if (next.growth_autopilot_max_per_day < 0 || next.growth_autopilot_max_per_day > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";
       if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
