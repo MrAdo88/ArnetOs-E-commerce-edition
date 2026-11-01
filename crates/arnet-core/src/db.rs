@@ -1273,6 +1273,10 @@ fn prepare(conn: Connection) -> Result<Connection, String> {
 }
 
 pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
+    // Opening an already current database is a read operation. In WAL mode it
+    // must remain possible while the runtime holds an ordinary write transaction.
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
+    if version == 36 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1551,6 +1555,19 @@ mod tests {
         let conn = open(&paths).unwrap();
         let agents: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
         assert_eq!(agents, 26);
+    }
+
+    #[test]
+    fn current_database_readers_do_not_wait_for_an_existing_writer() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = Paths { config_dir: dir.path().join("c"), data_dir: dir.path().join("d") };
+        let writer = open(&paths).unwrap();
+        let original: String = writer.query_row("SELECT name FROM agents WHERE id='ceo'", [], |row| row.get(0)).unwrap();
+        writer.execute_batch("BEGIN IMMEDIATE; UPDATE agents SET name='Uncommitted' WHERE id='ceo'").unwrap();
+        let reader = open(&paths).expect("a current-schema reader must not acquire the migration write lock");
+        let visible: String = reader.query_row("SELECT name FROM agents WHERE id='ceo'", [], |row| row.get(0)).unwrap();
+        assert_eq!(visible, original, "the reader sees only committed data");
+        writer.execute_batch("ROLLBACK").unwrap();
     }
 
     #[test]

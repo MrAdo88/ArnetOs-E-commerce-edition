@@ -76,27 +76,27 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
         .map_err(|e| format!("Interne fout: {e}"))?
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn weergave_get() -> Result<arnet_core::weergave::Weergave, String> {
     Ok(arnet_core::weergave::load(&paths()?))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn weergave_save(weergave: arnet_core::weergave::Weergave) -> Result<arnet_core::weergave::Weergave, String> {
     arnet_core::weergave::save(&paths()?, &weergave)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_settings() -> Result<Settings, String> {
     store::load_settings(&paths()?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_settings(settings: Settings) -> Result<Vec<String>, String> {
     store::save_settings(&paths()?, &settings)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn patch_settings(patch: serde_json::Map<String, serde_json::Value>) -> Result<Vec<String>, String> {
     if !patch.contains_key("revision") { return Err("Laad de instellingen opnieuw voordat je wijzigingen opslaat.".into()); }
     store::patch_settings(&paths()?, &patch)
@@ -121,17 +121,17 @@ async fn delete_secret(name: String) -> Result<(), String> {
     store::append_log(&paths()?, "gebruiker", "Sleutel verwijderd uit keyring", label)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_emergency_stop() -> Result<EmergencyStop, String> {
     store::load_emergency_stop(&paths()?)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn set_emergency_stop(active: bool, reason: String) -> Result<EmergencyStop, String> {
     store::set_emergency_stop(&paths()?, active, &reason)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_log(limit: usize) -> Result<Vec<LogEntry>, String> {
     store::read_log(&paths()?, limit.min(1000))
 }
@@ -213,7 +213,7 @@ async fn account_sign_out() -> Result<(), String> {
 
 // --- Agents, taken en goedkeuringen (Fase 3) ---
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_agents() -> Result<Vec<Agent>, String> {
     let edition = edition::current();
     Ok(agents::list(&conn()?)?.into_iter().filter(|a| edition.shows_agent(&a.id)).collect())
@@ -615,7 +615,7 @@ struct WorkTool {
     description: &'static str,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
@@ -663,12 +663,12 @@ fn set_platform_limit(platform: String, hard_limit_cents: Option<Cents>) -> Resu
     agents::set_platform_limit(&conn()?, &paths()?, &platform, hard_limit_cents)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_tasks(limit: usize) -> Result<Vec<Task>, String> {
     tasks::list(&conn()?, limit.min(1000))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_approvals(status: Option<String>, limit: usize) -> Result<Vec<Approval>, String> {
     approvals::list(&conn()?, status.as_deref(), limit.min(1000))
 }
@@ -684,7 +684,7 @@ struct RuntimeInfo {
     status: Option<RuntimeStatus>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn runtime_status() -> Result<RuntimeInfo, String> {
     let status = runtime::read_status(&paths()?);
     Ok(RuntimeInfo { alive: status.as_ref().is_some_and(runtime::is_alive), status })
@@ -732,7 +732,7 @@ async fn shopify_sync_now() -> Result<Summary, String> {
     .await
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn shopify_summary() -> Result<Summary, String> {
     shopify::summary(&conn()?)
 }
@@ -749,7 +749,7 @@ fn shopify_orders(limit: usize) -> Result<Vec<Order>, String> {
 
 // --- Executive Assistant (Fase 5) ---
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_notifications(limit: usize) -> Result<Vec<Notification>, String> {
     notify::list(&conn()?, limit.min(500))
 }
@@ -863,7 +863,7 @@ fn bookkeeping_suggest(description: String, kind: String) -> &'static str {
 
 // --- Facturatie-agent (Fase 6) ---
 
-#[tauri::command]
+#[tauri::command(async)]
 fn invoices_list() -> Result<Vec<Invoice>, String> {
     facturatie::list(&conn()?, 200)
 }
@@ -1697,10 +1697,8 @@ fn mcp_new_token() -> Result<String, String> {
     Ok(t)
 }
 
-/// Het hoofdvenster, in code gemaakt (niet in tauri.conf.json): een venster met de ARNET-webweergave
-/// als "kind" die altijd de hele ruimte vult. Zo kunnen ingebouwde tabbladen van de browser op het
-/// Dashboard (B72) op een vaste plek komen, ook op Linux (daar zou een gewoon webvenster de ruimte
-/// in tweeën delen).
+/// Het hoofdvenster met de ARNET-webweergave als kind die de hele ruimte vult.
+/// Ingebouwde browsertabbladen worden als afzonderlijke webweergaven geplaatst.
 fn main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let window = tauri::window::WindowBuilder::new(app, "main")
         .title("ARNET Command Center")

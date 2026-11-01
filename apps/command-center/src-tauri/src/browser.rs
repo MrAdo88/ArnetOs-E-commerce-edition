@@ -157,10 +157,15 @@ fn engine() -> String {
 }
 
 /// Adres of zoekwoorden openen in een nieuw venster.
+/// WebView2 kan vastlopen wanneer een nieuw venster vanuit een synchrone IPC-opdracht
+/// wordt gemaakt. Houd de native constructie buiten de UI-thread (ook voor de fallback).
 #[tauri::command]
-pub fn browser_open(app: AppHandle, input: String, private: bool, profile: String) -> Result<Tab, String> {
-    let url = browser::resolve_input(&input, &engine())?;
-    open_window(&app, &url, private, &profile)
+pub async fn browser_open(app: AppHandle, input: String, private: bool, profile: String) -> Result<Tab, String> {
+    blocking(move || {
+        let url = browser::resolve_input(&input, &engine())?;
+        open_window(&app, &url, private, &profile)
+    })
+    .await
 }
 
 /// Fallback voor websites die de systeem-WebView niet kan openen of inloggen.
@@ -250,9 +255,12 @@ pub fn browser_delete_workspace(id: String) -> Result<(), String> {
 
 /// Alle pagina's van een werkruimte openen.
 #[tauri::command]
-pub fn browser_open_workspace(app: AppHandle, id: String) -> Result<Vec<Tab>, String> {
-    let w = browser::workspaces(&db::open(&paths()?)?)?.into_iter().find(|w| w.id == id).ok_or("Werkruimte niet gevonden")?;
-    w.urls.iter().map(|u| open_window(&app, u, false, "standaard")).collect()
+pub async fn browser_open_workspace(app: AppHandle, id: String) -> Result<Vec<Tab>, String> {
+    blocking(move || {
+        let w = browser::workspaces(&db::open(&paths()?)?)?.into_iter().find(|w| w.id == id).ok_or("Werkruimte niet gevonden")?;
+        w.urls.iter().map(|u| open_window(&app, u, false, "standaard")).collect()
+    })
+    .await
 }
 
 #[tauri::command]
@@ -339,7 +347,11 @@ fn show_only(app: &AppHandle, label: Option<&str>, bounds: Option<Bounds>) -> Re
 
 /// Nieuw ingebouwd tabblad op het Dashboard.
 #[tauri::command]
-pub fn browser_embed_open(app: AppHandle, input: String, bounds: Bounds) -> Result<Tab, String> {
+pub async fn browser_embed_open(app: AppHandle, input: String, bounds: Bounds) -> Result<Tab, String> {
+    blocking(move || open_embed(app, input, bounds)).await
+}
+
+fn open_embed(app: AppHandle, input: String, bounds: Bounds) -> Result<Tab, String> {
     let url = browser::resolve_input(&input, &engine())?;
     if !EMBED {
         return open_window(&app, &url, false, "standaard");
@@ -455,7 +467,11 @@ pub fn browser_embed_go(app: AppHandle, label: String, input: String) -> Result<
 
 /// terug, vooruit, herladen, sluiten, of "venster": in een eigen venster verder (en hier sluiten).
 #[tauri::command]
-pub fn browser_embed_action(app: AppHandle, label: String, action: String) -> Result<(), String> {
+pub async fn browser_embed_action(app: AppHandle, label: String, action: String) -> Result<(), String> {
+    blocking(move || embed_action(app, label, action)).await
+}
+
+fn embed_action(app: AppHandle, label: String, action: String) -> Result<(), String> {
     if !EMBED {
         let action = if action == "venster" { "voorgrond".to_string() } else { action };
         return browser_action(app, label, action);

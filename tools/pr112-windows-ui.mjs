@@ -6,6 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { nativeBrowserAcceptance } from './pr112-native-browser.mjs';
 
 const exe = process.env.ARNET_ACCEPTANCE_EXE;
 const firstPid = Number(process.env.ARNET_ACCEPTANCE_FIRST_PID);
@@ -50,9 +51,10 @@ try {
   // Bootstrap only the disposable fixture, then use rendered UI for both writes.
   const initial = await settings(first);
   await first.evaluate(async revision => window.__TAURI_INTERNALS__.invoke('patch_settings', {
-    patch: { revision, welcome_done: true, company_name: 'PR112 begin' },
+    patch: { revision, welcome_done: true, company_name: 'PR112 begin', demo_mode: false },
   }), initial.revision);
   await first.reload();
+  assert.equal((await settings(first)).demo_mode, false, 'acceptance must use the real native backend outside demo mode');
   await openSettings(first);
   const knownPages = new Set(context.pages());
   second = spawn(exe, [], { env: process.env, windowsHide: true, stdio: 'ignore' });
@@ -91,6 +93,8 @@ try {
   await openSettings(first);
   assert.equal(await first.getByLabel('Bedrijfsnaam', { exact: true }).inputValue(), 'PR112 venster B na herladen');
   await first.screenshot({ path: path.join(evidence, 'two-native-windows-reloaded.png'), fullPage: true });
+  await nativeBrowserAcceptance(first, evidence, firstPid);
+  result.nativeBrowser = 'PASS';
   result.status = 'PASS';
   result.checks = ['two distinct native processes and WebViews', 'stale UI write rejected', 'SQLite value preserved', 'explicit reload', 'retry saved and visible after reload in other native app'];
 } catch (error) {

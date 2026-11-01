@@ -9,6 +9,8 @@ on:
       - "runtime/**"
       - "tools/check-pdf-reader.py"
       - "tools/pr112-windows-ui.mjs"
+      - "tools/pr112-native-browser.mjs"
+      - "tools/pr112-native-input.py"
       - "tools/pr112-windows-pdf.ps1"
       - "tools/check-native-runtime.py"
       - ".github/workflows/pr112-native-acceptance.yml"
