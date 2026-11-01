@@ -56,6 +56,7 @@ pub fn create(conn: &Connection, paths: &Paths, password: &str, dest: &Path) -> 
         return Err("Er staat al een bestand met deze naam — kies een andere naam".into());
     }
     let _settings_lock = crate::store::settings_write_lock(paths)?;
+    recover_pending_log(paths)?;
     // Een consistente kopie van de database, ook terwijl de agents draaien.
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
     let copy = work.path().join("arnet.db");
@@ -71,12 +72,20 @@ pub fn create(conn: &Connection, paths: &Paths, password: &str, dest: &Path) -> 
             Err(e) => return Err(format!("Instellingen lezen mislukt: {e}")),
         },
     };
+    let log = {
+        let _log_lock = crate::store::log_write_lock(paths)?;
+        match std::fs::read_to_string(paths.log_file()) {
+            Ok(log) => Some(log),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(format!("Actielogboek lezen mislukt: {e}")),
+        }
+    };
     let archive = Archive {
         created_at: now(),
         version: env!("CARGO_PKG_VERSION").into(),
         database: b64().encode(std::fs::read(&copy).map_err(|e| e.to_string())?),
         settings,
-        log: std::fs::read_to_string(paths.log_file()).ok(),
+        log,
     };
     let plain = serde_json::to_vec(&archive).map_err(|e| e.to_string())?;
 
@@ -168,11 +177,16 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
     if !conn.is_autocommit() {
         return Err("Sluit de lopende databasetransactie voordat je een back-up terugzet".into());
     }
+    // Ook een aanroeper die dezelfde Connection hergebruikt mag een verplichting
+    // van een eerdere, al gecommitte herstelactie niet met een nieuwe kopie wissen.
+    recover_pending_log(paths).map_err(|e| format!("Een eerdere herstelactie wacht nog op logboekpublicatie. Herstel eerst die opslagfout: {e}"))?;
     let settings = match restored_settings {
         Some(settings) => settings,
         None => crate::store::load_settings(paths)?,
     };
     crate::store::store_settings_in(&src, &settings)?;
+    let detail = format!("{} (gemaakt {}). Vul je API-sleutels opnieuw in bij Instellingen.", file.display(), archive.created_at);
+    queue_restore_log(&src, archive.log.as_deref(), &detail)?;
     // FULL is nodig voor een duurzame WAL-commit bij stroomuitval.
     conn.pragma_update(None, "synchronous", "FULL").map_err(crate::db::err)?;
     #[cfg(test)]
@@ -195,18 +209,86 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
     #[cfg(test)]
     crash_checkpoint("after");
     crate::http::set_proxy(&settings.proxy_url);
-    let log_missing = std::fs::metadata(paths.log_file()).map(|m| m.len() == 0).unwrap_or(true);
-    if let (true, Some(log)) = (log_missing, &archive.log) {
-        std::fs::create_dir_all(&paths.data_dir).map_err(|e| e.to_string())?;
-        use std::io::Write;
-        let mut staging = tempfile::NamedTempFile::new_in(&paths.data_dir).map_err(|e| e.to_string())?;
-        staging.write_all(log.as_bytes()).map_err(|e| e.to_string())?;
-        staging.as_file().sync_all().map_err(|e| e.to_string())?;
-        staging.persist(paths.log_file()).map_err(|e| e.to_string())?;
-    }
-    let detail = format!("{} (gemaakt {}). Vul je API-sleutels opnieuw in bij Instellingen.", file.display(), archive.created_at);
-    append_log(paths, "gebruiker", "Back-up teruggezet", &detail)?;
+    recover_pending_log(paths).map_err(|e| format!("Gegevens zijn teruggezet; logboekpublicatie wacht veilig in de database. Heropen ARNET na het herstellen van de opslagfout: {e}"))?;
     Ok(archive.created_at)
+}
+
+fn queue_restore_log(conn: &Connection, archive_log: Option<&str>, detail: &str) -> Result<(), String> {
+    // Verplichtingen uit de bronback-up horen niet bij het huidige herstel op deze pc.
+    conn.execute("DELETE FROM restore_log_pending", []).map_err(crate::db::err)?;
+    let mut nonce = [0u8; 16];
+    OsRng.try_fill_bytes(&mut nonce).map_err(|e| e.to_string())?;
+    use base64::Engine;
+    let id = b64().encode(nonce);
+    let entry = serde_json::json!({
+        "time": now(), "actor": "gebruiker", "action": "Back-up teruggezet", "detail": detail,
+        // Interne sleutel: read_log leest de normale LogEntry-velden en negeert deze metadata.
+        "restore_id": id,
+    });
+    conn.execute("INSERT INTO restore_log_pending(id, archive_log, entry_json) VALUES(?1, ?2, ?3)",
+        rusqlite::params![id, archive_log, entry.to_string()]).map_err(crate::db::err)?;
+    Ok(())
+}
+
+pub(crate) fn recover_pending_log(paths: &Paths) -> Result<(), String> {
+    let _lock = crate::store::log_write_lock(paths)?;
+    recover_pending_log_locked(paths)
+}
+
+/// Aanroepen met de gedeelde logboeklock vast; deze functie neemt geen andere app-lock.
+pub(crate) fn recover_pending_log_locked(paths: &Paths) -> Result<(), String> {
+    if !paths.db_file().try_exists().map_err(|e| e.to_string())? { return Ok(()); }
+    // Geen db::open: dat zou migreren en deze recovery recursief starten.
+    let conn = Connection::open_with_flags(paths.db_file(), rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE).map_err(crate::db::err)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5)).map_err(crate::db::err)?;
+    conn.pragma_update(None, "synchronous", "FULL").map_err(crate::db::err)?;
+    let exists: bool = conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='restore_log_pending')", [], |r| r.get(0)).map_err(crate::db::err)?;
+    if !exists { return Ok(()); } // Een nog niet gemigreerde installatie.
+    let pending: Vec<(String, Option<String>, String)> = {
+        let mut stmt = conn.prepare("SELECT id, archive_log, entry_json FROM restore_log_pending ORDER BY rowid").map_err(crate::db::err)?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(crate::db::err)?;
+        rows.collect::<Result<_, _>>().map_err(crate::db::err)?
+    };
+    for (id, archive_log, entry) in pending {
+        let parsed: serde_json::Value = serde_json::from_str(&entry).map_err(|e| format!("Herstellogboek is beschadigd: {e}"))?;
+        if parsed["restore_id"].as_str() != Some(id.as_str()) || serde_json::from_value::<crate::store::LogEntry>(parsed).is_err() {
+            return Err("Herstellogboek bevat ongeldige herstelmetadata; verplichting blijft bewaard".into());
+        }
+        let mut current = match std::fs::read(paths.log_file()) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(format!("Actielogboek lezen voor herstel mislukt: {e}")),
+        };
+        let published = current.split(|b| *b == b'\n').any(|line| {
+            serde_json::from_slice::<serde_json::Value>(line).ok()
+                .is_some_and(|value| value["restore_id"].as_str() == Some(id.as_str()) && serde_json::from_value::<crate::store::LogEntry>(value).is_ok())
+        });
+        if !published {
+            // Alleen een ontbrekend/leeg huidig logboek krijgt de historische inhoud.
+            if current.is_empty() {
+                if let Some(log) = archive_log { current.extend_from_slice(log.as_bytes()); }
+            }
+            if !current.is_empty() && !current.ends_with(b"\n") { current.push(b'\n'); }
+            current.extend_from_slice(entry.as_bytes());
+            current.push(b'\n');
+            use std::io::Write;
+            let mut staging = tempfile::NamedTempFile::new_in(&paths.data_dir).map_err(|e| e.to_string())?;
+            staging.write_all(&current).map_err(|e| e.to_string())?;
+            staging.as_file().sync_all().map_err(|e| e.to_string())?;
+            #[cfg(test)]
+            crash_checkpoint("log_before_publish");
+            staging.persist(paths.log_file()).map_err(|e| e.to_string())?;
+            #[cfg(test)]
+            crash_checkpoint("log_after_publish");
+        }
+        // Ook bij deduplicatie opnieuw synchroniseren: een vorige poging kan juist
+        // tussen persist en de mapsynchronisatie zijn afgebroken.
+        #[cfg(unix)]
+        std::fs::File::open(&paths.data_dir).and_then(|f| f.sync_all()).map_err(|e| format!("Logboekmap synchroniseren mislukt: {e}"))?;
+        // Bij een crash na persist herkent de volgende poging restore_id en verdubbelt niets.
+        conn.execute("DELETE FROM restore_log_pending WHERE id=?1", [&id]).map_err(crate::db::err)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -245,15 +327,18 @@ mod tests {
         crate::tasks::create(&source_conn, "finance", "Nieuwe taak", "", false).unwrap();
         source_conn.execute_batch("CREATE TABLE crash_payload(value BLOB); INSERT INTO crash_payload VALUES(zeroblob(3000000));").unwrap();
         save_settings(&source, &Settings { company_name: "Nieuwe winkel".into(), ..Settings::default() }).unwrap();
+        append_log(&source, "gebruiker", "Historische crashtestactie", "bron").unwrap();
         let file = source_dir.path().join("source.arnetbak");
         create(&source_conn, &source, "een lang wachtwoord", &file).unwrap();
-        for stage in ["before", "during", "after"] {
+        for stage in ["before", "during", "after", "log_before_publish", "log_after_publish"] {
+          for existing_log in [true, false] {
             let (target_dir, target) = setup();
             let target_conn = crate::db::open(&target).unwrap();
             crate::tasks::create(&target_conn, "finance", "Oude taak", "", false).unwrap();
             save_settings(&target, &Settings { company_name: "Oude winkel".into(), ..Settings::default() }).unwrap();
             let stale = load_settings(&target).unwrap();
             set_emergency_stop(&target, true, "crashtest").unwrap();
+            if !existing_log { std::fs::remove_file(target.log_file()).unwrap(); }
             drop(target_conn);
             std::fs::copy(&file, target_dir.path().join("source.arnetbak")).unwrap();
             let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -264,7 +349,7 @@ mod tests {
             let reopened = crate::db::open(&target).unwrap();
             let settings = load_settings(&target).unwrap();
             let tasks = crate::tasks::list(&reopened, 10).unwrap();
-            let committed = stage == "after";
+            let committed = !matches!(stage, "before" | "during");
             assert_eq!(settings.company_name, if committed { "Nieuwe winkel" } else { "Oude winkel" }, "{stage}");
             assert_eq!(tasks[0].title, if committed { "Nieuwe taak" } else { "Oude taak" }, "{stage}");
             let integrity: String = reopened.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
@@ -272,8 +357,131 @@ mod tests {
             if committed {
                 assert_ne!(settings.revision, stale.revision);
                 assert!(save_settings(&target, &stale).unwrap_err().contains("intussen"));
+                assert_eq!(read_log(&target, 100).unwrap().iter().filter(|e| e.action == "Back-up teruggezet").count(), 1, "{stage}");
+                drop(reopened);
+                let reopened = crate::db::open(&target).unwrap();
+                assert_eq!(read_log(&target, 100).unwrap().iter().filter(|e| e.action == "Back-up teruggezet").count(), 1, "geen dubbele regel na tweede herstart: {stage}");
+                let pending: i64 = reopened.query_row("SELECT COUNT(*) FROM restore_log_pending", [], |r| r.get(0)).unwrap();
+                assert_eq!(pending, 0, "{stage}");
+                assert_eq!(read_log(&target, 100).unwrap().iter().filter(|e| e.action == "Historische crashtestactie").count(), usize::from(!existing_log), "historische import maximaal een keer: {stage}");
             }
+          }
         }
+    }
+
+    fn seal_test_archive(archive: &Archive, file: &Path) {
+        let salt = [7u8; 16];
+        let nonce = [9u8; 24];
+        let cipher = XChaCha20Poly1305::new(&key("een lang wachtwoord", &salt).unwrap().into());
+        let plain = serde_json::to_vec(archive).unwrap();
+        let sealed = cipher.encrypt(XNonce::from_slice(&nonce), plain.as_slice()).unwrap();
+        let mut bytes = Vec::from(MAGIC.as_slice());
+        bytes.extend_from_slice(&salt);
+        bytes.extend_from_slice(&nonce);
+        bytes.extend_from_slice(&sealed);
+        std::fs::write(file, bytes).unwrap();
+    }
+
+    #[test]
+    fn schema34_backup_restores_legacy_json_and_survives_reopen() {
+        use base64::Engine;
+        let (source_dir, source) = setup();
+        let source_conn = crate::db::open(&source).unwrap();
+        crate::tasks::create(&source_conn, "finance", "Oude back-uptaak", "", false).unwrap();
+        // De oude bestandsindeling: schema 34, geen SQL-instellingen of hersteloutbox.
+        source_conn.execute_batch("DROP TABLE restore_log_pending; DROP TABLE settings_state; PRAGMA user_version=34;").unwrap();
+        let legacy_copy = source_dir.path().join("legacy.db");
+        source_conn.execute("VACUUM INTO ?1", [legacy_copy.to_string_lossy()]).unwrap();
+        let mut settings = serde_json::to_value(Settings { company_name: "Winkel uit schema 34".into(), ..Settings::default() }).unwrap();
+        settings.as_object_mut().unwrap().remove("revision");
+        let archive = Archive { created_at: "2026-10-31T10:00:00Z".into(), version: "1.0.0".into(),
+            database: b64().encode(std::fs::read(legacy_copy).unwrap()), settings: Some(settings.to_string()),
+            log: Some("{\"time\":\"2026-10-31T10:00:00Z\",\"actor\":\"gebruiker\",\"action\":\"Historische actie\",\"detail\":\"bron\"}\n".into()) };
+        let file = source_dir.path().join("legacy-schema34.arnetbak");
+        seal_test_archive(&archive, &file);
+        let (_target_dir, target) = setup();
+        let mut target_conn = crate::db::open(&target).unwrap();
+        crate::tasks::create(&target_conn, "finance", "Taak voor herstel", "", false).unwrap();
+        save_settings(&target, &Settings { company_name: "Nieuwere winkel voor herstel".into(), ..Settings::default() }).unwrap();
+        set_emergency_stop(&target, true, "acceptatie oude back-up").unwrap();
+        let history_before = std::fs::read(target.log_file()).unwrap();
+        restore(&mut target_conn, &target, "een lang wachtwoord", &file).unwrap();
+        drop(target_conn);
+        let reopened = crate::db::open(&target).unwrap();
+        let restored = load_settings(&target).unwrap();
+        assert_eq!(restored.company_name, "Winkel uit schema 34");
+        assert!(!restored.revision.is_empty());
+        let tasks = crate::tasks::list(&reopened, 10).unwrap();
+        assert_eq!(tasks.len(), 1);
+        assert_eq!(tasks[0].title, "Oude back-uptaak");
+        let version: i64 = reopened.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert_eq!(version, 36);
+        assert!(std::fs::read(target.log_file()).unwrap().starts_with(&history_before));
+        assert!(!read_log(&target, 100).unwrap().iter().any(|e| e.action == "Historische actie"), "bestaande geschiedenis wordt behouden");
+        assert_eq!(read_log(&target, 100).unwrap().iter().filter(|e| e.action == "Back-up teruggezet").count(), 1);
+    }
+
+    #[test]
+    fn failed_log_publication_is_recovered_once_on_reopen() {
+        let (source_dir, source) = setup();
+        let source_conn = crate::db::open(&source).unwrap();
+        crate::tasks::create(&source_conn, "finance", "Teruggezette taak", "", false).unwrap();
+        save_settings(&source, &Settings { company_name: "Teruggezette winkel".into(), ..Settings::default() }).unwrap();
+        append_log(&source, "gebruiker", "Historische actie", "bron").unwrap();
+        let file = source_dir.path().join("logrecovery.arnetbak");
+        create(&source_conn, &source, "een lang wachtwoord", &file).unwrap();
+        let (_target_dir, target) = setup();
+        let mut destination = crate::db::open(&target).unwrap();
+        set_emergency_stop(&target, true, "logboekfout").unwrap();
+        std::fs::remove_file(target.log_file()).unwrap();
+        std::fs::create_dir(target.log_file()).unwrap();
+        let error = restore(&mut destination, &target, "een lang wachtwoord", &file).unwrap_err();
+        assert!(error.contains("Gegevens zijn teruggezet"));
+        assert_eq!(load_settings(&target).unwrap().company_name, "Teruggezette winkel");
+        let pending: i64 = destination.query_row("SELECT COUNT(*) FROM restore_log_pending", [], |r| r.get(0)).unwrap();
+        assert_eq!(pending, 1);
+        let pending_id: String = destination.query_row("SELECT id FROM restore_log_pending", [], |r| r.get(0)).unwrap();
+        let first_revision = load_settings(&target).unwrap().revision;
+        let retry = restore(&mut destination, &target, "een lang wachtwoord", &file).unwrap_err();
+        assert!(retry.contains("eerdere herstelactie"));
+        let retained_id: String = destination.query_row("SELECT id FROM restore_log_pending", [], |r| r.get(0)).unwrap();
+        assert_eq!(retained_id, pending_id, "hergebruik van een Connection wist geen bestaande herstelverplichting");
+        assert_eq!(load_settings(&target).unwrap().revision, first_revision, "de nieuwe kopie is niet gepubliceerd");
+        drop(destination);
+        std::fs::remove_dir(target.log_file()).unwrap();
+        let reopened = crate::db::open(&target).unwrap();
+        assert_eq!(crate::tasks::list(&reopened, 10).unwrap()[0].title, "Teruggezette taak");
+        let entries = read_log(&target, 100).unwrap();
+        assert!(entries.iter().any(|e| e.action == "Historische actie"));
+        assert_eq!(entries.iter().filter(|e| e.action == "Back-up teruggezet").count(), 1);
+        drop(reopened);
+        crate::db::open(&target).unwrap();
+        assert_eq!(read_log(&target, 100).unwrap().iter().filter(|e| e.action == "Back-up teruggezet").count(), 1);
+    }
+
+    #[test]
+    fn later_log_append_recovers_restore_event_before_recording_new_activity() {
+        let (_dir, paths) = setup();
+        let conn = crate::db::open(&paths).unwrap();
+        queue_restore_log(&conn, None, "herstelvoorbeeld").unwrap();
+        append_log(&paths, "gebruiker", "Nieuwe activiteit", "na herstel").unwrap();
+        let entries = read_log(&paths, 100).unwrap();
+        assert_eq!(entries[0].action, "Nieuwe activiteit");
+        assert_eq!(entries[1].action, "Back-up teruggezet");
+        assert_eq!(entries.iter().filter(|e| e.action == "Back-up teruggezet").count(), 1);
+        let pending: i64 = conn.query_row("SELECT COUNT(*) FROM restore_log_pending", [], |r| r.get(0)).unwrap();
+        assert_eq!(pending, 0);
+    }
+
+    #[test]
+    fn corrupt_recovery_metadata_is_not_silently_discarded() {
+        let (_dir, paths) = setup();
+        let conn = crate::db::open(&paths).unwrap();
+        queue_restore_log(&conn, None, "herstelvoorbeeld").unwrap();
+        conn.execute("UPDATE restore_log_pending SET entry_json='{}'", []).unwrap();
+        assert!(read_log(&paths, 10).unwrap_err().contains("ongeldige herstelmetadata"));
+        let pending: i64 = conn.query_row("SELECT COUNT(*) FROM restore_log_pending", [], |r| r.get(0)).unwrap();
+        assert_eq!(pending, 1, "corrupte verplichting blijft zichtbaar voor reparatie");
     }
 
     #[test]

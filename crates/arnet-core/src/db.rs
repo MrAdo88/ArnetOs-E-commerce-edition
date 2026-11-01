@@ -1246,6 +1246,9 @@ ALTER TABLE bank_transactions ADD COLUMN purchase_id INTEGER;
 /// Instellingen delen vanaf schema 35 de atomische herstelcommit met bedrijfsgegevens.
 const SCHEMA_V35: &str = "CREATE TABLE settings_state (id INTEGER PRIMARY KEY CHECK(id = 1), payload TEXT NOT NULL);";
 
+/// Herstelverplichtingen reizen in dezelfde commit mee en worden na een crash hervat.
+const SCHEMA_V36: &str = "CREATE TABLE restore_log_pending (id TEXT PRIMARY KEY, archive_log TEXT, entry_json TEXT NOT NULL);";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1253,7 +1256,9 @@ pub fn open(paths: &Paths) -> Result<Connection, String> {
     conn.busy_timeout(Duration::from_secs(5)).map_err(err)?;
     conn.pragma_update(None, "journal_mode", "WAL").map_err(err)?;
     conn.pragma_update(None, "synchronous", "FULL").map_err(err)?;
-    prepare(conn)
+    let conn = prepare(conn)?;
+    crate::backup::recover_pending_log(paths)?;
+    Ok(conn)
 }
 
 /// Database in het geheugen, voor tests.
@@ -1276,7 +1281,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 35 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 36 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1418,6 +1423,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 35 {
         conn.execute_batch(&format!("{SCHEMA_V35} PRAGMA user_version = 35;")).map_err(err)?;
+    }
+    if version < 36 {
+        conn.execute_batch(&format!("{SCHEMA_V36} PRAGMA user_version = 36;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1567,7 +1575,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (35, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (36, 1, 5000, 0, 0, 0));
     }
 
     #[test]

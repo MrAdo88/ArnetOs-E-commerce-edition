@@ -3,7 +3,8 @@ name = "arnet-agentd"
 version = "1.0.0"
 description = "ARNET OS agent-runtime: draait de agents op de achtergrond"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 
 [dependencies]
 arnet-core = { path = "../crates/arnet-core" }
+

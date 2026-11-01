@@ -1,3 +1,5 @@
+> Historische momentopname tot commit 4bf8fcc. Het vervolg met schema 36, herstelbare logpublicatie en bijgewerkte PDF-reader staat in [ACCEPTATIE-PR112-20261101.md](ACCEPTATIE-PR112-20261101.md).
+
 # Beveiligingsbatch 3 — herstel, instellingen en webhooks
 
 Branch: `fix/audit-stability-wave3-20261101`, PR #112, basis `b84227c`.

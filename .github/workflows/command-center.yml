@@ -3,10 +3,10 @@ name: Command Center en agents testen
 
 on:
   pull_request:
-    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", "tools/npm-audit.sh", ".github/workflows/command-center.yml"]
+    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", "tools/npm-audit.sh", "tools/check-pdf-reader.py", ".github/workflows/command-center.yml"]
   push:
     branches: [main]
-    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", "tools/npm-audit.sh", ".github/workflows/command-center.yml"]
+    paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", "tools/npm-audit.sh", "tools/check-pdf-reader.py", ".github/workflows/command-center.yml"]
 
 jobs:
   test:
@@ -67,29 +67,31 @@ jobs:
 
       - name: Gedeelde kern (arnet-core)
         working-directory: crates/arnet-core
-        run: cargo test
+        run: cargo test --locked
 
       # Elke clippy-waarschuwing laat de controle falen (ook: geen Rust-functies nieuwer dan rust-version)
       - name: Codekwaliteit (clippy)
         working-directory: .
         run: |
           for d in crates/arnet-core runtime apps/command-center/src-tauri; do
-            (cd "$d" && cargo clippy --all-targets -- -D warnings)
+            (cd "$d" && cargo clippy --locked --all-targets -- -D warnings)
           done
 
       - name: Agent-runtime (arnet-agentd)
         working-directory: runtime
-        run: cargo build && ./target/debug/arnet-agentd --version
+        run: cargo build --locked && ./target/debug/arnet-agentd --version
 
       - name: Rust-kant Command Center
         working-directory: apps/command-center/src-tauri
-        run: cargo test
+        run: cargo test --locked
 
       - name: Beveiligingscontrole (bekende lekken in onderdelen)
         working-directory: .
         run: |
+          python3 tools/check-pdf-reader.py
           cargo install cargo-audit --locked --quiet
           for lock in crates/arnet-core/Cargo.lock runtime/Cargo.lock apps/command-center/src-tauri/Cargo.lock; do
             cargo audit --file "$lock"
           done
           tools/npm-audit.sh
+

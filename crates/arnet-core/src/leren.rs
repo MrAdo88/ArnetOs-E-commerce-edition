@@ -1046,6 +1046,53 @@ mod tests {
     }
 
     #[test]
+    fn nested_pdf_worker() {
+        let Some(file) = std::env::var_os("ARNET_TEST_NESTED_PDF") else { return };
+        let (_d, paths, _conn) = setup();
+        assert!(extract_file(&paths, Path::new(&file)).is_err(), "te diep geneste PDF moet een gewone fout opleveren");
+    }
+
+    #[test]
+    fn deeply_nested_pdf_is_rejected_without_aborting_the_process() {
+        // RUSTSEC-2026-0187: catch_unwind vangt een stack-overflow-abort niet af.
+        // De echte reader moet een gewone fout teruggeven; een abort/signaal faalt.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("nested.pdf");
+        let nested = format!("{}0{}", "[".repeat(10_380), "]".repeat(10_380));
+        let objects = [
+            format!("<< /Type /Catalog /Pages 2 0 R /X {nested} >>"),
+            "<< /Type /Pages /Count 0 /Kids [] >>".into(),
+        ];
+        let mut pdf = String::from("%PDF-1.4\n");
+        let mut offsets = Vec::new();
+        for (index, object) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
+        }
+        let xref = pdf.len();
+        pdf.push_str("xref\n0 3\n0000000000 65535 f \n");
+        for offset in offsets { pdf.push_str(&format!("{offset:010} 00000 n \n")); }
+        pdf.push_str(&format!("trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"));
+        std::fs::write(&file, pdf).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "leren::tests::nested_pdf_worker", "--nocapture"])
+            .env("ARNET_TEST_NESTED_PDF", &file).spawn().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        loop {
+            if let Some(status) = child.try_wait().unwrap() {
+                assert!(status.success(), "PDF-reader is gecrasht: {status}");
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                child.kill().unwrap();
+                child.wait().unwrap();
+                panic!("PDF-reader reageert niet binnen 30 seconden");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    #[test]
     fn test_c_youtube_ondertitels_en_voorgestelde_vaardigheden() {
         let (_d, p, conn) = setup();
         let captions = "<?xml version=\"1.0\"?><transcript><text start=\"0\">Kies eerst een niche en een bedrijfsmodel.</text><text start=\"4\">Reken je marge uit: minstens 40% winst na kosten.</text><text start=\"9\">Advertenties en SEO brengen klanten &amp; omzet.</text></transcript>";
@@ -1280,3 +1327,4 @@ mod tests {
         assert!(ExportOnly.prepare("{\"messages\":[]}\n").unwrap().contains("niets verstuurd en niets getraind"));
     }
 }
+

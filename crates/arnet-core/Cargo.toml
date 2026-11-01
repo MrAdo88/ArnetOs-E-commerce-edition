@@ -3,7 +3,7 @@ name = "arnet-core"
 version = "1.0.0"
 description = "Gedeelde kern van ARNET OS: opslag, noodstop, logboek, database, agents en goedkeuringen"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -41,7 +41,8 @@ qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 quick-xml = "0.42"
 # Creative Studio: het pakket van de AI-motor uitpakken (B65)
 zip = { version = "9", default-features = false, features = ["deflate"] }
-pdf-extract = "0.9"
+# Leest onbetrouwbare PDF's; 0.12.1 gebruikt lopdf >=0.42 met begrensde objectdiepte.
+pdf-extract = "0.12.1"
 
 
 [dev-dependencies]
@@ -61,3 +62,4 @@ windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage
 
 [target.'cfg(target_os = "macos")'.dependencies]
 keyring = { version = "3", default-features = false, features = ["apple-native"] }
+

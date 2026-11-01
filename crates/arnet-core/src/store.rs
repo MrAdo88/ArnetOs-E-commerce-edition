@@ -667,6 +667,9 @@ pub fn emergency_active(paths: &Paths) -> bool {
 }
 
 pub fn set_emergency_stop(paths: &Paths, active: bool, reason: &str) -> Result<EmergencyStop, String> {
+    // Inschakelen blijft onmiddellijk mogelijk. Uitschakelen mag niet tussen de
+    // controle en de commit van een lopend herstel komen.
+    let _restore_lock = if active { None } else { Some(settings_write_lock(paths)?) };
     let reason = reason.trim();
     let state = if active {
         EmergencyStop {
@@ -687,7 +690,28 @@ pub fn set_emergency_stop(paths: &Paths, active: bool, reason: &str) -> Result<E
     Ok(state)
 }
 
+static LOG_WRITES: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub(crate) struct LogWriteGuard {
+    _thread: std::sync::MutexGuard<'static, ()>,
+    _process: std::fs::File,
+}
+
+/// Logwriters en herstelpublicatie gebruiken dezelfde lock. Geen instellingenlock
+/// vanuit deze code nemen: de vaste volgorde is instellingen -> logboek -> SQLite.
+pub(crate) fn log_write_lock(paths: &Paths) -> Result<LogWriteGuard, String> {
+    use fs2::FileExt;
+    let thread = LOG_WRITES.lock().map_err(|_| "Logboekopslag is geblokkeerd".to_string())?;
+    fs::create_dir_all(&paths.data_dir).map_err(|e| e.to_string())?;
+    let process = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .open(paths.data_dir.join("actielogboek.lock")).map_err(|e| e.to_string())?;
+    process.lock_exclusive().map_err(|e| format!("Logboekvergrendeling mislukt: {e}"))?;
+    Ok(LogWriteGuard { _thread: thread, _process: process })
+}
+
 pub fn append_log(paths: &Paths, actor: &str, action: &str, detail: &str) -> Result<(), String> {
+    let _lock = log_write_lock(paths)?;
+    crate::backup::recover_pending_log_locked(paths)?;
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
     let entry = LogEntry {
@@ -702,11 +726,14 @@ pub fn append_log(paths: &Paths, actor: &str, action: &str, detail: &str) -> Res
         .append(true)
         .open(paths.log_file())
         .map_err(|e| format!("Kan actielogboek niet openen: {e}"))?;
-    writeln!(file, "{line}").map_err(|e| format!("Kan niet naar actielogboek schrijven: {e}"))
+    file.write_all(format!("{line}\n").as_bytes()).map_err(|e| format!("Kan niet naar actielogboek schrijven: {e}"))?;
+    file.sync_data().map_err(|e| format!("Kan actielogboek niet synchroniseren: {e}"))
 }
 
 /// De laatste `limit` regels, nieuwste eerst. Onleesbare regels worden overgeslagen.
 pub fn read_log(paths: &Paths, limit: usize) -> Result<Vec<LogEntry>, String> {
+    let _lock = log_write_lock(paths)?;
+    crate::backup::recover_pending_log_locked(paths)?;
     let file = match fs::File::open(paths.log_file()) {
         Ok(f) => f,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -741,6 +768,39 @@ mod tests {
             data_dir: dir.path().join("data"),
         };
         (dir, paths)
+    }
+
+    #[test]
+    fn stop_release_process_worker() {
+        let Ok(root) = std::env::var("ARNET_TEST_STOP_RELEASE_ROOT") else { return };
+        let root = std::path::PathBuf::from(root);
+        let paths = Paths { config_dir: root.join("config"), data_dir: root.join("data") };
+        std::fs::write(root.join("stop-worker-ready"), b"ready").unwrap();
+        set_emergency_stop(&paths, false, "na herstel").unwrap();
+    }
+
+    #[test]
+    fn stop_deactivation_waits_for_restore_across_processes_but_activation_is_immediate() {
+        let (dir, paths) = temp_paths();
+        set_emergency_stop(&paths, true, "voor herstel").unwrap();
+        let restore_lock = settings_write_lock(&paths).unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "store::tests::stop_release_process_worker", "--nocapture"])
+            .env("ARNET_TEST_STOP_RELEASE_ROOT", dir.path()).spawn().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !dir.path().join("stop-worker-ready").exists() {
+            assert!(child.try_wait().unwrap().is_none(), "worker stopte voor de poging");
+            assert!(std::time::Instant::now() < deadline, "worker startte niet op tijd");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert!(child.try_wait().unwrap().is_none(), "uitschakelen moet achter herstel wachten");
+        assert!(emergency_active(&paths));
+        // Met dezelfde herstellock nog vast blijft noodstop AAN zetten mogelijk.
+        assert!(set_emergency_stop(&paths, true, "onmiddellijk stoppen").unwrap().active);
+        drop(restore_lock);
+        assert!(child.wait().unwrap().success());
+        assert!(!emergency_active(&paths));
     }
 
     #[test]

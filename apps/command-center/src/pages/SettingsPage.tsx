@@ -580,7 +580,12 @@ export function mergeSettingsDraft(previous: Settings | null, draft: Settings | 
   const conflicts = (Object.keys(patch) as (keyof Settings)[]).some((key) =>
     key !== "revision" && JSON.stringify(previous[key]) !== JSON.stringify(latest[key]) && JSON.stringify(draft[key]) !== JSON.stringify(latest[key]),
   );
-  return { ...latest, ...patch, revision: conflicts ? draft.revision : latest.revision };
+  // Een volgend bericht met dezelfde serverwaarde mag een eerder conflict niet
+  // stilzwijgend opheffen. Zonder aparte conflictvelden blijven we conservatief:
+  // herladen, of alle lokale verschillen oplossen, is nodig voor een nieuwe versie.
+  const unresolved = (draft.revision ?? "") !== (previous.revision ?? "")
+    && (Object.keys(patch) as (keyof Settings)[]).some((key) => key !== "revision" && JSON.stringify(draft[key]) !== JSON.stringify(latest[key]));
+  return { ...latest, ...patch, revision: conflicts || unresolved ? draft.revision : latest.revision };
 }
 
 export function SettingsPage() {
@@ -634,7 +639,7 @@ export function SettingsPage() {
     try {
       const changes = await backend.patchSettings({ ...changedSettings(settings ?? next, next), revision: next.revision ?? "" });
       const fresh = await backend.getSettings();
-      setForm((draft) => mergeSettingsDraft(settings, draft, fresh));
+      setForm((draft) => mergeSettingsDraft(next, draft, fresh));
       lastServerSettings.current = fresh;
       await reloadSettings();
       setSaved({ ok: true, text: changes.length ? `Opgeslagen (${changes.length} wijziging(en))` : "Niets gewijzigd" });
@@ -652,6 +657,21 @@ export function SettingsPage() {
     void save(next);
   };
 
+  const reloadAfterConflict = async () => {
+    setBusy(true);
+    try {
+      const fresh = await backend.getSettings();
+      setForm(fresh);
+      lastServerSettings.current = fresh;
+      await reloadSettings();
+      setSaved({ ok: true, text: "Actuele instellingen geladen; niet-opgeslagen invoer is vervallen." });
+    } catch (e) {
+      setSaved({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   /** Opslaan en dan testen; geeft true als het opslaan lukte. */
   const test = async (check: () => Promise<CheckResult>, set: (r: CheckResult) => void, patch: Partial<Settings> = {}): Promise<boolean> => {
     setBusy(true);
@@ -661,7 +681,7 @@ export function SettingsPage() {
         const next = { ...form, ...patch };
         await backend.patchSettings({ ...changedSettings(settings ?? next, next), revision: next.revision ?? "" });
         const fresh = await backend.getSettings();
-        setForm((draft) => mergeSettingsDraft(settings, draft, fresh));
+        setForm((draft) => mergeSettingsDraft(next, draft, fresh));
         lastServerSettings.current = fresh;
         await reloadSettings();
       } catch (e) {
@@ -1289,6 +1309,12 @@ export function SettingsPage() {
         </button>
         <Message feedback={saved} />
       </div>
+      {saved && !saved.ok && saved.text.includes("Instellingen zijn intussen") && (
+        <div className="row">
+          <button className="btn ghost" disabled={busy} onClick={() => void reloadAfterConflict()}>Instellingen opnieuw laden</button>
+          <span className="muted">Je niet-opgeslagen invoer vervalt bij opnieuw laden.</span>
+        </div>
+      )}
     </div>
   );
 }

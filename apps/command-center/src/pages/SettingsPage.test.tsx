@@ -25,3 +25,15 @@ it("bewaart een conflicterende versie zodat een gelijktijdige wijziging niet wor
   expect(mergeSettingsDraft(baseline, draft, { ...latest, company_name: draft.company_name })?.revision).toBe("nieuwe-versie");
 });
 
+it("houdt een bestaand conflict vast bij volgende verversingen", async () => {
+  const baseline = { ...(await createMockBackend().getSettings()), revision: "v1" };
+  const draft = { ...baseline, company_name: "Lokale invoer" };
+  const first = { ...baseline, revision: "v2", company_name: "Ander venster" };
+  const conflicted = mergeSettingsDraft(baseline, draft, first);
+  const second = { ...first, revision: "v3", simple_view: !first.simple_view };
+  const refreshed = mergeSettingsDraft(first, conflicted, second);
+  expect(refreshed?.revision).toBe("v1");
+  expect(refreshed?.company_name).toBe("Lokale invoer");
+  expect(refreshed?.simple_view).toBe(second.simple_view);
+});
+

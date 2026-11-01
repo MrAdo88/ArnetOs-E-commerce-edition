@@ -1,0 +1,312 @@
+name: PR112 native acceptance (isolated)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - "apps/command-center/**"
+      - "crates/**"
+      - "runtime/**"
+      - "tools/check-pdf-reader.py"
+      - ".github/workflows/pr112-native-acceptance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr112-native-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    # Never execute this acceptance job on main, another PR, or a fork.
+    if: >-
+      github.event.pull_request.number == 112 &&
+      github.event.pull_request.head.ref == 'fix/audit-stability-wave3-20261101' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-2022
+            bundles: nsis
+          - name: macos
+            os: macos-15
+            bundles: app,dmg
+          - name: linux
+            os: ubuntu-22.04
+            bundles: deb,appimage
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      # Booleans only. Credentials themselves never enter this job environment.
+      AUTH_FIXTURE_CONFIGURED: ${{ secrets.ARNET_TEST_SUPABASE_URL != '' && secrets.ARNET_TEST_SUPABASE_ANON != '' && secrets.ARNET_TEST_EMAIL != '' && secrets.ARNET_TEST_PASSWORD != '' }}
+      BEWIJS: ${{ github.workspace }}/native-bewijs
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Exacte commit en acceptatiegrenzen vastleggen
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          mkdir -p "$BEWIJS"
+          printf '%s\n' "$EXPECTED_SHA" > "$BEWIJS/commit.txt"
+          printf '%s\n' '{"oauth":"NOT_RUN","physical_touchpad":"NOT_RUN","physical_power_loss":"NOT_RUN","macos_intel":"NOT_RUN"}' > "$BEWIJS/acceptance-limits.json"
+          printf '{"supabase_test_fixture_configured":%s,"oauth_result":"NOT_RUN"}\n' "$AUTH_FIXTURE_CONFIGURED" > "$BEWIJS/auth-readiness.json"
+          echo "### $PLATFORM — exact PR-head $EXPECTED_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "OAuth: NOT_RUN (testfixture aanwezig: $AUTH_FIXTURE_CONFIGURED). Geen aanmeldingen of tokenwijzigingen uitgevoerd." >> "$GITHUB_STEP_SUMMARY"
+          echo "Hostarchitectuur wordt getest; Intel-Mac, fysieke touchpad en fysieke stroomuitval: NOT_RUN." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/command-center/src-tauri -> target
+            crates/arnet-core -> target
+
+      - name: Systeembibliotheken en geïsoleerde sleutelopslag (Linux)
+        if: matrix.name == 'linux'
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
+            librsvg2-dev libdbus-1-dev patchelf libfuse2 xvfb imagemagick xdotool dbus-x11 gnome-keyring evince xdg-utils
+          xdg-mime default org.gnome.Evince.desktop application/pdf
+
+      - name: Gerichte veiligheidsregressies en synthetische factuur-PDF
+        working-directory: crates/arnet-core
+        env:
+          ARNET_TEST_PDF_DIR: ${{ runner.temp }}/pr112-pdf
+        run: |
+          set -euo pipefail
+          for module in backup store db http leren; do
+            cargo test --locked --lib "${module}::tests::" -- --nocapture 2>&1 | tee "$BEWIJS/test-$module.log"
+          done
+          cargo test --locked --lib facturatie::tests::echte_pdf_voor_openen -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/pdf-generation.log"
+          find "$ARNET_TEST_PDF_DIR" -name '*.pdf' -type f > "$BEWIJS/pdf-paths.txt"
+          test -s "$BEWIJS/pdf-paths.txt"
+
+      - name: Echte keyring met uitsluitend willekeurige testcredential
+        working-directory: crates/arnet-core
+        env:
+          PLATFORM: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          if [ "$PLATFORM" = linux ]; then
+            export XDG_CONFIG_HOME="$RUNNER_TEMP/pr112-keyring/config"
+            export XDG_DATA_HOME="$RUNNER_TEMP/pr112-keyring/data"
+            export XDG_RUNTIME_DIR="$RUNNER_TEMP/pr112-keyring/runtime"
+            mkdir -p "$XDG_CONFIG_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
+            chmod 700 "$XDG_RUNTIME_DIR"
+            dbus-run-session -- bash -euo pipefail -c '
+              printf "pr112-public-dummy-password\n" | gnome-keyring-daemon --unlock --components=secrets
+              cargo test --locked --lib secrets::tests::keyring_round_trip -- --ignored --exact --nocapture
+            ' 2>&1 | tee "$BEWIJS/keyring.log"
+          else
+            cargo test --locked --lib secrets::tests::keyring_round_trip -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/keyring.log"
+          fi
+
+      - name: Ongesigneerde proefinstallers bouwen
+        working-directory: apps/command-center
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+          TAURI_SIGNING_PRIVATE_KEY: ""
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          # Ad-hoc signing on the native macOS host, no certificate/account secret.
+          APPLE_SIGNING_IDENTITY: "-"
+        run: |
+          set -euo pipefail
+          npm ci
+          npx tauri build --bundles "$BUNDLES" --config src-tauri/tauri.desktop.conf.json
+          # No updater config, signing secrets, tags, releases or publication jobs.
+
+      - name: Proefinstallers verzamelen
+        run: |
+          set -euo pipefail
+          mkdir -p "$BEWIJS/installers"
+          find apps/command-center/src-tauri/target -maxdepth 5 -type f -path '*release/bundle/*' \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \) -exec cp {} "$BEWIJS/installers/" \;
+          test -n "$(ls "$BEWIJS/installers")"
+
+      - name: Windows installeren, echte appwindow en hartslag controleren
+        if: matrix.name == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inst = Get-ChildItem (Join-Path $env:BEWIJS 'installers') -Filter *.exe | Select-Object -First 1
+          if (-not $inst) { throw 'Geen NSIS-installer' }
+          Start-Process $inst.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 4 -Filter arnet-command-center.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw 'Na installatie geen app-executable gevonden' }
+          # dirs uses Windows Known Folders, not APPDATA overrides. This whole
+          # GitHub-hosted runner profile is ephemeral; require a genuinely clean app profile.
+          $acceptanceProfile = Join-Path $env:APPDATA 'arnet-os'
+          if (Test-Path -LiteralPath $acceptanceProfile) { throw 'App-profiel bestaat vóór de proef; geen geïsoleerde eerste start' }
+          New-Item -ItemType Directory -Path $acceptanceProfile | Out-Null
+          '{"active":true,"reason":"Geïsoleerde PR112-acceptatie"}' | Set-Content (Join-Path $acceptanceProfile 'noodstop.json') -Encoding utf8
+          $started = [DateTime]::UtcNow
+          $p = Start-Process $exe.FullName -PassThru
+          try {
+            Start-Sleep 45
+            $p.Refresh()
+            if ($p.HasExited) { throw "App gestopt met code $($p.ExitCode)" }
+            if ($p.MainWindowHandle -eq 0) { throw 'Geen zichtbaar native appvenster' }
+            $rt = Join-Path $acceptanceProfile 'runtime.json'
+            $state = Get-Content -LiteralPath $rt -Raw | ConvertFrom-Json
+            if ($state.pid -ne $p.Id -or $state.version -notlike 'app *' -or -not $state.paused -or $state.last_error) { throw 'Geen geldige gepauzeerde apphartslag' }
+            if ([DateTime]::Parse($state.last_tick).ToUniversalTime() -lt $started) { throw 'Verouderde hartslag' }
+            Copy-Item -LiteralPath $rt -Destination (Join-Path $env:BEWIJS 'runtime-windows.json')
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $bounds.Width, $bounds.Height
+            $graphics = [System.Drawing.Graphics]::FromImage($bmp)
+            try {
+              $graphics.CopyFromScreen($bounds.Location, [System.Drawing.Point]::Empty, $bounds.Size)
+              $bmp.Save((Join-Path $env:BEWIJS 'app-windows.png'))
+            } finally { $graphics.Dispose(); $bmp.Dispose() }
+          } finally { if (-not $p.HasExited) { Stop-Process -Id $p.Id } }
+          'PASS: NSIS geïnstalleerd, appvenster en actuele gepauzeerde runtime bevestigd.' >> $env:GITHUB_STEP_SUMMARY
+
+      - name: macOS installeren, starten, hartslag en schermafbeelding
+        if: matrix.name == 'macos'
+        run: |
+          set -euo pipefail
+          dmg=$(find "$BEWIJS/installers" -name '*.dmg' -type f | head -1)
+          mount="$RUNNER_TEMP/pr112-volume"
+          mkdir -p "$mount"
+          hdiutil attach "$dmg" -nobrowse -mountpoint "$mount"
+          cp -R "$mount"/*.app /Applications/
+          hdiutil detach "$mount"
+          app=$(find /Applications -maxdepth 1 -name 'ARNET*.app' | head -1)
+          test -n "$app"
+          uname -m > "$BEWIJS/macos-host-architecture.txt"
+          # Dedicated ephemeral runner account; no production user profile.
+          acceptanceProfile="$HOME/Library/Application Support/arnet-os"
+          test ! -e "$acceptanceProfile"
+          mkdir -p "$acceptanceProfile"
+          printf '%s\n' '{"active":true,"reason":"Geïsoleerde PR112-acceptatie"}' > "$acceptanceProfile/noodstop.json"
+          started=$(date +%s)
+          "$app/Contents/MacOS/arnet-command-center" > "$BEWIJS/app-macos.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || :' EXIT
+          sleep 45
+          kill -0 "$pid"
+          rt="$acceptanceProfile/runtime.json"
+          python3 - "$rt" "$pid" "$started" <<'PY'
+          import datetime,json,sys
+          state=json.load(open(sys.argv[1]))
+          assert state['pid']==int(sys.argv[2]) and state['version'].startswith('app ')
+          assert state['paused'] and not state['last_error']
+          assert datetime.datetime.fromisoformat(state['last_tick'].replace('Z','+00:00')).timestamp()>=int(sys.argv[3])
+          PY
+          cp "$rt" "$BEWIJS/runtime-macos.json"
+          screencapture -x "$BEWIJS/app-macos.png"
+          test -s "$BEWIJS/app-macos.png"
+          echo 'PASS: DMG geïnstalleerd, app gestart met verse gepauzeerde hartslag en screenshot. Alleen hostarchitectuur getest.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Linux deb en AppImage afzonderlijk installeren en starten
+        if: matrix.name == 'linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -q "$BEWIJS"/installers/*.deb
+          export PR112_PROFILE_BASE="$RUNNER_TEMP/pr112-linux"
+          proef() {
+            export PR112_KIND="$1"; shift
+            export XDG_CONFIG_HOME="$PR112_PROFILE_BASE/$PR112_KIND/config"
+            export XDG_DATA_HOME="$PR112_PROFILE_BASE/$PR112_KIND/data"
+            test ! -e "$XDG_DATA_HOME/arnet-os"
+            mkdir -p "$XDG_CONFIG_HOME/arnet-os" "$XDG_DATA_HOME"
+            printf '%s\n' '{"active":true,"reason":"Geïsoleerde PR112-acceptatie"}' > "$XDG_CONFIG_HOME/arnet-os/noodstop.json"
+            xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -euo pipefail -c '
+              started=$(date +%s)
+              "$@" > "$BEWIJS/app-linux-$PR112_KIND.log" 2>&1 & pid=$!
+              trap '\''kill "$pid" 2>/dev/null || :'\'' EXIT
+              sleep 45
+              kill -0 "$pid"
+              xdotool search --onlyvisible --pid "$pid" > "$BEWIJS/windows-linux-$PR112_KIND.txt"
+              rt="$XDG_DATA_HOME/arnet-os/runtime.json"
+              python3 -c '\''import datetime,json,sys; s=json.load(open(sys.argv[1])); assert s["pid"]==int(sys.argv[2]) and s["version"].startswith("app "); assert s["paused"] and not s["last_error"]; assert datetime.datetime.fromisoformat(s["last_tick"].replace("Z","+00:00")).timestamp()>=int(sys.argv[3])'\'' "$rt" "$pid" "$started"
+              cp "$rt" "$BEWIJS/runtime-linux-$PR112_KIND.json"
+              import -window root "$BEWIJS/app-linux-$PR112_KIND.png"
+              test -s "$BEWIJS/app-linux-$PR112_KIND.png"
+            ' _ "$@"
+          }
+          proef deb arnet-command-center
+          image=$(find "$BEWIJS/installers" -name '*.AppImage' -type f | head -1)
+          chmod +x "$image"
+          APPIMAGE_EXTRACT_AND_RUN=1 proef appimage "$image"
+          echo 'PASS: deb en AppImage afzonderlijk gestart; native X11-vensters, verse gepauzeerde hartslagen en screenshots bevestigd.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Synthetische PDF met echt standaardprogramma openen
+        working-directory: apps/command-center/src-tauri
+        env:
+          PLATFORM: ${{ matrix.name }}
+          ARNET_TEST_PDF_DIR: ${{ runner.temp }}/pr112-pdf
+        run: |
+          set -euo pipefail
+          pdf=$(find "$ARNET_TEST_PDF_DIR" -name '*.pdf' -type f | head -1)
+          test -s "$pdf"
+          case "$PLATFORM" in
+            windows)
+              export ARNET_TEST_OPEN="$(cygpath -w "$pdf")"
+              cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/pdf-open.log"
+              pwsh -NoProfile -Command '
+                $ErrorActionPreference="Stop"
+                Start-Sleep 12
+                $filename=[IO.Path]::GetFileName($env:ARNET_TEST_OPEN)
+                $viewers=Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*$filename*" }
+                if (-not $viewers) { throw "Geen viewerproces voor de synthetische factuur" }
+                $viewers | Select-Object Name,ProcessId,CommandLine | ConvertTo-Json | Set-Content (Join-Path $env:BEWIJS "pdf-viewer-windows.json")
+                Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+                $s=[System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+                $bmp=New-Object System.Drawing.Bitmap $s.Width,$s.Height
+                $g=[System.Drawing.Graphics]::FromImage($bmp)
+                try { $g.CopyFromScreen($s.Location,[System.Drawing.Point]::Empty,$s.Size); $bmp.Save((Join-Path $env:BEWIJS "pdf-windows.png")) } finally { $g.Dispose(); $bmp.Dispose() }
+              '
+              ;;
+            macos)
+              ARNET_TEST_OPEN="$pdf" cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/pdf-open.log"
+              sleep 12
+              pgrep -lx Preview > "$BEWIJS/pdf-viewer-macos.txt"
+              screencapture -x "$BEWIJS/pdf-macos.png"
+              test -s "$BEWIJS/pdf-macos.png"
+              ;;
+            linux)
+              export ARNET_TEST_OPEN="$pdf"
+              xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -euo pipefail -c '
+                cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture 2>&1 | tee "$BEWIJS/pdf-open.log"
+                sleep 12
+                pgrep -a evince | tee "$BEWIJS/pdf-viewer-linux.txt"
+                grep -q factuur "$BEWIJS/pdf-viewer-linux.txt"
+                import -window root "$BEWIJS/pdf-linux.png"
+                test -s "$BEWIJS/pdf-linux.png"
+              '
+              ;;
+          esac
+          cp "$pdf" "$BEWIJS/synthetische-factuur.pdf"
+          echo 'PASS: synthetische PDF via de native appcode geopend; viewerproces en verplichte screenshot vastgelegd.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Bewijs bewaren, ook bij een mislukte acceptatiestap
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pr112-native-${{ matrix.name }}-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: native-bewijs/
+          if-no-files-found: error
+          retention-days: 7

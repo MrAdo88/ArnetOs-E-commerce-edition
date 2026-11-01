@@ -4,7 +4,7 @@ version = "1.0.0"
 description = "ARNET Command Center"
 authors = ["ARNET OS"]
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 
 [lib]
 name = "arnet_command_center_lib"
@@ -28,3 +28,4 @@ arnet-core = { path = "../../../crates/arnet-core" }
 rusqlite = "0.40"
 # HTTP voor verbindingstests (Ollama, Supabase), met rustls i.p.v. OpenSSL
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+
