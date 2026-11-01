@@ -83,6 +83,17 @@ op internet kunnen niet bij `127.0.0.1`) is een beveiligde tunnel of server nodi
 - **Niet** getest met de echte Claude-app (die draait niet in deze testomgeving); de founder kan dat
   op Windows of Mac doen met de configuratie uit Instellingen → AI Connect.
 
+### Uitbreiding: werkstroominspectie via MCP (upgradebatch 1, 1 november 2026)
+
+Bestaande MCP-brug en takenmotor blijven behouden. Twee **alleen-lezen** gereedschappen zijn toegevoegd:
+
+- `arnet_list_workflows`: recent aangemaakte hoofd- en deeltaken met agent, status, werkstroom-id en volgende stap (maximaal 50).
+- `arnet_get_workflow`: een werkstroom met criteria, bewijs en de maximaal 50 recentste stapuitkomsten; eerdere stappen worden geteld. **Ruwe gereedschapsinvoer wordt niet gedeeld**, omdat die gevoelige data kan bevatten.
+
+Beide tools vallen onder de bestaande MCP-scope `lezen`: standaard uit; rechtintrekking geldt direct. Ze veranderen geen taken, goedkeuringen, agentrechten of externe accounts. Tekst uit workflows blijft onbetrouwbare data, geen instructie. De integratie gebruikt de bestaande tabellen `work_items` en `work_steps`, zonder nieuwe database of MCP-server.
+
+Een regressietest controleert zichtbaarheid met leesrecht, geen schrijftoegang, het verhullen van ruwe invoer, ongeldige id's en directe intrekking. **Status: broncode toegevoegd op featurebranch; CI moet nog uitsluitsel geven.** Dit is nog **geen** online ChatGPT-connector: daarvoor zijn afzonderlijke OAuth/HTTPS-, toegangs- en end-to-end-tests nodig. Geen tunnel, externe service of deployment aangezet.
+
 ## Ollama-beheer en kostenmodus (fase 4–5)
 
 Nieuwe pagina **AI Connect** (in elke editie) met:
