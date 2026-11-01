@@ -158,7 +158,7 @@ describe("Command Center", () => {
     fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
     fireEvent.change(wizard.getByLabelText("Shopify-winkel"), { target: { value: "groenetanden.myshopify.com" } });
     fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
-    fireEvent.click(wizard.getByRole("button", { name: "Maak mijn dagbriefing" }));
+    fireEvent.click(await wizard.findByRole("button", { name: "Maak mijn dagbriefing" }));
     expect(await wizard.findByText(/Demo-concept "Dagbriefing"/)).toBeTruthy();
     expect(wizard.getAllByRole("listitem").length).toBe(3);
     fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));

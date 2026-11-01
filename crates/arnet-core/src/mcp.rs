@@ -979,6 +979,86 @@ mod tests {
     }
 
     #[test]
+    fn mcp_http_echt_tcp_client_handdruk_rechten_en_sleutelrotatie() {
+        let (_d, p) = setup(&["lezen"], true);
+        let conn = crate::db::open(&p).unwrap();
+        let work = crate::werk::create(
+            &conn, &p,
+            &crate::werk::NewWork {
+                agent_id: "marketing".into(),
+                title: "VERTROUWELIJKE_TITEL".into(),
+                description: "Lokale test zonder internet".into(),
+                required_outputs: String::new(),
+                acceptance_criteria: String::new(),
+                priority: 2,
+            }
+        ).unwrap();
+        drop(conn);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let secret = std::sync::Arc::new(std::sync::Mutex::new("sleutel-een".to_string()));
+        let (server_stop, server_secret, server_paths) = (stop.clone(), secret.clone(), p.clone());
+        let server = std::thread::spawn(move || {
+            serve_http(
+                server_paths, Endpoints::default(), listener,
+                &|| Some(server_secret.lock().unwrap().clone()),
+                &|| server_stop.load(std::sync::atomic::Ordering::SeqCst),
+            ).unwrap()
+        });
+        let post = |auth: &str, origin: Option<&str>, request: Value| -> (u16, Value) {
+            let url = format!("http://{addr}/mcp");
+            let mut req = crate::http::agent(Duration::from_secs(5))
+                .post(&url)
+                .set("Content-Type", "application/json")
+                .set("Authorization", &format!("Bearer {auth}"));
+            if let Some(origin) = origin {
+                req = req.set("Origin", origin);
+            }
+            let response = match req.send_string(&request.to_string()) {
+                Ok(r) | Err(ureq::Error::Status(_, r)) => r,
+                Err(e) => panic!("Lokale TCP-MCP-aanroep mislukt: {e}"),
+            };
+            let status = response.status();
+            let body: Value = serde_json::from_str(&response.into_string().unwrap()).unwrap();
+            (status, body)
+        };
+        let init = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+            "protocolVersion":"2025-06-18","clientInfo":{"name":"lokale-e2e","version":"1"}
+        }});
+        assert_eq!(post("sleutel-een", None, init).1["result"]["serverInfo"]["name"], "arnet");
+        let list = json!({"jsonrpc":"2.0","id":2,"method":"tools/list"});
+        let (status, list_response) = post("sleutel-een", None, list.clone());
+        assert_eq!(status, 200);
+        let names: Vec<&str> = list_response["result"]["tools"].as_array().unwrap()
+            .iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.contains(&"arnet_get_workflow") && names.contains(&"arnet_list_workflows"));
+        assert!(!names.contains(&"arnet_assign_task"), "lezen is geen schrijfbevoegdheid");
+        let (status, workflows) = post("sleutel-een", None, call_tool(3, "arnet_list_workflows", json!({})));
+        assert_eq!(status, 200);
+        let content = workflows["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(content.contains(&work.id.to_string()));
+        assert!(!content.contains("VERTROUWELIJKE_TITEL"));
+
+        let mut settings = load_settings(&p).unwrap();
+        settings.mcp_scopes.clear();
+        save_settings(&p, &settings).unwrap();
+        let (_, denied) = post("sleutel-een", None, call_tool(4, "arnet_get_workflow", json!({"id":work.id})));
+        assert_eq!(denied["result"]["isError"], true, "rechtintrekking moet direct gelden");
+        let (_, current) = post("sleutel-een", None, list.clone());
+        let visible = current["result"]["tools"].as_array().unwrap();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0]["name"], "arnet_emergency_stop");
+
+        *secret.lock().unwrap() = "sleutel-twee".to_string();
+        assert_eq!(post("sleutel-een", None, list.clone()).0, 401, "oude sleutel direct geweigerd");
+        assert_eq!(post("sleutel-twee", Some("https://misbruik.example"), list.clone()).0, 403);
+        assert_eq!(post("sleutel-twee", None, list).0, 200);
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        server.join().unwrap();
+    }
+
+    #[test]
     fn online_variant_alleen_met_sleutel_en_niet_vanuit_een_website() {
         let (_d, p) = setup(&["lezen"], true);
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
