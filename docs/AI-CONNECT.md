@@ -101,6 +101,27 @@ De drie nieuwe introspectie-tools geven geen nieuwe uitvoerrechten en vermijden 
 
 De bestaande MCP-HTTP-dienst luistert alleen op 127.0.0.1 met een sleutel. Voor online ChatGPT-verkeer is de huidige lokale sleutelopzet **niet productiegeschikt** zonder afzonderlijke HTTPS/OAuth-, identiteit-, tenantisolatie-, tokenbeheer- en end-to-end-acceptatietests. Laat de PR op draft en publiceer geen poort of tunnel totdat die controles voltooid zijn.
 
+### Upgradebatch 2: lokale MCP-HTTP hardening voor toekomstige Secure MCP Tunnel
+
+**Doel:** de bestaande `127.0.0.1`-HTTP-transportlaag veiliger maken voor een later, afzonderlijk te autoriseren ChatGPT MCP Tunnel. Deze batch **activeert geen tunnel**, vraagt geen sleutel, maakt geen openbare poort en start geen betaalde dienst.
+
+De transportlaag weigert nu:
+- dubbele `Host`-, `Origin`-, `Authorization`-, `Content-Length`- en `Content-Type`-headers;
+- `Transfer-Encoding` of `Content-Encoding` in plaats van eenduidige JSON-framing;
+- afgekapt of te lang verzoeklichaam, ontbrekende/ongeldige `Content-Length`, verkeerde `Content-Type`;
+- headers boven 16 KiB en JSON-bodies boven 1 MiB.
+
+De server leest **precies** de opgegeven lengte en behandelt EOF/time-outs of extra bytes als fouten. De bestaande loopback-Host/Origin-controles, de keyring-sleutel, MCP-scopes, noodstop en logs blijven gelden. Regressietests bevatten echte TCP-framing met een afgekapt verzoek, dubbele veiligheidsheaders en een geldig bestaand verzoek.
+
+**Integratieroute (nog te configureren):** OpenAI documenteert vanaf 2026 een Secure MCP Tunnel; hiermee kan de ChatGPT-kant een lokale MCP-server bereiken zonder een openbaar bereikbaar ARNET-endpoint. Hiervoor zijn wel de betreffende tunnelrechten, een `tunnel_id`, een runtime API-key voor `tunnel-client` en rechten op de ChatGPT-werkruimte vereist. Voor tunnel-client verdient `--mcp`/stdio of een alleen-lokale HTTP-verbinding de voorkeur; geen ongecontroleerde proxy naar andere lokale diensten. Een abonnement op ChatGPT geeft ARNET niet automatisch gratis OpenAI-inference.
+
+Of een account custom MCP mag publiceren of gebruiken hangt af van het ChatGPT-plan en werkruimterechten. De gebruiker moet altijd expliciet instemmen met de externe verbinding en bijbehorende kosten. Bij openen van deze PR moeten nieuwe CI-controles nog lopen; de batch is **niet** als live ChatGPT-integratie gevalideerd.
+
+Bronnen:
+- https://developers.openai.com/api/docs/guides/secure-mcp-tunnels
+- https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt
+- https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization
+
 ## Ollama-beheer en kostenmodus (fase 4–5)
 
 Nieuwe pagina **AI Connect** (in elke editie) met:
