@@ -57,6 +57,24 @@ pub fn tools() -> Vec<ToolDef> {
             schema: || obj(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 100 } }), &[]),
         },
         ToolDef {
+            name: "arnet_list_workflows",
+            scope: "lezen",
+            description: "Bekijk recente ARNET-werkstromen met agent, status en identificatie. Vrije tekst van resultaten en fouten blijft binnen ARNET. Alleen lezen.",
+            schema: || obj(json!({ "limit": { "type": "integer", "minimum": 1, "maximum": 50 } }), &[]),
+        },
+        ToolDef {
+            name: "arnet_get_workflow",
+            scope: "lezen",
+            description: "Bekijk de voortgang van een werkstroom: status, aantallen bewijsstukken en stapresultaten (zonder ruwe inhoud, die geheimen kan bevatten). Alleen lezen.",
+            schema: || obj(json!({ "id": { "type": "integer", "minimum": 1 } }), &["id"]),
+        },
+        ToolDef {
+            name: "arnet_get_agent_capabilities",
+            scope: "lezen",
+            description: "Ontdek per agent welke gereedschappen in de bestaande ARNET-takenmotor geregistreerd en door de gebruiker geconfigureerd zijn. Geeft geen toegang om ze direct uit te voeren.",
+            schema: || obj(json!({ "agent": { "type": "string", "minLength": 1 } }), &["agent"]),
+        },
+        ToolDef {
             name: "arnet_get_sales",
             scope: "lezen",
             description: "Echte verkoop- en financiële cijfers uit ARNET (webshop en administratie). Zonder gegevens zegt het dat eerlijk; verzin geen cijfers.",
@@ -185,6 +203,99 @@ fn call(sess: &Session, conn: &Connection, name: &str, a: &Value) -> Result<Stri
                 .map(|t| json!({ "id": t.id, "agent": t.agent_name, "titel": t.title, "status": t.status, "demo": t.demo, "resultaat": t.result.map(|r| r.chars().take(500).collect::<String>()), "bijgewerkt": t.updated_at }))
                 .collect();
             pretty(&list)
+        }
+        "arnet_list_workflows" => {
+            let limit = a["limit"].as_u64().unwrap_or(20).clamp(1, 50) as usize;
+            let items: Vec<Value> = crate::werk::list(conn, limit)?
+                .into_iter()
+                .map(|w| json!({
+                    "id": w.id,
+                    "agent": w.agent_id,
+                    "titel_aanwezig": !w.title.is_empty(),
+                    "status": w.state,
+                    "hoofdopdracht": w.root_id,
+                    "ouder": w.parent_id,
+                    "bijgewerkt": w.updated_at
+                }))
+                .collect();
+            Ok(format!("{UNTRUSTED}\n{}", pretty(&items)?))
+        }
+        "arnet_get_workflow" => {
+            let id = a["id"].as_i64().filter(|v| *v > 0)
+                .ok_or_else(|| "Geef een geldig positief werkstroom-id".to_string())?;
+            let w = crate::werk::get(conn, id)?;
+            // Selecteer alleen veilige metadata, niet de ruwe in-/uitvoer van een stap.
+            // Beperk de SQL-query zelf: grote werkstromen mogen geen onbegrensde
+            // geschiedenis in het MCP-proces laden.
+            let total: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM work_steps WHERE item_id = ?1",
+                [id],
+                |r| r.get(0),
+            ).map_err(|e| e.to_string())?;
+            let mut stmt = conn.prepare(
+                "SELECT at, kind, tool, ok, CASE WHEN length(output) > 0 THEN 1 ELSE 0 END \
+                 FROM work_steps WHERE item_id = ?1 ORDER BY id DESC LIMIT 50",
+            ).map_err(|e| e.to_string())?;
+            let mut recent_steps: Vec<Value> = stmt.query_map([id], |r| {
+                let registered_tool: Option<String> = r.get(2)?;
+                Ok(json!({
+                    "tijd": r.get::<_, String>(0)?,
+                    "soort": r.get::<_, String>(1)?,
+                    "gereedschap": registered_tool.as_deref().and_then(crate::werk::tool).map(|t| t.id),
+                    "geslaagd": r.get::<_, bool>(3)?,
+                    "uitkomst_aanwezig": r.get::<_, i64>(4)? != 0
+                }))
+            }).map_err(|e| e.to_string())?
+                .collect::<rusqlite::Result<Vec<_>>>().map_err(|e| e.to_string())?;
+            recent_steps.reverse();
+            let skipped = total.saturating_sub(recent_steps.len() as i64);
+            // Geen vrije tekst uit input, output, resultaat, bewijs of fouten delen:
+            // deze velden kunnen tokens, klantgegevens of prompt-injecties bevatten.
+            let detail = json!({
+                "id": w.id,
+                "titel_aanwezig": !w.title.is_empty(),
+                "agent": w.agent_id,
+                "status": w.state,
+                "hoofdopdracht": w.root_id,
+                "ouder": w.parent_id,
+                "afhankelijk_van": w.depends_on,
+                "criteria_ingesteld": !w.acceptance_criteria.is_empty(),
+                "resultaat_aanwezig": w.result.is_some(),
+                "bewijsstukken_aantal": w.evidence.len(),
+                "volgende_stap_aanwezig": !w.next_action.is_empty(),
+                "pogingen": w.attempts,
+                "stappen_gebruikt": w.steps_used,
+                "recentste_stappen": recent_steps,
+                "oudere_stappen_weggelaten": skipped,
+                "bijgewerkt": w.updated_at
+            });
+            Ok(format!("{UNTRUSTED}\n{}", pretty(&detail)?))
+        }
+        "arnet_get_agent_capabilities" => {
+            let agent_id = s(a, "agent");
+            if agent_id.trim().is_empty() {
+                return Err("Geef een agent-id op".into());
+            }
+            let agent = crate::agents::get(conn, agent_id)?;
+            let cfg = crate::agentconfig::get(conn, agent_id)?.config;
+            let permitted: Vec<Value> = crate::werk::TOOLS
+                .iter()
+                .filter(|t| cfg.tools.get(t.category).is_some_and(|ops| ops.iter().any(|op| op == t.op)))
+                .map(|t| json!({
+                    "id": t.id,
+                    "categorie": t.category,
+                    "handeling": t.op,
+                    "beschrijving": t.description,
+                    "goedkeuring_kan_nodig_zijn": !crate::werk::without_approval(cfg.autonomy, t.op)
+                }))
+                .collect();
+            pretty(&json!({
+                "agent": agent.id,
+                "naam": agent.name,
+                "autonomie": cfg.autonomy,
+                "geconfigureerde_gereedschappen": permitted,
+                "uitleg": "Dit is configuratie, geen garantie dat een koppeling of model beschikbaar is. De bestaande rechten, noodstop, budgetten en goedkeuringen blijven verplicht."
+            }))
         }
         "arnet_get_sales" => {
             let o = crate::finance::overview(conn)?;
@@ -588,6 +699,99 @@ mod tests {
         save_settings(&p, &s).unwrap();
         let r = run(&p, &[init(), call_tool(2, "arnet_list_agents", json!({}))]);
         assert_eq!(r[1]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn werkstromen_lezen_is_veilig_en_intrekbaar() {
+        let (_d, p) = setup(&["lezen"], true);
+        let conn = crate::db::open(&p).unwrap();
+        let w = crate::werk::create(
+            &conn,
+            &p,
+            &crate::werk::NewWork {
+                agent_id: "marketing".into(),
+                title: "Leveranciers vergelijken GEHEIME_TITEL_TOKEN".into(),
+                description: "Onderzoek geschikte leveranciers".into(),
+                required_outputs: "Vergelijking".into(),
+                acceptance_criteria: "Bronnen per leverancier".into(),
+                priority: 2,
+            },
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO work_steps (item_id, at, kind, tool, input, output, ok) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            rusqlite::params![w.id, crate::store::now(), "gereedschap", "web.lezen",
+                r#"{"token":"VERBORGEN_INVOER"}"#, "Publieke bron gevonden", true],
+        ).unwrap();
+        // Meer dan 50 stappen bewijzen dat de query werkelijk beperkt is.
+        for _ in 0..54 {
+            conn.execute(
+                "INSERT INTO work_steps (item_id, at, kind, tool, input, output, ok) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                rusqlite::params![w.id, crate::store::now(), "gereedschap", "web.lezen",
+                    "ANDERE_VERBORGEN_INVOER", "GEHEIME_STAP_UITVOER", true],
+            ).unwrap();
+        }
+        drop(conn);
+
+        let r = run(&p, &[
+            init(),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            call_tool(3, "arnet_list_workflows", json!({"limit": 10})),
+            call_tool(4, "arnet_get_workflow", json!({"id": w.id})),
+            call_tool(5, "arnet_get_workflow", json!({"id": -1})),
+            call_tool(6, "arnet_assign_task", json!({"agent": "marketing", "title": "x", "description": "y"})),
+        ]);
+        let names: Vec<&str> = r[1]["result"]["tools"].as_array().unwrap().iter()
+            .map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"arnet_list_workflows"));
+        assert!(names.contains(&"arnet_get_workflow"));
+        assert!(!names.contains(&"arnet_assign_task"), "leesrecht geeft geen schrijftoegang");
+        let overview = r[2]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(overview.contains("QUEUED") && overview.contains("titel_aanwezig"));
+        assert!(!overview.contains("GEHEIME_TITEL_TOKEN"), "vrije titeltekst mag niet in de lijst");
+        let detail = r[3]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(detail.contains("criteria_ingesteld") && detail.contains("uitkomst_aanwezig"));
+        for secret in ["VERBORGEN_INVOER", "Publieke bron gevonden", "GEHEIME_STAP_UITVOER",
+                       "GEHEIME_TITEL_TOKEN", "ANDERE_VERBORGEN_INVOER"] {
+            assert!(!detail.contains(secret), "gevoelige werkstroomdata mag niet naar MCP: {secret}");
+        }
+        let parsed: Value = serde_json::from_str(detail.split_once('\n').unwrap().1).unwrap();
+        assert_eq!(parsed["oudere_stappen_weggelaten"], 5);
+        assert_eq!(parsed["recentste_stappen"].as_array().unwrap().len(), 50);
+        assert_eq!(parsed["recentste_stappen"][0]["gereedschap"], "web.lezen");
+        assert_eq!(r[4]["result"]["isError"], true, "ongeldige ids moeten weigeren");
+        assert_eq!(r[5]["result"]["isError"], true, "alleen lezen mag geen opdracht starten");
+        assert_eq!(crate::werk::list(&crate::db::open(&p).unwrap(), 10).unwrap().len(), 1);
+
+        let mut settings = load_settings(&p).unwrap();
+        settings.mcp_scopes.clear();
+        save_settings(&p, &settings).unwrap();
+        let denied = run(&p, &[init(), call_tool(2, "arnet_get_workflow", json!({"id": w.id}))]);
+        assert_eq!(denied[1]["result"]["isError"], true, "intrekking geldt zonder herstart");
+    }
+
+    #[test]
+    fn agent_capabilities_gebruiken_bestaande_rechten_en_taakregister() {
+        let (_d, p) = setup(&["lezen"], true);
+        let r = run(&p, &[
+            init(),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+            call_tool(3, "arnet_get_agent_capabilities", json!({"agent": "marketing"})),
+            call_tool(4, "arnet_get_agent_capabilities", json!({"agent": "bestaat-niet"})),
+        ]);
+        let names: Vec<&str> = r[1]["result"]["tools"].as_array().unwrap().iter()
+            .map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"arnet_get_agent_capabilities"));
+        let detail = r[2]["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(detail.contains("web.lezen"), "Marketing heeft standaard het recht web te lezen");
+        assert!(!detail.contains("project.testen"), "niet-toegestane tools blijven verborgen");
+        assert!(!detail.contains("API-sleutel"));
+        assert_eq!(r[3]["result"]["isError"], true, "onbekende agent moet weigeren");
+
+        let mut settings = load_settings(&p).unwrap();
+        settings.mcp_scopes.clear();
+        save_settings(&p, &settings).unwrap();
+        let denied = run(&p, &[init(), call_tool(2, "arnet_get_agent_capabilities", json!({"agent": "marketing"}))]);
+        assert_eq!(denied[1]["result"]["isError"], true, "intrekking moet direct gelden");
     }
 
     #[test]
