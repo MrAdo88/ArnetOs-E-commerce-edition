@@ -480,6 +480,8 @@ pub fn serve(paths: Paths, endpoints: Endpoints, input: impl BufRead, mut output
 
 pub const TOKEN_SECRET: &str = "mcp_access_token";
 const MAX_BODY: usize = 1024 * 1024;
+/// Limiet op HTTP-headers, los van de JSON-body.
+const MAX_HEAD: usize = 16 * 1024;
 
 /// Nieuwe toegangssleutel (48 willekeurige tekens).
 pub fn new_token() -> String {
@@ -513,6 +515,100 @@ fn http_reply(status: &str, body: &str, extra: &str) -> Vec<u8> {
     format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}Connection: close\r\n\r\n{body}", body.len()).into_bytes()
 }
 
+/// Strikte framing van de lokale MCP-HTTP-verbinding. Geen chunked bodies,
+/// dubbele veiligheidsheaders of onduidelijke lengte (request smuggling).
+fn http_body_length(raw_head: &str) -> Result<usize, Vec<u8>> {
+    let bad = || http_reply("400 Bad Request", r#"{"error":"ongeldige HTTP-headers"}"#, "");
+    let mut size = None;
+    let mut content_type = None;
+    let mut seen_host = false;
+    let mut seen_origin = false;
+    let mut seen_authorization = false;
+    for line in raw_head.lines().skip(1) {
+        let (name, value) = line.split_once(':').ok_or_else(bad)?;
+        // Geen lege, geïnjecteerde of ongeldig gevormde headernamen.
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
+            return Err(bad());
+        }
+        let value = value.trim();
+        if value.bytes().any(|b| b < 0x20 && b != b'\t') {
+            return Err(bad());
+        }
+        match name.to_ascii_lowercase().as_str() {
+            "host" => {
+                if seen_host { return Err(bad()); }
+                seen_host = true;
+            }
+            "origin" => {
+                if seen_origin { return Err(bad()); }
+                seen_origin = true;
+            }
+            "authorization" => {
+                if seen_authorization { return Err(bad()); }
+                seen_authorization = true;
+            }
+            "content-length" => {
+                if size.is_some() || value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+                    return Err(bad());
+                }
+                size = Some(value.parse::<usize>().map_err(|_| bad())?);
+            }
+            "content-type" => {
+                if content_type.is_some() { return Err(bad()); }
+                content_type = Some(value.to_ascii_lowercase());
+            }
+            "transfer-encoding" | "content-encoding" => return Err(bad()),
+            _ => {}
+        }
+    }
+    if !seen_host { return Err(bad()); }
+    let Some(size) = size else {
+        return Err(http_reply("411 Length Required", r#"{"error":"content-length verplicht"}"#, ""));
+    };
+    if size > MAX_BODY {
+        return Err(http_reply("413 Content Too Large", r#"{"error":"JSON te groot"}"#, ""));
+    }
+    if !content_type.is_some_and(|ct: String| ct.split(';').next().is_some_and(|media| media.trim() == "application/json")) {
+        return Err(http_reply("415 Unsupported Media Type", r#"{"error":"alleen application/json"}"#, ""));
+    }
+    Ok(size)
+}
+
+/// Leest precies één volledig HTTP-verzoek. EOF, time-out en extra bytes
+/// worden nooit als een compleet verzoek behandeld.
+fn read_http_request(stream: &mut std::net::TcpStream) -> Result<(String, Vec<u8>), Vec<u8>> {
+    use std::io::Read;
+    let incomplete = || http_reply("400 Bad Request", r#"{"error":"onvolledig verzoek"}"#, "");
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let end = loop {
+        let n = stream.read(&mut chunk).map_err(|_| incomplete())?;
+        if n == 0 { return Err(incomplete()); }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            if pos > MAX_HEAD {
+                return Err(http_reply("431 Request Header Fields Too Large", r#"{"error":"headers te groot"}"#, ""));
+            }
+            break pos;
+        }
+        if buf.len() > MAX_HEAD + 4 {
+            return Err(http_reply("431 Request Header Fields Too Large", r#"{"error":"headers te groot"}"#, ""));
+        }
+    };
+    let head = String::from_utf8(buf[..end].to_vec()).map_err(|_| incomplete())?;
+    let len = http_body_length(&head)?;
+    let needed = end + 4 + len;
+    if buf.len() > needed { return Err(incomplete()); }
+    while buf.len() < needed {
+        let remaining = needed - buf.len();
+        let take = remaining.min(chunk.len());
+        let n = stream.read(&mut chunk[..take]).map_err(|_| incomplete())?;
+        if n == 0 { return Err(incomplete()); }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    Ok((head, buf[end + 4..].to_vec()))
+}
+
 /// Eén HTTP-verzoek (Streamable HTTP, alleen JSON-antwoorden). `token`: de sleutel uit de keyring.
 pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: &[u8], token: &str) -> Vec<u8> {
     let mut lines = raw_head.lines();
@@ -521,6 +617,15 @@ pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: 
     let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
     let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).collect();
     let header = |k: &str| headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
+    // Ook bij directe aanroep van handle_http geen incomplete of ambigue
+    // request body accepteren.
+    let len = match http_body_length(raw_head) {
+        Ok(n) => n,
+        Err(response) => return response,
+    };
+    if body.len() != len {
+        return http_reply("400 Bad Request", r#"{"error":"onvolledige of extra JSON-bytes"}"#, "");
+    }
     if path.split('?').next() != Some("/mcp") {
         return http_reply("404 Not Found", r#"{"error":"niet gevonden"}"#, "");
     }
@@ -554,7 +659,6 @@ pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: 
 /// Luistert op 127.0.0.1:`port` tot `stop` waar wordt. De sleutel wordt per verzoek uit `token` gelezen
 /// (intrekken of vernieuwen werkt meteen).
 pub fn serve_http(paths: Paths, endpoints: Endpoints, listener: std::net::TcpListener, token: &dyn Fn() -> Option<String>, stop: &dyn Fn() -> bool) -> Result<(), String> {
-    use std::io::Read;
     let conn = crate::db::open(&paths)?;
     let mut sess = Session::new(paths, endpoints);
     sess.client = "online-koppeling".into();
@@ -570,34 +674,10 @@ pub fn serve_http(paths: Paths, endpoints: Endpoints, listener: std::net::TcpLis
         };
         let _ = stream.set_nonblocking(false);
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let mut buf = Vec::new();
-        let mut chunk = [0u8; 8192];
-        let (head, body) = loop {
-            let n = match stream.read(&mut chunk) {
-                Ok(0) | Err(_) => break (String::new(), Vec::new()),
-                Ok(n) => n,
-            };
-            buf.extend_from_slice(&chunk[..n]);
-            if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                let head = String::from_utf8_lossy(&buf[..end]).to_string();
-                let len = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").and_then(|v| v.trim().parse::<usize>().ok())).unwrap_or(0);
-                if len > MAX_BODY {
-                    break (String::new(), Vec::new());
-                }
-                while buf.len() < end + 4 + len {
-                    match stream.read(&mut chunk) {
-                        Ok(0) | Err(_) => break,
-                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                    }
-                }
-                let body = buf[end + 4..buf.len().min(end + 4 + len)].to_vec();
-                break (head, body);
-            }
-            if buf.len() > MAX_BODY {
-                break (String::new(), Vec::new());
-            }
+        let out = match read_http_request(&mut stream) {
+            Ok((head, body)) => handle_http(&mut sess, &conn, &head, &body, &token().unwrap_or_default()),
+            Err(response) => response,
         };
-        let out = if head.is_empty() { http_reply("400 Bad Request", r#"{"error":"onvolledig verzoek"}"#, "") } else { handle_http(&mut sess, &conn, &head, &body, &token().unwrap_or_default()) };
         let _ = stream.write_all(&out);
     }
     Ok(())
@@ -844,6 +924,58 @@ mod tests {
         assert!(!local_host("localhost:"));
         assert!(!origin_ok(Some("http://localhost:")));
         assert!(local_host("127.0.0.1:8765"));
+    }
+
+    #[test]
+    fn mcp_http_weigert_dubbele_headers_en_afgekapt_body() {
+        let (_d, paths) = setup(&["lezen"], true);
+        let conn = crate::db::open(&paths).unwrap();
+        let mut sess = Session::new(paths, Endpoints::default());
+        let payload = r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#;
+        let head = format!(
+            "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8765\r\nAuthorization: Bearer geheim\r\nContent-Type: application/json\r\nContent-Length: {}",
+            payload.len()
+        );
+        let status = |hdr: &str, data: &[u8]| -> String {
+            String::from_utf8(handle_http(&mut sess, &conn, hdr, data, "geheim")).unwrap()
+        };
+        assert!(status(&head, payload.as_bytes()).starts_with("HTTP/1.1 200"));
+        assert!(status(&head, &payload.as_bytes()[..payload.len() - 1]).starts_with("HTTP/1.1 400"));
+        assert!(status(&head, format!("{payload} ").as_bytes()).starts_with("HTTP/1.1 400"));
+        for bad_header in [
+            "\r\nContent-Length: 5",
+            "\r\nTransfer-Encoding: chunked",
+            "\r\nHost: localhost:8765",
+            "\r\nAuthorization: Bearer anders",
+            "\r\nOrigin: http://localhost:3000\r\nOrigin: http://localhost:3001",
+            "\r\nContent-Encoding: gzip",
+        ] {
+            let malformed = format!("{head}{bad_header}");
+            assert!(status(&malformed, payload.as_bytes()).starts_with("HTTP/1.1 400"), "{bad_header}");
+        }
+        let too_large = head.replace(
+            &format!("Content-Length: {}", payload.len()),
+            &format!("Content-Length: {}", MAX_BODY + 1)
+        );
+        assert!(status(&too_large, payload.as_bytes()).starts_with("HTTP/1.1 413"));
+        assert!(status(&head.replace("application/json", "text/plain"), payload.as_bytes()).starts_with("HTTP/1.1 415"));
+    }
+
+    #[test]
+    fn mcp_http_transport_laat_geen_onvolledige_berichten_door() {
+        use std::io::Write as _;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let sender = std::thread::spawn(move || {
+            let mut c = std::net::TcpStream::connect(addr).unwrap();
+            c.write_all(b"POST /mcp HTTP/1.1\r\nHost: localhost:8765\r\nContent-Type: application/json\r\nContent-Length: 20\r\n\r\n{}").unwrap();
+            c.shutdown(std::net::Shutdown::Write).unwrap();
+        });
+        let (mut server_stream, _) = listener.accept().unwrap();
+        server_stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let reply = read_http_request(&mut server_stream).unwrap_err();
+        assert!(String::from_utf8(reply).unwrap().starts_with("HTTP/1.1 400"));
+        sender.join().unwrap();
     }
 
     #[test]
