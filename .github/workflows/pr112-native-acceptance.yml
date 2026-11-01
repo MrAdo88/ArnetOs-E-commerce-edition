@@ -9,7 +9,7 @@ on:
       - "runtime/**"
       - "tools/check-pdf-reader.py"
       - "tools/pr112-windows-ui.mjs"
-      - "tools/pr112-windows-pdf.mjs"
+      - "tools/pr112-windows-pdf.ps1"
       - "tools/check-native-runtime.py"
       - ".github/workflows/pr112-native-acceptance.yml"
 
@@ -78,6 +78,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          cache-on-failure: true
           workspaces: |
             apps/command-center/src-tauri -> target
             crates/arnet-core -> target
@@ -288,13 +289,13 @@ jobs:
           case "$PLATFORM" in
             windows)
               export ARNET_TEST_OPEN="$(cygpath -w "$pdf")"
-              node ../../../tools/pr112-windows-pdf.mjs prepare
+              pwsh -NoProfile -File ../../../tools/pr112-windows-pdf.ps1 -Mode Prepare
               # Native viewers can inherit stdout. A regular file cannot keep a tee pipe open.
               if ! cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture > "$BEWIJS/pdf-open.log" 2>&1; then
                 cat "$BEWIJS/pdf-open.log"; exit 1
               fi
               cat "$BEWIJS/pdf-open.log"
-              node ../../../tools/pr112-windows-pdf.mjs verify
+              pwsh -NoProfile -File ../../../tools/pr112-windows-pdf.ps1 -Mode Verify
               ;;
             macos)
               if ! ARNET_TEST_OPEN="$pdf" cargo test --locked --lib openen::tests::echt_openen_met_het_standaardprogramma -- --ignored --exact --nocapture > "$BEWIJS/pdf-open.log" 2>&1; then
