@@ -214,6 +214,16 @@ describe("Command Center", () => {
     expect((await backend.readLog(5)).some((e) => e.action === "Bronnen gezocht")).toBe(true);
   });
 
+  it("Gerichte instellingenpatch bewaart recentere koppelingsgegevens", async () => {
+    const backend = createMockBackend();
+    const stale = await backend.getSettings();
+    await backend.patchSettings({ microsoft_client_id: "koppeling-123" });
+    await backend.patchSettings({ simple_view: true });
+    expect((await backend.getSettings()).microsoft_client_id).toBe("koppeling-123");
+    expect((await backend.getSettings()).simple_view).toBe(true);
+    expect(stale.microsoft_client_id).not.toBe("koppeling-123");
+  });
+
   it("Apps: Outlook koppelen, mail beantwoorden en afspraak maken alleen via goedkeuring", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -391,6 +401,17 @@ describe("Command Center", () => {
     expect(await panel.findByText(/Onderzoeksopdracht #\d+ gegeven/)).toBeTruthy();
   });
 
+  it("Browser: als de WebView niet start, gaat ChatGPT naar de gewone browser", async () => {
+    const backend = createMockBackend();
+    backend.browserOpen = async () => { throw new Error("WebView2 ontbreekt"); };
+    render(<App backend={backend} />);
+    nav("Browser");
+    const adresbalk = within(await screen.findByRole("region", { name: "Adresbalk" }));
+    fireEvent.click(screen.getByRole("button", { name: "ChatGPT" }));
+    expect(await adresbalk.findByText(/website is in je gewone browser geopend/)).toBeTruthy();
+    expect(new URL(await backend.browserExternalOpen("chatgpt.com")).origin).toBe("https://chatgpt.com");
+  });
+
   it("Dashboard: ingebouwde browser met tabbladen, adresbalk en AI-assistent", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -419,6 +440,16 @@ describe("Command Center", () => {
     fireEvent.click(block.getByRole("button", { name: "Openen in eigen venster" }));
     await waitFor(async () => expect((await backend.browserEmbedTabs()).length).toBe(0));
     expect((await backend.browserTabs()).map((t) => t.url)).toEqual(["https://admin.shopify.com"]);
+  });
+
+  it("Browser: bij een mislukte ingebouwde WebView opent dezelfde URL in een eigen venster", async () => {
+    const backend = createMockBackend();
+    backend.browserEmbedOpen = async () => { throw new Error("Child WebView niet beschikbaar"); };
+    render(<App backend={backend} />);
+    const browser = within(await screen.findByRole("region", { name: "ARNET Browser" }));
+    fireEvent.click(browser.getByRole("button", { name: "ChatGPT" }));
+    expect(await browser.findByText(/eigen browservenster geopend/)).toBeTruthy();
+    await waitFor(async () => expect((await backend.browserTabs()).some((t) => t.url === "https://chatgpt.com/")).toBe(true));
   });
 
   it("Contentkalender: een week posts maken, aanpassen en zelf geplaatst (ARNET plaatst niets)", async () => {
@@ -802,6 +833,7 @@ describe("Command Center", () => {
     nav("Instellingen");
     fireEvent.click(await screen.findByRole("radio", { name: /^Google Gemini/ }));
     await waitFor(async () => expect((await backend.getSettings()).ai_provider).toBe("gemini"));
+    await screen.findByText(/Opgeslagen/); // wacht tot de automatische opslag én versieoverdracht klaar zijn
     const ai = within(screen.getByRole("radiogroup", { name: "AI-aanbieder" }).closest("section") as HTMLElement);
     expect(ai.getByRole("note").textContent).toContain("gaan de opdrachten van je agents");
     fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
@@ -971,6 +1003,7 @@ describe("Command Center", () => {
     fireEvent.change(phone, { target: { value: "" } });
     fireEvent.click(within(card).getByLabelText(/Meldingen op het bureaublad/));
     await waitFor(() => expect(within(card).getByLabelText(/Meldingen op het bureaublad/)).toHaveProperty("checked", false));
+    await screen.findByText(/Opgeslagen|Niets gewijzigd/); // de keuze wordt asynchroon opgeslagen
     fireEvent.click(within(card).getByRole("button", { name: "Testbericht sturen" }));
     expect(await within(card).findByText(/Er is geen kanaal ingesteld/)).toBeTruthy();
   });
@@ -1582,6 +1615,21 @@ describe("Command Center", () => {
     expect(await screen.findByText("Bron en de kennis eruit verwijderd.")).toBeTruthy();
     expect((await backend.memoryList("marketing")).concat(await backend.memoryList("finance")).some((m) => m.source.includes("Learning Studio, bron #1"))).toBe(false);
     confirm.mockRestore();
+  });
+
+  it("Learning Studio toont een herstelknop als de kennisbibliotheek niet laadt", async () => {
+    const backend = createMockBackend();
+    const original = backend.learnOverview;
+    let failOnce = true;
+    backend.learnOverview = async () => {
+      if (failOnce) { failOnce = false; throw new Error("Database tijdelijk bezet"); }
+      return original();
+    };
+    render(<App backend={backend} />);
+    nav("Learning Studio");
+    expect(await screen.findByText("Database tijdelijk bezet")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Opnieuw proberen" }));
+    expect(await screen.findByText(/Je agents werken meteen, ook zonder/)).toBeTruthy();
   });
 
   it("Learning Studio staat in elke editie", async () => {
@@ -2345,6 +2393,9 @@ describe("Nieuwe schil en Home (B73)", () => {
     expect(screen.queryByText("Systeemstatus")).toBeNull();
     expect(screen.getByText(/1 ding wacht op jouw akkoord/)).toBeTruthy();
     expect((await backend.getSettings()).simple_view).toBe(true);
+    // De Browser heeft ook in eenvoudige modus een zichtbare ingang.
+    fireEvent.click(screen.getByRole("button", { name: "Browser openen" }));
+    expect(await screen.findByRole("region", { name: "Adresbalk" })).toBeTruthy();
     // Ook in de eenvoudige modus alles bereikbaar via Applicaties
     nav("Applicaties");
     expect(await screen.findByRole("button", { name: "Boekhouding vastpinnen" })).toBeTruthy();
@@ -2439,3 +2490,4 @@ describe("Agentportretten (B74)", () => {
     for (const [id, src] of imgs) expect(src).toBe(`/agents/${id}.webp`);
   });
 });
+

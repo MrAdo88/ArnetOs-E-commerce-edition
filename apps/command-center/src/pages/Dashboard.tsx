@@ -7,7 +7,7 @@ import { Research } from "./Research";
 import { aiProvider } from "../lib/rules";
 import { demoKpis } from "../lib/demo";
 import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } from "../lib/format";
-import { usePolled } from "../lib/hooks";
+import { usePolled, withLoadDeadline } from "../lib/hooks";
 import type { CheckResult, DesignFile, LessonFile, MediaFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 import { PLATFORMS } from "./Stream";
 
@@ -737,8 +737,23 @@ export function useAiStatus() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    backend.checkOllama().then(setOllama).catch((e) => setError(errorText(e)));
-    backend.secretStatus().then(setSecrets).catch(() => setKeyringError(true));
+    let cancelled = false;
+    setOllama(null);
+    setSecrets(null);
+    setKeyringError(false);
+    setError(null);
+    withLoadDeadline(Promise.resolve().then(() => backend.checkOllama()))
+      .then((result) => { if (!cancelled) setOllama(result); })
+      .catch((e) => {
+        if (cancelled) return;
+        const message = `AI-status niet beschikbaar: ${errorText(e)}`;
+        setError(message);
+        setOllama({ ok: false, message, models: [] });
+      });
+    withLoadDeadline(Promise.resolve().then(() => backend.secretStatus()))
+      .then((result) => { if (!cancelled) setSecrets(result); })
+      .catch(() => { if (!cancelled) setKeyringError(true); });
+    return () => { cancelled = true; };
   }, [backend]);
 
   const provider = settings?.ai_provider ?? "ollama";
@@ -767,7 +782,7 @@ export function SystemSection() {
   const runtime = usePolled(useCallback(() => backend.runtimeStatus(), [backend]));
   const briefing = usePolled(useCallback(() => backend.latestBriefing(), [backend]), 30000);
   if (!settings) return null;
-  const rt = runtimeCard(runtime.data);
+  const rt = runtime.error ? { value: "Niet beschikbaar", note: runtime.error, tone: "warn" as Tone } : runtimeCard(runtime.data);
 
   return (
     <>
@@ -904,3 +919,4 @@ export function EditionSection() {
 
 export { DashboardBrowser };
 export { Home as Dashboard } from "./Home";
+

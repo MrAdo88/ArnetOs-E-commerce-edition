@@ -24,8 +24,10 @@ const STATUS: Record<string, string> = {
 function useRun() {
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<Note>(null);
+  const [noteKey, setNoteKey] = useState<string | null>(null);
   const run = async (key: string, f: () => Promise<string | void>) => {
     setBusy(key);
+    setNoteKey(key);
     setNote(null);
     try {
       const msg = await f();
@@ -41,7 +43,7 @@ function useRun() {
       {note.text}
     </p>
   );
-  return { busy, run, view };
+  return { busy, run, view, viewFor: (key: string) => noteKey === key ? view : null };
 }
 
 const PROPOSED = "Voorstel gemaakt: het wacht bij Goedkeuringen. Er is nog niets verstuurd of geplaatst.";
@@ -51,14 +53,17 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
   const [secrets, setSecrets] = useState<SecretStatus[]>([]);
   const [msId, setMsId] = useState(settings?.microsoft_client_id ?? "");
   const [pageId, setPageId] = useState(settings?.meta_page_id ?? "");
-  const { busy, run, view } = useRun();
+  // Settings worden asynchroon geladen: toon bestaande IDs zodra ze beschikbaar zijn.
+  useEffect(() => setMsId(settings?.microsoft_client_id ?? ""), [settings?.microsoft_client_id]);
+  useEffect(() => setPageId(settings?.meta_page_id ?? ""), [settings?.meta_page_id]);
+  const { busy, run, viewFor } = useRun();
   const loadSecrets = useCallback(() => void backend.secretStatus().then(setSecrets).catch(() => setSecrets([])), [backend]);
   useEffect(loadSecrets, [loadSecrets]);
   const secret = (n: SecretName) => secrets.find((s) => s.name === n);
   const linked = (app: string) => overview?.accounts.find((a) => a.app === app) ?? null;
   const saveSetting = async (patch: Partial<NonNullable<typeof settings>>) => {
     if (!settings) return;
-    await backend.saveSettings({ ...settings, ...patch });
+    await backend.patchSettings(patch);
     await reloadSettings();
   };
   const connect = (app: string, before?: () => Promise<void>) =>
@@ -102,6 +107,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
         <div className="card stack" role="group" aria-label="Google">
           <strong>Google: Gmail, Agenda en Drive</strong>
           {state(linked("google"), "google")}
+          {viewFor("google")}
           {!linked("google") && (
             <>
               <p className="muted">
@@ -111,12 +117,14 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("google")}>
                 {busy === "google" ? "Wacht op Google…" : "Koppelen met Google"}
               </button>
+
             </>
           )}
         </div>
         <div className="card stack" role="group" aria-label="Microsoft">
           <strong>Microsoft: Outlook, Agenda en OneDrive</strong>
           {state(linked("microsoft"), "microsoft")}
+          {viewFor("microsoft")}
           {!linked("microsoft") && (
             <>
               <p className="muted">Maak in Microsoft Entra een gratis app-registratie (Mobiele en desktoptoepassingen, omleiding http://localhost) en vul de toepassings-ID in.</p>
@@ -127,12 +135,14 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("microsoft", () => saveSetting({ microsoft_client_id: msId }))}>
                 {busy === "microsoft" ? "Wacht op Microsoft…" : "Koppelen met Microsoft"}
               </button>
+
             </>
           )}
         </div>
         <div className="card stack" role="group" aria-label="Instagram en Facebook">
           <strong>Instagram en Facebook</strong>
           {state(linked("meta"), "meta")}
+          {viewFor("meta")}
           {!linked("meta") && (
             <>
               <p className="muted">Posts op je Facebook-pagina en het Instagram-bedrijfsaccount dat eraan hangt. Elke post vraagt jouw goedkeuring.</p>
@@ -144,12 +154,14 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("meta", () => saveSetting({ meta_page_id: pageId }))}>
                 Koppelen met Facebook
               </button>
+
             </>
           )}
         </div>
         <div className="card stack" role="group" aria-label="Notion">
           <strong>Notion</strong>
           {state(linked("notion"), "notion")}
+          {viewFor("notion")}
           {!linked("notion") && (
             <>
               <p className="muted">Maak in Notion een interne integratie, kopieer de sleutel en deel daarna zelf de pagina's die ARNET mag zien met die integratie.</p>
@@ -157,11 +169,11 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
               <button className="btn primary" disabled={busy !== null} onClick={() => void connect("notion")}>
                 Koppelen met Notion
               </button>
+
             </>
           )}
         </div>
       </div>
-      {view}
     </section>
   );
 }

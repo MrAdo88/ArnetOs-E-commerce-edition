@@ -123,10 +123,26 @@ export function Browser() {
   };
   const open = (what: string) =>
     run(async () => {
-      const t = await backend.browserOpen(what, profile === "prive", profile === "prive" ? "" : profile);
-      setPageUrl(t.url);
+      try {
+        const t = await backend.browserOpen(what, profile === "prive", profile === "prive" ? "" : profile);
+        setPageUrl(t.url);
+      } catch (nativeError) {
+        try {
+          setPageUrl(await backend.browserExternalOpen(what));
+        } catch (externalError) {
+          if (errorText(nativeError) === errorText(externalError)) throw nativeError;
+          throw new Error(`ARNET Browser: ${errorText(nativeError)}. Standaardbrowser: ${errorText(externalError)}`);
+        }
+        setInput("");
+        return "Ingebouwd browservenster niet beschikbaar. De website is in je gewone browser geopend.";
+      }
       setInput("");
     });
+  const openExternal = (what: string) => run(async () => {
+    setPageUrl(await backend.browserExternalOpen(what));
+    setInput("");
+    return "De website is in je gewone browser geopend.";
+  });
 
   return (
     <div className="browser-layout">
@@ -139,6 +155,9 @@ export function Browser() {
             <input aria-label="Adres of zoekwoorden" placeholder="winkel.nl of zoekwoorden" value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void open(input)} />
             <button className="btn primary" onClick={() => void open(input)}>
               Openen
+            </button>
+            <button className="btn ghost" onClick={() => void openExternal(input)}>
+              Gewone browser
             </button>
           </div>
           <div className="row">
@@ -155,7 +174,7 @@ export function Browser() {
               <select
                 aria-label="Zoekmachine"
                 value={settings?.browser_engine ?? "duckduckgo"}
-                onChange={(e) => settings && void backend.saveSettings({ ...settings, browser_engine: e.target.value }).then(reloadSettings)}
+                onChange={(e) => settings && void backend.patchSettings({ browser_engine: e.target.value }).then(reloadSettings)}
               >
                 {SEARCH_ENGINES.map(([id, name]) => (
                   <option key={id} value={id}>

@@ -46,10 +46,10 @@ export function Welcome({ settings }: { settings: Settings }) {
     setBusy(true);
     setError(null);
     try {
-      const next: Settings = skipped
-        ? { ...settings, welcome_done: true }
-        : { ...settings, company_name: company.trim(), ai_provider: ai === "later" ? settings.ai_provider : ai, shopify_shop: shop.trim(), simple_view: simple, welcome_done: true };
-      await backend.saveSettings(next);
+      const patch: Partial<Settings> = skipped
+        ? { welcome_done: true }
+        : { company_name: company.trim(), ai_provider: ai === "later" ? settings.ai_provider : ai, shopify_shop: shop.trim(), simple_view: simple, welcome_done: true };
+      await backend.patchSettings({ ...patch, revision: settings.revision ?? "" });
       await reloadSettings();
       navigate("dashboard");
     } catch (e) {
@@ -217,3 +217,4 @@ export function Welcome({ settings }: { settings: Settings }) {
     </section>
   );
 }
+

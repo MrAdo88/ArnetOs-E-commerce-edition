@@ -5,6 +5,7 @@ import type { Edition, EmergencyStop, Settings, Weergave } from "./lib/types";
 import { allowedPages, groupOf, PAGES, SIMPLE_PAGES, type Page } from "./lib/navigatie";
 import { rememberRecent } from "./lib/recent";
 import { Sidebar } from "./components/Sidebar";
+import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
 import { Dashboard } from "./pages/Dashboard";
@@ -199,7 +200,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     async (simple: boolean) => {
       if (!settings || settings.simple_view === simple) return;
       try {
-        await backend.saveSettings({ ...settings, simple_view: simple });
+        await backend.patchSettings({ revision: settings.revision ?? "", simple_view: simple });
         await reloadSettings();
       } catch (e) {
         setError(errorText(e));
@@ -285,7 +286,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
                 <h1>{page === "workspace" ? "AI Workspace" : page === "launcher" ? "Applicaties" : info.label}</h1>
               </header>
             )}
-            {page === "dashboard" && <Dashboard />}
+            <PageErrorBoundary key={page}>
+              {page === "dashboard" && <Dashboard />}
             {page === "workspace" && <Workspace />}
             {page === "launcher" && <Launcher />}
             {page === "projects" && <Projects />}
@@ -315,7 +317,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "stream" && <Stream />}
             {page === "notifications" && <Notifications />}
             {page === "log" && <ActionLog />}
-            {page === "settings" && <SettingsPage />}
+              {page === "settings" && <SettingsPage />}
+            </PageErrorBoundary>
           </div>
         </main>
       </div>
@@ -323,3 +326,4 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     </AppContext.Provider>
   );
 }
+

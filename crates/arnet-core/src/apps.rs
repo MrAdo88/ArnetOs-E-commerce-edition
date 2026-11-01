@@ -133,16 +133,21 @@ pub fn get_action(conn: &Connection, id: i64) -> Result<Action, String> {
 #[allow(clippy::too_many_arguments)]
 pub fn propose(conn: &Connection, paths: &Paths, agent_id: &str, app: &str, kind: &str, title: &str, detail: &str, payload: &Value, due_at: Option<&str>) -> Result<Action, String> {
     let agent = crate::agents::get(conn, agent_id)?;
-    let task = tasks::create(conn, agent_id, title, detail, false)?;
-    let approval = approvals::request(conn, paths, approvals::Request { task_id: task.id, agent_id, kind: approvals::ACTIE, title, detail, amount_cents: None, platform: None })?;
+    // Taak, goedkeuring en uitgaande actie horen bij één atomische databasebewerking.
+    // Een fout in de laatste stap mag geen verweesde taak of goedkeuring achterlaten.
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    let task = tasks::create(&tx, agent_id, title, detail, false)?;
+    let approval = approvals::request(&tx, paths, approvals::Request { task_id: task.id, agent_id, kind: approvals::ACTIE, title, detail, amount_cents: None, platform: None })?;
     let t = now();
-    conn.execute(
+    tx.execute(
         "INSERT INTO app_actions (app, kind, title, payload, status, due_at, approval_id, task_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'wacht_op_goedkeuring', ?5, ?6, ?7, ?8, ?8)",
         params![app, kind, title, payload.to_string(), due_at, approval.id, task.id, t],
     )
     .map_err(err)?;
+    let action_id = tx.last_insert_rowid();
+    tx.commit().map_err(err)?;
     append_log(paths, &agent.name, "Voorstel (wacht op goedkeuring)", &format!("{}: {title}", app_name(app)))?;
-    get_action(conn, conn.last_insert_rowid())
+    get_action(conn, action_id)
 }
 
 /// Voert iets uit bij een app; geeft een korte uitkomst (bijv. het ID of de link) terug.
@@ -374,19 +379,44 @@ pub fn webhooks(conn: &Connection) -> Result<Vec<Webhook>, String> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
-/// Controleert een webhook-adres: alleen https (behalve n8n op deze computer), geen inlog in het adres.
+/// Controleert een webhook-adres: HTTPS, behalve HTTP naar de exacte loopback-host.
+/// Nooit een prefixmatch op localhost: localhost.attacker.tld is niet lokaal.
 pub fn check_webhook_url(url: &str) -> Result<String, String> {
     let u = url.trim();
-    let local = u.starts_with("http://localhost") || u.starts_with("http://127.0.0.1");
-    let rest = u.strip_prefix("https://").or_else(|| local.then(|| u.trim_start_matches("http://")));
-    let Some(rest) = rest else {
-        return Err("Een webhook-adres begint met https:// (alleen n8n op deze computer mag http://localhost)".into());
-    };
-    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-    if host.is_empty() || host.contains('@') || u.len() > 1000 || u.chars().any(|c| c.is_whitespace() || c.is_control()) {
+    let (scheme, rest) = u.split_once("://").ok_or("Een webhook-adres begint met https:// (alleen lokaal n8n mag http://)")?;
+    if scheme != "https" && scheme != "http" {
+        return Err("Een webhook-adres begint met https:// (alleen lokaal n8n mag http://)".into());
+    }
+    // Backslashes, credentials en ontbrekende/ongeldige poorten voorkomen URL-parser ambiguïteit.
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') || u.len() > 1000
+        || u.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
+    {
         return Err("Dit is geen geldig webhook-adres".into());
     }
-    Ok(host.split(':').next().unwrap_or(host).to_string())
+    // Alleen gewone DNS-hosts, localhost en 127.0.0.1; geen IPv6-literals of alternatieve IP-notatie.
+    let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+    if !host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        || host.is_empty() || host.starts_with('-') || host.ends_with('-') || host.ends_with('.')
+        || host.contains("..") || authority.matches(':').count() > 1
+        || (authority.contains(':') && (port.parse::<u16>().ok().filter(|p| *p > 0)).is_none())
+    {
+        return Err("Dit is geen geldig webhook-adres".into());
+    }
+    // Blokkeer directe IP-literals naar interne netwerken, ook over HTTPS.
+    // DNS-resolutie en rebinding vereisen daarnaast bescherming op verbindingsniveau.
+    if let Ok(ip) = host.parse::<std::net::Ipv4Addr>() {
+        if ip != std::net::Ipv4Addr::LOCALHOST {
+            return Err("Webhook-adressen met directe IP-adressen zijn niet toegestaan".into());
+        }
+        if scheme != "http" {
+            return Err("Loopback-webhooks gebruiken http://127.0.0.1".into());
+        }
+    }
+    if scheme == "http" && host != "localhost" && host != "127.0.0.1" {
+        return Err("Onversleutelde webhooks mogen alleen naar localhost of 127.0.0.1".into());
+    }
+    Ok(host.to_string())
 }
 
 /// Een webhook bewaren (adres in de keyring, naam en domein in de database).
@@ -447,8 +477,14 @@ impl Performer for WebhookClient {
         }
         let slot = p["slot"].as_i64().unwrap_or(0);
         let url = (self.url)(slot)?;
+        check_webhook_url(&url)?;
         let body = json!({ "bron": "ARNET", "bericht": p["bericht"], "gegevens": p["gegevens"], "verstuurd_op": now() });
-        let r = http(30).post(&url).send_json(body).map_err(|e| http_error("De webhook", e))?;
+        // Een externe webhook mag geen redirect volgen naar een interne dienst.
+        let agent = crate::http::webhook_agent(&url)?;
+        let r = agent.post(&url).send_json(body).map_err(|e| http_error("De webhook", e))?;
+        if !(200..300).contains(&r.status()) {
+            return Err(format!("De webhook is niet bevestigd (HTTP {}); redirects worden niet gevolgd", r.status()));
+        }
         Ok(format!("ontvangen (HTTP {})", r.status()))
     }
 }
@@ -488,9 +524,28 @@ pub(crate) mod tests {
         assert!(local_to_utc("2-11-2026 10:00").is_err());
         assert_eq!(check_webhook_url("https://hooks.zapier.com/hooks/catch/1/abc/").unwrap(), "hooks.zapier.com");
         assert_eq!(check_webhook_url("http://localhost:5678/webhook/x").unwrap(), "localhost");
-        for bad in ["http://hooks.zapier.com/x", "https://user:pw@x.nl/h", "ftp://x", "https:// spatie"] {
+        for bad in [
+            "http://hooks.zapier.com/x", "https://user:pw@x.nl/h", "ftp://x", "https:// spatie",
+            "http://localhost.evil.example/hook", "http://127.0.0.1.attacker.example/hook",
+            "http://localhost@evil.example/hook", "http://localhost:abc/hook",
+            "http://localhost:65536/hook", "http://localhost\\@evil.example/hook",
+            "https://hooks.zapier.com:abc", "https://x.nl\\@evil.example",
+        ] {
             assert!(check_webhook_url(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn voorstel_is_atomisch_ook_als_de_laatste_insert_mislukt() {
+        let (_d, p, conn) = setup();
+        conn.execute_batch(
+            "CREATE TRIGGER reject_app_actions BEFORE INSERT ON app_actions BEGIN SELECT RAISE(ABORT, 'teststoring'); END;",
+        ).unwrap();
+        assert!(propose(&conn, &p, "assistent", "google", "mail_versturen", "Test", "details", &json!({"to":"x@y.nl"}), None).is_err());
+        let task_count: i64 = conn.query_row("SELECT COUNT(*) FROM tasks", [], |r| r.get(0)).unwrap();
+        let approval_count: i64 = conn.query_row("SELECT COUNT(*) FROM approvals", [], |r| r.get(0)).unwrap();
+        let action_count: i64 = conn.query_row("SELECT COUNT(*) FROM app_actions", [], |r| r.get(0)).unwrap();
+        assert_eq!((task_count, approval_count, action_count), (0, 0, 0));
     }
 
     #[test]
@@ -536,6 +591,21 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn webhook_weigert_directe_interne_ip_adressen() {
+        for url in [
+            "https://127.0.0.1/hook",
+            "https://10.0.0.1/hook",
+            "https://192.168.1.10/hook",
+            "https://169.254.169.254/latest/meta-data",
+            "https://8.8.8.8/hook",
+        ] {
+            assert!(check_webhook_url(url).is_err(), "{url}");
+        }
+        assert!(check_webhook_url("http://127.0.0.1:5678/hook").is_ok());
+        assert!(check_webhook_url("https://hooks.zapier.com/hook").is_ok());
+    }
+
+    #[test]
     fn webhook_bewaren_voorstellen_en_versturen() {
         let (_d, p, conn) = setup();
         let stored = std::cell::RefCell::new(Vec::new());
@@ -559,3 +629,4 @@ pub(crate) mod tests {
         assert!(propose_webhook(&conn, &p, "assistent", 1, "x", &json!({})).is_err());
     }
 }
+

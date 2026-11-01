@@ -9,6 +9,21 @@ use serde::Serialize;
 
 const SERVICE: &str = "arnet-os";
 
+// Alleen tests krijgen een eigen naamruimte. Geen omgevingsvariabele of override
+// in de productiebuild; parallelle tests en echte credentials blijven gescheiden.
+#[cfg(test)]
+std::thread_local! {
+    static TEST_SERVICE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+fn service() -> String {
+    #[cfg(test)]
+    if let Some(service) = TEST_SERVICE.with(|name| name.borrow().clone()) {
+        return service;
+    }
+    SERVICE.into()
+}
+
 /// Toegestane sleutels met hun naam voor het actielogboek.
 pub const SECRETS: [(&str, &str); 33] = [
     ("openai_api_key", "OpenAI API-sleutel"),
@@ -117,7 +132,7 @@ mod linux {
 
 fn entry(name: &str) -> Result<keyring::Entry, String> {
     label(name)?;
-    keyring::Entry::new(SERVICE, name).map_err(|e| format!("Keyring niet beschikbaar: {e}"))
+    keyring::Entry::new(&service(), name).map_err(|e| format!("Keyring niet beschikbaar: {e}"))
 }
 
 pub fn set(name: &str, value: &str) -> Result<(), String> {
@@ -184,6 +199,22 @@ mod tests {
     #[test]
     #[ignore]
     fn keyring_round_trip() {
+        let test_dir = tempfile::tempdir().unwrap();
+        let test_service = format!("arnet-os-acceptance-{}", test_dir.path().file_name().unwrap().to_string_lossy());
+        assert_ne!(test_service, SERVICE);
+        TEST_SERVICE.with(|name| *name.borrow_mut() = Some(test_service));
+        struct ResetService;
+        impl Drop for ResetService {
+            fn drop(&mut self) {
+                if TEST_SERVICE.with(|name| name.borrow().is_some()) {
+                    let _ = delete("anthropic_api_key");
+                }
+                TEST_SERVICE.with(|name| *name.borrow_mut() = None);
+            }
+        }
+        let _reset = ResetService;
+        // Deze get/set/delete/status-aanroepen gebruiken uitsluitend de willekeurige
+        // testnaamruimte, nooit arnet-os/anthropic_api_key of andere echte waarden.
         delete("anthropic_api_key").unwrap();
         assert_eq!(get("anthropic_api_key").unwrap(), None);
         set("anthropic_api_key", " sk-ant-test-123 ").unwrap();
@@ -203,3 +234,4 @@ mod tests {
         assert!(validate_value(&"x".repeat(5000)).is_err());
     }
 }
+

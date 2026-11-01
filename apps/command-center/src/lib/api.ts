@@ -248,6 +248,7 @@ export interface Backend {
   growthLessonDelete(id: number): Promise<void>;
   getSettings(): Promise<Settings>;
   saveSettings(settings: Settings): Promise<string[]>;
+  patchSettings(patch: Partial<Settings>): Promise<string[]>;
   secretStatus(): Promise<SecretStatus[]>;
   setSecret(name: SecretName, value: string): Promise<void>;
   deleteSecret(name: SecretName): Promise<void>;
@@ -271,6 +272,7 @@ export interface Backend {
   ollamaOpenDownload(): Promise<void>;
   /** ARNET Browser (B72): vensters met de systeem-WebView; websites hebben geen toegang tot ARNET. */
   browserOpen(input: string, isPrivate: boolean, profile: string): Promise<BrowserTab>;
+  browserExternalOpen(input: string): Promise<string>;
   browserTabs(): Promise<BrowserTab[]>;
   browserGo(label: string, input: string): Promise<void>;
   browserAction(label: string, action: "terug" | "vooruit" | "herladen" | "voorgrond" | "sluiten"): Promise<void>;
@@ -626,6 +628,10 @@ export const tauriBackend: Backend = {
   growthLessonDelete: (id) => invoke("growth_lesson_delete", { id }),
   getSettings: () => invoke("get_settings"),
   saveSettings: (settings) => invoke("save_settings", { settings }),
+  patchSettings: (patch) => {
+    if (patch.revision === undefined) return Promise.reject("Laad de instellingen opnieuw voordat je wijzigingen opslaat.");
+    return invoke("patch_settings", { patch });
+  },
   secretStatus: () => invoke("secret_status"),
   setSecret: (name, value) => invoke("set_secret", { name, value }),
   deleteSecret: (name) => invoke("delete_secret", { name }),
@@ -644,6 +650,7 @@ export const tauriBackend: Backend = {
   ollamaBenchmark: (name) => invoke("ollama_benchmark", { name }),
   ollamaOpenDownload: () => invoke("ollama_open_download"),
   browserOpen: (input, isPrivate, profile) => invoke("browser_open", { input, private: isPrivate, profile }),
+  browserExternalOpen: (input) => invoke("browser_external_open", { input }),
   browserTabs: () => invoke("browser_tabs"),
   browserGo: (label, input) => invoke("browser_go", { label, input }),
   browserAction: (label, action) => invoke("browser_action", { label, action }),
@@ -921,3 +928,4 @@ export function errorText(e: unknown): string {
   if (e instanceof Error) return e.message;
   return "Onbekende fout";
 }
+

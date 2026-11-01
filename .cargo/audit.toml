@@ -2,8 +2,11 @@
 # Elke nieuwe melding laat de controle in CI falen.
 [advisories]
 ignore = [
-    # lopdf (via printpdf 0.7): stack overflow bij het LEZEN van kwaadaardige PDF's.
-    # ARNET schrijft alleen PDF's (facturen) en leest nooit een PDF in.
+    # Alleen lopdf 0.31.0 via printpdf 0.7.0 is nog uitgezonderd: deze keten SCHRIJFT
+    # facturen en leest geen gebruikers-PDF's. Learning Studio LEEST wel PDF's:
+    # pdf-extract 0.12.1 moet daarvoor lopdf >=0.42 gebruiken (begrensde objectdiepte).
+    # tools/check-pdf-reader.py controleert alle drie de lockbestanden en weigert
+    # oudere reader-ketens, zodat deze globale ignore die nooit kan verbergen.
     "RUSTSEC-2026-0187",
     # Alleen "niet meer onderhouden", geen bekend lek:
     "RUSTSEC-2026-0192", # ttf-parser (via printpdf, lettertype voor facturen)
@@ -15,3 +18,4 @@ ignore = [
     # Wordt opgelost zodra Tauri een nieuwere gtk-rs gebruikt.
     "RUSTSEC-2024-0429",
 ]
+

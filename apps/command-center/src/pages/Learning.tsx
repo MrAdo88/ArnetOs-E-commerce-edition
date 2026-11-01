@@ -26,6 +26,21 @@ const SOURCE_TYPES: [string, string][] = [
 
 type Msg = { ok: boolean; text: string } | null;
 
+/** Een vastgelopen achtergrondverzoek mag de hele Learning Studio niet blokkeren. */
+async function withTimeout<T>(request: Promise<T>, label: string, ms = 12000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<T>((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`${label} reageert niet. Probeer opnieuw.`)), ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 function useAction(after?: () => void) {
   const [message, setMessage] = useState<Msg>(null);
   const [busy, setBusy] = useState(false);
@@ -402,17 +417,35 @@ export function Learning() {
   const [overview, setOverview] = useState<LearnOverview | null>(null);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const load = useCallback(
-    () =>
-      Promise.all([backend.learnOverview(), backend.listAgents()])
-        .then(([o, a]) => (setOverview(o), setAgents(a), setError(null)))
-        .catch((e) => setError(errorText(e))),
-    [backend],
-  );
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      // Agents zijn optioneel: een trage agentlijst mag de bibliotheek niet blokkeren.
+      setOverview(await withTimeout(backend.learnOverview(), "Learning Studio"));
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [backend]);
   useEffect(() => {
     void load();
   }, [load]);
-  if (!overview) return <section className="card">{error ? <p className="error-text">{error}</p> : <p className="muted">Laden…</p>}</section>;
+  useEffect(() => {
+    let mounted = true;
+    void withTimeout(backend.listAgents(), "Agentlijst")
+      .then((agents) => { if (mounted) setAgents(agents); })
+      .catch(() => { if (mounted) setAgents([]); });
+    return () => { mounted = false; };
+  }, [backend]);
+  if (!overview) return (
+    <section className="card stack" role="region" aria-label="Learning Studio laden">
+      {loading ? <p className="muted" role="status">Learning Studio laden…</p> : <p className="error-text" role="alert">{error || "De bibliotheek kon niet worden geladen."}</p>}
+      {!loading && <button className="btn primary" onClick={() => void load()}>Opnieuw proberen</button>}
+    </section>
+  );
   const st = overview.status;
   return (
     <div className="stack">
@@ -423,6 +456,8 @@ export function Learning() {
         <p className="muted">
           Je agents werken meteen, ook zonder dat je ze iets leert. Hier maak je ze optioneel slimmer met je eigen cursussen, documenten, video's en ervaringen.
         </p>
+        {error && <p className="error-text" role="alert">{error}</p>}
+        <button className="btn ghost small" disabled={loading} onClick={() => void load()}>{loading ? "Vernieuwen…" : "Vernieuwen"}</button>
         <p>
           <span className={`badge ${st.enabled ? "ok" : "off"}`}>Leren {st.enabled ? "aan" : "uit"}</span> <span className="badge off">{st.sources} bron(nen)</span>{" "}
           <span className="badge off">{st.lessons_waiting} les(sen) wachten op jou</span>{" "}

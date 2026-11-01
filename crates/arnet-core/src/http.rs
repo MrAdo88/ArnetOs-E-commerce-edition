@@ -161,12 +161,16 @@ pub fn agent_with(f: impl Fn(ureq::AgentBuilder) -> ureq::AgentBuilder + Send + 
 
 impl Http {
     fn for_url(&self, url: &str) -> ureq::Agent {
-        let mut b = (self.build)(ureq::AgentBuilder::new());
+        let mut b = (self.build)(ureq::AgentBuilder::new()).try_proxy_from_env(false);
         if let Some(cfg) = tls() {
             b = b.tls_config(cfg);
         }
-        if let Some(proxy) = proxy_for(url).and_then(|p| ureq::Proxy::new(p).ok()) {
-            b = b.proxy(proxy);
+        if let Some(proxy) = proxy_for(url) {
+            match ureq::Proxy::new(proxy) {
+                Ok(proxy) => b = b.proxy(proxy),
+                // Een ongeldige verplichte proxy mag nooit een directe verbinding opleveren.
+                Err(_) => b = b.resolver(|_: &str| Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Ongeldige proxyconfiguratie"))),
+            }
         }
         b.build()
     }
@@ -188,9 +192,130 @@ impl Http {
     }
 }
 
+/// Webhooks zijn onbetrouwbare bestemmingen. Een forward proxy resolveert zelf en kan
+/// onze adrescontrole omzeilen; die route weigeren we expliciet, zonder direct terug te vallen.
+pub(crate) fn webhook_agent(url: &str) -> Result<ureq::Agent, String> {
+    build_webhook_agent(url, proxy_for(url), |netloc| {
+        use std::net::ToSocketAddrs;
+        netloc.to_socket_addrs().map(|a| a.collect())
+    })
+}
+
+fn build_webhook_agent(
+    url: &str,
+    proxy: Option<String>,
+    resolve: impl Fn(&str) -> std::io::Result<Vec<std::net::SocketAddr>> + Send + Sync + 'static,
+) -> Result<ureq::Agent, String> {
+    let host = crate::apps::check_webhook_url(url)?.to_ascii_lowercase();
+    if proxy.is_some() {
+        return Err("Webhooks via een proxy zijn niet veilig te controleren. Gebruik een directe verbinding met gecontroleerde DNS-adressen.".into());
+    }
+    let authority = url.trim().split_once("://").ok_or("Ongeldig webhook-adres")?.1.split(['/', '?', '#']).next().unwrap_or("");
+    let port = authority.split_once(':').map(|(_, p)| p.parse::<u16>()).transpose().map_err(|_| "Ongeldige poort")?
+        .unwrap_or(if url.trim().starts_with("https://") { 443 } else { 80 });
+    let local = url.trim().starts_with("http://") && matches!(host.as_str(), "localhost" | "127.0.0.1");
+    let mut b = ureq::AgentBuilder::new().timeout(Duration::from_secs(30)).redirects(0).try_proxy_from_env(false)
+        .resolver(move |netloc: &str| {
+            if netloc != format!("{host}:{port}") {
+                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Webhook-bestemming gewijzigd"));
+            }
+            let addresses = if local {
+                vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))]
+            } else {
+                resolve(netloc)?
+            };
+            checked_webhook_addresses(addresses, local)
+        });
+    if let Some(cfg) = tls() { b = b.tls_config(cfg); }
+    Ok(b.build())
+}
+
+fn checked_webhook_addresses(addresses: Vec<std::net::SocketAddr>, local: bool) -> std::io::Result<Vec<std::net::SocketAddr>> {
+    // Controleer ALLE antwoorden. De connector gebruikt exact deze numerieke adressen;
+    // er is geen tweede DNS-resolutie tussen controle en verbinden.
+    if addresses.is_empty() || addresses.iter().any(|a| if local { !a.ip().is_loopback() } else { !public_webhook_ip(a.ip()) }) {
+        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Webhook verwijst naar een niet-publiek netwerkadres"));
+    }
+    Ok(addresses)
+}
+
+fn public_webhook_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => {
+            let [a, b, c, _] = ip.octets();
+            !(ip.is_private() || ip.is_loopback() || ip.is_link_local() || ip.is_broadcast() || ip.is_documentation()
+                || a == 0 || a >= 224 || (a == 100 && (64..=127).contains(&b))
+                || (a == 169 && b == 254) || (a == 192 && b == 0 && c == 0)
+                || (a == 192 && b == 88 && c == 99) || (a == 198 && (b == 18 || b == 19)))
+        }
+        std::net::IpAddr::V6(ip) => {
+            // Alleen global unicast. Weiger mapped IPv4, NAT64, 6to4, Teredo,
+            // documentatie en speciale 2001::/23-toewijzingen conservatief.
+            let s = ip.segments();
+            (s[0] & 0xe000) == 0x2000 && s[0] != 0x2002
+                && !(s[0] == 0x2001 && (s[1] < 0x0200 || s[1] == 0x0db8))
+                && !(s[0] == 0x3fff && s[1] < 0x1000)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn webhook_dns_rejects_private_mixed_and_rebound_answers() {
+        fn address(ip: &str) -> std::net::SocketAddr { std::net::SocketAddr::new(ip.parse().unwrap(), 443) }
+        let public = address("93.184.216.34");
+        assert_eq!(checked_webhook_addresses(vec![public], false).unwrap(), vec![public]);
+        for blocked in ["127.0.0.1", "10.0.0.1", "172.16.1.2", "192.168.1.1", "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "198.18.0.1", "192.0.0.1", "::1", "::ffff:127.0.0.1", "fc00::1", "fe80::1", "64:ff9b::7f00:1", "2002:7f00:1::", "2001::1", "2001:db8::1", "3fff::1"] {
+            let private = address(blocked);
+            assert!(checked_webhook_addresses(vec![private], false).is_err(), "{blocked}");
+            assert!(checked_webhook_addresses(vec![public, private], false).is_err(), "mixed {blocked}");
+            // Dezelfde naam mag na een eerder publiek antwoord niet naar intern rebounden.
+            assert!(checked_webhook_addresses(vec![private], false).is_err(), "rebound {blocked}");
+        }
+        assert!(checked_webhook_addresses(Vec::new(), false).is_err());
+        assert!(public_webhook_ip("2606:4700:4700::1111".parse().unwrap()));
+        assert!(checked_webhook_addresses(vec![address("127.0.0.1")], true).is_ok());
+        assert!(checked_webhook_addresses(vec![public], true).is_err());
+    }
+
+    #[test]
+    fn webhook_transport_never_connects_to_private_dns_or_a_proxy() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let url = format!("https://rebind.example:{}", address.port());
+        let a = build_webhook_agent(&url, None, move |_| Ok(vec![address])).unwrap();
+        assert!(a.post(&url).send_string("secret payload").is_err());
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        // Geen resolve of request via een forward proxy, en geen directe fallback.
+        assert!(build_webhook_agent(&url, Some("http://proxy.example:8080".into()), |_| panic!("proxyroute mag niet resolven")).is_err());
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        // NO_PROXY kan de DNS-controle van een directe verbinding niet uitschakelen.
+        let route = choose(&url, Some("http://proxy.example:8080"), None, Some("*"), &SystemProxy::default());
+        let a = build_webhook_agent(&url, route, move |_| Ok(vec![address])).unwrap();
+        assert!(a.get(&url).call().is_err());
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn explicit_local_webhook_is_pinned_and_redirects_are_not_followed() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://localhost:{}/hook", listener.local_addr().unwrap().port());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            let received = socket.read(&mut request).unwrap();
+            assert!(received > 0, "de testserver moet een echte HTTP-aanvraag ontvangen");
+            socket.write_all(b"HTTP/1.1 302 Found\r\nLocation: http://169.254.169.254/secret\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+        });
+        let a = build_webhook_agent(&url, None, |_| panic!("localhost mag nooit DNS gebruiken")).unwrap();
+        assert_eq!(a.get(&url).call().unwrap().status(), 302);
+        server.join().unwrap();
+    }
 
     #[test]
     fn host_uit_adres() {
@@ -263,3 +388,4 @@ mod tests {
         assert!(tls().is_some());
     }
 }
+

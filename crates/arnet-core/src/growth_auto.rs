@@ -637,7 +637,7 @@ fn schedule_set(conn: &Connection, col: &str) -> Result<(), String> {
 /// Eén keer per (lokale) dag. Tijden worden in UTC bewaard; de dag telt in de tijdzone van de pc.
 pub fn analysis_due(conn: &Connection) -> Result<bool, String> {
     let local_day = |t: &str| chrono::DateTime::parse_from_rfc3339(t).ok().map(|t| t.with_timezone(&chrono::Local).date_naive());
-    Ok(schedule_value(conn, "last_analysis")?.and_then(|l| local_day(&l)).map_or(true, |d| d < chrono::Local::now().date_naive()))
+    Ok(schedule_value(conn, "last_analysis")?.and_then(|l| local_day(&l)).is_none_or(|d| d < chrono::Local::now().date_naive()))
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -678,7 +678,7 @@ pub fn scheduled(conn: &Connection, paths: &Paths, settings: &Settings) -> Resul
 pub fn autopilot_due(conn: &Connection) -> Result<bool, String> {
     // Zelfde notatie als store::now() (UTC), zodat de vergelijking als tekst klopt.
     let cutoff = (chrono::Utc::now() - Duration::minutes(AUTOPILOT_INTERVAL_MINUTES)).format("%Y-%m-%dT%H:%M:%S").to_string();
-    Ok(schedule_value(conn, "last_autopilot")?.map_or(true, |l| l < cutoff))
+    Ok(schedule_value(conn, "last_autopilot")?.is_none_or(|l| l < cutoff))
 }
 
 /// Video's die de autopilot op deze (lokale) dag al aanvroeg. `created_at` staat in UTC.
@@ -1045,3 +1045,4 @@ mod tests {
         assert!(approvals::list(&conn, None, 10).unwrap().is_empty());
     }
 }
+

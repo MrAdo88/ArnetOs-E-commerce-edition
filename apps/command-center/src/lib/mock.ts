@@ -1285,7 +1285,13 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     async getSettings() {
       return { ...settings };
     },
+    async patchSettings(patch) {
+      // Vervang alleen gevraagde velden in de actuele staat.
+      return this.saveSettings({ ...settings, ...patch });
+    },
     async saveSettings(next) {
+      if ((next.revision ?? "") !== (settings.revision ?? "")) throw "Instellingen zijn intussen door een ander venster of proces gewijzigd. Laad de instellingen opnieuw en probeer nogmaals.";
+      if ((Object.keys(next) as (keyof typeof next)[]).every((key) => key === "revision" || JSON.stringify(next[key]) === JSON.stringify(settings[key]))) return [];
       if (!["adviseur", "geassisteerd", "autopilot"].includes(next.growth_mode)) throw "Onbekende werkstand voor Groei: kies adviseur, geassisteerd of autopilot";
       if (next.growth_autopilot_max_per_day < 0 || next.growth_autopilot_max_per_day > 5) throw "Autopilot: het aantal video's per dag ligt tussen 0 en 5";
       if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
@@ -1342,7 +1348,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (next.mcp_enabled !== settings.mcp_enabled) changes.push(`AI-koppeling (MCP): ${onoff(settings.mcp_enabled)} → ${onoff(next.mcp_enabled)}`);
       if (next.mcp_scopes.join(", ") !== settings.mcp_scopes.join(", ")) changes.push(`AI-koppeling: rechten: ${settings.mcp_scopes.join(", ")} → ${next.mcp_scopes.join(", ")}`);
       changes.forEach((c) => append("Instelling gewijzigd", c));
-      settings = { ...next };
+      settings = { ...next, revision: String(Number(settings.revision ?? "0") + 1) };
       return changes;
     },
     async secretStatus() {
@@ -1443,6 +1449,11 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     async ollamaOpenDownload() {},
     async browserOpen(input, isPrivate, profile) {
       return browserOpenUrl(resolveInput(input, settings.browser_engine), isPrivate, profile);
+    },
+    async browserExternalOpen(input) {
+      const url = resolveInput(input, settings.browser_engine);
+      append("Website geopend in gewone browser", url);
+      return url;
     },
     async browserTabs() {
       return browserTabs.map((t) => ({ ...t }));
@@ -4469,3 +4480,4 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   };
   return api;
 }
+
