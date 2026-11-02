@@ -544,6 +544,38 @@ pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, a
     Ok(c.text)
 }
 
+/// Fail closed when the existing per-agent token quota cannot be measured:
+/// llama-cli currently does not provide reliable per-call token accounting.
+fn native_preview_policy(tools: &BTreeMap<String, Vec<String>>, budget: &Budget) -> Result<(), String> {
+    if !tools.get("ai").is_some_and(|ops| ops.iter().any(|op| op == "uitvoeren")) {
+        return Err("Deze agent mag geen AI uitvoeren (Agents → Instellingen → Rechten)".into());
+    }
+    if budget.tokens_per_day.is_some() || budget.tokens_per_month.is_some() {
+        return Err("ARNET LLM kan de ingestelde agent-tokenlimiet nog niet betrouwbaar meten; lokale agenttest geweigerd".into());
+    }
+    Ok(())
+}
+
+/// Explicit desktop-user test only, with SAVED agent instructions/permissions.
+/// No provider setting, fallback, scheduled agent task or paid API is touched.
+/// Token counts cannot yet be reported; the test is logged separately from
+/// metered provider calls and never pretends it used zero tokens.
+pub fn native_preview(
+    conn: &Connection, paths: &Paths, agent_id: &str, model_name: &str, prompt: &str,
+) -> Result<crate::arnet_llm_planner::LocalPreview, String> {
+    let agent = agents::get(conn, agent_id)?;
+    let config = get(conn, agent_id)?.config;
+    native_preview_policy(&config.tools, &config.budget)?;
+    check_budget(conn, &agent, &config.budget)?;
+    let system = system_prompt(
+        "Je bent een ARNET-agent in een lokale, handmatig gestarte test. Geef alleen tekst terug. Voer geen acties, externe verzoeken of betalingen uit.",
+        &config.prompts,
+    );
+    let result = crate::arnet_llm_planner::preview_with_system(paths, model_name, &system, prompt)?;
+    append_log(paths, USER, "ARNET LLM-agentproef", &format!("{}: lokaal model {} (geen automatische agentroutering; tokens onbekend)", agent.name, result.model))?;
+    Ok(result)
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct TestResult {
     pub text: String,
