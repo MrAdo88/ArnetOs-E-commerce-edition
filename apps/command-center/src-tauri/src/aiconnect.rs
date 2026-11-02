@@ -197,6 +197,26 @@ pub async fn arnet_llm_plan() -> Result<arnet_core::arnet_llm_planner::LocalPlan
     blocking(move || arnet_core::arnet_llm_planner::detect_plan(&p)).await
 }
 
+/// One-shot, explicitly acknowledged local test using the agent's SAVED
+/// instructions and existing AI permission. No cloud API or provider fallback.
+/// The client may supply only registered model and agent IDs, never file paths.
+#[tauri::command]
+pub async fn arnet_llm_agent_preview(
+    agent_id: String,
+    model_name: String,
+    prompt: String,
+    acknowledged: bool,
+) -> Result<arnet_core::arnet_llm_planner::LocalPreview, String> {
+    if !acknowledged {
+        return Err("Bevestig expliciet dat je deze lokale agenttest wilt starten".into());
+    }
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        arnet_core::agentconfig::native_preview(&conn, &p, &agent_id, &model_name, &prompt)
+    }).await
+}
+
 /// An explicit local CPU-only preview invoked by the desktop user. The
 /// selected name is looked up in the verified GGUF registry; the client does
 /// NOT supply paths, executable checksums, commands or providers.
