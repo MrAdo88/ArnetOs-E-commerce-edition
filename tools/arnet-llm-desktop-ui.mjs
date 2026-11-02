@@ -141,8 +141,8 @@ try {
   // Polling get_emergency_stop alone can observe a transient disk state before
   // the UI has received success (or before an error is surfaced).
   await page.getByRole('button',{name:'Noodstop',exact:true}).waitFor({state:'visible',timeout:20000});
-  const resumed=await invoke(page,'get_emergency_stop');
-  assert.equal(resumed.active,false,'Resume UI completed but persisted emergency stop remains active');
+  const resumedAfterSecondStop=await invoke(page,'get_emergency_stop');
+  assert.equal(resumedAfterSecondStop.active,false,'Resume UI completed but persisted emergency stop remains active');
   const taskRegion=selectedAgent.getByRole('region',{name:'ARNET LLM opgeslagen teksttaak'});
   const taskButton=taskRegion.getByRole('button',{name:'Voer opgeslagen ARNET LLM-teksttaak uit'});
   const taskConsent=taskRegion.getByRole('checkbox');
