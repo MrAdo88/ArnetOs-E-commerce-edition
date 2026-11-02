@@ -37,13 +37,20 @@ try {
   await nav.getByRole('button',{name:'AI Workspace',exact:true}).click();
   await nav.getByRole('button',{name:'Agents',exact:true}).click();
   await page.getByRole('button',{name:/^Instellingen Marketing$/i}).click();
-  await page.getByLabel('AI-aanbieder',{exact:true}).selectOption('arnet_llm');
-  const region=page.getByRole('region',{name:'ARNET LLM opgeslagen teksttaak'});
+  const panel=page.locator('section[aria-label="Instellingen Marketing"]');
+  await panel.waitFor({state:'visible'});
+  // Bound the selector to the actual agent panel. Wait for async real IPC load.
+  // A missing field becomes a diagnosed UI failure rather than a silent timeout.
+  await panel.getByRole('tab',{name:'Intelligentie'}).click();
+  const provider=panel.locator('select[aria-label="AI-aanbieder"]');
+  await provider.waitFor({state:'visible',timeout:20000});
+  await provider.selectOption('arnet_llm');
+  const region=panel.getByRole('region',{name:'ARNET LLM opgeslagen teksttaak'});
   await region.waitFor({state:'visible'});
   assert.equal(await region.getByRole('button',{name:'Voer opgeslagen ARNET LLM-teksttaak uit'}).isDisabled(),true);
   assert.equal(await region.getByRole('checkbox').isDisabled(),true);
-  await page.getByRole('button',{name:'Opslaan',exact:true}).click();
-  await page.getByRole('status').getByText(/Selecteer één veilig geregistreerd GGUF-model/).waitFor();
+  await panel.getByRole('button',{name:'Opslaan',exact:true}).click();
+  await panel.getByRole('status').getByText(/Selecteer één veilig geregistreerd GGUF-model/).waitFor();
   const current=await invoke(page,'agent_settings',{agentId:'marketing'});
   assert.equal(current.stored.version,initial.stored.version);
   assert.equal(current.stored.config.model.primary.provider,initial.stored.config.model.primary.provider);
@@ -53,6 +60,19 @@ try {
   result.checks=['real native UI','consent blocks native task','saved nonlocal model refused','local provider visible','unsaved choice cannot execute','invalid GGUF rejected','settings unchanged'];
 } catch(error) {
   result.error=String(error?.stack||error);
+  if(browser) {
+    try {
+      const page=browser.contexts()[0]?.pages()[0];
+      if(page && !page.isClosed()) {
+        result.pageTitle=await page.title();
+        result.agentPanels=await page.locator('section[aria-label^="Instellingen"]').count();
+        result.visibleText=(await page.locator('body').innerText()).slice(0,3500);
+        await page.screenshot({path:path.join(evidence,'arnet-llm-native-ui-failure.png'),fullPage:true});
+      }
+    } catch(diagnosticError) {
+      result.diagnosticError=String(diagnosticError);
+    }
+  }
   throw error;
 } finally {
   await writeFile(path.join(evidence,'native-agent-ui.json'),JSON.stringify(result,null,2));

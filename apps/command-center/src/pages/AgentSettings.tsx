@@ -114,7 +114,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         <div className="stack">
           <label className="field">
             <span>AI-aanbieder</span>
-            <select value={draft.model.primary.provider} onChange={(e) => set((c) => {
+            <select aria-label="AI-aanbieder" value={draft.model.primary.provider} onChange={(e) => set((c) => {
               const wasLocal = c.model.primary.provider === "arnet_llm";
               c.model.primary.provider = e.target.value;
               if (e.target.value === "arnet_llm") {

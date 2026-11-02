@@ -5,6 +5,7 @@ on:
     branches: [feature/arnet-llm-desktop-user-acceptance-20261102]
     paths:
       - .github/workflows/arnet-llm-desktop-ui-acceptance.yml
+      - tools/arnet-llm-desktop-ui.mjs
   workflow_dispatch:
 permissions:
   contents: read
