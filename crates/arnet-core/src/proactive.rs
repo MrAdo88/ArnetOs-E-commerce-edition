@@ -68,6 +68,18 @@ fn recent_failures(conn: &Connection, at: DateTime<Utc>) -> Result<Vec<FailureIn
            AND t.agent_id <> 'ceo'
            AND t.status IN (?1, ?2)
            AND t.updated_at >= ?3 AND t.updated_at <= ?4
+           AND EXISTS (
+             SELECT 1 FROM tasks recent_fail
+             WHERE recent_fail.agent_id = a.id AND recent_fail.demo = 0
+               AND recent_fail.status = ?1
+               AND recent_fail.updated_at BETWEEN ?3 AND ?4
+               AND recent_fail.updated_at > COALESCE(
+                   (SELECT MAX(review.created_at) FROM tasks review
+                    WHERE review.agent_id = 'ceo' AND review.demo = 0
+                      AND review.title = '[ARNET] Onderzoek mislukte taken: ' || a.id),
+                   ''
+               )
+           )
          GROUP BY a.id, a.name
          ORDER BY failed DESC, a.id ASC
          LIMIT ?5",
@@ -120,6 +132,8 @@ fn fresh_stock_risks(conn: &Connection, at: DateTime<Utc>) -> Result<Vec<StockRi
     let earliest = (at - Duration::hours(SHOP_SYNC_FRESH_HOURS))
         .to_rfc3339_opts(SecondsFormat::Secs, true);
     let latest = at.to_rfc3339_opts(SecondsFormat::Secs, true);
+    let cooldown = (at - Duration::hours(COOLDOWN_HOURS))
+        .to_rfc3339_opts(SecondsFormat::Secs, true);
     let mut stmt = conn.prepare(
         "SELECT p.id, p.title, p.inventory
          FROM shopify_products p
@@ -132,11 +146,17 @@ fn fresh_stock_risks(conn: &Connection, at: DateTime<Utc>) -> Result<Vec<StockRi
                WHERE s.id = 1 AND s.last_sync BETWEEN ?2 AND ?3
                  AND s.last_error IS NULL
            )
+           AND NOT EXISTS (
+               SELECT 1 FROM tasks review
+               WHERE review.agent_id = 'ceo' AND review.demo = 0
+                 AND review.title = '[ARNET] Onderzoek voorraad: ' || p.id
+                 AND (review.created_at >= ?5 OR review.status IN ('nieuw','bezig','wacht_op_goedkeuring'))
+           )
          ORDER BY p.inventory ASC, p.id ASC
          LIMIT ?4",
     ).map_err(err)?;
     let rows = stmt.query_map(
-        params![crate::shopify::LOW_STOCK, earliest, latest, MAX_STOCK_RISKS],
+        params![crate::shopify::LOW_STOCK, earliest, latest, MAX_STOCK_RISKS, cooldown],
         |r| Ok(StockRisk {
             product_id: r.get(0)?,
             product_name: r.get(1)?,
@@ -316,8 +336,22 @@ mod tests {
         let old = proposals(&conn);
         tasks::set_status(&conn, old[0].id, tasks::KLAAR, None).unwrap();
         assert_eq!(tick_at(&conn, &paths, true, false, t0 + Duration::hours(1)).unwrap(), 0);
+        // Een oud incident mag niet zonder nieuwe fouten terugkomen.
+        assert_eq!(tick_at(&conn, &paths, true, false, t0 + Duration::hours(49)).unwrap(), 0);
+        // Simuleer vier werkelijk nieuwe, afgesloten fouten na het vorige onderzoek.
+        for _ in 0..4 {
+            let task = tasks::create(&conn, "marketing", "Nieuwe fout", "", false).unwrap();
+            tasks::set_status(&conn, task.id, tasks::MISLUKT, None).unwrap();
+            conn.execute(
+                "UPDATE tasks SET updated_at = ?1 WHERE id = ?2",
+                params![
+                    (t0 + Duration::hours(48)).to_rfc3339_opts(SecondsFormat::Secs, true),
+                    task.id,
+                ],
+            ).unwrap();
+        }
         assert_eq!(tick_at(&conn, &paths, true, false, t0 + Duration::hours(49)).unwrap(), 1,
-            "na afsluiten en cooldown mag een nog steeds actueel incident terugkomen");
+            "alleen werkelijk nieuwe fouten mogen een hernieuwd onderzoek veroorzaken");
     }
 
 
