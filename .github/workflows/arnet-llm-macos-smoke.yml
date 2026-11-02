@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   macos-arm64:
-    runs-on: macos-15-arm64
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       ARNET_LLM_REAL_RUNTIME_DIR: ${{ github.workspace }}/smoke-macos/bin
