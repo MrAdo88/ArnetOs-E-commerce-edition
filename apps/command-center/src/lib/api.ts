@@ -272,6 +272,7 @@ export interface Backend {
   arnetLlmRuntimeStatus(): Promise<ArnetLlmRuntimeInfo>;
   arnetLlmPlan(): Promise<ArnetLlmPlan>;
   arnetLlmPreview(modelName: string, prompt: string): Promise<ArnetLlmPreview>;
+  arnetLlmAgentPreview(agentId: string, modelName: string, prompt: string, acknowledged: boolean): Promise<ArnetLlmPreview>;
   arnetLlmRuntimeInstall(acknowledged: boolean): Promise<ArnetLlmRuntimeInfo | null>;
   arnetLlmReleaseOpen(): Promise<void>;
   arnetLlmImport(expectedSha256: string, licenseAccepted: boolean): Promise<ArnetLlmModel | null>;
@@ -658,6 +659,7 @@ export const tauriBackend: Backend = {
   arnetLlmRuntimeStatus: () => invoke("arnet_llm_runtime_status"),
   arnetLlmPlan: () => invoke("arnet_llm_plan"),
   arnetLlmPreview: (modelName, prompt) => invoke("arnet_llm_preview", { modelName, prompt }),
+  arnetLlmAgentPreview: (agentId, modelName, prompt, acknowledged) => invoke("arnet_llm_agent_preview", { agentId, modelName, prompt, acknowledged }),
   arnetLlmRuntimeInstall: (acknowledged) => invoke("arnet_llm_runtime_install", { acknowledged }),
   arnetLlmReleaseOpen: () => invoke("arnet_llm_release_open"),
   arnetLlmImport: (expectedSha256, licenseAccepted) => invoke("arnet_llm_import", { expectedSha256, licenseAccepted }),
