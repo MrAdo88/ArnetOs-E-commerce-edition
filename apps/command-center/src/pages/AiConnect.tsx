@@ -3,7 +3,7 @@ import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
-import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, Benchmark, PullProgress, SecretStatus } from "../lib/types";
+import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -276,6 +276,11 @@ function Activity() {
 function ArnetLlmLibrary() {
   const { backend } = useApp();
   const [models, setModels] = useState<ArnetLlmModel[]>([]);
+  const [plan, setPlan] = useState<ArnetLlmPlan | null>(null);
+  const [selected, setSelected] = useState("");
+  const [prompt, setPrompt] = useState("Explain in one sentence what local AI means.");
+  const [answer, setAnswer] = useState<ArnetLlmPreview | null>(null);
+  const [testing, setTesting] = useState(false);
   const [runtime, setRuntime] = useState<ArnetLlmRuntimeInfo | null>(null);
   const [runtimeAccepted, setRuntimeAccepted] = useState(false);
   const [installBusy, setInstallBusy] = useState(false);
@@ -292,6 +297,9 @@ function ArnetLlmLibrary() {
       .catch((e) => setNote({ ok: false, text: errorText(e) }));
   }, [backend]);
   useEffect(refresh, [refresh]);
+  useEffect(() => {
+    void backend.arnetLlmPlan().then(setPlan).catch((e) => setNote({ok:false,text:errorText(e)}));
+  }, [backend]);
   const importFile = async () => {
     setLoading(true);
     setNote(null);
@@ -302,6 +310,7 @@ function ArnetLlmLibrary() {
         setSha("");
         setLicensed(false);
         refresh();
+        void backend.arnetLlmPlan().then(setPlan).catch((e) => setNote({ok:false,text:errorText(e)}));
       }
     } catch (e) {
       setNote({ ok: false, text: errorText(e) });
@@ -309,10 +318,20 @@ function ArnetLlmLibrary() {
       setLoading(false);
     }
   };
+  const chosen = plan?.models.find((m) => m.name === selected);
+  const testModel = async () => {
+    if (!selected || !chosen?.can_preview || !prompt.trim()) return;
+    setTesting(true);setAnswer(null);setNote(null);
+    try {
+      const result = await backend.arnetLlmPreview(selected, prompt);
+      setAnswer(result);
+    } catch(e) { setNote({ok:false,text:errorText(e)}); }
+    finally { setTesting(false); }
+  };
   return (
     <section className="card stack" role="region" aria-label="ARNET LLM">
       <h2 className="section-title"><Cpu size={18} aria-hidden /> ARNET LLM — lokale GGUF-modellen</h2>
-      <p>Eigen lokale AI-runtime, zonder verplichte Ollama-installatie of API-kosten. De native engine is nog niet geactiveerd voor agents: een gecontroleerde llama.cpp-installatie en echte modeltests ontbreken nog.</p>
+      <p>Eigen lokale AI-runtime, zonder verplichte Ollama-installatie of API-kosten. De CPU-route is met echte GGUF-inferentie getest op Windows en Linux. De Windows-installer is beschikbaar; macOS, Linux-installatie en GPU-versnelling zijn nog geen eindgebruikersfunctie. Agents schakelen niet automatisch over.</p>
       <div className="stack">
         <h3>Native inference-engine: llama.cpp</h3>
         <p className="muted">{runtime?.message ?? "Installatiestatus controleren…"}</p>
@@ -333,7 +352,12 @@ function ArnetLlmLibrary() {
                   setInstallBusy(true); setNote(null);
                   try {
                     const installed=await backend.arnetLlmRuntimeInstall(runtimeAccepted);
-                    if (installed) { setRuntime(installed); setNote({ok:true,text:installed.message}); }
+                    if (installed) {
+                      setRuntime(installed);
+                      setNote({ok:true,text:installed.message});
+                      void backend.arnetLlmPlan().then(setPlan)
+                        .catch((e) => setNote({ok:false,text:errorText(e)}));
+                    }
                   } catch(e) { setNote({ok:false,text:errorText(e)}); }
                   finally { setInstallBusy(false); }
                 })()}>
@@ -343,7 +367,7 @@ function ArnetLlmLibrary() {
             )}
           </>
         )}
-        {runtime?.installed && <p className="ok-text">llama.cpp is lokaal gecontroleerd. Een echte modeltest en opt-in voor agents volgen nog.</p>}
+        {runtime?.installed && <p className="ok-text">llama.cpp-runtime is lokaal op integriteit gecontroleerd. Je kunt hieronder bewust een CPU-proefrun starten.</p>}
       </div>
       {models.length > 0 ? (
         <table className="log-table" aria-label="Geïmporteerde ARNET LLM-modellen">
@@ -357,6 +381,37 @@ function ArnetLlmLibrary() {
           </tbody>
         </table>
       ) : <p className="muted">Nog geen lokale GGUF-modellen geïmporteerd.</p>}
+      {plan && (
+        <div className="stack" role="region" aria-label="Hardwarebewuste modelplanner">
+          <h3>Modeladvies voor deze computer (CPU)</h3>
+          <p className="muted">RAM: {plan.hardware.ram_mb == null ? "Onbekend" : gb(plan.hardware.ram_mb)} · GPU's gevonden: {plan.hardware.gpus.length} (GPU-acceleratie is nog uitgeschakeld)</p>
+          <p className="muted">{plan.notes}</p>
+          {plan.models.length > 0 && (
+            <>
+              <label htmlFor="arnet-llm-local-model">Kies een lokaal model voor een handmatige test</label>
+              <select className="input" id="arnet-llm-local-model" value={selected} disabled={testing}
+                onChange={(e) => {setSelected(e.target.value);setAnswer(null);}}>
+                <option value="">Selecteer een geïmporteerd model</option>
+                {plan.models.map((m) => (
+                  <option key={m.name} value={m.name}>{m.name} — {m.fit === "recommended" ? "Aanbevolen" : m.fit === "fits" ? "Past waarschijnlijk" : m.fit === "heavy" ? "Zwaar" : m.fit === "too_large" ? "Te groot" : "RAM onbekend"}</option>
+                ))}
+              </select>
+              {chosen && <p className="muted">Geschat RAM: {gb(chosen.required_mb)} / beschikbaar CPU-budget: {chosen.usable_mb == null ? "Onbekend" : gb(chosen.usable_mb)}. {chosen.reason}</p>}
+              <label htmlFor="arnet-llm-test-prompt">Proefprompt (blijft lokaal)</label>
+              <textarea className="input" id="arnet-llm-test-prompt" rows={3} maxLength={4000}
+                value={prompt} disabled={testing} onChange={(e) => setPrompt(e.target.value)} />
+              <button className="btn primary" disabled={testing || !chosen?.can_preview || !prompt.trim()}
+                onClick={() => void testModel()}>
+                {testing ? "Lokaal model uitvoeren…" : "Voer lokale CPU-proefrun uit"}
+              </button>
+              {answer && <div role="status" className="stack">
+                <strong>Antwoord van {answer.model} (CPU, {answer.elapsed_ms} ms)</strong>
+                <p style={{ whiteSpace:"pre-wrap", overflowWrap:"anywhere" }}>{answer.text}</p>
+              </div>}
+            </>
+          )}
+        </div>
+      )}
       <p className="muted">Download een GGUF-model zelf van een vertrouwde bron. Controleer de modellicentie en vergelijk de officiële SHA-256. Een checksum bewijst bestandsintegriteit, niet automatisch de veiligheid of commerciële gebruiksrechten.</p>
       <label htmlFor="arnet-llm-sha">Officiële SHA-256 (64 hextekens)</label>
       <input

@@ -37,6 +37,8 @@ import type {
   AiConnectOverview,
   ArnetLlmModel,
   ArnetLlmRuntimeInfo,
+  ArnetLlmPlan,
+  ArnetLlmPreview,
   PullProgress,
   Benchmark,
   AppAccount,
@@ -268,6 +270,8 @@ export interface Backend {
   aiconnectOverview(): Promise<AiConnectOverview>;
   arnetLlmModels(): Promise<ArnetLlmModel[]>;
   arnetLlmRuntimeStatus(): Promise<ArnetLlmRuntimeInfo>;
+  arnetLlmPlan(): Promise<ArnetLlmPlan>;
+  arnetLlmPreview(modelName: string, prompt: string): Promise<ArnetLlmPreview>;
   arnetLlmRuntimeInstall(acknowledged: boolean): Promise<ArnetLlmRuntimeInfo | null>;
   arnetLlmReleaseOpen(): Promise<void>;
   arnetLlmImport(expectedSha256: string, licenseAccepted: boolean): Promise<ArnetLlmModel | null>;
@@ -652,6 +656,8 @@ export const tauriBackend: Backend = {
   aiconnectOverview: () => invoke("aiconnect_overview"),
   arnetLlmModels: () => invoke("arnet_llm_models"),
   arnetLlmRuntimeStatus: () => invoke("arnet_llm_runtime_status"),
+  arnetLlmPlan: () => invoke("arnet_llm_plan"),
+  arnetLlmPreview: (modelName, prompt) => invoke("arnet_llm_preview", { modelName, prompt }),
   arnetLlmRuntimeInstall: (acknowledged) => invoke("arnet_llm_runtime_install", { acknowledged }),
   arnetLlmReleaseOpen: () => invoke("arnet_llm_release_open"),
   arnetLlmImport: (expectedSha256, licenseAccepted) => invoke("arnet_llm_import", { expectedSha256, licenseAccepted }),

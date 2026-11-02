@@ -2093,6 +2093,28 @@ export interface ArnetLlmRuntimeInfo {
   binary_sha256: string | null;
   message: string;
 }
+export interface ArnetLlmAdvice {
+  name: string;
+  required_mb: number;
+  usable_mb: number | null;
+  fit: "recommended" | "fits" | "heavy" | "too_large" | "unknown";
+  can_preview: boolean;
+  reason: string;
+}
+export interface ArnetLlmPlan {
+  hardware: CreativeHardware;
+  runtime: ArnetLlmRuntimeInfo;
+  engine_mode: string;
+  notes: string;
+  models: ArnetLlmAdvice[];
+}
+export interface ArnetLlmPreview {
+  model: string;
+  text: string;
+  elapsed_ms: number;
+  estimated_memory_mb: number;
+  engine_mode: string;
+}
 export interface ArnetLlmModel {
   name: string;
   sha256: string;
