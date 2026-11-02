@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: arnet-llm-real-smoke-${{ github.ref }}
+  group: arnet-llm-real-smoke-${{ github.sha }}
   cancel-in-progress: true
 
 jobs:
@@ -61,6 +61,11 @@ jobs:
             "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf" \
             -o "$ARNET_LLM_REAL_MODEL"
           echo "6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04  $ARNET_LLM_REAL_MODEL" | sha256sum -c -
+      - name: Install ARNET core Linux build dependencies
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libdbus-1-dev pkg-config libssl-dev
       - name: Execute REAL NativeEngine end-to-end GGUF generation
         working-directory: crates/arnet-core
         shell: bash
@@ -74,7 +79,9 @@ jobs:
         run: echo "Linux CPU — real NativeEngine GGUF inference PASS (pinned runtime+model)" >> "$GITHUB_STEP_SUMMARY"
 
   windows:
-    if: github.event_name == 'push' || inputs.system == 'all' || inputs.system == 'windows'
+    # Initial Windows run on the first branch push is already in progress.
+    # Further edits run only Linux, avoiding duplicate Windows minutes.
+    if: github.event_name == 'workflow_dispatch' && (inputs.system == 'all' || inputs.system == 'windows')
     runs-on: windows-2022
     timeout-minutes: 35
     env:
