@@ -169,12 +169,15 @@ pub async fn arnet_llm_runtime_install(
     if !acknowledged { return Err("Bevestig eerst de officiële herkomst en licentie".into()); }
     let p = paths()?;
     blocking(move || {
-        let selected=app.dialog().file()
-            .set_title("Selecteer officiële llama.cpp CPU x64 ZIP (b12038)")
-            .add_filter("llama.cpp ZIP-pakket", &["zip"])
-            .blocking_pick_file()
-            .and_then(|f| f.into_path().ok());
-        selected.map(|f| arnet_core::arnet_llm_install::install_windows_cpu(&p,&f,acknowledged))
+        let mac=cfg!(all(target_os="macos",target_arch="aarch64"));
+        let mut picker=app.dialog().file().set_title(
+            if mac { "Selecteer officiële llama.cpp macOS ARM64 tar.gz (b12038)" }
+            else { "Selecteer officiële llama.cpp Windows x64 CPU ZIP (b12038)" }
+        );
+        picker=if mac { picker.add_filter("llama.cpp macOS tar.gz", &["gz"]) }
+               else { picker.add_filter("llama.cpp Windows ZIP", &["zip"]) };
+        let selected=picker.blocking_pick_file().and_then(|f| f.into_path().ok());
+        selected.map(|f| arnet_core::arnet_llm_install::install_official(&p,&f,acknowledged))
             .transpose()
     }).await
 }

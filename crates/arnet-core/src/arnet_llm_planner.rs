@@ -109,7 +109,7 @@ pub fn build_plan(hw: &Hardware, runtime: RuntimeInfo, models: &[NativeModel]) -
     LocalPlan {
         hardware:hw.clone(),runtime,
         engine_mode:"cpu_only".into(),
-        notes:"Voorlopig uitsluitend CPU-inferentie (Windows x64). Detectie van NVIDIA/AMD/Apple GPU betekent NIET dat de native GPU-backend actief is. Schattingen gebruiken totaal RAM, niet live vrij geheugen. Geen automatische agent- of API-routing.".into(),
+        notes:"Voorlopig uitsluitend CPU-inferentie (Windows x64 en macOS Apple Silicon). Detectie van NVIDIA/AMD/Apple GPU betekent NIET dat de native GPU-backend actief is. Schattingen gebruiken totaal RAM, niet live vrij geheugen. Geen automatische agent- of API-routing.".into(),
         models:choices,
     }
 }
