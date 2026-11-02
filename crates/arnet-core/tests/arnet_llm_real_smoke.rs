@@ -177,6 +177,31 @@ fn real_llama_cpp_generates_without_ollama() {
         let log=store::read_log(&paths,100).unwrap();
         assert!(log.iter().any(|x|x.action=="ARNET LLM-agentproef"));
         assert!(log.iter().all(|x|!x.detail.contains(prompt)),"prompt was logged");
+        // Phase 5C real routing: saved local provider must run a task,
+        // never consult a cloud fallback or fabricate usage counters.
+        let mut local=agentconfig::get(&conn,agent).unwrap().config;
+        local.model.primary.provider="arnet_llm".into();
+        local.model.primary.model=MODEL_FILE.into();
+        local.model.fallback=None;
+        local.model.temperature=None;
+        local.model.effort=None;
+        local.model.max_retries=0;
+        local.model.max_output_tokens=Some(64);
+        agentconfig::save(&conn,&paths,agent,&local,agentconfig::USER,"offline task provider").unwrap();
+        let text=agentconfig::generate_native_task(&conn,&paths,agent,
+            "Answer briefly without performing any action.",prompt)
+            .expect("real saved ARNET LLM provider task");
+        assert!(!text.trim().is_empty());
+        assert!(store::read_log(&paths,100).unwrap().iter().any(|x|x.action=="ARNET LLM-agenttaak"));
+        local.model.fallback=Some(agentconfig::ModelChoice {
+            provider:"openai".into(),model:"gpt-example".into()
+        });
+        assert!(agentconfig::save(&conn,&paths,agent,&local,agentconfig::USER,"unsafe fallback").is_err());
+        local.model.fallback=None;
+        local.budget.tokens_per_day=Some(500);
+        assert!(agentconfig::save(&conn,&paths,agent,&local,agentconfig::USER,"unsafe unmetered budget").is_err());
+        let log=store::read_log(&paths,100).unwrap();
+        assert!(log.iter().all(|x|!x.detail.contains(prompt)));
         let target=models_dir.join(MODEL_FILE);
         let mut f=std::fs::OpenOptions::new().read(true).write(true).open(target).unwrap();
         f.seek(SeekFrom::End(-1)).unwrap();
