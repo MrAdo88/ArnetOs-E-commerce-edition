@@ -10,6 +10,7 @@ use crate::store::Paths;
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -41,6 +42,8 @@ struct Installed {
     archive_name: String,
     archive_sha256: String,
     binary_sha256: String,
+    /// All installed executable and DLL hashes; absence fails closed.
+    files_sha256: BTreeMap<String, String>,
 }
 
 fn supported() -> bool {
@@ -65,6 +68,53 @@ fn hex_file(file: &Path) -> Result<String, String> {
         hasher.update(&buf[..n]);
     }
     Ok(hasher.finalize().iter().map(|v|format!("{v:02x}")).collect::<Vec<_>>().join(""))
+}
+
+
+/// Audit every installed runtime file, not only the entrypoint: Windows loads
+/// DLLs from the executable directory. Refuse missing, extra, symlinked or
+/// modified components even when llama-cli.exe itself is unchanged.
+fn audit_installed_files(bin: &Path, expected: &BTreeMap<String,String>) -> Result<(),String> {
+    if expected.is_empty() || !expected.contains_key("llama-cli.exe") || expected.len()>MAX_FILES {
+        return Err("Onvolledig runtime-manifest".into());
+    }
+    let mut found=0usize;
+    for entry in fs::read_dir(bin).map_err(|e|format!("Runtime-bestanden lezen: {e}"))? {
+        let entry=entry.map_err(|e|e.to_string())?;
+        let name=entry.file_name().into_string().map_err(|_|"Onveilige runtimebestandsnaam")?;
+        if simple_name(&name)!=Some(name.as_str()) {
+            return Err("Onveilige runtimebestandsnaam".into());
+        }
+        let metadata=fs::symlink_metadata(entry.path()).map_err(|e|e.to_string())?;
+        if metadata.file_type().is_symlink() || !metadata.is_file() {
+            return Err("Niet-regulier runtimebestand".into());
+        }
+        let wanted=expected.get(&name).ok_or("Onbekend bestand in de runtime-map")?;
+        if wanted.len()!=64 || !wanted.bytes().all(|c|c.is_ascii_hexdigit())
+            || hex_file(&entry.path())?.as_str()!=wanted {
+            return Err(format!("Runtime-onderdeel {name} is gewijzigd"));
+        }
+        found+=1;
+    }
+    if found!=expected.len() { return Err("Ontbrekend runtimebestand".into()); }
+    Ok(())
+}
+
+fn hash_runtime_files(bin: &Path) -> Result<BTreeMap<String,String>,String> {
+    let mut hashes=BTreeMap::new();
+    for entry in fs::read_dir(bin).map_err(|e|e.to_string())? {
+        let entry=entry.map_err(|e|e.to_string())?;
+        let name=entry.file_name().into_string().map_err(|_|"Ongeldige runtimebestandsnaam")?;
+        if simple_name(&name)!=Some(name.as_str()) {
+            return Err("Ongeldige runtimebestandsnaam".into());
+        }
+        if !entry.file_type().map_err(|e|e.to_string())?.is_file() {
+            return Err("Onverwacht bestand in runtime".into());
+        }
+        hashes.insert(name,hex_file(&entry.path())?);
+    }
+    audit_installed_files(bin,&hashes)?;
+    Ok(hashes)
 }
 
 pub fn status(paths: &Paths) -> RuntimeInfo {
@@ -99,8 +149,9 @@ pub fn status(paths: &Paths) -> RuntimeInfo {
     let bin_root=match base.join("bin").canonicalize(){Ok(p)=>p,Err(_)=>return state};
     if !executable_path.starts_with(bin_root) {return state;}
     if !fs::symlink_metadata(&executable).is_ok_and(|m|m.is_file()&&!m.file_type().is_symlink()){return state;}
-    if hex_file(&executable).ok().as_deref()!=Some(info.binary_sha256.as_str()){
-        state.message="ARNET LLM-binary is veranderd; installatie is niet meer vertrouwd".into();
+    if info.files_sha256.get("llama-cli.exe") != Some(&info.binary_sha256)
+        || audit_installed_files(&bin_root,&info.files_sha256).is_err() {
+        state.message="ARNET LLM-runtime is veranderd; installatie is niet meer vertrouwd".into();
         return state;
     }
     state.installed=true;
@@ -199,9 +250,10 @@ pub fn install_windows_cpu(paths:&Paths,archive:&Path,acknowledged:bool)->Result
         return Err("Officiële SHA-256 klopt niet; installatie geweigerd".into());
     }
     let binary_sha256=extract_checked_zip(&snapshot,&staging)?;
+    let files_sha256=hash_runtime_files(&staging)?;
     let installed=Installed{
         release:LLAMA_RELEASE.into(),archive_name:WIN_CPU_ZIP.into(),
-        archive_sha256:WIN_CPU_ZIP_SHA.into(),binary_sha256,
+        archive_sha256:WIN_CPU_ZIP_SHA.into(),binary_sha256,files_sha256,
     };
     let mut json=tempfile::NamedTempFile::new_in(&dir).map_err(|e|e.to_string())?;
     serde_json::to_writer(json.as_file_mut(),&installed).map_err(|e|e.to_string())?;
@@ -265,6 +317,32 @@ mod tests {
         let archive=d.path().join("empty.zip");
         package(&archive,"build/bin/llama-server.exe",b"payload");
         assert!(extract_checked_zip(&archive,&stage).is_err());
+    }
+    #[test]
+    fn runtime_audit_refuses_changed_dll_or_missing_or_extra_file() {
+        let (d,_)=paths();
+        let bin=d.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("llama-cli.exe"),b"mock exe").unwrap();
+        fs::write(bin.join("ggml.dll"),b"original dll").unwrap();
+        let approved=hash_runtime_files(&bin).unwrap();
+        assert!(audit_installed_files(&bin,&approved).is_ok());
+        fs::write(bin.join("ggml.dll"),b"tampered dll").unwrap();
+        assert!(audit_installed_files(&bin,&approved).is_err());
+        fs::write(bin.join("ggml.dll"),b"original dll").unwrap();
+        fs::write(bin.join("extra.dll"),b"unknown").unwrap();
+        assert!(audit_installed_files(&bin,&approved).is_err());
+        fs::remove_file(bin.join("extra.dll")).unwrap();
+        fs::remove_file(bin.join("ggml.dll")).unwrap();
+        assert!(audit_installed_files(&bin,&approved).is_err());
+    }
+    #[test]
+    fn runtime_audit_refuses_incomplete_manifest() {
+        let (d,_)=paths();
+        let bin=d.path().join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::write(bin.join("llama-cli.exe"),b"mock exe").unwrap();
+        assert!(audit_installed_files(&bin,&BTreeMap::new()).is_err());
     }
     #[test]
     fn status_rejects_modified_or_unregistered_binary() {
