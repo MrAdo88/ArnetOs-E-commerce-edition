@@ -154,6 +154,8 @@ pub struct Report {
     pub proactive_tasks: usize,
     /// Afgeronde lokale, verifieerbare interne onderzoeken uit echte gegevens.
     pub researched_tasks: usize,
+    /// Aantal proactieve onderzoeken dat via duurzame specialistische werkstappen is afgerond.
+    pub delegated_research: usize,
     pub briefing: bool,
     /// Financieel dagoverzicht gemaakt in deze ronde.
     pub finance_report: bool,
@@ -387,7 +389,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // Fase 2B: meerdere specialistische, uitsluitend lokale en leesbare gegevenscontroles.
     // Geen model/extern netwerk en geen zelfstandige ingrepen in het bedrijf.
     guard(paths)?;
-    report.researched_tasks = crate::evidence_research::step(conn, paths, !settings.demo_mode)?;
+    report.delegated_research = crate::research_delegation::tick(conn, paths, !settings.demo_mode)?;
     guard(paths)?;
     report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
 

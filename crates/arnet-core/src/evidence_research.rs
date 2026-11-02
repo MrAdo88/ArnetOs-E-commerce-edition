@@ -14,6 +14,8 @@ use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
 
+type ProductSnapshot = (String, Option<i64>, Option<i64>, i64, String);
+
 const MAX_PER_ROUND: usize = 2;
 const MAX_SCAN_PER_ROUND: i64 = 20;
 const MAX_EXAMPLE_FAILURES: i64 = 12;
@@ -53,7 +55,7 @@ fn limited_id(raw: &str) -> String {
 
 /// Verzamelt aantoonbare bevindingen en een gecontroleerde gezamenlijke conclusie.
 /// Alle externe integraties zijn uitgeschakeld; de SQL-queries zijn leesoperaties.
-fn investigate_stock(conn: &Connection, id: &str, at: DateTime<Utc>) -> Result<String, String> {
+pub(crate) fn investigate_stock(conn: &Connection, id: &str, at: DateTime<Utc>) -> Result<String, String> {
     let latest: Option<(String, Option<String>)> = conn.query_row(
         "SELECT last_sync, last_error FROM shopify_sync WHERE id = 1",
         [], |r| Ok((r.get(0)?, r.get(1)?)),
@@ -69,7 +71,7 @@ fn investigate_stock(conn: &Connection, id: &str, at: DateTime<Utc>) -> Result<S
         return Err("Shopify-voorraadgegevens zijn niet actueel genoeg".into());
     }
 
-    let product: Option<(String, Option<i64>, Option<i64>, i64, String)> = conn.query_row(
+    let product: Option<ProductSnapshot> = conn.query_row(
         "SELECT title, inventory, price_cents, tracks_inventory, status
          FROM shopify_products WHERE id = ?1",
         [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
@@ -132,7 +134,7 @@ fn investigate_stock(conn: &Connection, id: &str, at: DateTime<Utc>) -> Result<S
     ))
 }
 
-fn investigate_failure(conn: &Connection, agent: &str, at: DateTime<Utc>) -> Result<String, String> {
+pub(crate) fn investigate_failure(conn: &Connection, agent: &str, at: DateTime<Utc>) -> Result<String, String> {
     let from = (at - Duration::days(7)).to_rfc3339_opts(SecondsFormat::Secs, true);
     let through = at.to_rfc3339_opts(SecondsFormat::Secs, true);
     let (all, failed): (i64, i64) = conn.query_row(
