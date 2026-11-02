@@ -127,8 +127,7 @@ pub fn install_official(paths: &Paths, archive: &Path, acknowledged: bool) -> Re
 }
 
 pub fn status(paths: &Paths) -> RuntimeInfo {
-    #[cfg(all(target_os="macos",target_arch="aarch64"))]
-    {
+    if cfg!(all(target_os="macos",target_arch="aarch64")) {
         return crate::arnet_llm_mac::status_mac(paths);
     }
     let base=root(paths);

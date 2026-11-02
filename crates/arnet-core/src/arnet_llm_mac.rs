@@ -172,15 +172,15 @@ fn archive_symlinks(archive:&Path, selected:&[(String,String)]) -> Result<BTreeM
     }
     Ok(out)
 }
-fn resolve_selected<'a>(
-    requested: &'a str, chosen: &'a [(String,String)],
+fn resolve_selected(
+    requested: &str, chosen: &[(String,String)],
     links:&BTreeMap<String,String>
-) -> Result<&'a str,String> {
+) -> Result<String,String> {
     let mut flat=requested;
     for _ in 0..MAX_ENTRIES {
         let Some(to)=links.get(flat) else {
             return chosen.iter().find(|(_,name)|name==flat)
-                .map(|(path,_)|path.as_str())
+                .map(|(path,_)|path.clone())
                 .ok_or_else(||"Ontbrekend dylib-bestand".into());
         };
         if !safe_component(to) {return Err("Onveilige dylib-link".into());}
@@ -226,7 +226,7 @@ fn extract_allowlisted(archive:&Path, staging:&Path) -> Result<String,String> {
     for (_,flat) in &chosen {
         let source=resolve_selected(flat,&chosen,&links)?;
         let mut tar=Command::new("tar").args(["-xzOf"])
-            .arg(archive).arg(source)
+            .arg(archive).arg(&source)
             .stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
             .map_err(|e|format!("macOS archiefbestand uitpakken: {e}"))?;
         let stdout=tar.stdout.take().ok_or("Geen tar uitvoer")?;
@@ -237,7 +237,7 @@ fn extract_allowlisted(archive:&Path, staging:&Path) -> Result<String,String> {
             .map_err(|e|format!("Runtimebestand streamen: {e}"))?;
         if count==0 || count>MAX_SINGLE_FILE || sum.saturating_add(count)>MAX_TOTAL_BYTES {
             let _=tar.kill();let _=tar.wait();
-            return Err(format!("Runtime-bestand {flat} is leeg of te groot".to_string()));
+            return Err(format!("Runtime-bestand {flat} is leeg of te groot"));
         }
         if !tar.wait().map_err(|e|e.to_string())?.success() {
             return Err("Runtime-archiefbestand is niet correct uitgepakt".into());
