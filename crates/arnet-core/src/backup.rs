@@ -389,7 +389,10 @@ mod tests {
         let source_conn = crate::db::open(&source).unwrap();
         crate::tasks::create(&source_conn, "finance", "Oude back-uptaak", "", false).unwrap();
         // De oude bestandsindeling: schema 34, geen SQL-instellingen of hersteloutbox.
-        source_conn.execute_batch("DROP TABLE restore_log_pending; DROP TABLE settings_state; PRAGMA user_version=34;").unwrap();
+        // Synthetisch schema-34 bestand: ook tabellen die pas in latere versies
+        // ontstonden moeten worden verwijderd. Alleen user_version verlagen
+        // zou een onmogelijke oude database met nieuwere tabellen opleveren.
+        source_conn.execute_batch("DROP TABLE autonomous_research_steps; DROP TABLE restore_log_pending; DROP TABLE settings_state; PRAGMA user_version=34;").unwrap();
         let legacy_copy = source_dir.path().join("legacy.db");
         source_conn.execute("VACUUM INTO ?1", [legacy_copy.to_string_lossy()]).unwrap();
         let mut settings = serde_json::to_value(Settings { company_name: "Winkel uit schema 34".into(), ..Settings::default() }).unwrap();
@@ -415,7 +418,9 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].title, "Oude back-uptaak");
         let version: i64 = reopened.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 36);
+        assert_eq!(version, 37);
+        let research_steps: i64 = reopened.query_row("SELECT COUNT(*) FROM autonomous_research_steps", [], |r| r.get(0)).unwrap();
+        assert_eq!(research_steps, 0, "de nieuwe onderzoekstabel moet na herstel leeg en bruikbaar zijn");
         assert!(std::fs::read(target.log_file()).unwrap().starts_with(&history_before));
         assert!(!read_log(&target, 100).unwrap().iter().any(|e| e.action == "Historische actie"), "bestaande geschiedenis wordt behouden");
         assert_eq!(read_log(&target, 100).unwrap().iter().filter(|e| e.action == "Back-up teruggezet").count(), 1);
