@@ -575,10 +575,10 @@ pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, a
 }
 
 /// Phase 5C: run a task through the explicitly SAVED native provider.
-//// This is NOT a generic paid API completion. All accepted paths and model
-//// digests are resolved by the verified local runtime; never retry in cloud.
-//// Knowledge is limited to locally approved memory. Learning Studio vector
-//// lookups can call Ollama, so they are excluded from this offline route.
+/// This is NOT a generic paid API completion. All accepted paths and model
+/// digests are resolved by the verified local runtime; never retry in cloud.
+/// Knowledge is limited to locally approved memory. Learning Studio vector
+/// lookups can call Ollama, so they are excluded from this offline route.
 pub fn generate_native_task(
     conn: &Connection, paths: &Paths, agent_id: &str, task_system: &str, prompt: &str,
 ) -> Result<String, String> {
