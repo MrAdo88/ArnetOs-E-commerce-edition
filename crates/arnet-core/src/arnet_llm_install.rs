@@ -131,11 +131,12 @@ fn extract_checked_zip(archive: &Path, staging: &Path) -> Result<String,String> 
     for i in 0..zip.len() {
         let mut entry=zip.by_index(i).map_err(|e|format!("ZIP-bestand lezen: {e}"))?;
         // Check *all* names, including entries we do not install.
-        if simple_name(entry.name()).is_none(){return Err("Onveilig pad in ZIP-archief".into());}
+        let archive_name=entry.name().map_err(|e|format!("ZIP-bestandsnaam lezen: {e}"))?.into_owned();
+        if simple_name(&archive_name).is_none(){return Err("Onveilig pad in ZIP-archief".into());}
         if entry.is_dir(){continue;}
         let mode=entry.unix_mode().unwrap_or(0o100644);
         if (mode&0o170000)==0o120000 {return Err("Symbolische koppeling in runtimearchief".into());}
-        let name=simple_name(entry.name()).ok_or("Onveilig pakketbestand")?.to_string();
+        let name=simple_name(&archive_name).ok_or("Onveilig pakketbestand")?.to_string();
         if !(name=="llama-cli.exe"||name.to_ascii_lowercase().ends_with(".dll")) {continue;}
         let n=entry.size();
         sum=sum.saturating_add(n);
