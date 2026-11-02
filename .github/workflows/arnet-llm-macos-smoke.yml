@@ -1,4 +1,4 @@
-# On-demand realistic ARNET LLM macOS x64 CPU smoke test.
+# On-demand realistic ARNET LLM macOS Apple Silicon ARM64 CPU smoke test.
 # Branch-specific trigger once, NOT on every PR or main push.
 # Validates the upstream pinned llama.cpp b12038 archive and real GGUF.
 name: ARNET LLM macOS CPU-acceptatie
@@ -18,8 +18,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  macos-x64:
-    runs-on: macos-15
+  macos-arm64:
+    runs-on: macos-15-arm64
     timeout-minutes: 45
     env:
       ARNET_LLM_REAL_RUNTIME_DIR: ${{ github.workspace }}/smoke-macos/bin
@@ -37,18 +37,18 @@ jobs:
           uname -s
           uname -m
           test "$(uname -s)" = "Darwin"
-          test "$(uname -m)" = "x86_64"
+          test "$(uname -m)" = "arm64"
       - name: Download and validate exact llama.cpp macOS x64 release
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/smoke-macos/bin" "$RUNNER_TEMP/arnet-llm-expanded"
-          archive="$RUNNER_TEMP/llama-b12038-bin-macos-x64.tar.gz"
+          archive="$RUNNER_TEMP/llama-b12038-bin-macos-arm64.tar.gz"
           curl -fL --retry 3 --connect-timeout 25 --max-time 240 \
-            "https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-macos-x64.tar.gz" \
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-macos-arm64.tar.gz" \
             -o "$archive"
-          test "$(stat -f %z "$archive")" -eq 12259054
-          echo "24f5ab1710dde80ed96b1ed019d460aa4437c1cf19ea852b7c8b6fac50f91cf4  $archive" | shasum -a 256 -c -
+          test "$(stat -f %z "$archive")" -eq 16513855
+          echo "29edaa4ede66b305c080dad0856724d527c0161c94b9326d38a0b305ca747322  $archive" | shasum -a 256 -c -
           # The archive is already pinned; inspect filenames and refuse
           # absolute/traversal entries before extracting to a temporary folder.
           tar -tzf "$archive" | awk '
@@ -84,5 +84,5 @@ jobs:
         if: success()
         shell: bash
         run: |
-          echo "macOS x64 CPU: real NativeEngine + pinned GGUF inference PASS" >> "$GITHUB_STEP_SUMMARY"
+          echo "macOS Apple Silicon ARM64 CPU: real NativeEngine + pinned GGUF inference PASS" >> "$GITHUB_STEP_SUMMARY"
           echo "No Metal/GPU, no macOS installer UI, no model distribution and no agent routing tested." >> "$GITHUB_STEP_SUMMARY"
