@@ -633,6 +633,37 @@ mod tests {
     }
 
     #[test]
+    fn native_agent_test_must_have_ai_permission_and_meterable_budget() {
+        let mut rights = BTreeMap::new();
+        let mut budget = Budget::default();
+        assert!(native_preview_policy(&rights, &budget).is_err());
+        rights.insert("ai".into(), vec!["lezen".into()]);
+        assert!(native_preview_policy(&rights, &budget).is_err());
+        rights.insert("ai".into(), vec!["uitvoeren".into()]);
+        assert!(native_preview_policy(&rights, &budget).is_ok());
+        budget.tokens_per_day = Some(1000);
+        assert!(native_preview_policy(&rights, &budget).unwrap_err().contains("tokenlimiet"));
+        budget.tokens_per_day = None;
+        budget.tokens_per_month = Some(1000);
+        assert!(native_preview_policy(&rights, &budget).is_err());
+    }
+
+    #[test]
+    fn local_preview_uses_saved_permissions_before_model_or_network() {
+        let (_d, paths, conn) = setup();
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.tools.remove("ai");
+        save(&conn, &paths, "marketing", &cfg, USER, "native test restrictions").unwrap();
+        let err = native_preview(&conn, &paths, "marketing", "missing.gguf", "hello").unwrap_err();
+        assert!(err.contains("geen AI"), "{err}");
+        cfg.tools.insert("ai".into(), vec!["uitvoeren".into()]);
+        cfg.budget.tokens_per_month = Some(300);
+        save(&conn, &paths, "marketing", &cfg, USER, "token quota").unwrap();
+        let err = native_preview(&conn, &paths, "marketing", "missing.gguf", "hello").unwrap_err();
+        assert!(err.contains("tokenlimiet"), "{err}");
+    }
+
+    #[test]
     fn standaard_is_het_oude_gedrag() {
         let (_d, _p, conn) = setup();
         let m = get(&conn, "marketing").unwrap();
