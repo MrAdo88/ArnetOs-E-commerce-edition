@@ -110,7 +110,7 @@ jobs:
           echo "PASS: official pinned macOS ARM64 tar.gz → ARNET offline installer → full integrity manifest → native real GGUF inference" >> "$GITHUB_STEP_SUMMARY"
           echo "No GPU/Metal performance proof, notarization or public release claimed." >> "$GITHUB_STEP_SUMMARY"
 
-desktop:
+  desktop:
     name: Native desktop build & launch (${{ matrix.platform }})
     strategy:
       fail-fast: false
