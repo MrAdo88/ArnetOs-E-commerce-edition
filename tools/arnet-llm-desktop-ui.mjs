@@ -95,6 +95,10 @@ try {
     'GGUF must be registered through user-facing native file chooser');
   result.verifiedGGUFGuiImport=true;
 
+  // Start of acceptance is intentionally paused. Resume through the visible
+  // UI for the real AI Connect preview, then pause again to test denial.
+  await page.getByRole('button',{name:'Agents hervatten'}).click();
+  assert.equal((await invoke(page,'get_emergency_stop')).active,false);
   await library.getByLabel('Kies een lokaal model voor een handmatige test').selectOption('stories15M-q4_0.gguf');
   await library.getByRole('button',{name:'Voer lokale CPU-proefrun uit'}).click();
   await library.getByText(/Antwoord van stories15M-q4_0\.gguf/).waitFor({timeout:120000});
@@ -117,6 +121,12 @@ try {
   assert.equal((await invoke(page,'get_settings')).ai_provider,settings.ai_provider);
   result.sqliteAgentProviderSaved=true;
 
+  // Re-enable emergency stop through the real dialog; verify the native task
+  // fails even when caller supplies consent.
+  await page.getByRole('button',{name:'Noodstop',exact:true}).click();
+  await page.getByRole('dialog',{name:'Alle agents direct pauzeren?'})
+    .getByRole('button',{name:'Noodstop activeren'}).click();
+  assert.equal((await invoke(page,'get_emergency_stop')).active,true);
   const blocked=await invoke(page,'arnet_llm_agent_task',{
     agentId:'marketing',prompt:'What is the sun?',acknowledged:true
   }).then(()=>null,e=>String(e));
