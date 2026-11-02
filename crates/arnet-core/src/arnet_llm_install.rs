@@ -11,7 +11,7 @@ use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 pub const LLAMA_RELEASE: &str = "b12038";
@@ -124,7 +124,7 @@ fn extract_checked_zip(archive: &Path, staging: &Path) -> Result<String,String> 
         if entry.is_dir(){continue;}
         let mode=entry.unix_mode().unwrap_or(0o100644);
         if (mode&0o170000)==0o120000 {return Err("Symbolische koppeling in runtimearchief".into());}
-        let name=simple_name(entry.name()).ok_or("Onveilig pakketbestand")?;
+        let name=simple_name(entry.name()).ok_or("Onveilig pakketbestand")?.to_string();
         if !(name=="llama-cli.exe"||name.to_ascii_lowercase().ends_with(".dll")) {continue;}
         let n=entry.size();
         sum=sum.saturating_add(n);
