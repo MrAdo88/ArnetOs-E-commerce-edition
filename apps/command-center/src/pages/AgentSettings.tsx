@@ -194,7 +194,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           {draft.model.primary.provider !== "arnet_llm" && <label className="field">
             <span>Opnieuw proberen bij een tijdelijke fout (0–3)</span>
             <input value={draft.model.max_retries} onChange={(e) => set((c) => (c.model.max_retries = numOrNull(e.target.value) ?? 0))} />
-          </label}
+          </label>}
           <p className="card-note">Instellingen die deze aanbieder niet gebruikt, worden niet getoond.</p>
         </div>
       )}
