@@ -14,13 +14,41 @@ use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::BTreeMap;
 
-const MAX_PER_ROUND: i64 = 2;
+const MAX_PER_ROUND: usize = 2;
+const MAX_SCAN_PER_ROUND: i64 = 20;
 const MAX_EXAMPLE_FAILURES: i64 = 12;
 const TASK_FAILURE_PREFIX: &str = "[ARNET] Onderzoek mislukte taken: ";
 const TASK_STOCK_PREFIX: &str = "[ARNET] Onderzoek voorraad: ";
 
+/// Respecteer de expliciet opgeslagen rechten van iedere relevante specialist.
+fn requires_read(conn: &Connection, agent: &str, category: &str) -> Result<(), String> {
+    let cfg = crate::agentconfig::get(conn, agent)?.config;
+    if cfg.autonomy < 2 || !cfg.tools.get(category).is_some_and(|ops| ops.iter().any(|op| op == "lezen")) {
+        return Err(format!("leesbevoegdheid of autonomieniveau ontbreekt voor {agent}/{category}"));
+    }
+    Ok(())
+}
+
+fn verify_rights(conn: &Connection, kind: &str) -> Result<(), String> {
+    match kind {
+        "failure" => requires_read(conn, "ceo", "agents"),
+        "stock" => {
+            requires_read(conn, "ceo", "winkel")?;
+            requires_read(conn, "shopify", "winkel")?;
+            requires_read(conn, "dropshipping", "winkel")?;
+            requires_read(conn, "finance", "administratie")?;
+            requires_read(conn, "finance", "winkel")
+        }
+        _ => Err("onbekend type onderzoekswerk".into()),
+    }
+}
+
+
 fn limited_id(raw: &str) -> String {
-    raw.chars().filter(|c| !c.is_control()).take(140).collect()
+    raw.chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '/' | '_' | '-' | '.'))
+        .take(140)
+        .collect()
 }
 
 /// Verzamelt aantoonbare bevindingen en een gecontroleerde gezamenlijke conclusie.
@@ -90,7 +118,7 @@ fn investigate_stock(conn: &Connection, id: &str, at: DateTime<Utc>) -> Result<S
         "ARNET ZELFSTANDIG GEGEVENS-ONDERZOEK — rapport, NIET opgelost\n\
          [Shopify-agent / lokale controle] Product-id: {}; actieve en bijgehouden voorraad {} stuks; \
          geslaagde sync {}. Bron: shopify_products, shopify_sync.\n\
-         [Dropshipping-agent / lokale controle] {} niet-geannuleerde verkochte stuks volgens \
+         [Dropshipping-agent / lokale controle] {} stuks volgens niet-geannuleerde \
          Shopify-orderregels in de laatste 7 UTC-kalenderdagen ({} t/m {}). \
          Leverancier en levertijd: ONBEKEND; geen actuele leverancierscontrole uitgevoerd. \
          Bron: shopify_orders, shopify_order_lines.\n\
@@ -171,12 +199,14 @@ pub fn step(conn: &Connection, paths: &Paths, enabled: bool) -> Result<usize, St
          ORDER BY id ASC LIMIT ?4",
     ).map_err(err)?;
     let pending = stmt.query_map(
-        params![tasks::NIEUW,TASK_FAILURE_PREFIX,TASK_STOCK_PREFIX,MAX_PER_ROUND],
+        params![tasks::NIEUW,TASK_FAILURE_PREFIX,TASK_STOCK_PREFIX,MAX_SCAN_PER_ROUND],
         |r| Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?)),
     ).map_err(err)?.collect::<Result<Vec<_>,_>>().map_err(err)?;
 
     let mut completed = 0;
+    let mut processed = 0;
     for (task_id,title) in pending {
+        if processed >= MAX_PER_ROUND { break; }
         if emergency_active(paths) { break; }
         let tx = conn.unchecked_transaction().map_err(err)?;
         let claimed = tx.execute(
@@ -187,9 +217,9 @@ pub fn step(conn: &Connection, paths: &Paths, enabled: bool) -> Result<usize, St
         if claimed == 0 { continue; }
         let now = Utc::now();
         let result = if let Some(id)=title.strip_prefix(TASK_FAILURE_PREFIX) {
-            investigate_failure(&tx,id,now)
+            verify_rights(&tx,"failure").and_then(|_| investigate_failure(&tx,id,now))
         } else if let Some(id)=title.strip_prefix(TASK_STOCK_PREFIX) {
-            investigate_stock(&tx,id,now)
+            verify_rights(&tx,"stock").and_then(|_| investigate_stock(&tx,id,now))
         } else {
             Err("Onbekend intern onderzoek".into())
         };
@@ -206,6 +236,7 @@ pub fn step(conn: &Connection, paths: &Paths, enabled: bool) -> Result<usize, St
         tasks::set_status(&tx,task_id,status,Some(&report))?;
         if emergency_active(paths) { return Ok(completed); }
         tx.commit().map_err(err)?;
+        processed += 1;
         append_log(paths,"ARNET Business Brain","Lokale specialistcontrole",
             &format!("Onderzoek #{task_id}: {status} (geen externe actie)"))?;
         if status==tasks::KLAAR { completed+=1; }
@@ -247,7 +278,7 @@ mod tests {
         let t=tasks::list(&conn,10).unwrap();
         assert_eq!(t[0].status,tasks::KLAAR);
         let output=t[0].result.as_deref().unwrap();
-        for phrase in ["Shopify-agent","Dropshipping-agent","Finance-agent","CEO","3 niet-geannuleerde",
+        for phrase in ["Shopify-agent","Dropshipping-agent","Finance-agent","CEO","3 stuks volgens niet-geannuleerde",
             "2999 cent","1500 cent","1499 cent","NIET opgelost"] {
             assert!(output.contains(phrase),"{phrase}: {output}");
         }
@@ -288,6 +319,43 @@ mod tests {
         assert_eq!(t[0].status,tasks::GEBLOKKEERD);
         assert!(t[0].result.as_deref().unwrap().contains("niet actueel"));
     }
+
+    #[test]
+    fn specialist_permissions_block_sensitive_read_checks() {
+        let (_d,p,conn)=setup();
+        let now=crate::store::now();
+        conn.execute("INSERT INTO shopify_sync(id,last_sync) VALUES (1,?1)",[&now]).unwrap();
+        conn.execute(
+            "INSERT INTO shopify_products(id,title,status,inventory,tracks_inventory)
+             VALUES ('p1','Item','ACTIVE',1,1)",[],
+        ).unwrap();
+        assert_eq!(crate::proactive::tick_with_business(&conn,&p,true,true).unwrap(),1);
+        let mut cfg=crate::agentconfig::get(&conn,"finance").unwrap().config;
+        cfg.tools.remove("administratie");
+        crate::agentconfig::save(&conn,&p,"finance",&cfg,crate::agentconfig::USER,"test").unwrap();
+        assert_eq!(step(&conn,&p,true).unwrap(),0);
+        let t=tasks::list(&conn,10).unwrap();
+        assert_eq!(t[0].status,tasks::GEBLOKKEERD);
+        assert!(t[0].result.as_deref().unwrap().contains("leesbevoegdheid"));
+    }
+
+    #[test]
+    fn disabled_ceo_autonomy_cannot_research_incidents() {
+        let (_d,p,conn)=setup();
+        for state in [tasks::MISLUKT,tasks::MISLUKT,tasks::KLAAR,tasks::KLAAR] {
+            let t=tasks::create(&conn,"marketing","Taak","",false).unwrap();
+            tasks::set_status(&conn,t.id,state,None).unwrap();
+        }
+        assert_eq!(crate::proactive::tick(&conn,&p,true).unwrap(),1);
+        let mut cfg=crate::agentconfig::get(&conn,"ceo").unwrap().config;
+        cfg.autonomy=0;
+        crate::agentconfig::save(&conn,&p,"ceo",&cfg,crate::agentconfig::USER,"test").unwrap();
+        assert_eq!(step(&conn,&p,true).unwrap(),0);
+        let t=tasks::list(&conn,10).unwrap();
+        assert_eq!(t[0].status,tasks::GEBLOKKEERD);
+        assert!(t[0].result.as_deref().unwrap().contains("autonomieniveau"));
+    }
+
     #[test]
     fn ignores_demo_and_non_arnet_tasks_and_emergency_stop() {
         let (_d,p,conn)=setup();
