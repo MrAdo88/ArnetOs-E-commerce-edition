@@ -18,3 +18,6 @@ De gekozen `llama-cli` levert momenteel geen betrouwbare gestructureerde input-/
 - CI: kern-Rusttests en Clippy, Tauri-command builds, frontend, agent-runtime, security audit.
 - Handmatige acceptatie op Windows x64 en Apple Silicon: expliciete bevestiging, opgeslagen rechten, noodstop, niet-geverifieerde modellen, te weinig RAM, een geldige GGUF-run, concurrentie, annulering en logprivacy.
 - Geen merge zonder groene CI op exacte head; geen publieke releaseclaim zonder desktop-acceptatie.
+
+## Gerichte echte Windows- en Apple Silicon-acceptatie
+De speciale workflow `.github/workflows/arnet-llm-agent-acceptance.yml` wordt eenmaal gestart via de featurebranch of handmatig. Beide runners valideren de vaste SHA-256 van een officiële llama.cpp b12038 CPU-runtime en een kleine GGUF-fixture; vervolgens worden installatie, modelregistratie, lokale agentantwoordgeneratie, opgeslagen agentrechten, tokenquotablokkade, noodstop, controle van privélogging en bescherming tegen GGUF-manipulatie getest. Een groene runner is nog geen bewijs van volledige grafische desktopbediening, notarization of GPU-versnelling.

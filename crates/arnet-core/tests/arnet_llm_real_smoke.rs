@@ -134,4 +134,61 @@ fn real_llama_cpp_generates_without_ollama() {
         "REAL GGUF PASS platform={} model={} estimated_memory_mb={} elapsed_ms={} answer_len={}",
         std::env::consts::OS, result.model,result.estimated_memory_mb,start.elapsed().as_millis(),result.text.len()
     );
+
+    // End-to-end opt-in agent acceptance: uses the verified runtime and
+    // exact GGUF fixture already exercised above. Linux remains engine-only.
+    #[cfg(any(windows, all(target_os="macos", target_arch="aarch64")))]
+    {
+        use arnet_core::{agentconfig, arnet_llm_models, db, store};
+        use std::io::{Seek, SeekFrom, Write};
+        fs::remove_file(models_dir.join(MODEL_FILE)).unwrap();
+        let model=arnet_llm_models::import(&paths,&model_src,MODEL_SHA256,true)
+            .expect("registered GGUF import");
+        assert_eq!(model.name, MODEL_FILE);
+        let conn=db::open(&paths).expect("private acceptance database");
+        let agent="marketing";
+        let prompt="ARNET_PRIVATE_SENTINEL_5B sun";
+        let mut config=agentconfig::get(&conn,agent).unwrap().config;
+        config.tools.remove("ai");
+        agentconfig::save(&conn,&paths,agent,&config,agentconfig::USER,"deny AI").unwrap();
+        let err=agentconfig::native_preview(&conn,&paths,agent,MODEL_FILE,prompt).unwrap_err();
+        assert!(err.contains("geen AI"),"saved permission bypass: {err}");
+        config.tools.insert("ai".into(),vec!["uitvoeren".into()]);
+        config.budget.tokens_per_day=Some(1);
+        agentconfig::save(&conn,&paths,agent,&config,agentconfig::USER,"enforce quota").unwrap();
+        let err=agentconfig::native_preview(&conn,&paths,agent,MODEL_FILE,prompt).unwrap_err();
+        assert!(err.contains("tokenlimiet"),"unmetered quota bypass: {err}");
+        config.budget.tokens_per_day=None;
+        agentconfig::save(&conn,&paths,agent,&config,agentconfig::USER,"enable preview").unwrap();
+        store::set_emergency_stop(&paths,true,"test").unwrap();
+        let err=agentconfig::native_preview(&conn,&paths,agent,MODEL_FILE,prompt).unwrap_err();
+        assert!(err.contains("noodstop"),"emergency stop bypass: {err}");
+        store::set_emergency_stop(&paths,false,"test reset").unwrap();
+        assert!(agentconfig::native_preview(&conn,&paths,agent,"unknown.gguf",prompt).is_err());
+        let before=agentconfig::usage(&conn,agent).unwrap();
+        let answer=agentconfig::native_preview(&conn,&paths,agent,MODEL_FILE,prompt)
+            .expect("real native agent GGUF preview");
+        assert!(!answer.text.trim().is_empty());
+        assert_eq!(answer.model,MODEL_FILE);
+        assert_eq!(answer.engine_mode,"cpu_only");
+        let after=agentconfig::usage(&conn,agent).unwrap();
+        assert_eq!((before.calls_today,before.tokens_today),(after.calls_today,after.tokens_today),
+            "do not claim fabricated token metering");
+        let log=store::read_log(&paths,100).unwrap();
+        assert!(log.iter().any(|x|x.action=="ARNET LLM-agentproef"));
+        assert!(log.iter().all(|x|!x.detail.contains(prompt)),"prompt was logged");
+        let target=models_dir.join(MODEL_FILE);
+        let mut f=std::fs::OpenOptions::new().read(true).write(true).open(target).unwrap();
+        f.seek(SeekFrom::End(-1)).unwrap();
+        let mut last=[0u8;1];
+        f.read_exact(&mut last).unwrap();
+        f.seek(SeekFrom::End(-1)).unwrap();
+        f.write_all(&[last[0]^0xFF]).unwrap();
+        f.flush().unwrap();
+        drop(f);
+        assert!(agentconfig::native_preview(&conn,&paths,agent,MODEL_FILE,prompt).is_err(),
+            "modified registered GGUF must be rejected");
+        eprintln!("REAL AGENT GGUF PASS platform={} answer_len={}",
+            std::env::consts::OS,answer.text.len());
+    }
 }
