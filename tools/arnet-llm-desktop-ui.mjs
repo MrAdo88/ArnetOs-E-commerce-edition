@@ -4,6 +4,8 @@ import path from 'node:path';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
+import {promisify} from 'node:util';
+import {execFile} from 'node:child_process';
 assert.equal(process.platform,'win32');
 const evidence=process.env.ARNET_UI_EVIDENCE;
 assert.ok(evidence && process.env.PLAYWRIGHT_CORE_ENTRY);
@@ -56,6 +58,92 @@ try {
   assert.equal(current.stored.config.model.primary.provider,initial.stored.config.model.primary.provider);
   assert.equal((await invoke(page,'get_settings')).ai_provider,settings.ai_provider);
   await page.screenshot({path:path.join(evidence,'arnet-llm-real-desktop-denied.png'),fullPage:true});
+
+  // Real OS picker and real installed WebView2: do not bypass import IPC.
+  const releaseZip=process.env.ARNET_LLM_REAL_ZIP;
+  const sourceGGUF=process.env.ARNET_LLM_REAL_MODEL;
+  const sha256='6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04';
+  assert.ok(releaseZip && sourceGGUF,'Missing verified native fixture inputs');
+  const exec=promisify(execFile);
+  const choose=async(title,file)=> {
+    const {stdout}=await exec('pwsh',[
+      '-NoProfile','-NonInteractive','-File',path.resolve('tools/arnet-llm-picker.ps1'),
+      '-WindowTitle',title,'-FilePath',file
+    ],{timeout:45000,windowsHide:true});
+    assert.ok(stdout.includes('Selected official fixture'),'Windows native picker did not select fixture');
+  };
+  const nav2=page.getByRole('navigation',{name:'Hoofdmenu'});
+  await nav2.getByRole('button',{name:'AI Connect',exact:true}).click();
+  const library=page.getByRole('region',{name:'ARNET LLM'});
+  await library.waitFor();
+  const fresh=await invoke(page,'arnet_llm_runtime_status');
+  assert.equal(fresh.installed,false,'Runtime must be installed via GUI from a fresh profile');
+  await library.getByRole('checkbox',{name:/MIT-licentie/}).check();
+  await library.getByRole('button',{name:'Officieel runtimepakket kiezen en installeren'}).click();
+  await choose('Selecteer officiële llama.cpp Windows x64 CPU ZIP (b12038)',releaseZip);
+  await library.getByText(/llama\.cpp-runtime is lokaal op integriteit gecontroleerd/).waitFor({timeout:60000});
+  assert.equal((await invoke(page,'arnet_llm_runtime_status')).installed,true);
+  result.verifiedRuntimeGuiInstall=true;
+
+  await library.getByLabel('Officiële SHA-256 (64 hextekens)').fill(sha256);
+  await library.getByRole('checkbox',{name:/licentievoorwaarden van dit model gecontroleerd/}).check();
+  await library.getByRole('button',{name:'GGUF-bestand kiezen en importeren'}).click();
+  await choose('Selecteer een lokaal GGUF-model voor ARNET LLM',sourceGGUF);
+  await library.getByText('stories15M-q4_0.gguf gecontroleerd en lokaal geïmporteerd').waitFor({timeout:60000});
+  const imported=await invoke(page,'arnet_llm_models');
+  assert.ok(imported.some(m=>m.name==='stories15M-q4_0.gguf' && m.sha256===sha256),
+    'GGUF must be registered through user-facing native file chooser');
+  result.verifiedGGUFGuiImport=true;
+
+  await library.getByLabel('Kies een lokaal model voor een handmatige test').selectOption('stories15M-q4_0.gguf');
+  await library.getByRole('button',{name:'Voer lokale CPU-proefrun uit'}).click();
+  await library.getByText(/Antwoord van stories15M-q4_0\.gguf/).waitFor({timeout:120000});
+  result.realGuiCPUPreview=true;
+
+  await nav2.getByRole('button',{name:'Agents',exact:true}).click();
+  await page.getByRole('button',{name:/^Instellingen Marketing$/i}).click();
+  const selectedAgent=page.locator('section[aria-label="Instellingen Marketing"]');
+  await selectedAgent.waitFor();
+  await selectedAgent.getByRole('tab',{name:'Intelligentie'}).click();
+  await selectedAgent.getByRole('combobox',{name:'AI-aanbieder'}).selectOption('arnet_llm');
+  await selectedAgent.getByRole('combobox',{name:'Model'}).selectOption('stories15M-q4_0.gguf');
+  await selectedAgent.getByRole('button',{name:'Opslaan',exact:true}).click();
+  await selectedAgent.getByRole('status').getByText(/Opgeslagen als versie/).waitFor({timeout:15000});
+  const saved=await invoke(page,'agent_settings',{agentId:'marketing'});
+  assert.equal(saved.stored.config.model.primary.provider,'arnet_llm');
+  assert.equal(saved.stored.config.model.primary.model,'stories15M-q4_0.gguf');
+  assert.equal(saved.stored.config.model.fallback,null);
+  assert.ok(saved.stored.config.tools.ai.includes('uitvoeren'));
+  assert.equal((await invoke(page,'get_settings')).ai_provider,settings.ai_provider);
+  result.sqliteAgentProviderSaved=true;
+
+  const blocked=await invoke(page,'arnet_llm_agent_task',{
+    agentId:'marketing',prompt:'What is the sun?',acknowledged:true
+  }).then(()=>null,e=>String(e));
+  assert.ok(blocked?.includes('noodstop'),'Emergency stop was bypassed: '+blocked);
+  await page.getByRole('button',{name:'Agents hervatten'}).click();
+  assert.equal((await invoke(page,'get_emergency_stop')).active,false);
+  const taskRegion=selectedAgent.getByRole('region',{name:'ARNET LLM opgeslagen teksttaak'});
+  const taskButton=taskRegion.getByRole('button',{name:'Voer opgeslagen ARNET LLM-teksttaak uit'});
+  const taskConsent=taskRegion.getByRole('checkbox');
+  await selectedAgent.getByRole('textbox',{name:'Testvraag'}).fill('Reply briefly: the Sun is a star.');
+  assert.equal(await taskButton.isDisabled(),true,'Consent must be required before task');
+  await taskConsent.check();
+  await taskButton.click();
+  const output=taskRegion.getByRole('note',{name:'ARNET LLM teksttaakresultaat'});
+  await output.waitFor({timeout:120000});
+  assert.ok((await output.innerText()).trim().length>20,'AI generated an empty output');
+  assert.equal(await taskConsent.isChecked(),false,'Consent must reset after each task');
+  assert.equal(await taskButton.isDisabled(),true,'A second task must require new consent');
+  result.realNativeTaskOutput=true;
+  const log=await invoke(page,'read_log',{limit:100});
+  assert.ok(log.some(x=>x.action==='ARNET LLM-agenttaak'),'Native agent call not logged');
+  assert.ok(log.every(x=>!String(x.detail).includes('Sun is a star')),'Prompt leaked into audit log');
+  const usage=await invoke(page,'agent_settings',{agentId:'marketing'});
+  assert.equal(usage.usage.tokens_today,0,'Unmetered native tokens must not be invented');
+  await page.screenshot({path:path.join(evidence,'arnet-llm-e2e-generated-answer.png'),fullPage:true});
+  result.e2eSafetyChecks=true;
+
   result.status='PASS';
   result.checks=['real native UI','consent blocks native task','saved nonlocal model refused','local provider visible','unsaved choice cannot execute','invalid GGUF rejected','settings unchanged'];
 } catch(error) {

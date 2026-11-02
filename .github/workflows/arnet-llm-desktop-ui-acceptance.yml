@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/arnet-llm-desktop-ui-acceptance.yml
       - tools/arnet-llm-desktop-ui.mjs
+      - tools/arnet-llm-picker.ps1
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,6 +48,21 @@ jobs:
           npm install --prefix $dir --ignore-scripts --no-save playwright-core@1.62.1
           if ($LASTEXITCODE -ne 0) { throw 'CDP test library failed' }
           "PLAYWRIGHT_CORE_ENTRY=$(Join-Path $dir 'node_modules/playwright-core/index.mjs')" >> $env:GITHUB_ENV
+      - name: Fetch pinned llama.cpp CPU binary and tiny GGUF (verified SHA256)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'llama-b12038-bin-win-cpu-x64.zip'
+          $model = Join-Path $env:GITHUB_WORKSPACE 'stories15M-q4_0.gguf'
+          curl.exe -fL --retry 3 --connect-timeout 30 --max-time 240 "https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-win-cpu-x64.zip" --output $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Official release download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower() -ne 'e5446ab68d5c84daf0da925c815074d89766bafb28db520947e76878a8e06b72') { throw 'Untrusted llama.cpp package' }
+          if ((Get-Item $zip).Length -ne 24582705) { throw 'Unexpected package size' }
+          curl.exe -fL --retry 3 --connect-timeout 30 --max-time 240 "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf" --output $model
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned model download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $model).Hash.ToLower() -ne '6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04') { throw 'GGUF integrity mismatch' }
+          "ARNET_LLM_REAL_ZIP=$zip" >> $env:GITHUB_ENV
+          "ARNET_LLM_REAL_MODEL=$model" >> $env:GITHUB_ENV
       - name: Build unsigned NSIS desktop installer
         working-directory: apps/command-center
         shell: bash
