@@ -1,9 +1,9 @@
-//! ARNET LLM pinned native runtime installer (first target: Windows x64 CPU).
+//! ARNET LLM pinned native runtime installer (Windows x64 and macOS ARM64 CPU).
 //!
 //! No automatic download: the user obtains the immutable GitHub release ZIP,
 //! checks the publisher, and explicitly selects the archive in the desktop
 //! file picker. The archive digest is pinned in this source, not supplied by
-//! the UI. Cross-platform archive handling remains a release gate.
+//! the UI. Linux and hardware-accelerated builds remain future release gates.
 //! SHA-256 verifies bytes against the reviewed manifest, not code safety.
 
 use crate::store::Paths;
@@ -20,6 +20,9 @@ pub const RELEASE_PAGE: &str = "https://github.com/ggml-org/llama.cpp/releases/t
 const WIN_CPU_ZIP: &str = "llama-b12038-bin-win-cpu-x64.zip";
 const WIN_CPU_ZIP_SIZE: u64 = 24_582_705;
 const WIN_CPU_ZIP_SHA: &str = "e5446ab68d5c84daf0da925c815074d89766bafb28db520947e76878a8e06b72";
+pub(crate) const MAC_ARM64_TAR: &str = "llama-b12038-bin-macos-arm64.tar.gz";
+pub(crate) const MAC_ARM64_SIZE: u64 = 16_513_855;
+pub(crate) const MAC_ARM64_SHA: &str = "29edaa4ede66b305c080dad0856724d527c0161c94b9326d38a0b305ca747322";
 const MAX_FILES: usize = 256;
 const MAX_TOTAL_UNPACKED: u64 = 1024 * 1024 * 1024;
 const MAX_SINGLE_FILE: u64 = 256 * 1024 * 1024;
@@ -37,28 +40,41 @@ pub struct RuntimeInfo {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-struct Installed {
-    release: String,
-    archive_name: String,
-    archive_sha256: String,
-    binary_sha256: String,
-    /// All installed executable and DLL hashes; absence fails closed.
-    files_sha256: BTreeMap<String, String>,
+pub(crate) struct Installed {
+    pub(crate) release: String,
+    pub(crate) archive_name: String,
+    pub(crate) archive_sha256: String,
+    pub(crate) binary_sha256: String,
+    /// All executable and shared-library hashes; absent components fail closed.
+    pub(crate) files_sha256: BTreeMap<String, String>,
 }
 
 fn supported() -> bool {
     cfg!(all(target_os = "windows", target_arch = "x86_64"))
+        || cfg!(all(target_os = "macos", target_arch = "aarch64"))
+}
+fn archive_spec() -> (&'static str, u64, &'static str) {
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        (MAC_ARM64_TAR,MAC_ARM64_SIZE,MAC_ARM64_SHA)
+    } else {
+        (WIN_CPU_ZIP,WIN_CPU_ZIP_SIZE,WIN_CPU_ZIP_SHA)
+    }
+}
+fn cli_name() -> &'static str {
+    if cfg!(windows) { "llama-cli.exe" } else { "llama-cli" }
 }
 fn platform() -> &'static str {
     if cfg!(target_os = "windows") {
         if cfg!(target_arch = "x86_64") { "windows-x64" } else { "windows-other" }
-    } else if cfg!(target_os = "macos") { "macos" }
+    } else if cfg!(target_os = "macos") {
+        if cfg!(target_arch = "aarch64") { "macos-arm64" } else { "macos-other" }
+    }
     else if cfg!(target_os = "linux") { "linux" }
     else { "other" }
 }
-fn root(paths: &Paths) -> PathBuf { paths.data_dir.join("arnet-llm") }
+pub(crate) fn root(paths: &Paths) -> PathBuf { paths.data_dir.join("arnet-llm") }
 
-fn hex_file(file: &Path) -> Result<String, String> {
+pub(crate) fn hex_file(file: &Path) -> Result<String, String> {
     let mut f=File::open(file).map_err(|e| format!("Pakket openen: {e}"))?;
     let mut hasher=Sha256::new();
     let mut buf=[0u8;128 * 1024];
@@ -75,7 +91,7 @@ fn hex_file(file: &Path) -> Result<String, String> {
 /// DLLs from the executable directory. Refuse missing, extra, symlinked or
 /// modified components even when llama-cli.exe itself is unchanged.
 fn audit_installed_files(bin: &Path, expected: &BTreeMap<String,String>) -> Result<(),String> {
-    if expected.is_empty() || !expected.contains_key("llama-cli.exe") || expected.len()>MAX_FILES {
+    if expected.is_empty() || !expected.contains_key(cli_name()) || expected.len()>MAX_FILES {
         return Err("Onvolledig runtime-manifest".into());
     }
     let mut found=0usize;
@@ -100,7 +116,7 @@ fn audit_installed_files(bin: &Path, expected: &BTreeMap<String,String>) -> Resu
     Ok(())
 }
 
-fn hash_runtime_files(bin: &Path) -> Result<BTreeMap<String,String>,String> {
+pub(crate) fn hash_runtime_files(bin: &Path) -> Result<BTreeMap<String,String>,String> {
     let mut hashes=BTreeMap::new();
     for entry in fs::read_dir(bin).map_err(|e|e.to_string())? {
         let entry=entry.map_err(|e|e.to_string())?;
@@ -120,11 +136,12 @@ fn hash_runtime_files(bin: &Path) -> Result<BTreeMap<String,String>,String> {
 pub fn status(paths: &Paths) -> RuntimeInfo {
     let base=root(paths);
     let manifest=base.join("runtime.json");
-    let executable=base.join("bin").join(if cfg!(windows){"llama-cli.exe"} else {"llama-cli"});
+    let executable=base.join("bin").join(cli_name());
+    let (archive_name,_,archive_sha)=archive_spec();
     let mut state=RuntimeInfo {
         installed:false, supported:supported(), release:LLAMA_RELEASE.into(),
-        platform:platform().into(), archive_name:WIN_CPU_ZIP.into(),
-        archive_sha256:WIN_CPU_ZIP_SHA.into(), binary_sha256:None,
+        platform:platform().into(), archive_name:archive_name.into(),
+        archive_sha256:archive_sha.into(), binary_sha256:None,
         message:"Nog geen goedgekeurde ARNET LLM-runtime geïnstalleerd".into(),
     };
     if !supported() {
@@ -144,19 +161,19 @@ pub fn status(paths: &Paths) -> RuntimeInfo {
         Err(_) => return state,
     };
     let info:Installed=match serde_json::from_slice(&bytes) {Ok(x)=>x,Err(_)=>return state};
-    if info.release!=LLAMA_RELEASE||info.archive_name!=WIN_CPU_ZIP||info.archive_sha256!=WIN_CPU_ZIP_SHA {return state;}
+    if info.release!=LLAMA_RELEASE||info.archive_name!=archive_name||info.archive_sha256!=archive_sha {return state;}
     let executable_path=match executable.canonicalize(){Ok(p)=>p,Err(_)=>return state};
     let bin_root=match base.join("bin").canonicalize(){Ok(p)=>p,Err(_)=>return state};
     if !executable_path.starts_with(&bin_root) {return state;}
     if !fs::symlink_metadata(&executable).is_ok_and(|m|m.is_file()&&!m.file_type().is_symlink()){return state;}
-    if info.files_sha256.get("llama-cli.exe") != Some(&info.binary_sha256)
+    if info.files_sha256.get(cli_name()) != Some(&info.binary_sha256)
         || audit_installed_files(&bin_root,&info.files_sha256).is_err() {
         state.message="ARNET LLM-runtime is veranderd; installatie is niet meer vertrouwd".into();
         return state;
     }
     state.installed=true;
     state.binary_sha256=Some(info.binary_sha256);
-    state.message="Verifieerbare lokale llama.cpp-runtime geïnstalleerd; echte modelinferentie blijft een aparte acceptatietest".into();
+    state.message="Geverifieerde lokale llama.cpp CPU-runtime geïnstalleerd. Handmatige GGUF-proefrun beschikbaar wanneer het model past.".into();
     state
 }
 

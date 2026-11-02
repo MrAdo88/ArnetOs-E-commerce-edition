@@ -159,7 +159,7 @@ pub async fn arnet_llm_runtime_status() -> Result<arnet_core::arnet_llm_install:
     blocking(move || Ok(arnet_core::arnet_llm_install::status(&p))).await
 }
 
-/// Explicit user-selected, offline, source-pinned runtime ZIP import.
+/// Explicit user-selected, offline, source-pinned runtime ZIP/TAR.GZ import.
 #[tauri::command]
 pub async fn arnet_llm_runtime_install(
     app: tauri::AppHandle,
@@ -169,13 +169,23 @@ pub async fn arnet_llm_runtime_install(
     if !acknowledged { return Err("Bevestig eerst de officiële herkomst en licentie".into()); }
     let p = paths()?;
     blocking(move || {
-        let selected=app.dialog().file()
-            .set_title("Selecteer officiële llama.cpp CPU x64 ZIP (b12038)")
-            .add_filter("llama.cpp ZIP-pakket", &["zip"])
-            .blocking_pick_file()
-            .and_then(|f| f.into_path().ok());
-        selected.map(|f| arnet_core::arnet_llm_install::install_windows_cpu(&p,&f,acknowledged))
-            .transpose()
+        let picker=if cfg!(all(target_os="macos",target_arch="aarch64")) {
+            app.dialog().file()
+                .set_title("Selecteer officiële llama.cpp macOS ARM64 TAR.GZ (b12038)")
+                .add_filter("Officieel llama.cpp TAR.GZ", &["gz"])
+        } else {
+            app.dialog().file()
+                .set_title("Selecteer officiële llama.cpp Windows CPU x64 ZIP (b12038)")
+                .add_filter("Officieel llama.cpp ZIP-pakket", &["zip"])
+        };
+        let selected=picker.blocking_pick_file().and_then(|f|f.into_path().ok());
+        selected.map(|f| {
+            if cfg!(all(target_os="macos",target_arch="aarch64")) {
+                arnet_core::arnet_llm_macos::install_macos_arm64(&p,&f,acknowledged)
+            } else {
+                arnet_core::arnet_llm_install::install_windows_cpu(&p,&f,acknowledged)
+            }
+        }).transpose()
     }).await
 }
 

@@ -1,0 +1,69 @@
+# Real Apple Silicon acceptance of the USER-FACING macOS TAR.GZ installer.
+# Expensive hosted macOS runner. Only this isolated branch or manual dispatch.
+name: ARNET LLM macOS installatie + echte inferentie
+
+on:
+  push:
+    branches: [feature/arnet-llm-macos-safe-installer-20261102]
+    paths:
+      - .github/workflows/arnet-llm-macos-installer.yml
+      - crates/arnet-core/src/arnet_llm_macos.rs
+      - crates/arnet-core/src/arnet_llm_install.rs
+      - crates/arnet-core/tests/arnet_llm_real_smoke.rs
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: arnet-llm-macos-install-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      ARNET_LLM_REAL_TAR: ${{ github.workspace }}/smoke-macos/llama-b12038-bin-macos-arm64.tar.gz
+      ARNET_LLM_REAL_MODEL: ${{ github.workspace }}/smoke-macos/stories15M-q4_0.gguf
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Verify real Apple Silicon runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+          mkdir -p "$GITHUB_WORKSPACE/smoke-macos"
+      - name: Get pinned official llama.cpp ARM64 archive, verify BEFORE processing
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 --connect-timeout 25 --max-time 240 \
+            https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-macos-arm64.tar.gz \
+            -o "$ARNET_LLM_REAL_TAR"
+          test "$(stat -f %z "$ARNET_LLM_REAL_TAR")" -eq 16513855
+          echo "29edaa4ede66b305c080dad0856724d527c0161c94b9326d38a0b305ca747322  $ARNET_LLM_REAL_TAR" | shasum -a 256 -c -
+      - name: Get pinned real GGUF test model, verify before import
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 --connect-timeout 25 --max-time 240 \
+            https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf \
+            -o "$ARNET_LLM_REAL_MODEL"
+          echo "6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04  $ARNET_LLM_REAL_MODEL" | shasum -a 256 -c -
+      - name: Run real macOS archive installer AND GGUF inference through NativeEngine
+        working-directory: crates/arnet-core
+        timeout-minutes: 28
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo test --locked --test arnet_llm_real_smoke real_llama_cpp_generates_without_ollama -- --ignored --nocapture
+      - name: Record verified installer acceptance
+        if: success()
+        shell: bash
+        run: |
+          echo "macOS Apple Silicon pinned TAR.GZ installer + complete library SHA-256 audit + real GGUF inference: PASS" >> "$GITHUB_STEP_SUMMARY"
+          echo "CPU-only acceptance; no agent integration, notarization, Metal/GPU, or large model benchmark validated." >> "$GITHUB_STEP_SUMMARY"

@@ -31,7 +31,7 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(digest.finalize().iter().map(|x|format!("{x:02x}")).collect::<Vec<_>>().join(""))
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os="linux")]
 fn copy_official_runtime(runtime_dir:&Path, bin:&Path)->Result<(),String> {
     fs::create_dir_all(bin).map_err(|e|e.to_string())?;
     let mut found=false;
@@ -72,12 +72,22 @@ fn real_llama_cpp_generates_without_ollama() {
         bin_dir.join("llama-cli.exe")
     };
 
-    #[cfg(not(windows))]
+    #[cfg(target_os="linux")]
     let binary={
         let runtime_src=PathBuf::from(
             std::env::var("ARNET_LLM_REAL_RUNTIME_DIR").expect("official bin env")
         );
         copy_official_runtime(&runtime_src,&bin_dir).expect("copy official native runtime");
+        bin_dir.join("llama-cli")
+    };
+
+    #[cfg(target_os="macos")]
+    let binary={
+        let archive=PathBuf::from(std::env::var("ARNET_LLM_REAL_TAR").expect("official TAR.GZ env"));
+        let state=arnet_core::arnet_llm_macos::install_macos_arm64(&paths,&archive,true)
+            .expect("verified official macOS archive must install");
+        assert!(state.installed,"macOS archive and all libraries must pass integrity check");
+        assert_eq!(state.platform,"macos-arm64");
         bin_dir.join("llama-cli")
     };
 

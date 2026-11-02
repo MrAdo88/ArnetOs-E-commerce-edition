@@ -84,6 +84,7 @@ dependencies = [
  "chrono",
  "dbus-secret-service",
  "dirs",
+ "flate2",
  "fs2",
  "imap",
  "keyring",
