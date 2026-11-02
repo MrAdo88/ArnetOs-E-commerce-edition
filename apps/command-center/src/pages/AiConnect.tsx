@@ -352,7 +352,12 @@ function ArnetLlmLibrary() {
                   setInstallBusy(true); setNote(null);
                   try {
                     const installed=await backend.arnetLlmRuntimeInstall(runtimeAccepted);
-                    if (installed) { setRuntime(installed); setNote({ok:true,text:installed.message}); }
+                    if (installed) {
+                      setRuntime(installed);
+                      setNote({ok:true,text:installed.message});
+                      void backend.arnetLlmPlan().then(setPlan)
+                        .catch((e) => setNote({ok:false,text:errorText(e)}));
+                    }
                   } catch(e) { setNote({ok:false,text:errorText(e)}); }
                   finally { setInstallBusy(false); }
                 })()}>

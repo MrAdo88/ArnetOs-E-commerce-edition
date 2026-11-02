@@ -118,7 +118,15 @@ pub fn detect_plan(paths: &Paths) -> Result<LocalPlan,String> {
     let models=arnet_llm_models::list(paths)?;
     let hardware=studio_engine::detect(&paths.data_dir);
     let runtime=arnet_llm_install::status(paths);
-    Ok(build_plan(&hardware,runtime,&models))
+    let mut plan=build_plan(&hardware,runtime,&models);
+    if store::emergency_active(paths) {
+        for model in &mut plan.models {
+            model.can_preview=false;
+            model.reason="ARNET-noodstop actief; lokale tests zijn uitgeschakeld".into();
+        }
+        plan.notes.push_str(" Noodstop actief: preview niet beschikbaar.");
+    }
+    Ok(plan)
 }
 
 /// A one-shot USER-INITIATED local CPU test, never an automatic agent call.
