@@ -176,7 +176,7 @@ impl NativeEngine {
             control.cancel(&lease);
             return Err("ARNET LLM geannuleerd".into());
         }
-        let result = self.generate_verified(&binary, &model, hw, system, prompt, output_tokens, cancelled);
+        let result = self.generate_verified(&binary, &model, hw, (system, prompt), output_tokens, cancelled);
         // With a separate llama-cli process, exiting (or killing and waiting)
         // ends process-owned allocations; no claim about external GPU usage.
         control.finish(&lease);
@@ -191,8 +191,7 @@ impl NativeEngine {
         binary: &Path,
         model: &Path,
         hw: &Hardware,
-        system: &str,
-        prompt: &str,
+        prompt_parts: (&str, &str),
         output_tokens: u32,
         cancelled: &AtomicBool,
     ) -> Result<String, String> {
@@ -201,8 +200,8 @@ impl NativeEngine {
             .map_err(|e| format!("Tijdelijke privémap kon niet worden gemaakt: {e}"))?;
         let prompt_file = temp.path().join("prompt.txt");
         let system_file = temp.path().join("system.txt");
-        fs::write(&prompt_file, prompt).map_err(|e| format!("Prompt kon niet worden opgeslagen: {e}"))?;
-        fs::write(&system_file, system).map_err(|e| format!("Instructie kon niet worden opgeslagen: {e}"))?;
+        fs::write(&prompt_file, prompt_parts.1).map_err(|e| format!("Prompt kon niet worden opgeslagen: {e}"))?;
+        fs::write(&system_file, prompt_parts.0).map_err(|e| format!("Instructie kon niet worden opgeslagen: {e}"))?;
         let output_file = temp.path().join("response.txt");
         let out = OpenOptions::new().create_new(true).write(true)
             .open(&output_file).map_err(|e| format!("Uitvoerbestand kon niet worden gemaakt: {e}"))?;
