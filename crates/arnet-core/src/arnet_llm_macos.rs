@@ -30,7 +30,7 @@ fn octal(bytes: &[u8]) -> Result<u64,String> {
     let end=bytes.iter().position(|b| *b==0).unwrap_or(bytes.len());
     let trimmed=std::str::from_utf8(&bytes[..end]).map_err(|_|"Ongeldige TAR-getallen")?.trim();
     if trimmed.is_empty() {return Ok(0);}
-    if !trimmed.bytes().all(|x| x>=b'0' && x<=b'7') {
+    if !trimmed.bytes().all(|x| (b'0'..=b'7').contains(&x)) {
         return Err("Ongeldige TAR-octale grootte".into());
     }
     u64::from_str_radix(trimmed,8).map_err(|_|"TAR-grootte is te groot".into())
