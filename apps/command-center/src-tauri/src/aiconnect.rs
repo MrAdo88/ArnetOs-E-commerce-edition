@@ -185,3 +185,23 @@ pub fn arnet_llm_release_open() -> Result<(), String> {
     crate::openen::open(arnet_core::arnet_llm_install::RELEASE_PAGE)
         .map_err(|_| "Officiële llama.cpp releasepagina kon niet geopend worden".to_string())
 }
+
+
+/// Read-only hardware-aware planning, with NO implicit provider changes.
+#[tauri::command]
+pub async fn arnet_llm_plan() -> Result<arnet_core::arnet_llm_planner::LocalPlan, String> {
+    let p=paths()?;
+    blocking(move || arnet_core::arnet_llm_planner::detect_plan(&p)).await
+}
+
+/// An explicit local CPU-only preview invoked by the desktop user. The
+/// selected name is looked up in the verified GGUF registry; the client does
+/// NOT supply paths, executable checksums, commands or providers.
+#[tauri::command]
+pub async fn arnet_llm_preview(
+    model_name: String,
+    prompt: String,
+) -> Result<arnet_core::arnet_llm_planner::LocalPreview, String> {
+    let p=paths()?;
+    blocking(move || arnet_core::arnet_llm_planner::preview(&p,&model_name,&prompt)).await
+}

@@ -46,6 +46,7 @@ pub mod efficient_ollama;
 pub mod arnet_llm_native;
 pub mod arnet_llm_models;
 pub mod arnet_llm_install;
+pub mod arnet_llm_planner;
 pub mod browser;
 pub mod leren;
 pub mod finance;

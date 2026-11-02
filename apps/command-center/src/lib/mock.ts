@@ -1383,6 +1383,18 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     // Demo: geen echte aanbieder; zelfde volgorde van controles als ai::check in de kern.
     // Zelfde regels als ollama_beheer.rs (aanbevelingen, kostenmodus); geen echte Ollama.
     async arnetLlmModels() { return []; },
+    async arnetLlmPlan() { return {
+      hardware:{os:"browser",arch:"unknown",gpus:[],ram_mb:null,free_disk_mb:null,unified_memory:false},
+      runtime:{
+        installed:false,supported:false,release:"b12038",platform:"browser",
+        archive_name:"llama-b12038-bin-win-cpu-x64.zip",
+        archive_sha256:"e5446ab68d5c84daf0da925c815074d89766bafb28db520947e76878a8e06b72",
+        binary_sha256:null,message:"Native modeltest vereist de desktopapp."
+      },
+      engine_mode:"cpu_only",notes:"Lokale CPU-proefruns zijn alleen in de desktopapp mogelijk; niets draait in deze demo.",
+      models:[]
+    }; },
+    async arnetLlmPreview() { throw new Error("Een echte lokale modeltest vereist de desktopapp en een gecontroleerde runtime."); },
     async arnetLlmRuntimeStatus() { return {
       installed:false, supported:false, release:"b12038", platform:"browser",
       archive_name:"llama-b12038-bin-win-cpu-x64.zip",
