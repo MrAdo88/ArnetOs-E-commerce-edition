@@ -83,4 +83,5 @@ pub mod video;
 pub mod weergave;
 pub mod werk;
 pub mod proactive;
+pub mod investigation;
 pub mod youtube;

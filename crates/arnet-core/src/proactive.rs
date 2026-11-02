@@ -226,7 +226,11 @@ fn tick_at(
         if made >= MAX_NEW_PER_ROUND || emergency_active(paths) {
             break;
         }
-        if insert_internal_review(conn, &incident.title(), &incident.description(), at)? {
+        let investigation = crate::investigation::failure_plan(
+            conn, &incident.agent_id, incident.failed, incident.finished, at,
+        )?;
+        let description = format!("{}\n\n{investigation}", incident.description());
+        if insert_internal_review(conn, &incident.title(), &description, at)? {
             made += 1;
             append_log(
                 paths, "ARNET Business Brain", "Intern onderzoek voorgesteld",
@@ -241,7 +245,11 @@ fn tick_at(
             if made >= MAX_NEW_PER_ROUND || emergency_active(paths) {
                 break;
             }
-            if insert_internal_review(conn, &product.title(), &product.description(), at)? {
+            let investigation = crate::investigation::stock_plan(
+                conn, &product.product_id, product.inventory, at,
+            )?;
+            let description = format!("{}\n\n{investigation}", product.description());
+            if insert_internal_review(conn, &product.title(), &description, at)? {
                 made += 1;
                 append_log(
                     paths, "ARNET Business Brain", "Voorraadonderzoek voorgesteld",
