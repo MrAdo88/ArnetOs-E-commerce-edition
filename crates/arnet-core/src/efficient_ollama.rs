@@ -43,10 +43,11 @@ pub struct RunOutcome {
 
 /// Local, lock-protected inference adapter. Constructing it does not load a
 /// model, create a server, download anything or contact a paid provider.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct OllamaAdapter {
     paths: Paths,
     base_url: String,
+    port: u16,
     max_wait: Duration,
 }
 
@@ -87,7 +88,9 @@ impl OllamaAdapter {
         if !loopback_url(url) {
             return Err("Efficient Runtime werkt alleen via http://localhost:poort of http://127.0.0.1:poort".into());
         }
-        Ok(Self { paths: paths.clone(), base_url: url.trim_end_matches('/').to_string(), max_wait: Duration::from_secs(3) })
+        let port = url.trim_end_matches('/').rsplit_once(':').and_then(|(_, v)| v.parse::<u16>().ok())
+            .ok_or("Ongeldige lokale Ollama-poort")?;
+        Ok(Self { paths: paths.clone(), base_url: url.trim_end_matches('/').to_string(), port, max_wait: Duration::from_secs(3) })
     }
 
     /// Bounded lock wait. The OS releases this lock if its owning process
@@ -116,8 +119,29 @@ impl OllamaAdapter {
         }
     }
 
+    /// A local inference request must not go through a proxy or follow
+    /// redirects. Pin DNS resolution to 127.0.0.1 even for "localhost".
+    fn direct_agent(&self, timeout: Duration) -> ureq::Agent {
+        let port = self.port;
+        ureq::AgentBuilder::new()
+            .timeout(timeout)
+            .redirects(0)
+            .try_proxy_from_env(false)
+            .resolver(move |netloc: &str| {
+                if netloc == format!("localhost:{port}") || netloc == format!("127.0.0.1:{port}") {
+                    Ok(vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))])
+                } else {
+                    Err(std::io::Error::new(
+                        std::io::ErrorKind::PermissionDenied,
+                        "Lokale Ollama mag niet omleiden naar een ander adres",
+                    ))
+                }
+            })
+            .build()
+    }
+
     fn get_json(&self, path: &str) -> Result<Value, String> {
-        crate::http::agent(Duration::from_secs(5))
+        self.direct_agent(Duration::from_secs(5))
             .get(&format!("{}{path}", self.base_url))
             .call().map_err(http_error)?
             .into_json::<Value>().map_err(|_| "Lokale Ollama stuurde geen geldige JSON".into())
@@ -160,7 +184,7 @@ impl OllamaAdapter {
             "model": model, "system": req.system, "prompt": req.prompt,
             "stream": false, "options": options
         });
-        let response = crate::http::agent(Duration::from_secs(req.timeout_secs.clamp(1, 600)))
+        let response = self.direct_agent(Duration::from_secs(req.timeout_secs.clamp(1, 600)))
             .post(&format!("{}/api/generate", self.base_url))
             .send_json(body).map_err(http_error)?
             .into_json::<Value>().map_err(|_| "Ollama gaf geen geldige JSON".to_string())?;
@@ -177,7 +201,7 @@ impl OllamaAdapter {
     /// Caller MUST own the lock, have no outstanding requests for this
     /// model and hold explicit permission to sleep it.
     fn unload_verified(&self, model: &str) -> Result<(), String> {
-        let response = crate::http::agent(Duration::from_secs(20))
+        let response = self.direct_agent(Duration::from_secs(20))
             .post(&format!("{}/api/generate", self.base_url))
             .send_json(json!({"model": model, "keep_alive": 0, "stream": false}))
             .map_err(http_error)?
@@ -297,6 +321,17 @@ mod tests {
         }
         assert!(OllamaAdapter::new(&p, "http://localhost:11434").is_ok());
         assert!(OllamaAdapter::new(&p, "http://127.0.0.1:11434/").is_ok());
+    }
+
+    #[test]
+    fn rejects_redirects_to_external_providers_without_following_them() {
+        let (url, seen) = server(vec![
+            ("302 Found", vec![("Location", "https://external.example/models".to_string())], String::new()),
+        ]);
+        let (_d, p) = paths();
+        let adapter = OllamaAdapter::new(&p, &url).unwrap();
+        assert!(adapter.generate(&hardware(), &request("small:q4"), false, &AtomicBool::new(false)).is_err());
+        assert_eq!(seen.lock().unwrap().len(), 1, "redirect should not trigger more requests");
     }
 
     #[test]

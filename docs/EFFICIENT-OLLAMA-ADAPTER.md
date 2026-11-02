@@ -4,7 +4,7 @@ This phase integrates the owner-supplied Efficient Local LLM Runtime prompt with
 
 ## Implemented in this PR
 
-- Opt-in Rust OllamaAdapter, using local HTTP only (localhost or 127.0.0.1 with explicit port). It reuses the existing ai::Request and ai::Completion types.
+- Opt-in Rust OllamaAdapter, using local HTTP only (localhost or 127.0.0.1 with explicit port). It reuses the existing ai::Request and ai::Completion types. The HTTP client pins the destination to 127.0.0.1 and rejects redirects and proxies, including redirects towards paid or external AI providers.
 - Uses Ollama /api/tags for model metadata and /api/ps for resident models. Estimates model size × 1.25 + 512 MiB and passes it to the existing AdmissionController, which uses the existing hardware detector.
 - Serializes cooperating ARNET processes through an exclusive OS file lock in ARNET's data directory (existing fs2 dependency). The OS releases the lock after a crash; cancellation or timeout during lock waiting is supported.
 - Refuses to evict different models already resident in Ollama, which could belong to third-party clients. If the requested model itself was already resident before the request, the adapter still generates but DOES NOT automatically unload it; another app could be using the same model.
