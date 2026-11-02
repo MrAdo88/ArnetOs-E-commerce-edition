@@ -1,0 +1,46 @@
+# ARNET LLM — Native Engine (fase 3A)
+
+**Productnaam:** ARNET LLM. **Technische werkelijkheid:** eigen lokale runtime- en control-plane in ARNET OS, met een externe open-source inferentiebackend `llama.cpp`. **Geen Ollama vereist** om het native pad te gebruiken; Ollama blijft een optionele bestaande adapter. Dit betekent nadrukkelijk NIET dat ARNET een zelfgetraind basismodel bezit.
+
+## De eerste werkende native bouwsteen
+
+Bestand: `crates/arnet-core/src/arnet_llm_native.rs`.
+
+Een expliciet geconfigureerde en geverifieerde `llama-cli` executable wordt als lokaal proces gestart met een reeds bestaand, geverifieerd GGUF-bestand. Geen shell, geen internetcalls, geen automatische modeldownloads, geen publieke server, geen API-credits.
+
+De runtime:
+- verwacht uitsluitend twee eigenaar-/release-goedgekeurde SHA-256 checksums voor de binary en het model;
+- leest het model alleen uit `data_dir/arnet-llm/models/<model>.gguf` en de binary alleen uit `data_dir/arnet-llm/bin/llama-cli[.exe]`; canonicalisatie blokkeert ontsnappen via symlinks en paden;
+- verifieert GGUF magic en controleert de hele checksum van het model voor de uitvoering (duur bij grote modellen, later veilig cachen);
+- gebruikt tijdelijke privébestanden voor systeeminstructie en gebruikersprompt om te voorkomen dat gebruikersinhoud als argument zichtbaar is in proceslijsten;
+- gebruikt `efficient_runtime::AdmissionController` en het bestaande hardwaredetectiesysteem voor een voorzichtige reservering;
+- houdt dezelfde cross-process lock aan als de optionele Ollama-adapter; zo voeren deelnemende ARNET-processen niet tegelijk ongecoördineerde inferentie uit;
+- gebruikt `llama-cli` met file-based prompt, een begrensd tokenbudget, 4096 context, automatische GPU-laagkeuze als GPU beschikbaar is en CPU-only indien niet;
+- bewaakt een harde uitvoerlimiet (1 MiB), time-out en annuleringsvlag; stopt het kindproces en wacht op exit voordat de logische reservering wordt vrijgegeven;
+- verwijdert tijdelijke invoer/uitvoerbestanden en maakt geen gebruik van cloudfallback, sleutels of externe accounts.
+
+**Dit is een uitvoerbare adapter maar nog geen voor eindgebruikers uitgerolde engine.** ARNET downloadt en installeert nog niet automatisch een gepinde llama.cpp-release; dit is een afzonderlijke vereiste. De backend moet apart worden geïnstalleerd en qua hash geautoriseerd. De software voert pas echte LLM-inferentie uit wanneer er een echte geldige executable én GGUF zijn. De CI gebruikt een nep-uitvoerbaar bestand om procesbeveiliging te testen, niet een echt lokaal LLM-model; echte Windows/macOS/Linux GPU-acceptatietests blijven verplicht.
+
+## Belangrijke technische grenzen
+
+- De nieuwe module is **nog niet gekoppeld aan de standaard agentaanroepen**. `ai.rs`, budgets, agentconfig, Ollama UI en de reeds bestaande MCP-rechten blijven intact.
+- De SHA-256 van een release moet komen van een onafhankelijk vertrouwde manifest-/verificatiestap; een hash alleen bewijst geen betrouwbaarheid als hij door dezelfde aanvaller wordt aangeleverd.
+- Vrijgegeven procesresources zijn geen garantie dat ander systeemgebruik of andere, niet-deelnemende LLM-apps ook VRAM teruggeven.
+- Een kindproces wordt geannuleerd, maar eventuele door de backend zelf gestarte kleinkindprocessen kunnen per platform extra supervisie vergen. Bouw gecontroleerde procesgroepen/job objects bij installatie en definitieve acceptatie.
+- De huidige terminaloutput is niet gestructureerd als de Ollama/OpenAI API. Token-telling, live progress, modelkwaliteit, contexttemplate en tokens/s vereisen een later, versiegebonden `llama-server` of native C-ABI adapter; huidige module meldt uitdrukkelijk geen tokenaantallen.
+- CPU- en GPU-geheugenbudgetten zijn schattingen op basis van bestands- en hardwaremetadata, geen echte vrije VRAM-telemetrie. Hele modellen en checksums doorlopen kost tijd; niet claimen dat de engine sneller of efficiënter is dan Ollama.
+- Een generiek procesuitvoerend gereedschap voor agents wordt **niet** blootgesteld. Alleen de gecontroleerde adapter mag een gecontroleerde backend starten.
+
+## Geplande vervolgstappen
+
+1. Releaseverificatie en pakketbeheer: vaste `ggml-org/llama.cpp`-release, per Windows/macOS/Linux-architectuur een officiële binary met eigen digest-/signature manifest, strikte licentiecontrole en veilig modeldownloadbeheer.
+2. Volledig modelregister en modelkiezer onder **AI Connect → ARNET LLM**, met expliciete instellingen en toestemming; geen extra providerkosten en nooit betaalde fallback.
+3. `llama-server` / native engine met gestructureerde lokale HTTP/chat-API, echte tokengebruiksstatistieken, dynamische GPU/CPU-offload en uitvoerbaar modelbeheer zonder Ollama.
+4. Integreer opt-in per-agent routing via bestaande rechten, budgetcontrole, logs en noodstop, plus streaming/cancellation.
+5. Werkelijke GPU-metingen, paged KV-cache en prefix sharing indien de gekozen backend die ondersteunt; daarna MoE streaming, continuous batching en benchmarks op identieke hardware.
+6. Volledige echte Windows/macOS/Linux, NVIDIA, Apple Silicon en CPU-only acceptatietests vóór inschakeling voor klanten.
+
+CLI-opties zijn gecontroleerd tegen upstream `ggml-org/llama.cpp/tools/cli/README.md` (o.a. `-m`, `-f`, `--system-prompt-file`, `-n`, `--single-turn`, `--simple-io` en `--no-display-prompt`).
+
+Upstream: https://github.com/ggml-org/llama.cpp/blob/master/tools/cli/README.md
+Licentie upstream: https://github.com/ggml-org/llama.cpp/blob/master/LICENSE
