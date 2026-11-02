@@ -84,4 +84,5 @@ pub mod weergave;
 pub mod werk;
 pub mod proactive;
 pub mod investigation;
+pub mod evidence_research;
 pub mod youtube;

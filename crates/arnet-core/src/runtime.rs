@@ -152,6 +152,8 @@ pub struct Report {
     pub signals: usize,
     /// Nieuwe veilige interne onderzoeken uit geverifieerde echte agentfouten.
     pub proactive_tasks: usize,
+    /// Afgeronde lokale, verifieerbare interne onderzoeken uit echte gegevens.
+    pub researched_tasks: usize,
     pub briefing: bool,
     /// Financieel dagoverzicht gemaakt in deze ronde.
     pub finance_report: bool,
@@ -381,6 +383,11 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     report.proactive_tasks = crate::proactive::tick_with_business(
         conn, paths, !settings.demo_mode, shopify::is_configured(&settings),
     )?;
+    guard(paths)?;
+    // Fase 2B: meerdere specialistische, uitsluitend lokale en leesbare gegevenscontroles.
+    // Geen model/extern netwerk en geen zelfstandige ingrepen in het bedrijf.
+    guard(paths)?;
+    report.researched_tasks = crate::evidence_research::step(conn, paths, !settings.demo_mode)?;
     guard(paths)?;
     report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
 

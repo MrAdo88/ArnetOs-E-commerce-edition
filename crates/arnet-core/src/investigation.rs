@@ -20,7 +20,7 @@ fn safe_identifier(input: &str) -> String {
 }
 
 /// Een patroon in fouttekst is een aanwijzing, GEEN bewezen oorzaak.
-fn hint(error: &str) -> &'static str {
+pub(crate) fn hint(error: &str) -> &'static str {
     let raw = error.to_lowercase();
     if raw.contains("429") || raw.contains("rate limit") || raw.contains("too many requests") {
         "limiet op verzoeken (hypothese)"
