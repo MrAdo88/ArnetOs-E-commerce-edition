@@ -2082,6 +2082,15 @@ export interface Billing {
   paid: { agent: string; provider: string; role: string }[];
   explanation: string;
 }
+/** GGUF integrity was checked during import; generation rechecks its hash. */
+export interface ArnetLlmModel {
+  name: string;
+  sha256: string;
+  size_bytes: number;
+  registered_at: string;
+  verified_at_import: boolean;
+  license_acknowledged: boolean;
+}
 export interface AiConnectOverview {
   billing: Billing;
   ollama: OllamaStatus;

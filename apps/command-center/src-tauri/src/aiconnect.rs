@@ -115,3 +115,38 @@ pub async fn ollama_benchmark(name: String) -> Result<Benchmark, String> {
 pub fn ollama_open_download() -> Result<(), String> {
     crate::openen::open(ob::DOWNLOAD_URL).map_err(|_| "De browser kon niet geopend worden".to_string())
 }
+
+
+/// Read-only offline GGUF model inventory. No model execution occurs here.
+#[tauri::command]
+pub async fn arnet_llm_models() -> Result<Vec<arnet_core::arnet_llm_models::NativeModel>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::arnet_llm_models::list(&p)).await
+}
+
+/// Explicit user action: desktop picker, source-provided hash and license
+/// acknowledgement. No arbitrary caller path is accepted over IPC.
+#[tauri::command]
+pub async fn arnet_llm_import(
+    app: tauri::AppHandle,
+    expected_sha256: String,
+    license_accepted: bool,
+) -> Result<Option<arnet_core::arnet_llm_models::NativeModel>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if !license_accepted {
+        return Err("Bevestig eerst dat je de modellicentie hebt gelezen".into());
+    }
+    let p = paths()?;
+    blocking(move || {
+        let chosen = app.dialog().file()
+            .set_title("Selecteer een lokaal GGUF-model voor ARNET LLM")
+            .add_filter("GGUF-model", &["gguf"])
+            .blocking_pick_file()
+            .and_then(|f| f.into_path().ok());
+        match chosen {
+            Some(path) => arnet_core::arnet_llm_models::import(&p, &path, &expected_sha256, license_accepted)
+                .map(Some),
+            None => Ok(None),
+        }
+    }).await
+}
