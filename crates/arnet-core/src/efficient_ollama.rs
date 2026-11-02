@@ -219,6 +219,7 @@ impl OllamaAdapter {
         }
         let allocated = resident.iter().find(|(name, _)| name == &model)
             .map(|(_, size)| *size).unwrap_or(0);
+        let was_resident_before = resident.iter().any(|(name, _)| name == &model);
         let measured_estimate = estimate.max(allocated);
         let mut scheduler = AdmissionController::new(DeviceBudget::from_hardware(hw));
         let lease = scheduler.begin(&model, measured_estimate).map_err(|error| match error {
@@ -240,7 +241,11 @@ impl OllamaAdapter {
             return Err("Lokale AI-aanvraag geannuleerd na antwoord van Ollama".into());
         }
         let completion = generated?;
-        let sleep = if sleep_after {
+        let sleep = if sleep_after && was_resident_before {
+            // A third-party Ollama client may have loaded this exact model.
+            // Without a durable owner registry, do not evict it.
+            SleepStatus::Unconfirmed("Het model stond al geladen; ARNET ontlaadt geen mogelijk externe sessie".into())
+        } else if sleep_after {
             match self.unload_verified(&model) {
                 Ok(()) => {
                     scheduler.confirm_sleep(&model);
@@ -341,6 +346,22 @@ mod tests {
         let err = adapter.generate(&hardware(), &request("small:q4"), true, &AtomicBool::new(false)).unwrap_err();
         assert!(err.contains("ander model"));
         assert_eq!(seen.lock().unwrap().len(), 2, "no generate/unload requests are allowed");
+    }
+
+    #[test]
+    fn already_resident_identical_model_is_not_evicted() {
+        // Another local application may be using the exact same model.
+        let (url, seen) = server(vec![
+            reply(json!({"models":[{"name":"small:q4","size":1_048_576_000u64}]})),
+            reply(json!({"models":[{"name":"small:q4","size":1_500_000_000u64}]})),
+            reply(json!({"response":"ok","done":true})),
+        ]);
+        let (_d, p) = paths();
+        let adapter = OllamaAdapter::new(&p, &url).unwrap();
+        let r = adapter.generate(&hardware(), &request("small:q4"), true, &AtomicBool::new(false)).unwrap();
+        assert_eq!(r.completion.text, "ok");
+        assert!(matches!(r.sleep, SleepStatus::Unconfirmed(_)));
+        assert_eq!(seen.lock().unwrap().len(), 3, "no unload request for a possibly foreign model");
     }
 
     #[test]
