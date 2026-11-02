@@ -98,6 +98,12 @@ try {
   // Start of acceptance is intentionally paused. Resume through the visible
   // UI for the real AI Connect preview, then pause again to test denial.
   await page.getByRole('button',{name:'Agents hervatten'}).click();
+  // The click starts an async Tauri IPC write; wait for persisted state, not just the click event.
+  // Keep the assertion against the real backend so a UI-only optimistic update cannot pass.
+  await page.waitForFunction(async()=>{
+    try {return (await window.__TAURI_INTERNALS__.invoke('get_emergency_stop')).active===false;}
+    catch {return false;}
+  },null,{timeout:15000});
   assert.equal((await invoke(page,'get_emergency_stop')).active,false);
   await library.getByLabel('Kies een lokaal model voor een handmatige test').selectOption('stories15M-q4_0.gguf');
   await library.getByRole('button',{name:'Voer lokale CPU-proefrun uit'}).click();
@@ -132,6 +138,12 @@ try {
   }).then(()=>null,e=>String(e));
   assert.ok(blocked?.includes('noodstop'),'Emergency stop was bypassed: '+blocked);
   await page.getByRole('button',{name:'Agents hervatten'}).click();
+  // The click starts an async Tauri IPC write; wait for persisted state, not just the click event.
+  // Keep the assertion against the real backend so a UI-only optimistic update cannot pass.
+  await page.waitForFunction(async()=>{
+    try {return (await window.__TAURI_INTERNALS__.invoke('get_emergency_stop')).active===false;}
+    catch {return false;}
+  },null,{timeout:15000});
   assert.equal((await invoke(page,'get_emergency_stop')).active,false);
   const taskRegion=selectedAgent.getByRole('region',{name:'ARNET LLM opgeslagen teksttaak'});
   const taskButton=taskRegion.getByRole('button',{name:'Voer opgeslagen ARNET LLM-teksttaak uit'});
