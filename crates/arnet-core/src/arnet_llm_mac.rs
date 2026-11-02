@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -56,6 +56,7 @@ fn safe_component(value: &str) -> bool {
 }
 /// Return a safe, flat output name or None for a non-runtime archive entry.
 fn selected_name(name: &str) -> Result<Option<String>,String> {
+    if name=="./" || name=="." {return Ok(None);}
     let stripped=name.strip_prefix("./").unwrap_or(name);
     if stripped.starts_with('/') || stripped.contains('\\') || stripped.contains('\0') {
         return Err("Onveilig absoluut archiefpad".into());
@@ -144,6 +145,53 @@ pub fn status_mac(paths:&Paths) -> RuntimeInfo {
     state.message="Geverifieerde macOS ARM64-runtime aanwezig (CPU-proefrun beschikbaar)".into();
     state
 }
+/// macOS llama.cpp packages include *symlink aliases* for dylib versions.
+/// Resolve only aliases to other explicitly selected, safe archive names;
+/// never ask tar to create or dereference a filesystem symlink.
+fn archive_symlinks(archive:&Path, selected:&[(String,String)]) -> Result<BTreeMap<String,String>,String> {
+    let output=Command::new("tar").arg("-tvzf").arg(archive)
+        .output().map_err(|e|format!("tar metadata: {e}"))?;
+    if !output.status.success() || output.stdout.len()>MAX_LISTING_BYTES*4 {
+        return Err("Tar-bestandsmetadata ongeldig of te groot".into());
+    }
+    let text=std::str::from_utf8(&output.stdout).map_err(|_|"Ongeldige tar-bestandsmetadata")?;
+    let mut out=BTreeMap::new();
+    for (entry,flat) in selected {
+        for line in text.lines() {
+            if !line.starts_with('l') {continue;}
+            let Some((prefix,target))=line.rsplit_once(" -> ") else {continue;};
+            if !prefix.ends_with(entry) {continue;}
+            let target=target.strip_prefix("./").unwrap_or(target);
+            if !safe_component(target) {
+                return Err("Een dylib-link wijst buiten de veilige runtime-bestanden".into());
+            }
+            if out.insert(flat.clone(),target.to_string()).is_some() {
+                return Err("Dubbele dylib-link in het archief".into());
+            }
+        }
+    }
+    Ok(out)
+}
+fn resolve_selected<'a>(
+    requested: &'a str, chosen: &'a [(String,String)],
+    links:&BTreeMap<String,String>
+) -> Result<&'a str,String> {
+    let mut flat=requested;
+    for _ in 0..MAX_ENTRIES {
+        let Some(to)=links.get(flat) else {
+            return chosen.iter().find(|(_,name)|name==flat)
+                .map(|(path,_)|path.as_str())
+                .ok_or_else(||"Ontbrekend dylib-bestand".into());
+        };
+        if !safe_component(to) {return Err("Onveilige dylib-link".into());}
+        if !chosen.iter().any(|(_,name)|name==to) {
+            return Err("Dylib-link verwijst naar een niet-goedgekeurd archiefbestand".into());
+        }
+        flat=to.as_str();
+    }
+    Err("Cyclische dylib-link in macOS-pakket".into())
+}
+
 /// Use system tar only as a decompressor/streamer. Never allow it to write
 /// filesystem paths: copy -xO stdout into our own create_new() flat files.
 fn extract_allowlisted(archive:&Path, staging:&Path) -> Result<String,String> {
@@ -173,10 +221,12 @@ fn extract_allowlisted(archive:&Path, staging:&Path) -> Result<String,String> {
     if !unique.contains_key("llama-cli") || chosen.len()>MAX_ENTRIES {
         return Err("Het officiële macOS-pakket bevat geen unieke llama-cli".into());
     }
+    let links=archive_symlinks(archive,&chosen)?;
     let mut sum=0u64;
-    for (archive_name,flat) in chosen {
+    for (_,flat) in &chosen {
+        let source=resolve_selected(flat,&chosen,&links)?;
         let mut tar=Command::new("tar").args(["-xzOf"])
-            .arg(archive).arg(&archive_name)
+            .arg(archive).arg(source)
             .stdout(Stdio::piped()).stderr(Stdio::null()).spawn()
             .map_err(|e|format!("macOS archiefbestand uitpakken: {e}"))?;
         let stdout=tar.stdout.take().ok_or("Geen tar uitvoer")?;
@@ -187,7 +237,7 @@ fn extract_allowlisted(archive:&Path, staging:&Path) -> Result<String,String> {
             .map_err(|e|format!("Runtimebestand streamen: {e}"))?;
         if count==0 || count>MAX_SINGLE_FILE || sum.saturating_add(count)>MAX_TOTAL_BYTES {
             let _=tar.kill();let _=tar.wait();
-            return Err("Runtime bevat leeg of te groot bestand".into());
+            return Err(format!("Runtime-bestand {flat} is leeg of te groot".to_string()));
         }
         if !tar.wait().map_err(|e|e.to_string())?.success() {
             return Err("Runtime-archiefbestand is niet correct uitgepakt".into());
