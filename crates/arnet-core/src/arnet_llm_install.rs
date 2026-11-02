@@ -147,7 +147,7 @@ pub fn status(paths: &Paths) -> RuntimeInfo {
     if info.release!=LLAMA_RELEASE||info.archive_name!=WIN_CPU_ZIP||info.archive_sha256!=WIN_CPU_ZIP_SHA {return state;}
     let executable_path=match executable.canonicalize(){Ok(p)=>p,Err(_)=>return state};
     let bin_root=match base.join("bin").canonicalize(){Ok(p)=>p,Err(_)=>return state};
-    if !executable_path.starts_with(bin_root) {return state;}
+    if !executable_path.starts_with(&bin_root) {return state;}
     if !fs::symlink_metadata(&executable).is_ok_and(|m|m.is_file()&&!m.file_type().is_symlink()){return state;}
     if info.files_sha256.get("llama-cli.exe") != Some(&info.binary_sha256)
         || audit_installed_files(&bin_root,&info.files_sha256).is_err() {
