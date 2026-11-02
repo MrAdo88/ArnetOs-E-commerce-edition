@@ -98,13 +98,12 @@ try {
   // Start of acceptance is intentionally paused. Resume through the visible
   // UI for the real AI Connect preview, then pause again to test denial.
   await page.getByRole('button',{name:'Agents hervatten'}).click();
-  // The click starts an async Tauri IPC write; wait for persisted state, not just the click event.
-  // Keep the assertion against the real backend so a UI-only optimistic update cannot pass.
-  await page.waitForFunction(async()=>{
-    try {return (await window.__TAURI_INTERNALS__.invoke('get_emergency_stop')).active===false;}
-    catch {return false;}
-  },null,{timeout:15000});
-  assert.equal((await invoke(page,'get_emergency_stop')).active,false);
+  // Wait for the UI to acknowledge the completed set_emergency_stop IPC call.
+  // Polling get_emergency_stop alone can observe a transient disk state before
+  // the UI has received success (or before an error is surfaced).
+  await page.getByRole('button',{name:'Noodstop',exact:true}).waitFor({state:'visible',timeout:20000});
+  const resumed=await invoke(page,'get_emergency_stop');
+  assert.equal(resumed.active,false,'Resume UI completed but persisted emergency stop remains active');
   await library.getByLabel('Kies een lokaal model voor een handmatige test').selectOption('stories15M-q4_0.gguf');
   await library.getByRole('button',{name:'Voer lokale CPU-proefrun uit'}).click();
   await library.getByText(/Antwoord van stories15M-q4_0\.gguf/).waitFor({timeout:120000});
@@ -138,13 +137,12 @@ try {
   }).then(()=>null,e=>String(e));
   assert.ok(blocked?.includes('noodstop'),'Emergency stop was bypassed: '+blocked);
   await page.getByRole('button',{name:'Agents hervatten'}).click();
-  // The click starts an async Tauri IPC write; wait for persisted state, not just the click event.
-  // Keep the assertion against the real backend so a UI-only optimistic update cannot pass.
-  await page.waitForFunction(async()=>{
-    try {return (await window.__TAURI_INTERNALS__.invoke('get_emergency_stop')).active===false;}
-    catch {return false;}
-  },null,{timeout:15000});
-  assert.equal((await invoke(page,'get_emergency_stop')).active,false);
+  // Wait for the UI to acknowledge the completed set_emergency_stop IPC call.
+  // Polling get_emergency_stop alone can observe a transient disk state before
+  // the UI has received success (or before an error is surfaced).
+  await page.getByRole('button',{name:'Noodstop',exact:true}).waitFor({state:'visible',timeout:20000});
+  const resumed=await invoke(page,'get_emergency_stop');
+  assert.equal(resumed.active,false,'Resume UI completed but persisted emergency stop remains active');
   const taskRegion=selectedAgent.getByRole('region',{name:'ARNET LLM opgeslagen teksttaak'});
   const taskButton=taskRegion.getByRole('button',{name:'Voer opgeslagen ARNET LLM-teksttaak uit'});
   const taskConsent=taskRegion.getByRole('checkbox');
