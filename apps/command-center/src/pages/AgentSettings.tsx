@@ -121,6 +121,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
                 c.model.effort = null;
                 c.model.max_retries = 0;
                 c.model.max_output_tokens = 64;
+                c.model.timeout_secs = 120;
               } else if (wasLocal) {
                 c.model.primary.model = "";
               }
@@ -146,7 +147,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           {draft.model.primary.provider === "arnet_llm" && (
             <p className="card-note" role="note">
               Eigen GGUF-model, alleen CPU. Vereist een geverifieerde lokale runtime en voldoende RAM.
-              Geen cloud-fallback, geen automatische retries en maximaal 64 outputtokens.
+              Geen cloud-fallback, geen automatische retries, maximaal 64 outputtokens en een vaste timeout van 120 seconden.
               Token- en eurobudgetlimieten worden nog niet gemeten en zijn daarom niet toegestaan.
               Bewaar eerst je keuze; de agent gebruikt dan uitsluitend dit lokale model voor teksttaken.
             </p>
@@ -187,10 +188,10 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               </select>
             </label>
           )}
-          <label className="field">
+          {draft.model.primary.provider !== "arnet_llm" && <label className="field">
             <span>Wachttijd (seconden)</span>
             <input value={draft.model.timeout_secs} onChange={(e) => set((c) => (c.model.timeout_secs = numOrNull(e.target.value) ?? 0))} />
-          </label>
+          </label>}
           {draft.model.primary.provider !== "arnet_llm" && <label className="field">
             <span>Opnieuw proberen bij een tijdelijke fout (0–3)</span>
             <input value={draft.model.max_retries} onChange={(e) => set((c) => (c.model.max_retries = numOrNull(e.target.value) ?? 0))} />

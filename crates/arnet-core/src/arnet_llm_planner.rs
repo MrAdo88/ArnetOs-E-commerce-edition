@@ -140,6 +140,15 @@ pub fn preview(paths:&Paths,model_name:&str,prompt:&str) -> Result<LocalPreview,
 /// Explicit, one-shot native test using pre-authorized instructions supplied
 /// by the Rust core. This never changes agent/provider configuration.
 pub fn preview_with_system(paths:&Paths,model_name:&str,system:&str,prompt:&str) -> Result<LocalPreview,String> {
+    preview_with_system_limit(paths,model_name,system,prompt,PREVIEW_TOKENS)
+}
+
+/// Phase 5C native agent routing: enforce an explicit bounded output cap.
+/// This never enables a cloud, server or GPU backend.
+pub fn preview_with_system_limit(paths:&Paths,model_name:&str,system:&str,prompt:&str,output_tokens:u32) -> Result<LocalPreview,String> {
+    if !(1..=PREVIEW_TOKENS).contains(&output_tokens) {
+        return Err("ARNET LLM ondersteunt voorlopig 1 tot 64 outputtokens".into());
+    }
     if system.len().saturating_add(prompt.len())>64*1024 {
         return Err("De lokale systeeminstructies zijn te groot".into());
     }
@@ -176,7 +185,7 @@ pub fn preview_with_system(paths:&Paths,model_name:&str,system:&str,prompt:&str)
     let start=Instant::now();
     let result=engine.generate(
         &hardware,system,prompt,
-        PREVIEW_TOKENS,&AtomicBool::new(false)
+        output_tokens,&AtomicBool::new(false)
     )?;
     if result.text.trim().is_empty() {
         return Err("De native engine gaf geen antwoord terug".into());

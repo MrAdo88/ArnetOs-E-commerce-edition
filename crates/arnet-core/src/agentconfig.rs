@@ -223,8 +223,9 @@ pub fn validate(cfg: &AgentConfig) -> Result<(), String> {
             return Err("ARNET LLM schakelt nooit automatisch over naar een reservemodel of betaalde API".into());
         }
         if m.temperature.is_some() || m.effort.is_some() || m.max_retries != 0
+            || m.timeout_secs != 120
             || m.max_output_tokens.is_some_and(|n| n > 64) {
-            return Err("ARNET LLM ondersteunt voorlopig maximaal 64 outputtokens, geen temperatuur, denkniveau of herhalingen".into());
+            return Err("ARNET LLM ondersteunt voorlopig maximaal 64 outputtokens, geen temperatuur, denkniveau, herhalingen of eigen timeout".into());
         }
         if cfg.budget.tokens_per_day.is_some() || cfg.budget.tokens_per_month.is_some()
             || cfg.budget.cents_per_day.is_some() || cfg.budget.cents_per_month.is_some() {
@@ -606,8 +607,9 @@ pub fn generate_native_task(
         system.push_str("\n\n");
         system.push_str(&memory);
     }
-    let result = crate::arnet_llm_planner::preview_with_system(
+    let result = crate::arnet_llm_planner::preview_with_system_limit(
         paths, &cfg.model.primary.model, &system, prompt,
+        cfg.model.max_output_tokens.unwrap_or(64),
     )?;
     append_log(paths, USER, "ARNET LLM-agenttaak",
         &format!("{}: lokaal {} (tokens niet gemeten; geen cloud-fallback)", agent.name, result.model))?;
