@@ -4,7 +4,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import { centsToInput, formatCents, formatDateTime, parseEuroInput } from "../lib/format";
 import { EvalTab, ImproveTab, MemoryTab } from "./AgentKnowledge";
-import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult } from "../lib/types";
+import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult, ArnetLlmModel, ArnetLlmPreview } from "../lib/types";
 
 type Tab = "intelligentie" | "instructies" | "autonomie" | "rechten" | "budget" | "geheugen" | "evaluaties" | "verbeteren" | "geschiedenis";
 const TABS: [Tab, string][] = [
@@ -38,6 +38,10 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
   const [busy, setBusy] = useState(false);
   const [testPrompt, setTestPrompt] = useState("");
   const [testResult, setTestResult] = useState<AgentTestResult | null>(null);
+  const [localModels, setLocalModels] = useState<ArnetLlmModel[]>([]);
+  const [localModel, setLocalModel] = useState("");
+  const [localAccepted, setLocalAccepted] = useState(false);
+  const [localResult, setLocalResult] = useState<ArnetLlmPreview | null>(null);
   const [transfer, setTransfer] = useState("");
 
   const load = useCallback(async () => {
@@ -48,7 +52,8 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
 
   useEffect(() => {
     load().catch((e) => setMessage({ ok: false, text: errorText(e) }));
-  }, [load]);
+    backend.arnetLlmModels().then(setLocalModels).catch(() => setLocalModels([]));
+  }, [load, backend]);
 
   const run = async (f: () => Promise<string | void>) => {
     setBusy(true);
@@ -419,6 +424,42 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
             </p>
           </div>
         )}
+        <section className="stack" role="region" aria-label="ARNET LLM lokale agenttest">
+          <h3>ARNET LLM — lokale agenttest</h3>
+          <p className="card-note">
+            Probeer deze agent met een geverifieerd GGUF-model op je eigen computer. Dit gebruikt de OPGESLAGEN
+            agentinstructies en AI-rechten, zonder cloud-API of wijziging van je AI-aanbieder.
+            Er worden geen acties uitgevoerd. Tokenlimieten kunnen nog niet worden gemeten:
+            bij ingestelde tokenlimieten wordt de proef geweigerd.
+          </p>
+          <label className="field">
+            <span>Geïmporteerd lokaal model</span>
+            <select value={localModel} disabled={busy} onChange={(e) => { setLocalModel(e.target.value); setLocalResult(null); }}>
+              <option value="">Selecteer een model uit AI Connect</option>
+              {localModels.map((model) => <option key={model.sha256} value={model.name}>{model.name}</option>)}
+            </select>
+          </label>
+          {localModels.length === 0 && <p className="muted">Importeer eerst een GGUF-model bij AI Connect.</p>}
+          <label className="toggle">
+            <input type="checkbox" checked={localAccepted} disabled={busy} onChange={(e) => setLocalAccepted(e.target.checked)} />
+            Ik start deze lokale agenttest zelf, zonder automatische routering of betaalde fallback.
+          </label>
+          <button className="btn ghost" disabled={busy || !testPrompt.trim() || !localModel || !localAccepted || changed}
+            onClick={() => run(async () => {
+              setLocalResult(null);
+              setLocalResult(await backend.arnetLlmAgentPreview(agent.id, localModel, testPrompt, localAccepted));
+              return "Lokale agenttest voltooid; er is geen cloud-API aangeroepen.";
+            })}>
+            Test agent lokaal met ARNET LLM
+          </button>
+          {changed && <p className="muted">Sla eerst je gewijzigde agentinstellingen op. De lokale test gebruikt alleen opgeslagen rechten en instructies.</p>}
+          {localResult && (
+            <div className="signal" role="note">
+              <p className="pre-line">{localResult.text}</p>
+              <p className="card-note">{localResult.model} · {localResult.elapsed_ms} ms · CPU-only · tokengebruik onbekend</p>
+            </div>
+          )}
+        </section>
         {message && (
           <p className={message.ok ? "ok-text" : "error-text"} role="status">
             {message.text}
