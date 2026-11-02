@@ -29,8 +29,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
-      ARNET_LLM_REAL_MODEL: ${{ runner.temp }}/stories15M-q4_0.gguf
-      ARNET_LLM_REAL_RUNTIME_DIR: ${{ runner.temp }}/arnet-smoke-runtime
+      ARNET_LLM_REAL_MODEL: ${{ github.workspace }}/stories15M-q4_0.gguf
+      ARNET_LLM_REAL_RUNTIME_DIR: ${{ github.workspace }}/arnet-smoke-runtime
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
@@ -78,8 +78,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 35
     env:
-      ARNET_LLM_REAL_MODEL: ${{ runner.temp }}/stories15M-q4_0.gguf
-      ARNET_LLM_REAL_ZIP: ${{ runner.temp }}/llama-b12038-bin-win-cpu-x64.zip
+      ARNET_LLM_REAL_MODEL: ${{ github.workspace }}/stories15M-q4_0.gguf
+      ARNET_LLM_REAL_ZIP: ${{ github.workspace }}/llama-b12038-bin-win-cpu-x64.zip
     steps:
       - uses: actions/checkout@v5
       - uses: Swatinem/rust-cache@v2
