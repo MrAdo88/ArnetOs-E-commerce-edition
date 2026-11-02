@@ -129,7 +129,7 @@ fn extract_checked_zip(archive: &Path, staging: &Path) -> Result<String,String> 
     let mut sum=0u64;
     let mut found=false;
     for i in 0..zip.len() {
-        let mut entry=zip.by_index(i).map_err(|e|format!("ZIP-bestand lezen: {e}"))?;
+        let entry=zip.by_index(i).map_err(|e|format!("ZIP-bestand lezen: {e}"))?;
         // Check *all* names, including entries we do not install.
         let archive_name=entry.name().map_err(|e|format!("ZIP-bestandsnaam lezen: {e}"))?.into_owned();
         if simple_name(&archive_name).is_none(){return Err("Onveilig pad in ZIP-archief".into());}
@@ -143,7 +143,7 @@ fn extract_checked_zip(archive: &Path, staging: &Path) -> Result<String,String> 
         if n==0 || n>MAX_SINGLE_FILE || sum>MAX_TOTAL_UNPACKED {
             return Err("Runtime-archief overschrijdt de veilige uitpaklimiet".into());
         }
-        let dest=staging.join(name);
+        let dest=staging.join(&name);
         let mut output=OpenOptions::new().create_new(true).write(true).open(&dest)
             .map_err(|_|"Dubbele of ongeldige runtimebestandnaam in archief")?;
         let amount=std::io::copy(&mut entry.take(MAX_SINGLE_FILE+1),&mut output)
