@@ -3,7 +3,7 @@ import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
-import type { AiConnectOverview, ArnetLlmModel, Benchmark, PullProgress, SecretStatus } from "../lib/types";
+import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, Benchmark, PullProgress, SecretStatus } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -276,6 +276,13 @@ function Activity() {
 function ArnetLlmLibrary() {
   const { backend } = useApp();
   const [models, setModels] = useState<ArnetLlmModel[]>([]);
+  const [runtime, setRuntime] = useState<ArnetLlmRuntimeInfo | null>(null);
+  const [runtimeAccepted, setRuntimeAccepted] = useState(false);
+  const [installBusy, setInstallBusy] = useState(false);
+  useEffect(() => {
+    void backend.arnetLlmRuntimeStatus().then(setRuntime)
+      .catch((e) => setNote({ ok:false, text:errorText(e) }));
+  }, [backend]);
   const [sha, setSha] = useState("");
   const [licensed, setLicensed] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -306,6 +313,38 @@ function ArnetLlmLibrary() {
     <section className="card stack" role="region" aria-label="ARNET LLM">
       <h2 className="section-title"><Cpu size={18} aria-hidden /> ARNET LLM — lokale GGUF-modellen</h2>
       <p>Eigen lokale AI-runtime, zonder verplichte Ollama-installatie of API-kosten. De native engine is nog niet geactiveerd voor agents: een gecontroleerde llama.cpp-installatie en echte modeltests ontbreken nog.</p>
+      <div className="stack">
+        <h3>Native inference-engine: llama.cpp</h3>
+        <p className="muted">{runtime?.message ?? "Installatiestatus controleren…"}</p>
+        {runtime && !runtime.installed && (
+          <>
+            <p className="muted">Officiële vastgepinde versie: {runtime.release}. {runtime.supported ? "Windows x64 CPU-pakket" : "Gecontroleerde pakketinstallatie nog niet beschikbaar voor dit platform"}. Er wordt niets automatisch gedownload.</p>
+            <button className="btn ghost" disabled={installBusy} onClick={() => void backend.arnetLlmReleaseOpen().catch((e) => setNote({ ok:false,text:errorText(e) }))}>
+              Officiële llama.cpp-releasepagina openen
+            </button>
+            {runtime.supported && (
+              <>
+                <p className="muted">Selecteer uitsluitend {runtime.archive_name} van die release. Vereiste SHA-256: <code>{runtime.archive_sha256}</code>. ARNET controleert dit automatisch.</p>
+                <label className="row">
+                  <input type="checkbox" checked={runtimeAccepted} onChange={(e) => setRuntimeAccepted(e.target.checked)} />
+                  Ik heb de officiële pakketbron en de MIT-licentie gecontroleerd en kies zelf voor installatie.
+                </label>
+                <button className="btn primary" disabled={installBusy || !runtimeAccepted} onClick={() => void (async () => {
+                  setInstallBusy(true); setNote(null);
+                  try {
+                    const installed=await backend.arnetLlmRuntimeInstall(runtimeAccepted);
+                    if (installed) { setRuntime(installed); setNote({ok:true,text:installed.message}); }
+                  } catch(e) { setNote({ok:false,text:errorText(e)}); }
+                  finally { setInstallBusy(false); }
+                })()}>
+                  {installBusy ? "ZIP-pakket controleren…" : "Officieel runtimepakket kiezen en installeren"}
+                </button>
+              </>
+            )}
+          </>
+        )}
+        {runtime?.installed && <p className="ok-text">llama.cpp is lokaal gecontroleerd. Een echte modeltest en opt-in voor agents volgen nog.</p>}
+      </div>
       {models.length > 0 ? (
         <table className="log-table" aria-label="Geïmporteerde ARNET LLM-modellen">
           <tbody>
