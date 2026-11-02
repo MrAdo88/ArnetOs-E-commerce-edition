@@ -10,7 +10,7 @@ use crate::studio_engine::Hardware;
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -70,7 +70,7 @@ fn sha256_file(path: &Path) -> Result<String, String> {
         if n == 0 { break; }
         hash.update(&buf[..n]);
     }
-    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect::<Vec<_>>().join(""))
 }
 
 fn checked_file(root: &Path, candidate: &Path, digest: &str) -> Result<PathBuf, String> {
