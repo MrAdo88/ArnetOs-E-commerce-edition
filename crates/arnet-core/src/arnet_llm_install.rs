@@ -340,7 +340,7 @@ mod tests {
         let (d,_)=paths();
         let bin=d.path().join("bin");
         fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join("llama-cli.exe"),b"mock exe").unwrap();
+        fs::write(bin.join(cli_name()),b"mock exe").unwrap();
         fs::write(bin.join("ggml.dll"),b"original dll").unwrap();
         let approved=hash_runtime_files(&bin).unwrap();
         assert!(audit_installed_files(&bin,&approved).is_ok());
@@ -358,7 +358,7 @@ mod tests {
         let (d,_)=paths();
         let bin=d.path().join("bin");
         fs::create_dir_all(&bin).unwrap();
-        fs::write(bin.join("llama-cli.exe"),b"mock exe").unwrap();
+        fs::write(bin.join(cli_name()),b"mock exe").unwrap();
         assert!(audit_installed_files(&bin,&BTreeMap::new()).is_err());
     }
     #[test]
@@ -367,7 +367,7 @@ mod tests {
         assert!(!status(&p).installed);
         let dir=root(&p);
         fs::create_dir_all(dir.join("bin")).unwrap();
-        fs::write(dir.join("bin").join("llama-cli.exe"),b"unsigned").unwrap();
+        fs::write(dir.join("bin").join(cli_name()),b"unsigned").unwrap();
         assert!(!status(&p).installed);
     }
 }
