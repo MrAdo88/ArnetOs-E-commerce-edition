@@ -1,8 +1,8 @@
 # ARNET LLM — macOS CPU native inference acceptance
 
-This PR adds a *dedicated* macOS x64 CI acceptance job, separate from normal repository PR CI. It tests the exact existing \`NativeEngine::generate\` subprocess path with a real, verified GGUF model.
+This PR adds a *dedicated* macOS ARM64 (Apple Silicon) CI acceptance job, separate from normal repository PR CI. It tests the exact existing \`NativeEngine::generate\` subprocess path with a real, verified GGUF model.
 
-**Pin:** Official ggml-org/llama.cpp release \`b12038\`, macOS x64 tar.gz, exactly 12,259,054 bytes, published asset SHA-256 \`24f5ab1710dde80ed96b1ed019d460aa4437c1cf19ea852b7c8b6fac50f91cf4\`.
+**Pin:** Official ggml-org/llama.cpp release \`b12038\`, macOS ARM64 (Apple Silicon) tar.gz, exactly 16,513,855 bytes, published asset SHA-256 \`29edaa4ede66b305c080dad0856724d527c0161c94b9326d38a0b305ca747322\`.
 
 **Test model:** ggml-org/tiny-llamas \`stories15M-q4_0.gguf\`, exact SHA-256 \`6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04\`. The model is solely a smoke fixture.
 
