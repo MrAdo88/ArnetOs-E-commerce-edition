@@ -1,0 +1,378 @@
+//! Opt-in backend adapter for the existing local Ollama service.
+//!
+//! This module deliberately does not change the normal ARNET AI provider path.
+//! It reuses AdmissionController from efficient_runtime and the existing
+//! HTTP/AI types. Its file lock serializes requests from cooperating ARNET
+//! processes, while Ollama remains an external inference service.
+//!
+//! A file lock is NOT a claim that independent third-party Ollama clients are
+//! coordinated. We therefore never automatically evict a foreign resident
+//! model. Memory estimates use model-size metadata and a conservative overhead;
+//! accurate live VRAM metrics and multi-agent fairness need separate work.
+
+use crate::ai::{Completion, Request};
+use crate::efficient_runtime::{AdmissionController, AdmissionError, DeviceBudget};
+use crate::ollama_beheer;
+use crate::store::Paths;
+use crate::studio_engine::Hardware;
+use fs2::FileExt;
+use serde_json::{json, Value};
+use std::fs::{File, OpenOptions};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant};
+
+const MIN_WAIT: Duration = Duration::from_millis(30);
+const MAX_SLEEP_CHECKS: usize = 8;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SleepStatus {
+    NotRequested,
+    /// Ollama no longer lists the model as resident in /api/ps.
+    Confirmed,
+    /// Inference may have succeeded, but memory release is NOT verified.
+    Unconfirmed(String),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct RunOutcome {
+    pub completion: Completion,
+    pub estimated_reservation_mb: u64,
+    pub sleep: SleepStatus,
+}
+
+/// Local, lock-protected inference adapter. Constructing it does not load a
+/// model, create a server, download anything or contact a paid provider.
+#[derive(Clone, Debug)]
+pub struct OllamaAdapter {
+    paths: Paths,
+    base_url: String,
+    max_wait: Duration,
+}
+
+/// Require direct loopback HTTP; avoid a user-supplied cloud URL or a host
+/// named with localhost as a deceptive suffix. The existing settings allow
+/// other URLs, but the efficient local runtime must never use them.
+fn loopback_url(url: &str) -> bool {
+    let authority = match url.strip_prefix("http://") {
+        Some(rest) => rest.trim_end_matches('/'),
+        None => return false,
+    };
+    let (host, port) = match authority.split_once(':') {
+        Some(pair) => pair,
+        None => return false,
+    };
+    (host == "127.0.0.1" || host == "localhost")
+        && !authority.contains('/')
+        && !authority.contains('@')
+        && !authority.contains('?')
+        && !authority.contains('#')
+        && !authority.contains('\\')
+        && port.parse::<u16>().ok().is_some_and(|n| n > 0)
+}
+
+fn http_error(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Status(code, _) => format!("Lokale Ollama gaf foutcode {code}"),
+        ureq::Error::Transport(_) => "Lokale Ollama is niet bereikbaar".to_string(),
+    }
+}
+
+fn mib(bytes: u64) -> u64 {
+    bytes / 1_048_576 + u64::from(bytes % 1_048_576 != 0)
+}
+
+impl OllamaAdapter {
+    pub fn new(paths: &Paths, url: &str) -> Result<Self, String> {
+        if !loopback_url(url) {
+            return Err("Efficient Runtime werkt alleen via http://localhost:poort of http://127.0.0.1:poort".into());
+        }
+        Ok(Self { paths: paths.clone(), base_url: url.trim_end_matches('/').to_string(), max_wait: Duration::from_secs(3) })
+    }
+
+    /// Bounded lock wait. The OS releases this lock if its owning process
+    /// terminates unexpectedly. All cooperating ARNET processes use one lock
+    /// per ARNET data directory. Independent Ollama clients are NOT covered.
+    fn exclusive(&self, cancelled: &AtomicBool) -> Result<File, String> {
+        std::fs::create_dir_all(&self.paths.data_dir).map_err(|e| format!("Map lokale AI-lock: {e}"))?;
+        let path = self.paths.data_dir.join("efficient-ollama.lock");
+        let file = OpenOptions::new().read(true).write(true).create(true).truncate(false)
+            .open(path).map_err(|e| format!("Lokale AI-lock openen: {e}"))?;
+        let start = Instant::now();
+        loop {
+            if cancelled.load(Ordering::SeqCst) {
+                return Err("Lokale AI-aanvraag geannuleerd".into());
+            }
+            match file.try_lock_exclusive() {
+                Ok(()) => return Ok(file),
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && start.elapsed() < self.max_wait => {
+                    thread::sleep(MIN_WAIT);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                    return Err("Lokale AI is bezet; probeer opnieuw".into());
+                }
+                Err(e) => return Err(format!("Lokale AI-lock geweigerd: {e}")),
+            }
+        }
+    }
+
+    fn get_json(&self, path: &str) -> Result<Value, String> {
+        crate::http::agent(Duration::from_secs(5))
+            .get(&format!("{}{path}", self.base_url))
+            .call().map_err(http_error)?
+            .into_json::<Value>().map_err(|_| "Lokale Ollama stuurde geen geldige JSON".into())
+    }
+
+    /// Retrieve the currently resident models; error instead of assuming
+    /// missing/broken status means the GPU is empty.
+    fn resident(&self) -> Result<Vec<(String, u64)>, String> {
+        let status = self.get_json("/api/ps")?;
+        let models = status["models"].as_array().ok_or("Ollama gaf geen geldige modellenlijst (/api/ps)")?;
+        models.iter().map(|m| {
+            let name = m["name"].as_str().ok_or("Modelnaam ontbreekt in /api/ps")?;
+            let bytes = m["size"].as_u64().ok_or("Modelgeheugen onbekend in /api/ps")?;
+            Ok((name.to_string(), mib(bytes)))
+        }).collect()
+    }
+
+    /// Estimate from Ollama's installed model size. This is NOT real VRAM:
+    /// add 25% plus a 512-MiB KV/activation safety margin, then reconcile
+    /// with actual loaded /api/ps size if available.
+    fn estimate(&self, model: &str) -> Result<u64, String> {
+        let tags = self.get_json("/api/tags")?;
+        let models = tags["models"].as_array().ok_or("Ollama gaf geen geldige modelcatalogus")?;
+        let info = models.iter().find(|m| m["name"].as_str() == Some(model))
+            .ok_or("Model niet lokaal geïnstalleerd; download het eerst via AI Connect")?;
+        let size = info["size"].as_u64().filter(|v| *v > 0).ok_or("Modelgrootte onbekend; geen veilige geheugenplanning mogelijk")?;
+        Ok(mib(size).saturating_mul(5).saturating_div(4).saturating_add(512))
+    }
+
+    fn generate_local(&self, model: &str, req: &Request<'_>) -> Result<Completion, String> {
+        let mut options = serde_json::Map::new();
+        if let Some(t) = req.temperature {
+            options.insert("temperature".into(), json!(t));
+        }
+        if let Some(n) = req.max_output_tokens {
+            options.insert("num_predict".into(), json!(n));
+        }
+        // No automatic fallback: only the Ollama URL selected by the owner.
+        let body = json!({
+            "model": model, "system": req.system, "prompt": req.prompt,
+            "stream": false, "options": options
+        });
+        let response = crate::http::agent(Duration::from_secs(req.timeout_secs.clamp(1, 600)))
+            .post(&format!("{}/api/generate", self.base_url))
+            .send_json(body).map_err(http_error)?
+            .into_json::<Value>().map_err(|_| "Ollama gaf geen geldige JSON".to_string())?;
+        let text = response["response"].as_str().filter(|s| !s.trim().is_empty())
+            .ok_or("Ollama gaf geen tekst terug")?.trim().to_string();
+        Ok(Completion {
+            text,
+            model: model.to_string(),
+            input_tokens: response["prompt_eval_count"].as_u64().unwrap_or(0),
+            output_tokens: response["eval_count"].as_u64().unwrap_or(0),
+        })
+    }
+
+    /// Caller MUST own the lock, have no outstanding requests for this
+    /// model and hold explicit permission to sleep it.
+    fn unload_verified(&self, model: &str) -> Result<(), String> {
+        let response = crate::http::agent(Duration::from_secs(20))
+            .post(&format!("{}/api/generate", self.base_url))
+            .send_json(json!({"model": model, "keep_alive": 0, "stream": false}))
+            .map_err(http_error)?
+            .into_json::<Value>().map_err(|_| "Ollama unload stuurde geen JSON".to_string())?;
+        if response["done"] != true {
+            return Err("Ollama heeft het unload-verzoek niet bevestigd".into());
+        }
+        for _ in 0..MAX_SLEEP_CHECKS {
+            if !self.resident()?.iter().any(|(name, _)| name == model) {
+                return Ok(());
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        Err("Ollama houdt het model nog in het geheugen (/api/ps)".into())
+    }
+
+    /// Opt-in local inference: hold a per-data-directory cross-process lock,
+    /// check hardware and Ollama residency, reserve one request, generate,
+    /// optionally unload and VERIFY. Never evict another model automatically.
+    ///
+    /// Cancellation before submission avoids the request. Cancellation while
+    /// blocking in Ollama cannot interrupt an in-flight HTTP generation;
+    /// it is observed after response/timeout, before any sleep transition.
+    pub fn generate(&self, hw: &Hardware, req: &Request<'_>, sleep_after: bool, cancelled: &AtomicBool) -> Result<RunOutcome, String> {
+        if req.provider != "ollama" {
+            return Err("Efficient Runtime ondersteunt uitsluitend expliciet gekozen lokale Ollama".into());
+        }
+        let model = ollama_beheer::check_name(req.model)?;
+        if cancelled.load(Ordering::SeqCst) {
+            return Err("Lokale AI-aanvraag geannuleerd".into());
+        }
+        let _lock = self.exclusive(cancelled)?;
+        let estimate = self.estimate(&model)?;
+        let resident = self.resident()?;
+        // Ollama can be used outside ARNET: NEVER unload someone else's
+        // model just to make space. Reject until the owner frees it.
+        if resident.iter().any(|(name, _)| name != &model) {
+            return Err("Ollama gebruikt al een ander model; geen automatische ontlading van externe sessies".into());
+        }
+        let allocated = resident.iter().find(|(name, _)| name == &model)
+            .map(|(_, size)| *size).unwrap_or(0);
+        let measured_estimate = estimate.max(allocated);
+        let mut scheduler = AdmissionController::new(DeviceBudget::from_hardware(hw));
+        let lease = scheduler.begin(&model, measured_estimate).map_err(|error| match error {
+            AdmissionError::CapacityUnknown => "GPU/RAM onbekend: veilige lokale modelkeuze niet mogelijk".into(),
+            AdmissionError::InsufficientCapacity { requested_mb, available_mb } => {
+                format!("Model vereist ongeveer {requested_mb} MiB; budget is {available_mb} MiB")
+            }
+            other => format!("Lokale AI-planner weigerde het verzoek: {other:?}"),
+        })?;
+        if cancelled.load(Ordering::SeqCst) {
+            scheduler.cancel(&lease);
+            return Err("Lokale AI-aanvraag geannuleerd".into());
+        }
+        let generated = self.generate_local(&model, req);
+        // Request references remain until the HTTP response or timeout
+        // finishes. Never free an active model even after a failed request.
+        scheduler.finish(&lease);
+        if cancelled.load(Ordering::SeqCst) {
+            return Err("Lokale AI-aanvraag geannuleerd na antwoord van Ollama".into());
+        }
+        let completion = generated?;
+        let sleep = if sleep_after {
+            match self.unload_verified(&model) {
+                Ok(()) => {
+                    scheduler.confirm_sleep(&model);
+                    SleepStatus::Confirmed
+                }
+                Err(e) => SleepStatus::Unconfirmed(e),
+            }
+        } else {
+            SleepStatus::NotRequested
+        };
+        Ok(RunOutcome { completion, estimated_reservation_mb: measured_estimate, sleep })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::youtube::tests::server;
+    use std::sync::atomic::AtomicBool;
+
+    fn paths() -> (tempfile::TempDir, Paths) {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("config"), data_dir: d.path().join("data") };
+        (d, p)
+    }
+
+    fn hardware() -> Hardware {
+        Hardware { ram_mb: Some(32_768), ..Hardware::default() }
+    }
+
+    fn reply(body: Value) -> (&'static str, Vec<(&'static str, String)>, String) {
+        ("200 OK", vec![("Content-Type", "application/json".into())], body.to_string())
+    }
+
+    fn request<'a>(model: &'a str) -> Request<'a> {
+        Request { provider: "ollama", model, system: "Test", prompt: "Hoi", timeout_secs: 3, ..Request::default() }
+    }
+
+    #[test]
+    fn allows_only_direct_local_backend() {
+        let (_d, p) = paths();
+        for bad in [
+            "https://localhost:11434", "http://localhost.evil:11434",
+            "http://localhost@evil:11434", "http://127.0.0.1:0",
+            "http://10.0.0.1:11434", "http://localhost:11434/api",
+            "http://localhost:11434?token=abc", "http://localhost:xyz",
+        ] {
+            assert!(OllamaAdapter::new(&p, bad).is_err(), "{bad}");
+        }
+        assert!(OllamaAdapter::new(&p, "http://localhost:11434").is_ok());
+        assert!(OllamaAdapter::new(&p, "http://127.0.0.1:11434/").is_ok());
+    }
+
+    #[test]
+    fn real_local_http_generation_with_verified_sleep() {
+        let (url, seen) = server(vec![
+            reply(json!({"models":[{"name":"small:q4","size":1_048_576_000u64}]})),
+            reply(json!({"models":[]})),
+            reply(json!({"response":" Hallo lokaal ", "prompt_eval_count":13,"eval_count":7,"done":true})),
+            reply(json!({"done":true})),
+            reply(json!({"models":[]})),
+        ]);
+        let (_d, p) = paths();
+        let adapter = OllamaAdapter::new(&p, &url).unwrap();
+        let result = adapter.generate(&hardware(), &request("small:q4"), true, &AtomicBool::new(false)).unwrap();
+        assert_eq!(result.completion.text, "Hallo lokaal");
+        assert_eq!((result.completion.input_tokens, result.completion.output_tokens), (13,7));
+        assert_eq!(result.sleep, SleepStatus::Confirmed);
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 5);
+        assert!(requests[2].2.contains("\"stream\":false"));
+        assert!(requests[3].2.contains("\"keep_alive\":0"));
+    }
+
+    #[test]
+    fn incomplete_unload_never_claims_sleep() {
+        let (url, _) = server(vec![
+            reply(json!({"models":[{"name":"small:q4","size":1_048_576_000u64}]})),
+            reply(json!({"models":[]})),
+            reply(json!({"response":"antwoord","done":true})),
+            reply(json!({"done":false})),
+        ]);
+        let (_d, p) = paths();
+        let adapter = OllamaAdapter::new(&p, &url).unwrap();
+        let r = adapter.generate(&hardware(), &request("small:q4"), true, &AtomicBool::new(false)).unwrap();
+        assert_eq!(r.completion.text, "antwoord");
+        assert!(matches!(r.sleep, SleepStatus::Unconfirmed(_)));
+    }
+
+    #[test]
+    fn foreign_resident_model_is_not_unloaded() {
+        let (url, seen) = server(vec![
+            reply(json!({"models":[{"name":"small:q4","size":1_048_576_000u64}]})),
+            reply(json!({"models":[{"name":"other","size":1_048_576_000u64}]})),
+        ]);
+        let (_d, p) = paths();
+        let adapter = OllamaAdapter::new(&p, &url).unwrap();
+        let err = adapter.generate(&hardware(), &request("small:q4"), true, &AtomicBool::new(false)).unwrap_err();
+        assert!(err.contains("ander model"));
+        assert_eq!(seen.lock().unwrap().len(), 2, "no generate/unload requests are allowed");
+    }
+
+    #[test]
+    fn cancelled_before_request_makes_no_network_calls() {
+        let (_d, p) = paths();
+        let adapter = OllamaAdapter::new(&p, "http://localhost:11434").unwrap();
+        assert!(adapter.generate(&hardware(), &request("small:q4"), true, &AtomicBool::new(true)).unwrap_err().contains("geannuleerd"));
+        assert!(adapter.generate(&hardware(), &Request { provider:"openai", ..request("small:q4") }, false, &AtomicBool::new(false)).is_err());
+    }
+
+    #[test]
+    fn second_process_cannot_enter_while_first_holds_lock() {
+        let (_d, p) = paths();
+        let mut a = OllamaAdapter::new(&p, "http://localhost:11434").unwrap();
+        let first = a.exclusive(&AtomicBool::new(false)).unwrap();
+        a.max_wait = Duration::from_millis(80);
+        let second = a.exclusive(&AtomicBool::new(false));
+        assert!(second.unwrap_err().contains("bezet"));
+        drop(first);
+        assert!(a.exclusive(&AtomicBool::new(false)).is_ok());
+    }
+
+    #[test]
+    fn no_auto_download_and_unknown_hardware_fail_closed() {
+        let (url, seen) = server(vec![
+            reply(json!({"models":[{"name":"small:q4","size":1_048_576_000u64}]})),
+            reply(json!({"models":[]})),
+        ]);
+        let (_d, p) = paths();
+        let adapter = OllamaAdapter::new(&p, &url).unwrap();
+        let result = adapter.generate(&Hardware::default(), &request("small:q4"), false, &AtomicBool::new(false));
+        assert!(result.unwrap_err().contains("onbekend"));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+    }
+}
