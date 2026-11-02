@@ -1,5 +1,7 @@
 # Dedicated native agent acceptance: one feature-branch push, otherwise manual.
-# Never run on main or normal pull request builds. No paid AI APIs.
+# Never run on main or ordinary PR builds. No paid AI APIs.
+# A previous pinned Windows CLI exited with 0xc0000374 (heap corruption).
+# Repeat full native acceptance once to investigate flakiness; fail on any crash.
 name: ARNET LLM phase 5C native provider real acceptance
 on:
   push:
@@ -14,8 +16,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   windows:
-    # Initial Windows run on the first branch push is already in progress.
-    # Further edits run only Linux, avoiding duplicate Windows minutes.
+    # Real Windows failure remains a release blocker; do not auto-retry failed native calls.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     runs-on: windows-2022
     timeout-minutes: 35

@@ -625,6 +625,9 @@ fn native_preview_policy(tools: &BTreeMap<String, Vec<String>>, budget: &Budget)
     if budget.tokens_per_day.is_some() || budget.tokens_per_month.is_some() {
         return Err("ARNET LLM kan de ingestelde agent-tokenlimiet nog niet betrouwbaar meten; lokale agenttest geweigerd".into());
     }
+    if budget.cents_per_day.is_some() || budget.cents_per_month.is_some() {
+        return Err("ARNET LLM kan de ingestelde agent-eurolimiet nog niet betrouwbaar meten; lokale agenttest geweigerd".into());
+    }
     Ok(())
 }
 
@@ -718,6 +721,52 @@ mod tests {
         budget.tokens_per_day = None;
         budget.tokens_per_month = Some(1000);
         assert!(native_preview_policy(&rights, &budget).is_err());
+        budget.tokens_per_month = None;
+        budget.cents_per_day = Some(100);
+        assert!(native_preview_policy(&rights, &budget).unwrap_err().contains("eurolimiet"));
+        budget.cents_per_day = None;
+        budget.cents_per_month = Some(100);
+        assert!(native_preview_policy(&rights, &budget).is_err());
+    }
+
+    #[test]
+    fn phase5c_native_provider_refuses_cloud_fallback_and_unmetered_limits() {
+        let (_d, _paths, conn) = setup();
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.model.primary = ModelChoice {
+            provider: "arnet_llm".into(), model: "safe-model.gguf".into(),
+        };
+        cfg.model.fallback = None;
+        cfg.model.temperature = None;
+        cfg.model.effort = None;
+        cfg.model.max_retries = 0;
+        cfg.model.max_output_tokens = Some(64);
+        cfg.model.timeout_secs = 120;
+        assert!(validate(&cfg).is_ok());
+        cfg.model.fallback = Some(ModelChoice {
+            provider: "openai".into(), model: "paid-model".into(),
+        });
+        assert!(validate(&cfg).unwrap_err().contains("reservemodel"));
+        cfg.model.fallback = None;
+        cfg.budget.tokens_per_day = Some(100);
+        assert!(validate(&cfg).is_err());
+        cfg.budget.tokens_per_day = None;
+        cfg.budget.cents_per_month = Some(100);
+        assert!(validate(&cfg).is_err());
+        cfg.budget.cents_per_month = None;
+        cfg.model.max_output_tokens = Some(65);
+        assert!(validate(&cfg).is_err());
+        cfg.model.max_output_tokens = Some(64);
+        cfg.model.timeout_secs = 130;
+        assert!(validate(&cfg).is_err());
+        // Existing non-local router must never interpret ARNET LLM
+        // as a network/API-capable fallback.
+        let settings = Settings::default();
+        assert!(run(&settings, &Endpoints::default(), &cfg, "", "hi", 0)
+            .unwrap_err().contains("uitsluitend via de gecontroleerde lokale agentrouter"));
+        cfg.model.timeout_secs = 120;
+        cfg.model.primary.model = "../unsafe.gguf".into();
+        assert!(validate(&cfg).is_err());
     }
 
     #[test]
