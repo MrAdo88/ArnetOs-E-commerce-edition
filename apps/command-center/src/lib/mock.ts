@@ -1400,7 +1400,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       archive_name:"llama-b12038-bin-win-cpu-x64.zip",
       archive_sha256:"e5446ab68d5c84daf0da925c815074d89766bafb28db520947e76878a8e06b72",
       binary_sha256:null,
-      message:"Native runtime-installatie is alleen beschikbaar in de desktopapp op Windows x64.",
+      message:"Native runtime-installatie vereist de Windows x64- of Apple Silicon-desktopapp.",
     }; },
     async arnetLlmRuntimeInstall() { throw new Error("Open de Windows x64 desktopapp om een runtime te installeren."); },
     async arnetLlmReleaseOpen() { throw new Error("Officiële releasepagina is alleen vanuit de desktopapp te openen."); },

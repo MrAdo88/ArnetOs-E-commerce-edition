@@ -41,3 +41,8 @@ On Windows x64, the new AI Connect installation section:
 ## Acceptance
 
 New Rust tests check package refusal, ZIP extraction with a fake executable, zip-slip rejection, missing CLI, and unregistered binary refusal. Full GitHub Rust/Clippy/frontend/Tauri/security CI required on the exact PR head before review. No merge, deploy or release unless green.
+
+
+## macOS Apple Silicon (ARNET LLM phase 4C)
+
+A separate pinned, offline, CPU-only macOS ARM64 installer is available in AI Connect. Select the \`llama-b12038-bin-macos-arm64.tar.gz\` archive from the same official upstream release. The file picker and Rust backend verify its fixed filename, length and SHA-256 \`29edaa4ede66b305c080dad0856724d527c0161c94b9326d38a0b305ca747322\` before installing. SHA-256 verification of every installed library is repeated on status checks. The local test is opt-in and no agents or paid providers are enabled. See \`ARNET-LLM-MACOS-INSTALL.md\` and the dedicated macOS acceptance workflow.

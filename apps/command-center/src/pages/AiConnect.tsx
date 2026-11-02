@@ -331,13 +331,15 @@ function ArnetLlmLibrary() {
   return (
     <section className="card stack" role="region" aria-label="ARNET LLM">
       <h2 className="section-title"><Cpu size={18} aria-hidden /> ARNET LLM — lokale GGUF-modellen</h2>
-      <p>Eigen lokale AI-runtime, zonder verplichte Ollama-installatie of API-kosten. De CPU-route is met echte GGUF-inferentie getest op Windows en Linux. De Windows-installer is beschikbaar; macOS, Linux-installatie en GPU-versnelling zijn nog geen eindgebruikersfunctie. Agents schakelen niet automatisch over.</p>
+      <p>Eigen lokale AI-runtime, zonder verplichte Ollama-installatie of API-kosten. De CPU-route is met echte GGUF-inferentie getest op Windows en Linux. De gecontroleerde Windows x64- en Apple Silicon CPU-installers zijn beschikbaar; Linux-installatie en GPU-versnelling blijven latere functies. Agents schakelen niet automatisch over.</p>
       <div className="stack">
         <h3>Native inference-engine: llama.cpp</h3>
         <p className="muted">{runtime?.message ?? "Installatiestatus controleren…"}</p>
         {runtime && !runtime.installed && (
           <>
-            <p className="muted">Officiële vastgepinde versie: {runtime.release}. {runtime.supported ? "Windows x64 CPU-pakket" : "Gecontroleerde pakketinstallatie nog niet beschikbaar voor dit platform"}. Er wordt niets automatisch gedownload.</p>
+            <p className="muted">Officiële vastgepinde versie: {runtime.release}. {runtime.supported
+              ? (runtime.platform === "macos-arm64" ? "macOS Apple Silicon ARM64 CPU-pakket" : "Windows x64 CPU-pakket")
+              : "Gecontroleerde pakketinstallatie nog niet beschikbaar voor dit platform"}. Er wordt niets automatisch gedownload.</p>
             <button className="btn ghost" disabled={installBusy} onClick={() => void backend.arnetLlmReleaseOpen().catch((e) => setNote({ ok:false,text:errorText(e) }))}>
               Officiële llama.cpp-releasepagina openen
             </button>
@@ -361,7 +363,7 @@ function ArnetLlmLibrary() {
                   } catch(e) { setNote({ok:false,text:errorText(e)}); }
                   finally { setInstallBusy(false); }
                 })()}>
-                  {installBusy ? "ZIP-pakket controleren…" : "Officieel runtimepakket kiezen en installeren"}
+                  {installBusy ? "Runtimepakket controleren…" : "Officieel runtimepakket kiezen en installeren"}
                 </button>
               </>
             )}

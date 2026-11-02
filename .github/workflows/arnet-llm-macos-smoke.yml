@@ -5,9 +5,11 @@ name: ARNET LLM macOS CPU-acceptatie
 
 on:
   push:
-    branches: [feature/arnet-llm-macos-cpu-acceptance-20261102]
+    branches: [feature/arnet-llm-macos-cpu-acceptance-20261102, feature/arnet-llm-macos-installer-20261102]
     paths:
       - .github/workflows/arnet-llm-macos-smoke.yml
+      - crates/arnet-core/src/arnet_llm_macos.rs
+      - crates/arnet-core/tests/arnet_llm_real_smoke.rs
   workflow_dispatch:
 
 permissions:
@@ -24,6 +26,7 @@ jobs:
     env:
       ARNET_LLM_REAL_RUNTIME_DIR: ${{ github.workspace }}/smoke-macos/bin
       ARNET_LLM_REAL_MODEL: ${{ github.workspace }}/smoke-macos/stories15M-q4_0.gguf
+      ARNET_LLM_REAL_TAR_GZ: ${{ github.workspace }}/smoke-macos/llama-b12038-bin-macos-arm64.tar.gz
       HOMEBREW_NO_AUTO_UPDATE: "1"
     steps:
       - uses: actions/checkout@v5
@@ -43,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$GITHUB_WORKSPACE/smoke-macos/bin" "$RUNNER_TEMP/arnet-llm-expanded"
-          archive="$RUNNER_TEMP/llama-b12038-bin-macos-arm64.tar.gz"
+          archive="$ARNET_LLM_REAL_TAR_GZ"
           curl -fL --retry 3 --connect-timeout 25 --max-time 240 \
             "https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-macos-arm64.tar.gz" \
             -o "$archive"
@@ -73,7 +76,7 @@ jobs:
             "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf" \
             -o "$ARNET_LLM_REAL_MODEL"
           echo "6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04  $ARNET_LLM_REAL_MODEL" | shasum -a 256 -c -
-      - name: Real CPU inference through ARNET NativeEngine
+      - name: Real macOS installer and CPU inference through ARNET NativeEngine
         working-directory: crates/arnet-core
         shell: bash
         timeout-minutes: 28
@@ -85,4 +88,4 @@ jobs:
         shell: bash
         run: |
           echo "macOS Apple Silicon ARM64 CPU: real NativeEngine + pinned GGUF inference PASS" >> "$GITHUB_STEP_SUMMARY"
-          echo "No Metal/GPU, no macOS installer UI, no model distribution and no agent routing tested." >> "$GITHUB_STEP_SUMMARY"
+          echo "Native Apple Silicon archive installer and CPU generation tested. No Metal/GPU, notarization, paid API or agent routing." >> "$GITHUB_STEP_SUMMARY"

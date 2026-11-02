@@ -31,7 +31,7 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(digest.finalize().iter().map(|x|format!("{x:02x}")).collect::<Vec<_>>().join(""))
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows),not(target_os="macos")))]
 fn copy_official_runtime(runtime_dir:&Path, bin:&Path)->Result<(),String> {
     fs::create_dir_all(bin).map_err(|e|e.to_string())?;
     let mut found=false;
@@ -72,7 +72,16 @@ fn real_llama_cpp_generates_without_ollama() {
         bin_dir.join("llama-cli.exe")
     };
 
-    #[cfg(not(windows))]
+    #[cfg(target_os="macos")]
+    let binary={
+        let archive=PathBuf::from(std::env::var("ARNET_LLM_REAL_TAR_GZ").expect("official Mac archive env"));
+        let installed=arnet_core::arnet_llm_macos::install(&paths,&archive,true)
+            .expect("official pinned macOS CPU runtime installation failed");
+        assert!(installed.installed,"macOS runtime manifest not verified");
+        bin_dir.join("llama-cli")
+    };
+
+    #[cfg(all(not(windows),not(target_os="macos")))]
     let binary={
         let runtime_src=PathBuf::from(
             std::env::var("ARNET_LLM_REAL_RUNTIME_DIR").expect("official bin env")

@@ -170,12 +170,21 @@ pub async fn arnet_llm_runtime_install(
     let p = paths()?;
     blocking(move || {
         let selected=app.dialog().file()
-            .set_title("Selecteer officiële llama.cpp CPU x64 ZIP (b12038)")
-            .add_filter("llama.cpp ZIP-pakket", &["zip"])
+            .set_title(if cfg!(target_os="macos") {
+                "Selecteer officiële llama.cpp Apple Silicon CPU tar.gz (b12038)"
+            } else {
+                "Selecteer officiële llama.cpp Windows x64 CPU ZIP (b12038)"
+            })
+            .add_filter("llama.cpp pakket", if cfg!(target_os="macos") { &["gz"] } else { &["zip"] })
             .blocking_pick_file()
             .and_then(|f| f.into_path().ok());
-        selected.map(|f| arnet_core::arnet_llm_install::install_windows_cpu(&p,&f,acknowledged))
-            .transpose()
+        selected.map(|f| {
+            if cfg!(target_os="macos") {
+                arnet_core::arnet_llm_macos::install(&p,&f,acknowledged)
+            } else {
+                arnet_core::arnet_llm_install::install_windows_cpu(&p,&f,acknowledged)
+            }
+        }).transpose()
     }).await
 }
 
