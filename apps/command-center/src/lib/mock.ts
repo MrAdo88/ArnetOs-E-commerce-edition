@@ -1383,6 +1383,15 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     // Demo: geen echte aanbieder; zelfde volgorde van controles als ai::check in de kern.
     // Zelfde regels als ollama_beheer.rs (aanbevelingen, kostenmodus); geen echte Ollama.
     async arnetLlmModels() { return []; },
+    async arnetLlmRuntimeStatus() { return {
+      installed:false, supported:false, release:"b12038", platform:"browser",
+      archive_name:"llama-b12038-bin-win-cpu-x64.zip",
+      archive_sha256:"e5446ab68d5c84daf0da925c815074d89766bafb28db520947e76878a8e06b72",
+      binary_sha256:null,
+      message:"Native runtime-installatie is alleen beschikbaar in de desktopapp op Windows x64.",
+    }; },
+    async arnetLlmRuntimeInstall() { throw new Error("Open de Windows x64 desktopapp om een runtime te installeren."); },
+    async arnetLlmReleaseOpen() { throw new Error("Officiële releasepagina is alleen vanuit de desktopapp te openen."); },
     async arnetLlmImport() { throw new Error("ARNET LLM GGUF-import vereist de desktopapp; browserdemo wijzigt geen lokale bestanden"); },
     async aiconnectOverview() {
       const hardware = { os: "linux", arch: "x86_64", gpus: [{ name: "Demo-videokaart", vendor: "nvidia", vram_mb: 8192 }], ram_mb: 16384, free_disk_mb: 200_000, unified_memory: false };

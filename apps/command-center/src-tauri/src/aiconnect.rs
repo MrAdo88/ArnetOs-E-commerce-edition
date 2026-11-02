@@ -150,3 +150,38 @@ pub async fn arnet_llm_import(
         }
     }).await
 }
+
+
+/// Returns validated local runtime state without downloading/executing code.
+#[tauri::command]
+pub async fn arnet_llm_runtime_status() -> Result<arnet_core::arnet_llm_install::RuntimeInfo, String> {
+    let p = paths()?;
+    blocking(move || Ok(arnet_core::arnet_llm_install::status(&p))).await
+}
+
+/// Explicit user-selected, offline, source-pinned runtime ZIP import.
+#[tauri::command]
+pub async fn arnet_llm_runtime_install(
+    app: tauri::AppHandle,
+    acknowledged: bool,
+) -> Result<Option<arnet_core::arnet_llm_install::RuntimeInfo>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if !acknowledged { return Err("Bevestig eerst de officiële herkomst en licentie".into()); }
+    let p = paths()?;
+    blocking(move || {
+        let selected=app.dialog().file()
+            .set_title("Selecteer officiële llama.cpp CPU x64 ZIP (b12038)")
+            .add_filter("llama.cpp ZIP-pakket", &["zip"])
+            .blocking_pick_file()
+            .and_then(|f| f.into_path().ok());
+        selected.map(|f| arnet_core::arnet_llm_install::install_windows_cpu(&p,&f,acknowledged))
+            .transpose()
+    }).await
+}
+
+/// Open only the exact pinned upstream release page; not a caller URL.
+#[tauri::command]
+pub fn arnet_llm_release_open() -> Result<(), String> {
+    crate::openen::open(arnet_core::arnet_llm_install::RELEASE_PAGE)
+        .map_err(|_| "Officiële llama.cpp releasepagina kon niet geopend worden".to_string())
+}

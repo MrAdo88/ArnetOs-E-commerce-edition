@@ -2083,6 +2083,16 @@ export interface Billing {
   explanation: string;
 }
 /** GGUF integrity was checked during import; generation rechecks its hash. */
+export interface ArnetLlmRuntimeInfo {
+  installed: boolean;
+  supported: boolean;
+  release: string;
+  platform: string;
+  archive_name: string;
+  archive_sha256: string;
+  binary_sha256: string | null;
+  message: string;
+}
 export interface ArnetLlmModel {
   name: string;
   sha256: string;
