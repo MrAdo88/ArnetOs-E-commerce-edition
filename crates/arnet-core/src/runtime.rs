@@ -378,7 +378,9 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // Nieuwe proactieve voorstellen zijn interne taken, geen externe uitvoeringen.
     // Gebruik alleen echte gegevens en respecteer de centrale noodstop.
     guard(paths)?;
-    report.proactive_tasks = crate::proactive::tick(conn, paths, !settings.demo_mode)?;
+    report.proactive_tasks = crate::proactive::tick_with_business(
+        conn, paths, !settings.demo_mode, shopify::is_configured(&settings),
+    )?;
     guard(paths)?;
     report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
 
