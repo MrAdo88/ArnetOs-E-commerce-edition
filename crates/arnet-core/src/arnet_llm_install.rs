@@ -81,7 +81,18 @@ pub fn status(paths: &Paths) -> RuntimeInfo {
         state.message="Native runtimepakket-installatie voor dit platform wordt nog gevalideerd. De GGUF-bibliotheek blijft beschikbaar.".into();
         return state;
     }
-    let bytes=match fs::read(&manifest) {Ok(b) if b.len()<=4096=>b,_=>return state};
+    // Manifest files are untrusted input: enforce the limit *before* reading
+    // all bytes to avoid a malicious multi-gigabyte JSON file.
+    let bytes=match File::open(&manifest) {
+        Ok(file) => {
+            let mut b=Vec::new();
+            match file.take(4097).read_to_end(&mut b) {
+                Ok(_) if b.len()<=4096 => b,
+                _ => return state,
+            }
+        }
+        Err(_) => return state,
+    };
     let info:Installed=match serde_json::from_slice(&bytes) {Ok(x)=>x,Err(_)=>return state};
     if info.release!=LLAMA_RELEASE||info.archive_name!=WIN_CPU_ZIP||info.archive_sha256!=WIN_CPU_ZIP_SHA {return state;}
     let executable_path=match executable.canonicalize(){Ok(p)=>p,Err(_)=>return state};
@@ -155,9 +166,8 @@ pub fn install_windows_cpu(paths:&Paths,archive:&Path,acknowledged:bool)->Result
     if archive.file_name().and_then(|n|n.to_str())!=Some(WIN_CPU_ZIP)||meta.len()!=WIN_CPU_ZIP_SIZE {
         return Err("Selecteer het exact goedgekeurde llama.cpp Windows x64 CPU-pakket".into());
     }
-    if hex_file(archive)?!=WIN_CPU_ZIP_SHA {
-        return Err("Officiële SHA-256 klopt niet; installatie geweigerd".into());
-    }
+    // Hash the archive *after* copying it to private staging. This avoids
+    // extracting a changed source file after a successful earlier check.
     let dir=root(paths);
     fs::create_dir_all(&dir).map_err(|e|format!("Runtime-map: {e}"))?;
     // Shared with both the native runner and the optional Ollama adapter.
@@ -174,7 +184,20 @@ pub fn install_windows_cpu(paths:&Paths,archive:&Path,acknowledged:bool)->Result
         .map_err(|e|format!("Tijdelijke installatiemap: {e}"))?;
     let staging=scratch.path().join("bin");
     fs::create_dir_all(&staging).map_err(|e|format!("Stagingmap: {e}"))?;
-    let binary_sha256=extract_checked_zip(archive,&staging)?;
+    let snapshot=scratch.path().join(WIN_CPU_ZIP);
+    let original=File::open(archive).map_err(|e|format!("ZIP openen: {e}"))?;
+    let mut trusted=OpenOptions::new().write(true).create_new(true).open(&snapshot)
+        .map_err(|e|format!("ZIP veilig kopiëren: {e}"))?;
+    let copied=std::io::copy(&mut original.take(WIN_CPU_ZIP_SIZE+1),&mut trusted)
+        .map_err(|e|format!("ZIP kopiëren: {e}"))?;
+    if copied!=WIN_CPU_ZIP_SIZE {
+        return Err("ZIP is veranderd of onvolledig tijdens import".into());
+    }
+    trusted.sync_all().map_err(|e|format!("ZIP synchroniseren: {e}"))?;
+    if hex_file(&snapshot)?!=WIN_CPU_ZIP_SHA {
+        return Err("Officiële SHA-256 klopt niet; installatie geweigerd".into());
+    }
+    let binary_sha256=extract_checked_zip(&snapshot,&staging)?;
     let installed=Installed{
         release:LLAMA_RELEASE.into(),archive_name:WIN_CPU_ZIP.into(),
         archive_sha256:WIN_CPU_ZIP_SHA.into(),binary_sha256,
