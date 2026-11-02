@@ -150,6 +150,8 @@ pub struct Report {
     pub shopify: Option<Result<(), String>>,
     pub demo_task: Option<i64>,
     pub signals: usize,
+    /// Nieuwe veilige interne onderzoeken uit geverifieerde echte agentfouten.
+    pub proactive_tasks: usize,
     pub briefing: bool,
     /// Financieel dagoverzicht gemaakt in deze ronde.
     pub finance_report: bool,
@@ -373,6 +375,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     // 4. CEO-agent: prestaties bewaken en de dagelijkse briefing.
     guard(paths)?;
     report.signals = ceo::evaluate(conn, paths)?.len();
+    // Nieuwe proactieve voorstellen zijn interne taken, geen externe uitvoeringen.
+    // Gebruik alleen echte gegevens en respecteer de centrale noodstop.
+    guard(paths)?;
+    report.proactive_tasks = crate::proactive::tick(conn, paths, !settings.demo_mode)?;
     guard(paths)?;
     report.briefing = ceo::daily_briefing(conn, paths, &settings, &opts.endpoints)?.is_some();
 
