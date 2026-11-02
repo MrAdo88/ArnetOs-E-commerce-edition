@@ -35,6 +35,7 @@ import type {
   BrowserWorkspace,
   PageAnswer,
   AiConnectOverview,
+  ArnetLlmModel,
   PullProgress,
   Benchmark,
   AppAccount,
@@ -264,6 +265,8 @@ export interface Backend {
   mcpNewToken(): Promise<string>;
   /** AI Connect (B72): kostenmodus, Ollama, hardware en aanbevolen modellen. */
   aiconnectOverview(): Promise<AiConnectOverview>;
+  arnetLlmModels(): Promise<ArnetLlmModel[]>;
+  arnetLlmImport(expectedSha256: string, licenseAccepted: boolean): Promise<ArnetLlmModel | null>;
   ollamaPull(name: string): Promise<void>;
   ollamaPullProgress(): Promise<PullProgress[]>;
   ollamaDelete(name: string): Promise<void>;
@@ -643,6 +646,8 @@ export const tauriBackend: Backend = {
   mcpInfo: () => invoke("mcp_info"),
   mcpNewToken: () => invoke("mcp_new_token"),
   aiconnectOverview: () => invoke("aiconnect_overview"),
+  arnetLlmModels: () => invoke("arnet_llm_models"),
+  arnetLlmImport: (expectedSha256, licenseAccepted) => invoke("arnet_llm_import", { expectedSha256, licenseAccepted }),
   ollamaPull: (name) => invoke("ollama_pull", { name }),
   ollamaPullProgress: () => invoke("ollama_pull_progress"),
   ollamaDelete: (name) => invoke("ollama_delete", { name }),

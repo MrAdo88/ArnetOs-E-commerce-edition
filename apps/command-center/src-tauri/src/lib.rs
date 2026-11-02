@@ -1933,6 +1933,8 @@ pub fn run() {
             mcp_info,
             mcp_new_token,
             aiconnect::aiconnect_overview,
+            aiconnect::arnet_llm_models,
+            aiconnect::arnet_llm_import,
             aiconnect::ollama_pull,
             aiconnect::ollama_pull_progress,
             aiconnect::ollama_delete,

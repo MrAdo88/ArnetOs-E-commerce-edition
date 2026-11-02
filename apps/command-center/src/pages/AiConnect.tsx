@@ -3,7 +3,7 @@ import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
-import type { AiConnectOverview, Benchmark, PullProgress, SecretStatus } from "../lib/types";
+import type { AiConnectOverview, ArnetLlmModel, Benchmark, PullProgress, SecretStatus } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -271,6 +271,80 @@ function Activity() {
   );
 }
 
+
+/** Offline GGUF library; importing always requires an explicit native picker. */
+function ArnetLlmLibrary() {
+  const { backend } = useApp();
+  const [models, setModels] = useState<ArnetLlmModel[]>([]);
+  const [sha, setSha] = useState("");
+  const [licensed, setLicensed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [note, setNote] = useState<Note>(null);
+  const refresh = useCallback(() => {
+    void backend.arnetLlmModels().then(setModels)
+      .catch((e) => setNote({ ok: false, text: errorText(e) }));
+  }, [backend]);
+  useEffect(refresh, [refresh]);
+  const importFile = async () => {
+    setLoading(true);
+    setNote(null);
+    try {
+      const imported = await backend.arnetLlmImport(sha.trim(), licensed);
+      if (imported) {
+        setNote({ ok: true, text: imported.name + " gecontroleerd en lokaal geïmporteerd" });
+        setSha("");
+        setLicensed(false);
+        refresh();
+      }
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setLoading(false);
+    }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="ARNET LLM">
+      <h2 className="section-title"><Cpu size={18} aria-hidden /> ARNET LLM — lokale GGUF-modellen</h2>
+      <p>Eigen lokale AI-runtime, zonder verplichte Ollama-installatie of API-kosten. De native engine is nog niet geactiveerd voor agents: een gecontroleerde llama.cpp-installatie en echte modeltests ontbreken nog.</p>
+      {models.length > 0 ? (
+        <table className="log-table" aria-label="Geïmporteerde ARNET LLM-modellen">
+          <tbody>
+            {models.map((m) => (
+              <tr key={m.sha256}>
+                <td><strong>{m.name}</strong><div className="muted">{(m.size_bytes / (1024 ** 3)).toFixed(2)} GB · SHA-256 gecontroleerd bij import</div></td>
+                <td className="nowrap">Lokaal opgeslagen</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : <p className="muted">Nog geen lokale GGUF-modellen geïmporteerd.</p>}
+      <p className="muted">Download een GGUF-model zelf van een vertrouwde bron. Controleer de modellicentie en vergelijk de officiële SHA-256. Een checksum bewijst bestandsintegriteit, niet automatisch de veiligheid of commerciële gebruiksrechten.</p>
+      <label htmlFor="arnet-llm-sha">Officiële SHA-256 (64 hextekens)</label>
+      <input
+        id="arnet-llm-sha"
+        className="input"
+        value={sha}
+        spellCheck={false}
+        autoComplete="off"
+        maxLength={64}
+        placeholder="Plak de SHA-256 van de modelbron"
+        onChange={(e) => setSha(e.target.value)}
+      />
+      <label className="row">
+        <input type="checkbox" checked={licensed} onChange={(e) => setLicensed(e.target.checked)} />
+        Ik heb de licentievoorwaarden van dit model gecontroleerd en geaccepteerd.
+      </label>
+      <div className="row">
+        <button className="btn primary" disabled={loading || !/^[0-9a-fA-F]{64}$/.test(sha.trim()) || !licensed} onClick={() => void importFile()}>
+          <Download size={14} aria-hidden /> {loading ? "Controleren en kopiëren…" : "GGUF-bestand kiezen en importeren"}
+        </button>
+        <button className="btn ghost" disabled={loading} onClick={refresh}>Vernieuwen</button>
+      </div>
+      {note && <p role="status" className={note.ok ? "ok-text" : "error-text"}>{note.text}</p>}
+    </section>
+  );
+}
+
 export function AiConnect() {
   const { backend } = useApp();
   const [o, setO] = useState<AiConnectOverview | null>(null);
@@ -291,6 +365,7 @@ export function AiConnect() {
       {error && <p className="error-text">{error}</p>}
       {o && <Billing o={o} />}
       <Providers />
+      <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}
       <McpCard />
       <Activity />

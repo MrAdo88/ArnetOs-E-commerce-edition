@@ -1382,6 +1382,8 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     // Demo: geen echte aanbieder; zelfde volgorde van controles als ai::check in de kern.
     // Zelfde regels als ollama_beheer.rs (aanbevelingen, kostenmodus); geen echte Ollama.
+    async arnetLlmModels() { return []; },
+    async arnetLlmImport() { throw new Error("ARNET LLM GGUF-import vereist de desktopapp; browserdemo wijzigt geen lokale bestanden"); },
     async aiconnectOverview() {
       const hardware = { os: "linux", arch: "x86_64", gpus: [{ name: "Demo-videokaart", vendor: "nvidia", vram_mb: 8192 }], ram_mb: 16384, free_disk_mb: 200_000, unified_memory: false };
       const usable = Math.max(8192, 16384 / 2);
