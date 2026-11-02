@@ -1,4 +1,4 @@
-//! ARNET LLM pinned native runtime installer (first target: Windows x64 CPU).
+//! ARNET LLM pinned native runtime installer (Windows x64 + macOS ARM64 CPU).
 //!
 //! No automatic download: the user obtains the immutable GitHub release ZIP,
 //! checks the publisher, and explicitly selects the archive in the desktop
@@ -117,7 +117,20 @@ fn hash_runtime_files(bin: &Path) -> Result<BTreeMap<String,String>,String> {
     Ok(hashes)
 }
 
+/// Platform-specific official local package; no user-controlled URL or API.
+pub fn install_official(paths: &Paths, archive: &Path, acknowledged: bool) -> Result<RuntimeInfo,String> {
+    if cfg!(all(target_os="macos",target_arch="aarch64")) {
+        crate::arnet_llm_mac::install_mac(paths,archive,acknowledged)
+    } else {
+        install_windows_cpu(paths,archive,acknowledged)
+    }
+}
+
 pub fn status(paths: &Paths) -> RuntimeInfo {
+    #[cfg(all(target_os="macos",target_arch="aarch64"))]
+    {
+        return crate::arnet_llm_mac::status_mac(paths);
+    }
     let base=root(paths);
     let manifest=base.join("runtime.json");
     let executable=base.join("bin").join(if cfg!(windows){"llama-cli.exe"} else {"llama-cli"});

@@ -5,7 +5,7 @@
 //! third-party binary. No Ollama, public ports or paid API calls are involved.
 
 use arnet_core::arnet_llm_native::{NativeConfig, NativeEngine};
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os="macos",target_arch="aarch64")))]
 use arnet_core::arnet_llm_install;
 use arnet_core::store::Paths;
 use arnet_core::studio_engine::Hardware;
@@ -31,7 +31,7 @@ fn file_sha256(path: &Path) -> Result<String, String> {
     Ok(digest.finalize().iter().map(|x|format!("{x:02x}")).collect::<Vec<_>>().join(""))
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, all(target_os="macos",target_arch="aarch64"))))]
 fn copy_official_runtime(runtime_dir:&Path, bin:&Path)->Result<(),String> {
     fs::create_dir_all(bin).map_err(|e|e.to_string())?;
     let mut found=false;
@@ -72,7 +72,21 @@ fn real_llama_cpp_generates_without_ollama() {
         bin_dir.join("llama-cli.exe")
     };
 
-    #[cfg(not(windows))]
+    #[cfg(all(target_os="macos",target_arch="aarch64"))]
+    let binary={
+        let archive=PathBuf::from(
+            std::env::var("ARNET_LLM_REAL_TAR").expect("official macOS ARM64 tar.gz env")
+        );
+        let installed=arnet_llm_install::install_official(&paths,&archive,true)
+            .expect("verified official macOS ARM64 runtime must install");
+        assert!(installed.installed,"macOS installer integrity audit failed");
+        assert_eq!(installed.platform,"macos-arm64");
+        let status=arnet_llm_install::status(&paths);
+        assert!(status.installed,"macOS runtime status failed");
+        bin_dir.join("llama-cli")
+    };
+
+    #[cfg(not(any(windows, all(target_os="macos",target_arch="aarch64"))))]
     let binary={
         let runtime_src=PathBuf::from(
             std::env::var("ARNET_LLM_REAL_RUNTIME_DIR").expect("official bin env")
