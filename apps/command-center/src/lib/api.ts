@@ -273,6 +273,8 @@ export interface Backend {
   arnetLlmPlan(): Promise<ArnetLlmPlan>;
   arnetLlmPreview(modelName: string, prompt: string): Promise<ArnetLlmPreview>;
   arnetLlmAgentPreview(agentId: string, modelName: string, prompt: string, acknowledged: boolean): Promise<ArnetLlmPreview>;
+  /** Uses only the saved ARNET LLM agent/provider and runs no external actions. */
+  arnetLlmAgentTask(agentId: string, prompt: string, acknowledged: boolean): Promise<string>;
   arnetLlmRuntimeInstall(acknowledged: boolean): Promise<ArnetLlmRuntimeInfo | null>;
   arnetLlmReleaseOpen(): Promise<void>;
   arnetLlmImport(expectedSha256: string, licenseAccepted: boolean): Promise<ArnetLlmModel | null>;
@@ -660,6 +662,7 @@ export const tauriBackend: Backend = {
   arnetLlmPlan: () => invoke("arnet_llm_plan"),
   arnetLlmPreview: (modelName, prompt) => invoke("arnet_llm_preview", { modelName, prompt }),
   arnetLlmAgentPreview: (agentId, modelName, prompt, acknowledged) => invoke("arnet_llm_agent_preview", { agentId, modelName, prompt, acknowledged }),
+  arnetLlmAgentTask: (agentId, prompt, acknowledged) => invoke("arnet_llm_agent_task", { agentId, prompt, acknowledged }),
   arnetLlmRuntimeInstall: (acknowledged) => invoke("arnet_llm_runtime_install", { acknowledged }),
   arnetLlmReleaseOpen: () => invoke("arnet_llm_release_open"),
   arnetLlmImport: (expectedSha256, licenseAccepted) => invoke("arnet_llm_import", { expectedSha256, licenseAccepted }),
