@@ -1,0 +1,88 @@
+# On-demand realistic ARNET LLM macOS Apple Silicon ARM64 CPU smoke test.
+# Branch-specific trigger once, NOT on every PR or main push.
+# Validates the upstream pinned llama.cpp b12038 archive and real GGUF.
+name: ARNET LLM macOS CPU-acceptatie
+
+on:
+  push:
+    branches: [feature/arnet-llm-macos-cpu-acceptance-20261102]
+    paths:
+      - .github/workflows/arnet-llm-macos-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arnet-llm-macos-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos-arm64:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      ARNET_LLM_REAL_RUNTIME_DIR: ${{ github.workspace }}/smoke-macos/bin
+      ARNET_LLM_REAL_MODEL: ${{ github.workspace }}/smoke-macos/stories15M-q4_0.gguf
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Validate runner platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -s
+          uname -m
+          test "$(uname -s)" = "Darwin"
+          test "$(uname -m)" = "arm64"
+      - name: Download and validate exact llama.cpp macOS x64 release
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/smoke-macos/bin" "$RUNNER_TEMP/arnet-llm-expanded"
+          archive="$RUNNER_TEMP/llama-b12038-bin-macos-arm64.tar.gz"
+          curl -fL --retry 3 --connect-timeout 25 --max-time 240 \
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-macos-arm64.tar.gz" \
+            -o "$archive"
+          test "$(stat -f %z "$archive")" -eq 16513855
+          echo "29edaa4ede66b305c080dad0856724d527c0161c94b9326d38a0b305ca747322  $archive" | shasum -a 256 -c -
+          # The archive is already pinned; inspect filenames and refuse
+          # absolute/traversal entries before extracting to a temporary folder.
+          tar -tzf "$archive" | awk '
+            /^\/|(^|\/)\.\.(\/|$)/ {bad=1}
+            END {exit bad}'
+          tar -xzf "$archive" -C "$RUNNER_TEMP/arnet-llm-expanded"
+          cli=$(find "$RUNNER_TEMP/arnet-llm-expanded" -type f -name llama-cli -print -quit)
+          test -n "$cli"
+          bin=$(dirname "$cli")
+          # Copy only regular runtime files from the official CLI directory.
+          # The integration test copies these into ARNET's temporary runtime.
+          for file in "$bin"/*; do
+            if [ -f "$file" ]; then cp -L "$file" "$ARNET_LLM_REAL_RUNTIME_DIR/"; fi
+          done
+          chmod 755 "$ARNET_LLM_REAL_RUNTIME_DIR/llama-cli"
+          "$ARNET_LLM_REAL_RUNTIME_DIR/llama-cli" --version
+      - name: Download and validate a real pinned GGUF fixture
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --connect-timeout 25 --max-time 240 \
+            "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf" \
+            -o "$ARNET_LLM_REAL_MODEL"
+          echo "6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04  $ARNET_LLM_REAL_MODEL" | shasum -a 256 -c -
+      - name: Real CPU inference through ARNET NativeEngine
+        working-directory: crates/arnet-core
+        shell: bash
+        timeout-minutes: 28
+        run: |
+          set -euo pipefail
+          cargo test --test arnet_llm_real_smoke real_llama_cpp_generates_without_ollama -- --ignored --nocapture
+      - name: Record verified macOS acceptance result
+        if: success()
+        shell: bash
+        run: |
+          echo "macOS Apple Silicon ARM64 CPU: real NativeEngine + pinned GGUF inference PASS" >> "$GITHUB_STEP_SUMMARY"
+          echo "No Metal/GPU, no macOS installer UI, no model distribution and no agent routing tested." >> "$GITHUB_STEP_SUMMARY"
