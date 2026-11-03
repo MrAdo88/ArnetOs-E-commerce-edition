@@ -133,6 +133,10 @@ try {
   await page.getByRole('button',{name:'Noodstop',exact:true}).click();
   await page.getByRole('dialog',{name:'Alle agents direct pauzeren?'})
     .getByRole('button',{name:'Noodstop activeren'}).click();
+  // Wait for the UI to receive successful IPC confirmation before asserting
+  // the persisted stop state. The click only starts an asynchronous action.
+  await page.getByRole('dialog',{name:'Alle agents direct pauzeren?'}).waitFor({state:'hidden',timeout:20000});
+  await page.getByRole('button',{name:'Agents hervatten'}).waitFor({state:'visible',timeout:20000});
   assert.equal((await invoke(page,'get_emergency_stop')).active,true);
   const blocked=await invoke(page,'arnet_llm_agent_task',{
     agentId:'marketing',prompt:'What is the sun?',acknowledged:true
