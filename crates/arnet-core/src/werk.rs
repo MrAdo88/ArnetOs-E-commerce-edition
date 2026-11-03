@@ -771,7 +771,7 @@ fn route_specialist(conn: &Connection, title: &str, description: &str, criteria:
         .map(str::to_lowercase)
         .collect();
     let matches: Vec<&'static str> = SPECIALIST_HINTS.iter()
-        .filter(|(_, hints)| hints.iter().any(|hint| words.iter().any(|word| word == hint)))
+        .filter(|(_, hints)| hints.iter().any(|hint| words.iter().any(|word| word.as_str() == *hint)))
         .map(|(agent, _)| *agent)
         .collect();
     let target = match matches.as_slice() {
