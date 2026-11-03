@@ -654,6 +654,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     ai_provider: "ollama",
     ai_model: "",
     ollama_url: "http://localhost:11434",
+    autonomous_reasoning_local: false,
     ai_compat_url: "",
     supabase_url: "",
     proxy_url: "",
@@ -2504,6 +2505,9 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     async listTasks(limit) {
       return tasks.slice(0, limit).map((t) => ({ ...t }));
+    },
+    async localReasoning(_taskId) {
+      throw new Error("Lokale modeladvisering is uitsluitend beschikbaar in de geïnstalleerde ARNET-app met geconfigureerde Ollama.");
     },
     async listApprovals(status, limit) {
       return approvals.filter((a) => status === null || a.status === status).slice(0, limit).map((a) => ({ ...a }));

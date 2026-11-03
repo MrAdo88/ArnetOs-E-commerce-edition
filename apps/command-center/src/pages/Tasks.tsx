@@ -1,13 +1,28 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useApp } from "../App";
 import { formatDateTime } from "../lib/format";
+import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import { TASK_STATUS } from "../lib/labels";
 
 export function Tasks() {
-  const { backend } = useApp();
+  const { backend, settings } = useApp();
+  const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
+  const [adviceError, setAdviceError] = useState<string | null>(null);
   const load = useCallback(() => backend.listTasks(200), [backend]);
-  const { data, error } = usePolled(load);
+  const { data, error, reload } = usePolled(load);
+  const advise = async (id: number) => {
+    setBusyTaskId(id);
+    setAdviceError(null);
+    try {
+      await backend.localReasoning(id);
+      await reload();
+    } catch (e) {
+      setAdviceError(errorText(e));
+    } finally {
+      setBusyTaskId(null);
+    }
+  };
 
   return (
     <div className="stack">
@@ -16,6 +31,7 @@ export function Tasks() {
         met het label "Demo" zijn voorbeelden: er is niets echt gebeurd.
       </p>
       {error && <div className="error-banner">{error}</div>}
+      {adviceError && <div role="alert" className="error-banner">{adviceError}</div>}
       {data && data.length === 0 && (
         <div className="card empty">
           Nog geen taken. Zodra de agent-runtime draait en de demo-modus aan staat, deelt de CEO-agent taken uit.
@@ -39,6 +55,14 @@ export function Tasks() {
                 <td>
                   {t.title} {t.demo && <span className="badge demo">Demo</span>}
                   {t.result && <div className="card-note">{t.result}</div>}
+                  {settings?.autonomous_reasoning_local && !t.demo && t.agent_id === "ceo" && t.status === "klaar"
+                    && t.result?.startsWith("ARNET INTERNE GEDELEGEERDE BEVINDINGEN")
+                    && !t.result?.includes("ARNET LOCAL AI ADVIES") && (
+                      <button className="btn ghost" type="button" disabled={busyTaskId !== null}
+                        onClick={() => void advise(t.id)}>
+                        {busyTaskId === t.id ? "Lokaal model analyseert..." : "Lokaal AI-advies maken"}
+                      </button>
+                    )}
                 </td>
                 <td>
                   <span className={`badge ${TASK_STATUS[t.status].tone}`}>{TASK_STATUS[t.status].label}</span>
