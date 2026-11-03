@@ -1,0 +1,232 @@
+name: Multi-Agent native desktop smoke (isolated)
+
+# A one-off acceptance gate for a stacked Draft PR. Explicitly no publishing,
+# signing, auto-update artifacts, real credentials, or external AI inference.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/arnet-multi-agent-desktop-smoke.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: multi-agent-desktop-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  desktop-installer-smoke:
+    if: >-
+      github.event.pull_request.head.ref == 'test/multi-agent-desktop-smoke-20261104' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    name: ${{ matrix.platform }} — installer, launch, runtime
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows
+            os: windows-2022
+            bundles: nsis
+          - platform: macos
+            os: macos-15
+            bundles: app,dmg
+          - platform: linux
+            os: ubuntu-22.04
+            bundles: deb,appimage
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Exact, unprivileged PR checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Assert exact reviewed head
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
+          echo "Reviewed commit: $EXPECTED_SHA"
+
+      - name: Install Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/command-center/src-tauri -> target
+            crates/arnet-core -> target
+          key: multi-agent-desktop-${{ matrix.platform }}
+
+      - name: Linux native build and display dependencies
+        if: matrix.platform == 'linux'
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends             libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev             libdbus-1-dev pkg-config patchelf libfuse2 xvfb imagemagick             xdotool libnotify-bin fonts-dejavu-core
+
+      - name: Build unsigned test desktop installers
+        working-directory: apps/command-center
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+          TAURI_SIGNING_PRIVATE_KEY: ''
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          APPLE_SIGNING_IDENTITY: '-'
+        run: |
+          set -euo pipefail
+          npm ci
+          npx tauri build --bundles "$BUNDLES" --config src-tauri/tauri.desktop.conf.json
+
+      - name: Collect expected installer and test evidence directory
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          mkdir -p smoke-evidence
+          find apps/command-center/src-tauri/target -maxdepth 6 -type f             \( -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \)             -path '*release/bundle/*' -exec cp {} smoke-evidence/ \;
+          case "$PLATFORM" in
+            windows) test -n "$(find smoke-evidence -maxdepth 1 -name '*.exe' -print -quit)" ;;
+            macos) test -n "$(find smoke-evidence -maxdepth 1 -name '*.dmg' -print -quit)" ;;
+            linux)
+              test -n "$(find smoke-evidence -maxdepth 1 -name '*.deb' -print -quit)"
+              test -n "$(find smoke-evidence -maxdepth 1 -name '*.AppImage' -print -quit)" ;;
+          esac
+          ls -lah smoke-evidence
+
+      - name: Windows NSIS installation and visible app heartbeat
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inst = Get-ChildItem smoke-evidence -Filter *.exe | Select-Object -First 1
+          if (-not $inst) { throw "Missing NSIS installer" }
+          Start-Process -FilePath $inst.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 4 -Filter arnet-command-center.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "Installed app not found" }
+          $profile = Join-Path $env:APPDATA 'arnet-os'
+          New-Item -ItemType Directory -Path $profile -Force | Out-Null
+          '{"active":true,"reason":"Isolated native smoke test"}' | Set-Content -LiteralPath (Join-Path $profile 'noodstop.json') -Encoding utf8
+          $p = Start-Process -FilePath $exe.FullName -PassThru
+          try {
+            Start-Sleep -Seconds 30
+            $p.Refresh()
+            if ($p.HasExited) { throw "App exited ($($p.ExitCode))" }
+            if ($p.MainWindowHandle -eq 0) { throw "No visible native app window" }
+            $rt = Join-Path $profile 'runtime.json'
+            if (-not (Test-Path -LiteralPath $rt)) { throw "Missing runtime heartbeat: $rt" }
+            $state = Get-Content -LiteralPath $rt -Raw | ConvertFrom-Json
+            if ($state.version -notlike 'app *' -or $state.last_error) { throw "Invalid app heartbeat" }
+            Copy-Item -LiteralPath $rt -Destination 'smoke-evidence/runtime-windows.json'
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            try {
+              $s = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $bmp = New-Object System.Drawing.Bitmap $s.Width, $s.Height
+              $graphics = [System.Drawing.Graphics]::FromImage($bmp)
+              try {
+                $graphics.CopyFromScreen($s.Location, [System.Drawing.Point]::Empty, $s.Size)
+                $bmp.Save('smoke-evidence/window-windows.png')
+              } finally { $graphics.Dispose(); $bmp.Dispose() }
+            } catch { Write-Warning "Optional screenshot failed: $_" }
+          } finally {
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
+          }
+
+      - name: macOS DMG installation, launch and runtime heartbeat
+        if: matrix.platform == 'macos'
+        run: |
+          set -euo pipefail
+          dmg=$(find smoke-evidence -maxdepth 1 -name '*.dmg' -print -quit)
+          mount="$RUNNER_TEMP/arnet-smoke-mount"
+          mkdir -p "$mount"
+          hdiutil attach "$dmg" -nobrowse -mountpoint "$mount"
+          app=$(find "$mount" -maxdepth 1 -name '*.app' -type d -print -quit)
+          test -n "$app"
+          cp -R "$app" /Applications/
+          hdiutil detach "$mount"
+          installed="/Applications/$(basename "$app")"
+          exe="$installed/Contents/MacOS/arnet-command-center"
+          test -x "$exe"
+          profile="$HOME/Library/Application Support/arnet-os"
+          mkdir -p "$profile"
+          printf '%s\n' '{"active":true,"reason":"Isolated native smoke test"}' > "$profile/noodstop.json"
+          "$exe" > smoke-evidence/macos-stdout.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          sleep 30
+          kill -0 "$pid"
+          rt="$profile/runtime.json"
+          test -f "$rt"
+          grep -q '"version": "app ' "$rt"
+          cp "$rt" smoke-evidence/runtime-macos.json
+          screencapture -x smoke-evidence/window-macos.png || echo 'Screenshot NOT_RUN: macOS runner display permissions'
+
+      - name: Linux DEB and AppImage installations, X11 window and runtime
+        if: matrix.platform == 'linux'
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -q ./smoke-evidence/*.deb
+          chmod +x smoke-evidence/*.AppImage
+          rt="$HOME/.local/share/arnet-os/runtime.json"
+          mkdir -p "$(dirname "$rt")"
+          printf '%s\n' '{"active":true,"reason":"Isolated native smoke test"}' > "$(dirname "$rt")/noodstop.json"
+          smoke() {
+            label="$1"
+            shift
+            rm -f "$rt"
+            LABEL="$label" WEBKIT_DISABLE_COMPOSITING_MODE=1               xvfb-run -a -s '-screen 0 1280x800x24' bash -c '
+                set -euo pipefail
+                "$@" > "smoke-evidence/$LABEL-stdout.log" 2>&1 &
+                pid=$!
+                trap "kill $pid 2>/dev/null || true" EXIT
+                sleep 30
+                kill -0 "$pid"
+                xdotool search --onlyvisible --pid "$pid" >/dev/null
+                import -window root "smoke-evidence/window-linux-$LABEL.png"
+              ' _ "$@"
+            test -f "$rt"
+            grep -q '"version": "app ' "$rt"
+            cp "$rt" "smoke-evidence/runtime-linux-$label.json"
+          }
+          smoke deb arnet-command-center
+          APPIMAGE_EXTRACT_AND_RUN=1 smoke appimage "$(find smoke-evidence -maxdepth 1 -name '*.AppImage' -print -quit)"
+
+      - name: Retain bounded screenshots, runtime status and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arnet-multi-agent-desktop-${{ matrix.platform }}
+          path: |
+            smoke-evidence/*.png
+            smoke-evidence/runtime-*.json
+            smoke-evidence/*-stdout.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Explicit limitations
+        if: always()
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          {
+            echo "### $PLATFORM native installer smoke"
+            echo "Exact reviewed commit: $SHA"
+            echo "Scope: unsigned local test installer, launch, process and native runtime heartbeat."
+            echo "Windows also requires a native window; Linux requires an X11-visible app window."
+            echo "macOS screenshots are best-effort and do not prove interactive UI operation."
+            echo "NOT_RUN: real user interactions, live OAuth, live Ollama inference, physical hardware, notarization, updates, release publication, independent code/security review."
+          } >> "$GITHUB_STEP_SUMMARY"
