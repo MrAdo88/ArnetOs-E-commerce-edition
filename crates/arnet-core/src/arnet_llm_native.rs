@@ -190,7 +190,7 @@ impl NativeEngine {
         &self,
         binary: &Path,
         model: &Path,
-        hw: &Hardware,
+        _hw: &Hardware,
         prompt_parts: (&str, &str),
         output_tokens: u32,
         cancelled: &AtomicBool,
