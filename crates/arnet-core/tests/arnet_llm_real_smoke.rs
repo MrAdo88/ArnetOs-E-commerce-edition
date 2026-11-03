@@ -130,6 +130,19 @@ fn real_llama_cpp_generates_without_ollama() {
     assert!(!result.text.trim().is_empty(),"real inference produced empty text");
     assert!(!result.token_counts_available);
     assert!(result.estimated_memory_mb>=512);
+    // Release gate: repeat independent real CLI subprocess starts. A prior
+    // Windows runner failed with native exit 0xc0000374, so abort on ANY crash.
+    let repeat: usize = std::env::var("ARNET_LLM_RELEASE_REPEAT")
+        .ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(1).clamp(1, 4);
+    for iteration in 1..repeat {
+        let again=engine.generate(
+            &hw, "You are a repeated local runtime stability test.",
+            "The word for the sun is", 16, &AtomicBool::new(false)
+        ).unwrap_or_else(|e|panic!("Native repeat {iteration} failed: {e}"));
+        assert!(!again.text.trim().is_empty());
+        assert!(!again.token_counts_available);
+    }
+    eprintln!("NATIVE REPEAT PASS platform={} iterations={}",std::env::consts::OS,repeat);
     eprintln!(
         "REAL GGUF PASS platform={} model={} estimated_memory_mb={} elapsed_ms={} answer_len={}",
         std::env::consts::OS, result.model,result.estimated_memory_mb,start.elapsed().as_millis(),result.text.len()
@@ -192,6 +205,13 @@ fn real_llama_cpp_generates_without_ollama() {
             "Answer briefly without performing any action.",prompt)
             .expect("real saved ARNET LLM provider task");
         assert!(!text.trim().is_empty());
+        for iteration in 1..repeat {
+            let generated=agentconfig::generate_native_task(&conn,&paths,agent,
+                "Answer briefly without performing any action.",prompt)
+                .unwrap_or_else(|e|panic!("Offline agent task repeat {iteration} failed: {e}"));
+            assert!(!generated.trim().is_empty());
+        }
+        eprintln!("NATIVE AGENT REPEAT PASS iterations={}",repeat);
         assert!(store::read_log(&paths,100).unwrap().iter().any(|x|x.action=="ARNET LLM-agenttaak"));
         local.model.fallback=Some(agentconfig::ModelChoice {
             provider:"openai".into(),model:"gpt-example".into()
