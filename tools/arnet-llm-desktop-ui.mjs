@@ -115,7 +115,9 @@ try {
   await selectedAgent.waitFor();
   await selectedAgent.getByRole('tab',{name:'Intelligentie'}).click();
   await selectedAgent.getByRole('combobox',{name:'AI-aanbieder'}).selectOption('arnet_llm');
-  await selectedAgent.getByRole('combobox',{name:'Geïmporteerd lokaal',exact:false}).selectOption('stories15M-q4_0.gguf');
+  // The provider's persisted Model selector is distinct from the separate
+  // one-off local preview model selector below it.
+  await selectedAgent.getByRole('combobox',{name:'Model',exact:true}).selectOption('stories15M-q4_0.gguf');
   await selectedAgent.getByRole('button',{name:'Opslaan',exact:true}).click();
   await selectedAgent.getByRole('status').getByText(/Opgeslagen als versie/).waitFor({timeout:15000});
   const saved=await invoke(page,'agent_settings',{agentId:'marketing'});
