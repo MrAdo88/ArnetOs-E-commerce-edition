@@ -1,0 +1,96 @@
+# Ephemeral performance diagnosis on isolated PR 132 source. NOT a release.
+name: ARNET Brain 2J macOS 0.5B hardware fit acceptance
+
+on:
+  push:
+    branches:
+      - feature/arnet-brain-2j-qwen05b-macos-20261103
+    paths:
+      - .github/workflows/arnet-brain-2j-qwen05b-macos.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arnet-brain-2j-qwen05b-20261103
+  cancel-in-progress: true
+
+jobs:
+  macos-real:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Download and verify official pinned Ollama v0.40.14 macOS CLI
+        shell: bash
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/ollama-darwin.tgz"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 'https://github.com/ollama/ollama/releases/download/v0.40.14/ollama-darwin.tgz' -o "$archive"
+          echo "f3bf9a528e908da0da5a2b3a4ad3252a369d62186501dc4880261e8d9023bff5  $archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/ollama-macos"
+          tar -tzf "$archive" | awk '/^\/|(^|\/)\.\.(\/|$)/ {bad=1} END {exit bad}'
+          tar -xzf "$archive" -C "$RUNNER_TEMP/ollama-macos"
+          binary=$(find "$RUNNER_TEMP/ollama-macos" -type f -name ollama -print -quit)
+          test -n "$binary"
+          chmod +x "$binary"
+          echo "OLLAMA_BIN=$binary" >> "$GITHUB_ENV"
+          "$binary" --version
+      - name: Start loopback-only Ollama server on macOS
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          export OLLAMA_HOST='127.0.0.1:11434'
+          export OLLAMA_NO_CLOUD=1
+          nohup "$OLLAMA_BIN" serve > "$RUNNER_TEMP/ollama-macos.log" 2>&1 &
+          for n in $(seq 1 90); do
+            if curl --noproxy '*' -fsS http://127.0.0.1:11434/api/version; then exit 0; fi
+            sleep 2
+          done
+          tail -n 100 "$RUNNER_TEMP/ollama-macos.log"
+          exit 1
+      - name: Download small free local Qwen model — macOS
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          "$OLLAMA_BIN" pull qwen2.5:0.5b
+          "$OLLAMA_BIN" list
+      - name: Prewarm local macOS Qwen before bounded reasoning
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          curl --noproxy '*' -fsS --max-time 180 -H 'Content-Type: application/json' \
+            --data '{"model":"qwen2.5:0.5b","prompt":"Reply OK","stream":false,"keep_alive":"10m","options":{"num_predict":8}}' \
+            'http://127.0.0.1:11434/api/generate' -o "$RUNNER_TEMP/ollama-prewarm.json"
+          python3 -c 'import json,os; p=json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"ollama-prewarm.json"))); print("prewarm done",p.get("done"),"input",p.get("prompt_eval_count"),"output",p.get("eval_count"),"total ns",p.get("total_duration"))'
+          "$OLLAMA_BIN" ps
+      - name: Real ARNET Brain two-pass inference — macOS
+        shell: bash
+        working-directory: crates/arnet-core
+        timeout-minutes: 15
+        env:
+          ARNET_BRAIN_TEST_OLLAMA_MODEL: qwen2.5:0.5b
+          ARNET_BRAIN_TEST_OLLAMA_URL: http://127.0.0.1:11434
+          ARNET_BRAIN_STAGE_TRACE: "1"
+        run: |
+          set -euo pipefail
+          cargo test --locked --test business_brain_acceptance live_installed_ollama_acceptance -- --ignored --nocapture
+      - name: Record macOS server diagnostics on failure
+        if: failure()
+        shell: bash
+        run: |
+          "$OLLAMA_BIN" ps || true
+          tail -n 120 "$RUNNER_TEMP/ollama-macos.log" || true
+      - name: Publish macOS scope
+        if: always()
+        shell: bash
+        run: |
+          echo 'macOS hosted: native Rust Business Brain, verified official Ollama, real local Qwen two-pass with temporary synthetic SQLite.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'NOT proven: packaged desktop UI, notarization, OAuth or real customer integrations.' >> "$GITHUB_STEP_SUMMARY"
