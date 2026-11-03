@@ -86,4 +86,5 @@ pub mod proactive;
 pub mod investigation;
 pub mod evidence_research;
 pub mod research_delegation;
+pub mod local_reasoning;
 pub mod youtube;
