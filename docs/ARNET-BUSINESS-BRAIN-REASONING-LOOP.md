@@ -26,3 +26,11 @@ Development status: code proposed in PR #132, **not released or merged**. This i
 ## Remaining release gates
 
 Exact-head CI, real local inference on Windows/macOS/Linux, UX acceptance, latency and token reporting, cancelable in-flight inference, and security review. This implementation is not multi-agent LLM self-direction; optional policy-gated read-only tool research remains future work.
+
+## Phase 2E — bounded local research tool registry
+
+The user-invoked two-pass reasoning feature now collects **additional current local evidence before invoking Ollama**. Exactly three predefined SQL read-only tools may be invoked for a stock incident (stock snapshot, recorded 7-day orders, recent product costs); one predefined tool for an agent-failure incident (real 7-day failure counts and task IDs). Source names and agent IDs are recorded in the evidence. This is not open-ended tool calling: neither model output nor product metadata can choose tool IDs, arguments, SQL, domains or queries. No network calls, payments, side effects or paid providers.
+
+Each tool rechecks the specialist and CEO read permissions; Shopify snapshots older than 24 hours fail closed. Recent cost data is required for numeric margin differences, otherwise the result is explicitly unknown. Raw error strings, product names and personal/customer records are never sent to the reasoning model by the new tool registry. After the two model passes, the tool bundle is re-read and compared; changed data or revoked permissions invalidate the pending advice. The original task report remains unchanged on errors. If both stages succeed, the bounded evidence bundle and question/answer trace are appended to the existing report.
+
+Tests check fresh stock, order and finance findings, stale source rejection, revoked permissions, prompt-injection string exclusion, demonstration isolation and emergency stop. CI and real-device LLM acceptance still need independent confirmation.

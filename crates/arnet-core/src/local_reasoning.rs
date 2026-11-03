@@ -112,10 +112,18 @@ pub fn analyze_task(
 ) -> Result<LocalAdvice, String> {
     let model = authorized_model(conn, settings, paths)?;
     let (title, source) = source_task(conn, id)?;
+    // Fase 2E: read-only evidence only through a fixed, permission-checked
+    // local tool registry. It may not execute LLM-provided queries or URLs.
+    let snapshot = crate::research_tools::collect_for_task(conn, paths, id)?;
+    let additional = snapshot.render();
+    let grounded = format!("{source}\n\n{additional}");
+    if grounded.chars().count() > MAX_CONTEXT_CHARS {
+        return Err("Onderzoeksrapport plus aanvullende gecontroleerde bronnen is te groot".into());
+    }
     let adapter = OllamaAdapter::new(paths, &settings.ollama_url)?;
     let hw = crate::studio_engine::detect(&paths.data_dir);
     let cancel = AtomicBool::new(false);
-    let run = crate::reasoning_loop::run_two_pass(&title, &source, |system, prompt, tokens| {
+    let run = crate::reasoning_loop::run_two_pass(&title, &grounded, |system, prompt, tokens| {
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokale redeneerlus".into());
         }
@@ -139,9 +147,15 @@ pub fn analyze_task(
     // user can revoke access while one of the two local calls is running.
     let latest_settings = crate::store::load_settings(paths)?;
     let latest_model = authorized_model(conn, &latest_settings, paths)?;
-    if latest_model != model {
-        return Err("Het lokale CEO-model is tussentijds gewijzigd; advies niet opgeslagen".into());
+    if latest_model != model || latest_settings.ollama_url != settings.ollama_url {
+        return Err("Het lokale AI-model of verbindingsadres is tussentijds gewijzigd".into());
     }
+    // A stock sync, cost, permission or failure record can change while the
+    // two model calls are running; stale tool evidence must never be persisted.
+    if crate::research_tools::collect_for_task(conn, paths, id)? != snapshot {
+        return Err("Onderzoeksbronnen of rechten zijn gewijzigd; advies opnieuw uitvoeren".into());
+    }
+    if emergency_active(paths) { return Err("Noodstop: geen advies opgeslagen".into()); }
     let advice = run.advies.clone();
     let text = serde_json::to_string_pretty(&run).map_err(|e|e.to_string())?;
     // Optimistic compare-and-swap: never silently overwrite a user-edited
@@ -149,7 +163,7 @@ pub fn analyze_task(
     let updated = conn.execute(
         "UPDATE tasks SET result=?1,updated_at=?2 WHERE id=?3
          AND result=?4 AND status=?5 AND demo=0 AND agent_id='ceo'",
-        rusqlite::params![format!("{source}{ADVICE_MARKER}{text}"),
+        rusqlite::params![format!("{source}\n\n{additional}{ADVICE_MARKER}{text}"),
             crate::store::now(),id,source,tasks::KLAAR],
     ).map_err(err)?;
     if updated == 0 { return Err("Onderzoek is intussen gewijzigd; lokaal advies niet opgeslagen".into()); }
