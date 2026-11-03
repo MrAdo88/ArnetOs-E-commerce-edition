@@ -1,0 +1,101 @@
+# Isolated ONE-SHOT ARNET Business Brain native and genuine local-model acceptance.
+# This workflow exists only on a separate acceptance branch; it does not run
+# for PR #132, main, later commits or other projects.
+name: ARNET Business Brain 2H — native plus real local Ollama
+
+on:
+  push:
+    branches:
+      - feature/arnet-brain-2h-schema-acceptance-20261103
+    paths:
+      - .github/workflows/arnet-brain-2h-acceptance.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arnet-brain-2h-schema-20261103
+  cancel-in-progress: true
+
+jobs:
+  native-and-local:
+    name: "${{ matrix.platform }}: native synthetic; real Ollama on Linux"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 55
+    defaults:
+      run:
+        working-directory: crates/arnet-core
+    steps:
+      - name: Checkout isolated acceptance commit
+        uses: actions/checkout@v5
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Install native Linux compilation dependencies
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends pkg-config libdbus-1-dev libssl-dev build-essential
+      - name: Test Business Brain native Rust integration (synthetic model responses)
+        shell: bash
+        timeout-minutes: 32
+        run: |
+          cargo test --locked --test business_brain_acceptance -- --nocapture
+      - name: Install official Ollama on ephemeral Linux runner
+        if: matrix.platform == 'linux'
+        timeout-minutes: 7
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --connect-timeout 15 --max-time 90 https://ollama.com/install.sh -o "$RUNNER_TEMP/ollama-install.sh"
+          sh "$RUNNER_TEMP/ollama-install.sh"
+          ollama --version
+      - name: Start Ollama on Linux and verify localhost
+        if: matrix.platform == 'linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &)
+          for n in $(seq 1 45); do
+            if curl --noproxy "*" -fsS http://127.0.0.1:11434/api/version; then exit 0; fi
+            sleep 2
+          done
+          echo "Ollama failed to start"
+          tail -n 100 "$RUNNER_TEMP/ollama.log" || true
+          exit 1
+      - name: Pull small free local model once (Linux only)
+        if: matrix.platform == 'linux'
+        timeout-minutes: 14
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 720 ollama pull qwen2.5:1.5b
+          ollama list
+      - name: Genuine local AI end-to-end — strict JSON and source verification
+        if: matrix.platform == 'linux'
+        timeout-minutes: 15
+        shell: bash
+        env:
+          ARNET_BRAIN_TEST_OLLAMA_MODEL: qwen2.5:1.5b
+          ARNET_BRAIN_TEST_OLLAMA_URL: http://127.0.0.1:11434
+        run: |
+          set -euo pipefail
+          cargo test --locked --test business_brain_acceptance live_installed_ollama_acceptance -- --ignored --nocapture
+      - name: Record honest acceptance scope
+        if: always()
+        shell: bash
+        run: |
+          echo "### ARNET Business Brain 2H native acceptance" >> "$GITHUB_STEP_SUMMARY"
+          echo "Runner OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Native Rust integration uses synthetic, isolated business data on all three OS runners." >> "$GITHUB_STEP_SUMMARY"
+          echo "Only Linux attempts genuine installed Ollama qwen2.5:1.5b inference." >> "$GITHUB_STEP_SUMMARY"
+          echo "Windows/macOS Ollama inference, desktop installer/UI and live accounts remain untested." >> "$GITHUB_STEP_SUMMARY"
