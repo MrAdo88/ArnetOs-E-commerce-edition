@@ -34,3 +34,14 @@ The user-invoked two-pass reasoning feature now collects **additional current lo
 Each tool rechecks the specialist and CEO read permissions; Shopify snapshots older than 24 hours fail closed. Recent cost data is required for numeric margin differences, otherwise the result is explicitly unknown. Raw error strings, product names and personal/customer records are never sent to the reasoning model by the new tool registry. After the two model passes, the tool bundle is re-read and compared; changed data or revoked permissions invalidate the pending advice. The original task report remains unchanged on errors. If both stages succeed, the bounded evidence bundle and question/answer trace are appended to the existing report.
 
 Tests check fresh stock, order and finance findings, stale source rejection, revoked permissions, prompt-injection string exclusion, demonstration isolation and emergency stop. CI and real-device LLM acceptance still need independent confirmation.
+
+
+## Phase 2F — deterministic advice quality checks and local model metrics
+
+After the two user-invoked local Ollama passes, a deterministic reviewer checks that each answer matches its question and that all quoted evidence occurs literally in the assembled trusted internal research material. It records counts for completed questions, unique cited fragments and directly supporting tool sources. Differences between an earlier structured Shopify specialist report and the later stock snapshot are flagged for **manual review**; neither side is silently treated as true. Missing cost data and unusually high certainty with weak independent source coverage also become visible warnings.
+
+The audit is an explanation of evidence coverage and potential discrepancies, **not a percentage accuracy score** or proof that the AI interpretation is correct. Unsupportable references and structurally invalid advice stop persistence; warnings persist beside an otherwise valid advice draft. All existing source revalidation, user opt-in, emergency stop, permissions and compare-and-swap controls remain in place.
+
+One user click remains capped to two local model invocations with no paid fallback. The saved audit also records elapsed milliseconds, plus real input/output token totals only if both inference passes report them; missing usage is shown as unknown, not zero. These metrics measure local resource use rather than business effect. Regression tests cover evidence coverage, conflicting stock snapshots, missing costs, excessive certainty, fabricated references and incomplete model runs.
+
+CI, realistic business-scenario benchmarks and Windows/macOS/Linux native acceptance remain necessary before release.

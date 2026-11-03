@@ -16,6 +16,7 @@ use crate::tasks;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 const MAX_CONTEXT_CHARS: usize = 6_000;
 const MAX_REPLY_BYTES: usize = 6_000;
@@ -123,6 +124,10 @@ pub fn analyze_task(
     let adapter = OllamaAdapter::new(paths, &settings.ollama_url)?;
     let hw = crate::studio_engine::detect(&paths.data_dir);
     let cancel = AtomicBool::new(false);
+    let started = Instant::now();
+    let mut input_tokens = 0_u64;
+    let mut output_tokens = 0_u64;
+    let mut usage_complete = true;
     let run = crate::reasoning_loop::run_two_pass(&title, &grounded, |system, prompt, tokens| {
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokale redeneerlus".into());
@@ -141,8 +146,19 @@ pub fn analyze_task(
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokaal modelantwoord".into());
         }
+        input_tokens = input_tokens.saturating_add(reply.completion.input_tokens);
+        output_tokens = output_tokens.saturating_add(reply.completion.output_tokens);
+        if reply.completion.input_tokens == 0 || reply.completion.output_tokens == 0 {
+            usage_complete = false;
+        }
         Ok(reply.completion.text)
     })?;
+    let quality = crate::reasoning_quality::assess(&run, &grounded, &snapshot)?;
+    let metrics = crate::reasoning_quality::ModelMetrics {
+        elapsed_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+        input_tokens: usage_complete.then_some(input_tokens),
+        output_tokens: usage_complete.then_some(output_tokens),
+    };
     // Reauthorize against the LATEST stored user settings and agent permissions;
     // user can revoke access while one of the two local calls is running.
     let latest_settings = crate::store::load_settings(paths)?;
@@ -157,7 +173,9 @@ pub fn analyze_task(
     }
     if emergency_active(paths) { return Err("Noodstop: geen advies opgeslagen".into()); }
     let advice = run.advies.clone();
-    let text = serde_json::to_string_pretty(&run).map_err(|e|e.to_string())?;
+    let text = serde_json::to_string_pretty(
+        &crate::reasoning_quality::AuditedAdvice { analysis: run, quality, metrics }
+    ).map_err(|e|e.to_string())?;
     // Optimistic compare-and-swap: never silently overwrite a user-edited
     // report or a concurrent reasoning result.
     let updated = conn.execute(

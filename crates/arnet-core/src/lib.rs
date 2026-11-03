@@ -89,4 +89,5 @@ pub mod research_delegation;
 pub mod local_reasoning;
 pub mod reasoning_loop;
 pub mod research_tools;
+pub mod reasoning_quality;
 pub mod youtube;
