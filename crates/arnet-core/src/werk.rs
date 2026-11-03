@@ -646,32 +646,102 @@ fn recover_local_children(conn: &Connection, paths: &Paths, settings: &Settings)
     Ok(recovered)
 }
 
-/// Werkstromen die op deeltaken wachten: als die klaar zijn, de uitkomst doorgeven en verder.
+/// Deterministische, onafhankelijke controle van een al voltooide specialist:
+/// niet de claim van de agent, maar het resultaat en de bewaarde tool-/controlelogs
+/// bepalen of een bovenliggende agent het werk als bewijs mag overnemen.
+/// Er is geen tweede modelaanroep, geen betaald fallbackmodel en geen nieuwe bevoegdheid.
+fn handoff_evidence_issue(conn: &Connection, child: &WorkItem) -> Result<Option<&'static str>, String> {
+    if child.state != COMPLETED {
+        return Ok(Some("de deeltaak is niet voltooid"));
+    }
+    if child.result.as_deref().unwrap_or("").trim().is_empty() {
+        return Ok(Some("de deeltaak heeft geen vastgelegd resultaat"));
+    }
+    for nested_id in &child.depends_on {
+        if get(conn, *nested_id)?.state != COMPLETED {
+            return Ok(Some("een onderliggende deeltaak is niet voltooid"));
+        }
+    }
+    let requires_proof = !child.required_outputs.trim().is_empty() || !child.acceptance_criteria.trim().is_empty();
+    if requires_proof {
+        let tools: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM work_steps WHERE item_id = ?1 AND ok = 1 AND kind IN ('gereedschap', 'delegatie')",
+            [child.id], |r| r.get(0),
+        ).map_err(err)?;
+        if tools == 0 {
+            return Ok(Some("er ontbreken geslaagde gereedschaps- of delegatieuitkomsten"));
+        }
+    }
+    if !child.acceptance_criteria.trim().is_empty() {
+        let verified: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM work_steps WHERE item_id = ?1 AND kind = 'controle' AND ok = 1 AND output LIKE 'Goedgekeurd:%'",
+            [child.id], |r| r.get(0),
+        ).map_err(err)?;
+        if verified == 0 {
+            return Ok(Some("de acceptatiecriteria hebben geen goedgekeurde controle"));
+        }
+    }
+    Ok(None)
+}
+
+/// Werkstromen die op deeltaken wachten. Alleen geverifieerde resultaten laten
+/// de hoofdtaak hervatten. Definitieve annulering en uitgeput lokaal herstel
+/// worden éénmalig als handmatige escalatie vastgelegd.
 fn wake_waiting(conn: &Connection) -> Result<(), String> {
     let mut stmt = conn
         .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND w.next_action LIKE ?2"))
         .map_err(err)?;
     let blocked: Vec<WorkItem> = stmt.query_map(params![BLOCKED, format!("{WAITING}%")], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
-    for item in blocked {
+    'parent: for item in blocked {
         let deps: Vec<WorkItem> = item.depends_on.iter().map(|d| get(conn, *d)).collect::<Result<_, _>>()?;
-        if deps.iter().all(|d| finished(&d.state)) {
-            // Een mislukte/geannuleerde specialist mag nooit als geslaagde overdracht
-            // worden beschouwd. Wacht op herstel; een latere succesvolle retry wekt
-            // de ouder automatisch. Houd WAITING zodat die check actief blijft.
-            if let Some(failed) = deps.iter().find(|d| d.state != COMPLETED) {
-                let reason = format!("{WAITING}herstel van deeltaak #{} ({})", failed.id, failed.state);
+        if !deps.iter().all(|d| finished(&d.state)) {
+            continue;
+        }
+
+        if let Some(failed) = deps.iter().find(|d| d.state != COMPLETED) {
+            let manual = failed.state == CANCELLED
+                || (failed.state == FAILED && has_local_recovery(conn, failed.id)?);
+            let reason = if manual {
+                format!("{WAITING}handmatige beoordeling van deeltaak #{} ({})", failed.id, failed.state)
+            } else {
+                format!("{WAITING}herstel van deeltaak #{} ({})", failed.id, failed.state)
+            };
+            if item.next_action != reason {
+                add_step(conn, item.id, if manual { "escalatie" } else { "fout" },
+                    Some(&failed.agent_id), Some(&format!("#{}", failed.id)),
+                    if manual {
+                        "Deeltaak geannuleerd of automatisch herstel opgebruikt: gebruiker moet beoordelen; geen stille herverdeling"
+                    } else {
+                        "Deeltaak mislukt: hoofdtaak wacht op herstel of annulering"
+                    }, false)?;
+                set_state(conn, &item, BLOCKED, &reason)?;
+            }
+            continue;
+        }
+
+        for child in &deps {
+            if let Some(issue) = handoff_evidence_issue(conn, child)? {
+                let reason = format!("{WAITING}kwaliteitscontrole deeltaak #{}: {issue}", child.id);
                 if item.next_action != reason {
-                    add_step(conn, item.id, "fout", Some(&failed.agent_id), Some(&format!("#{}", failed.id)),
-                        &format!("Deeltaak #{} is {}; hoofdtaak wacht op herstel of annulering", failed.id, failed.state), false)?;
+                    add_step(conn, item.id, "overdrachtcontrole", Some(&child.agent_id),
+                        Some(&format!("#{}", child.id)), &format!("Deeltaak #{} niet aanvaard: {issue}", child.id), false)?;
                     set_state(conn, &item, BLOCKED, &reason)?;
                 }
-                continue;
+                continue 'parent;
             }
-            for d in deps.iter().filter(|d| !item_saw(conn, item.id, d.id).unwrap_or(true)) {
-                add_step(conn, item.id, "delegatie", Some(&d.agent_id), Some(&format!("#{}", d.id)), &format!("Deeltaak #{} ({}) is {}: {}", d.id, d.agent_name, d.state, d.result.clone().unwrap_or_else(|| d.next_action.clone())), d.state == COMPLETED)?;
-            }
-            set_state(conn, &item, QUEUED, "")?;
         }
+
+        for child in &deps {
+            if !item_saw(conn, item.id, child.id)? {
+                add_step(conn, item.id, "overdrachtcontrole", Some(&child.agent_id),
+                    Some(&format!("#{}", child.id)), &format!("Deeltaak #{}: resultaat en vereiste bewijsstappen gecontroleerd", child.id), true)?;
+                add_step(conn, item.id, "delegatie", Some(&child.agent_id),
+                    Some(&format!("#{}", child.id)), &format!("Deeltaak #{} ({}) is {}: {}",
+                        child.id, child.agent_name, child.state,
+                        child.result.clone().unwrap_or_default()), true)?;
+            }
+        }
+        set_state(conn, &item, QUEUED, "")?;
     }
     Ok(())
 }
@@ -1015,6 +1085,15 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
             let reason = format!("{WAITING}herstel van deeltaak #{} ({})", child.id, child.state);
             add_step(conn, item.id, "controle", None, None,
                 &format!("Niet afgerond: deeltaak #{} heeft status {}", child.id, child.state), false)?;
+            set_state(conn, item, BLOCKED, &reason)?;
+            return Ok(());
+        }
+        // Dezelfde kwaliteitscontrole geldt wanneer een gebruiker de hoofdtaak
+        // handmatig opnieuw start. Een vervalste status COMPLETED volstaat niet.
+        if let Some(issue) = handoff_evidence_issue(conn, &child)? {
+            let reason = format!("{WAITING}kwaliteitscontrole deeltaak #{}: {issue}", child.id);
+            add_step(conn, item.id, "overdrachtcontrole", Some(&child.agent_id),
+                Some(&format!("#{}", child.id)), &reason, false)?;
             set_state(conn, item, BLOCKED, &reason)?;
             return Ok(());
         }
@@ -1734,6 +1813,93 @@ mod tests {
             &item, "Alles klaar", &[]).unwrap();
         assert_eq!(get(&conn, item.id).unwrap().state, BLOCKED);
         assert!(get(&conn, item.id).unwrap().next_action.contains("broncontrole"));
+    }
+
+    #[test]
+    fn onafhankelijke_overdrachtcontrole_weigert_lege_of_onbewezen_resultaten() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let parent = create(&conn, &p, &work("ceo", "Factuurrapport", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        delegate(&conn, &p, &parent, &cfg, &json!({
+            "agent": "finance", "titel": "Facturen", "omschrijving": "Controleer de facturen",
+            "criteria": "Controle op volledige facturen"
+        })).unwrap();
+        let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+
+        // COMPLETED zonder resultaat mag de ouder nooit hervatten.
+        conn.execute("UPDATE work_items SET state = ?1, result = NULL WHERE id = ?2",
+            params![COMPLETED, child_id]).unwrap();
+        wake_waiting(&conn).unwrap();
+        assert_eq!(get(&conn, parent.id).unwrap().state, BLOCKED);
+        assert!(get(&conn, parent.id).unwrap().next_action.contains("geen vastgelegd resultaat"));
+
+        conn.execute("UPDATE work_items SET result = 'Facturen gecontroleerd' WHERE id = ?1",
+            [child_id]).unwrap();
+        wake_waiting(&conn).unwrap();
+        assert!(get(&conn, parent.id).unwrap().next_action.contains("ontbreken geslaagde"));
+        add_step(&conn, child_id, "gereedschap", Some("gegevens.vraag"), None,
+            "Factuuraantallen opgehaald", true).unwrap();
+        wake_waiting(&conn).unwrap();
+        assert!(get(&conn, parent.id).unwrap().next_action.contains("acceptatiecriteria"));
+
+        let review_failures = || steps(&conn, parent.id).unwrap().iter()
+            .filter(|s| s.kind == "overdrachtcontrole" && !s.ok).count();
+        let before = review_failures();
+        wake_waiting(&conn).unwrap();
+        assert_eq!(review_failures(), before, "geen logspam voor dezelfde afwijzing");
+
+        add_step(&conn, child_id, "controle", None, None,
+            "Goedgekeurd: factuuraantallen worden door gegevens.vraag bewezen", true).unwrap();
+        wake_waiting(&conn).unwrap();
+        assert_eq!(get(&conn, parent.id).unwrap().state, QUEUED);
+        assert!(steps(&conn, parent.id).unwrap().iter().any(|s|
+            s.kind == "overdrachtcontrole" && s.ok && s.output.contains("bewijsstappen")));
+    }
+
+    #[test]
+    fn geannuleerde_deeltaak_escalatie_zonder_herhaald_loggen() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let parent = create(&conn, &p, &work("ceo", "Rapport", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        delegate(&conn, &p, &parent, &cfg, &json!({
+            "agent": "finance", "titel": "Facturen", "omschrijving": "Tel facturen", "criteria": ""
+        })).unwrap();
+        let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+        conn.execute("UPDATE work_items SET state = ?1 WHERE id = ?2",
+            params![CANCELLED, child_id]).unwrap();
+        wake_waiting(&conn).unwrap();
+        let blocked = get(&conn, parent.id).unwrap();
+        assert_eq!(blocked.state, BLOCKED);
+        assert!(blocked.next_action.contains("handmatige beoordeling"), "{}", blocked.next_action);
+        let escalations = || steps(&conn, parent.id).unwrap().iter().filter(|s| s.kind == "escalatie").count();
+        assert_eq!(escalations(), 1);
+        wake_waiting(&conn).unwrap();
+        assert_eq!(escalations(), 1, "geannuleerde deeltaak mag geen herhaalde melding veroorzaken");
+        assert_eq!(get(&conn, parent.id).unwrap().depends_on, vec![child_id], "geen nieuwe agent gedelegeerd");
+    }
+
+    #[test]
+    fn handmatige_retry_mag_een_onbewezen_handoff_niet_passeren() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let parent = create(&conn, &p, &work("ceo", "Weekcontrole", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        delegate(&conn, &p, &parent, &cfg, &json!({
+            "agent": "finance", "titel": "Analyse", "omschrijving": "Controleer maandcijfers",
+            "criteria": "De cijfers zijn gecontroleerd"
+        })).unwrap();
+        let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+        conn.execute("UPDATE work_items SET state = ?1, result = 'Klaar' WHERE id = ?2",
+            params![COMPLETED, child_id]).unwrap();
+        retry(&conn, &p, parent.id).unwrap();
+        let attempt = get(&conn, parent.id).unwrap();
+        finish(&conn, &p, &Settings::default(), &Endpoints::default(),
+            &attempt, "Alles klaar", &[]).unwrap();
+        let parent_after = get(&conn, parent.id).unwrap();
+        assert_eq!(parent_after.state, BLOCKED);
+        assert!(parent_after.next_action.contains("kwaliteitscontrole"));
     }
 
     #[test]
