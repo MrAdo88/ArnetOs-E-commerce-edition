@@ -145,6 +145,33 @@ pub fn output_schema_with_evidence(
     Ok(schema)
 }
 
+/// Only a verified, parsed first-pass question may appear in the synthesis
+/// schema. The model cannot paraphrase it or fabricate a new question while
+/// remaining inside the accepted JSON shape. Semantic evidence checks still
+/// take place independently after generation.
+pub fn output_schema_for_stage(
+    system: &str, candidates: &[String],
+    questions: Option<&[ResearchQuestion]>,
+) -> Result<Value, String> {
+    let mut schema=output_schema_with_evidence(system,candidates)?;
+    match (system,questions) {
+        (QUESTION_SYSTEM,None) => Ok(schema),
+        (ANSWER_SYSTEM,Some(questions)) if !questions.is_empty() && questions.len() <= 3 => {
+            if questions.iter().any(|q| q.vraag.trim().is_empty()
+                || q.vraag.chars().count()>240)
+            {
+                return Err("Ongeldige gecontroleerde vraag voor schema".into());
+            }
+            let exact:Vec<&str>=questions.iter().map(|q|q.vraag.as_str()).collect();
+            schema["properties"]["antwoorden"]["items"]["properties"]["vraag"]["enum"]=json!(exact);
+            schema["properties"]["antwoorden"]["minItems"]=json!(questions.len());
+            schema["properties"]["antwoorden"]["maxItems"]=json!(questions.len());
+            Ok(schema)
+        }
+        _ => Err("Onderzoeksschema vereist exact de juiste, geverifieerde vragen".into()),
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ResearchQuestion {
@@ -256,6 +283,19 @@ pub fn run_two_pass(
     source: &str,
     mut local_completion: impl FnMut(&str, &str, u32) -> Result<String, String>,
 ) -> Result<ReasoningRun, String> {
+    run_two_pass_with_verified_questions(title,source,|system,prompt,tokens,_|{
+        local_completion(system,prompt,tokens)
+    })
+}
+
+/// Same two-call reasoning contract, but the second caller receives only the
+/// first-pass questions AFTER strict JSON parsing and source verification.
+/// No extra calls and no model-generated tool arguments are permitted.
+pub fn run_two_pass_with_verified_questions(
+    title: &str,
+    source: &str,
+    mut local_completion: impl FnMut(&str, &str, u32, Option<&[ResearchQuestion]>) -> Result<String, String>,
+) -> Result<ReasoningRun, String> {
     if source.chars().count() > MAX_CONTEXT_CHARS
         || source.is_empty() || title.chars().count() > 250
     {
@@ -266,7 +306,7 @@ pub fn run_two_pass(
          EERDER GECONTROLEERD BRONRAPPORT:\n{source}\n\n\
          Formuleer maximaal drie vragen met een letterlijk bronfragment per vraag."
     );
-    let first = local_completion(QUESTION_SYSTEM, &question_prompt, 384)?;
+    let first = local_completion(QUESTION_SYSTEM, &question_prompt, 384, None)?;
     let questions = parse_questions(&first, source)?;
     let serialized = serde_json::to_string(&questions)
         .map_err(|_| "Onderzoeksvragen zijn ongeldig")?;
@@ -276,7 +316,7 @@ pub fn run_two_pass(
          Beantwoord elke vraag voorzichtig, noem ontbrekende informatie, \
          vergelijk maximaal drie alternatieven. Citaten uitsluitend letterlijk uit het bronrapport."
     );
-    let second = local_completion(ANSWER_SYSTEM, &answer_prompt, 512)?;
+    let second = local_completion(ANSWER_SYSTEM, &answer_prompt, 512, Some(&questions))?;
     let response = parse_synthesis(&second, source, &questions)?;
     Ok(ReasoningRun {
         vragen: questions,
@@ -372,6 +412,46 @@ mod tests {
                 source:"tasks",statement:"Geheime cijfers die niet in bron voorkomen".into()}
         ]};
         assert!(safe_evidence_candidates(source,&forged).is_err());
+    }
+
+    #[test]
+    fn synthesis_schema_pins_questions_from_first_pass_exactly() {
+        let proofs=vec!["voorraad 2 stuks".to_string()];
+        let questions=vec![ResearchQuestion{
+            vraag:"Wat is de echte voorraad?".into(), bewijs:"voorraad 2 stuks".into()
+        }];
+        let schema=output_schema_for_stage(ANSWER_SYSTEM,&proofs,Some(&questions)).unwrap();
+        assert_eq!(schema["properties"]["antwoorden"]["items"]["properties"]["vraag"]["enum"],
+            json!(["Wat is de echte voorraad?"]));
+        assert_eq!(schema["properties"]["antwoorden"]["minItems"],1);
+        assert_eq!(schema["properties"]["antwoorden"]["maxItems"],1);
+        assert!(output_schema_for_stage(ANSWER_SYSTEM,&proofs,None).is_err());
+        assert!(output_schema_for_stage(QUESTION_SYSTEM,&proofs,Some(&questions)).is_err());
+        let first=output_schema_for_stage(QUESTION_SYSTEM,&proofs,None).unwrap();
+        assert_eq!(first["properties"]["vragen"]["maxItems"],1);
+    }
+
+    #[test]
+    fn verified_plan_is_available_only_to_second_model_invocation() {
+        let mut stages=0;
+        let run=run_two_pass_with_verified_questions("Voorraad",SOURCE,
+            |system,_prompt,_tokens,questions|{
+                stages+=1;
+                if stages==1 {
+                    assert!(questions.is_none());
+                    assert_eq!(system,QUESTION_SYSTEM);
+                    Ok(first())
+                } else {
+                    let accepted=questions.expect("verified questions must exist");
+                    assert_eq!(accepted.len(),1);
+                    assert_eq!(accepted[0].vraag,
+                        "Wat is de actuele voorraadrisico-indicatie?");
+                    assert_eq!(system,ANSWER_SYSTEM);
+                    Ok(second())
+                }
+            }).unwrap();
+        assert_eq!(stages,2);
+        assert_eq!(run.model_aanroepen,2);
     }
 
     #[test]
