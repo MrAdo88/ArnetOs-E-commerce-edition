@@ -1934,7 +1934,7 @@ mod tests {
         assert!(has_local_recovery(&conn, child_id).unwrap());
 
         // De test probeert eerst een voltooid resultaat zonder bewijs te
-        // overhandigen. Een COMLETED-vlag alleen mag de CEO niet wekken.
+        // overhandigen. Een COMPLETED-vlag alleen mag de CEO niet wekken.
         conn.execute(
             "UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3",
             params![COMPLETED, "0 openstaande facturen", child_id],
