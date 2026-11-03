@@ -4,6 +4,7 @@ import { formatDateTime } from "../lib/format";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import { TASK_STATUS } from "../lib/labels";
+import { BrainAdviceReport } from "../components/BrainAdviceReport";
 
 export function Tasks() {
   const { backend, settings } = useApp();
@@ -54,7 +55,7 @@ export function Tasks() {
                 <td>{t.agent_name}</td>
                 <td>
                   {t.title} {t.demo && <span className="badge demo">Demo</span>}
-                  {t.result && <div className="card-note">{t.result}</div>}
+                  {t.result && <BrainAdviceReport result={t.result} />}
                   {settings?.autonomous_reasoning_local && !t.demo && t.agent_id === "ceo" && t.status === "klaar"
                     && t.result?.startsWith("ARNET INTERNE GEDELEGEERDE BEVINDINGEN")
                     && !t.result?.includes("ARNET LOCAL AI ADVIES") && (
