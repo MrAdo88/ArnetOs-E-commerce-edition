@@ -1652,6 +1652,91 @@ mod tests {
     }
 
     #[test]
+    fn eenmalig_lokaal_herstel_en_geen_tweede_autonome_poging() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let parent = create(&conn, &p, &work("ceo", "Controle", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        delegate(&conn, &p, &parent, &cfg, &json!({
+            "agent": "finance", "titel": "Controle cijfers", "omschrijving": "Lees open facturen", "criteria": ""
+        })).unwrap();
+        let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+        add_step(&conn, child_id, "fout", None, None,
+            "De AI gaf geen antwoord: ollama is niet bereikbaar", false).unwrap();
+        conn.execute(
+            "UPDATE work_items SET state = ?1, next_action = ?2, updated_at = '2000-01-01T00:00:00Z' WHERE id = ?3",
+            params![FAILED, "Mislukt na 3 pogingen. Laatste oorzaak: ollama is niet bereikbaar", child_id],
+        ).unwrap();
+
+        let settings = Settings::default();
+        assert_eq!(recover_local_children(&conn, &p, &settings).unwrap(), 1);
+        let restarted = get(&conn, child_id).unwrap();
+        assert_eq!(restarted.state, QUEUED);
+        assert_eq!(restarted.attempts, 0);
+        assert!(has_local_recovery(&conn, child_id).unwrap());
+        assert_eq!(recover_local_children(&conn, &p, &settings).unwrap(), 0);
+        conn.execute(
+            "UPDATE work_items SET state = ?1, next_action = ?2, updated_at = '2000-01-01T00:00:00Z' WHERE id = ?3",
+            params![FAILED, "Mislukt na 3 pogingen. Laatste oorzaak: ollama is niet bereikbaar", child_id],
+        ).unwrap();
+        assert_eq!(recover_local_children(&conn, &p, &settings).unwrap(), 0);
+        assert_eq!(get(&conn, child_id).unwrap().state, FAILED);
+        assert_eq!(steps(&conn, child_id).unwrap().iter()
+            .filter(|st| st.kind == LOCAL_RECOVERY_STEP).count(), 1);
+    }
+
+    #[test]
+    fn herstel_alleen_bij_oude_lokale_providerfout_zonder_eerdere_actie() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let parent = create(&conn, &p, &work("ceo", "Controle", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        delegate(&conn, &p, &parent, &cfg, &json!({
+            "agent": "finance", "titel": "Analyse", "omschrijving": "Analyseer facturen", "criteria": ""
+        })).unwrap();
+        let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+        add_step(&conn, child_id, "fout", None, None,
+            "De AI gaf geen antwoord: ollama is niet bereikbaar", false).unwrap();
+        conn.execute(
+            "UPDATE work_items SET state = ?1, next_action = ?2 WHERE id = ?3",
+            params![FAILED, "Mislukt na 3 pogingen. Laatste oorzaak: ollama is niet bereikbaar", child_id],
+        ).unwrap();
+        assert_eq!(recover_local_children(&conn, &p, &Settings::default()).unwrap(), 0, "wacht afkoeltijd");
+        conn.execute("UPDATE work_items SET updated_at = '2000-01-01T00:00:00Z' WHERE id = ?1", [child_id]).unwrap();
+        assert_eq!(recover_local_children(&conn, &p, &Settings {
+            ai_provider: "openai".into(), ..Settings::default()
+        }).unwrap(), 0, "nooit betaald herstarten");
+        assert_eq!(recover_local_children(&conn, &p, &Settings {
+            ollama_url: "http://example.com:11434".into(), ..Settings::default()
+        }).unwrap(), 0, "geen niet-lokale endpoint");
+        let mut cfg = agentconfig::get(&conn, "finance").unwrap().config;
+        cfg.model.fallback = Some(agentconfig::ModelChoice {
+            provider: "openai".into(), model: "gpt-test".into()
+        });
+        assert!(!local_ollama_only(&cfg, &Settings::default()), "geen betaalde fallback");
+
+        add_step(&conn, child_id, "gereedschap", Some("gegevens.vraag"), None,
+            "Reeds een tool aangeroepen", true).unwrap();
+        assert_eq!(recover_local_children(&conn, &p, &Settings::default()).unwrap(), 0,
+            "eerdere tooluitvoering sluit replay uit");
+        assert_eq!(get(&conn, child_id).unwrap().state, FAILED);
+    }
+
+    #[test]
+    fn herstel_beschermt_schrijfdelegatie_en_resultaat_zonder_bewijs() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("facturatie", "Herstel", "")).unwrap();
+        add_step(&conn, item.id, LOCAL_RECOVERY_STEP, None, None, "Eenmalig", true).unwrap();
+        let error = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(),
+            &item, "administratie.factuur_concept", &json!({})).unwrap_err();
+        assert!(error.contains("alleen-lezen"), "{error}");
+        finish(&conn, &p, &Settings::default(), &Endpoints::default(),
+            &item, "Alles klaar", &[]).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, BLOCKED);
+        assert!(get(&conn, item.id).unwrap().next_action.contains("broncontrole"));
+    }
+
+    #[test]
     fn ongeldige_werkstroom_geweigerd() {
         let (_d, p, conn) = setup();
         assert!(create(&conn, &p, &NewWork { title: "".into(), ..work("ceo", "x", "") }).is_err());
