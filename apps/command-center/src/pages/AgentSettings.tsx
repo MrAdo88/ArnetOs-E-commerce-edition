@@ -19,7 +19,7 @@ const TABS: [Tab, string][] = [
   ["geschiedenis", "Versies"],
 ];
 
-const PROVIDERS: [string, string][] = [["standaard", "Zoals bij Instellingen"], ...AI_PROVIDERS.map((p): [string, string] => [p.id, p.id === "ollama" ? "Ollama (op deze computer)" : p.label])];
+const PROVIDERS: [string, string][] = [["standaard", "Zoals bij Instellingen"], ["arnet_llm", "ARNET LLM (eigen GGUF, lokaal)"], ...AI_PROVIDERS.map((p): [string, string] => [p.id, p.id === "ollama" ? "Ollama (op deze computer)" : p.label])];
 
 const numOrNull = (v: string): number | null => {
   const t = v.trim();
@@ -111,7 +111,21 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         <div className="stack">
           <label className="field">
             <span>AI-aanbieder</span>
-            <select value={draft.model.primary.provider} onChange={(e) => set((c) => (c.model.primary.provider = e.target.value))}>
+            <select value={draft.model.primary.provider} onChange={(e) => set((c) => {
+              const wasLocal = c.model.primary.provider === "arnet_llm";
+              c.model.primary.provider = e.target.value;
+              if (e.target.value === "arnet_llm") {
+                c.model.primary.model = "";
+                c.model.fallback = null;
+                c.model.temperature = null;
+                c.model.effort = null;
+                c.model.max_retries = 0;
+                c.model.max_output_tokens = 64;
+                c.model.timeout_secs = 120;
+              } else if (wasLocal) {
+                c.model.primary.model = "";
+              }
+            })}>
               {PROVIDERS.map(([id, label]) => (
                 <option key={id} value={id}>
                   {label}
@@ -121,9 +135,24 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           </label>
           <label className="field">
             <span>Model</span>
-            <input placeholder="leeg = standaard" value={draft.model.primary.model} onChange={(e) => set((c) => (c.model.primary.model = e.target.value.trim()))} />
+            {draft.model.primary.provider === "arnet_llm" ? (
+              <select value={draft.model.primary.model} onChange={(e) => set((c) => (c.model.primary.model = e.target.value))}>
+                <option value="">Selecteer eerst een gecontroleerd GGUF-model</option>
+                {localModels.map((m) => <option key={m.sha256} value={m.name}>{m.name}</option>)}
+              </select>
+            ) : (
+              <input placeholder="leeg = standaard" value={draft.model.primary.model} onChange={(e) => set((c) => (c.model.primary.model = e.target.value.trim()))} />
+            )}
           </label>
-          <label className="field">
+          {draft.model.primary.provider === "arnet_llm" && (
+            <p className="card-note" role="note">
+              Eigen GGUF-model, alleen CPU. Vereist een geverifieerde lokale runtime en voldoende RAM.
+              Geen cloud-fallback, geen automatische retries, maximaal 64 outputtokens en een vaste timeout van 120 seconden.
+              Token- en eurobudgetlimieten worden nog niet gemeten en zijn daarom niet toegestaan.
+              Bewaar eerst je keuze; de agent gebruikt dan uitsluitend dit lokale model voor teksttaken.
+            </p>
+          )}
+          {draft.model.primary.provider !== "arnet_llm" && <label className="field">
             <span>Reservemodel (bij een fout)</span>
             <input
               placeholder="leeg = geen"
@@ -135,14 +164,14 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
                 })
               }
             />
-          </label>
+          </label>}
           {caps.temperature && (
             <label className="field">
               <span>Creativiteit (temperatuur 0–2, leeg = standaard)</span>
               <input value={draft.model.temperature ?? ""} onChange={(e) => set((c) => (c.model.temperature = numOrNull(e.target.value)))} />
             </label>
           )}
-          {caps.max_output_tokens && (
+          {(caps.max_output_tokens || draft.model.primary.provider === "arnet_llm") && (
             <label className="field">
               <span>Maximale antwoordlengte (tokens, leeg = standaard)</span>
               <input value={draft.model.max_output_tokens ?? ""} onChange={(e) => set((c) => (c.model.max_output_tokens = numOrNull(e.target.value)))} />
@@ -159,14 +188,14 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               </select>
             </label>
           )}
-          <label className="field">
+          {draft.model.primary.provider !== "arnet_llm" && <label className="field">
             <span>Wachttijd (seconden)</span>
             <input value={draft.model.timeout_secs} onChange={(e) => set((c) => (c.model.timeout_secs = numOrNull(e.target.value) ?? 0))} />
-          </label>
-          <label className="field">
+          </label>}
+          {draft.model.primary.provider !== "arnet_llm" && <label className="field">
             <span>Opnieuw proberen bij een tijdelijke fout (0–3)</span>
             <input value={draft.model.max_retries} onChange={(e) => set((c) => (c.model.max_retries = numOrNull(e.target.value) ?? 0))} />
-          </label>
+          </label>}
           <p className="card-note">Instellingen die deze aanbieder niet gebruikt, worden niet getoond.</p>
         </div>
       )}
@@ -401,7 +430,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         <div className="row">
           <button
             className="btn ghost"
-            disabled={busy || !testPrompt.trim()}
+            disabled={busy || !testPrompt.trim() || draft.model.primary.provider === "arnet_llm"}
             onClick={() =>
               run(async () => {
                 setTestResult(await backend.agentSettingsTest(agent.id, draft, testPrompt));
@@ -415,6 +444,9 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           </button>
           {changed && <span className="muted">Niet opgeslagen wijzigingen</span>}
         </div>
+        {draft.model.primary.provider === "arnet_llm" && (
+          <p className="card-note">Voor deze aanbieder gebruik je de afzonderlijke lokale agenttest hieronder; die vereist handmatige bevestiging en echte desktopinference.</p>
+        )}
         {testResult && (
           <div className="signal" role="note">
             <p className="pre-line">{testResult.text}</p>

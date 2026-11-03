@@ -2415,6 +2415,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       return api.agentSettingsSave(agentId, parsed.config, `geïmporteerd (van ${parsed.agent_id})`);
     },
     async agentSettingsTest(agentId, config, prompt) {
+      if (config.model.primary.provider === "arnet_llm") throw new Error("ARNET LLM kan alleen in de echte desktopapp met een geïnstalleerde en gecontroleerde runtime worden getest.");
       if (!prompt.trim()) throw "Typ een testvraag";
       const st = agentStore(agentId);
       st.calls += 1;
