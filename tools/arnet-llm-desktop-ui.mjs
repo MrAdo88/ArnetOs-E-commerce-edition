@@ -174,7 +174,9 @@ try {
       if(page && !page.isClosed()) {
         result.pageTitle=await page.title();
         result.agentPanels=await page.locator('section[aria-label^="Instellingen"]').count();
-        result.visibleText=(await page.locator('body').innerText()).slice(0,3500);
+        result.visibleText=(await page.locator('body').innerText()).slice(0,12000);
+        const errors=await page.getByText(/ARNET LLM inference-proces stopte|ARNET LLM timeout|ARNET LLM.*fout/i).allTextContents();
+        result.nativeErrors=errors.slice(0,20);
         await page.screenshot({path:path.join(evidence,'arnet-llm-native-ui-failure.png'),fullPage:true});
       }
     } catch(diagnosticError) {
