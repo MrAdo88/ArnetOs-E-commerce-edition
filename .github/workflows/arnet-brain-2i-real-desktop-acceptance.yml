@@ -1,0 +1,142 @@
+# One-shot independent native REAL Ollama acceptance on Windows + macOS.
+# It does not alter PR 132 / main, release a package, or use cloud APIs.
+name: ARNET Brain 2I — genuine Ollama Windows and macOS
+
+on:
+  push:
+    branches:
+      - feature/arnet-brain-2i-real-desktop-acceptance-20261103
+    paths:
+      - .github/workflows/arnet-brain-2i-real-desktop-acceptance.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arnet-brain-2i-native-one-shot
+  cancel-in-progress: true
+
+jobs:
+  windows-real:
+    runs-on: windows-2025
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Download and verify official pinned Ollama v0.40.14 CLI ZIP
+        shell: pwsh
+        timeout-minutes: 14
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $download = Join-Path $env:RUNNER_TEMP 'ollama-windows-amd64.zip'
+          curl.exe -fL --retry 3 --connect-timeout 30 --max-time 600 'https://github.com/ollama/ollama/releases/download/v0.40.14/ollama-windows-amd64.zip' --output $download
+          if ($LASTEXITCODE -ne 0) { throw 'Verified Ollama download failed' }
+          $hash = (Get-FileHash -Algorithm SHA256 $download).Hash.ToLowerInvariant()
+          if ($hash -ne '65d68cade6cf6375f398b518224f8c8a15e062387f38cf477abfc848de7e7e29') { throw 'Ollama archive SHA-256 mismatch' }
+          $destination = Join-Path $env:RUNNER_TEMP 'ollama-cli'
+          Expand-Archive -Path $download -DestinationPath $destination -Force
+          $binary = Get-ChildItem $destination -Recurse -File -Filter ollama.exe | Select-Object -First 1
+          if (-not $binary) { throw 'Standalone ollama.exe missing from official ZIP' }
+          'OLLAMA_BIN=' + $binary.FullName | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $binary.FullName
+      - name: Start loopback-only Ollama server on Windows
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:OLLAMA_HOST = '127.0.0.1:11434'
+          $env:OLLAMA_NO_CLOUD = '1'
+          $proc = Start-Process -FilePath $env:OLLAMA_BIN -ArgumentList 'serve' -WorkingDirectory (Split-Path $env:OLLAMA_BIN) -PassThru
+          'OLLAMA_SERVER_PID=' + $proc.Id | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          for ($i=0; $i -lt 90; $i++) {
+            try { $version = Invoke-RestMethod -Uri 'http://127.0.0.1:11434/api/version' -TimeoutSec 2; Write-Host $version.version; exit 0 }
+            catch { Start-Sleep -Seconds 2 }
+          }
+          throw 'Ollama did not become available on loopback'
+      - name: Download small free local Qwen model — Windows
+        shell: pwsh
+        timeout-minutes: 13
+        run: |
+          & $env:OLLAMA_BIN pull qwen2.5:1.5b
+          if ($LASTEXITCODE -ne 0) { throw 'Local model download failed' }
+          & $env:OLLAMA_BIN list
+      - name: Real ARNET Brain two-pass inference — Windows
+        shell: pwsh
+        working-directory: crates/arnet-core
+        timeout-minutes: 15
+        env:
+          ARNET_BRAIN_TEST_OLLAMA_MODEL: qwen2.5:1.5b
+          ARNET_BRAIN_TEST_OLLAMA_URL: http://127.0.0.1:11434
+        run: |
+          cargo test --locked --test business_brain_acceptance live_installed_ollama_acceptance -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw 'Real Windows Business Brain inference failed' }
+      - name: Publish Windows scope
+        if: always()
+        shell: pwsh
+        run: |
+          'Windows hosted: native Rust Business Brain, verified official Ollama, real local Qwen two-pass with temporary synthetic SQLite.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          'NOT proven: packaged desktop UI, Windows installer, OAuth or real customer integrations.' | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+
+  macos-real:
+    runs-on: macos-15
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Download and verify official pinned Ollama v0.40.14 macOS CLI
+        shell: bash
+        timeout-minutes: 9
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/ollama-darwin.tgz"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 300 'https://github.com/ollama/ollama/releases/download/v0.40.14/ollama-darwin.tgz' -o "$archive"
+          echo "f3bf9a528e908da0da5a2b3a4ad3252a369d62186501dc4880261e8d9023bff5  $archive" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/ollama-macos"
+          tar -tzf "$archive" | awk '/^\/|(^|\/)\.\.(\/|$)/ {bad=1} END {exit bad}'
+          tar -xzf "$archive" -C "$RUNNER_TEMP/ollama-macos"
+          binary=$(find "$RUNNER_TEMP/ollama-macos" -type f -name ollama -print -quit)
+          test -n "$binary"
+          chmod +x "$binary"
+          echo "OLLAMA_BIN=$binary" >> "$GITHUB_ENV"
+          "$binary" --version
+      - name: Start loopback-only Ollama server on macOS
+        shell: bash
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          export OLLAMA_HOST='127.0.0.1:11434'
+          export OLLAMA_NO_CLOUD=1
+          nohup "$OLLAMA_BIN" serve > "$RUNNER_TEMP/ollama-macos.log" 2>&1 &
+          for n in $(seq 1 90); do
+            if curl --noproxy '*' -fsS http://127.0.0.1:11434/api/version; then exit 0; fi
+            sleep 2
+          done
+          tail -n 100 "$RUNNER_TEMP/ollama-macos.log"
+          exit 1
+      - name: Download small free local Qwen model — macOS
+        shell: bash
+        timeout-minutes: 12
+        run: |
+          set -euo pipefail
+          "$OLLAMA_BIN" pull qwen2.5:1.5b
+          "$OLLAMA_BIN" list
+      - name: Real ARNET Brain two-pass inference — macOS
+        shell: bash
+        working-directory: crates/arnet-core
+        timeout-minutes: 15
+        env:
+          ARNET_BRAIN_TEST_OLLAMA_MODEL: qwen2.5:1.5b
+          ARNET_BRAIN_TEST_OLLAMA_URL: http://127.0.0.1:11434
+        run: |
+          set -euo pipefail
+          cargo test --locked --test business_brain_acceptance live_installed_ollama_acceptance -- --ignored --nocapture
+      - name: Publish macOS scope
+        if: always()
+        shell: bash
+        run: |
+          echo 'macOS hosted: native Rust Business Brain, verified official Ollama, real local Qwen two-pass with temporary synthetic SQLite.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'NOT proven: packaged desktop UI, notarization, OAuth or real customer integrations.' >> "$GITHUB_STEP_SUMMARY"
