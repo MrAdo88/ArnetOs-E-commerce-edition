@@ -421,7 +421,10 @@ mod tests {
         ).unwrap();
         assert_eq!(outcome.completion.text,"{\"vragen\":[]}");
         let recorded=seen.lock().unwrap();
-        let payload:Value=serde_json::from_str(&recorded[2].2).unwrap();
+        // The shared HTTP fixture records headers followed by a newline and
+        // then the raw JSON body. Only parse the body, not HTTP headers.
+        let raw=recorded[2].2.rsplit_once('\n').map_or(recorded[2].2.as_str(), |(_,body)| body);
+        let payload:Value=serde_json::from_str(raw).unwrap();
         assert_eq!(payload["format"],schema);
         assert_eq!(payload["model"],"small:q4");
         assert_eq!(payload["stream"],false);
