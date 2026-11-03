@@ -171,7 +171,7 @@ impl OllamaAdapter {
         Ok(mib(size).saturating_mul(5).saturating_div(4).saturating_add(512))
     }
 
-    fn generate_local(&self, model: &str, req: &Request<'_>, json_mode: bool) -> Result<Completion, String> {
+    fn generate_local(&self, model: &str, req: &Request<'_>, format: Option<&Value>) -> Result<Completion, String> {
         let mut options = serde_json::Map::new();
         if let Some(t) = req.temperature {
             options.insert("temperature".into(), json!(t));
@@ -184,11 +184,10 @@ impl OllamaAdapter {
             "model": model, "system": req.system, "prompt": req.prompt,
             "stream": false, "options": options
         });
-        if json_mode {
-            // Ollama's native JSON mode (not a prompt-only format hint):
-            // only used for the explicit two-pass, evidence-checked Brain flow.
-            // The existing adapter's other users keep free-form output.
-            body["format"] = json!("json");
+        if let Some(format) = format {
+            // Local Ollama supports JSON-mode OR a JSON Schema in this field.
+            // A response is still untrusted and validated by the Brain parser.
+            body["format"] = format.clone();
         }
         let response = self.direct_agent(Duration::from_secs(req.timeout_secs.clamp(1, 600)))
             .post(&format!("{}/api/generate", self.base_url))
@@ -232,17 +231,29 @@ impl OllamaAdapter {
     /// blocking in Ollama cannot interrupt an in-flight HTTP generation;
     /// it is observed after response/timeout, before any sleep transition.
     pub fn generate(&self, hw: &Hardware, req: &Request<'_>, sleep_after: bool, cancelled: &AtomicBool) -> Result<RunOutcome, String> {
-        self.generate_with_mode(hw, req, sleep_after, cancelled, false)
+        self.generate_with_format(hw, req, sleep_after, cancelled, None)
     }
 
     /// Only for callers needing strict machine-readable JSON. Ollama receives
     /// format=json, and the caller still MUST validate schema and source facts.
     /// This has the same local-only lock, admission, no-fallback and stop rules.
     pub fn generate_json(&self, hw: &Hardware, req: &Request<'_>, sleep_after: bool, cancelled: &AtomicBool) -> Result<RunOutcome, String> {
-        self.generate_with_mode(hw, req, sleep_after, cancelled, true)
+        self.generate_with_format(hw, req, sleep_after, cancelled, Some(json!("json")))
     }
 
-    fn generate_with_mode(&self, hw: &Hardware, req: &Request<'_>, sleep_after: bool, cancelled: &AtomicBool, json_mode: bool) -> Result<RunOutcome, String> {
+    /// Schema-constrained output for the isolated, explicitly enabled local
+    /// Business Brain. A schema helps the model, but it does not certify facts.
+    pub fn generate_structured(
+        &self, hw: &Hardware, req: &Request<'_>, format: &Value,
+        sleep_after: bool, cancelled: &AtomicBool,
+    ) -> Result<RunOutcome, String> {
+        if format["type"] != "object" || !format["properties"].is_object() {
+            return Err("Ollama ontvangt alleen een expliciet objectschema".into());
+        }
+        self.generate_with_format(hw, req, sleep_after, cancelled, Some(format.clone()))
+    }
+
+    fn generate_with_format(&self, hw: &Hardware, req: &Request<'_>, sleep_after: bool, cancelled: &AtomicBool, format: Option<Value>) -> Result<RunOutcome, String> {
         if req.provider != "ollama" {
             return Err("Efficient Runtime ondersteunt uitsluitend expliciet gekozen lokale Ollama".into());
         }
@@ -274,7 +285,7 @@ impl OllamaAdapter {
             scheduler.cancel(&lease);
             return Err("Lokale AI-aanvraag geannuleerd".into());
         }
-        let generated = self.generate_local(&model, req, json_mode);
+        let generated = self.generate_local(&model, req, format.as_ref());
         // Request references remain until the HTTP response or timeout
         // finishes. Never free an active model even after a failed request.
         scheduler.finish(&lease);
@@ -392,6 +403,35 @@ mod tests {
         assert!(logs[2].2.contains("\"format\":\"json\""));
         assert!(!logs[5].2.contains("\"format\""));
     }
+
+    #[test]
+    fn schema_mode_keeps_existing_local_security_and_sends_whole_schema() {
+        let (url,seen) = server(vec![
+            reply(json!({"models":[{"name":"small:q4","size":1_048_576_000u64}]})),
+            reply(json!({"models":[]})),
+            reply(json!({"response":"{\"vragen\":[]}", "prompt_eval_count":11,"eval_count":4})),
+        ]);
+        let schema = json!({"type":"object",
+            "properties":{"vragen":{"type":"array","items":{"type":"object"}}},
+            "required":["vragen"],"additionalProperties":false});
+        let (_d,p) = paths();
+        let adapter=OllamaAdapter::new(&p,&url).unwrap();
+        let outcome=adapter.generate_structured(
+            &hardware(),&request("small:q4"),&schema,false,&AtomicBool::new(false)
+        ).unwrap();
+        assert_eq!(outcome.completion.text,"{\"vragen\":[]}");
+        let recorded=seen.lock().unwrap();
+        let request:Value=serde_json::from_str(&recorded[2].2).unwrap();
+        assert_eq!(request["format"],schema);
+        assert_eq!(request["model"],"small:q4");
+        assert_eq!(request["stream"],false);
+        assert!(adapter.generate_structured(
+            &hardware(),&request("small:q4"),&json!({"type":"string"}),
+            false,&AtomicBool::new(false)
+        ).is_err());
+        assert_eq!(recorded.len(),3,"invalid schema must not make a network request");
+    }
+
 
     #[test]
     fn incomplete_unload_never_claims_sleep() {

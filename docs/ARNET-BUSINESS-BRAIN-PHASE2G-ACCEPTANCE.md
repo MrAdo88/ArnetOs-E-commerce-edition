@@ -14,3 +14,8 @@ From crates/arnet-core, ensure Ollama is already running and the selected model 
 On Windows PowerShell set $env:ARNET_BRAIN_TEST_OLLAMA_MODEL = 'qwen2.5:7b' then run the cargo test. ARNET_BRAIN_TEST_OLLAMA_URL can override the default loopback address only to another direct localhost URL. No model is automatically downloaded and only temporary synthetic business data is used.
 
 Release gates still outstanding: run native matrix, run genuine local inference on target machines, validate graphical UI/installer and measure latency and actual memory use. Real model output must meet the strict JSON contract; failures should not silently weaken safeguards.
+
+### Phase 2H model-compatibility hardening (2026-11-03)
+The first real Linux Ollama test passed OS/native checks but failed generating questions without a JSON-mode constraint. Adding plain JSON mode moved the failure to the synthesis stage, whose required nested fields and arrays remained unfulfilled by the small model. Both failures were **correctly rejected by the validators**; this is not a release PASS.
+
+The dedicated Business Brain Ollama path now sends an explicit per-stage JSON Schema in Ollama's `format` field, while preserving the original strict serde decoders, literal evidence checks, authorization, no-retry policy, and no cloud or paid fallback. The synthesis stage receives a bounded 1024 output-token allowance. The normal Ollama adapter's freeform behavior is unaffected. Synthetic integration + schema request regression tests run automatically; the isolated real-model validation must be rerun and confirmed before claiming success.

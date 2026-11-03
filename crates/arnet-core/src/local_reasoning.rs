@@ -142,7 +142,8 @@ pub fn analyze_task(
             timeout_secs: 60,
             ..Request::default()
         };
-        let reply = adapter.generate_json(&hw, &req, false, &cancel)?;
+        let schema = crate::reasoning_loop::output_schema(system)?;
+        let reply = adapter.generate_structured(&hw, &req, &schema, false, &cancel)?;
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokaal modelantwoord".into());
         }

@@ -9,6 +9,7 @@
 
 use crate::local_reasoning::{parse_advice, LocalAdvice};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
 const MAX_REPLY_BYTES: usize = 6_000;
@@ -38,6 +39,55 @@ is opgelost. Antwoord met UITSLUITEND JSON: \
 \"aanbevelingen\":[\"...\"]}}. Bewijzen letterlijk uit bronrapport; \
 de volgorde en tekst van vragen moeten ongewijzigd zijn. Advies is een \
 concept zonder uitvoering of automatisch effect.";
+
+/// Ollama schema-specific native constrained decoding: do NOT trust it alone.
+/// The existing strict JSON parsers, literal evidence checks and permissions
+/// still decide whether any result may be stored.
+pub fn output_schema(system: &str) -> Result<Value, String> {
+    let string = json!({"type":"string","minLength":1});
+    let evidence = json!({"type":"string","minLength":1,"maxLength":140});
+    if system == QUESTION_SYSTEM {
+        return Ok(json!({
+            "type":"object","additionalProperties":false,
+            "properties":{
+                "vragen":{"type":"array","minItems":1,"maxItems":3,
+                    "items":{"type":"object","additionalProperties":false,
+                        "properties":{"vraag":{"type":"string","minLength":1,"maxLength":240},
+                                      "bewijs":evidence},
+                        "required":["vraag","bewijs"]}}
+            },
+            "required":["vragen"]
+        }));
+    }
+    if system == ANSWER_SYSTEM {
+        return Ok(json!({
+            "type":"object","additionalProperties":false,
+            "properties":{
+                "antwoorden":{"type":"array","minItems":1,"maxItems":3,
+                    "items":{"type":"object","additionalProperties":false,
+                        "properties":{
+                            "vraag":{"type":"string","minLength":1,"maxLength":240},
+                            "antwoord":{"type":"string","minLength":1,"maxLength":500},
+                            "bewijs":evidence,
+                            "onzekerheid":{"type":"string","enum":["laag","middel","hoog"]}
+                        },
+                        "required":["vraag","antwoord","bewijs","onzekerheid"]}},
+                "advies":{"type":"object","additionalProperties":false,
+                    "properties":{
+                        "hypothese":{"type":"string","minLength":1,"maxLength":500},
+                        "zekerheid":{"type":"string","enum":["laag","middel","hoog"]},
+                        "bewijs":{"type":"array","minItems":1,"maxItems":2,
+                            "items":{"type":"string","minLength":1,"maxLength":140}},
+                        "alternatieven":{"type":"array","maxItems":3,"items":string},
+                        "aanbevelingen":{"type":"array","minItems":1,"maxItems":3,"items":string}
+                    },
+                    "required":["hypothese","zekerheid","bewijs","alternatieven","aanbevelingen"]}
+            },
+            "required":["antwoorden","advies"]
+        }));
+    }
+    Err("Onbekend lokaal AI-systeem; geen modelschema toegestaan".into())
+}
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -117,7 +167,10 @@ fn parse_synthesis(
         return Err("Antwoorden overschrijden de uitvoerlimiet".into());
     }
     let response: Synthesis = serde_json::from_str(raw)
-        .map_err(|_| "Lokaal model moet uitsluitend geldige synthese-JSON geven")?;
+        .map_err(|e| format!(
+            "Lokaal model moet uitsluitend geldige synthese-JSON geven ({:?}, regel {}, kolom {})",
+            e.classify(), e.line(), e.column()
+        ))?;
     if response.antwoorden.len() != questions.len() {
         return Err("Het model heeft niet alle onderzoeksvragen beantwoord".into());
     }
@@ -164,7 +217,7 @@ pub fn run_two_pass(
          Beantwoord elke vraag voorzichtig, noem ontbrekende informatie, \
          vergelijk maximaal drie alternatieven. Citaten uitsluitend letterlijk uit het bronrapport."
     );
-    let second = local_completion(ANSWER_SYSTEM, &answer_prompt, 768)?;
+    let second = local_completion(ANSWER_SYSTEM, &answer_prompt, 1024)?;
     let response = parse_synthesis(&second, source, &questions)?;
     Ok(ReasoningRun {
         vragen: questions,
@@ -202,7 +255,7 @@ mod tests {
                 assert_eq!(calls,2,"een derde modelaanroep is niet toegestaan");
                 assert!(system.contains("kritische beoordelaar"));
                 assert!(prompt.contains("ONDERZOEKSVRAGEN"));
-                assert_eq!(max_tokens,768);
+                assert_eq!(max_tokens,1024);
                 Ok(second())
             }
         }).unwrap();
@@ -212,6 +265,18 @@ mod tests {
         assert_eq!(run.advies.zekerheid,"laag");
         assert_eq!(run.model_aanroepen,2);
         assert!(run.status.contains("geen acties"));
+    }
+
+    #[test]
+    fn schemas_match_both_steps_without_opening_new_tools() {
+        let first=output_schema(QUESTION_SYSTEM).unwrap();
+        let second=output_schema(ANSWER_SYSTEM).unwrap();
+        assert_eq!(first["properties"]["vragen"]["minItems"],1);
+        assert_eq!(first["properties"]["vragen"]["items"]["additionalProperties"],false);
+        assert_eq!(second["required"],json!(["antwoorden","advies"]));
+        assert_eq!(second["properties"]["antwoorden"]["items"]["properties"]
+            ["onzekerheid"]["enum"],json!(["laag","middel","hoog"]));
+        assert!(output_schema("vreemde systeeminstructie").is_err());
     }
 
     #[test]
