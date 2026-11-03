@@ -361,7 +361,7 @@ mod tests {
         assert_eq!(first["properties"]["vragen"]["items"]["properties"]["bewijs"]["enum"],proofs);
         assert_eq!(second["properties"]["antwoorden"]["items"]["properties"]["bewijs"]["enum"],proofs);
         assert_eq!(second["properties"]["advies"]["properties"]["bewijs"]["items"]["enum"],proofs);
-        assert!(output_schema_with_evidence(ANSWER_SYSTEM,&["verzonnen".into();17]).is_err());
+        assert!(output_schema_with_evidence(ANSWER_SYSTEM,&vec!["verzonnen".to_string();17]).is_err());
         let forged=ResearchSnapshot{facts:vec![
             ResearchFinding{tool:"qa.failure_history_7d",specialist:"eng_qa",
                 source:"tasks",statement:"Geheime cijfers die niet in bron voorkomen".into()}
