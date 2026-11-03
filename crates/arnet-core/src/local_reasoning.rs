@@ -118,6 +118,9 @@ pub fn analyze_task(
     let snapshot = crate::research_tools::collect_for_task(conn, paths, id)?;
     let additional = snapshot.render();
     let grounded = format!("{source}\n\n{additional}");
+    let approved_evidence = crate::reasoning_loop::safe_evidence_candidates(&grounded, &snapshot)?;
+    let evidence_list = serde_json::to_string(&approved_evidence)
+        .map_err(|_| "Bronkeuze kan niet veilig worden verwerkt")?;
     if grounded.chars().count() > MAX_CONTEXT_CHARS {
         return Err("Onderzoeksrapport plus aanvullende gecontroleerde bronnen is te groot".into());
     }
@@ -132,17 +135,23 @@ pub fn analyze_task(
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokale redeneerlus".into());
         }
+        // The model may only cite these exact excerpts from independently
+        // permission-checked local tools. Schema-constrained output plus
+        // the original post-generation literal evidence validation.
+        let bounded_prompt = format!(
+            "{prompt}\n\nGebruik voor elk bewijs UITSLUITEND één exacte waarde uit deze JSON-lijst (niet wijzigen): {evidence_list}"
+        );
         let req = Request {
             provider: "ollama",
             model: &model,
             system,
-            prompt,
+            prompt: &bounded_prompt,
             max_output_tokens: Some(tokens),
             temperature: Some(0.1),
             timeout_secs: 60,
             ..Request::default()
         };
-        let schema = crate::reasoning_loop::output_schema(system)?;
+        let schema = crate::reasoning_loop::output_schema_with_evidence(system, &approved_evidence)?;
         let reply = adapter.generate_structured(&hw, &req, &schema, false, &cancel)?;
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokaal modelantwoord".into());

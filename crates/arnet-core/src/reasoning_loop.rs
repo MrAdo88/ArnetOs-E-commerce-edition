@@ -8,6 +8,7 @@
 //! the customer's business data, and the higher-level call does an atomic CAS.
 
 use crate::local_reasoning::{parse_advice, LocalAdvice};
+use crate::research_tools::ResearchSnapshot;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
@@ -89,6 +90,61 @@ pub fn output_schema(system: &str) -> Result<Value, String> {
     Err("Onbekend lokaal AI-systeem; geen modelschema toegestaan".into())
 }
 
+/// Only expose literal, sanitized segments from the fixed read-only tool
+/// catalog. This does not create or assert new facts: every segment must
+/// already be present verbatim in the immutable source supplied to the model.
+/// Candidate order is deterministic, and the count/size are hard bounded.
+pub fn safe_evidence_candidates(
+    source: &str, snapshot: &ResearchSnapshot,
+) -> Result<Vec<String>, String> {
+    let mut candidates=Vec::new();
+    for finding in &snapshot.facts {
+        for segment in finding.statement.split(';') {
+            let candidate=segment.trim();
+            let size=candidate.chars().count();
+            if (12..=140).contains(&size)
+                && !candidate.starts_with("product-id=")
+                && !candidate.chars().any(char::is_control)
+                && source.contains(candidate)
+                && !candidates.iter().any(|existing| existing == candidate)
+            {
+                candidates.push(candidate.to_string());
+                if candidates.len() >= 16 { break; }
+            }
+        }
+        if candidates.len() >= 16 { break; }
+    }
+    if candidates.is_empty() {
+        return Err("Geen controleerbare bronfragmenten uit onderzoekstools gevonden".into());
+    }
+    Ok(candidates)
+}
+
+/// In addition to the static schema, constrain EVERY citation to an exact
+/// pre-approved source substring. This removes the model's opportunity to
+/// invent slightly altered inventory figures while preserving strict source
+/// checks after inference. Never use client-supplied candidate strings.
+pub fn output_schema_with_evidence(
+    system: &str, candidates: &[String],
+) -> Result<Value, String> {
+    if candidates.is_empty() || candidates.len() > 16 || candidates.iter().any(|s| {
+        s.trim().is_empty() || s.chars().count() > 140 || s.chars().any(char::is_control)
+    }) {
+        return Err("Ongeldige bronselectie voor lokaal modelschema".into());
+    }
+    let mut schema=output_schema(system)?;
+    let allowed=json!(candidates);
+    if system == QUESTION_SYSTEM {
+        schema["properties"]["vragen"]["items"]["properties"]["bewijs"]["enum"]=allowed;
+    } else if system == ANSWER_SYSTEM {
+        schema["properties"]["antwoorden"]["items"]["properties"]["bewijs"]["enum"]=allowed.clone();
+        schema["properties"]["advies"]["properties"]["bewijs"]["items"]["enum"]=allowed;
+    } else {
+        return Err("Onbekende redeneerstap".into());
+    }
+    Ok(schema)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ResearchQuestion {
@@ -150,11 +206,14 @@ fn parse_questions(raw: &str, source: &str) -> Result<Vec<ResearchQuestion>, Str
     }
     let mut unique = BTreeSet::new();
     for q in &plan.vragen {
-        if !text_ok(&q.vraag, 240)
-            || !anchored(&q.bewijs, source)
-            || !unique.insert(&q.vraag)
-        {
-            return Err("Onderzoeksvraag mist aantoonbaar bewijs of is dubbel".into());
+        if !text_ok(&q.vraag, 240) {
+            return Err("Onderzoeksvraag is leeg of te lang".into());
+        }
+        if !anchored(&q.bewijs, source) {
+            return Err("Onderzoeksvraag citeert geen letterlijk bronfragment".into());
+        }
+        if !unique.insert(&q.vraag) {
+            return Err("Onderzoeksvraag is dubbel".into());
         }
     }
     Ok(plan.vragen)
@@ -277,6 +336,37 @@ mod tests {
         assert_eq!(second["properties"]["antwoorden"]["items"]["properties"]
             ["onzekerheid"]["enum"],json!(["laag","middel","hoog"]));
         assert!(output_schema("vreemde systeeminstructie").is_err());
+    }
+
+    #[test]
+    fn real_tools_offer_bounded_verbatim_evidence_and_schema_enums() {
+        use crate::research_tools::ResearchFinding;
+        let source="ARNET INTERNE GEDELEGEERDE BEVINDINGEN\n\
+            [stock] product-id=p1; actuele geregistreerde voorraad=2 stuks; status=ACTIVE\n\
+            [finance] product-id=p1; verschil=1499 cent";
+        let findings=ResearchSnapshot{facts:vec![
+            ResearchFinding{tool:"shopify.stock_snapshot",specialist:"shopify",
+                source:"shopify_products",statement:
+                "product-id=p1; actuele geregistreerde voorraad=2 stuks; status=ACTIVE".into()},
+            ResearchFinding{tool:"finance.product_cost",specialist:"finance",
+                source:"product_costs",statement:"product-id=p1; verschil=1499 cent".into()},
+        ]};
+        let options=safe_evidence_candidates(source,&findings).unwrap();
+        assert!(options.contains(&"actuele geregistreerde voorraad=2 stuks".into()));
+        assert!(options.contains(&"verschil=1499 cent".into()));
+        assert!(!options.contains(&"product-id=p1".into()));
+        let first=output_schema_with_evidence(QUESTION_SYSTEM,&options).unwrap();
+        let second=output_schema_with_evidence(ANSWER_SYSTEM,&options).unwrap();
+        let proofs=json!(options);
+        assert_eq!(first["properties"]["vragen"]["items"]["properties"]["bewijs"]["enum"],proofs);
+        assert_eq!(second["properties"]["antwoorden"]["items"]["properties"]["bewijs"]["enum"],proofs);
+        assert_eq!(second["properties"]["advies"]["properties"]["bewijs"]["items"]["enum"],proofs);
+        assert!(output_schema_with_evidence(ANSWER_SYSTEM,&["verzonnen".into();17]).is_err());
+        let forged=ResearchSnapshot{facts:vec![
+            ResearchFinding{tool:"qa.failure_history_7d",specialist:"eng_qa",
+                source:"tasks",statement:"Geheime cijfers die niet in bron voorkomen".into()}
+        ]};
+        assert!(safe_evidence_candidates(source,&forged).is_err());
     }
 
     #[test]
