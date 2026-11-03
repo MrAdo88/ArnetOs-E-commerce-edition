@@ -820,7 +820,7 @@ export function SettingsPage() {
                 onChange={(e) => choose("autonomous_reasoning_local", e.target.checked)} />
               <span>
                 <strong>Lokaal AI-advies bij onderzochte bedrijfsproblemen (vrijwillig)</strong>
-                <span className="muted block">Standaard uit. Alleen na klikken bij een afgerond intern onderzoek. Vereist CEO-agent op autonomie 3+ en een expliciet lokaal Ollama-model zonder reservemodel of retries. Geen betaalde AI en geen acties.</span>
+                <span className="muted block">Standaard uit. Alleen na klikken bij een afgerond intern onderzoek. Maximaal twee lokale modelaanroepen: onderzoeksvragen en een onderbouwd advies. Vereist CEO-autonomie 3+, een expliciet lokaal Ollama-model zonder reservemodel of retries. Geen betaalde AI en geen acties.</span>
               </span>
             </label>
             <button className="btn ghost" disabled={busy} onClick={() => test(backend.checkOllama, setOllama)}>

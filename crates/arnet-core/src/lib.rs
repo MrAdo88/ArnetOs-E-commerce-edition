@@ -87,4 +87,5 @@ pub mod investigation;
 pub mod evidence_research;
 pub mod research_delegation;
 pub mod local_reasoning;
+pub mod reasoning_loop;
 pub mod youtube;
