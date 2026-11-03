@@ -171,7 +171,7 @@ impl OllamaAdapter {
         Ok(mib(size).saturating_mul(5).saturating_div(4).saturating_add(512))
     }
 
-    fn generate_local(&self, model: &str, req: &Request<'_>) -> Result<Completion, String> {
+    fn generate_local(&self, model: &str, req: &Request<'_>, json_mode: bool) -> Result<Completion, String> {
         let mut options = serde_json::Map::new();
         if let Some(t) = req.temperature {
             options.insert("temperature".into(), json!(t));
@@ -180,10 +180,16 @@ impl OllamaAdapter {
             options.insert("num_predict".into(), json!(n));
         }
         // No automatic fallback: only the Ollama URL selected by the owner.
-        let body = json!({
+        let mut body = json!({
             "model": model, "system": req.system, "prompt": req.prompt,
             "stream": false, "options": options
         });
+        if json_mode {
+            // Ollama's native JSON mode (not a prompt-only format hint):
+            // only used for the explicit two-pass, evidence-checked Brain flow.
+            // The existing adapter's other users keep free-form output.
+            body["format"] = json!("json");
+        }
         let response = self.direct_agent(Duration::from_secs(req.timeout_secs.clamp(1, 600)))
             .post(&format!("{}/api/generate", self.base_url))
             .send_json(body).map_err(http_error)?
@@ -226,6 +232,17 @@ impl OllamaAdapter {
     /// blocking in Ollama cannot interrupt an in-flight HTTP generation;
     /// it is observed after response/timeout, before any sleep transition.
     pub fn generate(&self, hw: &Hardware, req: &Request<'_>, sleep_after: bool, cancelled: &AtomicBool) -> Result<RunOutcome, String> {
+        self.generate_with_mode(hw, req, sleep_after, cancelled, false)
+    }
+
+    /// Only for callers needing strict machine-readable JSON. Ollama receives
+    /// format=json, and the caller still MUST validate schema and source facts.
+    /// This has the same local-only lock, admission, no-fallback and stop rules.
+    pub fn generate_json(&self, hw: &Hardware, req: &Request<'_>, sleep_after: bool, cancelled: &AtomicBool) -> Result<RunOutcome, String> {
+        self.generate_with_mode(hw, req, sleep_after, cancelled, true)
+    }
+
+    fn generate_with_mode(&self, hw: &Hardware, req: &Request<'_>, sleep_after: bool, cancelled: &AtomicBool, json_mode: bool) -> Result<RunOutcome, String> {
         if req.provider != "ollama" {
             return Err("Efficient Runtime ondersteunt uitsluitend expliciet gekozen lokale Ollama".into());
         }
@@ -257,7 +274,7 @@ impl OllamaAdapter {
             scheduler.cancel(&lease);
             return Err("Lokale AI-aanvraag geannuleerd".into());
         }
-        let generated = self.generate_local(&model, req);
+        let generated = self.generate_local(&model, req, json_mode);
         // Request references remain until the HTTP response or timeout
         // finishes. Never free an active model even after a failed request.
         scheduler.finish(&lease);
@@ -353,6 +370,27 @@ mod tests {
         assert_eq!(requests.len(), 5);
         assert!(requests[2].2.contains("\"stream\":false"));
         assert!(requests[3].2.contains("\"keep_alive\":0"));
+    }
+
+    #[test]
+    fn explicit_json_mode_is_sent_to_local_ollama_only_when_requested() {
+        let (url, seen) = server(vec![
+            reply(json!({"models":[{"name":"small:q4","size":1_048_576_000u64}]})),
+            reply(json!({"models":[]})),
+            reply(json!({"response":"{\"vragen\":[]}", "prompt_eval_count":11,"eval_count":4})),
+            reply(json!({"models":[{"name":"small:q4","size":1_048_576_000u64}]})),
+            reply(json!({"models":[]})),
+            reply(json!({"response":"normale tekst"})),
+        ]);
+        let (_d,p) = paths();
+        let adapter = OllamaAdapter::new(&p,&url).unwrap();
+        let json = adapter.generate_json(&hardware(), &request("small:q4"), false, &AtomicBool::new(false)).unwrap();
+        assert!(json.completion.text.starts_with('{'));
+        let plain = adapter.generate(&hardware(), &request("small:q4"), false, &AtomicBool::new(false)).unwrap();
+        assert_eq!(plain.completion.text, "normale tekst");
+        let logs = seen.lock().unwrap();
+        assert!(logs[2].2.contains("\"format\":\"json\""));
+        assert!(!logs[5].2.contains("\"format\""));
     }
 
     #[test]

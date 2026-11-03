@@ -142,7 +142,7 @@ pub fn analyze_task(
             timeout_secs: 60,
             ..Request::default()
         };
-        let reply = adapter.generate(&hw, &req, false, &cancel)?;
+        let reply = adapter.generate_json(&hw, &req, false, &cancel)?;
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokaal modelantwoord".into());
         }
