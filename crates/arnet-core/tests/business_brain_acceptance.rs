@@ -99,9 +99,11 @@ fn inventory_change_is_visible_and_revoked_rights_deny_reads() {
     f.db.execute("UPDATE shopify_products SET inventory=1 WHERE id='p1'",[]).unwrap();
     let (source,snapshot)=assemble(&f);
     let mut calls=0;
+    let question=QUESTION.replace("voorraad=2 stuks","voorraad=1 stuks");
+    let answer=ANSWER.replace("voorraad=2 stuks","voorraad=1 stuks");
     let result=reasoning_loop::run_two_pass("Onderzoek voorraad",&source,|_,_,_|{
         calls+=1;
-        Ok(if calls==1 {QUESTION.into()} else {ANSWER.into()})
+        Ok(if calls==1 {question.clone()} else {answer.clone()})
     }).unwrap();
     let audit=reasoning_quality::assess(&result,&source,&snapshot).unwrap();
     assert!(audit.waarschuwingen.iter().any(|w|w.contains("Voorraadverschil")));
@@ -117,9 +119,11 @@ fn emergency_stop_denies_research_before_local_model_calls() {
     let f=fixture();
     store::set_emergency_stop(&f.paths,true,"acceptance").unwrap();
     assert!(research_tools::collect_for_task(&f.db,&f.paths,f.task_id).is_err());
-    let mut settings=Settings::default();
-    settings.demo_mode=false;
-    settings.autonomous_reasoning_local=true;
+    let settings=Settings {
+        demo_mode:false,
+        autonomous_reasoning_local:true,
+        ..Settings::default()
+    };
     assert!(local_reasoning::authorized_model(&f.db,&settings,&f.paths).is_err());
 }
 /// Run explicitly with a locally installed Ollama model; this test never
