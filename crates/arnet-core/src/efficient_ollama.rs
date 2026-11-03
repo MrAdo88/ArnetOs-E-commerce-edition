@@ -421,10 +421,10 @@ mod tests {
         ).unwrap();
         assert_eq!(outcome.completion.text,"{\"vragen\":[]}");
         let recorded=seen.lock().unwrap();
-        let request:Value=serde_json::from_str(&recorded[2].2).unwrap();
-        assert_eq!(request["format"],schema);
-        assert_eq!(request["model"],"small:q4");
-        assert_eq!(request["stream"],false);
+        let payload:Value=serde_json::from_str(&recorded[2].2).unwrap();
+        assert_eq!(payload["format"],schema);
+        assert_eq!(payload["model"],"small:q4");
+        assert_eq!(payload["stream"],false);
         assert!(adapter.generate_structured(
             &hardware(),&request("small:q4"),&json!({"type":"string"}),
             false,&AtomicBool::new(false)
