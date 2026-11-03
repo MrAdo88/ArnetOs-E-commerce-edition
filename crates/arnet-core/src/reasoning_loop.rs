@@ -164,7 +164,9 @@ pub fn run_two_pass(
          Beantwoord elke vraag voorzichtig, noem ontbrekende informatie, \
          vergelijk maximaal drie alternatieven. Citaten uitsluitend letterlijk uit het bronrapport."
     );
-    let second = local_completion(ANSWER_SYSTEM, &answer_prompt, 768)?;
+    // The synthesis contains nested answers and advice; 768 tokens can truncate
+    // valid JSON on smaller local models. Keep the two-call bound unchanged.
+    let second = local_completion(ANSWER_SYSTEM, &answer_prompt, 1536)?;
     let response = parse_synthesis(&second, source, &questions)?;
     Ok(ReasoningRun {
         vragen: questions,
@@ -202,7 +204,7 @@ mod tests {
                 assert_eq!(calls,2,"een derde modelaanroep is niet toegestaan");
                 assert!(system.contains("kritische beoordelaar"));
                 assert!(prompt.contains("ONDERZOEKSVRAGEN"));
-                assert_eq!(max_tokens,768);
+                assert_eq!(max_tokens,1536);
                 Ok(second())
             }
         }).unwrap();
