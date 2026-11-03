@@ -1395,6 +1395,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       models:[]
     }; },
     async arnetLlmPreview() { throw new Error("Een echte lokale modeltest vereist de desktopapp en een gecontroleerde runtime."); },
+    async arnetLlmAgentPreview() { throw new Error("Een echte lokale agenttest vereist een gecontroleerde desktop-runtime en GGUF-model."); },
     async arnetLlmRuntimeStatus() { return {
       installed:false, supported:false, release:"b12038", platform:"browser",
       archive_name:"llama-b12038-bin-win-cpu-x64.zip",

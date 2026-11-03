@@ -544,6 +544,38 @@ pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, a
     Ok(c.text)
 }
 
+/// Fail closed when the existing per-agent token quota cannot be measured:
+/// llama-cli currently does not provide reliable per-call token accounting.
+fn native_preview_policy(tools: &BTreeMap<String, Vec<String>>, budget: &Budget) -> Result<(), String> {
+    if !tools.get("ai").is_some_and(|ops| ops.iter().any(|op| op == "uitvoeren")) {
+        return Err("Deze agent mag geen AI uitvoeren (Agents → Instellingen → Rechten)".into());
+    }
+    if budget.tokens_per_day.is_some() || budget.tokens_per_month.is_some() {
+        return Err("ARNET LLM kan de ingestelde agent-tokenlimiet nog niet betrouwbaar meten; lokale agenttest geweigerd".into());
+    }
+    Ok(())
+}
+
+/// Explicit desktop-user test only, with SAVED agent instructions/permissions.
+/// No provider setting, fallback, scheduled agent task or paid API is touched.
+/// Token counts cannot yet be reported; the test is logged separately from
+/// metered provider calls and never pretends it used zero tokens.
+pub fn native_preview(
+    conn: &Connection, paths: &Paths, agent_id: &str, model_name: &str, prompt: &str,
+) -> Result<crate::arnet_llm_planner::LocalPreview, String> {
+    let agent = agents::get(conn, agent_id)?;
+    let config = get(conn, agent_id)?.config;
+    native_preview_policy(&config.tools, &config.budget)?;
+    check_budget(conn, &agent, &config.budget)?;
+    let system = system_prompt(
+        "Je bent een ARNET-agent in een lokale, handmatig gestarte test. Geef alleen tekst terug. Voer geen acties, externe verzoeken of betalingen uit.",
+        &config.prompts,
+    );
+    let result = crate::arnet_llm_planner::preview_with_system(paths, model_name, &system, prompt)?;
+    append_log(paths, USER, "ARNET LLM-agentproef", &format!("{}: lokaal model {} (geen automatische agentroutering; tokens onbekend)", agent.name, result.model))?;
+    Ok(result)
+}
+
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct TestResult {
     pub text: String,
@@ -598,6 +630,37 @@ mod tests {
         let responses = answers.into_iter().map(|(status, body)| (status, vec![("Content-Type", "application/json".to_string())], body.to_string())).collect();
         let (url, seen) = server(responses);
         (Settings { ai_provider: "ollama".into(), ai_model: "llama3.2".into(), ollama_url: url, ..Settings::default() }, seen)
+    }
+
+    #[test]
+    fn native_agent_test_must_have_ai_permission_and_meterable_budget() {
+        let mut rights = BTreeMap::new();
+        let mut budget = Budget::default();
+        assert!(native_preview_policy(&rights, &budget).is_err());
+        rights.insert("ai".into(), vec!["lezen".into()]);
+        assert!(native_preview_policy(&rights, &budget).is_err());
+        rights.insert("ai".into(), vec!["uitvoeren".into()]);
+        assert!(native_preview_policy(&rights, &budget).is_ok());
+        budget.tokens_per_day = Some(1000);
+        assert!(native_preview_policy(&rights, &budget).unwrap_err().contains("tokenlimiet"));
+        budget.tokens_per_day = None;
+        budget.tokens_per_month = Some(1000);
+        assert!(native_preview_policy(&rights, &budget).is_err());
+    }
+
+    #[test]
+    fn local_preview_uses_saved_permissions_before_model_or_network() {
+        let (_d, paths, conn) = setup();
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.tools.remove("ai");
+        save(&conn, &paths, "marketing", &cfg, USER, "native test restrictions").unwrap();
+        let err = native_preview(&conn, &paths, "marketing", "missing.gguf", "hello").unwrap_err();
+        assert!(err.contains("geen AI"), "{err}");
+        cfg.tools.insert("ai".into(), vec!["uitvoeren".into()]);
+        cfg.budget.tokens_per_month = Some(300);
+        save(&conn, &paths, "marketing", &cfg, USER, "token quota").unwrap();
+        let err = native_preview(&conn, &paths, "marketing", "missing.gguf", "hello").unwrap_err();
+        assert!(err.contains("tokenlimiet"), "{err}");
     }
 
     #[test]

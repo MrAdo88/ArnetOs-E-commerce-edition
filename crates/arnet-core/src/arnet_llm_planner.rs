@@ -134,6 +134,15 @@ pub fn detect_plan(paths: &Paths) -> Result<LocalPlan,String> {
 /// from ARNET's local registry and validated again by NativeEngine.
 /// The prompt/answer are never written to ARNET's activity log.
 pub fn preview(paths:&Paths,model_name:&str,prompt:&str) -> Result<LocalPreview,String> {
+    preview_with_system(paths, model_name, "You are a local AI assistant. Reply concisely.", prompt)
+}
+
+/// Explicit, one-shot native test using pre-authorized instructions supplied
+/// by the Rust core. This never changes agent/provider configuration.
+pub fn preview_with_system(paths:&Paths,model_name:&str,system:&str,prompt:&str) -> Result<LocalPreview,String> {
+    if system.len().saturating_add(prompt.len())>64*1024 {
+        return Err("De lokale systeeminstructies zijn te groot".into());
+    }
     if prompt.trim().is_empty() || prompt.len()>MAX_PROMPT_BYTES {
         return Err("De lokale testprompt moet 1 tot 4096 bytes bevatten".into());
     }
@@ -166,7 +175,7 @@ pub fn preview(paths:&Paths,model_name:&str,prompt:&str) -> Result<LocalPreview,
     hardware.unified_memory=false;
     let start=Instant::now();
     let result=engine.generate(
-        &hardware,"You are a local AI assistant. Reply concisely.",prompt,
+        &hardware,system,prompt,
         PREVIEW_TOKENS,&AtomicBool::new(false)
     )?;
     if result.text.trim().is_empty() {

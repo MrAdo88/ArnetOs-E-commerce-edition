@@ -1,0 +1,109 @@
+# Dedicated native agent acceptance: one feature-branch push, otherwise manual.
+# Never run on main or normal pull request builds. No paid AI APIs.
+name: ARNET LLM real agent Windows and macOS acceptance
+on:
+  push:
+    branches: [feature/arnet-llm-agent-opt-in-preview-20261102]
+    paths:
+      - .github/workflows/arnet-llm-agent-acceptance.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: arnet-agent-real-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  windows:
+    # Initial Windows run on the first branch push is already in progress.
+    # Further edits run only Linux, avoiding duplicate Windows minutes.
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: windows-2022
+    timeout-minutes: 35
+    env:
+      ARNET_LLM_REAL_MODEL: ${{ github.workspace }}/stories15M-q4_0.gguf
+      ARNET_LLM_REAL_ZIP: ${{ github.workspace }}/llama-b12038-bin-win-cpu-x64.zip
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Verify official pinned Windows llama.cpp package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-win-cpu-x64.zip"
+          curl.exe -fL --retry 3 --connect-timeout 30 --max-time 240 $url --output $env:ARNET_LLM_REAL_ZIP
+          if ($LASTEXITCODE -ne 0) { throw "Official llama.cpp download failed" }
+          if ((Get-FileHash -Algorithm SHA256 $env:ARNET_LLM_REAL_ZIP).Hash.ToLower() -ne "e5446ab68d5c84daf0da925c815074d89766bafb28db520947e76878a8e06b72") {
+            throw "Official Windows llama.cpp package checksum mismatch"
+          }
+          if ((Get-Item $env:ARNET_LLM_REAL_ZIP).Length -ne 24582705) { throw "Unexpected release ZIP size" }
+      - name: Verify official tiny 15M GGUF fixture
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $url = "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf"
+          curl.exe -fL --retry 3 --connect-timeout 30 --max-time 240 $url --output $env:ARNET_LLM_REAL_MODEL
+          if ($LASTEXITCODE -ne 0) { throw "Pinned GGUF download failed" }
+          if ((Get-FileHash -Algorithm SHA256 $env:ARNET_LLM_REAL_MODEL).Hash.ToLower() -ne "6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04") {
+            throw "GGUF checksum mismatch"
+          }
+      - name: Test real Windows installer and NativeEngine inference
+        shell: pwsh
+        working-directory: crates/arnet-core
+        timeout-minutes: 24
+        run: |
+          cargo test --test arnet_llm_real_smoke real_llama_cpp_generates_without_ollama -- --ignored --nocapture
+          if ($LASTEXITCODE -ne 0) { throw "Real Windows GGUF inference failed" }
+      - name: Result
+        if: success()
+        shell: pwsh
+        run: |
+          "Windows x64 CPU — pinned installer + real NativeEngine GGUF inference PASS" >> $env:GITHUB_STEP_SUMMARY
+
+  real-mac-installer:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      ARNET_LLM_REAL_TAR: ${{ github.workspace }}/mac-install-fixtures/llama-b12038-bin-macos-arm64.tar.gz
+      ARNET_LLM_REAL_MODEL: ${{ github.workspace }}/mac-install-fixtures/stories15M-q4_0.gguf
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Validate real Apple Silicon runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -a
+          test "$(uname -s)" = Darwin
+          test "$(uname -m)" = arm64
+      - name: Download EXACT pinned upstream CPU-capable binary and real GGUF
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$GITHUB_WORKSPACE/mac-install-fixtures"
+          curl -fL --retry 2 --connect-timeout 30 --max-time 240 \
+            "https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-macos-arm64.tar.gz" \
+            -o "$ARNET_LLM_REAL_TAR"
+          test "$(stat -f %z "$ARNET_LLM_REAL_TAR")" -eq 16513855
+          echo "29edaa4ede66b305c080dad0856724d527c0161c94b9326d38a0b305ca747322  $ARNET_LLM_REAL_TAR" | shasum -a 256 -c -
+          curl -fL --retry 2 --connect-timeout 30 --max-time 240 \
+            "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf" \
+            -o "$ARNET_LLM_REAL_MODEL"
+          echo "6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04  $ARNET_LLM_REAL_MODEL" | shasum -a 256 -c -
+      - name: Test actual installer + audited dylibs + NativeEngine real GGUF inference
+        working-directory: crates/arnet-core
+        shell: bash
+        timeout-minutes: 29
+        run: |
+          set -euo pipefail
+          cargo test --test arnet_llm_real_smoke real_llama_cpp_generates_without_ollama -- --ignored --nocapture
+      - name: Acceptance evidence
+        if: success()
+        shell: bash
+        run: |
+          echo "PASS: official pinned macOS ARM64 tar.gz → ARNET offline installer → full integrity manifest → native real GGUF inference" >> "$GITHUB_STEP_SUMMARY"
+          echo "No GPU/Metal performance proof, notarization or public release claimed." >> "$GITHUB_STEP_SUMMARY"
+
