@@ -138,6 +138,10 @@ pub fn analyze_task(
     let mut input_tokens = 0_u64;
     let mut output_tokens = 0_u64;
     let mut usage_complete = true;
+    // TEMPORARY diagnostic branch only: synthetic fixtures and metadata only.
+    // No prompts, source text, model outputs, credentials, names or URLs logged.
+    let trace = std::env::var_os("ARNET_BRAIN_STAGE_TRACE").is_some();
+    let mut trace_stage = 0_u8;
     let run = crate::reasoning_loop::run_two_pass(&title, &grounded, |system, prompt, tokens| {
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokale redeneerlus".into());
@@ -159,7 +163,25 @@ pub fn analyze_task(
             ..Request::default()
         };
         let schema = crate::reasoning_loop::output_schema_with_evidence(system, &approved_evidence)?;
-        let reply = adapter.generate_structured(&hw, &req, &schema, false, &cancel)?;
+        trace_stage += 1;
+        let stage_started = Instant::now();
+        if trace {
+            eprintln!(
+                "ARNET_STAGE_TRACE stage={} event=begin prompt_chars={} schema_bytes={} proof_choices={} max_output_tokens={} timeout_s={}",
+                trace_stage, bounded_prompt.chars().count(), schema.to_string().len(),
+                approved_evidence.len(), tokens, req.timeout_secs
+            );
+        }
+        let stage_result = adapter.generate_structured(&hw, &req, &schema, false, &cancel);
+        if trace {
+            eprintln!(
+                "ARNET_STAGE_TRACE stage={} event=end outcome={} elapsed_ms={} output_tokens={}",
+                trace_stage, if stage_result.is_ok() { "ok" } else { "error" },
+                stage_started.elapsed().as_millis(),
+                stage_result.as_ref().map(|r| r.completion.output_tokens).unwrap_or(0)
+            );
+        }
+        let reply = stage_result?;
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokaal modelantwoord".into());
         }
