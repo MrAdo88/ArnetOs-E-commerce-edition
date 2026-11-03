@@ -39,13 +39,13 @@ is opgelost. Antwoord met UITSLUITEND JSON: \
 \"bewijs\":[\"exact bronfragment\"],\"alternatieven\":[\"...\"],\
 \"aanbevelingen\":[\"...\"]}}. Bewijzen letterlijk uit bronrapport; \
 de volgorde en tekst van vragen moeten ongewijzigd zijn. Advies is een \
-concept zonder uitvoering of automatisch effect.";
+concept zonder uitvoering of automatisch effect. Houd de JSON compact: max 180 tekens per antwoord en hypothese, max 2 korte alternatieven en 2 korte aanbevelingen; 1 bewijsfragment voor de hypothese. Sluit de JSON af zodra alle verplichte velden aanwezig zijn.";
 
 /// Ollama schema-specific native constrained decoding: do NOT trust it alone.
 /// The existing strict JSON parsers, literal evidence checks and permissions
 /// still decide whether any result may be stored.
 pub fn output_schema(system: &str) -> Result<Value, String> {
-    let string = json!({"type":"string","minLength":1});
+    let concise = json!({"type":"string","minLength":1,"maxLength":140});
     let evidence = json!({"type":"string","minLength":1,"maxLength":140});
     if system == QUESTION_SYSTEM {
         return Ok(json!({
@@ -68,19 +68,19 @@ pub fn output_schema(system: &str) -> Result<Value, String> {
                     "items":{"type":"object","additionalProperties":false,
                         "properties":{
                             "vraag":{"type":"string","minLength":1,"maxLength":240},
-                            "antwoord":{"type":"string","minLength":1,"maxLength":500},
+                            "antwoord":{"type":"string","minLength":1,"maxLength":180},
                             "bewijs":evidence,
                             "onzekerheid":{"type":"string","enum":["laag","middel","hoog"]}
                         },
                         "required":["vraag","antwoord","bewijs","onzekerheid"]}},
                 "advies":{"type":"object","additionalProperties":false,
                     "properties":{
-                        "hypothese":{"type":"string","minLength":1,"maxLength":500},
+                        "hypothese":{"type":"string","minLength":1,"maxLength":180},
                         "zekerheid":{"type":"string","enum":["laag","middel","hoog"]},
-                        "bewijs":{"type":"array","minItems":1,"maxItems":2,
+                        "bewijs":{"type":"array","minItems":1,"maxItems":1,
                             "items":{"type":"string","minLength":1,"maxLength":140}},
-                        "alternatieven":{"type":"array","maxItems":3,"items":string},
-                        "aanbevelingen":{"type":"array","minItems":1,"maxItems":3,"items":string}
+                        "alternatieven":{"type":"array","maxItems":2,"items":concise},
+                        "aanbevelingen":{"type":"array","minItems":1,"maxItems":2,"items":concise}
                     },
                     "required":["hypothese","zekerheid","bewijs","alternatieven","aanbevelingen"]}
             },
@@ -276,7 +276,7 @@ pub fn run_two_pass(
          Beantwoord elke vraag voorzichtig, noem ontbrekende informatie, \
          vergelijk maximaal drie alternatieven. Citaten uitsluitend letterlijk uit het bronrapport."
     );
-    let second = local_completion(ANSWER_SYSTEM, &answer_prompt, 1024)?;
+    let second = local_completion(ANSWER_SYSTEM, &answer_prompt, 512)?;
     let response = parse_synthesis(&second, source, &questions)?;
     Ok(ReasoningRun {
         vragen: questions,
@@ -314,7 +314,7 @@ mod tests {
                 assert_eq!(calls,2,"een derde modelaanroep is niet toegestaan");
                 assert!(system.contains("kritische beoordelaar"));
                 assert!(prompt.contains("ONDERZOEKSVRAGEN"));
-                assert_eq!(max_tokens,1024);
+                assert_eq!(max_tokens,512);
                 Ok(second())
             }
         }).unwrap();
@@ -333,6 +333,9 @@ mod tests {
         assert_eq!(first["properties"]["vragen"]["minItems"],1);
         assert_eq!(first["properties"]["vragen"]["items"]["additionalProperties"],false);
         assert_eq!(second["required"],json!(["antwoorden","advies"]));
+        assert_eq!(second["properties"]["advies"]["properties"]["bewijs"]["maxItems"],1);
+        assert_eq!(second["properties"]["advies"]["properties"]["alternatieven"]["maxItems"],2);
+        assert_eq!(second["properties"]["advies"]["properties"]["aanbevelingen"]["maxItems"],2);
         assert_eq!(second["properties"]["antwoorden"]["items"]["properties"]
             ["onzekerheid"]["enum"],json!(["laag","middel","hoog"]));
         assert!(output_schema("vreemde systeeminstructie").is_err());
