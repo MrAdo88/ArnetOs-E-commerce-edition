@@ -61,7 +61,7 @@ export function Tasks() {
                     && !t.result?.includes("ARNET LOCAL AI ADVIES") && (
                       <button className="btn ghost" type="button" disabled={busyTaskId !== null}
                         onClick={() => void advise(t.id)}>
-                        {busyTaskId === t.id ? "Lokaal onderzoek (max. 2 stappen)..." : "Lokaal AI-advies in 2 stappen"}
+                        {busyTaskId === t.id ? "Lokaal onderzoek (2 stappen; dit kan enkele minuten duren)..." : "Lokaal AI-advies in 2 stappen"}
                       </button>
                     )}
                 </td>

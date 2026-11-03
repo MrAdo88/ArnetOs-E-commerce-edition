@@ -75,7 +75,8 @@ fn loopback_url(url: &str) -> bool {
 fn http_error(e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(code, _) => format!("Lokale Ollama gaf foutcode {code}"),
-        ureq::Error::Transport(_) => "Lokale Ollama is niet bereikbaar".to_string(),
+        ureq::Error::Transport(e) =>
+            format!("Lokale Ollama is niet bereikbaar (transport: {:?}); controleer verbindings- en modelreactietijd", e.kind()),
     }
 }
 

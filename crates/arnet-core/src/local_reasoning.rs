@@ -21,6 +21,13 @@ use std::time::Instant;
 const MAX_CONTEXT_CHARS: usize = 6_000;
 const MAX_REPLY_BYTES: usize = 6_000;
 const ADVICE_MARKER: &str = "\n\nARNET LOCAL AI ADVIES (niet uitgevoerd):\n";
+
+// The two model calls are strictly bounded (no automatic retries). A native
+// cold-start or a CPU-only device may need more than the old 60s HTTP timeout.
+// The provider still enforces a hard per-request deadline.
+fn stage_deadline_seconds(max_tokens: u32) -> u64 {
+    if max_tokens <= 384 { 150 } else { 180 }
+}
 // System prompts for both bounded stages live in reasoning_loop.rs.
 
 
@@ -148,7 +155,7 @@ pub fn analyze_task(
             prompt: &bounded_prompt,
             max_output_tokens: Some(tokens),
             temperature: Some(0.1),
-            timeout_secs: 60,
+            timeout_secs: stage_deadline_seconds(tokens),
             ..Request::default()
         };
         let schema = crate::reasoning_loop::output_schema_with_evidence(system, &approved_evidence)?;
@@ -201,6 +208,13 @@ pub fn analyze_task(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reasoning_timeouts_are_bounded_and_allow_slow_native_startup() {
+        assert_eq!(stage_deadline_seconds(384), 150);
+        assert_eq!(stage_deadline_seconds(1024), 180);
+        assert!(stage_deadline_seconds(u32::MAX) <= 180);
+    }
     use crate::db::open_in_memory;
 
     fn setup()->(tempfile::TempDir,Paths,Connection) {
