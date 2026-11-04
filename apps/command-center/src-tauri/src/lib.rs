@@ -1939,6 +1939,7 @@ pub fn run() {
             aiconnect::arnet_llm_plan,
             aiconnect::arnet_llm_preview,
             aiconnect::arnet_llm_agent_preview,
+            aiconnect::arnet_llm_agent_task,
             aiconnect::arnet_llm_runtime_install,
             aiconnect::arnet_llm_release_open,
             aiconnect::ollama_pull,

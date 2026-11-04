@@ -42,6 +42,8 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
   const [localModel, setLocalModel] = useState("");
   const [localAccepted, setLocalAccepted] = useState(false);
   const [localResult, setLocalResult] = useState<ArnetLlmPreview | null>(null);
+  const [taskAccepted, setTaskAccepted] = useState(false);
+  const [taskAnswer, setTaskAnswer] = useState<string | null>(null);
   const [transfer, setTransfer] = useState("");
 
   const load = useCallback(async () => {
@@ -78,6 +80,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
   };
   const changed = JSON.stringify(draft) !== JSON.stringify(bundle.stored.config);
   const caps = bundle.capabilities[draft.model.primary.provider] ?? { temperature: false, max_output_tokens: false, effort: false };
+  const savedNative = bundle.stored.config.model.primary.provider === "arnet_llm";
   const save = () =>
     run(async () => {
       const s = await backend.agentSettingsSave(agent.id, draft, "");
@@ -111,7 +114,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         <div className="stack">
           <label className="field">
             <span>AI-aanbieder</span>
-            <select value={draft.model.primary.provider} onChange={(e) => set((c) => {
+            <select aria-label="AI-aanbieder" value={draft.model.primary.provider} onChange={(e) => set((c) => {
               const wasLocal = c.model.primary.provider === "arnet_llm";
               c.model.primary.provider = e.target.value;
               if (e.target.value === "arnet_llm") {
@@ -327,7 +330,11 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               />
             </label>
           ))}
-          <p className="card-note">Ollama op je eigen computer is gratis: laat de prijs dan leeg of op 0.</p>
+          {draft.model.primary.provider === "arnet_llm" ? (
+            <p className="card-note">ARNET LLM draait lokaal. Zolang tokenmeting ontbreekt, kun je geen token- of eurobudgetlimieten opslaan; ongekende tokenaantallen worden niet als nul geboekt.</p>
+          ) : (
+            <p className="card-note">Ollama op je eigen computer is gratis: laat de prijs dan leeg of op 0.</p>
+          )}
         </div>
       )}
 
@@ -461,7 +468,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           <p className="card-note">
             Probeer deze agent met een geverifieerd GGUF-model op je eigen computer. Dit gebruikt de OPGESLAGEN
             agentinstructies en AI-rechten, zonder cloud-API of wijziging van je AI-aanbieder.
-            Er worden geen acties uitgevoerd. Tokenlimieten kunnen nog niet worden gemeten:
+            Er worden geen acties uitgevoerd. Token- en eurobudgetlimieten kunnen nog niet worden gemeten:
             bij ingestelde tokenlimieten wordt de proef geweigerd.
           </p>
           <label className="field">
@@ -492,6 +499,43 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
             </div>
           )}
         </section>
+        {draft.model.primary.provider === "arnet_llm" && (
+          <section className="stack" role="region" aria-label="ARNET LLM opgeslagen teksttaak">
+            <h3>ARNET LLM — teksttaak uitvoeren</h3>
+            <p className="card-note">
+              Voer één lokale teksttaak uit met het OPGESLAGEN model en de OPGESLAGEN rechten.
+              Geen externe tools, automatische acties, API-betalingen of cloud-fallback.
+              De noodstop en modelintegriteit worden opnieuw gecontroleerd.
+              Tokengebruik is nog niet betrouwbaar meetbaar.
+            </p>
+            <p className="card-note">
+              {savedNative
+                ? `Opgeslagen lokaal model: ${bundle.stored.config.model.primary.model}`
+                : "Bewaar eerst je ARNET LLM-provider en geregistreerde model om deze teksttaak te starten."}
+            </p>
+            <label className="toggle">
+              <input type="checkbox" checked={taskAccepted} disabled={busy || changed || !savedNative}
+                onChange={(e) => setTaskAccepted(e.target.checked)} />
+              Ik geef toestemming voor deze ene lokale, alleen-tekst-agenttaak.
+            </label>
+            <button className="btn primary" disabled={busy || changed || !savedNative || !taskAccepted || !testPrompt.trim()}
+              onClick={() => run(async () => {
+                setTaskAnswer(null);
+                const answer = await backend.arnetLlmAgentTask(agent.id, testPrompt, taskAccepted);
+                setTaskAnswer(answer);
+                setTaskAccepted(false);
+                return "Lokale ARNET LLM-teksttaak uitgevoerd zonder cloud of externe tools.";
+              })}>
+              Voer opgeslagen ARNET LLM-teksttaak uit
+            </button>
+            {taskAnswer && (
+              <div className="signal" role="note" aria-label="ARNET LLM teksttaakresultaat">
+                <p className="pre-line">{taskAnswer}</p>
+                <p className="card-note">Eigen CPU-model · kosten cloud-API €0 · tokengebruik onbekend</p>
+              </div>
+            )}
+          </section>
+        )}
         {message && (
           <p className={message.ok ? "ok-text" : "error-text"} role="status">
             {message.text}

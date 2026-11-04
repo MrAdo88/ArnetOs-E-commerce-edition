@@ -306,11 +306,17 @@ function ArnetLlmLibrary() {
     try {
       const imported = await backend.arnetLlmImport(sha.trim(), licensed);
       if (imported) {
-        setNote({ ok: true, text: imported.name + " gecontroleerd en lokaal geïmporteerd" });
+        // The imported model is not ready for selection until both the library
+        // and hardware-aware planner have refreshed. Do not announce success early.
+        const [updatedModels, updatedPlan] = await Promise.all([
+          backend.arnetLlmModels(),
+          backend.arnetLlmPlan(),
+        ]);
+        setModels(updatedModels);
+        setPlan(updatedPlan);
         setSha("");
         setLicensed(false);
-        refresh();
-        void backend.arnetLlmPlan().then(setPlan).catch((e) => setNote({ok:false,text:errorText(e)}));
+        setNote({ ok: true, text: imported.name + " gecontroleerd en lokaal geïmporteerd" });
       }
     } catch (e) {
       setNote({ ok: false, text: errorText(e) });
@@ -381,6 +387,10 @@ function ArnetLlmLibrary() {
           </tbody>
         </table>
       ) : <p className="muted">Nog geen lokale GGUF-modellen geïmporteerd.</p>}
+      <button className="btn ghost" type="button" onClick={() => {
+        void backend.arnetLlmPlan().then(setPlan)
+          .catch((e) => setNote({ok:false,text:errorText(e)}));
+      }}>Modeladvies vernieuwen</button>
       {plan && (
         <div className="stack" role="region" aria-label="Hardwarebewuste modelplanner">
           <h3>Modeladvies voor deze computer (CPU)</h3>

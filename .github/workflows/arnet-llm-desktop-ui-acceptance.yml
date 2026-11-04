@@ -1,0 +1,113 @@
+# Native WebView2 acceptance on isolated Windows runner; does not publish.
+name: ARNET LLM native desktop UI acceptance
+on:
+  push:
+    branches:
+      - feature/arnet-llm-desktop-user-acceptance-20261102
+      - fix/pr130-emergency-resume-acceptance
+    paths:
+      - .github/workflows/arnet-llm-desktop-ui-acceptance.yml
+      - tools/arnet-llm-desktop-ui.mjs
+      - tools/arnet-llm-picker.ps1
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: arnet-native-ui-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-ui:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    env:
+      ARNET_UI_EVIDENCE: ${{ github.workspace }}/arnet-ui-evidence
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Evidence and exact head
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          mkdir -p "$ARNET_UI_EVIDENCE"
+          echo "$GITHUB_SHA" > "$ARNET_UI_EVIDENCE/commit.txt"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+      - name: Validate native acceptance script syntax
+        shell: bash
+        run: node --check tools/arnet-llm-desktop-ui.mjs
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/command-center/src-tauri -> target
+            crates/arnet-core -> target
+      - name: Install CDP test library (no browser binaries)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'arnet-ui-test-library'
+          npm install --prefix $dir --ignore-scripts --no-save playwright-core@1.62.1
+          if ($LASTEXITCODE -ne 0) { throw 'CDP test library failed' }
+          "PLAYWRIGHT_CORE_ENTRY=$(Join-Path $dir 'node_modules/playwright-core/index.mjs')" >> $env:GITHUB_ENV
+      - name: Fetch pinned llama.cpp CPU binary and tiny GGUF (verified SHA256)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:GITHUB_WORKSPACE 'llama-b12038-bin-win-cpu-x64.zip'
+          $model = Join-Path $env:GITHUB_WORKSPACE 'stories15M-q4_0.gguf'
+          curl.exe -fL --retry 3 --connect-timeout 30 --max-time 240 "https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-win-cpu-x64.zip" --output $zip
+          if ($LASTEXITCODE -ne 0) { throw 'Official release download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower() -ne 'e5446ab68d5c84daf0da925c815074d89766bafb28db520947e76878a8e06b72') { throw 'Untrusted llama.cpp package' }
+          if ((Get-Item $zip).Length -ne 24582705) { throw 'Unexpected package size' }
+          curl.exe -fL --retry 3 --connect-timeout 30 --max-time 240 "https://huggingface.co/ggml-org/tiny-llamas/resolve/main/stories15M-q4_0.gguf" --output $model
+          if ($LASTEXITCODE -ne 0) { throw 'Pinned model download failed' }
+          if ((Get-FileHash -Algorithm SHA256 $model).Hash.ToLower() -ne '6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04') { throw 'GGUF integrity mismatch' }
+          "ARNET_LLM_REAL_ZIP=$zip" >> $env:GITHUB_ENV
+          "ARNET_LLM_REAL_MODEL=$model" >> $env:GITHUB_ENV
+      - name: Build unsigned NSIS desktop installer
+        working-directory: apps/command-center
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ''
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run typecheck
+          npx tauri build --bundles nsis --config src-tauri/tauri.desktop.conf.json
+      - name: Real Windows UI, SQLite and Tauri permission denials
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $inst = Get-ChildItem apps/command-center/src-tauri/target/release/bundle -Recurse -Filter *.exe | Select-Object -First 1
+          if (-not $inst) { throw 'Windows installer missing' }
+          Start-Process $inst.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 4 -Filter arnet-command-center.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw 'Installed desktop app missing' }
+          $profile = Join-Path $env:APPDATA 'arnet-os'
+          if (Test-Path $profile) { throw 'Runner profile not isolated' }
+          New-Item -ItemType Directory -Path $profile | Out-Null
+          '{"active":true,"reason":"isolated ARNET native UI acceptance"}' | Set-Content (Join-Path $profile 'noodstop.json') -Encoding utf8
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'
+          $p = Start-Process $exe.FullName -PassThru
+          try {
+            Start-Sleep 20
+            $p.Refresh()
+            if ($p.HasExited -or $p.MainWindowHandle -eq 0) { throw 'Native window not running' }
+            node tools/arnet-llm-desktop-ui.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Native WebView2 acceptance failed' }
+          } finally {
+            $p.Refresh()
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id }
+          }
+      - name: Save UI evidence without publishing
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arnet-llm-native-ui-evidence
+          path: arnet-ui-evidence/
+          retention-days: 5
