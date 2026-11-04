@@ -16,6 +16,7 @@ mod net;
 use arnet_core::account;
 use arnet_core::agentconfig;
 use arnet_core::finops_reconcile;
+use arnet_core::finops_account;
 use arnet_core::werk;
 use arnet_core::evaluatie;
 use arnet_core::geheugen;
@@ -462,6 +463,22 @@ fn finops_approve_eur_conversion(
         &conn()?, &paths()?, reservation_id, fx_eur_per_usd_ppm,
         &fx_source, agentconfig::USER,
     )
+}
+
+
+#[tauri::command]
+fn finops_account_snapshots() -> Result<Vec<finops_account::AccountCostSnapshot>, String> {
+    finops_account::latest(&conn()?)
+}
+
+/// Explicit per-day, read-only provider usage query; the admin key never enters
+/// the renderer, API result logs or the on-device SQLite ledger.
+#[tauri::command]
+async fn finops_capture_account_day(
+    provider: String, utc_day: String,
+) -> Result<finops_account::AccountCostCapture, String> {
+    let p = paths()?;
+    blocking(move || finops_account::capture(&db::open(&p)?, &provider, &utc_day)).await
 }
 
 #[tauri::command]
@@ -2029,6 +2046,8 @@ pub fn run() {
             finops_reconcile_candidates,
             finops_verify_openrouter,
             finops_approve_eur_conversion,
+            finops_account_snapshots,
+            finops_capture_account_day,
             memory_list,
             memory_add,
             memory_update,

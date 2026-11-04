@@ -14,6 +14,8 @@ import type {
   PublicPriceReference,
   FinopsReconcileCandidate,
   FinopsVerifiedReceipt,
+  FinopsAccountCostSnapshot,
+  FinopsAccountCostCapture,
   NewWork,
   WorkItem,
   WorkStep,
@@ -402,6 +404,8 @@ export interface Backend {
   finopsReconcileCandidates(): Promise<FinopsReconcileCandidate[]>;
   finopsVerifyOpenrouter(reservationId: number): Promise<FinopsVerifiedReceipt>;
   finopsApproveEurConversion(reservationId: number, fxEurPerUsdPpm: number, fxSource: string): Promise<FinopsVerifiedReceipt>;
+  finopsAccountSnapshots(): Promise<FinopsAccountCostSnapshot[]>;
+  finopsCaptureAccountDay(provider: "openai" | "anthropic", utcDay: string): Promise<FinopsAccountCostCapture>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -786,6 +790,9 @@ export const tauriBackend: Backend = {
   finopsVerifyOpenrouter: (reservationId) => invoke("finops_verify_openrouter", { reservationId }),
   finopsApproveEurConversion: (reservationId, fxEurPerUsdPpm, fxSource) =>
     invoke("finops_approve_eur_conversion", { reservationId, fxEurPerUsdPpm, fxSource }),
+  finopsAccountSnapshots: () => invoke("finops_account_snapshots"),
+  finopsCaptureAccountDay: (provider, utcDay) =>
+    invoke("finops_capture_account_day", { provider, utcDay }),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),

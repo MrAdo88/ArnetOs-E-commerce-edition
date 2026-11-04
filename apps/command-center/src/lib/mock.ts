@@ -2367,6 +2367,10 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     async finopsPending() { return []; },
     async finopsReconcileCandidates() { return []; },
+    async finopsAccountSnapshots() { return []; },
+    async finopsCaptureAccountDay(_provider, _utcDay) {
+      throw new Error("Organisatiekosten kunnen alleen via de native desktop-keyring worden gecontroleerd");
+    },
     async finopsVerifyOpenrouter(_reservationId) {
       throw new Error("Authentieke providerbewijzen zijn uitsluitend via de desktopbeschikbaarheid op te vragen");
     },

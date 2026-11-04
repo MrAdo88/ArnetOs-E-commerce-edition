@@ -1733,6 +1733,26 @@ export interface FinopsVerifiedReceipt {
   settled_by: string | null;
 }
 
+/** Daily organization-level USD cost statements (NOT per-agent invoices). */
+export interface FinopsAccountCostSnapshot {
+  id: number;
+  provider: "openai" | "anthropic";
+  utc_day: string;
+  amount_microusd: number;
+  source: string;
+  source_refreshed_at: string;
+  coverage: "unknown" | "partial" | "reported";
+  captured_at: string;
+  revision_detected: boolean;
+}
+
+export interface FinopsAccountCostCapture {
+  snapshot: FinopsAccountCostSnapshot;
+  previously_reported_microusd: number | null;
+  delta_microusd: number | null;
+  stored_new: boolean;
+}
+
 export interface AgentSettingsBundle {
   stored: StoredAgentConfig;
   versions: AgentConfigVersion[];

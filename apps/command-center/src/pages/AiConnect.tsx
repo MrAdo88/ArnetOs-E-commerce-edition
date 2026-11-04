@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
-import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate } from "../lib/types";
+import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -616,6 +616,82 @@ function FinopsReconciliation() {
   );
 }
 
+
+/** C4: explicitly fetched organization-wide cost snapshots; NEVER mutate EUR budgets. */
+function FinopsAccountCostAudit() {
+  const { backend } = useApp();
+  const [provider, setProvider] = useState<"openai" | "anthropic">("openai");
+  const [utcDay, setUtcDay] = useState(() => new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+  const [snapshots, setSnapshots] = useState<FinopsAccountCostSnapshot[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Note>(null);
+  const reload = useCallback(async () => {
+    setSnapshots(await backend.finopsAccountSnapshots());
+  }, [backend]);
+  useEffect(() => { void reload().catch((e) => setNotice({ ok: false, text: errorText(e) })); }, [reload]);
+  const usd = (value: number) => {
+    const abs = Math.abs(value);
+    const whole = Math.floor(abs / 1_000_000).toLocaleString("nl-NL");
+    const decimal = String(abs % 1_000_000).padStart(6, "0");
+    return (value < 0 ? "−" : "") + "$" + whole + "." + decimal + " USD";
+  };
+  const refreshDay = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(utcDay)) {
+      setNotice({ ok: false, text: "Kies een geldige UTC-dag." }); return;
+    }
+    setBusy(true); setNotice(null);
+    try {
+      const report = await backend.finopsCaptureAccountDay(provider, utcDay);
+      await reload();
+      const difference = report.delta_microusd === null ? "" :
+        " Verschil met vorige meting: " + usd(report.delta_microusd) + " (controleer mogelijke correctie).";
+      setNotice({ ok: true, text: "Organisatierapport opgeslagen: " + usd(report.snapshot.amount_microusd) +
+        " · status " + report.snapshot.coverage + "." + difference + " Geen EUR-budgetten gewijzigd." });
+    } catch (e) { setNotice({ ok: false, text: errorText(e) }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Dagelijkse organisatiekosten van AI-providers">
+      <h2 className="section-title">C4 — Organisatiekosten en afwijkingen</h2>
+      <p className="muted">Lees op jouw verzoek de officiële, dagelijkse <strong>USD-organisatiekosten</strong> van OpenAI of Claude. Dit is alleen een vergelijking op organisatieniveau: andere apps, projecten of gebruikers kunnen in dezelfde rekening zitten. Er worden geen EUR-budgetten, reserveringen of per-verzoekkosten gewijzigd.</p>
+      <p className="card-note">Vereist een aparte organisatie-admin-sleutel in <strong>Sleutels</strong>: OpenAI organisatiekosten of Claude organisatiekosten. Een gewone AI-modelsleutel is hiervoor niet altijd bevoegd. De sleutel blijft in de native keyring.</p>
+      <div className="row">
+        <label className="field"><span>Provider</span>
+          <select value={provider} onChange={(e) => setProvider(e.target.value as "openai" | "anthropic")} aria-label="Kostenprovider">
+            <option value="openai">OpenAI</option><option value="anthropic">Anthropic / Claude</option>
+          </select>
+        </label>
+        <label className="field"><span>UTC-dag</span>
+          <input type="date" value={utcDay} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setUtcDay(e.target.value)} aria-label="UTC-datum van het rapport"/>
+        </label>
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy} onClick={() => void refreshDay()}>
+          {busy ? "Rapport wordt gecontroleerd…" : "Officieel kostenrapport ophalen"}
+        </button>
+        <button className="btn ghost" disabled={busy} onClick={() => void reload().catch((e) => setNotice({ ok: false, text: errorText(e) }))}>Opgeslagen rapporten vernieuwen</button>
+      </div>
+      {snapshots.length === 0 ? <p className="muted">Nog geen organisatiekostenrapporten opgeslagen.</p> : (
+        <table className="log-table">
+          <thead><tr><th>Provider / UTC-dag</th><th>Gerapp. kosten</th><th>Versheid</th><th>Afwijkingen</th></tr></thead>
+          <tbody>{snapshots.map((r) => (
+            <tr key={r.id}>
+              <td><strong>{r.provider === "openai" ? "OpenAI" : "Claude"}</strong><div className="muted">{r.utc_day}</div></td>
+              <td>{usd(r.amount_microusd)}</td>
+              <td>{r.coverage === "partial" ? "Nog onvolledig" : r.coverage === "unknown" ? "Onbekende verversing" : "Gegevens ververst"}
+                <div className="muted">{r.source_refreshed_at === "not_provided" ? "Geen versheidstijd opgegeven" : r.source_refreshed_at}</div>
+              </td>
+              <td>{r.revision_detected ? "Bedrag gewijzigd sinds eerdere opname — controle nodig" : "Geen eerdere afwijking vastgesteld"}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      <p className="card-note">Ook een volledig opgehaald rapport is géén definitieve factuur: bedragen kunnen nog worden bijgesteld, bevatten mogelijk niet alle belasting, credits, prepaid of contractkosten. Anthropic meldt een verversingstijd; OpenAI geeft voor dit rapport geen vergelijkbare versheidstijd. Er wordt geen automatische USD→EUR-conversie of afboeking uitgevoerd.</p>
+      {notice && <p role="status" className={notice.ok ? "ok-text" : "error-text"}>{notice.text}</p>}
+    </section>
+  );
+}
+
 export function AiConnect() {
   const { backend } = useApp();
   const [o, setO] = useState<AiConnectOverview | null>(null);
@@ -637,6 +713,7 @@ export function AiConnect() {
       {o && <Billing o={o} />}
       <FinopsControls />
       <FinopsReconciliation />
+      <FinopsAccountCostAudit />
       <Providers />
       <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}
