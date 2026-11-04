@@ -685,6 +685,35 @@ fn uncertain_reservation(conn: &Connection, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+
+/// Durable link from one ARNET reservation to a returned provider-owned request id.
+/// Keep this even when usage counters are missing or the model differs.
+fn record_finops_link(
+    conn: &Connection, reservation_id: i64, provider: &str, c: &Completion, kind: &str,
+) -> Result<(), String> {
+    let Some(request_id) = c.provider_request_id.as_deref() else { return Ok(()); };
+    if !matches!(kind, "taak" | "test") {
+        return Err("Onbekend AI-verbruikstype bij verzoekkoppeling".into());
+    }
+    let changed = conn.execute(
+        "INSERT INTO ai_finops_request_links
+         (reservation_id, provider, request_id, kind, recorded_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(reservation_id) DO NOTHING",
+        params![reservation_id, provider, request_id, kind, now()],
+    ).map_err(err)?;
+    if changed == 0 {
+        let existing: (String, String, String) = conn.query_row(
+            "SELECT provider, request_id, kind FROM ai_finops_request_links WHERE reservation_id = ?1",
+            [reservation_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).map_err(err)?;
+        if existing != (provider.to_string(), request_id.to_string(), kind.to_string()) {
+            return Err("AI-verzoek-ID is al gekoppeld aan een ander verzoek".into());
+        }
+    }
+    Ok(())
+}
+
 /// The successful response and its estimated usage are committed together. Missing provider
 /// token counters are not represented as zero usage in the historical ai_usage table.
 fn settle_reservation(
@@ -775,6 +804,7 @@ pub(crate) fn run_metered(
             match ai::complete(settings, endpoints, &request) {
                 Ok(completion) => {
                     if let Some(id) = reservation {
+                        record_finops_link(conn, id, provider, &completion, kind)?;
                         if money_capped && completion.model != model {
                             uncertain_reservation(conn, id)?;
                             return Err("AI-provider gebruikte een ander model; facturatie onzeker, reservering behouden".into());
@@ -1301,14 +1331,14 @@ mod tests {
             price_output_cents_per_mtok: Some(1000), ..Budget::default() };
         let id = reserve_budget(&conn, "ceo", "openai", "m", 200, Some(800), &b).unwrap();
         settle_reservation(&conn, id, "ceo", "openai", &Completion {
-            text:"ok".into(), model:"m".into(), input_tokens:20, output_tokens:30,
+            text:"ok".into(), model:"m".into(), input_tokens:20, output_tokens:30, provider_request_id: None,
         }, &b, "taak").unwrap();
         assert_eq!(usage(&conn, "ceo").unwrap().calls_today, 1);
         assert!(reserve_budget(&conn, "ceo", "openai", "m", 200, Some(800), &b).is_ok(),
             "only the recorded cost, not also its settled reservation, is counted");
         let unknown = reserve_budget(&conn, "ceo", "openai", "m", 10, Some(1), &b).unwrap();
         settle_reservation(&conn, unknown, "ceo", "openai", &Completion {
-            text:"ok".into(), model:"m".into(), input_tokens:0, output_tokens:0,
+            text:"ok".into(), model:"m".into(), input_tokens:0, output_tokens:0, provider_request_id: None,
         }, &b, "test").unwrap();
         assert_eq!(usage(&conn, "ceo").unwrap().calls_today, 1,
             "never invent a zero-token usage entry when the provider omits usage");

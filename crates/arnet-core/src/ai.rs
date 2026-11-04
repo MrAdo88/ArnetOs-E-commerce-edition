@@ -125,6 +125,16 @@ impl Default for Request<'_> {
     }
 }
 
+
+/// Treat the returned request id as opaque; reject control characters, huge
+/// values and URL delimiters before retaining it for read-only billing lookups.
+fn valid_provider_request_id(resp: &Value) -> Option<String> {
+    let id = resp["id"].as_str()?;
+    (id.len() >= 4 && id.len() <= 150
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b)))
+        .then(|| id.to_string())
+}
+
 /// Antwoord met het gebruik zoals de aanbieder het meldt (0 als die niets meldt).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Completion {
@@ -132,6 +142,9 @@ pub struct Completion {
     pub model: String,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// Provider-owned generation ID (when the response exposes one). This is
+    /// metadata, not a payment receipt and not proof that billing is final.
+    pub provider_request_id: Option<String>,
 }
 
 /// Welke instellingen een aanbieder echt gebruikt; de rest verbergt de app (niet stilletjes negeren).
@@ -227,6 +240,7 @@ pub fn compatible_with(label: &str, base: &str, key: Option<&str>, req: &Request
         model: resp["model"].as_str().unwrap_or(req.model).to_string(),
         input_tokens: tokens(&resp["usage"]["prompt_tokens"]),
         output_tokens: tokens(&resp["usage"]["completion_tokens"]),
+        provider_request_id: valid_provider_request_id(&resp),
     })
 }
 
@@ -315,6 +329,7 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
         model,
         input_tokens: tokens(&resp["prompt_eval_count"]),
         output_tokens: tokens(&resp["eval_count"]),
+        provider_request_id: valid_provider_request_id(&resp),
     })
 }
 
@@ -361,6 +376,7 @@ pub fn anthropic_with(base_url: &str, key: &str, req: &Request) -> Result<Comple
         model: resp["model"].as_str().unwrap_or(model).to_string(),
         input_tokens: tokens(&resp["usage"]["input_tokens"]),
         output_tokens: tokens(&resp["usage"]["output_tokens"]),
+        provider_request_id: valid_provider_request_id(&resp),
     })
 }
 
@@ -398,6 +414,7 @@ pub fn openai_with(base_url: &str, key: &str, req: &Request) -> Result<Completio
         model: resp["model"].as_str().unwrap_or(req.model).to_string(),
         input_tokens: tokens(&resp["usage"]["prompt_tokens"]),
         output_tokens: tokens(&resp["usage"]["completion_tokens"]),
+        provider_request_id: valid_provider_request_id(&resp),
     })
 }
 

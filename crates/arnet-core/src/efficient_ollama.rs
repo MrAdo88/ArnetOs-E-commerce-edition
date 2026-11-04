@@ -195,6 +195,7 @@ impl OllamaAdapter {
             model: model.to_string(),
             input_tokens: response["prompt_eval_count"].as_u64().unwrap_or(0),
             output_tokens: response["eval_count"].as_u64().unwrap_or(0),
+            provider_request_id: None,
         })
     }
 

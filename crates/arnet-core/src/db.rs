@@ -1282,6 +1282,40 @@ CREATE TABLE IF NOT EXISTS ai_finops_policy (
 );
 ";
 
+
+/// FinOps C3: separate, idempotent link and receipt tables, so restored C1/C2 backups
+/// migrate without attempting to add duplicate columns to the reservation ledger.
+const SCHEMA_V39: &str = "
+CREATE TABLE IF NOT EXISTS ai_finops_request_links (
+    reservation_id     INTEGER PRIMARY KEY REFERENCES ai_budget_reservations(id),
+    provider           TEXT NOT NULL,
+    request_id         TEXT NOT NULL,
+    kind               TEXT NOT NULL CHECK (kind IN ('taak', 'test')),
+    recorded_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_finops_links_provider_id
+    ON ai_finops_request_links (provider, request_id);
+
+CREATE TABLE IF NOT EXISTS ai_finops_receipts (
+    reservation_id       INTEGER PRIMARY KEY REFERENCES ai_budget_reservations(id),
+    provider             TEXT NOT NULL CHECK (provider = 'openrouter'),
+    request_id           TEXT NOT NULL,
+    model                TEXT NOT NULL,
+    billed_microusd      INTEGER NOT NULL CHECK (billed_microusd >= 0),
+    prompt_tokens        INTEGER NOT NULL CHECK (prompt_tokens >= 0),
+    completion_tokens    INTEGER NOT NULL CHECK (completion_tokens >= 0),
+    verified_at          TEXT NOT NULL,
+    source               TEXT NOT NULL,
+    status               TEXT NOT NULL CHECK (status IN ('verified_usd', 'settled_eur')),
+    fx_eur_per_usd_ppm    INTEGER CHECK (fx_eur_per_usd_ppm > 0),
+    fx_source            TEXT,
+    settled_eur_millicents INTEGER CHECK (settled_eur_millicents >= 0),
+    settled_at           TEXT,
+    settled_by           TEXT,
+    UNIQUE(provider, request_id)
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1309,7 +1343,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 38 { return Ok(()); }
+    if version == 39 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1318,7 +1352,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 38 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 39 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1469,6 +1503,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 38 {
         conn.execute_batch(&format!("{SCHEMA_V38} PRAGMA user_version = 38;")).map_err(err)?;
+    }
+    if version < 39 {
+        conn.execute_batch(&format!("{SCHEMA_V39} PRAGMA user_version = 39;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1631,7 +1668,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (38, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (39, 1, 5000, 0, 0, 0));
     }
 
     #[test]
