@@ -98,7 +98,12 @@ try {
   // Start of acceptance is intentionally paused. Resume through the visible
   // UI for the real AI Connect preview, then pause again to test denial.
   await page.getByRole('button',{name:'Agents hervatten'}).click();
-  assert.equal((await invoke(page,'get_emergency_stop')).active,false);
+  // Wait for the UI to acknowledge the completed set_emergency_stop IPC call.
+  // Polling get_emergency_stop alone can observe a transient disk state before
+  // the UI has received success (or before an error is surfaced).
+  await page.getByRole('button',{name:'Noodstop',exact:true}).waitFor({state:'visible',timeout:20000});
+  const resumed=await invoke(page,'get_emergency_stop');
+  assert.equal(resumed.active,false,'Resume UI completed but persisted emergency stop remains active');
   await library.getByLabel('Kies een lokaal model voor een handmatige test').selectOption('stories15M-q4_0.gguf');
   await library.getByRole('button',{name:'Voer lokale CPU-proefrun uit'}).click();
   await library.getByText(/Antwoord van stories15M-q4_0\.gguf/).waitFor({timeout:120000});
@@ -110,7 +115,9 @@ try {
   await selectedAgent.waitFor();
   await selectedAgent.getByRole('tab',{name:'Intelligentie'}).click();
   await selectedAgent.getByRole('combobox',{name:'AI-aanbieder'}).selectOption('arnet_llm');
-  await selectedAgent.getByRole('combobox',{name:'Model'}).selectOption('stories15M-q4_0.gguf');
+  // The provider's persisted Model selector is distinct from the separate
+  // one-off local preview model selector below it.
+  await selectedAgent.getByRole('combobox',{name:'Model',exact:true}).selectOption('stories15M-q4_0.gguf');
   await selectedAgent.getByRole('button',{name:'Opslaan',exact:true}).click();
   await selectedAgent.getByRole('status').getByText(/Opgeslagen als versie/).waitFor({timeout:15000});
   const saved=await invoke(page,'agent_settings',{agentId:'marketing'});
@@ -126,13 +133,22 @@ try {
   await page.getByRole('button',{name:'Noodstop',exact:true}).click();
   await page.getByRole('dialog',{name:'Alle agents direct pauzeren?'})
     .getByRole('button',{name:'Noodstop activeren'}).click();
+  // Wait for the UI to receive successful IPC confirmation before asserting
+  // the persisted stop state. The click only starts an asynchronous action.
+  await page.getByRole('dialog',{name:'Alle agents direct pauzeren?'}).waitFor({state:'hidden',timeout:20000});
+  await page.getByRole('button',{name:'Agents hervatten'}).waitFor({state:'visible',timeout:20000});
   assert.equal((await invoke(page,'get_emergency_stop')).active,true);
   const blocked=await invoke(page,'arnet_llm_agent_task',{
     agentId:'marketing',prompt:'What is the sun?',acknowledged:true
   }).then(()=>null,e=>String(e));
   assert.ok(blocked?.includes('noodstop'),'Emergency stop was bypassed: '+blocked);
   await page.getByRole('button',{name:'Agents hervatten'}).click();
-  assert.equal((await invoke(page,'get_emergency_stop')).active,false);
+  // Wait for the UI to acknowledge the completed set_emergency_stop IPC call.
+  // Polling get_emergency_stop alone can observe a transient disk state before
+  // the UI has received success (or before an error is surfaced).
+  await page.getByRole('button',{name:'Noodstop',exact:true}).waitFor({state:'visible',timeout:20000});
+  const resumedAfterSecondStop=await invoke(page,'get_emergency_stop');
+  assert.equal(resumedAfterSecondStop.active,false,'Resume UI completed but persisted emergency stop remains active');
   const taskRegion=selectedAgent.getByRole('region',{name:'ARNET LLM opgeslagen teksttaak'});
   const taskButton=taskRegion.getByRole('button',{name:'Voer opgeslagen ARNET LLM-teksttaak uit'});
   const taskConsent=taskRegion.getByRole('checkbox');
@@ -164,7 +180,9 @@ try {
       if(page && !page.isClosed()) {
         result.pageTitle=await page.title();
         result.agentPanels=await page.locator('section[aria-label^="Instellingen"]').count();
-        result.visibleText=(await page.locator('body').innerText()).slice(0,3500);
+        result.visibleText=(await page.locator('body').innerText()).slice(0,12000);
+        const errors=await page.getByText(/ARNET LLM inference-proces stopte|ARNET LLM timeout|ARNET LLM.*fout/i).allTextContents();
+        result.nativeErrors=errors.slice(0,20);
         await page.screenshot({path:path.join(evidence,'arnet-llm-native-ui-failure.png'),fullPage:true});
       }
     } catch(diagnosticError) {

@@ -2,7 +2,9 @@
 name: ARNET LLM native desktop UI acceptance
 on:
   push:
-    branches: [feature/arnet-llm-desktop-user-acceptance-20261102]
+    branches:
+      - feature/arnet-llm-desktop-user-acceptance-20261102
+      - fix/pr130-emergency-resume-acceptance
     paths:
       - .github/workflows/arnet-llm-desktop-ui-acceptance.yml
       - tools/arnet-llm-desktop-ui.mjs
@@ -35,6 +37,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: apps/command-center/package-lock.json
+      - name: Validate native acceptance script syntax
+        shell: bash
+        run: node --check tools/arnet-llm-desktop-ui.mjs
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
