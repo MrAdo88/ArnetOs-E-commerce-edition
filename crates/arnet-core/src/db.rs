@@ -1316,6 +1316,26 @@ CREATE TABLE IF NOT EXISTS ai_finops_receipts (
 );
 ";
 
+
+/// FinOps C4: append-only read-only captures of organization-level provider costs.
+/// Values stay in provider USD micro-units; they NEVER alter the EUR reservation
+/// or usage ledgers, because organizations can include non-ARNET spend and credits.
+const SCHEMA_V40: &str = "
+CREATE TABLE IF NOT EXISTS ai_finops_account_cost_snapshots (
+    id                  INTEGER PRIMARY KEY,
+    provider            TEXT NOT NULL CHECK (provider IN ('openai','anthropic')),
+    utc_day             TEXT NOT NULL,
+    amount_microusd     INTEGER NOT NULL CHECK (amount_microusd >= 0),
+    source              TEXT NOT NULL,
+    source_refreshed_at TEXT NOT NULL,
+    coverage            TEXT NOT NULL CHECK (coverage IN ('unknown','partial','reported')),
+    captured_at         TEXT NOT NULL,
+    UNIQUE (provider, utc_day, amount_microusd, source_refreshed_at)
+);
+CREATE INDEX IF NOT EXISTS ai_finops_account_cost_snapshots_day
+    ON ai_finops_account_cost_snapshots (provider, utc_day, id);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1343,7 +1363,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 39 { return Ok(()); }
+    if version == 40 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1352,7 +1372,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 39 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 40 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1506,6 +1526,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 39 {
         conn.execute_batch(&format!("{SCHEMA_V39} PRAGMA user_version = 39;")).map_err(err)?;
+    }
+    if version < 40 {
+        conn.execute_batch(&format!("{SCHEMA_V40} PRAGMA user_version = 40;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1668,7 +1691,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (39, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (40, 1, 5000, 0, 0, 0));
     }
 
     #[test]
