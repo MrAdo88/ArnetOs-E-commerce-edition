@@ -8,8 +8,10 @@ Deze acceptatietest start een **echt geïnstalleerde ARNET Desktop 0.9.2** op ee
 | Scenario | Bewijsvereiste | Resultaat |
 | --- | --- | --- |
 | NATIVE-01 | Geïnstalleerde app toont Dashboard, Tauri JS-internals zijn aanwezig, actieve noodstop-banner en gezonde runtime-heartbeat | Alleen PASS na echte run |
-| NATIVE-02 | Finance-taak via WebKit knoppen en invoervelden naar lokale Rust-backend; noodstop houdt de uitvoering tegen; gebruiker annuleert de taak | Alleen PASS na echte run |
-| NATIVE-03 | WebKit reload: dezelfde taak en geannuleerde status komen uit persistente opslag terug; noodstop blijft zichtbaar | Alleen PASS na echte run |
+| NATIVE-02 | Finance-agent gekozen via WebDriver-toetsenbord; unieke taak via echte Rust-IPC met ID en agent gecontroleerd; runtime `paused=true`; `Nu uitvoeren` verwerkt 0 taken; specifieke taak blijft in wachtrij zonder uitvoeringsstappen en wordt gericht geannuleerd | Alleen PASS na echte run |
+| NATIVE-03 | WebKit reload: exact dezelfde taak-ID, Finance-agent, geannuleerde status en alleen een annuleringnotitie komen uit persistente Rust-opslag terug; noodstop blijft zowel in runtime als UI actief | Alleen PASS na echte run |
+
+Voor elk PASS-scenario is een geldige PNG-screenshot verplicht; mislukte bewijsopslag geeft een rode test. Native IPC wordt uitsluitend gebruikt voor read-only controles (`work_list`, `work_steps`, `runtime_status`); alle taakmutaties blijven echte gebruikersinteracties via WebDriver.
 
 Screenshots, begrensde runtimegegevens, een testverslag met PASS/FAIL en de Tauri WebDriver-startlogs worden 7 dagen in het GitHub Actions-artifact `arnet-092-native-webkit-uat` opgeslagen.
 

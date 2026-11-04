@@ -28,6 +28,8 @@ EVIDENCE.mkdir(parents=True, exist_ok=True)
 SESSION = None
 RESULTS = []
 ELEMENT = "element-6066-11e4-a52e-4f735466cecf"
+TITLE = f"UAT native Finance factuurcontrole {os.environ.get('GITHUB_RUN_ID', 'local')}"
+WORK_ID = None
 
 
 def wire(method, path, value=None, timeout=40):
@@ -99,28 +101,76 @@ def screenshot(name):
     data = wire("GET", route("screenshot"), timeout=30)
     if not isinstance(data, str) or len(data) < 200:
         raise RuntimeError("Native WebDriver screenshot did not return image data")
-    (EVIDENCE / f"{name}.png").write_bytes(base64.b64decode(data))
+    image = base64.b64decode(data, validate=True)
+    if not image.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise RuntimeError("Native WebDriver screenshot was not a PNG")
+    (EVIDENCE / f"{name}.png").write_bytes(image)
 
 
 def verify_runtime():
     return RUNTIME.exists() and RUNTIME.stat().st_size > 5 and json.loads(RUNTIME.read_text()).get("version", "").startswith("app ")
 
 
+def native_read(command, args=None):
+    """Use actual native Tauri IPC only for read-only assertions, never actions."""
+    if command not in ("work_list", "work_steps", "runtime_status"):
+        raise ValueError(f"UAT forbids native mutation call: {command}")
+    key = f"arnet_uat_read_{time.monotonic_ns()}"
+    script = (
+        "window.__arnetUatReads = window.__arnetUatReads || {};"
+        f"const key = {json.dumps(key)};"
+        "window.__arnetUatReads[key] = {done:false};"
+        f"window.__TAURI_INTERNALS__.invoke({json.dumps(command)}, {json.dumps(args or {})})"
+        ".then(value => {window.__arnetUatReads[key] = {done:true,value};})"
+        ".catch(error => {window.__arnetUatReads[key] = {done:true,error:String(error)};});"
+        "return true;"
+    )
+    execute(script)
+
+    def done():
+        state = execute(f"return window.__arnetUatReads[{json.dumps(key)}] || null;")
+        return state if isinstance(state, dict) and state.get("done") else None
+
+    try:
+        state = wait_for(f"native read {command}", done, 20)
+    finally:
+        execute(f"delete window.__arnetUatReads[{json.dumps(key)}];")
+    if "error" in state:
+        raise AssertionError(f"Native {command} error: {state['error']}")
+    return state["value"]
+
+
+def work_item():
+    if WORK_ID is None:
+        raise AssertionError("Missing captured native work item ID")
+    return next((item for item in native_read("work_list") if item["id"] == WORK_ID), None)
+
+
+def runtime_paused():
+    rt = json.loads(RUNTIME.read_text()) if RUNTIME.is_file() else {}
+    status = native_read("runtime_status")
+    return rt.get("paused") is True and status.get("alive") is True and (status.get("status") or {}).get("paused") is True
+
+
 def case(name, test):
     row = {"scenario": name, "status": "FAIL", "error": None, "screenshot": None}
     try:
         test()
+        # Screenshot is mandatory PASS evidence; a WebDriver screenshot failure
+        # must never silently turn a failed evidence capture into green CI.
+        screenshot(name)
+        row["screenshot"] = f"{name}.png"
         row["status"] = "PASS"
         print(f"PASS {name}", flush=True)
     except Exception as exc:
         row["error"] = f"{exc}\n{traceback.format_exc()}"[-2400:]
         print(f"FAIL {name}: {exc}", flush=True)
-    finally:
         try:
             screenshot(name)
             row["screenshot"] = f"{name}.png"
-        except Exception as exc:
-            print(f"Screenshot unavailable for {name}: {exc}", flush=True)
+        except Exception as shot_exc:
+            print(f"Failure screenshot unavailable for {name}: {shot_exc}", flush=True)
+    finally:
         RESULTS.append(row)
 
 
@@ -138,14 +188,34 @@ def confirm_real_native_window():
     wait_for("native runtime heartbeat", verify_runtime, 35)
     rt = json.loads(RUNTIME.read_text())
     assert not rt.get("last_error"), f"Native runtime reported error: {rt.get('last_error')}"
+    wait_for("runtime and Tauri IPC emergency stop acknowledged", runtime_paused, 35)
     (EVIDENCE / "native-runtime.json").write_text(json.dumps({
         "version": rt.get("version"),
         "heartbeat_present": True,
         "last_error": rt.get("last_error"),
+        "paused": True,
     }, indent=2))
 
 
+def select_finance_agent():
+    """Select the finance option with native WebDriver keyboard input."""
+    selector = "Array.from(document.querySelectorAll('select')).find(e => e.getAttribute('aria-label') === 'Agent voor werkstroom')"
+    options = execute(f"return Array.from(({selector}).options).map(e => e.value);")
+    initial = execute(f"return ({selector}).selectedIndex;")
+    assert isinstance(options, list) and "finance" in options, f"Finance option missing: {options!r}"
+    index = options.index("finance")
+    assert isinstance(initial, int) and initial >= 0, f"Unexpected select index: {initial!r}"
+    target = find("//select[@aria-label='Agent voor werkstroom']")
+    click("//select[@aria-label='Agent voor werkstroom']")
+    direction = "\ue015" if index >= initial else "\ue013"  # WebDriver ARROW_DOWN / ARROW_UP
+    keys = direction * abs(index - initial) + "\ue007"  # ENTER closes native combo
+    wire("POST", route(f"element/{quote(target)}/value"), {"text": keys, "value": list(keys)})
+    wait_for("Finance chosen using native WebDriver keyboard input",
+             lambda: execute(f"return ({selector}).value === 'finance';"), 15)
+
+
 def create_cancel_native_workflow():
+    global WORK_ID
     click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='AI Workspace']]")
     wait_for("Agents submenu", lambda: execute("return Array.from(document.querySelectorAll('nav button')).some(b => b.textContent.trim() === 'Agents');"), 20)
     click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='Agents']]")
@@ -154,32 +224,56 @@ def create_cancel_native_workflow():
     except AssertionError as exc:
         visible = execute("return document.body ? document.body.innerText.slice(0, 1200) : '';")
         raise AssertionError(f"{exc}. Visible native UI text: {visible!r}") from exc
-    # The default CEO agent is selected in the actual native form; avoid
-    # synthetic DOM mutation or WebKit-specific option-click behavior.
-    assert execute("return Array.from(document.querySelectorAll('select')).find(e => e.getAttribute('aria-label') === 'Agent voor werkstroom')?.value;") == "ceo", "Native form did not select the default CEO agent"
-    enter("//input[@aria-label='Titel werkstroom']", "UAT native factuurcontrole")
-    enter("//textarea[@aria-label='Omschrijving werkstroom']", "Lees lokale gegevens; test mag geen echte AI of netwerkacties starten")
+
+    assert not any(w["title"] == TITLE for w in native_read("work_list")), "UAT test title already exists"
+    wait_for("runtime paused before native work creation", runtime_paused, 35)
+    select_finance_agent()
+    enter("//input[@aria-label='Titel werkstroom']", TITLE)
+    enter("//textarea[@aria-label='Omschrijving werkstroom']", "Lees lokale gegevens; test mag geen AI of externe netwerkacties starten")
     click("//button[normalize-space(.)='Werkstroom starten']")
-    wait_for("native IPC work created", lambda: text_contains("staat in de wachtrij bij"), 35)
-    wait_for("native work listed", lambda: text_contains("UAT native factuurcontrole"), 25)
-    # Since the persistent emergency-stop is active, agent work MUST remain queued.
+    wait_for("native IPC work created", lambda: text_contains("staat in de wachtrij bij Finance"), 35)
+    created = wait_for("exact Finance work item stored through real Rust IPC",
+                       lambda: next((w for w in native_read("work_list") if w["title"] == TITLE), None), 35)
+    WORK_ID = created["id"]
+    assert created["agent_id"] == "finance", f"Native item {WORK_ID} assigned to {created['agent_id']!r}, not finance"
+    assert created["state"] == "QUEUED", f"New work item {WORK_ID} is {created['state']!r}"
+    assert created["steps_used"] == 0 and native_read("work_steps", {"id": WORK_ID}) == [], "Unapproved step already ran"
+    find(f"//tr[.//button[normalize-space(.)='{TITLE}']]")
+
+    # The persistent emergency stop must block this exact work item, even
+    # when the user explicitly clicks "Nu uitvoeren".
     click("//button[normalize-space(.)='Nu uitvoeren']")
-    time.sleep(2)
-    assert text_contains("In de wachtrij") or text_contains("Geblokkeerd"), "Noodstop failed to block work execution"
-    click("//button[normalize-space(.)='Annuleren']")
-    wait_for("native work cancelled", lambda: text_contains("geannuleerd"), 35)
-    wait_for("cancelled work item", lambda: text_contains("Geannuleerd"), 25)
+    wait_for("native workRunNow processed 0 work items",
+             lambda: execute("return Array.from(document.querySelectorAll('[role=status]')).some(e => e.textContent.includes('0 werkstroom/-stromen bewerkt.'));"), 35)
+    assert runtime_paused(), "Native runtime emergency stop unexpectedly inactive after Run Now"
+    item = work_item()
+    assert item is not None and item["agent_id"] == "finance" and item["state"] == "QUEUED", f"Stopped item changed unexpectedly: {item!r}"
+    assert item["steps_used"] == 0 and native_read("work_steps", {"id": WORK_ID}) == [], f"Stopped item {WORK_ID} executed steps"
+    # Cancel precisely this row, not an arbitrary "Annuleren" button.
+    click(f"//tr[.//button[normalize-space(.)='{TITLE}']]//button[normalize-space(.)='Annuleren']")
+    cancelled = wait_for("exact work item cancelled via real Rust IPC",
+                         lambda: (w if (w := work_item()) and w["state"] == "CANCELLED" else None), 35)
+    assert cancelled["id"] == WORK_ID and cancelled["agent_id"] == "finance"
+    steps = native_read("work_steps", {"id": WORK_ID})
+    assert len(steps) == 1 and steps[0]["kind"] == "notitie" and not steps[0].get("tool"), f"Unexpected execution steps: {steps!r}"
+    find(f"//tr[.//button[normalize-space(.)='{TITLE}']]//span[normalize-space(.)='Geannuleerd']")
 
 
 def persistence_on_webview_reload():
-    # Reload the installed app's WebView: Rust/SQLite must retain the previous work.
+    # Reload the native WebView; require the identical work item ID and status
+    # from Rust/SQLite, not generic text from another task in the UI.
     wire("POST", route("refresh"), {})
     wait_for("dashboard after reload", lambda: text_contains("AI Agent Status"), 35)
     click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='AI Workspace']]")
     wait_for("Agents submenu after reload", lambda: execute("return Array.from(document.querySelectorAll('nav button')).some(b => b.textContent.trim() === 'Agents');"), 20)
     click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='Agents']]")
-    wait_for("native persisted workflow title", lambda: text_contains("UAT native factuurcontrole"), 35)
-    wait_for("native persisted cancellation", lambda: text_contains("Geannuleerd"), 25)
+    find(f"//tr[.//button[normalize-space(.)='{TITLE}']]//span[normalize-space(.)='Geannuleerd']")
+    persisted = wait_for("exact native work item persisted as CANCELLED",
+                         lambda: (w if (w := work_item()) and w["state"] == "CANCELLED" else None), 35)
+    assert persisted["id"] == WORK_ID and persisted["agent_id"] == "finance" and persisted["title"] == TITLE
+    steps = native_read("work_steps", {"id": WORK_ID})
+    assert len(steps) == 1 and steps[0]["kind"] == "notitie" and not steps[0].get("tool"), f"Work executed after reload: {steps!r}"
+    assert runtime_paused(), "Native persisted emergency stop inactive after reload"
     assert text_contains("Noodstop actief"), "Emergency stop banner disappeared after reload"
 
 
