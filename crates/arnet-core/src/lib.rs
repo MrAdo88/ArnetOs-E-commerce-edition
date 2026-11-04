@@ -26,6 +26,7 @@ pub mod studio_engine;
 pub mod studio_models;
 pub mod studio_video;
 pub mod evaluatie;
+pub mod finops_reconcile;
 pub mod verbetering;
 pub mod edutools;
 pub mod facturatie;
