@@ -44,3 +44,15 @@ CLI-opties zijn gecontroleerd tegen upstream `ggml-org/llama.cpp/tools/cli/READM
 
 Upstream: https://github.com/ggml-org/llama.cpp/blob/master/tools/cli/README.md
 Licentie upstream: https://github.com/ggml-org/llama.cpp/blob/master/LICENSE
+
+## Uitvoer van llama-cli b12038 (04-11)
+
+De echte Windows-acceptatie (run 41847974315) liet zien dat de interactieve `llama-cli` op stdout een
+banner, de lijst met commando's, de herhaalde vraag (`> ...`) en zelfs een foutmelding zet
+(`Error: request (170 tokens) exceeds the available context size (128 tokens)`), en tóch met status 0
+stopt. De app toonde dat als geslaagd antwoord. `clean_cli_output` haalt nu banner, herhaalde vraag,
+`Exiting...` en snelheidsregels weg en maakt van een llama.cpp-fout een echte fout ("te lang voor dit
+model" bij een te kleine context). Een leeg antwoord blijft een fout. De echte motortest
+(`arnet_llm_real_smoke.rs`) en de schermtest (`tools/arnet-llm-desktop-ui.mjs`) controleren dat er geen
+CLI-tekst meer in een antwoord staat, en accepteren met het kleine testmodel (128 tokens context) alleen
+de eerlijke "te lang"-fout voor agenttaken.

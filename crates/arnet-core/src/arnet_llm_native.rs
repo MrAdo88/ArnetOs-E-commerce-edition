@@ -265,9 +265,89 @@ impl NativeEngine {
         }
         let text = fs::read_to_string(&output_file)
             .map_err(|_| "ARNET LLM uitvoer is geen UTF-8".to_string())?;
-        if text.trim().is_empty() { return Err("ARNET LLM gaf geen antwoord".into()); }
-        Ok(text.trim().to_string())
+        clean_cli_output(&text, prompt_parts.1)
     }
+}
+
+/// Removes terminal control codes. A backspace erases the previous character,
+/// so the "Loading model..." spinner of llama-cli leaves no rubbish behind.
+fn strip_control(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut chars = raw.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => {
+                // ANSI escape: ESC [ ... final byte (@ to ~)
+                if chars.peek() == Some(&'[') {
+                    chars.next();
+                    for n in chars.by_ref() {
+                        if ('@'..='~').contains(&n) { break; }
+                    }
+                }
+            }
+            '\u{8}' => { out.pop(); }
+            '\r' => {}
+            '\n' | '\t' => out.push(c),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The interactive llama-cli (b12038) prints a banner, the available commands and
+/// an echo of the question ("> ...") on stdout, and exits with status 0 even when
+/// the request fails ("Error: request ... exceeds the available context size").
+/// Only the real answer may reach the user; a llama.cpp error is a failure, never
+/// an answer (CLAUDE.md: mislukt is nooit geslaagd).
+pub(crate) fn clean_cli_output(raw: &str, prompt: &str) -> Result<String, String> {
+    let text = strip_control(raw);
+    let banner = text.contains("available commands:") || text.trim_start().starts_with("Loading model");
+    let body: &str = if !banner {
+        &text
+    } else {
+        // The first line starting with "> " after the banner is the echoed question.
+        let echo = text.match_indices("\n> ").map(|(i, _)| i + 1).next();
+        match echo {
+            None => "",
+            Some(start) => {
+                let after = &text[start + 2..];
+                let question = prompt.replace("\r\n", "\n");
+                let question = question.trim();
+                if !question.is_empty() && after.starts_with(question) {
+                    &after[question.len()..]
+                } else {
+                    after.split_once('\n').map(|(_, rest)| rest).unwrap_or("")
+                }
+            }
+        }
+    };
+    let lines: Vec<&str> = body
+        .lines()
+        .filter(|l| {
+            let t = l.trim();
+            !(banner && (t == "Exiting..." || (t.starts_with("[ Prompt:") && t.ends_with(']'))))
+        })
+        .collect();
+    let answer = lines.join("\n").trim().to_string();
+    if banner {
+        if let Some(first) = answer.lines().map(str::trim).find(|l| !l.is_empty()) {
+            if first.starts_with("Error:") || first.starts_with("error:") {
+                return Err(if answer.contains("exceeds the available context size") {
+                    "De vraag met de instructies van de agent is te lang voor dit model (te kleine context). \
+                     Kies een groter model of maak de vraag korter."
+                        .to_string()
+                } else {
+                    let reason: String = answer.lines().take(2).collect::<Vec<_>>().join(" ").chars().take(200).collect();
+                    format!("ARNET LLM gaf een fout in plaats van een antwoord: {reason}")
+                });
+            }
+        }
+    }
+    if answer.is_empty() {
+        return Err("ARNET LLM gaf geen antwoord".into());
+    }
+    Ok(answer)
 }
 
 #[cfg(test)]
@@ -376,6 +456,41 @@ mod tests {
         assert!(!paths.data_dir.read_dir().unwrap()
             .filter_map(Result::ok)
             .any(|d| d.file_name().to_string_lossy().starts_with("native-request-")));
+    }
+
+    /// Exact stdout of the pinned llama-cli b12038 on Windows (GitHub run 41847974315):
+    /// banner, echoed question and an error, with exit status 0.
+    const B12038_CONTEXT_ERROR: &str = "Loading model... |\u{8}-\u{8}\\\u{8} \n\n\u{2584}\u{2584} \u{2584}\u{2584}\n\nbuild      : b12038-a7a490a49\nmodel      : \\\\?\\C:\\x\\stories15M-q4_0.gguf\nmodalities : text\nusing custom system prompt\n\navailable commands:\n  /exit or Ctrl+C     stop or exit\n  /glob <pattern>     add text files using globbing pattern\n\n\n> Reply briefly: the Sun is a star.\nError: request (170 tokens) exceeds the available context size (128 tokens), try increasing it\n\n\nExiting...\n";
+
+    #[test]
+    fn llama_cli_context_error_is_a_failure_not_an_answer() {
+        let err = clean_cli_output(B12038_CONTEXT_ERROR, "Reply briefly: the Sun is a star.").unwrap_err();
+        assert!(err.contains("te lang"), "{err}");
+        let other = B12038_CONTEXT_ERROR.replace(
+            "Error: request (170 tokens) exceeds the available context size (128 tokens), try increasing it",
+            "Error: failed to decode",
+        );
+        assert!(clean_cli_output(&other, "Reply briefly: the Sun is a star.").unwrap_err().contains("failed to decode"));
+    }
+
+    #[test]
+    fn llama_cli_banner_and_echo_are_removed_from_the_answer() {
+        let ok = B12038_CONTEXT_ERROR.replace(
+            "Error: request (170 tokens) exceeds the available context size (128 tokens), try increasing it",
+            "\u{1b}[0mThe Sun is a star.\n> Not an echo: a quote in the answer.",
+        ).replace("Exiting...\n", "[ Prompt: 812.3 t/s | Generation: 95.1 t/s ]\n\nExiting...\n");
+        assert_eq!(
+            clean_cli_output(&ok, "Reply briefly: the Sun is a star.").unwrap(),
+            "The Sun is a star.\n> Not an echo: a quote in the answer."
+        );
+        // Multi-line question echoed in full; Windows line endings.
+        let multi = "available commands:\n  /exit\n\n> regel een\r\nregel twee\nAntwoord\r\n\nExiting...\n";
+        assert_eq!(clean_cli_output(multi, "regel een\r\nregel twee").unwrap(), "Antwoord");
+        // Banner without any answer: nothing to show.
+        assert!(clean_cli_output("Loading model...\navailable commands:\n  /exit\n\nExiting...\n", "x").is_err());
+        // Plain output (older CLI or test fixture) stays as it is.
+        assert_eq!(clean_cli_output("  ArnetLLM antwoord\n", "x").unwrap(), "ArnetLLM antwoord");
+        assert_eq!(clean_cli_output("Error: dit is een gewoon antwoord", "x").unwrap(), "Error: dit is een gewoon antwoord");
     }
 
     #[test]

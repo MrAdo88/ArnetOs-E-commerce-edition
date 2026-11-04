@@ -522,9 +522,10 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
             <button className="btn primary" disabled={busy || changed || !savedNative || !taskAccepted || !testPrompt.trim()}
               onClick={() => run(async () => {
                 setTaskAnswer(null);
+                // Toestemming geldt voor precies één poging, ook als die mislukt.
+                setTaskAccepted(false);
                 const answer = await backend.arnetLlmAgentTask(agent.id, testPrompt, taskAccepted);
                 setTaskAnswer(answer);
-                setTaskAccepted(false);
                 return "Lokale ARNET LLM-teksttaak uitgevoerd zonder cloud of externe tools.";
               })}>
               Voer opgeslagen ARNET LLM-teksttaak uit
