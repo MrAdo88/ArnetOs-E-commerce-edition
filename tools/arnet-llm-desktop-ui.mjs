@@ -131,6 +131,7 @@ try {
   assert.match(measured,/geheugen [0-9.]+ MB/,`memory not measured: ${measured}`);
   result.previewMetrics=measured;
   result.realGuiCPUPreview=true;
+  result.guiInference='PASS';
 
   await nav2.getByRole('button',{name:'Agents',exact:true}).click();
   await page.getByRole('button',{name:/^Instellingen Marketing$/i}).click();
