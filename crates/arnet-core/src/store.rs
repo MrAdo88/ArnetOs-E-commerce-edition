@@ -12,7 +12,7 @@ use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 
-pub const AI_PROVIDERS: [&str; 8] = ["ollama", "openai", "anthropic", "gemini", "mistral", "openrouter", "groq", "compatibel"];
+pub const AI_PROVIDERS: [&str; 10] = ["ollama", "openai", "anthropic", "gemini", "mistral", "openrouter", "groq", "deepseek", "xai", "compatibel"];
 
 #[derive(Clone)]
 pub struct Paths {
@@ -955,7 +955,7 @@ mod tests {
         assert!(ok.validate().is_ok());
         assert!(Settings { ai_compat_url: String::new(), ..ok.clone() }.validate().unwrap_err().contains("adres van je eigen AI"));
         assert!(Settings { ai_compat_url: "localhost:1234".into(), ..ok.clone() }.validate().is_err());
-        for p in ["gemini", "mistral", "openrouter", "groq"] {
+        for p in ["gemini", "mistral", "openrouter", "groq", "deepseek", "xai"] {
             assert!(Settings { ai_provider: p.into(), ..Settings::default() }.validate().is_ok(), "{p}");
         }
         let masked = Settings::default().diff(&Settings { ai_compat_url: "https://gebruiker:geheim@ai.bedrijf.nl/v1".into(), ..Settings::default() });

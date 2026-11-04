@@ -1,4 +1,4 @@
-export type AiProvider = "ollama" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "groq" | "compatibel";
+export type AiProvider = "ollama" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "groq" | "deepseek" | "xai" | "compatibel";
 
 export interface Settings {
   /** Opaque opslagversie, terugsturen bij wijzigingen. */
@@ -100,6 +100,8 @@ export type SecretName =
   | "mistral_api_key"
   | "openrouter_api_key"
   | "groq_api_key"
+  | "deepseek_api_key"
+  | "xai_api_key"
   | "compatibel_api_key"
   | "google_workspace_refresh_token"
   | "microsoft_refresh_token"

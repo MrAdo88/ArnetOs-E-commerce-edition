@@ -147,6 +147,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
   groq_api_key: "Groq API-sleutel",
+  deepseek_api_key: "DeepSeek API-sleutel",
+  xai_api_key: "Grok (xAI) API-sleutel",
   compatibel_api_key: "Sleutel eigen AI-adres (optioneel)",
   supabase_anon_key: "Supabase anon-sleutel",
   shopify_client_secret: "Shopify Client-secret",
