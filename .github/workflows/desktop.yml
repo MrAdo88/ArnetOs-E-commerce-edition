@@ -341,6 +341,22 @@ jobs:
             (rust, bezig, wacht op jou, let op, klaar). Uit te zetten met Avataranimaties (profiel
             linksonder); alles lokaal, zonder internet.
 
+            v0.9.2: snellere en stabielere app op Windows (browser en knoppen blijven reageren),
+            een pagina die vastloopt neemt de rest van de app niet meer mee, en beveiligingsherstel.
+
+            v0.10: ARNET LLM (preview, AI Connect): een lokale AI-motor (llama.cpp) die zonder internet
+            en zonder kosten werkt. Je downloadt zelf de motor (Windows x64 en Mac met Apple-chip) en
+            een open model (GGUF) en kiest die bestanden in ARNET; ARNET controleert elk bestand en kijkt
+            of je computer genoeg geheugen heeft. Een agent kun je met de hand een proef laten draaien
+            (Agentinstellingen); agents gebruiken ARNET LLM nog niet vanzelf. Agents kunnen werk
+            doorgeven aan precies één passende specialist, met herstel na een fout. Business Brain
+            (Taken): ARNET onderzoekt een bedrijfsprobleem in stappen met bronnen en zegt hoe zeker het
+            advies is (met Ollama op je eigen pc, alleen na jouw klik). Nieuwe AI-diensten DeepSeek en
+            xAI (Grok) met je eigen sleutel, en nooit meer stilletjes naar een betaalde AI als de
+            gekozen AI faalt. Kostenbewaking: grenzen per agent en voor alles samen, kosten worden vooraf
+            gereserveerd en per aanvraag goedgekeurd, en OpenRouter-kosten kun je naast ARNETs eigen
+            telling leggen. Getest met nagebootste diensten, nog niet met echte betaalde AI-rekeningen.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
