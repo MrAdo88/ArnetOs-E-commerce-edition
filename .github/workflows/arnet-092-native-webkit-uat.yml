@@ -1,0 +1,160 @@
+name: ARNET 0.9.2 native Linux WebKit user acceptance (isolated)
+
+# Real Tauri app + WebKitGTK + Rust backend, without external accounts or paid AI.
+# This PR-only smoke MUST NOT sign, deploy, publish or alter production data.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/arnet-092-native-webkit-uat.yml"
+      - "apps/command-center/tests/uat-native-webkit.py"
+      - "docs/ARNET-092-WEBDRIVER-UAT.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arnet-092-native-webkit-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  native-webkit-uat:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'test/arnet-092-native-webkit-uat-20261104'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 85
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact unprivileged reviewed head
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Validate exact PR head
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SHA"
+          echo "Native UAT source: $SHA"
+
+      - name: Install node
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+
+      - name: Rust compilation cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/command-center/src-tauri -> target
+            crates/arnet-core -> target
+          key: native-webkit-uat-linux
+
+      - name: Native Tauri/WebKit dependencies and X11 test tools
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            libwebkit2gtk-4.1-dev webkit2gtk-driver build-essential libssl-dev \
+            librsvg2-dev libdbus-1-dev pkg-config patchelf libfuse2 \
+            xvfb dbus-x11 xdotool jq python3 fonts-dejavu-core libnotify-bin
+          which WebKitWebDriver
+          which xvfb-run
+
+      - name: Install pinned official Tauri WebDriver
+        timeout-minutes: 18
+        run: |
+          set -euo pipefail
+          cargo install tauri-driver --version 2.0.6 --locked
+          tauri-driver --help >/dev/null
+
+      - name: Check native WebDriver UAT Python syntax
+        run: python3 -m py_compile apps/command-center/tests/uat-native-webkit.py
+
+      - name: Build real unsigned Linux DEB installer
+        working-directory: apps/command-center
+        timeout-minutes: 40
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ""
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          set -euo pipefail
+          npm ci
+          npx tauri build --bundles deb --config src-tauri/tauri.desktop.conf.json
+
+      - name: Install ARNET binary from tested package
+        run: |
+          set -euo pipefail
+          package=$(find apps/command-center/src-tauri/target -type f -path "*/release/bundle/deb/*.deb" -print -quit)
+          test -n "$package"
+          sudo apt-get install -y -q "./$package"
+          test -x /usr/bin/arnet-command-center
+          mkdir -p native-uat-evidence
+          dpkg-query -W 'arnet*' > native-uat-evidence/installed-packages.txt || true
+
+      - name: Activate native emergency stop before launching
+        run: |
+          set -euo pipefail
+          config="$HOME/.config/arnet-os"
+          data="$HOME/.local/share/arnet-os"
+          mkdir -p "$config" "$data"
+          printf '%s\n' '{"active":true,"since":"2026-11-04T07:00:00Z","reason":"Isolated native WebKit acceptance test"}' > "$config/noodstop.json"
+          chmod 600 "$config/noodstop.json"
+          rm -f "$data/runtime.json"
+          mkdir -p native-uat-evidence
+
+      - name: WebDriver clicks in real installed WebKitGTK UI + native Rust
+        timeout-minutes: 12
+        env:
+          ARNET_NATIVE_UAT_APPLICATION: /usr/bin/arnet-command-center
+          ARNET_NATIVE_UAT_DIR: ${{ github.workspace }}/native-uat-evidence
+          WEBKIT_DISABLE_COMPOSITING_MODE: "1"
+          WEBKIT_DISABLE_DMABUF_RENDERER: "1"
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GDK_BACKEND: x11
+        run: |
+          set -euo pipefail
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1440x900x24' bash -c '
+            set -euo pipefail
+            tauri-driver > "$ARNET_NATIVE_UAT_DIR/tauri-driver.log" 2>&1 &
+            server=$!
+            trap "kill $server 2>/dev/null || true" EXIT
+            python3 "$GITHUB_WORKSPACE/apps/command-center/tests/uat-native-webkit.py"
+          '
+
+      - name: Archive bounded native acceptance evidence (even on failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arnet-092-native-webkit-uat
+          path: |
+            native-uat-evidence/*.json
+            native-uat-evidence/*.png
+            native-uat-evidence/tauri-driver.log
+            native-uat-evidence/installed-packages.txt
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Document real platform scope
+        if: always()
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          {
+            echo "### ARNET 0.9.2 real native Tauri/WebKitGTK UAT (Linux only)"
+            echo "Exact reviewed SHA: $SHA"
+            echo "Installed DEB; actual WebKitWebDriver browserName=wry; native Rust/Tauri IPC; persisted noodstop."
+            echo "Expected: app renders native UI, agent workflow persisted, stopped/cancelled, survives WebView reload."
+            echo "NOT_RUN: Windows/macOS interactive UI, real OAuth/Shopify, Ollama inference, paid APIs, physical hardware."
+            echo "This test is NOT production release clearance."
+          } >> "$GITHUB_STEP_SUMMARY"
