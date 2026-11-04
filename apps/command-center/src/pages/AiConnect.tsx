@@ -442,7 +442,7 @@ function ArnetLlmLibrary() {
 
 
 /** C2: org-wide AI budgets, pending reservation audit and reference-only OpenRouter pricing. */
-function FinopsControls() {
+export function FinopsControls() {
   const { backend } = useApp();
   const [policy, setPolicy] = useState<FinopsPolicy | null>(null);
   const [entry, setEntry] = useState({ cents_per_request: "", cents_per_day: "", cents_per_month: "" });
@@ -534,12 +534,12 @@ function FinopsControls() {
 
 
 /** A provider statement is independent read-only evidence; changing EUR spend requires confirmation. */
-function FinopsReconciliation() {
+export function FinopsReconciliation() {
   const { backend } = useApp();
   const [rows, setRows] = useState<FinopsReconcileCandidate[]>([]);
   const [fx, setFx] = useState("0,90");
   const [source, setSource] = useState("");
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedId, setConfirmedId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [message, setMessage] = useState<Note>(null);
   const reload = useCallback(async () => {
@@ -551,6 +551,7 @@ function FinopsReconciliation() {
     try {
       const proof = await backend.finopsVerifyOpenrouter(id);
       await reload();
+      setConfirmedId(null);
       setMessage({ ok: true, text: "OpenRouter-bewijs opgeslagen: " + proof.provider_request_id + " (" + proof.status + "). De EUR-kosten zijn nog niet gewijzigd." });
     } catch (e) { setMessage({ ok: false, text: errorText(e) }); }
     finally { setBusyId(null); }
@@ -559,7 +560,7 @@ function FinopsReconciliation() {
     const rate = Number(fx.replace(",", "."));
     const scaled = Math.round(rate * 1_000_000);
     if (!Number.isFinite(rate) || !Number.isSafeInteger(scaled) || rate < 0.1 || rate > 3 ||
-        source.trim().length < 8 || !confirmed) {
+        source.trim().length < 8 || confirmedId !== id) {
       setMessage({ ok: false, text: "Controleer de koers (EUR per 1 USD), vermeld de bron en datum en bevestig de afrekening." });
       return;
     }
@@ -567,7 +568,7 @@ function FinopsReconciliation() {
     try {
       const receipt = await backend.finopsApproveEurConversion(id, scaled, source.trim());
       await reload();
-      setConfirmed(false);
+      setConfirmedId(null);
       setMessage({ ok: true, text: "Afrekening definitief vastgelegd: " + formatCents(Math.ceil((receipt.settled_eur_millicents ?? 0) / 1000)) + " (milli-cent nauwkeurig in de database)." });
     } catch (e) { setMessage({ ok: false, text: errorText(e) }); }
     finally { setBusyId(null); }
@@ -582,14 +583,10 @@ function FinopsReconciliation() {
       {rows.length === 0 ? <p className="muted">Nog geen OpenRouter-verzoeken met een verifieerbaar generatie-ID. Oudere aanvragen zonder ID blijven ongewijzigd gereserveerd.</p> : (
         <>
           <label className="field"><span>Door jou gecontroleerde koers: EUR per USD</span>
-            <input value={fx} onChange={(e) => setFx(e.target.value)} aria-label="EUR per USD koers" />
+            <input value={fx} onChange={(e) => { setFx(e.target.value); setConfirmedId(null); }} aria-label="EUR per USD koers" />
           </label>
           <label className="field"><span>Bron en koersdatum (bijv. ECB-koers van 2026-11-04)</span>
-            <input value={source} onChange={(e) => setSource(e.target.value)} aria-label="Koersbron en datum" placeholder="Bron + datum" />
-          </label>
-          <label className="row">
-            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-            <span>Ik heb het OpenRouter-bewijs en de wisselkoersbron gecontroleerd. EUR-afstemming mag mijn budgethistorie wijzigen.</span>
+            <input value={source} onChange={(e) => { setSource(e.target.value); setConfirmedId(null); }} aria-label="Koersbron en datum" placeholder="Bron + datum" />
           </label>
           <table className="log-table">
             <thead><tr><th>Agent/verzoek</th><th>Providerbewijs</th><th>Bedrag</th><th>Actie</th></tr></thead>
@@ -603,7 +600,19 @@ function FinopsReconciliation() {
                 <td>{r.receipt_status === null ? (
                   <button className="btn ghost" disabled={busyId !== null} onClick={() => void verify(r.reservation_id)}>Bij provider verifiëren</button>
                 ) : r.receipt_status === "verified_usd" ? (
-                  <button className="btn primary" disabled={busyId !== null || !confirmed} onClick={() => void approve(r.reservation_id)}>EUR-bedrag bevestigen</button>
+                  <>
+                    <label className="row">
+                      <input
+                        type="checkbox"
+                        aria-label={`Ik bevestig het providerbewijs en de koers voor verzoek ${r.reservation_id}`}
+                        checked={confirmedId === r.reservation_id}
+                        disabled={busyId !== null}
+                        onChange={(e) => setConfirmedId(e.target.checked ? r.reservation_id : null)}
+                      />
+                      <span>Ik heb voor dit verzoek het providerbewijs, de wisselkoers en de bron gecontroleerd.</span>
+                    </label>
+                    <button className="btn primary" disabled={busyId !== null || confirmedId !== r.reservation_id} onClick={() => void approve(r.reservation_id)}>EUR-bedrag bevestigen</button>
+                  </>
                 ) : <span className="muted">Afgerekend</span>}</td>
               </tr>
             ))}</tbody>
@@ -618,7 +627,7 @@ function FinopsReconciliation() {
 
 
 /** C4: explicitly fetched organization-wide cost snapshots; NEVER mutate EUR budgets. */
-function FinopsAccountCostAudit() {
+export function FinopsAccountCostAudit() {
   const { backend } = useApp();
   const [provider, setProvider] = useState<"openai" | "anthropic">("openai");
   const [utcDay, setUtcDay] = useState(() => new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
@@ -694,7 +703,7 @@ function FinopsAccountCostAudit() {
 
 
 /** Local C5 consistency audit; "clear" is NOT a release/production PASS. */
-function FinopsIntegrityAudit() {
+export function FinopsIntegrityAudit() {
   const { backend } = useApp();
   const [report, setReport] = useState<FinopsAuditReport | null>(null);
   const [busy, setBusy] = useState(false);
