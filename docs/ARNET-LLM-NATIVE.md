@@ -75,3 +75,13 @@ willekeurige vrije poort, zonder sleutel, zolang de run duurt. Niet bereikbaar v
 andere programma's op dezelfde computer zouden er tijdens een run vragen aan kunnen stellen. Opnemen in de
 beveiligingscontrole (P3); voorlopig geaccepteerd omdat het proces kort leeft en geen gereedschap of bestanden
 openstelt buiten wat llama-server standaard biedt.
+
+## Modelcatalogus (P1 stap 4, B76)
+
+`arnet_llm_catalog.rs`: drie vaste modellen (Qwen2.5 0,5B/1,5B Instruct, Phi-3 mini 4K Instruct), elk met
+Hugging Face-versie, grootte en SHA-256 van 04-11-2026. Tauri: `arnet_llm_catalog`, `arnet_llm_catalog_download`
+(licentiebevestiging verplicht, één tegelijk), `arnet_llm_catalog_progress`, `arnet_llm_catalog_cancel`. De download
+staat in `data/arnet-llm/downloads/` (een `.part`-bestand blijft staan bij stoppen, zodat opnieuw starten verdergaat)
+en wordt na de import verwijderd. Nieuwe modellen toevoegen: grootte en SHA-256 uit
+`https://huggingface.co/api/models/<repo>/tree/main` (lfs.oid), versie uit `.../api/models/<repo>` (sha), licentie
+controleren (zakelijk gebruik), en dezelfde regel in `mock.ts` (kerntest `demo_backend_has_the_same_catalogue`).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatLlmMetrics } from "./rules";
+import { arnetLlmFit, formatLlmMetrics } from "./rules";
 
 describe("formatLlmMetrics", () => {
   it("toont gemeten waarden in gewone taal", () => {
@@ -14,5 +14,15 @@ describe("formatLlmMetrics", () => {
     expect(text).not.toMatch(/\b0 (MB|tokens)/);
     expect(formatLlmMetrics(undefined)).toBe("Snelheid en geheugen niet gemeten");
     expect(formatLlmMetrics({ total_ms: 1000, first_output_ms: 500, prompt_tokens_per_s: null, generation_tokens_per_s: 4.25, peak_memory_mb: 80 })).toContain("4,3 tokens per seconde");
+  });
+});
+
+describe("arnetLlmFit (zelfde regel als arnet_llm_planner::classify)", () => {
+  const phi = 2_393_231_072;
+  it("rekent geheugen en past-oordeel zoals de kern", () => {
+    expect(arnetLlmFit(phi, 32768)).toMatchObject({ required_mb: 3365, usable_mb: 24576, fit: "recommended", can_download: true });
+    expect(arnetLlmFit(phi, 4096)).toMatchObject({ usable_mb: 2048, fit: "too_large", can_download: false });
+    expect(arnetLlmFit(phi, 6144)).toMatchObject({ usable_mb: 4096, fit: "heavy", can_download: true });
+    expect(arnetLlmFit(phi, null)).toMatchObject({ usable_mb: null, fit: "unknown", can_download: false });
   });
 });

@@ -33,6 +33,7 @@ import {
   GROWTH_PLAYBOOKS,
   HOME_BLOCKS,
   DEFAULT_WEERGAVE,
+  arnetLlmFit,
 } from "./rules";
 import type {
   NewInvoice,
@@ -953,6 +954,8 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
   const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
+  const llmModels: { name: string; sha256: string; size_bytes: number; registered_at: string; verified_at_import: boolean; license_acknowledged: boolean }[] = [];
+  let llmProgress = { id: "", done: 0, total: 0, running: false, error: null as string | null };
   const growth = {
     products: [] as GrowthProduct[],
     runs: [] as GrowthRun[],
@@ -1386,7 +1389,30 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     // Demo: geen echte aanbieder; zelfde volgorde van controles als ai::check in de kern.
     // Zelfde regels als ollama_beheer.rs (aanbevelingen, kostenmodus); geen echte Ollama.
-    async arnetLlmModels() { return []; },
+    async arnetLlmModels() { return [...llmModels]; },
+    // Zelfde catalogus en geheugenregel als arnet_llm_catalog.rs; demo-computer met 16 GB werkgeheugen.
+    async arnetLlmCatalog() {
+      return LLM_CATALOG.map((m) => {
+        const { can_download, ...advice } = arnetLlmFit(m.size, 16384);
+        const installed = llmModels.some((x) => x.name === m.file && x.sha256 === m.sha256);
+        return { ...m, installed, advice: { ...advice, name: m.file }, can_download: can_download && !installed };
+      });
+    },
+    async arnetLlmCatalogDownload(id: string, licenseAccepted: boolean) {
+      const m = LLM_CATALOG.find((x) => x.id === id);
+      if (!m) throw new Error("Onbekend model in de ARNET LLM-catalogus");
+      if (!licenseAccepted) throw new Error(`Bevestig eerst dat je de licentie (${m.license}) van ${m.name} hebt gelezen`);
+      if (llmModels.some((x) => x.name === m.file)) throw new Error(`${m.name} staat al op deze computer`);
+      if (!arnetLlmFit(m.size, 16384).can_download) throw new Error(`${m.name} past niet op deze computer`);
+      // Demo: niets wordt echt gedownload; de kern controleert in de app de SHA-256 twee keer.
+      llmProgress = { id, done: m.size, total: m.size, running: false, error: null };
+      const model = { name: m.file, sha256: m.sha256, size_bytes: m.size, registered_at: now(), verified_at_import: true, license_acknowledged: true };
+      llmModels.push(model);
+      append("ARNET LLM-model gedownload", `${m.name} (${m.license}; demo, niets gedownload)`);
+      return model;
+    },
+    async arnetLlmCatalogProgress() { return { ...llmProgress }; },
+    async arnetLlmCatalogCancel() {},
     async arnetLlmPlan() { return {
       hardware:{os:"browser",arch:"unknown",gpus:[],ram_mb:null,free_disk_mb:null,unified_memory:false},
       runtime:{
@@ -4540,3 +4566,10 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   return api;
 }
 
+
+/** Kopie van arnet_llm_catalog::CATALOG (Rust-kern) voor de demo; zelfde id's, bestanden en controlegetallen. */
+const LLM_CATALOG = [
+  { id: "qwen2.5-0.5b", name: "Qwen2.5 0,5B Instruct", summary: "Heel klein en snel. Goed voor korte teksten en eenvoudige vragen; maakt sneller fouten.", file: "qwen2.5-0.5b-instruct-q4_0.gguf", url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf", size: 428_730_208, sha256: "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed", license: "Apache-2.0", license_url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/LICENSE" },
+  { id: "qwen2.5-1.5b", name: "Qwen2.5 1,5B Instruct", summary: "Goede balans tussen snelheid en kwaliteit. Aanbevolen om mee te beginnen.", file: "qwen2.5-1.5b-instruct-q4_k_m.gguf", url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf", size: 1_117_320_736, sha256: "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e", license: "Apache-2.0", license_url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/main/LICENSE" },
+  { id: "phi-3-mini", name: "Phi-3 mini 4K Instruct", summary: "Slimmer bij redeneren en samenvatten, maar trager. Vooral Engelstalig; 8 GB werkgeheugen of meer.", file: "Phi-3-mini-4k-instruct-q4.gguf", url: "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/a64113399c2f6b8ad3e11c394733a2ddadaa7f33/Phi-3-mini-4k-instruct-q4.gguf", size: 2_393_231_072, sha256: "8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef", license: "MIT", license_url: "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/blob/main/LICENSE" },
+];

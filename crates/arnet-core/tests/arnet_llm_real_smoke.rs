@@ -264,3 +264,55 @@ fn real_llama_cpp_generates_without_ollama() {
             std::env::consts::OS,answer_len);
     }
 }
+
+/// P1 stap 4 (B76): the real one-click catalogue download from Hugging Face (pinned revision and
+/// SHA-256), registration, and a real answer from the downloaded model. Linux runner only.
+#[cfg(not(any(windows, all(target_os="macos",target_arch="aarch64"))))]
+#[test]
+#[ignore = "Only run on pinned real-model acceptance runners (downloads ±430 MB from Hugging Face)"]
+fn real_catalog_download_registers_a_working_model() {
+    use arnet_core::{arnet_llm_catalog, arnet_llm_models, store};
+    let temp=tempfile::tempdir().expect("tempdir");
+    let paths=Paths { config_dir:temp.path().join("config"), data_dir:temp.path().join("data") };
+    let entry=arnet_llm_catalog::overview(&paths).unwrap().into_iter()
+        .find(|e|e.model.id=="qwen2.5-0.5b").expect("catalogue entry");
+    assert!(entry.can_download && !entry.installed,"{entry:?}");
+    assert!(arnet_llm_catalog::download(&paths,"qwen2.5-0.5b",false,&AtomicBool::new(false),&mut |_,_|{}).is_err(),
+        "no download without licence confirmation");
+    let start=Instant::now();
+    let mut last=(0u64,0u64);
+    let model=arnet_llm_catalog::download(&paths,"qwen2.5-0.5b",true,&AtomicBool::new(false),&mut |d,t|last=(d,t))
+        .expect("real catalogue download");
+    eprintln!("REAL CATALOG DOWNLOAD {} bytes in {} ms",entry.model.size,start.elapsed().as_millis());
+    assert_eq!((model.name.as_str(),model.sha256.as_str()),(entry.model.file,entry.model.sha256));
+    assert_eq!(last,(entry.model.size,entry.model.size));
+    assert_eq!(arnet_llm_models::list(&paths).unwrap(),vec![model.clone()]);
+    assert!(store::read_log(&paths,10).unwrap().iter().any(|x|x.action=="ARNET LLM-model gedownload"));
+    assert!(arnet_llm_catalog::overview(&paths).unwrap().iter().any(|e|e.model.id=="qwen2.5-0.5b" && e.installed && !e.can_download));
+    assert!(arnet_llm_catalog::download(&paths,"qwen2.5-0.5b",true,&AtomicBool::new(false),&mut |_,_|{})
+        .unwrap_err().contains("staat al"),"never twice");
+
+    // The downloaded model really answers through the same NativeEngine.
+    let runtime_src=PathBuf::from(std::env::var("ARNET_LLM_REAL_RUNTIME_DIR").expect("official bin env"));
+    let bin_dir=paths.data_dir.join("arnet-llm").join("bin");
+    copy_official_runtime(&runtime_src,&bin_dir).unwrap();
+    let binary=bin_dir.join("llama-cli");
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut p=fs::metadata(&binary).unwrap().permissions();
+        p.set_mode(0o755);
+        fs::set_permissions(&binary,p).unwrap();
+    }
+    let engine=NativeEngine::new(&paths,NativeConfig {
+        binary_sha256:file_sha256(&binary).unwrap(),
+        model_name:model.name.clone(),
+        model_sha256:model.sha256.clone(),
+        timeout:Duration::from_secs(120),
+    }).unwrap();
+    let hw=Hardware { os:"linux".into(), arch:std::env::consts::ARCH.into(), ram_mb:Some(16_384), ..Hardware::default() };
+    let result=engine.generate(&hw,"You are a helpful assistant. Answer in one word.",
+        "What is the capital of France?",16,&AtomicBool::new(false)).expect("downloaded model answers");
+    assert_clean(&result.text);
+    eprintln!("REAL CATALOG ANSWER {:?} {:?}",result.text,result.metrics);
+    assert!(result.text.to_lowercase().contains("paris"),"unexpected answer: {}",result.text);
+}

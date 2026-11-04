@@ -500,3 +500,30 @@ export function formatLlmMetrics(m: import("./types").ArnetLlmMetrics | undefine
     `geheugen ${m.peak_memory_mb == null ? "niet gemeten" : `${m.peak_memory_mb.toLocaleString("nl-NL")} MB`}`,
   ].join(" · ");
 }
+
+/**
+ * Zelfde schatting als arnet_llm_planner::classify in de kern (alleen CPU): benodigd geheugen
+ * = bestandsgrootte in MiB × 1,25 + 512; bruikbaar = RAM min 25 % (minstens 2 GiB reserve).
+ */
+export function arnetLlmFit(sizeBytes: number, ramMb: number | null): import("./types").ArnetLlmAdvice & { can_download: boolean } {
+  const MiB = 1_048_576;
+  const required_mb = Math.floor((Math.ceil(sizeBytes / MiB) * 5) / 4) + 512;
+  const usable_mb = ramMb == null ? null : Math.max(0, ramMb - Math.max(Math.floor(ramMb / 4), 2048));
+  let fit: import("./types").ArnetLlmAdvice["fit"];
+  let reason: string;
+  if (usable_mb == null) { fit = "unknown"; reason = "Werkgeheugen onbekend; niet automatisch starten"; }
+  else if (required_mb > usable_mb) { fit = "too_large"; reason = "Het geschatte benodigde geheugen overschrijdt het veilige CPU-budget"; }
+  else if (required_mb <= usable_mb / 2) { fit = "recommended"; reason = "Comfortabele CPU-geheugenmarge; werkelijke vrije RAM kan lager zijn"; }
+  else if (required_mb <= Math.floor((usable_mb * 3) / 4)) { fit = "fits"; reason = "Past naar schatting binnen het CPU-geheugenbudget"; }
+  else { fit = "heavy"; reason = "Weinig geheugenruimte over; andere toepassingen kunnen de proef verstoren"; }
+  return { name: "", required_mb, usable_mb, fit, can_preview: false, reason, can_download: fit !== "too_large" && fit !== "unknown" };
+}
+
+/** Korte uitleg bij "past op deze computer" (ARNET LLM-catalogus en planner). */
+export const ARNET_LLM_FIT_LABEL: Record<import("./types").ArnetLlmAdvice["fit"], string> = {
+  recommended: "Past goed op deze computer",
+  fits: "Past op deze computer",
+  heavy: "Zwaar voor deze computer",
+  too_large: "Te groot voor deze computer",
+  unknown: "Werkgeheugen onbekend",
+};
