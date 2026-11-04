@@ -25,6 +25,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
 | Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
 
+## Overdracht P1 — stap 4: gratis modellen met één klik (04-11)
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| Catalogus van 3 modellen (vaste versie, grootte, SHA-256, licentie), "past op deze computer" | kerntests; demo-backend heeft dezelfde catalogus (kerntest leest mock.ts) | ✅ |
+| Downloaden pas na licentievinkje en klik; fout bestand verwijderd; niets dubbel bewaard; logboek | kerntest tegen lokale testserver; Vitest (AI Connect) | ✅ |
+| Echte download van Qwen2.5 0,5B van Hugging Face + echt antwoord van het gedownloade model | echte motortest Linux | zie PR |
+| Download in de geïnstalleerde app op Windows/macOS | niet gedraaid | ⏳ |
+
 ## Overdracht P1 — stap 3: echte agenttaak met ARNET LLM (04-11)
 
 | Wat | Hoe getest | Resultaat |

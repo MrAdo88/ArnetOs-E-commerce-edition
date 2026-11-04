@@ -2,9 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import { AI_PROVIDERS, formatLlmMetrics } from "../lib/rules";
+import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
-import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
+import type { AiConnectOverview, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -424,6 +424,12 @@ function ArnetLlmLibrary() {
           )}
         </div>
       )}
+      <ArnetLlmCatalog onInstalled={async () => {
+        const [updatedModels, updatedPlan] = await Promise.all([backend.arnetLlmModels(), backend.arnetLlmPlan()]);
+        setModels(updatedModels);
+        setPlan(updatedPlan);
+      }} />
+      <h3>Zelf een GGUF-bestand importeren (gevorderd)</h3>
       <p className="muted">Download een GGUF-model zelf van een vertrouwde bron. Controleer de modellicentie en vergelijk de officiële SHA-256. Een checksum bewijst bestandsintegriteit, niet automatisch de veiligheid of commerciële gebruiksrechten.</p>
       <label htmlFor="arnet-llm-sha">Officiële SHA-256 (64 hextekens)</label>
       <input
@@ -451,6 +457,99 @@ function ArnetLlmLibrary() {
   );
 }
 
+
+const gbText = (bytes: number) => `${(bytes / 1e9).toLocaleString("nl-NL", { maximumFractionDigits: 1, minimumFractionDigits: 1 })} GB`;
+
+/**
+ * P1 stap 4 (B76): gratis modellen met één klik. Niets wordt gedownload zonder klik én
+ * licentiebevestiging; de kern controleert elk bestand (vaste versie en SHA-256).
+ */
+function ArnetLlmCatalog({ onInstalled }: { onInstalled: () => Promise<void> }) {
+  const { backend } = useApp();
+  const [items, setItems] = useState<ArnetLlmCatalogEntry[]>([]);
+  const [accepted, setAccepted] = useState<Record<string, boolean>>({});
+  const [progress, setProgress] = useState<ArnetLlmCatalogProgress | null>(null);
+  const [note, setNote] = useState<Note>(null);
+  const load = useCallback(async () => {
+    try { setItems(await backend.arnetLlmCatalog()); } catch (e) { setNote({ ok: false, text: errorText(e) }); }
+  }, [backend]);
+  useEffect(() => { void load(); }, [load]);
+  const running = progress?.running ?? false;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => {
+      void backend.arnetLlmCatalogProgress().then((p) => setProgress((old) => (old?.running ? { ...p, running: true } : old))).catch(() => undefined);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [running, backend]);
+  const start = async (m: ArnetLlmCatalogEntry) => {
+    setNote(null);
+    setProgress({ id: m.id, done: 0, total: m.size, running: true, error: null });
+    try {
+      const model = await backend.arnetLlmCatalogDownload(m.id, accepted[m.id] === true);
+      setNote({ ok: true, text: `${model.name} gedownload, gecontroleerd en klaar voor gebruik` });
+      await load();
+      await onInstalled();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setAccepted((a) => ({ ...a, [m.id]: false }));
+      setProgress(null);
+    }
+  };
+  return (
+    <div className="stack" role="region" aria-label="Gratis modellen downloaden">
+      <h3>Gratis modellen downloaden</h3>
+      <p className="muted">Kies een model; ARNET downloadt het pas na jouw klik, controleert het bestand en zet het klaar. Werkt daarna zonder internet en zonder kosten.</p>
+      <table className="log-table" aria-label="ARNET LLM-catalogus">
+        <tbody>
+          {items.map((m) => {
+            const busy = progress?.id === m.id;
+            const pct = busy && progress.total > 0 ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : 0;
+            return (
+              <tr key={m.id}>
+                <td>
+                  <strong>{m.name}</strong> <span className="muted">· {gbText(m.size)} · licentie {m.license}</span>
+                  <div className="muted">{m.summary}</div>
+                  <div className={m.advice.fit === "too_large" || m.advice.fit === "unknown" ? "error-text" : "muted"}>
+                    {ARNET_LLM_FIT_LABEL[m.advice.fit]}{m.advice.fit === "heavy" ? ": andere programma's kunnen trager worden" : ""}
+                  </div>
+                  {busy && (
+                    <div className="stack">
+                      <progress value={pct} max={100} aria-label={`Download ${m.name}`} />
+                      <span className="muted">{gbText(progress.done)} van {gbText(progress.total)} ({pct}%)</span>
+                    </div>
+                  )}
+                </td>
+                <td className="nowrap">
+                  {m.installed ? (
+                    <span className="ok-text">Staat op deze computer</span>
+                  ) : busy ? (
+                    <button className="btn ghost" onClick={() => void backend.arnetLlmCatalogCancel()}>Stoppen</button>
+                  ) : m.can_download ? (
+                    <div className="stack">
+                      <label className="row">
+                        <input type="checkbox" checked={accepted[m.id] === true} disabled={running}
+                          onChange={(e) => setAccepted((a) => ({ ...a, [m.id]: e.target.checked }))} />
+                        Ik ga akkoord met de licentie ({m.license})
+                      </label>
+                      <button className="btn primary" disabled={running || accepted[m.id] !== true} onClick={() => void start(m)}>
+                        <Download size={14} aria-hidden /> Downloaden ({gbText(m.size)})
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="muted">Niet beschikbaar</span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {note && <p role="status" className={note.ok ? "ok-text" : "error-text"}>{note.text}</p>}
+    </div>
+  );
+}
 
 /** C2: org-wide AI budgets, pending reservation audit and reference-only OpenRouter pricing. */
 export function FinopsControls() {

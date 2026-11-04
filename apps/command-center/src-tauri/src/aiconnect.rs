@@ -152,6 +152,70 @@ pub async fn arnet_llm_import(
 }
 
 
+/// Voortgang van de (ene) catalogusdownload van ARNET LLM; de interface vraagt dit elke seconde op.
+#[derive(Clone, Default, Serialize)]
+pub struct CatalogProgress {
+    id: String,
+    done: u64,
+    total: u64,
+    running: bool,
+    error: Option<String>,
+}
+
+fn catalog_state() -> &'static Mutex<CatalogProgress> {
+    static S: OnceLock<Mutex<CatalogProgress>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(CatalogProgress::default()))
+}
+
+static CATALOG_CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Vaste lijst gratis modellen met "past op deze computer" (P1 stap 4, B76). Downloadt niets.
+#[tauri::command]
+pub async fn arnet_llm_catalog() -> Result<Vec<arnet_core::arnet_llm_catalog::CatalogEntry>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::arnet_llm_catalog::overview(&p)).await
+}
+
+/// Eén model downloaden na een klik met licentiebevestiging. Eén download tegelijk.
+#[tauri::command]
+pub async fn arnet_llm_catalog_download(id: String, license_accepted: bool) -> Result<arnet_core::arnet_llm_models::NativeModel, String> {
+    use std::sync::atomic::Ordering;
+    {
+        let mut s = catalog_state().lock().map_err(|_| "Downloadstatus niet beschikbaar")?;
+        if s.running {
+            return Err("Er loopt al een modeldownload; wacht tot die klaar is of stop hem".into());
+        }
+        *s = CatalogProgress { id: id.clone(), running: true, ..Default::default() };
+    }
+    CATALOG_CANCEL.store(false, Ordering::SeqCst);
+    let p = paths()?;
+    let result = blocking(move || {
+        arnet_core::arnet_llm_catalog::download(&p, &id, license_accepted, &CATALOG_CANCEL, &mut |done, total| {
+            if let Ok(mut s) = catalog_state().lock() {
+                s.done = done;
+                s.total = total;
+            }
+        })
+    })
+    .await;
+    if let Ok(mut s) = catalog_state().lock() {
+        s.running = false;
+        s.error = result.as_ref().err().cloned();
+    }
+    result
+}
+
+#[tauri::command]
+pub fn arnet_llm_catalog_progress() -> Result<CatalogProgress, String> {
+    catalog_state().lock().map(|s| s.clone()).map_err(|_| "Downloadstatus niet beschikbaar".into())
+}
+
+/// Stopt de lopende download; het deel dat er al is blijft staan, opnieuw starten gaat verder.
+#[tauri::command]
+pub fn arnet_llm_catalog_cancel() {
+    CATALOG_CANCEL.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Returns validated local runtime state without downloading/executing code.
 #[tauri::command]
 pub async fn arnet_llm_runtime_status() -> Result<arnet_core::arnet_llm_install::RuntimeInfo, String> {

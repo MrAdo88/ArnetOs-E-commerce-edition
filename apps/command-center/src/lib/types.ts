@@ -2212,6 +2212,28 @@ export interface ArnetLlmPlan {
   notes: string;
   models: ArnetLlmAdvice[];
 }
+/** Vaste catalogus gratis modellen (B76): vaste versie, grootte en SHA-256. */
+export interface ArnetLlmCatalogEntry {
+  id: string;
+  name: string;
+  summary: string;
+  file: string;
+  url: string;
+  size: number;
+  sha256: string;
+  license: string;
+  license_url: string;
+  installed: boolean;
+  advice: ArnetLlmAdvice;
+  can_download: boolean;
+}
+export interface ArnetLlmCatalogProgress {
+  id: string;
+  done: number;
+  total: number;
+  running: boolean;
+  error: string | null;
+}
 /** Gemeten op deze computer voor één run; null = niet gemeten (nooit 0). */
 export interface ArnetLlmMetrics {
   total_ms: number;

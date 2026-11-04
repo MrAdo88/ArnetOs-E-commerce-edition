@@ -44,6 +44,8 @@ import type {
   PageAnswer,
   AiConnectOverview,
   ArnetLlmModel,
+  ArnetLlmCatalogEntry,
+  ArnetLlmCatalogProgress,
   ArnetLlmRuntimeInfo,
   ArnetLlmPlan,
   ArnetLlmPreview,
@@ -287,6 +289,12 @@ export interface Backend {
   arnetLlmRuntimeInstall(acknowledged: boolean): Promise<ArnetLlmRuntimeInfo | null>;
   arnetLlmReleaseOpen(): Promise<void>;
   arnetLlmImport(expectedSha256: string, licenseAccepted: boolean): Promise<ArnetLlmModel | null>;
+  /** Vaste lijst gratis modellen met "past op deze computer"; downloadt niets. */
+  arnetLlmCatalog(): Promise<ArnetLlmCatalogEntry[]>;
+  /** Eén catalogusmodel downloaden na een klik met licentiebevestiging (B76). */
+  arnetLlmCatalogDownload(id: string, licenseAccepted: boolean): Promise<ArnetLlmModel>;
+  arnetLlmCatalogProgress(): Promise<ArnetLlmCatalogProgress>;
+  arnetLlmCatalogCancel(): Promise<void>;
   ollamaPull(name: string): Promise<void>;
   ollamaPullProgress(): Promise<PullProgress[]>;
   ollamaDelete(name: string): Promise<void>;
@@ -687,6 +695,10 @@ export const tauriBackend: Backend = {
   arnetLlmRuntimeInstall: (acknowledged) => invoke("arnet_llm_runtime_install", { acknowledged }),
   arnetLlmReleaseOpen: () => invoke("arnet_llm_release_open"),
   arnetLlmImport: (expectedSha256, licenseAccepted) => invoke("arnet_llm_import", { expectedSha256, licenseAccepted }),
+  arnetLlmCatalog: () => invoke("arnet_llm_catalog"),
+  arnetLlmCatalogDownload: (id, licenseAccepted) => invoke("arnet_llm_catalog_download", { id, licenseAccepted }),
+  arnetLlmCatalogProgress: () => invoke("arnet_llm_catalog_progress"),
+  arnetLlmCatalogCancel: () => invoke("arnet_llm_catalog_cancel"),
   ollamaPull: (name) => invoke("ollama_pull", { name }),
   ollamaPullProgress: () => invoke("ollama_pull_progress"),
   ollamaDelete: (name) => invoke("ollama_delete", { name }),

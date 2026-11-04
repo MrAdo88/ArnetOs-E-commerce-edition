@@ -73,6 +73,13 @@ jobs:
         run: |
           set -euo pipefail
           cargo test --test arnet_llm_real_smoke real_llama_cpp_generates_without_ollama -- --ignored --nocapture
+      - name: Real one-click catalogue download (Qwen2.5 0.5B, pinned) and answer
+        working-directory: crates/arnet-core
+        shell: bash
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          cargo test --test arnet_llm_real_smoke real_catalog_download_registers_a_working_model -- --ignored --nocapture
       - name: Result
         if: success()
         shell: bash

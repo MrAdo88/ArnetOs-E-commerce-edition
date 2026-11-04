@@ -363,6 +363,30 @@ describe("Command Center", () => {
     expect(await within(screen.getByRole("region", { name: "Activiteit" })).findByText("AI-model gedownload")).toBeTruthy();
   });
 
+  it("AI Connect: gratis ARNET LLM-model pas na licentievinkje en klik downloaden (B76)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const catalog = within(await screen.findByRole("region", { name: "Gratis modellen downloaden" }));
+    const table = within(await catalog.findByRole("table", { name: "ARNET LLM-catalogus" }));
+    expect(await table.findByText("Qwen2.5 1,5B Instruct")).toBeTruthy();
+    expect(table.getByText("Phi-3 mini 4K Instruct")).toBeTruthy();
+    expect(table.getAllByText(/licentie Apache-2.0/).length).toBe(2);
+    const download = table.getByRole("button", { name: "Downloaden (1,1 GB)" });
+    expect((download as HTMLButtonElement).disabled).toBe(true);
+    expect((await backend.arnetLlmModels()).length).toBe(0);
+    const row = within(download.closest("tr") as HTMLElement);
+    fireEvent.click(row.getByRole("checkbox", { name: /Ik ga akkoord met de licentie \(Apache-2.0\)/ }));
+    fireEvent.click(download);
+    expect(await catalog.findByText("qwen2.5-1.5b-instruct-q4_k_m.gguf gedownload, gecontroleerd en klaar voor gebruik")).toBeTruthy();
+    expect(await row.findByText("Staat op deze computer")).toBeTruthy();
+    expect((await backend.arnetLlmModels()).map((m) => m.name)).toEqual(["qwen2.5-1.5b-instruct-q4_k_m.gguf"]);
+    expect(within(screen.getByRole("table", { name: "Geïmporteerde ARNET LLM-modellen" })).getByText("qwen2.5-1.5b-instruct-q4_k_m.gguf")).toBeTruthy();
+    await expect(backend.arnetLlmCatalogDownload("phi-3-mini", false)).rejects.toThrow(/licentie/);
+    expect((await backend.readLog(20)).some((e) => e.action === "ARNET LLM-model gedownload")).toBe(true);
+  });
+
   it("Browser: adresbalk, AI Hub, werkruimte, bladwijzer, geschiedenis en een agent bij de pagina", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
