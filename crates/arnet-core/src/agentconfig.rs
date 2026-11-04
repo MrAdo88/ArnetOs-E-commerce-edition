@@ -98,6 +98,9 @@ pub struct Budget {
     pub tokens_per_month: Option<u64>,
     pub cents_per_day: Option<Cents>,
     pub cents_per_month: Option<Cents>,
+    /// Per-agent cost ceiling for one cloud attempt, not the entire retry workflow.
+    #[serde(default)]
+    pub cents_per_request: Option<Cents>,
     /// Prijzen van het model in centen per miljoen tokens (in te vullen door de gebruiker).
     pub price_input_cents_per_mtok: Option<Cents>,
     pub price_output_cents_per_mtok: Option<Cents>,
@@ -265,7 +268,7 @@ pub fn validate(cfg: &AgentConfig) -> Result<(), String> {
         }
     }
     let b = &cfg.budget;
-    if [b.cents_per_day, b.cents_per_month, b.price_input_cents_per_mtok, b.price_output_cents_per_mtok].iter().any(|c| c.is_some_and(|c| c < 0)) {
+    if [b.cents_per_day, b.cents_per_month, b.cents_per_request, b.price_input_cents_per_mtok, b.price_output_cents_per_mtok].iter().any(|c| c.is_some_and(|c| c < 0)) {
         return Err("Bedragen kunnen niet negatief zijn".into());
     }
     Ok(())
@@ -482,6 +485,353 @@ pub(crate) fn record(conn: &Connection, agent_id: &str, provider: &str, c: &Comp
     Ok(())
 }
 
+
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct FinopsPolicy {
+    /// The maximum estimated spend for one paid API attempt across the application.
+    pub cents_per_request: Option<Cents>,
+    /// Shared limits across ALL agents. Null preserves the current unrestricted behavior.
+    pub cents_per_day: Option<Cents>,
+    pub cents_per_month: Option<Cents>,
+}
+
+pub fn finops_policy(conn: &Connection) -> Result<FinopsPolicy, String> {
+    conn.query_row(
+        "SELECT cents_per_request, cents_per_day, cents_per_month FROM ai_finops_policy WHERE id = 1",
+        [], |r| Ok(FinopsPolicy {
+            cents_per_request: r.get(0)?, cents_per_day: r.get(1)?, cents_per_month: r.get(2)?,
+        }),
+    ).optional().map_err(err).map(|x| x.unwrap_or_default())
+}
+
+/// Only the desktop user's explicit action can change organization-wide caps.
+pub fn save_finops_policy(
+    conn: &Connection, paths: &Paths, policy: &FinopsPolicy, by: &str,
+) -> Result<FinopsPolicy, String> {
+    if by != USER { return Err("Alleen de gebruiker mag het totale AI-budget wijzigen".into()); }
+    if [policy.cents_per_request, policy.cents_per_day, policy.cents_per_month]
+        .iter().any(|c| c.is_some_and(|v| !(0..=1_000_000_000).contains(&v))) {
+        return Err("AI-budget moet tussen 0 en 10 miljoen euro liggen".into());
+    }
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    tx.execute(
+        "INSERT INTO ai_finops_policy (id, cents_per_request, cents_per_day, cents_per_month, updated_at, updated_by)
+         VALUES (1, ?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(id) DO UPDATE SET cents_per_request = ?1, cents_per_day = ?2, cents_per_month = ?3,
+         updated_at = ?4, updated_by = ?5",
+        params![policy.cents_per_request, policy.cents_per_day, policy.cents_per_month, now(), by],
+    ).map_err(err)?;
+    tx.commit().map_err(err)?;
+    append_log(paths, by, "Totaal AI-budget gewijzigd",
+        "Gebruiker heeft de AI-kostenlimieten per verzoek/dag/maand gewijzigd")?;
+    finops_policy(conn)
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct FinopsReservation {
+    pub id: i64,
+    pub agent_id: String,
+    pub day: String,
+    pub created_at: String,
+    pub provider: String,
+    pub model: String,
+    pub reserved_tokens: i64,
+    pub reserved_millicents: Option<i64>,
+    pub status: String,
+}
+
+/// Read-only audit view; never silently release or reset a possibly billed reservation.
+pub fn finops_outstanding(conn: &Connection) -> Result<Vec<FinopsReservation>, String> {
+    let mut stmt = conn.prepare(
+        "SELECT id, agent_id, day, created_at, provider, model, reserved_tokens,
+                reserved_millicents, status
+         FROM ai_budget_reservations
+         WHERE status IN ('pending', 'uncertain') ORDER BY id DESC LIMIT 100",
+    ).map_err(err)?;
+    let rows = stmt.query_map([], |r| Ok(FinopsReservation {
+        id:r.get(0)?, agent_id:r.get(1)?, day:r.get(2)?, created_at:r.get(3)?,
+        provider:r.get(4)?, model:r.get(5)?, reserved_tokens:r.get(6)?,
+        reserved_millicents:r.get(7)?, status:r.get(8)?,
+    })).map_err(err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(err)
+}
+
+/// One request obtains an atomic SQLite write transaction before allocating token/cost capacity.
+/// Only the explicitly configured agent limits can be evaluated here. This is conservative
+/// accounting, NOT proof of an upstream provider's final bill.
+fn reserve_budget(
+    conn: &Connection, agent_id: &str, provider: &str, model: &str,
+    estimated_tokens: i64, estimated_millicents: Option<i64>, b: &Budget,
+) -> Result<i64, String> {
+    if estimated_tokens <= 0 || estimated_millicents.is_some_and(|c| c < 0) {
+        return Err("Ongeldige AI-budgetreservering".into());
+    }
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    let today = today();
+    let month = format!("{}%", &today[..7]);
+    let global = finops_policy(&tx)?;
+    if let Some(cap) = b.cents_per_request.or(global.cents_per_request) {
+        let estimate = estimated_millicents.ok_or("AI-budget per verzoek actief, maar prijzen onbekend")?;
+        if i128::from(estimate) > i128::from(cap) * 1000 {
+            return Err("AI-budget per verzoek: kostenraming is hoger dan de ingestelde limiet".into());
+        }
+    }
+    // Both limits apply: a stricter global per-request cap must never be bypassed
+    // by the agent's less restrictive limit.
+    if let Some(cap) = global.cents_per_request {
+        let estimate = estimated_millicents.ok_or("Totaal AI-budget per verzoek actief, maar prijzen onbekend")?;
+        if i128::from(estimate) > i128::from(cap) * 1000 {
+            return Err("Totaal AI-budget per verzoek: limiet overschreden".into());
+        }
+    }
+    for (period, pattern, token_cap, money_cap) in [
+        ("dag", today.as_str(), b.tokens_per_day, b.cents_per_day),
+        ("maand", month.as_str(), b.tokens_per_month, b.cents_per_month),
+    ] {
+        if token_cap.is_none() && money_cap.is_none() {
+            continue;
+        }
+        let (used_tokens, used_cost, unknown_usage): (i64, i64, i64) = tx.query_row(
+            "SELECT COALESCE(SUM(input_tokens + output_tokens), 0),
+                    COALESCE(SUM(cost_millicents), 0),
+                    COUNT(*) - COUNT(cost_millicents)
+             FROM ai_usage WHERE agent_id = ?1 AND day LIKE ?2",
+            params![agent_id, pattern], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).map_err(err)?;
+        let (reserved_tokens, reserved_cost, unknown_reserved): (i64, i64, i64) = tx.query_row(
+            "SELECT COALESCE(SUM(reserved_tokens), 0),
+                    COALESCE(SUM(reserved_millicents), 0),
+                    COUNT(*) - COUNT(reserved_millicents)
+             FROM ai_budget_reservations
+             WHERE agent_id = ?1 AND day LIKE ?2 AND status IN ('pending', 'uncertain')",
+            params![agent_id, pattern], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).map_err(err)?;
+        let need_tokens = i128::from(used_tokens) + i128::from(reserved_tokens) + i128::from(estimated_tokens);
+        if token_cap.is_some_and(|cap| need_tokens > i128::from(cap)) {
+            return Err(format!("AI-budget ({period}): onvoldoende tokens inclusief lopende verzoeken"));
+        }
+        if let Some(cap) = money_cap {
+            let need_cost = estimated_millicents.ok_or("Kostenbudget actief, maar modelprijzen zijn onbekend: verzoek geweigerd")?;
+            if unknown_usage != 0 || unknown_reserved != 0 {
+                return Err(format!("AI-budget ({period}): onzekere historische of lopende kosten, eerst afrekenen"));
+            }
+            let projected = i128::from(used_cost) + i128::from(reserved_cost) + i128::from(need_cost);
+            if projected > i128::from(cap) * 1000 {
+                return Err(format!("AI-budget ({period}): onvoldoende bestedingsruimte inclusief lopende verzoeken"));
+            }
+        }
+    }
+    // The organization policy shares one atomic ledger across all agents and processes.
+    for (period, pattern, cap) in [
+        ("dag", today.as_str(), global.cents_per_day),
+        ("maand", month.as_str(), global.cents_per_month),
+    ] {
+        if let Some(cap) = cap {
+            let incoming = estimated_millicents.ok_or("Totaal AI-budget actief, maar prijzen onbekend")?;
+            let (spent, unknown_usage): (i64, i64) = tx.query_row(
+                "SELECT COALESCE(SUM(cost_millicents), 0), COUNT(*) - COUNT(cost_millicents)
+                 FROM ai_usage WHERE day LIKE ?1",
+                [pattern], |r| Ok((r.get(0)?, r.get(1)?)),
+            ).map_err(err)?;
+            let (reserved, unknown_reservations): (i64, i64) = tx.query_row(
+                "SELECT COALESCE(SUM(reserved_millicents), 0), COUNT(*) - COUNT(reserved_millicents)
+                 FROM ai_budget_reservations
+                 WHERE day LIKE ?1 AND status IN ('pending', 'uncertain')",
+                [pattern], |r| Ok((r.get(0)?, r.get(1)?)),
+            ).map_err(err)?;
+            if unknown_usage > 0 || unknown_reservations > 0 {
+                return Err(format!("Totaal AI-budget ({period}): niet-afgerekende kosten; toestemming geweigerd"));
+            }
+            if i128::from(spent) + i128::from(reserved) + i128::from(incoming) > i128::from(cap) * 1000 {
+                return Err(format!("Totaal AI-budget ({period}): geen bestedingsruimte voor een extra verzoek"));
+            }
+        }
+    }
+    tx.execute(
+        "INSERT INTO ai_budget_reservations
+         (agent_id, day, created_at, provider, model, reserved_tokens, reserved_millicents, status)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending')",
+        params![agent_id, today, now(), provider, model, estimated_tokens, estimated_millicents],
+    ).map_err(err)?;
+    let id = tx.last_insert_rowid();
+    tx.commit().map_err(err)?;
+    Ok(id)
+}
+
+/// Estimate a conservative working allowance. Byte count + protocol overhead is a heuristic,
+/// NOT a mathematically guaranteed maximum for all tokenizers or billable tools.
+fn estimated_allowance(system: &str, prompt: &str, max_output: u32, b: &Budget) -> Result<(i64, Option<i64>), String> {
+    let bytes = system.len().checked_add(prompt.len()).and_then(|n| n.checked_add(512))
+        .ok_or("AI-invoerlengte is te groot")?;
+    let input = i64::try_from(bytes).map_err(|_| "AI-invoerlengte is te groot")?;
+    let tokens = input.checked_add(i64::from(max_output)).ok_or("AI-tokenreservering is te groot")?;
+    let cost = match (b.price_input_cents_per_mtok, b.price_output_cents_per_mtok) {
+        (Some(i), Some(o)) if i >= 0 && o >= 0 => {
+            let total = i128::from(input) * i128::from(i) + i128::from(max_output) * i128::from(o);
+            let rounded_up = (total / 1000) + i128::from(total % 1000 != 0);
+            Some(i64::try_from(rounded_up).map_err(|_| "AI-kostenraming is te groot")?)
+        }
+        _ => None,
+    };
+    Ok((tokens, cost))
+}
+
+/// A network error cannot prove no tokens were billed. Keep the full reservation as uncertain,
+/// including across application restarts, instead of recycling it into another paid request.
+fn uncertain_reservation(conn: &Connection, id: i64) -> Result<(), String> {
+    conn.execute("UPDATE ai_budget_reservations SET status = 'uncertain' WHERE id = ?1 AND status = 'pending'", [id])
+        .map_err(err)?;
+    Ok(())
+}
+
+
+/// Durable link from one ARNET reservation to a returned provider-owned request id.
+/// Keep this even when usage counters are missing or the model differs.
+fn record_finops_link(
+    conn: &Connection, reservation_id: i64, provider: &str, c: &Completion, kind: &str,
+) -> Result<(), String> {
+    let Some(request_id) = c.provider_request_id.as_deref() else { return Ok(()); };
+    if !matches!(kind, "taak" | "test") {
+        return Err("Onbekend AI-verbruikstype bij verzoekkoppeling".into());
+    }
+    let changed = conn.execute(
+        "INSERT INTO ai_finops_request_links
+         (reservation_id, provider, request_id, kind, recorded_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT(reservation_id) DO NOTHING",
+        params![reservation_id, provider, request_id, kind, now()],
+    ).map_err(err)?;
+    if changed == 0 {
+        let existing: (String, String, String) = conn.query_row(
+            "SELECT provider, request_id, kind FROM ai_finops_request_links WHERE reservation_id = ?1",
+            [reservation_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).map_err(err)?;
+        if existing != (provider.to_string(), request_id.to_string(), kind.to_string()) {
+            return Err("AI-verzoek-ID is al gekoppeld aan een ander verzoek".into());
+        }
+    }
+    Ok(())
+}
+
+/// The successful response and its estimated usage are committed together. Missing provider
+/// token counters are not represented as zero usage in the historical ai_usage table.
+fn settle_reservation(
+    conn: &Connection, id: i64, agent_id: &str, provider: &str,
+    c: &Completion, b: &Budget, kind: &str,
+) -> Result<(), String> {
+    if c.input_tokens == 0 || c.output_tokens == 0 {
+        uncertain_reservation(conn, id)?;
+        return Ok(());
+    }
+    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
+    tx.execute(
+        "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![agent_id, today(), now(), provider, c.model,
+            i64::try_from(c.input_tokens).map_err(|_| "Aantal invoertokens onbegrensd")?,
+            i64::try_from(c.output_tokens).map_err(|_| "Aantal uitvoertokens onbegrensd")?,
+            cost_millicents(b, c), kind],
+    ).map_err(err)?;
+    let usage_id = tx.last_insert_rowid();
+    let updated = tx.execute(
+        "UPDATE ai_budget_reservations SET status = 'settled', settled_usage_id = ?1
+         WHERE id = ?2 AND status = 'pending'",
+        params![usage_id, id],
+    ).map_err(err)?;
+    if updated != 1 {
+        return Err("AI-budgetreservering kon niet betrouwbaar worden afgerekend".into());
+    }
+    tx.commit().map_err(err)
+}
+
+/// Executes and records each bounded paid attempt. The API can still bill more than
+/// provider-reported tokens (hidden reasoning, tools, long-context tiers or unknown prices).
+/// Strict mathematical caps require provider-specific enforceable bounds and billing receipts.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_metered(
+    conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
+    cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str,
+) -> Result<(String, Completion), String> {
+    let b = &cfg.budget;
+    let global = finops_policy(conn)?;
+    let money_capped = b.cents_per_request.is_some() || b.cents_per_day.is_some()
+        || b.cents_per_month.is_some() || global.cents_per_request.is_some()
+        || global.cents_per_day.is_some() || global.cents_per_month.is_some();
+    let has_cap = b.tokens_per_day.is_some() || b.tokens_per_month.is_some() || money_capped;
+    if !has_cap {
+        let (provider, completion) = run(settings, endpoints, cfg, system, prompt, retry_pause_ms)?;
+        record(conn, agent_id, &provider, &completion, b, kind)?;
+        return Ok((provider, completion));
+    }
+    if cfg.model.primary.provider == "arnet_llm" || cfg.model.fallback.as_ref().is_some_and(|f| f.provider == "arnet_llm") {
+        return Err("ARNET LLM blijft offline en gebruikt geen netwerk-fallback".into());
+    }
+    let main_provider = resolve(settings, &cfg.model.primary);
+    let mut last = String::from("Geen AI-provider beschikbaar binnen het ingestelde budget");
+    for (index, choice) in std::iter::once(&cfg.model.primary).chain(cfg.model.fallback.iter()).enumerate() {
+        let (provider, model) = resolve(settings, choice);
+        if index > 0 && money_capped
+            && (provider != main_provider.0 || model != main_provider.1) {
+            return Err("Betaalde fallback naar een ander model is uitgeschakeld: prijs en toestemming moeten apart worden gecontroleerd".into());
+        }
+        let caps = ai::capabilities(provider);
+        // The local path preserves its existing, nonbillable Ollama token-budget behavior.
+        // Native GGUF is always handled by generate_native_task, never this API router.
+        if provider != "ollama" && (cfg.model.max_output_tokens.is_none() || !caps.max_output_tokens) {
+            return Err("AI-budget actief: stel een maximale antwoordlengte in voor betaalde modellen".into());
+        }
+        if provider != "ollama" && money_capped
+            && (b.price_input_cents_per_mtok.unwrap_or(0) <= 0
+                || b.price_output_cents_per_mtok.unwrap_or(0) <= 0) {
+            return Err("AI-kostenbudget actief: bevestig een positieve invoer- en uitvoerprijs per model".into());
+        }
+        let request = Request {
+            provider, model, system, prompt,
+            temperature: cfg.model.temperature.filter(|_| caps.temperature),
+            max_output_tokens: cfg.model.max_output_tokens.filter(|_| caps.max_output_tokens),
+            timeout_secs: cfg.model.timeout_secs,
+            effort: cfg.model.effort.as_deref().filter(|_| caps.effort),
+        };
+        for attempt in 0..=cfg.model.max_retries {
+            let reservation = if provider == "ollama" {
+                check_budget(conn, &agents::get(conn, agent_id)?, b)?;
+                None
+            } else {
+                let (tokens, cost) = estimated_allowance(system, prompt, request.max_output_tokens.unwrap_or(0), b)?;
+                Some(reserve_budget(conn, agent_id, provider, model, tokens, cost, b)?)
+            };
+            match ai::complete(settings, endpoints, &request) {
+                Ok(completion) => {
+                    if let Some(id) = reservation {
+                        record_finops_link(conn, id, provider, &completion, kind)?;
+                        if money_capped && completion.model != model {
+                            uncertain_reservation(conn, id)?;
+                            return Err("AI-provider gebruikte een ander model; facturatie onzeker, reservering behouden".into());
+                        }
+                        settle_reservation(conn, id, agent_id, provider, &completion, b, kind)?;
+                    } else {
+                        record(conn, agent_id, provider, &completion, b, kind)?;
+                    }
+                    return Ok((provider.to_string(), completion));
+                }
+                Err(error) => {
+                    if let Some(id) = reservation {
+                        uncertain_reservation(conn, id)?;
+                    }
+                    let retry = transient(&error) && attempt < cfg.model.max_retries;
+                    last = error;
+                    if !retry { break; }
+                    std::thread::sleep(std::time::Duration::from_millis(
+                        retry_pause_ms.saturating_mul(u64::from(attempt) + 1),
+                    ));
+                }
+            }
+        }
+    }
+    Err(last)
+}
+
 /// Systeeminstructie: eerst de vaste regels van de taak, dan de eigen instructies van de gebruiker.
 pub fn system_prompt(task_system: &str, p: &Prompts) -> String {
     let mut parts = vec![task_system.trim().to_string()];
@@ -569,8 +919,7 @@ pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, a
     if !knowledge.is_empty() {
         system = format!("{system}\n\n{knowledge}");
     }
-    let (provider, c) = run(settings, endpoints, &cfg, &system, prompt, 1000)?;
-    record(conn, agent_id, &provider, &c, &cfg.budget, "taak")?;
+    let (_provider, c) = run_metered(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak")?;
     Ok(c.text)
 }
 
@@ -673,8 +1022,7 @@ pub fn test_run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints
     check_budget(conn, &agent, &draft.budget)?;
     let start = std::time::Instant::now();
     let system = system_prompt("Je bent een agent in ARNET, software voor ondernemers. Dit is een test; voer niets uit.", &draft.prompts);
-    let (provider, c) = run(settings, endpoints, draft, &system, prompt, 1000)?;
-    record(conn, agent_id, &provider, &c, &draft.budget, "test")?;
+    let (provider, c) = run_metered(conn, agent_id, settings, endpoints, draft, &system, prompt, 1000, "test")?;
     append_log(paths, USER, "Agent getest", &format!("{} met {provider}/{}: {} + {} tokens", agent.name, c.model, c.input_tokens, c.output_tokens))?;
     Ok(TestResult {
         cost_cents: cost_millicents(&draft.budget, &c).map(|m| m as f64 / 1000.0),
@@ -932,6 +1280,171 @@ mod tests {
         assert_eq!(get(&conn, "finance").unwrap().version, 0, "niet opgeslagen");
         assert_eq!(usage(&conn, "finance").unwrap().tokens_today, 7);
         assert_eq!(read_log(&p, 1).unwrap()[0].action, "Agent getest");
+    }
+
+    #[test]
+    fn finops_concurrent_reservations_respect_same_daily_cap() {
+        use std::sync::{Arc, Barrier};
+        let (_d, paths, _conn) = setup();
+        // Open a real WAL-backed DB: two processes have independent connections.
+        let writer = crate::db::open(&paths).unwrap();
+        drop(writer);
+        let budget = Budget { cents_per_day: Some(1), ..Budget::default() };
+        let barrier = Arc::new(Barrier::new(3));
+        let workers: Vec<_> = (0..2).map(|_| {
+            let path = paths.clone();
+            let barrier = barrier.clone();
+            let budget = budget.clone();
+            std::thread::spawn(move || {
+                let c = crate::db::open(&path).unwrap();
+                barrier.wait();
+                reserve_budget(&c, "ceo", "openai", "demo", 500, Some(750), &budget)
+            })
+        }).collect();
+        barrier.wait();
+        let responses: Vec<_> = workers.into_iter().map(|t| t.join().unwrap()).collect();
+        assert_eq!(responses.iter().filter(|r| r.is_ok()).count(), 1, "{responses:?}");
+        assert!(responses.iter().any(|r| r.as_ref().err().is_some_and(|e| e.contains("bestedingsruimte"))));
+    }
+
+    #[test]
+    fn finops_uncertain_requests_stay_reserved_and_are_not_zero_usage() {
+        let (_d, paths, _mem) = setup();
+        let conn = crate::db::open(&paths).unwrap();
+        let b = Budget { cents_per_day: Some(1), price_input_cents_per_mtok: Some(1000),
+            price_output_cents_per_mtok: Some(1000), ..Budget::default() };
+        let id = reserve_budget(&conn, "ceo", "openai", "m", 200, Some(750), &b).unwrap();
+        uncertain_reservation(&conn, id).unwrap();
+        assert!(reserve_budget(&conn, "ceo", "openai", "m", 200, Some(500), &b).unwrap_err().contains("bestedingsruimte"));
+        assert_eq!(usage(&conn, "ceo").unwrap().calls_today, 0);
+        drop(conn);
+        let reopen = crate::db::open(&paths).unwrap();
+        assert!(reserve_budget(&reopen, "ceo", "openai", "m", 200, Some(500), &b).is_err(),
+            "restarting must not re-credit a possibly billed request");
+    }
+
+    #[test]
+    fn finops_settlement_is_atomic_and_missing_usage_remains_unknown() {
+        let (_d, paths, _mem) = setup();
+        let conn = crate::db::open(&paths).unwrap();
+        let b = Budget { cents_per_day: Some(1), price_input_cents_per_mtok: Some(1000),
+            price_output_cents_per_mtok: Some(1000), ..Budget::default() };
+        let id = reserve_budget(&conn, "ceo", "openai", "m", 200, Some(800), &b).unwrap();
+        settle_reservation(&conn, id, "ceo", "openai", &Completion {
+            text:"ok".into(), model:"m".into(), input_tokens:20, output_tokens:30, provider_request_id: None,
+        }, &b, "taak").unwrap();
+        assert_eq!(usage(&conn, "ceo").unwrap().calls_today, 1);
+        assert!(reserve_budget(&conn, "ceo", "openai", "m", 200, Some(800), &b).is_ok(),
+            "only the recorded cost, not also its settled reservation, is counted");
+        let unknown = reserve_budget(&conn, "ceo", "openai", "m", 10, Some(1), &b).unwrap();
+        settle_reservation(&conn, unknown, "ceo", "openai", &Completion {
+            text:"ok".into(), model:"m".into(), input_tokens:0, output_tokens:0, provider_request_id: None,
+        }, &b, "test").unwrap();
+        assert_eq!(usage(&conn, "ceo").unwrap().calls_today, 1,
+            "never invent a zero-token usage entry when the provider omits usage");
+        let status: String = conn.query_row("SELECT status FROM ai_budget_reservations WHERE id=?1", [unknown], |r| r.get(0)).unwrap();
+        assert_eq!(status, "uncertain");
+    }
+
+    #[test]
+    fn finops_paid_limit_requires_explicit_output_bound_before_any_network() {
+        let (_d, _paths, conn) = setup();
+        let mut cfg = get(&conn, "ceo").unwrap().config;
+        cfg.model.primary = ModelChoice { provider:"openai".into(), model:"mock-model".into() };
+        cfg.budget.cents_per_day = Some(5);
+        cfg.budget.price_input_cents_per_mtok = Some(100);
+        cfg.budget.price_output_cents_per_mtok = Some(100);
+        cfg.model.max_output_tokens = None;
+        let error = run_metered(&conn, "ceo", &Settings::default(), &Endpoints::default(), &cfg,
+            "system", "hello", 0, "test").unwrap_err();
+        assert!(error.contains("maximale antwoordlengte"), "{error}");
+    }
+
+    #[test]
+    fn finops_zero_or_unknown_cloud_prices_fail_before_a_paid_request() {
+        let (_d, _paths, conn) = setup();
+        let mut cfg = get(&conn, "ceo").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "openai".into(), model: "specific-model".into() };
+        cfg.model.max_output_tokens = Some(50);
+        cfg.budget.cents_per_day = Some(2);
+        for (input, output) in [(None, None), (Some(0), Some(100)), (Some(100), Some(0))] {
+            cfg.budget.price_input_cents_per_mtok = input;
+            cfg.budget.price_output_cents_per_mtok = output;
+            let error = run_metered(&conn, "ceo", &Settings::default(), &Endpoints::default(), &cfg,
+                "system", "prompt", 0, "test").unwrap_err();
+            assert!(error.contains("positieve"), "{error}");
+        }
+    }
+
+    #[test]
+    fn c2_global_budget_is_atomic_across_agents_and_processes() {
+        use std::sync::{Arc, Barrier};
+        let (_d, paths, _mem) = setup();
+        let init = crate::db::open(&paths).unwrap();
+        let policy = FinopsPolicy { cents_per_request: Some(1), cents_per_day: Some(1), cents_per_month: Some(2) };
+        assert!(save_finops_policy(&init, &paths, &policy, "agent").is_err());
+        save_finops_policy(&init, &paths, &policy, USER).unwrap();
+        let barrier = Arc::new(Barrier::new(3));
+        let workers: Vec<_> = ["ceo", "marketing"].iter().map(|id| {
+            let id = (*id).to_string();
+            let paths = paths.clone();
+            let barrier = barrier.clone();
+            std::thread::spawn(move || {
+                let c = crate::db::open(&paths).unwrap();
+                barrier.wait();
+                reserve_budget(&c, &id, "openai", "demo", 300, Some(700),
+                    &Budget::default())
+            })
+        }).collect();
+        barrier.wait();
+        let results: Vec<_> = workers.into_iter().map(|w| w.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1, "{results:?}");
+        assert!(results.iter().any(|r| r.as_ref().err().is_some_and(|e| e.contains("Totaal AI-budget"))), "{results:?}");
+        drop(init);
+        assert_eq!(finops_policy(&crate::db::open(&paths).unwrap()).unwrap(), policy);
+    }
+
+    #[test]
+    fn c2_request_caps_reject_both_agent_and_global_overrun() {
+        let (_d, paths, _mem) = setup();
+        let c = crate::db::open(&paths).unwrap();
+        let p = FinopsPolicy { cents_per_request: Some(1), ..FinopsPolicy::default() };
+        save_finops_policy(&c, &paths, &p, USER).unwrap();
+        assert!(reserve_budget(&c, "ceo", "openai", "m", 20, Some(1001), &Budget::default())
+            .unwrap_err().contains("per verzoek"));
+        let b = Budget { cents_per_request: Some(0), ..Budget::default() };
+        assert!(reserve_budget(&c, "ceo", "openai", "m", 20, Some(1), &b).is_err());
+        let mut cfg = get(&c, "ceo").unwrap().config;
+        cfg.budget.cents_per_request = Some(-1);
+        assert!(validate(&cfg).is_err());
+    }
+
+    #[test]
+    fn c2_global_budget_refuses_unknown_historical_usage() {
+        let (_d, paths, _mem) = setup();
+        let c = crate::db::open(&paths).unwrap();
+        save_finops_policy(&c, &paths, &FinopsPolicy { cents_per_day: Some(5), ..FinopsPolicy::default() }, USER).unwrap();
+        c.execute(
+            "INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind)
+             VALUES ('ceo', ?1, ?2, 'openai', 'm', 11, 8, NULL, 'taak')",
+            params![today(), now()],
+        ).unwrap();
+        assert!(reserve_budget(&c, "marketing", "openai", "m", 20, Some(1), &Budget::default())
+            .unwrap_err().contains("niet-afgerekende"));
+    }
+
+    #[test]
+    fn c2_pending_reservations_remain_visible_after_restart() {
+        let (_d, paths, _mem) = setup();
+        let c = crate::db::open(&paths).unwrap();
+        let id = reserve_budget(&c, "ceo", "openai", "m", 20, Some(1), &Budget::default()).unwrap();
+        uncertain_reservation(&c, id).unwrap();
+        drop(c);
+        let c = crate::db::open(&paths).unwrap();
+        let items = finops_outstanding(&c).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].status, "uncertain");
+        assert_eq!(items[0].id, id);
     }
 
     #[test]

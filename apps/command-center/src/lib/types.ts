@@ -1638,6 +1638,7 @@ export interface AgentConfig {
     tokens_per_month: number | null;
     cents_per_day: number | null;
     cents_per_month: number | null;
+    cents_per_request: number | null;
     price_input_cents_per_mtok: number | null;
     price_output_cents_per_mtok: number | null;
   };
@@ -1672,6 +1673,105 @@ export interface AiCapabilities {
   temperature: boolean;
   max_output_tokens: boolean;
   effort: boolean;
+}
+
+export interface FinopsPolicy {
+  cents_per_request: number | null;
+  cents_per_day: number | null;
+  cents_per_month: number | null;
+}
+
+export interface FinopsReservation {
+  id: number;
+  agent_id: string;
+  day: string;
+  created_at: string;
+  provider: string;
+  model: string;
+  reserved_tokens: number;
+  reserved_millicents: number | null;
+  status: "pending" | "uncertain";
+}
+
+export interface PublicPriceReference {
+  provider: string;
+  model: string;
+  currency: "USD";
+  input_usd_per_million: string;
+  output_usd_per_million: string;
+  checked_at: string;
+  source: string;
+}
+
+
+/** C3: a retained link to a provider generation and any verified USD receipt. */
+export interface FinopsReconcileCandidate {
+  reservation_id: number;
+  agent_id: string;
+  day: string;
+  model: string;
+  reservation_status: string;
+  provider_request_id: string;
+  reserved_millicents: number | null;
+  receipt_status: "verified_usd" | "settled_eur" | null;
+  billed_microusd: number | null;
+  verified_at: string | null;
+  settled_eur_millicents: number | null;
+}
+
+export interface FinopsVerifiedReceipt {
+  reservation_id: number;
+  provider: "openrouter";
+  provider_request_id: string;
+  model: string;
+  billed_microusd: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  verified_at: string;
+  source: string;
+  status: "verified_usd" | "settled_eur";
+  fx_eur_per_usd_ppm: number | null;
+  fx_source: string | null;
+  settled_eur_millicents: number | null;
+  settled_at: string | null;
+  settled_by: string | null;
+}
+
+/** Daily organization-level USD cost statements (NOT per-agent invoices). */
+export interface FinopsAccountCostSnapshot {
+  id: number;
+  provider: "openai" | "anthropic";
+  utc_day: string;
+  amount_microusd: number;
+  source: string;
+  source_refreshed_at: string;
+  coverage: "unknown" | "partial" | "reported";
+  captured_at: string;
+  revision_detected: boolean;
+}
+
+export interface FinopsAccountCostCapture {
+  snapshot: FinopsAccountCostSnapshot;
+  previously_reported_microusd: number | null;
+  delta_microusd: number | null;
+  stored_new: boolean;
+}
+
+/** C5: local integrity diagnostics, explicitly NOT a production certificate. */
+export interface FinopsAuditFinding {
+  code: string;
+  severity: "block" | "warning";
+  count: number;
+  explanation: string;
+  next_action: string;
+}
+export interface FinopsAuditReport {
+  checked_at: string;
+  scope: "local_sqlite_only";
+  ledger_state: "no_local_discrepancies" | "requires_attention";
+  release_gate: "native_and_real_provider_acceptance_required";
+  blockers: FinopsAuditFinding[];
+  warnings: FinopsAuditFinding[];
 }
 
 export interface AgentSettingsBundle {

@@ -1,0 +1,249 @@
+name: FinOps C6 native integration acceptance (isolated)
+# Exact-head synthetic-only native acceptance. No secrets, paid calls, signing or publishing.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/finops-c6-native-acceptance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: finops-c6-native-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    if: >-
+      github.event.pull_request.head.ref == 'feature/finops-c6-native-integration-20261104' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    name: Native FinOps, installer and paused runtime — ${{ matrix.platform }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: windows, os: windows-2022, bundles: nsis}
+          - {platform: macos, os: macos-15, bundles: 'app,dmg'}
+          - {platform: linux, os: ubuntu-22.04, bundles: deb}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout exact first-party reviewed head
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Verify exact head and capture toolchain
+        env:
+          EXPECTED: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED"
+          mkdir -p "$RUNNER_TEMP/finops-c6-evidence"
+          echo "$EXPECTED" > "$RUNNER_TEMP/finops-c6-evidence/sha.txt"
+          rustc --version > "$RUNNER_TEMP/finops-c6-evidence/rust.txt"
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+
+      - name: Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/arnet-core -> target
+            apps/command-center/src-tauri -> target
+            runtime -> target
+          key: finops-c6-${{ matrix.platform }}
+
+      - name: Linux native system dependencies
+        if: matrix.platform == 'linux'
+        timeout-minutes: 20
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            pkg-config build-essential libdbus-1-dev libwebkit2gtk-4.1-dev \
+            libssl-dev librsvg2-dev patchelf libfuse2 xvfb dbus-x11 \
+            xdotool jq x11-utils libnotify-bin ffmpeg fonts-dejavu-core
+
+      - name: macOS FFmpeg dependency for existing video and stream regressions
+        if: matrix.platform == 'macos'
+        run: |
+          set -euo pipefail
+          # Homebrew's default 'ffmpeg' is codec-slim and omits drawtext.
+          # The actual video/content regressions require drawtext/freetype.
+          brew list --versions ffmpeg-full >/dev/null 2>&1 || brew install ffmpeg-full
+          FFMPEG_FULL_BIN="$(brew --prefix ffmpeg-full)/bin"
+          test -x "$FFMPEG_FULL_BIN/ffmpeg"
+          test -x "$FFMPEG_FULL_BIN/ffprobe"
+          echo "$FFMPEG_FULL_BIN" >> "$GITHUB_PATH"
+          export PATH="$FFMPEG_FULL_BIN:$PATH"
+          ffmpeg -version
+          ffprobe -version
+          ffmpeg -hide_banner -filters | grep -Eq '(^|[[:space:]])drawtext[[:space:]]'
+
+      - name: Windows FFmpeg dependency for existing video and stream regressions
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ff = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+          if (-not $ff) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
+            $ff = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg" -Filter ffmpeg.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $ff) { $ff = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue }
+            if (-not $ff) { throw "FFmpeg executable not found after installation" }
+            $dir = if ($ff.DirectoryName) { $ff.DirectoryName } else { Split-Path $ff.Source }
+            $dir >> $env:GITHUB_PATH
+          }
+          $ffExecutable = if ($ff.FullName) { $ff.FullName } else { $ff.Source }
+          & $ffExecutable -version
+
+      - name: Verify all-platform FFmpeg prerequisite before full Rust suite
+        run: |
+          set -euo pipefail
+          ffmpeg -version
+          ffprobe -version
+
+      - name: C1-C5 FinOps, SQLite, migration and backup core tests
+        run: cargo test --locked --manifest-path crates/arnet-core/Cargo.toml --lib -- --test-threads=1
+
+      - name: Native agent-runtime tests
+        run: cargo test --locked --manifest-path runtime/Cargo.toml
+
+      - name: Frontend tests and production build (mocked providers)
+        working-directory: apps/command-center
+        run: |
+          npm ci
+          npm run typecheck
+          npm test -- --maxWorkers=1
+          npm run build
+
+      - name: Native Tauri Command Center tests
+        run: cargo test --locked --manifest-path apps/command-center/src-tauri/Cargo.toml
+
+      - name: Build unsigned local test installer
+        working-directory: apps/command-center
+        env:
+          BUNDLES: ${{ matrix.bundles }}
+          TAURI_SIGNING_PRIVATE_KEY: ''
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ''
+          APPLE_SIGNING_IDENTITY: '-'
+        run: npx tauri build --bundles "$BUNDLES" --config src-tauri/tauri.desktop.conf.json
+
+      - name: Windows NSIS install and native paused heartbeat
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = Get-ChildItem apps/command-center/src-tauri/target/release/bundle/nsis -Filter *.exe | Select-Object -First 1
+          if (-not $installer) { throw "Installer not built" }
+          Start-Process $installer.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 4 -Filter arnet-command-center.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw "App executable not installed" }
+          $profile = Join-Path $env:APPDATA 'arnet-os'
+          New-Item -ItemType Directory -Path $profile -Force | Out-Null
+          '{"active":true,"reason":"C6 offline native smoke"}' | Set-Content (Join-Path $profile 'noodstop.json') -Encoding utf8
+          $p = Start-Process $exe.FullName -PassThru
+          try {
+            Start-Sleep -Seconds 30
+            $p.Refresh()
+            if ($p.HasExited -or $p.MainWindowHandle -eq 0) { throw "No running native window" }
+            $state = Get-Content (Join-Path $profile 'runtime.json') -Raw | ConvertFrom-Json
+            if ($state.version -notlike 'app *' -or $state.last_error -or -not $state.paused) { throw "Invalid paused heartbeat" }
+            echo "PASS: NSIS installed; native window and paused heartbeat" >> $env:GITHUB_STEP_SUMMARY
+          } finally {
+            $p.Refresh()
+            if (-not $p.HasExited) { Stop-Process -Id $p.Id -ErrorAction SilentlyContinue }
+          }
+
+      - name: macOS DMG install and native paused heartbeat
+        if: matrix.platform == 'macos'
+        run: |
+          set -euo pipefail
+          dmg=$(find apps/command-center/src-tauri/target/release/bundle/dmg -name '*.dmg' -type f -print -quit)
+          test -n "$dmg"
+          mount="$RUNNER_TEMP/finops-c6-mount"
+          mkdir -p "$mount"
+          hdiutil attach "$dmg" -nobrowse -mountpoint "$mount"
+          app=$(find "$mount" -maxdepth 1 -name '*.app' -type d -print -quit)
+          test -n "$app"
+          cp -R "$app" /Applications/
+          hdiutil detach "$mount"
+          exe="/Applications/$(basename "$app")/Contents/MacOS/arnet-command-center"
+          test -x "$exe"
+          profile="$HOME/Library/Application Support/arnet-os"
+          mkdir -p "$profile"
+          printf '%s\n' '{"active":true,"reason":"C6 offline native smoke"}' > "$profile/noodstop.json"
+          "$exe" > "$RUNNER_TEMP/finops-c6-evidence/mac-runtime.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          sleep 30
+          kill -0 "$pid"
+          rt="$profile/runtime.json"
+          test -s "$rt"
+          grep -q '"version": "app ' "$rt"
+          grep -q '"paused": true' "$rt"
+          echo "PASS: DMG installed; native app has paused heartbeat" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Linux DEB install, X11 window and paused heartbeat
+        if: matrix.platform == 'linux'
+        run: |
+          set -euo pipefail
+          deb=$(find apps/command-center/src-tauri/target/release/bundle/deb -name '*.deb' -type f -print -quit)
+          test -n "$deb"
+          sudo apt-get install -y -q "$PWD/$deb"
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/finops-c6-config"
+          export XDG_DATA_HOME="$RUNNER_TEMP/finops-c6-data"
+          mkdir -p "$XDG_CONFIG_HOME/arnet-os" "$XDG_DATA_HOME"
+          printf '%s\n' '{"active":true,"reason":"C6 offline native smoke"}' > "$XDG_CONFIG_HOME/arnet-os/noodstop.json"
+          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash -euo pipefail -c '
+            arnet-command-center > "$RUNNER_TEMP/finops-c6-evidence/linux-runtime.log" 2>&1 &
+            pid=$!
+            trap "kill $pid 2>/dev/null || true" EXIT
+            sleep 30
+            rt="$XDG_DATA_HOME/arnet-os/runtime.json"
+            test -s "$rt"
+            grep -q "\"version\": \"app " "$rt"
+            grep -q "\"paused\": true" "$rt"
+            app_pid=$(jq -er ".pid | select(type == \"number\" and . > 0)" "$rt")
+            kill -0 "$app_pid"
+            xdotool search --onlyvisible --pid "$app_pid" >/dev/null
+          '
+          echo "PASS: DEB installed; X11 native window and paused heartbeat" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Explicit limitations and evidence
+        if: always()
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          {
+            echo "### FinOps C6 native acceptance — $PLATFORM"
+            echo "Exact commit: $SHA"
+            echo "Scope: native Rust FinOps/SQLite/backup, agent runtime, frontend mocks, Tauri, unsigned installer and paused native heartbeat."
+            echo "NOT_RUN: user financial UI interaction, real provider admin/receipt credentials, physical input, power loss, macOS Intel if ARM runner, actual invoice reconciliation, publication."
+            echo "No paid API test or GitHub deployment. A green run is NOT production release authorization."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Retain only non-secret SHA and Rust version evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: finops-c6-native-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/finops-c6-evidence/sha.txt
+            ${{ runner.temp }}/finops-c6-evidence/rust.txt
+          if-no-files-found: warn
+          retention-days: 7

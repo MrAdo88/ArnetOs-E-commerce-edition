@@ -15,6 +15,9 @@ mod net;
 
 use arnet_core::account;
 use arnet_core::agentconfig;
+use arnet_core::finops_reconcile;
+use arnet_core::finops_account;
+use arnet_core::finops_audit;
 use arnet_core::werk;
 use arnet_core::evaluatie;
 use arnet_core::geheugen;
@@ -416,6 +419,73 @@ struct AgentSettingsBundle {
     capabilities: std::collections::BTreeMap<&'static str, arnet_core::ai::Capabilities>,
     /// De AI uit Instellingen, voor "standaard".
     default_provider: String,
+}
+
+
+#[tauri::command]
+fn finops_policy() -> Result<agentconfig::FinopsPolicy, String> {
+    agentconfig::finops_policy(&conn()?)
+}
+
+#[tauri::command]
+fn finops_policy_save(policy: agentconfig::FinopsPolicy) -> Result<agentconfig::FinopsPolicy, String> {
+    agentconfig::save_finops_policy(&conn()?, &paths()?, &policy, agentconfig::USER)
+}
+
+#[tauri::command]
+fn finops_pending() -> Result<Vec<agentconfig::FinopsReservation>, String> {
+    agentconfig::finops_outstanding(&conn()?)
+}
+
+#[tauri::command]
+async fn finops_openrouter_price(model: String) -> Result<arnet_core::ai::PublicPriceReference, String> {
+    blocking(move || arnet_core::ai::openrouter_public_price(&model)).await
+}
+
+
+#[tauri::command]
+fn finops_reconcile_candidates() -> Result<Vec<finops_reconcile::ReconcileCandidate>, String> {
+    finops_reconcile::candidates(&conn()?)
+}
+
+/// Only called after the user chooses a row: one authenticated read-only provider request.
+#[tauri::command]
+async fn finops_verify_openrouter(reservation_id: i64) -> Result<finops_reconcile::VerifiedReceipt, String> {
+    let p = paths()?;
+    blocking(move || finops_reconcile::verify_openrouter(&db::open(&p)?, reservation_id)).await
+}
+
+/// No agent permission path. User must provide an inspected EUR/USD rate and source/date.
+#[tauri::command]
+fn finops_approve_eur_conversion(
+    reservation_id: i64, fx_eur_per_usd_ppm: i64, fx_source: String,
+) -> Result<finops_reconcile::VerifiedReceipt, String> {
+    finops_reconcile::approve_eur_conversion(
+        &conn()?, &paths()?, reservation_id, fx_eur_per_usd_ppm,
+        &fx_source, agentconfig::USER,
+    )
+}
+
+
+#[tauri::command]
+fn finops_account_snapshots() -> Result<Vec<finops_account::AccountCostSnapshot>, String> {
+    finops_account::latest(&conn()?)
+}
+
+/// Explicit per-day, read-only provider usage query; the admin key never enters
+/// the renderer, API result logs or the on-device SQLite ledger.
+#[tauri::command]
+async fn finops_capture_account_day(
+    provider: String, utc_day: String,
+) -> Result<finops_account::AccountCostCapture, String> {
+    let p = paths()?;
+    blocking(move || finops_account::capture(&db::open(&p)?, &provider, &utc_day)).await
+}
+
+/// Entirely local and read-only: no API keys, paid inference or budget modifications.
+#[tauri::command]
+fn finops_integrity_audit() -> Result<finops_audit::FinopsAuditReport, String> {
+    finops_audit::audit(&conn()?)
 }
 
 #[tauri::command]
@@ -1986,6 +2056,16 @@ pub fn run() {
             list_agents,
             set_agent_limits,
             agent_settings,
+            finops_policy,
+            finops_policy_save,
+            finops_pending,
+            finops_openrouter_price,
+            finops_reconcile_candidates,
+            finops_verify_openrouter,
+            finops_approve_eur_conversion,
+            finops_account_snapshots,
+            finops_capture_account_day,
+            finops_integrity_audit,
             memory_list,
             memory_add,
             memory_update,

@@ -25,9 +25,11 @@ fn service() -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 35] = [
+pub const SECRETS: [(&str, &str); 37] = [
     ("openai_api_key", "OpenAI API-sleutel"),
+    ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
+    ("anthropic_admin_api_key", "Claude organisatiekosten — aparte admin-API-sleutel"),
     ("gemini_api_key", "Google Gemini API-sleutel"),
     ("mistral_api_key", "Mistral API-sleutel"),
     ("openrouter_api_key", "OpenRouter API-sleutel"),

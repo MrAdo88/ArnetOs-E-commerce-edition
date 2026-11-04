@@ -1268,6 +1268,93 @@ CREATE INDEX autonomous_research_steps_pending ON autonomous_research_steps(stat
 CREATE INDEX autonomous_research_steps_parent ON autonomous_research_steps(parent_task_id,state);
 ";
 
+/// FinOps v2.1: persistent per-request spending reservations shared by both native processes.
+/// An uncertain or in-flight request keeps its reservation until explicitly reconciled;
+/// a crash can never silently re-credit possibly billed calls.
+const SCHEMA_V38: &str = "
+CREATE TABLE IF NOT EXISTS ai_budget_reservations (
+    id                   INTEGER PRIMARY KEY,
+    agent_id             TEXT NOT NULL REFERENCES agents(id),
+    day                  TEXT NOT NULL,
+    created_at           TEXT NOT NULL,
+    provider             TEXT NOT NULL,
+    model                TEXT NOT NULL,
+    reserved_tokens      INTEGER NOT NULL CHECK (reserved_tokens > 0),
+    reserved_millicents  INTEGER CHECK (reserved_millicents IS NULL OR reserved_millicents >= 0),
+    status               TEXT NOT NULL DEFAULT 'pending'
+                         CHECK (status IN ('pending', 'settled', 'uncertain')),
+    settled_usage_id     INTEGER REFERENCES ai_usage(id)
+);
+CREATE INDEX IF NOT EXISTS ai_budget_reservations_agent_day
+    ON ai_budget_reservations (agent_id, day, status);
+";
+
+/// FinOps C2: one operator-owned policy shared by all agents; no duplicate router.
+const SCHEMA_V39: &str = "
+CREATE TABLE IF NOT EXISTS ai_finops_policy (
+    id                  INTEGER PRIMARY KEY CHECK (id = 1),
+    cents_per_request   INTEGER CHECK (cents_per_request IS NULL OR cents_per_request >= 0),
+    cents_per_day       INTEGER CHECK (cents_per_day IS NULL OR cents_per_day >= 0),
+    cents_per_month     INTEGER CHECK (cents_per_month IS NULL OR cents_per_month >= 0),
+    updated_at          TEXT NOT NULL,
+    updated_by          TEXT NOT NULL
+);
+";
+
+
+/// FinOps C3: separate, idempotent link and receipt tables, so restored C1/C2 backups
+/// migrate without attempting to add duplicate columns to the reservation ledger.
+const SCHEMA_V40: &str = "
+CREATE TABLE IF NOT EXISTS ai_finops_request_links (
+    reservation_id     INTEGER PRIMARY KEY REFERENCES ai_budget_reservations(id),
+    provider           TEXT NOT NULL,
+    request_id         TEXT NOT NULL,
+    kind               TEXT NOT NULL CHECK (kind IN ('taak', 'test')),
+    recorded_at        TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ai_finops_links_provider_id
+    ON ai_finops_request_links (provider, request_id);
+
+CREATE TABLE IF NOT EXISTS ai_finops_receipts (
+    reservation_id       INTEGER PRIMARY KEY REFERENCES ai_budget_reservations(id),
+    provider             TEXT NOT NULL CHECK (provider = 'openrouter'),
+    request_id           TEXT NOT NULL,
+    model                TEXT NOT NULL,
+    billed_microusd      INTEGER NOT NULL CHECK (billed_microusd >= 0),
+    prompt_tokens        INTEGER NOT NULL CHECK (prompt_tokens >= 0),
+    completion_tokens    INTEGER NOT NULL CHECK (completion_tokens >= 0),
+    verified_at          TEXT NOT NULL,
+    source               TEXT NOT NULL,
+    status               TEXT NOT NULL CHECK (status IN ('verified_usd', 'settled_eur')),
+    fx_eur_per_usd_ppm    INTEGER CHECK (fx_eur_per_usd_ppm > 0),
+    fx_source            TEXT,
+    settled_eur_millicents INTEGER CHECK (settled_eur_millicents >= 0),
+    settled_at           TEXT,
+    settled_by           TEXT,
+    UNIQUE(provider, request_id)
+);
+";
+
+
+/// FinOps C4: append-only read-only captures of organization-level provider costs.
+/// Values stay in provider USD micro-units; they NEVER alter the EUR reservation
+/// or usage ledgers, because organizations can include non-ARNET spend and credits.
+const SCHEMA_V41: &str = "
+CREATE TABLE IF NOT EXISTS ai_finops_account_cost_snapshots (
+    id                  INTEGER PRIMARY KEY,
+    provider            TEXT NOT NULL CHECK (provider IN ('openai','anthropic')),
+    utc_day             TEXT NOT NULL,
+    amount_microusd     INTEGER NOT NULL CHECK (amount_microusd >= 0),
+    source              TEXT NOT NULL,
+    source_refreshed_at TEXT NOT NULL,
+    coverage            TEXT NOT NULL CHECK (coverage IN ('unknown','partial','reported')),
+    captured_at         TEXT NOT NULL,
+    UNIQUE (provider, utc_day, amount_microusd, source_refreshed_at)
+);
+CREATE INDEX IF NOT EXISTS ai_finops_account_cost_snapshots_day
+    ON ai_finops_account_cost_snapshots (provider, utc_day, id);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1295,7 +1382,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 37 { return Ok(()); }
+    if version == 41 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1304,7 +1391,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 37 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 41 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1452,6 +1539,18 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 37 {
         conn.execute_batch(&format!("{SCHEMA_V37} PRAGMA user_version = 37;")).map_err(err)?;
+    }
+    if version < 38 {
+        conn.execute_batch(&format!("{SCHEMA_V38} PRAGMA user_version = 38;")).map_err(err)?;
+    }
+    if version < 39 {
+        conn.execute_batch(&format!("{SCHEMA_V39} PRAGMA user_version = 39;")).map_err(err)?;
+    }
+    if version < 40 {
+        conn.execute_batch(&format!("{SCHEMA_V40} PRAGMA user_version = 40;")).map_err(err)?;
+    }
+    if version < 41 {
+        conn.execute_batch(&format!("{SCHEMA_V41} PRAGMA user_version = 41;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1614,7 +1713,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (37, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (41, 1, 5000, 0, 0, 0));
     }
 
     #[test]
@@ -1632,7 +1731,7 @@ mod tests {
             conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
             conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
         );
-        assert_eq!((version,count),(37,1));
+        assert_eq!((version,count),(41,1));
         assert_eq!(conn.query_row(
             "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
         ).unwrap(),0);

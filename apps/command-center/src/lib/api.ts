@@ -9,6 +9,14 @@ import type {
   AgentSettingsBundle,
   AgentTestResult,
   StoredAgentConfig,
+  FinopsPolicy,
+  FinopsReservation,
+  PublicPriceReference,
+  FinopsReconcileCandidate,
+  FinopsVerifiedReceipt,
+  FinopsAccountCostSnapshot,
+  FinopsAccountCostCapture,
+  FinopsAuditReport,
   NewWork,
   WorkItem,
   WorkStep,
@@ -393,6 +401,16 @@ export interface Backend {
   creativeStoryboard(projectId: number, script: string): Promise<CreativeScene[]>;
   creativeImprovePrompt(text: string): Promise<string>;
   creativePublication(about: string): Promise<CreativePublication>;
+  finopsPolicy(): Promise<FinopsPolicy>;
+  finopsPolicySave(policy: FinopsPolicy): Promise<FinopsPolicy>;
+  finopsPending(): Promise<FinopsReservation[]>;
+  finopsOpenrouterPrice(model: string): Promise<PublicPriceReference>;
+  finopsReconcileCandidates(): Promise<FinopsReconcileCandidate[]>;
+  finopsVerifyOpenrouter(reservationId: number): Promise<FinopsVerifiedReceipt>;
+  finopsApproveEurConversion(reservationId: number, fxEurPerUsdPpm: number, fxSource: string): Promise<FinopsVerifiedReceipt>;
+  finopsAccountSnapshots(): Promise<FinopsAccountCostSnapshot[]>;
+  finopsCaptureAccountDay(provider: "openai" | "anthropic", utcDay: string): Promise<FinopsAccountCostCapture>;
+  finopsIntegrityAudit(): Promise<FinopsAuditReport>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -772,6 +790,18 @@ export const tauriBackend: Backend = {
   creativeStoryboard: (projectId, script) => invoke("creative_storyboard", { projectId, script }),
   creativeImprovePrompt: (text) => invoke("creative_improve_prompt", { text }),
   creativePublication: (about) => invoke("creative_publication", { about }),
+  finopsPolicy: () => invoke("finops_policy"),
+  finopsPolicySave: (policy) => invoke("finops_policy_save", { policy }),
+  finopsPending: () => invoke("finops_pending"),
+  finopsOpenrouterPrice: (model) => invoke("finops_openrouter_price", { model }),
+  finopsReconcileCandidates: () => invoke("finops_reconcile_candidates"),
+  finopsVerifyOpenrouter: (reservationId) => invoke("finops_verify_openrouter", { reservationId }),
+  finopsApproveEurConversion: (reservationId, fxEurPerUsdPpm, fxSource) =>
+    invoke("finops_approve_eur_conversion", { reservationId, fxEurPerUsdPpm, fxSource }),
+  finopsAccountSnapshots: () => invoke("finops_account_snapshots"),
+  finopsCaptureAccountDay: (provider, utcDay) =>
+    invoke("finops_capture_account_day", { provider, utcDay }),
+  finopsIntegrityAudit: () => invoke("finops_integrity_audit"),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),

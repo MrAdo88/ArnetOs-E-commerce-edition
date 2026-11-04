@@ -3,7 +3,8 @@ import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
-import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus } from "../lib/types";
+import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
+import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -449,6 +450,336 @@ function ArnetLlmLibrary() {
   );
 }
 
+
+/** C2: org-wide AI budgets, pending reservation audit and reference-only OpenRouter pricing. */
+export function FinopsControls() {
+  const { backend } = useApp();
+  const [policy, setPolicy] = useState<FinopsPolicy | null>(null);
+  const [entry, setEntry] = useState({ cents_per_request: "", cents_per_day: "", cents_per_month: "" });
+  const [pending, setPending] = useState<FinopsReservation[]>([]);
+  const [model, setModel] = useState("");
+  const [quote, setQuote] = useState<PublicPriceReference | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note>(null);
+  const load = useCallback(async () => {
+    const [p, reservations] = await Promise.all([backend.finopsPolicy(), backend.finopsPending()]);
+    setPolicy(p);
+    setEntry({
+      cents_per_request: centsToInput(p.cents_per_request),
+      cents_per_day: centsToInput(p.cents_per_day),
+      cents_per_month: centsToInput(p.cents_per_month),
+    });
+    setPending(reservations);
+  }, [backend]);
+  useEffect(() => { void load().catch((e) => setNote({ ok: false, text: errorText(e) })); }, [load]);
+  const save = async () => {
+    const request = parseEuroInput(entry.cents_per_request);
+    const day = parseEuroInput(entry.cents_per_day);
+    const month = parseEuroInput(entry.cents_per_month);
+    if ([request, day, month].some((v) => v === undefined)) {
+      setNote({ ok: false, text: "Gebruik geldige eurobedragen of laat het veld leeg." });
+      return;
+    }
+    setBusy(true);
+    setNote(null);
+    try {
+      await backend.finopsPolicySave({ cents_per_request: request!, cents_per_day: day!, cents_per_month: month! });
+      await load();
+      setNote({ ok: true, text: "Totaal AI-budget opgeslagen. Limieten gelden direct voor nieuwe betaalde agentverzoeken." });
+    } catch (e) { setNote({ ok: false, text: errorText(e) }); }
+    finally { setBusy(false); }
+  };
+  const lookup = async () => {
+    setBusy(true);
+    setNote(null);
+    setQuote(null);
+    try { setQuote(await backend.finopsOpenrouterPrice(model.trim())); }
+    catch (e) { setNote({ ok: false, text: errorText(e) }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="FinOps kostenbeveiliging">
+      <h2 className="section-title">FinOps — totale AI-kostenbeveiliging</h2>
+      <p className="muted">Deze budgetten gelden voor alle agents samen, ook bij gelijktijdige aanvragen. Leeg betekent geen grens. € 0,00 blokkeert betaalde verzoeken. De limieten bewaken schattingen, geen gegarandeerde factuurbedragen.</p>
+      <div className="row wrap">
+        {([
+          ["cents_per_request", "Maximaal per AI-aanroep (€)"],
+          ["cents_per_day", "Totaal per dag (€)"],
+          ["cents_per_month", "Totaal per maand (€)"],
+        ] as const).map(([field, label]) => (
+          <label className="field" key={field}>
+            <span>{label}</span>
+            <input aria-label={label} value={entry[field]} onChange={(e) => setEntry((old) => ({ ...old, [field]: e.target.value }))} placeholder="geen grens" />
+          </label>
+        ))}
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy || !policy} onClick={() => void save()}>Budget opslaan</button>
+        <button className="btn ghost" disabled={busy} onClick={() => void load().catch((e) => setNote({ ok: false, text: errorText(e) }))}>Vernieuwen</button>
+      </div>
+      <p className="card-note">Voor externe AI met een ingesteld budget zijn ingevulde EUR-modelprijzen en een maximale antwoordlengte vereist. Onzekere kosten blijven gereserveerd; ARNET geeft mogelijk gefactureerde bedragen niet automatisch vrij.</p>
+      <h3>Openstaande AI-reserveringen ({pending.length})</h3>
+      {pending.length === 0 ? <p className="muted">Geen openstaande reserveringen.</p> : (
+        <table className="log-table"><thead><tr><th>Agent</th><th>Model</th><th>Datum</th><th>Geschat</th><th>Status</th></tr></thead><tbody>
+          {pending.map((x) => <tr key={x.id}>
+            <td>{x.agent_id}</td><td>{x.provider + "/" + x.model}</td><td>{x.day}</td>
+            <td>{x.reserved_millicents === null ? "onbekend" : formatCents(Math.ceil(x.reserved_millicents / 1000))}</td>
+            <td>{x.status === "pending" ? "In behandeling" : "Onzeker: afrekenen vereist"}</td>
+          </tr>)}
+        </tbody></table>
+      )}
+      <h3>Openbaar modeltarief — OpenRouter</h3>
+      <p className="muted">Tarieven worden alleen na jouw klik opgehaald. Dit zijn USD-bedragen per miljoen tokens: geen automatische EUR-omrekening, geen betaalde AI-aanroep en geen wijziging van ingestelde budgetprijzen.</p>
+      <div className="row">
+        <label className="field"><span>Exact OpenRouter-model-ID</span>
+          <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="organisatie/model" />
+        </label>
+        <button className="btn ghost" disabled={busy || !model.trim()} onClick={() => void lookup()}>Tarief opvragen</button>
+      </div>
+      {quote && <p role="status">Model: <strong>{quote.model}</strong> · invoer: <strong>{"$"}{quote.input_usd_per_million}</strong>/miljoen · uitvoer: <strong>{"$"}{quote.output_usd_per_million}</strong>/miljoen · bron: OpenRouter, {quote.checked_at}. Indicatief, geen EUR-factuurprijs.</p>}
+      {note && <p role="status" className={note.ok ? "ok-text" : "error-text"}>{note.text}</p>}
+    </section>
+  );
+}
+
+
+/** A provider statement is independent read-only evidence; changing EUR spend requires confirmation. */
+export function FinopsReconciliation() {
+  const { backend } = useApp();
+  const [rows, setRows] = useState<FinopsReconcileCandidate[]>([]);
+  const [fx, setFx] = useState("0,90");
+  const [source, setSource] = useState("");
+  const [confirmedId, setConfirmedId] = useState<number | null>(null);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [message, setMessage] = useState<Note>(null);
+  const reload = useCallback(async () => {
+    setRows(await backend.finopsReconcileCandidates());
+  }, [backend]);
+  useEffect(() => { void reload().catch((e) => setMessage({ ok: false, text: errorText(e) })); }, [reload]);
+  const verify = async (id: number) => {
+    setBusyId(id); setMessage(null);
+    try {
+      const proof = await backend.finopsVerifyOpenrouter(id);
+      await reload();
+      setConfirmedId(null);
+      setMessage({ ok: true, text: "OpenRouter-bewijs opgeslagen: " + proof.provider_request_id + " (" + proof.status + "). De EUR-kosten zijn nog niet gewijzigd." });
+    } catch (e) { setMessage({ ok: false, text: errorText(e) }); }
+    finally { setBusyId(null); }
+  };
+  const approve = async (id: number) => {
+    const rate = Number(fx.replace(",", "."));
+    const scaled = Math.round(rate * 1_000_000);
+    if (!Number.isFinite(rate) || !Number.isSafeInteger(scaled) || rate < 0.1 || rate > 3 ||
+        source.trim().length < 8 || confirmedId !== id) {
+      setMessage({ ok: false, text: "Controleer de koers (EUR per 1 USD), vermeld de bron en datum en bevestig de afrekening." });
+      return;
+    }
+    setBusyId(id); setMessage(null);
+    try {
+      const receipt = await backend.finopsApproveEurConversion(id, scaled, source.trim());
+      await reload();
+      setConfirmedId(null);
+      setMessage({ ok: true, text: "Afrekening definitief vastgelegd: " + formatCents(Math.ceil((receipt.settled_eur_millicents ?? 0) / 1000)) + " (milli-cent nauwkeurig in de database)." });
+    } catch (e) { setMessage({ ok: false, text: errorText(e) }); }
+    finally { setBusyId(null); }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Verifieerbare AI-kostenafstemming">
+      <h2 className="section-title">C3 — Verifieerbare AI-kostenafstemming</h2>
+      <p className="muted">Voor OpenRouter koppelt ARNET een generatie-ID aan het AI-verzoek. Met jouw opdracht vraagt ARNET de kosten en tokens op bij de aanbieder. Alleen een exact overeenkomend verzoek en model wordt als bewijs opgeslagen. Er zijn geen betaalde generatieaanroepen nodig.</p>
+      <div className="row">
+        <button className="btn ghost" disabled={busyId !== null} onClick={() => void reload().catch((e) => setMessage({ ok: false, text: errorText(e) }))}>Bewijzen vernieuwen</button>
+      </div>
+      {rows.length === 0 ? <p className="muted">Nog geen OpenRouter-verzoeken met een verifieerbaar generatie-ID. Oudere aanvragen zonder ID blijven ongewijzigd gereserveerd.</p> : (
+        <>
+          <label className="field"><span>Door jou gecontroleerde koers: EUR per USD</span>
+            <input value={fx} onChange={(e) => { setFx(e.target.value); setConfirmedId(null); }} aria-label="EUR per USD koers" />
+          </label>
+          <label className="field"><span>Bron en koersdatum (bijv. ECB-koers van 2026-11-04)</span>
+            <input value={source} onChange={(e) => { setSource(e.target.value); setConfirmedId(null); }} aria-label="Koersbron en datum" placeholder="Bron + datum" />
+          </label>
+          <table className="log-table">
+            <thead><tr><th>Agent/verzoek</th><th>Providerbewijs</th><th>Bedrag</th><th>Actie</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.reservation_id}>
+                <td><strong>{r.agent_id}</strong><div className="muted">{r.day} · {r.model}</div><div className="muted">{r.reservation_status}</div></td>
+                <td><span className="muted">{r.provider_request_id}</span><div>{r.receipt_status ?? "Niet gecontroleerd"}</div></td>
+                <td>{r.billed_microusd === null ? "Nog niet vastgesteld" : "$" + (r.billed_microusd / 1_000_000).toFixed(6) + " USD"}
+                  {r.settled_eur_millicents !== null && <div className="muted">EUR vastgelegd (milli-cent): {r.settled_eur_millicents}</div>}
+                </td>
+                <td>{r.receipt_status === null ? (
+                  <button className="btn ghost" disabled={busyId !== null} onClick={() => void verify(r.reservation_id)}>Bij provider verifiëren</button>
+                ) : r.receipt_status === "verified_usd" ? (
+                  <>
+                    <label className="row">
+                      <input
+                        type="checkbox"
+                        aria-label={`Ik bevestig het providerbewijs en de koers voor verzoek ${r.reservation_id}`}
+                        checked={confirmedId === r.reservation_id}
+                        disabled={busyId !== null}
+                        onChange={(e) => setConfirmedId(e.target.checked ? r.reservation_id : null)}
+                      />
+                      <span>Ik heb voor dit verzoek het providerbewijs, de wisselkoers en de bron gecontroleerd.</span>
+                    </label>
+                    <button className="btn primary" disabled={busyId !== null || confirmedId !== r.reservation_id} onClick={() => void approve(r.reservation_id)}>EUR-bedrag bevestigen</button>
+                  </>
+                ) : <span className="muted">Afgerekend</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+      <p className="card-note">Deze verificatie controleert OpenRouter-generaties, geen volledige bankfactuur, BTW, BYOK-upstreamkosten of andere AI-providers. Een onbekend provider-ID, afwijkend model of onbetrouwbare facturering houdt de reservering vast. De koers wordt nooit automatisch verzonnen.</p>
+      {message && <p role="status" className={message.ok ? "ok-text" : "error-text"}>{message.text}</p>}
+    </section>
+  );
+}
+
+
+/** C4: explicitly fetched organization-wide cost snapshots; NEVER mutate EUR budgets. */
+export function FinopsAccountCostAudit() {
+  const { backend } = useApp();
+  const [provider, setProvider] = useState<"openai" | "anthropic">("openai");
+  const [utcDay, setUtcDay] = useState(() => new Date(Date.now() - 86_400_000).toISOString().slice(0, 10));
+  const [snapshots, setSnapshots] = useState<FinopsAccountCostSnapshot[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<Note>(null);
+  const reload = useCallback(async () => {
+    setSnapshots(await backend.finopsAccountSnapshots());
+  }, [backend]);
+  useEffect(() => { void reload().catch((e) => setNotice({ ok: false, text: errorText(e) })); }, [reload]);
+  const usd = (value: number) => {
+    const abs = Math.abs(value);
+    const whole = Math.floor(abs / 1_000_000).toLocaleString("nl-NL");
+    const decimal = String(abs % 1_000_000).padStart(6, "0");
+    return (value < 0 ? "−" : "") + "$" + whole + "." + decimal + " USD";
+  };
+  const refreshDay = async () => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(utcDay)) {
+      setNotice({ ok: false, text: "Kies een geldige UTC-dag." }); return;
+    }
+    setBusy(true); setNotice(null);
+    try {
+      const report = await backend.finopsCaptureAccountDay(provider, utcDay);
+      await reload();
+      const difference = report.delta_microusd === null ? "" :
+        " Verschil met vorige meting: " + usd(report.delta_microusd) + " (controleer mogelijke correctie).";
+      setNotice({ ok: true, text: "Organisatierapport opgeslagen: " + usd(report.snapshot.amount_microusd) +
+        " · status " + report.snapshot.coverage + "." + difference + " Geen EUR-budgetten gewijzigd." });
+    } catch (e) { setNotice({ ok: false, text: errorText(e) }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Dagelijkse organisatiekosten van AI-providers">
+      <h2 className="section-title">C4 — Organisatiekosten en afwijkingen</h2>
+      <p className="muted">Lees op jouw verzoek de officiële, dagelijkse <strong>USD-organisatiekosten</strong> van OpenAI of Claude. Dit is alleen een vergelijking op organisatieniveau: andere apps, projecten of gebruikers kunnen in dezelfde rekening zitten. Er worden geen EUR-budgetten, reserveringen of per-verzoekkosten gewijzigd.</p>
+      <p className="card-note">Vereist een aparte organisatie-admin-sleutel in <strong>Sleutels</strong>: OpenAI organisatiekosten of Claude organisatiekosten. Een gewone AI-modelsleutel is hiervoor niet altijd bevoegd. De sleutel blijft in de native keyring.</p>
+      <div className="row">
+        <label className="field"><span>Provider</span>
+          <select value={provider} onChange={(e) => setProvider(e.target.value as "openai" | "anthropic")} aria-label="Kostenprovider">
+            <option value="openai">OpenAI</option><option value="anthropic">Anthropic / Claude</option>
+          </select>
+        </label>
+        <label className="field"><span>UTC-dag</span>
+          <input type="date" value={utcDay} max={new Date().toISOString().slice(0, 10)} onChange={(e) => setUtcDay(e.target.value)} aria-label="UTC-datum van het rapport"/>
+        </label>
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy} onClick={() => void refreshDay()}>
+          {busy ? "Rapport wordt gecontroleerd…" : "Officieel kostenrapport ophalen"}
+        </button>
+        <button className="btn ghost" disabled={busy} onClick={() => void reload().catch((e) => setNotice({ ok: false, text: errorText(e) }))}>Opgeslagen rapporten vernieuwen</button>
+      </div>
+      {snapshots.length === 0 ? <p className="muted">Nog geen organisatiekostenrapporten opgeslagen.</p> : (
+        <table className="log-table">
+          <thead><tr><th>Provider / UTC-dag</th><th>Gerapp. kosten</th><th>Versheid</th><th>Afwijkingen</th></tr></thead>
+          <tbody>{snapshots.map((r) => (
+            <tr key={r.id}>
+              <td><strong>{r.provider === "openai" ? "OpenAI" : "Claude"}</strong><div className="muted">{r.utc_day}</div></td>
+              <td>{usd(r.amount_microusd)}</td>
+              <td>{r.coverage === "partial" ? "Nog onvolledig" : r.coverage === "unknown" ? "Onbekende verversing" : "Gegevens ververst"}
+                <div className="muted">{r.source_refreshed_at === "not_provided" ? "Geen versheidstijd opgegeven" : r.source_refreshed_at}</div>
+              </td>
+              <td>{r.revision_detected ? "Bedrag gewijzigd sinds eerdere opname — controle nodig" : "Geen eerdere afwijking vastgesteld"}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
+      <p className="card-note">Ook een volledig opgehaald rapport is géén definitieve factuur: bedragen kunnen nog worden bijgesteld, bevatten mogelijk niet alle belasting, credits, prepaid of contractkosten. Anthropic meldt een verversingstijd; OpenAI geeft voor dit rapport geen vergelijkbare versheidstijd. Er wordt geen automatische USD→EUR-conversie of afboeking uitgevoerd.</p>
+      {notice && <p role="status" className={notice.ok ? "ok-text" : "error-text"}>{notice.text}</p>}
+    </section>
+  );
+}
+
+
+/** Local C5 consistency audit; "clear" is NOT a release/production PASS. */
+export function FinopsIntegrityAudit() {
+  const { backend } = useApp();
+  const [report, setReport] = useState<FinopsAuditReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const inspect = async () => {
+    setBusy(true); setMessage(null);
+    try {
+      setReport(await backend.finopsIntegrityAudit());
+    } catch (e) {
+      setReport(null);
+      setMessage(errorText(e));
+    } finally { setBusy(false); }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Controle financiële database-integriteit">
+      <h2 className="section-title">C5 — Financiële integriteitscontrole</h2>
+      <p className="muted">
+        Controleer de lokale reserveringen, provider-ID's, bevestigde EUR-afrekeningen en kostenrapporten.
+        Dit is uitsluitend een leescontrole: geen API-verzoeken, geen budgetwijzigingen en geen automatische vrijgave van geld.
+      </p>
+      <div className="row">
+        <button className="btn primary" disabled={busy} onClick={() => void inspect()}>
+          {busy ? "Controle uitvoeren…" : "Lokale kostenintegriteit controleren"}
+        </button>
+      </div>
+      {report && (
+        <>
+          <p role="status">
+            {report.blockers.length > 0
+              ? "Actie nodig: " + report.blockers.length + " categorieën met financiële blokkades."
+              : "Geen inconsistenties gevonden in de gecontroleerde lokale database."}
+            {" "}Er zijn {report.warnings.length} categorieën met aandachtspunten.
+          </p>
+          {report.blockers.length > 0 && (
+            <>
+              <h3>Blokkades</h3>
+              <ul>{report.blockers.map((finding) => (
+                <li key={finding.code}>
+                  <strong>{finding.count}× — {finding.explanation}</strong>
+                  <div className="muted">{finding.next_action}</div>
+                </li>
+              ))}</ul>
+            </>
+          )}
+          {report.warnings.length > 0 && (
+            <>
+              <h3>Aandachtspunten</h3>
+              <ul>{report.warnings.map((finding) => (
+                <li key={finding.code}>
+                  <strong>{finding.count}× — {finding.explanation}</strong>
+                  <div className="muted">{finding.next_action}</div>
+                </li>
+              ))}</ul>
+            </>
+          )}
+          <p className="card-note">
+            Lokaal beoordeeld op {report.checked_at}. Ook zonder blokkades is dit geen productie-PASS.
+            Echte providerfacturen, andere apparaten en native acceptatietests zijn niet gecontroleerd.
+          </p>
+        </>
+      )}
+      {message && <p role="alert" className="error-text">{message}</p>}
+    </section>
+  );
+}
+
 export function AiConnect() {
   const { backend } = useApp();
   const [o, setO] = useState<AiConnectOverview | null>(null);
@@ -468,6 +799,10 @@ export function AiConnect() {
       </p>
       {error && <p className="error-text">{error}</p>}
       {o && <Billing o={o} />}
+      <FinopsControls />
+      <FinopsReconciliation />
+      <FinopsAccountCostAudit />
+      <FinopsIntegrityAudit />
       <Providers />
       <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}
