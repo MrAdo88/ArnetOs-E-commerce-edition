@@ -63,9 +63,29 @@ jq -er '.version | startswith("app ")' "$rt" >/dev/null
 jq -er '(.last_error // "") == ""' "$rt" >/dev/null
 cp "$rt" "$evidence/runtime-$label.json"
 echo "Native window: $window ($(xdotool getwindowname "$window" || true))"
-xdotool windowactivate --sync "$window"
-xdotool windowfocus --sync "$window"
-sleep 8
+# In Xvfb/Openbox the title may appear before the window is mapped and
+# focusable. Never send keys to a not-yet-viewable X11 surface.
+focused=0
+for attempt in $(seq 1 25); do
+  if xwininfo -id "$window" 2>/dev/null | grep -q 'Map State: IsViewable'; then
+    # Do not block indefinitely on EWMH windowactivate --sync while Openbox
+    # is still initializing. A successful keyboard UI change is checked below.
+    if xdotool windowactivate "$window" >/dev/null 2>&1 &&
+       xdotool windowfocus "$window" >/dev/null 2>&1; then
+      focused=1
+      break
+    fi
+  fi
+  sleep 1
+done
+if [ "$focused" -ne 1 ]; then
+  echo "FAIL: native ARNET window never became focusable ($label, window=$window)" >&2
+  xwininfo -id "$window" >&2 || true
+  xprop -root _NET_ACTIVE_WINDOW >&2 || true
+  tail -n 30 "$evidence/openbox-$label.log" >&2 || true
+  exit 1
+fi
+sleep 5
 
 shot() { import -window root "$evidence/$label-$1.png"; }
 
