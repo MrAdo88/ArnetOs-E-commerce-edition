@@ -1270,6 +1270,18 @@ CREATE INDEX IF NOT EXISTS ai_budget_reservations_agent_day
     ON ai_budget_reservations (agent_id, day, status);
 ";
 
+/// FinOps C2: one operator-owned policy shared by all agents; no duplicate router.
+const SCHEMA_V38: &str = "
+CREATE TABLE IF NOT EXISTS ai_finops_policy (
+    id                  INTEGER PRIMARY KEY CHECK (id = 1),
+    cents_per_request   INTEGER CHECK (cents_per_request IS NULL OR cents_per_request >= 0),
+    cents_per_day       INTEGER CHECK (cents_per_day IS NULL OR cents_per_day >= 0),
+    cents_per_month     INTEGER CHECK (cents_per_month IS NULL OR cents_per_month >= 0),
+    updated_at          TEXT NOT NULL,
+    updated_by          TEXT NOT NULL
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1297,7 +1309,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 37 { return Ok(()); }
+    if version == 38 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1306,7 +1318,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 37 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 38 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1454,6 +1466,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 37 {
         conn.execute_batch(&format!("{SCHEMA_V37} PRAGMA user_version = 37;")).map_err(err)?;
+    }
+    if version < 38 {
+        conn.execute_batch(&format!("{SCHEMA_V38} PRAGMA user_version = 38;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1616,7 +1631,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (37, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (38, 1, 5000, 0, 0, 0));
     }
 
     #[test]

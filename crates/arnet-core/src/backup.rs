@@ -415,7 +415,7 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].title, "Oude back-uptaak");
         let version: i64 = reopened.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 37);
+        assert_eq!(version, 38);
         assert!(std::fs::read(target.log_file()).unwrap().starts_with(&history_before));
         assert!(!read_log(&target, 100).unwrap().iter().any(|e| e.action == "Historische actie"), "bestaande geschiedenis wordt behouden");
         assert_eq!(read_log(&target, 100).unwrap().iter().filter(|e| e.action == "Back-up teruggezet").count(), 1);
