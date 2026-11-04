@@ -547,6 +547,13 @@ fn local_ollama_only(cfg: &agentconfig::AgentConfig, settings: &Settings) -> boo
             .contains(&settings.ollama_url.trim_end_matches('/'))
 }
 
+/// Automatisch lokaal herstel gebruikt uitsluitend interne gegevensbronnen.
+/// Een read-only webverzoek kan alsnog vertrouwelijke gegevens in de URL
+/// meesturen; een nieuwe tool is daarom standaard NIET toegestaan.
+fn local_recovery_tool_allowed(t: &Tool) -> bool {
+    matches!(t.id, "gegevens.vraag" | "agents.lijst") && t.op == "lezen"
+}
+
 fn has_local_recovery(conn: &Connection, item_id: i64) -> Result<bool, String> {
     let count: i64 = conn.query_row(
         "SELECT COUNT(*) FROM work_steps WHERE item_id = ?1 AND kind = ?2",
@@ -753,12 +760,14 @@ fn item_saw(conn: &Connection, item: i64, child: i64) -> Result<bool, String> {
 }
 
 fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, feedback: &str) -> Result<String, String> {
+    let local_recovery = has_local_recovery(conn, item.id)?;
     let tools: Vec<String> = TOOLS
         .iter()
-        .filter(|t| cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)))
+        .filter(|t| (!local_recovery || local_recovery_tool_allowed(t))
+            && cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)))
         .map(|t| format!("- {}: {} (invoer: {}){}", t.id, t.description, t.input, if without_approval(cfg.autonomy, t.op) { "" } else { " [vraagt goedkeuring]" }))
         .collect();
-    let may_delegate = cfg.autonomy >= 4 && cfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren"));
+    let may_delegate = !local_recovery && cfg.autonomy >= 4 && cfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren"));
     let delegates = if may_delegate {
         let edition = crate::edition::current();
         let list: Vec<String> = agents::list(conn)?.into_iter().filter(|a| a.id != item.agent_id && edition.shows_agent(&a.id)).map(|a| format!("{} ({})", a.id, a.role)).collect();
@@ -858,8 +867,12 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     errors += 1;
                     continue;
                 };
-                if local_recovery && t.op != "lezen" {
-                    let reason = "Automatisch herstel is alleen-lezen; schrijf- of uitvoeractie geweigerd";
+                if local_recovery && !local_recovery_tool_allowed(t) {
+                    let reason = if t.op != "lezen" {
+                        "Automatisch herstel is alleen-lezen; schrijf- of uitvoeractie geweigerd"
+                    } else {
+                        "Automatisch herstel staat alleen interne gegevensbronnen toe; geen externe webverzoeken"
+                    };
                     add_step(conn, item.id, "fout", Some(t.id), None, reason, false)?;
                     set_state(conn, &current, BLOCKED, reason)?;
                     return Ok(());
@@ -1100,7 +1113,7 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
     }
     let tool_results: Vec<WorkStep> = steps(conn, item.id)?.into_iter().filter(|s| (s.kind == "gereedschap" || s.kind == "delegatie") && s.ok).collect();
     if has_local_recovery(conn, item.id)? && !tool_results.iter().any(|s| {
-        s.kind == "gereedschap" && s.tool.as_deref().and_then(tool).is_some_and(|t| t.op == "lezen")
+        s.kind == "gereedschap" && s.tool.as_deref().and_then(tool).is_some_and(local_recovery_tool_allowed)
     }) {
         let reason = "Automatisch herstel vereist minstens één succesvolle alleen-lezen broncontrole";
         add_step(conn, item.id, "controle", None, None, reason, false)?;
@@ -1111,6 +1124,17 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
     if needs_proof && tool_results.is_empty() {
         add_step(conn, item.id, "controle", None, None, "Afgekeurd: er is geen enkele uitkomst van gereedschap als bewijs", false)?;
         return bump_attempt(conn, paths, item, "klaar gemeld zonder bewijs");
+    }
+    // Ook bij een directe afronding blijft het lokale hersteldeel fail-closed.
+    // Bij gewijzigde modelinstellingen mag de verificatie geen cloudpad openen.
+    if has_local_recovery(conn, item.id)? {
+        let cfg = agentconfig::get(conn, &item.agent_id)?.config;
+        if !local_ollama_only(&cfg, settings) {
+            let reason = "Automatisch herstel kan alleen met lokale Ollama zonder fallback worden gecontroleerd";
+            add_step(conn, item.id, "controle", None, None, reason, false)?;
+            set_state(conn, item, BLOCKED, reason)?;
+            return Ok(());
+        }
     }
     set_state(conn, item, VERIFYING, "")?;
     if !item.acceptance_criteria.is_empty() {
@@ -1171,8 +1195,12 @@ fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
         return Err("Noodstop actief".into());
     }
     let t = tool(name).ok_or("Onbekend gereedschap")?;
-    if has_local_recovery(conn, item.id)? && t.op != "lezen" {
-        return Err("Automatisch herstel is alleen-lezen: actie geweigerd".into());
+    if has_local_recovery(conn, item.id)? && !local_recovery_tool_allowed(t) {
+        return Err(if t.op != "lezen" {
+            "Automatisch herstel is alleen-lezen: actie geweigerd"
+        } else {
+            "Automatisch herstel staat alleen interne gegevensbronnen toe; geen externe webverzoeken"
+        }.into());
     }
     // Rechten opnieuw controleren op het moment van uitvoeren (ook na een goedkeuring).
     if !agentconfig::permits(conn, &item.agent_id, t.category, t.op)? {
@@ -1971,6 +1999,54 @@ mod tests {
         let children: i64 = conn.query_row("SELECT COUNT(*) FROM work_items WHERE parent_id = ?1",
             [parent.id], |row| row.get(0)).unwrap();
         assert_eq!(children, 1, "geen dubbele of extra agent gestart");
+    }
+
+    #[test]
+    fn herstelde_agent_mag_ook_met_webrecht_geen_externe_verzoeken_doen() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "finance", |c| {
+            c.tools.insert("web".into(), vec!["lezen".into()]);
+            c.tools.insert("administratie".into(), vec!["lezen".into()]);
+            c.tools.insert("agents".into(), vec!["lezen".into()]);
+        });
+        let item = create(&conn, &p, &work("finance", "Controle facturen", "")).unwrap();
+        add_step(&conn, item.id, LOCAL_RECOVERY_STEP, None, None,
+            "Gecontroleerde lokale herstelpoging", true).unwrap();
+        let cfg = agentconfig::get(&conn, "finance").unwrap().config;
+        let ptxt = prompt(&conn, &item, &cfg, "").unwrap();
+        assert!(ptxt.contains("- gegevens.vraag:"));
+        assert!(ptxt.contains("- agents.lijst:"));
+        assert!(!ptxt.contains("- web.lezen:"));
+        assert!(!ptxt.contains("- administratie.factuur_concept:"));
+        assert!(ptxt.contains("Delegeren mag niet."));
+
+        // Geen netwerkverzoek: de blokkade geldt vóór het uitvoeren van web.lezen.
+        let error = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(),
+            &item, "web.lezen", &json!({"url":"https://example.com/?secret=vertrouwelijk"}))
+            .unwrap_err();
+        assert!(error.contains("geen externe webverzoeken"), "{error}");
+        // Interne read-only gegevens blijven beschikbaar.
+        let ok = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(),
+            &item, "agents.lijst", &json!({})).unwrap();
+        assert!(!ok.is_empty());
+    }
+
+    #[test]
+    fn lokale_afronding_weigert_betaald_verificatiemodel_na_configwijziging() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("finance", "Controle", "Er zijn facturen geteld")).unwrap();
+        add_step(&conn, item.id, LOCAL_RECOVERY_STEP, None, None, "Herstel", true).unwrap();
+        add_step(&conn, item.id, "gereedschap", Some("gegevens.vraag"), None,
+            "Facturen opgehaald", true).unwrap();
+        let settings = Settings { ai_provider: "openai".into(), ..Settings::default() };
+        // Verificatie moet vóór iedere modelaanroep stoppen, ook bij direct finish().
+        finish(&conn, &p, &settings, &Endpoints::default(), &item,
+            "Facturen gecontroleerd", &[]).unwrap();
+        let updated = get(&conn, item.id).unwrap();
+        assert_eq!(updated.state, BLOCKED);
+        assert!(updated.next_action.contains("lokale Ollama zonder fallback"));
+        assert!(!steps(&conn, item.id).unwrap().iter().any(|s|
+            s.kind == "controle" && s.ok), "geen nep-verificatie");
     }
 
     #[test]

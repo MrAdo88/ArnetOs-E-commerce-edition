@@ -1,6 +1,6 @@
-name: Multi-Agent native desktop smoke (isolated)
+name: Multi-Agent desktop smoke (PR140 final-head)
 
-# A one-off acceptance gate for a stacked Draft PR. Explicitly no publishing,
+# A one-off acceptance gate for PR #140 final head. Explicitly no publishing,
 # signing, auto-update artifacts, real credentials, or external AI inference.
 on:
   pull_request:
@@ -18,7 +18,8 @@ concurrency:
 jobs:
   desktop-installer-smoke:
     if: >-
-      github.event.pull_request.head.ref == 'test/multi-agent-desktop-smoke-20261104' &&
+      github.event.pull_request.number == 140 &&
+      github.event.pull_request.head.ref == 'fix/multi-agent-local-recovery-network-guard-20261104' &&
       github.event.pull_request.head.repo.full_name == github.repository
     name: ${{ matrix.platform }} — installer, launch, runtime
     runs-on: ${{ matrix.os }}

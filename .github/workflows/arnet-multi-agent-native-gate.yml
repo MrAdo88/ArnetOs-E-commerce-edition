@@ -1,7 +1,7 @@
-name: Multi-Agent native core acceptance (PR138 isolated)
+name: Multi-Agent native core acceptance (PR140 final-head)
 
 # Narrow release gate. No secrets, signers, deployment, account login, models, or paid APIs.
-# Runs only when this workflow is introduced/changed on its dedicated review PR.
+# Final-head retest: exact checked-out PR #140 head; previous PR #138 remains historical.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -18,7 +18,8 @@ concurrency:
 jobs:
   native-agent-core:
     if: >-
-      github.event.pull_request.head.ref == 'test/multi-agent-native-acceptance-20261104' &&
+      github.event.pull_request.number == 140 &&
+      github.event.pull_request.head.ref == 'fix/multi-agent-local-recovery-network-guard-20261104' &&
       github.event.pull_request.head.repo.full_name == github.repository
     name: ${{ matrix.os }} — Rust multi-agent end-to-end regression
     runs-on: ${{ matrix.os }}
