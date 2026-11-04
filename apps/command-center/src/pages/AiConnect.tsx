@@ -3,7 +3,8 @@ import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
-import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus } from "../lib/types";
+import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
+import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -439,6 +440,98 @@ function ArnetLlmLibrary() {
   );
 }
 
+
+/** C2: org-wide AI budgets, pending reservation audit and reference-only OpenRouter pricing. */
+function FinopsControls() {
+  const { backend } = useApp();
+  const [policy, setPolicy] = useState<FinopsPolicy | null>(null);
+  const [entry, setEntry] = useState({ cents_per_request: "", cents_per_day: "", cents_per_month: "" });
+  const [pending, setPending] = useState<FinopsReservation[]>([]);
+  const [model, setModel] = useState("");
+  const [quote, setQuote] = useState<PublicPriceReference | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<Note>(null);
+  const load = useCallback(async () => {
+    const [p, reservations] = await Promise.all([backend.finopsPolicy(), backend.finopsPending()]);
+    setPolicy(p);
+    setEntry({
+      cents_per_request: centsToInput(p.cents_per_request),
+      cents_per_day: centsToInput(p.cents_per_day),
+      cents_per_month: centsToInput(p.cents_per_month),
+    });
+    setPending(reservations);
+  }, [backend]);
+  useEffect(() => { void load().catch((e) => setNote({ ok: false, text: errorText(e) })); }, [load]);
+  const save = async () => {
+    const request = parseEuroInput(entry.cents_per_request);
+    const day = parseEuroInput(entry.cents_per_day);
+    const month = parseEuroInput(entry.cents_per_month);
+    if ([request, day, month].some((v) => v === undefined)) {
+      setNote({ ok: false, text: "Gebruik geldige eurobedragen of laat het veld leeg." });
+      return;
+    }
+    setBusy(true);
+    setNote(null);
+    try {
+      await backend.finopsPolicySave({ cents_per_request: request!, cents_per_day: day!, cents_per_month: month! });
+      await load();
+      setNote({ ok: true, text: "Totaal AI-budget opgeslagen. Limieten gelden direct voor nieuwe betaalde agentverzoeken." });
+    } catch (e) { setNote({ ok: false, text: errorText(e) }); }
+    finally { setBusy(false); }
+  };
+  const lookup = async () => {
+    setBusy(true);
+    setNote(null);
+    setQuote(null);
+    try { setQuote(await backend.finopsOpenrouterPrice(model.trim())); }
+    catch (e) { setNote({ ok: false, text: errorText(e) }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="FinOps kostenbeveiliging">
+      <h2 className="section-title">FinOps — totale AI-kostenbeveiliging</h2>
+      <p className="muted">Deze budgetten gelden voor alle agents samen, ook bij gelijktijdige aanvragen. Leeg betekent geen grens. € 0,00 blokkeert betaalde verzoeken. De limieten bewaken schattingen, geen gegarandeerde factuurbedragen.</p>
+      <div className="row wrap">
+        {([
+          ["cents_per_request", "Maximaal per AI-aanroep (€)"],
+          ["cents_per_day", "Totaal per dag (€)"],
+          ["cents_per_month", "Totaal per maand (€)"],
+        ] as const).map(([field, label]) => (
+          <label className="field" key={field}>
+            <span>{label}</span>
+            <input aria-label={label} value={entry[field]} onChange={(e) => setEntry((old) => ({ ...old, [field]: e.target.value }))} placeholder="geen grens" />
+          </label>
+        ))}
+      </div>
+      <div className="row">
+        <button className="btn primary" disabled={busy || !policy} onClick={() => void save()}>Budget opslaan</button>
+        <button className="btn ghost" disabled={busy} onClick={() => void load().catch((e) => setNote({ ok: false, text: errorText(e) }))}>Vernieuwen</button>
+      </div>
+      <p className="card-note">Voor externe AI met een ingesteld budget zijn ingevulde EUR-modelprijzen en een maximale antwoordlengte vereist. Onzekere kosten blijven gereserveerd; ARNET geeft mogelijk gefactureerde bedragen niet automatisch vrij.</p>
+      <h3>Openstaande AI-reserveringen ({pending.length})</h3>
+      {pending.length === 0 ? <p className="muted">Geen openstaande reserveringen.</p> : (
+        <table className="log-table"><thead><tr><th>Agent</th><th>Model</th><th>Datum</th><th>Geschat</th><th>Status</th></tr></thead><tbody>
+          {pending.map((x) => <tr key={x.id}>
+            <td>{x.agent_id}</td><td>{x.provider + "/" + x.model}</td><td>{x.day}</td>
+            <td>{x.reserved_millicents === null ? "onbekend" : formatCents(Math.ceil(x.reserved_millicents / 1000))}</td>
+            <td>{x.status === "pending" ? "In behandeling" : "Onzeker: afrekenen vereist"}</td>
+          </tr>)}
+        </tbody></table>
+      )}
+      <h3>Openbaar modeltarief — OpenRouter</h3>
+      <p className="muted">Tarieven worden alleen na jouw klik opgehaald. Dit zijn USD-bedragen per miljoen tokens: geen automatische EUR-omrekening, geen betaalde AI-aanroep en geen wijziging van ingestelde budgetprijzen.</p>
+      <div className="row">
+        <label className="field"><span>Exact OpenRouter-model-ID</span>
+          <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="organisatie/model" />
+        </label>
+        <button className="btn ghost" disabled={busy || !model.trim()} onClick={() => void lookup()}>Tarief opvragen</button>
+      </div>
+      {quote && <p role="status">Model: <strong>{quote.model}</strong> · invoer: <strong>{"$"}{quote.input_usd_per_million}</strong>/miljoen · uitvoer: <strong>{"$"}{quote.output_usd_per_million}</strong>/miljoen · bron: OpenRouter, {quote.checked_at}. Indicatief, geen EUR-factuurprijs.</p>}
+      {note && <p role="status" className={note.ok ? "ok-text" : "error-text"}>{note.text}</p>}
+    </section>
+  );
+}
+
 export function AiConnect() {
   const { backend } = useApp();
   const [o, setO] = useState<AiConnectOverview | null>(null);
@@ -458,6 +551,7 @@ export function AiConnect() {
       </p>
       {error && <p className="error-text">{error}</p>}
       {o && <Billing o={o} />}
+      <FinopsControls />
       <Providers />
       <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}

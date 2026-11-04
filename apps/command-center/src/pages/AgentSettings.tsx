@@ -310,6 +310,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
             [
               ["cents_per_day", "AI-kosten per dag in euro (leeg = geen grens)"],
               ["cents_per_month", "AI-kosten per maand in euro (leeg = geen grens)"],
+              ["cents_per_request", "Geschatte kosten per AI-aanroep in euro"],
               ["price_input_cents_per_mtok", "Prijs per miljoen invoertokens in euro"],
               ["price_output_cents_per_mtok", "Prijs per miljoen uitvoertokens in euro"],
             ] as const
@@ -327,7 +328,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               />
             </label>
           ))}
-          <p className="card-note">Ollama op je eigen computer is gratis: laat de prijs dan leeg of op 0.</p>
+          <p className="card-note">Deze grenzen gelden per agent. De organisatiebrede limieten staan bij AI Connect. Betaalde AI met budget vereist een maximale antwoordlengte en geldige EUR-prijzen. Kosten zijn schattingen, geen factuurgarantie. Ollama blijft lokaal en gratis.</p>
         </div>
       )}
 
