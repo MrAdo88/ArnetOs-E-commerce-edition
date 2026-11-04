@@ -104,7 +104,13 @@ try {
   await page.getByRole('button',{name:'Noodstop',exact:true}).waitFor({state:'visible',timeout:20000});
   const resumed=await invoke(page,'get_emergency_stop');
   assert.equal(resumed.active,false,'Resume UI completed but persisted emergency stop remains active');
-  await library.getByLabel('Kies een lokaal model voor een handmatige test').selectOption('stories15M-q4_0.gguf');
+  // The import success notice must only appear after the hardware planner
+  // includes the imported model. Diagnose a missing planner entry explicitly.
+  const planner=library.getByRole('region',{name:'Hardwarebewuste modelplanner'});
+  await planner.waitFor({state:'visible',timeout:20000});
+  const modelSelector=planner.getByLabel('Kies een lokaal model voor een handmatige test');
+  await modelSelector.waitFor({state:'visible',timeout:20000});
+  await modelSelector.selectOption('stories15M-q4_0.gguf');
   await library.getByRole('button',{name:'Voer lokale CPU-proefrun uit'}).click();
   await library.getByText(/Antwoord van stories15M-q4_0\.gguf/).waitFor({timeout:120000});
   result.realGuiCPUPreview=true;
