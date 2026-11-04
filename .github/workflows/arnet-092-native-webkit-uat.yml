@@ -8,7 +8,7 @@ on:
     paths:
       - ".github/workflows/arnet-092-native-webkit-uat.yml"
       - "apps/command-center/tests/uat-native-webkit.py"
-      - "docs/ARNET-092-NATIVE-UAT.md"
+      - "docs/ARNET-092-WEBDRIVER-UAT.md"
 
 permissions:
   contents: read
