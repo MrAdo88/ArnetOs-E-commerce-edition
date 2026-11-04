@@ -306,11 +306,17 @@ function ArnetLlmLibrary() {
     try {
       const imported = await backend.arnetLlmImport(sha.trim(), licensed);
       if (imported) {
-        setNote({ ok: true, text: imported.name + " gecontroleerd en lokaal geïmporteerd" });
+        // The imported model is not ready for selection until both the library
+        // and hardware-aware planner have refreshed. Do not announce success early.
+        const [updatedModels, updatedPlan] = await Promise.all([
+          backend.arnetLlmModels(),
+          backend.arnetLlmPlan(),
+        ]);
+        setModels(updatedModels);
+        setPlan(updatedPlan);
         setSha("");
         setLicensed(false);
-        refresh();
-        void backend.arnetLlmPlan().then(setPlan).catch((e) => setNote({ok:false,text:errorText(e)}));
+        setNote({ ok: true, text: imported.name + " gecontroleerd en lokaal geïmporteerd" });
       }
     } catch (e) {
       setNote({ ok: false, text: errorText(e) });
