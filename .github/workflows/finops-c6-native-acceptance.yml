@@ -99,7 +99,8 @@ jobs:
             $dir = if ($ff.DirectoryName) { $ff.DirectoryName } else { Split-Path $ff.Source }
             $dir >> $env:GITHUB_PATH
           }
-          & (if ($ff.FullName) { $ff.FullName } else { $ff.Source }) -version
+          $ffExecutable = if ($ff.FullName) { $ff.FullName } else { $ff.Source }
+          & $ffExecutable -version
 
       - name: Verify all-platform FFmpeg prerequisite before full Rust suite
         run: |
