@@ -1634,6 +1634,7 @@ export interface AgentConfig {
     tokens_per_month: number | null;
     cents_per_day: number | null;
     cents_per_month: number | null;
+    cents_per_request: number | null;
     price_input_cents_per_mtok: number | null;
     price_output_cents_per_mtok: number | null;
   };
@@ -1668,6 +1669,34 @@ export interface AiCapabilities {
   temperature: boolean;
   max_output_tokens: boolean;
   effort: boolean;
+}
+
+export interface FinopsPolicy {
+  cents_per_request: number | null;
+  cents_per_day: number | null;
+  cents_per_month: number | null;
+}
+
+export interface FinopsReservation {
+  id: number;
+  agent_id: string;
+  day: string;
+  created_at: string;
+  provider: string;
+  model: string;
+  reserved_tokens: number;
+  reserved_millicents: number | null;
+  status: "pending" | "uncertain";
+}
+
+export interface PublicPriceReference {
+  provider: string;
+  model: string;
+  currency: "USD";
+  input_usd_per_million: string;
+  output_usd_per_million: string;
+  checked_at: string;
+  source: string;
 }
 
 export interface AgentSettingsBundle {

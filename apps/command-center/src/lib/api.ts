@@ -9,6 +9,9 @@ import type {
   AgentSettingsBundle,
   AgentTestResult,
   StoredAgentConfig,
+  FinopsPolicy,
+  FinopsReservation,
+  PublicPriceReference,
   NewWork,
   WorkItem,
   WorkStep,
@@ -390,6 +393,10 @@ export interface Backend {
   creativeStoryboard(projectId: number, script: string): Promise<CreativeScene[]>;
   creativeImprovePrompt(text: string): Promise<string>;
   creativePublication(about: string): Promise<CreativePublication>;
+  finopsPolicy(): Promise<FinopsPolicy>;
+  finopsPolicySave(policy: FinopsPolicy): Promise<FinopsPolicy>;
+  finopsPending(): Promise<FinopsReservation[]>;
+  finopsOpenrouterPrice(model: string): Promise<PublicPriceReference>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -766,6 +773,10 @@ export const tauriBackend: Backend = {
   creativeStoryboard: (projectId, script) => invoke("creative_storyboard", { projectId, script }),
   creativeImprovePrompt: (text) => invoke("creative_improve_prompt", { text }),
   creativePublication: (about) => invoke("creative_publication", { about }),
+  finopsPolicy: () => invoke("finops_policy"),
+  finopsPolicySave: (policy) => invoke("finops_policy_save", { policy }),
+  finopsPending: () => invoke("finops_pending"),
+  finopsOpenrouterPrice: (model) => invoke("finops_openrouter_price", { model }),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),

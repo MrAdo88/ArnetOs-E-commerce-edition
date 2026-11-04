@@ -408,6 +408,62 @@ fn non_empty(text: Option<&str>) -> Result<String, String> {
     }
 }
 
+
+/// Display-only USD reference from OpenRouter. Never treat it as an EUR spending cap.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct PublicPriceReference {
+    pub provider: String,
+    pub model: String,
+    pub currency: String,
+    pub input_usd_per_million: String,
+    pub output_usd_per_million: String,
+    pub checked_at: String,
+    pub source: String,
+}
+
+fn parse_openrouter_public_price(model: &str, response: &Value) -> Result<PublicPriceReference, String> {
+    let item = response["data"].as_array()
+        .and_then(|items| items.iter().find(|it| it["id"].as_str() == Some(model)))
+        .ok_or("OpenRouter geeft geen exact tarief voor dit model")?;
+    let dollars_per_million = |field: &str| -> Result<String, String> {
+        let raw = item["pricing"][field].as_str()
+            .ok_or("OpenRouter-tarief ontbreekt of is niet numeriek")?;
+        let amount = raw.parse::<f64>().map_err(|_| "OpenRouter-tarief kan niet veilig worden gelezen")?;
+        if !amount.is_finite() || !(0.0..=1.0).contains(&amount) {
+            return Err("OpenRouter-tarief valt buiten de ondersteunde range".into());
+        }
+        Ok(format!("{:.6}", amount * 1_000_000.0))
+    };
+    Ok(PublicPriceReference {
+        provider:"openrouter".into(), model:model.into(), currency:"USD".into(),
+        input_usd_per_million:dollars_per_million("prompt")?,
+        output_usd_per_million:dollars_per_million("completion")?,
+        checked_at: crate::store::now(),
+        source:"https://openrouter.ai/api/v1/models".into(),
+    })
+}
+
+/// User-initiated public USD reference lookup on a fixed, no-redirect HTTPS endpoint.
+/// Does not transmit user prompts, keys, model settings or paid text generation.
+pub fn openrouter_public_price(model: &str) -> Result<PublicPriceReference, String> {
+    if model.is_empty() || model.len() > 150
+        || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._/:+-".contains(&b)) {
+        return Err("Kies een exact OpenRouter-model-ID zonder spaties of vreemde tekens".into());
+    }
+    let url = "https://openrouter.ai/api/v1/models";
+    let response = crate::http::agent_with(|b| b.timeout(Duration::from_secs(15)).redirects(0))
+        .get(url).set("Accept", "application/json").call()
+        .map_err(|e| http_error("OpenRouter-prijslijst", e))?;
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    response.into_reader().take(16_000_001).read_to_end(&mut bytes)
+        .map_err(|_| "OpenRouter-prijslijst kon niet worden gelezen")?;
+    if bytes.len() > 16_000_000 { return Err("OpenRouter-prijslijst is te groot".into()); }
+    let data: Value = serde_json::from_slice(&bytes)
+        .map_err(|_| "OpenRouter-prijslijst is geen geldige JSON")?;
+    parse_openrouter_public_price(model, &data)
+}
+
 #[cfg(test)]
 pub mod tests {
     use super::*;
@@ -578,5 +634,20 @@ pub mod tests {
         for (_, _, _, secret) in COMPATIBLE {
             assert!(crate::secrets::label(secret).is_ok(), "{secret}");
         }
+    }
+
+    #[test]
+    fn public_openrouter_prices_are_exact_model_usd_references_not_eur_budget_rates() {
+        let data = serde_json::json!({"data":[
+            {"id":"vendor/a","pricing":{"prompt":"0.0000015","completion":"0.000007"}},
+            {"id":"vendor/b","pricing":{"prompt":"0","completion":"0"}}
+        ]});
+        let quote = parse_openrouter_public_price("vendor/a", &data).unwrap();
+        assert_eq!(quote.currency, "USD");
+        assert_eq!(quote.input_usd_per_million, "1.500000");
+        assert_eq!(quote.output_usd_per_million, "7.000000");
+        assert!(parse_openrouter_public_price("vendor/c", &data).is_err());
+        let bad = serde_json::json!({"data":[{"id":"vendor/a","pricing":{"prompt":"NaN","completion":"0"}}]});
+        assert!(parse_openrouter_public_price("vendor/a", &bad).is_err());
     }
 }

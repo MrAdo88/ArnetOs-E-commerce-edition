@@ -436,7 +436,7 @@ function mockAgentConfig(agent: Agent): AgentConfig {
         ],
       },
       tools,
-      budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
+      budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, cents_per_request: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
     };
   }
   return {
@@ -444,7 +444,7 @@ function mockAgentConfig(agent: Agent): AgentConfig {
     model: { primary: { provider: "standaard", model: "" }, fallback: null, temperature: null, max_output_tokens: null, timeout_secs: 120, effort: null, max_retries: 1 },
     prompts: { system: "", role: agent.role, goals: "", style: "", escalation: "", prohibited: [] },
     tools,
-    budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
+    budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, cents_per_request: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
   };
 }
 
@@ -535,6 +535,7 @@ const learnWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filte
 /** `newUser`: zoals een nieuwe installatie (welkomstwizard nog niet gezien). */
 export function createMockBackend(editionId = "e-commerce", { newUser = false }: { newUser?: boolean } = {}): Backend {
   let edition = mockEdition(editionId);
+  let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
   let utmLinks: UtmLink[] = [];
   const vatFiled = new Map<string, { filed_at: string; payable: number; snapshot: Record<string, number> }>();
   let utmId = 0;
@@ -2355,6 +2356,18 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       evalResultsByRun.set(run.id, results);
       append("Evaluatie gedaan", `${agent.name} (${label}): ${passed}/${cases.length} geslaagd (${run.score}%)`);
       return { ...run };
+    },
+    async finopsPolicy() { return { ...mockFinops }; },
+    async finopsPolicySave(policy) {
+      if (Object.values(policy).some((n) => n !== null && (!Number.isSafeInteger(n) || n < 0 || n > 1_000_000_000))) {
+        throw new Error("AI-budget mag niet negatief zijn");
+      }
+      mockFinops = { ...policy };
+      return { ...mockFinops };
+    },
+    async finopsPending() { return []; },
+    async finopsOpenrouterPrice(_model) {
+      throw new Error("Openbare modeltarieven zijn alleen via de desktopverbinding beschikbaar");
     },
     async agentSettings(agentId) {
       const st = agentStore(agentId);

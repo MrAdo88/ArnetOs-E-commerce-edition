@@ -418,6 +418,27 @@ struct AgentSettingsBundle {
     default_provider: String,
 }
 
+
+#[tauri::command]
+fn finops_policy() -> Result<agentconfig::FinopsPolicy, String> {
+    agentconfig::finops_policy(&conn()?)
+}
+
+#[tauri::command]
+fn finops_policy_save(policy: agentconfig::FinopsPolicy) -> Result<agentconfig::FinopsPolicy, String> {
+    agentconfig::save_finops_policy(&conn()?, &paths()?, &policy, agentconfig::USER)
+}
+
+#[tauri::command]
+fn finops_pending() -> Result<Vec<agentconfig::FinopsReservation>, String> {
+    agentconfig::finops_outstanding(&conn()?)
+}
+
+#[tauri::command]
+async fn finops_openrouter_price(model: String) -> Result<arnet_core::ai::PublicPriceReference, String> {
+    blocking(move || arnet_core::ai::openrouter_public_price(&model)).await
+}
+
 #[tauri::command]
 fn agent_settings(agent_id: String) -> Result<AgentSettingsBundle, String> {
     let c = conn()?;
@@ -1976,6 +1997,10 @@ pub fn run() {
             list_agents,
             set_agent_limits,
             agent_settings,
+            finops_policy,
+            finops_policy_save,
+            finops_pending,
+            finops_openrouter_price,
             memory_list,
             memory_add,
             memory_update,
