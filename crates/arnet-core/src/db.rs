@@ -1249,10 +1249,29 @@ const SCHEMA_V35: &str = "CREATE TABLE settings_state (id INTEGER PRIMARY KEY CH
 /// Herstelverplichtingen reizen in dezelfde commit mee en worden na een crash hervat.
 const SCHEMA_V36: &str = "CREATE TABLE restore_log_pending (id TEXT PRIMARY KEY, archive_log TEXT, entry_json TEXT NOT NULL);";
 
+/// Fase 2B+: duurzame, expliciet begrensde en uitsluitend lokale specialistische analyses.
+/// Dit zijn geen LLM-werkstromen: de normale (mogelijk betaalde) takenmotor pakt ze niet op.
+const SCHEMA_V37: &str = "
+CREATE TABLE autonomous_research_steps (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_task_id  INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    agent_id        TEXT NOT NULL REFERENCES agents(id),
+    kind            TEXT NOT NULL CHECK(kind IN ('stock_shopify','stock_orders','stock_finance','failure_qa')),
+    subject_id      TEXT NOT NULL,
+    state           TEXT NOT NULL DEFAULT 'QUEUED' CHECK(state IN ('QUEUED','DONE','BLOCKED')),
+    result          TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    UNIQUE(parent_task_id,kind)
+);
+CREATE INDEX autonomous_research_steps_pending ON autonomous_research_steps(state,id);
+CREATE INDEX autonomous_research_steps_parent ON autonomous_research_steps(parent_task_id,state);
+";
+
 /// FinOps v2.1: persistent per-request spending reservations shared by both native processes.
 /// An uncertain or in-flight request keeps its reservation until explicitly reconciled;
 /// a crash can never silently re-credit possibly billed calls.
-const SCHEMA_V37: &str = "
+const SCHEMA_V38: &str = "
 CREATE TABLE IF NOT EXISTS ai_budget_reservations (
     id                   INTEGER PRIMARY KEY,
     agent_id             TEXT NOT NULL REFERENCES agents(id),
@@ -1271,7 +1290,7 @@ CREATE INDEX IF NOT EXISTS ai_budget_reservations_agent_day
 ";
 
 /// FinOps C2: one operator-owned policy shared by all agents; no duplicate router.
-const SCHEMA_V38: &str = "
+const SCHEMA_V39: &str = "
 CREATE TABLE IF NOT EXISTS ai_finops_policy (
     id                  INTEGER PRIMARY KEY CHECK (id = 1),
     cents_per_request   INTEGER CHECK (cents_per_request IS NULL OR cents_per_request >= 0),
@@ -1285,7 +1304,7 @@ CREATE TABLE IF NOT EXISTS ai_finops_policy (
 
 /// FinOps C3: separate, idempotent link and receipt tables, so restored C1/C2 backups
 /// migrate without attempting to add duplicate columns to the reservation ledger.
-const SCHEMA_V39: &str = "
+const SCHEMA_V40: &str = "
 CREATE TABLE IF NOT EXISTS ai_finops_request_links (
     reservation_id     INTEGER PRIMARY KEY REFERENCES ai_budget_reservations(id),
     provider           TEXT NOT NULL,
@@ -1320,7 +1339,7 @@ CREATE TABLE IF NOT EXISTS ai_finops_receipts (
 /// FinOps C4: append-only read-only captures of organization-level provider costs.
 /// Values stay in provider USD micro-units; they NEVER alter the EUR reservation
 /// or usage ledgers, because organizations can include non-ARNET spend and credits.
-const SCHEMA_V40: &str = "
+const SCHEMA_V41: &str = "
 CREATE TABLE IF NOT EXISTS ai_finops_account_cost_snapshots (
     id                  INTEGER PRIMARY KEY,
     provider            TEXT NOT NULL CHECK (provider IN ('openai','anthropic')),
@@ -1363,7 +1382,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 40 { return Ok(()); }
+    if version == 41 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1372,7 +1391,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 40 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 41 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1529,6 +1548,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 40 {
         conn.execute_batch(&format!("{SCHEMA_V40} PRAGMA user_version = 40;")).map_err(err)?;
+    }
+    if version < 41 {
+        conn.execute_batch(&format!("{SCHEMA_V41} PRAGMA user_version = 41;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1691,7 +1713,29 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (40, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (41, 1, 5000, 0, 0, 0));
+    }
+
+    #[test]
+    fn autonomous_research_migration_preserves_existing_tasks() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!("{SCHEMA_V1} PRAGMA user_version = 1;")).unwrap();
+        seed(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO tasks(agent_id,title,detail,status,demo,created_at,updated_at)
+             VALUES ('ceo','oude taak','','nieuw',0,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+            [],
+        ).unwrap();
+        migrate(&conn).unwrap();
+        let (version,count):(i64,i64)=(
+            conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
+            conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
+        );
+        assert_eq!((version,count),(41,1));
+        assert_eq!(conn.query_row(
+            "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
+        ).unwrap(),0);
+        migrate(&conn).unwrap();
     }
 
     #[test]

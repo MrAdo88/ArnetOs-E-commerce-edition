@@ -1,8 +1,14 @@
 name: Cross-platform isolated acceptance smoke
 
-# Manual only: avoid costly duplicate CI runs on every push.
+# Manual by default. One targeted push trigger validates the current PR #132
+# acceptance workflow change without recurring matrix runs on later code pushes.
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/arnet-autonomous-business-brain-chatgpt-20261102
+    paths:
+      - .github/workflows/cross-platform-acceptance.yml
 
 permissions:
   contents: read
@@ -34,11 +40,24 @@ jobs:
         run: npm test
       - name: Build web frontend
         run: npm run build
+      # Extra native Rust acceptance; mock model text and only local SQLite.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Install native dependencies (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libdbus-1-dev pkg-config libssl-dev
+      - name: Business Brain deterministic native acceptance
+        working-directory: crates/arnet-core
+        run: cargo test --locked --test business_brain_acceptance -- --nocapture
       - name: Publish test evidence
         if: always()
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mock integrations and web build only." >> "$GITHUB_STEP_SUMMARY"
-          echo "Not tested: interactive WebView, hardware touchpad, native desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, web build and native Rust Business Brain acceptance." >> "$GITHUB_STEP_SUMMARY"
+          echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash

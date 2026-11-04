@@ -25,7 +25,7 @@ fn service() -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 35] = [
+pub const SECRETS: [(&str, &str); 37] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
@@ -34,6 +34,8 @@ pub const SECRETS: [(&str, &str); 35] = [
     ("mistral_api_key", "Mistral API-sleutel"),
     ("openrouter_api_key", "OpenRouter API-sleutel"),
     ("groq_api_key", "Groq API-sleutel"),
+    ("deepseek_api_key", "DeepSeek API-sleutel"),
+    ("xai_api_key", "Grok (xAI) API-sleutel"),
     ("compatibel_api_key", "Sleutel eigen AI-adres (optioneel)"),
     ("supabase_anon_key", "Supabase anon-sleutel"),
     ("shopify_client_secret", "Shopify Client-secret"),
@@ -191,6 +193,8 @@ mod tests {
     #[test]
     fn only_known_names_are_allowed() {
         assert!(label("openai_api_key").is_ok());
+        assert!(label("deepseek_api_key").is_ok());
+        assert!(label("xai_api_key").is_ok());
         assert!(label("wachtwoord").is_err());
         assert!(entry("../etc/passwd").is_err());
     }

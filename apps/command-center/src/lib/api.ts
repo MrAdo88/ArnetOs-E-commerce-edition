@@ -192,6 +192,7 @@ import type {
   ShopProduct,
   ShopSummary,
   Task,
+  LocalAdvice,
   Weergave,
 } from "./types";
 
@@ -281,6 +282,8 @@ export interface Backend {
   arnetLlmPlan(): Promise<ArnetLlmPlan>;
   arnetLlmPreview(modelName: string, prompt: string): Promise<ArnetLlmPreview>;
   arnetLlmAgentPreview(agentId: string, modelName: string, prompt: string, acknowledged: boolean): Promise<ArnetLlmPreview>;
+  /** Uses only the saved ARNET LLM agent/provider and runs no external actions. */
+  arnetLlmAgentTask(agentId: string, prompt: string, acknowledged: boolean): Promise<string>;
   arnetLlmRuntimeInstall(acknowledged: boolean): Promise<ArnetLlmRuntimeInfo | null>;
   arnetLlmReleaseOpen(): Promise<void>;
   arnetLlmImport(expectedSha256: string, licenseAccepted: boolean): Promise<ArnetLlmModel | null>;
@@ -418,6 +421,8 @@ export interface Backend {
   agentSettingsTest(agentId: string, config: AgentConfig, prompt: string): Promise<AgentTestResult>;
   setPlatformLimit(platform: string, hardLimitCents: number | null): Promise<void>;
   listTasks(limit: number): Promise<Task[]>;
+  /** Opt-in lokale Ollama-analyse; nooit een betaalde provider. */
+  localReasoning(taskId: number): Promise<LocalAdvice>;
   listApprovals(status: ApprovalStatus | null, limit: number): Promise<Approval[]>;
   decideApproval(id: number, approve: boolean): Promise<Approval>;
   runtimeStatus(): Promise<RuntimeInfo>;
@@ -678,6 +683,7 @@ export const tauriBackend: Backend = {
   arnetLlmPlan: () => invoke("arnet_llm_plan"),
   arnetLlmPreview: (modelName, prompt) => invoke("arnet_llm_preview", { modelName, prompt }),
   arnetLlmAgentPreview: (agentId, modelName, prompt, acknowledged) => invoke("arnet_llm_agent_preview", { agentId, modelName, prompt, acknowledged }),
+  arnetLlmAgentTask: (agentId, prompt, acknowledged) => invoke("arnet_llm_agent_task", { agentId, prompt, acknowledged }),
   arnetLlmRuntimeInstall: (acknowledged) => invoke("arnet_llm_runtime_install", { acknowledged }),
   arnetLlmReleaseOpen: () => invoke("arnet_llm_release_open"),
   arnetLlmImport: (expectedSha256, licenseAccepted) => invoke("arnet_llm_import", { expectedSha256, licenseAccepted }),
@@ -805,6 +811,7 @@ export const tauriBackend: Backend = {
   agentSettingsTest: (agentId, config, prompt) => invoke("agent_settings_test", { agentId, config, prompt }),
   setPlatformLimit: (platform, hardLimitCents) => invoke("set_platform_limit", { platform, hardLimitCents }),
   listTasks: (limit) => invoke("list_tasks", { limit }),
+  localReasoning: (taskId) => invoke("local_reasoning_analyze", { taskId }),
   listApprovals: (status, limit) => invoke("list_approvals", { status, limit }),
   decideApproval: (id, approve) => invoke("decide_approval", { id, approve }),
   runtimeStatus: () => invoke("runtime_status"),

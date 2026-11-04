@@ -55,7 +55,7 @@ pub const OPS: [(&str, &str); 7] = [
     ("extern", "naar buiten sturen"),
 ];
 
-pub const PROVIDERS: [&str; 10] = ["standaard", "ollama", "openai", "anthropic", "gemini", "mistral", "openrouter", "groq", "compatibel", "arnet_llm"];
+pub const PROVIDERS: [&str; 12] = ["standaard", "ollama", "openai", "anthropic", "gemini", "mistral", "openrouter", "groq", "deepseek", "xai", "compatibel", "arnet_llm"];
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ModelChoice {
@@ -1445,5 +1445,19 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].status, "uncertain");
         assert_eq!(items[0].id, id);
+    }
+
+    #[test]
+    fn direct_provider_choices_preserve_existing_agent_configuration() {
+        let (_d, _paths, conn) = setup();
+        let before = get(&conn, "marketing").unwrap().config;
+        for provider in ["deepseek", "xai"] {
+            let mut next = before.clone();
+            next.model.primary.provider = provider.into();
+            next.model.primary.model = "chosen-model".into();
+            assert!(validate(&next).is_ok(), "{provider}");
+        }
+        assert_eq!(get(&conn, "marketing").unwrap().config, before);
+        assert!(PROVIDERS.contains(&"groq") && PROVIDERS.contains(&"arnet_llm"));
     }
 }

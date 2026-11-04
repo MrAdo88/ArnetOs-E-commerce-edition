@@ -147,6 +147,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
   groq_api_key: "Groq API-sleutel",
+  deepseek_api_key: "DeepSeek API-sleutel",
+  xai_api_key: "Grok (xAI) API-sleutel",
   compatibel_api_key: "Sleutel eigen AI-adres (optioneel)",
   supabase_anon_key: "Supabase anon-sleutel",
   shopify_client_secret: "Shopify Client-secret",
@@ -655,6 +657,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     ai_provider: "ollama",
     ai_model: "",
     ollama_url: "http://localhost:11434",
+    autonomous_reasoning_local: false,
     ai_compat_url: "",
     supabase_url: "",
     proxy_url: "",
@@ -1397,6 +1400,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     }; },
     async arnetLlmPreview() { throw new Error("Een echte lokale modeltest vereist de desktopapp en een gecontroleerde runtime."); },
     async arnetLlmAgentPreview() { throw new Error("Een echte lokale agenttest vereist een gecontroleerde desktop-runtime en GGUF-model."); },
+    async arnetLlmAgentTask() { throw new Error("Een echte ARNET LLM-agenttaak vereist de desktopapp en een gecontroleerde GGUF-runtime; de browserdemo kan geen AI uitvoeren."); },
     async arnetLlmRuntimeStatus() { return {
       installed:false, supported:false, release:"b12038", platform:"browser",
       archive_name:"llama-b12038-bin-win-cpu-x64.zip",
@@ -2533,6 +2537,9 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     async listTasks(limit) {
       return tasks.slice(0, limit).map((t) => ({ ...t }));
+    },
+    async localReasoning(_taskId) {
+      throw new Error("Lokale modeladvisering is uitsluitend beschikbaar in de geïnstalleerde ARNET-app met geconfigureerde Ollama.");
     },
     async listApprovals(status, limit) {
       return approvals.filter((a) => status === null || a.status === status).slice(0, limit).map((a) => ({ ...a }));

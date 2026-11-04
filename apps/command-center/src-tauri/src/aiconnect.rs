@@ -217,6 +217,33 @@ pub async fn arnet_llm_agent_preview(
     }).await
 }
 
+/// Run one explicitly acknowledged TEXT-ONLY task using the model and
+/// permissions saved for this agent. The caller cannot pass a model name,
+/// executable path, system prompt, provider or fallback. The native Rust
+/// core rechecks permissions, registered hashes, memory and emergency stop.
+/// Any failure stays local and NEVER triggers a paid API request.
+#[tauri::command]
+pub async fn arnet_llm_agent_task(
+    agent_id: String,
+    prompt: String,
+    acknowledged: bool,
+) -> Result<String, String> {
+    if !acknowledged {
+        return Err("Bevestig deze afzonderlijke lokale ARNET LLM-teksttaak expliciet".into());
+    }
+    if prompt.trim().is_empty() || prompt.len() > 4096 {
+        return Err("Een lokale agenttaak moet een vraag van 1 tot 4096 bytes bevatten".into());
+    }
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        arnet_core::agentconfig::generate_native_task(
+            &conn, &p, &agent_id,
+            "Schrijf alleen een informatief antwoord; voer geen acties uit.", &prompt,
+        )
+    }).await
+}
+
 /// An explicit local CPU-only preview invoked by the desktop user. The
 /// selected name is looked up in the verified GGUF registry; the client does
 /// NOT supply paths, executable checksums, commands or providers.

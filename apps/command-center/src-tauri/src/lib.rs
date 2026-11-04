@@ -733,6 +733,15 @@ fn set_platform_limit(platform: String, hard_limit_cents: Option<Cents>) -> Resu
     agents::set_platform_limit(&conn()?, &paths()?, &platform, hard_limit_cents)
 }
 
+/// Expliciet gebruikersverzoek: maximaal één lokaal, gecontroleerd conceptadvies.
+/// De lokale modelaanroep draait buiten de Tauri-UI-thread.
+#[tauri::command]
+async fn local_reasoning_analyze(task_id: i64) -> Result<arnet_core::local_reasoning::LocalAdvice, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::local_reasoning::analyze_task(&db::open(&p)?, &p, &settings, task_id)).await
+}
+
 #[tauri::command(async)]
 fn list_tasks(limit: usize) -> Result<Vec<Task>, String> {
     tasks::list(&conn()?, limit.min(1000))
@@ -2009,6 +2018,7 @@ pub fn run() {
             aiconnect::arnet_llm_plan,
             aiconnect::arnet_llm_preview,
             aiconnect::arnet_llm_agent_preview,
+            aiconnect::arnet_llm_agent_task,
             aiconnect::arnet_llm_runtime_install,
             aiconnect::arnet_llm_release_open,
             aiconnect::ollama_pull,
@@ -2091,6 +2101,7 @@ pub fn run() {
             list_platforms,
             set_platform_limit,
             list_tasks,
+            local_reasoning_analyze,
             list_approvals,
             decide_approval,
             runtime_status,

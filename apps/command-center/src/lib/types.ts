@@ -1,4 +1,4 @@
-export type AiProvider = "ollama" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "groq" | "compatibel";
+export type AiProvider = "ollama" | "openai" | "anthropic" | "gemini" | "mistral" | "openrouter" | "groq" | "deepseek" | "xai" | "compatibel";
 
 export interface Settings {
   /** Opaque opslagversie, terugsturen bij wijzigingen. */
@@ -6,6 +6,8 @@ export interface Settings {
   ai_provider: AiProvider;
   ai_model: string;
   ollama_url: string;
+  /** Vrijwillige lokale AI-beoordeling voor afgeronde interne onderzoeken; standaard uit. */
+  autonomous_reasoning_local: boolean;
   /** Eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. "http://localhost:1234/v1". */
   ai_compat_url: string;
   supabase_url: string;
@@ -100,6 +102,8 @@ export type SecretName =
   | "mistral_api_key"
   | "openrouter_api_key"
   | "groq_api_key"
+  | "deepseek_api_key"
+  | "xai_api_key"
   | "compatibel_api_key"
   | "google_workspace_refresh_token"
   | "microsoft_refresh_token"
@@ -2503,3 +2507,12 @@ export interface Weergave {
   assistant_name: string;
 }
 
+
+/** Alleen lokaal opgesteld, op feiten gecontroleerd conceptadvies. */
+export interface LocalAdvice {
+  hypothese: string;
+  zekerheid: "laag" | "middel" | "hoog";
+  bewijs: string[];
+  alternatieven: string[];
+  aanbevelingen: string[];
+}

@@ -190,7 +190,7 @@ impl NativeEngine {
         &self,
         binary: &Path,
         model: &Path,
-        hw: &Hardware,
+        _hw: &Hardware,
         prompt_parts: (&str, &str),
         output_tokens: u32,
         cancelled: &AtomicBool,
@@ -218,7 +218,9 @@ impl NativeEngine {
             .arg("--color").arg("off")
             .arg("-n").arg(output_tokens.clamp(1, 8192).to_string())
             .arg("-c").arg("4096")
-            .arg("-ngl").arg(if hw.unified_memory || !hw.gpus.is_empty() { "auto" } else { "0" })
+            // The bundled runtime is CPU-only. GPU detection must never enable
+            // automatic offload on this path (including Windows CI runners).
+            .arg("-ngl").arg("0")
             .stdin(Stdio::null())
             .stdout(Stdio::from(out))
             .stderr(Stdio::null());
