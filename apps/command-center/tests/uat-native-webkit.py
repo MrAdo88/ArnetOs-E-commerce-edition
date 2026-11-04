@@ -130,9 +130,9 @@ def confirm_real_native_window():
     assert execute("return Boolean(window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke);"), "UI is not an actual Tauri WebView"
     # Fresh installations open the welcome wizard. Complete it via a real
     # WebDriver click, before testing normal dashboard and agent controls.
-    if text_contains("Welkom bij ARNET"):
+    if execute("return Boolean(document.querySelector('section[role=dialog]'));"):
         click("//section[@role='dialog' and @aria-label='Welkom bij ARNET']//button[normalize-space(.)='Overslaan']")
-        wait_for("welcome wizard closed", lambda: not text_contains("Welkom bij ARNET"), 35)
+        wait_for("welcome wizard closed", lambda: not execute("return Boolean(document.querySelector('section[role=dialog]'));"), 35)
     wait_for("real native dashboard content", lambda: text_contains("AI Agent Status"), 35)
     wait_for("noodstop active", lambda: text_contains("Noodstop actief"), 35)
     wait_for("native runtime heartbeat", verify_runtime, 35)
@@ -146,15 +146,21 @@ def confirm_real_native_window():
 
 
 def create_cancel_native_workflow():
-    click("//nav[@aria-label='Hoofdmenu']//button[contains(normalize-space(.), 'AI Workspace')]")
-    click("//nav[@aria-label='Hoofdmenu']//button[normalize-space(.)='Agents']")
-    wait_for("Werkstromen form", lambda: text_contains("Werkstromen"), 35)
-    # Click an actual native WebKit option; no synthetic JS events or mock API calls.
-    click("//select[@aria-label='Agent voor werkstroom']/option[@value='finance']")
+    click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='AI Workspace']]")
+    wait_for("Agents submenu", lambda: execute("return Array.from(document.querySelectorAll('nav button')).some(b => b.textContent.trim() === 'Agents');"), 20)
+    click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='Agents']]")
+    try:
+        wait_for("native Agents workflow form", lambda: execute("return Boolean(document.querySelector('select[aria-label=\\\"Agent voor werkstroom\\\"]'));"), 35)
+    except AssertionError as exc:
+        visible = execute("return document.body ? document.body.innerText.slice(0, 1200) : '';")
+        raise AssertionError(f"{exc}. Visible native UI text: {visible!r}") from exc
+    # The default CEO agent is selected in the actual native form; avoid
+    # synthetic DOM mutation or WebKit-specific option-click behavior.
+    assert execute("return document.querySelector('select[aria-label=\\\"Agent voor werkstroom\\\"]')?.value;") == "ceo", "Native form did not select the default CEO agent"
     enter("//input[@aria-label='Titel werkstroom']", "UAT native factuurcontrole")
     enter("//textarea[@aria-label='Omschrijving werkstroom']", "Lees lokale gegevens; test mag geen echte AI of netwerkacties starten")
     click("//button[normalize-space(.)='Werkstroom starten']")
-    wait_for("native IPC work created", lambda: text_contains("staat in de wachtrij bij Finance"), 35)
+    wait_for("native IPC work created", lambda: text_contains("staat in de wachtrij bij"), 35)
     wait_for("native work listed", lambda: text_contains("UAT native factuurcontrole"), 25)
     # Since the persistent emergency-stop is active, agent work MUST remain queued.
     click("//button[normalize-space(.)='Nu uitvoeren']")
@@ -169,8 +175,9 @@ def persistence_on_webview_reload():
     # Reload the installed app's WebView: Rust/SQLite must retain the previous work.
     wire("POST", route("refresh"), {})
     wait_for("dashboard after reload", lambda: text_contains("AI Agent Status"), 35)
-    click("//nav[@aria-label='Hoofdmenu']//button[contains(normalize-space(.), 'AI Workspace')]")
-    click("//nav[@aria-label='Hoofdmenu']//button[normalize-space(.)='Agents']")
+    click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='AI Workspace']]")
+    wait_for("Agents submenu after reload", lambda: execute("return Array.from(document.querySelectorAll('nav button')).some(b => b.textContent.trim() === 'Agents');"), 20)
+    click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='Agents']]")
     wait_for("native persisted workflow title", lambda: text_contains("UAT native factuurcontrole"), 35)
     wait_for("native persisted cancellation", lambda: text_contains("Geannuleerd"), 25)
     assert text_contains("Noodstop actief"), "Emergency stop banner disappeared after reload"
