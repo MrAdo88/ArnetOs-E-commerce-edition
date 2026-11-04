@@ -16,6 +16,25 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Release desktop-v0.10.0 (04-11) — wat is gecontroleerd (door Claude)
+
+| Controle | Bron | Resultaat |
+|---|---|---|
+| Installers Windows, macOS (universeel + Intel-test) en Linux gebouwd, geïnstalleerd en gestart | GitHub run 41915070816 | ✅ |
+| `latest.json` 0.10.0 met windows, darwin-aarch64, darwin-x86_64 en linux | curl | ✅ |
+| Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
+| Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
+
+## Overdracht P1 — stap 2: snelheid en geheugen van ARNET LLM (04-11)
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| Antwoord uit het uitvoerbestand van llama-cli (`-o`), fout op het scherm blijft een fout | kerntests met nagebootste llama-cli | ✅ |
+| Tijd tot eerste woord, snelheid (tokens per seconde), totale tijd, piekgeheugen | kerntests; echte motortest Linux | zie PR |
+| Piekgeheugen op Windows | alleen gebouwd en gecontroleerd (cargo check/clippy voor Windows) | ⏳ echte Windows-run |
+| Piekgeheugen op macOS | nog niet gebouwd | ⏳ "niet gemeten" |
+| Metingen zichtbaar bij proefrun (AI Connect) en agentproef | Vitest (tekst "niet gemeten" i.p.v. 0) | ✅ |
+
 ## Overdracht P1 — stap 1: eerlijk ARNET LLM-antwoord (04-11)
 
 | Wat | Hoe getest | Resultaat |

@@ -484,3 +484,19 @@ export function homeSuggestions(i: SuggestionInput): HomeSuggestion[] {
 export function greeting(hour: number): string {
   return hour < 6 ? "Goedenacht" : hour < 12 ? "Goedemorgen" : hour < 18 ? "Goedemiddag" : "Goedenavond";
 }
+
+/**
+ * Snelheid en geheugen van één ARNET LLM-run in gewone taal. Wat niet gemeten is, heet
+ * "niet gemeten" en nooit 0 (CLAUDE.md: "geen gegevens" is geen 0).
+ */
+export function formatLlmMetrics(m: import("./types").ArnetLlmMetrics | undefined): string {
+  if (!m) return "Snelheid en geheugen niet gemeten";
+  const sec = (ms: number) => `${(ms / 1000).toLocaleString("nl-NL", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s`;
+  const speed = (v: number) => v.toLocaleString("nl-NL", { maximumFractionDigits: v < 10 ? 1 : 0 });
+  return [
+    `eerste woord ${m.first_output_ms == null ? "niet gemeten" : `na ${sec(m.first_output_ms)}`}`,
+    `${m.generation_tokens_per_s == null ? "schrijfsnelheid niet gemeten" : `${speed(m.generation_tokens_per_s)} tokens per seconde`}`,
+    `totaal ${sec(m.total_ms)}`,
+    `geheugen ${m.peak_memory_mb == null ? "niet gemeten" : `${m.peak_memory_mb.toLocaleString("nl-NL")} MB`}`,
+  ].join(" · ");
+}

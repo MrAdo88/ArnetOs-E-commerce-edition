@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import { AI_PROVIDERS } from "../lib/rules";
+import { AI_PROVIDERS, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, formatCents, formatDateTime, parseEuroInput } from "../lib/format";
 import { EvalTab, ImproveTab, MemoryTab } from "./AgentKnowledge";
 import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult, ArnetLlmModel, ArnetLlmPreview } from "../lib/types";
@@ -496,7 +496,8 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
           {localResult && (
             <div className="signal" role="note">
               <p className="pre-line">{localResult.text}</p>
-              <p className="card-note">{localResult.model} · {localResult.elapsed_ms} ms · CPU-only · tokengebruik onbekend</p>
+              <p className="card-note">{localResult.model} · CPU-only · tokengebruik onbekend</p>
+              <p className="card-note">Gemeten op deze computer: {formatLlmMetrics(localResult.metrics)}</p>
             </div>
           )}
         </section>

@@ -137,6 +137,14 @@ fn real_llama_cpp_generates_without_ollama() {
     ).expect("real llama.cpp GGUF inference failed");
     assert!(!result.text.trim().is_empty(),"real inference produced empty text");
     assert_clean(&result.text);
+    // P1 stap 2: real figures from the real llama-cli, never invented zeros.
+    let m=&result.metrics;
+    assert!(m.total_ms>0,"{m:?}");
+    assert!(m.generation_tokens_per_s.is_some_and(|v|v>0.0),"llama.cpp timings not read: {m:?}");
+    assert!(m.first_output_ms.is_some_and(|ms|ms>0 && ms<=m.total_ms),"first output not measured: {m:?}");
+    #[cfg(any(target_os="linux",windows))]
+    assert!(m.peak_memory_mb.is_some_and(|mb|mb>=10),"peak memory not measured: {m:?}");
+    eprintln!("REAL METRICS platform={} {m:?}",std::env::consts::OS);
     assert!(!result.token_counts_available);
     assert!(result.estimated_memory_mb>=512);
     // Release gate: repeat independent real CLI subprocess starts. A prior

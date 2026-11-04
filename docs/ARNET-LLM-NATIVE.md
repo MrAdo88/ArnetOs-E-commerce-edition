@@ -56,3 +56,22 @@ model" bij een te kleine context). Een leeg antwoord blijft een fout. De echte m
 (`arnet_llm_real_smoke.rs`) en de schermtest (`tools/arnet-llm-desktop-ui.mjs`) controleren dat er geen
 CLI-tekst meer in een antwoord staat, en accepteren met het kleine testmodel (128 tokens context) alleen
 de eerlijke "te lang"-fout voor agenttaken.
+
+## Metingen per run en het antwoordbestand (P1 stap 2, B75)
+
+Bron: llama.cpp b12038 `tools/cli/cli-context.cpp`. `llama-cli` schrijft met `-o <bestand>` alleen
+`User:\n<vraag>\n\nAssistant:\n<antwoord>\n\n` (redeneertekst tussen `[Start thinking]` en
+`[End thinking]` hoort niet bij het antwoord). ARNET leest het antwoord daaruit; zonder bruikbaar
+bestand valt het terug op de opgeschoonde schermtekst. Met `--show-timings` zet llama-cli
+`[ Prompt: X t/s | Generation: Y t/s ]` op het scherm; 0,0 betekent "geen cijfer" en wordt "niet gemeten".
+
+`NativeMetrics`: `total_ms`, `first_output_ms` (eerste antwoordtekst na de herhaalde vraag),
+`prompt_tokens_per_s`, `generation_tokens_per_s`, `peak_memory_mb` (Linux VmHWM, Windows
+PeakWorkingSetSize via `GetProcessMemoryInfo`; macOS nog `None`). Zichtbaar bij de proefrun in AI Connect en de
+agentproef in Agentinstellingen.
+
+**Beveiligingsnotitie:** llama-cli b12038 start intern een llama-server in een thread op `127.0.0.1` met een
+willekeurige vrije poort, zonder sleutel, zolang de run duurt. Niet bereikbaar van buiten de computer, maar
+andere programma's op dezelfde computer zouden er tijdens een run vragen aan kunnen stellen. Opnemen in de
+beveiligingscontrole (P3); voorlopig geaccepteerd omdat het proces kort leeft en geen gereedschap of bestanden
+openstelt buiten wat llama-server standaard biedt.
