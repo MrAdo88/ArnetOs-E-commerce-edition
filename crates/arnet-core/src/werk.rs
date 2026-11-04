@@ -1902,6 +1902,77 @@ mod tests {
         assert!(parent_after.next_action.contains("kwaliteitscontrole"));
     }
 
+    /// Integratietest over de volledige PR-keten #133 t/m #136, zonder externe
+    /// API, betaalde provider of mock-LLM met onbewezen resultaat.
+    #[test]
+    fn integratie_auto_delegatie_lokaal_herstel_en_gecontroleerde_handoff() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let parent = create(&conn, &p, &work("ceo", "Weekoverzicht", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        delegate(&conn, &p, &parent, &cfg, &json!({
+            "agent": "auto",
+            "titel": "Facturen controleren",
+            "omschrijving": "Controleer de openstaande facturen",
+            "criteria": "De facturen zijn aantoonbaar gecontroleerd"
+        })).unwrap();
+
+        let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+        assert_eq!(get(&conn, child_id).unwrap().agent_id, "facturatie");
+        // Simuleer een werkelijk gelogde netwerkfout en een verstreken
+        // afkoeltijd. Herstel mag alleen lokaal, slechts één keer plaatsvinden.
+        add_step(&conn, child_id, "fout", None, None,
+            "De AI gaf geen antwoord: ollama is niet bereikbaar", false).unwrap();
+        conn.execute(
+            "UPDATE work_items SET state = ?1, next_action = ?2, updated_at = '2000-01-01T00:00:00Z' WHERE id = ?3",
+            params![FAILED, "Mislukt na 3 pogingen. Laatste oorzaak: ollama is niet bereikbaar", child_id],
+        ).unwrap();
+        let settings = Settings::default();
+        assert_eq!(recover_local_children(&conn, &p, &settings).unwrap(), 1);
+        assert_eq!(recover_local_children(&conn, &p, &settings).unwrap(), 0);
+        assert_eq!(get(&conn, child_id).unwrap().state, QUEUED);
+        assert!(has_local_recovery(&conn, child_id).unwrap());
+
+        // De test probeert eerst een voltooid resultaat zonder bewijs te
+        // overhandigen. Een COMPLETED-vlag alleen mag de CEO niet wekken.
+        conn.execute(
+            "UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3",
+            params![COMPLETED, "0 openstaande facturen", child_id],
+        ).unwrap();
+        wake_waiting(&conn).unwrap();
+        assert_eq!(get(&conn, parent.id).unwrap().state, BLOCKED);
+        assert!(get(&conn, parent.id).unwrap().next_action.contains("ontbreken geslaagde"));
+
+        // De herstelde specialist mag uitsluitend een lokale read-only
+        // gereedschapaanroep doen. Bewijs van de bron + expliciete toetsing
+        // maken de overdracht vervolgens acceptabel.
+        let child = get(&conn, child_id).unwrap();
+        let output = run_tool(&conn, &p, &settings, &Endpoints::default(), &child,
+            "gegevens.vraag", &json!({"onderwerp": "facturen"})).unwrap();
+        add_step(&conn, child_id, "gereedschap", Some("gegevens.vraag"), None,
+            &output, true).unwrap();
+        wake_waiting(&conn).unwrap();
+        assert_eq!(get(&conn, parent.id).unwrap().state, BLOCKED);
+        assert!(get(&conn, parent.id).unwrap().next_action.contains("acceptatiecriteria"));
+
+        // De test injecteert een gesimuleerd positief controlelog; productie
+        // vereist dat de daadwerkelijke verificatiestap dit log aanmaakt.
+        add_step(&conn, child_id, "controle", None, None,
+            "Goedgekeurd: gegevens.vraag toont de facturen", true).unwrap();
+        wake_waiting(&conn).unwrap();
+        assert_eq!(get(&conn, parent.id).unwrap().state, QUEUED);
+        assert!(steps(&conn, parent.id).unwrap().iter().any(|s|
+            s.kind == "overdrachtcontrole" && s.ok));
+
+        let parent_now = get(&conn, parent.id).unwrap();
+        finish(&conn, &p, &settings, &Endpoints::default(), &parent_now,
+            "Weekoverzicht: facturen gecontroleerd", &[]).unwrap();
+        assert_eq!(get(&conn, parent.id).unwrap().state, COMPLETED);
+        let children: i64 = conn.query_row("SELECT COUNT(*) FROM work_items WHERE parent_id = ?1",
+            [parent.id], |row| row.get(0)).unwrap();
+        assert_eq!(children, 1, "geen dubbele of extra agent gestart");
+    }
+
     #[test]
     fn ongeldige_werkstroom_geweigerd() {
         let (_d, p, conn) = setup();
