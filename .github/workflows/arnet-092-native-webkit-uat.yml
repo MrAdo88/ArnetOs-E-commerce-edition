@@ -102,11 +102,12 @@ jobs:
       - name: Activate native emergency stop before launching
         run: |
           set -euo pipefail
-          dir="$HOME/.local/share/arnet-os"
-          mkdir -p "$dir"
-          printf '%s\n' '{"active":true,"reason":"Isolated native WebKit acceptance test"}' > "$dir/noodstop.json"
-          chmod 600 "$dir/noodstop.json"
-          rm -f "$dir/runtime.json"
+          config="$HOME/.config/arnet-os"
+          data="$HOME/.local/share/arnet-os"
+          mkdir -p "$config" "$data"
+          printf '%s\n' '{"active":true,"since":"2026-11-04T07:00:00Z","reason":"Isolated native WebKit acceptance test"}' > "$config/noodstop.json"
+          chmod 600 "$config/noodstop.json"
+          rm -f "$data/runtime.json"
           mkdir -p native-uat-evidence
 
       - name: WebDriver clicks in real installed WebKitGTK UI + native Rust

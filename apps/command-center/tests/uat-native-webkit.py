@@ -125,9 +125,15 @@ def case(name, test):
 
 
 def confirm_real_native_window():
-    wait_for("ARNET dashboard", lambda: text_contains("Systeemstatus"), 60)
+    wait_for("native app home or onboarding", lambda: text_contains("Welkom bij ARNET") or text_contains("AI Agent Status"), 60)
     # No fake backend can satisfy this assertion: real Tauri internals must exist.
     assert execute("return Boolean(window.__TAURI_INTERNALS__ && window.__TAURI_INTERNALS__.invoke);"), "UI is not an actual Tauri WebView"
+    # Fresh installations open the welcome wizard. Complete it via a real
+    # WebDriver click, before testing normal dashboard and agent controls.
+    if text_contains("Welkom bij ARNET"):
+        click("//section[@role='dialog' and @aria-label='Welkom bij ARNET']//button[normalize-space(.)='Overslaan']")
+        wait_for("welcome wizard closed", lambda: not text_contains("Welkom bij ARNET"), 35)
+    wait_for("real native dashboard content", lambda: text_contains("AI Agent Status"), 35)
     wait_for("noodstop active", lambda: text_contains("Noodstop actief"), 35)
     wait_for("native runtime heartbeat", verify_runtime, 35)
     rt = json.loads(RUNTIME.read_text())
@@ -162,7 +168,7 @@ def create_cancel_native_workflow():
 def persistence_on_webview_reload():
     # Reload the installed app's WebView: Rust/SQLite must retain the previous work.
     wire("POST", route("refresh"), {})
-    wait_for("dashboard after reload", lambda: text_contains("Systeemstatus"), 35)
+    wait_for("dashboard after reload", lambda: text_contains("AI Agent Status"), 35)
     click("//nav[@aria-label='Hoofdmenu']//button[contains(normalize-space(.), 'AI Workspace')]")
     click("//nav[@aria-label='Hoofdmenu']//button[normalize-space(.)='Agents']")
     wait_for("native persisted workflow title", lambda: text_contains("UAT native factuurcontrole"), 35)
