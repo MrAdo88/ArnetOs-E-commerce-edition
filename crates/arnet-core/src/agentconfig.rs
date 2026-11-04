@@ -511,7 +511,7 @@ pub fn save_finops_policy(
 ) -> Result<FinopsPolicy, String> {
     if by != USER { return Err("Alleen de gebruiker mag het totale AI-budget wijzigen".into()); }
     if [policy.cents_per_request, policy.cents_per_day, policy.cents_per_month]
-        .iter().any(|c| c.is_some_and(|v| v < 0 || v > 1_000_000_000)) {
+        .iter().any(|c| c.is_some_and(|v| !(0..=1_000_000_000).contains(&v))) {
         return Err("AI-budget moet tussen 0 en 10 miljoen euro liggen".into());
     }
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
