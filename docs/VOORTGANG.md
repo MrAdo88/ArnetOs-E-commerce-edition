@@ -16,6 +16,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Overdracht P1 — stap 1: eerlijk ARNET LLM-antwoord (04-11)
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| Banner, commando's en herhaalde vraag van llama-cli weg uit het antwoord | kerntest met de echte uitvoer van b12038 (Windows-run 41847974315) | ✅ |
+| Fout van llama.cpp (bijv. context te klein) wordt een foutmelding, niet "uitgevoerd" | kerntest + aangepaste echte motortest en schermtest | ✅ kerntest · echte runs nog niet opnieuw gedraaid |
+| Toestemming voor een lokale teksttaak geldt voor één poging, ook als die mislukt | typecontrole + bestaande schermtests | ✅ |
+
 ## Taken buiten Claude (founder)
 
 - [x] Nieuw Supabase-project `arnet-os` aangemaakt in Paris (B14)

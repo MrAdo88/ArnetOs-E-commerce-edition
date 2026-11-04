@@ -169,14 +169,25 @@ try {
   assert.equal(await taskButton.isDisabled(),true,'Consent must be required before task');
   await taskConsent.check();
   await taskButton.click();
+  // The 128-token test model cannot hold the agent instructions: llama-cli b12038
+  // then prints an error on stdout with exit status 0. That must be shown as a
+  // failure, never as an answer; a real answer must not contain the CLI banner.
   const output=taskRegion.getByRole('note',{name:'ARNET LLM teksttaakresultaat'});
-  await output.waitFor({timeout:120000});
-  assert.ok((await output.innerText()).trim().length>20,'AI generated an empty output');
+  const failure=selectedAgent.locator('.error-text',{hasText:'te lang'});
+  await output.or(failure).first().waitFor({timeout:120000});
+  const answered=await output.isVisible();
+  if(answered){
+    const text=(await output.innerText()).trim();
+    assert.ok(text.length>20,'AI generated an empty output');
+    for(const marker of ['available commands:','Loading model','Exiting...','Error:'])
+      assert.ok(!text.includes(marker),`llama-cli output leaked into the answer: ${marker}`);
+  }
   assert.equal(await taskConsent.isChecked(),false,'Consent must reset after each task');
   assert.equal(await taskButton.isDisabled(),true,'A second task must require new consent');
-  result.realNativeTaskOutput=true;
+  result.realNativeTaskOutput=answered;
+  result.honestContextFailure=!answered;
   const log=await invoke(page,'read_log',{limit:100});
-  assert.ok(log.some(x=>x.action==='ARNET LLM-agenttaak'),'Native agent call not logged');
+  assert.equal(log.some(x=>x.action==='ARNET LLM-agenttaak'),answered,'Only a real answer is logged as a native agent task');
   assert.ok(log.every(x=>!String(x.detail).includes('Sun is a star')),'Prompt leaked into audit log');
   const usage=await invoke(page,'agent_settings',{agentId:'marketing'});
   assert.equal(usage.usage.tokens_today,0,'Unmetered native tokens must not be invented');

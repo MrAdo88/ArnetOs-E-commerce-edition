@@ -19,6 +19,14 @@ use std::time::{Duration, Instant};
 const MODEL_SHA256: &str = "6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04";
 const MODEL_FILE: &str = "stories15M-q4_0.gguf";
 
+/// No llama-cli banner, command list or echoed question may reach the user.
+fn assert_clean(text:&str) {
+    assert!(!text.trim().is_empty(),"empty answer");
+    for marker in ["available commands:","Loading model","build      :","Exiting...","Error:"] {
+        assert!(!text.contains(marker),"llama-cli output leaked into the answer ({marker}): {text}");
+    }
+}
+
 fn file_sha256(path: &Path) -> Result<String, String> {
     let mut file = File::open(path).map_err(|e|e.to_string())?;
     let mut digest = Sha256::new();
@@ -128,6 +136,7 @@ fn real_llama_cpp_generates_without_ollama() {
         &AtomicBool::new(false)
     ).expect("real llama.cpp GGUF inference failed");
     assert!(!result.text.trim().is_empty(),"real inference produced empty text");
+    assert_clean(&result.text);
     assert!(!result.token_counts_available);
     assert!(result.estimated_memory_mb>=512);
     // Release gate: repeat independent real CLI subprocess starts. A prior
@@ -179,16 +188,28 @@ fn real_llama_cpp_generates_without_ollama() {
         store::set_emergency_stop(&paths,false,"test reset").unwrap();
         assert!(agentconfig::native_preview(&conn,&paths,agent,"unknown.gguf",prompt).is_err());
         let before=agentconfig::usage(&conn,agent).unwrap();
-        let answer=agentconfig::native_preview(&conn,&paths,agent,MODEL_FILE,prompt)
-            .expect("real native agent GGUF preview");
-        assert!(!answer.text.trim().is_empty());
-        assert_eq!(answer.model,MODEL_FILE);
-        assert_eq!(answer.engine_mode,"cpu_only");
+        // The 128-token test model cannot hold the full agent instructions. A
+        // llama.cpp context error must come back as a clear failure, never as an
+        // "answer" (b12038 prints it on stdout and exits with status 0).
+        let answer_len=match agentconfig::native_preview(&conn,&paths,agent,MODEL_FILE,prompt) {
+            Ok(answer)=>{
+                assert_clean(&answer.text);
+                assert_eq!(answer.model,MODEL_FILE);
+                assert_eq!(answer.engine_mode,"cpu_only");
+                answer.text.len()
+            }
+            Err(e)=>{
+                assert!(e.contains("te lang"),"unexpected native preview failure: {e}");
+                eprintln!("REAL AGENT PREVIEW honest context failure: {e}");
+                0
+            }
+        };
         let after=agentconfig::usage(&conn,agent).unwrap();
         assert_eq!((before.calls_today,before.tokens_today),(after.calls_today,after.tokens_today),
             "do not claim fabricated token metering");
         let log=store::read_log(&paths,100).unwrap();
-        assert!(log.iter().any(|x|x.action=="ARNET LLM-agentproef"));
+        // Only a real answer is logged as a completed preview.
+        assert_eq!(log.iter().any(|x|x.action=="ARNET LLM-agentproef"),answer_len>0);
         assert!(log.iter().all(|x|!x.detail.contains(prompt)),"prompt was logged");
         // Phase 5C real routing: saved local provider must run a task,
         // never consult a cloud fallback or fabricate usage counters.
@@ -201,18 +222,16 @@ fn real_llama_cpp_generates_without_ollama() {
         local.model.max_retries=0;
         local.model.max_output_tokens=Some(64);
         agentconfig::save(&conn,&paths,agent,&local,agentconfig::USER,"offline task provider").unwrap();
-        let text=agentconfig::generate_native_task(&conn,&paths,agent,
-            "Answer briefly without performing any action.",prompt)
-            .expect("real saved ARNET LLM provider task");
-        assert!(!text.trim().is_empty());
-        for iteration in 1..repeat {
-            let generated=agentconfig::generate_native_task(&conn,&paths,agent,
-                "Answer briefly without performing any action.",prompt)
-                .unwrap_or_else(|e|panic!("Offline agent task repeat {iteration} failed: {e}"));
-            assert!(!generated.trim().is_empty());
+        let mut task_answered=false;
+        for iteration in 0..repeat {
+            match agentconfig::generate_native_task(&conn,&paths,agent,
+                "Answer briefly without performing any action.",prompt) {
+                Ok(text)=>{ assert_clean(&text); task_answered=true; }
+                Err(e)=>assert!(e.contains("te lang"),"offline agent task {iteration} failed: {e}"),
+            }
         }
         eprintln!("NATIVE AGENT REPEAT PASS iterations={}",repeat);
-        assert!(store::read_log(&paths,100).unwrap().iter().any(|x|x.action=="ARNET LLM-agenttaak"));
+        assert_eq!(store::read_log(&paths,100).unwrap().iter().any(|x|x.action=="ARNET LLM-agenttaak"),task_answered);
         local.model.fallback=Some(agentconfig::ModelChoice {
             provider:"openai".into(),model:"gpt-example".into()
         });
@@ -234,6 +253,6 @@ fn real_llama_cpp_generates_without_ollama() {
         assert!(agentconfig::native_preview(&conn,&paths,agent,MODEL_FILE,prompt).is_err(),
             "modified registered GGUF must be rejected");
         eprintln!("REAL AGENT GGUF PASS platform={} answer_len={}",
-            std::env::consts::OS,answer.text.len());
+            std::env::consts::OS,answer_len);
     }
 }
