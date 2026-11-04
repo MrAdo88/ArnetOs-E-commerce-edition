@@ -80,9 +80,17 @@ jobs:
         if: matrix.platform == 'macos'
         run: |
           set -euo pipefail
-          if ! command -v ffmpeg >/dev/null 2>&1; then brew install ffmpeg; fi
+          # Homebrew's default 'ffmpeg' is codec-slim and omits drawtext.
+          # The actual video/content regressions require drawtext/freetype.
+          brew list --versions ffmpeg-full >/dev/null 2>&1 || brew install ffmpeg-full
+          FFMPEG_FULL_BIN="$(brew --prefix ffmpeg-full)/bin"
+          test -x "$FFMPEG_FULL_BIN/ffmpeg"
+          test -x "$FFMPEG_FULL_BIN/ffprobe"
+          echo "$FFMPEG_FULL_BIN" >> "$GITHUB_PATH"
+          export PATH="$FFMPEG_FULL_BIN:$PATH"
           ffmpeg -version
           ffprobe -version
+          ffmpeg -hide_banner -filters | grep -Eq '(^|[[:space:]])drawtext[[:space:]]'
 
       - name: Windows FFmpeg dependency for existing video and stream regressions
         if: matrix.platform == 'windows'
