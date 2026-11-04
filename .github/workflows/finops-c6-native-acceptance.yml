@@ -74,7 +74,38 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends \
             pkg-config build-essential libdbus-1-dev libwebkit2gtk-4.1-dev \
             libssl-dev librsvg2-dev patchelf libfuse2 xvfb dbus-x11 \
-            xdotool jq x11-utils libnotify-bin
+            xdotool jq x11-utils libnotify-bin ffmpeg fonts-dejavu-core
+
+      - name: macOS FFmpeg dependency for existing video and stream regressions
+        if: matrix.platform == 'macos'
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null 2>&1; then brew install ffmpeg; fi
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Windows FFmpeg dependency for existing video and stream regressions
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ff = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue
+          if (-not $ff) {
+            choco install ffmpeg --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "FFmpeg installation failed" }
+            $ff = Get-ChildItem "$env:ChocolateyInstall\lib\ffmpeg" -Filter ffmpeg.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            if (-not $ff) { $ff = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue }
+            if (-not $ff) { throw "FFmpeg executable not found after installation" }
+            $dir = if ($ff.DirectoryName) { $ff.DirectoryName } else { Split-Path $ff.Source }
+            $dir >> $env:GITHUB_PATH
+          }
+          & (if ($ff.FullName) { $ff.FullName } else { $ff.Source }) -version
+
+      - name: Verify all-platform FFmpeg prerequisite before full Rust suite
+        run: |
+          set -euo pipefail
+          ffmpeg -version
+          ffprobe -version
 
       - name: C1-C5 FinOps, SQLite, migration and backup core tests
         run: cargo test --locked --manifest-path crates/arnet-core/Cargo.toml --lib -- --test-threads=1
