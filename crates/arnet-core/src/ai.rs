@@ -1,5 +1,5 @@
 //! Tekst laten schrijven door de gekozen AI-aanbieder: Ollama (lokaal), OpenAI, Claude, of een
-//! aanbieder met een OpenAI-compatibele API (Gemini, Mistral, OpenRouter, Groq of een eigen adres
+//! aanbieder met een OpenAI-compatibele API (Gemini, Mistral, OpenRouter, Groq, DeepSeek, xAI of een eigen adres
 //! zoals LM Studio; K1 in docs/KOPPELINGEN.md).
 //!
 //! Gebruikt voor korte teksten zoals de dagelijkse briefing van de CEO-agent. Faalt de
@@ -16,11 +16,13 @@ pub const OPENAI_URL: &str = "https://api.openai.com";
 /// Aanbieders met een OpenAI-compatibele API: (id, naam, adres met versie, sleutelnaam in de keyring).
 /// "compatibel" heeft geen vast adres: dat vult de gebruiker in (`Settings::ai_compat_url`), en de
 /// sleutel is daar optioneel (LM Studio en vLLM op eigen computer hebben er geen).
-pub const COMPATIBLE: [(&str, &str, &str, &str); 5] = [
+pub const COMPATIBLE: [(&str, &str, &str, &str); 7] = [
     ("gemini", "Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini_api_key"),
     ("mistral", "Mistral", "https://api.mistral.ai/v1", "mistral_api_key"),
     ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "openrouter_api_key"),
     ("groq", "Groq", "https://api.groq.com/openai/v1", "groq_api_key"),
+    ("deepseek", "DeepSeek", "https://api.deepseek.com", "deepseek_api_key"),
+    ("xai", "Grok (xAI)", "https://api.x.ai/v1", "xai_api_key"),
     ("compatibel", "Eigen AI-adres", "", "compatibel_api_key"),
 ];
 
@@ -578,5 +580,32 @@ pub mod tests {
         for (_, _, _, secret) in COMPATIBLE {
             assert!(crate::secrets::label(secret).is_ok(), "{secret}");
         }
+    }
+
+    #[test]
+    fn deepseek_and_xai_have_independent_direct_api_contracts() {
+        let s = Settings::default();
+        let e = Endpoints::default();
+        assert_eq!(compatible_base(&s, &e, "deepseek").unwrap(), "https://api.deepseek.com");
+        assert_eq!(compatible_base(&s, &e, "xai").unwrap(), "https://api.x.ai/v1");
+        assert_eq!(compatible_base(&s, &e, "groq").unwrap(), "https://api.groq.com/openai/v1");
+        for (provider, prefix, path, secret) in [
+            ("deepseek", "", "/chat/completions", "deepseek_api_key"),
+            ("xai", "/v1", "/v1/chat/completions", "xai_api_key"),
+        ] {
+            assert_eq!(compatible(provider).unwrap().3, secret);
+            let data = json!({"model":"chosen-model","choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":12,"completion_tokens":7}}).to_string();
+            let (url, handle) = serve(vec![("200 OK", data)]);
+            let request = Request { provider, model:"chosen-model",system:"safe",prompt:"ping",max_output_tokens:Some(30), ..Request::default() };
+            let result = compatible_with(provider, &format!("{url}{prefix}"), Some("mock-key"), &request).unwrap();
+            assert_eq!((result.text.as_str(),result.model.as_str(),result.input_tokens,result.output_tokens),
+                       ("ok","chosen-model",12,7));
+            let requests = handle.join().unwrap();
+            assert!(requests[0].starts_with(&format!("POST {path} ")));
+            assert!(requests[0].to_ascii_lowercase().contains("authorization: bearer mock-key"));
+            let body: Value = serde_json::from_str(&requests[0][requests[0].find("\r\n\r\n").unwrap()+4..]).unwrap();
+            assert_eq!(body["model"], "chosen-model");
+        }
+        assert_eq!(compatible("groq").unwrap().3, "groq_api_key");
     }
 }
