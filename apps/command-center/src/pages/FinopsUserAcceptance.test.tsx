@@ -143,7 +143,7 @@ describe("C7 FinOps user acceptance: explicit approvals and fail-closed UI", () 
     await waitFor(() => expect(audit).toHaveBeenCalledTimes(1));
     expect(view.getByText(/Geen inconsistenties gevonden in de gecontroleerde lokale database/)).toBeTruthy();
     expect(view.getByText(/geen productie-PASS/)).toBeTruthy();
-    expect(view.getByText("Geen limiet")).toBeTruthy();
+    expect(view.getByText(/× — Geen limiet/)).toBeTruthy();
   });
 
   it("fails closed on native backend audit errors; no fabricated green result", async () => {
