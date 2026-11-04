@@ -318,8 +318,8 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
     })
 }
 
-/// Claude via de Messages API. Met server-side 'fallbacks' probeert de API bij een
-/// weigering automatisch een ander model; een weigering die overblijft wordt een fout.
+/// Claude via de Messages API. Selecteer uitsluitend het opgegeven model:
+/// schakel geen provider-side fallback in die zonder toestemming extra kan kosten.
 pub fn anthropic(base_url: &str, key: &str, model: &str, system: &str, prompt: &str) -> Result<String, String> {
     anthropic_with(base_url, key, &Request { provider: "anthropic", model, system, prompt, ..Request::default() }).map(|c| c.text)
 }
@@ -332,13 +332,11 @@ pub fn anthropic_with(base_url: &str, key: &str, req: &Request) -> Result<Comple
         "system": req.system,
         "messages": [{ "role": "user", "content": req.prompt }],
         "output_config": { "effort": req.effort.unwrap_or("low") },
-        "fallbacks": "default",
     });
     let resp: Value = agent(req.timeout_secs)
         .post(&format!("{}/v1/messages", base_url.trim_end_matches('/')))
         .set("x-api-key", key)
         .set("anthropic-version", "2023-06-01")
-        .set("anthropic-beta", "server-side-fallback-2026-07-01")
         .send_json(body)
         .map_err(|e| http_error("Claude", e))?
         .into_json()
@@ -467,10 +465,10 @@ pub mod tests {
         let lower = req.to_lowercase();
         assert!(lower.contains("x-api-key: sk-test"));
         assert!(lower.contains("anthropic-version: 2023-06-01"));
-        assert!(lower.contains("anthropic-beta: server-side-fallback-2026-07-01"));
+        assert!(!lower.contains("anthropic-beta: server-side-fallback-2026-07-01"));
         let json_body: Value = serde_json::from_str(&req[req.find("\r\n\r\n").unwrap() + 4..]).unwrap();
         assert_eq!(json_body["model"], "claude-opus-5-5");
-        assert_eq!(json_body["fallbacks"], "default");
+        assert!(json_body.get("fallbacks").is_none(), "No implicit provider-side paid fallback");
         assert_eq!(json_body["system"], "Je bent de CEO-agent.");
     }
 
