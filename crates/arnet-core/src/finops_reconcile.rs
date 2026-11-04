@@ -4,7 +4,7 @@
 //! assumptions or automatic refund of uncertain spend. The operator explicitly confirms
 //! a documented USD→EUR conversion before mutating any EUR spending totals.
 
-use crate::db::{err, Cents};
+use crate::db::err;
 use crate::secrets;
 use crate::store::{now, Paths};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -69,7 +69,7 @@ pub fn candidates(conn: &Connection) -> Result<Vec<ReconcileCandidate>, String> 
          LEFT JOIN ai_finops_receipts f ON f.reservation_id = r.id
          WHERE r.provider = 'openrouter' ORDER BY r.id DESC LIMIT 100",
     ).map_err(err)?;
-    stmt.query_map([], |r| Ok(ReconcileCandidate {
+    let rows = stmt.query_map([], |r| Ok(ReconcileCandidate {
         reservation_id: r.get(0)?,
         agent_id: r.get(1)?,
         day: r.get(2)?,
@@ -81,7 +81,8 @@ pub fn candidates(conn: &Connection) -> Result<Vec<ReconcileCandidate>, String> 
         billed_microusd: r.get(8)?,
         verified_at: r.get(9)?,
         settled_eur_millicents: r.get(10)?,
-    })).map_err(err)?.collect::<Result<Vec<_>, _>>().map_err(err)
+    })).map_err(err)?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(err)
 }
 
 fn stored_receipt(conn: &Connection, id: i64) -> Result<Option<VerifiedReceipt>, String> {
@@ -183,7 +184,7 @@ fn provider_statement(generation: &str, model: &str) -> Result<Statement, String
     let response = crate::http::agent_with(|b| b.timeout(Duration::from_secs(15)).redirects(0))
         .get(&url).set("Authorization", &format!("Bearer {key}"))
         .set("Accept", "application/json")
-        .call().map_err(|_| "OpenRouter-kon generatie niet controleren; reservering blijft staan")?;
+        .call().map_err(|_| "OpenRouter kon de generatie niet controleren; reservering blijft staan")?;
     let mut buf = Vec::new();
     response.into_reader().take(MAX_BODY + 1).read_to_end(&mut buf)
         .map_err(|_| "Providerantwoord kon niet worden gelezen")?;
