@@ -212,8 +212,7 @@ pub fn propose(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
         or_none(&cfg.prompts.style),
         fails.join("\n- ")
     );
-    let (provider, comp) = agentconfig::run(settings, endpoints, cfg, PROPOSE_SYSTEM, &prompt, 1000)?;
-    agentconfig::record(conn, agent_id, &provider, &comp, &cfg.budget, "taak")?;
+    let (_provider, comp) = agentconfig::run_metered(conn, agent_id, settings, endpoints, cfg, PROPOSE_SYSTEM, &prompt, 1000, "taak")?;
     let v = crate::opdracht::parse_json(&comp.text).ok_or("De AI gaf geen bruikbaar voorstel (geen JSON)")?;
     let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
     let cand = Candidate { role: text("rol"), goals: text("doelen"), style: text("stijl") };

@@ -1249,6 +1249,27 @@ const SCHEMA_V35: &str = "CREATE TABLE settings_state (id INTEGER PRIMARY KEY CH
 /// Herstelverplichtingen reizen in dezelfde commit mee en worden na een crash hervat.
 const SCHEMA_V36: &str = "CREATE TABLE restore_log_pending (id TEXT PRIMARY KEY, archive_log TEXT, entry_json TEXT NOT NULL);";
 
+/// FinOps v2.1: persistent per-request spending reservations shared by both native processes.
+/// An uncertain or in-flight request keeps its reservation until explicitly reconciled;
+/// a crash can never silently re-credit possibly billed calls.
+const SCHEMA_V37: &str = "
+CREATE TABLE ai_budget_reservations (
+    id                   INTEGER PRIMARY KEY,
+    agent_id             TEXT NOT NULL REFERENCES agents(id),
+    day                  TEXT NOT NULL,
+    created_at           TEXT NOT NULL,
+    provider             TEXT NOT NULL,
+    model                TEXT NOT NULL,
+    reserved_tokens      INTEGER NOT NULL CHECK (reserved_tokens > 0),
+    reserved_millicents  INTEGER CHECK (reserved_millicents IS NULL OR reserved_millicents >= 0),
+    status               TEXT NOT NULL DEFAULT 'pending'
+                         CHECK (status IN ('pending', 'settled', 'uncertain')),
+    settled_usage_id     INTEGER REFERENCES ai_usage(id)
+);
+CREATE INDEX ai_budget_reservations_agent_day
+    ON ai_budget_reservations (agent_id, day, status);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1276,7 +1297,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 36 { return Ok(()); }
+    if version == 37 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1285,7 +1306,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 36 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 37 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1430,6 +1451,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 36 {
         conn.execute_batch(&format!("{SCHEMA_V36} PRAGMA user_version = 36;")).map_err(err)?;
+    }
+    if version < 37 {
+        conn.execute_batch(&format!("{SCHEMA_V37} PRAGMA user_version = 37;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1592,7 +1616,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (36, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (37, 1, 5000, 0, 0, 0));
     }
 
     #[test]
