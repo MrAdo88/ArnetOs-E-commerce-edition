@@ -83,6 +83,15 @@ fn mib(bytes: u64) -> u64 {
     bytes / 1_048_576 + u64::from(bytes % 1_048_576 != 0)
 }
 
+/// fs2 exposes an exclusive-lock conflict as WouldBlock on Unix, but
+/// Windows LockFileEx can surface ERROR_LOCK_VIOLATION (33) or
+/// ERROR_SHARING_VIOLATION (32). Those are contention, not a fatal
+/// permission or file-system error; never treat other I/O errors as busy.
+fn lock_contended(err: &std::io::Error) -> bool {
+    err.kind() == std::io::ErrorKind::WouldBlock
+        || (cfg!(windows) && matches!(err.raw_os_error(), Some(32 | 33)))
+}
+
 impl OllamaAdapter {
     pub fn new(paths: &Paths, url: &str) -> Result<Self, String> {
         if !loopback_url(url) {
@@ -108,10 +117,10 @@ impl OllamaAdapter {
             }
             match file.try_lock_exclusive() {
                 Ok(()) => return Ok(file),
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock && start.elapsed() < self.max_wait => {
+                Err(e) if lock_contended(&e) && start.elapsed() < self.max_wait => {
                     thread::sleep(MIN_WAIT);
                 }
-                Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                Err(e) if lock_contended(&e) => {
                     return Err("Lokale AI is bezet; probeer opnieuw".into());
                 }
                 Err(e) => return Err(format!("Lokale AI-lock geweigerd: {e}")),
@@ -409,13 +418,27 @@ mod tests {
     }
 
     #[test]
+    fn lock_contention_only_accepts_genuine_busy_error_codes() {
+        assert!(lock_contended(&std::io::Error::from(std::io::ErrorKind::WouldBlock)));
+        assert!(!lock_contended(&std::io::Error::from(std::io::ErrorKind::PermissionDenied)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_exclusive_lock_error_codes_mean_busy_not_permission_denied() {
+        assert!(lock_contended(&std::io::Error::from_raw_os_error(33)));
+        assert!(lock_contended(&std::io::Error::from_raw_os_error(32)));
+        assert!(!lock_contended(&std::io::Error::from_raw_os_error(5)));
+    }
+
+    #[test]
     fn second_process_cannot_enter_while_first_holds_lock() {
         let (_d, p) = paths();
         let mut a = OllamaAdapter::new(&p, "http://localhost:11434").unwrap();
         let first = a.exclusive(&AtomicBool::new(false)).unwrap();
         a.max_wait = Duration::from_millis(80);
         let second = a.exclusive(&AtomicBool::new(false));
-        assert!(second.unwrap_err().contains("bezet"));
+        assert!(second.as_ref().is_err_and(|e| e.contains("bezet")), "lock conflict should be classified as busy, got: {second:?}");
         drop(first);
         assert!(a.exclusive(&AtomicBool::new(false)).is_ok());
     }
