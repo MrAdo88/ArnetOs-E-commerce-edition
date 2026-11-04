@@ -106,6 +106,13 @@ try {
   assert.equal(resumed.active,false,'Resume UI completed but persisted emergency stop remains active');
   // The import success notice must only appear after the hardware planner
   // includes the imported model. Diagnose a missing planner entry explicitly.
+  // The planner intentionally fails closed while emergency stop is active.
+  // Explicitly refresh after the user resumes; never bypass its safety gate.
+  await library.getByRole('button',{name:'Modeladvies vernieuwen'}).click();
+  await page.waitForFunction(async () => {
+    const plan=await window.__TAURI_INTERNALS__.invoke('arnet_llm_plan');
+    return plan.models.some(m=>m.name==='stories15M-q4_0.gguf' && m.can_preview);
+  },null,{timeout:20000});
   const planner=library.getByRole('region',{name:'Hardwarebewuste modelplanner'});
   await planner.waitFor({state:'visible',timeout:20000});
   const modelSelector=planner.getByLabel('Kies een lokaal model voor een handmatige test');
