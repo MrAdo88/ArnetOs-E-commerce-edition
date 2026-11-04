@@ -150,13 +150,13 @@ def create_cancel_native_workflow():
     wait_for("Agents submenu", lambda: execute("return Array.from(document.querySelectorAll('nav button')).some(b => b.textContent.trim() === 'Agents');"), 20)
     click("//nav[@aria-label='Hoofdmenu']//button[.//span[normalize-space(.)='Agents']]")
     try:
-        wait_for("native Agents workflow form", lambda: execute("return Boolean(document.querySelector('select[aria-label=\\\"Agent voor werkstroom\\\"]'));"), 35)
+        wait_for("native Agents workflow form", lambda: execute("return Array.from(document.querySelectorAll('select')).some(e => e.getAttribute('aria-label') === 'Agent voor werkstroom');"), 35)
     except AssertionError as exc:
         visible = execute("return document.body ? document.body.innerText.slice(0, 1200) : '';")
         raise AssertionError(f"{exc}. Visible native UI text: {visible!r}") from exc
     # The default CEO agent is selected in the actual native form; avoid
     # synthetic DOM mutation or WebKit-specific option-click behavior.
-    assert execute("return document.querySelector('select[aria-label=\\\"Agent voor werkstroom\\\"]')?.value;") == "ceo", "Native form did not select the default CEO agent"
+    assert execute("return Array.from(document.querySelectorAll('select')).find(e => e.getAttribute('aria-label') === 'Agent voor werkstroom')?.value;") == "ceo", "Native form did not select the default CEO agent"
     enter("//input[@aria-label='Titel werkstroom']", "UAT native factuurcontrole")
     enter("//textarea[@aria-label='Omschrijving werkstroom']", "Lees lokale gegevens; test mag geen echte AI of netwerkacties starten")
     click("//button[normalize-space(.)='Werkstroom starten']")
