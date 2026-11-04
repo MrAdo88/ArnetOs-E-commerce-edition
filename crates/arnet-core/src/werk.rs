@@ -538,6 +538,18 @@ fn wake_waiting(conn: &Connection) -> Result<(), String> {
     for item in blocked {
         let deps: Vec<WorkItem> = item.depends_on.iter().map(|d| get(conn, *d)).collect::<Result<_, _>>()?;
         if deps.iter().all(|d| finished(&d.state)) {
+            // Een mislukte/geannuleerde specialist mag nooit als geslaagde overdracht
+            // worden beschouwd. Wacht op herstel; een latere succesvolle retry wekt
+            // de ouder automatisch. Houd WAITING zodat die check actief blijft.
+            if let Some(failed) = deps.iter().find(|d| d.state != COMPLETED) {
+                let reason = format!("{WAITING}herstel van deeltaak #{} ({})", failed.id, failed.state);
+                if item.next_action != reason {
+                    add_step(conn, item.id, "fout", Some(&failed.agent_id), Some(&format!("#{}", failed.id)),
+                        &format!("Deeltaak #{} is {}; hoofdtaak wacht op herstel of annulering", failed.id, failed.state), false)?;
+                    set_state(conn, &item, BLOCKED, &reason)?;
+                }
+                continue;
+            }
             for d in deps.iter().filter(|d| !item_saw(conn, item.id, d.id).unwrap_or(true)) {
                 add_step(conn, item.id, "delegatie", Some(&d.agent_id), Some(&format!("#{}", d.id)), &format!("Deeltaak #{} ({}) is {}: {}", d.id, d.agent_name, d.state, d.result.clone().unwrap_or_else(|| d.next_action.clone())), d.state == COMPLETED)?;
             }
@@ -751,6 +763,11 @@ fn delegate(conn: &Connection, paths: &Paths, item: &WorkItem, cfg: &agentconfig
     if target == item.agent_id {
         return Err("niet aan jezelf".into());
     }
+    // Het model mag geen verborgen/specialistische agent in een andere editie
+    // aanspreken, ook niet door een vrije JSON-agent-id te verzinnen.
+    if !crate::edition::current().shows_agent(target) {
+        return Err("de doelagent is niet beschikbaar in deze editie".into());
+    }
     let child = insert(
         conn,
         &NewWork {
@@ -777,6 +794,19 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
     if result.is_empty() {
         add_step(conn, item.id, "fout", None, None, "Klaar gemeld zonder resultaat", false)?;
         return bump_attempt(conn, paths, item, "klaar gemeld zonder resultaat");
+    }
+    // Ook na een handmatige retry: geen voltooiing zolang een deeltaak
+    // mislukt, geannuleerd of nog niet klaar is. Eerdere geslaagde deeltaken
+    // mogen het ontbrekende werk niet als bewijs maskeren.
+    for child_id in &item.depends_on {
+        let child = get(conn, *child_id)?;
+        if child.state != COMPLETED {
+            let reason = format!("{WAITING}herstel van deeltaak #{} ({})", child.id, child.state);
+            add_step(conn, item.id, "controle", None, None,
+                &format!("Niet afgerond: deeltaak #{} heeft status {}", child.id, child.state), false)?;
+            set_state(conn, item, BLOCKED, &reason)?;
+            return Ok(());
+        }
     }
     let tool_results: Vec<WorkStep> = steps(conn, item.id)?.into_iter().filter(|s| (s.kind == "gereedschap" || s.kind == "delegatie") && s.ok).collect();
     let needs_proof = !item.required_outputs.is_empty() || !item.acceptance_criteria.is_empty();
@@ -1291,6 +1321,56 @@ mod tests {
         let (url, _) = server(vec![("200 OK", vec![("Content-Type", "text/html".to_string())], "<html><head><style>.x{}</style><script>alert(1)</script></head><body><h1>Prijzen</h1><p>Koffie &amp; thee: €3</p></body></html>".into())]);
         let text = read_web(&format!("{url}/p"), true).unwrap();
         assert_eq!(text, "Prijzen Koffie & thee: €3");
+    }
+
+    #[test]
+    fn mislukte_deeltaak_blokkeert_hoofdtaak_en_hervat_na_herstel() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let parent = create(&conn, &p, &work("ceo", "Weekrapport met finance", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        let request = json!({"agent": "finance", "titel": "Facturen controleren", "omschrijving": "Controleer de facturen", "criteria": ""});
+        delegate(&conn, &p, &parent, &cfg, &request).unwrap();
+        let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+
+        conn.execute("UPDATE work_items SET state = ?1, next_action = ?2 WHERE id = ?3",
+            params![FAILED, "Bron niet beschikbaar", child_id]).unwrap();
+        wake_waiting(&conn).unwrap();
+        let blocked = get(&conn, parent.id).unwrap();
+        assert_eq!(blocked.state, BLOCKED);
+        assert!(blocked.next_action.contains("herstel van deeltaak"));
+        let failures = || steps(&conn, parent.id).unwrap().into_iter().filter(|s| s.kind == "fout").count();
+        assert_eq!(failures(), 1, "mislukte overdracht wordt vastgelegd");
+        wake_waiting(&conn).unwrap();
+        assert_eq!(failures(), 1, "geen herhaalde foutmeldingen per runtime-ronde");
+
+        // Een geforceerde handmatige retry mag geen onvoltooide deeltaak verbergen.
+        retry(&conn, &p, parent.id).unwrap();
+        let again = get(&conn, parent.id).unwrap();
+        finish(&conn, &p, &Settings::default(), &Endpoints::default(), &again, "Weekrapport klaar", &[]).unwrap();
+        assert_eq!(get(&conn, parent.id).unwrap().state, BLOCKED);
+
+        // Na herstel van de specialist wordt de ouder automatisch opnieuw ingepland.
+        conn.execute("UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3",
+            params![COMPLETED, "0 openstaande facturen", child_id]).unwrap();
+        wake_waiting(&conn).unwrap();
+        assert_eq!(get(&conn, parent.id).unwrap().state, QUEUED);
+        assert!(steps(&conn, parent.id).unwrap().iter().any(|s|
+            s.kind == "delegatie" && s.ok && s.output.contains("0 openstaande facturen")));
+    }
+
+    #[test]
+    fn delegeren_naar_verborgen_editie_agent_is_niet_toegestaan() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let parent = create(&conn, &p, &work("ceo", "Vreemde opdracht", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        let request = json!({"agent": "eng_qa", "titel": "Test", "omschrijving": "Buiten editie", "criteria": ""});
+        let e = delegate(&conn, &p, &parent, &cfg, &request).unwrap_err();
+        assert!(e.contains("deze editie"), "{e}");
+        let children: i64 = conn.query_row("SELECT COUNT(*) FROM work_items WHERE parent_id = ?1",
+            [parent.id], |r| r.get(0)).unwrap();
+        assert_eq!(children, 0, "geen verborgen agent opgestart");
     }
 
     #[test]
