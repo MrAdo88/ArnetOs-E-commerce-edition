@@ -1,0 +1,110 @@
+name: ARNET 0.9.2 — browser user acceptance (isolated)
+
+# True browser clicks with an isolated in-memory/mock backend; not live Tauri,
+# physical hardware, accounts, OAuth, paid AI calls, deployment or releases.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/arnet-092-uat-browser.yml"
+      - "apps/command-center/tests/uat-web.mjs"
+      - "docs/ARNET-092-UAT-GATES.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arnet-092-uat-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  real-browser-ui-uat:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'test/arnet-092-uat-browser-20261104'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/command-center
+        shell: bash
+    steps:
+      - name: Exact, credential-free reviewed checkout
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Verify exact PR head
+        env:
+          REVIEWED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVIEWED_SHA"
+          echo "Source: $REVIEWED_SHA"
+
+      - name: Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+
+      - name: Install pinned app dependencies
+        run: npm ci
+
+      - name: Existing frontend checks and production build
+        run: |
+          set -euo pipefail
+          npm run typecheck
+          npm test
+          npm run build
+
+      - name: Install isolated pinned Playwright + Chromium
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/arnet-uat-tools"
+          npm install --prefix "$RUNNER_TEMP/arnet-uat-tools" --no-save --no-package-lock playwright@1.56.1
+          "$RUNNER_TEMP/arnet-uat-tools/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Start isolated Vite mock UI
+        run: |
+          set -euo pipefail
+          npm run dev -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/arnet-uat-vite.log" 2>&1 &
+          echo "$!" > "$RUNNER_TEMP/arnet-uat-vite.pid"
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null 2>&1; then
+              echo "Ready: http://127.0.0.1:4173/"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/arnet-uat-vite.log"
+          exit 1
+
+      - name: Click through actual Chromium UI (mock backends only)
+        env:
+          ARNET_UAT_URL: http://127.0.0.1:4173
+          ARNET_UAT_DIR: uat-evidence
+          ARNET_UAT_PLAYWRIGHT: ${{ runner.temp }}/arnet-uat-tools/node_modules/playwright
+        run: node tests/uat-web.mjs
+
+      - name: Upload bounded screenshots + JSON evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arnet-092-chromium-uat
+          path: apps/command-center/uat-evidence/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Unambiguous acceptance limits
+        if: always()
+        run: |
+          {
+            echo "### ARNET 0.9.2 actual browser clicks / mocked backend"
+            echo "Checked-out SHA: ${{ github.event.pull_request.head.sha }}"
+            echo "Tested: real Chromium browser page rendering, navigation, agent task UI, approval rejection, emergency stop UI."
+            echo "NOT_RUN: live Tauri WebView, native physical input, real accounts/OAuth, real AI inference, publishing, paid API calls."
+            echo "A green workflow is NOT production-user acceptance."
+          } >> "$GITHUB_STEP_SUMMARY"
