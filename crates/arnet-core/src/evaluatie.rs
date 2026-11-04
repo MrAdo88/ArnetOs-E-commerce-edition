@@ -177,7 +177,7 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             system = format!("{system}\n\n{knowledge}");
         }
         let (ok, output, reason, used) = match agentconfig::run_metered(conn, agent_id, settings, endpoints, &cfg, &system, &c.prompt, 500, "test") {
-            Ok((provider, comp)) => {
+            Ok((_provider, comp)) => {
                 match agentconfig::cost_millicents(&cfg.budget, &comp) {
                     Some(m) => cost += m,
                     None => priced = false,
@@ -216,7 +216,7 @@ pub fn run(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
 fn judge(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, cfg: &AgentConfig, criteria: &str, question: &str, answer: &str, tokens: &mut i64) -> Result<(bool, String), String> {
     let prompt = format!("Criteria: {criteria}\nVraag: {question}\nAntwoord van de agent:\n{answer}");
     match agentconfig::run_metered(conn, agent_id, settings, endpoints, cfg, JUDGE_SYSTEM, &prompt, 500, "test") {
-        Ok((provider, comp)) => {
+        Ok((_provider, comp)) => {
             *tokens += (comp.input_tokens + comp.output_tokens) as i64;
             let v = crate::opdracht::parse_json(&comp.text);
             let ok = v.as_ref().and_then(|v| v["geslaagd"].as_bool()).unwrap_or(false);

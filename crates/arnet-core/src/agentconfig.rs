@@ -554,7 +554,7 @@ fn estimated_allowance(system: &str, prompt: &str, max_output: u32, b: &Budget) 
     let cost = match (b.price_input_cents_per_mtok, b.price_output_cents_per_mtok) {
         (Some(i), Some(o)) if i >= 0 && o >= 0 => {
             let total = i128::from(input) * i128::from(i) + i128::from(max_output) * i128::from(o);
-            Some(i64::try_from((total + 999) / 1000).map_err(|_| "AI-kostenraming is te groot")?)
+            Some(i64::try_from(total.div_ceil(1000)).map_err(|_| "AI-kostenraming is te groot")?)
         }
         _ => None,
     };
@@ -633,6 +633,11 @@ pub(crate) fn run_metered(
         if provider != "ollama" && (cfg.model.max_output_tokens.is_none() || !caps.max_output_tokens) {
             return Err("AI-budget actief: stel een maximale antwoordlengte in voor betaalde modellen".into());
         }
+        if provider != "ollama" && (b.cents_per_day.is_some() || b.cents_per_month.is_some())
+            && (b.price_input_cents_per_mtok.unwrap_or(0) <= 0
+                || b.price_output_cents_per_mtok.unwrap_or(0) <= 0) {
+            return Err("AI-kostenbudget actief: bevestig een positieve invoer- en uitvoerprijs per model".into());
+        }
         let request = Request {
             provider, model, system, prompt,
             temperature: cfg.model.temperature.filter(|_| caps.temperature),
@@ -651,6 +656,10 @@ pub(crate) fn run_metered(
             match ai::complete(settings, endpoints, &request) {
                 Ok(completion) => {
                     if let Some(id) = reservation {
+                        if (b.cents_per_day.is_some() || b.cents_per_month.is_some()) && completion.model != model {
+                            uncertain_reservation(conn, id)?;
+                            return Err("AI-provider gebruikte een ander model; facturatie onzeker, reservering behouden".into());
+                        }
                         settle_reservation(conn, id, agent_id, provider, &completion, b, kind)?;
                     } else {
                         record(conn, agent_id, provider, &completion, b, kind)?;
@@ -1200,5 +1209,21 @@ mod tests {
         let error = run_metered(&conn, "ceo", &Settings::default(), &Endpoints::default(), &cfg,
             "system", "hello", 0, "test").unwrap_err();
         assert!(error.contains("maximale antwoordlengte"), "{error}");
+    }
+
+    #[test]
+    fn finops_zero_or_unknown_cloud_prices_fail_before_a_paid_request() {
+        let (_d, _paths, conn) = setup();
+        let mut cfg = get(&conn, "ceo").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "openai".into(), model: "specific-model".into() };
+        cfg.model.max_output_tokens = Some(50);
+        cfg.budget.cents_per_day = Some(2);
+        for (input, output) in [(None, None), (Some(0), Some(100)), (Some(100), Some(0))] {
+            cfg.budget.price_input_cents_per_mtok = input;
+            cfg.budget.price_output_cents_per_mtok = output;
+            let error = run_metered(&conn, "ceo", &Settings::default(), &Endpoints::default(), &cfg,
+                "system", "prompt", 0, "test").unwrap_err();
+            assert!(error.contains("positieve"), "{error}");
+        }
     }
 }

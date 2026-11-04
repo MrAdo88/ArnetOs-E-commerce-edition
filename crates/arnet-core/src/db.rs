@@ -1253,7 +1253,7 @@ const SCHEMA_V36: &str = "CREATE TABLE restore_log_pending (id TEXT PRIMARY KEY,
 /// An uncertain or in-flight request keeps its reservation until explicitly reconciled;
 /// a crash can never silently re-credit possibly billed calls.
 const SCHEMA_V37: &str = "
-CREATE TABLE ai_budget_reservations (
+CREATE TABLE IF NOT EXISTS ai_budget_reservations (
     id                   INTEGER PRIMARY KEY,
     agent_id             TEXT NOT NULL REFERENCES agents(id),
     day                  TEXT NOT NULL,
@@ -1266,7 +1266,7 @@ CREATE TABLE ai_budget_reservations (
                          CHECK (status IN ('pending', 'settled', 'uncertain')),
     settled_usage_id     INTEGER REFERENCES ai_usage(id)
 );
-CREATE INDEX ai_budget_reservations_agent_day
+CREATE INDEX IF NOT EXISTS ai_budget_reservations_agent_day
     ON ai_budget_reservations (agent_id, day, status);
 ";
 

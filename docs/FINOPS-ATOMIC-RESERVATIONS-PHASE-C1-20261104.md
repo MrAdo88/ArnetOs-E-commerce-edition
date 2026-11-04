@@ -7,11 +7,12 @@
 - Original opt-in ARNET LLM remains offline and keeps its own no-cloud-fallback policy; local Ollama behavior is preserved.
 
 ## Safety design
+- SQLite migration 37 is idempotent when an older backup carries a newer reservation table; schema-34 restore regression is covered.
 - A SQLite IMMEDIATE transaction atomically checks historical reported consumption **plus** `pending` and `uncertain` reservations (day and month) before reserving capacity.
-- Limited cloud requests must specify `max_output_tokens` and, for monetary budgets, positive known manual input/output prices.
+- Limited cloud requests must specify `max_output_tokens` and, for monetary budgets, positive manual input/output prices; zero or unknown prices fail closed.
 - Each retry reserves again; transport errors, empty/unknown provider usage, and crashes **do not refund** capacity automatically.
 - Successful reports are recorded into historical `ai_usage` within the same transaction that settles a reservation.
-- For a monetary cap, an alternate-provider/model fallback is blocked: the same configured price cannot safely price a different model.
+- For a monetary cap, an alternate-provider/model fallback is blocked; unexpected provider-reported model substitution also keeps a reservation uncertain.
 - The 512-byte protocol allowance plus input byte count is conservative but **not a hard tokenizer upper bound**. Hidden reasoning, tools, pricing tiers, external exchange rates and provider-billed costs may exceed predictions. Therefore do not advertise mathematical spending guarantees.
 - Local Ollama token quotas still use the old nonreserved path; this PR protects capped cloud attempts first. Do not claim universal concurrency-safe quotas.
 
