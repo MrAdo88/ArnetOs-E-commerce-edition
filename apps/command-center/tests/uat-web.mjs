@@ -1,6 +1,8 @@
 // ARNET Desktop 0.9.2 — user-facing browser acceptance on the MOCK backend.
 // Chromium really clicks/renders the Vite UI; no Tauri IPC, accounts, payments or live OAuth.
-import { chromium } from "playwright";
+import { createRequire } from "node:module";
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.ARNET_UAT_PLAYWRIGHT || "playwright");
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
