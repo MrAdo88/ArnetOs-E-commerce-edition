@@ -2212,12 +2212,22 @@ export interface ArnetLlmPlan {
   notes: string;
   models: ArnetLlmAdvice[];
 }
+/** Gemeten op deze computer voor één run; null = niet gemeten (nooit 0). */
+export interface ArnetLlmMetrics {
+  total_ms: number;
+  first_output_ms: number | null;
+  prompt_tokens_per_s: number | null;
+  generation_tokens_per_s: number | null;
+  peak_memory_mb: number | null;
+}
 export interface ArnetLlmPreview {
   model: string;
   text: string;
   elapsed_ms: number;
   estimated_memory_mb: number;
   engine_mode: string;
+  /** Ontbreekt bij een oudere kern. */
+  metrics?: ArnetLlmMetrics;
 }
 export interface ArnetLlmModel {
   name: string;

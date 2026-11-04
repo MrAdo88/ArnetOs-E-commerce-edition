@@ -21,6 +21,8 @@ const MAX_INPUT_BYTES: usize = 64 * 1024;
 const MAX_OUTPUT_BYTES: u64 = 1024 * 1024;
 const WAIT_STEP: Duration = Duration::from_millis(25);
 const MAX_LOCK_WAIT: Duration = Duration::from_secs(5);
+/// How often the running process is measured (memory, first answer text).
+const MEASURE_STEP: Duration = Duration::from_millis(200);
 
 #[derive(Clone, Debug)]
 pub struct NativeConfig {
@@ -41,6 +43,22 @@ pub struct NativeResult {
     pub estimated_memory_mb: u64,
     /// llamacpp CLI currently does not provide structured token counts here.
     pub token_counts_available: bool,
+    pub metrics: NativeMetrics,
+}
+
+/// Measured on this computer for one run. `None` means "not measured", never 0.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct NativeMetrics {
+    /// Start of llama-cli until the process has stopped (model loading included).
+    pub total_ms: u64,
+    /// Start of llama-cli until the first answer text appeared on its output.
+    pub first_output_ms: Option<u64>,
+    /// llama.cpp's own speed figures (`--show-timings`).
+    pub prompt_tokens_per_s: Option<f64>,
+    pub generation_tokens_per_s: Option<f64>,
+    /// Highest memory use of the llama-cli process (Linux: VmHWM; Windows: peak
+    /// working set). Not yet measured on macOS.
+    pub peak_memory_mb: Option<u64>,
 }
 
 #[derive(Clone)]
@@ -180,9 +198,9 @@ impl NativeEngine {
         // With a separate llama-cli process, exiting (or killing and waiting)
         // ends process-owned allocations; no claim about external GPU usage.
         control.finish(&lease);
-        result.map(|text| NativeResult {
+        result.map(|(text, metrics)| NativeResult {
             text, model: self.config.model_name.clone(),
-            estimated_memory_mb: estimate_mb, token_counts_available: false
+            estimated_memory_mb: estimate_mb, token_counts_available: false, metrics,
         })
     }
 
@@ -194,7 +212,7 @@ impl NativeEngine {
         prompt_parts: (&str, &str),
         output_tokens: u32,
         cancelled: &AtomicBool,
-    ) -> Result<String, String> {
+    ) -> Result<(String, NativeMetrics), String> {
         let temp = tempfile::Builder::new().prefix("native-request-")
             .tempdir_in(&self.paths.data_dir)
             .map_err(|e| format!("Tijdelijke privémap kon niet worden gemaakt: {e}"))?;
@@ -203,6 +221,8 @@ impl NativeEngine {
         fs::write(&prompt_file, prompt_parts.1).map_err(|e| format!("Prompt kon niet worden opgeslagen: {e}"))?;
         fs::write(&system_file, prompt_parts.0).map_err(|e| format!("Instructie kon niet worden opgeslagen: {e}"))?;
         let output_file = temp.path().join("response.txt");
+        // llama-cli writes the conversation without banner or colours here (-o).
+        let answer_file = temp.path().join("answer.txt");
         let out = OpenOptions::new().create_new(true).write(true)
             .open(&output_file).map_err(|e| format!("Uitvoerbestand kon niet worden gemaakt: {e}"))?;
 
@@ -214,7 +234,8 @@ impl NativeEngine {
             .arg("--single-turn")
             .arg("--no-display-prompt")
             .arg("--simple-io")
-            .arg("--no-show-timings")
+            .arg("--show-timings")
+            .arg("-o").arg(&answer_file)
             .arg("--color").arg("off")
             .arg("-n").arg(output_tokens.clamp(1, 8192).to_string())
             .arg("-c").arg("4096")
@@ -232,6 +253,9 @@ impl NativeEngine {
         if cancelled.load(Ordering::SeqCst) { return Err("ARNET LLM geannuleerd".into()); }
         let mut child = cmd.spawn().map_err(|e| format!("ARNET LLM kon llama-cli niet starten: {e}"))?;
         let start = Instant::now();
+        let mut metrics = NativeMetrics::default();
+        let mut last_measure: Option<Instant> = None;
+        let mut seen_len = 0u64;
         let exit = loop {
             if cancelled.load(Ordering::SeqCst) || start.elapsed() >= self.config.timeout {
                 let _ = child.kill();
@@ -242,10 +266,27 @@ impl NativeEngine {
                     "ARNET LLM timeout; inference-proces beëindigd".into()
                 });
             }
-            if fs::metadata(&output_file).map(|m| m.len() > MAX_OUTPUT_BYTES).unwrap_or(false) {
+            let len = fs::metadata(&output_file).map(|m| m.len()).unwrap_or(0);
+            if len > MAX_OUTPUT_BYTES
+                || fs::metadata(&answer_file).map(|m| m.len() > MAX_OUTPUT_BYTES).unwrap_or(false)
+            {
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("ARNET LLM uitvoer te groot; inference-proces beëindigd".into());
+            }
+            if last_measure.is_none_or(|t| t.elapsed() >= MEASURE_STEP) {
+                last_measure = Some(Instant::now());
+                if let Some(mb) = peak_memory_mb(&child) {
+                    metrics.peak_memory_mb = Some(metrics.peak_memory_mb.unwrap_or(0).max(mb));
+                }
+            }
+            // Only read the screen output when it grew; it is capped at 1 MiB.
+            if metrics.first_output_ms.is_none() && len > seen_len {
+                seen_len = len;
+                let shown = fs::read(&output_file).unwrap_or_default();
+                if answer_started(&String::from_utf8_lossy(&shown), prompt_parts.1) {
+                    metrics.first_output_ms = Some(millis(start.elapsed()));
+                }
             }
             match child.try_wait() {
                 Ok(Some(status)) => break status,
@@ -257,6 +298,13 @@ impl NativeEngine {
                 }
             }
         };
+        metrics.total_ms = millis(start.elapsed());
+        // Windows keeps the figures of a stopped process while its handle is open. Not on
+        // Linux: after try_wait the PID may already belong to another process.
+        #[cfg(windows)]
+        if let Some(mb) = peak_memory_mb(&child) {
+            metrics.peak_memory_mb = Some(metrics.peak_memory_mb.unwrap_or(0).max(mb));
+        }
         if !exit.success() {
             return Err(format!("ARNET LLM inference-proces stopte met status {exit}"));
         }
@@ -265,7 +313,22 @@ impl NativeEngine {
         }
         let text = fs::read_to_string(&output_file)
             .map_err(|_| "ARNET LLM uitvoer is geen UTF-8".to_string())?;
-        clean_cli_output(&text, prompt_parts.1)
+        let (prompt_speed, generation_speed) = timings(&text);
+        metrics.prompt_tokens_per_s = prompt_speed;
+        metrics.generation_tokens_per_s = generation_speed;
+        // A llama.cpp error on the screen always wins, whatever is in the answer file.
+        let shown = clean_cli_output(&text, prompt_parts.1);
+        if let Err(e) = &shown {
+            if e != NO_ANSWER {
+                return Err(e.clone());
+            }
+        }
+        let written = fs::read_to_string(&answer_file).ok()
+            .and_then(|content| answer_from_output_file(&content, prompt_parts.1));
+        match written {
+            Some(answer) => Ok((answer, metrics)),
+            None => shown.map(|answer| (answer, metrics)),
+        }
     }
 }
 
@@ -307,20 +370,7 @@ pub(crate) fn clean_cli_output(raw: &str, prompt: &str) -> Result<String, String
         &text
     } else {
         // The first line starting with "> " after the banner is the echoed question.
-        let echo = text.match_indices("\n> ").map(|(i, _)| i + 1).next();
-        match echo {
-            None => "",
-            Some(start) => {
-                let after = &text[start + 2..];
-                let question = prompt.replace("\r\n", "\n");
-                let question = question.trim();
-                if !question.is_empty() && after.starts_with(question) {
-                    &after[question.len()..]
-                } else {
-                    after.split_once('\n').map(|(_, rest)| rest).unwrap_or("")
-                }
-            }
-        }
+        after_echo(&text, prompt).unwrap_or("")
     };
     let lines: Vec<&str> = body
         .lines()
@@ -345,9 +395,91 @@ pub(crate) fn clean_cli_output(raw: &str, prompt: &str) -> Result<String, String
         }
     }
     if answer.is_empty() {
-        return Err("ARNET LLM gaf geen antwoord".into());
+        return Err(NO_ANSWER.into());
     }
     Ok(answer)
+}
+
+const NO_ANSWER: &str = "ARNET LLM gaf geen antwoord";
+
+fn millis(d: Duration) -> u64 {
+    d.as_millis().min(u128::from(u64::MAX)) as u64
+}
+
+/// The text after the echoed question ("> ..."), once the banner has been printed.
+fn after_echo<'a>(text: &'a str, prompt: &str) -> Option<&'a str> {
+    let start = text.match_indices("\n> ").map(|(i, _)| i + 1).next()?;
+    let after = &text[start + 2..];
+    let question = prompt.replace("\r\n", "\n");
+    let question = question.trim();
+    Some(if !question.is_empty() && after.starts_with(question) {
+        &after[question.len()..]
+    } else {
+        after.split_once('\n').map(|(_, rest)| rest).unwrap_or("")
+    })
+}
+
+/// True as soon as llama-cli shows the first answer text after the echoed question.
+fn answer_started(shown: &str, prompt: &str) -> bool {
+    after_echo(&strip_control(shown), prompt).is_some_and(|rest| !rest.trim().is_empty())
+}
+
+/// `-o` file of llama-cli b12038: "User:\n<question>\n\nAssistant:\n<answer>\n\n".
+/// Reasoning ("[Start thinking] ... [End thinking]") is not part of the answer.
+pub(crate) fn answer_from_output_file(content: &str, prompt: &str) -> Option<String> {
+    let content = content.replace("\r\n", "\n");
+    let question = prompt.replace("\r\n", "\n");
+    // Search after the question, so an "Assistant:" inside the question never counts.
+    let from = ("User:\n".len() + question.trim().len()).min(content.len());
+    let from = (0..=from).rev().find(|i| content.is_char_boundary(*i)).unwrap_or(0);
+    let marker = "\n\nAssistant:\n";
+    // If llama.cpp changed the question (shorter), fall back to the first marker.
+    let at = content[from..].find(marker).map(|i| from + i).or_else(|| content.find(marker))?;
+    let mut answer = &content[at + marker.len()..];
+    if let Some(rest) = answer.strip_prefix("[Start thinking]") {
+        answer = rest.split_once("[End thinking]").map(|(_, a)| a).unwrap_or("");
+    }
+    let answer = answer.trim();
+    (!answer.is_empty()).then(|| answer.to_string())
+}
+
+/// "[ Prompt: 812.3 t/s | Generation: 95.1 t/s ]" (llama-cli b12038, cli-context.cpp).
+/// 0.0 means llama.cpp received no figure; that is reported as "not measured".
+pub(crate) fn timings(shown: &str) -> (Option<f64>, Option<f64>) {
+    let Some(line) = strip_control(shown).lines().rev().map(str::trim)
+        .find(|l| l.starts_with("[ Prompt:") && l.ends_with(']'))
+        .map(str::to_string) else { return (None, None) };
+    let figure = |label: &str| -> Option<f64> {
+        let rest = line.split(label).nth(1)?;
+        let value: f64 = rest.split_whitespace().next()?.parse().ok()?;
+        (value.is_finite() && value > 0.0).then_some(value)
+    };
+    (figure("Prompt:"), figure("Generation:"))
+}
+
+#[cfg(target_os = "linux")]
+fn peak_memory_mb(child: &std::process::Child) -> Option<u64> {
+    let status = fs::read_to_string(format!("/proc/{}/status", child.id())).ok()?;
+    let kb: u64 = status.lines().find(|l| l.starts_with("VmHWM:"))?
+        .split_whitespace().nth(1)?.parse().ok()?;
+    Some(kb.div_ceil(1024))
+}
+
+#[cfg(windows)]
+fn peak_memory_mb(child: &std::process::Child) -> Option<u64> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+    let mut counters: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32;
+    counters.cb = size;
+    // SAFETY: the handle belongs to `child` and stays open while we hold the reference.
+    let ok = unsafe { GetProcessMemoryInfo(child.as_raw_handle() as _, &mut counters, size) };
+    (ok != 0).then(|| (counters.PeakWorkingSetSize as u64).div_ceil(1_048_576))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn peak_memory_mb(_child: &std::process::Child) -> Option<u64> {
+    None
 }
 
 #[cfg(test)]
@@ -491,6 +623,48 @@ mod tests {
         // Plain output (older CLI or test fixture) stays as it is.
         assert_eq!(clean_cli_output("  ArnetLLM antwoord\n", "x").unwrap(), "ArnetLLM antwoord");
         assert_eq!(clean_cli_output("Error: dit is een gewoon antwoord", "x").unwrap(), "Error: dit is een gewoon antwoord");
+    }
+
+    #[test]
+    fn answer_file_timings_and_first_output() {
+        let file = "User:\nWat is 2+2?\nAssistant: is geen kop\n\nAssistant:\nVier.\n\n";
+        assert_eq!(answer_from_output_file(file, "Wat is 2+2?\nAssistant: is geen kop").as_deref(), Some("Vier."));
+        let thinking = "User:\nx\n\nAssistant:\n[Start thinking]\n\nplan[End thinking]\n\nAntwoord\n\n";
+        assert_eq!(answer_from_output_file(thinking, "x").as_deref(), Some("Antwoord"));
+        assert_eq!(answer_from_output_file("User:\nx\n\nAssistant:\n\n", "x"), None, "empty answer");
+        assert_eq!(answer_from_output_file("", "x"), None);
+        assert_eq!(answer_from_output_file("User:\né\n\nAssistant:\nja\n", "éééé").as_deref(), Some("ja"), "question changed");
+
+        let shown = format!("{B12038_CONTEXT_ERROR}\n[ Prompt: 812.3 t/s | Generation: 95.1 t/s ]\n");
+        assert_eq!(timings(&shown), (Some(812.3), Some(95.1)));
+        assert_eq!(timings("[ Prompt: 0.0 t/s | Generation: 12.0 t/s ]"), (None, Some(12.0)), "0 = not measured");
+        assert_eq!(timings("geen snelheid"), (None, None));
+
+        let banner = "Loading model...\navailable commands:\n  /exit\n\n> Wat is 2+2?";
+        assert!(!answer_started(banner, "Wat is 2+2?"));
+        assert!(!answer_started(&format!("{banner}\n   "), "Wat is 2+2?"));
+        assert!(answer_started(&format!("{banner}\nVi"), "Wat is 2+2?"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn native_run_is_measured_and_uses_the_clean_answer_file() {
+        // Imitates llama-cli b12038: banner and timings on screen, clean answer in -o.
+        let script = "#!/bin/sh\nout=''\nwhile [ $# -gt 0 ]; do if [ \"$1\" = '-o' ]; then out=\"$2\"; fi; shift; done\n\
+printf 'Loading model...\\navailable commands:\\n  /exit\\n\\n> vraag\\n'\nsleep 0.3\n\
+printf 'Schoon antwoord\\n[ Prompt: 50.0 t/s | Generation: 20.5 t/s ]\\n\\nExiting...\\n'\n\
+printf 'User:\\nvraag\\n\\nAssistant:\\nSchoon antwoord\\n\\n' > \"$out\"\n";
+        let (_d, paths, config) = make_fixture(script);
+        let engine = NativeEngine::new(&paths, config).unwrap();
+        let result = engine.generate(&hardware(), "system", "vraag", 16, &AtomicBool::new(false)).unwrap();
+        assert_eq!(result.text, "Schoon antwoord");
+        let m = result.metrics;
+        assert_eq!((m.prompt_tokens_per_s, m.generation_tokens_per_s), (Some(50.0), Some(20.5)));
+        assert!(m.total_ms >= 300, "{m:?}");
+        let first = m.first_output_ms.expect("first answer text seen");
+        assert!(first >= 250 && first <= m.total_ms, "{m:?}");
+        #[cfg(target_os = "linux")]
+        assert!(m.peak_memory_mb.is_some_and(|mb| mb >= 1), "{m:?}");
     }
 
     #[test]

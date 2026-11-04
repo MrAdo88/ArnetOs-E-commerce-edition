@@ -55,6 +55,9 @@ pub struct LocalPreview {
     pub elapsed_ms: u64,
     pub estimated_memory_mb: u64,
     pub engine_mode: String,
+    /// Speed and memory of this run, measured on this computer (B75).
+    #[serde(default)]
+    pub metrics: crate::arnet_llm_native::NativeMetrics,
 }
 
 /// Exactly the same memory formula as NativeEngine's physical-process
@@ -194,7 +197,8 @@ pub fn preview_with_system_limit(paths:&Paths,model_name:&str,system:&str,prompt
         model:result.model,text:result.text,
         elapsed_ms:start.elapsed().as_millis().min(u64::MAX as u128) as u64,
         estimated_memory_mb:result.estimated_memory_mb,
-        engine_mode:"cpu_only".into()
+        engine_mode:"cpu_only".into(),
+        metrics:result.metrics,
     })
 }
 

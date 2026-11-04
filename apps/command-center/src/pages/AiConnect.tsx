@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import { AI_PROVIDERS } from "../lib/rules";
+import { AI_PROVIDERS, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
 import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
 import { McpCard } from "./SettingsPage";
@@ -418,6 +418,7 @@ function ArnetLlmLibrary() {
               {answer && <div role="status" className="stack">
                 <strong>Antwoord van {answer.model} (CPU, {answer.elapsed_ms} ms)</strong>
                 <p style={{ whiteSpace:"pre-wrap", overflowWrap:"anywhere" }}>{answer.text}</p>
+                <p className="card-note">Gemeten op deze computer: {formatLlmMetrics(answer.metrics)}</p>
               </div>}
             </>
           )}
