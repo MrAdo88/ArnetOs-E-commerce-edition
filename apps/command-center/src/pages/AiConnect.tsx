@@ -387,6 +387,10 @@ function ArnetLlmLibrary() {
           </tbody>
         </table>
       ) : <p className="muted">Nog geen lokale GGUF-modellen geïmporteerd.</p>}
+      <button className="btn ghost" type="button" onClick={() => {
+        void backend.arnetLlmPlan().then(setPlan)
+          .catch((e) => setNote({ok:false,text:errorText(e)}));
+      }}>Modeladvies vernieuwen</button>
       {plan && (
         <div className="stack" role="region" aria-label="Hardwarebewuste modelplanner">
           <h3>Modeladvies voor deze computer (CPU)</h3>
