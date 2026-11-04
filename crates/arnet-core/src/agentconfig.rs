@@ -554,7 +554,8 @@ fn estimated_allowance(system: &str, prompt: &str, max_output: u32, b: &Budget) 
     let cost = match (b.price_input_cents_per_mtok, b.price_output_cents_per_mtok) {
         (Some(i), Some(o)) if i >= 0 && o >= 0 => {
             let total = i128::from(input) * i128::from(i) + i128::from(max_output) * i128::from(o);
-            Some(i64::try_from(total.div_ceil(1000)).map_err(|_| "AI-kostenraming is te groot")?)
+            let rounded_up = (total / 1000) + i128::from(total % 1000 != 0);
+            Some(i64::try_from(rounded_up).map_err(|_| "AI-kostenraming is te groot")?)
         }
         _ => None,
     };
