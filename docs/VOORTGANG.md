@@ -25,13 +25,23 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
 | Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
 
+## Overdracht P1 — stap 3: echte agenttaak met ARNET LLM (04-11)
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| Geïnstalleerde Windows-app: AI-motor en model via het scherm geïnstalleerd, Marketing-agent op ARNET LLM gezet, taak met toestemming uitgevoerd | GitHub run 41927537223 (`arnet-llm-desktop-ui-acceptance.yml`, model `qwen`) | ✅ antwoord "The Sun is a star." |
+| Metingen zichtbaar in AI Connect (proefrun) | zelfde run | ✅ eerste woord na 1,4 s · 39 tokens/s · totaal 2,1 s · geheugen 644 MB |
+| Veiligheid: noodstop weigert, toestemming per taak, geen cloud-fallback, prompt niet in logboek, geen verzonnen tokens | zelfde run | ✅ |
+| Testmodel | Qwen2.5 0.5B Instruct q4_0 (Apache-2.0), vaste Hugging Face-versie `9217f5d`, SHA-256 gecontroleerd; alleen in GitHub gedownload | — |
+| macOS en Linux via het scherm | niet gedraaid | ⏳ |
+
 ## Overdracht P1 — stap 2: snelheid en geheugen van ARNET LLM (04-11)
 
 | Wat | Hoe getest | Resultaat |
 |---|---|---|
 | Antwoord uit het uitvoerbestand van llama-cli (`-o`), fout op het scherm blijft een fout | kerntests met nagebootste llama-cli | ✅ |
-| Tijd tot eerste woord, snelheid (tokens per seconde), totale tijd, piekgeheugen | kerntests; echte motortest Linux | zie PR |
-| Piekgeheugen op Windows | alleen gebouwd en gecontroleerd (cargo check/clippy voor Windows) | ⏳ echte Windows-run |
+| Tijd tot eerste woord, snelheid (tokens per seconde), totale tijd, piekgeheugen | kerntests; echte motortest Linux en Windows (run 41923111182) | ✅ |
+| Piekgeheugen op Windows | echte motortest Windows (run 41923111182) | ✅ |
 | Piekgeheugen op macOS | nog niet gebouwd | ⏳ "niet gemeten" |
 | Metingen zichtbaar bij proefrun (AI Connect) en agentproef | Vitest (tekst "niet gemeten" i.p.v. 0) | ✅ |
 
