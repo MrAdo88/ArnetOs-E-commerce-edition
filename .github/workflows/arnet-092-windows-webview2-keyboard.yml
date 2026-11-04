@@ -1,0 +1,164 @@
+name: ARNET 0.9.2 native Windows WebView2 keyboard acceptance (isolated)
+
+# Dedicated PR-only acceptance; a real unsigned NSIS installer, never a release.
+# No secrets, paid AI, browser automation on customer profiles, or deployment.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - ".github/workflows/arnet-092-windows-webview2-keyboard.yml"
+      - "tools/arnet-092-windows-webview2-keyboard.mjs"
+      - "tools/arnet-092-windows-native-keys.py"
+      - "docs/ARNET-092-WINDOWS-KEYBOARD-UAT.md"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: arnet-092-win-keyboard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  windows-webview2-keyboard:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.head.ref == 'test/arnet-092-windows-webview2-keyboard-20261104'
+    runs-on: windows-2022
+    timeout-minutes: 85
+    env:
+      ARNET_UAT_EVIDENCE: ${{ github.workspace }}/native-windows-keyboard-evidence
+    steps:
+      - name: Checkout exact reviewed head without persisted credentials
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - name: Confirm exact source and script syntax before expensive build
+        shell: pwsh
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD).Trim() -ne $env:EXPECTED_SHA) { throw 'Reviewed head mismatch' }
+          node --check tools/arnet-092-windows-webview2-keyboard.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Native WebView2 test syntax invalid' }
+          python -m py_compile tools/arnet-092-windows-native-keys.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows keyboard script syntax invalid' }
+          New-Item -ItemType Directory -Force $env:ARNET_UAT_EVIDENCE | Out-Null
+          [System.IO.File]::WriteAllText((Join-Path $env:ARNET_UAT_EVIDENCE 'head.txt'), $env:EXPECTED_SHA)
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/command-center/src-tauri -> target
+            crates/arnet-core -> target
+          key: win-092-native-keyboard
+
+      - name: Install isolated WebView2 CDP test client (no browser download)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tools = Join-Path $env:RUNNER_TEMP 'arnet-native-092'
+          npm install --prefix $tools --no-save --ignore-scripts --no-package-lock playwright-core@1.62.1
+          if ($LASTEXITCODE -ne 0) { throw 'Playwright-core installation failed' }
+          $entry = Join-Path $tools 'node_modules/playwright-core/index.mjs'
+          if (-not (Test-Path $entry)) { throw 'CDP test client missing' }
+          "PLAYWRIGHT_CORE_ENTRY=$entry" >> $env:GITHUB_ENV
+
+      - name: Build unsigned Windows NSIS installer from actual source
+        working-directory: apps/command-center
+        timeout-minutes: 55
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ""
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          npm ci
+          if ($LASTEXITCODE -ne 0) { throw 'npm ci failed' }
+          npx tauri build --bundles nsis --config src-tauri/tauri.desktop.conf.json
+          if ($LASTEXITCODE -ne 0) { throw 'Tauri native Windows build failed' }
+
+      - name: Install and interact with real native Windows WebView2 using Win32 keyboard
+        shell: pwsh
+        timeout-minutes: 14
+        env:
+          ARNET_UAT_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = 'apps/command-center/src-tauri/target'
+          $installer = Get-ChildItem $target -Recurse -File -Filter '*.exe' |
+            Where-Object { $_.FullName -match '[\\/]release[\\/]bundle[\\/]nsis[\\/]' } |
+            Select-Object -First 1
+          if (-not $installer) { throw 'Unsigned NSIS installer missing' }
+          $profile = Join-Path $env:APPDATA 'arnet-os'
+          if (Test-Path -LiteralPath $profile) { throw 'Disposable UAT profile must be new' }
+          Start-Process $installer.FullName -ArgumentList '/S' -Wait
+          $exe = Get-ChildItem $env:LOCALAPPDATA -Recurse -Depth 4 -File -Filter 'arnet-command-center.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { throw 'Installed native executable missing' }
+          New-Item -ItemType Directory -Force $profile | Out-Null
+          $stop = Join-Path $profile 'noodstop.json'
+          [System.IO.File]::WriteAllText($stop, '{"active":true,"since":null,"reason":"Isolated Windows 0.9.2 keyboard acceptance; no live actions"}', [System.Text.UTF8Encoding]::new($false))
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --remote-debugging-address=127.0.0.1'
+          $process = $null
+          try {
+            $start = [DateTime]::UtcNow
+            $process = Start-Process $exe.FullName -PassThru
+            $rt = Join-Path $profile 'runtime.json'
+            $deadline = [DateTime]::UtcNow.AddSeconds(85)
+            $ready = $false
+            while ([DateTime]::UtcNow -lt $deadline) {
+              Start-Sleep -Seconds 2
+              $process.Refresh()
+              if ($process.HasExited) { throw "Native app exited ($($process.ExitCode))" }
+              if ($process.MainWindowHandle -eq 0 -or -not (Test-Path $rt)) { continue }
+              try {
+                $state = Get-Content -LiteralPath $rt -Raw | ConvertFrom-Json
+                if ($state.pid -eq $process.Id -and $state.version -like 'app *' -and
+                    $state.paused -eq $true -and -not $state.last_error -and
+                    ([DateTime]::Parse($state.last_tick)).ToUniversalTime() -ge $start) {
+                  $ready = $true
+                  break
+                }
+              } catch { Start-Sleep -Milliseconds 400 }
+            }
+            if (-not $ready) { throw 'No fresh paused native Windows app heartbeat / visible window' }
+            $env:ARNET_UAT_EXE = $exe.FullName
+            $env:ARNET_UAT_PID = "$($process.Id)"
+            $env:ARNET_UAT_RUNTIME = $rt
+            node tools/arnet-092-windows-webview2-keyboard.mjs
+            if ($LASTEXITCODE -ne 0) { throw 'Native Windows keyboard acceptance failed' }
+            $process.Refresh()
+            if ($process.HasExited) { throw 'Native Windows process exited before final acceptance' }
+          } finally {
+            if ($process) { $process.Refresh(); if (-not $process.HasExited) { Stop-Process -Id $process.Id -ErrorAction SilentlyContinue } }
+          }
+
+      - name: Upload bounded evidence (even after failure)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: arnet-092-windows-webview2-keyboard
+          path: native-windows-keyboard-evidence/
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Publish scope limits (not release clearance)
+        if: always()
+        shell: bash
+        env:
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          {
+            echo "### Windows WebView2 keyboard UAT — exact PR head: $EXPECTED_SHA"
+            echo "Installed unsigned NSIS, real Tauri/WebView2, real Win32 keyboard input, native emergency stop."
+            echo "NOT_RUN: macOS keyboard / physical touchpad / OAuth / live model inference / paid providers / real customer accounts."
+            echo "No release, signing, deployment or approval to merge."
+          } >> "$GITHUB_STEP_SUMMARY"
