@@ -60,7 +60,7 @@ await scenario("01-navigation", "Startpagina en navigatie zonder AI-sleutel", as
   await page.getByRole("heading", { name: "AI Workspace", exact: true }).waitFor();
   await nav(page, "Workflows", "Koppelingen");
   await page.getByRole("region", { name: "Koppelingen" }).waitFor();
-  await page.getByRole("region", { name: "Microsoft" }).waitFor();
+  await page.getByRole("group", { name: "Microsoft" }).waitFor();
 });
 
 await scenario("02-workflow", "Opdracht naar Finance, uitvoeren, echt zichtbare demo-uitkomst", async (page) => {
