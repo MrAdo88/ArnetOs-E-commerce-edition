@@ -261,12 +261,19 @@ fn parse_synthesis(
         return Err("Het model heeft niet alle onderzoeksvragen beantwoord".into());
     }
     for (answer, question) in response.antwoorden.iter().zip(questions) {
-        if answer.vraag != question.vraag
-            || !text_ok(&answer.antwoord, 500)
-            || !anchored(&answer.bewijs, source)
-            || !["laag","middel","hoog"].contains(&answer.onzekerheid.as_str())
-        {
-            return Err("Modelantwoord sluit niet aan op vragen of geverifieerde bronnen".into());
+        // Diagnose the exact rejected field without logging model text or source data.
+        // Keep every existing fail-closed validation rule unchanged.
+        if answer.vraag != question.vraag {
+            return Err("Modelantwoord: onderzoeksvraag komt niet exact overeen".into());
+        }
+        if !text_ok(&answer.antwoord, 500) {
+            return Err("Modelantwoord: antwoordtekst ongeldig of te lang".into());
+        }
+        if !anchored(&answer.bewijs, source) {
+            return Err("Modelantwoord: bronbewijs niet letterlijk geverifieerd".into());
+        }
+        if !["laag","middel","hoog"].contains(&answer.onzekerheid.as_str()) {
+            return Err("Modelantwoord: onzekerheidswaarde ongeldig".into());
         }
     }
     // Reuse the reviewed advice validator: strict JSON and literal source evidence.

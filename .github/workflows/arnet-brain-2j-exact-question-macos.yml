@@ -1,4 +1,4 @@
-# Targeted PR #132 acceptance. Only workflow edits trigger this costly check.
+# Targeted PR #132 acceptance with existing field-specific rejection diagnostics. Only workflow edits trigger this costly check.
 name: ARNET Brain 2J macOS exact-question 0.5B acceptance
 
 on:
