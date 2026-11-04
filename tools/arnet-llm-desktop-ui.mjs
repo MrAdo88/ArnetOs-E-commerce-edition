@@ -62,7 +62,12 @@ try {
   // Real OS picker and real installed WebView2: do not bypass import IPC.
   const releaseZip=process.env.ARNET_LLM_REAL_ZIP;
   const sourceGGUF=process.env.ARNET_LLM_REAL_MODEL;
-  const sha256='6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04';
+  // Default: tiny 128-token test model. P1 stap 3 passes a real instruct model
+  // (ARNET_LLM_MODEL_NAME/SHA256) and then REQUIRES a real agent answer.
+  const modelName=process.env.ARNET_LLM_MODEL_NAME||'stories15M-q4_0.gguf';
+  const sha256=process.env.ARNET_LLM_MODEL_SHA256||'6151b1929d7f5aa3385d9ddef3393e55587c0a55de661562322bc51dfda93a04';
+  const expectAnswer=process.env.ARNET_LLM_EXPECT_ANSWER==='1';
+  result.model=modelName;
   assert.ok(releaseZip && sourceGGUF,'Missing verified native fixture inputs');
   const exec=promisify(execFile);
   const choose=async(title,file)=> {
@@ -89,9 +94,9 @@ try {
   await library.getByRole('checkbox',{name:/licentievoorwaarden van dit model gecontroleerd/}).check();
   await library.getByRole('button',{name:'GGUF-bestand kiezen en importeren'}).click();
   await choose('Selecteer een lokaal GGUF-model voor ARNET LLM',sourceGGUF);
-  await library.getByText('stories15M-q4_0.gguf gecontroleerd en lokaal geïmporteerd').waitFor({timeout:60000});
+  await library.getByText(`${modelName} gecontroleerd en lokaal geïmporteerd`).waitFor({timeout:180000});
   const imported=await invoke(page,'arnet_llm_models');
-  assert.ok(imported.some(m=>m.name==='stories15M-q4_0.gguf' && m.sha256===sha256),
+  assert.ok(imported.some(m=>m.name===modelName && m.sha256===sha256),
     'GGUF must be registered through user-facing native file chooser');
   result.verifiedGGUFGuiImport=true;
 
@@ -109,17 +114,22 @@ try {
   // The planner intentionally fails closed while emergency stop is active.
   // Explicitly refresh after the user resumes; never bypass its safety gate.
   await library.getByRole('button',{name:'Modeladvies vernieuwen'}).click();
-  await page.waitForFunction(async () => {
+  await page.waitForFunction(async (name) => {
     const plan=await window.__TAURI_INTERNALS__.invoke('arnet_llm_plan');
-    return plan.models.some(m=>m.name==='stories15M-q4_0.gguf' && m.can_preview);
-  },null,{timeout:20000});
+    return plan.models.some(m=>m.name===name && m.can_preview);
+  },modelName,{timeout:20000});
   const planner=library.getByRole('region',{name:'Hardwarebewuste modelplanner'});
   await planner.waitFor({state:'visible',timeout:20000});
   const modelSelector=planner.getByLabel('Kies een lokaal model voor een handmatige test');
   await modelSelector.waitFor({state:'visible',timeout:20000});
-  await modelSelector.selectOption('stories15M-q4_0.gguf');
+  await modelSelector.selectOption(modelName);
   await library.getByRole('button',{name:'Voer lokale CPU-proefrun uit'}).click();
-  await library.getByText(/Antwoord van stories15M-q4_0\.gguf/).waitFor({timeout:120000});
+  await library.getByText(`Antwoord van ${modelName}`).waitFor({timeout:150000});
+  // P1 stap 2: the measured figures are shown; speed from llama.cpp itself.
+  const measured=await library.getByText(/^Gemeten op deze computer:/).innerText();
+  assert.match(measured,/tokens per seconde/,`speed not measured: ${measured}`);
+  assert.match(measured,/geheugen [0-9.]+ MB/,`memory not measured: ${measured}`);
+  result.previewMetrics=measured;
   result.realGuiCPUPreview=true;
 
   await nav2.getByRole('button',{name:'Agents',exact:true}).click();
@@ -130,12 +140,12 @@ try {
   await selectedAgent.getByRole('combobox',{name:'AI-aanbieder'}).selectOption('arnet_llm');
   // The provider's persisted Model selector is distinct from the separate
   // one-off local preview model selector below it.
-  await selectedAgent.getByRole('combobox',{name:'Model',exact:true}).selectOption('stories15M-q4_0.gguf');
+  await selectedAgent.getByRole('combobox',{name:'Model',exact:true}).selectOption(modelName);
   await selectedAgent.getByRole('button',{name:'Opslaan',exact:true}).click();
   await selectedAgent.getByRole('status').getByText(/Opgeslagen als versie/).waitFor({timeout:15000});
   const saved=await invoke(page,'agent_settings',{agentId:'marketing'});
   assert.equal(saved.stored.config.model.primary.provider,'arnet_llm');
-  assert.equal(saved.stored.config.model.primary.model,'stories15M-q4_0.gguf');
+  assert.equal(saved.stored.config.model.primary.model,modelName);
   assert.equal(saved.stored.config.model.fallback,null);
   assert.ok(saved.stored.config.tools.ai.includes('uitvoeren'));
   assert.equal((await invoke(page,'get_settings')).ai_provider,settings.ai_provider);
@@ -176,8 +186,10 @@ try {
   const failure=selectedAgent.locator('.error-text',{hasText:'te lang'});
   await output.or(failure).first().waitFor({timeout:120000});
   const answered=await output.isVisible();
+  if(expectAnswer) assert.ok(answered,`A real instruct model must answer the agent task: ${await failure.allInnerTexts().catch(()=>[])}`);
   if(answered){
     const text=(await output.innerText()).trim();
+    result.agentAnswer=text.slice(0,600);
     assert.ok(text.length>20,'AI generated an empty output');
     for(const marker of ['available commands:','Loading model','Exiting...','Error:'])
       assert.ok(!text.includes(marker),`llama-cli output leaked into the answer: ${marker}`);
@@ -185,6 +197,7 @@ try {
   assert.equal(await taskConsent.isChecked(),false,'Consent must reset after each task');
   assert.equal(await taskButton.isDisabled(),true,'A second task must require new consent');
   result.realNativeTaskOutput=answered;
+  if(answered) await page.screenshot({path:path.join(evidence,'arnet-llm-real-agent-task.png'),fullPage:true});
   result.honestContextFailure=!answered;
   const log=await invoke(page,'read_log',{limit:100});
   assert.equal(log.some(x=>x.action==='ARNET LLM-agenttaak'),answered,'Only a real answer is logged as a native agent task');
