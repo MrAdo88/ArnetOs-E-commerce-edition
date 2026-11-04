@@ -76,7 +76,7 @@ jobs:
         run: |
           set -euo pipefail
           cargo install tauri-driver --version 2.0.6 --locked
-          tauri-driver --version
+          tauri-driver --help >/dev/null
 
       - name: Build real unsigned Linux DEB installer
         working-directory: apps/command-center
