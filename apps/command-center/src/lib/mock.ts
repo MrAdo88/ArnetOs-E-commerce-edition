@@ -2366,6 +2366,13 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       return { ...mockFinops };
     },
     async finopsPending() { return []; },
+    async finopsReconcileCandidates() { return []; },
+    async finopsVerifyOpenrouter(_reservationId) {
+      throw new Error("Authentieke providerbewijzen zijn uitsluitend via de desktopbeschikbaarheid op te vragen");
+    },
+    async finopsApproveEurConversion(_reservationId, _fxEurPerUsdPpm, _fxSource) {
+      throw new Error("Echte providerafrekeningen zijn niet beschikbaar in de browserdemo");
+    },
     async finopsOpenrouterPrice(_model) {
       throw new Error("Openbare modeltarieven zijn alleen via de desktopverbinding beschikbaar");
     },

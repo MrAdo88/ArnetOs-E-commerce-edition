@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
-import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference } from "../lib/types";
+import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -532,6 +532,90 @@ function FinopsControls() {
   );
 }
 
+
+/** A provider statement is independent read-only evidence; changing EUR spend requires confirmation. */
+function FinopsReconciliation() {
+  const { backend } = useApp();
+  const [rows, setRows] = useState<FinopsReconcileCandidate[]>([]);
+  const [fx, setFx] = useState("0,90");
+  const [source, setSource] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [message, setMessage] = useState<Note>(null);
+  const reload = useCallback(async () => {
+    setRows(await backend.finopsReconcileCandidates());
+  }, [backend]);
+  useEffect(() => { void reload().catch((e) => setMessage({ ok: false, text: errorText(e) })); }, [reload]);
+  const verify = async (id: number) => {
+    setBusyId(id); setMessage(null);
+    try {
+      const proof = await backend.finopsVerifyOpenrouter(id);
+      await reload();
+      setMessage({ ok: true, text: "OpenRouter-bewijs opgeslagen: " + proof.provider_request_id + " (" + proof.status + "). De EUR-kosten zijn nog niet gewijzigd." });
+    } catch (e) { setMessage({ ok: false, text: errorText(e) }); }
+    finally { setBusyId(null); }
+  };
+  const approve = async (id: number) => {
+    const rate = Number(fx.replace(",", "."));
+    const scaled = Math.round(rate * 1_000_000);
+    if (!Number.isFinite(rate) || !Number.isSafeInteger(scaled) || rate < 0.1 || rate > 3 ||
+        source.trim().length < 8 || !confirmed) {
+      setMessage({ ok: false, text: "Controleer de koers (EUR per 1 USD), vermeld de bron en datum en bevestig de afrekening." });
+      return;
+    }
+    setBusyId(id); setMessage(null);
+    try {
+      const receipt = await backend.finopsApproveEurConversion(id, scaled, source.trim());
+      await reload();
+      setConfirmed(false);
+      setMessage({ ok: true, text: "Afrekening definitief vastgelegd: " + formatCents(Math.ceil((receipt.settled_eur_millicents ?? 0) / 1000)) + " (milli-cent nauwkeurig in de database)." });
+    } catch (e) { setMessage({ ok: false, text: errorText(e) }); }
+    finally { setBusyId(null); }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Verifieerbare AI-kostenafstemming">
+      <h2 className="section-title">C3 — Verifieerbare AI-kostenafstemming</h2>
+      <p className="muted">Voor OpenRouter koppelt ARNET een generatie-ID aan het AI-verzoek. Met jouw opdracht vraagt ARNET de kosten en tokens op bij de aanbieder. Alleen een exact overeenkomend verzoek en model wordt als bewijs opgeslagen. Er zijn geen betaalde generatieaanroepen nodig.</p>
+      <div className="row">
+        <button className="btn ghost" disabled={busyId !== null} onClick={() => void reload().catch((e) => setMessage({ ok: false, text: errorText(e) }))}>Bewijzen vernieuwen</button>
+      </div>
+      {rows.length === 0 ? <p className="muted">Nog geen OpenRouter-verzoeken met een verifieerbaar generatie-ID. Oudere aanvragen zonder ID blijven ongewijzigd gereserveerd.</p> : (
+        <>
+          <label className="field"><span>Door jou gecontroleerde koers: EUR per USD</span>
+            <input value={fx} onChange={(e) => setFx(e.target.value)} aria-label="EUR per USD koers" />
+          </label>
+          <label className="field"><span>Bron en koersdatum (bijv. ECB-koers van 2026-11-04)</span>
+            <input value={source} onChange={(e) => setSource(e.target.value)} aria-label="Koersbron en datum" placeholder="Bron + datum" />
+          </label>
+          <label className="row">
+            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            <span>Ik heb het OpenRouter-bewijs en de wisselkoersbron gecontroleerd. EUR-afstemming mag mijn budgethistorie wijzigen.</span>
+          </label>
+          <table className="log-table">
+            <thead><tr><th>Agent/verzoek</th><th>Providerbewijs</th><th>Bedrag</th><th>Actie</th></tr></thead>
+            <tbody>{rows.map((r) => (
+              <tr key={r.reservation_id}>
+                <td><strong>{r.agent_id}</strong><div className="muted">{r.day} · {r.model}</div><div className="muted">{r.reservation_status}</div></td>
+                <td><span className="muted">{r.provider_request_id}</span><div>{r.receipt_status ?? "Niet gecontroleerd"}</div></td>
+                <td>{r.billed_microusd === null ? "Nog niet vastgesteld" : "$" + (r.billed_microusd / 1_000_000).toFixed(6) + " USD"}
+                  {r.settled_eur_millicents !== null && <div className="muted">EUR vastgelegd (milli-cent): {r.settled_eur_millicents}</div>}
+                </td>
+                <td>{r.receipt_status === null ? (
+                  <button className="btn ghost" disabled={busyId !== null} onClick={() => void verify(r.reservation_id)}>Bij provider verifiëren</button>
+                ) : r.receipt_status === "verified_usd" ? (
+                  <button className="btn primary" disabled={busyId !== null || !confirmed} onClick={() => void approve(r.reservation_id)}>EUR-bedrag bevestigen</button>
+                ) : <span className="muted">Afgerekend</span>}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </>
+      )}
+      <p className="card-note">Deze verificatie controleert OpenRouter-generaties, geen volledige bankfactuur, BTW, BYOK-upstreamkosten of andere AI-providers. Een onbekend provider-ID, afwijkend model of onbetrouwbare facturering houdt de reservering vast. De koers wordt nooit automatisch verzonnen.</p>
+      {message && <p role="status" className={message.ok ? "ok-text" : "error-text"}>{message.text}</p>}
+    </section>
+  );
+}
+
 export function AiConnect() {
   const { backend } = useApp();
   const [o, setO] = useState<AiConnectOverview | null>(null);
@@ -552,6 +636,7 @@ export function AiConnect() {
       {error && <p className="error-text">{error}</p>}
       {o && <Billing o={o} />}
       <FinopsControls />
+      <FinopsReconciliation />
       <Providers />
       <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}

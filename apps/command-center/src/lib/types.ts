@@ -1699,6 +1699,40 @@ export interface PublicPriceReference {
   source: string;
 }
 
+
+/** C3: a retained link to a provider generation and any verified USD receipt. */
+export interface FinopsReconcileCandidate {
+  reservation_id: number;
+  agent_id: string;
+  day: string;
+  model: string;
+  reservation_status: string;
+  provider_request_id: string;
+  reserved_millicents: number | null;
+  receipt_status: "verified_usd" | "settled_eur" | null;
+  billed_microusd: number | null;
+  verified_at: string | null;
+  settled_eur_millicents: number | null;
+}
+
+export interface FinopsVerifiedReceipt {
+  reservation_id: number;
+  provider: "openrouter";
+  provider_request_id: string;
+  model: string;
+  billed_microusd: number;
+  prompt_tokens: number;
+  completion_tokens: number;
+  verified_at: string;
+  source: string;
+  status: "verified_usd" | "settled_eur";
+  fx_eur_per_usd_ppm: number | null;
+  fx_source: string | null;
+  settled_eur_millicents: number | null;
+  settled_at: string | null;
+  settled_by: string | null;
+}
+
 export interface AgentSettingsBundle {
   stored: StoredAgentConfig;
   versions: AgentConfigVersion[];

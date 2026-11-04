@@ -15,6 +15,7 @@ mod net;
 
 use arnet_core::account;
 use arnet_core::agentconfig;
+use arnet_core::finops_reconcile;
 use arnet_core::werk;
 use arnet_core::evaluatie;
 use arnet_core::geheugen;
@@ -437,6 +438,30 @@ fn finops_pending() -> Result<Vec<agentconfig::FinopsReservation>, String> {
 #[tauri::command]
 async fn finops_openrouter_price(model: String) -> Result<arnet_core::ai::PublicPriceReference, String> {
     blocking(move || arnet_core::ai::openrouter_public_price(&model)).await
+}
+
+
+#[tauri::command]
+fn finops_reconcile_candidates() -> Result<Vec<finops_reconcile::ReconcileCandidate>, String> {
+    finops_reconcile::candidates(&conn()?)
+}
+
+/// Only called after the user chooses a row: one authenticated read-only provider request.
+#[tauri::command]
+async fn finops_verify_openrouter(reservation_id: i64) -> Result<finops_reconcile::VerifiedReceipt, String> {
+    let p = paths()?;
+    blocking(move || finops_reconcile::verify_openrouter(&db::open(&p)?, reservation_id)).await
+}
+
+/// No agent permission path. User must provide an inspected EUR/USD rate and source/date.
+#[tauri::command]
+fn finops_approve_eur_conversion(
+    reservation_id: i64, fx_eur_per_usd_ppm: i64, fx_source: String,
+) -> Result<finops_reconcile::VerifiedReceipt, String> {
+    finops_reconcile::approve_eur_conversion(
+        &conn()?, &paths()?, reservation_id, fx_eur_per_usd_ppm,
+        &fx_source, agentconfig::USER,
+    )
 }
 
 #[tauri::command]
@@ -2001,6 +2026,9 @@ pub fn run() {
             finops_policy_save,
             finops_pending,
             finops_openrouter_price,
+            finops_reconcile_candidates,
+            finops_verify_openrouter,
+            finops_approve_eur_conversion,
             memory_list,
             memory_add,
             memory_update,

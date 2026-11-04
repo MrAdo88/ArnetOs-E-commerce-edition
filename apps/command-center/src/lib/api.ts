@@ -12,6 +12,8 @@ import type {
   FinopsPolicy,
   FinopsReservation,
   PublicPriceReference,
+  FinopsReconcileCandidate,
+  FinopsVerifiedReceipt,
   NewWork,
   WorkItem,
   WorkStep,
@@ -397,6 +399,9 @@ export interface Backend {
   finopsPolicySave(policy: FinopsPolicy): Promise<FinopsPolicy>;
   finopsPending(): Promise<FinopsReservation[]>;
   finopsOpenrouterPrice(model: string): Promise<PublicPriceReference>;
+  finopsReconcileCandidates(): Promise<FinopsReconcileCandidate[]>;
+  finopsVerifyOpenrouter(reservationId: number): Promise<FinopsVerifiedReceipt>;
+  finopsApproveEurConversion(reservationId: number, fxEurPerUsdPpm: number, fxSource: string): Promise<FinopsVerifiedReceipt>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -777,6 +782,10 @@ export const tauriBackend: Backend = {
   finopsPolicySave: (policy) => invoke("finops_policy_save", { policy }),
   finopsPending: () => invoke("finops_pending"),
   finopsOpenrouterPrice: (model) => invoke("finops_openrouter_price", { model }),
+  finopsReconcileCandidates: () => invoke("finops_reconcile_candidates"),
+  finopsVerifyOpenrouter: (reservationId) => invoke("finops_verify_openrouter", { reservationId }),
+  finopsApproveEurConversion: (reservationId, fxEurPerUsdPpm, fxSource) =>
+    invoke("finops_approve_eur_conversion", { reservationId, fxEurPerUsdPpm, fxSource }),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),
