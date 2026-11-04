@@ -29,7 +29,7 @@ for attempt in $(seq 1 65); do
     if [ -n "$app_pid" ] && kill -0 "$app_pid" 2>/dev/null; then
       # A native WebKit top-level window may not expose the Rust heartbeat PID.
       # Match the actual visible ARNET title, then verify a real window geometry.
-      window=$(xdotool search --onlyvisible --name 'ARNET Command Center' 2>/dev/null | head -n 1 || true)
+      window=$(xwininfo -root -tree 2>/dev/null | grep '"ARNET Command Center":' | awk '{print $1}' | head -n 1 || true)
       if [ -n "$window" ]; then break; fi
     fi
   fi
