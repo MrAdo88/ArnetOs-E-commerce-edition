@@ -2368,6 +2368,9 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     async finopsPending() { return []; },
     async finopsReconcileCandidates() { return []; },
     async finopsAccountSnapshots() { return []; },
+    async finopsIntegrityAudit() {
+      throw new Error("Een echte lokale FinOps-audit is alleen beschikbaar in de geïnstalleerde desktopapp");
+    },
     async finopsCaptureAccountDay(_provider, _utcDay) {
       throw new Error("Organisatiekosten kunnen alleen via de native desktop-keyring worden gecontroleerd");
     },

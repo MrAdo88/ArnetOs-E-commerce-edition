@@ -28,6 +28,7 @@ pub mod studio_video;
 pub mod evaluatie;
 pub mod finops_reconcile;
 pub mod finops_account;
+pub mod finops_audit;
 pub mod verbetering;
 pub mod edutools;
 pub mod facturatie;

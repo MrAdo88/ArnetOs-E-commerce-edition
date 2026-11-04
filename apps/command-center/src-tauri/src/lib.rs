@@ -17,6 +17,7 @@ use arnet_core::account;
 use arnet_core::agentconfig;
 use arnet_core::finops_reconcile;
 use arnet_core::finops_account;
+use arnet_core::finops_audit;
 use arnet_core::werk;
 use arnet_core::evaluatie;
 use arnet_core::geheugen;
@@ -479,6 +480,12 @@ async fn finops_capture_account_day(
 ) -> Result<finops_account::AccountCostCapture, String> {
     let p = paths()?;
     blocking(move || finops_account::capture(&db::open(&p)?, &provider, &utc_day)).await
+}
+
+/// Entirely local and read-only: no API keys, paid inference or budget modifications.
+#[tauri::command]
+fn finops_integrity_audit() -> Result<finops_audit::FinopsAuditReport, String> {
+    finops_audit::audit(&conn()?)
 }
 
 #[tauri::command]
@@ -2048,6 +2055,7 @@ pub fn run() {
             finops_approve_eur_conversion,
             finops_account_snapshots,
             finops_capture_account_day,
+            finops_integrity_audit,
             memory_list,
             memory_add,
             memory_update,

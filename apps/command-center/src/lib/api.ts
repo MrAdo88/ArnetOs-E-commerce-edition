@@ -16,6 +16,7 @@ import type {
   FinopsVerifiedReceipt,
   FinopsAccountCostSnapshot,
   FinopsAccountCostCapture,
+  FinopsAuditReport,
   NewWork,
   WorkItem,
   WorkStep,
@@ -406,6 +407,7 @@ export interface Backend {
   finopsApproveEurConversion(reservationId: number, fxEurPerUsdPpm: number, fxSource: string): Promise<FinopsVerifiedReceipt>;
   finopsAccountSnapshots(): Promise<FinopsAccountCostSnapshot[]>;
   finopsCaptureAccountDay(provider: "openai" | "anthropic", utcDay: string): Promise<FinopsAccountCostCapture>;
+  finopsIntegrityAudit(): Promise<FinopsAuditReport>;
   agentSettings(agentId: string): Promise<AgentSettingsBundle>;
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
@@ -793,6 +795,7 @@ export const tauriBackend: Backend = {
   finopsAccountSnapshots: () => invoke("finops_account_snapshots"),
   finopsCaptureAccountDay: (provider, utcDay) =>
     invoke("finops_capture_account_day", { provider, utcDay }),
+  finopsIntegrityAudit: () => invoke("finops_integrity_audit"),
   agentSettings: (agentId) => invoke("agent_settings", { agentId }),
   agentSettingsSave: (agentId, config, note) => invoke("agent_settings_save", { agentId, config, note }),
   agentSettingsRestore: (agentId, version) => invoke("agent_settings_restore", { agentId, version }),

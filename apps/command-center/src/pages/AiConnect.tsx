@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
-import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot } from "../lib/types";
+import type { AiConnectOverview, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
@@ -692,6 +692,75 @@ function FinopsAccountCostAudit() {
   );
 }
 
+
+/** Local C5 consistency audit; "clear" is NOT a release/production PASS. */
+function FinopsIntegrityAudit() {
+  const { backend } = useApp();
+  const [report, setReport] = useState<FinopsAuditReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const inspect = async () => {
+    setBusy(true); setMessage(null);
+    try {
+      setReport(await backend.finopsIntegrityAudit());
+    } catch (e) {
+      setReport(null);
+      setMessage(errorText(e));
+    } finally { setBusy(false); }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Controle financiële database-integriteit">
+      <h2 className="section-title">C5 — Financiële integriteitscontrole</h2>
+      <p className="muted">
+        Controleer de lokale reserveringen, provider-ID's, bevestigde EUR-afrekeningen en kostenrapporten.
+        Dit is uitsluitend een leescontrole: geen API-verzoeken, geen budgetwijzigingen en geen automatische vrijgave van geld.
+      </p>
+      <div className="row">
+        <button className="btn primary" disabled={busy} onClick={() => void inspect()}>
+          {busy ? "Controle uitvoeren…" : "Lokale kostenintegriteit controleren"}
+        </button>
+      </div>
+      {report && (
+        <>
+          <p role="status">
+            {report.blockers.length > 0
+              ? "Actie nodig: " + report.blockers.length + " categorieën met financiële blokkades."
+              : "Geen inconsistenties gevonden in de gecontroleerde lokale database."}
+            {" "}Er zijn {report.warnings.length} categorieën met aandachtspunten.
+          </p>
+          {report.blockers.length > 0 && (
+            <>
+              <h3>Blokkades</h3>
+              <ul>{report.blockers.map((finding) => (
+                <li key={finding.code}>
+                  <strong>{finding.count}× — {finding.explanation}</strong>
+                  <div className="muted">{finding.next_action}</div>
+                </li>
+              ))}</ul>
+            </>
+          )}
+          {report.warnings.length > 0 && (
+            <>
+              <h3>Aandachtspunten</h3>
+              <ul>{report.warnings.map((finding) => (
+                <li key={finding.code}>
+                  <strong>{finding.count}× — {finding.explanation}</strong>
+                  <div className="muted">{finding.next_action}</div>
+                </li>
+              ))}</ul>
+            </>
+          )}
+          <p className="card-note">
+            Lokaal beoordeeld op {report.checked_at}. Ook zonder blokkades is dit geen productie-PASS.
+            Echte providerfacturen, andere apparaten en native acceptatietests zijn niet gecontroleerd.
+          </p>
+        </>
+      )}
+      {message && <p role="alert" className="error-text">{message}</p>}
+    </section>
+  );
+}
+
 export function AiConnect() {
   const { backend } = useApp();
   const [o, setO] = useState<AiConnectOverview | null>(null);
@@ -714,6 +783,7 @@ export function AiConnect() {
       <FinopsControls />
       <FinopsReconciliation />
       <FinopsAccountCostAudit />
+      <FinopsIntegrityAudit />
       <Providers />
       <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}

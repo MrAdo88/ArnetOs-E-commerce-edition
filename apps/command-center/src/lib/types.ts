@@ -1753,6 +1753,23 @@ export interface FinopsAccountCostCapture {
   stored_new: boolean;
 }
 
+/** C5: local integrity diagnostics, explicitly NOT a production certificate. */
+export interface FinopsAuditFinding {
+  code: string;
+  severity: "block" | "warning";
+  count: number;
+  explanation: string;
+  next_action: string;
+}
+export interface FinopsAuditReport {
+  checked_at: string;
+  scope: "local_sqlite_only";
+  ledger_state: "no_local_discrepancies" | "requires_attention";
+  release_gate: "native_and_real_provider_acceptance_required";
+  blockers: FinopsAuditFinding[];
+  warnings: FinopsAuditFinding[];
+}
+
 export interface AgentSettingsBundle {
   stored: StoredAgentConfig;
   versions: AgentConfigVersion[];
