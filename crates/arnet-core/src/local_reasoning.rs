@@ -138,7 +138,7 @@ pub fn analyze_task(
     let mut input_tokens = 0_u64;
     let mut output_tokens = 0_u64;
     let mut usage_complete = true;
-    let run = crate::reasoning_loop::run_two_pass(&title, &grounded, |system, prompt, tokens| {
+    let run = crate::reasoning_loop::run_two_pass_with_verified_questions(&title, &grounded, |system, prompt, tokens, questions| {
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokale redeneerlus".into());
         }
@@ -158,7 +158,7 @@ pub fn analyze_task(
             timeout_secs: stage_deadline_seconds(tokens),
             ..Request::default()
         };
-        let schema = crate::reasoning_loop::output_schema_with_evidence(system, &approved_evidence)?;
+        let schema = crate::reasoning_loop::output_schema_for_stage(system, &approved_evidence, questions)?;
         let reply = adapter.generate_structured(&hw, &req, &schema, false, &cancel)?;
         if emergency_active(paths) {
             return Err("Noodstop tijdens lokaal modelantwoord".into());
