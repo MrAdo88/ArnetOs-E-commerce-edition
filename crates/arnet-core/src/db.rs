@@ -1249,6 +1249,25 @@ const SCHEMA_V35: &str = "CREATE TABLE settings_state (id INTEGER PRIMARY KEY CH
 /// Herstelverplichtingen reizen in dezelfde commit mee en worden na een crash hervat.
 const SCHEMA_V36: &str = "CREATE TABLE restore_log_pending (id TEXT PRIMARY KEY, archive_log TEXT, entry_json TEXT NOT NULL);";
 
+/// Fase 2B+: duurzame, expliciet begrensde en uitsluitend lokale specialistische analyses.
+/// Dit zijn geen LLM-werkstromen: de normale (mogelijk betaalde) takenmotor pakt ze niet op.
+const SCHEMA_V37: &str = "
+CREATE TABLE autonomous_research_steps (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_task_id  INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    agent_id        TEXT NOT NULL REFERENCES agents(id),
+    kind            TEXT NOT NULL CHECK(kind IN ('stock_shopify','stock_orders','stock_finance','failure_qa')),
+    subject_id      TEXT NOT NULL,
+    state           TEXT NOT NULL DEFAULT 'QUEUED' CHECK(state IN ('QUEUED','DONE','BLOCKED')),
+    result          TEXT NOT NULL DEFAULT '',
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL,
+    UNIQUE(parent_task_id,kind)
+);
+CREATE INDEX autonomous_research_steps_pending ON autonomous_research_steps(state,id);
+CREATE INDEX autonomous_research_steps_parent ON autonomous_research_steps(parent_task_id,state);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1276,7 +1295,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 36 { return Ok(()); }
+    if version == 37 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1285,7 +1304,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 36 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 37 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1430,6 +1449,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 36 {
         conn.execute_batch(&format!("{SCHEMA_V36} PRAGMA user_version = 36;")).map_err(err)?;
+    }
+    if version < 37 {
+        conn.execute_batch(&format!("{SCHEMA_V37} PRAGMA user_version = 37;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1592,7 +1614,29 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (36, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (37, 1, 5000, 0, 0, 0));
+    }
+
+    #[test]
+    fn autonomous_research_migration_preserves_existing_tasks() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(&format!("{SCHEMA_V1} PRAGMA user_version = 1;")).unwrap();
+        seed(&conn).unwrap();
+        conn.execute(
+            "INSERT INTO tasks(agent_id,title,detail,status,demo,created_at,updated_at)
+             VALUES ('ceo','oude taak','','nieuw',0,'2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')",
+            [],
+        ).unwrap();
+        migrate(&conn).unwrap();
+        let (version,count):(i64,i64)=(
+            conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
+            conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
+        );
+        assert_eq!((version,count),(37,1));
+        assert_eq!(conn.query_row(
+            "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
+        ).unwrap(),0);
+        migrate(&conn).unwrap();
     }
 
     #[test]

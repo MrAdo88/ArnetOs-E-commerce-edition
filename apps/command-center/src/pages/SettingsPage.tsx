@@ -815,6 +815,14 @@ export function SettingsPage() {
               <span>Ollama-adres</span>
               <input value={form.ollama_url} onChange={(e) => update("ollama_url", e.target.value)} />
             </label>
+            <label className="toggle">
+              <input type="checkbox" checked={form.autonomous_reasoning_local}
+                onChange={(e) => choose("autonomous_reasoning_local", e.target.checked)} />
+              <span>
+                <strong>Lokaal AI-advies bij onderzochte bedrijfsproblemen (vrijwillig)</strong>
+                <span className="muted block">Standaard uit. Alleen na klikken bij een afgerond intern onderzoek. Maximaal twee lokale modelaanroepen: onderzoeksvragen en een onderbouwd advies. Vereist CEO-autonomie 3+, een expliciet lokaal Ollama-model zonder reservemodel of retries. Geen betaalde AI en geen acties. Op tragere computers kan het antwoord enkele minuten duren.</span>
+              </span>
+            </label>
             <button className="btn ghost" disabled={busy} onClick={() => test(backend.checkOllama, setOllama)}>
               <PlugZap size={16} aria-hidden /> Verbinding testen
             </button>

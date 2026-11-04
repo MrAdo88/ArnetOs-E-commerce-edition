@@ -61,6 +61,8 @@ pub struct Settings {
     /// Leeg = standaardmodel van de aanbieder (zie `ai::default_model`).
     pub ai_model: String,
     pub ollama_url: String,
+    /// User opt-in: local-only AI advice on completed internal research; default OFF.
+    pub autonomous_reasoning_local: bool,
     /// Adres van een eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. LM Studio:
     /// "http://localhost:1234/v1". Leeg = niet ingesteld.
     pub ai_compat_url: String,
@@ -191,6 +193,7 @@ impl Default for Settings {
             ai_provider: "ollama".into(),
             ai_model: String::new(),
             ollama_url: "http://localhost:11434".into(),
+            autonomous_reasoning_local: false,
             ai_compat_url: String::new(),
             supabase_url: String::new(),
             proxy_url: String::new(),
@@ -396,6 +399,7 @@ impl Settings {
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
         cmp("Ollama-adres", self.ollama_url.clone(), new.ollama_url.clone());
+        cmp("Autonoom lokaal AI-advies", onoff(self.autonomous_reasoning_local), onoff(new.autonomous_reasoning_local));
         cmp("Supabase-adres", self.supabase_url.clone(), new.supabase_url.clone());
         // Een wachtwoord in het proxy-adres komt nooit in het logboek.
         let hide_login = |u: &str| match u.split_once("://").and_then(|(s, r)| r.rsplit_once('@').map(|(_, h)| format!("{s}://***@{h}"))) {
