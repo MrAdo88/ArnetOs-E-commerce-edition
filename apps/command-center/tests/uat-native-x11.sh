@@ -77,37 +77,56 @@ delta() {
   echo "$raw" | awk '{print $1}'
 }
 
+# A scrollable Home dashboard can change under the palette (including a
+# Browser widget lower down). Compare the FIXED navigation, not full-page
+# screenshots, to prove that Escape removed the overlay without navigation.
+sidebar_region() {
+  convert "$evidence/$label-$1.png" -crop '200x102+14+95' +repage "$evidence/$label-sidebar-$1.png"
+}
+
 shot home
+sidebar_region home
+
 xdotool key --clearmodifiers ctrl+k
 sleep 2
 shot palette
+sidebar_region palette
 opened=$(delta "$evidence/$label-home.png" "$evidence/$label-palette.png")
-# A search dialog occupies a sizeable region; normal avatar animations do not.
-awk -v n="$opened" 'BEGIN { if (n < 45000) exit 1 }' || {
-  echo "FAIL: Ctrl+K did not produce a visible search overlay ($label, delta=$opened)" >&2
+opened_sidebar=$(delta "$evidence/$label-sidebar-home.png" "$evidence/$label-sidebar-palette.png")
+awk -v n="$opened_sidebar" 'BEGIN { if (n < 2500) exit 1 }' || {
+  echo "FAIL: Ctrl+K did not visibly dim the fixed Home navigation ($label, sidebar pixels=$opened_sidebar)" >&2
   exit 1
 }
 
-xdotool key Escape
+xdotool key --clearmodifiers Escape
 sleep 3
 shot closed
+sidebar_region closed
 closed=$(delta "$evidence/$label-home.png" "$evidence/$label-closed.png")
-awk -v open="$opened" -v close="$closed" 'BEGIN { if (close > open * 0.75) exit 1 }' || {
-  echo "FAIL: Esc did not dismiss the search overlay ($label, opened=$opened, closed=$closed)" >&2
+restored_sidebar=$(delta "$evidence/$label-sidebar-home.png" "$evidence/$label-sidebar-closed.png")
+# Escape must remove the modal backdrop AND retain selected Home navigation.
+# This tolerates <=20% transient native rendering changes, but cannot pass if
+# the backdrop remains or another nav group becomes selected.
+awk -v dim="$opened_sidebar" -v restored="$restored_sidebar" \
+  'BEGIN { if (dim < 2500 || restored > dim * 0.20) exit 1 }' || {
+  echo "FAIL: Escape did not restore Home navigation ($label, dim=$opened_sidebar, remains=$restored_sidebar)" >&2
   exit 1
 }
 
-# Navigate via the actual native WebView keyboard, not a simulated Chromium page.
+# Press keys in the actual native WebKit UI. Test selected group change rather
+# than treating arbitrary movement of scrollable dashboard content as success.
 xdotool key --clearmodifiers ctrl+k
 sleep 1
 xdotool type --clearmodifiers --delay 65 'Agents'
 sleep 2
-xdotool key Return
+xdotool key --clearmodifiers Return
 sleep 4
 shot agents
+sidebar_region agents
 navigated=$(delta "$evidence/$label-closed.png" "$evidence/$label-agents.png")
-awk -v n="$navigated" 'BEGIN { if (n < 20000) exit 1 }' || {
-  echo "FAIL: keyboard navigation produced no substantial screen change ($label, delta=$navigated)" >&2
+agents_sidebar=$(delta "$evidence/$label-sidebar-closed.png" "$evidence/$label-sidebar-agents.png")
+awk -v n="$agents_sidebar" 'BEGIN { if (n < 2500) exit 1 }' || {
+  echo "FAIL: search did not change selected sidebar to Agents ($label, sidebar pixels=$agents_sidebar)" >&2
   exit 1
 }
 # Final liveness: window and Rust runtime must still exist.
@@ -119,8 +138,11 @@ cat > "$evidence/summary-$label.json" <<EOF
   "result": "PASS",
   "method": "Xvfb/Openbox/XTest: installed native desktop app and keyboard input",
   "ctrl_k_overlay_changed_pixels": $opened,
-  "escape_closed_changed_pixels": $closed,
+  "ctrl_k_sidebar_changed_pixels": $opened_sidebar,
+  "escape_full_screen_changed_pixels": $closed,
+  "escape_sidebar_remaining_changed_pixels": $restored_sidebar,
   "agents_navigation_changed_pixels": $navigated,
+  "agents_sidebar_changed_pixels": $agents_sidebar,
   "scope": "Visual deltas prove native UI response, not semantic DOM, live services or human acceptance"
 }
 EOF
