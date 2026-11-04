@@ -12,7 +12,22 @@ rm -f "$rt"
 
 openbox --sm-disable > "$evidence/openbox-$label.log" 2>&1 &
 wm_pid=$!
-WEBKIT_DISABLE_COMPOSITING_MODE=1 APPIMAGE_EXTRACT_AND_RUN=1 "$@" > "$evidence/app-$label.log" 2>&1 &
+# The app must not race the Openbox WM registration under Xvfb.
+wm_ready=0
+for attempt in $(seq 1 40); do
+  if kill -0 "$wm_pid" 2>/dev/null &&
+     xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id #'; then
+    wm_ready=1
+    break
+  fi
+  sleep 0.5
+done
+if [ "$wm_ready" -ne 1 ]; then
+  echo "FAIL: Openbox never registered as X11 window manager ($label)" >&2
+  tail -n 60 "$evidence/openbox-$label.log" >&2 || true
+  exit 1
+fi
+WEBKIT_DISABLE_COMPOSITING_MODE=1 WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 GDK_BACKEND=x11 APPIMAGE_EXTRACT_AND_RUN=1 "$@" > "$evidence/app-$label.log" 2>&1 &
 launcher_pid=$!
 app_pid=''
 cleanup() {
@@ -21,15 +36,33 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Require a fresh, valid runtime heartbeat and an actual X11-visible native window.
+# Require a fresh, valid runtime heartbeat AND an actual MAPPED X11
+# top-level window with the expected title and usable dimensions. GTK may
+# create a named 1280x800 window before it is viewable; do not mistake that
+# window for a ready UI, and keep scanning rather than storing its ID.
+mapped_window() {
+  local id name info w h
+  while IFS= read -r id; do
+    [ -n "$id" ] || continue
+    name=$(xdotool getwindowname "$id" 2>/dev/null || true)
+    [ "$name" = 'ARNET Command Center' ] || continue
+    info=$(xwininfo -id "$id" 2>/dev/null || true)
+    printf '%s\n' "$info" | grep -q 'Map State: IsViewable' || continue
+    w=$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*Width: //p' | head -n 1)
+    h=$(printf '%s\n' "$info" | sed -n 's/^[[:space:]]*Height: //p' | head -n 1)
+    if [ "${w:-0}" -ge 640 ] && [ "${h:-0}" -ge 400 ]; then
+      printf '%s\n' "$id"
+      return 0
+    fi
+  done < <(xwininfo -root -tree 2>/dev/null | sed -n 's/^[[:space:]]*\(0x[[:xdigit:]]\+\) "ARNET Command Center":.*/\1/p')
+  return 1
+}
 window=''
-for attempt in $(seq 1 65); do
+for attempt in $(seq 1 70); do
   if [ -s "$rt" ]; then
     app_pid=$(jq -er '.pid | select(type == "number" and . > 0)' "$rt" 2>/dev/null || true)
     if [ -n "$app_pid" ] && kill -0 "$app_pid" 2>/dev/null; then
-      # A native WebKit top-level window may not expose the Rust heartbeat PID.
-      # Match the actual visible ARNET title, then verify a real window geometry.
-      window=$(xwininfo -root -tree 2>/dev/null | grep '"ARNET Command Center":' | awk '{print $1}' | head -n 1 || true)
+      window=$(mapped_window || true)
       if [ -n "$window" ]; then break; fi
     fi
   fi
@@ -61,15 +94,24 @@ test "$win_width" -ge 640 && test "$win_height" -ge 400 || {
 }
 jq -er '.version | startswith("app ")' "$rt" >/dev/null
 jq -er '(.last_error // "") == ""' "$rt" >/dev/null
+# This run is deliberately fail-closed. An inactive stop could allow native
+# agent side effects during keyboard acceptance, even in a temporary runner.
+jq -er '.paused == true' "$rt" >/dev/null || {
+  echo "FAIL: native runtime did not acknowledge the pre-seeded emergency stop" >&2
+  cat "$rt" >&2
+  exit 1
+}
 cp "$rt" "$evidence/runtime-$label.json"
 echo "Native window: $window ($(xdotool getwindowname "$window" || true))"
 # In Xvfb/Openbox the title may appear before the window is mapped and
 # focusable. Never send keys to a not-yet-viewable X11 surface.
 focused=0
-for attempt in $(seq 1 25); do
-  if xwininfo -id "$window" 2>/dev/null | grep -q 'Map State: IsViewable'; then
-    # Do not block indefinitely on EWMH windowactivate --sync while Openbox
-    # is still initializing. A successful keyboard UI change is checked below.
+for attempt in $(seq 1 20); do
+  # GTK sometimes remaps windows while the first WebKit view loads. Re-select
+  # a currently viewable window rather than focusing an obsolete X11 ID.
+  current=$(mapped_window || true)
+  if [ -n "$current" ]; then
+    window="$current"
     if xdotool windowactivate "$window" >/dev/null 2>&1 &&
        xdotool windowfocus "$window" >/dev/null 2>&1; then
       focused=1
