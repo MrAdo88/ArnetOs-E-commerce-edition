@@ -1,0 +1,70 @@
+# Meting van de assistent met een ECHT lokaal model (B80, opdracht v4.0 hoofdstuk 12).
+# Alleen met de hand: Linux, gratis Ollama-model, geen betaalde AI, geen sleutels.
+name: Assistent meting (echt model)
+
+on:
+  # Eerste meting vanaf de ontwikkelbranch (een handmatige workflow moet eerst op main staan).
+  push:
+    branches: [feature/assistent-meting-20261105]
+    paths:
+      - .github/workflows/assistent-meting.yml
+      - crates/arnet-core/tests/assistent_meting.rs
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Ollama-model"
+        type: string
+        default: "qwen2.5:3b"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: assistent-meting-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  meting:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Bouwbenodigdheden
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libdbus-1-dev pkg-config libssl-dev
+      - name: Ollama installeren (alleen op 127.0.0.1) en model ophalen
+        timeout-minutes: 20
+        env:
+          MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
+        run: |
+          set -euo pipefail
+          curl -fsSL https://ollama.com/install.sh | sh
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_HOST=127.0.0.1:11434 nohup ollama serve > "$RUNNER_TEMP/ollama.log" 2>&1 &
+          for i in $(seq 1 60); do curl --noproxy '*' -fsS http://127.0.0.1:11434/api/version && break; sleep 2; done
+          ollama pull "$MODEL"
+          ollama list
+      - name: Meting oud (vraagbalk) tegen nieuw (assistent)
+        working-directory: crates/arnet-core
+        timeout-minutes: 60
+        env:
+          ARNET_EVAL_OLLAMA_URL: http://127.0.0.1:11434
+          ARNET_EVAL_MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
+          ARNET_EVAL_OUT: ${{ runner.temp }}/assistent-meting.md
+        run: |
+          set -euo pipefail
+          cargo test --test assistent_meting echte_meting_oud_tegen_nieuw -- --ignored --nocapture
+          sed -n '1,/^### /p' "$ARNET_EVAL_OUT" | sed '$d' >> "$GITHUB_STEP_SUMMARY"
+      - name: Rapport bewaren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: assistent-meting
+          path: ${{ runner.temp }}/assistent-meting.md
+          retention-days: 14
