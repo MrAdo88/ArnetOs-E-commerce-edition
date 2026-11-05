@@ -424,7 +424,7 @@ function mockAgentConfig(agent: Agent): AgentConfig {
     if (agent.id === "eng_lead") tools.agents = ["lezen", "uitvoeren"];
     return {
       autonomy: 2,
-      model: { primary: { provider: "standaard", model: "" }, fallback: null, temperature: null, max_output_tokens: null, timeout_secs: 120, effort: null, max_retries: 1 },
+      model: { primary: { provider: "standaard", model: "" }, fallback: null, temperature: null, max_output_tokens: null, timeout_secs: 120, effort: null, max_retries: 1, local_first: null, allow_paid_fallback: false },
       prompts: {
         system: "Je werkt in het engineering-team van ARNET aan softwareprojecten van klanten. Code die je voorstelt is een voorstel: de ontwikkelaar beslist wat er wordt overgenomen.",
         role: agent.role,
@@ -444,7 +444,7 @@ function mockAgentConfig(agent: Agent): AgentConfig {
   }
   return {
     autonomy: 2,
-    model: { primary: { provider: "standaard", model: "" }, fallback: null, temperature: null, max_output_tokens: null, timeout_secs: 120, effort: null, max_retries: 1 },
+    model: { primary: { provider: "standaard", model: "" }, fallback: null, temperature: null, max_output_tokens: null, timeout_secs: 120, effort: null, max_retries: 1, local_first: null, allow_paid_fallback: false },
     prompts: { system: "", role: agent.role, goals: "", style: "", escalation: "", prohibited: [] },
     tools,
     budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, cents_per_request: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
@@ -2453,6 +2453,11 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (config.autonomy < 0 || config.autonomy > 4) throw "Autonomie is 0 tot en met 4";
       if (config.model.temperature !== null && (config.model.temperature < 0 || config.model.temperature > 2)) throw "Temperatuur ligt tussen 0 en 2";
       if (config.model.timeout_secs < 5 || config.model.timeout_secs > 900) throw "Wachttijd ligt tussen 5 en 900 seconden";
+      // Zelfde regels als agentconfig::validate (B78).
+      if (config.model.local_first) {
+        if (config.model.local_first.provider !== "ollama") throw "Eerst gratis lokaal kan voorlopig alleen met Ollama";
+        if (["ollama", "arnet_llm"].includes(config.model.primary.provider)) throw "Eerst gratis lokaal is alleen nodig als de hoofd-AI betaald is";
+      }
       const st = agentStore(agentId);
       if (JSON.stringify(st.current.config) === JSON.stringify(config) && st.current.version > 0) return st.current;
       const name = agents.find((a) => a.id === agentId)?.name ?? agentId;

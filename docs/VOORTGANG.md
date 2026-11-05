@@ -25,6 +25,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
 | Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
 
+## Overdracht P2 — stap 3: eerst gratis lokaal, betaald alleen met vinkje (05-11)
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| Lokaal (Ollama) eerst; lukt het, dan wordt de betaalde AI niet geprobeerd | kerntest `local_first_is_free_and_paid_takeover_needs_explicit_permission` (nagebootste Ollama) | ✅ |
+| Lokaal faalt: betaald niet vanzelf, melding met schatting; met vinkje wel; ook vóór een FinOps-reservering | zelfde kerntest | ✅ |
+| Bestaand reservemodel dat geld kost schakelt niet meer vanzelf in (gedragswijziging) | zelfde kerntest | ✅ |
+| Instellingen: vinkjes en lokaal model, opslaan, regels gelijk in de demo | Vitest | ✅ |
+| Met een echte Ollama en een echte betaalde dienst | niet gedraaid | NOT_RUN |
+
 ## Overdracht P2 — stap 2: prijzen en kenmerken per model (05-11)
 
 | Wat | Hoe getest | Resultaat |
