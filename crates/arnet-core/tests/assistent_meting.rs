@@ -154,6 +154,10 @@ fn echte_meting_oud_tegen_nieuw() {
         let no_json = !answer.trim_start().starts_with('{') && !answer.contains("\"antwoord\"");
         count("nieuw: antwoord gegeven", answered);
         count("nieuw: geen JSON of codes", no_json);
+        let norm = |t: &str| t.to_lowercase().chars().filter(|c| c.is_alphanumeric() || c.is_whitespace()).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+        let q_norm = norm(q.tekst);
+        let head: String = q_norm.chars().take(18).collect();
+        count("nieuw: herhaalt de vraag niet", head.chars().count() < 8 || !norm(&answer).starts_with(&head));
         let lang = taal_ok(q.taal, &answer);
         count("nieuw: in de taal van de vraag", lang);
         if !q.bedrag_ok {

@@ -26,7 +26,12 @@ concurrency:
 jobs:
   meting:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        # Bij een push: het kleine en het grotere gratis model naast elkaar (zelfde vragen).
+        model: ${{ fromJSON(inputs.model && format('["{0}"]', inputs.model) || '["qwen2.5:3b","qwen2.5:7b"]') }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -41,7 +46,7 @@ jobs:
       - name: Ollama installeren (alleen op 127.0.0.1) en model ophalen
         timeout-minutes: 20
         env:
-          MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
+          MODEL: ${{ matrix.model }}
         run: |
           set -euo pipefail
           curl -fsSL https://ollama.com/install.sh | sh
@@ -52,10 +57,10 @@ jobs:
           ollama list
       - name: Meting oud (vraagbalk) tegen nieuw (assistent)
         working-directory: crates/arnet-core
-        timeout-minutes: 60
+        timeout-minutes: 100
         env:
           ARNET_EVAL_OLLAMA_URL: http://127.0.0.1:11434
-          ARNET_EVAL_MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
+          ARNET_EVAL_MODEL: ${{ matrix.model }}
           ARNET_EVAL_OUT: ${{ runner.temp }}/assistent-meting.md
         run: |
           set -euo pipefail
@@ -65,6 +70,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: assistent-meting
+          name: assistent-meting-${{ strategy.job-index }}
           path: ${{ runner.temp }}/assistent-meting.md
           retention-days: 14
