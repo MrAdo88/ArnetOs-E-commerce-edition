@@ -5,6 +5,7 @@ import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import { TASK_STATUS } from "../lib/labels";
 import { BrainAdviceReport } from "../components/BrainAdviceReport";
+import { Automations } from "./Automations";
 
 export function Tasks() {
   const { backend, settings } = useApp();
@@ -31,6 +32,7 @@ export function Tasks() {
         De CEO-agent verdeelt het werk over de agents. Hier zie je elke taak, wie hem uitvoert en hoe het afliep. Taken
         met het label "Demo" zijn voorbeelden: er is niets echt gebeurd.
       </p>
+      <Automations />
       {error && <div className="error-banner">{error}</div>}
       {adviceError && <div role="alert" className="error-banner">{adviceError}</div>}
       {data && data.length === 0 && (

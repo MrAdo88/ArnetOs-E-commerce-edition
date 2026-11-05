@@ -21,7 +21,16 @@ pub struct Paths {
 }
 
 impl Paths {
+    /// De mappen van de workspace waarmee dit proces werkt (B87). Zonder gekozen workspace (of
+    /// bij een bestaande installatie) zijn dat precies de oude mappen.
     pub fn for_user() -> Result<Self, String> {
+        let root = Self::root()?;
+        let id = crate::werkruimte::active_id(&root);
+        Ok(root.workspace(&id))
+    }
+
+    /// De gedeelde mappen van ARNET (zonder workspace).
+    pub fn root() -> Result<Self, String> {
         let config = dirs::config_dir().ok_or("Geen configuratiemap gevonden")?;
         let data = dirs::data_dir().ok_or("Geen gegevensmap gevonden")?;
         Ok(Self {
@@ -30,12 +39,29 @@ impl Paths {
         })
     }
 
+    /// Mappen van een workspace onder deze (gedeelde) mappen. De standaardworkspace = deze mappen.
+    pub fn workspace(&self, id: &str) -> Self {
+        if id == crate::werkruimte::DEFAULT {
+            return self.clone();
+        }
+        Self { config_dir: self.config_dir.join("werkruimtes").join(id), data_dir: self.data_dir.join("werkruimtes").join(id) }
+    }
+
+    /// Gedeelde configuratiemap (weergave, account, editie, register, noodstop), ook vanuit een workspace.
+    pub fn global_config_dir(&self) -> PathBuf {
+        match self.config_dir.parent() {
+            Some(parent) if parent.file_name().is_some_and(|n| n == "werkruimtes") => parent.parent().map(Path::to_path_buf).unwrap_or_else(|| self.config_dir.clone()),
+            _ => self.config_dir.clone(),
+        }
+    }
+
     pub fn settings_file(&self) -> PathBuf {
         self.config_dir.join("instellingen.json")
     }
 
+    /// Eén noodstop voor alle workspaces (B87).
     pub fn emergency_file(&self) -> PathBuf {
-        self.config_dir.join("noodstop.json")
+        self.global_config_dir().join("noodstop.json")
     }
 
     pub fn log_file(&self) -> PathBuf {

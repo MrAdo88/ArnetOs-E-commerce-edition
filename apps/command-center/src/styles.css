@@ -2558,4 +2558,7 @@ html[data-beweging="uit"] .kitt-seg { transition: none; }
   background: rgb(calc(255 - var(--d, 0) * 95), calc(18 - var(--d, 0) * 18), calc(12 - var(--d, 0) * 12));
   box-shadow: 0 0 6px rgba(255, 30, 20, calc(0.75 - var(--d, 0) * 0.45));
 }
+.chat-full { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
+.chat-full > summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--accent, #60a5fa); }
+.chat-full[open] > summary { margin-bottom: 6px; }
 .voice-choice { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }

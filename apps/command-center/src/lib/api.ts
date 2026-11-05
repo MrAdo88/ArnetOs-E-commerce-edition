@@ -19,6 +19,9 @@ import type {
   FinopsAccountCostCapture,
   FinopsAuditReport,
   NewWork,
+  Automation,
+  AutomationRun,
+  NewAutomation,
   WorkItem,
   WorkStep,
   WorkTool,
@@ -344,6 +347,15 @@ export interface Backend {
   workCreate(work: NewWork): Promise<WorkItem>;
   workCancel(id: number): Promise<WorkItem>;
   workRetry(id: number): Promise<WorkItem>;
+  /** Planner (B89): geplande en terugkerende taken. */
+  automationsList(): Promise<Automation[]>;
+  automationRuns(id: number): Promise<AutomationRun[]>;
+  automationCreate(automation: NewAutomation, requestKey?: string): Promise<Automation>;
+  automationUpdate(id: number, automation: NewAutomation): Promise<Automation>;
+  automationSetStatus(id: number, status: "actief" | "gepauzeerd" | "verwijderd"): Promise<void>;
+  automationRunNow(id: number): Promise<AutomationRun>;
+  /** De tijdzone van deze computer (IANA). */
+  automationTimezone(): Promise<string>;
   /** Meteen een ronde van de takenmotor draaien; geeft het aantal bewerkte werkstromen. */
   workRunNow(): Promise<number>;
   memoryList(agentId: string | null): Promise<Memory[]>;
@@ -764,6 +776,13 @@ export const tauriBackend: Backend = {
   workTools: () => invoke("work_tools"),
   workCreate: (work) => invoke("work_create", { work }),
   workCancel: (id) => invoke("work_cancel", { id }),
+  automationsList: () => invoke("automations_list"),
+  automationRuns: (id) => invoke("automation_runs", { id }),
+  automationCreate: (automation, requestKey) => invoke("automation_create", { automation, requestKey: requestKey ?? null }),
+  automationUpdate: (id, automation) => invoke("automation_update", { id, automation }),
+  automationSetStatus: (id, status) => invoke("automation_set_status", { id, status }),
+  automationRunNow: (id) => invoke("automation_run_now", { id }),
+  automationTimezone: () => invoke("automation_timezone"),
   workRetry: (id) => invoke("work_retry", { id }),
   workRunNow: () => invoke("work_run_now"),
   memoryList: (agentId) => invoke("memory_list", { agentId }),

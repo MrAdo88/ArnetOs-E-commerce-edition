@@ -160,7 +160,10 @@ fn ops(list: &[&str]) -> Vec<String> {
 pub fn default_for(agent: &Agent) -> AgentConfig {
     let mut tools = BTreeMap::new();
     tools.insert("ai".to_string(), ops(&["uitvoeren"]));
-    let extra: &[(&str, &[&str])] = match agent.id.as_str() {
+    // Persoonlijke agents (B87) krijgen de standaard van hun template, maar nooit meer dan nodig:
+    // zie het einde van deze functie.
+    let template = if agent.template_id.is_empty() { agent.id.as_str() } else { agent.template_id.as_str() };
+    let extra: &[(&str, &[&str])] = match template {
         "ceo" => &[("agents", &["lezen", "uitvoeren"]), ("administratie", &["lezen"]), ("winkel", &["lezen"]), ("apps", &["lezen"])],
         "shopify" | "finance" => &[("winkel", &["lezen"]), ("administratie", &["lezen"])],
         "assistent" => &[("berichten", &["extern"]), ("administratie", &["lezen"]), ("apps", &["lezen", "schrijven"])],
@@ -179,7 +182,7 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
     }
     // Engineering-team (B64): eigen rechten en instructies per rol.
     let mut prompts = Prompts { role: agent.role.clone(), ..Prompts::default() };
-    if let (Some(eng), Some((system, escalation, prohibited))) = (crate::engineering::default_tools(&agent.id), crate::engineering::default_prompts(&agent.id)) {
+    if let (Some(eng), Some((system, escalation, prohibited))) = (crate::engineering::default_tools(template), crate::engineering::default_prompts(template)) {
         for (t, o) in eng {
             tools.insert(t.to_string(), ops(&o));
         }
@@ -187,6 +190,14 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
     }
     if agent.hard_limit_cents != Some(0) {
         tools.insert("geld".to_string(), ops(&["betalen"]));
+    }
+    if agent.personal {
+        // Minimale rechten (B87): een zelf toegevoegde agent mag lezen en concepten maken, maar niets
+        // naar buiten sturen, publiceren, betalen of uitvoeren tot de gebruiker dat zelf aanzet.
+        for (tool, list) in tools.iter_mut() {
+            list.retain(|op| !matches!(op.as_str(), "extern" | "publiceren" | "betalen") && !(op == "uitvoeren" && tool != "ai"));
+        }
+        tools.retain(|_, list| !list.is_empty());
     }
     AgentConfig {
         autonomy: 2,

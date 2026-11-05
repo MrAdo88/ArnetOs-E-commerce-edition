@@ -41,6 +41,10 @@ import type {
   AgentConfigVersion,
   StoredAgentConfig,
   WorkItem,
+  Automation,
+  AutomationRun,
+  NewAutomation,
+  Schedule,
   CreativeAsset,
   CreativeJob,
   CreativeModel,
@@ -67,6 +71,7 @@ import type {
   Account,
   AccountOrganization,
   Agent,
+  AgentProfileKeys,
   Approval,
   Transaction,
   ObsStatus,
@@ -536,6 +541,46 @@ export function learnChunks(text: string): string[] {
 const learnWords = (s: string) => s.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => [...w].length > 2);
 
 /** `newUser`: zoals een nieuwe installatie (welkomstwizard nog niet gezien). */
+const DAY_NAMES = ["maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag"];
+
+/** Zoals planner::describe in de kern. */
+export function describeSchedule(s: Schedule, zone: string): string {
+  const when =
+    s.kind === "eenmalig" ? `Eenmalig op ${s.date} om ${s.time}`
+    : s.kind === "dagelijks" ? `Iedere dag om ${s.time}`
+    : s.kind === "werkdagen" ? `Iedere werkdag om ${s.time}`
+    : s.kind === "wekelijks" ? `Iedere ${s.days.map((d) => DAY_NAMES[d - 1]).join(" en ")} om ${s.time}`
+    : `Iedere maand op de ${s.day_of_month}e om ${s.time}`;
+  return `${when} (${zone})`;
+}
+
+function validateAutomation(n: NewAutomation) {
+  if (!n.title.trim() || n.title.trim().length > 80) throw "De naam van een automatisering is 1 tot 80 tekens";
+  if (!n.instruction.trim()) throw "Beschrijf wat er moet gebeuren (hooguit 4000 tekens)";
+  if (/\b(betaal|betalen|overmaken|maak .* over|pay|transfer)\b/i.test(n.instruction)) throw "Betalen of geld overmaken kan niet automatisch; dat gaat altijd via een goedkeuring per keer";
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(n.schedule.time)) throw "Een tijd is bijv. 08:00";
+  if (n.schedule.kind === "wekelijks" && n.schedule.days.length === 0) throw "Kies minstens één dag (maandag t/m zondag)";
+  if (n.schedule.kind === "eenmalig" && !/^\d{4}-\d{2}-\d{2}$/.test(n.schedule.date)) throw "Kies een datum";
+  if (n.max_cost_cents !== null && n.max_cost_cents < 0) throw "Een kostenlimiet kan niet negatief zijn";
+}
+
+/** Volgende moment na `after`, in de lokale tijd van de browser (demo). */
+function nextRun(s: Schedule, after: Date): string | null {
+  const [h, m] = s.time.split(":").map(Number);
+  if (s.kind === "eenmalig") {
+    const at = new Date(`${s.date}T${s.time}:00`);
+    return at > after ? at.toISOString() : null;
+  }
+  for (let i = 0; i < 400; i++) {
+    const d = new Date(after.getFullYear(), after.getMonth(), after.getDate() + i, h, m);
+    const wd = ((d.getDay() + 6) % 7) + 1;
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const ok = s.kind === "dagelijks" || (s.kind === "werkdagen" && wd <= 5) || (s.kind === "wekelijks" && s.days.includes(wd)) || (s.kind === "maandelijks" && d.getDate() === Math.min(s.day_of_month, last));
+    if (ok && d > after) return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+  return null;
+}
+
 export function createMockBackend(editionId = "e-commerce", { newUser = false }: { newUser?: boolean } = {}): Backend {
   let edition = mockEdition(editionId);
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
@@ -1044,7 +1089,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     return { ...pub };
   }
 
-  const agents: Agent[] = [
+  const agents: Agent[] = ([
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "creative", name: "Creative Director", role: "Storyboards, prompts en beelden/video's maken in de Creative Studio (lokaal, gratis)", phase: 12, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "growth", name: "Growth Commander", role: "Zichtbaarheid en groei: onderzoek, diagnose, plan en meten (eerst alleen advies)", phase: 10, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -1068,9 +1113,27 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     { id: "video", name: "Video-editing", role: "Knippen, ondertitels en shorts/reels uit lange video's", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "stream", name: "Stream-assistent", role: "Planning, chatmoderatie en clips", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     ...ENGINEERING.map(([id, name, role]) => ({ id, name, role, phase: 11, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null })),
-  ];
+  ] as Omit<Agent, AgentProfileKeys>[]).map((a) => ({
+    ...a,
+    // Meegeleverde agents: instantie van hun eigen template, actief (B87, zoals schema V44).
+    template_id: a.id,
+    template_version: 1,
+    personal: false,
+    status: "actief" as const,
+    specialism: "",
+    purpose: "",
+    avatar: "",
+    color: "",
+    language: "" as const,
+    style: "" as const,
+    profile_version: 1,
+  }));
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
   const workItems: WorkItem[] = [];
+  // Planner (demo, B89): rekent in de lokale tijd van de browser; de echte kern gebruikt de tijdzone.
+  const automations: Automation[] = [];
+  const automationRunsStore: AutomationRun[] = [];
+  const automationKeys = new Map<string, number>();
   const workSteps = new Map<number, WorkStep[]>();
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
@@ -2517,6 +2580,51 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
       append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
       return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
+    },
+    // Planner (demo): dezelfde regels als planner.rs, zonder echte uitvoering.
+    async automationsList() {
+      return automations.map((a) => ({ ...a, last_run: automationRunsStore.filter((r) => r.automation_id === a.id).at(-1) ?? null }));
+    },
+    async automationRuns(id) {
+      return automationRunsStore.filter((r) => r.automation_id === id).reverse().map((r) => ({ ...r }));
+    },
+    async automationCreate(n, requestKey) {
+      if (requestKey && automationKeys.has(requestKey)) return { ...automations.find((a) => a.id === automationKeys.get(requestKey))! };
+      validateAutomation(n);
+      const agent = agents.find((a) => a.id === n.agent_id);
+      if (!agent) throw `Onbekende agent: ${n.agent_id}`;
+      const a: Automation = { ...n, title: n.title.trim(), instruction: n.instruction.trim(), id: automations.length + 1, agent_name: agent.name, status: "actief", blocked_reason: "", next_run_at: nextRun(n.schedule, new Date()), last_run: null, description: describeSchedule(n.schedule, n.timezone) };
+      automations.push(a);
+      if (requestKey) automationKeys.set(requestKey, a.id);
+      append("Automatisering gemaakt", `${a.title} — ${a.description}`);
+      return { ...a };
+    },
+    async automationUpdate(id, n) {
+      validateAutomation(n);
+      const a = automations.find((x) => x.id === id);
+      if (!a) throw "Onbekende automatisering";
+      Object.assign(a, n, { next_run_at: nextRun(n.schedule, new Date()), description: describeSchedule(n.schedule, n.timezone), agent_name: agents.find((x) => x.id === n.agent_id)?.name ?? n.agent_id });
+      return { ...a };
+    },
+    async automationSetStatus(id, status) {
+      const i = automations.findIndex((x) => x.id === id);
+      if (i < 0) throw "Onbekende automatisering";
+      if (status === "verwijderd") automations.splice(i, 1);
+      else Object.assign(automations[i], { status, next_run_at: status === "actief" ? nextRun(automations[i].schedule, new Date()) : automations[i].next_run_at });
+      append("Automatisering", `${id}: ${status}`);
+    },
+    async automationRunNow(id) {
+      const a = automations.find((x) => x.id === id);
+      if (!a) throw "Onbekende automatisering";
+      if (a.status === "geblokkeerd") throw `Kan niet uitvoeren: ${a.blocked_reason}`;
+      if (automationRunsStore.some((r) => r.automation_id === id && (r.state === "bezig" || r.state === "wacht_op_goedkeuring"))) throw "Er loopt al een uitvoering van deze automatisering";
+      const w = await api.workCreate({ agent_id: a.agent_id, title: a.title, description: a.instruction, required_outputs: "", acceptance_criteria: "", priority: 2 });
+      const run: AutomationRun = { id: automationRunsStore.length + 1, automation_id: id, scheduled_for: `${now()}#nu`, state: "bezig", work_id: w.id, result: "", error: "", cost_cents: null, started_at: now(), finished_at: null };
+      automationRunsStore.push(run);
+      return { ...run };
+    },
+    async automationTimezone() {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Amsterdam";
     },
     // Takenmotor (demo): geen echte AI; laat zien hoe een werkstroom verloopt.
     async workList() {

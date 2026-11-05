@@ -53,6 +53,30 @@ export function RichText({ text }: { text: string }) {
   );
 }
 
+/** Kop van een volledig resultaat (zelfde als assistent::FULL_RESULT in de kern). */
+const FULL_RESULT = "**Volledig resultaat**";
+
+/** Antwoord van de assistent: kort bericht, met volledige resultaten uitklapbaar (B88). */
+export function BotText({ text }: { text: string }) {
+  const parts = text.split(`\n\n${FULL_RESULT}`);
+  return (
+    <>
+      <RichText text={parts[0]} />
+      {parts.slice(1).map((part, i) => {
+        const nl = part.indexOf("\n");
+        const head = (nl < 0 ? part : part.slice(0, nl)).replace(/^\s*[—-]\s*/, "").trim();
+        const body = nl < 0 ? "" : part.slice(nl + 1);
+        return (
+          <details key={i} className="chat-full">
+            <summary>Volledig resultaat{head ? ` · ${head}` : ""}</summary>
+            <RichText text={body} />
+          </details>
+        );
+      })}
+    </>
+  );
+}
+
 function TeamCard({ tasks }: { tasks: AssistantTeamTask[] }) {
   const { navigate } = useApp();
   const working = tasks.filter((t) => !DONE.includes(t.state)).length;
@@ -243,7 +267,7 @@ export function Chat({
         {shown.map((m) => (
           <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
             <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
-              {m.role === "gebruiker" ? <p>{m.content}</p> : <RichText text={m.content} />}
+              {m.role === "gebruiker" ? <p>{m.content}</p> : <BotText text={m.content} />}
             </div>
             {m.role === "assistent" && teamFor(m.id).length > 0 && <TeamCard tasks={teamFor(m.id)} />}
           </div>

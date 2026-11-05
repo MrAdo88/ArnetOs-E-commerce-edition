@@ -143,6 +143,8 @@ pub struct Report {
     pub paused: bool,
     /// Aantal werkstromen dat de takenmotor in deze ronde bewerkte.
     pub work: usize,
+    /// Aantal geplande uitvoeringen (planner, B89) dat in deze ronde startte.
+    pub automations: usize,
     /// Acties van de verbeterlus (B63): voorstellen, testen, terugdraaien.
     pub improvements: usize,
     pub executed: usize,
@@ -294,6 +296,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
             growth_channels::poll_tiktok(conn, paths, &c)?;
         }
     }
+
+    // 1a1. Planner (B89): geplande en terugkerende taken worden werkstromen (zelfde regels).
+    guard(paths)?;
+    report.automations = crate::planner::tick(conn, paths, chrono::Utc::now())?;
 
     // 1a2. Takenmotor (B61): werkstromen die agents zelf plannen en uitvoeren.
     guard(paths)?;

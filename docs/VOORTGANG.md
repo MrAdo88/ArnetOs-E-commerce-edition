@@ -16,6 +16,38 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Planner: geplande en terugkerende taken (B89) (05-11)
+
+Betrouwbare AI-werkplek fase 4 (= teams fase F). Akkoord founder: "ga door met de planner".
+
+| Onderdeel | Status |
+|---|---|
+| Kern `planner.rs` + schema V45 (automatiseringen, uitvoeringen uniek per moment) | ✅ 12 kerntests |
+| Zomer-/wintertijd, werkdagen, maandelijks op de 31e, eenmalig | ✅ getest (Europe/Amsterdam, maart en oktober 2026) |
+| Gemiste momenten: overslaan / één keer / beperkt (max. 3, één tegelijk), nooit een stortvloed | ✅ getest (6 dagen uit) |
+| Noodstop, gepauzeerde agent → geblokkeerd met reden, geld nooit automatisch, onbekende kosten ≠ €0 | ✅ getest |
+| In de agent-runtime vóór de takenmotor (ook in de app zelf zonder dienst) | ✅ gebouwd; ⏳ niet met een echte AI-ronde op een computer getest |
+| ARIA: "iedere maandag om 9 uur …" → automatisering i.p.v. eenmalige opdracht (NL/EN) | ✅ getest met nagebootste AI; Arabisch ⏳ |
+| Scherm Taken → Automatiseringen (maken, wijzigen, nu uitvoeren, pauzeren, verwijderen, geschiedenis) | ✅ Vitest (demo-backend) |
+
+Niet getest: een echte uitvoering met een echt AI-model, en een computer die echt in slaapstand gaat. Achtergrond als de app dicht is (Windows/macOS) volgt in fase 5.
+
+## Persoonlijke teams, account en onboarding (B87) (05-11)
+
+Masterprompt founder; plan en keuzes goedgekeurd (talen: Nederlands, Engels, Arabisch).
+
+| Fase | Wat | Status |
+|---|---|---|
+| A | Audit en voorstel | ✅ |
+| B | Workspaces (eigen database + sleutels), persoonlijke agents (schema V44), teambeheer in de kern, ARIA alleen actieve agents | ✅ kern + tests (nog geen schermen) |
+| C | Vertaalsysteem NL/EN/AR (RTL) + accountflows (registreren, bevestigen, herstel; Google/GitHub/Apple) | ⏳ — wacht op: welk Supabase-project; providerconfiguratie |
+| D | Wizard in 7 stappen, hervatbaar, zonder duplicaten | ⏳ |
+| E | "Mijn team", dynamische routering overal | ⏳ |
+| F | Planner voor terugkerende taken (B89) | ✅ kern + scherm (Taken → Automatiseringen) + ARIA-zinnen NL/EN |
+| G | Acceptatie (16 scenario's) | ⏳ |
+
+Getest in fase B (kern, Rust): workspaces gescheiden (taken, team, map, logboek, keyring), standaardworkspace = bestaande gegevens op hun plek, twee agents van hetzelfde template onafhankelijk, profiel kan rechten/budget/ID niet veranderen, archiveren alleen met overdracht (geen verweesd werk), gepauzeerde agent werkt niet, ARIA ziet persoonlijk team met specialisme, migratie V44 herhaalbaar zonder verlies. Niet getest: schermen (die komen in D/E), een echte installatie.
+
 ## Spraak en Voice Studio (B83, fase C+D) (05-11)
 
 | Onderdeel | Status |

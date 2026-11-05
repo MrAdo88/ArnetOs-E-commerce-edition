@@ -168,7 +168,7 @@ fn dedup(list: &mut Vec<String>) {
 }
 
 fn file(paths: &Paths) -> PathBuf {
-    paths.config_dir.join("weergave.json")
+    paths.global_config_dir().join("weergave.json")
 }
 
 pub fn load(paths: &Paths) -> Weergave {

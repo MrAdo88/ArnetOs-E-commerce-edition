@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
-import { RichText } from "./components/Chat";
+import { BotText, RichText } from "./components/Chat";
 import { unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
@@ -917,6 +917,34 @@ describe("Command Center", () => {
     expect(screen.getAllByText("Demo").length).toBe(2);
   });
 
+  it("Automatiseringen: maken, nu uitvoeren, pauzeren en verwijderen; geld nooit automatisch", async () => {
+    const backend = createMockBackend();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Taken");
+    fireEvent.click(await screen.findByRole("button", { name: "Nieuwe automatisering" }));
+    fireEvent.change(screen.getByLabelText("Naam automatisering"), { target: { value: "Ochtendbriefing" } });
+    fireEvent.change(screen.getByLabelText("Opdracht automatisering"), { target: { value: "Betaal de leverancier" } });
+    fireEvent.click(screen.getByRole("button", { name: "Automatisering maken" }));
+    expect(await screen.findByText(/kan niet automatisch/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Opdracht automatisering"), { target: { value: "Maak een korte briefing van gisteren" } });
+    fireEvent.click(screen.getByRole("button", { name: "Automatisering maken" }));
+    expect(await screen.findByText(/Automatisering gemaakt: Ochtendbriefing — Iedere werkdag om 08:00/)).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "Lijst automatiseringen" });
+    expect(within(list).getByText("Actief")).toBeTruthy();
+    fireEvent.click(within(list).getByRole("button", { name: "Nu uitvoeren" }));
+    expect(await screen.findByText(/Ochtendbriefing: uitvoering gestart \(bezig\)/)).toBeTruthy();
+    expect((await backend.workList()).some((w) => w.title === "Ochtendbriefing")).toBe(true);
+    fireEvent.click(within(list).getByRole("button", { name: "Ochtendbriefing" }));
+    expect(await screen.findByText(/kosten onbekend/)).toBeTruthy();
+    fireEvent.click(within(list).getByRole("button", { name: "Pauzeren" }));
+    expect(await screen.findByText("Gepauzeerd")).toBeTruthy();
+    fireEvent.click(within(list).getByRole("button", { name: "Verwijderen" }));
+    expect(await screen.findByText(/Nog geen automatiseringen/)).toBeTruthy();
+    expect(await backend.automationsList()).toHaveLength(0);
+  });
+
   it("toont de waarschuwing van de CEO-agent en past limieten aan", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -1367,6 +1395,16 @@ describe("Command Center", () => {
     expect((await backend.weergaveGet()).rail_collapsed).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Gesprek en agents openen" }));
     expect(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" })).toBeTruthy();
+  });
+
+  it("Gesprek: een volledig resultaat staat uitklapbaar onder het korte antwoord (B88)", async () => {
+    const { container } = render(<BotText text={"✓ Marketing: Nieuwsbrief (klaar)\n\nMarketing heeft een nieuwsbrief geschreven.\n\n**Volledig resultaat** — Marketing\n\nBeste klant,\n\nDeze zomer 20% korting."} />);
+    const details = container.querySelector("details.chat-full") as HTMLDetailsElement;
+    expect(details).toBeTruthy();
+    expect(details.open).toBe(false);
+    expect(within(details).getByText(/Volledig resultaat · Marketing/)).toBeTruthy();
+    expect(details.textContent).toContain("Beste klant");
+    expect(container.textContent).toContain("Marketing heeft een nieuwsbrief geschreven.");
   });
 
   it("Spraak: meter, opname-formaat en base64 werken op echte getallen (B83)", () => {
@@ -2821,7 +2859,7 @@ describe("Agentportretten (B74)", () => {
   });
 
   it("'Klaar' alleen kort na echt afgerond werk, daarna weer rust", () => {
-    const agent = { id: "finance", name: "Finance", role: "", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: { done: 1, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 }, signal: null };
+    const agent = { id: "finance", name: "Finance", role: "", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: { done: 1, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 }, signal: null, template_id: "finance", template_version: 1, personal: false, status: "actief" as const, specialism: "", purpose: "", avatar: "", color: "", language: "" as const, style: "" as const, profile_version: 1 };
     const done = { id: 1, parent_id: null, agent_id: "finance", state: "COMPLETED", updated_at: "2026-10-31T12:00:00Z" } as unknown as WorkItem;
     const t = Date.parse("2026-10-31T12:00:30Z");
     expect(agentState(agent, [done], [], [], null, t)).toBe("voltooid");
