@@ -92,7 +92,7 @@ export interface Settings {
   obs_url: string;
   twitch_channel: string;
   notify_stream: boolean;
-  subtitle_model: "base" | "small";
+  subtitle_model: "base" | "small" | "turbo";
 }
 
 export type SecretName =
@@ -768,7 +768,7 @@ export interface StreamOverview {
 }
 
 export interface ModelStatus {
-  id: "base" | "small";
+  id: "base" | "small" | "turbo";
   label: string;
   size: number;
   installed: boolean;
@@ -777,7 +777,7 @@ export interface ModelStatus {
 
 export interface SubtitleStatus {
   models: ModelStatus[];
-  chosen: "base" | "small";
+  chosen: "base" | "small" | "turbo";
   program: boolean;
 }
 

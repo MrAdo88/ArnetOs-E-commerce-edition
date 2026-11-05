@@ -33,6 +33,7 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
     }
   };
   const base = status.stt_models.find((m) => m.id === "base");
+  const turbo = status.stt_models.find((m) => m.id === "turbo");
   const sttDone = status.stt_models.some((m) => m.installed);
   const chosen = status.voices.find((v) => v.id === voice);
   return (
@@ -42,16 +43,25 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
         <li>
           <span className="grow">
             <b>Spraakherkenning</b>
-            <small>{status.stt_program ? `Whisper (lokaal) · taalmodel ${base ? MB(base.size) : ""}` : "Het spraakprogramma ontbreekt in deze versie van ARNET"}</small>
+            <small>{status.stt_program ? "Whisper (lokaal). Beste = veel beter Nederlands; snel = kleiner en vlotter" : "Het spraakprogramma ontbreekt in deze versie van ARNET"}</small>
           </span>
           {sttDone ? (
             <span className="ok-text small-text">
               <Check size={14} aria-hidden /> klaar
             </span>
           ) : (
-            <button className="btn small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => backend.voiceInstallStt("base"))}>
-              <Download size={14} aria-hidden /> {busy === "stt" ? "Bezig…" : "Downloaden"}
-            </button>
+            <span className="voice-choice">
+              {turbo && (
+                <button className="btn primary small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => backend.voiceInstallStt("turbo"))}>
+                  <Download size={14} aria-hidden /> {busy === "stt" ? "Bezig…" : `Beste (${MB(turbo.size)})`}
+                </button>
+              )}
+              {base && (
+                <button className="btn small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => backend.voiceInstallStt("base"))}>
+                  <Download size={14} aria-hidden /> {`Snel (${MB(base.size)})`}
+                </button>
+              )}
+            </span>
           )}
         </li>
         <li>

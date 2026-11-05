@@ -3320,6 +3320,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       const stt_models = [
         { id: "base" as const, label: "Basis (148 MB, snel)", size: 147_951_465, installed: installedModels.has("base"), downloading: null },
         { id: "small" as const, label: "Nauwkeurig (488 MB, beter Nederlands, ongeveer 3× zo traag)", size: 487_601_967, installed: installedModels.has("small"), downloading: null },
+          { id: "turbo" as const, label: "Beste (574 MB, veel beter Nederlands, trager op een gewone computer)", size: 574_041_195, installed: installedModels.has("turbo"), downloading: null },
       ];
       const voices = DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) }));
       return {
@@ -3334,7 +3335,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       };
     },
     async voiceInstallStt(model) {
-      if (model !== "base" && model !== "small") throw "Onbekend taalmodel";
+      if (model !== "base" && model !== "small" && model !== "turbo") throw "Onbekend taalmodel";
       installedModels.add(model);
       append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
     },
@@ -3390,6 +3391,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
         models: [
           { id: "base" as const, label: "Basis (148 MB, snel)", size: 147_951_465, installed: installedModels.has("base"), downloading: null },
           { id: "small" as const, label: "Nauwkeurig (488 MB, beter Nederlands, ongeveer 3× zo traag)", size: 487_601_967, installed: installedModels.has("small"), downloading: null },
+          { id: "turbo" as const, label: "Beste (574 MB, veel beter Nederlands, trager op een gewone computer)", size: 574_041_195, installed: installedModels.has("turbo"), downloading: null },
         ],
         chosen: settings.subtitle_model,
         program: true,

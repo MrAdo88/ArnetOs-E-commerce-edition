@@ -2561,3 +2561,4 @@ html[data-beweging="uit"] .kitt-seg { transition: none; }
 .chat-full { margin-top: 8px; border-top: 1px solid var(--border); padding-top: 6px; }
 .chat-full > summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--accent, #60a5fa); }
 .chat-full[open] > summary { margin-bottom: 6px; }
+.voice-choice { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
