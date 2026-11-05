@@ -1,10 +1,11 @@
 /**
  * ARNET Voice (B82, fase B): precies drie VERTICALE kolommen van losse LED-blokjes,
- * horizontaal gespiegeld rond een middellijn; alle drie even lang (B84). De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
+ * de middelste hoger, horizontaal gespiegeld rond een middellijn (B84). Zoals bij KITT branden de
+ * buitenste twee altijd even ver en de middelste altijd het verst. De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
  * staan ze uit, er is geen nep-beweging. Puur CSS (geen animatielus), dus zuinig; bij "minder
  * beweging" verandert alleen de stand, zonder overgang.
  */
-export const KITT_SEGMENTS: [number, number, number] = [18, 18, 18];
+export const KITT_SEGMENTS: [number, number, number] = [15, 18, 15];
 
 export type VoiceState = "niet_ingesteld" | "stil" | "luistert" | "verwerkt" | "spreekt" | "geen_toestemming" | "geen_microfoon";
 
@@ -18,9 +19,20 @@ export const VOICE_STATE_TEXT: Record<VoiceState, string> = {
   geen_microfoon: "Geen microfoon gevonden",
 };
 
-/** Aantal brandende blokjes per kolom bij een geluidsniveau 0–1 (afgerond naar beneden; 0 = alles uit). */
+/** Deel van de middelste kolom dat de buitenste kolommen tonen (KITT: zijkanten korter). */
+export const KITT_SIDE = 0.7;
+
+/**
+ * Aantal brandende blokjes per kolom (B84). Eén geluidssterkte (de luidste band, 0–1) bepaalt alles:
+ * de middelste kolom brandt het verst, de twee buitenste altijd precies even ver en altijd minder.
+ * Geen geluid (0, NaN of negatief) = alles uit.
+ */
 export function litSegments(levels: [number, number, number]): [number, number, number] {
-  return levels.map((l, i) => Math.max(0, Math.min(KITT_SEGMENTS[i], Math.floor((Number.isFinite(l) ? l : 0) * KITT_SEGMENTS[i])))) as [number, number, number];
+  const v = Math.max(0, Math.min(1, Math.max(...levels.map((l) => (Number.isFinite(l) ? l : 0)))));
+  const mid = Math.floor(v * KITT_SEGMENTS[1]);
+  if (mid === 0) return [0, 0, 0];
+  const side = Math.min(KITT_SEGMENTS[0], mid - 1, Math.floor(v * KITT_SEGMENTS[0] * KITT_SIDE));
+  return [Math.max(0, side), mid, Math.max(0, side)];
 }
 
 export function KittMeter({ levels = [0, 0, 0], label }: { levels?: [number, number, number]; label: string }) {
