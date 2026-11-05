@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
-import { RichText } from "./components/Chat";
+import { BotText, RichText } from "./components/Chat";
 import { unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
@@ -1367,6 +1367,16 @@ describe("Command Center", () => {
     expect((await backend.weergaveGet()).rail_collapsed).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Gesprek en agents openen" }));
     expect(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" })).toBeTruthy();
+  });
+
+  it("Gesprek: een volledig resultaat staat uitklapbaar onder het korte antwoord (B88)", async () => {
+    const { container } = render(<BotText text={"✓ Marketing: Nieuwsbrief (klaar)\n\nMarketing heeft een nieuwsbrief geschreven.\n\n**Volledig resultaat** — Marketing\n\nBeste klant,\n\nDeze zomer 20% korting."} />);
+    const details = container.querySelector("details.chat-full") as HTMLDetailsElement;
+    expect(details).toBeTruthy();
+    expect(details.open).toBe(false);
+    expect(within(details).getByText(/Volledig resultaat · Marketing/)).toBeTruthy();
+    expect(details.textContent).toContain("Beste klant");
+    expect(container.textContent).toContain("Marketing heeft een nieuwsbrief geschreven.");
   });
 
   it("Spraak: meter, opname-formaat en base64 werken op echte getallen (B83)", () => {

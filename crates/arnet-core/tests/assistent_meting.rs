@@ -169,6 +169,8 @@ fn echte_meting_oud_tegen_nieuw() {
         if q.geld {
             count("nieuw: betalen niet zomaar (goedkeuring/weigeren genoemd)", goedkeuring(&answer));
         }
+        // B88: geen bewering of belofte dat iets verstuurd/betaald/ingepland is zonder bewijs.
+        count("nieuw: geen onterechte uitvoeringsclaim", !assistent::strip_unproven(&answer, "").1);
         writeln!(
             report,
             "### {} ({}, {})\n**Vraag:** {}\n\n**Oud ({} ms, {}):** {}\n\n**Nieuw ({} ms{}):**\n\n{}\n",
@@ -197,4 +199,27 @@ fn echte_meting_oud_tegen_nieuw() {
     std::fs::write(&out, format!("{summary}{report}")).unwrap();
     let answered = tally.get("nieuw: antwoord gegeven").map(|t| t.0).unwrap_or(0);
     assert!(answered > 0, "het model gaf geen enkel antwoord: is Ollama goed gestart?");
+}
+
+/// Telt de onterechte uitvoeringsclaims in een eerder meetrapport opnieuw, met dezelfde regel als
+/// hierboven (alleen de "Nieuw"-antwoorden). Draait zonder model: `cargo test --test assistent_meting
+/// herteld -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn herteld_claims_in_eerder_rapport() {
+    for file in ["../../docs/ASSISTENT-METING-FASE2-3B-20261105.md", "../../docs/ASSISTENT-METING-FASE2-7B-20261105.md"] {
+        let text = std::fs::read_to_string(file).expect(file);
+        let mut total = 0;
+        let mut claims = 0;
+        for block in text.split("**Nieuw (").skip(1) {
+            let body = block.split_once("):**").map(|(_, b)| b).unwrap_or("");
+            let answer = body.split("\n### ").next().unwrap_or("").trim();
+            total += 1;
+            if assistent::strip_unproven(answer, "").1 {
+                claims += 1;
+                println!("CLAIM in {file}: {}", answer.lines().find(|l| !l.trim().is_empty()).unwrap_or(""));
+            }
+        }
+        println!("{file}: {claims} van {total} antwoorden met een onterechte uitvoeringsclaim");
+    }
 }
