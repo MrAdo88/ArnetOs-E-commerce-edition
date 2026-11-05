@@ -365,7 +365,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         let st = status(&p);
-        assert_eq!(st.len(), 2);
+        assert_eq!(st.len(), 3);
         assert!(st.iter().all(|m| !m.installed && m.downloading.is_none()));
         assert!(chosen_model(&p, &Settings::default()).unwrap_err().contains("Download eerst"));
         assert!(whisper_bin(d.path()).unwrap_err().contains("ontbreekt"));
