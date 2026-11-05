@@ -25,6 +25,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
 | Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
 
+## Overdracht P2 — stap 2: prijzen en kenmerken per model (05-11)
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| Exact ID per aanbieder, omrekenen met eigen koers (naar boven), prijs 0 en rare koers geweigerd | kerntest `model_reference_maps_exact_ids_and_rounds_euro_prices_up` | ✅ |
+| Opzoeken, overnemen, pas na Opslaan bewaard | Vitest (Budget en gebruik) | ✅ |
+| Echte openbare lijst: openai/gpt-4o-mini 14/56 eurocent (koers 0,92), deepseek/deepseek-chat 24/95; Claude-naam niet exact gevonden → "vul zelf in" | handmatig `cargo test real_openrouter -- --ignored` (05-11) | ✅ |
+
 ## Overdracht P2 — stap 1: "geen verbruik gemeld" is nooit € 0 (05-11)
 
 Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).

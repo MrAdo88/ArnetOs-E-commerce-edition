@@ -1288,6 +1288,38 @@ describe("Command Center", () => {
     expect((await backend.readLog(5)).some((l) => l.action === "Editie gekozen" && l.detail === "Business Edition")).toBe(true);
   });
 
+  it("Budget: openbare prijs opzoeken, met eigen koers omrekenen, pas na Opslaan bewaard (B77)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    await p.findByText(/standaard \(nog niet gewijzigd\)/);
+    fireEvent.change(p.getByLabelText("AI-aanbieder"), { target: { value: "openai" } });
+    fireEvent.change(p.getByLabelText("Model"), { target: { value: "gpt-4o-mini" } });
+    fireEvent.click(p.getByRole("tab", { name: "Budget en gebruik" }));
+    const lookup = within(p.getByRole("region", { name: "Openbare prijs opzoeken" }));
+    const button = lookup.getByRole("button", { name: "Openbare prijs opzoeken" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    fireEvent.change(lookup.getByLabelText(/Koers: euro per dollar/), { target: { value: "3" } });
+    fireEvent.click(button);
+    expect(await lookup.findByText(/tussen 0,50 en 2,00/)).toBeTruthy();
+    fireEvent.change(lookup.getByLabelText(/Koers: euro per dollar/), { target: { value: "0,92" } });
+    fireEvent.click(button);
+    const found = within(await lookup.findByRole("note", { name: "Openbare prijs" }));
+    expect(found.getByText(/openai\/gpt-4o-mini/)).toBeTruthy();
+    expect(found.getByText(/context 128\.000 tokens/)).toBeTruthy();
+    fireEvent.click(found.getByRole("button", { name: "Overnemen in de prijsvelden" }));
+    expect((p.getByLabelText("Prijs per miljoen invoertokens in euro") as HTMLInputElement).value).toBe("0,14");
+    expect((p.getByLabelText("Prijs per miljoen uitvoertokens in euro") as HTMLInputElement).value).toBe("0,56");
+    // Nog niet bewaard: pas Opslaan bewaart.
+    expect((await backend.agentSettings("marketing")).stored.config.budget.price_input_cents_per_mtok).toBeNull();
+    fireEvent.click(p.getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.agentSettings("marketing")).stored.config.budget.price_output_cents_per_mtok).toBe(56));
+    await expect(backend.agentModelReference("groq", "llama", 0.92)).rejects.toThrow(/geen openbare referentie/);
+  });
+
   it("Instellingen per agent: model, instructies, autonomie, rechten, testen, versies en export", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

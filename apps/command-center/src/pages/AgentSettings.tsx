@@ -4,7 +4,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, formatCents, formatDateTime, parseEuroInput } from "../lib/format";
 import { EvalTab, ImproveTab, MemoryTab } from "./AgentKnowledge";
-import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult, ArnetLlmModel, ArnetLlmPreview } from "../lib/types";
+import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult, ArnetLlmModel, ArnetLlmPreview, ModelReference } from "../lib/types";
 
 type Tab = "intelligentie" | "instructies" | "autonomie" | "rechten" | "budget" | "geheugen" | "evaluaties" | "verbeteren" | "geschiedenis";
 const TABS: [Tab, string][] = [
@@ -321,6 +321,8 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
             <label key={key} className="field">
               <span>{label}</span>
               <input
+                // Na "Overnemen" (openbare prijs) moet het veld de nieuwe waarde tonen.
+                key={`${key}-${draft.budget[key] ?? ""}`}
                 defaultValue={draft.budget[key] === null ? "" : centsToInput(draft.budget[key])}
                 onBlur={(e) =>
                   set((c) => {
@@ -331,6 +333,16 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               />
             </label>
           ))}
+          {draft.model.primary.provider !== "arnet_llm" && draft.model.primary.provider !== "ollama" && (
+            <PriceReference
+              provider={draft.model.primary.provider}
+              model={draft.model.primary.model}
+              onApply={(input, output) => set((c) => {
+                c.budget.price_input_cents_per_mtok = input;
+                c.budget.price_output_cents_per_mtok = output;
+              })}
+            />
+          )}
           {draft.model.primary.provider === "arnet_llm" ? (
             <p className="card-note">ARNET LLM draait lokaal. Zolang tokenmeting ontbreekt, kun je geen token- of eurobudgetlimieten opslaan; ongekende tokenaantallen worden niet als nul geboekt.</p>
           ) : (
@@ -546,5 +558,58 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * P2 stap 2 (B77): openbare prijs en kenmerken van het gekozen model opzoeken (OpenRouter, alleen
+ * lezen). De gebruiker kiest de koers en neemt het voorstel bewust over; opslaan blijft apart.
+ */
+function PriceReference({ provider, model, onApply }: { provider: string; model: string; onApply: (input: number, output: number) => void }) {
+  const { backend } = useApp();
+  const [rate, setRate] = useState("");
+  const [ref, setRef] = useState<ModelReference | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setRef(null); setNote(null); }, [provider, model]);
+  const eurPerUsd = Number(rate.trim().replace(",", "."));
+  const rateOk = rate.trim() !== "" && Number.isFinite(eurPerUsd);
+  const lookup = async () => {
+    setBusy(true); setNote(null); setRef(null);
+    try { setRef(await backend.agentModelReference(provider, model, eurPerUsd)); }
+    catch (e) { setNote({ ok: false, text: errorText(e) }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="stack" role="region" aria-label="Openbare prijs opzoeken">
+      <h4>Prijs opzoeken</h4>
+      <p className="muted">ARNET haalt de openbare prijs van {model.trim() ? <strong>{model}</strong> : "het gekozen model"} op bij OpenRouter (alleen lezen, kost niets) en rekent om met jouw koers. Controleer bij twijfel de prijspagina van de aanbieder; je eigen afspraken kunnen afwijken.</p>
+      <label className="field">
+        <span>Koers: euro per dollar (bijv. van je bank)</span>
+        <input value={rate} inputMode="decimal" placeholder="bijv. 0,92" onChange={(e) => setRate(e.target.value)} />
+      </label>
+      <button className="btn ghost" disabled={busy || !rateOk} onClick={() => void lookup()}>
+        {busy ? "Opzoeken…" : "Openbare prijs opzoeken"}
+      </button>
+      {ref && (
+        <div className="signal" role="note" aria-label="Openbare prijs">
+          <p>
+            <strong>{ref.openrouter_id}</strong>: invoer ${ref.price.input_usd_per_million} en uitvoer ${ref.price.output_usd_per_million} per miljoen tokens
+            {" "}(bron OpenRouter, {formatDateTime(ref.price.checked_at)}).
+          </p>
+          <p>
+            Voorstel met koers {ref.eur_per_usd.toLocaleString("nl-NL")}: invoer {formatCents(ref.suggested_input_cents_per_mtok)} en uitvoer {formatCents(ref.suggested_output_cents_per_mtok)} per miljoen tokens (naar boven afgerond).
+          </p>
+          <p className="card-note">
+            Kenmerken: {ref.context_length == null ? "contextlengte onbekend" : `context ${ref.context_length.toLocaleString("nl-NL")} tokens`} · hulpmiddelen {ref.supports_tools ? "ja" : "nee of onbekend"} · gestructureerde antwoorden {ref.supports_structured_output ? "ja" : "nee of onbekend"}
+          </p>
+          <button className="btn primary" onClick={() => {
+            onApply(ref.suggested_input_cents_per_mtok, ref.suggested_output_cents_per_mtok);
+            setNote({ ok: true, text: "Overgenomen in de prijsvelden. Klik Opslaan om het te bewaren." });
+          }}>Overnemen in de prijsvelden</button>
+        </div>
+      )}
+      {note && <p role="status" className={note.ok ? "ok-text" : "error-text"}>{note.text}</p>}
+    </div>
   );
 }
