@@ -16,6 +16,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Samenwerking en snelheid (B90, betrouwbaarheid fase 3) (05-11)
+
+| Onderdeel | Status |
+|---|---|
+| Volledige overdracht ARIA → specialist (doel, context, verwacht resultaat, klaar-als, grenzen) | ✅ kerntest |
+| Geen dubbel werk (zelfde opdracht loopt al) | ✅ kerntest |
+| Samenvatting door AI alleen bij 2+ resultaten (één resultaat: zonder extra AI-aanroep) | ✅ kerntest (telt de aanroepen) |
+| Onvolledig resultaat (leeg of alleen beloftes) eerlijk gemeld | ✅ kerntest |
+| Streaming ARIA (Ollama), alleen gecontroleerde hele zinnen | ✅ kerntest met nagebootste Ollama + Vitest (demo); ⏳ echte meting |
+| Meting: tijd tot eerste zin + totaal | ✅ in de meettest; ⏳ resultaat echte meting |
+
+Niet getest: streaming in de geïnstalleerde app met een echt model op een eigen computer.
+
 ## Planner: geplande en terugkerende taken (B89) (05-11)
 
 Betrouwbare AI-werkplek fase 4 (= teams fase F). Akkoord founder: "ga door met de planner".

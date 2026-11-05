@@ -4702,7 +4702,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
     // Assistent (B80) in de demo: dezelfde regels (noodstop, gesprek bewaard, team alleen bestaande
     // agents, hooguit 3), maar zonder echte AI: het antwoord zegt dat eerlijk.
-    async assistantAsk(agent, conversationId, text) {
+    async assistantAsk(agent, conversationId, text, onText) {
       if (stop.active) throw "Noodstop actief: de assistent is gepauzeerd";
       const t = text.trim();
       if (!t) throw "Typ eerst een vraag of opdracht";
@@ -4738,6 +4738,11 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
         answer = "In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers.\n\nIn de app reken ik je verkoop uit met je eigen gegevens en leg ik in gewone taal uit wat opvalt.";
       } else {
         answer = "Dit is de demo: hier draait geen echte AI, dus ik kan je vraag niet echt beantwoorden.\n\nIn de app praat je hier met je eigen AI, die het gesprek onthoudt en zo nodig het team inschakelt.";
+      }
+      if (onText) {
+        // Demo van streaming (B90): eerst de eerste hele zin, daarna het volledige antwoord.
+        onText(answer.split(/(?<=[.!?])\s/)[0]);
+        await new Promise((r) => setTimeout(r, 30));
       }
       const mid = add("assistent", answer);
       for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w });

@@ -241,6 +241,13 @@ impl Lang {
             Lang::Ar => "(لم أنشئ أتمتة لهذا بعد: لم يكن واضحًا من يجب أن يقوم به. أنشئها في الأتمتة، أو أخبرني أي متخصص يجب أن يقوم به.)",
         }
     }
+    fn already_label(self) -> &'static str {
+        match self {
+            Lang::Nl => "Loopt al, niet dubbel gestart",
+            Lang::En => "Already running, not started twice",
+            Lang::Ar => "قيد التنفيذ بالفعل، لم يتم البدء مرتين",
+        }
+    }
     fn refused_label(self) -> &'static str {
         match self {
             Lang::Nl => "Niet ingeschakeld",
@@ -432,7 +439,8 @@ gesprek verschijnt. Een groet, een vraag over cijfers, uitleg of advies (zoals '
 Het team:\n{members}\n\
 \n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de gebruiker>\", \"taken\": \
-[{{\"agent\": \"<id uit het team>\", \"opdracht\": \"<duidelijke opdracht>\"}}]}}. Laat \"taken\" leeg als je het zelf beantwoordt."
+[{{\"agent\": \"<id uit het team>\", \"opdracht\": \"<duidelijke opdracht>\", \"resultaat\": \"<wat er precies opgeleverd moet worden>\"}}]}}. \
+Laat \"taken\" leeg als je het zelf beantwoordt."
     )
 }
 
@@ -460,6 +468,11 @@ fn read_reply(raw: &str) -> (String, Vec<(String, String)>) {
                 .filter_map(|t| {
                     let agent = t["agent"].as_str()?.trim().to_string();
                     let task = t["opdracht"].as_str()?.trim().to_string();
+                    // Optioneel: wat de specialist precies moet opleveren (B90).
+                    let task = match t["resultaat"].as_str().map(str::trim).filter(|r| !r.is_empty()) {
+                        Some(r) => format!("{task}\n{HANDOVER_OUTPUT}{r}"),
+                        None => task,
+                    };
                     (!agent.is_empty() && !task.is_empty()).then_some((agent, task))
                 })
                 .collect()
@@ -468,9 +481,106 @@ fn read_reply(raw: &str) -> (String, Vec<(String, String)>) {
     (answer, tasks)
 }
 
+/// Regel in een opdracht waarmee het verwachte resultaat begint (B90).
+const HANDOVER_OUTPUT: &str = "Verwacht resultaat: ";
+const WRITING_OUTPUT: &str = "de volledige, direct bruikbare tekst of uitwerking (geen samenvatting of belofte)";
+
+/// Een volledige overdracht aan een specialist (B90): doel, opdracht, context uit het gesprek,
+/// verwacht resultaat, wanneer het klaar is en de grenzen. Rechten veranderen er niet door:
+/// de specialist werkt altijd met zijn eigen rechten en goedkeuringen.
+fn handover(task: &str, question: &str, earlier: &[String], conversation_id: i64, lang: Lang) -> String {
+    let (assignment, output) = match task.split_once(&format!("\n{HANDOVER_OUTPUT}")) {
+        Some((a, o)) => (a.trim(), o.trim().to_string()),
+        None => (task.trim(), String::new()),
+    };
+    let output = if output.is_empty() {
+        if wants_work(question) {
+            WRITING_OUTPUT.to_string()
+        } else {
+            "een kort, concreet antwoord met bevindingen".to_string()
+        }
+    } else {
+        output
+    };
+    let context = earlier.iter().rev().take(3).rev().map(|t| format!("- \"{}\"", shorten(t, 300))).collect::<Vec<_>>().join("\n");
+    format!(
+        "Doel (vraag van de gebruiker): \"{}\"\n\nOpdracht: {assignment}\n\nEerder in het gesprek:\n{}\n\n{HANDOVER_OUTPUT}{output}\n\
+Klaar als: het resultaat volledig is, in {}, zonder verzonnen cijfers, namen of feiten (onbekend = zeg dat het onbekend is).\n\
+Grenzen: alleen je eigen gereedschap en rechten; niets versturen, publiceren of betalen zonder goedkeuring van de gebruiker; \
+geen nieuwe deeltaken als je het zelf kunt.\n\n(Uit gesprek #{conversation_id} met de assistent.)",
+        shorten(question, 500),
+        if context.is_empty() { "(niets)".to_string() } else { context },
+        lang.name(),
+    )
+}
+
+/// Een nog lopende werkstroom met dezelfde opdracht voor dezelfde agent uit dit gesprek.
+fn open_duplicate(conn: &Connection, conversation_id: i64, agent_id: &str, title: &str) -> Result<Option<i64>, String> {
+    conn.query_row(
+        "SELECT w.id FROM conversation_work c JOIN work_items w ON w.id = c.work_id \
+         WHERE c.conversation_id = ?1 AND w.agent_id = ?2 AND lower(w.title) = lower(?3) AND w.state NOT IN (?4, ?5, ?6) LIMIT 1",
+        params![conversation_id, agent_id, title.trim(), COMPLETED, FAILED, CANCELLED],
+        |r| r.get(0),
+    )
+    .optional()
+    .map_err(err)
+}
+
 /// Een bericht aan ARIA beantwoorden (en zo nodig het team aan het werk zetten).
 pub fn ask(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, conversation_id: Option<i64>, text: &str) -> Result<ConversationView, String> {
-    respond(conn, paths, settings, endpoints, ARIA, conversation_id, text)
+    respond(conn, paths, settings, endpoints, ARIA, conversation_id, text, None)
+}
+
+/// Callback voor tekst die al zichtbaar mag zijn terwijl het model nog schrijft (B90).
+pub type OnText = Box<dyn FnMut(&str)>;
+
+/// Zoals `ask_agent`, maar met streaming: `on_text` krijgt steeds de tot nu toe zichtbare tekst,
+/// **alleen hele zinnen die de eerlijkheidscontrole doorstaan** (geen claim of belofte die er later
+/// weer uit moet). Het definitieve bericht in het gesprek kan langer zijn (status, notities).
+#[allow(clippy::too_many_arguments)]
+pub fn ask_agent_streaming(
+    conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, agent_id: &str, conversation_id: Option<i64>, text: &str, on_text: OnText,
+) -> Result<ConversationView, String> {
+    respond(conn, paths, settings, endpoints, agent_id, conversation_id, text, Some(on_text))
+}
+
+/// Het (mogelijk nog onvolledige) "antwoord"-veld uit JSON die het model nog aan het schrijven is.
+fn partial_answer(raw: &str) -> Option<String> {
+    let start = raw.find("\"antwoord\"")? + "\"antwoord\"".len();
+    let rest = raw[start..].trim_start().strip_prefix(':')?.trim_start().strip_prefix('"')?;
+    let mut out = String::new();
+    let mut chars = rest.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => return Some(out),
+            '\\' => match chars.next() {
+                Some('n') => out.push('\n'),
+                Some('t') => out.push('\t'),
+                Some('u') => {
+                    let hex: String = chars.by_ref().take(4).collect();
+                    match u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
+                        Some(ch) if hex.len() == 4 => out.push(ch),
+                        _ => return Some(out),
+                    }
+                }
+                Some(other) => out.push(other),
+                None => return Some(out),
+            },
+            _ => out.push(c),
+        }
+    }
+    Some(out)
+}
+
+/// De hele zinnen uit een gedeeltelijk antwoord die getoond mogen worden (zelfde regel als het
+/// eindantwoord: claims en beloftes zonder bewijs gaan eruit).
+fn visible_sentences(answer: &str) -> String {
+    let end = answer.rfind(['.', '!', '?', '\n']).map(|i| i + 1).unwrap_or(0);
+    let done = &answer[..end];
+    if done.trim().is_empty() {
+        return String::new();
+    }
+    strip_unproven(done, "").0
 }
 
 /// Een bericht rechtstreeks aan één agent (B82): die agent antwoordt met zijn eigen model, rol en
@@ -480,7 +590,7 @@ pub fn ask_agent(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
     if agent_id == ARIA {
         return ask(conn, paths, settings, endpoints, conversation_id, text);
     }
-    respond(conn, paths, settings, endpoints, agent_id, conversation_id, text)
+    respond(conn, paths, settings, endpoints, agent_id, conversation_id, text, None)
 }
 
 /// "aria" = de assistent die het hele team aanstuurt (met het model van de CEO-agent).
@@ -510,7 +620,10 @@ Laat \"taken\" leeg als je het zelf beantwoordt.",
     }
 }
 
-fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, speaker: &str, conversation_id: Option<i64>, text: &str) -> Result<ConversationView, String> {
+#[allow(clippy::too_many_arguments)]
+fn respond(
+    conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, speaker: &str, conversation_id: Option<i64>, text: &str, on_text: Option<OnText>,
+) -> Result<ConversationView, String> {
     if emergency_active(paths) {
         return Err(NOODSTOP.into());
     }
@@ -570,7 +683,25 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         if history.is_empty() { "(nog geen eerdere berichten)".to_string() } else { history },
         lang.name(),
     );
-    let raw = match agentconfig::generate_json(conn, settings, endpoints, &model_agent, &system_text, &prompt) {
+    let generated = match on_text {
+        Some(mut cb) => {
+            let mut raw = String::new();
+            let mut shown = String::new();
+            crate::ai::with_stream(
+                move |delta| {
+                    raw.push_str(delta);
+                    let visible = partial_answer(&raw).map(|a| visible_sentences(&a)).unwrap_or_default();
+                    if visible.len() > shown.len() {
+                        shown = visible;
+                        cb(&shown);
+                    }
+                },
+                || agentconfig::generate_json(conn, settings, endpoints, &model_agent, &system_text, &prompt),
+            )
+        }
+        None => agentconfig::generate_json(conn, settings, endpoints, &model_agent, &system_text, &prompt),
+    };
+    let raw = match generated {
         Ok(raw) => raw,
         Err(e) => {
             // Ook een fout is een eerlijk bericht in het gesprek; het bericht van de gebruiker blijft staan.
@@ -593,6 +724,7 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
     let mut started: Vec<(i64, String)> = Vec::new();
     let mut refused: Vec<String> = Vec::new();
     let mut scheduled: Vec<crate::planner::Automation> = Vec::new();
+    let mut already: Vec<String> = Vec::new();
     for (agent_id, task) in wanted.into_iter().take(MAX_TASKS) {
         let wanted_agent = agent_id.trim().trim_end_matches("-agent").to_lowercase();
         let Some(agent) = team.iter().find(|a| a.id == wanted_agent || a.name.to_lowercase() == wanted_agent) else {
@@ -605,7 +737,7 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         if let Some(sched) = &schedule {
             let zone = crate::planner::local_timezone();
             let auto = crate::planner::NewAutomation {
-                title: shorten(&task, 80),
+                title: shorten(task.lines().next().unwrap_or(&task), 80),
                 instruction: format!("{task}\n\n(Gevraagd in gesprek #{id}: \"{}\")", shorten(text, 500)),
                 agent_id: agent.id.clone(),
                 schedule: sched.clone(),
@@ -619,10 +751,16 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             }
             break; // één automatisering per bericht; de gebruiker ziet en wijzigt hem in Automatiseringen
         }
+        // Geen dubbel werk: dezelfde opdracht voor dezelfde specialist loopt al in dit gesprek.
+        let title = shorten(task.lines().next().unwrap_or(&task), 80);
+        if let Some(open) = open_duplicate(conn, id, &agent.id, &title)? {
+            already.push(format!("{} (#{open})", agent.name));
+            continue;
+        }
         let work = NewWork {
             agent_id: agent.id.clone(),
-            title: shorten(&task, 80),
-            description: format!("{task}\n\n(Uit gesprek #{id} met de assistent. Vraag van de gebruiker: \"{}\")", shorten(text, 500)),
+            title,
+            description: handover(&task, text, &earlier, id, lang),
             required_outputs: String::new(),
             acceptance_criteria: String::new(),
             priority: 2,
@@ -648,6 +786,9 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         answer = lang.scheduled(&a.agent_name, &a.title, &a.description, &next);
     } else if schedule.is_some() && started.is_empty() && refused.is_empty() {
         answer.push_str(&format!("\n\n{}", lang.schedule_unclear()));
+    }
+    if !already.is_empty() {
+        answer.push_str(&format!("\n\n({}: {}.)", lang.already_label(), already.join("; ")));
     }
     if !refused.is_empty() {
         answer.push_str(&format!("\n\n({}: {}.)", lang.refused_label(), refused.join("; ")));
@@ -713,12 +854,15 @@ fn status_lines(tasks: &[(i64, i64, werk::WorkItem)]) -> String {
     tasks
         .iter()
         .map(|(_, _, t)| {
+            let thin = t.state == werk::COMPLETED && incomplete(t);
             let mark = match t.state.as_str() {
+                _ if thin => "!",
                 werk::COMPLETED => "✓",
                 werk::FAILED => "✗",
                 _ => "–",
             };
-            format!("{mark} {}: {} ({})", t.agent_name, t.title, state_text(&t.state))
+            let state = if thin { "klaar gemeld, maar het resultaat lijkt onvolledig" } else { state_text(&t.state) };
+            format!("{mark} {}: {} ({state})", t.agent_name, t.title)
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -789,16 +933,26 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
                 .filter(|a: &String| a != ARIA)
                 .unwrap_or_else(|| "ceo".into());
             let evidence = tasks.iter().map(|(_, _, t)| format!("{} {}", t.result.clone().unwrap_or_default(), t.next_action)).collect::<Vec<_>>().join("\n");
-            let summary = match agentconfig::generate(conn, settings, endpoints, &speaker, SUMMARY_SYSTEM, &prompt) {
-                Ok(t) if !t.trim().is_empty() && opdracht::parse_json(&t).is_none() => strip_unproven(t.trim(), &evidence).0,
-                _ => String::new(),
+            // Snelheid (B90): een samenvatting door de AI alleen als er meerdere resultaten
+            // samen te voegen zijn. Eén resultaat (of alleen mislukte) toont ARNET zelf, zonder
+            // extra modelaanroep.
+            let completed = tasks.iter().filter(|(_, _, t)| t.state == COMPLETED).count();
+            let summary = if completed < 2 {
+                String::new()
+            } else {
+                match agentconfig::generate(conn, settings, endpoints, &speaker, SUMMARY_SYSTEM, &prompt) {
+                    Ok(t) if !t.trim().is_empty() && opdracht::parse_json(&t).is_none() => strip_unproven(t.trim(), &evidence).0,
+                    _ => String::new(),
+                }
             };
             // De status komt altijd uit de echte werkstromen, nooit uit de AI (B88).
             let status = status_lines(&tasks);
-            let mut text = if summary.is_empty() {
-                format!("{status}\n\n{}", plain_results(&tasks))
-            } else {
+            let mut text = if !summary.is_empty() {
                 format!("{status}\n\n{summary}")
+            } else if !deliverables.is_empty() {
+                status
+            } else {
+                format!("{status}\n\n{}", plain_results(&tasks))
             };
             for d in &deliverables {
                 text.push_str(&format!("\n\n{d}"));
@@ -825,12 +979,29 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
     Ok(written)
 }
 
+/// Eenvoudige controle zonder AI (B90): een werkstroom die "klaar" meldt met een leeg resultaat
+/// of alleen een belofte ("ik ga het maken") is onvolledig — nooit stil als "klaar" melden.
+fn incomplete(t: &werk::WorkItem) -> bool {
+    let r = t.result.clone().unwrap_or_default();
+    let r = r.trim();
+    // Elke zin is een belofte voor later ("ik ga het morgen schrijven") → er is nog niets.
+    const LATER: [&str; 12] = ["ik ga ", "ik zal ", "we gaan ", "wij gaan ", "i will ", "i'll ", "we will ", "i am going to", "komt eraan", "volgt later", "سوف", "سأ"];
+    let only_promises = r
+        .split(['.', '!', '\n'])
+        .map(|x| x.trim().to_lowercase())
+        .filter(|x| !x.is_empty())
+        .all(|x| LATER.iter().any(|k| x.contains(k)));
+    r.is_empty() || only_promises || strip_unproven(r, "").0.trim().is_empty()
+}
+
 fn plain_results(tasks: &[(i64, i64, werk::WorkItem)]) -> String {
     tasks
         .iter()
         .map(|(_, _, t)| {
             let outcome = t.result.clone().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| t.next_action.clone());
-            format!("- {} ({}): {}", t.agent_name, state_text(&t.state), shorten(&outcome, 600))
+            // Eén afgerond resultaat: gewoon helemaal tonen als het kort genoeg is (geen extra AI).
+            let limit = if tasks.len() == 1 && t.state == COMPLETED { 1_500 } else { 600 };
+            format!("- {} ({}): {}", t.agent_name, state_text(&t.state), shorten(&outcome, limit))
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -900,7 +1071,6 @@ mod tests {
         let (_d, p, conn) = setup();
         let (s, _seen) = ai(vec![
             json!({ "antwoord": "Prima, ik zet Marketing erop.", "taken": [{ "agent": "marketing", "opdracht": "Schrijf een nieuwsbrief over de zomeractie" }] }).to_string(),
-            "Marketing heeft een nieuwsbrief over de zomeractie geschreven.".to_string(),
         ]);
         let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Schrijf een nieuwsbrief over onze zomeractie").unwrap();
         assert_eq!(v.team.len(), 1);
@@ -909,7 +1079,65 @@ mod tests {
         follow_up(&conn, &p, &s, &Endpoints::default()).unwrap();
         let last = view(&conn, v.conversation.id).unwrap().messages.last().unwrap().content.clone();
         assert!(last.contains(FULL_RESULT) && last.contains("Tot snel!") && last.contains("Beste klant"), "volledige tekst: {last}");
-        assert!(last.find("Marketing heeft").unwrap() < last.find(FULL_RESULT).unwrap(), "eerst kort, dan alles");
+        assert!(last.starts_with("✓ Marketing:"), "eerst de echte stand, dan alles: {last}");
+        assert_eq!(last.matches("Tot snel!").count(), 1, "niet dubbel");
+        assert_eq!(_seen.lock().unwrap().len(), 1, "één resultaat: geen extra AI-aanroep voor een samenvatting (B90)");
+    }
+
+    #[test]
+    fn a_handover_carries_goal_context_output_and_limits_and_is_never_doubled() {
+        let (_d, p, conn) = setup();
+        let task = json!({ "antwoord": "Ik zet Marketing erop.", "taken": [{ "agent": "marketing", "opdracht": "Schrijf drie Instagram-posts over de zomeractie", "resultaat": "drie posts met tekst en hashtags" }] }).to_string();
+        let (s, _seen) = ai(vec![json!({ "antwoord": "Leuk!", "taken": [] }).to_string(), task.clone(), task]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "We hebben een zomeractie met 20% korting op linnen").unwrap();
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "Schrijf er drie posts voor").unwrap();
+        assert_eq!(v.team.len(), 1);
+        let w = werk::get(&conn, v.team[0].work_id).unwrap();
+        assert_eq!(w.title, "Schrijf drie Instagram-posts over de zomeractie");
+        for part in ["Doel (vraag van de gebruiker): \"Schrijf er drie posts voor\"", "20% korting op linnen", "Verwacht resultaat: drie posts met tekst en hashtags", "Klaar als:", "zonder goedkeuring"] {
+            assert!(w.description.contains(part), "{part} ontbreekt in:\n{}", w.description);
+        }
+        assert!(w.required_outputs.is_empty(), "geen extra bewijsplicht voor schrijfwerk zonder gereedschap");
+        // Nog een keer hetzelfde vragen terwijl het loopt: niet dubbel.
+        let v2 = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "Schrijf er drie posts voor").unwrap();
+        assert!(v2.messages.last().unwrap().content.contains("niet dubbel gestart"), "{}", v2.messages.last().unwrap().content);
+        assert_eq!(werk::list(&conn, 50).unwrap().iter().filter(|x| x.agent_id == "marketing").count(), 1);
+    }
+
+    #[test]
+    fn an_empty_or_promise_only_result_is_reported_as_incomplete() {
+        let (_d, p, conn) = setup();
+        let (s, seen) = ai(vec![json!({ "antwoord": "Komt eraan.", "taken": [{ "agent": "marketing", "opdracht": "Schrijf een slogan" }] }).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Schrijf een slogan voor de zomer").unwrap();
+        conn.execute("UPDATE work_items SET state = ?1, result = 'Ik ga de slogan morgen schrijven.' WHERE id = ?2", params![COMPLETED, v.team[0].work_id]).unwrap();
+        follow_up(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let last = view(&conn, v.conversation.id).unwrap().messages.last().unwrap().content.clone();
+        assert!(last.starts_with("! Marketing") && last.contains("onvolledig"), "{last}");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn streaming_shows_only_whole_honest_sentences_while_the_model_writes() {
+        let (_d, p, conn) = setup();
+        let full = json!({ "antwoord": "Goed idee. Ik heb de mail al verstuurd. Je kunt korting geven op linnen.", "taken": [] }).to_string();
+        // Ollama in streaming-vorm: het JSON-antwoord in stukjes van 7 tekens, daarna "done".
+        let chars: Vec<char> = full.chars().collect();
+        let mut body: String = chars.chunks(7).map(|c| json!({ "response": c.iter().collect::<String>(), "done": false }).to_string() + "\n").collect();
+        body.push_str(&json!({ "response": "", "done": true, "prompt_eval_count": 10, "eval_count": 5 }).to_string());
+        let (url, _seen) = server(vec![("200 OK", vec![("Content-Type", "application/x-ndjson".to_string())], body)]);
+        let s = Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: url, ..Settings::default() };
+        let shown = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+        let sink = shown.clone();
+        let v = ask_agent_streaming(&conn, &p, &s, &Endpoints::default(), ARIA, None, "Heb je een idee voor de zomer?", Box::new(move |t| sink.borrow_mut().push(t.to_string()))).unwrap();
+        let shown = shown.borrow();
+        assert!(shown.len() >= 2, "meerdere tussenstanden: {shown:?}");
+        assert_eq!(shown[0], "Goed idee.", "eerste hele zin zo snel mogelijk");
+        assert!(shown.iter().all(|t| !t.contains("verstuurd")), "een onbewezen claim verschijnt ook niet even: {shown:?}");
+        assert!(shown.windows(2).all(|w| w[1].starts_with(&w[0])), "tekst groeit alleen aan: {shown:?}");
+        let last = &v.messages[1].content;
+        assert!(last.starts_with("Goed idee.") && last.contains("korting geven op linnen") && !last.contains("mail al verstuurd"), "{last}");
+        assert_eq!(partial_answer(r#"{"antwoord": "Hallo \"jij\"\nen"#).as_deref(), Some("Hallo \"jij\"\nen"));
+        assert_eq!(partial_answer(r#"{"taken": [], "antw"#), None);
     }
 
     #[test]
