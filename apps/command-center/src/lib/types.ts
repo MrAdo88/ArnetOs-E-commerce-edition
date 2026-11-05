@@ -2563,3 +2563,31 @@ export interface LocalAdvice {
   alternatieven: string[];
   aanbevelingen: string[];
 }
+
+/** Assistent (B80): één gesprek, een team erachter. */
+export interface AssistantConversation {
+  id: number;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+export interface AssistantMessage {
+  id: number;
+  role: "gebruiker" | "assistent";
+  content: string;
+  created_at: string;
+}
+export interface AssistantTeamTask {
+  work_id: number;
+  /** Het assistentbericht waarin het werk is uitgezet. */
+  message_id: number;
+  agent_id: string;
+  agent_name: string;
+  title: string;
+  state: string;
+}
+export interface AssistantView {
+  conversation: AssistantConversation;
+  messages: AssistantMessage[];
+  team: AssistantTeamTask[];
+}

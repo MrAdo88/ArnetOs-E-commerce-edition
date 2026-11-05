@@ -1355,6 +1355,32 @@ CREATE INDEX IF NOT EXISTS ai_finops_account_cost_snapshots_day
     ON ai_finops_account_cost_snapshots (provider, utc_day, id);
 ";
 
+/// Assistent (B80): bewaarde gesprekken, berichten en de werkstromen die het team voor een
+/// gesprek uitvoert. Lokaal, te wissen per gesprek.
+const SCHEMA_V42: &str = "
+CREATE TABLE IF NOT EXISTS conversations (
+    id         INTEGER PRIMARY KEY,
+    title      TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS conversation_messages (
+    id              INTEGER PRIMARY KEY,
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    role            TEXT NOT NULL CHECK (role IN ('gebruiker', 'assistent')),
+    content         TEXT NOT NULL,
+    created_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS conversation_messages_conv ON conversation_messages (conversation_id, id);
+CREATE TABLE IF NOT EXISTS conversation_work (
+    conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id      INTEGER NOT NULL,
+    work_id         INTEGER NOT NULL,
+    reported        INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (conversation_id, work_id)
+);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1382,7 +1408,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 41 { return Ok(()); }
+    if version == 42 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1391,7 +1417,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 41 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 42 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1551,6 +1577,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 41 {
         conn.execute_batch(&format!("{SCHEMA_V41} PRAGMA user_version = 41;")).map_err(err)?;
+    }
+    if version < 42 {
+        conn.execute_batch(&format!("{SCHEMA_V42} PRAGMA user_version = 42;")).map_err(err)?;
     }
     Ok(())
 }
@@ -1713,7 +1742,9 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (41, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (42, 1, 5000, 0, 0, 0));
+        let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
+        assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
     }
 
     #[test]
@@ -1731,7 +1762,7 @@ mod tests {
             conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
             conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
         );
-        assert_eq!((version,count),(41,1));
+        assert_eq!((version,count),(42,1));
         assert_eq!(conn.query_row(
             "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
         ).unwrap(),0);

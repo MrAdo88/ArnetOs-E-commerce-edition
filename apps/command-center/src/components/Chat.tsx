@@ -1,0 +1,263 @@
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
+import { useApp } from "../App";
+import { errorText } from "../lib/api";
+import type { AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
+import { AgentAvatar } from "./AgentAvatar";
+
+/** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
+const STATE_TEXT: Record<string, string> = {
+  QUEUED: "staat klaar",
+  RUNNING: "is bezig",
+  VERIFYING: "controleert het resultaat",
+  APPROVAL_REQUIRED: "wacht op jouw goedkeuring",
+  BLOCKED: "heeft iets van jou nodig",
+  COMPLETED: "is klaar",
+  FAILED: "is niet gelukt",
+  CANCELLED: "is gestopt",
+};
+const DONE = ["COMPLETED", "FAILED", "CANCELLED"];
+
+/** **vet** in een regel, zonder HTML in te voegen. */
+function inline(text: string): ReactNode[] {
+  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>,
+  );
+}
+
+/** Alinea's en opsommingen ('- ', '• ', '1. ') als echte tekst, zoals in een chat-app. */
+export function RichText({ text }: { text: string }) {
+  const blocks = text.replace(/\r\n/g, "\n").split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
+  return (
+    <>
+      {blocks.map((block, i) => {
+        const lines = block.split("\n");
+        const bullet = /^\s*(?:[-•*]|\d+[.)])\s+/;
+        if (lines.length > 0 && lines.every((l) => bullet.test(l))) {
+          const ordered = /^\s*\d/.test(lines[0]);
+          const items = lines.map((l, j) => <li key={j}>{inline(l.replace(bullet, ""))}</li>);
+          return ordered ? <ol key={i}>{items}</ol> : <ul key={i}>{items}</ul>;
+        }
+        return (
+          <p key={i}>
+            {lines.map((l, j) => (
+              <Fragment key={j}>
+                {j > 0 && <br />}
+                {inline(l)}
+              </Fragment>
+            ))}
+          </p>
+        );
+      })}
+    </>
+  );
+}
+
+function TeamCard({ tasks }: { tasks: AssistantTeamTask[] }) {
+  const { navigate } = useApp();
+  const working = tasks.filter((t) => !DONE.includes(t.state)).length;
+  return (
+    <div className="chat-team" role="group" aria-label="Team aan het werk">
+      <div className="muted small-text">
+        {working > 0 ? `${tasks.length === 1 ? "Specialist" : `${tasks.length} specialisten`} aan het werk` : "Het team is klaar"}
+      </div>
+      {tasks.map((t) => (
+        <button key={t.work_id} className="chat-team-row" onClick={() => navigate("workspace", t.agent_id)} title="Bekijk bij AI Workspace">
+          <AgentAvatar agentId={t.agent_id} size={24} status={DONE.includes(t.state) ? "rust" : t.state === "APPROVAL_REQUIRED" || t.state === "BLOCKED" ? "wacht" : "bezig"} />
+          <span>
+            <b>{t.agent_name}</b> {STATE_TEXT[t.state] ?? t.state.toLowerCase()}
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Het gesprek met de assistent (B80): één aanspreekpunt, het team werkt erachter. Het gesprek is
+ * bewaard en loopt door; vervolgvragen gaan over wat eerder is besproken. `compact` = op Home.
+ */
+export function Chat({ compact = false, starters = [], onBusy }: { compact?: boolean; starters?: string[]; onBusy?: (busy: boolean) => void }) {
+  const { backend, weergave, navigate } = useApp();
+  const name = weergave.assistant_name;
+  const [list, setList] = useState<AssistantConversation[]>([]);
+  const [view, setView] = useState<AssistantView | null>(null);
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => onBusy?.(pending !== null), [pending, onBusy]);
+  const loaded = useRef(false);
+
+  const refreshList = useCallback(async () => {
+    const l = await backend.assistantConversations();
+    setList(l);
+    return l;
+  }, [backend]);
+
+  // Bij openen: het laatste gesprek (op Home en in AI Workspace hetzelfde gesprek).
+  useEffect(() => {
+    if (loaded.current) return;
+    loaded.current = true;
+    refreshList()
+      .then((l) => (l[0] ? backend.assistantView(l[0].id).then(setView) : undefined))
+      .catch((e) => setError(errorText(e)));
+  }, [backend, refreshList]);
+
+  // Zolang het team werkt of de samenvatting nog moet komen: regelmatig verversen (echte status).
+  const waitingForTeam =
+    !!view &&
+    view.team.some((t) => !DONE.includes(t.state) || !view.messages.some((m) => m.role === "assistent" && m.id > t.message_id));
+  useEffect(() => {
+    if (!view || !waitingForTeam) return;
+    const id = setInterval(() => {
+      backend.assistantView(view.conversation.id).then(setView).catch(() => undefined);
+    }, 3000);
+    return () => clearInterval(id);
+  }, [backend, view, waitingForTeam]);
+
+  useEffect(() => {
+    end.current?.scrollIntoView?.({ block: "end" });
+  }, [view?.messages.length, pending]);
+
+  const send = async (raw: string) => {
+    const t = raw.trim();
+    if (!t || pending) return;
+    setPending(t);
+    setText("");
+    setError(null);
+    try {
+      const v = await backend.assistantAsk(view?.conversation.id ?? null, t);
+      setView(v);
+      await refreshList();
+    } catch (e) {
+      setError(errorText(e));
+      setText(t);
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const open = async (id: number) => {
+    setError(null);
+    try {
+      setView(await backend.assistantView(id));
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const remove = async () => {
+    if (!view) return;
+    try {
+      await backend.assistantDelete(view.conversation.id);
+      setView(null);
+      await refreshList();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const messages = view?.messages ?? [];
+  const shown = compact ? messages.slice(-4) : messages;
+  const teamFor = (messageId: number) => (view?.team ?? []).filter((t) => t.message_id === messageId);
+
+  return (
+    <div className={`chat${compact ? " compact" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
+      {!compact && (
+        <div className="chat-bar">
+          <select aria-label="Eerdere gesprekken" value={view?.conversation.id ?? ""} onChange={(e) => (e.target.value ? void open(Number(e.target.value)) : setView(null))}>
+            <option value="">Nieuw gesprek</option>
+            {list.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title}
+              </option>
+            ))}
+          </select>
+          <button className="btn ghost small" onClick={() => setView(null)} disabled={!view}>
+            <MessageSquarePlus size={15} aria-hidden /> Nieuw gesprek
+          </button>
+          <button className="btn ghost small" onClick={() => void remove()} disabled={!view} aria-label="Gesprek wissen">
+            <Trash2 size={15} aria-hidden /> Wissen
+          </button>
+        </div>
+      )}
+      <div className="chat-log" aria-live="polite">
+        {shown.length === 0 && !pending && (
+          <>
+            <p className="muted">Stel een vraag of geef een opdracht. Ik onthoud het gesprek en zet zo nodig het team aan het werk.</p>
+            {starters.length > 0 && (
+              <div className="quick-asks">
+                {starters.map((s) => (
+                  <button key={s} className="btn ghost small" onClick={() => void send(s)}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+          </>
+        )}
+        {compact && messages.length > shown.length && (
+          <button className="btn ghost small" onClick={() => navigate("workspace")}>
+            Eerdere berichten bekijken
+          </button>
+        )}
+        {shown.map((m) => (
+          <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
+            <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
+              {m.role === "gebruiker" ? <p>{m.content}</p> : <RichText text={m.content} />}
+            </div>
+            {m.role === "assistent" && teamFor(m.id).length > 0 && <TeamCard tasks={teamFor(m.id)} />}
+          </div>
+        ))}
+        {pending && (
+          <>
+            <div className="chat-msg user">
+              <div className="chat-bubble">
+                <p>{pending}</p>
+              </div>
+            </div>
+            <div className="chat-msg bot">
+              <div className="chat-bubble typing" role="status" aria-label={`${name} denkt na`}>
+                <span />
+                <span />
+                <span />
+              </div>
+            </div>
+          </>
+        )}
+        <div ref={end} />
+      </div>
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+      <form
+        className="chat-input"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(text);
+        }}
+      >
+        <textarea
+          rows={compact ? 1 : 2}
+          value={text}
+          placeholder={`Bericht aan ${name}…`}
+          aria-label={`Bericht aan ${name}`}
+          disabled={!!pending}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              void send(text);
+            }
+          }}
+        />
+        <button className="icon-btn" type="submit" disabled={!!pending || !text.trim()} aria-label="Versturen">
+          <SendHorizontal size={17} aria-hidden />
+        </button>
+      </form>
+    </div>
+  );
+}

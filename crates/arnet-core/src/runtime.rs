@@ -299,6 +299,10 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     report.work = crate::werk::step(conn, paths, &settings, &opts.endpoints)?;
 
+    // 1a2b. Assistent (B80): klaar werk van het team als één antwoord in het gesprek zetten.
+    guard(paths)?;
+    crate::assistent::follow_up(conn, paths, &settings, &opts.endpoints)?;
+
     // 1a3. Verbeterlus (B63): alleen voor agents waarvoor de gebruiker het beleid aanzette.
     guard(paths)?;
     report.improvements = crate::verbetering::tick(conn, paths, &settings, &opts.endpoints)?;

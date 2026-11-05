@@ -951,6 +951,11 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   let account: Account | null = null;
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
+  // Assistent (B80): gesprekken in het geheugen van de demo.
+  const conversations: { id: number; title: string; created_at: string; updated_at: string }[] = [];
+  const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
+  const convWork: { conversation_id: number; message_id: number; work_id: number }[] = [];
+  let messageSeq = 0;
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
   const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
@@ -4507,6 +4512,70 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     // Opdrachtbalk (demo): een vaste woordherkenning in plaats van een echte AI, met dezelfde
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
+    // Assistent (B80) in de demo: dezelfde regels (noodstop, gesprek bewaard, team alleen bestaande
+    // agents, hooguit 3), maar zonder echte AI: het antwoord zegt dat eerlijk.
+    async assistantAsk(conversationId, text) {
+      if (stop.active) throw "Noodstop actief: de assistent is gepauzeerd";
+      const t = text.trim();
+      if (!t) throw "Typ eerst een vraag of opdracht";
+      if (t.length > 4000) throw "Je bericht is te lang (max. 4000 tekens)";
+      let conv = conversationId === null ? undefined : conversations.find((c) => c.id === conversationId);
+      if (conversationId !== null && !conv) throw "Dit gesprek bestaat niet (meer)";
+      if (!conv) {
+        conv = { id: conversations.length + 1, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now() };
+        conversations.push(conv);
+      }
+      const add = (role: "gebruiker" | "assistent", content: string) => {
+        const m = { id: ++messageSeq, conversation_id: conv!.id, role, content, created_at: now() };
+        convMessages.push(m);
+        conv!.updated_at = m.created_at;
+        return m.id;
+      };
+      add("gebruiker", t);
+      const lower = t.toLowerCase();
+      const wantsWork = /\b(maak|schrijf|onderzoek|zoek uit|plan|stel .* op)\b/.test(lower);
+      const who = lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
+      let answer: string;
+      const started: number[] = [];
+      if (wantsWork && who !== "ceo") {
+        const w = await api.workCreate({ agent_id: who, title: t.slice(0, 80), description: `${t}\n\n(Uit gesprek #${conv.id} met de assistent.)`, required_outputs: "", acceptance_criteria: "", priority: 2 });
+        const item = workItems.find((x) => x.id === w.id)!;
+        item.created_by = "assistent";
+        started.push(w.id);
+        answer = `Ik heb ${w.agent_name} aan het werk gezet. Zodra er een uitkomst is, meld ik me hier.\n\n(Demo: hier draait geen echte AI.)`;
+      } else if (lower.includes("verkoop") || lower.includes("omzet")) {
+        answer = "In de demo staan alleen voorbeeldbestellingen, dus ik geef je geen echte cijfers.\n\nIn de app reken ik je verkoop uit met je eigen gegevens en leg ik in gewone taal uit wat opvalt.";
+      } else {
+        answer = "Dit is de demo: hier draait geen echte AI, dus ik kan je vraag niet echt beantwoorden.\n\nIn de app praat je hier met je eigen AI, die het gesprek onthoudt en zo nodig het team inschakelt.";
+      }
+      const mid = add("assistent", answer);
+      for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w });
+      append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");
+      return api.assistantView(conv.id);
+    },
+    async assistantConversations() {
+      return [...conversations].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
+    },
+    async assistantView(id) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      return {
+        conversation: { ...conv },
+        messages: convMessages.filter((m) => m.conversation_id === id).map(({ conversation_id: _c, ...m }) => ({ ...m })),
+        team: convWork.filter((x) => x.conversation_id === id).flatMap((x) => {
+          const w = workItems.find((i) => i.id === x.work_id);
+          return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state }] : [];
+        }),
+      };
+    },
+    async assistantDelete(id) {
+      const conv = conversations.find((c) => c.id === id);
+      if (!conv) throw "Dit gesprek bestaat niet (meer)";
+      conversations.splice(conversations.indexOf(conv), 1);
+      for (let i = convMessages.length - 1; i >= 0; i--) if (convMessages[i].conversation_id === id) convMessages.splice(i, 1);
+      for (let i = convWork.length - 1; i >= 0; i--) if (convWork[i].conversation_id === id) convWork.splice(i, 1);
+      append("Gesprek gewist", `#${id} ${conv.title}`);
+    },
     async commandInterpret(text) {
       if (stop.active) throw "Noodstop actief: de opdrachtbalk is gepauzeerd";
       const t = text.trim();

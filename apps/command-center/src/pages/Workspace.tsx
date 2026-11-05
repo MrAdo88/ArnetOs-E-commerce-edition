@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, CheckCircle2, Circle, Hand, ListChecks, LoaderCircle, MessageSquarePlus, Moon, OctagonPause, Plug, Settings, TriangleAlert, UserCog, XCircle } from "lucide-react";
 import { useApp } from "../App";
+import { Chat } from "../components/Chat";
 import { AgentAvatar, agentState, currentWork, STATE_LABEL, workProgress, type AgentState } from "../components/AgentAvatar";
 import { errorText } from "../lib/api";
 import { formatCents, formatDateTime } from "../lib/format";
@@ -69,6 +70,11 @@ export function Workspace() {
 
   return (
     <div className="stack">
+      <section className="card stack" aria-label="Gesprek">
+        <h2>Gesprek</h2>
+        <p className="muted">Eén aanspreekpunt voor het hele team: vraag het hier, de assistent zet zo nodig specialisten aan het werk en vat hun uitkomst samen.</p>
+        <Chat />
+      </section>
       <p className="lead">
         {list.length} agents · {busy} aan het werk · {waiting} wacht{waiting === 1 ? "" : "en"} op jou. De status is altijd de echte status; geld uitgeven of iets
         versturen vraagt jouw akkoord.
