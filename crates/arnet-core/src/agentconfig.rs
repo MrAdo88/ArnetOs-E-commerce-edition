@@ -463,7 +463,7 @@ pub(crate) fn check_budget(conn: &Connection, agent: &Agent, b: &Budget) -> Resu
         if let Some(l) = limit {
             match used {
                 Some(c) if c >= l => return Err(format!("Het AI-budget van {} voor {period} ({}) is op", agent.name, euro(l))),
-                None => return Err(format!("{} heeft een eurobudget, maar de prijs van het model is niet ingevuld; zonder prijs kan ARNET de kosten niet bewaken", agent.name)),
+                None => return Err(format!("{} heeft een eurobudget, maar van eerdere aanroepen zijn de kosten onbekend (geen prijs ingevuld of geen verbruik gemeld door de aanbieder); zonder bekende kosten kan ARNET het budget niet bewaken", agent.name)),
                 _ => {}
             }
         }
@@ -471,7 +471,13 @@ pub(crate) fn check_budget(conn: &Connection, agent: &Agent, b: &Budget) -> Resu
     Ok(())
 }
 
+/// Kosten van één aanroep in duizendsten van een cent. `None` = onbekend: geen prijs ingevuld, of de
+/// aanbieder meldde geen verbruik (de adapter geeft dan 0 tokens). "Geen gegevens" is nooit € 0
+/// (CLAUDE.md); anders zou een latere eurolimiet zo'n aanroep als gratis afgerekend tellen.
 pub(crate) fn cost_millicents(b: &Budget, c: &Completion) -> Option<i64> {
+    if c.input_tokens == 0 || c.output_tokens == 0 {
+        return None;
+    }
     let (pin, pout) = (b.price_input_cents_per_mtok?, b.price_output_cents_per_mtok?);
     Some((c.input_tokens as i64 * pin + c.output_tokens as i64 * pout) / 1000)
 }
@@ -1250,7 +1256,7 @@ mod tests {
         assert_eq!(usage(&conn, "ceo").unwrap().cents_today, Some(0));
         conn.execute("INSERT INTO ai_usage (agent_id, day, created_at, provider, model, input_tokens, output_tokens, cost_millicents, kind) VALUES ('ceo', ?1, 'x', 'ollama', 'm', 5, 5, NULL, 'taak')", [today()]).unwrap();
         assert_eq!(usage(&conn, "ceo").unwrap().cents_today, None, "onbekend, niet €0");
-        assert!(generate(&conn, &s, &Endpoints::default(), "ceo", "x", "y").unwrap_err().contains("prijs van het model is niet ingevuld"));
+        assert!(generate(&conn, &s, &Endpoints::default(), "ceo", "x", "y").unwrap_err().contains("kosten onbekend"));
     }
 
     #[test]
@@ -1344,6 +1350,26 @@ mod tests {
             "never invent a zero-token usage entry when the provider omits usage");
         let status: String = conn.query_row("SELECT status FROM ai_budget_reservations WHERE id=?1", [unknown], |r| r.get(0)).unwrap();
         assert_eq!(status, "uncertain");
+    }
+
+    #[test]
+    fn missing_provider_usage_is_unknown_cost_not_free() {
+        // P2 stap 1: zonder budget wordt een aanroep zonder gemeld verbruik toch niet € 0.
+        let (_d, _p, conn) = setup();
+        let priced = Budget { price_input_cents_per_mtok: Some(300), price_output_cents_per_mtok: Some(1500), ..Budget::default() };
+        let answer = |input, output| Completion { text: "ok".into(), model: "m".into(), input_tokens: input, output_tokens: output, provider_request_id: None };
+        assert_eq!(cost_millicents(&priced, &answer(1000, 200)), Some(600));
+        for (input, output) in [(0, 0), (0, 50), (50, 0)] {
+            assert_eq!(cost_millicents(&priced, &answer(input, output)), None, "{input}/{output}");
+        }
+        record(&conn, "ceo", "openai", &answer(1000, 200), &priced, "taak").unwrap();
+        assert_eq!(usage(&conn, "ceo").unwrap().cents_today, Some(0), "0,6 cent rondt af naar 0, maar is bekend");
+        record(&conn, "ceo", "openai", &answer(0, 0), &priced, "taak").unwrap();
+        let u = usage(&conn, "ceo").unwrap();
+        assert_eq!((u.calls_today, u.cents_today), (2, None), "onbekend, niet gratis");
+        let agent = agents::get(&conn, "ceo").unwrap();
+        let capped = Budget { cents_per_day: Some(10_000), ..priced };
+        assert!(check_budget(&conn, &agent, &capped).unwrap_err().contains("kosten onbekend"));
     }
 
     #[test]

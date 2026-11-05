@@ -25,6 +25,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
 | Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
 
+## Overdracht P2 — stap 1: "geen verbruik gemeld" is nooit € 0 (05-11)
+
+Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| Aanroep zonder gemeld verbruik krijgt onbekende kosten (ook zonder budget), nooit € 0 | kerntest `missing_provider_usage_is_unknown_cost_not_free` | ✅ |
+| Eurobudget weigert daarna met duidelijke reden ("kosten onbekend") | zelfde test + bestaande test aangepast | ✅ |
+| Echte betaalde dienst die geen verbruik meldt | niet gedraaid (geen betaalde aanroepen) | NOT_RUN |
+
 ## Overdracht P1 — stap 4: gratis modellen met één klik (04-11)
 
 | Wat | Hoe getest | Resultaat |

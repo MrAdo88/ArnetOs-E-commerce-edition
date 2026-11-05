@@ -294,7 +294,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         <div className="stack">
           <p>
             Vandaag: {bundle.usage.calls_today} aanroep(en), {bundle.usage.tokens_today} tokens
-            {bundle.usage.cents_today !== null ? ` (${formatCents(bundle.usage.cents_today)})` : " (kosten onbekend: vul de prijs in)"}. Deze
+            {bundle.usage.cents_today !== null ? ` (${formatCents(bundle.usage.cents_today)})` : " (kosten onbekend: geen prijs ingevuld of geen verbruik gemeld door de aanbieder)"}. Deze
             maand: {bundle.usage.tokens_month} tokens
             {bundle.usage.cents_month !== null ? ` (${formatCents(bundle.usage.cents_month)})` : ""}.
           </p>
