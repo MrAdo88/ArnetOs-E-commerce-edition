@@ -435,6 +435,7 @@ export const DEFAULT_WEERGAVE: Weergave = {
   theme: "donker",
   density: "ruim",
   sidebar_collapsed: false,
+  rail_collapsed: false,
   pinned: [],
   motion: true,
   avatar_motion: true,

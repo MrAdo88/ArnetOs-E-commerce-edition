@@ -489,8 +489,9 @@ export interface Backend {
   updateInstall(): Promise<void>;
   commandInterpret(text: string): Promise<CommandProposal>;
   /** Assistent (B80): een bericht in een (nieuw) gesprek; zet zo nodig het team aan het werk. */
-  assistantAsk(conversationId: number | null, text: string): Promise<AssistantView>;
-  assistantConversations(): Promise<AssistantConversation[]>;
+  /** `agent`: "aria" (met het team) of één agent (B82). */
+  assistantAsk(agent: string, conversationId: number | null, text: string): Promise<AssistantView>;
+  assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
   assistantDelete(id: number): Promise<void>;
   commandExecute(plan: CommandPlan): Promise<CommandOutcome>;
@@ -884,8 +885,8 @@ export const tauriBackend: Backend = {
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   commandInterpret: (text) => invoke("command_interpret", { text }),
-  assistantAsk: (conversationId, text) => invoke("assistant_ask", { conversationId, text }),
-  assistantConversations: () => invoke("assistant_conversations"),
+  assistantAsk: (agent, conversationId, text) => invoke("assistant_ask", { agent, conversationId, text }),
+  assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),
   assistantView: (id) => invoke("assistant_view", { id }),
   assistantDelete: (id) => invoke("assistant_delete", { id }),
   commandExecute: (plan) => invoke("command_execute", { plan }),

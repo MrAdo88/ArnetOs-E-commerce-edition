@@ -8,6 +8,8 @@ import { Sidebar } from "./components/Sidebar";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
+import { RightRail } from "./components/RightRail";
+import { MessagesSquare } from "lucide-react";
 import { Dashboard } from "./pages/Dashboard";
 import { Agents } from "./pages/Agents";
 import { Tasks } from "./pages/Tasks";
@@ -93,6 +95,9 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [edition, setEdition] = useState<Edition | null>(null);
   const [weergave, setW] = useState<Weergave>(DEFAULT_WEERGAVE);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Kleine schermen: de rechterbalk is een lade (B82).
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const mainRef = useRef<HTMLElement>(null);
 
   const refreshPending = useCallback(() => {
     backend
@@ -214,6 +219,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     setFocus(f);
     rememberRecent(to);
     setSearchOpen(false);
+    // Alleen het midden scrolt (B82): bij een andere pagina weer bovenaan beginnen.
+    mainRef.current?.scrollTo?.({ top: 0 });
   }, []);
 
   // Alleen de pagina's van deze editie; in de eenvoudige modus een korter menu (B69).
@@ -248,10 +255,10 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
 
   return (
     <AppContext.Provider value={state}>
-      <div className={`shell${weergave.sidebar_collapsed ? " collapsed" : ""}`}>
+      <div className={`shell with-rail${weergave.sidebar_collapsed ? " collapsed" : ""}${weergave.rail_collapsed ? " rail-collapsed" : ""}`}>
         <Sidebar editionPages={editionPages} />
 
-        <main className="main">
+        <main className="main" ref={mainRef}>
           <Topbar />
 
           {stop?.active && (
@@ -321,7 +328,23 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             </PageErrorBoundary>
           </div>
         </main>
+        {!weergave.rail_collapsed && <RightRail />}
       </div>
+      {/* Ingeklapt of klein scherm: één knop opent het gesprek en de agents (als lade). */}
+      <button
+        className={`rail-open-btn${weergave.rail_collapsed ? " always" : ""}`}
+        onClick={() => (weergave.rail_collapsed ? setWeergave({ rail_collapsed: false }) : setDrawerOpen(true))}
+        aria-label="Gesprek en agents openen"
+      >
+        <MessagesSquare size={18} aria-hidden /> Gesprek
+      </button>
+      {drawerOpen && !weergave.rail_collapsed && (
+        <div className="rail-drawer-backdrop" onClick={() => setDrawerOpen(false)}>
+          <div onClick={(e) => e.stopPropagation()}>
+            <RightRail drawer onClose={() => setDrawerOpen(false)} />
+          </div>
+        </div>
+      )}
       {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
     </AppContext.Provider>
   );

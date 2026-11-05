@@ -22,6 +22,8 @@ pub struct Weergave {
     pub theme: String,
     pub density: String,
     pub sidebar_collapsed: bool,
+    /// Rechterbalk (Actieve agents, ARNET Voice, gesprek; B82) ingeklapt.
+    pub rail_collapsed: bool,
     /// Pagina-ID's (bijv. "invoices") in Snel starten en bovenaan de zijbalk.
     pub pinned: Vec<String>,
     /// Bewegende agents en overgangen. Uit = rustig scherm (ook als het systeem minder beweging vraagt).
@@ -41,6 +43,7 @@ impl Default for Weergave {
             theme: "donker".into(),
             density: "ruim".into(),
             sidebar_collapsed: false,
+            rail_collapsed: false,
             pinned: Vec::new(),
             motion: true,
             avatar_motion: true,

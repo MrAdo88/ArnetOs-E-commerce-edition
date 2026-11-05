@@ -3,7 +3,6 @@ import { ArrowDown, ArrowRight, ArrowUp, Bell, Bot, CalendarDays, CheckCircle2, 
 import { useApp } from "../App";
 import { AgentAvatar, agentState, currentWork, STATE_LABEL, workProgress } from "../components/AgentAvatar";
 import { AssistantFigure } from "../components/Assistant";
-import { Chat } from "../components/Chat";
 import { DashboardBrowser, EditionSection, SystemSection, useAiStatus } from "./Dashboard";
 import { AppTile } from "./Launcher";
 import { Progress } from "./Workspace";
@@ -90,15 +89,19 @@ function useHomeData() {
 type HomeData = ReturnType<typeof useHomeData>;
 
 function Assistant({ data, compact = false }: { data: HomeData; compact?: boolean }) {
-  const { weergave, settings } = useApp();
-  const [thinking, setThinking] = useState(false);
+  const { weergave, settings, setWeergave } = useApp();
+  // Het gesprek staat in de vaste rechterbalk (B82): uitklappen en het invoerveld kiezen.
+  const openChat = () => {
+    if (weergave.rail_collapsed) setWeergave({ rail_collapsed: false });
+    setTimeout(() => document.getElementById("rail-chat-input")?.focus(), 50);
+  };
   const name = weergave.assistant_name;
   const online = data.ai.aiReady;
   const n = data.suggestions.length;
 
   return (
     <section className={`assistant${compact ? " compact" : ""}`} aria-label={`Assistent ${name}`}>
-      <AssistantFigure size={compact ? 190 : 190} state={thinking ? "denkt" : online === false ? "offline" : "rust"} />
+      <AssistantFigure size={compact ? 190 : 190} state={online === false ? "offline" : "rust"} />
       <div className="assistant-bubble">
         <div className="assistant-name">
           <b>{name}</b>
@@ -112,7 +115,9 @@ function Assistant({ data, compact = false }: { data: HomeData; compact?: boolea
               ? `Ik heb ${n} ${n === 1 ? "suggestie" : "suggesties"} voor je vandaag.`
               : `Waar kan ik je vandaag mee helpen${settings?.company_name ? `, ${settings.company_name}` : ""}?`}
         </p>
-        <Chat compact starters={["Hoe ging de verkoop deze week?", "Welke facturen zijn te laat?", "Wat moet ik vandaag als eerste doen?"]} onBusy={setThinking} />
+        <button className="btn primary small" onClick={() => openChat()}>
+          Praat met {name}
+        </button>
       </div>
     </section>
   );

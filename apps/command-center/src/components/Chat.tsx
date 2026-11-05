@@ -77,9 +77,25 @@ function TeamCard({ tasks }: { tasks: AssistantTeamTask[] }) {
  * Het gesprek met de assistent (B80): één aanspreekpunt, het team werkt erachter. Het gesprek is
  * bewaard en loopt door; vervolgvragen gaan over wat eerder is besproken. `compact` = op Home.
  */
-export function Chat({ compact = false, starters = [], onBusy }: { compact?: boolean; starters?: string[]; onBusy?: (busy: boolean) => void }) {
+export function Chat({
+  compact = false,
+  starters = [],
+  onBusy,
+  agent = "aria",
+  agentName,
+  rail = false,
+}: {
+  compact?: boolean;
+  /** In de vaste rechterbalk: alle berichten scrollen binnen de balk, knoppen als pictogram. */
+  rail?: boolean;
+  starters?: string[];
+  onBusy?: (busy: boolean) => void;
+  /** "aria" (met het team) of het id van één agent (B82); elk heeft een eigen bewaard gesprek. */
+  agent?: string;
+  agentName?: string;
+}) {
   const { backend, weergave, navigate } = useApp();
-  const name = weergave.assistant_name;
+  const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   const [list, setList] = useState<AssistantConversation[]>([]);
   const [view, setView] = useState<AssistantView | null>(null);
   const [text, setText] = useState("");
@@ -90,10 +106,10 @@ export function Chat({ compact = false, starters = [], onBusy }: { compact?: boo
   const loaded = useRef(false);
 
   const refreshList = useCallback(async () => {
-    const l = await backend.assistantConversations();
+    const l = await backend.assistantConversations(agent);
     setList(l);
     return l;
-  }, [backend]);
+  }, [backend, agent]);
 
   // Bij openen: het laatste gesprek (op Home en in AI Workspace hetzelfde gesprek).
   useEffect(() => {
@@ -127,7 +143,7 @@ export function Chat({ compact = false, starters = [], onBusy }: { compact?: boo
     setText("");
     setError(null);
     try {
-      const v = await backend.assistantAsk(view?.conversation.id ?? null, t);
+      const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t);
       setView(v);
       await refreshList();
     } catch (e) {
@@ -163,7 +179,7 @@ export function Chat({ compact = false, starters = [], onBusy }: { compact?: boo
   const teamFor = (messageId: number) => (view?.team ?? []).filter((t) => t.message_id === messageId);
 
   return (
-    <div className={`chat${compact ? " compact" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
+    <div className={`chat${compact ? " compact" : ""}${rail ? " in-rail" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
       {!compact && (
         <div className="chat-bar">
           <select aria-label="Eerdere gesprekken" value={view?.conversation.id ?? ""} onChange={(e) => (e.target.value ? void open(Number(e.target.value)) : setView(null))}>
@@ -175,17 +191,21 @@ export function Chat({ compact = false, starters = [], onBusy }: { compact?: boo
             ))}
           </select>
           <button className="btn ghost small" onClick={() => setView(null)} disabled={!view}>
-            <MessageSquarePlus size={15} aria-hidden /> Nieuw gesprek
+            <MessageSquarePlus size={15} aria-hidden /> {rail ? <span className="sr-only">Nieuw gesprek</span> : "Nieuw gesprek"}
           </button>
           <button className="btn ghost small" onClick={() => void remove()} disabled={!view} aria-label="Gesprek wissen">
-            <Trash2 size={15} aria-hidden /> Wissen
+            <Trash2 size={15} aria-hidden /> {rail ? null : "Wissen"}
           </button>
         </div>
       )}
       <div className="chat-log" aria-live="polite">
         {shown.length === 0 && !pending && (
           <>
-            <p className="muted">Stel een vraag of geef een opdracht. Ik onthoud het gesprek en zet zo nodig het team aan het werk.</p>
+            <p className="muted">
+              {agent === "aria"
+                ? "Stel een vraag of geef een opdracht. Ik onthoud het gesprek en zet zo nodig het team aan het werk."
+                : `Praat rechtstreeks met ${name}. Werk dat bij deze agent past, pakt die zelf op; voor het hele team gebruik je ${weergave.assistant_name}.`}
+            </p>
             {starters.length > 0 && (
               <div className="quick-asks">
                 {starters.map((s) => (
@@ -241,7 +261,8 @@ export function Chat({ compact = false, starters = [], onBusy }: { compact?: boo
         }}
       >
         <textarea
-          rows={compact ? 1 : 2}
+          id={rail ? "rail-chat-input" : undefined}
+          rows={compact || rail ? 1 : 2}
           value={text}
           placeholder={`Bericht aan ${name}…`}
           aria-label={`Bericht aan ${name}`}
@@ -254,7 +275,7 @@ export function Chat({ compact = false, starters = [], onBusy }: { compact?: boo
             }
           }}
         />
-        <button className="icon-btn" type="submit" disabled={!!pending || !text.trim()} aria-label="Versturen">
+        <button className="icon-btn" type="submit" disabled={!!pending || !text.trim()} aria-label="Bericht versturen">
           <SendHorizontal size={17} aria-hidden />
         </button>
       </form>
