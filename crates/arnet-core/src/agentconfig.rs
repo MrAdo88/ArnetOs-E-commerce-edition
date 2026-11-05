@@ -779,6 +779,15 @@ pub(crate) fn run_metered(
     conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str,
 ) -> Result<(String, Completion), String> {
+    run_metered_with(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, false)
+}
+
+/// Zoals `run_metered`; `json` vraagt de dienst om één JSON-object waar dat officieel kan (B79).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_metered_with(
+    conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
+    cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
+) -> Result<(String, Completion), String> {
     let b = &cfg.budget;
     let global = finops_policy(conn)?;
     let money_capped = b.cents_per_request.is_some() || b.cents_per_day.is_some()
@@ -786,7 +795,7 @@ pub(crate) fn run_metered(
         || global.cents_per_day.is_some() || global.cents_per_month.is_some();
     let has_cap = b.tokens_per_day.is_some() || b.tokens_per_month.is_some() || money_capped;
     if !has_cap {
-        let (provider, completion) = run(settings, endpoints, cfg, system, prompt, retry_pause_ms)?;
+        let (provider, completion) = run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, json)?;
         record(conn, agent_id, &provider, &completion, b, kind)?;
         return Ok((provider, completion));
     }
@@ -821,6 +830,7 @@ pub(crate) fn run_metered(
             max_output_tokens: cfg.model.max_output_tokens.filter(|_| caps.max_output_tokens),
             timeout_secs: cfg.model.timeout_secs,
             effort: cfg.model.effort.as_deref().filter(|_| caps.effort),
+            json: json && ai::json_mode(provider),
         };
         for attempt in 0..=cfg.model.max_retries {
             let reservation = if provider == "ollama" {
@@ -921,7 +931,12 @@ fn transient(e: &str) -> bool {
 }
 
 /// Uitvoeren met de instellingen `cfg`: hoofdmodel met herhalingen, daarna het reservemodel.
+#[cfg(test)]
 pub(crate) fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64) -> Result<(String, Completion), String> {
+    run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, false)
+}
+
+fn run_with(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, json: bool) -> Result<(String, Completion), String> {
     let m = &cfg.model;
     if m.primary.provider == "arnet_llm" || m.fallback.as_ref().is_some_and(|f| f.provider == "arnet_llm") {
         return Err("ARNET LLM wordt uitsluitend via de gecontroleerde lokale agentrouter uitgevoerd; geen API-fallback".into());
@@ -942,6 +957,7 @@ pub(crate) fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig,
             max_output_tokens: m.max_output_tokens.filter(|_| caps.max_output_tokens),
             timeout_secs: m.timeout_secs,
             effort: m.effort.as_deref().filter(|_| caps.effort),
+            json: json && ai::json_mode(provider),
         };
         for attempt in 0..=m.max_retries {
             match ai::complete(settings, endpoints, &req) {
@@ -962,6 +978,16 @@ pub(crate) fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig,
 
 /// Tekst laten schrijven door een agent, met zijn eigen model, instructies en budget.
 pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, false)
+}
+
+/// Zoals `generate`, maar de taak verwacht precies één JSON-object (werkstromen, B79). Waar de dienst
+/// een officiële JSON-modus heeft, wordt die gebruikt; de aanroeper controleert het antwoord altijd zelf.
+pub fn generate_json(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str) -> Result<String, String> {
+    generate_with(conn, settings, endpoints, agent_id, task_system, prompt, true)
+}
+
+fn generate_with(conn: &Connection, settings: &Settings, endpoints: &Endpoints, agent_id: &str, task_system: &str, prompt: &str, json: bool) -> Result<String, String> {
     let agent = agents::get(conn, agent_id)?;
     let cfg = get(conn, agent_id)?.config;
     if !cfg.tools.get("ai").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
@@ -978,7 +1004,7 @@ pub fn generate(conn: &Connection, settings: &Settings, endpoints: &Endpoints, a
     if !knowledge.is_empty() {
         system = format!("{system}\n\n{knowledge}");
     }
-    let (_provider, c) = run_metered(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak")?;
+    let (_provider, c) = run_metered_with(conn, agent_id, settings, endpoints, &cfg, &system, prompt, 1000, "taak", json)?;
     Ok(c.text)
 }
 
