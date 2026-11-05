@@ -16,6 +16,22 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Persoonlijke teams, account en onboarding (B87) (05-11)
+
+Masterprompt founder; plan en keuzes goedgekeurd (talen: Nederlands, Engels, Arabisch).
+
+| Fase | Wat | Status |
+|---|---|---|
+| A | Audit en voorstel | ✅ |
+| B | Workspaces (eigen database + sleutels), persoonlijke agents (schema V44), teambeheer in de kern, ARIA alleen actieve agents | ✅ kern + tests (nog geen schermen) |
+| C | Vertaalsysteem NL/EN/AR (RTL) + accountflows (registreren, bevestigen, herstel; Google/GitHub/Apple) | ⏳ — wacht op: welk Supabase-project; providerconfiguratie |
+| D | Wizard in 7 stappen, hervatbaar, zonder duplicaten | ⏳ |
+| E | "Mijn team", dynamische routering overal | ⏳ |
+| F | Planner voor terugkerende taken (alleen na keuze) | ⏳ |
+| G | Acceptatie (16 scenario's) | ⏳ |
+
+Getest in fase B (kern, Rust): workspaces gescheiden (taken, team, map, logboek, keyring), standaardworkspace = bestaande gegevens op hun plek, twee agents van hetzelfde template onafhankelijk, profiel kan rechten/budget/ID niet veranderen, archiveren alleen met overdracht (geen verweesd werk), gepauzeerde agent werkt niet, ARIA ziet persoonlijk team met specialisme, migratie V44 herhaalbaar zonder verlies. Niet getest: schermen (die komen in D/E), een echte installatie.
+
 ## Spraak en Voice Studio (B83, fase C+D) (05-11)
 
 | Onderdeel | Status |

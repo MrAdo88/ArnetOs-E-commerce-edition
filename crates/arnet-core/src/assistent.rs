@@ -316,15 +316,27 @@ fn specialists(conn: &Connection) -> Result<Vec<agents::Agent>, String> {
     let edition = crate::edition::current();
     let mut out = Vec::new();
     for a in agents::list(conn)? {
-        if a.id != "ceo" && edition.shows_agent(&a.id) && agentconfig::permits(conn, &a.id, "ai", "uitvoeren")? {
+        if a.id != "ceo" && edition.shows(&a) && agentconfig::permits(conn, &a.id, "ai", "uitvoeren")? {
             out.push(a);
         }
     }
     Ok(out)
 }
 
+/// Rol plus wat de gebruiker over deze agent zei (B87): specialisme en waarvoor hij is ingezet.
+fn describe(a: &agents::Agent) -> String {
+    let mut out = a.role.clone();
+    if !a.specialism.trim().is_empty() {
+        out.push_str(&format!("; specialisme: {}", a.specialism.trim()));
+    }
+    if !a.purpose.trim().is_empty() {
+        out.push_str(&format!("; ingezet voor: {}", shorten(a.purpose.trim(), 300)));
+    }
+    out
+}
+
 fn system(name: &str, team: &[agents::Agent]) -> String {
-    let members = team.iter().map(|a| format!("- {}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n");
+    let members = team.iter().map(|a| format!("- {}: {} — {}", a.id, a.name, describe(a))).collect::<Vec<_>>().join("\n");
     format!(
         "Je bent {name}, de assistent in ARNET, software voor ondernemers. Je praat als een slimme, behulpzame collega: \
 natuurlijk, warm en duidelijk, in de taal waarin de gebruiker schrijft (Nederlands, Engels of Arabisch). Begin direct met het \
@@ -420,8 +432,13 @@ goedkeuring van de gebruiker.\n\
 Wil de gebruiker dat je iets MAAKT, SCHRIJFT of ONDERZOEKT dat bij jouw rol past, zet het dan als taak voor jezelf.\n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht>\", \"taken\": [{{\"agent\": \"{}\", \"opdracht\": \"<duidelijke opdracht>\"}}]}}. \
 Laat \"taken\" leeg als je het zelf beantwoordt.",
-        agent.name, agent.role, agent.id
-    )
+        agent.name, describe(agent), agent.id
+    ) + match agent.style.as_str() {
+        "zakelijk" => "\nToon: zakelijk en to the point.",
+        "vriendelijk" => "\nToon: vriendelijk en persoonlijk.",
+        "kort" => "\nToon: zo kort mogelijk.",
+        _ => "",
+    }
 }
 
 fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, speaker: &str, conversation_id: Option<i64>, text: &str) -> Result<ConversationView, String> {
@@ -443,7 +460,7 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         (name, "ceo".to_string(), team, system_text)
     } else {
         let agent = agents::get(conn, speaker)?;
-        if !crate::edition::current().shows_agent(&agent.id) {
+        if !crate::edition::current().shows(&agent) {
             return Err(format!("{} is niet beschikbaar in deze editie", agent.name));
         }
         if !agentconfig::permits(conn, &agent.id, "ai", "uitvoeren")? {
@@ -687,6 +704,26 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         (d, p, open_in_memory().unwrap())
+    }
+
+    #[test]
+    fn aria_sees_the_personal_team_with_specialisms_and_skips_paused_agents() {
+        let (_d, p, conn) = setup();
+        let mila = crate::team::add(
+            &conn,
+            &p,
+            "marketing",
+            &crate::team::Profile { name: "Mila".into(), specialism: "TikTok-video's".into(), purpose: "Elke week drie korte video-ideeën".into(), ..Default::default() },
+        )
+        .unwrap();
+        let team = specialists(&conn).unwrap();
+        let me = team.iter().find(|a| a.id == mila.id).expect("persoonlijke agent hoort in het team van ARIA");
+        let prompt = system("ARIA", &team);
+        assert!(prompt.contains(&format!("{}: Mila", mila.id)) && prompt.contains("specialisme: TikTok-video's") && prompt.contains("drie korte video-ideeën"), "{prompt}");
+        assert!(system_agent(me).contains("TikTok"));
+        // Gepauzeerd: ARIA zet deze agent niet meer in.
+        crate::team::set_status(&conn, &p, &mila.id, "gepauzeerd", None).unwrap();
+        assert!(!specialists(&conn).unwrap().iter().any(|a| a.id == mila.id));
     }
 
     /// Nagebootste Ollama: elk antwoord is gewone tekst (`response`).

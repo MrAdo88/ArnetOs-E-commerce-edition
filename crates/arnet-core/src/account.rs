@@ -82,7 +82,7 @@ fn endpoint(base: &str, path: &str) -> String {
 }
 
 fn account_file(paths: &Paths) -> std::path::PathBuf {
-    paths.config_dir.join("account.json")
+    paths.global_config_dir().join("account.json")
 }
 
 pub fn load_account(paths: &Paths) -> Option<Account> {

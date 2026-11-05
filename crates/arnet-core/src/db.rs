@@ -1387,6 +1387,46 @@ const SCHEMA_V43: &str = "
 CREATE INDEX IF NOT EXISTS conversations_agent ON conversations (agent_id, updated_at);
 ";
 
+/// Persoonlijke teams (B87): elke agent hoort bij een starttemplate en heeft een eigen profiel
+/// en status. Bestaande agents worden "gemigreerde agentinstanties" van hun eigen template
+/// (template_id = id) en blijven actief; er verandert niets aan hun werk, taken of rechten.
+/// De kolommen zelf voegt `add_agent_columns` toe (alleen als ze ontbreken).
+const SCHEMA_V44: &str = "
+UPDATE agents SET template_id = id WHERE template_id = '';
+CREATE TABLE IF NOT EXISTS team_setups (
+    request_id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL,
+    result TEXT NOT NULL
+);
+";
+
+const AGENT_COLUMNS: [(&str, &str); 12] = [
+    ("template_id", "TEXT NOT NULL DEFAULT ''"),
+    ("template_version", "INTEGER NOT NULL DEFAULT 1"),
+    ("personal", "INTEGER NOT NULL DEFAULT 0"),
+    ("status", "TEXT NOT NULL DEFAULT 'actief'"),
+    ("specialism", "TEXT NOT NULL DEFAULT ''"),
+    ("purpose", "TEXT NOT NULL DEFAULT ''"),
+    ("avatar", "TEXT NOT NULL DEFAULT ''"),
+    ("color", "TEXT NOT NULL DEFAULT ''"),
+    ("language", "TEXT NOT NULL DEFAULT ''"),
+    ("style", "TEXT NOT NULL DEFAULT ''"),
+    ("profile_version", "INTEGER NOT NULL DEFAULT 1"),
+    ("created_at", "TEXT NOT NULL DEFAULT ''"),
+];
+
+fn add_agent_columns(conn: &Connection) -> Result<(), String> {
+    for (name, def) in AGENT_COLUMNS {
+        let has: i64 = conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('agents') WHERE name = ?1", [name], |r| r.get(0))
+            .map_err(err)?;
+        if has == 0 {
+            conn.execute_batch(&format!("ALTER TABLE agents ADD COLUMN {name} {def};")).map_err(err)?;
+        }
+    }
+    Ok(())
+}
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1414,7 +1454,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 43 { return Ok(()); }
+    if version == 44 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1423,7 +1463,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 43 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 44 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1597,6 +1637,10 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         }
         conn.execute_batch(&format!("{SCHEMA_V43} PRAGMA user_version = 43;")).map_err(err)?;
     }
+    if version < 44 {
+        add_agent_columns(conn)?;
+        conn.execute_batch(&format!("{SCHEMA_V44} PRAGMA user_version = 44;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1758,9 +1802,22 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (43, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (44, 1, 5000, 0, 0, 0));
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
+        // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.
+        let (tpl, status, personal): (String, String, i64) = conn
+            .query_row("SELECT template_id, status, personal FROM agents WHERE id = 'marketing'", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap();
+        assert_eq!((tpl.as_str(), status.as_str(), personal), ("marketing", "actief", 0));
+        let not_active: i64 = conn.query_row("SELECT COUNT(*) FROM agents WHERE status <> 'actief' OR template_id <> id", [], |r| r.get(0)).unwrap();
+        assert_eq!(not_active, 0);
+        // Opnieuw migreren (bijv. een herstelde back-up) gaat goed en verandert niets.
+        conn.execute_batch("PRAGMA user_version = 43;").unwrap();
+        migrate(&conn).unwrap();
+        let again: i64 = conn.query_row("SELECT COUNT(*) FROM agents WHERE template_id = id AND status = 'actief'", [], |r| r.get(0)).unwrap();
+        let total: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
+        assert_eq!(again, total);
     }
 
     #[test]
@@ -1778,7 +1835,7 @@ mod tests {
             conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
             conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
         );
-        assert_eq!((version,count),(43,1));
+        assert_eq!((version,count),(44,1));
         assert_eq!(conn.query_row(
             "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
         ).unwrap(),0);

@@ -16,12 +16,25 @@ std::thread_local! {
     static TEST_SERVICE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 }
 
-fn service() -> String {
+/// Sleutels die bij het ARNET-account horen en dus voor alle workspaces gelden (B87).
+const GLOBAL: [&str; 2] = ["supabase_refresh_token", "supabase_anon_key"];
+
+/// Keyring-naamruimte: de standaardworkspace gebruikt de bestaande ("arnet-os"), zodat er niets
+/// verhuist; elke andere workspace een eigen ("arnet-os/<id>"). Accountsleutels zijn gedeeld.
+pub fn service_for(workspace: &str, name: &str) -> String {
+    if workspace == crate::werkruimte::DEFAULT || GLOBAL.contains(&name) {
+        SERVICE.into()
+    } else {
+        format!("{SERVICE}/{workspace}")
+    }
+}
+
+fn service(name: &str) -> String {
     #[cfg(test)]
     if let Some(service) = TEST_SERVICE.with(|name| name.borrow().clone()) {
         return service;
     }
-    SERVICE.into()
+    service_for(&crate::werkruimte::current_id(), name)
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
@@ -136,7 +149,7 @@ mod linux {
 
 fn entry(name: &str) -> Result<keyring::Entry, String> {
     label(name)?;
-    keyring::Entry::new(&service(), name).map_err(|e| format!("Keyring niet beschikbaar: {e}"))
+    keyring::Entry::new(&service(name), name).map_err(|e| format!("Keyring niet beschikbaar: {e}"))
 }
 
 pub fn set(name: &str, value: &str) -> Result<(), String> {

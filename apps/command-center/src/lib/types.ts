@@ -199,7 +199,21 @@ export interface Agent {
   hard_limit_cents: number | null;
   kpi: Kpi;
   signal: string | null;
+  /** Persoonlijk team (B87): starttemplate, eigen profiel en status. */
+  template_id: string;
+  template_version: number;
+  personal: boolean;
+  status: "actief" | "gepauzeerd" | "gearchiveerd" | "sjabloon";
+  specialism: string;
+  purpose: string;
+  avatar: string;
+  color: string;
+  language: "" | "nl" | "en" | "ar";
+  style: "" | "zakelijk" | "vriendelijk" | "kort";
+  profile_version: number;
 }
+
+export type AgentProfileKeys = "template_id" | "template_version" | "personal" | "status" | "specialism" | "purpose" | "avatar" | "color" | "language" | "style" | "profile_version";
 
 export interface Platform {
   platform: string;

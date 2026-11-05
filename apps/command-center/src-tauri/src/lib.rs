@@ -220,7 +220,7 @@ async fn account_sign_out() -> Result<(), String> {
 #[tauri::command(async)]
 fn list_agents() -> Result<Vec<Agent>, String> {
     let edition = edition::current();
-    Ok(agents::list(&conn()?)?.into_iter().filter(|a| edition.shows_agent(&a.id)).collect())
+    Ok(agents::list(&conn()?)?.into_iter().filter(|a| edition.lists(a)).collect())
 }
 
 #[tauri::command]

@@ -67,6 +67,7 @@ import type {
   Account,
   AccountOrganization,
   Agent,
+  AgentProfileKeys,
   Approval,
   Transaction,
   ObsStatus,
@@ -1044,7 +1045,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     return { ...pub };
   }
 
-  const agents: Agent[] = [
+  const agents: Agent[] = ([
     { id: "ceo", name: "CEO", role: "Verdeelt taken en bewaakt prestaties", phase: 3, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "creative", name: "Creative Director", role: "Storyboards, prompts en beelden/video's maken in de Creative Studio (lokaal, gratis)", phase: 12, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "growth", name: "Growth Commander", role: "Zichtbaarheid en groei: onderzoek, diagnose, plan en meten (eerst alleen advies)", phase: 10, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
@@ -1068,7 +1069,21 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     { id: "video", name: "Video-editing", role: "Knippen, ondertitels en shorts/reels uit lange video's", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     { id: "stream", name: "Stream-assistent", role: "Planning, chatmoderatie en clips", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null },
     ...ENGINEERING.map(([id, name, role]) => ({ id, name, role, phase: 11, auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null })),
-  ];
+  ] as Omit<Agent, AgentProfileKeys>[]).map((a) => ({
+    ...a,
+    // Meegeleverde agents: instantie van hun eigen template, actief (B87, zoals schema V44).
+    template_id: a.id,
+    template_version: 1,
+    personal: false,
+    status: "actief" as const,
+    specialism: "",
+    purpose: "",
+    avatar: "",
+    color: "",
+    language: "" as const,
+    style: "" as const,
+    profile_version: 1,
+  }));
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
   const workItems: WorkItem[] = [];
   const workSteps = new Map<number, WorkStep[]>();

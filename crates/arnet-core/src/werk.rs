@@ -475,8 +475,9 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     recover_local_children(conn, paths, settings)?;
     wake_waiting(conn)?;
     let mut stmt = conn
-        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 ORDER BY w.priority DESC, w.id LIMIT ?2"))
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' ORDER BY w.priority DESC, w.id LIMIT ?2"))
         .map_err(err)?;
+    // Alleen werk van actieve agents (B87): een gepauzeerde agent houdt zijn werk in de wachtrij.
     let todo: Vec<WorkItem> = stmt.query_map(params![QUEUED, ITEMS_PER_ROUND as i64], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     for item in &todo {
         if emergency_active(paths) {
@@ -770,7 +771,7 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
     let may_delegate = !local_recovery && cfg.autonomy >= 4 && cfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren"));
     let delegates = if may_delegate {
         let edition = crate::edition::current();
-        let list: Vec<String> = agents::list(conn)?.into_iter().filter(|a| a.id != item.agent_id && edition.shows_agent(&a.id)).map(|a| format!("{} ({})", a.id, a.role)).collect();
+        let list: Vec<String> = agents::list(conn)?.into_iter().filter(|a| a.id != item.agent_id && edition.shows(a)).map(|a| format!("{} ({})", a.id, a.role)).collect();
         format!("Je mag delegeren aan: {}. Gebruik agent=auto alleen voor een duidelijk afgebakende specialistische deeltaak; bij meerdere vakgebieden kies expliciet of blokkeer.", list.join("; "))
     } else {
         "Delegeren mag niet.".into()
@@ -999,8 +1000,8 @@ fn route_specialist(conn: &Connection, title: &str, description: &str, criteria:
         [one] => *one,
         _ => return Err("Meerdere specialisaties gevonden; kies de agent expliciet".into()),
     };
-    if !crate::edition::current().shows_agent(target) {
-        return Err("De automatische specialist is niet beschikbaar in deze editie".into());
+    if !available(conn, target) {
+        return Err("De automatische specialist is niet beschikbaar in deze editie of dit team".into());
     }
     if !agentconfig::permits(conn, target, "ai", "uitvoeren")? {
         return Err("De gekozen specialist heeft geen toestemming om AI te gebruiken".into());
@@ -1014,6 +1015,11 @@ fn route_specialist(conn: &Connection, title: &str, description: &str, criteria:
         return Err("Specialist is te druk; geen extra autonome deeltaak aangemaakt".into());
     }
     Ok(target)
+}
+
+/// Mag werk naar deze agent (B87)? Alleen actieve agents uit dit team en deze editie.
+fn available(conn: &Connection, id: &str) -> bool {
+    agents::get(conn, id).is_ok_and(|a| crate::edition::current().shows(&a))
 }
 
 fn delegate(conn: &Connection, paths: &Paths, item: &WorkItem, cfg: &agentconfig::AgentConfig, v: &Value) -> Result<(), String> {
@@ -1050,8 +1056,8 @@ fn delegate(conn: &Connection, paths: &Paths, item: &WorkItem, cfg: &agentconfig
     }
     // Het model mag geen verborgen/specialistische agent in een andere editie
     // aanspreken, ook niet door een vrije JSON-agent-id te verzinnen.
-    if !crate::edition::current().shows_agent(target) {
-        return Err("de doelagent is niet beschikbaar in deze editie".into());
+    if !available(conn, target) {
+        return Err("de doelagent is niet beschikbaar in deze editie of dit team".into());
     }
     // Idempotente overdracht, ook als een agent na een herstart dezelfde
     // opdracht nogmaals probeert. Bewaar het bestaande child-id en de status.
@@ -1209,7 +1215,7 @@ fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     }
     let out = match name {
         "gegevens.vraag" => opdracht::answer_question(conn, paths, settings, input["onderwerp"].as_str().unwrap_or(""), input["periode"].as_str().unwrap_or("")),
-        "agents.lijst" => Ok(agents::list(conn)?.into_iter().filter(|a| crate::edition::current().shows_agent(&a.id)).map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
+        "agents.lijst" => Ok(agents::list(conn)?.into_iter().filter(|a| crate::edition::current().shows(a)).map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
         "web.lezen" => read_web(input["url"].as_str().unwrap_or(""), false),
         "administratie.factuur_concept" => {
             let customers: Vec<relaties::Relation> = relaties::list(conn, false)?.into_iter().filter(|r| r.is_customer()).collect();

@@ -2819,7 +2819,7 @@ describe("Agentportretten (B74)", () => {
   });
 
   it("'Klaar' alleen kort na echt afgerond werk, daarna weer rust", () => {
-    const agent = { id: "finance", name: "Finance", role: "", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: { done: 1, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 }, signal: null };
+    const agent = { id: "finance", name: "Finance", role: "", phase: 6, auto_limit_cents: 0, hard_limit_cents: 0, kpi: { done: 1, failed: 0, rejected: 0, open: 0, failure_rate: 0, spent_today_cents: 0, demo_tasks: 0 }, signal: null, template_id: "finance", template_version: 1, personal: false, status: "actief" as const, specialism: "", purpose: "", avatar: "", color: "", language: "" as const, style: "" as const, profile_version: 1 };
     const done = { id: 1, parent_id: null, agent_id: "finance", state: "COMPLETED", updated_at: "2026-10-31T12:00:00Z" } as unknown as WorkItem;
     const t = Date.parse("2026-10-31T12:00:30Z");
     expect(agentState(agent, [done], [], [], null, t)).toBe("voltooid");

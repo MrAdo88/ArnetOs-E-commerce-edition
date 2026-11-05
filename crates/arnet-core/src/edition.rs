@@ -109,6 +109,19 @@ impl Edition {
     pub fn shows_agent(&self, id: &str) -> bool {
         self.agents.contains(&id)
     }
+
+    /// Hoort deze agent in deze editie zichtbaar en inzetbaar (B87)? Zelf toegevoegde agents altijd;
+    /// meegeleverde volgens de editie (op template). Gepauzeerd, gearchiveerd of losse template: nee.
+    pub fn shows(&self, agent: &crate::agents::Agent) -> bool {
+        let template = if agent.template_id.is_empty() { agent.id.as_str() } else { agent.template_id.as_str() };
+        agent.status == "actief" && (agent.personal || self.shows_agent(template))
+    }
+
+    /// Zelfde, maar ook gepauzeerde agents (voor het overzicht van het team).
+    pub fn lists(&self, agent: &crate::agents::Agent) -> bool {
+        let template = if agent.template_id.is_empty() { agent.id.as_str() } else { agent.template_id.as_str() };
+        matches!(agent.status.as_str(), "actief" | "gepauzeerd") && (agent.personal || self.shows_agent(template))
+    }
 }
 
 /// De edities die je in ARNET Desktop kunt kiezen (id, naam). Hybrid is alleen een live-sessie van de ISO.
@@ -125,7 +138,7 @@ pub const CHOICES: [(&str, &str); 8] = [
 
 /// Bestand met de editie die de gebruiker in ARNET Desktop koos (zelfde opmaak als op de ISO).
 pub fn user_file(paths: &Paths) -> PathBuf {
-    paths.config_dir.join("editie")
+    paths.global_config_dir().join("editie")
 }
 
 /// De editie van deze computer:

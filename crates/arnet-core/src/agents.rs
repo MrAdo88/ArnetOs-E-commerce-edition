@@ -31,7 +31,26 @@ pub struct Agent {
     pub kpi: Kpi,
     /// Waarschuwing van de CEO-agent van vandaag, als die er is.
     pub signal: Option<String>,
+    /// Persoonlijk team (B87): van welk starttemplate deze agent komt.
+    pub template_id: String,
+    pub template_version: i64,
+    /// Zelf toegevoegd (true) of een meegeleverde agent (false).
+    pub personal: bool,
+    /// "actief", "gepauzeerd", "gearchiveerd" of "sjabloon" (niet in het team).
+    pub status: String,
+    pub specialism: String,
+    /// Waarvoor de gebruiker deze agent inzet, in gewone taal.
+    pub purpose: String,
+    pub avatar: String,
+    pub color: String,
+    /// "nl", "en", "ar" of "" (taal van het gesprek volgen).
+    pub language: String,
+    /// "zakelijk", "vriendelijk", "kort" of "".
+    pub style: String,
+    pub profile_version: i64,
 }
+
+pub const STATUSES: [&str; 4] = ["actief", "gepauzeerd", "gearchiveerd", "sjabloon"];
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Platform {
@@ -66,39 +85,64 @@ pub fn kpi(conn: &Connection, agent_id: &str) -> Result<Kpi, String> {
     })
 }
 
+/// Eén agent, ook als die gearchiveerd of (nog) geen deel van het team is: oude taken en
+/// gesprekken houden zo hun oorspronkelijke agent.
 pub fn get(conn: &Connection, id: &str) -> Result<Agent, String> {
-    list(conn)?
-        .into_iter()
-        .find(|a| a.id == id)
-        .ok_or_else(|| format!("Onbekende agent: {id}"))
+    query(conn, "WHERE id = ?1", &[&id])?.into_iter().next().ok_or_else(|| format!("Onbekende agent: {id}"))
 }
 
+/// Het team: actieve en gepauzeerde agents (geen gearchiveerde, geen losse templates).
 pub fn list(conn: &Connection) -> Result<Vec<Agent>, String> {
-    let mut stmt = conn
-        .prepare("SELECT id, name, role, phase, auto_limit_cents, hard_limit_cents FROM agents ORDER BY phase, name")
-        .map_err(err)?;
+    query(conn, "WHERE status IN ('actief', 'gepauzeerd')", &[])
+}
+
+/// Alle agents, ook gearchiveerde en templates (voor beheer en geschiedenis).
+pub fn list_all(conn: &Connection) -> Result<Vec<Agent>, String> {
+    query(conn, "", &[])
+}
+
+fn query(conn: &Connection, filter: &str, args: &[&dyn rusqlite::ToSql]) -> Result<Vec<Agent>, String> {
+    let sql = format!(
+        "SELECT id, name, role, phase, auto_limit_cents, hard_limit_cents, template_id, template_version, personal, status, \
+         specialism, purpose, avatar, color, language, style, profile_version FROM agents {filter} ORDER BY phase, personal, name"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(err)?;
     let base = stmt
-        .query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, i64>(3)?,
-                r.get::<_, Cents>(4)?,
-                r.get::<_, Option<Cents>>(5)?,
-            ))
+        .query_map(args, |r| {
+            Ok(Agent {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                role: r.get(2)?,
+                phase: r.get(3)?,
+                auto_limit_cents: r.get(4)?,
+                hard_limit_cents: r.get(5)?,
+                template_id: r.get(6)?,
+                template_version: r.get(7)?,
+                personal: r.get::<_, i64>(8)? != 0,
+                status: r.get(9)?,
+                specialism: r.get(10)?,
+                purpose: r.get(11)?,
+                avatar: r.get(12)?,
+                color: r.get(13)?,
+                language: r.get(14)?,
+                style: r.get(15)?,
+                profile_version: r.get(16)?,
+                kpi: Kpi { done: 0, failed: 0, rejected: 0, open: 0, failure_rate: 0.0, spent_today_cents: 0, demo_tasks: 0 },
+                signal: None,
+            })
         })
         .map_err(err)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(err)?;
     let day = today();
     base.into_iter()
-        .map(|(id, name, role, phase, auto_limit_cents, hard_limit_cents)| {
-            let signal = conn
-                .query_row("SELECT message FROM signals WHERE agent_id = ?1 AND day = ?2", params![id, day], |r| r.get(0))
+        .map(|mut a| {
+            a.signal = conn
+                .query_row("SELECT message FROM signals WHERE agent_id = ?1 AND day = ?2", params![a.id, day], |r| r.get(0))
                 .optional()
                 .map_err(err)?;
-            Ok(Agent { kpi: kpi(conn, &id)?, id, name, role, phase, auto_limit_cents, hard_limit_cents, signal })
+            a.kpi = kpi(conn, &a.id)?;
+            Ok(a)
         })
         .collect()
 }
