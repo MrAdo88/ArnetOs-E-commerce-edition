@@ -1441,7 +1441,9 @@ describe("Command Center", () => {
       const setup = within(rail.getByRole("group", { name: "Spraak instellen" }));
       expect(setup.getByText(/pas na jouw klik/)).toBeTruthy();
       const step = (name: string) => within(setup.getByText(name).closest("li")!).getByRole("button", { name: /Downloaden/ });
-      fireEvent.click(step("Spraakherkenning"));
+      // Keuze: beste (large-v3-turbo) of snel (basis); hier snel
+      expect(within(setup.getByText("Spraakherkenning").closest("li")!).getByRole("button", { name: /Beste \(574 MB\)/ })).toBeTruthy();
+      fireEvent.click(within(setup.getByText("Spraakherkenning").closest("li")!).getByRole("button", { name: /Snel \(148 MB\)/ }));
       await waitFor(async () => expect((await backend.voiceStatus()).stt_ready).toBe(true));
       await waitFor(() => expect((step("Stemmotor") as HTMLButtonElement).disabled).toBe(false));
       fireEvent.click(step("Stemmotor"));

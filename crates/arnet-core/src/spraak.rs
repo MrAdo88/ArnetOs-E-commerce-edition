@@ -484,15 +484,15 @@ pub fn clean_transcript(raw: &str) -> String {
         .join(" ")
 }
 
-/// Het taalmodel voor spraak: dat van de instellingen als het er is, anders een ander dat er is.
-pub fn stt_model(paths: &Paths, settings: &Settings) -> Result<PathBuf, String> {
-    if let Ok(p) = subtitles::chosen_model(paths, settings) {
-        return Ok(p);
-    }
+/// Het taalmodel voor spraak (B86): het beste dat gedownload is (turbo > small > base). Voor een
+/// korte vraag weegt verstaan zwaarder dan een paar seconden extra.
+pub fn stt_model(paths: &Paths, _settings: &Settings) -> Result<PathBuf, String> {
     subtitles::MODELS
         .iter()
-        .map(|m| subtitles::models_dir(paths).join(m.file))
-        .find(|p| subtitles::MODELS.iter().any(|m| p.ends_with(m.file) && std::fs::metadata(p).is_ok_and(|f| f.len() == m.size)))
+        .rev()
+        .map(|m| (m, subtitles::models_dir(paths).join(m.file)))
+        .find(|(m, p)| std::fs::metadata(p).is_ok_and(|f| f.len() == m.size))
+        .map(|(_, p)| p)
         .ok_or_else(|| "Download eerst het taalmodel voor spraakherkenning".to_string())
 }
 
@@ -574,6 +574,27 @@ mod tests {
         assert!((loudness(&quiet).0 - 12_000).abs() < 50, "{:?}", loudness(&quiet));
         let loud = tone(1.0, 25_000.0);
         assert_eq!(prepare_recording(&loud).unwrap(), loud);
+    }
+
+    #[test]
+    fn speech_uses_the_best_downloaded_model() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let s = Settings::default();
+        assert!(stt_model(&p, &s).is_err());
+        let dir = subtitles::models_dir(&p);
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |id: &str| {
+            let m = subtitles::model(id).unwrap();
+            std::fs::File::create(dir.join(m.file)).unwrap().set_len(m.size).unwrap();
+        };
+        put("base");
+        assert!(stt_model(&p, &s).unwrap().ends_with("ggml-base.bin"));
+        put("turbo");
+        assert!(stt_model(&p, &s).unwrap().ends_with("ggml-large-v3-turbo-q5_0.bin"));
+        // Een half gedownload bestand telt niet.
+        std::fs::File::create(dir.join("ggml-small.bin")).unwrap().set_len(10).unwrap();
+        assert!(stt_model(&p, &s).unwrap().ends_with("ggml-large-v3-turbo-q5_0.bin"));
     }
 
     #[test]

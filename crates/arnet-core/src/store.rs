@@ -136,7 +136,7 @@ pub struct Settings {
     /// Twitch-kanaal waarvan de chat meegelezen wordt (leeg = uit). Alleen lezen.
     pub twitch_channel: String,
     pub notify_stream: bool,
-    /// Taalmodel voor ondertitels: "base" of "small".
+    /// Taalmodel voor ondertitels: "base", "small" of "turbo".
     pub subtitle_model: String,
     /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
     /// Het client-secret en de vernieuwingssleutel staan in de keyring.

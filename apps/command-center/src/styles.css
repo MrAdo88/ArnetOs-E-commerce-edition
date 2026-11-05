@@ -2558,3 +2558,4 @@ html[data-beweging="uit"] .kitt-seg { transition: none; }
   background: rgb(calc(255 - var(--d, 0) * 95), calc(18 - var(--d, 0) * 18), calc(12 - var(--d, 0) * 12));
   box-shadow: 0 0 6px rgba(255, 30, 20, calc(0.75 - var(--d, 0) * 0.45));
 }
+.voice-choice { display: flex; flex-direction: column; gap: 4px; align-items: stretch; }

@@ -27,7 +27,7 @@ pub struct ModelInfo {
     pub sha256: &'static str,
 }
 
-pub const MODELS: [ModelInfo; 2] = [
+pub const MODELS: [ModelInfo; 3] = [
     ModelInfo {
         id: "base",
         label: "Basis (148 MB, snel)",
@@ -41,6 +41,14 @@ pub const MODELS: [ModelInfo; 2] = [
         file: "ggml-small.bin",
         size: 487_601_967,
         sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+    },
+    // B86: het beste gratis model voor Nederlands (large-v3-turbo, q5_0); vooral voor spraak.
+    ModelInfo {
+        id: "turbo",
+        label: "Beste (574 MB, veel beter Nederlands, trager op een gewone computer)",
+        file: "ggml-large-v3-turbo-q5_0.bin",
+        size: 574_041_195,
+        sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
     },
 ];
 
