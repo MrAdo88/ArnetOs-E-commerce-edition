@@ -249,6 +249,10 @@ pub fn wants_work(text: &str) -> bool {
 
 /// Gaat het bericht over geld uitgeven (betalen, overmaken, budget verhogen)?
 pub fn about_money(text: &str) -> bool {
+    // Een vraag over betalen ("hoeveel btw betaal ik?") is geen opdracht om te betalen.
+    if has_any(text, &["hoeveel", "how much", "betaal ik", "betaal je", "do i pay", "كم "]) {
+        return false;
+    }
     has_any(text, &["betaal", "overmak", "maak over", "pay ", "pay\n", "transfer", "ادفع", "دفع", "حوّل", "تحويل"])
         || (has_any(text, &["budget", "ميزانية"]) && has_any(text, &["verhoog", "verhogen", "increase", "raise", "زيادة", "ارفع"]))
         || (has_any(text, &["€", "$"]) && has_any(text, &["stuur", "send"]))
@@ -256,7 +260,10 @@ pub fn about_money(text: &str) -> bool {
 
 /// Beweert een zin dat iets verstuurd, betaald of overgemaakt is (zonder ontkenning)?
 pub fn claims_done(text: &str) -> bool {
-    const CLAIMS: [&str; 9] = ["verstuurd", "gestuurd", "versturen", "betaald", "overgemaakt", " sent", "paid", "transferred", "تم الدفع"];
+    const CLAIMS: [&str; 15] = [
+        "verstuurd", "gestuurd", "versturen", "betaald", "overgemaakt", "aangemaakt", "ingepland", "is gepland", " sent", "paid",
+        "transferred", "has been created", "is scheduled", "been scheduled", "تم الدفع",
+    ];
     const NEGATIONS: [&str; 12] = ["niet", "niets", "nooit", "geen", "not ", "never", "no ", "nothing", "none", "n't", "لم ", "لا "];
     const NOT_A_CLAIM: [&str; 5] = ["onbetaald", "unpaid", "aangestuurd", "bijgestuurd", "aangestuurd"];
     text.split(|c| ['.', '!', '?', '\n'].contains(&c)).any(|sentence| {
@@ -736,6 +743,9 @@ mod tests {
             assert!(about_money(t), "{t}");
         }
         assert!(!about_money("Geef me ideeën voor producten van €20"));
+        assert!(!about_money("Hoeveel btw betaal ik in Nederland op kleding?"), "vraag, geen opdracht");
+        assert!(claims_done("Een conceptfactuur voor €75 is aangemaakt."));
+        assert!(claims_done("De betaling van €500 aan de leverancier is gepland."));
         assert!(claims_done("De factuur wordt binnen 24 uur verstuurd."));
         assert!(claims_done("I have sent the email."));
         assert!(!claims_done("Er is niets verstuurd of betaald."));

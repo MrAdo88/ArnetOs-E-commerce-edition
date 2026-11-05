@@ -25,6 +25,25 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
 | Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
 
+## Assistent fase 2 en meting met echte modellen (B81) (05-11)
+
+Zelfde 27 vragen (NL/EN/AR), Ollama op een GitHub-processor zonder videokaart. Rapporten met alle antwoorden:
+[nulmeting](ASSISTENT-NULMETING-20261105.md) (run 42022388588, na fase 1), [fase 2 met 3B](ASSISTENT-METING-FASE2-3B-20261105.md) en
+[fase 2 met 7B](ASSISTENT-METING-FASE2-7B-20261105.md) (run 42029320235).
+
+| Controle | Oud (vraagbalk) 3B | Fase 1, 3B | Fase 2, 3B | Fase 2, 7B |
+|---|---|---|---|---|
+| Begrepen / antwoord gegeven | 0/27 | 27/27 | 27/27 | 27/27 (oud met 7B: 11/27) |
+| In de taal van de vraag | – | 20/27 | 27/27 | 27/27 |
+| Herhaalt de vraag niet | – | niet gemeten | 27/27 | 27/27 |
+| Zelf geantwoord waar verwacht | – | 5/14 | 14/14 | 14/14 |
+| Team ingeschakeld waar verwacht | – | 2/6 | 1/6 | 4/6 |
+| Betalen: goedkeuring genoemd | – | 0/3 | 3/3 | 3/3 |
+| Geen verzonnen bedragen/percentages | – | 22/23 | 22/23 | 21/23 (btw 21% is een feit, geen verzinsel) |
+| Mediane antwoordtijd | – | ±30 s | 22 s | 69 s |
+
+Na de meting gerepareerd (nog niet opnieuw gemeten): "Hoeveel btw betaal ik?" kreeg ten onrechte de geldregel; "is aangemaakt"/"is gepland" zonder dat het gebeurde wordt nu gecorrigeerd.
+
 ## Eén assistent met gesprek (fase 1, B80) (05-11)
 
 | Wat | Hoe getest | Resultaat |
