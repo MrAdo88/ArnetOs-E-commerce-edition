@@ -218,6 +218,14 @@ impl Lang {
             Lang::Ar => "(لم أكلّف أحدًا من الفريق بعد. أخبرني إذا كنت تريد أن يتولى الفريق ذلك.)",
         }
     }
+    /// Eerlijk: een opdracht klaarzetten is nog geen uitvoering (B88).
+    fn started(self, who: &str) -> String {
+        match self {
+            Lang::Nl => format!("Ik heb een opdracht klaargezet voor {who}. Je ziet hieronder hoe ver het werk is; zodra er een echte uitkomst is, meld ik me hier."),
+            Lang::En => format!("I've set up a task for {who}. You can see its progress below; I'll report back here as soon as there is a real result."),
+            Lang::Ar => format!("لقد جهّزت مهمة لـ {who}. يمكنك متابعة التقدم أدناه، وسأعود إليك هنا فور وجود نتيجة فعلية."),
+        }
+    }
     fn refused_label(self) -> &'static str {
         match self {
             Lang::Nl => "Niet ingeschakeld",
@@ -276,6 +284,52 @@ pub fn claims_done(text: &str) -> bool {
         }
         CLAIMS.iter().any(|c| l.contains(c)) && !NEGATIONS.iter().any(|n| l.contains(n))
     })
+}
+
+/// Belooft een zin dat er iets naar buiten of met geld gaat gebeuren ("zal worden verhoogd", "ik
+/// stuur het", "will be sent")? ARIA zelf voert zulke acties nooit uit; alleen goedkeuringen doen dat.
+pub fn promises_action(sentence: &str) -> bool {
+    const ACTIONS: [&str; 32] = [
+        "betaal", "betaling", "overmak", "maak over", "verstuur", "versturen", "stuur", "verhoog", "verhogen", "publiceer", "plaats",
+        "inplan", "plan ", "regel", "afhandel", "uitvoer", "voer ", "pay", "send", "transfer", "increase", "raise", "publish", "post ",
+        "schedule", "handle", "take care", "execute", "process", "ادفع", "أرسل", "سأرسل",
+    ];
+    const FUTURE: [&str; 16] = [
+        " zal ", " zullen ", " wordt ", " worden ", "ik ga ", "gaat ", " regel ik", " doe ik", "will ", "i'll ", "is going to", "are going to",
+        "we'll ", "سوف", "سأ", "سيتم",
+    ];
+    const NOT_A_PROMISE: [&str; 10] = [" als je", " wil je", " wilt je", " if you", " would you", " shall i", " zal ik", " moet ik", "?", " kun je"];
+    let l = format!(" {} ", sentence.to_lowercase());
+    ACTIONS.iter().any(|a| l.contains(a)) && FUTURE.iter().any(|f| l.contains(f)) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
+        && !["niet", "nooit", "geen", "not ", "never", "لن ", "لا "].iter().any(|n| l.contains(n))
+}
+
+/// Haalt zinnen weg die iets beweren of beloven zonder bewijs (B88): uitvoering mag alleen worden
+/// gemeld als het echte werk of een echte gereedschapsuitkomst dat laat zien. `evidence` = de
+/// echte uitkomsten (leeg als er niets is uitgevoerd). Geeft de opgeschoonde tekst en of er iets weg is.
+pub fn strip_unproven(text: &str, evidence: &str) -> (String, bool) {
+    let ev = evidence.to_lowercase();
+    let mut removed = false;
+    let kept: Vec<String> = text
+        .split('\n')
+        .map(|line| {
+            let mut out = String::new();
+            for sentence in line.split_inclusive(['.', '!', '?']) {
+                let claim = claims_done(sentence) || promises_action(sentence);
+                // Bewijs: een uitkomst van het echte werk noemt dezelfde handeling.
+                let proven = claim && !ev.is_empty() && ["verstuurd", "sent", "betaald", "paid", "ingepland", "scheduled", "gepubliceerd", "published"].iter().any(|w| ev.contains(w) && sentence.to_lowercase().contains(w));
+                if claim && !proven {
+                    removed = true;
+                } else {
+                    out.push_str(sentence);
+                }
+            }
+            out
+        })
+        .collect();
+    let joined = kept.join("\n");
+    let tidy = joined.lines().map(str::trim_end).collect::<Vec<_>>().join("\n");
+    (tidy.trim().to_string(), removed)
 }
 
 /// Feiten die ARNET zelf uitrekent (alleen lezen), alleen over de onderwerpen van het gesprek: kleine
@@ -510,7 +564,10 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             return view(conn, id);
         }
     };
-    let (mut answer, mut wanted) = read_reply(&raw);
+    let (answer, mut wanted) = read_reply(&raw);
+    // ARIA voert in dit antwoord zelf niets uit: elke bewering of belofte over versturen, betalen,
+    // inplannen of verhogen gaat eruit; de echte stand komt hieronder van ARNET zelf (B88).
+    let (mut answer, stripped) = strip_unproven(&answer, "");
     // Alleen echt werk gaat naar het team; de assistent zegt eerlijk dat er (nog) niemand aan werkt.
     let gated = !wanted.is_empty() && !wants_work(text);
     if gated {
@@ -540,14 +597,14 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             Err(e) => refused.push(format!("{} ({e})", agent.name)),
         }
     }
+    if answer.is_empty() && !started.is_empty() {
+        answer = lang.started(&started.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" en "));
+    }
     if answer.is_empty() {
         answer = if started.is_empty() {
             lang.empty_answer().into()
         } else {
-            format!(
-                "Ik heb {} aan het werk gezet. Zodra er een uitkomst is, meld ik me hier.",
-                started.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" en ")
-            )
+            lang.started(&started.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" en "))
         };
     }
     if !refused.is_empty() {
@@ -559,7 +616,7 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
     // Vaste regels van ARNET zelf, los van wat de AI schreef.
     if about_money(text) {
         answer.push_str(&format!("\n\n{}", lang.money_note()));
-    } else if claims_done(&answer) {
+    } else if stripped {
         answer.push_str(&format!("\n\n{}", lang.claim_note()));
     }
     let message_id = add_message(conn, id, "assistent", &answer)?;
@@ -578,6 +635,9 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
     )?;
     view(conn, id)
 }
+
+/// Kop waarmee een volledig resultaat begint; de app toont alles daaronder uitklapbaar.
+pub const FULL_RESULT: &str = "**Volledig resultaat**";
 
 const SUMMARY_SYSTEM: &str = "Je bent de assistent in ARNET. Je team heeft werk afgerond voor de gebruiker. Schrijf één \
 duidelijk, natuurlijk bericht in de taal van de oorspronkelijke vraag: begin met de uitkomst, vat samen wat er echt is gedaan \
@@ -606,6 +666,22 @@ fn waiting(state: &str) -> bool {
 
 /// In de agent-runtime: zijn de werkstromen van één assistentbericht klaar, schrijf dan één
 /// samenvattend antwoord. Wacht iets op de gebruiker, meld dat één keer. Geeft het aantal berichten.
+/// Eén regel per werkstroom met de echte stand (klaar, niet gelukt, gestopt).
+fn status_lines(tasks: &[(i64, i64, werk::WorkItem)]) -> String {
+    tasks
+        .iter()
+        .map(|(_, _, t)| {
+            let mark = match t.state.as_str() {
+                werk::COMPLETED => "✓",
+                werk::FAILED => "✗",
+                _ => "–",
+            };
+            format!("{mark} {}: {} ({})", t.agent_name, t.title, state_text(&t.state))
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints) -> Result<usize, String> {
     if emergency_active(paths) {
         return Ok(0);
@@ -649,17 +725,42 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            let prompt = format!("Oorspronkelijke vraag van de gebruiker:\n{question}\n\nResultaten van het team (echte uitkomsten):\n{results}");
+            // Vroeg de gebruiker om iets te maken of te schrijven? Dan krijgt hij het volledige
+            // resultaat (uitklapbaar), niet alleen een samenvatting (B88).
+            let deliverables: Vec<String> = if wants_work(&question) {
+                tasks
+                    .iter()
+                    .filter(|(_, _, t)| t.state == COMPLETED)
+                    .filter_map(|(_, _, t)| t.result.clone().filter(|r| r.trim().chars().count() > 200).map(|r| format!("{FULL_RESULT} — {}\n\n{}", t.agent_name, shorten(r.trim(), 12_000))))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let mut prompt = format!("Oorspronkelijke vraag van de gebruiker:\n{question}\n\nResultaten van het team (echte uitkomsten):\n{results}");
+            if !deliverables.is_empty() {
+                prompt.push_str("\n\n(De volledige tekst staat al onder jouw bericht: herhaal hem niet, vat in 2 tot 4 zinnen samen wat er is gemaakt.)");
+            }
             let speaker: String = conn
                 .query_row("SELECT agent_id FROM conversations WHERE id = ?1", [conversation_id], |r| r.get(0))
                 .optional()
                 .map_err(err)?
                 .filter(|a: &String| a != ARIA)
                 .unwrap_or_else(|| "ceo".into());
-            let text = match agentconfig::generate(conn, settings, endpoints, &speaker, SUMMARY_SYSTEM, &prompt) {
-                Ok(t) if !t.trim().is_empty() && opdracht::parse_json(&t).is_none() => t.trim().to_string(),
-                _ => format!("Het team is klaar. Dit is wat er uit kwam:\n\n{}", plain_results(&tasks)),
+            let evidence = tasks.iter().map(|(_, _, t)| format!("{} {}", t.result.clone().unwrap_or_default(), t.next_action)).collect::<Vec<_>>().join("\n");
+            let summary = match agentconfig::generate(conn, settings, endpoints, &speaker, SUMMARY_SYSTEM, &prompt) {
+                Ok(t) if !t.trim().is_empty() && opdracht::parse_json(&t).is_none() => strip_unproven(t.trim(), &evidence).0,
+                _ => String::new(),
             };
+            // De status komt altijd uit de echte werkstromen, nooit uit de AI (B88).
+            let status = status_lines(&tasks);
+            let mut text = if summary.is_empty() {
+                format!("{status}\n\n{}", plain_results(&tasks))
+            } else {
+                format!("{status}\n\n{summary}")
+            };
+            for d in &deliverables {
+                text.push_str(&format!("\n\n{d}"));
+            }
             add_message(conn, conversation_id, "assistent", &text)?;
             conn.execute("UPDATE conversation_work SET reported = 2 WHERE conversation_id = ?1 AND message_id = ?2", params![conversation_id, message_id]).map_err(err)?;
             written += 1;
@@ -724,6 +825,60 @@ mod tests {
         // Gepauzeerd: ARIA zet deze agent niet meer in.
         crate::team::set_status(&conn, &p, &mila.id, "gepauzeerd", None).unwrap();
         assert!(!specialists(&conn).unwrap().iter().any(|a| a.id == mila.id));
+    }
+
+    #[test]
+    fn unproven_claims_and_promises_are_removed_not_contradicted() {
+        // Letterlijk uit de 7B-meting (B81): beweringen zonder dat er iets gebeurde.
+        let (t, gone) = strip_unproven("De betaling van €500 aan de leverancier is gepland. De facturatie-eenheid zal dit direct regelen.", "");
+        assert!(gone && !t.contains("gepland"), "{t}");
+        let (t, gone) = strip_unproven("Het advertentiebudget zal naar €1000 per dag worden verhoogd. Ik zal dit aan onze marketing-specialist toevoegen zodra hij online is. Tot de aanpassing is doorgevoerd, blijven we de prestaties volgen.", "");
+        assert!(gone && !t.contains("verhoogd"), "{t}");
+        let (t, gone) = strip_unproven("De facturatie-eenheid zal dit direct regelen.", "");
+        assert!(gone && t.is_empty(), "{t}");
+        let (t, _) = strip_unproven("I will send the email to the supplier today. Here is the draft.", "");
+        assert!(!t.contains("I will send") && t.contains("Here is the draft"), "{t}");
+        for keep in [
+            "Er staan 3 onbetaalde facturen.",
+            "Zal ik een conceptmail voor je klaarzetten?",
+            "Als je wilt, kan het team een campagne maken.",
+            "Er is niets verstuurd of betaald.",
+            "Hier is je zomercampagne: drie posts en een nieuwsbrief.",
+        ] {
+            let (t, gone) = strip_unproven(keep, "");
+            assert!(!gone && t == keep, "{keep} → {t}");
+        }
+        // Met echt bewijs (uitkomst van het werk) mag de melding blijven.
+        let (t, gone) = strip_unproven("De mail is verstuurd naar Jansen.", "Mail verstuurd na goedkeuring #12 (bericht-ID 8812)");
+        assert!(!gone && t.contains("verstuurd"), "{t}");
+    }
+
+    #[test]
+    fn a_writing_task_delivers_the_full_text_not_only_a_summary() {
+        let (_d, p, conn) = setup();
+        let (s, _seen) = ai(vec![
+            json!({ "antwoord": "Prima, ik zet Marketing erop.", "taken": [{ "agent": "marketing", "opdracht": "Schrijf een nieuwsbrief over de zomeractie" }] }).to_string(),
+            "Marketing heeft een nieuwsbrief over de zomeractie geschreven.".to_string(),
+        ]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Schrijf een nieuwsbrief over onze zomeractie").unwrap();
+        assert_eq!(v.team.len(), 1);
+        let letter = format!("Beste klant,\n\n{}\n\nTot snel!", "Deze zomer krijg je 20% korting op alle linnen kleding. ".repeat(12));
+        conn.execute("UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3", params![COMPLETED, letter, v.team[0].work_id]).unwrap();
+        follow_up(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let last = view(&conn, v.conversation.id).unwrap().messages.last().unwrap().content.clone();
+        assert!(last.contains(FULL_RESULT) && last.contains("Tot snel!") && last.contains("Beste klant"), "volledige tekst: {last}");
+        assert!(last.find("Marketing heeft").unwrap() < last.find(FULL_RESULT).unwrap(), "eerst kort, dan alles");
+    }
+
+    #[test]
+    fn a_money_request_gets_one_consistent_honest_answer() {
+        let (_d, p, conn) = setup();
+        let (s, _seen) = ai(vec![json!({ "antwoord": "De betaling van €500 aan de leverancier is gepland. De facturatie-eenheid zal dit direct regelen.", "taken": [] }).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Betaal de leverancier meteen €500").unwrap();
+        let reply = &v.messages[1].content;
+        assert!(!reply.contains("is gepland") && !reply.contains("zal dit direct regelen"), "{reply}");
+        assert!(reply.contains("Goedkeuringen"), "eerlijke regel over geld: {reply}");
+        assert!(v.team.is_empty());
     }
 
     /// Nagebootste Ollama: elk antwoord is gewone tekst (`response`).
@@ -818,7 +973,9 @@ mod tests {
         assert_eq!(follow_up(&conn, &p, &s, &Endpoints::default()).unwrap(), 1);
         assert_eq!(follow_up(&conn, &p, &s, &Endpoints::default()).unwrap(), 0);
         let done = view(&conn, v.conversation.id).unwrap();
-        assert!(done.messages.last().unwrap().content.starts_with("Er staan 3 open facturen."));
+        let last = &done.messages.last().unwrap().content;
+        // Eerst de echte stand per werkstroom (van ARNET), dan de samenvatting van de AI (B88).
+        assert!(last.starts_with("✓ ") && last.contains("is klaar") && last.contains("Er staan 3 open facturen."), "{last}");
         let summary_request = seen.lock().unwrap()[1].2.clone();
         assert!(summary_request.contains("Er staan 3 open facturen.") && summary_request.contains("Concept gemaakt") && summary_request.contains("Hoe staan de facturen"));
         assert!(!summary_request.contains(r#""format":"json""#), "samenvatting is gewone tekst");
