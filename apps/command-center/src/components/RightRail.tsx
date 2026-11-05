@@ -6,6 +6,7 @@ import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
+import { AriaFace } from "./Assistant";
 
 const ACTIVE: WorkItem["state"][] = ["QUEUED", "RUNNING", "VERIFYING"];
 const READ_KEY = "arnet.rail.gelezen";
@@ -108,9 +109,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
         <ul className="rail-agent-list">
           <li>
             <button className={`rail-agent${selected === "aria" ? " on" : ""}`} onClick={() => select("aria")} aria-pressed={selected === "aria"}>
-              <span className="rail-aria" aria-hidden>
-                {aria.slice(0, 1)}
-              </span>
+              <AriaFace size={30} />
               <span className="grow">
                 <b>{aria} · alle agents</b>
                 <small>Jouw aanspreekpunt</small>
@@ -148,9 +147,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
       <section className="rail-box rail-chat" aria-label="Agent-gesprek">
         <h3>
           {selected === "aria" ? (
-            <span className="rail-aria small" aria-hidden>
-              {aria.slice(0, 1)}
-            </span>
+            <AriaFace size={22} />
           ) : (
             <AgentAvatar agentId={selected} size={22} />
           )}
