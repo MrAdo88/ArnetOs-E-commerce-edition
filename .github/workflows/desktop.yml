@@ -379,6 +379,15 @@ jobs:
             via Goedkeuringen gaat. Gemeten met echte gratis modellen: de oude vraagbalk begreep 0 van 27 vragen, de
             assistent beantwoordt ze alle 27; met een groter model (7B of meer) zijn de antwoorden duidelijk slimmer.
 
+            v0.13: praten met je agents. Rechts staat nu altijd een balk met je actieve agents (met een rode
+            teller als er iets voor je klaarligt), ARNET Voice en het gesprek; klik op een agent en je praat met die
+            agent in een eigen, bewaard gesprek. Houd "Houd in om te praten" ingedrukt en praat: spraakherkenning
+            (Whisper) en voorlezen (Piper, op de Mac de ingebouwde stemmen) werken gratis op je eigen computer; de
+            onderdelen download je pas na een klik. De microfoon staat alleen aan zolang je de knop vasthoudt. De
+            KITT-meter beweegt op het echte geluid. Nieuw: Voice Studio (stem per agent, voice-overs als WAV), een
+            donker grafiet thema en een nieuw portret van ARIA. Getest: spreken en weer verstaan op Linux; nog niet
+            met een echte microfoon op Windows en macOS.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
