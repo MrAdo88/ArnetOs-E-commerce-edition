@@ -442,6 +442,13 @@ async fn finops_openrouter_price(model: String) -> Result<arnet_core::ai::Public
     blocking(move || arnet_core::ai::openrouter_public_price(&model)).await
 }
 
+/// P2 stap 2 (B77): openbare prijs en kenmerken voor het model van een agent (alleen lezen,
+/// zonder sleutel of prompt). Een voorstel; de gebruiker neemt het over en slaat zelf op.
+#[tauri::command]
+async fn agent_model_reference(provider: String, model: String, eur_per_usd: f64) -> Result<arnet_core::ai::ModelReference, String> {
+    blocking(move || arnet_core::ai::model_reference(&provider, &model, eur_per_usd)).await
+}
+
 
 #[tauri::command]
 fn finops_reconcile_candidates() -> Result<Vec<finops_reconcile::ReconcileCandidate>, String> {
@@ -2064,6 +2071,7 @@ pub fn run() {
             finops_policy_save,
             finops_pending,
             finops_openrouter_price,
+            agent_model_reference,
             finops_reconcile_candidates,
             finops_verify_openrouter,
             finops_approve_eur_conversion,

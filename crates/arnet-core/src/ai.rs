@@ -467,18 +467,107 @@ pub fn openrouter_public_price(model: &str) -> Result<PublicPriceReference, Stri
         || !model.bytes().all(|b| b.is_ascii_alphanumeric() || b"._/:+-".contains(&b)) {
         return Err("Kies een exact OpenRouter-model-ID zonder spaties of vreemde tekens".into());
     }
-    let url = "https://openrouter.ai/api/v1/models";
+    let data = openrouter_models()?;
+    parse_openrouter_public_price(model, &data)
+}
+
+/// P2 stap 2 (B77): openbare referentie voor het model van een agent, met kenmerken. Alleen een
+/// voorstel: de gebruiker kiest de wisselkoers en bevestigt; niets wordt vanzelf toegepast.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct ModelReference {
+    /// Exact het OpenRouter-ID waarmee is opgezocht (nooit een "lijkt erop"-model).
+    pub openrouter_id: String,
+    pub price: PublicPriceReference,
+    pub context_length: Option<u64>,
+    pub supports_tools: bool,
+    pub supports_structured_output: bool,
+    /// Voorstel in eurocent per miljoen tokens, naar boven afgerond (nooit te laag).
+    pub suggested_input_cents_per_mtok: i64,
+    pub suggested_output_cents_per_mtok: i64,
+    pub eur_per_usd: f64,
+}
+
+/// Het OpenRouter-ID voor een model bij een directe aanbieder. Alleen bekende voorvoegsels; Groq,
+/// Ollama, ARNET LLM en een eigen adres hebben geen openbare referentie (eigen prijzen of gratis).
+pub fn openrouter_id(provider: &str, model: &str) -> Option<String> {
+    let model = model.trim().trim_start_matches("models/");
+    if model.is_empty() {
+        return None;
+    }
+    let prefix = match provider {
+        "openrouter" => return Some(model.to_string()),
+        "openai" => "openai",
+        "anthropic" => "anthropic",
+        "gemini" => "google",
+        "mistral" => "mistralai",
+        "deepseek" => "deepseek",
+        "xai" => "x-ai",
+        _ => return None,
+    };
+    (!model.contains('/')).then(|| format!("{prefix}/{model}"))
+}
+
+/// Eurocent per miljoen tokens uit een USD-bedrag per miljoen, naar boven afgerond.
+fn eur_cents(usd_per_million: &str, eur_per_usd: f64) -> Result<i64, String> {
+    let usd: f64 = usd_per_million.parse().map_err(|_| "Prijs onleesbaar")?;
+    let cents = (usd * eur_per_usd * 100.0).ceil();
+    if !cents.is_finite() || !(0.0..=10_000_000.0).contains(&cents) {
+        return Err("Omgerekende prijs valt buiten het bereik".into());
+    }
+    Ok(cents as i64)
+}
+
+fn parse_model_reference(id: &str, data: &Value, eur_per_usd: f64) -> Result<ModelReference, String> {
+    if !(0.5..=2.0).contains(&eur_per_usd) {
+        return Err("Vul een wisselkoers tussen 0,50 en 2,00 euro per dollar in".into());
+    }
+    let price = parse_openrouter_public_price(id, data)
+        .map_err(|_| format!("Geen openbare prijs gevonden voor precies {id}; vul de prijs zelf in van de prijspagina van de aanbieder"))?;
+    let item = data["data"].as_array()
+        .and_then(|items| items.iter().find(|it| it["id"].as_str() == Some(id)))
+        .ok_or("Model niet gevonden")?;
+    let params: Vec<&str> = item["supported_parameters"].as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let suggested_input_cents_per_mtok = eur_cents(&price.input_usd_per_million, eur_per_usd)?;
+    let suggested_output_cents_per_mtok = eur_cents(&price.output_usd_per_million, eur_per_usd)?;
+    if suggested_input_cents_per_mtok <= 0 || suggested_output_cents_per_mtok <= 0 {
+        return Err("De openbare prijs is 0; ARNET neemt geen prijs van 0 over voor een betaald model. Vul de prijs zelf in".into());
+    }
+    Ok(ModelReference {
+        openrouter_id: id.to_string(),
+        context_length: item["context_length"].as_u64().filter(|n| *n > 0),
+        supports_tools: params.contains(&"tools"),
+        supports_structured_output: params.contains(&"structured_outputs") || params.contains(&"response_format"),
+        suggested_input_cents_per_mtok,
+        suggested_output_cents_per_mtok,
+        eur_per_usd,
+        price,
+    })
+}
+
+/// Zoekt de openbare referentie van het model van een agent op (één lees-aanroep naar de openbare
+/// modellenlijst van OpenRouter; zonder sleutel, zonder prompt, kost niets).
+pub fn model_reference(provider: &str, model: &str, eur_per_usd: f64) -> Result<ModelReference, String> {
+    let id = openrouter_id(provider, model).ok_or(
+        "Voor deze aanbieder of zonder gekozen model is er geen openbare referentie; vul de prijs zelf in",
+    )?;
+    if !(0.5..=2.0).contains(&eur_per_usd) {
+        return Err("Vul een wisselkoers tussen 0,50 en 2,00 euro per dollar in".into());
+    }
+    let data = openrouter_models()?;
+    parse_model_reference(&id, &data, eur_per_usd)
+}
+
+fn openrouter_models() -> Result<Value, String> {
     let response = crate::http::agent_with(|b| b.timeout(Duration::from_secs(15)).redirects(0))
-        .get(url).set("Accept", "application/json").call()
+        .get("https://openrouter.ai/api/v1/models").set("Accept", "application/json").call()
         .map_err(|e| http_error("OpenRouter-prijslijst", e))?;
     use std::io::Read;
     let mut bytes = Vec::new();
     response.into_reader().take(16_000_001).read_to_end(&mut bytes)
         .map_err(|_| "OpenRouter-prijslijst kon niet worden gelezen")?;
     if bytes.len() > 16_000_000 { return Err("OpenRouter-prijslijst is te groot".into()); }
-    let data: Value = serde_json::from_slice(&bytes)
-        .map_err(|_| "OpenRouter-prijslijst is geen geldige JSON")?;
-    parse_openrouter_public_price(model, &data)
+    serde_json::from_slice(&bytes).map_err(|_| "OpenRouter-prijslijst is geen geldige JSON".into())
 }
 
 #[cfg(test)]
@@ -666,6 +755,49 @@ pub mod tests {
         assert!(parse_openrouter_public_price("vendor/c", &data).is_err());
         let bad = serde_json::json!({"data":[{"id":"vendor/a","pricing":{"prompt":"NaN","completion":"0"}}]});
         assert!(parse_openrouter_public_price("vendor/a", &bad).is_err());
+    }
+
+    #[test]
+    fn model_reference_maps_exact_ids_and_rounds_euro_prices_up() {
+        assert_eq!(openrouter_id("openai", "gpt-4o-mini").as_deref(), Some("openai/gpt-4o-mini"));
+        assert_eq!(openrouter_id("gemini", "models/gemini-2.5-flash").as_deref(), Some("google/gemini-2.5-flash"));
+        assert_eq!(openrouter_id("xai", "grok-4").as_deref(), Some("x-ai/grok-4"));
+        assert_eq!(openrouter_id("openrouter", "meta-llama/llama-3.3-70b").as_deref(), Some("meta-llama/llama-3.3-70b"));
+        for (provider, model) in [("groq", "llama"), ("ollama", "qwen"), ("arnet_llm", "x.gguf"), ("compatibel", "m"), ("openai", ""), ("openai", "evil/other")] {
+            assert_eq!(openrouter_id(provider, model), None, "{provider}/{model}");
+        }
+        let data = serde_json::json!({"data":[
+            {"id":"openai/gpt-4o-mini","context_length":128000,"supported_parameters":["tools","response_format","temperature"],
+             "pricing":{"prompt":"0.00000015","completion":"0.0000006"}},
+            {"id":"vendor/free","pricing":{"prompt":"0","completion":"0"}}
+        ]});
+        let r = parse_model_reference("openai/gpt-4o-mini", &data, 0.92).unwrap();
+        // $0,15 × 0,92 = 13,8 cent → 14; $0,60 × 0,92 = 55,2 cent → 56 (naar boven, nooit te laag).
+        assert_eq!((r.suggested_input_cents_per_mtok, r.suggested_output_cents_per_mtok), (14, 56));
+        assert_eq!((r.context_length, r.supports_tools, r.supports_structured_output), (Some(128_000), true, true));
+        assert_eq!(r.price.currency, "USD");
+        assert!(parse_model_reference("vendor/free", &data, 0.92).unwrap_err().contains("0"));
+        assert!(parse_model_reference("openai/gpt-4o", &data, 0.92).unwrap_err().contains("precies openai/gpt-4o"));
+        for rate in [0.0, 0.49, 2.01, f64::NAN] {
+            assert!(parse_model_reference("openai/gpt-4o-mini", &data, rate).is_err(), "{rate}");
+        }
+        assert!(model_reference("groq", "llama", 0.92).unwrap_err().contains("geen openbare referentie"));
+    }
+
+    /// Echte openbare lijst (alleen lezen, geen sleutel, kost niets). Handmatig: cargo test real_openrouter -- --ignored
+    #[test]
+    #[ignore = "haalt de echte openbare OpenRouter-modellenlijst op"]
+    fn real_openrouter_model_reference() {
+        for (provider, model) in [("openai", "gpt-4o-mini"), ("anthropic", "claude-3.5-haiku"), ("deepseek", "deepseek-chat")] {
+            match model_reference(provider, model, 0.92) {
+                Ok(r) => eprintln!("REAL {} in ${} uit ${} → {} / {} eurocent, context {:?}, tools {}, json {}",
+                    r.openrouter_id, r.price.input_usd_per_million, r.price.output_usd_per_million,
+                    r.suggested_input_cents_per_mtok, r.suggested_output_cents_per_mtok, r.context_length, r.supports_tools, r.supports_structured_output),
+                Err(e) => eprintln!("REAL {provider}/{model}: {e}"),
+            }
+        }
+        let r = model_reference("openai", "gpt-4o-mini", 0.92).expect("openai/gpt-4o-mini staat in de openbare lijst");
+        assert!(r.suggested_input_cents_per_mtok > 0 && r.suggested_output_cents_per_mtok > r.suggested_input_cents_per_mtok);
     }
 
     #[test]

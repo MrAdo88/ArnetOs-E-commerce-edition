@@ -1693,6 +1693,17 @@ export interface FinopsReservation {
   status: "pending" | "uncertain";
 }
 
+/** P2 stap 2: openbare referentie (OpenRouter) met kenmerken en een voorstel in eurocent. */
+export interface ModelReference {
+  openrouter_id: string;
+  price: PublicPriceReference;
+  context_length: number | null;
+  supports_tools: boolean;
+  supports_structured_output: boolean;
+  suggested_input_cents_per_mtok: number;
+  suggested_output_cents_per_mtok: number;
+  eur_per_usd: number;
+}
 export interface PublicPriceReference {
   provider: string;
   model: string;

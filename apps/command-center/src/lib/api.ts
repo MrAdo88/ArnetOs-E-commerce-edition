@@ -12,6 +12,7 @@ import type {
   FinopsPolicy,
   FinopsReservation,
   PublicPriceReference,
+  ModelReference,
   FinopsReconcileCandidate,
   FinopsVerifiedReceipt,
   FinopsAccountCostSnapshot,
@@ -413,6 +414,8 @@ export interface Backend {
   finopsPolicySave(policy: FinopsPolicy): Promise<FinopsPolicy>;
   finopsPending(): Promise<FinopsReservation[]>;
   finopsOpenrouterPrice(model: string): Promise<PublicPriceReference>;
+  /** Openbare prijs en kenmerken van het model van een agent; een voorstel, nooit vanzelf toegepast. */
+  agentModelReference(provider: string, model: string, eurPerUsd: number): Promise<ModelReference>;
   finopsReconcileCandidates(): Promise<FinopsReconcileCandidate[]>;
   finopsVerifyOpenrouter(reservationId: number): Promise<FinopsVerifiedReceipt>;
   finopsApproveEurConversion(reservationId: number, fxEurPerUsdPpm: number, fxSource: string): Promise<FinopsVerifiedReceipt>;
@@ -806,6 +809,7 @@ export const tauriBackend: Backend = {
   finopsPolicySave: (policy) => invoke("finops_policy_save", { policy }),
   finopsPending: () => invoke("finops_pending"),
   finopsOpenrouterPrice: (model) => invoke("finops_openrouter_price", { model }),
+  agentModelReference: (provider, model, eurPerUsd) => invoke("agent_model_reference", { provider, model, eurPerUsd }),
   finopsReconcileCandidates: () => invoke("finops_reconcile_candidates"),
   finopsVerifyOpenrouter: (reservationId) => invoke("finops_verify_openrouter", { reservationId }),
   finopsApproveEurConversion: (reservationId, fxEurPerUsdPpm, fxSource) =>

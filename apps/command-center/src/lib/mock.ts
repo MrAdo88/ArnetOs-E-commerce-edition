@@ -2413,6 +2413,24 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     async finopsOpenrouterPrice(_model) {
       throw new Error("Openbare modeltarieven zijn alleen via de desktopverbinding beschikbaar");
     },
+    // Zelfde regels als ai::model_reference (koers 0,50–2,00, exact ID, naar boven afgerond); demo-tarief.
+    async agentModelReference(provider: string, model: string, eurPerUsd: number) {
+      const prefix: Record<string, string> = { openai: "openai", anthropic: "anthropic", gemini: "google", mistral: "mistralai", deepseek: "deepseek", xai: "x-ai" };
+      const m = model.trim().replace(/^models\//, "");
+      const id = provider === "openrouter" ? m : prefix[provider] && m && !m.includes("/") ? `${prefix[provider]}/${m}` : null;
+      if (!id) throw new Error("Voor deze aanbieder of zonder gekozen model is er geen openbare referentie; vul de prijs zelf in");
+      if (!(eurPerUsd >= 0.5 && eurPerUsd <= 2)) throw new Error("Vul een wisselkoers tussen 0,50 en 2,00 euro per dollar in");
+      const demo: Record<string, [string, string, number]> = { "openai/gpt-4o-mini": ["0.150000", "0.600000", 128000] };
+      const hit = demo[id];
+      if (!hit) throw new Error(`Geen openbare prijs gevonden voor precies ${id}; vul de prijs zelf in van de prijspagina van de aanbieder`);
+      const cents = (usd: string) => Math.ceil(Number(usd) * eurPerUsd * 100 - 1e-9);
+      return {
+        openrouter_id: id,
+        price: { provider: "openrouter", model: id, currency: "USD", input_usd_per_million: hit[0], output_usd_per_million: hit[1], checked_at: now(), source: "demo (niets opgehaald)" },
+        context_length: hit[2], supports_tools: true, supports_structured_output: true,
+        suggested_input_cents_per_mtok: cents(hit[0]), suggested_output_cents_per_mtok: cents(hit[1]), eur_per_usd: eurPerUsd,
+      };
+    },
     async agentSettings(agentId) {
       const st = agentStore(agentId);
       return {
