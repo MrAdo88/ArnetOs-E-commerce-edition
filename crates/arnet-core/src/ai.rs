@@ -119,11 +119,14 @@ pub struct Request<'a> {
     pub timeout_secs: u64,
     /// Alleen Claude: "low", "medium" of "high".
     pub effort: Option<&'a str>,
+    /// P2 stap 4 (B79): vraag de dienst om precies één JSON-object (alleen waar `json_mode` geldt).
+    /// ARNET controleert het antwoord daarna altijd zelf.
+    pub json: bool,
 }
 
 impl Default for Request<'_> {
     fn default() -> Self {
-        Self { provider: "ollama", model: "", system: "", prompt: "", temperature: None, max_output_tokens: None, timeout_secs: 120, effort: None }
+        Self { provider: "ollama", model: "", system: "", prompt: "", temperature: None, max_output_tokens: None, timeout_secs: 120, effort: None, json: false }
     }
 }
 
@@ -164,6 +167,14 @@ pub fn capabilities(provider: &str) -> Capabilities {
         p if compatible(p).is_some() => Capabilities { temperature: true, max_output_tokens: true, effort: false },
         _ => Capabilities { temperature: false, max_output_tokens: false, effort: false },
     }
+}
+
+/// Diensten waarvan de officiële API een JSON-modus heeft die ARNET gebruikt: OpenAI en de
+/// OpenAI-compatibele Gemini, Mistral, Groq, DeepSeek en xAI (`response_format: json_object`) en
+/// Ollama (`format: json`). Niet: Claude (geen JSON-modus in de Messages API), OpenRouter (verschilt
+/// per model) en een eigen adres (onbekend).
+pub fn json_mode(provider: &str) -> bool {
+    matches!(provider, "openai" | "ollama" | "gemini" | "mistral" | "groq" | "deepseek" | "xai")
 }
 
 pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Result<Completion, String> {
@@ -231,6 +242,9 @@ pub fn compatible_with(label: &str, base: &str, key: Option<&str>, req: &Request
     }
     if let Some(n) = req.max_output_tokens {
         body["max_tokens"] = json!(n);
+    }
+    if req.json && json_mode(req.provider) {
+        body["response_format"] = json!({ "type": "json_object" });
     }
     let mut call = agent(req.timeout_secs).post(&format!("{}/chat/completions", base.trim_end_matches('/')));
     if let Some(k) = key {
@@ -319,7 +333,10 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
     if let Some(n) = req.max_output_tokens {
         options.insert("num_predict".into(), json!(n));
     }
-    let body = json!({ "model": model, "system": req.system, "prompt": req.prompt, "stream": false, "options": options });
+    let mut body = json!({ "model": model, "system": req.system, "prompt": req.prompt, "stream": false, "options": options });
+    if req.json {
+        body["format"] = json!("json");
+    }
     let resp: Value = agent(req.timeout_secs.max(300))
         .post(&format!("{base}/api/generate"))
         .send_json(body)
@@ -401,6 +418,9 @@ pub fn openai_with(base_url: &str, key: &str, req: &Request) -> Result<Completio
     }
     if let Some(n) = req.max_output_tokens {
         body["max_completion_tokens"] = json!(n);
+    }
+    if req.json {
+        body["response_format"] = json!({ "type": "json_object" });
     }
     let resp: Value = agent(req.timeout_secs)
         .post(&format!("{}/v1/chat/completions", base_url.trim_end_matches('/')))
@@ -667,6 +687,36 @@ pub mod tests {
         let reqs = h.join().unwrap();
         assert!(reqs[0].starts_with("GET /api/tags"));
         assert!(reqs[1].contains("\"model\":\"llama3.2:3b\""));
+    }
+
+    #[test]
+    fn json_mode_only_where_the_official_api_supports_it() {
+        // P2 stap 4 (B79)
+        for p in ["openai", "ollama", "gemini", "mistral", "groq", "deepseek", "xai"] {
+            assert!(json_mode(p), "{p}");
+        }
+        for p in ["anthropic", "openrouter", "compatibel", "arnet_llm", "standaard"] {
+            assert!(!json_mode(p), "{p}");
+        }
+        let answer = json!({"choices": [{"message": {"content": "{\"actie\":\"klaar\"}"}}], "usage": {"prompt_tokens": 5, "completion_tokens": 2}}).to_string();
+        let ask = |provider: &'static str, json: bool| Request { provider, model: "m", system: "Antwoord in JSON", prompt: "p", json, ..Request::default() };
+        // OpenAI-compatibel met JSON-modus: response_format gaat mee.
+        let (url, h) = serve(vec![("200 OK", answer.clone()), ("200 OK", answer.clone()), ("200 OK", answer.clone())]);
+        compatible_with("Mistral", &url, Some("k"), &ask("mistral", true)).unwrap();
+        compatible_with("OpenRouter", &url, Some("k"), &ask("openrouter", true)).unwrap();
+        compatible_with("Mistral", &url, Some("k"), &ask("mistral", false)).unwrap();
+        let seen = h.join().unwrap();
+        assert!(seen[0].contains(r#""response_format":{"type":"json_object"}"#), "{}", seen[0]);
+        assert!(!seen[1].contains("response_format"), "OpenRouter: verschilt per model, niet vragen");
+        assert!(!seen[2].contains("response_format"), "gewone tekst: niet vragen");
+        // OpenAI zelf.
+        let (url, h) = serve(vec![("200 OK", answer)]);
+        openai_with(&url, "k", &ask("openai", true)).unwrap();
+        assert!(h.join().unwrap()[0].contains(r#""response_format":{"type":"json_object"}"#));
+        // Ollama: format json.
+        let (url, h) = serve(vec![("200 OK", json!({"response": "{}", "prompt_eval_count": 3, "eval_count": 1}).to_string())]);
+        ollama_with(&url, &ask("ollama", true)).unwrap();
+        assert!(h.join().unwrap()[0].contains(r#""format":"json""#));
     }
 
     #[test]

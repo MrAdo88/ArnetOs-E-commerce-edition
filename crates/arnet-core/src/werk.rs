@@ -838,9 +838,10 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             set_state(conn, &current, BLOCKED, reason)?;
             return Ok(());
         }
-        let answer = match agentconfig::generate(conn, settings, endpoints, &item.agent_id, SYSTEM, &prompt(conn, &current, &cfg, &feedback)?) {
+        let answer = match agentconfig::generate_json(conn, settings, endpoints, &item.agent_id, SYSTEM, &prompt(conn, &current, &cfg, &feedback)?) {
             Ok(a) => a,
-            Err(e) if e.contains("budget") || e.contains("mag geen AI") || e.contains("prijs van het model") => {
+            // Budget, rechten of een betaalde AI zonder toestemming (B78): wachten op de gebruiker, niet blijven proberen.
+            Err(e) if e.contains("budget") || e.contains("mag geen AI") || e.contains("prijs van het model") || e.contains("niet automatisch gebruikt") => {
                 add_step(conn, item.id, "fout", None, None, &e, false)?;
                 set_state(conn, &current, BLOCKED, &e)?;
                 return Ok(());
@@ -1145,7 +1146,7 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
             evidence.join("; "),
             outcomes.join("\n")
         );
-        let verdict = agentconfig::generate(conn, settings, endpoints, &item.agent_id, VERIFY_SYSTEM, &check)
+        let verdict = agentconfig::generate_json(conn, settings, endpoints, &item.agent_id, VERIFY_SYSTEM, &check)
             .ok()
             .and_then(|a| opdracht::parse_json(&a));
         let passed = verdict.as_ref().and_then(|v| v["geslaagd"].as_bool()).unwrap_or(false);
@@ -1425,6 +1426,41 @@ mod tests {
         assert!(lessons.iter().any(|m| m.kind == "les" && !m.approved && m.source == format!("werkstroom #{}", item.id)), "les voorgesteld, nog niet goedgekeurd");
         let log = read_log(&p, 20).unwrap();
         assert!(log.iter().any(|e| e.action == "Werkstroom afgerond") && log.iter().any(|e| e.action == "Gereedschap gebruikt"));
+    }
+
+    #[test]
+    fn werkstroom_vraagt_json_vorm_en_wacht_bij_betaalde_ai_zonder_toestemming() {
+        // P2 stap 4 (B79): elke stap en de controle vragen de dienst om één JSON-object.
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "finance", |c| { c.tools.insert("administratie".into(), vec!["lezen".into()]); });
+        create(&conn, &p, &work("finance", "Hoeveel facturen staan open?", "Het aantal staat in het resultaat")).unwrap();
+        let responses = [
+            json!({"actie": "gereedschap", "naam": "gegevens.vraag", "invoer": {"onderwerp": "facturen"}}),
+            json!({"actie": "klaar", "resultaat": "Geen open facturen.", "bewijs": ["gegevens.vraag"]}),
+            json!({"geslaagd": true, "reden": "klopt"}),
+        ].into_iter()
+            .map(|a| ("200 OK", vec![("Content-Type", "application/json".to_string())], json!({ "response": a.to_string(), "prompt_eval_count": 10, "eval_count": 5 }).to_string()))
+            .collect();
+        let (url, seen) = server(responses);
+        let s = Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: url, ..Settings::default() };
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let bodies: Vec<String> = seen.lock().unwrap().iter().map(|r| r.2.clone()).collect();
+        assert_eq!(bodies.len(), 3);
+        assert!(bodies.iter().all(|b| b.contains(r#""format":"json""#)), "{bodies:?}");
+
+        // B78: een geblokkeerde betaalde AI zet de werkstroom op "geblokkeerd" (wacht op de gebruiker).
+        let (_d2, p2, conn2) = setup();
+        give(&conn2, &p2, "ceo", |c| {
+            c.model.primary = agentconfig::ModelChoice { provider: "openai".into(), model: "gpt-4o-mini".into() };
+            c.model.local_first = Some(agentconfig::ModelChoice { provider: "ollama".into(), model: "test".into() });
+            c.model.max_retries = 0;
+        });
+        let blocked = create(&conn2, &p2, &work("ceo", "Rapport", "")).unwrap();
+        let (url, _) = server(vec![("500 Internal Server Error", vec![], json!({"error": "kapot"}).to_string())]);
+        let s = Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: url, ..Settings::default() };
+        step(&conn2, &p2, &s, &Endpoints::default()).unwrap();
+        let after = get(&conn2, blocked.id).unwrap();
+        assert_eq!(after.state, BLOCKED, "{:?}", steps(&conn2, blocked.id).unwrap());
     }
 
     #[test]

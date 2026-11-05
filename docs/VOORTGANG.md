@@ -25,6 +25,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
 | Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
 
+## Overdracht P2 — stap 4: gestructureerde antwoorden (JSON) (05-11)
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| JSON-modus alleen bij diensten met een officiële JSON-modus; niet bij Claude, OpenRouter, eigen adres | kerntest `json_mode_only_where_the_official_api_supports_it` (nagebootste servers, echte verzoeken bekeken) | ✅ |
+| Werkstroomstappen en controle vragen JSON; eigen controle blijft | kerntest `werkstroom_vraagt_json_vorm_en_wacht_bij_betaalde_ai_zonder_toestemming` | ✅ |
+| Betaalde AI zonder toestemming → werkstroom geblokkeerd, niet eindeloos opnieuw | zelfde kerntest | ✅ |
+| Met echte diensten (OpenAI, Gemini, enz.) | niet gedraaid (geen betaalde aanroepen) | NOT_RUN |
+
 ## Overdracht P2 — stap 3: eerst gratis lokaal, betaald alleen met vinkje (05-11)
 
 | Wat | Hoe getest | Resultaat |
