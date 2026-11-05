@@ -1,6 +1,6 @@
 /**
  * ARNET Voice (B82, fase B): precies drie VERTICALE kolommen van losse LED-blokjes, de middelste
- * iets hoger. De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
+ * iets hoger, horizontaal gespiegeld rond een middellijn (B84). De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
  * staan ze uit, er is geen nep-beweging. Puur CSS (geen animatielus), dus zuinig; bij "minder
  * beweging" verandert alleen de stand, zonder overgang.
  */
@@ -25,13 +25,21 @@ export function litSegments(levels: [number, number, number]): [number, number, 
 
 export function KittMeter({ levels = [0, 0, 0], label }: { levels?: [number, number, number]; label: string }) {
   const lit = litSegments(levels);
+  // Horizontale spiegeling (B84, variant A): vanuit de middellijn even ver omhoog als omlaag.
+  const half = (n: number, c: number, dir: "up" | "down") => (
+    <div className={`kitt-half ${dir}`}>
+      {Array.from({ length: n }, (_, i) => (
+        <span key={i} className={`kitt-seg${i < lit[c] ? " lit" : ""}`} />
+      ))}
+    </div>
+  );
   return (
     <div className="kitt-house" role="img" aria-label={label}>
       {KITT_SEGMENTS.map((n, c) => (
         <div key={c} className="kitt-col" data-lit={lit[c]}>
-          {Array.from({ length: n }, (_, i) => (
-            <span key={i} className={`kitt-seg${i < lit[c] ? " lit" : ""}`} />
-          ))}
+          {half(n, c, "up")}
+          <span className="kitt-mid" aria-hidden />
+          {half(n, c, "down")}
         </div>
       ))}
     </div>

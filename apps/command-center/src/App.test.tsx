@@ -1354,7 +1354,10 @@ describe("Command Center", () => {
     expect(aria.queryByText("Schrijf drie slogans")).toBeNull();
     // ARNET Voice: drie kolommen (15, 18, 15 blokjes), niets brandt zonder geluid, eerlijk label
     const meter = await rail.findByRole("img", { name: /Spraak nog niet beschikbaar/ });
-    expect(Array.from(meter.children).map((c) => c.children.length)).toEqual([15, 18, 15]);
+    // Gespiegeld (B84): per kolom een boven- en onderhelft van 15, 18 en 15 blokjes met een middellijn
+    expect(Array.from(meter.querySelectorAll(".kitt-half.up")).map((c) => c.children.length)).toEqual([15, 18, 15]);
+    expect(Array.from(meter.querySelectorAll(".kitt-half.down")).map((c) => c.children.length)).toEqual([15, 18, 15]);
+    expect(meter.querySelectorAll(".kitt-mid").length).toBe(3);
     expect(meter.querySelectorAll(".kitt-seg.lit").length).toBe(0);
     // Nog niets gedownload: geen praatknop, wel "Spraak instellen" (B83)
     expect(rail.queryByRole("button", { name: /Houd in om te praten/ })).toBeNull();
@@ -1456,6 +1459,8 @@ describe("Command Center", () => {
       fireEvent.pointerDown(ptt);
       expect(await rail.findByText("Microfoon aan")).toBeTruthy();
       await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
+      // Spiegeling (B84): boven en onder even ver
+      expect(meter().querySelectorAll(".kitt-half.up .kitt-seg.lit").length).toBe(meter().querySelectorAll(".kitt-half.down .kitt-seg.lit").length);
       procs[0].onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
       // Loslaten: microfoon uit, omzetten, naar het gesprek met ARIA
       fireEvent.pointerUp(ptt);
