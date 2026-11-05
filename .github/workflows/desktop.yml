@@ -367,6 +367,14 @@ jobs:
             Werkstromen vragen de AI om antwoorden in vaste vorm (JSON) en wachten op jou als een betaalde AI is
             tegengehouden. Getest met nagebootste diensten en een echte lokale AI; niet met betaalde AI-rekeningen.
 
+            v0.12: één assistent met een echt gesprek. Op Home en in AI Workspace praat je met ARIA in
+            tekstballonnen, zoals in een chat-app; het gesprek wordt bewaard en vervolgvragen worden begrepen. Cijfers
+            rekent ARNET zelf uit (de AI verzint geen omzet). Vraag je echt werk (iets maken, schrijven of onderzoeken),
+            dan zet de assistent zelf 1 tot 3 specialisten aan het werk, binnen hun eigen rechten, en schrijft daarna één
+            samenvattend antwoord. ARNET volgt je taal (Nederlands, Engels, Arabisch) en meldt bij betalen altijd dat dat
+            via Goedkeuringen gaat. Gemeten met echte gratis modellen: de oude vraagbalk begreep 0 van 27 vragen, de
+            assistent beantwoordt ze alle 27; met een groter model (7B of meer) zijn de antwoorden duidelijk slimmer.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
