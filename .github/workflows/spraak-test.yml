@@ -84,7 +84,7 @@ jobs:
               mkdir -p "$D/piper" && unzip -q "$RUNNER_TEMP/piper.zip" -d "$D/piper"
             fi
           fi
-          ls -R "$D" | head -30
+          find "$D" -maxdepth 3 -name "*.onnx" -o -maxdepth 3 -name "ggml-base.bin" -o -maxdepth 3 -name "piper" -type f
 
       - name: Echte test (spreken en weer verstaan)
         working-directory: crates/arnet-core
