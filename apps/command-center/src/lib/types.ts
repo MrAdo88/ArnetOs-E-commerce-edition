@@ -1629,6 +1629,10 @@ export interface AgentConfig {
     timeout_secs: number;
     effort: string | null;
     max_retries: number;
+    /** P2 stap 3 (B78): eerst een gratis lokaal model (Ollama) vóór de betaalde hoofd-AI. */
+    local_first?: ModelChoice | null;
+    /** Mag een betaalde AI het overnemen als de vorige keus faalt? Standaard nee. */
+    allow_paid_fallback?: boolean;
   };
   prompts: { system: string; role: string; goals: string; style: string; escalation: string; prohibited: string[] };
   /** Gereedschap → toegestane handelingen */

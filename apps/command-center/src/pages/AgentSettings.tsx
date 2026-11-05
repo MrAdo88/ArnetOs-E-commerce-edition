@@ -128,6 +128,8 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               } else if (wasLocal) {
                 c.model.primary.model = "";
               }
+              // Eerst gratis lokaal heeft alleen zin vóór een betaalde hoofd-AI (B78).
+              if (e.target.value === "ollama" || e.target.value === "arnet_llm") c.model.local_first = null;
             })}>
               {PROVIDERS.map(([id, label]) => (
                 <option key={id} value={id}>
@@ -168,6 +170,32 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               }
             />
           </label>}
+          {!["ollama", "arnet_llm"].includes(draft.model.primary.provider) && (
+            <div className="stack" role="group" aria-label="Kosten besparen">
+              <label className="row">
+                <input type="checkbox" checked={!!draft.model.local_first}
+                  onChange={(e) => set((c) => (c.model.local_first = e.target.checked ? { provider: "ollama", model: "" } : null))} />
+                Eerst gratis lokaal proberen (Ollama op deze computer)
+              </label>
+              {draft.model.local_first && (
+                <label className="field">
+                  <span>Lokaal model (leeg = het eerste gedownloade Ollama-model)</span>
+                  <input value={draft.model.local_first.model}
+                    onChange={(e) => set((c) => (c.model.local_first = { provider: "ollama", model: e.target.value.trim() }))} />
+                </label>
+              )}
+            </div>
+          )}
+          {(draft.model.local_first || draft.model.fallback) && draft.model.primary.provider !== "arnet_llm" && (
+            <label className="row">
+              <input type="checkbox" checked={draft.model.allow_paid_fallback === true}
+                onChange={(e) => set((c) => (c.model.allow_paid_fallback = e.target.checked))} />
+              Betaalde AI mag het overnemen als de vorige AI faalt (kost geld)
+            </label>
+          )}
+          {(draft.model.local_first || draft.model.fallback) && draft.model.allow_paid_fallback !== true && (
+            <p className="card-note">Lukt de vorige AI niet, dan stopt ARNET en meldt het wat de betaalde AI naar schatting had gekost. Er wordt niets betaald zonder dit vinkje.</p>
+          )}
           {caps.temperature && (
             <label className="field">
               <span>Creativiteit (temperatuur 0–2, leeg = standaard)</span>

@@ -77,6 +77,13 @@ pub struct ModelConfig {
     pub effort: Option<String>,
     /// Opnieuw proberen bij een tijdelijke fout (0–3).
     pub max_retries: u8,
+    /// P2 stap 3 (B78): eerst een gratis lokaal model (Ollama) proberen, vóór de betaalde hoofd-AI.
+    #[serde(default)]
+    pub local_first: Option<ModelChoice>,
+    /// Mag een betaalde AI het overnemen als de vorige keus faalt (lokaal eerst of reservemodel)?
+    /// Standaard nee: zonder dit vinkje stopt ARNET met een kostenschatting in plaats van te betalen.
+    #[serde(default)]
+    pub allow_paid_fallback: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -191,6 +198,8 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
             timeout_secs: 120,
             effort: None,
             max_retries: 1,
+            local_first: None,
+            allow_paid_fallback: false,
         },
         prompts,
         tools,
@@ -233,6 +242,17 @@ pub fn validate(cfg: &AgentConfig) -> Result<(), String> {
         if cfg.budget.tokens_per_day.is_some() || cfg.budget.tokens_per_month.is_some()
             || cfg.budget.cents_per_day.is_some() || cfg.budget.cents_per_month.is_some() {
             return Err("ARNET LLM heeft nog geen betrouwbare token- of euroverbruiksmeting: haal alle agentbudgetlimieten weg of kies een gemeten aanbieder".into());
+        }
+    }
+    if let Some(local) = &m.local_first {
+        if local.provider != "ollama" {
+            return Err("Eerst gratis lokaal kan voorlopig alleen met Ollama".into());
+        }
+        if local.model.len() > 100 || local.model.chars().any(char::is_whitespace) {
+            return Err("Een modelnaam heeft geen spaties en is hooguit 100 tekens".into());
+        }
+        if matches!(m.primary.provider.as_str(), "ollama" | "arnet_llm") {
+            return Err("Eerst gratis lokaal is alleen nodig als de hoofd-AI betaald is".into());
         }
     }
     if m.temperature.is_some_and(|t| !(0.0..=2.0).contains(&t)) {
@@ -775,8 +795,11 @@ pub(crate) fn run_metered(
     }
     let main_provider = resolve(settings, &cfg.model.primary);
     let mut last = String::from("Geen AI-provider beschikbaar binnen het ingestelde budget");
-    for (index, choice) in std::iter::once(&cfg.model.primary).chain(cfg.model.fallback.iter()).enumerate() {
+    for (index, choice) in choices(&cfg.model).enumerate() {
         let (provider, model) = resolve(settings, choice);
+        if index > 0 && !free_provider(provider) && !cfg.model.allow_paid_fallback {
+            return Err(paid_takeover_blocked(cfg, provider, model, system, prompt, &last));
+        }
         if index > 0 && money_capped
             && (provider != main_provider.0 || model != main_provider.1) {
             return Err("Betaalde fallback naar een ander model is uitgeschakeld: prijs en toestemming moeten apart worden gecontroleerd".into());
@@ -866,6 +889,33 @@ fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a str, &'a str)
     }
 }
 
+/// Gratis = op de eigen computer (Ollama). Een eigen AI-adres kan ook een betaalde cloud zijn: niet gratis.
+fn free_provider(provider: &str) -> bool {
+    provider == "ollama"
+}
+
+/// De volgorde waarin een agent AI's probeert: eerst gratis lokaal (als ingesteld), dan de hoofd-AI,
+/// dan het reservemodel.
+fn choices(m: &ModelConfig) -> impl Iterator<Item = &ModelChoice> {
+    m.local_first.iter().chain(std::iter::once(&m.primary)).chain(m.fallback.iter())
+}
+
+/// P2 stap 3 (B78): een betaalde AI neemt het nooit vanzelf over van een eerdere keus, tenzij de
+/// gebruiker dat per agent heeft aangezet. De melding geeft een schatting van wat het had gekost.
+fn paid_takeover_blocked(cfg: &AgentConfig, provider: &str, model: &str, system: &str, prompt: &str, last: &str) -> String {
+    let estimate = estimated_allowance(system, prompt, cfg.model.max_output_tokens.unwrap_or(0), &cfg.budget)
+        .ok()
+        .and_then(|(_, cost)| cost)
+        .filter(|_| cfg.model.max_output_tokens.is_some())
+        .map(|millicents| format!("geschat hooguit {}", euro((millicents + 999) / 1000)))
+        .unwrap_or_else(|| "kosten vooraf onbekend (geen prijs of maximale antwoordlengte ingevuld)".into());
+    let model = if model.is_empty() { "standaardmodel" } else { model };
+    format!(
+        "De vorige AI lukte niet ({last}). De betaalde AI {provider}/{model} is niet automatisch gebruikt ({estimate}). \
+         Probeer het later opnieuw, of zet bij Agents → Instellingen → Intelligentie \"Betaalde AI mag het overnemen\" aan."
+    )
+}
+
 fn transient(e: &str) -> bool {
     e.contains("niet bereikbaar") || e.contains("te veel verzoeken") || e.contains("foutcode 5")
 }
@@ -877,8 +927,11 @@ pub(crate) fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig,
         return Err("ARNET LLM wordt uitsluitend via de gecontroleerde lokale agentrouter uitgevoerd; geen API-fallback".into());
     }
     let mut last = String::new();
-    for choice in std::iter::once(&m.primary).chain(m.fallback.iter()) {
+    for (index, choice) in choices(m).enumerate() {
         let (provider, model) = resolve(settings, choice);
+        if index > 0 && !free_provider(provider) && !m.allow_paid_fallback {
+            return Err(paid_takeover_blocked(cfg, provider, model, system, prompt, &last));
+        }
         let caps = ai::capabilities(provider);
         let req = Request {
             provider,
@@ -1350,6 +1403,68 @@ mod tests {
             "never invent a zero-token usage entry when the provider omits usage");
         let status: String = conn.query_row("SELECT status FROM ai_budget_reservations WHERE id=?1", [unknown], |r| r.get(0)).unwrap();
         assert_eq!(status, "uncertain");
+    }
+
+    #[test]
+    fn local_first_is_free_and_paid_takeover_needs_explicit_permission() {
+        // P2 stap 3 (B78)
+        let paid = |allow: bool| {
+            let mut cfg = default_for(&agents::get(&setup().2, "ceo").unwrap());
+            cfg.model.primary = ModelChoice { provider: "openai".into(), model: "gpt-4o-mini".into() };
+            cfg.model.local_first = Some(ModelChoice { provider: "ollama".into(), model: "qwen2.5".into() });
+            cfg.model.max_retries = 0;
+            cfg.model.allow_paid_fallback = allow;
+            cfg
+        };
+        assert!(validate(&paid(false)).is_ok());
+        // 1. Lokaal lukt: de betaalde AI wordt niet eens geprobeerd.
+        let (s, seen) = ollama(vec![("200 OK", json!({"response": "Lokaal antwoord", "prompt_eval_count": 9, "eval_count": 3}))]);
+        let (provider, c) = run(&s, &Endpoints::default(), &paid(false), "sys", "vraag", 0).unwrap();
+        assert_eq!((provider.as_str(), c.text.as_str()), ("ollama", "Lokaal antwoord"));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // 2. Lokaal faalt: betaald niet vanzelf, met een eerlijke schatting.
+        let (s, _) = ollama(vec![("500 Internal Server Error", json!({"error": "kapot"}))]);
+        let mut cfg = paid(false);
+        cfg.model.max_output_tokens = Some(500);
+        cfg.budget.price_input_cents_per_mtok = Some(15);
+        cfg.budget.price_output_cents_per_mtok = Some(60);
+        let blocked = run(&s, &Endpoints::default(), &cfg, "sys", "vraag", 0).unwrap_err();
+        assert!(blocked.contains("niet automatisch gebruikt") && blocked.contains("openai/gpt-4o-mini") && blocked.contains("geschat hooguit"), "{blocked}");
+        let (s, _) = ollama(vec![("500 Internal Server Error", json!({"error": "kapot"}))]);
+        assert!(run(&s, &Endpoints::default(), &paid(false), "sys", "vraag", 0).unwrap_err().contains("kosten vooraf onbekend"));
+        // 3. Met toestemming probeert ARNET de betaalde AI wel (hier zonder sleutel, dus een andere fout).
+        let (s, _) = ollama(vec![("500 Internal Server Error", json!({"error": "kapot"}))]);
+        let tried = run(&s, &Endpoints { openai: "http://127.0.0.1:9".into(), ..Endpoints::default() }, &paid(true), "sys", "vraag", 0).unwrap_err();
+        assert!(!tried.contains("niet automatisch gebruikt"), "{tried}");
+        // Ook met een budget (FinOps-pad) geldt dezelfde regel, vóór elke reservering.
+        let (_d, _p, conn) = setup();
+        let (s, _) = ollama(vec![("500 Internal Server Error", json!({"error": "kapot"}))]);
+        let mut capped = cfg.clone();
+        capped.budget.tokens_per_day = Some(100_000);
+        let err = run_metered(&conn, "ceo", &s, &Endpoints::default(), &capped, "sys", "vraag", 0, "taak").unwrap_err();
+        assert!(err.contains("niet automatisch gebruikt"), "{err}");
+        let reservations: i64 = conn.query_row("SELECT COUNT(*) FROM ai_budget_reservations", [], |r| r.get(0)).unwrap();
+        assert_eq!(reservations, 0, "geen betaalde reservering zonder toestemming");
+        // 4. Bestaande instelling: gratis hoofd-AI met betaalde reserve schakelt niet meer vanzelf over.
+        let mut old = paid(false);
+        old.model.local_first = None;
+        old.model.primary = ModelChoice { provider: "ollama".into(), model: "qwen2.5".into() };
+        old.model.fallback = Some(ModelChoice { provider: "anthropic".into(), model: String::new() });
+        let (s, _) = ollama(vec![("500 Internal Server Error", json!({"error": "kapot"}))]);
+        assert!(run(&s, &Endpoints::default(), &old, "sys", "vraag", 0).unwrap_err().contains("niet automatisch gebruikt"));
+        // 5. Alleen Ollama als lokale eerste keus, en alleen vóór een betaalde hoofd-AI.
+        let mut bad = paid(false);
+        bad.model.local_first = Some(ModelChoice { provider: "openai".into(), model: "x".into() });
+        assert!(validate(&bad).is_err());
+        let mut bad = paid(false);
+        bad.model.primary = ModelChoice { provider: "ollama".into(), model: String::new() };
+        assert!(validate(&bad).is_err());
+        // Oude opgeslagen instellingen zonder de nieuwe velden blijven leesbaar.
+        let mut stored = serde_json::to_value(paid(true)).unwrap();
+        stored["model"].as_object_mut().unwrap().remove("local_first");
+        stored["model"].as_object_mut().unwrap().remove("allow_paid_fallback");
+        let back: AgentConfig = serde_json::from_value(stored).unwrap();
+        assert_eq!((back.model.local_first, back.model.allow_paid_fallback), (None, false));
     }
 
     #[test]

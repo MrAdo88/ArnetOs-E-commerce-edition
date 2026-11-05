@@ -1288,6 +1288,33 @@ describe("Command Center", () => {
     expect((await backend.readLog(5)).some((l) => l.action === "Editie gekozen" && l.detail === "Business Edition")).toBe(true);
   });
 
+  it("Intelligentie: eerst gratis lokaal, betaalde AI neemt alleen over met vinkje (B78)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    await p.findByText(/standaard \(nog niet gewijzigd\)/);
+    fireEvent.change(p.getByLabelText("AI-aanbieder"), { target: { value: "openai" } });
+    fireEvent.change(p.getByLabelText("Model"), { target: { value: "gpt-4o-mini" } });
+    fireEvent.click(p.getByRole("checkbox", { name: /Eerst gratis lokaal proberen/ }));
+    fireEvent.change(p.getByLabelText(/Lokaal model/), { target: { value: "qwen2.5" } });
+    expect(p.getByText(/Er wordt niets betaald zonder dit vinkje/)).toBeTruthy();
+    const allow = p.getByRole("checkbox", { name: /Betaalde AI mag het overnemen/ }) as HTMLInputElement;
+    expect(allow.checked).toBe(false);
+    fireEvent.click(p.getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.agentSettings("marketing")).stored.config.model.local_first).toEqual({ provider: "ollama", model: "qwen2.5" }));
+    expect((await backend.agentSettings("marketing")).stored.config.model.allow_paid_fallback).toBe(false);
+    fireEvent.click(allow);
+    expect(p.queryByText(/Er wordt niets betaald zonder dit vinkje/)).toBeNull();
+    // Gratis hoofd-AI: lokaal eerst verdwijnt (heeft dan geen zin).
+    fireEvent.change(p.getByLabelText("AI-aanbieder"), { target: { value: "ollama" } });
+    expect(p.queryByRole("checkbox", { name: /Eerst gratis lokaal proberen/ })).toBeNull();
+    const cfg = (await backend.agentSettings("marketing")).stored.config;
+    await expect(backend.agentSettingsSave("marketing", { ...cfg, model: { ...cfg.model, local_first: { provider: "openai", model: "x" } } }, "fout")).rejects.toMatch(/alleen met Ollama/);
+  });
+
   it("Budget: openbare prijs opzoeken, met eigen koers omrekenen, pas na Opslaan bewaard (B77)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
