@@ -388,6 +388,11 @@ jobs:
             donker grafiet thema en een nieuw portret van ARIA. Getest: spreken en weer verstaan op Linux; nog niet
             met een echte microfoon op Windows en macOS.
 
+            v0.13.1: spraak verbeterd. Hoorde Whisper (bijna) niets, dan verzon hij soms een zin (bijv. over "TV
+            Gelderland"); nu zegt ARNET eerlijk dat het geen spraak hoorde, wordt een zachte microfoon versterkt en worden
+            zulke verzonnen zinnen tegengehouden. Nieuw: het taalmodel "Beste" (Whisper large-v3-turbo, 574 MB, gratis en
+            op je eigen computer) dat Nederlands veel beter verstaat; ARNET gebruikt automatisch het beste model dat je hebt.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
