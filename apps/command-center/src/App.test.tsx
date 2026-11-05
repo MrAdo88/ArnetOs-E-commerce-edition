@@ -4,6 +4,7 @@ import { App } from "./App";
 import { RichText } from "./components/Chat";
 import { unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
+import { bandLevels, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
 import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
@@ -1352,16 +1353,185 @@ describe("Command Center", () => {
     expect((await aria.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop?");
     expect(aria.queryByText("Schrijf drie slogans")).toBeNull();
     // ARNET Voice: drie kolommen (15, 18, 15 blokjes), niets brandt zonder geluid, eerlijk label
-    const meter = rail.getByRole("img", { name: /Spraak nog niet beschikbaar/ });
+    const meter = await rail.findByRole("img", { name: /Spraak nog niet beschikbaar/ });
     expect(Array.from(meter.children).map((c) => c.children.length)).toEqual([15, 18, 15]);
     expect(meter.querySelectorAll(".kitt-seg.lit").length).toBe(0);
-    expect((rail.getByRole("button", { name: /Houd in om te praten/ }) as HTMLButtonElement).disabled).toBe(true);
+    // Nog niets gedownload: geen praatknop, wel "Spraak instellen" (B83)
+    expect(rail.queryByRole("button", { name: /Houd in om te praten/ })).toBeNull();
+    expect(rail.getByRole("button", { name: /Spraak instellen/ })).toBeTruthy();
     // Inklappen en weer openen (bewaard in de weergave)
     fireEvent.click(rail.getByRole("button", { name: "Balk inklappen" }));
     await waitFor(() => expect(screen.queryByRole("complementary", { name: "Agents, stem en gesprek" })).toBeNull());
     expect((await backend.weergaveGet()).rail_collapsed).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Gesprek en agents openen" }));
     expect(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" })).toBeTruthy();
+  });
+
+  it("Spraak: meter, opname-formaat en base64 werken op echte getallen (B83)", () => {
+    // 48 kHz, fftSize 512: laag (80–400 Hz) vol, de rest stil → alleen de linkerkolom omhoog
+    const data = new Uint8Array(256);
+    for (let i = 1; i <= 4; i++) data[i] = 255;
+    const l = bandLevels(data, 48000, 512);
+    expect(l[0]).toBeGreaterThan(0.5);
+    expect(l[1]).toBe(0);
+    expect(l[2]).toBe(0);
+    expect(bandLevels(new Uint8Array(256), 48000, 512)).toEqual([0, 0, 0]);
+    // Snel omhoog, rustig omlaag
+    const up = smooth([0, 0, 0], [1, 1, 1]);
+    const down = smooth([1, 1, 1], [0, 0, 0]);
+    expect(up[0]).toBeGreaterThan(0.5);
+    expect(down[0]).toBeGreaterThan(0.5);
+    // 1 seconde op 48 kHz → 16 000 samples, 16 bit, mono
+    const wav = encodeWav16k([new Float32Array(24000).fill(0.5), new Float32Array(24000).fill(0.5)], 48000);
+    const dv = new DataView(wav.buffer);
+    expect(String.fromCharCode(...wav.slice(0, 4))).toBe("RIFF");
+    expect(dv.getUint32(24, true)).toBe(16000);
+    expect(dv.getUint16(22, true)).toBe(1);
+    expect(wav.length).toBe(44 + 16000 * 2);
+    expect(dv.getInt16(44, true)).toBe(Math.round(0.5 * 32767));
+    expect(Array.from(fromBase64(toBase64(wav.slice(0, 50))))).toEqual(Array.from(wav.slice(0, 50)));
+  });
+
+  it("Spraak: instellen na klik, toestemming, indrukken om te praten, antwoord voorlezen; meter alleen op echt geluid (B83)", async () => {
+    // Nagebootste geluidskaart: de analyser geeft 'geluid' zolang er een opname of afspelen loopt.
+    const procs: { onaudioprocess: ((e: unknown) => void) | null }[] = [];
+    const sources: { onended: (() => void) | null; started: boolean }[] = [];
+    class FakeCtx {
+      sampleRate = 48000;
+      destination = {};
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+      createAnalyser() {
+        return { fftSize: 512, frequencyBinCount: 256, smoothingTimeConstant: 0, connect() {}, getByteFrequencyData: (a: Uint8Array) => a.fill(200) };
+      }
+      createScriptProcessor() {
+        const p = { onaudioprocess: null as ((e: unknown) => void) | null, connect() {} };
+        procs.push(p);
+        return p;
+      }
+      createBufferSource() {
+        const s = { buffer: null, onended: null as (() => void) | null, started: false, connect() {}, start() { s.started = true; }, stop() {} };
+        sources.push(s);
+        return s;
+      }
+      async decodeAudioData() {
+        return {};
+      }
+      async close() {}
+    }
+    const stopped: string[] = [];
+    vi.stubGlobal("AudioContext", FakeCtx);
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => setTimeout(() => f(0), 5) as unknown as number);
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => ({ getTracks: () => [{ stop: () => stopped.push("mic") }] }) },
+    });
+    try {
+      const backend = createMockBackend();
+      render(<App backend={backend} />);
+      await screen.findByText("Systeemstatus");
+      const rail = within(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" }));
+      // Niets gedownload: eerst instellen; downloads pas na een klik
+      expect((await backend.voiceStatus()).stt_ready).toBe(false);
+      fireEvent.click(await rail.findByRole("button", { name: /Spraak instellen/ }));
+      const setup = within(rail.getByRole("group", { name: "Spraak instellen" }));
+      expect(setup.getByText(/pas na jouw klik/)).toBeTruthy();
+      const step = (name: string) => within(setup.getByText(name).closest("li")!).getByRole("button", { name: /Downloaden/ });
+      fireEvent.click(step("Spraakherkenning"));
+      await waitFor(async () => expect((await backend.voiceStatus()).stt_ready).toBe(true));
+      await waitFor(() => expect((step("Stemmotor") as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(step("Stemmotor"));
+      await waitFor(async () => expect((await backend.voiceStatus()).tts_engine_installed).toBe(true));
+      await waitFor(() => expect((step("Stem") as HTMLButtonElement).disabled).toBe(false));
+      fireEvent.click(step("Stem"));
+      await waitFor(async () => expect((await backend.voiceStatus()).tts_ready).toBe(true));
+      // Eerst uitleg over de microfoon bevestigen
+      fireEvent.click(await rail.findByRole("button", { name: /Begrepen, microfoon gebruiken/ }));
+      const ptt = await rail.findByRole("button", { name: /Houd in om te praten/ });
+      const meter = () => rail.getByRole("img", { name: /Stemweergave/ });
+      expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0);
+      // Indrukken: microfoon aan, meter op het geluid
+      fireEvent.pointerDown(ptt);
+      expect(await rail.findByText("Microfoon aan")).toBeTruthy();
+      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
+      procs[0].onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
+      // Loslaten: microfoon uit, omzetten, naar het gesprek met ARIA
+      fireEvent.pointerUp(ptt);
+      expect(stopped).toEqual(["mic"]);
+      expect((await rail.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop deze week?");
+      expect(await rail.findByText(/In de demo staan alleen voorbeeldbestellingen/)).toBeTruthy();
+      // Het antwoord wordt voorgelezen: "Spreekt", meter op de stem, daarna weer stil
+      await waitFor(() => expect(sources.some((s) => s.started)).toBe(true));
+      expect(rail.getByRole("img", { name: /Spreekt/ })).toBeTruthy();
+      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
+      sources[0].onended?.();
+      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0));
+      expect(rail.getByRole("img", { name: /Stil · microfoon uit/ })).toBeTruthy();
+      // Voorlezen uitzetten wordt bewaard
+      fireEvent.click(rail.getByRole("button", { name: "Voorlezen staat aan" }));
+      await waitFor(async () => expect((await backend.weergaveGet()).voice_reply).toBe(false));
+    } finally {
+      vi.unstubAllGlobals();
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
+    }
+  });
+
+  it("Spraak: geen toestemming of geen microfoon geeft een eerlijke melding (B83)", async () => {
+    const backend = createMockBackend();
+    await backend.voiceInstallStt("base");
+    await backend.weergaveSave({ ...(await backend.weergaveGet()), voice_mic_ok: true });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia: async () => Promise.reject(Object.assign(new Error("nee"), { name: "NotAllowedError" })) },
+    });
+    try {
+      render(<App backend={backend} />);
+      await screen.findByText("Systeemstatus");
+      const rail = within(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" }));
+      fireEvent.pointerDown(await rail.findByRole("button", { name: /Houd in om te praten/ }));
+      expect(await rail.findByRole("img", { name: /Geen toestemming voor de microfoon/ })).toBeTruthy();
+      expect(rail.queryByText("Microfoon aan")).toBeNull();
+    } finally {
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
+    }
+    cleanup();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail2 = within(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" }));
+    fireEvent.pointerDown(await rail2.findByRole("button", { name: /Houd in om te praten/ }));
+    expect(await rail2.findByRole("img", { name: /Geen microfoon gevonden/ })).toBeTruthy();
+  });
+
+  it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    expect((await screen.findAllByRole("heading", { name: /Voice Studio/ })).length).toBeGreaterThan(0);
+    expect(screen.getByText(/ARNET gebruikt nooit vanzelf een betaalde dienst/)).toBeTruthy();
+    expect(screen.getByText(/geen nagemaakte stemmen van echte personen/)).toBeTruthy();
+    // Zonder stem: opslaan kan nog niet
+    expect((screen.getByRole("button", { name: /Opslaan als WAV/ }) as HTMLButtonElement).disabled).toBe(true);
+    // Stemmotor en een stem downloaden via de tabel
+    const main = within(screen.getByRole("main"));
+    fireEvent.click(main.getAllByRole("button", { name: /Downloaden/ }).find((b) => b.closest("li")?.textContent?.includes("Stemmotor"))!);
+    await waitFor(async () => expect((await backend.voiceStatus()).tts_engine_installed).toBe(true));
+    const row = (await main.findByText(/Stem · Cori/)).closest("tr")!;
+    fireEvent.click(within(row).getByRole("button", { name: /Downloaden/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).tts_ready).toBe(true));
+    // Stem per agent: Marketing krijgt Cori, bewaard in de weergave
+    const select = await main.findByRole("combobox", { name: "Stem voor Marketing" });
+    fireEvent.change(select, { target: { value: "en_GB-cori-medium" } });
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_profiles.marketing?.voice_id).toBe("en_GB-cori-medium"));
+    // Voice-over opslaan
+    fireEvent.change(main.getByPlaceholderText(/Welkom bij onze winkel/), { target: { value: "Welkom bij onze winkel." } });
+    fireEvent.click(main.getByRole("button", { name: /Opslaan als WAV/ }));
+    expect(await main.findByText(/Bewaard: .*voice-over-.*\.wav/)).toBeTruthy();
+    // Verwijderen kan weer
+    fireEvent.click(within((await main.findByText(/Stem · Cori/)).closest("tr")!).getByRole("button", { name: /verwijderen/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "en_GB-cori-medium")?.installed).toBe(false));
   });
 
   it("Rechterbalk: rode teller telt wachtende goedkeuringen en nieuw klaar werk (B82)", () => {

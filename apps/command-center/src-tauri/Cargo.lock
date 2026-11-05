@@ -109,6 +109,7 @@ dependencies = [
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
  "ureq",
+ "webkit2gtk",
 ]
 
 [[package]]
@@ -121,6 +122,7 @@ dependencies = [
  "chrono",
  "dbus-secret-service",
  "dirs 6.0.0",
+ "flate2",
  "fs2",
  "imap",
  "keyring",
@@ -137,6 +139,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "tar",
  "tempfile",
  "tungstenite",
  "ureq",

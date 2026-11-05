@@ -1,0 +1,364 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AudioLines, Check, Download, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
+import { useApp } from "../App";
+import { errorText } from "../lib/api";
+import { AI_PROVIDERS } from "../lib/rules";
+import type { SpeechStatus } from "../lib/types";
+import { fromBase64, MicError, playWav, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
+import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+
+const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
+/** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
+const MAX_SECONDS = 115;
+
+/**
+ * Downloads voor spraak, elk pas na een klik (B83): taalmodel voor spraakherkenning, stemmotor en
+ * een stem. Alles komt op deze computer; de grootte en licentie staan erbij.
+ */
+export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChanged: () => void }) {
+  const { backend } = useApp();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [voice, setVoice] = useState(() => status.voices.find((v) => v.lang === "nl")?.id ?? status.voices[0]?.id ?? "");
+  const run = async (key: string, f: () => Promise<void>) => {
+    setBusy(key);
+    setError(null);
+    try {
+      await f();
+      onChanged();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const base = status.stt_models.find((m) => m.id === "base");
+  const sttDone = status.stt_models.some((m) => m.installed);
+  const chosen = status.voices.find((v) => v.id === voice);
+  return (
+    <div className="voice-setup" role="group" aria-label="Spraak instellen">
+      <p className="muted small-text">Downloads starten pas na jouw klik. Alles blijft op deze computer; er gaat geen geluid naar internet.</p>
+      <ol className="voice-steps">
+        <li>
+          <span className="grow">
+            <b>Spraakherkenning</b>
+            <small>{status.stt_program ? `Whisper (lokaal) · taalmodel ${base ? MB(base.size) : ""}` : "Het spraakprogramma ontbreekt in deze versie van ARNET"}</small>
+          </span>
+          {sttDone ? (
+            <span className="ok-text small-text">
+              <Check size={14} aria-hidden /> klaar
+            </span>
+          ) : (
+            <button className="btn small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => backend.voiceInstallStt("base"))}>
+              <Download size={14} aria-hidden /> {busy === "stt" ? "Bezig…" : "Downloaden"}
+            </button>
+          )}
+        </li>
+        <li>
+          <span className="grow">
+            <b>Stemmotor</b>
+            <small>
+              {status.tts_engine === "macos"
+                ? "Ingebouwde Mac-stemmen (geen download)"
+                : status.tts_engine === "piper"
+                  ? `Piper (lokaal, MIT) · ${MB(status.tts_engine_size)}`
+                  : "Op dit systeem nog niet beschikbaar"}
+            </small>
+          </span>
+          {status.tts_engine_installed ? (
+            <span className="ok-text small-text">
+              <Check size={14} aria-hidden /> klaar
+            </span>
+          ) : (
+            status.tts_engine === "piper" && (
+              <button className="btn small" disabled={!!busy} onClick={() => void run("engine", () => backend.voiceInstallEngine())}>
+                <Download size={14} aria-hidden /> {busy === "engine" ? "Bezig…" : "Downloaden"}
+              </button>
+            )
+          )}
+        </li>
+        {status.tts_engine !== "geen" && status.voices.length > 0 && (
+          <li>
+            <span className="grow">
+              <b>Stem</b>
+              <select aria-label="Stem kiezen" value={voice} onChange={(e) => setVoice(e.target.value)}>
+                {status.voices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                    {v.installed ? " ✓" : v.size ? ` · ${MB(v.size)}` : ""}
+                  </option>
+                ))}
+              </select>
+              {chosen && <small>Licentie: {chosen.license}</small>}
+            </span>
+            {chosen && !chosen.installed && (
+              <button className="btn small" disabled={!!busy || !status.tts_engine_installed} onClick={() => void run("voice", () => backend.voiceInstallVoice(voice))}>
+                <Download size={14} aria-hidden /> {busy === "voice" ? "Bezig…" : "Downloaden"}
+              </button>
+            )}
+          </li>
+        )}
+      </ol>
+      {busy && (
+        <p className="muted small-text" role="status">
+          Bezig met downloaden en controleren… dit kan een paar minuten duren.
+        </p>
+      )}
+      {error && (
+        <p className="error-text" role="alert">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * ARNET Voice in de rechterbalk (B83, fase C): indrukken om te praten, het antwoord voorlezen,
+ * en de drie KITT-kolommen op het echte geluid. `onSpoken` stuurt de herkende tekst naar het gesprek.
+ */
+export function VoicePanel({
+  onSpoken,
+  answer,
+  agentLabel,
+  agentId,
+}: {
+  /** "aria" of het id van de agent met wie je praat (voor het stemprofiel). */
+  agentId: string;
+  onSpoken: (text: string) => void;
+  /** Antwoord op de laatste gesproken vraag; nonce maakt het uniek. */
+  answer: { text: string; nonce: number } | null;
+  agentLabel: string;
+}) {
+  const { backend, settings, weergave, setWeergave, navigate } = useApp();
+  const [status, setStatus] = useState<SpeechStatus | null>(null);
+  const [state, setState] = useState<VoiceState>("niet_ingesteld");
+  const [levels, setLevels] = useState<Levels>(SILENT);
+  const [error, setError] = useState<string | null>(null);
+  const [setup, setSetup] = useState(false);
+  const rec = useRef<Recording | null>(null);
+  const own = weergave.voice_profiles?.[agentId];
+  const profile = { voice_id: own?.voice_id || weergave.voice_id, speed: own?.speed ?? weergave.voice_speed };
+  const play = useRef<Playback | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const refresh = useCallback(() => {
+    backend
+      .voiceStatus()
+      .then(setStatus)
+      .catch(() => setStatus(null));
+  }, [backend]);
+  useEffect(refresh, [refresh]);
+
+  const ready = !!status?.stt_ready;
+  // Alles klaar: het instelpaneel gaat vanzelf dicht, zodat het gesprek de ruimte houdt.
+  useEffect(() => {
+    if (status?.stt_ready && (status.tts_ready || status.tts_engine === "geen")) setSetup(false);
+  }, [status]);
+  useEffect(() => {
+    setState((s) => (s === "niet_ingesteld" || s === "stil" ? (ready ? "stil" : "niet_ingesteld") : s));
+  }, [ready]);
+
+  // Alles netjes opruimen als de balk verdwijnt.
+  useEffect(
+    () => () => {
+      rec.current?.cancel();
+      play.current?.stop();
+      if (timer.current) clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  const stopAll = () => {
+    rec.current?.cancel();
+    rec.current = null;
+    play.current?.stop();
+    play.current = null;
+    if (timer.current) clearTimeout(timer.current);
+    setLevels(SILENT);
+    setState(ready ? "stil" : "niet_ingesteld");
+  };
+
+  const begin = async () => {
+    if (!ready || rec.current || state === "verwerkt") return;
+    play.current?.stop();
+    play.current = null;
+    setError(null);
+    try {
+      rec.current = await startRecording(setLevels);
+      setState("luistert");
+      timer.current = setTimeout(() => void finish(), MAX_SECONDS * 1000);
+    } catch (e) {
+      rec.current = null;
+      if (e instanceof MicError) {
+        setState(e.kind);
+      } else {
+        setError(errorText(e));
+        setState("stil");
+      }
+    }
+  };
+
+  const finish = async () => {
+    if (timer.current) clearTimeout(timer.current);
+    const r = rec.current;
+    rec.current = null;
+    if (!r) return;
+    const wav = r.stop();
+    setState("verwerkt");
+    try {
+      const text = await backend.voiceTranscribe(toBase64(wav), weergave.voice_lang);
+      setState("stil");
+      onSpoken(text);
+    } catch (e) {
+      setError(errorText(e));
+      setState("stil");
+    }
+  };
+
+  // Antwoord voorlezen (alleen na een gesproken vraag, en alleen als voorlezen aan staat en kan).
+  const lastAnswer = useRef(0);
+  useEffect(() => {
+    if (!answer || answer.nonce === lastAnswer.current) return;
+    lastAnswer.current = answer.nonce;
+    if (!weergave.voice_reply || !status?.tts_ready) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const b64 = await backend.voiceSpeak(answer.text, profile.voice_id, profile.speed);
+        if (cancelled || rec.current) return;
+        setState("spreekt");
+        play.current = await playWav(fromBase64(b64), setLevels);
+        await play.current.done;
+      } catch (e) {
+        if (!cancelled) setError(errorText(e));
+      } finally {
+        play.current = null;
+        if (!cancelled) setState((s) => (s === "spreekt" ? "stil" : s));
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [answer, backend, status?.tts_ready, weergave.voice_reply, profile.voice_id, profile.speed]);
+
+  const provider = AI_PROVIDERS.find((p) => p.id === settings?.ai_provider)?.label ?? settings?.ai_provider ?? "onbekend";
+  const chosenVoice = status?.voices.find((v) => v.id === profile.voice_id && v.installed) ?? status?.voices.find((v) => v.installed);
+  const sttText = !status ? "controleren…" : status.stt_ready ? "Whisper (lokaal)" : "nog in te stellen";
+  const ttsText = !status
+    ? "controleren…"
+    : status.tts_ready
+      ? `${status.tts_engine === "macos" ? "Mac-stem" : "Piper"} (lokaal) · ${chosenVoice?.label ?? ""}`
+      : status.tts_engine === "geen"
+        ? "niet beschikbaar op dit systeem"
+        : "nog in te stellen";
+  const consent = ready && !weergave.voice_mic_ok;
+  const active = state === "luistert" || state === "spreekt";
+  const keyDown = (e: React.KeyboardEvent) => {
+    if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+      e.preventDefault();
+      void begin();
+    }
+  };
+  const keyUp = (e: React.KeyboardEvent) => {
+    if (e.key === " " || e.key === "Enter") {
+      e.preventDefault();
+      void finish();
+    }
+  };
+
+  return (
+    <section className="rail-box rail-voice" aria-label="ARNET Voice">
+      <h3>
+        ARNET Voice
+        {state === "luistert" && (
+          <span className="mic-live" role="status">
+            <span className="mic-dot" aria-hidden /> Microfoon aan
+          </span>
+        )}
+      </h3>
+      <KittMeter levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
+      <div className="rail-voice-state" aria-live="polite">
+        <span>
+          {state === "luistert" ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />} {VOICE_STATE_TEXT[state]}
+          {state === "luistert" ? ` · praat met ${agentLabel}` : ""}
+        </span>
+      </div>
+      <dl className="rail-voice-info">
+        <dt>Spraak</dt>
+        <dd>{sttText}</dd>
+        <dt>Stem</dt>
+        <dd>{ttsText}</dd>
+        <dt>Denkmodel</dt>
+        <dd>
+          {provider}
+          {settings?.ai_model ? ` · ${settings.ai_model}` : ""}
+        </dd>
+      </dl>
+      {error && (
+        <p className="error-text small-text" role="alert">
+          {error}
+        </p>
+      )}
+      {consent ? (
+        <div className="voice-consent">
+          <p className="small-text">
+            De microfoon gaat <b>alleen aan zolang je de knop ingedrukt houdt</b> (je ziet dan "Microfoon aan"). Wat je zegt wordt op deze computer omgezet naar tekst en
+            niet bewaard of verstuurd.
+          </p>
+          <button className="btn primary small" onClick={() => setWeergave({ voice_mic_ok: true })}>
+            Begrepen, microfoon gebruiken
+          </button>
+        </div>
+      ) : (
+        <div className="rail-voice-btns">
+          {ready ? (
+            <button
+              className={`btn small ptt${state === "luistert" ? " on" : ""}`}
+              disabled={state === "verwerkt" || state === "geen_toestemming" || state === "geen_microfoon"}
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+                void begin();
+              }}
+              onPointerUp={() => void finish()}
+              onPointerCancel={() => void finish()}
+              onKeyDown={keyDown}
+              onKeyUp={keyUp}
+              aria-pressed={state === "luistert"}
+              title="Houd ingedrukt (muis of spatiebalk) en praat; laat los om te versturen"
+            >
+              <AudioLines size={14} aria-hidden /> {state === "luistert" ? "Laat los om te versturen" : "Houd in om te praten"}
+            </button>
+          ) : (
+            <button className="btn small" onClick={() => setSetup((v) => !v)} aria-expanded={setup}>
+              <AudioLines size={14} aria-hidden /> Spraak instellen
+            </button>
+          )}
+          {(active || state === "verwerkt") && (
+            <button className="btn ghost small" onClick={stopAll} aria-label="Stoppen">
+              <Square size={13} aria-hidden /> Stop
+            </button>
+          )}
+          <button
+            className="icon-btn small"
+            onClick={() => setWeergave({ voice_reply: !weergave.voice_reply })}
+            aria-pressed={weergave.voice_reply}
+            aria-label={weergave.voice_reply ? "Voorlezen staat aan" : "Voorlezen staat uit"}
+            title={weergave.voice_reply ? "Antwoorden worden voorgelezen na een gesproken vraag" : "Antwoorden worden niet voorgelezen"}
+          >
+            {weergave.voice_reply ? <Volume2 size={15} aria-hidden /> : <VolumeX size={15} aria-hidden />}
+          </button>
+          <button className="btn ghost small" onClick={() => navigate("voice")}>
+            Voice Studio
+          </button>
+        </div>
+      )}
+      {ready && status && !status.tts_ready && status.tts_engine !== "geen" && !setup && (
+        <button className="link small-text" onClick={() => setSetup(true)}>
+          Stem instellen om antwoorden te laten voorlezen
+        </button>
+      )}
+      {setup && status && <VoiceSetup status={status} onChanged={refresh} />}
+    </section>
+  );
+}

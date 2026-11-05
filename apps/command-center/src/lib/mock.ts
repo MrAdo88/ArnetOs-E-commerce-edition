@@ -728,6 +728,15 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     subtitle_model: "base",
   };
   const installedModels = new Set<string>();
+  // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
+  let piperInstalled = false;
+  const installedVoices = new Set<string>();
+  const DEMO_VOICES = [
+    { id: "nl_NL-ronnie-medium", label: "Ronnie (Nederlands, man)", lang: "nl", size: 62_955_084, license: "CC0" },
+    { id: "nl_NL-pim-medium", label: "Pim (Nederlands, man)", lang: "nl", size: 63_521_087, license: "CC0" },
+    { id: "nl_BE-nathalie-medium", label: "Nathalie (Vlaams, vrouw)", lang: "nl", size: 63_206_173, license: "CC0" },
+    { id: "en_GB-cori-medium", label: "Cori (Engels, vrouw)", lang: "en", size: 63_536_345, license: "publiek domein" },
+  ];
   const CHECKLIST = [
     "Licht en camera getest",
     "Microfoon getest",
@@ -3198,6 +3207,75 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     async openLink(url) {
       if (!/^https?:\/\/\S+$/.test(url)) throw "Alleen webadressen (https://…) kunnen geopend worden";
+    },
+    async voiceStatus() {
+      const stt_models = [
+        { id: "base" as const, label: "Basis (148 MB, snel)", size: 147_951_465, installed: installedModels.has("base"), downloading: null },
+        { id: "small" as const, label: "Nauwkeurig (488 MB, beter Nederlands, ongeveer 3× zo traag)", size: 487_601_967, installed: installedModels.has("small"), downloading: null },
+      ];
+      const voices = DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) }));
+      return {
+        stt_program: true,
+        stt_models,
+        stt_ready: stt_models.some((m) => m.installed),
+        tts_engine: "piper" as const,
+        tts_engine_installed: piperInstalled,
+        tts_engine_size: 26_460_462,
+        voices,
+        tts_ready: piperInstalled && voices.some((v) => v.installed),
+      };
+    },
+    async voiceInstallStt(model) {
+      if (model !== "base" && model !== "small") throw "Onbekend taalmodel";
+      installedModels.add(model);
+      append("Taalmodel ondertitels geïnstalleerd", `${model} (controlesom klopt)`, "Video-editing");
+    },
+    async voiceInstallEngine() {
+      piperInstalled = true;
+      append("Stemmotor Piper geïnstalleerd", "versie 2023.11.14-2, controlesom klopt");
+    },
+    async voiceInstallVoice(id) {
+      const v = DEMO_VOICES.find((x) => x.id === id);
+      if (!v) throw "Onbekende stem";
+      installedVoices.add(id);
+      append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
+    },
+    async voiceRemoveVoice(id) {
+      installedVoices.delete(id);
+      append("Stem verwijderd", id);
+    },
+    async voiceTranscribe(audio) {
+      if (!installedModels.size) throw "Download eerst het taalmodel voor spraakherkenning";
+      const bytes = atob(audio);
+      if (!bytes.startsWith("RIFF")) throw "De opname is geen geldig geluidsbestand";
+      if (bytes.length < 44 + 8000) throw "De opname is te kort. Houd de knop ingedrukt terwijl je praat";
+      // Demo: er draait geen echte spraakherkenning; altijd dezelfde zin.
+      return "Hoe ging de verkoop deze week?";
+    },
+    async voiceSpeak(text, voice, speed) {
+      if (!piperInstalled || !installedVoices.size) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";
+      if (!text.trim()) throw "Er is geen tekst om voor te lezen";
+      void voice;
+      // Demo: een korte toon in plaats van een stem (er draait geen echte stemmotor).
+      const rate = 16000;
+      const n = Math.round(rate * Math.min(2, 0.4 + text.length / 200) / Math.max(0.5, Math.min(2, speed)));
+      const buf = new Uint8Array(44 + n * 2);
+      const dv = new DataView(buf.buffer);
+      const w = (o: number, t: string) => [...t].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+      w(0, "RIFF"); dv.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); dv.setUint32(16, 16, true);
+      dv.setUint16(20, 1, true); dv.setUint16(22, 1, true); dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true);
+      dv.setUint16(32, 2, true); dv.setUint16(34, 16, true); w(36, "data"); dv.setUint32(40, n * 2, true);
+      for (let i = 0; i < n; i++) dv.setInt16(44 + i * 2, Math.round(Math.sin(i / 8) * 8000 * Math.sin((Math.PI * i) / n)), true);
+      let bin = "";
+      buf.forEach((b) => (bin += String.fromCharCode(b)));
+      return btoa(bin);
+    },
+    async voiceSave(text, voice, speed) {
+      if (text.length > 5000) throw "De tekst is te lang voor één voice-over (maximaal 5000 tekens)";
+      await this.voiceSpeak(text, voice, speed);
+      const path = `${VIDEO_DIR}/voice-over-20261105-120000.wav`;
+      append("Voice-over gemaakt", `${path} (${text.length} tekens, op deze computer)`);
+      return path;
     },
     async subtitlesStatus() {
       return {

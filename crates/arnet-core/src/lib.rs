@@ -79,6 +79,7 @@ pub mod secrets;
 pub mod shopify;
 pub mod store;
 pub mod stream;
+pub mod spraak;
 pub mod subtitles;
 pub mod systeemproxy;
 pub mod tasks;

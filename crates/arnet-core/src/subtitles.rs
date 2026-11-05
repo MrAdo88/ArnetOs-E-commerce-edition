@@ -52,20 +52,52 @@ pub fn models_dir(paths: &Paths) -> PathBuf {
     paths.data_dir.join("whisper")
 }
 
-/// Map met whisper.cpp: die van het ARNET-pakket, of ARNET_WHISPER_DIR (voor ontwikkelaars).
-pub fn whisper_dir() -> PathBuf {
-    std::env::var_os("ARNET_WHISPER_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(WHISPER_DIR))
+static BUNDLED_DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
+/// ARNET Desktop levert whisper.cpp mee in de eigen programmamap (B83); de app meldt die map hier
+/// één keer bij het starten. Op ARNET OS staat whisper.cpp in WHISPER_DIR.
+pub fn set_bundled_dir(dir: PathBuf) {
+    let _ = BUNDLED_DIR.set(dir);
 }
 
-/// whisper.cpp: de snelle variant als de processor AVX2 heeft, anders de veilige basisvariant.
-pub fn whisper_bin(dir: &Path) -> Result<PathBuf, String> {
-    let avx2 = std::fs::read_to_string("/proc/cpuinfo").map(|c| c.split_whitespace().any(|w| w == "avx2")).unwrap_or(false);
-    let pick = dir.join(if avx2 { "whisper-cli-avx2" } else { "whisper-cli-basis" });
-    if pick.is_file() {
-        Ok(pick)
-    } else {
-        Err("Het ondertitelprogramma (whisper.cpp) ontbreekt — werk ARNET OS bij of installeer het ARNET-pakket opnieuw".into())
+/// Map met whisper.cpp: ARNET_WHISPER_DIR (voor ontwikkelaars), anders die van ARNET Desktop als
+/// die bestaat, anders die van het ARNET OS-pakket.
+pub fn whisper_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("ARNET_WHISPER_DIR") {
+        return PathBuf::from(d);
     }
+    match BUNDLED_DIR.get() {
+        Some(d) if d.is_dir() => d.clone(),
+        _ => PathBuf::from(WHISPER_DIR),
+    }
+}
+
+fn has_avx2() -> bool {
+    #[cfg(target_arch = "x86_64")]
+    {
+        std::arch::is_x86_feature_detected!("avx2")
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        false
+    }
+}
+
+/// whisper.cpp: de snelle variant als de processor AVX2 heeft, anders de veilige basisvariant;
+/// op de Mac één universeel programma (`whisper-cli`). Op Windows met `.exe`.
+pub fn whisper_bin(dir: &Path) -> Result<PathBuf, String> {
+    let exe = std::env::consts::EXE_SUFFIX;
+    let mut names = Vec::new();
+    if has_avx2() {
+        names.push(format!("whisper-cli-avx2{exe}"));
+    }
+    names.push(format!("whisper-cli-basis{exe}"));
+    names.push(format!("whisper-cli{exe}"));
+    names
+        .iter()
+        .map(|n| dir.join(n))
+        .find(|p| p.is_file())
+        .ok_or_else(|| "Het spraakprogramma (whisper.cpp) ontbreekt — werk ARNET bij of installeer het opnieuw".into())
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]

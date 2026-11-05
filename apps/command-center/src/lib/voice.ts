@@ -1,0 +1,214 @@
+/**
+ * Spraak in de app (B83): opnemen zolang de knop is ingedrukt en een antwoord afspelen. De
+ * KITT-meter krijgt alleen de echte geluidssterkte (microfoon of stem) via een AnalyserNode; zonder
+ * geluid staat hij op nul. Alles blijft in het geheugen; er wordt niets bewaard.
+ */
+export type Levels = [number, number, number];
+export const SILENT: Levels = [0, 0, 0];
+
+export type MicProblem = "geen_toestemming" | "geen_microfoon";
+export class MicError extends Error {
+  constructor(public kind: MicProblem, message: string) {
+    super(message);
+  }
+}
+
+/** Grenzen van de drie kolommen in Hz: laag (grondtoon), midden (klinkers), hoog (medeklinkers). */
+const BANDS: [number, number][] = [
+  [80, 400],
+  [400, 2000],
+  [2000, 6000],
+];
+
+/** Drie niveaus 0–1 uit de frequentiegegevens van een AnalyserNode (bytes 0–255 per frequentieband). */
+export function bandLevels(data: ArrayLike<number>, sampleRate: number, fftSize: number): Levels {
+  const hzPerBin = sampleRate / fftSize;
+  return BANDS.map(([lo, hi]) => {
+    const from = Math.max(1, Math.floor(lo / hzPerBin));
+    const to = Math.min(data.length - 1, Math.ceil(hi / hzPerBin));
+    if (to < from) return 0;
+    let sum = 0;
+    for (let i = from; i <= to; i++) sum += data[i];
+    const avg = sum / (to - from + 1) / 255;
+    // Zachte ondergrens tegen ruis; daarboven iets versterkt zodat spraak de kolom goed vult.
+    return Math.max(0, Math.min(1, (avg - 0.08) * 1.8));
+  }) as Levels;
+}
+
+/** Snel omhoog, rustig omlaag (zoals een echte VU-meter). */
+export function smooth(prev: Levels, next: Levels, attack = 0.6, release = 0.18): Levels {
+  return prev.map((p, i) => {
+    const n = next[i];
+    return p + (n - p) * (n > p ? attack : release);
+  }) as Levels;
+}
+
+/** Opname (Float32, elke frequentie) → WAV 16 kHz, mono, 16 bit, zoals whisper.cpp hem wil. */
+export function encodeWav16k(chunks: Float32Array[], inRate: number): Uint8Array {
+  const total = chunks.reduce((n, c) => n + c.length, 0);
+  const ratio = inRate / 16000;
+  const out = Math.floor(total / ratio);
+  const buf = new Uint8Array(44 + out * 2);
+  const dv = new DataView(buf.buffer);
+  const text = (o: number, t: string) => [...t].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)));
+  text(0, "RIFF");
+  dv.setUint32(4, 36 + out * 2, true);
+  text(8, "WAVEfmt ");
+  dv.setUint32(16, 16, true);
+  dv.setUint16(20, 1, true);
+  dv.setUint16(22, 1, true);
+  dv.setUint32(24, 16000, true);
+  dv.setUint32(28, 32000, true);
+  dv.setUint16(32, 2, true);
+  dv.setUint16(34, 16, true);
+  text(36, "data");
+  dv.setUint32(40, out * 2, true);
+  // Samples achter elkaar lezen over de losse stukken heen, en per uitvoersample middelen.
+  const all = new Float32Array(total);
+  let pos = 0;
+  for (const c of chunks) {
+    all.set(c, pos);
+    pos += c.length;
+  }
+  for (let i = 0; i < out; i++) {
+    const a = Math.floor(i * ratio);
+    const b = Math.max(a + 1, Math.floor((i + 1) * ratio));
+    let s = 0;
+    for (let j = a; j < b && j < total; j++) s += all[j];
+    const v = Math.max(-1, Math.min(1, s / (b - a)));
+    dv.setInt16(44 + i * 2, Math.round(v * 32767), true);
+  }
+  return buf;
+}
+
+export function toBase64(bytes: Uint8Array): string {
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+export function fromBase64(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+type Ctx = typeof AudioContext;
+function audioContext(): AudioContext {
+  const C: Ctx | undefined = window.AudioContext ?? (window as unknown as { webkitAudioContext?: Ctx }).webkitAudioContext;
+  if (!C) throw new MicError("geen_microfoon", "Geluid wordt op dit systeem niet ondersteund");
+  return new C();
+}
+
+/** Meter laten meelopen met een AnalyserNode zolang `active()` waar is; stopt vanzelf als het venster verborgen is (requestAnimationFrame). */
+function meter(analyser: AnalyserNode, rate: number, onLevels: (l: Levels) => void) {
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  let cur: Levels = SILENT;
+  let raf = 0;
+  const tick = () => {
+    analyser.getByteFrequencyData(data);
+    cur = smooth(cur, bandLevels(data, rate, analyser.fftSize));
+    onLevels(cur);
+    raf = requestAnimationFrame(tick);
+  };
+  raf = requestAnimationFrame(tick);
+  return () => {
+    cancelAnimationFrame(raf);
+    onLevels(SILENT);
+  };
+}
+
+export interface Recording {
+  /** Opname stoppen en als WAV (16 kHz mono) teruggeven. */
+  stop(): Uint8Array;
+  /** Opname weggooien. */
+  cancel(): void;
+  seconds(): number;
+}
+
+/** Microfoon aan en opnemen. Geeft een duidelijke fout als er geen toestemming of microfoon is. */
+export async function startRecording(onLevels: (l: Levels) => void): Promise<Recording> {
+  if (!navigator.mediaDevices?.getUserMedia) throw new MicError("geen_microfoon", "Geen microfoon gevonden");
+  let stream: MediaStream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  } catch (e) {
+    const name = (e as { name?: string })?.name ?? "";
+    if (name === "NotAllowedError" || name === "SecurityError") throw new MicError("geen_toestemming", "Geen toestemming voor de microfoon");
+    throw new MicError("geen_microfoon", "Geen microfoon gevonden");
+  }
+  const ctx = audioContext();
+  const source = ctx.createMediaStreamSource(stream);
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.smoothingTimeConstant = 0.5;
+  source.connect(analyser);
+  const chunks: Float32Array[] = [];
+  // ScriptProcessor werkt in alle drie de webweergaven (WebView2, WebKit, WebKitGTK).
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  proc.onaudioprocess = (ev) => chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  source.connect(proc);
+  proc.connect(ctx.destination); // nodig om te blijven lopen; de uitvoer is stil
+  const stopMeter = meter(analyser, ctx.sampleRate, onLevels);
+  const rate = ctx.sampleRate;
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    stopMeter();
+    proc.onaudioprocess = null;
+    stream.getTracks().forEach((t) => t.stop());
+    void ctx.close().catch(() => undefined);
+  };
+  return {
+    stop() {
+      close();
+      return encodeWav16k(chunks, rate);
+    },
+    cancel: close,
+    seconds: () => chunks.reduce((n, c) => n + c.length, 0) / rate,
+  };
+}
+
+export interface Playback {
+  stop(): void;
+  done: Promise<void>;
+}
+
+/** WAV-geluid afspelen, met de meter op de echte uitvoer. */
+export async function playWav(bytes: Uint8Array, onLevels: (l: Levels) => void): Promise<Playback> {
+  const ctx = audioContext();
+  const copy = bytes.slice().buffer;
+  const buffer = await ctx.decodeAudioData(copy);
+  const src = ctx.createBufferSource();
+  src.buffer = buffer;
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  analyser.smoothingTimeConstant = 0.5;
+  src.connect(analyser);
+  analyser.connect(ctx.destination);
+  const stopMeter = meter(analyser, ctx.sampleRate, onLevels);
+  let finish: () => void = () => undefined;
+  const done = new Promise<void>((r) => (finish = r));
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    stopMeter();
+    void ctx.close().catch(() => undefined);
+    finish();
+  };
+  src.onended = close;
+  src.start();
+  return {
+    stop() {
+      try {
+        src.stop();
+      } catch {
+        /* al gestopt */
+      }
+      close();
+    },
+    done,
+  };
+}

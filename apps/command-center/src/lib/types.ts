@@ -2554,6 +2554,44 @@ export interface Weergave {
   block_order: HomeBlock[];
   display_name: string;
   assistant_name: string;
+  /** Spraak (B83): antwoord voorlezen na een gesproken vraag. */
+  voice_reply: boolean;
+  /** Gekozen stem ("" = automatisch in de taal van het antwoord). */
+  voice_id: string;
+  /** Spreektempo 0,5–2. */
+  voice_speed: number;
+  voice_lang: "auto" | "nl" | "en" | "ar";
+  /** Uitleg over de microfoon gezien en bevestigd. */
+  voice_mic_ok: boolean;
+  /** Eigen stem en tempo per agent (sleutel = agent-id of "aria"). */
+  voice_profiles: Record<string, VoiceProfile>;
+}
+
+export interface VoiceProfile {
+  /** "" = de standaardstem. */
+  voice_id: string;
+  speed: number;
+}
+
+/** Spraak (B83): wat er op deze computer klaarstaat (arnet-core/spraak.rs). */
+export interface VoiceInfo {
+  id: string;
+  label: string;
+  lang: string;
+  /** Downloadgrootte in bytes (0 = ingebouwd). */
+  size: number;
+  license: string;
+  installed: boolean;
+}
+export interface SpeechStatus {
+  stt_program: boolean;
+  stt_models: ModelStatus[];
+  stt_ready: boolean;
+  tts_engine: "piper" | "macos" | "geen";
+  tts_engine_installed: boolean;
+  tts_engine_size: number;
+  voices: VoiceInfo[];
+  tts_ready: boolean;
 }
 
 

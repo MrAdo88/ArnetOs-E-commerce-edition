@@ -8,6 +8,7 @@
 
 use crate::store::{read_json, write_json, Paths};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 pub const THEMES: [&str; 3] = ["donker", "licht", "systeem"];
@@ -35,7 +36,35 @@ pub struct Weergave {
     /// Naam in de begroeting ("Goedemiddag, Sanne"); leeg = zonder naam.
     pub display_name: String,
     pub assistant_name: String,
+    /// Spraak (B83): antwoorden voorlezen nadat je met je stem iets vroeg.
+    pub voice_reply: bool,
+    /// Gekozen stem ("" = automatisch, in de taal van het antwoord).
+    pub voice_id: String,
+    /// Spreektempo 0,5–2 (1 = normaal).
+    pub voice_speed: f32,
+    /// Taal van wat je zegt: "auto", "nl", "en" of "ar".
+    pub voice_lang: String,
+    /// De gebruiker heeft uitgelegd gekregen en bevestigd wanneer de microfoon aan staat.
+    pub voice_mic_ok: bool,
+    /// Eigen stem en tempo per agent (Voice Studio, B83); sleutel = agent-id of "aria".
+    pub voice_profiles: BTreeMap<String, VoiceProfile>,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceProfile {
+    /// "" = de standaardstem.
+    pub voice_id: String,
+    pub speed: f32,
+}
+
+impl Default for VoiceProfile {
+    fn default() -> Self {
+        Self { voice_id: String::new(), speed: 1.0 }
+    }
+}
+
+pub const MAX_VOICE_PROFILES: usize = 40;
 
 impl Default for Weergave {
     fn default() -> Self {
@@ -51,6 +80,12 @@ impl Default for Weergave {
             block_order: BLOCKS.iter().map(|b| b.to_string()).collect(),
             display_name: String::new(),
             assistant_name: "ARIA".into(),
+            voice_reply: true,
+            voice_id: String::new(),
+            voice_speed: 1.0,
+            voice_lang: "auto".into(),
+            voice_mic_ok: false,
+            voice_profiles: BTreeMap::new(),
         }
     }
 }
@@ -86,6 +121,26 @@ impl Weergave {
         let name = self.assistant_name.trim();
         if name.is_empty() || !plain_text(name, 20) {
             return Err("De naam van de assistent is 1 tot 20 tekens".into());
+        }
+        if !(0.5..=2.0).contains(&self.voice_speed) {
+            return Err("Het spreektempo is 0,5 tot 2".into());
+        }
+        if !["auto", "nl", "en", "ar"].contains(&self.voice_lang.as_str()) {
+            return Err("Kies automatisch, Nederlands, Engels of Arabisch".into());
+        }
+        if !plain_text(&self.voice_id, 80) {
+            return Err("Onbekende stem".into());
+        }
+        if self.voice_profiles.len() > MAX_VOICE_PROFILES {
+            return Err("Te veel stemprofielen".into());
+        }
+        for (agent, prof) in &self.voice_profiles {
+            if !page_id(agent) || !plain_text(&prof.voice_id, 80) {
+                return Err("Onbekende agent of stem in een stemprofiel".into());
+            }
+            if !(0.5..=2.0).contains(&prof.speed) {
+                return Err("Het spreektempo is 0,5 tot 2".into());
+            }
         }
         Ok(())
     }
@@ -189,6 +244,11 @@ mod tests {
                 display_name: "a\u{7}b".into(),
                 ..ok.clone()
             },
+            Weergave { voice_speed: 3.0, ..ok.clone() },
+            Weergave { voice_speed: f32::NAN, ..ok.clone() },
+            Weergave { voice_lang: "fr".into(), ..ok.clone() },
+            Weergave { voice_profiles: [("../x".to_string(), VoiceProfile::default())].into(), ..ok.clone() },
+            Weergave { voice_profiles: [("marketing".to_string(), VoiceProfile { voice_id: String::new(), speed: 9.0 })].into(), ..ok.clone() },
         ] {
             assert!(save(&p, &bad).is_err(), "{bad:?}");
         }

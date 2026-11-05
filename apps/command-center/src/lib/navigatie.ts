@@ -3,6 +3,7 @@
 
 import {
   Activity,
+  AudioLines,
   Bell,
   BookOpen,
   BookText,
@@ -45,6 +46,7 @@ export type Page =
   | "projects"
   | "creative"
   | "learning"
+  | "voice"
   | "apps"
   | "aiconnect"
   | "browser"
@@ -90,6 +92,7 @@ export const PAGES: Record<Page, PageInfo> = {
   workspace: { label: "Overzicht", icon: BotMessageSquare, group: "ai", hint: "Al je agents en wat ze doen", keywords: "ai workspace agents status" },
   agents: { label: "Agents", icon: Bot, group: "ai", hint: "Agents instellen, opdrachten en limieten", keywords: "opdracht budget limiet autonomie" },
   learning: { label: "Learning Studio", icon: GraduationCap, group: "ai", hint: "Agents slimmer maken met je eigen kennis", keywords: "kennis leren bronnen", color: "#8b5cf6" },
+  voice: { label: "Voice Studio", icon: AudioLines, group: "ai", hint: "Praten met je agents, stemmen en voice-overs", keywords: "spraak stem microfoon voorlezen voice-over whisper piper", color: "#dc2626" },
   aiconnect: { label: "AI Connect", icon: Cpu, group: "ai", hint: "Kies je AI, lokale modellen, AI-koppeling", keywords: "ollama openai claude gemini mcp model", color: "#6366f1" },
   launcher: { label: "Alle applicaties", icon: LayoutGrid, group: "apps", hint: "Alles wat ARNET kan", keywords: "apps programma's" },
   webshop: { label: "Webshop", icon: Store, group: "apps", hint: "Shopify: bestellingen, producten, voorraad", keywords: "shopify bestellingen producten voorraad", color: "#2563eb" },
@@ -129,7 +132,7 @@ export interface Group {
 
 export const GROUPS: Group[] = [
   { id: "home", label: "Home", icon: House, pages: ["dashboard"] },
-  { id: "ai", label: "AI Workspace", icon: BotMessageSquare, pages: ["workspace", "agents", "learning", "aiconnect"] },
+  { id: "ai", label: "AI Workspace", icon: BotMessageSquare, pages: ["workspace", "agents", "learning", "voice", "aiconnect"] },
   {
     id: "apps",
     label: "Applicaties",
@@ -143,7 +146,7 @@ export const GROUPS: Group[] = [
 ];
 
 /** Pagina's die in elke editie staan (kern van ARNET). */
-const CORE: Page[] = ["dashboard", "workspace", "launcher", "projects", "learning", "apps", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
+const CORE: Page[] = ["dashboard", "workspace", "launcher", "projects", "learning", "voice", "apps", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
 
 /** Pagina's in de eenvoudige modus (B69): de rest blijft bereikbaar via Applicaties en zoeken. */
 export const SIMPLE_PAGES: Page[] = ["dashboard", "workspace", "launcher", "projects", "apps", "agents", "tasks", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- B83: macOS vraagt dit bij het eerste gebruik van de spraakknop. Zonder deze tekst sluit macOS de app. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>ARNET gebruikt de microfoon alleen terwijl je de spraakknop ingedrukt houdt, om je vraag op deze computer om te zetten naar tekst. Er wordt niets opgeslagen of verstuurd.</string>
+</dict>
+</plist>

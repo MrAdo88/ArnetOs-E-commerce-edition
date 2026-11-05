@@ -6,7 +6,7 @@ const SECTIONS: { title: string; pages: Page[] }[] = [
   { title: "Verkopen en klanten", pages: ["webshop", "growth", "marketing", "dropshipping", "support", "relations"] },
   { title: "Geld en administratie", pages: ["invoices", "quotes", "purchases", "finance", "bookkeeping", "bank", "ledger", "hours"] },
   { title: "Maken en publiceren", pages: ["creative", "video", "stream", "browser"] },
-  { title: "AI en automatisering", pages: ["workspace", "agents", "learning", "aiconnect", "tasks", "apps"] },
+  { title: "AI en automatisering", pages: ["workspace", "agents", "learning", "voice", "aiconnect", "tasks", "apps"] },
 ];
 
 /** Eén app-tegel; ook gebruikt in Snel starten op Home. */

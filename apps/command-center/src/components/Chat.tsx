@@ -84,7 +84,13 @@ export function Chat({
   agent = "aria",
   agentName,
   rail = false,
+  injected,
+  onAnswer,
 }: {
+  /** Gesproken vraag (B83): wordt meteen verstuurd; nonce maakt elke vraag uniek. */
+  injected?: { text: string; nonce: number } | null;
+  /** Het directe antwoord op een gesproken vraag (om voor te lezen). */
+  onAnswer?: (text: string) => void;
   compact?: boolean;
   /** In de vaste rechterbalk: alle berichten scrollen binnen de balk, knoppen als pictogram. */
   rail?: boolean;
@@ -136,7 +142,7 @@ export function Chat({
     end.current?.scrollIntoView?.({ block: "end" });
   }, [view?.messages.length, pending]);
 
-  const send = async (raw: string) => {
+  const send = async (raw: string, spoken = false) => {
     const t = raw.trim();
     if (!t || pending) return;
     setPending(t);
@@ -145,6 +151,10 @@ export function Chat({
     try {
       const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t);
       setView(v);
+      if (spoken) {
+        const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
+        if (answer) onAnswer?.(answer.content);
+      }
       await refreshList();
     } catch (e) {
       setError(errorText(e));
@@ -153,6 +163,14 @@ export function Chat({
       setPending(null);
     }
   };
+
+  // Een gesproken vraag uit de rechterbalk: één keer versturen.
+  const lastInjected = useRef(0);
+  useEffect(() => {
+    if (!injected || injected.nonce === lastInjected.current) return;
+    lastInjected.current = injected.nonce;
+    void send(injected.text, true);
+  }, [injected]);
 
   const open = async (id: number) => {
     setError(null);

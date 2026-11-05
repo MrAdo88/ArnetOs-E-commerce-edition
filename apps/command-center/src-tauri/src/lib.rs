@@ -9,6 +9,7 @@ mod aiconnect;
 mod browser;
 mod leren;
 mod groei;
+mod spraak;
 mod openen;
 mod updates;
 mod net;
@@ -1820,11 +1821,28 @@ fn main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .maximized(true)
         .build()?;
     let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
-    window.add_child(
-        tauri::webview::WebviewBuilder::new("main", tauri::WebviewUrl::App(Default::default())).auto_resize(),
+    // Microfoon (B83): alleen deze eigen webweergave (geen websites) mag hem gebruiken, en de app
+    // zet hem alleen aan zolang je de spraakknop ingedrukt houdt.
+    let webview = window.add_child(
+        tauri::webview::WebviewBuilder::new("main", tauri::WebviewUrl::App(Default::default()))
+            .auto_resize()
+            .on_permission_request(|_, kind| match kind {
+                tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+                _ => tauri::webview::PermissionResponse::Default,
+            }),
         tauri::LogicalPosition::new(0.0, 0.0),
         size,
     )?;
+    // WebKitGTK (Linux) zet microfoontoegang standaard uit; alleen voor deze webweergave aan.
+    #[cfg(target_os = "linux")]
+    webview.with_webview(|w| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(settings) = WebViewExt::settings(&w.inner()) {
+            settings.set_enable_media_stream(true);
+        }
+    })?;
+    #[cfg(not(target_os = "linux"))]
+    let _ = webview;
     Ok(())
 }
 
@@ -1837,6 +1855,10 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // Meegeleverde whisper.cpp (ARNET Desktop): spraak, ondertitels en Learning Studio.
+            if let Ok(dir) = tauri::Manager::path(app).resource_dir() {
+                arnet_core::subtitles::set_bundled_dir(dir.join("whisper"));
+            }
             main_window(app)?;
             updates::setup(app)?;
             // `--browser <adres>`: dat adres meteen in ARNET Browser openen (bijv. vanaf een snelkoppeling).
@@ -1889,6 +1911,14 @@ pub fn run() {
             apps::apps_webhook_set,
             apps::apps_webhook_delete,
             apps::apps_webhook_propose,
+            spraak::voice_status,
+            spraak::voice_install_stt,
+            spraak::voice_install_engine,
+            spraak::voice_install_voice,
+            spraak::voice_remove_voice,
+            spraak::voice_transcribe,
+            spraak::voice_speak,
+            spraak::voice_save,
             leren::learn_overview,
             leren::learn_add,
             leren::learn_analyze,
