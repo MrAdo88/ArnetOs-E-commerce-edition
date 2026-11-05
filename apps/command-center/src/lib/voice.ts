@@ -138,6 +138,9 @@ export async function startRecording(onLevels: (l: Levels) => void): Promise<Rec
     throw new MicError("geen_microfoon", "Geen microfoon gevonden");
   }
   const ctx = audioContext();
+  // Sommige webweergaven starten het geluidsonderdeel "gepauzeerd" (dan komt er niets binnen en
+  // verzint Whisper een zin, B85). Altijd wakker maken.
+  if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
@@ -178,6 +181,7 @@ export interface Playback {
 /** WAV-geluid afspelen, met de meter op de echte uitvoer. */
 export async function playWav(bytes: Uint8Array, onLevels: (l: Levels) => void): Promise<Playback> {
   const ctx = audioContext();
+  if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
   const copy = bytes.slice().buffer;
   const buffer = await ctx.decodeAudioData(copy);
   const src = ctx.createBufferSource();

@@ -412,6 +412,66 @@ pub fn check_recording(wav: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Hoe hard de opname is: (piek, gemiddelde sterkte), allebei 0–32767.
+pub fn loudness(wav: &[u8]) -> (i32, f64) {
+    let start = wav.windows(4).position(|w| w == b"data").map(|i| i + 8).unwrap_or(44).min(wav.len());
+    let samples: Vec<i32> = wav[start..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]]) as i32).collect();
+    if samples.is_empty() {
+        return (0, 0.0);
+    }
+    let peak = samples.iter().map(|s| s.abs()).max().unwrap_or(0);
+    let rms = (samples.iter().map(|&s| (s as f64) * (s as f64)).sum::<f64>() / samples.len() as f64).sqrt();
+    (peak, rms)
+}
+
+/// Onder deze sterkte is er geen spraak (ongeveer -55 dB): niet naar Whisper sturen, want die
+/// verzint dan een zin (B85).
+const SILENT_RMS: f64 = 60.0;
+const SILENT_PEAK: i32 = 400;
+
+/// Opname klaarmaken voor Whisper: stil = eerlijke melding; zacht = luider gemaakt (max. 8×) zodat
+/// een zachte microfoon toch verstaan wordt.
+pub fn prepare_recording(wav: &[u8]) -> Result<Vec<u8>, String> {
+    check_recording(wav)?;
+    let (peak, rms) = loudness(wav);
+    if rms < SILENT_RMS || peak < SILENT_PEAK {
+        return Err("Ik hoorde geen spraak. Controleer of de juiste microfoon aan staat (en niet gedempt is) en praat terwijl je de knop ingedrukt houdt".into());
+    }
+    let gain = (20_000.0 / peak as f64).clamp(1.0, 8.0);
+    if gain <= 1.05 {
+        return Ok(wav.to_vec());
+    }
+    let start = wav.windows(4).position(|w| w == b"data").map(|i| i + 8).unwrap_or(44);
+    let mut out = wav[..start].to_vec();
+    for c in wav[start..].chunks_exact(2) {
+        let v = (i16::from_le_bytes([c[0], c[1]]) as f64 * gain).round().clamp(-32768.0, 32767.0) as i16;
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    Ok(out)
+}
+
+/// Bekende "spookzinnen": Whisper leerde van ondertitels en verzint die bij stilte of ruis.
+/// Een tekst die alleen zo'n zin is, is nooit wat de gebruiker zei (B85).
+const HALLUCINATIONS: [&str; 18] = [
+    "tv gelderland", "ondertiteld door", "ondertitels ingediend", "ondertiteling door", "ondertiteling tv", "ondertiteling: ",
+    "amara.org", "bedankt voor het kijken", "bedankt voor het luisteren", "abonneer je op", "thanks for watching",
+    "thank you for watching", "subtitles by", "please subscribe", "like and subscribe", "transcribed by", "اشتركوا في القناة",
+    "ترجمة نانسي",
+];
+
+pub fn is_hallucination(text: &str) -> bool {
+    let t = text.to_lowercase();
+    let t = t.trim().trim_matches(|c: char| !c.is_alphanumeric());
+    if t.is_empty() {
+        return true;
+    }
+    // Alleen een losse beleefdheid zonder inhoud ("Dank je.", "Bedankt.") komt bij stilte ook vaak voor.
+    if ["dank je", "dank u", "bedankt", "thank you", "thanks", "you", "ja", "oké", "ok"].contains(&t) {
+        return true;
+    }
+    HALLUCINATIONS.iter().any(|h| t.contains(h))
+}
+
 /// Whisper-uitvoer opschonen: geen tijdcodes, geen "[BLANK_AUDIO]" of "(muziek)".
 pub fn clean_transcript(raw: &str) -> String {
     raw.lines()
@@ -438,14 +498,15 @@ pub fn stt_model(paths: &Paths, settings: &Settings) -> Result<PathBuf, String> 
 
 /// Opname omzetten naar tekst met whisper.cpp. `lang`: "nl", "en", "ar" of "auto".
 pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Result<String, String> {
-    check_recording(wav)?;
+    let wav = prepare_recording(wav)?;
+    let wav = wav.as_slice();
     let lang = if ["nl", "en", "ar", "auto"].contains(&lang) { lang } else { "auto" };
     let work = tempfile::tempdir().map_err(|e| e.to_string())?;
     let input = work.path().join("opname.wav");
     std::fs::write(&input, wav).map_err(|e| e.to_string())?;
     let base = work.path().join("tekst");
     let out = Command::new(whisper)
-        .args(["-m", &model.to_string_lossy(), "-f", &input.to_string_lossy(), "-l", lang, "-nt", "-np", "-otxt", "-of", &base.to_string_lossy()])
+        .args(["-m", &model.to_string_lossy(), "-f", &input.to_string_lossy(), "-l", lang, "-nt", "-np", "-sns", "-otxt", "-of", &base.to_string_lossy()])
         .output()
         .map_err(|e| format!("Spraakherkenning kon niet starten: {e}"))?;
     let txt = base.with_extension("txt");
@@ -453,8 +514,8 @@ pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Resul
         return Err("Spraakherkenning is mislukt".into());
     }
     let text = clean_transcript(&std::fs::read_to_string(&txt).map_err(|e| e.to_string())?);
-    if text.is_empty() {
-        return Err("Ik heb niets verstaan. Houd de knop ingedrukt terwijl je praat".into());
+    if text.is_empty() || is_hallucination(&text) {
+        return Err("Ik heb niets verstaan. Houd de knop ingedrukt terwijl je praat, en praat iets dichter bij de microfoon".into());
     }
     Ok(text)
 }
@@ -491,6 +552,38 @@ mod tests {
         assert!(check_recording(&wav(0.1, 16_000, 1)).unwrap_err().contains("te kort"));
         assert!(check_recording(&wav(121.0, 16_000, 1)).unwrap_err().contains("te lang"));
         assert!(check_recording(b"geen geluid").unwrap_err().contains("geldig"));
+    }
+
+    fn tone(seconds: f32, amp: f32) -> Vec<u8> {
+        let mut v = wav(seconds, 16_000, 1);
+        let start = 44;
+        for i in 0..(seconds * 16_000.0) as usize {
+            let s = ((i as f32 / 16_000.0 * 220.0 * std::f32::consts::TAU).sin() * amp) as i16;
+            v[start + i * 2..start + i * 2 + 2].copy_from_slice(&s.to_le_bytes());
+        }
+        v
+    }
+
+    #[test]
+    fn silence_is_refused_and_quiet_speech_is_amplified() {
+        // Stilte (alle nullen) en bijna-stilte: nooit naar Whisper (die verzint dan "TV Gelderland").
+        assert!(prepare_recording(&wav(1.0, 16_000, 1)).unwrap_err().contains("geen spraak"));
+        assert!(prepare_recording(&tone(1.0, 50.0)).unwrap_err().contains("geen spraak"));
+        // Zacht geluid wordt luider (max 8×), hard geluid blijft gelijk.
+        let quiet = prepare_recording(&tone(1.0, 1500.0)).unwrap();
+        assert!((loudness(&quiet).0 - 12_000).abs() < 50, "{:?}", loudness(&quiet));
+        let loud = tone(1.0, 25_000.0);
+        assert_eq!(prepare_recording(&loud).unwrap(), loud);
+    }
+
+    #[test]
+    fn known_whisper_hallucinations_are_not_passed_on() {
+        for h in ["Ondertiteling TV Gelderland 2021", "TV GELDERLAND 2020", "Ondertiteling: Amara",  "Ondertiteld door de Amara.org gemeenschap", "Bedankt voor het kijken!", "Thanks for watching.", "Dank je.", "  ", "اشتركوا في القناة"] {
+            assert!(is_hallucination(h), "{h}");
+        }
+        for ok in ["Hoe ging de verkoop deze week?", "Maak een factuur voor Jansen", "Wat zijn de cijfers van Gelderse klanten?", "How were the sales?", "Maak ondertiteling voor mijn video", "Wat verkoopt bol.com in Gelderland?"] {
+            assert!(!is_hallucination(ok), "{ok}");
+        }
     }
 
     #[test]
