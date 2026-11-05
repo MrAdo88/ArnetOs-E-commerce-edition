@@ -16,6 +16,21 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Rechterbalk, gesprek per agent, thema en Voice-meter (B82, fase A+B) (05-11)
+
+| Onderdeel | Status |
+|---|---|
+| Vaste rechterbalk op elke pagina (Actieve agents, ARNET Voice, gesprek) | ✅ code + Vitest |
+| Klik op agent → eigen bewaard gesprek (schema V43), agent zet alleen zichzelf aan het werk | ✅ kern-test + Vitest |
+| Rode teller (wachtende goedkeuringen + nieuw klaar werk) | ✅ Vitest |
+| Inklappen (bewaard) en uitschuifpaneel op kleine schermen; alleen het midden scrollt | ✅ code; schermafbeeldingen in de demo |
+| Gesprek niet meer dubbel op Home en AI Workspace | ✅ |
+| Donker thema grafiet/space-black met blauwe accenten | ✅ |
+| KITT-meter 3 kolommen (15/18/15), uit zonder echt geluid | ✅ Vitest |
+| Fase C spraak (whisper.cpp, Piper) en fase D Voice Studio | ⏳ wacht op apart akkoord |
+
+Niet getest: de echte desktop-app met een echt AI-model in de rechterbalk (alleen de demo-backend en de kern-tests).
+
 ## Release desktop-v0.10.0 (04-11) — wat is gecontroleerd (door Claude)
 
 | Controle | Bron | Resultaat |

@@ -2,10 +2,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
 import { RichText } from "./components/Chat";
+import { unreadFor } from "./components/RightRail";
+import { litSegments } from "./components/KittMeter";
 import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
-import type { WorkItem } from "./lib/types";
+import type { Approval, WorkItem } from "./lib/types";
 import { ffmpegHint } from "./pages/Video";
 import { createMockBackend, EMPTY_GROWTH_INPUT } from "./lib/api";
 import { budgetPercent, centsToInput, formatEuro, formatMoney, parseEuroInput } from "./lib/format";
@@ -1317,6 +1319,60 @@ describe("Command Center", () => {
     fireEvent.click(full.getByRole("button", { name: "Gesprek wissen" }));
     await waitFor(async () => expect((await backend.assistantConversations()).length).toBe(0));
     expect(full.queryByText("Maak een campagne voor de zomer")).toBeNull();
+  });
+
+  it("Rechterbalk: op elke pagina, gesprek blijft bij paginawissel, klik op agent opent zijn eigen gesprek (B82)", async () => {
+    const backend = createMockBackend();
+    await backend.workCreate({ agent_id: "finance", title: "Omzet controleren", description: "Controleer de omzet", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" }));
+    // ARIA-gesprek
+    const box = rail.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Hoe ging de verkoop?" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(await rail.findByText(/In de demo staan alleen voorbeeldbestellingen/)).toBeTruthy();
+    // Andere pagina: balk en gesprek blijven staan
+    nav("Instellingen");
+    expect(within(screen.getByRole("complementary", { name: "Agents, stem en gesprek" })).getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop?");
+    // Actieve agent → eigen gesprek
+    const finance = await rail.findByRole("button", { name: /Gesprek met Finance/ });
+    expect(within(finance).getByText(/Bezig · Omzet controleren/)).toBeTruthy();
+    fireEvent.click(finance);
+    const chat = within(await rail.findByRole("region", { name: "Gesprek met Finance" }));
+    expect(chat.queryByText("Hoe ging de verkoop?")).toBeNull();
+    const mbox = chat.getByLabelText("Bericht aan Finance") as HTMLTextAreaElement;
+    fireEvent.change(mbox, { target: { value: "Schrijf drie slogans" } });
+    fireEvent.keyDown(mbox, { key: "Enter" });
+    expect((await chat.findAllByText("Schrijf drie slogans")).length).toBeGreaterThan(0);
+    expect((await backend.assistantConversations("finance")).length).toBe(1);
+    // Terug naar ARIA: eerdere geschiedenis is er nog, gesprekken lopen niet door elkaar
+    fireEvent.click(rail.getByRole("button", { name: /Terug naar/ }));
+    const aria = within(await rail.findByRole("region", { name: /Gesprek met ARIA/ }));
+    expect((await aria.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop?");
+    expect(aria.queryByText("Schrijf drie slogans")).toBeNull();
+    // ARNET Voice: drie kolommen (15, 18, 15 blokjes), niets brandt zonder geluid, eerlijk label
+    const meter = rail.getByRole("img", { name: /Spraak nog niet beschikbaar/ });
+    expect(Array.from(meter.children).map((c) => c.children.length)).toEqual([15, 18, 15]);
+    expect(meter.querySelectorAll(".kitt-seg.lit").length).toBe(0);
+    expect((rail.getByRole("button", { name: /Houd in om te praten/ }) as HTMLButtonElement).disabled).toBe(true);
+    // Inklappen en weer openen (bewaard in de weergave)
+    fireEvent.click(rail.getByRole("button", { name: "Balk inklappen" }));
+    await waitFor(() => expect(screen.queryByRole("complementary", { name: "Agents, stem en gesprek" })).toBeNull());
+    expect((await backend.weergaveGet()).rail_collapsed).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Gesprek en agents openen" }));
+    expect(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" })).toBeTruthy();
+  });
+
+  it("Rechterbalk: rode teller telt wachtende goedkeuringen en nieuw klaar werk (B82)", () => {
+    const w = (id: number, agent: string, state: string, updated: string) => ({ id, agent_id: agent, parent_id: null, state, updated_at: updated }) as unknown as WorkItem;
+    const ap = [{ agent_id: "facturatie", status: "wacht" }, { agent_id: "facturatie", status: "goedgekeurd" }] as unknown as Approval[];
+    const work = [w(1, "marketing", "COMPLETED", "2026-11-05T10:00:00Z"), w(2, "marketing", "COMPLETED", "2026-11-05T12:00:00Z"), w(3, "marketing", "RUNNING", "2026-11-05T13:00:00Z")];
+    expect(unreadFor("facturatie", work, ap, {})).toBe(1);
+    expect(unreadFor("marketing", work, ap, {}), "nooit geopend: oud werk telt niet als nieuw").toBe(0);
+    expect(unreadFor("marketing", work, ap, { marketing: "2026-11-05T11:00:00Z" })).toBe(1);
+    expect(litSegments([0, 1, 0.5])).toEqual([0, 18, 7]);
+    expect(litSegments([Number.NaN, -1, 2])).toEqual([0, 0, 15]);
   });
 
   it("Assistent: tekst als alinea's en opsommingen, geen HTML (RichText)", () => {

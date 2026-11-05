@@ -952,7 +952,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
   // Assistent (B80): gesprekken in het geheugen van de demo.
-  const conversations: { id: number; title: string; created_at: string; updated_at: string }[] = [];
+  const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string }[] = [];
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
   const convWork: { conversation_id: number; message_id: number; work_id: number }[] = [];
   let messageSeq = 0;
@@ -4514,15 +4514,18 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     // regels als de kern (opdracht.rs): alleen bestaande klanten/producten/mails, prijzen uit de tekst.
     // Assistent (B80) in de demo: dezelfde regels (noodstop, gesprek bewaard, team alleen bestaande
     // agents, hooguit 3), maar zonder echte AI: het antwoord zegt dat eerlijk.
-    async assistantAsk(conversationId, text) {
+    async assistantAsk(agent, conversationId, text) {
       if (stop.active) throw "Noodstop actief: de assistent is gepauzeerd";
       const t = text.trim();
       if (!t) throw "Typ eerst een vraag of opdracht";
       if (t.length > 4000) throw "Je bericht is te lang (max. 4000 tekens)";
       let conv = conversationId === null ? undefined : conversations.find((c) => c.id === conversationId);
       if (conversationId !== null && !conv) throw "Dit gesprek bestaat niet (meer)";
+      if (conv && conv.agent_id !== agent) throw "Dit gesprek hoort bij een andere agent";
+      const speaker = agent === "aria" ? null : agents.find((a) => a.id === agent);
+      if (agent !== "aria" && !speaker) throw `Onbekende agent: ${agent}`;
       if (!conv) {
-        conv = { id: conversations.length + 1, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now() };
+        conv = { id: conversations.length + 1, agent_id: agent, title: t.length > 60 ? `${t.slice(0, 60)}…` : t, created_at: now(), updated_at: now() };
         conversations.push(conv);
       }
       const add = (role: "gebruiker" | "assistent", content: string) => {
@@ -4534,7 +4537,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       add("gebruiker", t);
       const lower = t.toLowerCase();
       const wantsWork = /\b(maak|schrijf|onderzoek|zoek uit|plan|stel .* op)\b/.test(lower);
-      const who = lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
+      const who = speaker ? speaker.id : lower.includes("factu") ? "facturatie" : lower.includes("campagne") || lower.includes("marketing") ? "marketing" : "ceo";
       let answer: string;
       const started: number[] = [];
       if (wantsWork && who !== "ceo") {
@@ -4553,8 +4556,8 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");
       return api.assistantView(conv.id);
     },
-    async assistantConversations() {
-      return [...conversations].sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
+    async assistantConversations(agent) {
+      return conversations.filter((c) => !agent || c.agent_id === agent).sort((a, b) => b.updated_at.localeCompare(a.updated_at) || b.id - a.id).map((c) => ({ ...c }));
     },
     async assistantView(id) {
       const conv = conversations.find((c) => c.id === id);

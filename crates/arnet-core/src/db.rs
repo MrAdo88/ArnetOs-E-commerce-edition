@@ -1381,6 +1381,12 @@ CREATE TABLE IF NOT EXISTS conversation_work (
 );
 ";
 
+/// Gesprek per agent (B82): een gesprek hoort bij ARIA ("aria") of bij één agent.
+/// De kolom `agent_id` zelf voegt `open` toe als die nog ontbreekt (veilig bij een herstelde back-up).
+const SCHEMA_V43: &str = "
+CREATE INDEX IF NOT EXISTS conversations_agent ON conversations (agent_id, updated_at);
+";
+
 pub fn open(paths: &Paths) -> Result<Connection, String> {
     fs::create_dir_all(&paths.data_dir)
         .map_err(|e| format!("Kan {} niet aanmaken: {e}", paths.data_dir.display()))?;
@@ -1408,7 +1414,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 42 { return Ok(()); }
+    if version == 43 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1417,7 +1423,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 42 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 43 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1581,6 +1587,16 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 42 {
         conn.execute_batch(&format!("{SCHEMA_V42} PRAGMA user_version = 42;")).map_err(err)?;
     }
+    if version < 43 {
+        let has: bool = conn
+            .query_row("SELECT COUNT(*) FROM pragma_table_info('conversations') WHERE name = 'agent_id'", [], |r| r.get::<_, i64>(0))
+            .map_err(err)?
+            > 0;
+        if !has {
+            conn.execute_batch("ALTER TABLE conversations ADD COLUMN agent_id TEXT NOT NULL DEFAULT 'aria';").map_err(err)?;
+        }
+        conn.execute_batch(&format!("{SCHEMA_V43} PRAGMA user_version = 43;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1742,7 +1758,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (42, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (43, 1, 5000, 0, 0, 0));
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
     }
@@ -1762,7 +1778,7 @@ mod tests {
             conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
             conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
         );
-        assert_eq!((version,count),(42,1));
+        assert_eq!((version,count),(43,1));
         assert_eq!(conn.query_row(
             "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
         ).unwrap(),0);

@@ -2544,6 +2544,8 @@ export interface Weergave {
   theme: ThemeChoice;
   density: "ruim" | "compact";
   sidebar_collapsed: boolean;
+  /** Rechterbalk ingeklapt (B82). */
+  rail_collapsed: boolean;
   pinned: string[];
   motion: boolean;
   /** Avataranimaties (B74) */
@@ -2567,6 +2569,8 @@ export interface LocalAdvice {
 /** Assistent (B80): één gesprek, een team erachter. */
 export interface AssistantConversation {
   id: number;
+  /** "aria" of het id van één agent (B82). */
+  agent_id: string;
   title: string;
   created_at: string;
   updated_at: string;

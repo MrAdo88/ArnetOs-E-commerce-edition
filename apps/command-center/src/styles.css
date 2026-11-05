@@ -4,15 +4,16 @@
    html[data-thema]); achtergrond en vlakken zijn voor alle edities gelijk. Licht: html[data-kleur="licht"].
    Ruimte in stappen van 4/8 px; hoeken 8/12/16 px. */
 :root {
-  --bg: #080f1e;
-  --bg-2: #0b1425;
-  --surface: #111e32;
-  --surface-2: #17263e;
-  --surface-3: #1d2f4b;
-  --sidebar: #0a1323;
-  --border: rgba(120, 150, 200, 0.16);
-  --text: #f3f7ff;
-  --muted: #96a8c3;
+  /* B82: ruimte-zwart en grafiet, met de blauwe ARNET-accenten; rood alleen voor de stem en waarschuwingen. */
+  --bg: #0a0b0e;
+  --bg-2: #0d0f13;
+  --surface: #14161b;
+  --surface-2: #1a1d24;
+  --surface-3: #22262f;
+  --sidebar: #0d0e12;
+  --border: rgba(255, 255, 255, 0.08);
+  --text: #f3f5f9;
+  --muted: #9aa3b2;
   --violet: #3b82f6;
   --violet-rgb: 59, 130, 246;
   --violet-light: #93c5fd;
@@ -28,9 +29,11 @@
   --warn: #f59e0b;
   --radius: 12px;
   --radius-lg: 16px;
-  --shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
-  --card-bg: linear-gradient(180deg, rgba(23, 38, 62, 0.72), rgba(14, 25, 43, 0.86));
-  --glow: radial-gradient(900px 520px at 78% -10%, rgba(59, 130, 246, 0.16), transparent 62%);
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  --card-bg: linear-gradient(180deg, rgba(26, 29, 36, 0.88), rgba(16, 18, 23, 0.94));
+  --glow: radial-gradient(900px 520px at 70% -10%, rgba(59, 130, 246, 0.1), transparent 62%);
+  --kitt-on: #ff2a2a;
+  --kitt-off: #1b1d22;
   --pad: 18px;
   --gap: 16px;
   /* Kleur van tekstlinks ("Alles bekijken"): licht genoeg op donker, donker genoeg op licht. */
@@ -2415,3 +2418,84 @@ html[data-verborgen] .agent-avatar * {
 .chat-team-row:hover b { text-decoration: underline; }
 .chat-input { display: flex; gap: 8px; align-items: flex-end; }
 .chat-input textarea { flex: 1; min-width: 0; resize: vertical; max-height: 200px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); color: var(--text); padding: 10px 12px; font: inherit; }
+
+/* ── Vaste rechterbalk (B82): links en rechts staan vast, alleen het midden scrolt ─────────── */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.shell.with-rail { grid-template-columns: 228px minmax(0, 1fr) 372px; height: 100vh; overflow: hidden; }
+.shell.with-rail.collapsed { grid-template-columns: 72px minmax(0, 1fr) 372px; }
+.shell.with-rail.rail-collapsed { grid-template-columns: 228px minmax(0, 1fr); }
+.shell.with-rail.collapsed.rail-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+.shell.with-rail > .main { height: 100vh; overflow-y: auto; min-width: 0; }
+.rail { height: 100vh; display: flex; flex-direction: column; gap: 10px; padding: 12px 12px 12px 8px; border-left: 1px solid var(--border); background: var(--sidebar); overflow: hidden; min-width: 0; }
+.rail-box { background: var(--card-bg); border: 1px solid var(--border); border-radius: 14px; padding: 10px 12px; min-width: 0; }
+.rail-box h3 { margin: 0 0 6px; font-size: 13.5px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.rail-box h3 small { font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-box h3 .push { margin-left: auto; }
+.rail-pill { margin-left: auto; font-size: 11px; font-weight: 600; color: #86efac; background: rgba(52, 211, 153, 0.12); padding: 2px 8px; border-radius: 99px; }
+.icon-btn.small { width: 26px; height: 26px; }
+.rail-agents { flex: none; max-height: 30vh; display: flex; flex-direction: column; }
+.rail-agent-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.rail-agent { width: 100%; display: flex; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 10px; background: none; border: 1px solid transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; position: relative; }
+.rail-agent:hover { background: rgba(255, 255, 255, 0.04); }
+.rail-agent.on { background: rgba(var(--violet-rgb), 0.14); border-color: rgba(var(--violet-rgb), 0.45); }
+.rail-agent .grow { min-width: 0; flex: 1; }
+.rail-agent b { display: block; font-size: 13px; }
+.rail-agent small { display: block; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-aria { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center; font-weight: 800; color: #0b1220; background: radial-gradient(circle at 40% 35%, #e0eaff, #6366f1); }
+.rail-aria.small { width: 22px; height: 22px; font-size: 12px; }
+.rail-progress { display: block; height: 4px; margin-top: 4px; background: rgba(255, 255, 255, 0.08); border-radius: 3px; max-width: 170px; }
+.rail-progress i { display: block; height: 100%; background: var(--violet); border-radius: 3px; }
+.rail-dot { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: #ef4444; color: #fff; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; box-shadow: 0 0 8px rgba(239, 68, 68, 0.55); }
+.rail-empty { padding: 4px 6px; }
+.rail-voice { flex: none; }
+.kitt-house { display: flex; justify-content: center; align-items: flex-end; gap: 20px; padding: 10px 0 8px; border-radius: 12px; background: linear-gradient(180deg, #07070a, #0f1014); border: 1px solid #23252c; box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.9); }
+.kitt-col { display: flex; flex-direction: column-reverse; gap: 2px; }
+.kitt-seg { display: block; width: 40px; height: 4px; border-radius: 1.5px; background: var(--kitt-off); transition: background 80ms linear, box-shadow 80ms linear; }
+.kitt-seg.lit { background: linear-gradient(180deg, #ff3b30, #c8102e); box-shadow: 0 0 6px rgba(255, 40, 40, 0.75), 0 0 14px rgba(255, 0, 0, 0.35); }
+html[data-beweging="uit"] .kitt-seg { transition: none; }
+.rail-voice-state { display: flex; justify-content: space-between; margin: 6px 2px 4px; font-size: 12px; color: var(--muted); }
+.rail-voice-state span { display: inline-flex; align-items: center; gap: 5px; }
+.rail-voice-info { display: grid; grid-template-columns: auto 1fr; gap: 1px 10px; margin: 0; font-size: 11.5px; }
+.rail-voice-info dt { color: var(--muted); }
+.rail-voice-info dd { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-voice-btns { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.rail-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.chat.in-rail { flex: 1; min-height: 0; }
+.chat.in-rail .chat-log { flex: 1; max-height: none; min-height: 0; }
+.chat.in-rail .chat-bar select { flex: 1 1 120px; font-size: 12px; }
+.chat.in-rail .chat-bubble { max-width: 94%; font-size: 13px; padding: 8px 11px; }
+.chat.in-rail .chat-team { max-width: 94%; }
+.rail-open-btn { display: none; position: fixed; right: 16px; bottom: 16px; z-index: 40; align-items: center; gap: 6px; padding: 10px 14px; border-radius: 99px; border: 1px solid var(--border); background: var(--violet); color: var(--on-violet); font: inherit; font-weight: 600; box-shadow: var(--shadow); cursor: pointer; }
+.rail-open-btn.always { display: inline-flex; }
+.rail-drawer-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.45); display: flex; justify-content: flex-end; }
+.rail-drawer-backdrop > div { width: min(380px, 94vw); }
+.rail.drawer { width: 100%; }
+/* Laptop: smallere balk. Klein scherm: de balk wordt een lade achter de knop "Gesprek". */
+@media (max-width: 1360px) {
+  .shell.with-rail { grid-template-columns: 228px minmax(0, 1fr) 330px; }
+  .shell.with-rail.collapsed { grid-template-columns: 72px minmax(0, 1fr) 330px; }
+  .kitt-seg { width: 34px; }
+}
+@media (max-width: 1100px) {
+  .shell.with-rail, .shell.with-rail.rail-collapsed { grid-template-columns: 228px minmax(0, 1fr); }
+  .shell.with-rail.collapsed, .shell.with-rail.collapsed.rail-collapsed { grid-template-columns: 72px minmax(0, 1fr); }
+  .shell.with-rail > .rail { display: none; }
+  .rail-open-btn { display: inline-flex; }
+}
+
+/* B82: met de rechterbalk is het midden smaller dan het scherm. De indeling volgt daarom de
+   breedte van het midden zelf (container queries), niet die van het hele venster. */
+.shell.with-rail > .main { container-type: inline-size; container-name: midden; }
+@container midden (max-width: 1180px) {
+  .home .hero, .simple-home { grid-template-columns: 1fr; }
+  .kpi-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .panel-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .suggest-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container midden (max-width: 760px) {
+  .kpi-row, .suggest-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container midden (max-width: 560px) {
+  .panel-row, .suggest-row { grid-template-columns: 1fr; }
+}
+.rail-chat h3 .push { white-space: nowrap; margin-left: auto; } .rail-chat h3 small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
