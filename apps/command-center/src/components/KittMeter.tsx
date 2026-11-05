@@ -1,11 +1,12 @@
 /**
  * ARNET Voice (B82, fase B): precies drie VERTICALE kolommen van losse LED-blokjes,
- * de middelste hoger, horizontaal gespiegeld rond een middellijn (B84). Zoals bij KITT branden de
- * buitenste twee altijd even ver en de middelste altijd het verst. De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
+ * drie even hoge kolommen, horizontaal gespiegeld vanuit het midden (B84, zoals het voorbeeld van
+ * de founder). Zoals bij KITT branden de buitenste twee altijd even ver en de middelste het verst;
+ * het midden is het felst, naar de uiteinden donkerder rood. De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
  * staan ze uit, er is geen nep-beweging. Puur CSS (geen animatielus), dus zuinig; bij "minder
  * beweging" verandert alleen de stand, zonder overgang.
  */
-export const KITT_SEGMENTS: [number, number, number] = [15, 18, 15];
+export const KITT_SEGMENTS: [number, number, number] = [10, 10, 10];
 
 export type VoiceState = "niet_ingesteld" | "stil" | "luistert" | "verwerkt" | "spreekt" | "geen_toestemming" | "geen_microfoon";
 
@@ -41,7 +42,7 @@ export function KittMeter({ levels = [0, 0, 0], label }: { levels?: [number, num
   const half = (n: number, c: number, dir: "up" | "down") => (
     <div className={`kitt-half ${dir}`}>
       {Array.from({ length: n }, (_, i) => (
-        <span key={i} className={`kitt-seg${i < lit[c] ? " lit" : ""}`} />
+        <span key={i} className={`kitt-seg${i < lit[c] ? " lit" : ""}`} style={{ ["--d" as string]: (i / (n - 1)).toFixed(2) }} />
       ))}
     </div>
   );
@@ -50,7 +51,6 @@ export function KittMeter({ levels = [0, 0, 0], label }: { levels?: [number, num
       {KITT_SEGMENTS.map((n, c) => (
         <div key={c} className="kitt-col" data-lit={lit[c]}>
           {half(n, c, "up")}
-          <span className="kitt-mid" aria-hidden />
           {half(n, c, "down")}
         </div>
       ))}

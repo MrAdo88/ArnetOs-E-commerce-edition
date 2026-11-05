@@ -1352,12 +1352,11 @@ describe("Command Center", () => {
     const aria = within(await rail.findByRole("region", { name: /Gesprek met ARIA/ }));
     expect((await aria.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop?");
     expect(aria.queryByText("Schrijf drie slogans")).toBeNull();
-    // ARNET Voice: drie kolommen (15, 18, 15 blokjes), niets brandt zonder geluid, eerlijk label
+    // ARNET Voice: drie kolommen (10 blokjes per helft, even hoog), niets brandt zonder geluid, eerlijk label
     const meter = await rail.findByRole("img", { name: /Spraak nog niet beschikbaar/ });
-    // Gespiegeld (B84): per kolom een boven- en onderhelft van 15, 18 en 15 blokjes met een middellijn
-    expect(Array.from(meter.querySelectorAll(".kitt-half.up")).map((c) => c.children.length)).toEqual([15, 18, 15]);
-    expect(Array.from(meter.querySelectorAll(".kitt-half.down")).map((c) => c.children.length)).toEqual([15, 18, 15]);
-    expect(meter.querySelectorAll(".kitt-mid").length).toBe(3);
+    // Gespiegeld (B84): drie even hoge kolommen, elk een boven- en onderhelft van 10 blokjes
+    expect(Array.from(meter.querySelectorAll(".kitt-half.up")).map((c) => c.children.length)).toEqual([10, 10, 10]);
+    expect(Array.from(meter.querySelectorAll(".kitt-half.down")).map((c) => c.children.length)).toEqual([10, 10, 10]);
     expect(meter.querySelectorAll(".kitt-seg.lit").length).toBe(0);
     // Nog niets gedownload: geen praatknop, wel "Spraak instellen" (B83)
     expect(rail.queryByRole("button", { name: /Houd in om te praten/ })).toBeNull();
@@ -1550,12 +1549,12 @@ describe("Command Center", () => {
     expect(unreadFor("marketing", work, ap, {}), "nooit geopend: oud werk telt niet als nieuw").toBe(0);
     expect(unreadFor("marketing", work, ap, { marketing: "2026-11-05T11:00:00Z" })).toBe(1);
     // KITT (B84): buitenste twee altijd even ver, de middelste altijd het verst; stil = alles uit
-    expect(litSegments([0, 1, 0.5])).toEqual([10, 18, 10]);
-    expect(litSegments([0.2, 0.5, 0.1])).toEqual([5, 9, 5]);
-    expect(litSegments([Number.NaN, -1, 2])).toEqual([10, 18, 10]);
+    expect(litSegments([0, 1, 0.5])).toEqual([7, 10, 7]);
+    expect(litSegments([0.2, 0.5, 0.1])).toEqual([3, 5, 3]);
+    expect(litSegments([Number.NaN, -1, 2])).toEqual([7, 10, 7]);
     expect(litSegments([0, 0, 0])).toEqual([0, 0, 0]);
-    expect(litSegments([0.06, 0, 0])).toEqual([0, 1, 0]);
-    for (let v = 0.06; v <= 1; v += 0.05) {
+    expect(litSegments([0.12, 0, 0])).toEqual([0, 1, 0]);
+    for (let v = 0.11; v <= 1; v += 0.05) {
       const [a, m, b] = litSegments([v, v / 2, v / 3]);
       expect(a).toBe(b);
       expect(m).toBeGreaterThan(a);
