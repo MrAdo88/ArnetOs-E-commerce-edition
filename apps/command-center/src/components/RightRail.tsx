@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { MicOff, PanelRightClose, AudioLines, X } from "lucide-react";
+import { PanelRightClose, X } from "lucide-react";
 import { useApp } from "../App";
 import { usePolled } from "../lib/hooks";
-import { AI_PROVIDERS } from "../lib/rules";
 import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
-import { KittMeter, VOICE_STATE_TEXT } from "./KittMeter";
+import { VoicePanel } from "./VoicePanel";
 
 const ACTIVE: WorkItem["state"][] = ["QUEUED", "RUNNING", "VERIFYING"];
 const READ_KEY = "arnet.rail.gelezen";
@@ -49,16 +48,21 @@ function summary(state: AgentState, cur: WorkItem | null): string {
  * gesprek met ARIA of één agent. Blijft staan bij elke pagina; het gesprek per agent is bewaard.
  */
 export function RightRail({ onClose, drawer = false }: { onClose?: () => void; drawer?: boolean }) {
-  const { backend, stop, settings, weergave, setWeergave } = useApp();
+  const { backend, stop, weergave, setWeergave } = useApp();
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
   const work = usePolled(useCallback(() => backend.workList(), [backend]), 4000);
   const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 200), [backend]), 4000);
   const tasks = usePolled(useCallback(() => backend.listTasks(200), [backend]), 5000);
   const [selected, setSelected] = useState("aria");
   const [marks, setMarks] = useState(readMarks);
+  // Spraak (B83): herkende tekst gaat naar het open gesprek; het antwoord terug om voor te lezen.
+  const [spoken, setSpoken] = useState<{ text: string; nonce: number } | null>(null);
+  const [answer, setAnswer] = useState<{ text: string; nonce: number } | null>(null);
   const aria = weergave.assistant_name;
 
   const select = (id: string) => {
+    // Een eerdere gesproken vraag hoort bij het vorige gesprek, niet opnieuw versturen.
+    setSpoken(null);
     setSelected(id);
     markRead(id);
     setMarks(readMarks());
@@ -84,7 +88,6 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
     .sort((x, y) => y.unread - x.unread || x.a.name.localeCompare(y.a.name));
   const busy = rows.filter((r) => r.state === "bezig").length;
   const chosen = list.find((a) => a.id === selected);
-  const provider = AI_PROVIDERS.find((p) => p.id === settings?.ai_provider)?.label ?? settings?.ai_provider ?? "onbekend";
 
   return (
     <aside className={`rail${drawer ? " drawer" : ""}`} aria-label="Agents, stem en gesprek">
@@ -135,34 +138,12 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
         </ul>
       </section>
 
-      <section className="rail-box rail-voice" aria-label="ARNET Voice">
-        <h3>ARNET Voice</h3>
-        <KittMeter label={`Stemweergave: ${VOICE_STATE_TEXT.niet_ingesteld}`} />
-        <div className="rail-voice-state">
-          <span>
-            <MicOff size={13} aria-hidden /> {VOICE_STATE_TEXT.niet_ingesteld}
-          </span>
-        </div>
-        <dl className="rail-voice-info">
-          <dt>Spraak</dt>
-          <dd>nog niet beschikbaar</dd>
-          <dt>Stem</dt>
-          <dd>nog niet beschikbaar</dd>
-          <dt>Denkmodel</dt>
-          <dd>
-            {provider}
-            {settings?.ai_model ? ` · ${settings.ai_model}` : ""}
-          </dd>
-        </dl>
-        <div className="rail-voice-btns">
-          <button className="btn ghost small" disabled title="Spraak komt in een volgende fase (microfoon en stem)">
-            <AudioLines size={14} aria-hidden /> Houd in om te praten
-          </button>
-          <button className="btn ghost small" disabled title="De Voice Studio komt in een volgende fase">
-            Voice Studio
-          </button>
-        </div>
-      </section>
+      <VoicePanel
+        agentId={selected}
+        agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
+        onSpoken={(text) => setSpoken({ text, nonce: Date.now() })}
+        answer={answer}
+      />
 
       <section className="rail-box rail-chat" aria-label="Agent-gesprek">
         <h3>
@@ -187,6 +168,8 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
           agent={selected}
           agentName={chosen?.name}
           starters={selected === "aria" ? ["Hoe ging de verkoop deze week?", "Welke facturen zijn te laat?", "Wat moet ik vandaag als eerste doen?"] : []}
+          injected={spoken}
+          onAnswer={(text) => setAnswer({ text, nonce: Date.now() })}
         />
       </section>
     </aside>

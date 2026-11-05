@@ -443,6 +443,12 @@ export const DEFAULT_WEERGAVE: Weergave = {
   block_order: [...HOME_BLOCKS],
   display_name: "",
   assistant_name: "ARIA",
+  voice_reply: true,
+  voice_id: "",
+  voice_speed: 1,
+  voice_lang: "auto",
+  voice_mic_ok: false,
+  voice_profiles: {},
 };
 
 /** Aanbeveling op Home (B73): altijd afgeleid uit echte gegevens, nooit verzonnen. */

@@ -75,6 +75,10 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
             librsvg2-dev libdbus-1-dev patchelf libfuse2 xvfb imagemagick
 
+      - name: Spraak naar tekst meeleveren (whisper.cpp, B83)
+        timeout-minutes: 20
+        run: bash tools/whisper-desktop.sh
+
       - name: App bouwen (${{ matrix.bundles }})
         working-directory: apps/command-center
         env:

@@ -1,0 +1,110 @@
+# Echte spraaktest (B83): Piper (of op de Mac de ingebouwde stem) spreekt een zin uit en
+# whisper.cpp moet die weer verstaan. Het geluid wordt bewaard om zelf te beluisteren.
+# Linux draait bij een wijziging aan de spraak; Windows en macOS alleen met de hand (duurder).
+name: Spraaktest
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: "Welke systemen (linux, windows, macos of alle)"
+        default: linux
+  pull_request:
+    paths:
+      - crates/arnet-core/src/spraak.rs
+      - crates/arnet-core/src/subtitles.rs
+      - tools/whisper-desktop.sh
+      - .github/workflows/spraak-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  kies:
+    runs-on: ubuntu-24.04
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          KEUZE: ${{ inputs.platforms || 'linux' }}
+        run: |
+          all='[{"name":"linux","os":"ubuntu-22.04"},{"name":"windows","os":"windows-2022"},{"name":"macos","os":"macos-15"}]'
+          if [ "$KEUZE" = alle ]; then m="$all"; else m=$(echo "$all" | jq -c --arg k "$KEUZE" 'map(select(.name == $k))'); fi
+          echo "matrix=$m" >> "$GITHUB_OUTPUT"
+
+  spraak:
+    needs: kies
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.kies.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+
+      - name: Systeembibliotheken (Linux)
+        if: matrix.name == 'linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libdbus-1-dev pkg-config
+
+      - name: whisper.cpp bouwen (zelfde script als de installers)
+        run: bash tools/whisper-desktop.sh
+
+      - name: Taalmodel, stemmotor en stem downloaden (gecontroleerd)
+        env:
+          D: ${{ runner.temp }}/arnet
+        run: |
+          set -e
+          mkdir -p "$D/piper-stemmen" "$D/whisper"
+          check() { echo "$2  $1" | (sha256sum -c - 2>/dev/null || shasum -a 256 -c -); }
+          curl -sSL -o "$D/whisper/ggml-base.bin" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+          check "$D/whisper/ggml-base.bin" 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+          if [ "${{ matrix.name }}" != macos ]; then
+            V=https://huggingface.co/rhasspy/piper-voices/resolve/main/nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium
+            curl -sSL -o "$D/piper-stemmen/nl_NL-ronnie-medium.onnx" "$V.onnx"
+            curl -sSL -o "$D/piper-stemmen/nl_NL-ronnie-medium.onnx.json" "$V.onnx.json"
+            check "$D/piper-stemmen/nl_NL-ronnie-medium.onnx" ac9aba346d2088ed1ddea646a843ef97dc8e1514cc75e969c90a0c843bb5cbf5
+            check "$D/piper-stemmen/nl_NL-ronnie-medium.onnx.json" 4329a4deb198d119b7f7364173e388afb8efec9eca10e849f9394aa1a92bb7bc
+            R=https://github.com/rhasspy/piper/releases/download/2023.11.14-2
+            if [ "${{ matrix.name }}" = linux ]; then
+              curl -sSL -o "$RUNNER_TEMP/piper.tar.gz" "$R/piper_linux_x86_64.tar.gz"
+              check "$RUNNER_TEMP/piper.tar.gz" a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a26e225992
+              mkdir -p "$D/piper" && tar xzf "$RUNNER_TEMP/piper.tar.gz" -C "$D/piper"
+            else
+              curl -sSL -o "$RUNNER_TEMP/piper.zip" "$R/piper_windows_amd64.zip"
+              check "$RUNNER_TEMP/piper.zip" f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea
+              mkdir -p "$D/piper" && unzip -q "$RUNNER_TEMP/piper.zip" -d "$D/piper"
+            fi
+          fi
+          ls -R "$D" | head -30
+
+      - name: Echte test (spreken en weer verstaan)
+        working-directory: crates/arnet-core
+        env:
+          ARNET_PIPER_DATA: ${{ runner.temp }}/arnet
+          ARNET_WHISPER_DIR: ${{ github.workspace }}/apps/command-center/src-tauri/whisper-bundle
+          ARNET_WHISPER_MODEL: ${{ runner.temp }}/arnet/whisper/ggml-base.bin
+          ARNET_PIPER_OUT: ${{ runner.temp }}/stem-${{ matrix.name }}.wav
+        run: |
+          if [ "${{ matrix.name }}" = macos ]; then
+            cargo test --lib spraak::tests::real_mac_voice_then_whisper -- --ignored --nocapture
+          else
+            cargo test --lib spraak::tests::real_piper_speaks_dutch -- --ignored --nocapture
+            cargo test --lib spraak::tests::real_round_trip_piper_then_whisper -- --ignored --nocapture
+          fi
+
+      - name: Geluid bewaren om te beluisteren
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: spraak-${{ matrix.name }}
+          path: ${{ runner.temp }}/stem-${{ matrix.name }}.wav
+          if-no-files-found: ignore

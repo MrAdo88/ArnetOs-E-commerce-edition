@@ -38,6 +38,7 @@ import { Dropshipping } from "./pages/Dropshipping";
 import { Video } from "./pages/Video";
 import { Creative } from "./pages/Creative";
 import { Learning } from "./pages/Learning";
+import { VoiceStudio } from "./pages/VoiceStudio";
 import { Stream } from "./pages/Stream";
 import { Launcher } from "./pages/Launcher";
 import { Projects } from "./pages/Projects";
@@ -318,6 +319,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "video" && <Video />}
             {page === "creative" && <Creative />}
             {page === "learning" && <Learning />}
+            {page === "voice" && <VoiceStudio />}
             {page === "apps" && <Apps />}
             {page === "aiconnect" && <AiConnect />}
             {page === "browser" && <Browser />}

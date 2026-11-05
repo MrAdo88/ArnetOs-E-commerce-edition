@@ -1,0 +1,673 @@
+//! Spraak (B83, fase C): praten met ARIA of een agent, volledig op de eigen computer.
+//!
+//! - **Spraak naar tekst:** whisper.cpp (MIT). ARNET Desktop levert het programma mee; het
+//!   taalmodel (148 MB) komt pas na een klik van de gebruiker, gecontroleerd met SHA-256
+//!   (zelfde modellen en map als de ondertitels).
+//! - **Tekst naar spraak:** Piper (MIT, officiële uitgave 2023.11.14-2) op Windows en Linux, na een
+//!   klik gedownload en gecontroleerd. Stemmen met een vrije licentie (CC0 of publiek domein).
+//!   Het officiële Mac-pakket van Piper is onvolledig (bibliotheken ontbreken, verkeerde processor),
+//!   daarom gebruikt ARNET op de Mac de ingebouwde Mac-stemmen (`say`), ook lokaal en gratis.
+//! - Opnames en stemgeluid bestaan alleen tijdelijk in het geheugen en een tijdelijke map; ze
+//!   worden niet bewaard en gaan nergens heen. Het logboek noemt installaties, niet wat je zei.
+
+use crate::assistent::{detect_lang, Lang};
+use crate::store::{append_log, Paths, Settings};
+use crate::subtitles;
+use serde::Serialize;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+pub const PIPER_RELEASE: &str = "2023.11.14-2";
+const PIPER_URL: &str = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2";
+const VOICE_URL: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main";
+/// Langste opname die ARNET omzet: 2 minuten, 16 kHz, mono, 16 bit (+ kop).
+pub const MAX_RECORDING_BYTES: usize = 16_000 * 2 * 120 + 1024;
+/// Langste tekst die in één keer wordt voorgelezen.
+pub const MAX_SPOKEN_CHARS: usize = 1500;
+/// Langste tekst voor een voice-over in de Voice Studio.
+pub const MAX_VOICEOVER_CHARS: usize = 5000;
+
+pub struct PiperBuild {
+    pub platform: &'static str,
+    pub file: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+}
+
+pub const PIPER_BUILDS: [PiperBuild; 3] = [
+    PiperBuild { platform: "linux-x86_64", file: "piper_linux_x86_64.tar.gz", size: 26_460_462, sha256: "a50cb45f355b7af1f6d758c1b360717877ba0a398cc8cbe6d2a7a3a26e225992" },
+    PiperBuild { platform: "linux-aarch64", file: "piper_linux_aarch64.tar.gz", size: 26_004_717, sha256: "fea0fd2d87c54dbc7078d0f878289f404bd4d6eea6e7444a77835d1537ab88eb" },
+    PiperBuild { platform: "windows-x64", file: "piper_windows_amd64.zip", size: 22_477_236, sha256: "f3c58906402b24f3a96d92145f58acba6d86c9b5db896d207f78dc80811efcea" },
+];
+
+pub struct Voice {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub lang: &'static str,
+    /// Pad op Hugging Face zonder extensie.
+    pub path: &'static str,
+    pub onnx_size: u64,
+    pub onnx_sha256: &'static str,
+    pub json_size: u64,
+    pub json_sha256: &'static str,
+    pub license: &'static str,
+}
+
+/// Alleen stemmen waarvan de opnames een vrije licentie hebben (gecontroleerd op de modelkaart).
+/// Arabisch: de enige Piper-stem (ar_JO-kareem) heeft geen duidelijke licentie, dus nog niet.
+pub const VOICES: [Voice; 4] = [
+    Voice { id: "nl_NL-ronnie-medium", label: "Ronnie (Nederlands, man)", lang: "nl", path: "nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium", onnx_size: 62_950_044, onnx_sha256: "ac9aba346d2088ed1ddea646a843ef97dc8e1514cc75e969c90a0c843bb5cbf5", json_size: 5040, json_sha256: "4329a4deb198d119b7f7364173e388afb8efec9eca10e849f9394aa1a92bb7bc", license: "CC0" },
+    Voice { id: "nl_NL-pim-medium", label: "Pim (Nederlands, man)", lang: "nl", path: "nl/nl_NL/pim/medium/nl_NL-pim-medium", onnx_size: 63_516_050, onnx_sha256: "403e58c3675c394f505c2428117bf34cc56e9542dcf6eadbdd3a84706c12e048", json_size: 5037, json_sha256: "08b58456ca00cf77123826b1712758f99d5fd19ddfb7ec7da8e1a715b047f642", license: "CC0" },
+    Voice { id: "nl_BE-nathalie-medium", label: "Nathalie (Vlaams, vrouw)", lang: "nl", path: "nl/nl_BE/nathalie/medium/nl_BE-nathalie-medium", onnx_size: 63_201_294, onnx_sha256: "49cf48023861f9fd42e13a8632f068fee67d1ce244a6ee38f29595afbf0a6be4", json_size: 4879, json_sha256: "4704af2736022e910a3f32672480d5530dd39da5c2bcc079f315f604166ff0de", license: "CC0" },
+    Voice { id: "en_GB-cori-medium", label: "Cori (Engels, vrouw)", lang: "en", path: "en/en_GB/cori/medium/en_GB-cori-medium", onnx_size: 63_531_379, onnx_sha256: "1899f98e5fb8310154f3c2973f4b8a929ba7245e722b3d3a85680b833d95f10d", json_size: 4966, json_sha256: "e262c16d7f192f69d4edd6b4ef8a5915379e67495fcc402f1ab15eeb33da3d36", license: "publiek domein" },
+];
+
+pub fn voice(id: &str) -> Result<&'static Voice, String> {
+    VOICES.iter().find(|v| v.id == id).ok_or_else(|| "Onbekende stem".to_string())
+}
+
+/// De Piper-uitgave voor dit systeem (None = geen Piper; op de Mac de ingebouwde stemmen).
+pub fn piper_build() -> Option<&'static PiperBuild> {
+    let platform = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        "linux-x86_64"
+    } else if cfg!(all(target_os = "linux", target_arch = "aarch64")) {
+        "linux-aarch64"
+    } else if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+        "windows-x64"
+    } else {
+        return None;
+    };
+    PIPER_BUILDS.iter().find(|b| b.platform == platform)
+}
+
+fn piper_root(paths: &Paths) -> PathBuf {
+    paths.data_dir.join("piper")
+}
+pub fn voices_dir(paths: &Paths) -> PathBuf {
+    paths.data_dir.join("piper-stemmen")
+}
+pub fn piper_exe(paths: &Paths) -> PathBuf {
+    piper_root(paths).join("piper").join(format!("piper{}", std::env::consts::EXE_SUFFIX))
+}
+fn voice_installed(paths: &Paths, v: &Voice) -> bool {
+    let d = voices_dir(paths);
+    std::fs::metadata(d.join(format!("{}.onnx", v.id))).is_ok_and(|m| m.len() == v.onnx_size)
+        && std::fs::metadata(d.join(format!("{}.onnx.json", v.id))).is_ok_and(|m| m.len() == v.json_size)
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct VoiceInfo {
+    pub id: String,
+    pub label: String,
+    pub lang: String,
+    /// Downloadgrootte in bytes (0 = ingebouwd).
+    pub size: u64,
+    pub license: String,
+    pub installed: bool,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct SpeechStatus {
+    /// whisper.cpp gevonden (meegeleverd met ARNET).
+    pub stt_program: bool,
+    pub stt_models: Vec<subtitles::ModelStatus>,
+    /// Microfoon kan gebruikt worden: programma én minstens één taalmodel.
+    pub stt_ready: bool,
+    /// "piper", "macos" of "geen".
+    pub tts_engine: String,
+    pub tts_engine_installed: bool,
+    pub tts_engine_size: u64,
+    pub voices: Vec<VoiceInfo>,
+    /// Voorlezen kan: stemmotor én minstens één stem.
+    pub tts_ready: bool,
+}
+
+/// Mac-stemmen (`say -v ?`): naam, taalcode. Alleen Nederlands en Engels.
+pub fn parse_mac_voices(out: &str) -> Vec<(String, String)> {
+    out.lines()
+        .filter_map(|l| {
+            let (left, _) = l.split_once('#').unwrap_or((l, ""));
+            let mut parts: Vec<&str> = left.split_whitespace().collect();
+            let code = parts.pop()?;
+            let name = parts.join(" ");
+            (!name.is_empty() && (code.starts_with("nl_") || code.starts_with("en_"))).then(|| (name, code.to_string()))
+        })
+        .collect()
+}
+
+fn mac_voices() -> Vec<VoiceInfo> {
+    if !cfg!(target_os = "macos") {
+        return Vec::new();
+    }
+    let out = Command::new("say").args(["-v", "?"]).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    parse_mac_voices(&out)
+        .into_iter()
+        .map(|(name, code)| VoiceInfo {
+            id: format!("mac:{name}"),
+            label: format!("{name} ({})", if code.starts_with("nl_BE") { "Vlaams" } else if code.starts_with("nl") { "Nederlands" } else { "Engels" }),
+            lang: code[..2].to_string(),
+            size: 0,
+            license: "ingebouwd in macOS".into(),
+            installed: true,
+        })
+        .collect()
+}
+
+pub fn status(paths: &Paths) -> SpeechStatus {
+    let stt_program = subtitles::whisper_bin(&subtitles::whisper_dir()).is_ok();
+    let stt_models = subtitles::status(paths);
+    let stt_ready = stt_program && stt_models.iter().any(|m| m.installed);
+    let (tts_engine, tts_engine_installed, tts_engine_size, voices) = if cfg!(target_os = "macos") {
+        let v = mac_voices();
+        ("macos", true, 0, v)
+    } else if let Some(b) = piper_build() {
+        let v = VOICES
+            .iter()
+            .map(|v| VoiceInfo { id: v.id.into(), label: v.label.into(), lang: v.lang.into(), size: v.onnx_size + v.json_size, license: v.license.into(), installed: voice_installed(paths, v) })
+            .collect();
+        ("piper", piper_exe(paths).is_file(), b.size, v)
+    } else {
+        ("geen", false, 0, Vec::new())
+    };
+    let tts_ready = tts_engine_installed && voices.iter().any(|v| v.installed);
+    SpeechStatus { stt_program, stt_models, stt_ready, tts_engine: tts_engine.into(), tts_engine_installed, tts_engine_size, voices, tts_ready }
+}
+
+/// Een uitgepakt bestand mag nooit buiten de doelmap terechtkomen.
+fn safe_relative(p: &Path) -> bool {
+    !p.as_os_str().is_empty() && p.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+}
+
+fn unpack(archive: &Path, into: &Path) -> Result<(), String> {
+    let name = archive.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    if name.ends_with(".zip") {
+        let mut zip = zip::ZipArchive::new(file).map_err(|e| format!("Pakket onleesbaar: {e}"))?;
+        for i in 0..zip.len() {
+            let mut entry = zip.by_index(i).map_err(|e| e.to_string())?;
+            let rel = entry.enclosed_name().filter(|p| safe_relative(p)).ok_or("Pakket bevat een onveilig pad")?;
+            let out = into.join(rel);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+            } else {
+                if let Some(parent) = out.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                }
+                let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
+                std::io::copy(&mut entry, &mut f).map_err(|e| e.to_string())?;
+            }
+        }
+    } else {
+        let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(file));
+        tar.set_preserve_permissions(true);
+        for entry in tar.entries().map_err(|e| format!("Pakket onleesbaar: {e}"))? {
+            let mut entry = entry.map_err(|e| e.to_string())?;
+            let rel = entry.path().map_err(|e| e.to_string())?.into_owned();
+            if !safe_relative(&rel) {
+                return Err("Pakket bevat een onveilig pad".into());
+            }
+            // unpack_in weigert zelf ook paden buiten de map en symbolische links naar buiten.
+            entry.unpack_in(into).map_err(|e| format!("Uitpakken mislukt: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Piper downloaden (na een klik), controleren met SHA-256 en uitpakken.
+pub fn install_engine(paths: &Paths) -> Result<(), String> {
+    let b = piper_build().ok_or("Op dit systeem gebruikt ARNET de ingebouwde stemmen; er hoeft niets gedownload te worden")?;
+    if piper_exe(paths).is_file() {
+        return Ok(());
+    }
+    append_log(paths, "gebruiker", "Stemmotor Piper downloaden", &format!("{} ({} MB)", b.file, b.size / 1_000_000))?;
+    let work = paths.data_dir.join("piper-download");
+    let _ = std::fs::remove_dir_all(&work);
+    let archive = work.join(b.file);
+    subtitles::download_checked(&format!("{PIPER_URL}/{}", b.file), &archive, b.size, b.sha256)?;
+    let fresh = work.join("uitgepakt");
+    unpack(&archive, &fresh)?;
+    if !fresh.join("piper").join(format!("piper{}", std::env::consts::EXE_SUFFIX)).is_file() {
+        let _ = std::fs::remove_dir_all(&work);
+        return Err("Het Piper-pakket is niet compleet".into());
+    }
+    let root = piper_root(paths);
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::rename(&fresh, &root).map_err(|e| e.to_string())?;
+    let _ = std::fs::remove_dir_all(&work);
+    append_log(paths, "gebruiker", "Stemmotor Piper geïnstalleerd", &format!("versie {PIPER_RELEASE}, controlesom klopt"))
+}
+
+/// Een stem downloaden (na een klik): model en instellingen, allebei gecontroleerd.
+pub fn install_voice(paths: &Paths, id: &str) -> Result<(), String> {
+    let v = voice(id)?;
+    if voice_installed(paths, v) {
+        return Ok(());
+    }
+    append_log(paths, "gebruiker", "Stem downloaden", &format!("{} ({} MB, licentie {})", v.label, v.onnx_size / 1_000_000, v.license))?;
+    let dir = voices_dir(paths);
+    subtitles::download_checked(&format!("{VOICE_URL}/{}.onnx.json", v.path), &dir.join(format!("{}.onnx.json", v.id)), v.json_size, v.json_sha256)?;
+    subtitles::download_checked(&format!("{VOICE_URL}/{}.onnx", v.path), &dir.join(format!("{}.onnx", v.id)), v.onnx_size, v.onnx_sha256)?;
+    append_log(paths, "gebruiker", "Stem geïnstalleerd", &format!("{} (controlesom klopt)", v.label))
+}
+
+/// Een stem weer verwijderen (ruimte vrijmaken).
+pub fn remove_voice(paths: &Paths, id: &str) -> Result<(), String> {
+    let v = voice(id)?;
+    let dir = voices_dir(paths);
+    let _ = std::fs::remove_file(dir.join(format!("{}.onnx", v.id)));
+    let _ = std::fs::remove_file(dir.join(format!("{}.onnx.json", v.id)));
+    append_log(paths, "gebruiker", "Stem verwijderd", v.label)
+}
+
+/// Tekst geschikt maken om voor te lezen: geen **vet**, opsommingstekens of koppen; witruimte
+/// samengevoegd; te lange tekst afgekapt na een hele zin.
+pub fn spoken_text(text: &str) -> String {
+    spoken_text_max(text, MAX_SPOKEN_CHARS)
+}
+
+pub fn spoken_text_max(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    for line in text.lines() {
+        let l = line.trim().trim_start_matches('#').trim();
+        let l = l.strip_prefix("- ").or_else(|| l.strip_prefix("• ")).or_else(|| l.strip_prefix("* ")).unwrap_or(l);
+        let l = l.replace("**", "").replace('`', "");
+        if l.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            let end = out.chars().last().unwrap_or('.');
+            out.push_str(if matches!(end, '.' | '!' | '?' | ':' | ';') { " " } else { ". " });
+        }
+        out.push_str(&l);
+    }
+    let out = out.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.chars().count() <= max {
+        return out;
+    }
+    let cut: String = out.chars().take(max).collect();
+    match cut.rfind(['.', '!', '?']) {
+        Some(i) if i > max / 3 => cut[..=i].to_string(),
+        _ => format!("{}…", cut.trim_end()),
+    }
+}
+
+/// Welke stem: de gekozen stem als die er is, anders de eerste geïnstalleerde in de taal van de
+/// tekst, anders de eerste geïnstalleerde.
+pub fn pick_voice(st: &SpeechStatus, chosen: &str, text: &str) -> Option<String> {
+    let installed: Vec<&VoiceInfo> = st.voices.iter().filter(|v| v.installed).collect();
+    if let Some(v) = installed.iter().find(|v| v.id == chosen) {
+        return Some(v.id.clone());
+    }
+    let lang = match detect_lang(text, None) {
+        Lang::En => "en",
+        Lang::Ar => "ar",
+        Lang::Nl => "nl",
+    };
+    installed.iter().find(|v| v.lang == lang).or(installed.first()).map(|v| v.id.clone())
+}
+
+/// Tekst voorlezen: geeft het geluid terug als WAV. `speed` 0,5–2 (1 = normaal).
+pub fn speak(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
+    speak_max(paths, voice_id, text, speed, MAX_SPOKEN_CHARS)
+}
+
+/// Voice-over (Voice Studio): tekst inspreken en als WAV bewaren in `out_dir`. Geeft het pad terug.
+pub fn save_voiceover(paths: &Paths, out_dir: &Path, voice_id: &str, text: &str, speed: f32) -> Result<PathBuf, String> {
+    if text.chars().count() > MAX_VOICEOVER_CHARS {
+        return Err(format!("De tekst is te lang voor één voice-over (maximaal {MAX_VOICEOVER_CHARS} tekens)"));
+    }
+    let wav = speak_max(paths, voice_id, text, speed, MAX_VOICEOVER_CHARS)?;
+    std::fs::create_dir_all(out_dir).map_err(|e| format!("Map maken lukte niet: {e}"))?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let mut path = out_dir.join(format!("voice-over-{stamp}.wav"));
+    let mut n = 2;
+    while path.exists() {
+        path = out_dir.join(format!("voice-over-{stamp}-{n}.wav"));
+        n += 1;
+    }
+    std::fs::write(&path, wav).map_err(|e| format!("Opslaan mislukt (schijf vol?): {e}"))?;
+    append_log(paths, "gebruiker", "Voice-over gemaakt", &format!("{} ({} tekens, op deze computer)", path.display(), text.chars().count()))?;
+    Ok(path)
+}
+
+fn speak_max(paths: &Paths, voice_id: &str, text: &str, speed: f32, max: usize) -> Result<Vec<u8>, String> {
+    let text = spoken_text_max(text, max);
+    if text.is_empty() {
+        return Err("Er is geen tekst om voor te lezen".into());
+    }
+    let st = status(paths);
+    if !st.tts_ready {
+        return Err("Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem".into());
+    }
+    let id = pick_voice(&st, voice_id, &text).ok_or("Er is nog geen stem geïnstalleerd")?;
+    let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
+    let work = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let wav = work.path().join("stem.wav");
+    if let Some(name) = id.strip_prefix("mac:") {
+        let txt = work.path().join("tekst.txt");
+        std::fs::write(&txt, &text).map_err(|e| e.to_string())?;
+        let rate = format!("{}", (175.0 * speed).round() as i32);
+        let out = Command::new("say")
+            .args(["-v", name, "-r", &rate, "-f"])
+            .arg(&txt)
+            .args(["-o"])
+            .arg(&wav)
+            .args(["--file-format=WAVE", "--data-format=LEI16@22050"])
+            .output()
+            .map_err(|e| format!("De Mac-stem kon niet starten: {e}"))?;
+        if !out.status.success() {
+            return Err("De Mac-stem kon de tekst niet uitspreken".into());
+        }
+    } else {
+        let v = voice(&id)?;
+        let exe = piper_exe(paths);
+        let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+        let mut cmd = Command::new(&exe);
+        cmd.arg("--model")
+            .arg(voices_dir(paths).join(format!("{}.onnx", v.id)))
+            .arg("--output_file")
+            .arg(&wav)
+            .args(["--length_scale", &format!("{:.2}", 1.0 / speed)])
+            .current_dir(&dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped());
+        if cfg!(target_os = "linux") {
+            cmd.env("LD_LIBRARY_PATH", &dir);
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("De stemmotor kon niet starten: {e}"))?;
+        child.stdin.take().ok_or("Geen invoer")?.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+        let out = child.wait_with_output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            return Err(format!("De stemmotor gaf een fout: {}", err.lines().last().unwrap_or("onbekend").trim()));
+        }
+    }
+    let bytes = std::fs::read(&wav).map_err(|_| "De stemmotor maakte geen geluid".to_string())?;
+    if bytes.len() < 100 {
+        return Err("De stemmotor maakte geen geluid".into());
+    }
+    Ok(bytes)
+}
+
+/// Is dit de opname die de app maakt: WAV, PCM 16 bit, mono, 16 kHz?
+pub fn check_recording(wav: &[u8]) -> Result<(), String> {
+    if wav.len() > MAX_RECORDING_BYTES {
+        return Err("De opname is te lang (maximaal 2 minuten)".into());
+    }
+    if wav.len() < 44 || &wav[0..4] != b"RIFF" || &wav[8..12] != b"WAVE" || &wav[12..16] != b"fmt " {
+        return Err("De opname is geen geldig geluidsbestand".into());
+    }
+    let u16_at = |i: usize| u16::from_le_bytes([wav[i], wav[i + 1]]);
+    let u32_at = |i: usize| u32::from_le_bytes([wav[i], wav[i + 1], wav[i + 2], wav[i + 3]]);
+    if u16_at(20) != 1 || u16_at(22) != 1 || u32_at(24) != 16_000 || u16_at(34) != 16 {
+        return Err("De opname heeft een onverwacht formaat (verwacht: 16 kHz mono)".into());
+    }
+    // Minder dan een kwart seconde geluid: dan is er niets gezegd.
+    if wav.len() < 44 + 16_000 / 2 {
+        return Err("De opname is te kort. Houd de knop ingedrukt terwijl je praat".into());
+    }
+    Ok(())
+}
+
+/// Whisper-uitvoer opschonen: geen tijdcodes, geen "[BLANK_AUDIO]" of "(muziek)".
+pub fn clean_transcript(raw: &str) -> String {
+    raw.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !((l.starts_with('[') && l.ends_with(']')) || (l.starts_with('(') && l.ends_with(')')) || (l.starts_with('*') && l.ends_with('*'))))
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Het taalmodel voor spraak: dat van de instellingen als het er is, anders een ander dat er is.
+pub fn stt_model(paths: &Paths, settings: &Settings) -> Result<PathBuf, String> {
+    if let Ok(p) = subtitles::chosen_model(paths, settings) {
+        return Ok(p);
+    }
+    subtitles::MODELS
+        .iter()
+        .map(|m| subtitles::models_dir(paths).join(m.file))
+        .find(|p| subtitles::MODELS.iter().any(|m| p.ends_with(m.file) && std::fs::metadata(p).is_ok_and(|f| f.len() == m.size)))
+        .ok_or_else(|| "Download eerst het taalmodel voor spraakherkenning".to_string())
+}
+
+/// Opname omzetten naar tekst met whisper.cpp. `lang`: "nl", "en", "ar" of "auto".
+pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Result<String, String> {
+    check_recording(wav)?;
+    let lang = if ["nl", "en", "ar", "auto"].contains(&lang) { lang } else { "auto" };
+    let work = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let input = work.path().join("opname.wav");
+    std::fs::write(&input, wav).map_err(|e| e.to_string())?;
+    let base = work.path().join("tekst");
+    let out = Command::new(whisper)
+        .args(["-m", &model.to_string_lossy(), "-f", &input.to_string_lossy(), "-l", lang, "-nt", "-np", "-otxt", "-of", &base.to_string_lossy()])
+        .output()
+        .map_err(|e| format!("Spraakherkenning kon niet starten: {e}"))?;
+    let txt = base.with_extension("txt");
+    if !out.status.success() || !txt.is_file() {
+        return Err("Spraakherkenning is mislukt".into());
+    }
+    let text = clean_transcript(&std::fs::read_to_string(&txt).map_err(|e| e.to_string())?);
+    if text.is_empty() {
+        return Err("Ik heb niets verstaan. Houd de knop ingedrukt terwijl je praat".into());
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wav(seconds: f32, rate: u32, channels: u16) -> Vec<u8> {
+        let samples = (seconds * rate as f32) as usize * channels as usize;
+        let data = samples * 2;
+        let mut v = Vec::new();
+        v.extend_from_slice(b"RIFF");
+        v.extend_from_slice(&(36 + data as u32).to_le_bytes());
+        v.extend_from_slice(b"WAVEfmt ");
+        v.extend_from_slice(&16u32.to_le_bytes());
+        v.extend_from_slice(&1u16.to_le_bytes());
+        v.extend_from_slice(&channels.to_le_bytes());
+        v.extend_from_slice(&rate.to_le_bytes());
+        v.extend_from_slice(&(rate * 2 * channels as u32).to_le_bytes());
+        v.extend_from_slice(&(2 * channels).to_le_bytes());
+        v.extend_from_slice(&16u16.to_le_bytes());
+        v.extend_from_slice(b"data");
+        v.extend_from_slice(&(data as u32).to_le_bytes());
+        v.resize(v.len() + data, 0);
+        v
+    }
+
+    #[test]
+    fn recording_must_be_16khz_mono_and_not_too_short_or_long() {
+        assert!(check_recording(&wav(1.0, 16_000, 1)).is_ok());
+        assert!(check_recording(&wav(1.0, 48_000, 1)).unwrap_err().contains("formaat"));
+        assert!(check_recording(&wav(1.0, 16_000, 2)).unwrap_err().contains("formaat"));
+        assert!(check_recording(&wav(0.1, 16_000, 1)).unwrap_err().contains("te kort"));
+        assert!(check_recording(&wav(121.0, 16_000, 1)).unwrap_err().contains("te lang"));
+        assert!(check_recording(b"geen geluid").unwrap_err().contains("geldig"));
+    }
+
+    #[test]
+    fn transcript_without_noise_markers() {
+        assert_eq!(clean_transcript(" Hoe ging de verkoop\n deze week?\n[BLANK_AUDIO]\n"), "Hoe ging de verkoop deze week?");
+        assert_eq!(clean_transcript("(muziek)\n[Music]\n*geruis*"), "");
+    }
+
+    #[test]
+    fn spoken_text_drops_markup_and_is_capped_at_a_sentence() {
+        assert_eq!(spoken_text("**Goed nieuws**\n\n- 3 bestellingen\n- € 120 omzet"), "Goed nieuws. 3 bestellingen. € 120 omzet");
+        let long = "Dit is een zin. ".repeat(200);
+        let s = spoken_text(&long);
+        assert!(s.chars().count() <= MAX_SPOKEN_CHARS && s.ends_with('.'));
+        assert_eq!(spoken_text("  \n "), "");
+    }
+
+    #[test]
+    fn mac_voice_list_keeps_dutch_and_english() {
+        let out = "Alex                en_US    # Most people recognize me by my voice.\nXander              nl_NL    # Hallo, mijn naam is Xander.\nEllen               nl_BE    # Hallo, mijn naam is Ellen.\nAmélie              fr_CA    # Bonjour\nEddy (Engels (VK))  en_GB    # Hello";
+        let v = parse_mac_voices(out);
+        assert_eq!(v, vec![("Alex".into(), "en_US".into()), ("Xander".into(), "nl_NL".into()), ("Ellen".into(), "nl_BE".into()), ("Eddy (Engels (VK))".into(), "en_GB".into())]);
+    }
+
+    #[test]
+    fn voice_choice_follows_choice_then_language() {
+        let mk = |id: &str, lang: &str, installed: bool| VoiceInfo { id: id.into(), label: id.into(), lang: lang.into(), size: 1, license: "CC0".into(), installed };
+        let st = SpeechStatus { stt_program: true, stt_models: vec![], stt_ready: true, tts_engine: "piper".into(), tts_engine_installed: true, tts_engine_size: 1, voices: vec![mk("nl_NL-ronnie-medium", "nl", true), mk("en_GB-cori-medium", "en", true), mk("nl_NL-pim-medium", "nl", false)], tts_ready: true };
+        assert_eq!(pick_voice(&st, "en_GB-cori-medium", "Hallo daar").as_deref(), Some("en_GB-cori-medium"));
+        assert_eq!(pick_voice(&st, "", "What are the sales this week?").as_deref(), Some("en_GB-cori-medium"));
+        assert_eq!(pick_voice(&st, "nl_NL-pim-medium", "Hoe gaat het met de verkoop?").as_deref(), Some("nl_NL-ronnie-medium"));
+    }
+
+    #[test]
+    fn catalogue_is_complete_and_unique() {
+        for v in VOICES.iter() {
+            assert_eq!(v.onnx_sha256.len(), 64);
+            assert_eq!(v.json_sha256.len(), 64);
+            assert!(["CC0", "publiek domein"].contains(&v.license), "{}", v.id);
+            assert!(v.path.ends_with(v.id));
+        }
+        assert_eq!(VOICES.iter().map(|v| v.id).collect::<std::collections::BTreeSet<_>>().len(), VOICES.len());
+        assert!(PIPER_BUILDS.iter().all(|b| b.sha256.len() == 64));
+    }
+
+    #[test]
+    fn unpacking_refuses_paths_outside_the_folder() {
+        assert!(safe_relative(Path::new("piper/piper")));
+        assert!(!safe_relative(Path::new("../buiten")));
+        assert!(!safe_relative(Path::new("/etc/passwd")));
+        assert!(!safe_relative(Path::new("")));
+        // Een echt tar.gz-pakket met een geldig bestand.
+        let d = tempfile::tempdir().unwrap();
+        let archive = d.path().join("p.tar.gz");
+        {
+            let f = std::fs::File::create(&archive).unwrap();
+            let mut b = tar::Builder::new(flate2::write::GzEncoder::new(f, flate2::Compression::fast()));
+            let data = b"#!/bin/sh\n";
+            let mut h = tar::Header::new_gnu();
+            h.set_size(data.len() as u64);
+            h.set_mode(0o755);
+            h.set_cksum();
+            b.append_data(&mut h, "piper/piper", &data[..]).unwrap();
+            b.into_inner().unwrap().finish().unwrap();
+        }
+        unpack(&archive, &d.path().join("uit")).unwrap();
+        assert!(d.path().join("uit/piper/piper").is_file());
+    }
+
+    #[test]
+    fn voiceover_refuses_too_long_text_and_needs_an_engine() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let out = d.path().join("uit");
+        assert!(save_voiceover(&p, &out, "", &"a".repeat(MAX_VOICEOVER_CHARS + 1), 1.0).unwrap_err().contains("te lang"));
+        if status(&p).tts_engine == "piper" {
+            assert!(save_voiceover(&p, &out, "", "Welkom in onze winkel.", 1.0).unwrap_err().contains("nog niet ingesteld"));
+            assert!(!out.exists(), "geen leeg bestand of map achtergelaten");
+        }
+    }
+
+    #[test]
+    fn without_engine_nothing_is_spoken_and_status_is_honest() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let st = status(&p);
+        assert!(!st.stt_ready || st.stt_program);
+        if st.tts_engine == "piper" {
+            assert!(!st.tts_engine_installed && !st.tts_ready);
+            assert!(st.voices.iter().all(|v| !v.installed));
+            assert!(speak(&p, "", "Hallo", 1.0).unwrap_err().contains("nog niet ingesteld"));
+        }
+        assert!(install_voice(&p, "bestaat-niet").is_err());
+    }
+
+    /// Echte test met Piper en een stem. Draait alleen als ze klaarstaan (zie
+    /// .github/workflows/spraak-test.yml): ARNET_PIPER_DATA = map met `piper/piper/piper` en
+    /// `piper-stemmen/<stem>.onnx(.json)`.
+    #[test]
+    #[ignore]
+    fn real_piper_speaks_dutch() {
+        let data = std::env::var("ARNET_PIPER_DATA").expect("ARNET_PIPER_DATA");
+        let p = Paths { config_dir: PathBuf::from(&data).join("config"), data_dir: PathBuf::from(&data) };
+        let wav = speak(&p, "nl_NL-ronnie-medium", "Goedemiddag. Ik ben ARIA. De verkoop ging deze week goed.", 1.0).unwrap();
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert!(wav.len() > 22_050, "minstens een halve seconde geluid");
+        if let Ok(out) = std::env::var("ARNET_PIPER_OUT") {
+            std::fs::write(out, &wav).unwrap();
+        }
+    }
+
+    /// Echte test: Piper spreekt, whisper.cpp verstaat het weer (ARNET_WHISPER_DIR en
+    /// ARNET_WHISPER_MODEL moeten klaarstaan, naast ARNET_PIPER_DATA).
+    #[test]
+    #[ignore]
+    fn real_round_trip_piper_then_whisper() {
+        let data = std::env::var("ARNET_PIPER_DATA").expect("ARNET_PIPER_DATA");
+        let model = std::env::var("ARNET_WHISPER_MODEL").expect("ARNET_WHISPER_MODEL");
+        let p = Paths { config_dir: PathBuf::from(&data).join("config"), data_dir: PathBuf::from(&data) };
+        let spoken = speak(&p, "nl_NL-ronnie-medium", "Hoe ging de verkoop deze week?", 1.0).unwrap();
+        // Piper maakt 22 kHz; de app neemt op met 16 kHz. Omzetten zoals de app dat doet.
+        let pcm16k = resample_to_16k(&spoken);
+        let text = transcribe(&subtitles::whisper_bin(&subtitles::whisper_dir()).unwrap(), Path::new(&model), &pcm16k, "nl").unwrap();
+        println!("Whisper hoorde: {text}");
+        let lower = text.to_lowercase();
+        assert!(lower.contains("verkoop") && lower.contains("week"), "{text}");
+    }
+
+    /// Echte test op een Mac: de ingebouwde stem spreekt Engels, whisper.cpp verstaat het weer.
+    #[test]
+    #[ignore]
+    fn real_mac_voice_then_whisper() {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+        let model = std::env::var("ARNET_WHISPER_MODEL").expect("ARNET_WHISPER_MODEL");
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let st = status(&p);
+        println!("Mac-stemmen: {:?}", st.voices.iter().map(|v| &v.id).collect::<Vec<_>>());
+        let spoken = speak(&p, "", "How were the sales this week?", 1.0).unwrap();
+        if let Ok(out) = std::env::var("ARNET_PIPER_OUT") {
+            std::fs::write(out, &spoken).unwrap();
+        }
+        let text = transcribe(&subtitles::whisper_bin(&subtitles::whisper_dir()).unwrap(), Path::new(&model), &resample_to_16k(&spoken), "en").unwrap();
+        println!("Whisper hoorde: {text}");
+        assert!(text.to_lowercase().contains("sales"), "{text}");
+    }
+
+    /// Alleen voor de echte test: 16-bit mono WAV van elke frequentie naar 16 kHz (lineair).
+    fn resample_to_16k(wav: &[u8]) -> Vec<u8> {
+        let rate = u32::from_le_bytes([wav[24], wav[25], wav[26], wav[27]]) as f64;
+        let start = wav.windows(4).position(|w| w == b"data").unwrap() + 8;
+        let samples: Vec<i16> = wav[start..].chunks_exact(2).map(|c| i16::from_le_bytes([c[0], c[1]])).collect();
+        let n = (samples.len() as f64 * 16_000.0 / rate) as usize;
+        let out: Vec<i16> = (0..n)
+            .map(|i| {
+                let x = i as f64 * rate / 16_000.0;
+                let j = x as usize;
+                let f = x - j as f64;
+                let a = samples[j.min(samples.len() - 1)] as f64;
+                let b = samples[(j + 1).min(samples.len() - 1)] as f64;
+                (a + (b - a) * f) as i16
+            })
+            .collect();
+        let mut v = wav_header(out.len());
+        for s in out {
+            v.extend_from_slice(&s.to_le_bytes());
+        }
+        v
+    }
+
+    fn wav_header(samples: usize) -> Vec<u8> {
+        let mut v = wav(0.0, 16_000, 1);
+        let data = (samples * 2) as u32;
+        v[4..8].copy_from_slice(&(36 + data).to_le_bytes());
+        v[40..44].copy_from_slice(&data.to_le_bytes());
+        v
+    }
+}

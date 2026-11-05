@@ -29,3 +29,7 @@ rusqlite = "0.40"
 # HTTP voor verbindingstests (Ollama, Supabase), met rustls i.p.v. OpenSSL
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 
+
+# Linux: microfoontoegang in de eigen webweergave aanzetten (B83). Zelfde versie als Tauri/wry.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "2.0"

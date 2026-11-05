@@ -96,6 +96,7 @@ import type {
   UpdateInfo,
   ProxyStatus,
   SubtitleResult,
+  SpeechStatus,
   SubtitleStatus,
   NewStream,
   ObsStatus,
@@ -510,6 +511,18 @@ export interface Backend {
   backupCreate(password: string): Promise<BackupInfo | null>;
   backupRestore(password: string): Promise<string | null>;
   streamOverview(): Promise<StreamOverview>;
+  /** Spraak (B83): status, downloads na een klik, omzetten en voorlezen (alles op deze computer). */
+  voiceStatus(): Promise<SpeechStatus>;
+  voiceInstallStt(model: string): Promise<void>;
+  voiceInstallEngine(): Promise<void>;
+  voiceInstallVoice(id: string): Promise<void>;
+  voiceRemoveVoice(id: string): Promise<void>;
+  /** WAV 16 kHz mono als base64 → tekst. */
+  voiceTranscribe(audio: string, lang: string): Promise<string>;
+  /** Tekst → WAV als base64. */
+  voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
+  /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
+  voiceSave(text: string, voice: string, speed: number): Promise<string>;
   subtitlesStatus(): Promise<SubtitleStatus>;
   subtitlesDownload(model: string): Promise<void>;
   subtitlesMake(path: string, burn: boolean): Promise<SubtitleResult>;
@@ -989,6 +1002,14 @@ export const tauriBackend: Backend = {
   quoteStatus: (id, status) => invoke("quote_status", { id, status }),
   quoteInvoice: (id) => invoke("quote_invoice", { id }),
   quotePdf: (id) => invoke("quote_pdf", { id }),
+  voiceStatus: () => invoke("voice_status"),
+  voiceInstallStt: (model) => invoke("voice_install_stt", { model }),
+  voiceInstallEngine: () => invoke("voice_install_engine"),
+  voiceInstallVoice: (id) => invoke("voice_install_voice", { id }),
+  voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
+  voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
+  voiceSpeak: (text, voice, speed) => invoke("voice_speak", { text, voice, speed }),
+  voiceSave: (text, voice, speed) => invoke("voice_save", { text, voice, speed }),
   subtitlesStatus: () => invoke("subtitles_status"),
   subtitlesDownload: (model) => invoke("subtitles_download", { model }),
   subtitlesMake: (path, burn) => invoke("subtitles_make", { path, burn }),
