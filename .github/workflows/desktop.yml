@@ -357,6 +357,16 @@ jobs:
             gereserveerd en per aanvraag goedgekeurd, en OpenRouter-kosten kun je naast ARNETs eigen
             telling leggen. Getest met nagebootste diensten, nog niet met echte betaalde AI-rekeningen.
 
+            v0.11: ARNET LLM is eerlijker en makkelijker. Een foutmelding van de lokale AI heet nooit meer
+            "uitgevoerd", en bij elk antwoord staat wat er op jouw computer is gemeten (eerste woord, snelheid,
+            geheugen). In AI Connect download je met één klik een gratis model (Qwen2.5 0,5B of 1,5B, Phi-3 mini),
+            pas na het licentievinkje en gecontroleerd. Kosten: onbekend verbruik telt nooit als € 0; bij een agent
+            zoek je de openbare prijs van het model op en reken je om met je eigen koers; een agent kan eerst gratis
+            lokaal (Ollama) proberen, en een betaalde AI neemt het nooit meer vanzelf over zonder het vinkje
+            "Betaalde AI mag het overnemen" (let op: geldt ook voor een al ingesteld betaald reservemodel).
+            Werkstromen vragen de AI om antwoorden in vaste vorm (JSON) en wachten op jou als een betaalde AI is
+            tegengehouden. Getest met nagebootste diensten en een echte lokale AI; niet met betaalde AI-rekeningen.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
