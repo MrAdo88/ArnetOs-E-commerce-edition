@@ -1,10 +1,10 @@
 /**
- * ARNET Voice (B82, fase B): precies drie VERTICALE kolommen van losse LED-blokjes, de middelste
- * iets hoger, horizontaal gespiegeld rond een middellijn (B84). De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
+ * ARNET Voice (B82, fase B): precies drie VERTICALE kolommen van losse LED-blokjes,
+ * horizontaal gespiegeld rond een middellijn; alle drie even lang (B84). De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
  * staan ze uit, er is geen nep-beweging. Puur CSS (geen animatielus), dus zuinig; bij "minder
  * beweging" verandert alleen de stand, zonder overgang.
  */
-export const KITT_SEGMENTS: [number, number, number] = [15, 18, 15];
+export const KITT_SEGMENTS: [number, number, number] = [18, 18, 18];
 
 export type VoiceState = "niet_ingesteld" | "stil" | "luistert" | "verwerkt" | "spreekt" | "geen_toestemming" | "geen_microfoon";
 
