@@ -46,6 +46,8 @@ import type {
   AiConnectOverview,
   ArnetLlmModel,
   ArnetLlmCatalogEntry,
+  AssistantConversation,
+  AssistantView,
   ArnetLlmCatalogProgress,
   ArnetLlmRuntimeInfo,
   ArnetLlmPlan,
@@ -486,6 +488,11 @@ export interface Backend {
   /** Downloadt, controleert de handtekening, installeert en herstart de app. */
   updateInstall(): Promise<void>;
   commandInterpret(text: string): Promise<CommandProposal>;
+  /** Assistent (B80): een bericht in een (nieuw) gesprek; zet zo nodig het team aan het werk. */
+  assistantAsk(conversationId: number | null, text: string): Promise<AssistantView>;
+  assistantConversations(): Promise<AssistantConversation[]>;
+  assistantView(id: number): Promise<AssistantView>;
+  assistantDelete(id: number): Promise<void>;
   commandExecute(plan: CommandPlan): Promise<CommandOutcome>;
   dropshipProducts(): Promise<ProductCheck[]>;
   dropshipOrders(): Promise<DropshipOrders>;
@@ -877,6 +884,10 @@ export const tauriBackend: Backend = {
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   commandInterpret: (text) => invoke("command_interpret", { text }),
+  assistantAsk: (conversationId, text) => invoke("assistant_ask", { conversationId, text }),
+  assistantConversations: () => invoke("assistant_conversations"),
+  assistantView: (id) => invoke("assistant_view", { id }),
+  assistantDelete: (id) => invoke("assistant_delete", { id }),
   commandExecute: (plan) => invoke("command_execute", { plan }),
   dropshipProducts: () => invoke("dropship_products"),
   dropshipOrders: () => invoke("dropship_orders"),

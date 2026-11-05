@@ -25,6 +25,18 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | Zelf bijwerken 0.9.2 → 0.10.0 op Windows en macOS | GitHub | ✅ |
 | Zelf bijwerken 0.9.2 → 0.10.0 op Linux | GitHub | eerste poging na 5 min nog niet klaar (alleen "gevonden"); herhaling ✅ "geinstalleerd 0.10.0" |
 
+## Eén assistent met gesprek (fase 1, B80) (05-11)
+
+| Wat | Hoe getest | Resultaat |
+|---|---|---|
+| Gesprek bewaard; vervolgvraag krijgt de eerdere berichten mee; feiten van ARNET mee; JSON-modus | kerntest `gesprek_onthoudt_eerdere_berichten_en_geeft_feiten_van_arnet_mee` (nagebootste Ollama, echte verzoeken bekeken) | ✅ |
+| Gewone tekst wordt antwoord; AI-fout wordt eerlijk bericht; noodstop | kerntest `gewone_tekst_en_fouten_worden_eerlijke_berichten` | ✅ |
+| Team: alleen bestaande specialisten met recht op AI, niet de CEO zelf, hooguit 3 | kerntest `team_alleen_bestaande_specialisten_met_recht_en_hooguit_drie` | ✅ |
+| Eén samenvatting als het team klaar is; "heeft iets van je nodig" één keer; wissen | kerntest `klaar_werk_wordt_een_samenvattend_antwoord_en_wachten_wordt_een_keer_gemeld` | ✅ |
+| Database-upgrade naar V42 zonder gegevensverlies | `phase3_database_is_upgraded_without_losing_data` | ✅ |
+| Scherm: ballonnen, startvragen, teamkaart, zelfde gesprek in AI Workspace, wissen; opmaak zonder HTML | Vitest | ✅ |
+| Met een echt AI-model (antwoordkwaliteit) | niet gedraaid | NOT_RUN (nulmeting/eindmeting vraagt een model-download in de GitHub-test) |
+
 ## Overdracht P2 — stap 4: gestructureerde antwoorden (JSON) (05-11)
 
 | Wat | Hoe getest | Resultaat |

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, Bell, Bot, CalendarDays, CheckCircle2, ChevronRight, Circle, Eye, EyeOff, Folder, ListChecks, LayoutGrid, RotateCcw, SendHorizontal, SlidersHorizontal } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Bell, Bot, CalendarDays, CheckCircle2, ChevronRight, Circle, Eye, EyeOff, Folder, ListChecks, LayoutGrid, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useApp } from "../App";
 import { AgentAvatar, agentState, currentWork, STATE_LABEL, workProgress } from "../components/AgentAvatar";
-import { AssistantFigure, CommandResult, useCommand } from "../components/Assistant";
+import { AssistantFigure } from "../components/Assistant";
+import { Chat } from "../components/Chat";
 import { DashboardBrowser, EditionSection, SystemSection, useAiStatus } from "./Dashboard";
 import { AppTile } from "./Launcher";
 import { Progress } from "./Workspace";
@@ -90,19 +91,14 @@ type HomeData = ReturnType<typeof useHomeData>;
 
 function Assistant({ data, compact = false }: { data: HomeData; compact?: boolean }) {
   const { weergave, settings } = useApp();
-  const cmd = useCommand();
-  const [text, setText] = useState("");
+  const [thinking, setThinking] = useState(false);
   const name = weergave.assistant_name;
   const online = data.ai.aiReady;
   const n = data.suggestions.length;
-  const ask = (t: string) => {
-    setText(t);
-    void cmd.understand(t);
-  };
 
   return (
     <section className={`assistant${compact ? " compact" : ""}`} aria-label={`Assistent ${name}`}>
-      <AssistantFigure size={compact ? 190 : 190} state={cmd.busy ? "denkt" : online === false ? "offline" : "rust"} />
+      <AssistantFigure size={compact ? 190 : 190} state={thinking ? "denkt" : online === false ? "offline" : "rust"} />
       <div className="assistant-bubble">
         <div className="assistant-name">
           <b>{name}</b>
@@ -116,30 +112,7 @@ function Assistant({ data, compact = false }: { data: HomeData; compact?: boolea
               ? `Ik heb ${n} ${n === 1 ? "suggestie" : "suggesties"} voor je vandaag.`
               : `Waar kan ik je vandaag mee helpen${settings?.company_name ? `, ${settings.company_name}` : ""}?`}
         </p>
-        <form
-          className="assistant-input"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (text.trim()) void cmd.understand(text.trim());
-          }}
-        >
-          <input size={8} value={text} onChange={(e) => setText(e.target.value)} placeholder="Stel een vraag of geef een opdracht…" aria-label={`Vraag of opdracht voor ${name}`} disabled={cmd.busy} />
-          <button className="icon-btn" type="submit" disabled={cmd.busy || !text.trim()} aria-label="Versturen">
-            <SendHorizontal size={17} aria-hidden />
-          </button>
-        </form>
-        {compact && (
-          <div className="quick-asks">
-            <button className="btn ghost small" onClick={() => ask("Hoe ging de verkoop deze week?")}>
-              Mijn verkoop
-            </button>
-            <button className="btn ghost small" onClick={() => ask("Welke facturen zijn te laat?")}>
-              Te late facturen
-            </button>
-          </div>
-        )}
-        {cmd.busy && !cmd.proposal && <p className="muted">Even denken…</p>}
-        <CommandResult cmd={cmd} />
+        <Chat compact starters={["Hoe ging de verkoop deze week?", "Welke facturen zijn te laat?", "Wat moet ik vandaag als eerste doen?"]} onBusy={setThinking} />
       </div>
     </section>
   );

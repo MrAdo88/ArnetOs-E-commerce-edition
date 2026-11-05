@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
+import { RichText } from "./components/Chat";
 import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
@@ -1286,6 +1287,43 @@ describe("Command Center", () => {
     await waitFor(() => expect(document.documentElement.dataset.thema).toBe("business"));
     expect((await backend.getEdition()).id).toBe("business");
     expect((await backend.readLog(5)).some((l) => l.action === "Editie gekozen" && l.detail === "Business Edition")).toBe(true);
+  });
+
+  it("Assistent: één doorlopend gesprek met ballonnen, team aan het werk, zelfde gesprek in AI Workspace (B80)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const chat = within(await screen.findByRole("region", { name: /Gesprek met/ }));
+    // Startvraag met één klik; antwoord als ballon, eerlijk dat de demo geen AI heeft.
+    fireEvent.click(chat.getByRole("button", { name: "Hoe ging de verkoop deze week?" }));
+    expect(await chat.findByText(/In de demo staan alleen voorbeeldbestellingen/)).toBeTruthy();
+    expect(chat.getByLabelText("Jij").textContent).toBe("Hoe ging de verkoop deze week?");
+    // Vervolgbericht in hetzelfde gesprek: een opdracht zet het team aan het werk.
+    const box = chat.getByLabelText(/Bericht aan/) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Maak een campagne voor de zomer" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    const team = within(await chat.findByRole("group", { name: "Team aan het werk" }));
+    expect(team.getByText("Marketing")).toBeTruthy();
+    expect(team.getByText(/staat klaar/)).toBeTruthy();
+    const convs = await backend.assistantConversations();
+    expect(convs.length).toBe(1);
+    const view = await backend.assistantView(convs[0].id);
+    expect(view.messages.map((m) => m.role)).toEqual(["gebruiker", "assistent", "gebruiker", "assistent"]);
+    expect((await backend.workList()).some((w) => w.created_by === "assistent" && w.agent_id === "marketing")).toBe(true);
+    // AI Workspace toont hetzelfde gesprek, met wissen.
+    nav("AI Workspace");
+    const full = within(await screen.findByRole("region", { name: /Gesprek met/ }));
+    expect(await full.findByText("Maak een campagne voor de zomer")).toBeTruthy();
+    fireEvent.click(full.getByRole("button", { name: "Gesprek wissen" }));
+    await waitFor(async () => expect((await backend.assistantConversations()).length).toBe(0));
+    expect(full.queryByText("Maak een campagne voor de zomer")).toBeNull();
+  });
+
+  it("Assistent: tekst als alinea's en opsommingen, geen HTML (RichText)", () => {
+    render(<RichText text={"Eerste alinea met **vet**.\n\n- punt een\n- punt twee\n\n1. stap\n2. stap\n\n<b>geen html</b>"} />);
+    expect(screen.getByText("vet").tagName).toBe("STRONG");
+    expect(screen.getAllByRole("listitem").length).toBe(4);
+    expect(screen.getByText("<b>geen html</b>")).toBeTruthy();
   });
 
   it("Intelligentie: eerst gratis lokaal, betaalde AI neemt alleen over met vinkje (B78)", async () => {

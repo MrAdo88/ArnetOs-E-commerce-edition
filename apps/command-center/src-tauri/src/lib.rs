@@ -1424,6 +1424,32 @@ async fn proxy_status() -> Result<arnet_core::http::ProxyStatus, String> {
     blocking(|| Ok(arnet_core::http::status())).await
 }
 
+/// Assistent (B80): een bericht in het gesprek; zo nodig zet de assistent specialisten aan het werk.
+#[tauri::command]
+async fn assistant_ask(conversation_id: Option<i64>, text: String) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::assistent::ask(&db::open(&p)?, &p, &settings, &Endpoints::default(), conversation_id, &text)).await
+}
+
+#[tauri::command]
+async fn assistant_conversations() -> Result<Vec<arnet_core::assistent::Conversation>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::list(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+async fn assistant_view(id: i64) -> Result<arnet_core::assistent::ConversationView, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::view(&db::open(&p)?, id)).await
+}
+
+#[tauri::command]
+async fn assistant_delete(id: i64) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::assistent::delete(&db::open(&p)?, &p, id)).await
+}
+
 /// Opdrachtbalk, stap 1: de AI laten begrijpen wat er moet gebeuren (verandert niets).
 #[tauri::command]
 async fn command_interpret(text: String) -> Result<CommandProposal, String> {
@@ -2157,6 +2183,10 @@ pub fn run() {
             marketing_concept,
             proxy_status,
             command_interpret,
+            assistant_ask,
+            assistant_conversations,
+            assistant_view,
+            assistant_delete,
             command_execute,
             dropship_products,
             dropship_orders,
