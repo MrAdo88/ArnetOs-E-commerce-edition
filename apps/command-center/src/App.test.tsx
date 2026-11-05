@@ -1352,9 +1352,11 @@ describe("Command Center", () => {
     const aria = within(await rail.findByRole("region", { name: /Gesprek met ARIA/ }));
     expect((await aria.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop?");
     expect(aria.queryByText("Schrijf drie slogans")).toBeNull();
-    // ARNET Voice: drie kolommen (15, 18, 15 blokjes), niets brandt zonder geluid, eerlijk label
+    // ARNET Voice: drie kolommen (10 blokjes per helft, even hoog), niets brandt zonder geluid, eerlijk label
     const meter = await rail.findByRole("img", { name: /Spraak nog niet beschikbaar/ });
-    expect(Array.from(meter.children).map((c) => c.children.length)).toEqual([15, 18, 15]);
+    // Gespiegeld (B84): drie even hoge kolommen, elk een boven- en onderhelft van 10 blokjes
+    expect(Array.from(meter.querySelectorAll(".kitt-half.up")).map((c) => c.children.length)).toEqual([10, 10, 10]);
+    expect(Array.from(meter.querySelectorAll(".kitt-half.down")).map((c) => c.children.length)).toEqual([10, 10, 10]);
     expect(meter.querySelectorAll(".kitt-seg.lit").length).toBe(0);
     // Nog niets gedownload: geen praatknop, wel "Spraak instellen" (B83)
     expect(rail.queryByRole("button", { name: /Houd in om te praten/ })).toBeNull();
@@ -1456,6 +1458,11 @@ describe("Command Center", () => {
       fireEvent.pointerDown(ptt);
       expect(await rail.findByText("Microfoon aan")).toBeTruthy();
       await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
+      // Spiegeling (B84): boven en onder even ver; buitenste kolommen gelijk, middelste het langst
+      expect(meter().querySelectorAll(".kitt-half.up .kitt-seg.lit").length).toBe(meter().querySelectorAll(".kitt-half.down .kitt-seg.lit").length);
+      const litPer = Array.from(meter().querySelectorAll(".kitt-col")).map((c) => c.querySelectorAll(".kitt-seg.lit").length);
+      expect(litPer[0]).toBe(litPer[2]);
+      expect(litPer[1]).toBeGreaterThan(litPer[0]);
       procs[0].onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
       // Loslaten: microfoon uit, omzetten, naar het gesprek met ARIA
       fireEvent.pointerUp(ptt);
@@ -1541,8 +1548,17 @@ describe("Command Center", () => {
     expect(unreadFor("facturatie", work, ap, {})).toBe(1);
     expect(unreadFor("marketing", work, ap, {}), "nooit geopend: oud werk telt niet als nieuw").toBe(0);
     expect(unreadFor("marketing", work, ap, { marketing: "2026-11-05T11:00:00Z" })).toBe(1);
-    expect(litSegments([0, 1, 0.5])).toEqual([0, 18, 7]);
-    expect(litSegments([Number.NaN, -1, 2])).toEqual([0, 0, 15]);
+    // KITT (B84): buitenste twee altijd even ver, de middelste altijd het verst; stil = alles uit
+    expect(litSegments([0, 1, 0.5])).toEqual([7, 10, 7]);
+    expect(litSegments([0.2, 0.5, 0.1])).toEqual([3, 5, 3]);
+    expect(litSegments([Number.NaN, -1, 2])).toEqual([7, 10, 7]);
+    expect(litSegments([0, 0, 0])).toEqual([0, 0, 0]);
+    expect(litSegments([0.12, 0, 0])).toEqual([0, 1, 0]);
+    for (let v = 0.11; v <= 1; v += 0.05) {
+      const [a, m, b] = litSegments([v, v / 2, v / 3]);
+      expect(a).toBe(b);
+      expect(m).toBeGreaterThan(a);
+    }
   });
 
   it("Assistent: tekst als alinea's en opsommingen, geen HTML (RichText)", () => {
