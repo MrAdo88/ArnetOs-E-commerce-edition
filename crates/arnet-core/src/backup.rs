@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].title, "Oude back-uptaak");
         let version: i64 = reopened.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 44);
+        assert_eq!(version, 45);
         let research_steps: i64 = reopened.query_row("SELECT COUNT(*) FROM autonomous_research_steps", [], |r| r.get(0)).unwrap();
         assert_eq!(research_steps, 0, "de nieuwe onderzoekstabel moet na herstel leeg en bruikbaar zijn");
         assert!(std::fs::read(target.log_file()).unwrap().starts_with(&history_before));

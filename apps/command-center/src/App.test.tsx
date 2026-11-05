@@ -917,6 +917,34 @@ describe("Command Center", () => {
     expect(screen.getAllByText("Demo").length).toBe(2);
   });
 
+  it("Automatiseringen: maken, nu uitvoeren, pauzeren en verwijderen; geld nooit automatisch", async () => {
+    const backend = createMockBackend();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Taken");
+    fireEvent.click(await screen.findByRole("button", { name: "Nieuwe automatisering" }));
+    fireEvent.change(screen.getByLabelText("Naam automatisering"), { target: { value: "Ochtendbriefing" } });
+    fireEvent.change(screen.getByLabelText("Opdracht automatisering"), { target: { value: "Betaal de leverancier" } });
+    fireEvent.click(screen.getByRole("button", { name: "Automatisering maken" }));
+    expect(await screen.findByText(/kan niet automatisch/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Opdracht automatisering"), { target: { value: "Maak een korte briefing van gisteren" } });
+    fireEvent.click(screen.getByRole("button", { name: "Automatisering maken" }));
+    expect(await screen.findByText(/Automatisering gemaakt: Ochtendbriefing — Iedere werkdag om 08:00/)).toBeTruthy();
+    const list = await screen.findByRole("list", { name: "Lijst automatiseringen" });
+    expect(within(list).getByText("Actief")).toBeTruthy();
+    fireEvent.click(within(list).getByRole("button", { name: "Nu uitvoeren" }));
+    expect(await screen.findByText(/Ochtendbriefing: uitvoering gestart \(bezig\)/)).toBeTruthy();
+    expect((await backend.workList()).some((w) => w.title === "Ochtendbriefing")).toBe(true);
+    fireEvent.click(within(list).getByRole("button", { name: "Ochtendbriefing" }));
+    expect(await screen.findByText(/kosten onbekend/)).toBeTruthy();
+    fireEvent.click(within(list).getByRole("button", { name: "Pauzeren" }));
+    expect(await screen.findByText("Gepauzeerd")).toBeTruthy();
+    fireEvent.click(within(list).getByRole("button", { name: "Verwijderen" }));
+    expect(await screen.findByText(/Nog geen automatiseringen/)).toBeTruthy();
+    expect(await backend.automationsList()).toHaveLength(0);
+  });
+
   it("toont de waarschuwing van de CEO-agent en past limieten aan", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

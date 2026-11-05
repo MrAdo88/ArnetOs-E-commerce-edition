@@ -226,6 +226,21 @@ impl Lang {
             Lang::Ar => format!("لقد جهّزت مهمة لـ {who}. يمكنك متابعة التقدم أدناه، وسأعود إليك هنا فور وجود نتيجة فعلية."),
         }
     }
+    /// Een automatisering is klaargezet; er is nog niets uitgevoerd (B89).
+    fn scheduled(self, who: &str, title: &str, when: &str, next: &str) -> String {
+        match self {
+            Lang::Nl => format!("Ik heb een automatisering klaargezet: **{title}** door {who}.\n- Wanneer: {when}\n- Eerste keer: {next}\n\nEr is nog niets uitgevoerd. Je kunt hem bekijken, pauzeren of wijzigen bij Automatiseringen. Hij draait alleen zolang ARNET aanstaat."),
+            Lang::En => format!("I've set up an automation: **{title}** by {who}.\n- When: {when}\n- First run: {next}\n\nNothing has run yet. You can view, pause or change it under Automations. It only runs while ARNET is running."),
+            Lang::Ar => format!("لقد جهّزت أتمتة: **{title}** بواسطة {who}.\n- متى: {when}\n- أول تشغيل: {next}\n\nلم يتم تنفيذ أي شيء بعد. يمكنك عرضها أو إيقافها مؤقتًا أو تعديلها في الأتمتة. تعمل فقط أثناء تشغيل ARNET."),
+        }
+    }
+    fn schedule_unclear(self) -> &'static str {
+        match self {
+            Lang::Nl => "(Ik heb hiervoor nog geen automatisering gemaakt: het was niet duidelijk wie het moet doen. Maak hem bij Automatiseringen, of zeg welke specialist het moet doen.)",
+            Lang::En => "(I haven't created an automation for this yet: it wasn't clear who should do it. Create it under Automations, or tell me which specialist should do it.)",
+            Lang::Ar => "(لم أنشئ أتمتة لهذا بعد: لم يكن واضحًا من يجب أن يقوم به. أنشئها في الأتمتة، أو أخبرني أي متخصص يجب أن يقوم به.)",
+        }
+    }
     fn refused_label(self) -> &'static str {
         match self {
             Lang::Nl => "Niet ingeschakeld",
@@ -569,12 +584,15 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
     // inplannen of verhogen gaat eruit; de echte stand komt hieronder van ARNET zelf (B88).
     let (mut answer, stripped) = strip_unproven(&answer, "");
     // Alleen echt werk gaat naar het team; de assistent zegt eerlijk dat er (nog) niemand aan werkt.
-    let gated = !wanted.is_empty() && !wants_work(text);
+    // "Iedere maandag om 9 uur …" (B89): een automatisering i.p.v. een eenmalige opdracht.
+    let schedule = if about_money(text) { None } else { crate::planner::parse_schedule(text) };
+    let gated = !wanted.is_empty() && !wants_work(text) && schedule.is_none();
     if gated {
         wanted.clear();
     }
     let mut started: Vec<(i64, String)> = Vec::new();
     let mut refused: Vec<String> = Vec::new();
+    let mut scheduled: Vec<crate::planner::Automation> = Vec::new();
     for (agent_id, task) in wanted.into_iter().take(MAX_TASKS) {
         let wanted_agent = agent_id.trim().trim_end_matches("-agent").to_lowercase();
         let Some(agent) = team.iter().find(|a| a.id == wanted_agent || a.name.to_lowercase() == wanted_agent) else {
@@ -583,6 +601,23 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         };
         if started.iter().any(|(_, n)| n == &agent.name) {
             continue;
+        }
+        if let Some(sched) = &schedule {
+            let zone = crate::planner::local_timezone();
+            let auto = crate::planner::NewAutomation {
+                title: shorten(&task, 80),
+                instruction: format!("{task}\n\n(Gevraagd in gesprek #{id}: \"{}\")", shorten(text, 500)),
+                agent_id: agent.id.clone(),
+                schedule: sched.clone(),
+                timezone: zone,
+                catch_up: "een_keer".into(),
+                max_cost_cents: None,
+            };
+            match crate::planner::create(conn, paths, &auto, None, chrono::Utc::now()) {
+                Ok(a) => scheduled.push(a),
+                Err(e) => refused.push(format!("{} ({e})", agent.name)),
+            }
+            break; // één automatisering per bericht; de gebruiker ziet en wijzigt hem in Automatiseringen
         }
         let work = NewWork {
             agent_id: agent.id.clone(),
@@ -606,6 +641,13 @@ fn respond(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
         } else {
             lang.started(&started.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" en "))
         };
+    }
+    if let Some(a) = scheduled.first() {
+        // De echte stand van ARNET zelf, niet wat de AI erover schreef.
+        let next = a.next_run_at.as_deref().map(|n| crate::planner::local_time(n, &a.timezone)).unwrap_or_default();
+        answer = lang.scheduled(&a.agent_name, &a.title, &a.description, &next);
+    } else if schedule.is_some() && started.is_empty() && refused.is_empty() {
+        answer.push_str(&format!("\n\n{}", lang.schedule_unclear()));
     }
     if !refused.is_empty() {
         answer.push_str(&format!("\n\n({}: {}.)", lang.refused_label(), refused.join("; ")));
@@ -879,6 +921,19 @@ mod tests {
         assert!(!reply.contains("is gepland") && !reply.contains("zal dit direct regelen"), "{reply}");
         assert!(reply.contains("Goedkeuringen"), "eerlijke regel over geld: {reply}");
         assert!(v.team.is_empty());
+    }
+
+    #[test]
+    fn a_recurring_request_becomes_an_automation_not_a_one_off_run() {
+        let (_d, p, conn) = setup();
+        let (s, _seen) = ai(vec![json!({ "antwoord": "Ik stuur je elke maandag het rapport!", "taken": [{"agent": "marketing", "opdracht": "Salesrapport van vorige week"}] }).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Stuur me iedere maandag om 9 uur een salesrapport").unwrap();
+        let reply = &v.messages[1].content;
+        assert!(reply.contains("automatisering klaargezet") && reply.contains("Iedere maandag om 09:00") && reply.contains("nog niets uitgevoerd"), "{reply}");
+        assert!(!reply.contains("Ik stuur je"), "geen belofte van de AI: {reply}");
+        assert!(v.team.is_empty(), "nu niets gestart");
+        let autos = crate::planner::list(&conn).unwrap();
+        assert_eq!((autos.len(), autos[0].agent_id.as_str(), autos[0].schedule.days.clone()), (1, "marketing", vec![1]));
     }
 
     /// Nagebootste Ollama: elk antwoord is gewone tekst (`response`).

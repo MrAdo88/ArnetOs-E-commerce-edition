@@ -1864,6 +1864,59 @@ export interface WorkStep {
   ok: boolean;
 }
 
+/** Planner (B89): een terugkerende of geplande taak voor één agent. */
+export type ScheduleKind = "eenmalig" | "dagelijks" | "werkdagen" | "wekelijks" | "maandelijks";
+export type CatchUp = "overslaan" | "een_keer" | "beperkt";
+export type RunState = "gepland" | "bezig" | "wacht_op_goedkeuring" | "geblokkeerd" | "geslaagd" | "mislukt" | "onzeker" | "overgeslagen" | "geannuleerd";
+
+export interface Schedule {
+  kind: ScheduleKind;
+  /** "08:00" */
+  time: string;
+  /** Wekelijks: 1 (ma) t/m 7 (zo). */
+  days: number[];
+  day_of_month: number;
+  /** Eenmalig: "2026-11-10". */
+  date: string;
+}
+
+export interface NewAutomation {
+  title: string;
+  instruction: string;
+  agent_id: string;
+  schedule: Schedule;
+  timezone: string;
+  catch_up: CatchUp;
+  /** Kostenlimiet per uitvoering in eurocent; null = alleen de budgetten van de agent. */
+  max_cost_cents: number | null;
+}
+
+export interface AutomationRun {
+  id: number;
+  automation_id: number;
+  scheduled_for: string;
+  state: RunState;
+  work_id: number | null;
+  result: string;
+  error: string;
+  /** null = onbekend (betaalde AI zonder prijs), nooit als €0 tonen. */
+  cost_cents: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface Automation extends NewAutomation {
+  id: number;
+  agent_name: string;
+  status: "actief" | "gepauzeerd" | "geblokkeerd";
+  blocked_reason: string;
+  /** Volgende uitvoering (UTC) of null als er geen meer komt. */
+  next_run_at: string | null;
+  last_run: AutomationRun | null;
+  /** "Iedere werkdag om 08:00 (Europe/Amsterdam)" */
+  description: string;
+}
+
 export interface NewWork {
   agent_id: string;
   title: string;

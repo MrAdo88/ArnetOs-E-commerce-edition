@@ -718,6 +718,42 @@ fn work_cancel(id: i64) -> Result<werk::WorkItem, String> {
     werk::cancel(&conn()?, &paths()?, id)
 }
 
+// Planner (B89): geplande en terugkerende taken.
+#[tauri::command]
+fn automations_list() -> Result<Vec<arnet_core::planner::Automation>, String> {
+    arnet_core::planner::list(&conn()?)
+}
+
+#[tauri::command]
+fn automation_runs(id: i64) -> Result<Vec<arnet_core::planner::Run>, String> {
+    arnet_core::planner::runs(&conn()?, id, 30)
+}
+
+#[tauri::command]
+fn automation_create(automation: arnet_core::planner::NewAutomation, request_key: Option<String>) -> Result<arnet_core::planner::Automation, String> {
+    arnet_core::planner::create(&conn()?, &paths()?, &automation, request_key.as_deref(), arnet_core::planner::utc_now())
+}
+
+#[tauri::command]
+fn automation_update(id: i64, automation: arnet_core::planner::NewAutomation) -> Result<arnet_core::planner::Automation, String> {
+    arnet_core::planner::update(&conn()?, &paths()?, id, &automation, arnet_core::planner::utc_now())
+}
+
+#[tauri::command]
+fn automation_set_status(id: i64, status: String) -> Result<(), String> {
+    arnet_core::planner::set_status(&conn()?, &paths()?, id, &status, arnet_core::planner::utc_now())
+}
+
+#[tauri::command]
+fn automation_run_now(id: i64) -> Result<arnet_core::planner::Run, String> {
+    arnet_core::planner::run_now(&conn()?, &paths()?, id, arnet_core::planner::utc_now())
+}
+
+#[tauri::command]
+fn automation_timezone() -> String {
+    arnet_core::planner::local_timezone()
+}
+
 #[tauri::command]
 fn work_retry(id: i64) -> Result<werk::WorkItem, String> {
     werk::retry(&conn()?, &paths()?, id)
@@ -2161,6 +2197,13 @@ pub fn run() {
             work_cancel,
             work_retry,
             work_run_now,
+            automations_list,
+            automation_runs,
+            automation_create,
+            automation_update,
+            automation_set_status,
+            automation_run_now,
+            automation_timezone,
             agent_settings_save,
             agent_settings_restore,
             agent_settings_reset,

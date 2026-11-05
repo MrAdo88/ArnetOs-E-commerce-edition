@@ -83,6 +83,7 @@ pub mod spraak;
 pub mod subtitles;
 pub mod systeemproxy;
 pub mod tasks;
+pub mod planner;
 pub mod team;
 pub mod uren;
 pub mod utm;

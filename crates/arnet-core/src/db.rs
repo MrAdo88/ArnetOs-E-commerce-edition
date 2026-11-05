@@ -1400,6 +1400,41 @@ CREATE TABLE IF NOT EXISTS team_setups (
 );
 ";
 
+/// Planner (B89): terugkerende en geplande taken. Elke uitvoering is uniek per (automatisering,
+/// gepland moment), zodat twee processen nooit hetzelfde moment allebei starten.
+const SCHEMA_V45: &str = "
+CREATE TABLE IF NOT EXISTS automations (
+    id              INTEGER PRIMARY KEY,
+    title           TEXT NOT NULL,
+    instruction     TEXT NOT NULL,
+    agent_id        TEXT NOT NULL,
+    schedule        TEXT NOT NULL,
+    timezone        TEXT NOT NULL,
+    catch_up        TEXT NOT NULL CHECK (catch_up IN ('overslaan', 'een_keer', 'beperkt')),
+    max_cost_cents  INTEGER,
+    status          TEXT NOT NULL CHECK (status IN ('actief', 'gepauzeerd', 'geblokkeerd', 'verwijderd')),
+    blocked_reason  TEXT NOT NULL DEFAULT '',
+    next_run_at     TEXT,
+    request_key     TEXT UNIQUE,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS automations_due ON automations (status, next_run_at);
+CREATE TABLE IF NOT EXISTS automation_runs (
+    id              INTEGER PRIMARY KEY,
+    automation_id   INTEGER NOT NULL REFERENCES automations(id),
+    scheduled_for   TEXT NOT NULL,
+    state           TEXT NOT NULL CHECK (state IN ('gepland', 'bezig', 'wacht_op_goedkeuring', 'geblokkeerd', 'geslaagd', 'mislukt', 'onzeker', 'overgeslagen', 'geannuleerd')),
+    work_id         INTEGER,
+    result          TEXT NOT NULL DEFAULT '',
+    error           TEXT NOT NULL DEFAULT '',
+    cost_cents      INTEGER,
+    started_at      TEXT,
+    finished_at     TEXT,
+    UNIQUE (automation_id, scheduled_for)
+);
+";
+
 const AGENT_COLUMNS: [(&str, &str); 12] = [
     ("template_id", "TEXT NOT NULL DEFAULT ''"),
     ("template_version", "INTEGER NOT NULL DEFAULT 1"),
@@ -1454,7 +1489,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 44 { return Ok(()); }
+    if version == 45 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1463,7 +1498,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 44 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 45 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1641,6 +1676,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
         add_agent_columns(conn)?;
         conn.execute_batch(&format!("{SCHEMA_V44} PRAGMA user_version = 44;")).map_err(err)?;
     }
+    if version < 45 {
+        conn.execute_batch(&format!("{SCHEMA_V45} PRAGMA user_version = 45;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1802,7 +1840,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (44, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (45, 1, 5000, 0, 0, 0));
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.
@@ -1818,6 +1856,9 @@ mod tests {
         let again: i64 = conn.query_row("SELECT COUNT(*) FROM agents WHERE template_id = id AND status = 'actief'", [], |r| r.get(0)).unwrap();
         let total: i64 = conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get(0)).unwrap();
         assert_eq!(again, total);
+        // V45 (B89): planner-tabellen bestaan, leeg.
+        let autos: i64 = conn.query_row("SELECT COUNT(*) FROM automations", [], |r| r.get(0)).unwrap();
+        assert_eq!(autos, 0);
     }
 
     #[test]
@@ -1835,7 +1876,7 @@ mod tests {
             conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
             conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
         );
-        assert_eq!((version,count),(44,1));
+        assert_eq!((version,count),(45,1));
         assert_eq!(conn.query_row(
             "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
         ).unwrap(),0);

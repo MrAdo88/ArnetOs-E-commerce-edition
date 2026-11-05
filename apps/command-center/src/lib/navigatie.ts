@@ -113,7 +113,7 @@ export const PAGES: Record<Page, PageInfo> = {
   stream: { label: "Livestream", icon: Radio, group: "apps", hint: "Streams plannen, OBS, clips", keywords: "twitch obs stream clips", color: "#9333ea" },
   creative: { label: "Creative Studio", icon: Sparkles, group: "apps", hint: "Afbeeldingen en video's maken met AI", keywords: "afbeelding beeld ai video storyboard", color: "#a855f7" },
   browser: { label: "Browser", icon: Globe, group: "apps", hint: "Websites en AI-diensten openen", keywords: "internet web ai hub", color: "#0ea5e9" },
-  tasks: { label: "Taken", icon: ListChecks, group: "workflows", hint: "Werkstromen en taken van agents", keywords: "werkstroom workflow taak" },
+  tasks: { label: "Taken", icon: ListChecks, group: "workflows", hint: "Werkstromen, taken en automatiseringen", keywords: "werkstroom workflow taak automatisering planner planning schema herhalen iedere elke" },
   apps: { label: "Koppelingen", icon: Plug, group: "workflows", hint: "Gmail, Outlook, agenda, Notion, Zapier", keywords: "apps gmail outlook agenda notion zapier make n8n webhook drive onedrive instagram facebook" },
   projects: { label: "Projecten", icon: FolderOpen, group: "projects", hint: "Je projecten op één plek", keywords: "project map storyboard" },
   approvals: { label: "Goedkeuringen", icon: CheckCircle2, group: "activity", hint: "Wat op jouw akkoord wacht", keywords: "akkoord goedkeuren" },
