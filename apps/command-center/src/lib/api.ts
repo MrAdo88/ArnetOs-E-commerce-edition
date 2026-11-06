@@ -1,7 +1,7 @@
 // Verbinding met de Rust-kant (Tauri). Buiten Tauri (browser, tests) wordt een
 // nep-backend in het geheugen gebruikt, zodat de interface zonder app te bekijken is.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { createMockBackend } from "./mock";
 import type {
   Agent,
@@ -503,7 +503,8 @@ export interface Backend {
   commandInterpret(text: string): Promise<CommandProposal>;
   /** Assistent (B80): een bericht in een (nieuw) gesprek; zet zo nodig het team aan het werk. */
   /** `agent`: "aria" (met het team) of één agent (B82). */
-  assistantAsk(agent: string, conversationId: number | null, text: string): Promise<AssistantView>;
+  /** `onText` (optioneel, B90): de tot nu toe zichtbare tekst terwijl het model nog schrijft. */
+  assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void): Promise<AssistantView>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
   assistantDelete(id: number): Promise<void>;
@@ -917,7 +918,11 @@ export const tauriBackend: Backend = {
   updateCheck: () => invoke("update_check"),
   updateInstall: () => invoke("update_install"),
   commandInterpret: (text) => invoke("command_interpret", { text }),
-  assistantAsk: (agent, conversationId, text) => invoke("assistant_ask", { agent, conversationId, text }),
+  assistantAsk: (agent, conversationId, text, onText) => {
+    const channel = new Channel<string>();
+    channel.onmessage = onText ?? (() => {});
+    return invoke("assistant_ask", { agent, conversationId, text, onText: channel });
+  },
   assistantConversations: (agent) => invoke("assistant_conversations", { agent: agent ?? null }),
   assistantView: (id) => invoke("assistant_view", { id }),
   assistantDelete: (id) => invoke("assistant_delete", { id }),

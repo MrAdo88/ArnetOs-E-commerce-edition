@@ -130,6 +130,8 @@ export function Chat({
   const [view, setView] = useState<AssistantView | null>(null);
   const [text, setText] = useState("");
   const [pending, setPending] = useState<string | null>(null);
+  // Tekst die al zichtbaar mag zijn terwijl het model nog schrijft (B90).
+  const [streamed, setStreamed] = useState("");
   const [error, setError] = useState<string | null>(null);
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => onBusy?.(pending !== null), [pending, onBusy]);
@@ -173,7 +175,7 @@ export function Chat({
     setText("");
     setError(null);
     try {
-      const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t);
+      const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, setStreamed);
       setView(v);
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
@@ -185,6 +187,7 @@ export function Chat({
       setText(t);
     } finally {
       setPending(null);
+      setStreamed("");
     }
   };
 
@@ -280,11 +283,17 @@ export function Chat({
               </div>
             </div>
             <div className="chat-msg bot">
-              <div className="chat-bubble typing" role="status" aria-label={`${name} denkt na`}>
-                <span />
-                <span />
-                <span />
-              </div>
+              {streamed ? (
+                <div className="chat-bubble streaming" role="status" aria-live="polite" aria-label={`${name} schrijft`}>
+                  <BotText text={streamed} />
+                </div>
+              ) : (
+                <div className="chat-bubble typing" role="status" aria-label={`${name} denkt na`}>
+                  <span />
+                  <span />
+                  <span />
+                </div>
+              )}
             </div>
           </>
         )}

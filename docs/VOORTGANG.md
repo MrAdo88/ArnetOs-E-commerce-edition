@@ -16,6 +16,33 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Samenwerking en snelheid (B90, betrouwbaarheid fase 3) (05-11)
+
+| Onderdeel | Status |
+|---|---|
+| Volledige overdracht ARIA → specialist (doel, context, verwacht resultaat, klaar-als, grenzen) | ✅ kerntest |
+| Geen dubbel werk (zelfde opdracht loopt al) | ✅ kerntest |
+| Samenvatting door AI alleen bij 2+ resultaten (één resultaat: zonder extra AI-aanroep) | ✅ kerntest (telt de aanroepen) |
+| Onvolledig resultaat (leeg of alleen beloftes) eerlijk gemeld | ✅ kerntest |
+| Streaming ARIA (Ollama), alleen gecontroleerde hele zinnen | ✅ kerntest met nagebootste Ollama + Vitest (demo); ⏳ echte meting |
+| Meting: tijd tot eerste zin + totaal | ✅ echte meting (Qwen2.5 3B, GitHub, CPU), zie hieronder |
+
+**Echte meting 06-11 (Qwen2.5 3B, zelfde 27 vragen, GitHub-runner zonder videokaart)**, vergeleken met de meting van 05-11 (B81):
+
+| | 05-11 | 06-11 (B90) |
+|---|---|---|
+| Mediane tijd tot eerste zichtbare zin | = totaal (22,3 s) | **11,8 s** |
+| Mediane totale antwoordtijd | 22,3 s | 27,9 s (langzamer; zie noot) |
+| Onterechte uitvoeringsclaim | 2 van 27 (hertelling B88) | **0 van 27** |
+| Team ingeschakeld waar verwacht | 1 van 6 | 3 van 6 |
+| Zelf geantwoord waar verwacht | 14 van 14 | 14 van 14 |
+| In de taal van de vraag | 27 van 27 | 24 van 27 (2× Arabisch, 1× Engels mis) |
+| Geen verzonnen bedragen | 22 van 23 | 21 van 23 |
+
+Noot: de totale tijd verschilt per GitHub-computer en per run; met één run per kant is niet hard te zeggen of de langere opdracht (veld "resultaat") meetelt. De taalfouten zijn nieuw ten opzichte van de vorige run; een oorzaak in de code is niet aangetoond (de taalregel is niet veranderd). Beide punten worden in fase 6 opnieuw gemeten (ook met 7B).
+
+Niet getest: streaming in de geïnstalleerde app met een echt model op een eigen computer.
+
 ## Planner: geplande en terugkerende taken (B89) (05-11)
 
 Betrouwbare AI-werkplek fase 4 (= teams fase F). Akkoord founder: "ga door met de planner".

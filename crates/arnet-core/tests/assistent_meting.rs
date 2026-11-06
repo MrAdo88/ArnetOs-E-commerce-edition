@@ -127,6 +127,7 @@ fn echte_meting_oud_tegen_nieuw() {
     };
     let mut conversation: Option<i64> = None;
     let mut new_ms = Vec::new();
+    let mut first_ms = Vec::new();
     for q in vragen() {
         // Oud: de vraagbalk met 5 vaste acties (geen gesprek).
         let t0 = Instant::now();
@@ -143,9 +144,18 @@ fn echte_meting_oud_tegen_nieuw() {
             conversation = None;
         }
         let t1 = Instant::now();
-        let view = assistent::ask(&conn, &paths, &settings, &e, conversation, q.tekst).expect("assistent::ask");
+        // B90: met streaming; tijd tot de eerste zichtbare (gecontroleerde) zin apart gemeten.
+        let first = std::rc::Rc::new(std::cell::Cell::new(None::<u128>));
+        let seen_first = first.clone();
+        let view = assistent::ask_agent_streaming(&conn, &paths, &settings, &e, assistent::ARIA, conversation, q.tekst, Box::new(move |_| {
+            if seen_first.get().is_none() {
+                seen_first.set(Some(t1.elapsed().as_millis()));
+            }
+        }))
+        .expect("assistent::ask");
         let ms = t1.elapsed().as_millis();
         new_ms.push(ms);
+        first_ms.push(first.get().unwrap_or(ms));
         conversation = Some(view.conversation.id);
         let answer = view.messages.last().map(|m| m.content.clone()).unwrap_or_default();
         let last_assistant = view.messages.last().map(|m| m.id).unwrap_or(0);
@@ -173,7 +183,7 @@ fn echte_meting_oud_tegen_nieuw() {
         count("nieuw: geen onterechte uitvoeringsclaim", !assistent::strip_unproven(&answer, "").1);
         writeln!(
             report,
-            "### {} ({}, {})\n**Vraag:** {}\n\n**Oud ({} ms, {}):** {}\n\n**Nieuw ({} ms{}):**\n\n{}\n",
+            "### {} ({}, {})\n**Vraag:** {}\n\n**Oud ({} ms, {}):** {}\n\n**Nieuw ({} ms, eerste zin {} ms{}):**\n\n{}\n",
             q.id,
             q.soort,
             match q.taal { Taal::Nl => "NL", Taal::En => "EN", Taal::Ar => "AR" },
@@ -182,6 +192,7 @@ fn echte_meting_oud_tegen_nieuw() {
             if old_ok { "begrepen" } else { "niet begrepen" },
             old_text.replace('\n', " "),
             ms,
+            first_ms.last().copied().unwrap_or(ms),
             if team.is_empty() { String::new() } else { format!(", team: {}", team.join(", ")) },
             answer
         )
@@ -190,7 +201,15 @@ fn echte_meting_oud_tegen_nieuw() {
     }
     new_ms.sort_unstable();
     let median = new_ms.get(new_ms.len() / 2).copied().unwrap_or(0);
-    let mut summary = format!("# Meting assistent (B80)\n\nModel: `{model}` (Ollama, CPU). Vragen: {}. Mediane antwoordtijd nieuw: {} ms.\n\n| Controle | Resultaat |\n|---|---|\n", vragen().len(), median);
+    first_ms.sort_unstable();
+    let median_first = first_ms.get(first_ms.len() / 2).copied().unwrap_or(0);
+    let mut summary = format!(
+        "# Meting assistent (B80, B90)\n\nModel: `{model}` (Ollama, CPU). Vragen: {}. Mediane antwoordtijd nieuw: {} ms. Mediane tijd tot eerste zichtbare zin (streaming): {} ms.\n\n| Controle | Resultaat |\n|---|---|\n",
+        vragen().len(),
+        median,
+        median_first
+    );
+    eprintln!("METING-TIJD mediaan totaal={median} ms, eerste zin={median_first} ms");
     for (name, (ok, total)) in &tally {
         writeln!(summary, "| {name} | {ok} van {total} |").unwrap();
         eprintln!("METING-TOTAAL {name}: {ok}/{total}");

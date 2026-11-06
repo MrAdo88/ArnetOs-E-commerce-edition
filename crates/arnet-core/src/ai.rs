@@ -87,6 +87,39 @@ impl Default for Endpoints {
     }
 }
 
+// Streaming (B90): wie tijdens een aanroep tekst wil zien zodra die er is, zet een ontvanger voor
+// deze thread. Alleen Ollama streamt; andere diensten geven de tekst in één keer (tijd tot eerste
+// tekst = totale tijd). Budgetten, meting en fallback blijven precies hetzelfde.
+type Sink = Box<dyn FnMut(&str)>;
+thread_local! {
+    static STREAM: std::cell::RefCell<Option<Sink>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `f` uitvoeren terwijl elk nieuw stukje modeltekst naar `sink` gaat (alleen op deze thread).
+pub fn with_stream<T>(sink: impl FnMut(&str) + 'static, f: impl FnOnce() -> T) -> T {
+    STREAM.with(|s| *s.borrow_mut() = Some(Box::new(sink)));
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            STREAM.with(|s| *s.borrow_mut() = None);
+        }
+    }
+    let _reset = Reset;
+    f()
+}
+
+fn streaming() -> bool {
+    STREAM.with(|s| s.borrow().is_some())
+}
+
+fn emit(delta: &str) {
+    STREAM.with(|s| {
+        if let Some(sink) = s.borrow_mut().as_mut() {
+            sink(delta);
+        }
+    });
+}
+
 fn agent(timeout_secs: u64) -> crate::http::Http {
     crate::http::agent(Duration::from_secs(timeout_secs))
 }
@@ -333,9 +366,45 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
     if let Some(n) = req.max_output_tokens {
         options.insert("num_predict".into(), json!(n));
     }
-    let mut body = json!({ "model": model, "system": req.system, "prompt": req.prompt, "stream": false, "options": options });
+    let stream = streaming();
+    let mut body = json!({ "model": model, "system": req.system, "prompt": req.prompt, "stream": stream, "options": options });
     if req.json {
         body["format"] = json!("json");
+    }
+    if stream {
+        // NDJSON: per regel een stukje `response`; de laatste regel heeft `done` en de tellingen.
+        use std::io::BufRead;
+        let reader = agent(req.timeout_secs.max(300))
+            .post(&format!("{base}/api/generate"))
+            .send_json(body)
+            .map_err(|e| http_error("Ollama", e))?
+            .into_reader();
+        let (mut text, mut last) = (String::new(), Value::Null);
+        for line in std::io::BufReader::new(reader).lines() {
+            let line = line.map_err(|_| "Ollama brak de verbinding af")?;
+            if line.trim().is_empty() {
+                continue;
+            }
+            let v: Value = serde_json::from_str(&line).map_err(|_| "Ollama gaf een onverwacht antwoord")?;
+            if let Some(e) = v["error"].as_str() {
+                return Err(format!("Ollama: {e}"));
+            }
+            if let Some(d) = v["response"].as_str().filter(|d| !d.is_empty()) {
+                text.push_str(d);
+                emit(d);
+            }
+            if v["done"].as_bool() == Some(true) {
+                last = v;
+                break;
+            }
+        }
+        return Ok(Completion {
+            text: non_empty(Some(&text))?,
+            model,
+            input_tokens: tokens(&last["prompt_eval_count"]),
+            output_tokens: tokens(&last["eval_count"]),
+            provider_request_id: None,
+        });
     }
     let resp: Value = agent(req.timeout_secs.max(300))
         .post(&format!("{base}/api/generate"))

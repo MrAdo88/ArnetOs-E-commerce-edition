@@ -1463,11 +1463,23 @@ async fn proxy_status() -> Result<arnet_core::http::ProxyStatus, String> {
 
 /// Assistent (B80): een bericht in het gesprek; zo nodig zet de assistent specialisten aan het werk.
 #[tauri::command]
-async fn assistant_ask(agent: Option<String>, conversation_id: Option<i64>, text: String) -> Result<arnet_core::assistent::ConversationView, String> {
+async fn assistant_ask(
+    agent: Option<String>,
+    conversation_id: Option<i64>,
+    text: String,
+    on_text: tauri::ipc::Channel<String>,
+) -> Result<arnet_core::assistent::ConversationView, String> {
     let p = paths()?;
     let settings = store::load_settings(&p)?;
     let agent = agent.unwrap_or_else(|| arnet_core::assistent::ARIA.to_string());
-    blocking(move || arnet_core::assistent::ask_agent(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text)).await
+    blocking(move || {
+        let conn = db::open(&p)?;
+        // Streaming (B90): alleen hele, gecontroleerde zinnen gaan naar het scherm.
+        arnet_core::assistent::ask_agent_streaming(&conn, &p, &settings, &Endpoints::default(), &agent, conversation_id, &text, Box::new(move |t| {
+            let _ = on_text.send(t.to_string());
+        }))
+    })
+    .await
 }
 
 #[tauri::command]
