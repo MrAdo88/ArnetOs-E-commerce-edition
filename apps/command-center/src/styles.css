@@ -2977,3 +2977,13 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .brand-icons { margin-inline-start: 8px; }
 .brand-logo { display: inline-flex; align-items: center; justify-content: center; flex: none; background: #fff; color: #263243; border: 1px solid #e6e9ed; border-radius: 9px; padding: 5px; box-sizing: border-box; vertical-align: middle; }
 .brand-logo img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* Koppelwizard (B97) */
+.connect-wizard { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.connect-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 0.85rem; color: var(--muted); }
+.connect-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.connect-steps li > span { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); font-size: 0.75rem; }
+.connect-steps li.now { color: var(--text); font-weight: 600; }
+.connect-steps li.now > span { background: var(--violet); border-color: var(--violet); color: #fff; }
+.connect-steps li.done > span { background: var(--teal); border-color: var(--teal); color: #fff; }
+.connect-list { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; }
