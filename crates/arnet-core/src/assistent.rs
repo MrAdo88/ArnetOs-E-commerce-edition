@@ -723,7 +723,14 @@ fn respond(
     let history = history_text(conn, id, &name)?;
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
     let earlier: Vec<String> = messages(conn, id)?.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
-    let previous_lang = earlier.last().map(|t| detect_lang(t, None));
+    // Bij twijfel (bijv. "Oké") de vorige taal, anders de gekozen gesprekstaal (B100).
+    let preferred = match crate::weergave::load(paths).chat_lang() {
+        "en" => Some(Lang::En),
+        "ar" => Some(Lang::Ar),
+        "nl" => Some(Lang::Nl),
+        _ => None,
+    };
+    let previous_lang = earlier.last().map(|t| detect_lang(t, preferred)).or(preferred);
     let lang = detect_lang(text, previous_lang);
     let context = format!("{} {text}", earlier.iter().rev().take(3).cloned().collect::<Vec<_>>().join(" "));
     add_message(conn, id, "gebruiker", text)?;

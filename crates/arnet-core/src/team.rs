@@ -197,10 +197,18 @@ pub fn set_status(conn: &Connection, paths: &Paths, id: &str, status: &str, tran
     }
     if status != "actief" {
         let (t, w) = open_work(conn, id)?;
-        if t + w > 0 {
+        // B100: bij archiveren gaan ook terugkerende automatiseringen mee (anders blijft er planning
+        // zonder eigenaar). Bij pauzeren blijven ze bij de agent en staan ze zichtbaar op
+        // "geblokkeerd" (B89) tot de agent weer actief is.
+        let a: i64 = if status == "gearchiveerd" {
+            conn.query_row("SELECT COUNT(*) FROM automations WHERE agent_id = ?1 AND status <> 'verwijderd'", [id], |r| r.get(0)).map_err(err)?
+        } else {
+            0
+        };
+        if t + w + a > 0 {
             let Some(target) = transfer_to else {
                 return Err(format!(
-                    "{} heeft nog {t} open taak/taken en {w} lopende werkstroom/werkstromen. Kies eerst aan wie dat werk wordt overgedragen",
+                    "{} heeft nog {t} open taak/taken, {w} lopende werkstroom/werkstromen en {a} automatisering(en). Kies eerst aan wie dat werk wordt overgedragen",
                     agent.name
                 ));
             };
@@ -217,12 +225,30 @@ pub fn set_status(conn: &Connection, paths: &Paths, id: &str, status: &str, tran
                 params![to.id, agent.id],
             )
             .map_err(err)?;
-            append_log(paths, "gebruiker", "Werk overgedragen", &format!("{} → {} ({t} taken, {w} werkstromen)", agent.name, to.name))?;
+            if a > 0 {
+                conn.execute("UPDATE automations SET agent_id = ?1 WHERE agent_id = ?2 AND status <> 'verwijderd'", params![to.id, agent.id]).map_err(err)?;
+            }
+            append_log(paths, "gebruiker", "Werk overgedragen", &format!("{} → {} ({t} taken, {w} werkstromen, {a} automatiseringen)", agent.name, to.name))?;
         }
     }
     conn.execute("UPDATE agents SET status = ?2 WHERE id = ?1", params![id, status]).map_err(err)?;
     append_log(paths, "gebruiker", "Agentstatus gewijzigd", &format!("{} ({id}): {} → {status}", agent.name, agent.status))?;
     agents::get(conn, id)
+}
+
+/// Een meegeleverde agent zonder lopend werk weer template maken (niet in het team). Alleen voor
+/// de wizard van een nieuwe gebruiker; persoonlijke agents worden gearchiveerd, nooit template.
+pub fn to_template(conn: &Connection, id: &str) -> Result<(), String> {
+    let a = agents::get(conn, id)?;
+    if a.personal || !matches!(a.status.as_str(), "actief" | "gepauzeerd") {
+        return Err("Alleen een meegeleverde agent in het team kan weer template worden".into());
+    }
+    let (t, w) = open_work(conn, id)?;
+    if t + w > 0 {
+        return Err(format!("{} heeft nog lopend werk", a.name));
+    }
+    conn.execute("UPDATE agents SET status = 'sjabloon' WHERE id = ?1", [id]).map_err(err)?;
+    Ok(())
 }
 
 /// Een agent dupliceren: zelfde template, profiel en instellingen (rechten worden alleen
@@ -383,5 +409,30 @@ mod tests {
         assert_eq!(crate::agentconfig::get(&conn, &copy.id).unwrap().config.autonomy, 3);
         let ceo = templates(&conn).unwrap().into_iter().find(|t| t.id == "ceo").unwrap();
         assert_eq!(ceo.in_team, 2);
+    }
+
+    #[test]
+    fn archiveren_laat_geen_verweesde_automatisering_achter_b100() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let conn = crate::db::open(&p).unwrap();
+        let mila = add(&conn, &p, "marketing", &Profile { name: "Mila".into(), ..Profile::default() }).unwrap();
+        let n = crate::planner::NewAutomation {
+            title: "Weekplanning".into(),
+            instruction: "Stel posts voor".into(),
+            agent_id: mila.id.clone(),
+            schedule: crate::planner::Schedule::default(),
+            timezone: "Europe/Amsterdam".into(),
+            catch_up: "een_keer".into(),
+            max_cost_cents: Some(0),
+        };
+        let auto = crate::planner::create(&conn, &p, &n, None, crate::planner::utc_now()).unwrap();
+        let e = set_status(&conn, &p, &mila.id, "gearchiveerd", None).unwrap_err();
+        assert!(e.contains("1 automatisering"), "{e}");
+        set_status(&conn, &p, &mila.id, "gearchiveerd", Some("marketing")).unwrap();
+        assert_eq!(crate::planner::get(&conn, auto.id).unwrap().agent_id, "marketing");
+        // De geschiedenis houdt de oorspronkelijke agent (ID en naam blijven bestaan).
+        let archived = agents::get(&conn, &mila.id).unwrap();
+        assert_eq!((archived.name.as_str(), archived.status.as_str()), ("Mila", "gearchiveerd"));
     }
 }

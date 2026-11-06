@@ -36,6 +36,12 @@ import {
   arnetLlmFit,
 } from "./rules";
 import type {
+  AuthOptions,
+  AgentProfile,
+  AutomationIdea,
+  OnboardingDraft,
+  TeamPreset,
+  TeamSuggestion,
   NewInvoice,
   AgentConfig,
   AgentConfigVersion,
@@ -584,7 +590,68 @@ function nextRun(s: Schedule, after: Date): string | null {
   return null;
 }
 
-export function createMockBackend(editionId = "e-commerce", { newUser = false }: { newUser?: boolean } = {}): Backend {
+/** Startteams en voorstellen: zelfde regels als arnet-core/onboarding.rs. */
+const PRESETS: TeamPreset[] = [
+  { id: "webshop", templates: ["shopify", "marketing", "klantenservice", "facturatie", "finance"] },
+  { id: "marketing", templates: ["marketing", "creative", "video"] },
+  { id: "creators", templates: ["video", "creative", "stream", "marketing"] },
+  { id: "developer", templates: ["eng_lead", "eng_frontend", "eng_backend", "eng_qa"] },
+  { id: "klein", templates: ["assistent", "marketing", "klantenservice"] },
+];
+
+export function suggestTeam(kinds: string[], goals: string[]): TeamSuggestion[] {
+  const out: TeamSuggestion[] = [];
+  const add = (id: string, why: string) => {
+    if (!out.some((x) => x.template_id === id)) out.push({ template_id: id, why });
+  };
+  const k = (x: string) => kinds.includes(x);
+  const g = (x: string) => goals.includes(x);
+  if (k("webshop") || g("verkopen")) add("shopify", "Houdt je bestellingen, producten en voorraad bij");
+  if (g("klanten") || k("webshop") || k("dienstverlening")) add("klantenservice", "Bereidt antwoorden op klantvragen voor");
+  if (g("marketing") || k("marketing") || k("webshop")) add("marketing", "Advertenties, social media en SEO");
+  if (g("content") || k("content")) {
+    add("creative", "Maakt beelden en storyboards");
+    add("video", "Knipt video's en maakt ondertitels");
+  }
+  if (g("administratie") || k("dienstverlening") || k("webshop")) {
+    add("facturatie", "Facturen en herinneringen");
+    add("finance", "Cashflow en winst in één overzicht");
+  }
+  if (g("software") || k("software")) {
+    add("eng_lead", "Verdeelt softwarewerk en bewaakt de samenhang");
+    add("eng_frontend", "Schermen en gebruiksgemak");
+    add("eng_backend", "Servers en bedrijfslogica");
+    add("eng_qa", "Tests en kwaliteit");
+  }
+  if (g("onderzoek") || k("onderzoek")) add("assistent", "Zoekt informatie op en vat samen");
+  const noneYet = !["webshop", "dienstverlening", "marketing", "content", "software", "onderzoek"].some(k) && !["verkopen", "klanten", "marketing", "content", "administratie", "software", "onderzoek"].some(g);
+  if (g("planning") || k("persoonlijk") || noneYet) add("assistent", "Dagelijkse briefing en planning");
+  return out;
+}
+
+export function automationIdeas(templates: string[]): AutomationIdea[] {
+  const has = (t: string) => templates.includes(t);
+  const at = (kind: Schedule["kind"], time: string, days: number[] = []): Schedule => ({ kind, time, days, day_of_month: 1, date: "" });
+  const out: AutomationIdea[] = [
+    { id: "dagbriefing", title: "Dagelijkse bedrijfsbriefing", instruction: "Maak een korte briefing van vandaag: wat er openstaat, wat er wacht op goedkeuring en wat opvalt.", template_id: has("assistent") ? "assistent" : "ceo", schedule: at("werkdagen", "08:00"), needs: "Alleen gegevens uit ARNET" },
+  ];
+  if (has("finance") || has("shopify"))
+    out.push({ id: "verkoopanalyse", title: "Wekelijkse verkoopanalyse", instruction: "Vat de verkoop van de afgelopen week samen en vergelijk met de week ervoor, alleen met echte cijfers.", template_id: has("finance") ? "finance" : "shopify", schedule: at("wekelijks", "09:00", [1]), needs: "Shopify gekoppeld (alleen lezen)" });
+  if (has("klantenservice"))
+    out.push({ id: "klantmail", title: "Klantmailconcepten voorbereiden", instruction: "Bereid concepten voor op nieuwe klantvragen. Niets versturen zonder goedkeuring.", template_id: "klantenservice", schedule: at("werkdagen", "09:30"), needs: "Gmail, Outlook of e-mail gekoppeld" });
+  if (has("marketing"))
+    out.push({ id: "contentplanning", title: "Contentplanning voor de week", instruction: "Stel posts voor de komende week voor in de contentkalender. Plaatsen alleen na goedkeuring.", template_id: "marketing", schedule: at("wekelijks", "10:00", [1]), needs: "Instagram/Facebook alleen nodig om te plaatsen" });
+  if (has("eng_lead"))
+    out.push({ id: "projectvoortgang", title: "Projectvoortgang samenvatten", instruction: "Vat de voortgang van de lopende projecten samen: wat is af, wat loopt vast.", template_id: "eng_lead", schedule: at("wekelijks", "16:00", [5]), needs: "Alleen gegevens uit ARNET" });
+  return out;
+}
+
+export const EMPTY_DRAFT: OnboardingDraft = { step: 0, company: "", about: "", aim: "", works: "", time_sinks: "", kinds: [], goals: [], route: "", preset: "", team: [], ai: "", automations: [], key: "" };
+
+export function createMockBackend(
+  editionId = "e-commerce",
+  { newUser = false, authProviders = [] }: { newUser?: boolean; authProviders?: AuthOptions["providers"] } = {},
+): Backend {
   let edition = mockEdition(editionId);
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
   let utmLinks: UtmLink[] = [];
@@ -774,6 +841,7 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     twitch_channel: "",
     notify_stream: true,
     subtitle_model: "base",
+    apps_off: [],
   };
   const installedModels = new Set<string>();
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
@@ -1137,6 +1205,65 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const automations: Automation[] = [];
   const automationRunsStore: AutomationRun[] = [];
   const automationKeys = new Map<string, number>();
+  // Persoonlijk team en wizard (demo, B100): zelfde regels als team.rs en onboarding.rs.
+  let onboarding = { draft: { ...EMPTY_DRAFT }, finished: false, finished_at: "", appliedKey: "", applied: {} as Record<string, string> };
+  const OPEN_TASK = ["nieuw", "bezig", "wacht"];
+  const validateProfile = (p: AgentProfile) => {
+    const name = p.name.trim();
+    if (!name || [...name].length > 40 || name.includes("\n")) throw "De naam van een agent is 1 tot 40 tekens";
+    if ([...p.specialism].length > 80) throw "Het specialisme is hooguit 80 tekens";
+    if ([...p.purpose].length > 1000) throw "Het doel is hooguit 1000 tekens";
+    if (p.color && !/^#[0-9a-fA-F]{6}$/.test(p.color)) throw "Een kleur is bijv. #3b82f6";
+    if (!["", "nl", "en", "ar"].includes(p.language)) throw "Kies Nederlands, Engels, Arabisch of 'volg het gesprek'";
+    if (!["", "zakelijk", "vriendelijk", "kort"].includes(p.style)) throw "Kies zakelijk, vriendelijk of kort";
+  };
+  const writeProfile = (a: Agent, p: AgentProfile) => {
+    Object.assign(a, { name: p.name.trim(), specialism: p.specialism.trim(), purpose: p.purpose.trim(), avatar: p.avatar, color: p.color, language: p.language, style: p.style, profile_version: a.profile_version + 1 });
+  };
+  const teamSize = () => agents.filter((a) => a.status === "actief" || a.status === "gepauzeerd").length;
+  const newPersonal = (template: string, p: AgentProfile): Agent => {
+    if (teamSize() >= 40) throw "Een team heeft hooguit 40 agents. Archiveer eerst een agent die je niet meer nodig hebt";
+    const t = agents.find((a) => a.id === template)!;
+    let n = 2;
+    while (agents.some((a) => a.id === `${template}-${n}`)) n++;
+    // Persoonlijke agents beginnen zonder geld en met minimale rechten (zoals agentconfig::default_for).
+    const a: Agent = { ...t, id: `${template}-${n}`, template_id: template, personal: true, status: "actief", auto_limit_cents: 0, hard_limit_cents: 0, kpi: kpi(), signal: null, profile_version: 0 };
+    writeProfile(a, p);
+    agents.push(a);
+    append("Agent aan team toegevoegd", `${a.name} (${a.id}, template ${template})`);
+    return a;
+  };
+  const mockTeamAdd = (templateId: string, p: AgentProfile): Agent => {
+    validateProfile(p);
+    const t = agents.find((a) => a.id === templateId);
+    if (!t) throw `Onbekende agent: ${templateId}`;
+    if (t.personal) throw "Kies een starttemplate, geen persoonlijke agent";
+    if (t.status === "sjabloon" || t.status === "gearchiveerd") {
+      if (teamSize() >= 40) throw "Een team heeft hooguit 40 agents. Archiveer eerst een agent die je niet meer nodig hebt";
+      t.status = "actief";
+      writeProfile(t, p);
+      append("Agent aan team toegevoegd", `${t.name} (${t.id}, template ${templateId})`);
+      return t;
+    }
+    return newPersonal(templateId, p);
+  };
+  const mockOpenWork = (id: string) => ({
+    tasks: tasks.filter((t) => t.agent_id === id && !t.demo && OPEN_TASK.includes(t.status)).length,
+    work: workItems.filter((w) => w.agent_id === id && ["QUEUED", "RUNNING", "VERIFYING", "BLOCKED", "APPROVAL_REQUIRED"].includes(w.state)).length,
+    automations: automations.filter((a) => a.agent_id === id).length,
+  });
+  const validateDraft = (d: OnboardingDraft) => {
+    if (d.step < 0 || d.step > 6) throw "Onbekende stap";
+    if ([...d.company].length > 60) throw "De naam van je bedrijf of project is hooguit 60 tekens";
+    if (d.team.length > 40) throw "Een team heeft hooguit 40 agents";
+    const slots = new Set<string>();
+    for (const x of d.team) {
+      if (!x.slot || slots.has(x.slot)) throw "Ongeldige plek in het team";
+      slots.add(x.slot);
+      if (!x.template_id) throw "Kies een rol voor elk teamlid";
+      validateProfile(x.profile);
+    }
+  };
   // Command Workspace (demo, B92): eigen taken en workspaces; geen webshop of Analytics gekoppeld.
   const day = (n: number) => {
     const d = new Date(Date.now() + n * 86400000);
@@ -1375,6 +1502,14 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";
       if ([...next.display_name].length > 40) throw "Je naam mag maximaal 40 tekens zijn";
       if (!next.assistant_name || [...next.assistant_name].length > 20) throw "De naam van de assistent is 1 tot 20 tekens";
+      for (const l of [next.ui_language ?? "", next.chat_language ?? "", next.content_language ?? ""]) if (!["", "nl", "en", "ar"].includes(l)) throw "Kies Nederlands, Engels of Arabisch";
+      if (next.timezone) {
+        try {
+          new Intl.DateTimeFormat("en", { timeZone: next.timezone });
+        } catch {
+          throw `Onbekende tijdzone: ${next.timezone}`;
+        }
+      }
       weergave = next;
       return { ...weergave };
     },
@@ -1409,6 +1544,9 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
       if (/\s/.test(next.tiktok_client_key)) throw "De TikTok client key bestaat uit letters en cijfers, zonder spaties (developers.tiktok.com → je app)";
       if (!AI_PROVIDERS.some((p) => p.id === next.ai_provider)) throw `Onbekende AI-aanbieder: ${next.ai_provider}`;
+      const features = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
+      const badFeature = (next.apps_off ?? []).find((x) => !features.includes(x));
+      if (badFeature) throw `Onbekend onderdeel van een koppeling: ${badFeature}`;
       const compat = next.ai_compat_url.trim();
       if (compat && !/^https?:\/\/\S+$/.test(compat)) throw "Het adres van je eigen AI begint met http:// of https://, bijv. http://localhost:1234/v1";
       if (next.ai_provider === "compatibel" && !compat) throw "Vul het adres van je eigen AI in (bijv. http://localhost:1234/v1 voor LM Studio)";
@@ -1767,8 +1905,174 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       secrets.delete("supabase_refresh_token");
       append("Uitgelogd bij ARNET-account", mail);
     },
+    async accountOptions() {
+      if (!settings.supabase_url || !secrets.has("supabase_anon_key"))
+        return { configured: false, email: false, signup: false, providers: [], message: "Het ARNET-account is nog niet ingesteld: vul bij Instellingen het Supabase-adres en de publieke sleutel in. Je kunt ARNET gewoon zonder account gebruiken" };
+      return { configured: true, email: true, signup: true, providers: [...authProviders], message: null };
+    },
+    async accountSignUp(email, password) {
+      if (!settings.supabase_url || !secrets.has("supabase_anon_key")) throw "Vul eerst bij Instellingen het Supabase-adres in en sla de Supabase anon-sleutel op";
+      const mail = email.trim();
+      if (mail.length > 254 || !mail.includes("@") || /\s/.test(mail)) throw "Vul een geldig e-mailadres in";
+      if (password.length < 8 || password.length > 128) throw "Het wachtwoord heeft 8 tot 128 tekens";
+      if (mail.startsWith("bestaat@")) throw "Er bestaat al een account met dit e-mailadres. Log in, of kies 'Wachtwoord vergeten'";
+      append("ARNET-account geregistreerd", mail);
+      return { needs_confirmation: true, status: { signed_in: false, account: null, organizations: [], message: null } };
+    },
+    async accountResend(email) {
+      if (!email.includes("@")) throw "Vul een geldig e-mailadres in";
+    },
+    async accountRecover(email) {
+      if (!email.includes("@")) throw "Vul een geldig e-mailadres in";
+    },
+    async accountResetPassword(email, code, password) {
+      if (password.length < 8 || password.length > 128) throw "Het wachtwoord heeft 8 tot 128 tekens";
+      const c = code.trim();
+      if (!/^\d{6,10}$/.test(c)) throw "Vul de code uit de mail in (alleen cijfers)";
+      if (c === "000000") throw "De code is verlopen of klopt niet. Vraag een nieuwe code aan";
+      if (account && account.email !== email.trim()) account = null;
+      account = { user_id: "demo-gebruiker", email: email.trim(), signed_in_at: now() };
+      secrets.add("supabase_refresh_token");
+      append("Wachtwoord van ARNET-account hersteld", email.trim());
+      return { signed_in: true, account: { ...account }, organizations: mockOrganizations(), message: null };
+    },
+    async accountOauth(provider) {
+      const name = provider === "apple" ? "Apple" : provider === "google" ? "Google" : "GitHub";
+      if (!authProviders.includes(provider)) throw `Inloggen met ${name} staat nog niet aan in het ARNET-account (Supabase). Gebruik een andere manier`;
+      throw `Inloggen met ${name} is geannuleerd. Er is niets veranderd`;
+    },
+    async teamTemplates() {
+      return agents
+        .filter((a) => !a.personal)
+        .map((a) => ({ id: a.id, name: a.name, role: a.role, in_team: agents.filter((x) => x.template_id === a.id && (x.status === "actief" || x.status === "gepauzeerd")).length }));
+    },
+    async teamAll() {
+      return agents.map((a) => ({ ...a, kpi: { ...a.kpi } }));
+    },
+    async teamAdd(templateId, profile) {
+      return { ...mockTeamAdd(templateId, profile) };
+    },
+    async teamUpdate(id, profile) {
+      validateProfile(profile);
+      const a = agents.find((x) => x.id === id);
+      if (!a) throw `Onbekende agent: ${id}`;
+      if (a.status === "sjabloon") throw "Voeg deze agent eerst toe aan je team";
+      const before = a.name;
+      writeProfile(a, profile);
+      append("Agentprofiel aangepast", `${id}: ${before} → ${a.name}`);
+      return { ...a, kpi: { ...a.kpi } };
+    },
+    async teamSetStatus(id, status, transferTo) {
+      const a = agents.find((x) => x.id === id);
+      if (!a) throw `Onbekende agent: ${id}`;
+      if (a.status === "sjabloon") throw "Deze agent zit niet in je team";
+      if (status !== "actief") {
+        const open = mockOpenWork(id);
+        // Automatiseringen gaan alleen mee bij archiveren; bij pauzeren blijven ze (zichtbaar geblokkeerd).
+        const autos = status === "gearchiveerd" ? open.automations : 0;
+        if (open.tasks + open.work + autos > 0) {
+          if (!transferTo) throw `${a.name} heeft nog ${open.tasks} open taak/taken, ${open.work} lopende werkstroom/werkstromen en ${autos} automatisering(en). Kies eerst aan wie dat werk wordt overgedragen`;
+          const to = agents.find((x) => x.id === transferTo);
+          if (!to || to.status !== "actief" || to.id === id) throw "Draag het werk over aan een andere, actieve agent";
+          for (const t of tasks) if (t.agent_id === id && OPEN_TASK.includes(t.status)) t.agent_id = to.id;
+          if (autos > 0) for (const au of automations) if (au.agent_id === id) Object.assign(au, { agent_id: to.id, agent_name: to.name });
+          append("Werk overgedragen", `${a.name} → ${to.name}`);
+        }
+      }
+      append("Agentstatus gewijzigd", `${a.name} (${id}): ${a.status} → ${status}`);
+      a.status = status;
+      return { ...a, kpi: { ...a.kpi } };
+    },
+    async teamDuplicate(id, name) {
+      const src = agents.find((x) => x.id === id);
+      if (!src) throw `Onbekende agent: ${id}`;
+      const profile: AgentProfile = { name, specialism: src.specialism, purpose: src.purpose, avatar: src.avatar, color: src.color, language: src.language, style: src.style };
+      validateProfile(profile);
+      const template = src.template_id || src.id;
+      const copy = newPersonal(template, profile);
+      return { ...copy };
+    },
+    async teamOpenWork(id) {
+      return mockOpenWork(id);
+    },
+    async onboardingLoad() {
+      return { draft: { ...onboarding.draft, team: onboarding.draft.team.map((x) => ({ ...x, profile: { ...x.profile } })) }, finished: onboarding.finished, finished_at: onboarding.finished_at };
+    },
+    async onboardingSave(draft) {
+      validateDraft(draft);
+      const key = draft.key || (onboarding.draft.key && !onboarding.finished ? onboarding.draft.key : `k${Math.random().toString(36).slice(2, 12)}`);
+      const finished = onboarding.finished && onboarding.appliedKey === key;
+      onboarding = { ...onboarding, draft: { ...draft, key }, finished };
+      return api.onboardingLoad();
+    },
+    async onboardingIdeas(kinds, goals) {
+      return { suggestions: suggestTeam(kinds, goals), presets: PRESETS.map((p) => ({ ...p, templates: [...p.templates] })) };
+    },
+    async onboardingAutomations(templates) {
+      return automationIdeas(templates);
+    },
+    async onboardingFinish(draft) {
+      validateDraft(draft);
+      if (!draft.key) throw "Bewaar eerst het concept";
+      if (draft.team.length === 0) throw "Kies minstens één agent voor je team (ARIA coördineert ze)";
+      const bad = draft.team.find((x) => !agents.some((a) => a.id === x.template_id && !a.personal));
+      if (bad) throw `Onbekende rol: ${bad.template_id}`;
+      const fresh = !settings.welcome_done;
+      if (onboarding.appliedKey !== draft.key) onboarding.applied = {};
+      onboarding.appliedKey = draft.key;
+      if (draft.company.trim()) {
+        const ws = workspaceList.find((w) => w.id === "standaard");
+        if (ws) Object.assign(ws, { name: draft.company.trim(), kinds: draft.kinds });
+      }
+      const ids: string[] = [];
+      for (const s of draft.team) {
+        const existing = agents.find((a) => a.id === onboarding.applied[s.slot] && a.status !== "sjabloon");
+        let agent: Agent;
+        if (existing) {
+          writeProfile(existing, s.profile);
+          agent = existing;
+        } else {
+          const bundled = agents.find((a) => a.id === s.template_id)!;
+          if (fresh && bundled.status === "actief" && !Object.values(onboarding.applied).includes(bundled.id)) {
+            validateProfile(s.profile);
+            writeProfile(bundled, s.profile);
+            agent = bundled;
+          } else agent = mockTeamAdd(s.template_id, s.profile);
+        }
+        onboarding.applied[s.slot] = agent.id;
+        ids.push(agent.id);
+      }
+      const setAside: string[] = [];
+      if (fresh) {
+        for (const a of agents) {
+          if (a.personal || a.id === "ceo" || ids.includes(a.id) || a.status !== "actief") continue;
+          const o = mockOpenWork(a.id);
+          if (o.tasks + o.work === 0) {
+            a.status = "sjabloon";
+            setAside.push(a.name);
+          }
+        }
+      }
+      const templates = draft.team.map((x) => x.template_id);
+      const made: Automation[] = [];
+      const zone = weergave.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Amsterdam";
+      for (const idea of automationIdeas(templates).filter((i) => draft.automations.includes(i.id))) {
+        const slot = draft.team.find((x) => x.template_id === idea.template_id);
+        const agentId = (slot && onboarding.applied[slot.slot]) || "ceo";
+        made.push(await api.automationCreate({ title: idea.title, instruction: idea.instruction, agent_id: agentId, schedule: idea.schedule, timezone: zone, catch_up: "een_keer", max_cost_cents: 0 }, `onboarding:${draft.key}:${idea.id}`));
+      }
+      if ((fresh || !settings.company_name.trim()) && draft.company.trim()) settings = { ...settings, company_name: draft.company.trim() };
+      settings = { ...settings, welcome_done: true };
+      if (!onboarding.finished) append("Team gestart via de wizard", `${ids.length} agents, ${made.length} automatiseringen`);
+      onboarding = { ...onboarding, draft: { ...draft }, finished: true, finished_at: onboarding.finished_at || now() };
+      const missing: string[] = [];
+      if ((templates.includes("shopify") || templates.includes("finance")) && !settings.shopify_shop.trim()) missing.push("Shopify: nog niet gekoppeld (Apps → Koppelingen)");
+      if ((templates.includes("klantenservice") || templates.includes("facturatie")) && !settings.smtp_host.trim()) missing.push("E-mail: nog niet ingesteld; mails worden pas verstuurd als dit klaar is (en na goedkeuring)");
+      return { agents: ids.map((id) => ({ ...agents.find((a) => a.id === id)! })), automations: made, missing, set_aside: setAside };
+    },
     async listAgents() {
-      return agents.filter((a) => edition.agents.includes(a.id)).map((a) => ({ ...a, kpi: { ...a.kpi } }));
+      // Zoals edition.lists in de kern: alleen het team (actief/gepauzeerd), eigen agents altijd.
+      return agents.filter((a) => (a.status === "actief" || a.status === "gepauzeerd") && (a.personal || edition.agents.includes(a.template_id || a.id))).map((a) => ({ ...a, kpi: { ...a.kpi } }));
     },
     async setAgentLimits(agentId, autoLimitCents, hardLimitCents) {
       const a = agents.find((x) => x.id === agentId);
@@ -1953,8 +2257,11 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       append("App ontkoppeld", appName[app] ?? app);
     },
     async appsInbox() {
-      const linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
+      let linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
       if (!linked.length) throw "Koppel eerst Gmail of Outlook (pagina Apps)";
+      // Uitgezette onderdelen (B99) worden niet gelezen, net als in de kern.
+      linked = linked.filter((a) => !settings.apps_off.includes(`${a.app}.mail`));
+      if (!linked.length) throw "Mail lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.";
       return { items: linked.flatMap((a) => demoMail(a.app as "google")), warnings: [] };
     },
     async appsMailDraft(mail, instruction) {
@@ -1973,8 +2280,10 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       return appPropose("assistent", app as AppAction["app"], "mail_versturen", `Mail versturen aan ${t}`, `Van ${acc.account} aan ${t}: "${subj}" — ${body.trim().slice(0, 300)}`, { to: t, subject: subj, body: body.trim(), thread: reply?.thread ?? "" }, null);
     },
     async appsAgenda(days) {
-      const linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
+      let linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
       if (!linked.length) throw "Koppel eerst Google of Microsoft (pagina Apps)";
+      linked = linked.filter((a) => !settings.apps_off.includes(`${a.app}.agenda`));
+      if (!linked.length) throw "Agenda lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.";
       const d = new Date();
       const day = (h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).toISOString();
       return { items: [{ app: linked[0].app, id: "e1", title: "Overleg leverancier (demo)", start: day(10), end: day(11), location: "Utrecht", all_day: false }].slice(0, days > 0 ? 1 : 0), warnings: [] };
@@ -1988,11 +2297,13 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
     },
     async appsFiles(app, query) {
       appRequire(app);
+      if (settings.apps_off.includes(`${app}.bestanden`)) throw "Bestanden lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.";
       appLine(query, "Zoekwoord", 100);
       return [{ app: app as AppAction["app"], id: "f1", name: `Prijslijst ${query.trim()} (demo).docx`, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", modified: now(), size: 12_000 }];
     },
     async appsImportFile(app, id, scope, agentIds) {
       appRequire(app);
+      if (settings.apps_off.includes(`${app}.bestanden`)) throw "Bestanden lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.";
       return api.learnAdd({ kind: "tekst", title: `${app === "google" ? "Google Drive" : "OneDrive"}: bestand ${id} (demo)`, text: "Demo-inhoud uit een gekoppeld bestand: prijzen en afspraken van het bedrijf.", file: "", url: "", scope: scope as LearnScope, agents: agentIds });
     },
     async appsNotionSearch(query) {

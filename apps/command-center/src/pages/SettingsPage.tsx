@@ -6,7 +6,8 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UpdateInfo } from "../lib/types";
+import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import { AccountPanel } from "../components/AccountPanel";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -347,6 +348,10 @@ function AccountCard() {
           <button className="btn" disabled={busy || !email || !password} onClick={signIn}>
             <LogIn size={16} aria-hidden /> Inloggen
           </button>
+          <details>
+            <summary className="small-text">Nog geen account, wachtwoord vergeten, of inloggen met Apple, Google of GitHub</summary>
+            <AccountPanel />
+          </details>
         </>
       )}
       {status?.message && <Message feedback={{ ok: false, text: status.message }} />}
@@ -564,6 +569,79 @@ export function SecretField({ status, onChanged }: { status: SecretStatus; onCha
   );
 }
 
+/** Taal en tijdzone blijven bij "weergave herstellen" (B100): dat is geen uiterlijk. */
+function keepLanguage(w: Weergave): Pick<Weergave, "ui_language" | "chat_language" | "content_language" | "timezone"> {
+  return { ui_language: w.ui_language, chat_language: w.chat_language, content_language: w.content_language, timezone: w.timezone };
+}
+
+const TIMEZONES: string[] = (() => {
+  try {
+    const f = (Intl as unknown as { supportedValuesOf?: (k: string) => string[] }).supportedValuesOf;
+    return f ? f("timeZone") : [];
+  } catch {
+    return [];
+  }
+})();
+
+/** Taal en tijdzone (B100): interface, gesprekken en zakelijke content apart; tijdzone los daarvan. */
+function LanguageFields() {
+  const { weergave, setWeergave } = useApp();
+  const own = (v: string) => (["nl", "en", "ar"].includes(v) ? (v as UiLang) : "");
+  const langs: [UiLang, string][] = [["nl", "Nederlands"], ["en", "English"], ["ar", "العربية"]];
+  const system = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return (
+    <div className="form-grid" aria-label="Taal en tijdzone" role="group">
+      <label className="field">
+        <span>Taal van de interface</span>
+        <select aria-label="Taal van de interface" value={weergave.ui_language || "nl"} onChange={(e) => setWeergave({ ui_language: own(e.target.value) || "nl" })}>
+          {langs.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>Taal van gesprekken (bij twijfel)</span>
+        <select aria-label="Taal van gesprekken" value={weergave.chat_language} onChange={(e) => setWeergave({ chat_language: own(e.target.value) })}>
+          <option value="">Zelfde als de interface</option>
+          {langs.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>Taal van zakelijke teksten</span>
+        <select aria-label="Taal van zakelijke teksten" value={weergave.content_language} onChange={(e) => setWeergave({ content_language: own(e.target.value) })}>
+          <option value="">Zelfde als de interface</option>
+          {langs.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="field">
+        <span>Tijdzone</span>
+        {TIMEZONES.length > 0 ? (
+          <select aria-label="Tijdzone" value={weergave.timezone} onChange={(e) => setWeergave({ timezone: e.target.value })}>
+            <option value="">Van deze computer ({system})</option>
+            {TIMEZONES.map((z) => (
+              <option key={z} value={z}>
+                {z}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <input aria-label="Tijdzone" placeholder={system} value={weergave.timezone} onChange={(e) => setWeergave({ timezone: e.target.value.trim() })} />
+        )}
+      </label>
+    </div>
+  );
+}
+
 /** Weergave (B73): naam, assistent, thema, ruimte, beweging en Home. Wordt meteen bewaard. */
 function WeergaveCard() {
   const { weergave, setWeergave, focus } = useApp();
@@ -602,12 +680,13 @@ function WeergaveCard() {
         <Segmented label="Beweging (overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
         <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />
       </div>
+      <LanguageFields />
       <p className="card-note">
         Avataranimaties: de portretten van de agents bewegen rustig mee met wat ze doen; uit = stilstaande portretten. Vraagt je computer om minder beweging, of staat Beweging uit, dan staat alles stil. Vastgepinde apps kies je bij Applicaties; de blokken op Home via "Home
         aanpassen" onderaan Home.
       </p>
       <div className="row">
-        <button className="btn ghost small" onClick={() => setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name })}>
+        <button className="btn ghost small" onClick={() => setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name, ...keepLanguage(weergave) })}>
           Standaardweergave herstellen
         </button>
       </div>
@@ -826,7 +905,7 @@ export function SettingsPage() {
   const providerKey: SecretName | null = info?.secret ?? null;
 
   const resetView = () => {
-    setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name, assistant_name: weergave.assistant_name, voice_profiles: weergave.voice_profiles, voice_mic_ok: weergave.voice_mic_ok });
+    setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name, assistant_name: weergave.assistant_name, voice_profiles: weergave.voice_profiles, voice_mic_ok: weergave.voice_mic_ok, ...keepLanguage(weergave) });
     setConfirmReset(false);
     setResetDone({ ok: true, text: "Weergave teruggezet. Sleutels, koppelingen, bedrijfsgegevens en je AI-keuze zijn niet veranderd." });
   };

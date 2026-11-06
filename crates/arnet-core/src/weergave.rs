@@ -16,6 +16,8 @@ pub const DENSITIES: [&str; 2] = ["ruim", "compact"];
 /// Blokken op Home die de gebruiker kan verbergen of verplaatsen.
 pub const BLOCKS: [&str; 8] = ["vandaag", "agents", "activiteit", "snelstart", "aanbevolen", "bedrijf", "systeem", "browser"];
 pub const MAX_PINNED: usize = 12;
+/// Talen van de interface (B100); "" = nog niet gekozen of "volgt de interfacetaal".
+pub const LANGUAGES: [&str; 4] = ["", "nl", "en", "ar"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -48,6 +50,16 @@ pub struct Weergave {
     pub voice_mic_ok: bool,
     /// Eigen stem en tempo per agent (Voice Studio, B83); sleutel = agent-id of "aria".
     pub voice_profiles: BTreeMap<String, VoiceProfile>,
+    /// Teams fase C (B100): taal van de interface. "" = nog niet gekozen (de app stelt dan de
+    /// systeemtaal voor); "nl", "en" of "ar" (rechts naar links).
+    pub ui_language: String,
+    /// Voorkeurstaal voor gesprekken met ARIA en de agents. "" = gelijk aan de interfacetaal.
+    /// ARIA antwoordt nog steeds in de taal van je vraag; dit is de taal bij twijfel.
+    pub chat_language: String,
+    /// Taal van zakelijke content (posts, mails, offertes). "" = gelijk aan de interfacetaal.
+    pub content_language: String,
+    /// Tijdzone (IANA, bijv. "Europe/Amsterdam"). "" = die van de computer.
+    pub timezone: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +98,10 @@ impl Default for Weergave {
             voice_lang: "auto".into(),
             voice_mic_ok: false,
             voice_profiles: BTreeMap::new(),
+            ui_language: String::new(),
+            chat_language: String::new(),
+            content_language: String::new(),
+            timezone: String::new(),
         }
     }
 }
@@ -99,6 +115,16 @@ fn plain_text(s: &str, max: usize) -> bool {
 }
 
 impl Weergave {
+    /// Taal voor gesprekken: de eigen keuze, anders de interfacetaal ("" = nog niets gekozen).
+    pub fn chat_lang(&self) -> &str {
+        if self.chat_language.is_empty() { &self.ui_language } else { &self.chat_language }
+    }
+
+    /// Taal voor zakelijke content: de eigen keuze, anders de interfacetaal.
+    pub fn content_lang(&self) -> &str {
+        if self.content_language.is_empty() { &self.ui_language } else { &self.content_language }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if !THEMES.contains(&self.theme.as_str()) {
             return Err("Kies donker, licht of systeem".into());
@@ -130,6 +156,14 @@ impl Weergave {
         }
         if !plain_text(&self.voice_id, 80) {
             return Err("Onbekende stem".into());
+        }
+        for lang in [&self.ui_language, &self.chat_language, &self.content_language] {
+            if !LANGUAGES.contains(&lang.as_str()) {
+                return Err("Kies Nederlands, Engels of Arabisch".into());
+            }
+        }
+        if !self.timezone.is_empty() && self.timezone.parse::<chrono_tz::Tz>().is_err() {
+            return Err(format!("Onbekende tijdzone: {}", self.timezone));
         }
         if self.voice_profiles.len() > MAX_VOICE_PROFILES {
             return Err("Te veel stemprofielen".into());
@@ -196,6 +230,29 @@ mod tests {
             data_dir: dir.path().join("data"),
         };
         (dir, paths)
+    }
+
+    #[test]
+    fn talen_en_tijdzone_b100() {
+        let (_d, p) = temp();
+        let w = load(&p);
+        assert_eq!((w.ui_language.as_str(), w.chat_lang(), w.timezone.as_str()), ("", "", ""), "nog niets gekozen");
+        let ar = Weergave { ui_language: "ar".into(), timezone: "Asia/Dubai".into(), ..w.clone() };
+        let saved = save(&p, &ar).unwrap();
+        assert_eq!((saved.chat_lang(), saved.content_lang()), ("ar", "ar"), "standaard volgen gesprek en content de interface");
+        let los = Weergave { chat_language: "en".into(), content_language: "nl".into(), ..saved };
+        let saved = save(&p, &los).unwrap();
+        assert_eq!((saved.ui_language.as_str(), saved.chat_lang(), saved.content_lang()), ("ar", "en", "nl"), "apart instelbaar");
+        for bad in [
+            Weergave { ui_language: "fr".into(), ..w.clone() },
+            Weergave { chat_language: "xx".into(), ..w.clone() },
+            Weergave { timezone: "Mars/Olympus".into(), ..w.clone() },
+        ] {
+            assert!(save(&p, &bad).is_err());
+        }
+        // Oud bestand zonder deze velden: blijft werken.
+        std::fs::write(p.global_config_dir().join("weergave.json"), r#"{"theme":"licht"}"#).unwrap();
+        assert_eq!(load(&p).ui_language, "");
     }
 
     #[test]

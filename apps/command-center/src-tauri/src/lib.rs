@@ -2,6 +2,7 @@
 
 mod achtergrond;
 mod creative;
+mod teams;
 mod werkplek;
 mod snel;
 mod contentkalender;
@@ -174,7 +175,7 @@ async fn test_supabase() -> Result<net::CheckResult, String> {
 // --- ARNET-account (B52, batch 4): inloggen bij Supabase, zoals Business OS ---
 
 /// Supabase-adres en anon-sleutel uit Instellingen en keyring.
-fn account_project() -> Result<(String, String), String> {
+pub(crate) fn account_project() -> Result<(String, String), String> {
     let url = store::load_settings(&paths()?)?.supabase_url;
     let key = secrets::get("supabase_anon_key")?;
     match (url.is_empty(), key) {
@@ -1931,6 +1932,24 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            teams::account_options,
+            teams::account_sign_up,
+            teams::account_resend,
+            teams::account_recover,
+            teams::account_reset_password,
+            teams::account_oauth,
+            teams::team_templates,
+            teams::team_all,
+            teams::team_add,
+            teams::team_update,
+            teams::team_set_status,
+            teams::team_duplicate,
+            teams::team_open_work,
+            teams::onboarding_load,
+            teams::onboarding_save,
+            teams::onboarding_ideas,
+            teams::onboarding_automations,
+            teams::onboarding_finish,
             updates::update_check,
             updates::update_install,
             werkplek::dashboard_kpis,

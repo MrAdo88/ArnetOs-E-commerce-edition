@@ -26,6 +26,24 @@ fn mail_apps(conn: &Connection) -> Result<Vec<&'static str>, String> {
     Ok(["google", "microsoft"].into_iter().filter(|a| apps::account(conn, a).ok().flatten().is_some()).collect())
 }
 
+/// Alleen de koppelingen waarvan dit onderdeel aan staat (B99); staat het overal uit, dan een
+/// eerlijke melding in plaats van een lege lijst.
+fn turned_on(settings: &Settings, linked: Vec<&'static str>, feature: &str, label: &str) -> Result<Vec<&'static str>, String> {
+    let on: Vec<&'static str> = linked.into_iter().filter(|a| settings.app_on(a, feature)).collect();
+    if on.is_empty() {
+        return Err(format!("{label} staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen."));
+    }
+    Ok(on)
+}
+
+fn files_on(settings: &Settings, app: &str) -> Result<(), String> {
+    if settings.app_on(app, "bestanden") {
+        Ok(())
+    } else {
+        Err("Bestanden lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.".into())
+    }
+}
+
 fn google_token(settings: &Settings, endpoints: &Endpoints) -> Result<String, String> {
     google_werk::token(settings, endpoints)
 }
@@ -40,6 +58,7 @@ pub fn inbox(conn: &Connection, settings: &Settings, endpoints: &Endpoints) -> R
     if linked.is_empty() {
         return Err("Koppel eerst Gmail of Outlook (pagina Apps)".into());
     }
+    let linked = turned_on(settings, linked, "mail", "Mail lezen")?;
     let mut items = Vec::new();
     let mut warnings = Vec::new();
     for app in linked {
@@ -119,6 +138,7 @@ pub fn agenda(conn: &Connection, settings: &Settings, endpoints: &Endpoints, day
     if linked.is_empty() {
         return Err("Koppel eerst Google of Microsoft (pagina Apps)".into());
     }
+    let linked = turned_on(settings, linked, "agenda", "Agenda lezen")?;
     let start = chrono::Local::now().date_naive().and_hms_opt(0, 0, 0).and_then(|d| d.and_local_timezone(chrono::Local).earliest()).map(|d| d.with_timezone(&chrono::Utc)).unwrap_or_else(chrono::Utc::now);
     let end = start + chrono::Duration::days(days.clamp(1, 31));
     let (from, to) = (start.format("%Y-%m-%dT%H:%M:%SZ").to_string(), end.format("%Y-%m-%dT%H:%M:%SZ").to_string());
@@ -180,6 +200,7 @@ pub fn propose_event(conn: &Connection, paths: &Paths, app: &str, title: &str, s
 
 pub fn search_files(conn: &Connection, settings: &Settings, endpoints: &Endpoints, app: &str, query: &str) -> Result<Vec<FileItem>, String> {
     apps::require(conn, app)?;
+    files_on(settings, app)?;
     let q = apps::one_line(query, "Zoekwoord", 100)?;
     match app {
         "google" => google_werk::search_files(&endpoints.youtube, &google_token(settings, endpoints)?, &q),
@@ -191,6 +212,7 @@ pub fn search_files(conn: &Connection, settings: &Settings, endpoints: &Endpoint
 #[allow(clippy::too_many_arguments)]
 pub fn import_file(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, app: &str, id: &str, scope: &str, agents: &[String]) -> Result<crate::leren::Source, String> {
     apps::require(conn, app)?;
+    files_on(settings, app)?;
     let (origin, (name, text)) = match app {
         "google" => ("Google Drive", google_werk::file_text(paths, &endpoints.youtube, &google_token(settings, endpoints)?, id)?),
         "microsoft" => ("OneDrive", microsoft::file_text(paths, &endpoints.graph, &ms_token(settings, endpoints)?, id)?),
@@ -249,6 +271,28 @@ mod tests {
         // Geen client-ID: Google doet niet mee, met een uitleg in plaats van een lege lijst zonder reden.
         let r = inbox(&conn, &Settings::default(), &Endpoints::default()).unwrap();
         assert!(r.items.is_empty() && r.warnings[0].contains("client-ID"), "{:?}", r.warnings);
+    }
+
+    /// B99: een uitgezet onderdeel wordt echt niet gelezen (geen netwerkverzoek), met een eerlijke melding.
+    #[test]
+    fn uitgezette_onderdelen_worden_niet_gelezen() {
+        let (_d, p, conn) = setup();
+        apps::set_account(&conn, &p, "google", "a@gmail.com", "").unwrap();
+        let s = Settings { apps_off: vec!["google.mail".into(), "google.agenda".into(), "google.bestanden".into()], ..Settings::default() };
+        let e = Endpoints::default();
+        assert!(inbox(&conn, &s, &e).unwrap_err().contains("Mail lezen staat uit"));
+        assert!(agenda(&conn, &s, &e, 7).unwrap_err().contains("Agenda lezen staat uit"));
+        assert!(agenda_today_text(&conn, &s, &e).is_none(), "uitgezet = niet in de briefing");
+        assert!(search_files(&conn, &s, &e, "google", "prijslijst").unwrap_err().contains("Bestanden lezen staat uit"));
+        assert!(import_file(&conn, &p, &s, &e, "google", "x", "algemeen", &[]).unwrap_err().contains("Bestanden lezen staat uit"));
+        // Een tweede koppeling met het onderdeel aan doet gewoon mee.
+        apps::set_account(&conn, &p, "microsoft", "ik@outlook.com", "").unwrap();
+        let r = inbox(&conn, &s, &e).unwrap();
+        assert!(r.warnings.iter().all(|w| !w.contains("staat uit")), "{:?}", r.warnings);
+        // Onbekende onderdelen worden geweigerd.
+        assert!(Settings { apps_off: vec!["google.alles".into()], ..Settings::default() }.validate().is_err());
+        assert!(s.validate().is_ok());
+        assert!(!s.app_on("google", "mail") && s.app_on("microsoft", "mail"));
     }
 
     #[test]

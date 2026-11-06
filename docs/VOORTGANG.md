@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Koppelingen in eigen stijl (B99) (06-11)
+
+Opdracht "Universal Adaptive Integration Console". Apps → Koppelingen: overzicht per soort met status; elke koppeling opent dezelfde console in de stijl van de dienst (Gmail, Outlook, Meta, Meta Ads, Notion, Shopify, YouTube, TikTok, Pinterest, Analytics, Twitch, OBS, e-mail, WhatsApp, Supabase, Ollama, AI-aanbieders, Zapier/Make/n8n), alleen in het middenvak. Schakelaars voor mail/agenda/bestanden bij Google en Microsoft worden door de kern afgedwongen. ✅ Vitest (alle koppelingen openen, eerlijke status, schakelaar uit → lezen geweigerd) en kerntest `uitgezette_onderdelen_worden_niet_gelezen`; schermafbeeldingen in Chromium (demo). ⏳ Niet getest tegen echte Google/Microsoft-accounts (die vragen jouw eigen inlog).
+
 ## Downloads & Installaties (B98) (06-11)
 
 UX-opdracht stap 4. Bestanden → Downloads: Actief / Wachtrij / Voltooid, echte voortgang (Studio, Ollama, ARNET LLM), bewegend balkje bij spraak/updates/ondertitels, annuleren en opnieuw, teller in de zijbalk. ✅ Vitest met nagebootste downloads (bytes, snelheid na twee metingen, annuleren, opnieuw, geen percentage zonder meting). ⏳ Niet met een echte grote download op Windows/macOS getest.
@@ -137,11 +141,11 @@ Masterprompt founder; plan en keuzes goedgekeurd (talen: Nederlands, Engels, Ara
 |---|---|---|
 | A | Audit en voorstel | ✅ |
 | B | Workspaces (eigen database + sleutels), persoonlijke agents (schema V44), teambeheer in de kern, ARIA alleen actieve agents | ✅ kern + tests (nog geen schermen) |
-| C | Vertaalsysteem NL/EN/AR (RTL) + accountflows (registreren, bevestigen, herstel; Google/GitHub/Apple) | ⏳ — wacht op: welk Supabase-project; providerconfiguratie |
-| D | Wizard in 7 stappen, hervatbaar, zonder duplicaten | ⏳ |
-| E | "Mijn team", dynamische routering overal | ⏳ |
+| C | Vertaalsysteem NL/EN/AR (RTL) + accountflows (registreren, bevestigen, herstel; Google/GitHub/Apple) | ✅ gebouwd (B100); ✅ getest tegen nagebootste Supabase; ⛔ echte inlog wacht op Supabase-project + providers (`ACCOUNT-INSTELLEN.md`) |
+| D | Wizard in 7 stappen, hervatbaar, zonder duplicaten | ✅ kern + scherm + Vitest |
+| E | "Mijn team", dynamische routering overal | ✅ scherm + overdracht (ook automatiseringen); vaste "ceo"-standaard weg uit formulieren |
 | F | Planner voor terugkerende taken (B89) | ✅ kern + scherm (Taken → Automatiseringen) + ARIA-zinnen NL/EN |
-| G | Acceptatie (16 scenario's) | ⏳ |
+| G | Acceptatie (16 scenario's) | ✅ `ACCEPTATIE-TEAMS.md` (13 ✅, 2 deels, 1 ⛔ wacht op providers) |
 
 Getest in fase B (kern, Rust): workspaces gescheiden (taken, team, map, logboek, keyring), standaardworkspace = bestaande gegevens op hun plek, twee agents van hetzelfde template onafhankelijk, profiel kan rechten/budget/ID niet veranderen, archiveren alleen met overdracht (geen verweesd werk), gepauzeerde agent werkt niet, ARIA ziet persoonlijk team met specialisme, migratie V44 herhaalbaar zonder verlies. Niet getest: schermen (die komen in D/E), een echte installatie.
 
@@ -299,6 +303,7 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 - [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
+- [ ] ARNET-account (B100): bevestig welk Supabase-project het wordt (bijv. `arnet-os`) en volg [`ACCOUNT-INSTELLEN.md`](ACCOUNT-INSTELLEN.md) (e-mail bevestigen aan, herstelmail met `{{ .Token }}`, redirect `http://127.0.0.1:*/**`, eventueel Google/GitHub; Apple kost € 99/jaar)
 - [x] Google Cloud-project aangemaakt (29-10)
 - [ ] AI-koppeling proberen met de Claude-app op Windows of Mac (Instellingen → AI Connect → configuratie kopiëren)
 - [ ] Apps koppelen (zie `docs/KOPPELINGEN.md` → "Wat de founder zelf moet doen"): Google-API's aanzetten, Microsoft-app, Meta-app + paginasleutel, Notion-integratie, eventueel een Zapier-webhook

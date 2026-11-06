@@ -7,6 +7,7 @@ import { formatCents } from "../lib/format";
 import { GROUPS, groupOf, PAGES, type Page } from "../lib/navigatie";
 import type { WorkspaceInfo } from "../lib/types";
 import { isActive, useDownloads } from "../lib/downloads";
+import { useT } from "../i18n";
 
 /** Logo: het ARNET-symbool (B92, verloop blauw–paars). */
 export function Logo({ size = 32 }: { size?: number }) {
@@ -172,19 +173,22 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
   const downloads = useDownloads(backend, 4000);
   const activeDownloads = (downloads.tasks ?? []).filter(isActive).length;
   const counts: Partial<Record<string, number>> = { werk: pendingApprovals ?? 0, ai: agents.data?.length ?? 0, apps: appCount, files: activeDownloads };
+  const { t, label } = useT();
+  const gl = (g: { id: string; label: string }) => label(`group.${g.id}`, g.label);
+  const pl = (p: Page) => label(`nav.${p}`, PAGES[p].label);
 
   return (
     <aside className="sidebar">
-      <nav aria-label="Hoofdmenu">
+      <nav aria-label={t("nav.menu")}>
         {GROUPS.map((g) => {
           if (g.id === "settings") return null;
           const Icon = g.icon;
           if (g.id === "workspaces") {
             return (
               <div key={g.id} className="nav-group">
-                <button className="nav-item group" onClick={() => setWsOpen(!wsOpen)} aria-expanded={wsOpen} title={collapsed ? g.label : undefined}>
+                <button className="nav-item group" onClick={() => setWsOpen(!wsOpen)} aria-expanded={wsOpen} title={collapsed ? gl(g) : undefined}>
                   <Icon size={21} aria-hidden />
-                  <span className="nav-text">{g.label}</span>
+                  <span className="nav-text">{gl(g)}</span>
                   <ChevronDown size={17} className="nav-text nav-chev" aria-hidden style={{ transform: wsOpen ? "none" : "rotate(-90deg)" }} />
                 </button>
               </div>
@@ -202,12 +206,12 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                 onClick={() => navigate(visible[0])}
                 aria-current={open && visible.length === 1 ? "page" : undefined}
                 aria-expanded={visible.length > 1 ? open : undefined}
-                aria-label={waiting ? `${g.label}, ${count} wachtend` : undefined}
+                aria-label={waiting ? `${gl(g)}, ${count} wachtend` : undefined}
                 aria-description={g.id === "files" && count > 0 ? `${count} download(s) bezig` : undefined}
-                title={collapsed ? g.label : undefined}
+                title={collapsed ? gl(g) : undefined}
               >
                 <Icon size={21} aria-hidden />
-                <span className="nav-text">{g.label}</span>
+                <span className="nav-text">{gl(g)}</span>
                 {count > 0 && (
                   <span className={`nav-count${waiting ? " warn" : ""}`} aria-hidden>
                     {count}
@@ -222,9 +226,9 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                       className={`nav-item sub${page === p ? " active" : ""}`}
                       onClick={() => navigate(p)}
                       aria-current={page === p ? "page" : undefined}
-                      aria-label={p === "approvals" && pendingApprovals ? `${PAGES[p].label}, ${pendingApprovals} wachtend` : undefined}
+                      aria-label={p === "approvals" && pendingApprovals ? `${pl(p)}, ${pendingApprovals} wachtend` : undefined}
                     >
-                      <span className="nav-text">{PAGES[p].label}</span>
+                      <span className="nav-text">{pl(p)}</span>
                       {p === "approvals" && pendingApprovals ? (
                         <span className="nav-count warn" aria-hidden>
                           {pendingApprovals}
@@ -243,9 +247,9 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
             {pinned.map((p) => {
               const PIcon = PAGES[p].icon;
               return (
-                <button key={p} className="nav-item" onClick={() => navigate(p)} aria-label={`${PAGES[p].label} (vastgepind)`} title={collapsed ? PAGES[p].label : undefined}>
+                <button key={p} className="nav-item" onClick={() => navigate(p)} aria-label={`${pl(p)} (vastgepind)`} title={collapsed ? pl(p) : undefined}>
                   <PIcon size={18} aria-hidden />
-                  <span className="nav-text">{PAGES[p].label}</span>
+                  <span className="nav-text">{pl(p)}</span>
                   <Pin size={12} className="nav-pin" aria-hidden />
                 </button>
               );

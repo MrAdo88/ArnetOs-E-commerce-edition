@@ -14,7 +14,7 @@ describe("BrandIcon (offline)", () => {
     ["make", "make"], ["n8n", "n8n"],
     ["slack", "slack"], ["trello", "trello"],
     ["github", "github"], ["discord", "discord"],
-    ["Shopify", "shopify"], ["gmail", "google"],
+    ["Shopify", "shopify"], ["gmail", "gmail"], ["twitch", "twitch"], ["youtube", "youtube"], ["obs", "obs"],
   ])("uses a local logo for %s", (name, filename) => {
     const markup = renderToStaticMarkup(<BrandIcon name={name} />);
     expect(markup).toContain(`/brand-icons/${filename}.svg`);
