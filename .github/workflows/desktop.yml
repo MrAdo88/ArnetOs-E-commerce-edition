@@ -409,6 +409,14 @@ jobs:
             ontbrekende koppeling geeft meteen uitleg; ARIA belooft geen teamwerk dat niet is gestart en antwoordt bij een
             fout in jouw taal. Getest met tests en echte gratis modellen; nog niet met een echte microfoon op Windows of Mac.
 
+            v0.15: eenvoudiger voor iedereen. Instellingen opent met zes tegels (Algemeen, AI & Agents, Apps & Accounts,
+            Downloads & Opslag, Privacy & Beveiliging, Geavanceerd) en een zoekbalk; "Herstel standaardinstellingen" zet alleen
+            de weergave terug. Koppelingen: per app een kaart met het echte logo en de status, en "Koppelen" leidt je in vijf
+            stappen met de officiële links (inloggen bij Google of Microsoft, of een sleutel of webhook-adres plakken; dat staat
+            er eerlijk bij). Nieuw: Bestanden → Downloads, alle downloads en installaties op één plek; een percentage en de
+            resterende tijd staan er alleen als ARNET ze echt meet. Logo's worden meegeleverd, er wordt niets van internet gehaald.
+            Getest met tests en een demo; nog niet met echte accounts of een grote download op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
