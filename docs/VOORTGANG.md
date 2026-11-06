@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Koppelingen in eigen stijl (B99) (06-11)
+
+Opdracht "Universal Adaptive Integration Console". Apps → Koppelingen: overzicht per soort met status; elke koppeling opent dezelfde console in de stijl van de dienst (Gmail, Outlook, Meta, Meta Ads, Notion, Shopify, YouTube, TikTok, Pinterest, Analytics, Twitch, OBS, e-mail, WhatsApp, Supabase, Ollama, AI-aanbieders, Zapier/Make/n8n), alleen in het middenvak. Schakelaars voor mail/agenda/bestanden bij Google en Microsoft worden door de kern afgedwongen. ✅ Vitest (alle koppelingen openen, eerlijke status, schakelaar uit → lezen geweigerd) en kerntest `uitgezette_onderdelen_worden_niet_gelezen`; schermafbeeldingen in Chromium (demo). ⏳ Niet getest tegen echte Google/Microsoft-accounts (die vragen jouw eigen inlog).
+
 ## Downloads & Installaties (B98) (06-11)
 
 UX-opdracht stap 4. Bestanden → Downloads: Actief / Wachtrij / Voltooid, echte voortgang (Studio, Ollama, ARNET LLM), bewegend balkje bij spraak/updates/ondertitels, annuleren en opnieuw, teller in de zijbalk. ✅ Vitest met nagebootste downloads (bytes, snelheid na twee metingen, annuleren, opnieuw, geen percentage zonder meting). ⏳ Niet met een echte grote download op Windows/macOS getest.

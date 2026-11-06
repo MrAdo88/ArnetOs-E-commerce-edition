@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, FileText, Mail, Plug, Send } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
-import type { AppsOverview, EventItem, FileItem, MailItem, NotionPage, SecretName, SecretStatus } from "../lib/types";
-import { SecretField } from "./SettingsPage";
+import type { AppsOverview, EventItem, FileItem, MailItem, NotionPage } from "../lib/types";
 import { BrandIcon } from "../components/BrandIcon";
-import { ConnectCard, ConnectWizard, GUIDES } from "../components/ConnectWizard";
+import { CATEGORY_LABEL, INTEGRATIONS, statusOf, type IntegrationCategory } from "../lib/integraties";
+import { usePolled } from "../lib/hooks";
 
 // App-koppelingen (B71, docs/KOPPELINGEN.md): Gmail/Outlook, Google Agenda/Outlook-agenda,
 // Instagram/Facebook, Google Drive/OneDrive, Notion en webhooks naar Zapier, Make of n8n.
@@ -50,187 +50,50 @@ function useRun() {
 
 const PROPOSED = "Voorstel gemaakt: het wacht bij Goedkeuringen. Er is nog niets verstuurd of geplaatst.";
 
-function Connections({ overview, reload }: { overview: AppsOverview | null; reload: () => void }) {
-  const { backend, settings, reloadSettings, navigate } = useApp();
-  const [secrets, setSecrets] = useState<SecretStatus[]>([]);
-  const [msId, setMsId] = useState(settings?.microsoft_client_id ?? "");
-  const [pageId, setPageId] = useState(settings?.meta_page_id ?? "");
-  // Settings worden asynchroon geladen: toon bestaande IDs zodra ze beschikbaar zijn.
-  useEffect(() => setMsId(settings?.microsoft_client_id ?? ""), [settings?.microsoft_client_id]);
-  useEffect(() => setPageId(settings?.meta_page_id ?? ""), [settings?.meta_page_id]);
-  const { busy, run, viewFor } = useRun();
-  const loadSecrets = useCallback(() => void backend.secretStatus().then(setSecrets).catch(() => setSecrets([])), [backend]);
-  useEffect(loadSecrets, [loadSecrets]);
-  const secret = (n: SecretName) => secrets.find((s) => s.name === n);
-  const linked = (app: string) => overview?.accounts.find((a) => a.app === app) ?? null;
-  const saveSetting = async (patch: Partial<NonNullable<typeof settings>>) => {
-    if (!settings) return;
-    await backend.patchSettings(patch);
-    await reloadSettings();
-  };
-  const connect = (app: string, before?: () => Promise<void>) =>
-    run(app, async () => {
-      if (before) await before();
-      const a = await backend.appsConnect(app);
-      reload();
-      return `Gekoppeld: ${a.account}`;
-    });
-  const disconnect = (app: string) =>
-    run(app, async () => {
-      await backend.appsDisconnect(app);
-      reload();
-      return "Ontkoppeld; de sleutel is uit de keyring gewist";
-    });
-  // Koppelwizard (B97): per app een kaart; "Koppelen" opent vijf stappen met de echte manier van koppelen.
-  const [open, setOpen] = useState<string | null>(null);
-  const [shopOk, setShopOk] = useState<string | null>(null);
-  const hooks = overview?.webhooks ?? [];
-  const shopSet = !!settings?.shopify_shop && !!secret("shopify_access_token")?.stored;
-  const testShop = () =>
-    run("shopify", async () => {
-      const info = await backend.shopifyTest();
-      setShopOk(`${info.name} (${info.domain})`);
-      return `Verbonden met ${info.name} (${info.domain}, ${info.currency})`;
-    });
-  const card = (id: string, status: "verbonden" | "niet" | "ingesteld", account: string | undefined, body: ReactNode, connected: boolean, actions?: ReactNode) => (
-    <ConnectCard
-      key={id}
-      guide={GUIDES[id]}
-      status={status}
-      account={account}
-      actions={
-        <>
-          {open !== id && viewFor(id)}
-          <div className="row">
-            {status !== "verbonden" && open !== id && (
-              <button className="btn primary" onClick={() => setOpen(id)} aria-label={`${GUIDES[id].name} koppelen`}>
-                <Plug size={15} aria-hidden /> Koppelen
-              </button>
-            )}
-            {actions}
-          </div>
-        </>
-      }
-      wizard={
-        open === id && (
-          <ConnectWizard guide={GUIDES[id]} connected={connected} account={account} onClose={() => setOpen(null)} onRecheck={() => (id === "shopify" ? void testShop() : reload())}>
-            {body}
-          </ConnectWizard>
-        )
-      }
-    />
-  );
-  const appCard = (id: string, body: ReactNode) => {
-    const a = linked(id);
-    return card(
-      id,
-      a ? "verbonden" : "niet",
-      a?.account,
-      body,
-      !!a,
-      a && (
-        <button className="btn ghost" disabled={busy !== null} onClick={() => void disconnect(id)}>
-          Ontkoppelen
-        </button>
-      ),
-    );
-  };
-
+/**
+ * Overzicht van alle koppelingen (B99): per dienst het echte logo, de echte status en "Openen".
+ * Openen toont de AdaptiveIntegrationConsole in het midden, in de stijl van die dienst.
+ */
+function Connections({ overview }: { overview: AppsOverview | null; reload: () => void }) {
+  const { backend, settings, navigate } = useApp();
+  const secrets = usePolled(useCallback(() => backend.secretStatus(), [backend]), 30000);
+  const channels = usePolled(useCallback(() => backend.growthChannels().catch(() => []), [backend]), 60000);
+  const src = { overview, settings, secrets: secrets.data ?? [], channels: channels.data ?? [] };
+  const cats = Object.keys(CATEGORY_LABEL) as IntegrationCategory[];
   return (
     <section className="card stack" role="region" aria-label="Koppelingen">
       <h2 className="section-title">
         <Plug size={18} aria-hidden /> Koppelingen
       </h2>
       <p className="muted">
-        Kies een app en klik op <b>Koppelen</b>: je krijgt stap voor stap uitleg met de officiële links. Sleutels staan alleen in de beveiligde opslag van je computer
+        Kies een dienst en klik op <b>Openen</b>: je krijgt stap voor stap uitleg met de officiële links. Sleutels staan alleen in de beveiligde opslag van je computer
         (keyring). ARNET leest alleen als jij erom vraagt; versturen, plaatsen en afspraken maken gebeurt pas na jouw goedkeuring.
       </p>
-      <div className="grid two">
-        {appCard(
-          "google",
-          <>
-            <p className="muted">Klik hieronder: je browser opent de officiële inlogpagina van Google. Geef daar toestemming; daarna komt ARNET vanzelf terug.</p>
-            <button className="btn primary" disabled={busy !== null} onClick={() => void connect("google")}>
-              {busy === "google" ? "Wacht op Google…" : "Koppelen met Google"}
-            </button>
-            {viewFor("google")}
-          </>,
-        )}
-        {appCard(
-          "microsoft",
-          <>
-            <label className="field">
-              <span>Toepassings-ID (client-ID)</span>
-              <input aria-label="Microsoft toepassings-ID" placeholder="12345678-abcd-1234-abcd-1234567890ab" value={msId} onChange={(e) => setMsId(e.target.value.trim())} />
-            </label>
-            <p className="muted small-text">Daarna opent je browser de officiële inlogpagina van Microsoft.</p>
-            <button className="btn primary" disabled={busy !== null} onClick={() => void connect("microsoft", () => saveSetting({ microsoft_client_id: msId }))}>
-              {busy === "microsoft" ? "Wacht op Microsoft…" : "Koppelen met Microsoft"}
-            </button>
-            {viewFor("microsoft")}
-          </>,
-        )}
-        {appCard(
-          "meta",
-          <>
-            <label className="field">
-              <span>Facebook-pagina-ID</span>
-              <input aria-label="Facebook-pagina-ID" placeholder="alleen cijfers" value={pageId} onChange={(e) => setPageId(e.target.value.trim())} />
-            </label>
-            {secret("meta_page_token") && <SecretField status={secret("meta_page_token")!} onChanged={loadSecrets} />}
-            <button className="btn primary" disabled={busy !== null} onClick={() => void connect("meta", () => saveSetting({ meta_page_id: pageId }))}>
-              Koppelen met Facebook
-            </button>
-            {viewFor("meta")}
-          </>,
-        )}
-        {appCard(
-          "notion",
-          <>
-            {secret("notion_token") && <SecretField status={secret("notion_token")!} onChanged={loadSecrets} />}
-            <button className="btn primary" disabled={busy !== null} onClick={() => void connect("notion")}>
-              Koppelen met Notion
-            </button>
-            {viewFor("notion")}
-          </>,
-        )}
-        {card(
-          "shopify",
-          shopOk ? "verbonden" : shopSet ? "ingesteld" : "niet",
-          shopOk ?? settings?.shopify_shop ?? undefined,
-          <>
-            <p className="muted">Vul je winkeladres en de Admin API-sleutel in bij Instellingen → Apps & Accounts → Webshop, en kom daarna terug om de verbinding te testen.</p>
-            <div className="row">
-              <button className="btn ghost" onClick={() => navigate("settings", "webshop")}>
-                Naar Instellingen → Webshop
-              </button>
-              <button className="btn primary" disabled={busy !== null || !shopSet} onClick={() => void testShop()}>
-                Verbinding testen
-              </button>
-            </div>
-            {!shopSet && <p className="muted small-text">Testen kan zodra winkeladres en sleutel zijn ingevuld.</p>}
-            {viewFor("shopify")}
-          </>,
-          !!shopOk,
-          shopSet && (
-            <button className="btn ghost" disabled={busy !== null} onClick={() => void testShop()}>
-              Verbinding testen
-            </button>
-          ),
-        )}
-        {card(
-          "webhook",
-          hooks.length ? "verbonden" : "niet",
-          hooks.length ? `${hooks.length} webhook(s): ${hooks.map((h) => h.name).join(", ")}` : undefined,
-          <>
-            <p className="muted">Plak het adres hieronder bij "Zapier, Make en n8n" en klik op "Webhook bewaren".</p>
-            <button className="btn ghost" onClick={() => document.getElementById("webhooks")?.scrollIntoView?.({ block: "start" })}>
-              Naar het webhook-formulier
-            </button>
-          </>,
-          hooks.length > 0,
-        )}
-      </div>
+      {cats.map((c) => (
+        <div key={c} className="stack">
+          <h3 className="ia-cat">{CATEGORY_LABEL[c]}</h3>
+          <div className="ia-cards">
+            {INTEGRATIONS.filter((m) => m.category === c).map((m) => {
+              const { status, account } = statusOf(m, src);
+              return (
+                <div key={m.id} className="ia-tile" role="group" aria-label={m.name}>
+                  <span className="ia-tile-logo">{m.brands[0] ? <BrandIcon name={m.brands[0]} size={24} /> : <Plug size={22} aria-hidden />}</span>
+                  <span className="g">
+                    <b>{m.name}</b>
+                    <small>{account ?? m.lead.split(". ")[0]}</small>
+                  </span>
+                  <span className={`badge ${status === "verbonden" ? "ok" : status === "ingesteld" ? "planned" : "off"}`}>
+                    {status === "verbonden" ? "Verbonden" : status === "ingesteld" ? "Ingesteld" : "Niet verbonden"}
+                  </span>
+                  <button className="btn small" onClick={() => navigate("koppeling", m.id)} aria-label={`${m.name} openen`}>
+                    Openen
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </section>
   );
 }
@@ -612,10 +475,14 @@ function Webhooks({ overview, reload }: { overview: AppsOverview | null; reload:
 }
 
 export function Apps() {
-  const { backend } = useApp();
+  const { backend, focus } = useApp();
   const [overview, setOverview] = useState<AppsOverview | null>(null);
   const reload = useCallback(() => void backend.appsOverview().then(setOverview).catch(() => setOverview(null)), [backend]);
   useEffect(reload, [reload]);
+  // Vanuit de console van Zapier/Make/n8n: meteen naar het webhook-formulier.
+  useEffect(() => {
+    if (focus === "webhooks") setTimeout(() => document.getElementById("webhooks")?.scrollIntoView?.({ block: "start" }), 50);
+  }, [focus]);
   const mailApps = (overview?.accounts ?? []).filter((a) => a.app === "google" || a.app === "microsoft").map((a) => a.app);
   const notion = overview?.accounts.some((a) => a.app === "notion") ?? false;
   return (

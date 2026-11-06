@@ -47,6 +47,7 @@ import { Workspace } from "./pages/Workspace";
 import { Automations } from "./pages/Automations";
 import { Files } from "./pages/Files";
 import { Downloads } from "./pages/Downloads";
+import { Koppeling } from "./pages/Koppeling";
 import { Dock } from "./components/Dock";
 import { formatDateTime } from "./lib/format";
 
@@ -298,7 +299,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         <Topbar />
         <Sidebar editionPages={editionPages} />
 
-        <main className={`main${page === "dashboard" ? " is-dashboard" : ""}`} ref={mainRef}>
+        <main className={`main${page === "dashboard" ? " is-dashboard" : ""}${page === "koppeling" ? " is-skinned" : ""}`} ref={mainRef}>
           {stop?.active && (
             <div className="stop-banner" role="alert">
               <strong>Noodstop actief</strong> sinds {stop.since ? formatDateTime(stop.since) : "onbekend"} — alle
@@ -338,6 +339,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "automations" && <Automations />}
             {page === "files" && <Files />}
             {page === "downloads" && <Downloads />}
+            {page === "koppeling" && <Koppeling />}
             {page === "launcher" && <Launcher />}
             {page === "projects" && <Projects />}
             {page === "growth" && <Growth />}

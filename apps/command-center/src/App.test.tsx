@@ -6,6 +6,7 @@ import { unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
 import { resetTracked, trackDownload } from "./lib/downloads";
+import { INTEGRATIONS } from "./lib/integraties";
 import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
@@ -225,36 +226,46 @@ describe("Command Center", () => {
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     nav("Apps");
-    const koppel = within(await screen.findByRole("region", { name: "Koppelingen" }));
-    // Koppelwizard (B97): uitleg → voorbereiden (officiële links) → koppelen → controleren → klaar
-    fireEvent.click(koppel.getByRole("button", { name: "Google: Gmail, Agenda en Drive koppelen" }));
-    const g = within(koppel.getByRole("dialog", { name: /Google.*koppelen/ }));
-    expect(g.getByText(/Inloggen bij de app zelf \(officieel, OAuth\)/)).toBeTruthy();
-    fireEvent.click(g.getByRole("button", { name: "Volgende" }));
+    // Overzicht van alle koppelingen (B99): logo, echte status, Openen
+    let koppel = within(await screen.findByRole("region", { name: "Koppelingen" }));
+    for (const name of ["Gmail", "Outlook", "Shopify", "Twitch", "Meta Ads", "OBS Studio", "Mistral"]) expect(koppel.getByRole("group", { name })).toBeTruthy();
+    expect(within(koppel.getByRole("group", { name: "Shopify" })).getByText("Niet verbonden")).toBeTruthy();
+    fireEvent.click(koppel.getByRole("button", { name: "Gmail openen" }));
+    // Alleen het midden krijgt de Gmail-stijl; zijbalk en ARIA rechts blijven
+    const g = within(await screen.findByRole("region", { name: "Gmail koppelen" }));
+    expect(screen.getByRole("region", { name: "Gmail koppelen" }).getAttribute("data-skin")).toBe("google");
+    expect(screen.getByRole("navigation", { name: "Hoofdmenu" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Agents, stem en gesprek" })).toBeTruthy();
     expect(g.getByRole("button", { name: /API-bibliotheek openen/ })).toBeTruthy();
-    fireEvent.click(g.getByRole("button", { name: "Volgende" }));
+    expect(g.getAllByText("Niet verbonden").length).toBeGreaterThan(0);
+    expect((g.getByRole("button", { name: /Verbinding testen/ }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(g.getByRole("button", { name: /Doorgaan/ }));
     fireEvent.click(g.getByRole("button", { name: "Koppelen met Google" }));
     expect(await g.findByText(/client-ID van je Google Cloud-project/)).toBeTruthy();
-    expect(g.queryByRole("button", { name: "Volgende" })).toBeNull();
-    fireEvent.click(g.getByRole("button", { name: "Wizard sluiten" }));
-    // Microsoft: een sleutel-ID invullen en inloggen; na het koppelen meteen "Controleren"
-    fireEvent.click(koppel.getByRole("button", { name: "Microsoft: Outlook, Agenda en OneDrive koppelen" }));
-    const m = within(koppel.getByRole("dialog", { name: /Microsoft.*koppelen/ }));
-    fireEvent.click(m.getByRole("button", { name: "Volgende" }));
-    fireEvent.click(m.getByRole("button", { name: "Volgende" }));
+    fireEvent.click(g.getByRole("button", { name: /Koppelingen/ }));
+    // Outlook: toepassings-ID, officieel inloggen; daarna kiezen wat ARNET leest
+    koppel = within(await screen.findByRole("region", { name: "Koppelingen" }));
+    fireEvent.click(koppel.getByRole("button", { name: "Outlook openen" }));
+    const m = within(await screen.findByRole("region", { name: "Outlook koppelen" }));
+    fireEvent.click(m.getByRole("button", { name: /Doorgaan/ }));
     fireEvent.change(m.getByLabelText("Microsoft toepassings-ID"), { target: { value: "12345678-abcd-1234-abcd-1234567890ab" } });
     fireEvent.click(m.getByRole("button", { name: "Koppelen met Microsoft" }));
-    expect(await m.findByText("Verbonden als demo@outlook.com. De verbinding werkt.")).toBeTruthy();
-    fireEvent.click(m.getByRole("button", { name: "Volgende" }));
-    expect(m.getByText(/Klaar!/)).toBeTruthy();
-    fireEvent.click(m.getByRole("button", { name: "Sluiten" }));
-    const card = within(koppel.getByRole("group", { name: "Microsoft: Outlook, Agenda en OneDrive" }));
-    expect(card.getByText("Verbonden")).toBeTruthy();
-    expect(card.getByText(/Account: demo@outlook.com/)).toBeTruthy();
-    expect(card.getByRole("button", { name: "Ontkoppelen" })).toBeTruthy();
-    // Shopify: eerlijk "Niet verbonden" en testen pas na invullen bij Instellingen
-    const shop = within(koppel.getByRole("group", { name: "Shopify" }));
-    expect(shop.getByText("Niet verbonden")).toBeTruthy();
+    expect(await m.findByText("Kies wat ARNET OS gebruikt")).toBeTruthy();
+    expect(m.getAllByText("demo@outlook.com").length).toBeGreaterThan(0);
+    // Uitzetten is echt: ARNET leest de inbox dan niet meer
+    fireEvent.click(m.getByRole("switch", { name: "Inbox" }));
+    await waitFor(async () => expect((await backend.getSettings()).apps_off).toEqual(["microsoft.mail"]));
+    await expect(backend.appsInbox()).rejects.toMatch(/Mail lezen staat uit/);
+    fireEvent.click(m.getByRole("switch", { name: "Inbox" }));
+    await waitFor(async () => expect((await backend.getSettings()).apps_off).toEqual([]));
+    // Controleren: een echte test (mail lezen)
+    fireEvent.click(m.getByRole("button", { name: /Doorgaan/ }));
+    fireEvent.click(m.getByRole("button", { name: /Verbinding testen/ }));
+    expect(await m.findByText(/Werkt: \d+ ongelezen mail/)).toBeTruthy();
+    expect(m.getAllByText("Verbonden (getest)").length).toBeGreaterThan(0);
+    fireEvent.click(m.getByRole("button", { name: /Koppelingen/ }));
+    koppel = within(await screen.findByRole("region", { name: "Koppelingen" }));
+    expect(within(koppel.getByRole("group", { name: "Outlook" })).getByText("Verbonden")).toBeTruthy();
     // Mail: ophalen, concept door de Assistent, versturen = voorstel.
     const mail = within(await screen.findByRole("region", { name: "Mail" }));
     fireEvent.click(mail.getByRole("button", { name: "Ongelezen mail ophalen" }));
@@ -357,6 +368,32 @@ describe("Command Center", () => {
     expect(within(await screen.findByRole("listitem", { name: "Spraakherkenning Whisper (test)" })).getByText("Klaar")).toBeTruthy();
     // Teller in de zijbalk bij Bestanden
     await waitFor(() => expect(within(mainMenu()).getAllByRole("button", { name: "Bestanden" })[0].getAttribute("aria-description")).toMatch(/^\d download\(s\) bezig$/), { timeout: 6000 });
+  });
+
+  it("Koppelingen: elke koppeling opent dezelfde console in eigen stijl; onbekend = ARNET-stijl (B99)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    for (const m of INTEGRATIONS) {
+      nav("Apps");
+      const koppel = within(await screen.findByRole("region", { name: "Koppelingen" }));
+      fireEvent.click(koppel.getByRole("button", { name: `${m.name} openen` }));
+      const region = await screen.findByRole("region", { name: `${m.name} koppelen` });
+      expect(region.getAttribute("data-skin"), m.id).toBe(m.theme ? m.id : "arnet");
+      expect(within(region).getByRole("heading", { name: `${m.name} koppelen aan ARNET OS` })).toBeTruthy();
+      expect(within(region).getByText("Wat ARNET OS mag")).toBeTruthy();
+      // De rest van ARNET blijft hetzelfde
+      expect(screen.getByRole("navigation", { name: "Hoofdmenu" })).toBeTruthy();
+      expect(screen.getByRole("complementary", { name: "Agents, stem en gesprek" })).toBeTruthy();
+    }
+    // Twitch: eerlijk wat (nog) niet kan
+    nav("Apps");
+    fireEvent.click(within(await screen.findByRole("region", { name: "Koppelingen" })).getByRole("button", { name: "Twitch openen" }));
+    expect(await screen.findByText(/Nog niet beschikbaar: Streammeldingen, clips en kanaalcijfers/)).toBeTruthy();
+    // Instellen elders: knop naar het juiste blok in Instellingen
+    fireEvent.click(screen.getByRole("button", { name: /Doorgaan/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Naar Instellingen → Livestream/ }));
+    expect(await screen.findByText("Livestream")).toBeTruthy();
   });
 
   it("Apps: webhook naar Zapier en een post inplannen vanuit de contentkalender", async () => {

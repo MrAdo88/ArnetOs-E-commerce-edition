@@ -841,6 +841,7 @@ export function createMockBackend(
     twitch_channel: "",
     notify_stream: true,
     subtitle_model: "base",
+    apps_off: [],
   };
   const installedModels = new Set<string>();
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
@@ -1543,6 +1544,9 @@ export function createMockBackend(
       if (next.pinterest_app_id && !/^\d{1,30}$/.test(next.pinterest_app_id)) throw "Het Pinterest app-ID bestaat alleen uit cijfers (developers.pinterest.com → My apps)";
       if (/\s/.test(next.tiktok_client_key)) throw "De TikTok client key bestaat uit letters en cijfers, zonder spaties (developers.tiktok.com → je app)";
       if (!AI_PROVIDERS.some((p) => p.id === next.ai_provider)) throw `Onbekende AI-aanbieder: ${next.ai_provider}`;
+      const features = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
+      const badFeature = (next.apps_off ?? []).find((x) => !features.includes(x));
+      if (badFeature) throw `Onbekend onderdeel van een koppeling: ${badFeature}`;
       const compat = next.ai_compat_url.trim();
       if (compat && !/^https?:\/\/\S+$/.test(compat)) throw "Het adres van je eigen AI begint met http:// of https://, bijv. http://localhost:1234/v1";
       if (next.ai_provider === "compatibel" && !compat) throw "Vul het adres van je eigen AI in (bijv. http://localhost:1234/v1 voor LM Studio)";
@@ -2253,8 +2257,11 @@ export function createMockBackend(
       append("App ontkoppeld", appName[app] ?? app);
     },
     async appsInbox() {
-      const linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
+      let linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
       if (!linked.length) throw "Koppel eerst Gmail of Outlook (pagina Apps)";
+      // Uitgezette onderdelen (B99) worden niet gelezen, net als in de kern.
+      linked = linked.filter((a) => !settings.apps_off.includes(`${a.app}.mail`));
+      if (!linked.length) throw "Mail lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.";
       return { items: linked.flatMap((a) => demoMail(a.app as "google")), warnings: [] };
     },
     async appsMailDraft(mail, instruction) {
@@ -2273,8 +2280,10 @@ export function createMockBackend(
       return appPropose("assistent", app as AppAction["app"], "mail_versturen", `Mail versturen aan ${t}`, `Van ${acc.account} aan ${t}: "${subj}" — ${body.trim().slice(0, 300)}`, { to: t, subject: subj, body: body.trim(), thread: reply?.thread ?? "" }, null);
     },
     async appsAgenda(days) {
-      const linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
+      let linked = appAccounts.filter((a) => a.app === "google" || a.app === "microsoft");
       if (!linked.length) throw "Koppel eerst Google of Microsoft (pagina Apps)";
+      linked = linked.filter((a) => !settings.apps_off.includes(`${a.app}.agenda`));
+      if (!linked.length) throw "Agenda lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.";
       const d = new Date();
       const day = (h: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), h).toISOString();
       return { items: [{ app: linked[0].app, id: "e1", title: "Overleg leverancier (demo)", start: day(10), end: day(11), location: "Utrecht", all_day: false }].slice(0, days > 0 ? 1 : 0), warnings: [] };
@@ -2288,11 +2297,13 @@ export function createMockBackend(
     },
     async appsFiles(app, query) {
       appRequire(app);
+      if (settings.apps_off.includes(`${app}.bestanden`)) throw "Bestanden lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.";
       appLine(query, "Zoekwoord", 100);
       return [{ app: app as AppAction["app"], id: "f1", name: `Prijslijst ${query.trim()} (demo).docx`, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", modified: now(), size: 12_000 }];
     },
     async appsImportFile(app, id, scope, agentIds) {
       appRequire(app);
+      if (settings.apps_off.includes(`${app}.bestanden`)) throw "Bestanden lezen staat uit bij Koppelingen. Zet het daar weer aan als ARNET dit mag lezen.";
       return api.learnAdd({ kind: "tekst", title: `${app === "google" ? "Google Drive" : "OneDrive"}: bestand ${id} (demo)`, text: "Demo-inhoud uit een gekoppeld bestand: prijzen en afspraken van het bedrijf.", file: "", url: "", scope: scope as LearnScope, agents: agentIds });
     },
     async appsNotionSearch(query) {

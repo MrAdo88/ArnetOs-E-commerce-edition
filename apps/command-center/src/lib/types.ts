@@ -93,6 +93,8 @@ export interface Settings {
   twitch_channel: string;
   notify_stream: boolean;
   subtitle_model: "base" | "small" | "turbo";
+  /** Uitgezette onderdelen van koppelingen (B99), bijv. "google.mail". */
+  apps_off: string[];
 }
 
 export type SecretName =
