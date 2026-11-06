@@ -3,7 +3,7 @@ import { Download, FolderOpen, Play, Save, ShieldCheck, Square, Trash2 } from "l
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { Agent, SpeechStatus, Weergave } from "../lib/types";
-import { fromBase64, playWav, SILENT, type Levels, type Playback } from "../lib/voice";
+import { fromBase64, listMicrophones, MicError, micChoice, micHelp, playWav, QUIET_PEAK, setMicChoice, SILENT, startRecording, type Levels, type Microphone, type Playback } from "../lib/voice";
 import { KittMeter } from "../components/KittMeter";
 import { VoiceSetup } from "../components/VoicePanel";
 
@@ -39,6 +39,80 @@ function usePreview() {
     }
   };
   return { levels, playing, error, play, stop };
+}
+
+const TEST_SECONDS = 4;
+
+/** Microfoon kiezen en testen (B94): laat zien welke microfoon ARNET echt gebruikt en hoe hard het binnenkomt. */
+function MicrophoneCard() {
+  const [mics, setMics] = useState<Microphone[]>([]);
+  const [choice, setChoice] = useState(micChoice());
+  const [levels, setLevels] = useState<Levels>(SILENT);
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    void listMicrophones().then(setMics);
+  }, []);
+  const choose = (id: string) => {
+    setChoice(id);
+    setMicChoice(id);
+    setResult(null);
+  };
+  const test = async () => {
+    setResult(null);
+    setTesting(true);
+    try {
+      const rec = await startRecording(setLevels, choice);
+      await new Promise((r) => setTimeout(r, TEST_SECONDS * 1000));
+      const peak = rec.peak();
+      const name = rec.label() || "de standaardmicrofoon";
+      rec.cancel();
+      const pct = Math.round(peak * 100);
+      setResult(
+        peak < QUIET_PEAK
+          ? { ok: false, text: `Via "${name}" kwam (bijna) niets binnen (${pct}%). Kies hierboven een andere microfoon. ${micHelp()}` }
+          : peak < QUIET_PEAK * 4
+            ? { ok: true, text: `Via "${name}" komt geluid binnen, maar zacht (${pct}%). ARNET versterkt het; praat iets dichter bij de microfoon.` }
+            : { ok: true, text: `Via "${name}" komt je stem goed binnen (${pct}%). Praten werkt.` },
+      );
+      setMics(await listMicrophones());
+    } catch (e) {
+      setResult({ ok: false, text: e instanceof MicError ? `${e.message}. ${micHelp()}` : errorText(e) });
+    } finally {
+      setTesting(false);
+      setLevels(SILENT);
+    }
+  };
+  return (
+    <section className="card panel" aria-labelledby="vs-mic">
+      <h2 id="vs-mic">Microfoon</h2>
+      <div className="form-grid">
+        <label className="field">
+          <span>Welke microfoon</span>
+          <select aria-label="Welke microfoon" value={choice} onChange={(e) => choose(e.target.value)}>
+            <option value="">Standaardmicrofoon van de computer</option>
+            {mics.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div>
+          <button className="btn small" onClick={() => void test()} disabled={testing}>
+            {testing ? `Praat nu… (${TEST_SECONDS} seconden)` : "Microfoon testen"}
+          </button>
+        </div>
+      </div>
+      {testing && <KittMeter levels={levels} label="Microfoontest" />}
+      {result && (
+        <p className={result.ok ? "ok-text" : "error-text"} role="status">
+          {result.text}
+        </p>
+      )}
+      <p className="muted small-text">De test neemt {TEST_SECONDS} seconden op, alleen om de sterkte te meten; er wordt niets bewaard of omgezet.</p>
+    </section>
+  );
 }
 
 /**
@@ -147,6 +221,8 @@ export function VoiceStudio() {
           Rechterbalk openen
         </button>
       </section>
+
+      <MicrophoneCard />
 
       <section className="card panel" aria-labelledby="vs-modellen">
         <h2 id="vs-modellen">Spraakmodellen</h2>

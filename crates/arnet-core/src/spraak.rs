@@ -435,7 +435,7 @@ pub fn prepare_recording(wav: &[u8]) -> Result<Vec<u8>, String> {
     check_recording(wav)?;
     let (peak, rms) = loudness(wav);
     if rms < SILENT_RMS || peak < SILENT_PEAK {
-        return Err("Ik hoorde geen spraak. Controleer of de juiste microfoon aan staat (en niet gedempt is) en praat terwijl je de knop ingedrukt houdt".into());
+        return Err("Ik hoorde geen spraak. Kies en test je microfoon bij Voice Studio → Microfoon, controleer of hij niet gedempt is, en praat terwijl je de knop ingedrukt houdt".into());
     }
     let gain = (20_000.0 / peak as f64).clamp(1.0, 8.0);
     if gain <= 1.05 {

@@ -124,14 +124,81 @@ export interface Recording {
   /** Opname weggooien. */
   cancel(): void;
   seconds(): number;
+  /** Hardste geluid tot nu toe, 0–1. */
+  peak(): number;
+  /** Naam van de microfoon die echt wordt gebruikt (leeg als het systeem die niet geeft). */
+  label(): string;
+}
+
+/** Onder deze piek (zelfde grens als de kern, spraak.rs SILENT_PEAK = 400 van 32767) is er niets gezegd. */
+export const QUIET_PEAK = 400 / 32767;
+
+const MIC_KEY = "arnet.microfoon";
+/** Gekozen microfoon op deze computer (apparaat-ID's gelden per computer, dus lokaal bewaard). */
+export function micChoice(): string {
+  try {
+    return localStorage.getItem(MIC_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+export function setMicChoice(id: string) {
+  try {
+    if (id) localStorage.setItem(MIC_KEY, id);
+    else localStorage.removeItem(MIC_KEY);
+  } catch {
+    /* geen opslag: dan de standaardmicrofoon */
+  }
+}
+
+export interface Microphone {
+  id: string;
+  label: string;
+}
+/** Microfoons op deze computer. Namen zijn er pas nadat de microfoon één keer is toegestaan. */
+export async function listMicrophones(): Promise<Microphone[]> {
+  if (!navigator.mediaDevices?.enumerateDevices) return [];
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    return all
+      .filter((d) => d.kind === "audioinput" && d.deviceId && d.deviceId !== "default" && d.deviceId !== "communications")
+      .map((d, i) => ({ id: d.deviceId, label: d.label || `Microfoon ${i + 1}` }));
+  } catch {
+    return [];
+  }
+}
+
+/** Waar de gebruiker het volume en de toegang van de microfoon regelt, per systeem. */
+export function micHelp(): string {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  if (/Windows/i.test(ua))
+    return "Op Windows: Instellingen → Privacy en beveiliging → Microfoon → zet \"Bureaublad-apps toegang geven tot je microfoon\" aan, en zet bij Systeem → Geluid → Invoer het volume omhoog.";
+  if (/Mac OS X|Macintosh/i.test(ua)) return "Op de Mac: Systeeminstellingen → Privacy en beveiliging → Microfoon → zet ARNET aan, en kijk bij Geluid → Invoer of het niveau beweegt.";
+  return "Kijk in de geluidsinstellingen van je computer of de juiste invoer is gekozen en niet gedempt is.";
 }
 
 /** Microfoon aan en opnemen. Geeft een duidelijke fout als er geen toestemming of microfoon is. */
-export async function startRecording(onLevels: (l: Levels) => void): Promise<Recording> {
+export async function startRecording(onLevels: (l: Levels) => void, deviceId: string = micChoice()): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia) throw new MicError("geen_microfoon", "Geen microfoon gevonden");
+  // Spraak met de knop ingedrukt: er speelt dan niets af, dus geen echo-onderdrukking (die maakt
+  // sommige Windows-microfoons bijna stil). Automatische versterking helpt een zachte microfoon.
+  const audio = (id?: string): MediaTrackConstraints => ({
+    ...(id ? { deviceId: { exact: id } } : {}),
+    channelCount: 1,
+    echoCancellation: false,
+    noiseSuppression: true,
+    autoGainControl: true,
+  });
   let stream: MediaStream;
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: audio(deviceId || undefined) });
+    } catch (e) {
+      // Gekozen microfoon niet (meer) aangesloten: dan de standaardmicrofoon.
+      const name = (e as { name?: string })?.name ?? "";
+      if (!deviceId || (name !== "OverconstrainedError" && name !== "NotFoundError")) throw e;
+      stream = await navigator.mediaDevices.getUserMedia({ audio: audio() });
+    }
   } catch (e) {
     const name = (e as { name?: string })?.name ?? "";
     if (name === "NotAllowedError" || name === "SecurityError") throw new MicError("geen_toestemming", "Geen toestemming voor de microfoon");
@@ -149,7 +216,15 @@ export async function startRecording(onLevels: (l: Levels) => void): Promise<Rec
   const chunks: Float32Array[] = [];
   // ScriptProcessor werkt in alle drie de webweergaven (WebView2, WebKit, WebKitGTK).
   const proc = ctx.createScriptProcessor(4096, 1, 1);
-  proc.onaudioprocess = (ev) => chunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+  let peak = 0;
+  proc.onaudioprocess = (ev) => {
+    const c = new Float32Array(ev.inputBuffer.getChannelData(0));
+    for (let i = 0; i < c.length; i++) {
+      const v = Math.abs(c[i]);
+      if (v > peak) peak = v;
+    }
+    chunks.push(c);
+  };
   source.connect(proc);
   proc.connect(ctx.destination); // nodig om te blijven lopen; de uitvoer is stil
   const stopMeter = meter(analyser, ctx.sampleRate, onLevels);
@@ -170,6 +245,8 @@ export async function startRecording(onLevels: (l: Levels) => void): Promise<Rec
     },
     cancel: close,
     seconds: () => chunks.reduce((n, c) => n + c.length, 0) / rate,
+    peak: () => peak,
+    label: () => stream.getAudioTracks?.()[0]?.label ?? "",
   };
 }
 
