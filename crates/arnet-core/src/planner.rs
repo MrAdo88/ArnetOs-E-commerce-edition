@@ -851,6 +851,11 @@ mod tests {
         let run = runs(&conn, a.id, 5).unwrap().remove(0);
         assert_eq!((run.state.as_str(), run.result.as_str(), run.cost_cents), ("geslaagd", "Gisteren 3 bestellingen.", Some(0)));
         assert_eq!(get(&conn, a.id).unwrap().next_run_at.as_deref(), Some("2026-11-10T07:00:00Z"));
+        // Acceptatie D (B93): precies één melding dat het resultaat klaarstaat.
+        let klaar: Vec<_> = crate::notify::list(&conn, 50).unwrap().into_iter().filter(|n| n.text.contains("is klaar")).collect();
+        assert_eq!(klaar.len(), 1, "{klaar:?}");
+        tick(&conn, &p, utc("2026-11-09T07:10:00Z")).unwrap();
+        assert_eq!(crate::notify::list(&conn, 50).unwrap().into_iter().filter(|n| n.text.contains("is klaar")).count(), 1, "niet herhalen");
     }
 
     #[test]

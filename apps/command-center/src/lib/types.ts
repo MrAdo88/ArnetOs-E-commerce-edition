@@ -534,7 +534,7 @@ export interface NewInvoice {
 
 // --- Fase 6: Klantenservice-agent ---
 
-export type SupportStatus = "nieuw" | "concept" | "wacht" | "beantwoord" | "genegeerd";
+export type SupportStatus = "nieuw" | "concept" | "wacht" | "beantwoord" | "genegeerd" | "onzeker";
 
 export interface SupportMessage {
   id: number;

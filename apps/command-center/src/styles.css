@@ -720,7 +720,8 @@ nav {
   letter-spacing: 0;
 }
 
-.badge.demo {
+.badge.demo,
+.badge.warn {
   background: rgba(255, 176, 32, 0.15);
   color: var(--warn);
 }

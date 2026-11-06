@@ -22,6 +22,8 @@ pub const CONCEPT: &str = "concept";
 pub const WACHT: &str = "wacht";
 pub const BEANTWOORD: &str = "beantwoord";
 pub const GENEGEERD: &str = "genegeerd";
+/// Versturen onzeker (time-out of afgebroken): eerst zelf kijken, nooit vanzelf opnieuw (B93).
+pub const ONZEKER: &str = "onzeker";
 
 /// Elke zoveel minuten de mailbox bekijken.
 pub const CHECK_INTERVAL_MINS: i64 = 5;
@@ -42,7 +44,7 @@ pub struct SupportMessage {
     /// Bestelstatus | Retour | Klacht | Vraag
     pub category: String,
     pub order_ref: Option<String>,
-    /// nieuw | concept | wacht | beantwoord | genegeerd
+    /// nieuw | concept | wacht | beantwoord | genegeerd | onzeker
     pub status: String,
     pub draft: String,
     pub draft_source: Option<String>,
@@ -450,6 +452,12 @@ pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, send: &dyn Fn(&Ma
             tasks::set_status(conn, a.task_id, tasks::KLAAR, Some(&text))?;
             append_log(paths, "Klantenservice", "Antwoord verstuurd", &text)?;
         }
+        Err(e) if facturatie::maybe_sent(&e) => {
+            let text = format!("Onzeker: {e}. Kijk in je verzonden mail en geef aan of het antwoord is aangekomen.");
+            conn.execute("UPDATE support_messages SET status = ?2, error = ?3 WHERE id = ?1", params![id, ONZEKER, text]).map_err(err)?;
+            tasks::set_status(conn, a.task_id, tasks::MISLUKT, Some(&text))?;
+            append_log(paths, "Klantenservice", "Antwoord versturen onzeker", &text)?;
+        }
         Err(e) => {
             conn.execute("UPDATE support_messages SET status = ?2, error = ?3, approval_id = NULL WHERE id = ?1", params![id, CONCEPT, e])
                 .map_err(err)?;
@@ -461,6 +469,7 @@ pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, send: &dyn Fn(&Ma
 }
 
 /// Afgewezen of geblokkeerde antwoorden gaan terug naar concept.
+/// Een verzending die na een herstart of crash is blijven hangen, wordt "onzeker" (nooit vanzelf opnieuw).
 pub fn revert_rejected(conn: &Connection) -> Result<(), String> {
     conn.execute(
         "UPDATE support_messages SET status = ?1, approval_id = NULL, error = 'Versturen afgewezen'
@@ -468,7 +477,37 @@ pub fn revert_rejected(conn: &Connection) -> Result<(), String> {
         params![CONCEPT, WACHT, AFGEWEZEN, GEBLOKKEERD],
     )
     .map_err(err)?;
+    conn.execute(
+        "UPDATE support_messages SET status = ?1,
+         error = 'Onzeker: het versturen is afgebroken (bijv. door een herstart). Kijk in je verzonden mail en geef aan of het antwoord is aangekomen.'
+         WHERE status = ?2 AND approval_id IN (SELECT id FROM approvals WHERE executed_at IS NOT NULL AND executed_at < ?3)",
+        params![ONZEKER, WACHT, crate::store::minutes_ago(crate::store::STALE_SEND_MINUTES)],
+    )
+    .map_err(err)?;
     Ok(())
+}
+
+/// De gebruiker heeft in de verzonden mail gekeken: wel aangekomen → beantwoord; niet → terug naar
+/// concept (dan kan het opnieuw, weer met goedkeuring).
+pub fn resolve_uncertain(conn: &Connection, paths: &Paths, id: i64, sent: bool) -> Result<SupportMessage, String> {
+    let m = get(conn, id)?;
+    if m.status != ONZEKER {
+        return Err("Dit bericht is niet onzeker".into());
+    }
+    if sent {
+        conn.execute("UPDATE support_messages SET status = ?2, replied_at = ?3, error = NULL WHERE id = ?1", params![id, BEANTWOORD, now()])
+            .map_err(err)?;
+    } else {
+        conn.execute("UPDATE support_messages SET status = ?2, approval_id = NULL, error = 'Niet aangekomen volgens jou; opnieuw versturen kan' WHERE id = ?1", params![id, CONCEPT])
+            .map_err(err)?;
+    }
+    append_log(
+        paths,
+        "gebruiker",
+        if sent { "Onzeker antwoord: wel aangekomen" } else { "Onzeker antwoord: niet aangekomen" },
+        &format!("{} — {}", m.from_addr, m.subject),
+    )?;
+    get(conn, id)
 }
 
 #[cfg(test)]
@@ -681,6 +720,51 @@ pub mod tests {
         assert_eq!(get(&conn, id).unwrap().status, CONCEPT);
         ignore(&conn, &p, id).unwrap();
         assert_eq!(get(&conn, id).unwrap().status, GENEGEERD);
+    }
+
+    /// Acceptatie K en E (B93): een time-out na het versturen is "onzeker", niet "mislukt" en niet
+    /// "beantwoord"; opnieuw versturen kan pas als de gebruiker heeft gekeken. Een verzending die
+    /// na een herstart is blijven hangen, wordt ook onzeker en nooit vanzelf herhaald.
+    #[test]
+    fn timeout_or_restart_while_sending_is_uncertain_until_the_user_checks() {
+        let (_d, p, conn) = setup();
+        let s = settings(1);
+        store_new(
+            &conn,
+            &s,
+            &Endpoints::default(),
+            42,
+            &[(1, mail("Jan <jan@klant.nl>", "Retour", "Ruilen?", "")), (2, mail("Piet <piet@klant.nl>", "Levering", "Waar blijft het?", ""))],
+        )
+        .unwrap();
+        let ids: Vec<i64> = list(&conn, 2).unwrap().iter().map(|m| m.id).collect();
+        let (jan, piet) = (ids[1], ids[0]);
+        let a = request_reply(&conn, &p, &s, false, jan, "Beste Jan, dat kan.").unwrap();
+        let a = approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        let timeout = |_: &Mail| -> Result<(), String> { Err(format!("De e-mailserver antwoordde niet op tijd (time-out); de mail is {}", facturatie::MAYBE_SENT)) };
+        assert!(execute(&conn, &p, &a, &timeout).unwrap());
+        let m = get(&conn, jan).unwrap();
+        assert_eq!(m.status, ONZEKER);
+        assert!(m.error.unwrap().contains("Kijk in je verzonden mail"));
+        assert!(save_draft(&conn, jan, "anders").is_err(), "niet zomaar opnieuw");
+        assert!(request_reply(&conn, &p, &s, false, jan, "nog eens").is_err(), "niet zomaar opnieuw versturen");
+        assert!(approvals::to_execute(&conn).unwrap().is_empty(), "de runtime probeert het niet zelf opnieuw");
+        // Gebruiker kijkt: niet aangekomen → concept, en dan kan het weer (met nieuwe goedkeuring).
+        assert_eq!(resolve_uncertain(&conn, &p, jan, false).unwrap().status, CONCEPT);
+        assert!(request_reply(&conn, &p, &s, false, jan, "Beste Jan, dat kan.").is_ok());
+        assert!(resolve_uncertain(&conn, &p, jan, true).is_err(), "alleen bij onzeker");
+
+        // Herstart midden in het versturen: goedkeuring uitgevoerd, bericht bleef op "wacht".
+        let b = request_reply(&conn, &p, &s, false, piet, "Beste Piet, morgen.").unwrap();
+        approvals::decide(&conn, &p, b.id, true, "gebruiker").unwrap();
+        approvals::mark_executed(&conn, b.id).unwrap();
+        revert_rejected(&conn).unwrap();
+        assert_eq!(get(&conn, piet).unwrap().status, WACHT, "net gestart: nog niet onzeker");
+        conn.execute("UPDATE approvals SET executed_at = '2020-01-01T00:00:00Z' WHERE id = ?1", [b.id]).unwrap();
+        revert_rejected(&conn).unwrap();
+        assert_eq!(get(&conn, piet).unwrap().status, ONZEKER);
+        assert_eq!(resolve_uncertain(&conn, &p, piet, true).unwrap().status, BEANTWOORD);
+        assert!(read_log(&p, 10).unwrap().iter().any(|e| e.action == "Onzeker antwoord: wel aangekomen"));
     }
 
     /// De versleutelde mailboxverbinding: TLS-handdruk, certificaatcontrole en de begroeting van de

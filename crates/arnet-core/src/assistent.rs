@@ -911,13 +911,14 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            // Vroeg de gebruiker om iets te maken of te schrijven? Dan krijgt hij het volledige
-            // resultaat (uitklapbaar), niet alleen een samenvatting (B88).
+            // Vroeg de gebruiker om iets te maken of te schrijven? Dan krijgt hij elk volledig
+            // resultaat (uitklapbaar), niet alleen een samenvatting (B88). Ook een kort resultaat:
+            // een samenvatting van de AI mag niets weglaten (B93).
             let deliverables: Vec<String> = if wants_work(&question) {
                 tasks
                     .iter()
                     .filter(|(_, _, t)| t.state == COMPLETED)
-                    .filter_map(|(_, _, t)| t.result.clone().filter(|r| r.trim().chars().count() > 200).map(|r| format!("{FULL_RESULT} — {}\n\n{}", t.agent_name, shorten(r.trim(), 12_000))))
+                    .filter_map(|(_, _, t)| t.result.clone().filter(|r| !r.trim().is_empty()).map(|r| format!("{FULL_RESULT} — {}\n\n{}", t.agent_name, shorten(r.trim(), 12_000))))
                     .collect()
             } else {
                 Vec::new()
@@ -1266,6 +1267,40 @@ mod tests {
         delete(&conn, &p, v.conversation.id).unwrap();
         assert!(view(&conn, v.conversation.id).is_err());
         assert!(werk::get(&conn, a).is_ok());
+    }
+
+    /// Acceptatie B (B93, nagebootste AI): een campagnevraag gaat naar de juiste specialisten
+    /// (Marketing: campagne; Growth: contentplanning), elk met de volledige overdracht; pas als
+    /// beide echte resultaten er zijn, komt één antwoord met beide resultaten erin.
+    #[test]
+    fn a_campaign_request_reaches_the_right_specialists_and_returns_both_results() {
+        let (_d, p, conn) = setup();
+        let campagne = "Campagne 'Zomerdeal': kop, drie advertentieteksten en een e-mail aan bestaande klanten.";
+        let planning = "Contentplanning 2 weken: ma TikTok-video, wo Instagram-carrousel, vr e-mail; herhaal week 2.";
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "Marketing schrijft de campagne en Growth maakt de contentplanning.", "taken": [
+                {"agent": "marketing", "opdracht": "Schrijf een complete zomercampagne voor de webshop"},
+                {"agent": "growth", "opdracht": "Maak een contentplanning voor twee weken bij de zomercampagne"}
+            ]}).to_string(),
+            "De campagne en de planning voor twee weken zijn klaar; niets is geplaatst.".into(),
+        ]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Maak een zomercampagne met een contentplanning voor twee weken").unwrap();
+        let ids: Vec<&str> = v.team.iter().map(|t| t.agent_id.as_str()).collect();
+        assert_eq!(ids, ["marketing", "growth"], "de juiste specialisten, elk één keer");
+        for t in &v.team {
+            let w = werk::get(&conn, t.work_id).unwrap();
+            assert!(w.description.contains("Maak een zomercampagne") && w.description.contains("Klaar als"), "volledige overdracht: {}", w.description);
+        }
+        // Eén klaar: nog geen eindantwoord (de campagne is pas compleet met beide delen).
+        conn.execute("UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3", params![COMPLETED, campagne, v.team[0].work_id]).unwrap();
+        assert_eq!(follow_up(&conn, &p, &s, &Endpoints::default()).unwrap(), 0);
+        conn.execute("UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3", params![COMPLETED, planning, v.team[1].work_id]).unwrap();
+        assert_eq!(follow_up(&conn, &p, &s, &Endpoints::default()).unwrap(), 1);
+        let last = view(&conn, v.conversation.id).unwrap().messages.last().unwrap().content.clone();
+        assert!(last.contains("Zomerdeal") && last.contains("Contentplanning 2 weken"), "beide echte resultaten staan erin: {last}");
+        let summary = seen.lock().unwrap()[1].2.clone();
+        assert!(summary.contains("Zomerdeal") && summary.contains("Contentplanning 2 weken"));
+        assert_eq!(seen.lock().unwrap().len(), 2, "precies twee AI-aanroepen: plan en samenvatting");
     }
 
     #[test]

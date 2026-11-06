@@ -797,6 +797,11 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
     ))
 }
 
+/// Een fout die alleen de gebruiker kan oplossen door iets te koppelen (bijv. "Koppel eerst Gmail of Outlook").
+fn missing_link(error: &str) -> bool {
+    error.starts_with("Koppel eerst")
+}
+
 fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) -> Result<(), String> {
     conn.execute("UPDATE work_items SET attempts = attempts + 1 WHERE id = ?1", [item.id]).map_err(err)?;
     let fresh = get(conn, item.id)?;
@@ -892,6 +897,14 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 }
                 match run_tool(conn, paths, settings, endpoints, &current, &name, &input) {
                     Ok(out) => add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &out, true)?,
+                    // Ontbrekende koppeling (B93): opnieuw proberen helpt niet; meteen eerlijk
+                    // geblokkeerd met wat de gebruiker moet doen, en geen ruimte voor een verzonnen "klaar".
+                    Err(e) if missing_link(&e) => {
+                        add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                        set_state(conn, &current, BLOCKED, &format!("Ontbrekende koppeling: {e}"))?;
+                        append_log(paths, &current.agent_name, "Werkstroom geblokkeerd", &format!("#{} {}: {e}", current.id, current.title))?;
+                        return Ok(());
+                    }
                     Err(e) => {
                         add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
                         errors += 1;
@@ -1483,6 +1496,30 @@ mod tests {
         assert_eq!(failed.state, FAILED);
         assert!(failed.next_action.contains("zonder bewijs"), "{}", failed.next_action);
         assert_eq!(tasks::get(&conn, failed.task_id.unwrap()).unwrap().status, tasks::MISLUKT);
+    }
+
+    /// Acceptatie G (B93, nagebootste AI): zonder gekoppelde mail geeft het gereedschap een
+    /// duidelijke blokkade ("Koppel eerst …"); een "klaar" met verzonnen mails telt niet.
+    #[test]
+    fn ontbrekende_koppeling_geeft_blokkade_en_geen_verzonnen_resultaat() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("ceo", "Wat staat er in mijn inbox?", "Een overzicht van de ongelezen mail")).unwrap();
+        conn.execute("UPDATE work_items SET max_attempts = 1 WHERE id = ?1", [item.id]).unwrap();
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "apps.mail", "invoer": {}}),
+            json!({"actie": "klaar", "resultaat": "Je hebt 3 ongelezen mails: van Jan, Piet en de bank.", "bewijs": ["apps.mail"]}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let st = steps(&conn, item.id).unwrap();
+        assert!(st.iter().any(|x| x.output.contains("Koppel eerst Gmail of Outlook")), "{st:?}");
+        let got = get(&conn, item.id).unwrap();
+        assert_eq!(got.state, BLOCKED, "meteen geblokkeerd, geen nieuwe poging");
+        assert_eq!(got.next_action, "Ontbrekende koppeling: Koppel eerst Gmail of Outlook (pagina Apps)");
+        // Een volgende ronde pakt het niet op: de verzonnen "klaar" komt nooit aan de beurt.
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let got = get(&conn, item.id).unwrap();
+        assert_eq!(got.state, BLOCKED);
+        assert!(got.result.as_deref().unwrap_or("").is_empty(), "geen verzonnen resultaat");
     }
 
     #[test]

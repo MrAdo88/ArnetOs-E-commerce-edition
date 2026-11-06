@@ -21,6 +21,13 @@ pub const CONCEPT: &str = "concept";
 pub const WACHT_OP_GOEDKEURING: &str = "wacht";
 pub const VERSTUURD: &str = "verstuurd";
 pub const BETAALD: &str = "betaald";
+/// Staat in de fout als een mail door een time-out tóch verstuurd kan zijn (B93).
+pub const MAYBE_SENT: &str = "mogelijk toch verstuurd";
+
+/// Kan deze verzendfout betekenen dat de mail wél is aangekomen? (time-out na het versturen)
+pub fn maybe_sent(error: &str) -> bool {
+    error.contains(MAYBE_SENT)
+}
 
 /// Eerste herinnering de dag na de vervaldatum, daarna elke week, maximaal twee keer.
 pub const REMINDER_INTERVAL_DAYS: i64 = 7;
@@ -652,6 +659,10 @@ pub fn execute(conn: &Connection, paths: &Paths, settings: &Settings, a: &Approv
             append_log(paths, "Facturatie", if is_send { "Factuur verstuurd" } else { "Betalingsherinnering verstuurd" }, &text)?;
         }
         Err(e) => {
+            // Onzeker (time-out): terug naar concept, maar met een duidelijke waarschuwing om eerst
+            // in de verzonden mail te kijken. Het factuurnummer is nog niet vergeven, dus een
+            // tweede verzending krijgt hetzelfde nummer (geen gat, geen tweede factuur).
+            let e = if maybe_sent(&e) { format!("Onzeker: {e}. Kijk in je verzonden mail voordat je opnieuw verstuurt.") } else { e };
             if is_send {
                 conn.execute("UPDATE invoices SET status = ?2, error = ?3, approval_id = NULL WHERE id = ?1", params![id, CONCEPT, e]).map_err(err)?;
             } else {
@@ -706,6 +717,14 @@ pub fn step(conn: &Connection, paths: &Paths) -> Result<usize, String> {
         "UPDATE invoices SET status = ?1, approval_id = NULL, error = 'Versturen afgewezen'
          WHERE status = ?2 AND approval_id IN (SELECT id FROM approvals WHERE status IN (?3, ?4))",
         params![CONCEPT, WACHT_OP_GOEDKEURING, AFGEWEZEN, GEBLOKKEERD],
+    )
+    .map_err(err)?;
+    // Afgebroken verzending (herstart of crash na de goedkeuring): nooit vanzelf opnieuw versturen.
+    conn.execute(
+        "UPDATE invoices SET status = ?1, approval_id = NULL,
+         error = 'Onzeker: het versturen is afgebroken (bijv. door een herstart). Kijk in je verzonden mail voordat je opnieuw verstuurt.'
+         WHERE status = ?2 AND approval_id IN (SELECT id FROM approvals WHERE executed_at IS NOT NULL AND executed_at < ?3)",
+        params![CONCEPT, WACHT_OP_GOEDKEURING, crate::store::minutes_ago(crate::store::STALE_SEND_MINUTES)],
     )
     .map_err(err)?;
     conn.execute(
@@ -809,6 +828,9 @@ pub fn smtp_send(cfg: &Smtp, mail: &Mail) -> Result<(), String> {
         let text = e.to_string();
         if text.contains("535") || text.to_lowercase().contains("authentication") {
             "De e-mailserver weigert de gebruikersnaam of het wachtwoord".to_string()
+        } else if e.is_timeout() {
+            // Na een time-out weet niemand of de server de mail al had aangenomen.
+            format!("De e-mailserver antwoordde niet op tijd (time-out); de mail is {MAYBE_SENT}")
         } else if e.is_transient() {
             format!("De e-mailserver is tijdelijk niet bereikbaar: {text}")
         } else {
@@ -1010,6 +1032,35 @@ pub mod tests {
         approvals::decide(&conn, &p, a.id, false, "gebruiker").unwrap();
         step(&conn, &p).unwrap();
         assert_eq!(get(&conn, inv.id).unwrap().status, CONCEPT);
+    }
+
+    /// Acceptatie K en E (B93): time-out na versturen → concept met waarschuwing "Onzeker", zonder
+    /// factuurnummer te verbruiken; een na een herstart blijven hangende verzending gaat nooit
+    /// vanzelf opnieuw.
+    #[test]
+    fn timeout_or_restart_while_sending_an_invoice_is_never_retried_blindly() {
+        let (_d, p, conn) = setup();
+        let s = company();
+        let inv = concept(&conn, &p);
+        let a = request_send(&conn, &p, &s, false, inv.id).unwrap();
+        let a = approvals::decide(&conn, &p, a.id, true, "gebruiker").unwrap();
+        let timeout = |_: &Mail| -> Result<(), String> { Err(format!("De e-mailserver antwoordde niet op tijd (time-out); de mail is {MAYBE_SENT}")) };
+        assert!(execute(&conn, &p, &s, &a, &timeout).unwrap());
+        let got = get(&conn, inv.id).unwrap();
+        assert_eq!((got.status.as_str(), got.number.as_deref()), (CONCEPT, None));
+        assert!(got.error.unwrap().starts_with("Onzeker:"));
+        assert!(approvals::to_execute(&conn).unwrap().is_empty(), "niet vanzelf opnieuw");
+
+        let b = request_send(&conn, &p, &s, false, inv.id).unwrap();
+        approvals::decide(&conn, &p, b.id, true, "gebruiker").unwrap();
+        approvals::mark_executed(&conn, b.id).unwrap();
+        step(&conn, &p).unwrap();
+        assert_eq!(get(&conn, inv.id).unwrap().status, WACHT_OP_GOEDKEURING, "net gestart");
+        conn.execute("UPDATE approvals SET executed_at = '2020-01-01T00:00:00Z' WHERE id = ?1", [b.id]).unwrap();
+        step(&conn, &p).unwrap();
+        let got = get(&conn, inv.id).unwrap();
+        assert_eq!(got.status, CONCEPT);
+        assert!(got.error.unwrap().contains("afgebroken"));
     }
 
     #[test]

@@ -14,6 +14,7 @@ const STATUS: Record<SupportMessage["status"], { label: string; tone: string }> 
   wacht: { label: "Wacht op goedkeuring", tone: "planned" },
   beantwoord: { label: "Beantwoord", tone: "ok" },
   genegeerd: { label: "Genegeerd", tone: "off" },
+  onzeker: { label: "Onzeker of verstuurd", tone: "warn" },
 };
 
 function Detail({ m, onDone }: { m: SupportMessage; onDone: () => void }) {
@@ -71,6 +72,16 @@ function Detail({ m, onDone }: { m: SupportMessage; onDone: () => void }) {
             </button>
             <button className="btn ghost" onClick={() => run(() => backend.supportIgnore(m.id), "Genegeerd")}>
               Negeren
+            </button>
+          </>
+        )}
+        {m.status === "onzeker" && (
+          <>
+            <button className="btn primary" onClick={() => run(() => backend.supportResolveUncertain(m.id, true), "Gemarkeerd als beantwoord")}>
+              Wel aangekomen
+            </button>
+            <button className="btn ghost" onClick={() => run(() => backend.supportResolveUncertain(m.id, false), "Terug naar concept; je kunt opnieuw versturen")}>
+              Niet aangekomen
             </button>
           </>
         )}
