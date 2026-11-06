@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## App-catalogus (B101) (06-11)
+
+Apps → Koppelingen → Meer apps: 290 apps in 15 soorten, via Zapier, Make of n8n (alleen versturen na goedkeuring; lezen nog niet). ✅ Vitest (aantal, unieke ID's, logo's aanwezig en veilig, zoeken, eerlijke status, console openen); schermafbeeldingen in Chromium (demo). ⏳ Stap 2 (koppelingsdienst voor lezen/schrijven) wacht op een apart besluit met kosten.
+
 ## Koppelingen in eigen stijl (B99) (06-11)
 
 Opdracht "Universal Adaptive Integration Console". Apps → Koppelingen: overzicht per soort met status; elke koppeling opent dezelfde console in de stijl van de dienst (Gmail, Outlook, Meta, Meta Ads, Notion, Shopify, YouTube, TikTok, Pinterest, Analytics, Twitch, OBS, e-mail, WhatsApp, Supabase, Ollama, AI-aanbieders, Zapier/Make/n8n), alleen in het middenvak. Schakelaars voor mail/agenda/bestanden bij Google en Microsoft worden door de kern afgedwongen. ✅ Vitest (alle koppelingen openen, eerlijke status, schakelaar uit → lezen geweigerd) en kerntest `uitgezette_onderdelen_worden_niet_gelezen`; schermafbeeldingen in Chromium (demo). ⏳ Niet getest tegen echte Google/Microsoft-accounts (die vragen jouw eigen inlog).

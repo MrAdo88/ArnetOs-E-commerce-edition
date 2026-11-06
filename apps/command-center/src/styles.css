@@ -3157,3 +3157,6 @@ html[dir="rtl"] input, html[dir="rtl"] textarea, html[dir="rtl"] select { text-a
 html[dir="rtl"] body { font-family: "Segoe UI", "Noto Sans Arabic", "Geeza Pro", Tahoma, system-ui, sans-serif; }
 html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; text-transform: none; }
 .my-team .team-aria { display: flex; flex-direction: row; align-items: center; gap: 12px; }
+.brand-mono { display: inline-grid; place-items: center; border-radius: 10px; color: #fff; font-weight: 700; }
+.ia-logo .brand-logo.brand-mono { background: var(--mono, #475569) !important; border-radius: 14px; }
+.app-catalog-search { flex: 1 1 260px; min-width: 200px; }

@@ -463,6 +463,12 @@ export function statusOf(m: IntegrationManifest, src: StatusSources): { status: 
     const c = ch(id);
     return c && (c.status === "verbonden_lezen" || c.status === "verbonden_plaatsen") ? "verbonden" : "niet";
   };
+  // App-catalogus (B101): "ingesteld" alleen als er een webhook met de naam van de app is; of die
+  // echt bij de app aankomt, bepaalt de zap of het scenario (dus nooit "verbonden").
+  if (m.id.startsWith("app:")) {
+    const hook = src.overview?.webhooks.find((w) => w.name.toLowerCase().includes(m.name.toLowerCase()));
+    return hook ? { status: "ingesteld", account: `Webhook "${hook.name}"` } : { status: "niet" };
+  }
   switch (m.id) {
     case "google":
     case "microsoft":

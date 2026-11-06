@@ -29,3 +29,7 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## App-catalogus (B101)
+
+`public/brand-icons/catalog/*.svg`: Simple Icons 13.21.0 (https://github.com/simple-icons/simple-icons), CC0-1.0. ARNET voegt alleen de merkkleur uit Simple Icons toe als `fill`; de vormen zijn ongewijzigd. Merken blijven van hun eigenaars; een logo betekent geen samenwerking of goedkeuring. Apps zonder logo in Simple Icons krijgen in ARNET een letter (geen nagemaakt logo).

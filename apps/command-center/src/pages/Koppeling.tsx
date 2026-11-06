@@ -1,6 +1,7 @@
 import { useApp } from "../App";
 import { IntegrationConsole } from "../components/IntegrationConsole";
 import { integration } from "../lib/integraties";
+import { catalogManifest } from "../lib/appcatalogus";
 
 /**
  * Eén koppeling instellen of beheren (B99). Het midden neemt de stijl van de dienst over; de
@@ -9,7 +10,7 @@ import { integration } from "../lib/integraties";
  */
 export function Koppeling() {
   const { focus, navigate } = useApp();
-  const m = focus ? integration(focus) : undefined;
+  const m = focus ? (integration(focus) ?? catalogManifest(focus)) : undefined;
   if (!m) {
     return (
       <div className="card empty">
