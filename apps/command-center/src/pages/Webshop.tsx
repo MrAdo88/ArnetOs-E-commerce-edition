@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
+import { BrandIcon } from "../components/BrandIcon";
 
 const STATUS: Record<string, string> = {
   PAID: "Betaald",
@@ -28,6 +29,7 @@ export function Webshop() {
     return (
       <div className="stack">
         <div className="card empty">
+          <BrandIcon name="shopify" size={28} />
           <p>
             Er is nog geen Shopify-winkel gekoppeld.{" "}
             <button className="link" onClick={() => navigate("settings")}>
@@ -62,6 +64,7 @@ export function Webshop() {
   return (
     <div className="stack">
       <div className="row between">
+        <BrandIcon name="shopify" size={28} />
         <p className="lead">
           <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Shopify-agent <strong>leest alleen</strong>: hij
           kan niets in je winkel veranderen. Elk kwartier haalt hij producten, voorraad en de bestellingen van de laatste

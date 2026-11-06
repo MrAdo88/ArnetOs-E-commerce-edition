@@ -5,6 +5,7 @@ import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import type { AppAccount, AppsOverview, EventItem, FileItem, MailItem, NotionPage, SecretName, SecretStatus } from "../lib/types";
 import { SecretField } from "./SettingsPage";
+import { BrandIcon } from "../components/BrandIcon";
 
 // App-koppelingen (B71, docs/KOPPELINGEN.md): Gmail/Outlook, Google Agenda/Outlook-agenda,
 // Instagram/Facebook, Google Drive/OneDrive, Notion en webhooks naar Zapier, Make of n8n.
@@ -105,7 +106,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
       </p>
       <div className="grid two">
         <div className="card stack" role="group" aria-label="Google">
-          <strong>Google: Gmail, Agenda en Drive</strong>
+          <div className="brand-title"><BrandIcon name="google" /><strong>Google: Gmail, Agenda en Drive</strong></div>
           {state(linked("google"), "google")}
           {viewFor("google")}
           {!linked("google") && (
@@ -122,7 +123,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
           )}
         </div>
         <div className="card stack" role="group" aria-label="Microsoft">
-          <strong>Microsoft: Outlook, Agenda en OneDrive</strong>
+          <div className="brand-title"><BrandIcon name="microsoft" /><strong>Microsoft: Outlook, Agenda en OneDrive</strong></div>
           {state(linked("microsoft"), "microsoft")}
           {viewFor("microsoft")}
           {!linked("microsoft") && (
@@ -140,7 +141,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
           )}
         </div>
         <div className="card stack" role="group" aria-label="Instagram en Facebook">
-          <strong>Instagram en Facebook</strong>
+          <div className="brand-title"><BrandIcon name="instagram" /><BrandIcon name="facebook" /><strong>Instagram en Facebook</strong></div>
           {state(linked("meta"), "meta")}
           {viewFor("meta")}
           {!linked("meta") && (
@@ -159,7 +160,7 @@ function Connections({ overview, reload }: { overview: AppsOverview | null; relo
           )}
         </div>
         <div className="card stack" role="group" aria-label="Notion">
-          <strong>Notion</strong>
+          <div className="brand-title"><BrandIcon name="notion" /><strong>Notion</strong></div>
           {state(linked("notion"), "notion")}
           {viewFor("notion")}
           {!linked("notion") && (
@@ -493,7 +494,7 @@ function Webhooks({ overview, reload }: { overview: AppsOverview | null; reload:
   return (
     <section className="card stack" role="region" aria-label="Zapier, Make en n8n">
       <h2 className="section-title">
-        <Send size={18} aria-hidden /> Zapier, Make en n8n
+        <Send size={18} aria-hidden /> <span>Zapier, Make en n8n</span><span className="brand-icons"><BrandIcon name="zapier" size={17} /><BrandIcon name="make" size={17} /><BrandIcon name="n8n" size={17} /></span>
       </h2>
       <p className="muted">
         Via een webhook bereikt ARNET duizenden andere apps (Google Sheets, Slack, Trello, HubSpot, …). Maak in Zapier ("Catch Hook"), Make ("Custom webhook") of
