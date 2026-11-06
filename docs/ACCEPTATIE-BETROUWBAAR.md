@@ -46,6 +46,15 @@ Alles draait met `cargo test` in `crates/arnet-core` (en de schermtest met `npm 
    staat bij een maak- of schrijfvraag elk echt resultaat volledig (uitklapbaar) onder het
    antwoord.
 
+## Hersteld na de meting met echte modellen (fase 6)
+
+5. Een Arabische vraag kreeg bij een AI-fout een Nederlandse melding: nu in de taal van de vraag.
+6. Een antwoord dat ophield na "Here's a product description:" stond er zonder uitleg. Nu zegt ARIA
+   eerlijk dat het antwoord daar ophield. Zet het model de tekst in een los veld, dan wordt die
+   getoond.
+7. "Ik geef het door aan het marketingteam … de resultaten verschijnen later", terwijl niemand was
+   ingeschakeld: zulke zinnen haalt ARIA nu weg als er geen werk is gestart.
+
 ## Wat níet is bewezen
 
 - Geen enkele test gebruikt een echte betaalde AI, echte Gmail/Outlook, Meta of Shopify. Dat
