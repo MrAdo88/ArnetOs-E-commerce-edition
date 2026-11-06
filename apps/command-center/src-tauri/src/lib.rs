@@ -1129,6 +1129,12 @@ fn support_ignore(id: i64) -> Result<(), String> {
     klantenservice::ignore(&conn()?, &paths()?, id)
 }
 
+/// Onzeker verstuurd antwoord (B93): de gebruiker zegt of het is aangekomen.
+#[tauri::command]
+fn support_resolve_uncertain(id: i64, sent: bool) -> Result<klantenservice::SupportMessage, String> {
+    klantenservice::resolve_uncertain(&conn()?, &paths()?, id, sent)
+}
+
 /// Vraagt goedkeuring om het antwoord te versturen; de agent-runtime verstuurt pas na "Goedkeuren".
 #[tauri::command]
 async fn support_request_reply(id: i64, text: String) -> Result<Approval, String> {
@@ -2280,6 +2286,7 @@ pub fn run() {
             support_check_now,
             support_save_draft,
             support_ignore,
+            support_resolve_uncertain,
             support_request_reply,
             marketing_overview,
             marketing_seo,

@@ -2628,6 +2628,34 @@ describe("Command Center", () => {
     expect(await screen.findByText("Actief · antwoordt alleen na goedkeuring")).toBeTruthy();
   });
 
+  it("Klantenservice: time-out bij versturen is onzeker; de gebruiker kijkt en beslist (B93, nagebootste mailserver)", async () => {
+    const backend = createMockBackend();
+    await backend.patchSettings({ company_name: "Arnet Test BV", company_email: "info@arnet-test.nl", smtp_host: "timeout.test", smtp_username: "info@arnet-test.nl", imap_host: "imap.test", support_enabled: true });
+    await backend.setSecret("smtp_password", "app-wachtwoord");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Klantenservice");
+    nav("Nu ophalen");
+    await screen.findByText("1 nieuwe klantvraag/vragen");
+    nav("Open Waar is mijn bestelling #1001?");
+    await screen.findByLabelText("Antwoord");
+    nav("Versturen");
+    await screen.findByText(/Goedkeuring gevraagd/);
+    nav("Goedkeuringen");
+    const card = (await screen.findByText(/Antwoord sturen aan jan@klant.nl/)).closest(".card") as HTMLElement;
+    fireEvent.click(within(card).getByRole("button", { name: "Goedkeuren" }));
+    await screen.findByText(/Goedgekeurd: Antwoord sturen/);
+
+    nav("Klantenservice");
+    expect((await screen.findAllByText("Onzeker of verstuurd")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Beantwoord")).toBeNull();
+    nav("Open Waar is mijn bestelling #1001?");
+    expect(await screen.findByText(/Kijk in je verzonden mail/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Versturen" })).toBeNull();
+    nav("Niet aangekomen");
+    expect(await screen.findByText(/Terug naar concept/)).toBeTruthy();
+  });
+
   it("Marketing: alleen lezen, advies, SEO-controle en concepten", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

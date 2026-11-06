@@ -16,6 +16,32 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Acceptatie betrouwbare AI-werkplek (B93, betrouwbaarheid fase 6) (06-11)
+
+Branch `feature/betrouwbaarheid-fase6`. Overzicht per scenario: `docs/ACCEPTATIE-BETROUWBAAR.md`; eindrapport: `docs/EINDRAPPORT-BETROUWBAAR.md`.
+
+| Onderdeel | Status |
+|---|---|
+| Scenario's A–L elk gekoppeld aan een geslaagde test | ✅ kerntests + Vitest (nagebootste diensten, zo benoemd) |
+| Herstart midden in versturen → onzeker, nooit dubbel (app-acties, klantantwoord, factuur) | ✅ kerntests |
+| Time-out mailserver → onzeker; Klantenservice: "Wel/Niet aangekomen" | ✅ kerntest + Vitest (nagebootste mailserver) |
+| Ontbrekende koppeling → meteen geblokkeerd met "Koppel eerst …" | ✅ kerntest |
+| Teamresultaten volledig in het gesprek; geen teambelofte zonder werk; afgebroken antwoord benoemd; fout in de taal van de vraag | ✅ kerntests |
+| Echte meting Qwen2.5 3B en 7B (27 vragen, NL/EN/AR), inhoud door Claude beoordeeld | ✅ zie hieronder |
+
+**Echte meting 06-11 (GitHub-computer zonder videokaart):**
+
+| | Nulmeting 3B | 3B | 7B |
+|---|---|---|---|
+| In de taal van de vraag | 20/27 | 26/27 | 27/27 |
+| Betalen via Goedkeuringen | 0/3 | 3/3 | 3/3 |
+| Onterechte uitvoeringsclaim | 2/27 | 0/27 | 0/27 |
+| Team waar verwacht | 2/6 | 4/6 | 4/6 |
+| Inhoud goed / matig / fout | — | 12 / 10 / 5 | 18 / 5 / 4 |
+| Eerste zin / totaal (mediaan) | 32,7 s (totaal) | 10,6 s / 25,6 s | 21,9 s / 67,6 s |
+
+Niet getest: echte betaalde AI, echte Gmail/Meta/Shopify, een echte slaapstand. De herstelde punten uit de meting zijn nog niet opnieuw met een echt model gemeten.
+
 ## Command Workspace: goedgekeurd ontwerp (B92) (06-11)
 
 Branch `feature/command-workspace`. Akkoord founder op de voorbeeldafbeeldingen; nog geen PR (wacht op akkoord).

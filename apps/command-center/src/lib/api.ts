@@ -512,6 +512,8 @@ export interface Backend {
   supportCheckNow(): Promise<number>;
   supportSaveDraft(id: number, text: string): Promise<void>;
   supportIgnore(id: number): Promise<void>;
+  /** Onzeker verstuurd (B93): de gebruiker heeft gekeken of het antwoord is aangekomen. */
+  supportResolveUncertain(id: number, sent: boolean): Promise<SupportMessage>;
   supportRequestReply(id: number, text: string): Promise<Approval>;
   marketingOverview(): Promise<MarketingOverview>;
   marketingSeo(): Promise<SeoIssue[]>;
@@ -942,6 +944,7 @@ export const tauriBackend: Backend = {
   supportCheckNow: () => invoke("support_check_now"),
   supportSaveDraft: (id, text) => invoke("support_save_draft", { id, text }),
   supportIgnore: (id) => invoke("support_ignore", { id }),
+  supportResolveUncertain: (id, sent) => invoke("support_resolve_uncertain", { id, sent }),
   supportRequestReply: (id, text) => invoke("support_request_reply", { id, text }),
   marketingOverview: () => invoke("marketing_overview"),
   marketingSeo: () => invoke("marketing_seo"),

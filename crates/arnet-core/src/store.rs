@@ -563,6 +563,14 @@ pub fn now() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+/// Tijdstip `minutes` minuten geleden, in hetzelfde formaat als `now()` (om te vergelijken).
+pub fn minutes_ago(minutes: i64) -> String {
+    (chrono::Utc::now() - chrono::Duration::minutes(minutes)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+/// Een verzending die zo lang na de goedkeuring nog niet is afgerond, is afgebroken (herstart, crash).
+pub const STALE_SEND_MINUTES: i64 = 10;
+
 pub(crate) fn read_json<T: for<'de> Deserialize<'de> + Default>(path: &Path) -> Result<T, String> {
     match fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).map_err(|e| format!("{} is beschadigd: {e}", path.display())),

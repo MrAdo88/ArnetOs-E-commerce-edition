@@ -2819,7 +2819,12 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (t) t.status = approve ? "bezig" : "afgewezen";
       append(approve ? "Goedgekeurd" : "Afgewezen", `${a.agent_name} — ${a.title}`);
       const sm = support.find((x) => x.id === supportApprovals.get(a.id));
-      if (sm) {
+      if (sm && approve && settings.smtp_host === "timeout.test") {
+        // Nagebootst (alleen voor tests): de mailserver antwoordt niet op tijd → onzeker, nooit "beantwoord".
+        sm.status = "onzeker";
+        sm.error = "Onzeker: De e-mailserver antwoordde niet op tijd (time-out); de mail is mogelijk toch verstuurd. Kijk in je verzonden mail en geef aan of het antwoord is aangekomen.";
+        append("Antwoord versturen onzeker", sm.error, "Klantenservice");
+      } else if (sm) {
         sm.status = approve ? "beantwoord" : "concept";
         if (approve) {
           sm.replied_at = now();
@@ -3244,6 +3249,21 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       if (!m) throw "Bericht niet gevonden";
       m.status = "genegeerd";
       append("Klantmail genegeerd", `${m.from_addr} — ${m.subject}`);
+    },
+    async supportResolveUncertain(id, sent) {
+      const m = support.find((x) => x.id === id);
+      if (!m) throw "Bericht niet gevonden";
+      if (m.status !== "onzeker") throw "Dit bericht is niet onzeker";
+      if (sent) {
+        m.status = "beantwoord";
+        m.replied_at = new Date().toISOString();
+        m.error = null;
+      } else {
+        m.status = "concept";
+        m.error = "Niet aangekomen volgens jou; opnieuw versturen kan";
+      }
+      append(sent ? "Onzeker antwoord: wel aangekomen" : "Onzeker antwoord: niet aangekomen", `${m.from_addr} — ${m.subject}`);
+      return { ...m };
     },
     async supportRequestReply(id, text) {
       if (!settings.company_email || !settings.smtp_host || !secrets.has("smtp_password"))

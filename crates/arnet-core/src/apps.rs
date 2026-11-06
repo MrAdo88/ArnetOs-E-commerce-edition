@@ -193,14 +193,28 @@ pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, make: MakePerform
     Ok(true)
 }
 
-/// Afgewezen voorstellen bijwerken (agent-runtime).
-pub fn step(conn: &Connection) -> Result<usize, String> {
-    conn.execute(
-        "UPDATE app_actions SET status = 'afgewezen', updated_at = ?1 WHERE status = 'wacht_op_goedkeuring'
-         AND approval_id IN (SELECT id FROM approvals WHERE status IN ('afgewezen', 'geblokkeerd'))",
-        [now()],
-    )
-    .map_err(err)
+/// Afgewezen voorstellen bijwerken en afgebroken uitvoeringen eerlijk als "onzeker" markeren
+/// (agent-runtime). Een actie die na een herstart of crash nog op "bezig" staat, kan bij de app
+/// wel of niet gelukt zijn: nooit "gedaan" en nooit vanzelf opnieuw.
+pub fn step(conn: &Connection, paths: &Paths) -> Result<usize, String> {
+    let rejected = conn
+        .execute(
+            "UPDATE app_actions SET status = 'afgewezen', updated_at = ?1 WHERE status = 'wacht_op_goedkeuring'
+             AND approval_id IN (SELECT id FROM approvals WHERE status IN ('afgewezen', 'geblokkeerd'))",
+            [now()],
+        )
+        .map_err(err)?;
+    let stale: Vec<Action> = {
+        let mut stmt = conn
+            .prepare(&format!("SELECT {ACTION_COLS} FROM app_actions WHERE status = 'bezig' AND updated_at < ?1"))
+            .map_err(err)?;
+        let rows = stmt.query_map([crate::store::minutes_ago(crate::store::STALE_SEND_MINUTES)], action_row).map_err(err)?;
+        rows.collect::<Result<_, _>>().map_err(err)?
+    };
+    for a in &stale {
+        finish(conn, paths, a, "onzeker", None, Some("De uitvoering is afgebroken (bijv. door een herstart) — kijk in de app zelf of het gelukt is voordat je het opnieuw doet"))?;
+    }
+    Ok(rejected + stale.len())
 }
 
 // --- Gelezen gegevens (zelfde vorm voor Google en Microsoft) ---
@@ -585,9 +599,40 @@ pub(crate) mod tests {
         assert_eq!(get_action(&conn, fail.id).unwrap().status, "mislukt");
         assert_eq!(get_action(&conn, unsure.id).unwrap().status, "onzeker");
         assert_eq!(get_action(&conn, later.id).unwrap().status, "wacht_op_goedkeuring");
-        assert_eq!(step(&conn).unwrap(), 1);
+        assert_eq!(step(&conn, &p).unwrap(), 1);
         assert_eq!(get_action(&conn, rejected.id).unwrap().status, "afgewezen");
         assert_eq!(actions(&conn, 10).unwrap().len(), 4);
+    }
+
+    /// Acceptatie E (B93): herstart midden in een externe actie. De actie wordt nooit een tweede
+    /// keer uitgevoerd en blijft niet eeuwig "bezig": na de grens heet ze eerlijk "onzeker".
+    #[test]
+    fn herstart_tijdens_uitvoering_wordt_onzeker_en_nooit_dubbel() {
+        let (_d, p, conn) = setup();
+        let a = propose(&conn, &p, "marketing", "meta", "facebook_post", "Post", "x", &json!({}), None).unwrap();
+        approvals::decide(&conn, &p, a.approval_id, true, "gebruiker").unwrap();
+        // Zo laat een crash het achter: goedkeuring als uitgevoerd gemarkeerd, actie op "bezig".
+        approvals::mark_executed(&conn, a.approval_id).unwrap();
+        conn.execute("UPDATE app_actions SET status = 'bezig', updated_at = '2020-01-01T00:00:00Z' WHERE id = ?1", [a.id]).unwrap();
+        let calls = std::cell::Cell::new(0);
+        let count = |_: &str| {
+            calls.set(calls.get() + 1);
+            Ok(Box::new(Fake(Ok("x".into()))) as Box<dyn Performer>)
+        };
+        // Na de herstart: de runtime krijgt deze goedkeuring niet meer aangeboden.
+        assert!(approvals::to_execute(&conn).unwrap().iter().all(|x| x.id != a.approval_id));
+        // En ook als iets hem tóch nog eens aanbiedt: niet opnieuw uitvoeren.
+        assert!(execute(&conn, &p, &approvals::get(&conn, a.approval_id).unwrap(), &count).unwrap());
+        assert_eq!(calls.get(), 0, "nooit een tweede keer bij de app");
+        // Een verse "bezig" (net gestart) blijft staan; een oude wordt onzeker.
+        let b = propose(&conn, &p, "marketing", "meta", "facebook_post", "Vers", "x", &json!({}), None).unwrap();
+        conn.execute("UPDATE app_actions SET status = 'bezig', updated_at = ?1 WHERE id = ?2", params![now(), b.id]).unwrap();
+        assert_eq!(step(&conn, &p).unwrap(), 1);
+        let got = get_action(&conn, a.id).unwrap();
+        assert_eq!(got.status, "onzeker");
+        assert!(got.error.unwrap().contains("kijk in de app zelf"));
+        assert_eq!(get_action(&conn, b.id).unwrap().status, "bezig");
+        assert_eq!(tasks::get(&conn, a.task_id).unwrap().status, tasks::MISLUKT);
     }
 
     #[test]

@@ -321,7 +321,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     guard(paths)?;
     growth_content::step(conn)?;
     ad_actions::step(conn)?;
-    crate::apps::step(conn)?;
+    crate::apps::step(conn, paths)?;
     // TikTok verwerkt video's na het uploaden; elke paar minuten navragen of ze geplaatst zijn.
     if growth_channels::poll_due(conn)? {
         guard(paths)?;

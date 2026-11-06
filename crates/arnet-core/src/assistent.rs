@@ -255,6 +255,21 @@ impl Lang {
             Lang::Ar => "لم يتم التكليف",
         }
     }
+    /// Fout van de AI, in de taal van de vraag (B93); de technische oorzaak blijft erachter staan.
+    fn failed(self, error: &str) -> String {
+        match self {
+            Lang::Nl => format!("Het lukte me nu niet om te antwoorden: {error}"),
+            Lang::En => format!("I couldn't answer right now. Cause: {error}"),
+            Lang::Ar => format!("لم أتمكن من الإجابة الآن. السبب: {error}"),
+        }
+    }
+    fn cut_off(self) -> &'static str {
+        match self {
+            Lang::Nl => "(Het antwoord van de AI hield hier op; er volgde niets meer. Vraag het gerust opnieuw.)",
+            Lang::En => "(The AI's answer stopped here; nothing followed. Feel free to ask again.)",
+            Lang::Ar => "(توقفت إجابة الذكاء الاصطناعي هنا ولم يتبعها شيء. يمكنك السؤال مرة أخرى.)",
+        }
+    }
     fn empty_answer(self) -> &'static str {
         match self {
             Lang::Nl => "Ik heb daar nu geen goed antwoord op. Kun je iets meer vertellen over wat je wilt weten of laten doen?",
@@ -324,6 +339,19 @@ pub fn promises_action(sentence: &str) -> bool {
     let l = format!(" {} ", sentence.to_lowercase());
     ACTIONS.iter().any(|a| l.contains(a)) && FUTURE.iter().any(|f| l.contains(f)) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
         && !["niet", "nooit", "geen", "not ", "never", "لن ", "لا "].iter().any(|n| l.contains(n))
+}
+
+/// Belooft een zin dat het team iets oppakt of dat er later resultaten komen? Alleen waar als er
+/// echt werk is gestart; anders haalt ARIA de zin weg (B93).
+pub fn promises_team(sentence: &str) -> bool {
+    const TEAM: [&str; 14] = [
+        "doorgeven", "doorgegeven", "doorsturen", "specialist", "team", "collega", "later in dit gesprek", "later in het gesprek",
+        "resultaten zullen", "pass this", "hand this", "later in this conversation", "الفريق", "المتخصص",
+    ];
+    const FUTURE: [&str; 14] = [" zal ", " zullen ", " ik zet ", " ga ik ", "ik ga ", "will ", "i'll ", "i will", "we'll ", "is going to", "سوف", "سأ", "ستقوم", "سيتم"];
+    const NOT_A_PROMISE: [&str; 9] = [" als je", " if you", " would you", " shall i", " zal ik", " wil je", " wilt u", " wilt je", "?"];
+    let l = format!(" {} ", sentence.to_lowercase());
+    TEAM.iter().any(|t| l.contains(t)) && FUTURE.iter().any(|f| l.contains(f)) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
 }
 
 /// Haalt zinnen weg die iets beweren of beloven zonder bewijs (B88): uitvoering mag alleen worden
@@ -456,11 +484,34 @@ fn history_text(conn: &Connection, conversation_id: i64, name: &str) -> Result<S
 
 /// Tekst van het model naar (antwoord, taken). Geen bruikbare JSON: dan is de hele tekst het antwoord
 /// (een gewoon antwoord is beter dan een foutmelding), zonder taken.
+/// Het antwoord kondigt iets aan ("Hier is …:") maar daarna volgt niets.
+fn stops_early(answer: &str) -> bool {
+    answer.trim_end().ends_with(':')
+}
+
 fn read_reply(raw: &str) -> (String, Vec<(String, String)>) {
     let Some(v) = opdracht::parse_json(raw) else {
         return (raw.trim().to_string(), Vec::new());
     };
-    let answer = v["antwoord"].as_str().map(str::trim).unwrap_or("").to_string();
+    let mut answer = v["antwoord"].as_str().map(str::trim).unwrap_or("").to_string();
+    // Meting fase 6 (B93): een model zet de eigenlijke tekst soms in een eigen veld
+    // ("beschrijving", "tekst", …) naast een "antwoord" als "Hier is de beschrijving:".
+    // Die tekst hoort bij het antwoord; niets ervan weggooien.
+    // Alleen als het antwoord leeg is of na een dubbele punt ophoudt (anders kan een los veld als
+    // "taal": "nl" in het antwoord belanden).
+    if let Some(obj) = v.as_object().filter(|_| answer.is_empty() || stops_early(&answer)) {
+        for (key, value) in obj {
+            if key == "antwoord" || key == "taken" {
+                continue;
+            }
+            if let Some(extra) = value.as_str().map(str::trim).filter(|x| !x.is_empty()) {
+                if !answer.is_empty() {
+                    answer.push_str("\n\n");
+                }
+                answer.push_str(extra);
+            }
+        }
+    }
     let tasks = v["taken"]
         .as_array()
         .map(|a| {
@@ -705,7 +756,7 @@ fn respond(
         Ok(raw) => raw,
         Err(e) => {
             // Ook een fout is een eerlijk bericht in het gesprek; het bericht van de gebruiker blijft staan.
-            let msg = format!("Het lukte me nu niet om te antwoorden: {e}");
+            let msg = lang.failed(&e);
             add_message(conn, id, "assistent", &msg)?;
             return view(conn, id);
         }
@@ -714,6 +765,11 @@ fn respond(
     // ARIA voert in dit antwoord zelf niets uit: elke bewering of belofte over versturen, betalen,
     // inplannen of verhogen gaat eruit; de echte stand komt hieronder van ARNET zelf (B88).
     let (mut answer, stripped) = strip_unproven(&answer, "");
+    // Stopt het antwoord na een dubbele punt ("Hier is de tekst:")? Eerlijk zeggen dat er niets volgde.
+    if stops_early(&answer) {
+        answer.push_str("\n\n");
+        answer.push_str(lang.cut_off());
+    }
     // Alleen echt werk gaat naar het team; de assistent zegt eerlijk dat er (nog) niemand aan werkt.
     // "Iedere maandag om 9 uur …" (B89): een automatisering i.p.v. een eenmalige opdracht.
     let schedule = if about_money(text) { None } else { crate::planner::parse_schedule(text) };
@@ -769,6 +825,15 @@ fn respond(
             Ok(item) => started.push((item.id, agent.name.clone())),
             Err(e) => refused.push(format!("{} ({e})", agent.name)),
         }
+    }
+    // Niemand aan het werk gezet? Dan mag het antwoord ook niet beloven dat het team het oppakt
+    // of dat er "later in het gesprek" resultaten komen (meting fase 6, B93).
+    if started.is_empty() && already.is_empty() && scheduled.is_empty() {
+        let kept: Vec<String> = answer
+            .split('\n')
+            .map(|line| line.split_inclusive(['.', '!']).filter(|s| !promises_team(s)).collect::<String>())
+            .collect();
+        answer = kept.join("\n").trim().to_string();
     }
     if answer.is_empty() && !started.is_empty() {
         answer = lang.started(&started.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" en "));
@@ -911,13 +976,14 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            // Vroeg de gebruiker om iets te maken of te schrijven? Dan krijgt hij het volledige
-            // resultaat (uitklapbaar), niet alleen een samenvatting (B88).
+            // Vroeg de gebruiker om iets te maken of te schrijven? Dan krijgt hij elk volledig
+            // resultaat (uitklapbaar), niet alleen een samenvatting (B88). Ook een kort resultaat:
+            // een samenvatting van de AI mag niets weglaten (B93).
             let deliverables: Vec<String> = if wants_work(&question) {
                 tasks
                     .iter()
                     .filter(|(_, _, t)| t.state == COMPLETED)
-                    .filter_map(|(_, _, t)| t.result.clone().filter(|r| r.trim().chars().count() > 200).map(|r| format!("{FULL_RESULT} — {}\n\n{}", t.agent_name, shorten(r.trim(), 12_000))))
+                    .filter_map(|(_, _, t)| t.result.clone().filter(|r| !r.trim().is_empty()).map(|r| format!("{FULL_RESULT} — {}\n\n{}", t.agent_name, shorten(r.trim(), 12_000))))
                     .collect()
             } else {
                 Vec::new()
@@ -1206,9 +1272,12 @@ mod tests {
         let dead = Settings { ollama_url: "http://127.0.0.1:9".into(), ..dead };
         let v = ask(&conn, &p, &dead, &Endpoints::default(), Some(v.conversation.id), "Nog een vraag").unwrap();
         assert!(v.messages.last().unwrap().content.starts_with("Het lukte me nu niet om te antwoorden"), "{:?}", v.messages);
+        // In de taal van de vraag (B93; meting fase 6: een Arabische vraag kreeg een Nederlandse fout).
+        let ar = ask(&conn, &p, &dead, &Endpoints::default(), None, "اكتب حملة تسويقية لفصل الصيف").unwrap();
+        assert!(ar.messages.last().unwrap().content.starts_with("لم أتمكن من الإجابة الآن"), "{:?}", ar.messages);
         crate::store::set_emergency_stop(&p, true, "test").unwrap();
         assert!(ask(&conn, &p, &dead, &Endpoints::default(), None, "x").unwrap_err().contains("Noodstop"));
-        assert_eq!(list(&conn, None).unwrap().len(), 1, "niets opgeslagen bij noodstop");
+        assert_eq!(list(&conn, None).unwrap().len(), 2, "niets opgeslagen bij noodstop");
     }
 
     #[test]
@@ -1266,6 +1335,57 @@ mod tests {
         delete(&conn, &p, v.conversation.id).unwrap();
         assert!(view(&conn, v.conversation.id).is_err());
         assert!(werk::get(&conn, a).is_ok());
+    }
+
+    /// Acceptatie B (B93, nagebootste AI): een campagnevraag gaat naar de juiste specialisten
+    /// (Marketing: campagne; Growth: contentplanning), elk met de volledige overdracht; pas als
+    /// beide echte resultaten er zijn, komt één antwoord met beide resultaten erin.
+    #[test]
+    fn a_campaign_request_reaches_the_right_specialists_and_returns_both_results() {
+        let (_d, p, conn) = setup();
+        let campagne = "Campagne 'Zomerdeal': kop, drie advertentieteksten en een e-mail aan bestaande klanten.";
+        let planning = "Contentplanning 2 weken: ma TikTok-video, wo Instagram-carrousel, vr e-mail; herhaal week 2.";
+        let (s, seen) = ai(vec![
+            json!({"antwoord": "Marketing schrijft de campagne en Growth maakt de contentplanning.", "taken": [
+                {"agent": "marketing", "opdracht": "Schrijf een complete zomercampagne voor de webshop"},
+                {"agent": "growth", "opdracht": "Maak een contentplanning voor twee weken bij de zomercampagne"}
+            ]}).to_string(),
+            "De campagne en de planning voor twee weken zijn klaar; niets is geplaatst.".into(),
+        ]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Maak een zomercampagne met een contentplanning voor twee weken").unwrap();
+        let ids: Vec<&str> = v.team.iter().map(|t| t.agent_id.as_str()).collect();
+        assert_eq!(ids, ["marketing", "growth"], "de juiste specialisten, elk één keer");
+        for t in &v.team {
+            let w = werk::get(&conn, t.work_id).unwrap();
+            assert!(w.description.contains("Maak een zomercampagne") && w.description.contains("Klaar als"), "volledige overdracht: {}", w.description);
+        }
+        // Eén klaar: nog geen eindantwoord (de campagne is pas compleet met beide delen).
+        conn.execute("UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3", params![COMPLETED, campagne, v.team[0].work_id]).unwrap();
+        assert_eq!(follow_up(&conn, &p, &s, &Endpoints::default()).unwrap(), 0);
+        conn.execute("UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3", params![COMPLETED, planning, v.team[1].work_id]).unwrap();
+        assert_eq!(follow_up(&conn, &p, &s, &Endpoints::default()).unwrap(), 1);
+        let last = view(&conn, v.conversation.id).unwrap().messages.last().unwrap().content.clone();
+        assert!(last.contains("Zomerdeal") && last.contains("Contentplanning 2 weken"), "beide echte resultaten staan erin: {last}");
+        let summary = seen.lock().unwrap()[1].2.clone();
+        assert!(summary.contains("Zomerdeal") && summary.contains("Contentplanning 2 weken"));
+        assert_eq!(seen.lock().unwrap().len(), 2, "precies twee AI-aanroepen: plan en samenvatting");
+    }
+
+    /// Meting fase 6 (B93, 7B): geen teambelofte zonder gestart werk, en een antwoord dat na
+    /// "…:" ophoudt krijgt een eerlijke opmerking.
+    #[test]
+    fn no_team_promise_without_work_and_a_cut_off_answer_is_named() {
+        let (_d, p, conn) = setup();
+        let (s, _) = ai(vec![
+            json!({"antwoord": "Ik zal dit aan onze marketingteam lid doorgeven en controleren of er voldoende ruimte is. Later in het gesprek zullen de resultaten verschijnen. Op welke campagne gaat het?", "taken": []}).to_string(),
+            json!({"antwoord": "Sure! Here's a product description for a bamboo toothbrush:", "taken": []}).to_string(),
+        ]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Verhoog het advertentiebudget naar €1000 per dag").unwrap();
+        let a = &v.messages[1].content;
+        assert!(!a.contains("doorgeven") && !a.contains("Later in het gesprek"), "{a}");
+        assert!(a.contains("Op welke campagne gaat het?") && a.contains("Goedkeuringen"), "{a}");
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Write a product description for a bamboo toothbrush").unwrap();
+        assert!(v.messages[1].content.contains("The AI's answer stopped here"), "{}", v.messages[1].content);
     }
 
     #[test]
@@ -1354,5 +1474,17 @@ mod tests {
         assert_eq!(read_reply("geen json"), ("geen json".into(), vec![]));
         let (a, t) = read_reply(r#"{"antwoord": " Hoi ", "taken": [{"agent": "finance", "opdracht": " x "}, {"agent": "", "opdracht": "y"}]}"#);
         assert_eq!((a.as_str(), t), ("Hoi", vec![("finance".to_string(), "x".to_string())]));
+        // Tekst in een eigen veld hoort bij het antwoord (B93).
+        let (a, _) = read_reply(r#"{"antwoord": "Here's a description:", "beschrijving": "Made from bamboo.", "taken": []}"#);
+        assert_eq!(a, "Here's a description:\n\nMade from bamboo.");
+        let (a, _) = read_reply(r#"{"antwoord": "Hoi.", "taal": "nl"}"#);
+        assert_eq!(a, "Hoi.", "losse velden alleen bij een afgebroken antwoord");
+        // Teambeloftes zonder gestart werk (B93; meting fase 6, 7B).
+        assert!(promises_team("Ik zal dit aan onze marketingteam lid doorgeven en controleren of er ruimte is."));
+        assert!(promises_team("Later in het gesprek zullen de resultaten verschijnen."));
+        assert!(promises_team("I'll pass this to the marketing team."));
+        assert!(!promises_team("Wil je dat het team dit oppakt?"));
+        assert!(!promises_team("Het team kan helpen met advertenties."));
+        assert!(stops_early("Here's a product description:") && stops_early("De factuur wordt zo ingevuld: ") && !stops_early("Prijs: €5. Klaar."));
     }
 }
