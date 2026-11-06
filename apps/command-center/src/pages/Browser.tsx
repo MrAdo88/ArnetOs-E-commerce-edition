@@ -3,6 +3,7 @@ import { Bot, Globe, Star } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_HUB, SEARCH_ENGINES } from "../lib/rules";
+import { BrandIcon } from "../components/BrandIcon";
 import type { Agent, Bookmark, BrowserTab, BrowserWorkspace, PageAnswer, Visit } from "../lib/types";
 
 // ARNET Browser (B72, docs/AI-CONNECT.md): webpagina's openen in eigen vensters (systeem-WebView),
@@ -203,8 +204,8 @@ export function Browser() {
           </p>
           <div className="row">
             {AI_HUB.map(([id, name, url, note]) => (
-              <button key={id} className="btn" title={note} onClick={() => void open(url)}>
-                {name}
+              <button key={id} className="btn brand-link" title={note} onClick={() => void open(url)}>
+                <BrandIcon name={id} size={18} /> {name}
               </button>
             ))}
           </div>

@@ -2971,6 +2971,12 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 @media (max-width: 1599px) { .mascot .tip { display: none; } }
 .cw-more-blocks { margin-top: 8px; }
 
+/* Offline brand marks: compact, legible in both light and dark themes. */
+.brand-title, .brand-icons, .brand-link { display: inline-flex; align-items: center; gap: 8px; }
+.brand-title { max-width: 100%; flex-wrap: wrap; }
+.brand-icons { margin-inline-start: 8px; }
+.brand-logo { display: inline-flex; align-items: center; justify-content: center; flex: none; background: #fff; color: #263243; border: 1px solid #e6e9ed; border-radius: 9px; padding: 5px; box-sizing: border-box; vertical-align: middle; }
+.brand-logo img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
 /* Instellingen in zes tegels (B96) */
 .settings-search { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
 .settings-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; }

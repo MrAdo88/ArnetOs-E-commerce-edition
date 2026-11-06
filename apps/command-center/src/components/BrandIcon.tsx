@@ -1,0 +1,39 @@
+import { Plug } from "lucide-react";
+
+/**
+ * Officiële logo's van andere software (B95), lokaal meegeleverd: tijdens gebruik wordt niets van
+ * internet gehaald. Herkomst en licenties: docs/BRAND-ICONS-LICENSE.md. Een logo betekent geen
+ * samenwerking met dat merk. Eigen ARNET-onderdelen houden hun eigen iconen.
+ */
+const ICONS: Readonly<Record<string, string>> = {
+  google: "google", gmail: "google", microsoft: "microsoft", outlook: "microsoft", meta: "meta",
+  facebook: "facebook", instagram: "instagram", notion: "notion",
+  shopify: "shopify", zapier: "zapier", make: "make", n8n: "n8n",
+  ollama: "ollama", openai: "openai", anthropic: "claude",
+  claude: "claude", chatgpt: "openai", gemini: "gemini",
+  mistral: "mistral", openrouter: "openrouter", groq: "groq",
+  deepseek: "deepseek", xai: "grok", grok: "grok",
+  perplexity: "perplexity", copilot: "copilot",
+  slack: "slack", trello: "trello", github: "github", discord: "discord",
+};
+
+/** Is er een echt logo voor deze software? */
+export function hasBrandIcon(name: string): boolean {
+  return name.toLowerCase() in ICONS;
+}
+
+/** Pad naar het logo, ook als de app niet vanaf "/" draait (Tauri, tests). */
+export function brandIconSrc(name: string): string | null {
+  const file = ICONS[name.toLowerCase()];
+  return file ? `${import.meta.env.BASE_URL}brand-icons/${file}.svg` : null;
+}
+
+/** Decorative brand identification; adjacent text remains the accessible label. */
+export function BrandIcon({ name, size = 22 }: { name: string; size?: number }) {
+  const src = brandIconSrc(name);
+  return (
+    <span className="brand-logo" style={{ width: size + 12, height: size + 12 }} aria-hidden="true">
+      {src ? <img src={src} width={size} height={size} alt="" loading="lazy" draggable={false} /> : <Plug size={size} />}
+    </span>
+  );
+}

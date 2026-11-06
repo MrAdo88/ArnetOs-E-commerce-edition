@@ -6,6 +6,7 @@ import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rule
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
 import type { AiConnectOverview, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
 import { McpCard } from "./SettingsPage";
+import { BrandIcon } from "../components/BrandIcon";
 
 // AI Connect (B72, docs/AI-CONNECT.md): kies je AI, zie wat het kost, beheer gratis lokale modellen
 // (Ollama) en laat de Claude-app met ARNET werken (MCP). Niets schakelt vanzelf over naar betaald.
@@ -52,7 +53,7 @@ function Providers() {
           {AI_PROVIDERS.map((p) => (
             <tr key={p.id}>
               <td>
-                <strong>{p.label}</strong>
+                <span className="brand-title"><BrandIcon name={p.id} size={18} /><strong>{p.label}</strong></span>
                 {settings?.ai_provider === p.id && <span className="badge ok"> standaard</span>}
                 <div className="muted">{p.note}</div>
               </td>
