@@ -252,11 +252,35 @@ describe("Command Center", () => {
     await screen.findByText("Systeemstatus");
     nav("Apps");
     const koppel = within(await screen.findByRole("region", { name: "Koppelingen" }));
-    fireEvent.click(koppel.getByRole("button", { name: "Koppelen met Google" }));
-    expect(await koppel.findByText(/client-ID van je Google Cloud-project/)).toBeTruthy();
-    fireEvent.change(koppel.getByLabelText("Microsoft toepassings-ID"), { target: { value: "12345678-abcd-1234-abcd-1234567890ab" } });
-    fireEvent.click(koppel.getByRole("button", { name: "Koppelen met Microsoft" }));
-    expect(await koppel.findByText("Gekoppeld: demo@outlook.com")).toBeTruthy();
+    // Koppelwizard (B97): uitleg → voorbereiden (officiële links) → koppelen → controleren → klaar
+    fireEvent.click(koppel.getByRole("button", { name: "Google: Gmail, Agenda en Drive koppelen" }));
+    const g = within(koppel.getByRole("dialog", { name: /Google.*koppelen/ }));
+    expect(g.getByText(/Inloggen bij de app zelf \(officieel, OAuth\)/)).toBeTruthy();
+    fireEvent.click(g.getByRole("button", { name: "Volgende" }));
+    expect(g.getByRole("button", { name: /API-bibliotheek openen/ })).toBeTruthy();
+    fireEvent.click(g.getByRole("button", { name: "Volgende" }));
+    fireEvent.click(g.getByRole("button", { name: "Koppelen met Google" }));
+    expect(await g.findByText(/client-ID van je Google Cloud-project/)).toBeTruthy();
+    expect(g.queryByRole("button", { name: "Volgende" })).toBeNull();
+    fireEvent.click(g.getByRole("button", { name: "Wizard sluiten" }));
+    // Microsoft: een sleutel-ID invullen en inloggen; na het koppelen meteen "Controleren"
+    fireEvent.click(koppel.getByRole("button", { name: "Microsoft: Outlook, Agenda en OneDrive koppelen" }));
+    const m = within(koppel.getByRole("dialog", { name: /Microsoft.*koppelen/ }));
+    fireEvent.click(m.getByRole("button", { name: "Volgende" }));
+    fireEvent.click(m.getByRole("button", { name: "Volgende" }));
+    fireEvent.change(m.getByLabelText("Microsoft toepassings-ID"), { target: { value: "12345678-abcd-1234-abcd-1234567890ab" } });
+    fireEvent.click(m.getByRole("button", { name: "Koppelen met Microsoft" }));
+    expect(await m.findByText("Verbonden als demo@outlook.com. De verbinding werkt.")).toBeTruthy();
+    fireEvent.click(m.getByRole("button", { name: "Volgende" }));
+    expect(m.getByText(/Klaar!/)).toBeTruthy();
+    fireEvent.click(m.getByRole("button", { name: "Sluiten" }));
+    const card = within(koppel.getByRole("group", { name: "Microsoft: Outlook, Agenda en OneDrive" }));
+    expect(card.getByText("Verbonden")).toBeTruthy();
+    expect(card.getByText(/Account: demo@outlook.com/)).toBeTruthy();
+    expect(card.getByRole("button", { name: "Ontkoppelen" })).toBeTruthy();
+    // Shopify: eerlijk "Niet verbonden" en testen pas na invullen bij Instellingen
+    const shop = within(koppel.getByRole("group", { name: "Shopify" }));
+    expect(shop.getByText("Niet verbonden")).toBeTruthy();
     // Mail: ophalen, concept door de Assistent, versturen = voorstel.
     const mail = within(await screen.findByRole("region", { name: "Mail" }));
     fireEvent.click(mail.getByRole("button", { name: "Ongelezen mail ophalen" }));
