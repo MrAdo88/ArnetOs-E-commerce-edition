@@ -1657,6 +1657,84 @@ describe("Command Center", () => {
     expect(await rail2.findByRole("img", { name: /Geen microfoon gevonden/ })).toBeTruthy();
   });
 
+  it("Spraak: stille of verkeerde microfoon → naam van de microfoon en hulp; kiezen en testen in Voice Studio (B94)", async () => {
+    const procs: { onaudioprocess: ((e: unknown) => void) | null }[] = [];
+    class FakeCtx {
+      sampleRate = 48000;
+      destination = {};
+      createMediaStreamSource() {
+        return { connect() {} };
+      }
+      createAnalyser() {
+        return { fftSize: 512, frequencyBinCount: 256, smoothingTimeConstant: 0, connect() {}, getByteFrequencyData: (a: Uint8Array) => a.fill(0) };
+      }
+      createScriptProcessor() {
+        const p = { onaudioprocess: null as ((e: unknown) => void) | null, connect() {} };
+        procs.push(p);
+        return p;
+      }
+      async close() {}
+    }
+    const asked: unknown[] = [];
+    vi.stubGlobal("AudioContext", FakeCtx);
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => setTimeout(() => f(0), 5) as unknown as number);
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async (c: unknown) => {
+          asked.push(c);
+          return { getTracks: () => [{ stop() {} }], getAudioTracks: () => [{ label: "Webcam-microfoon" }] };
+        },
+        enumerateDevices: async () => [
+          { kind: "audioinput", deviceId: "default", label: "Standaard" },
+          { kind: "audioinput", deviceId: "cam", label: "Webcam-microfoon" },
+          { kind: "audioinput", deviceId: "headset", label: "Headset-microfoon" },
+          { kind: "videoinput", deviceId: "v", label: "Camera" },
+        ],
+      },
+    });
+    try {
+      const backend = createMockBackend();
+      await backend.voiceInstallStt("base");
+      await backend.weergaveSave({ ...(await backend.weergaveGet()), voice_mic_ok: true });
+      const transcribe = vi.spyOn(backend, "voiceTranscribe");
+      render(<App backend={backend} />);
+      await screen.findByText("Systeemstatus");
+      const rail = within(await screen.findByRole("complementary", { name: "Agents, stem en gesprek" }));
+      const ptt = await rail.findByRole("button", { name: /Houd in om te praten/ });
+      fireEvent.pointerDown(ptt);
+      expect(await rail.findByText("Microfoon aan")).toBeTruthy();
+      // Een seconde (bijna) stilte: zoals een verkeerde of gedempte microfoon.
+      procs[0].onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.002) } });
+      fireEvent.pointerUp(ptt);
+      expect(await rail.findByText(/Ik hoorde \(bijna\) niets via "Webcam-microfoon"/)).toBeTruthy();
+      expect(transcribe).not.toHaveBeenCalled();
+      // Opname zonder echo-onderdrukking, met automatische versterking
+      expect(asked[0]).toMatchObject({ audio: { echoCancellation: false, autoGainControl: true } });
+      fireEvent.click(rail.getByRole("button", { name: "Microfoon kiezen en testen" }));
+
+      // Voice Studio: de headset kiezen (alleen echte microfoons in de lijst) en testen
+      const select = (await screen.findByLabelText("Welke microfoon")) as HTMLSelectElement;
+      await waitFor(() => expect(Array.from(select.options).map((o) => o.textContent)).toEqual(["Standaardmicrofoon van de computer", "Webcam-microfoon", "Headset-microfoon"]));
+      fireEvent.change(select, { target: { value: "headset" } });
+      expect(localStorage.getItem("arnet.microfoon")).toBe("headset");
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      fireEvent.click(screen.getByRole("button", { name: "Microfoon testen" }));
+      await waitFor(() => expect(procs.length).toBe(2));
+      expect(asked[1]).toMatchObject({ audio: { deviceId: { exact: "headset" } } });
+      procs[1].onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4096).fill(0.3) } });
+      await vi.advanceTimersByTimeAsync(4100);
+      vi.useRealTimers();
+      expect(await screen.findByText(/komt je stem goed binnen \(30%\)/)).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+      localStorage.removeItem("arnet.microfoon");
+      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
+    }
+  });
+
   it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

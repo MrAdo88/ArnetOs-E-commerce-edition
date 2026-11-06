@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
-import { fromBase64, MicError, playWav, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
+import { fromBase64, MicError, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
 import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
@@ -149,6 +149,7 @@ export function VoicePanel({
   const [levels, setLevels] = useState<Levels>(SILENT);
   const [error, setError] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
+  const [micHint, setMicHint] = useState(false);
   const rec = useRef<Recording | null>(null);
   const own = weergave.voice_profiles?.[agentId];
   const profile = { voice_id: own?.voice_id || weergave.voice_id, speed: own?.speed ?? weergave.voice_speed };
@@ -218,6 +219,16 @@ export function VoicePanel({
     rec.current = null;
     if (!r) return;
     const wav = r.stop();
+    // Bijna niets binnengekomen (verkeerde of gedempte microfoon): meteen zeggen welke microfoon het
+    // was en wat je kunt doen, in plaats van een stille opname te versturen.
+    if (r.seconds() >= 0.5 && r.peak() < QUIET_PEAK) {
+      const mic = r.label() ? `"${r.label()}"` : "de standaardmicrofoon";
+      setError(`Ik hoorde (bijna) niets via ${mic}. Kies bij Voice Studio → Microfoon de juiste microfoon en test hem. ${micHelp()}`);
+      setMicHint(true);
+      setState("stil");
+      return;
+    }
+    setMicHint(false);
     setState("verwerkt");
     try {
       const text = await backend.voiceTranscribe(toBase64(wav), weergave.voice_lang);
@@ -312,6 +323,11 @@ export function VoicePanel({
         <p className="error-text small-text" role="alert">
           {error}
         </p>
+      )}
+      {error && micHint && (
+        <button className="btn ghost small" onClick={() => navigate("voice")}>
+          Microfoon kiezen en testen
+        </button>
       )}
       {consent && (
         <div className="voice-consent">
