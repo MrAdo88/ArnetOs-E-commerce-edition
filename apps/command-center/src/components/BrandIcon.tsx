@@ -6,7 +6,7 @@ import { Plug } from "lucide-react";
  * samenwerking met dat merk. Eigen ARNET-onderdelen houden hun eigen iconen.
  */
 const ICONS: Readonly<Record<string, string>> = {
-  google: "google", gmail: "google", microsoft: "microsoft", outlook: "microsoft", meta: "meta",
+  google: "google", gmail: "gmail", microsoft: "microsoft", outlook: "microsoft", meta: "meta",
   facebook: "facebook", instagram: "instagram", notion: "notion",
   shopify: "shopify", zapier: "zapier", make: "make", n8n: "n8n",
   ollama: "ollama", openai: "openai", anthropic: "claude",
@@ -15,6 +15,9 @@ const ICONS: Readonly<Record<string, string>> = {
   deepseek: "deepseek", xai: "grok", grok: "grok",
   perplexity: "perplexity", copilot: "copilot",
   slack: "slack", trello: "trello", github: "github", discord: "discord",
+  // B99: koppelingen in de integratieconsole
+  twitch: "twitch", youtube: "youtube", tiktok: "tiktok", pinterest: "pinterest", whatsapp: "whatsapp",
+  googleanalytics: "googleanalytics", supabase: "supabase", obs: "obs",
 };
 
 /** Is er een echt logo voor deze software? */

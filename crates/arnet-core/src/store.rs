@@ -164,6 +164,9 @@ pub struct Settings {
     pub notify_stream: bool,
     /// Taalmodel voor ondertitels: "base", "small" of "turbo".
     pub subtitle_model: String,
+    /// Onderdelen van een koppeling die de gebruiker heeft uitgezet (B99), bijv. "google.mail".
+    /// ARNET leest dan niets meer uit dat onderdeel (afgedwongen in apps_gebruik).
+    pub apps_off: Vec<String>,
     /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
     /// Het client-secret en de vernieuwingssleutel staan in de keyring.
     pub youtube_client_id: String,
@@ -287,12 +290,25 @@ impl Default for Settings {
             twitch_channel: String::new(),
             notify_stream: true,
             subtitle_model: "base".into(),
+            apps_off: Vec::new(),
         }
     }
 }
 
+/// Onderdelen van koppelingen die apart aan en uit kunnen (B99).
+pub const APP_FEATURES: [&str; 6] = ["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"];
+
 impl Settings {
+    /// Staat dit onderdeel van een koppeling aan? (Standaard aan.)
+    pub fn app_on(&self, app: &str, feature: &str) -> bool {
+        let key = format!("{app}.{feature}");
+        !self.apps_off.contains(&key)
+    }
+
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(bad) = self.apps_off.iter().find(|x| !APP_FEATURES.contains(&x.as_str())) {
+            return Err(format!("Onbekend onderdeel van een koppeling: {bad}"));
+        }
         let ms = self.microsoft_client_id.trim();
         if !ms.is_empty() && !(ms.len() == 36 && ms.chars().all(|c| c.is_ascii_hexdigit() || c == '-')) {
             return Err("De toepassings-ID van Microsoft ziet eruit als 12345678-abcd-1234-abcd-1234567890ab (Entra → App-registraties → Overzicht)".into());
@@ -439,6 +455,7 @@ impl Settings {
         cmp("Uitvoermap Studio", self.studio_output_dir.clone(), new.studio_output_dir.clone());
         cmp("Studio zuinig met videogeheugen", onoff(self.studio_low_memory), onoff(new.studio_low_memory));
         cmp("Demo-modus", onoff(self.demo_mode), onoff(new.demo_mode));
+        cmp("Uitgezette onderdelen van koppelingen", self.apps_off.join(", "), new.apps_off.join(", "));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
         cmp("WhatsApp-nummer", mask(&self.whatsapp_phone), mask(&new.whatsapp_phone));
