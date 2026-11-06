@@ -2783,6 +2783,10 @@ describe("Command Center", () => {
     expect(await screen.findByText("Database (Supabase)")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Instellingen opslaan" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
+    // Downloads & Opslag verwijst naar de nieuwe pagina Downloads (B98)
+    fireEvent.click(screen.getByRole("button", { name: /^Downloads & Opslag/ }));
+    expect(await screen.findByRole("button", { name: "Downloads en installaties bekijken" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
 
     // Herstellen: eerst bevestigen; naam en AI-keuze blijven
     fireEvent.click(screen.getByRole("button", { name: /^Algemeen/ }));

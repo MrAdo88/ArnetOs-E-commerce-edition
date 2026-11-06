@@ -1453,6 +1453,7 @@ export function SettingsPage() {
           <h2>Downloads en opslag</h2>
           <p className="muted">Modellen en onderdelen download je alleen na een klik; ze staan op deze computer. Beheer ze per onderdeel:</p>
           <div className="row">
+            <button className="btn primary" onClick={() => navigate("downloads")}>Downloads en installaties bekijken</button>
             <button className="btn ghost" onClick={() => navigate("aiconnect")}>AI-modellen (AI Connect)</button>
             <button className="btn ghost" onClick={() => navigate("voice")}>Spraak (Voice Studio)</button>
             <button className="btn ghost" onClick={() => navigate("creative")}>Beeld en video (Creative Studio)</button>
