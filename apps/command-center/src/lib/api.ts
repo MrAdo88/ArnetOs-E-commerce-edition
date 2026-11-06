@@ -21,6 +21,10 @@ import type {
   NewWork,
   Automation,
   AutomationRun,
+  DashboardKpis,
+  FilesOverview,
+  Todo,
+  WorkspaceOverview,
   NewAutomation,
   WorkItem,
   WorkStep,
@@ -347,6 +351,18 @@ export interface Backend {
   workCreate(work: NewWork): Promise<WorkItem>;
   workCancel(id: number): Promise<WorkItem>;
   workRetry(id: number): Promise<WorkItem>;
+  /** Command Workspace (B92). */
+  dashboardKpis(days: number): Promise<DashboardKpis>;
+  todosList(): Promise<Todo[]>;
+  todoAdd(title: string, due: string | null): Promise<Todo>;
+  todoDone(id: number, done: boolean): Promise<Todo>;
+  todoDelete(id: number): Promise<void>;
+  filesList(): Promise<FilesOverview>;
+  /** Een bestand in de ARNET-map openen (null = de map zelf). */
+  filesOpen(path: string | null): Promise<void>;
+  workspacesOverview(): Promise<WorkspaceOverview>;
+  workspaceCreate(name: string, kinds: string[]): Promise<WorkspaceOverview>;
+  workspaceChoose(id: string): Promise<WorkspaceOverview>;
   /** Planner (B89): geplande en terugkerende taken. */
   automationsList(): Promise<Automation[]>;
   automationRuns(id: number): Promise<AutomationRun[]>;
@@ -777,6 +793,16 @@ export const tauriBackend: Backend = {
   workTools: () => invoke("work_tools"),
   workCreate: (work) => invoke("work_create", { work }),
   workCancel: (id) => invoke("work_cancel", { id }),
+  dashboardKpis: (days) => invoke("dashboard_kpis", { days }),
+  todosList: () => invoke("todos_list"),
+  todoAdd: (title, due) => invoke("todo_add", { title, due }),
+  todoDone: (id, done) => invoke("todo_done", { id, done }),
+  todoDelete: (id) => invoke("todo_delete", { id }),
+  filesList: () => invoke("files_list"),
+  filesOpen: (path) => invoke("files_open", { path }),
+  workspacesOverview: () => invoke("workspaces_overview"),
+  workspaceCreate: (name, kinds) => invoke("workspace_create", { name, kinds }),
+  workspaceChoose: (id) => invoke("workspace_choose", { id }),
   automationsList: () => invoke("automations_list"),
   automationRuns: (id) => invoke("automation_runs", { id }),
   automationCreate: (automation, requestKey) => invoke("automation_create", { automation, requestKey: requestKey ?? null }),

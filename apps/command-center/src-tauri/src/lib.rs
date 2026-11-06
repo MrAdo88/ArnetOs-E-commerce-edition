@@ -1,6 +1,7 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
 mod creative;
+mod werkplek;
 mod snel;
 mod contentkalender;
 mod onderzoek;
@@ -1921,6 +1922,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             updates::update_check,
             updates::update_install,
+            werkplek::dashboard_kpis,
+            werkplek::todos_list,
+            werkplek::todo_add,
+            werkplek::todo_done,
+            werkplek::todo_delete,
+            werkplek::files_list,
+            werkplek::files_open,
+            werkplek::workspaces_overview,
+            werkplek::workspace_create,
+            werkplek::workspace_choose,
             get_edition,
             weergave_get,
             weergave_save,

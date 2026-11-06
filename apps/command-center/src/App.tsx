@@ -9,7 +9,6 @@ import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
 import { RightRail } from "./components/RightRail";
-import { MessagesSquare } from "lucide-react";
 import { Dashboard } from "./pages/Dashboard";
 import { Agents } from "./pages/Agents";
 import { Tasks } from "./pages/Tasks";
@@ -43,6 +42,9 @@ import { Stream } from "./pages/Stream";
 import { Launcher } from "./pages/Launcher";
 import { Projects } from "./pages/Projects";
 import { Workspace } from "./pages/Workspace";
+import { Automations } from "./pages/Automations";
+import { Files } from "./pages/Files";
+import { Dock } from "./components/Dock";
 import { formatDateTime } from "./lib/format";
 
 export type { Page } from "./lib/navigatie";
@@ -75,6 +77,13 @@ interface AppState {
   /** Eenvoudige of professionele modus (instelling simple_view). */
   setSimple: (simple: boolean) => Promise<void>;
   openSearch: () => void;
+  /** Versie van deze app (null: onbekend). */
+  appVersion: string | null;
+  /** Rechterbalk op een klein scherm openen (lade) en eventueel een agent kiezen. */
+  openRail: (agentId?: string) => void;
+  /** Gekozen gesprek in de ARIA-balk ("aria" of een agent-id). */
+  railAgent: string;
+  setRailAgent: (agentId: string) => void;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -92,6 +101,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [stop, setStop] = useState<EmergencyStop | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newVersion, setNewVersion] = useState<string | null>(null);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  const [railAgent, setRailAgent] = useState("aria");
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [weergave, setW] = useState<Weergave>(DEFAULT_WEERGAVE);
@@ -117,7 +128,10 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   useEffect(() => {
     backend
       .updateCheck()
-      .then((u) => setNewVersion(u.configured ? u.version : null))
+      .then((u) => {
+        setNewVersion(u.configured ? u.version : null);
+        setAppVersion(/^\d+\.\d+/.test(u.current) ? u.current : null);
+      })
       .catch(() => setNewVersion(null));
   }, [backend]);
 
@@ -249,6 +263,15 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     setWeergave,
     setSimple,
     openSearch: () => setSearchOpen(true),
+    appVersion,
+    openRail: (agentId?: string) => {
+      if (agentId) setRailAgent(agentId);
+      if (weergave.rail_collapsed) setWeergave({ rail_collapsed: false });
+      if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 1199px)").matches) setDrawerOpen(true);
+      setTimeout(() => document.getElementById("rail-chat-input")?.focus(), 60);
+    },
+    railAgent,
+    setRailAgent,
   };
 
   const info = PAGES[page];
@@ -257,11 +280,10 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   return (
     <AppContext.Provider value={state}>
       <div className={`shell with-rail${weergave.sidebar_collapsed ? " collapsed" : ""}${weergave.rail_collapsed ? " rail-collapsed" : ""}`}>
+        <Topbar />
         <Sidebar editionPages={editionPages} />
 
-        <main className="main" ref={mainRef}>
-          <Topbar />
-
+        <main className={`main${page === "dashboard" ? " is-dashboard" : ""}`} ref={mainRef}>
           {stop?.active && (
             <div className="stop-banner" role="alert">
               <strong>Noodstop actief</strong> sinds {stop.since ? formatDateTime(stop.since) : "onbekend"} — alle
@@ -297,6 +319,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             <PageErrorBoundary key={page}>
               {page === "dashboard" && <Dashboard />}
             {page === "workspace" && <Workspace />}
+            {page === "automations" && <Automations />}
+            {page === "files" && <Files />}
             {page === "launcher" && <Launcher />}
             {page === "projects" && <Projects />}
             {page === "growth" && <Growth />}
@@ -331,6 +355,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           </div>
         </main>
         {!weergave.rail_collapsed && <RightRail />}
+        <Dock />
       </div>
       {/* Ingeklapt of klein scherm: één knop opent het gesprek en de agents (als lade). */}
       <button
@@ -338,7 +363,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         onClick={() => (weergave.rail_collapsed ? setWeergave({ rail_collapsed: false }) : setDrawerOpen(true))}
         aria-label="Gesprek en agents openen"
       >
-        <MessagesSquare size={18} aria-hidden /> Gesprek
+        <img src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" className="rail-open-face" /> {weergave.assistant_name}
       </button>
       {drawerOpen && !weergave.rail_collapsed && (
         <div className="rail-drawer-backdrop" onClick={() => setDrawerOpen(false)}>

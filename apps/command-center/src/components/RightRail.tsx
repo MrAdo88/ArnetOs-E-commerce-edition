@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { PanelRightClose, X } from "lucide-react";
+import { ArrowRight, AudioLines, Bell, Bot, ClipboardCheck, Image, Layers, MessageCircle, Mic, Palette, PanelRightClose, Settings, Users, Video, X } from "lucide-react";
 import { useApp } from "../App";
 import { usePolled } from "../lib/hooks";
+import { aiProvider } from "../lib/rules";
+import { formatDateTime } from "../lib/format";
 import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
 import { AriaFace } from "./Assistant";
+import { Segmented } from "./ProfileMenu";
+import { useAiStatus } from "../pages/Dashboard";
 
 const ACTIVE: WorkItem["state"][] = ["QUEUED", "RUNNING", "VERIFYING"];
 const READ_KEY = "arnet.rail.gelezen";
@@ -44,17 +48,94 @@ function summary(state: AgentState, cur: WorkItem | null): string {
   return cur?.state === "COMPLETED" ? `Klaar · ${cur.title}` : "Rust";
 }
 
+/** Status in één woord met kleur (tekst + kleur, nooit alleen kleur). */
+const PILL: Record<AgentState, [string, string]> = {
+  bezig: ["Werkt", "werkt"],
+  wacht: ["Wacht", "wacht"],
+  letop: ["Let op", "letop"],
+  rust: ["Actief", "actief"],
+  gepauzeerd: ["Gepauzeerd", "uit"],
+  voltooid: ["Klaar", "actief"],
+};
+
+type Tab = "aria" | "agents" | "team" | "meldingen";
+
+/** Kosten eerlijk: lokaal = gratis, eigen sleutel = betaald per gebruik. */
+function ModelsPopover({ onClose }: { onClose: () => void }) {
+  const { settings, navigate } = useApp();
+  const ai = useAiStatus();
+  const p = settings ? aiProvider(settings.ai_provider) : undefined;
+  const local = settings?.ai_provider === "ollama";
+  return (
+    <div className="rail-pop" role="dialog" aria-label="Modellen">
+      <b>AI van je team</b>
+      <p>
+        {p?.label ?? (settings?.ai_provider || "Nog niet gekozen")}
+        {settings?.ai_model ? ` · ${settings.ai_model}` : ""}
+      </p>
+      <p className={local ? "ok-text" : "warn-text"}>
+        {!settings?.ai_provider ? "Nog geen AI gekozen." : local ? "Lokaal op deze computer: gratis, geen kosten per vraag." : "Eigen API-sleutel: elke vraag kan geld kosten bij de aanbieder. Grenzen stel je in bij AI Connect."}
+      </p>
+      <p className="small-text">Beschikbaar: {ai.aiReady === null ? "controleren…" : ai.aiReady ? "ja" : "nee, kies of start je AI bij AI Connect"}</p>
+      <p className="small-text muted">ARNET schakelt nooit stil over naar een betaalde AI.</p>
+      <div className="row">
+        <button
+          className="btn primary small"
+          onClick={() => {
+            onClose();
+            navigate("aiconnect");
+          }}
+        >
+          AI Connect openen
+        </button>
+        <button className="btn ghost small" onClick={onClose}>
+          Sluiten
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LookPopover({ onClose }: { onClose: () => void }) {
+  const { weergave, setWeergave, navigate } = useApp();
+  return (
+    <div className="rail-pop" role="dialog" aria-label="Uiterlijk">
+      <Segmented label="Midden" value={weergave.theme === "licht" ? "licht" : "donker"} options={[["donker", "Donker"], ["licht", "Licht"]]} onChange={(theme) => setWeergave({ theme })} />
+      <Segmented label="Beweging" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
+      <div className="row">
+        <button
+          className="btn ghost small"
+          onClick={() => {
+            onClose();
+            navigate("settings", "weergave");
+          }}
+        >
+          Meer weergave
+        </button>
+        <button className="btn ghost small" onClick={onClose}>
+          Sluiten
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
- * Vaste rechterbalk (B82): Actieve agents (echte status), ARNET Voice (drie KITT-kolommen) en het
- * gesprek met ARIA of één agent. Blijft staan bij elke pagina; het gesprek per agent is bewaard.
+ * Vaste ARIA-balk (B92, goedgekeurd ontwerp; vervangt de indeling van B82): tabbladen ARIA, Agents,
+ * Team en Meldingen; ARIA met portret, stem, modellen en instellingen; drie rode KITT-balken op echt
+ * geluid; snelknoppen; Mijn AI Team; en onderaan altijd het gesprek. Klik op een agent = gesprek met
+ * die agent; "Terug" = weer ARIA, de teamleider.
  */
 export function RightRail({ onClose, drawer = false }: { onClose?: () => void; drawer?: boolean }) {
-  const { backend, stop, weergave, setWeergave } = useApp();
+  const { backend, stop, weergave, setWeergave, navigate, railAgent: selected, setRailAgent, pendingApprovals } = useApp();
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
   const work = usePolled(useCallback(() => backend.workList(), [backend]), 4000);
   const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 200), [backend]), 4000);
   const tasks = usePolled(useCallback(() => backend.listTasks(200), [backend]), 5000);
-  const [selected, setSelected] = useState("aria");
+  const notes = usePolled(useCallback(() => backend.listNotifications(30), [backend]), 15000);
+  const ai = useAiStatus();
+  const [tab, setTab] = useState<Tab>("aria");
+  const [pop, setPop] = useState<"modellen" | "uiterlijk" | null>(null);
   const [marks, setMarks] = useState(readMarks);
   // Spraak (B83): herkende tekst gaat naar het open gesprek; het antwoord terug om voor te lezen.
   const [spoken, setSpoken] = useState<{ text: string; nonce: number } | null>(null);
@@ -64,7 +145,8 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   const select = (id: string) => {
     // Een eerdere gesproken vraag hoort bij het vorige gesprek, niet opnieuw versturen.
     setSpoken(null);
-    setSelected(id);
+    setRailAgent(id);
+    setTab("aria");
     markRead(id);
     setMarks(readMarks());
   };
@@ -78,79 +160,227 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   const w = work.data ?? [];
   const ap = approvals.data ?? [];
   const list: Agent[] = agents.data ?? [];
-  const rows = list
+  const all = list
     .map((a) => {
       const state = agentState(a, w, tasks.data ?? [], ap, stop);
       const cur = currentWork(a.id, w);
       const progress = cur && ACTIVE.includes(cur.state) ? workProgress(cur, w) : null;
       return { a, state, cur, progress, unread: unreadFor(a.id, w, ap, marks) };
     })
-    .filter((r) => r.a.id === selected || r.unread > 0 || ["bezig", "wacht", "letop", "voltooid"].includes(r.state))
-    .sort((x, y) => y.unread - x.unread || x.a.name.localeCompare(y.a.name));
-  const busy = rows.filter((r) => r.state === "bezig").length;
+    .sort((x, y) => y.unread - x.unread || Number(y.state === "bezig") - Number(x.state === "bezig") || x.a.name.localeCompare(y.a.name));
+  const team = all.filter((r) => r.a.id === selected || r.unread > 0 || ["bezig", "wacht", "letop", "voltooid"].includes(r.state));
   const chosen = list.find((a) => a.id === selected);
+  const unreadNotes = (notes.data ?? []).filter((n) => n.status === "wacht").length + (pendingApprovals ?? 0);
+  const running = w.filter((x) => x.parent_id === null && ["QUEUED", "RUNNING", "VERIFYING", "APPROVAL_REQUIRED", "BLOCKED"].includes(x.state));
+
+  const row = ({ a, state, cur, progress, unread }: (typeof all)[number]) => (
+    <li key={a.id}>
+      <button className={`rail-agent${selected === a.id ? " on" : ""}`} onClick={() => select(a.id)} aria-pressed={selected === a.id} aria-label={`Gesprek met ${a.name}${unread ? `, ${unread} nieuw` : ""}`}>
+        <AgentAvatar agentId={a.id} status={state} size={32} />
+        <span className="grow">
+          <span className="rail-agent-top">
+            <b>{a.name}</b>
+            <span className={`cw-state ${PILL[state][1]}`}>● {PILL[state][0]}</span>
+          </span>
+          <small>{summary(state, cur)}</small>
+        </span>
+        {progress !== null && (
+          <span className="rail-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`Voortgang ${a.name}`}>
+            <i style={{ width: `${progress}%` }} />
+          </span>
+        )}
+        {unread > 0 && <span className="rail-dot">{unread > 9 ? "9+" : unread}</span>}
+      </button>
+    </li>
+  );
+
+  const tabs: [Tab, string, typeof Bell, number][] = [
+    ["aria", aria, AudioLines, 0],
+    ["agents", "Agents", Bot, 0],
+    ["team", "Team", Users, running.length],
+    ["meldingen", "Meldingen", Bell, unreadNotes],
+  ];
 
   return (
     <aside className={`rail${drawer ? " drawer" : ""}`} aria-label="Agents, stem en gesprek">
-      <section className="rail-box rail-agents" aria-label="Actieve agents">
-        <h3>
-          Actieve agents
-          <span className="rail-pill">{busy} bezig</span>
-          {drawer ? (
-            <button className="icon-btn small" onClick={onClose} aria-label="Balk sluiten">
-              <X size={15} aria-hidden />
-            </button>
-          ) : (
-            <button className="icon-btn small" onClick={() => setWeergave({ rail_collapsed: true })} aria-label="Balk inklappen" title="Balk inklappen">
-              <PanelRightClose size={15} aria-hidden />
-            </button>
-          )}
-        </h3>
-        <ul className="rail-agent-list">
-          <li>
-            <button className={`rail-agent${selected === "aria" ? " on" : ""}`} onClick={() => select("aria")} aria-pressed={selected === "aria"}>
-              <AriaFace size={30} />
-              <span className="grow">
-                <b>{aria} · alle agents</b>
-                <small>Jouw aanspreekpunt</small>
-              </span>
-            </button>
-          </li>
-          {rows.map(({ a, state, cur, progress, unread }) => (
-            <li key={a.id}>
-              <button className={`rail-agent${selected === a.id ? " on" : ""}`} onClick={() => select(a.id)} aria-pressed={selected === a.id} aria-label={`Gesprek met ${a.name}${unread ? `, ${unread} nieuw` : ""}`}>
-                <AgentAvatar agentId={a.id} status={state} size={30} />
-                <span className="grow">
-                  <b>{a.name}</b>
-                  <small>{summary(state, cur)}</small>
-                  {progress !== null && (
-                    <span className="rail-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`Voortgang ${a.name}`}>
-                      <i style={{ width: `${progress}%` }} />
-                    </span>
-                  )}
+      <div className="rail-tabs" role="tablist" aria-label="ARIA-balk">
+        {tabs.map(([id, label, Icon, n]) => (
+          <button key={id} role="tab" aria-selected={tab === id} className={`rail-tab${tab === id ? " on" : ""}`} onClick={() => setTab(id)}>
+            <Icon size={17} aria-hidden /> {label}
+            {n > 0 && <span className="rail-tab-n">{n > 9 ? "9+" : n}</span>}
+          </button>
+        ))}
+        {drawer ? (
+          <button className="icon-btn small" onClick={onClose} aria-label="Balk sluiten">
+            <X size={15} aria-hidden />
+          </button>
+        ) : (
+          <button className="icon-btn small" onClick={() => setWeergave({ rail_collapsed: true })} aria-label="Balk inklappen" title="Balk inklappen">
+            <PanelRightClose size={15} aria-hidden />
+          </button>
+        )}
+      </div>
+
+      <div className="rail-scroll">
+        {tab === "aria" && (
+          <>
+            <section className="rail-profile" aria-label={`${aria}, jouw AI Teamleider`}>
+              <img className="rail-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />
+              <div className="rail-id">
+                <b>{aria}</b>
+                <small>Jouw AI Teamleider</small>
+                <span className={`rail-online ${ai.aiReady ? "on" : ai.aiReady === false ? "off" : ""}`}>
+                  <i aria-hidden /> {ai.aiReady === null ? "Controleren…" : ai.aiReady ? "Online" : "Offline: AI niet klaar"}
                 </span>
-                {unread > 0 && <span className="rail-dot">{unread > 9 ? "9+" : unread}</span>}
+              </div>
+              <div className="rail-ctrls">
+                <button onClick={() => navigate("voice")}>
+                  <Mic size={16} aria-hidden /> Stem
+                </button>
+                <button onClick={() => setPop(pop === "uiterlijk" ? null : "uiterlijk")} aria-expanded={pop === "uiterlijk"}>
+                  <Palette size={16} aria-hidden /> Uiterlijk
+                </button>
+                <button onClick={() => setPop(pop === "modellen" ? null : "modellen")} aria-expanded={pop === "modellen"}>
+                  <Layers size={16} aria-hidden /> Modellen
+                </button>
+                <button onClick={() => navigate("settings")}>
+                  <Settings size={16} aria-hidden /> Instellingen
+                </button>
+              </div>
+              {pop === "modellen" && <ModelsPopover onClose={() => setPop(null)} />}
+              {pop === "uiterlijk" && <LookPopover onClose={() => setPop(null)} />}
+            </section>
+
+            <VoicePanel
+              agentId={selected}
+              agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
+              onSpoken={(text) => setSpoken({ text, nonce: Date.now() })}
+              answer={answer}
+              quick={
+                <>
+                  <button className="qa" onClick={() => document.getElementById("rail-chat-input")?.focus()}>
+                    <MessageCircle size={24} aria-hidden />
+                    <span>Chat</span>
+                  </button>
+                  <button className="qa" onClick={() => navigate("creative")}>
+                    <Image size={24} aria-hidden />
+                    <span>Afbeelding</span>
+                  </button>
+                  <button className="qa" onClick={() => navigate("video")}>
+                    <Video size={24} aria-hidden />
+                    <span>Video</span>
+                  </button>
+                  <button className="qa" onClick={() => navigate("tasks")}>
+                    <ClipboardCheck size={24} aria-hidden />
+                    <span>Taken</span>
+                  </button>
+                </>
+              }
+            />
+
+            <section className="rail-team" aria-label="Actieve agents">
+              <h3>
+                <Users size={16} aria-hidden /> Mijn AI Team – {list.length} agents
+                <button className="cw-more" onClick={() => setTab("agents")}>
+                  Alles bekijken <ArrowRight size={13} aria-hidden />
+                </button>
+              </h3>
+              <ul className="rail-agent-list">
+                <li>
+                  <button className={`rail-agent${selected === "aria" ? " on" : ""}`} onClick={() => select("aria")} aria-pressed={selected === "aria"}>
+                    <AriaFace size={32} />
+                    <span className="grow">
+                      <span className="rail-agent-top">
+                        <b>{aria} · alle agents</b>
+                      </span>
+                      <small>Jouw aanspreekpunt</small>
+                    </span>
+                  </button>
+                </li>
+                {(team.length >= 3 ? team : [...team, ...all.filter((r) => !team.includes(r))]).slice(0, 3).map(row)}
+              </ul>
+            </section>
+          </>
+        )}
+
+        {tab === "agents" && (
+          <section className="rail-team" aria-label="Alle agents">
+            <h3>
+              <Bot size={16} aria-hidden /> Alle agents ({list.length})
+              <button className="cw-more" onClick={() => navigate("agents")}>
+                Beheren <ArrowRight size={13} aria-hidden />
               </button>
-            </li>
-          ))}
-          {agents.data && rows.length === 0 && <li className="muted small-text rail-empty">Geen agent aan het werk. Geef ARIA een opdracht.</li>}
-        </ul>
-      </section>
+            </h3>
+            <ul className="rail-agent-list">{all.map(row)}</ul>
+          </section>
+        )}
 
-      <VoicePanel
-        agentId={selected}
-        agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
-        onSpoken={(text) => setSpoken({ text, nonce: Date.now() })}
-        answer={answer}
-      />
+        {tab === "team" && (
+          <section className="rail-team" aria-label="Teamwerk">
+            <h3>
+              <Users size={16} aria-hidden /> Wat het team nu doet
+            </h3>
+            {running.length === 0 && <p className="muted small-text rail-empty">Er loopt nu geen werk. Geef {aria} een opdracht; zij verdeelt het werk.</p>}
+            <ul className="rail-work">
+              {running.map((x) => {
+                const p = workProgress(x, w);
+                return (
+                  <li key={x.id}>
+                    <button onClick={() => select(x.agent_id)}>
+                      <AgentAvatar agentId={x.agent_id} size={26} />
+                      <span className="grow">
+                        <b>{x.title}</b>
+                        <small>
+                          {x.agent_name} · {x.state === "APPROVAL_REQUIRED" ? "wacht op jouw akkoord" : x.state === "BLOCKED" ? "loopt vast" : x.state === "QUEUED" ? "in de wachtrij" : "bezig"}
+                        </small>
+                      </span>
+                      {p !== null && (
+                        <span className="rail-progress" role="progressbar" aria-valuenow={p} aria-valuemin={0} aria-valuemax={100} aria-label={`Voortgang ${x.title}`}>
+                          <i style={{ width: `${p}%` }} />
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            {ap.length > 0 && (
+              <button className="btn primary small" onClick={() => navigate("approvals")}>
+                {ap.length} {ap.length === 1 ? "goedkeuring wacht" : "goedkeuringen wachten"} op jou
+              </button>
+            )}
+          </section>
+        )}
 
-      <section className="rail-box rail-chat" aria-label="Agent-gesprek">
+        {tab === "meldingen" && (
+          <section className="rail-team" aria-label="Meldingen">
+            <h3>
+              <Bell size={16} aria-hidden /> Meldingen
+              <button className="cw-more" onClick={() => navigate("notifications")}>
+                Alles <ArrowRight size={13} aria-hidden />
+              </button>
+            </h3>
+            {pendingApprovals ? (
+              <button className="btn primary small" onClick={() => navigate("approvals")}>
+                {pendingApprovals} wacht op jouw goedkeuring
+              </button>
+            ) : null}
+            {notes.data && notes.data.length === 0 && <p className="muted small-text rail-empty">Geen meldingen.</p>}
+            <ul className="rail-notes">
+              {(notes.data ?? []).slice(0, 15).map((n) => (
+                <li key={n.id}>
+                  <span>{n.text}</span>
+                  <small className="muted">{formatDateTime(n.created_at)}</small>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
+
+      <section className="rail-chat" aria-label="Agent-gesprek">
         <h3>
-          {selected === "aria" ? (
-            <AriaFace size={22} />
-          ) : (
-            <AgentAvatar agentId={selected} size={22} />
-          )}
+          {selected === "aria" ? <AriaFace size={22} /> : <AgentAvatar agentId={selected} size={22} />}
           {selected === "aria" ? aria : chosen?.name ?? selected}
           <small className="muted">{selected === "aria" ? "alle agents" : chosen?.role}</small>
           {selected !== "aria" && (

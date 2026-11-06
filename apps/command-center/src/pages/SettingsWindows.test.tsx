@@ -8,6 +8,7 @@ afterEach(() => { cleanup(); localStorage.clear(); });
 
 function navigate(container: HTMLElement, label: string) {
   const view = within(container);
+  if (label === "Instellingen") { fireEvent.click(within(container.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" })); return; }
   const menu = within(view.getByRole("navigation", { name: "Hoofdmenu" }));
   const direct = menu.queryAllByRole("button", { name: label });
   if (direct.length) { fireEvent.click(direct[0]); return; }

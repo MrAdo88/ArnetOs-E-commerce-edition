@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { ChevronUp } from "lucide-react";
 import { useApp } from "../App";
 import type { ThemeChoice } from "../lib/types";
 
@@ -25,7 +24,7 @@ export function Segmented<T extends string>(props: { label: string; value: T; op
   );
 }
 
-/** Profiel onderaan de zijbalk: modus, licht/donker, dichtheid en beweging (B73). */
+/** Profiel (avatar rechtsboven, B92): modus, licht/donker, dichtheid en beweging (B73). */
 export function ProfileMenu() {
   const { settings, weergave, setWeergave, setSimple, navigate } = useApp();
   const [open, setOpen] = useState(false);
@@ -52,15 +51,10 @@ export function ProfileMenu() {
           </button>
         </div>
       )}
-      <button className="profile" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Profiel en weergave: ${name}`} title={name}>
+      <button className="profile avatar-btn" onClick={() => setOpen(!open)} aria-expanded={open} aria-label={`Profiel en weergave: ${name}`} title={`${name} · ${simple ? "Eenvoudig" : "Professioneel"}`}>
         <span className="avatar-me" aria-hidden>
           {initials(name)}
         </span>
-        <span className="profile-text">
-          <b>{name}</b>
-          <small>{simple ? "Eenvoudig" : "Professioneel"}</small>
-        </span>
-        <ChevronUp size={16} className="profile-text" aria-hidden style={{ marginLeft: "auto", transform: open ? "none" : "rotate(180deg)" }} />
       </button>
     </div>
   );

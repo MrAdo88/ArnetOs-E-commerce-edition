@@ -1,527 +1,511 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, Bell, Bot, CalendarDays, CheckCircle2, ChevronRight, Circle, Eye, EyeOff, Folder, ListChecks, LayoutGrid, RotateCcw, SlidersHorizontal } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import {
+  ArrowRight,
+  AudioLines,
+  Bot,
+  CalendarDays,
+  ChartColumn,
+  Check,
+  CircleCheck,
+  FileText,
+  Layers,
+  Moon,
+  Plus,
+  ShoppingCart,
+  SquareCheckBig,
+  SquarePlay,
+  Sun,
+  Target,
+  Trash2,
+  TrendingUp,
+  TriangleAlert,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 import { useApp } from "../App";
-import { AgentAvatar, agentState, currentWork, STATE_LABEL, workProgress } from "../components/AgentAvatar";
-import { AssistantFigure } from "../components/Assistant";
-import { DashboardBrowser, EditionSection, SystemSection, useAiStatus } from "./Dashboard";
-import { AppTile } from "./Launcher";
-import { Progress } from "./Workspace";
-import { DEFAULT_QUICK, PAGES, type Page } from "../lib/navigatie";
-import { DEFAULT_WEERGAVE, greeting, HOME_BLOCKS, homeSuggestions, type HomeSuggestion } from "../lib/rules";
+import { AgentAvatar, agentState, type AgentState } from "../components/AgentAvatar";
+import { errorText } from "../lib/api";
+import { formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { HomeBlock } from "../lib/types";
+import type { Page } from "../lib/navigatie";
+import { greeting } from "../lib/rules";
+import { HomeMore } from "./HomeMore";
+import type { DashboardKpis, Todo } from "../lib/types";
 
-const BLOCK_LABEL: Record<HomeBlock, string> = {
-  vandaag: "Vandaag",
-  agents: "AI Agent Status",
-  activiteit: "Recente activiteit",
-  snelstart: "Snel starten",
-  aanbevolen: "Aanbevolen voor vandaag",
-  bedrijf: "Bedrijf en editie",
-  systeem: "Systeemstatus en briefing",
-  browser: "Browser",
-};
+// Command Workspace-dashboard (B92): het goedgekeurde ontwerp, met alleen echte gegevens.
+// Geen koppeling = "Nog niet gekoppeld" met een knop; demo-gegevens heten zichtbaar "Demo".
 
-/** De vier panelen die naast elkaar staan (de rest beslaat de volle breedte). */
-const PANELS: HomeBlock[] = ["vandaag", "agents", "activiteit", "snelstart"];
-
-function ago(iso: string): string {
+export function ago(iso: string): string {
   const m = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 60000));
   if (m < 1) return "zojuist";
-  if (m < 60) return `${m} ${m === 1 ? "minuut" : "minuten"} geleden`;
+  if (m < 60) return `${m} min geleden`;
   const h = Math.floor(m / 60);
   if (h < 24) return `${h} uur geleden`;
   const d = Math.floor(h / 24);
   return d === 1 ? "gisteren" : `${d} dagen geleden`;
 }
 
-/** Klok die elke 20 seconden bijwerkt (tijd en datum zoals de computer ze instelt). */
-function useNow() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 20000);
-    return () => clearInterval(id);
-  }, []);
-  return now;
-}
+const DAYS = ["Zo", "Ma", "Di", "Wo", "Do", "Vr", "Za"];
+const MONTHS = ["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"];
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const shortDay = (iso: string) => {
+  const [, m, d] = iso.split("-").map(Number);
+  return `${d} ${MONTHS[m - 1]}`;
+};
 
-/** Alle gegevens voor Home, echt en elke paar seconden ververst. */
-function useHomeData() {
-  const { backend, settings, allPages, stop } = useApp();
-  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
-  const work = usePolled(useCallback(() => backend.workList(), [backend]), 5000);
-  const tasks = usePolled(useCallback(() => backend.listTasks(200), [backend]), 5000);
-  const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 100), [backend]), 5000);
-  const log = usePolled(useCallback(() => backend.readLog(6), [backend]), 8000);
-  const notes = usePolled(useCallback(() => backend.listNotifications(100), [backend]), 15000);
-  const projects = usePolled(useCallback(() => backend.creativeProjects(), [backend]), 30000);
-  const agenda = usePolled(useCallback(() => backend.appsAgenda(1).catch(() => null), [backend]), 300000);
-  const shop = usePolled(useCallback(() => backend.shopifySummary(), [backend]), 30000);
-  const hasInvoices = allPages.includes("invoices");
-  const invoices = usePolled(useCallback(() => (hasInvoices ? backend.invoicesList() : Promise.resolve([])), [backend, hasInvoices]), 60000);
-  const ai = useAiStatus();
-
-  const w = work.data ?? [];
-  const list = agents.data ?? [];
-  const states = new Map(list.map((a) => [a.id, agentState(a, w, tasks.data ?? [], approvals.data ?? [], stop)]));
-  const running = w.filter((x) => x.parent_id === null && ["RUNNING", "VERIFYING", "QUEUED"].includes(x.state));
-  const today = new Date().toISOString().slice(0, 10);
-  const late = (invoices.data ?? []).filter((i) => i.status === "verstuurd" && i.due_date && i.due_date < today).length;
-  const realShop = settings?.shopify_shop && shop.data?.last_sync ? shop.data : null;
-  const dayStart = new Date();
-  dayStart.setHours(0, 0, 0, 0);
-  const notesToday = (notes.data ?? []).filter((n) => Date.parse(n.created_at) >= dayStart.getTime());
-
-  const suggestions = homeSuggestions({
-    pendingApprovals: approvals.data?.length ?? 0,
-    agentSignals: list.filter((a) => a.signal).map((a) => ({ name: a.name, signal: a.signal! })),
-    aiReady: ai.aiReady,
-    lowStock: realShop?.low_stock ?? [],
-    lateInvoices: late,
-    shopLinked: !!settings?.shopify_shop,
-    hasShopPage: allPages.includes("webshop"),
-    hasInvoices: allPages.includes("invoices"),
-  });
-
-  return { agents, work, tasks, approvals, log, notesToday, notes, projects, agenda, ai, states, running, suggestions, list, w };
-}
-
-type HomeData = ReturnType<typeof useHomeData>;
-
-function Assistant({ data, compact = false }: { data: HomeData; compact?: boolean }) {
-  const { weergave, settings, setWeergave } = useApp();
-  // Het gesprek staat in de vaste rechterbalk (B82): uitklappen en het invoerveld kiezen.
-  const openChat = () => {
-    if (weergave.rail_collapsed) setWeergave({ rail_collapsed: false });
-    setTimeout(() => document.getElementById("rail-chat-input")?.focus(), 50);
-  };
-  const name = weergave.assistant_name;
-  const online = data.ai.aiReady;
-  const n = data.suggestions.length;
-
+function Hero({ demo }: { demo: boolean }) {
+  const { weergave, setWeergave, settings } = useApp();
+  const now = new Date();
+  const light = weergave.theme === "licht";
+  const name = weergave.display_name || settings?.company_name || "";
+  const day = now.getHours() >= 6 && now.getHours() < 19;
   return (
-    <section className={`assistant${compact ? " compact" : ""}`} aria-label={`Assistent ${name}`}>
-      <AssistantFigure size={compact ? 190 : 190} state={online === false ? "offline" : "rust"} />
-      <div className="assistant-bubble">
-        <div className="assistant-name">
-          <b>{name}</b>
-          <span className={`presence ${online ? "on" : online === false ? "off" : ""}`} aria-hidden />
-          <span className="muted small-text">{online === null ? "controleren…" : online ? "online" : "AI nog niet klaar"}</span>
-        </div>
-        <p>
-          {online === false
-            ? `Kies je AI bij AI Connect, dan kan ik je helpen. Zoeken en alle knoppen werken ook zonder.`
-            : n > 0
-              ? `Ik heb ${n} ${n === 1 ? "suggestie" : "suggesties"} voor je vandaag.`
-              : `Waar kan ik je vandaag mee helpen${settings?.company_name ? `, ${settings.company_name}` : ""}?`}
-        </p>
-        <button className="btn primary small" onClick={() => openChat()}>
-          Praat met {name}
+    <header className="cw-hero">
+      <div className="cw-earth" aria-hidden />
+      {day ? <Sun size={44} color="#fbbf24" className="cw-sun" aria-hidden /> : <Moon size={40} color="#c7d2fe" className="cw-sun" aria-hidden />}
+      <div className="cw-greet">
+        <h1>
+          {greeting(now.getHours())}
+          {name ? `, ${name}` : ""} <span aria-hidden>👋</span>
+        </h1>
+        <p>Jouw AI business team staat klaar.</p>
+        {demo && (
+          <p className="cw-demo-note" role="note">
+            <span className="badge demo">Demo</span> Voorbeeldcijfers; koppel je webshop voor je echte omzet.
+          </p>
+        )}
+      </div>
+      <span className="cw-date">
+        <CalendarDays size={18} aria-hidden /> {DAYS[now.getDay()]} {now.getDate()} {MONTHS[now.getMonth()]} {now.getFullYear()}
+      </span>
+      <div className="cw-theme" role="group" aria-label="Kleur van het midden">
+        <button aria-pressed={light} aria-label="Licht midden" onClick={() => setWeergave({ theme: "licht" })}>
+          <Sun size={18} aria-hidden />
+        </button>
+        <button aria-pressed={!light} aria-label="Donker midden" onClick={() => setWeergave({ theme: "donker" })}>
+          <Moon size={18} aria-hidden />
         </button>
       </div>
-    </section>
+    </header>
   );
 }
 
-function Kpis({ data }: { data: HomeData }) {
-  const { navigate, pendingApprovals } = useApp();
-  const busyAgents = data.list.filter((a) => data.states.get(a.id) === "bezig").length;
-  const nearly = data.running.filter((r) => (workProgress(r, data.w) ?? 0) >= 75).length;
-  const projects = data.projects.data?.length;
+const TILES: [string, LucideIcon, string, Page[]][] = [
+  ["E-commerce", ShoppingCart, "#b46cff", ["webshop", "dropshipping"]],
+  ["Content", SquarePlay, "#ff4d5a", ["video", "creative"]],
+  ["Marketing", Target, "#38bdf8", ["marketing", "growth"]],
+  ["AI Agents", Bot, "#a78bfa", ["workspace"]],
+  ["Analytics", ChartColumn, "#4ade80", ["growth", "marketing"]],
+  ["Projecten", Layers, "#60a5fa", ["projects"]],
+  ["Automatiseren", Zap, "#fbbf24", ["automations"]],
+  ["Meer Apps", Plus, "#cbd5e1", ["launcher"]],
+];
+
+function Tiles() {
+  const { navigate, allPages } = useApp();
   return (
-    <div className="kpi-row">
-      <button className="card kpi-tile" onClick={() => navigate("tasks")}>
-        <span className="kpi-icon" style={{ background: "linear-gradient(135deg,#6366f1,#3b82f6)" }} aria-hidden>
-          <ListChecks size={21} />
-        </span>
-        <span>
-          <small>Lopende taken</small>
-          <b>{data.work.data ? data.running.length : "–"}</b>
-          <em className="accent-text">{nearly ? `${nearly} bijna klaar` : data.running.length ? "aan het werk" : "niets lopend"}</em>
-        </span>
-      </button>
-      <button className="card kpi-tile" onClick={() => navigate("workspace")}>
-        <span className="kpi-icon" style={{ background: "linear-gradient(135deg,#14b8a6,#0ea5e9)" }} aria-hidden>
-          <Bot size={21} />
-        </span>
-        <span>
-          <small>AI Agents</small>
-          <b>
-            {data.agents.data ? busyAgents : "–"}
-            {data.agents.data && <span className="kpi-of"> van {data.list.length}</span>}
-          </b>
-          <em className="ok-text">aan het werk</em>
-        </span>
-      </button>
-      <button className="card kpi-tile" onClick={() => navigate("projects")}>
-        <span className="kpi-icon" style={{ background: "linear-gradient(135deg,#3b82f6,#2563eb)" }} aria-hidden>
-          <Folder size={21} />
-        </span>
-        <span>
-          <small>Projecten</small>
-          <b>{projects ?? "–"}</b>
-          <em className="muted">{projects ? "in de Creative Studio" : "nog geen projecten"}</em>
-        </span>
-      </button>
-      <button className="card kpi-tile" onClick={() => navigate(pendingApprovals ? "approvals" : "notifications")}>
-        <span className="kpi-icon" style={{ background: "linear-gradient(135deg,#f472b6,#e11d48)" }} aria-hidden>
-          <Bell size={21} />
-        </span>
-        <span>
-          <small>Meldingen</small>
-          <b>{data.notes.data ? data.notesToday.length : "–"}</b>
-          <em className={pendingApprovals ? "warn-text" : "muted"}>{pendingApprovals ? `${pendingApprovals} wacht${pendingApprovals === 1 ? "" : "en"} op jou` : "niets wacht op jou"}</em>
-        </span>
-      </button>
+    <nav className="cw-tiles" aria-label="Apps">
+      {TILES.map(([label, Icon, color, targets]) => {
+        const to = targets.find((p) => allPages.includes(p)) ?? "launcher";
+        return (
+          <button key={label} className="cw-tile" onClick={() => navigate(to)} style={{ ["--tile" as string]: color }}>
+            <span className="cw-tile-icon">
+              <Icon size={34} color={color} strokeWidth={2.2} aria-hidden />
+            </span>
+            {label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
+/** Verschil in procenten t.o.v. de vorige periode; alleen als die echt bekend is. */
+function delta(now: number | null, prev: number | null): string | null {
+  if (now === null || prev === null || prev === 0) return null;
+  const pct = ((now - prev) / prev) * 100;
+  return `${pct >= 0 ? "+" : ""}${pct.toLocaleString("nl-NL", { maximumFractionDigits: 1 })}%`;
+}
+
+/** Demo-modus zonder echte webshop: duidelijk gemarkeerde voorbeeldcijfers. */
+const DEMO: DashboardKpis = {
+  shop_linked: true,
+  currency: "EUR",
+  last_shop_sync: null,
+  revenue_30d: 8642000,
+  orders_30d: 1842,
+  revenue_prev_30d: 6925000,
+  orders_prev_30d: 1552,
+  revenue_series: Array.from({ length: 30 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - (29 - i));
+    return { day: localDay(d), cents: Math.round((180000 + i * 9000 + Math.sin(i / 2) * 40000) * 1) };
+  }),
+  analytics_linked: true,
+  conversion_pct: 3.92,
+  conversion_period: null,
+  automations_active: 0,
+  automations_total: 0,
+  ai_cents_month: 0,
+  ai_budget_month: null,
+};
+
+function useKpis(days: number) {
+  const { backend, settings } = useApp();
+  const real = usePolled(useCallback(() => backend.dashboardKpis(days), [backend, days]), 60000);
+  const demo = !!settings?.demo_mode && real.data !== null && !real.data.shop_linked;
+  const data = demo && real.data ? { ...DEMO, automations_active: real.data.automations_active, automations_total: real.data.automations_total, revenue_series: DEMO.revenue_series.slice(-days) } : real.data;
+  return { data, demo, error: real.error };
+}
+
+function Kpi({ icon: Icon, color, label, value, sub, connect }: { icon: LucideIcon; color: string; label: string; value: string | null; sub: string | null; connect?: { label: string; onClick: () => void } }) {
+  return (
+    <div className="cw-kpi">
+      <Icon size={34} color={color} strokeWidth={2.2} aria-hidden />
+      <div>
+        <small>{label}</small>
+        {value === null ? (
+          <div className="cw-kpi-empty">
+            <b>Nog niet gekoppeld</b>
+            {connect && (
+              <button className="link" onClick={connect.onClick}>
+                {connect.label}
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="cw-kpi-val">
+            <b>{value}</b>
+            {sub && <span className={`cw-delta${sub.startsWith("-") ? " down" : ""}`}>{sub}</span>}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-function Today({ data }: { data: HomeData }) {
+function Kpis({ k }: { k: DashboardKpis | null }) {
   const { navigate } = useApp();
-  const events = data.agenda.data?.items ?? [];
-  const waiting = data.approvals.data ?? [];
-  const time = (iso: string) => new Date(iso).toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" });
+  if (!k) return <div className="cw-kpis" aria-busy="true" />;
+  const money = (c: number | null) => (c === null ? null : formatMoney(c, k.currency).replace(/,00$/, ""));
   return (
-    <section className="card panel">
-      <h2>Vandaag</h2>
-      {events.length === 0 && waiting.length === 0 && (
-        <p className="muted">
-          Niets gepland en niets dat op je wacht.{" "}
-          {data.agenda.data === null && (
-            <button className="link" onClick={() => navigate("apps")}>
-              Koppel je agenda
-            </button>
+    <section className="cw-kpis" aria-label="Kerncijfers">
+      <Kpi icon={TrendingUp} color="#22c55e" label="Omzet (30 dagen)" value={money(k.revenue_30d)} sub={delta(k.revenue_30d, k.revenue_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings") }} />
+      <Kpi icon={ShoppingCart} color="#3b82f6" label="Bestellingen" value={k.orders_30d === null ? null : k.orders_30d.toLocaleString("nl-NL")} sub={delta(k.orders_30d, k.orders_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings") }} />
+      <Kpi
+        icon={Target}
+        color="#a855f7"
+        label="Conversie"
+        value={k.conversion_pct === null ? null : `${k.conversion_pct.toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
+        sub={null}
+       
+        connect={{ label: k.analytics_linked ? "Nog geen bezoekers gemeten" : "Analytics koppelen", onClick: () => navigate("marketing") }}
+      />
+      <Kpi icon={Zap} color="#f59e0b" label="Automatiseringen" value={String(k.automations_active)} sub={k.automations_active > 0 ? "● Actief" : null} />
+    </section>
+  );
+}
+
+function RevenueChart({ k, days, setDays }: { k: DashboardKpis | null; days: number; setDays: (d: number) => void }) {
+  const { navigate } = useApp();
+  const series = k?.revenue_series ?? [];
+  const W = 460,
+    H = 150,
+    x0 = 46,
+    top = 8;
+  const max = Math.max(1, ...series.map((s) => s.cents));
+  const step = max <= 1000000 ? 200000 : max <= 10000000 ? 2000000 : 20000000;
+  const ceil = Math.ceil(max / step) * step;
+  const px = (i: number) => x0 + (i / Math.max(1, series.length - 1)) * (W - x0 - 8);
+  const py = (c: number) => top + H - (c / ceil) * H;
+  const pts = series.map((s, i) => `${px(i)},${py(s.cents)}`).join(" ");
+  const ticks = Array.from({ length: 6 }, (_, i) => (ceil / 5) * i);
+  const labelEvery = Math.max(1, Math.round(series.length / 7));
+  const euro = (c: number) => (c >= 100000 ? `€${Math.round(c / 100000)}K` : `€${Math.round(c / 100)}`);
+  return (
+    <section className="cw-card" aria-label="Omzetontwikkeling">
+      <div className="cw-card-hd">
+        <h2>Omzetontwikkeling</h2>
+        <select aria-label="Periode" value={days} onChange={(e) => setDays(Number(e.target.value))}>
+          <option value={7}>7 dagen</option>
+          <option value={30}>30 dagen</option>
+          <option value={60}>60 dagen</option>
+        </select>
+      </div>
+      {!k ? (
+        <div className="cw-chart-empty">Laden…</div>
+      ) : !k.shop_linked || series.length === 0 ? (
+        <div className="cw-chart-empty">
+          <ShoppingCart size={30} aria-hidden />
+          <p>
+            <b>Nog geen omzetgegevens</b>
+            <br />
+            Koppel je webshop, dan zie je hier je omzet per dag.
+          </p>
+          <button className="btn primary small" onClick={() => navigate("settings")}>
+            Webshop koppelen
+          </button>
+        </div>
+      ) : (
+        <svg viewBox={`0 0 ${W} ${H + 30}`} className="cw-chart" role="img" aria-label={`Omzet per dag, laatste ${days} dagen`}>
+          <defs>
+            <linearGradient id="cw-area" x1="0" y1="0" x2="0" y2="1">
+              <stop stopColor="#7c5cff" stopOpacity=".55" />
+              <stop offset="1" stopColor="#3b82f6" stopOpacity=".04" />
+            </linearGradient>
+          </defs>
+          {ticks.map((t) => (
+            <g key={t}>
+              <line x1={x0} x2={W} y1={py(t)} y2={py(t)} className="grid" />
+              <text x={x0 - 6} y={py(t) + 4} textAnchor="end">
+                {euro(t)}
+              </text>
+            </g>
+          ))}
+          {series.map((s, i) =>
+            (i % labelEvery === 0 && series.length - 1 - i >= labelEvery / 2) || i === series.length - 1 ? (
+              <text key={s.day} x={px(i)} y={top + H + 18} textAnchor="middle">
+                {shortDay(s.day)}
+              </text>
+            ) : null,
           )}
-        </p>
+          <polygon points={`${px(0)},${py(0)} ${pts} ${px(series.length - 1)},${py(0)}`} fill="url(#cw-area)" />
+          <polyline points={pts} fill="none" stroke="#8b7bff" strokeWidth="2.5" />
+          {series.map((s, i) =>
+            i % labelEvery === 0 || i === series.length - 1 ? (
+              <circle key={s.day} cx={px(i)} cy={py(s.cents)} r="4" className="dot">
+                <title>
+                  {shortDay(s.day)}: {formatMoney(s.cents, k.currency)}
+                </title>
+              </circle>
+            ) : null,
+          )}
+        </svg>
       )}
-      <ul className="today-list">
-        {events.map((e) => (
-          <li key={e.id}>
-            <CalendarDays size={18} className="accent-text" aria-hidden />
-            <span>
-              {e.title}
-              <small>{e.all_day ? "hele dag" : `${time(e.start)} – ${time(e.end)}`}{e.location ? ` · ${e.location}` : ""}</small>
-            </span>
-          </li>
-        ))}
-        {waiting.slice(0, 4).map((a) => (
-          <li key={a.id}>
-            <Circle size={18} className="warn-text" aria-hidden />
-            <button className="row-link" onClick={() => navigate("approvals")}>
-              Beslissen: {a.title}
-              <small>
-                {a.agent_name}
-                {a.demo ? " · voorbeeld" : ""}
-              </small>
-            </button>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }
 
-function AgentStatus({ data }: { data: HomeData }) {
-  const { navigate } = useApp();
-  const order = ["wacht", "bezig", "letop", "voltooid", "gepauzeerd", "rust"];
-  const list = [...data.list].sort((a, b) => order.indexOf(data.states.get(a.id)!) - order.indexOf(data.states.get(b.id)!)).slice(0, 5);
-  return (
-    <section className="card panel">
-      <h2>
-        AI Agent Status
-        <button className="more" onClick={() => navigate("workspace")}>
-          Alles bekijken
-        </button>
-      </h2>
-      {!data.agents.data && <p className="muted">Laden…</p>}
-      {list.map((a) => {
-        const st = data.states.get(a.id)!;
-        const cur = currentWork(a.id, data.w);
-        const pct = cur && st === "bezig" ? workProgress(cur, data.w) : null;
-        return (
-          <button key={a.id} className="agent-row" onClick={() => navigate("workspace", a.id)}>
-            <AgentAvatar agentId={a.id} status={st} size={38} />
-            <span className="agent-row-text">
-              {a.name}
-              <small>{st === "rust" ? STATE_LABEL.rust : cur && st !== "wacht" ? cur.title : STATE_LABEL[st]}</small>
-            </span>
-            {st === "bezig" ? (
-              <>
-                <Progress value={pct} />
-                <span className="pct">{pct === null ? "" : `${pct}%`}</span>
-              </>
-            ) : st === "wacht" ? (
-              <span className="state-pill w">
-                <i aria-hidden /> wacht
-              </span>
-            ) : null}
-          </button>
-        );
-      })}
-    </section>
-  );
+function dueLabel(t: Todo): [string, string] {
+  if (t.done_at) return ["Klaar", "klaar"];
+  if (!t.due) return ["Geen dag", "later"];
+  const today = localDay(new Date());
+  const tomorrow = localDay(new Date(Date.now() + 86400000));
+  if (t.due < today) return ["Te laat", "laat"];
+  if (t.due === today) return ["Vandaag", "vandaag"];
+  if (t.due === tomorrow) return ["Morgen", "morgen"];
+  return [shortDay(t.due), "later"];
 }
 
-function RecentActivity({ data }: { data: HomeData }) {
-  const { navigate } = useApp();
-  const items = data.log.data ?? [];
-  return (
-    <section className="card panel">
-      <h2>
-        Recente activiteit
-        <button className="more" onClick={() => navigate("log")}>
-          Alles bekijken
-        </button>
-      </h2>
-      {items.length === 0 && <p className="muted">Nog niets gebeurd.</p>}
-      <ul className="activity-list">
-        {items.map((l, i) => (
-          <li key={i}>
-            <span className={`act-icon ${l.actor === "gebruiker" ? "me" : "agent"}`} aria-hidden>
-              {l.actor === "gebruiker" ? <CheckCircle2 size={16} /> : <Bot size={16} />}
-            </span>
-            <span className="grow">
-              {l.action}
-              <small>
-                {l.actor === "gebruiker" ? "jij" : l.actor} · {ago(l.time)}
-              </small>
-            </span>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function QuickStart({ large = false }: { large?: boolean }) {
-  const { weergave, allPages, navigate } = useApp();
-  const chosen = (weergave.pinned.length ? weergave.pinned : DEFAULT_QUICK).filter((p): p is Page => p in PAGES && allPages.includes(p as Page));
-  const list = chosen.slice(0, large ? 5 : 8);
-  return (
-    <section className={large ? "" : "card panel"}>
-      {!large && (
-        <h2>
-          Snel starten
-          <button className="more" onClick={() => navigate("launcher")}>
-            Aanpassen
-          </button>
-        </h2>
-      )}
-      <div className={large ? "big-tiles" : "quick-grid"}>
-        {list.map((p) => (
-          <AppTile key={p} page={p} large={large} />
-        ))}
-        <button className={`app-tile${large ? " large" : ""}`} onClick={() => navigate("launcher")}>
-          <span className="app-icon" style={{ backgroundColor: "#475569" }} aria-hidden>
-            <LayoutGrid size={large ? 24 : 20} />
-          </span>
-          <span className="app-name">Alle apps</span>
-        </button>
-      </div>
-    </section>
-  );
-}
-
-function Suggestions({ list }: { list: HomeSuggestion[] }) {
-  const { navigate } = useApp();
-  if (list.length === 0) return null;
-  return (
-    <section>
-      <h2 className="home-h2">Aanbevolen voor vandaag</h2>
-      <div className="suggest-row">
-        {list.map((s) => (
-          <button key={s.id} className="card suggest" onClick={() => navigate(s.page as Page)}>
-            <span className={`suggest-icon ${s.tone}`} aria-hidden>
-              <ArrowRight size={18} />
-            </span>
-            <span className="grow">
-              {s.title}
-              <small>{s.text}</small>
-            </span>
-            <ChevronRight size={18} className="muted" aria-hidden />
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/** Home aanpassen: blokken verbergen en verplaatsen; standaard herstellen. Niets verandert vanzelf. */
-function Customize({ onDone }: { onDone: () => void }) {
-  const { weergave, setWeergave } = useApp();
-  const order = weergave.block_order;
-  const move = (b: HomeBlock, d: -1 | 1) => {
-    const i = order.indexOf(b);
-    const j = i + d;
-    if (j < 0 || j >= order.length) return;
-    const next = [...order];
-    [next[i], next[j]] = [next[j], next[i]];
-    setWeergave({ block_order: next });
+/** Mijn Taken (B92): je eigen lijstje; afvinken wordt meteen bewaard. */
+function MyTasks() {
+  const { backend } = useApp();
+  const list = usePolled(useCallback(() => backend.todosList(), [backend]), 30000);
+  const [all, setAll] = useState(false);
+  const [title, setTitle] = useState("");
+  const [due, setDue] = useState<"vandaag" | "morgen" | "geen">("vandaag");
+  const [error, setError] = useState<string | null>(null);
+  const run = async (f: () => Promise<unknown>) => {
+    setError(null);
+    try {
+      await f();
+      list.reload();
+    } catch (e) {
+      setError(errorText(e));
+    }
   };
-  const toggle = (b: HomeBlock) => setWeergave({ hidden_blocks: weergave.hidden_blocks.includes(b) ? weergave.hidden_blocks.filter((x) => x !== b) : [...weergave.hidden_blocks, b] });
+  const todos = list.data ?? [];
+  const shown = all ? todos : todos.slice(0, 4);
+  const add = () =>
+    run(async () => {
+      const d = due === "geen" ? null : localDay(new Date(Date.now() + (due === "morgen" ? 86400000 : 0)));
+      await backend.todoAdd(title, d);
+      setTitle("");
+    });
   return (
-    <section className="card customize" aria-label="Home aanpassen">
-      <h2>Home aanpassen</h2>
-      <p className="muted">Kies wat je ziet en in welke volgorde. De vier panelen (Vandaag t/m Snel starten) staan naast elkaar.</p>
-      <ul className="customize-list">
-        {order.map((b, i) => {
-          const hidden = weergave.hidden_blocks.includes(b);
+    <section className="cw-card" aria-label="Mijn Taken">
+      <div className="cw-card-hd">
+        <h2>
+          <SquareCheckBig size={22} color="#3b82f6" aria-hidden /> Mijn Taken
+        </h2>
+        {todos.length > 4 && (
+          <button className="cw-more" onClick={() => setAll(!all)}>
+            {all ? "Minder" : `Alles bekijken (${todos.length})`} <ArrowRight size={14} aria-hidden />
+          </button>
+        )}
+      </div>
+      {list.data && todos.length === 0 && <p className="cw-empty">Nog geen taken. Zet hieronder wat je niet wilt vergeten.</p>}
+      <ul className="cw-todos">
+        {shown.map((t) => {
+          const [label, tone] = dueLabel(t);
           return (
-            <li key={b} className={hidden ? "muted" : ""}>
-              <span className="grow">{BLOCK_LABEL[b]}</span>
-              <button className="icon-btn" disabled={i === 0} onClick={() => move(b, -1)} aria-label={`${BLOCK_LABEL[b]} omhoog`}>
-                <ArrowUp size={16} aria-hidden />
-              </button>
-              <button className="icon-btn" disabled={i === order.length - 1} onClick={() => move(b, 1)} aria-label={`${BLOCK_LABEL[b]} omlaag`}>
-                <ArrowDown size={16} aria-hidden />
-              </button>
-              <button className="icon-btn" onClick={() => toggle(b)} aria-label={hidden ? `${BLOCK_LABEL[b]} tonen` : `${BLOCK_LABEL[b]} verbergen`}>
-                {hidden ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
+            <li key={t.id} className={t.done_at ? "done" : ""}>
+              <label>
+                <input type="checkbox" checked={!!t.done_at} onChange={(e) => void run(() => backend.todoDone(t.id, e.target.checked))} />
+                <span className="cw-check" aria-hidden>
+                  {t.done_at && <Check size={13} strokeWidth={3} />}
+                </span>
+                <span className="cw-todo-title">{t.title}</span>
+              </label>
+              <span className={`cw-pill ${tone}`}>{label}</span>
+              <button className="icon-btn small cw-todo-del" onClick={() => void run(() => backend.todoDelete(t.id))} aria-label={`Taak verwijderen: ${t.title}`}>
+                <Trash2 size={14} aria-hidden />
               </button>
             </li>
           );
         })}
       </ul>
-      <div className="row">
-        <button className="btn primary" onClick={onDone}>
-          Klaar
+      <form
+        className="cw-todo-add"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (title.trim()) void add();
+        }}
+      >
+        <Plus size={16} aria-hidden />
+        <input aria-label="Nieuwe taak" placeholder="Nieuwe taak toevoegen…" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
+        <select aria-label="Wanneer" value={due} onChange={(e) => setDue(e.target.value as typeof due)}>
+          <option value="vandaag">Vandaag</option>
+          <option value="morgen">Morgen</option>
+          <option value="geen">Geen dag</option>
+        </select>
+        <button className="btn primary small" disabled={!title.trim()}>
+          Toevoegen
         </button>
-        <button className="btn ghost" onClick={() => setWeergave({ block_order: [...HOME_BLOCKS], hidden_blocks: [] })}>
-          <RotateCcw size={15} aria-hidden /> Standaard herstellen
+      </form>
+      {error && (
+        <p className="error-text small-text" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+const STATE_PILL: Record<AgentState, [string, string]> = {
+  bezig: ["Werkt", "werkt"],
+  wacht: ["Wacht", "wacht"],
+  letop: ["Let op", "letop"],
+  rust: ["Actief", "actief"],
+  gepauzeerd: ["Gepauzeerd", "uit"],
+  voltooid: ["Klaar", "actief"],
+};
+
+/** Actieve Agents: het echte team; klik = gesprek met die agent rechts. */
+function ActiveAgents() {
+  const { backend, stop, navigate, openRail } = useApp();
+  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
+  const work = usePolled(useCallback(() => backend.workList(), [backend]), 5000);
+  const tasks = usePolled(useCallback(() => backend.listTasks(200), [backend]), 10000);
+  const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 100), [backend]), 5000);
+  const order: AgentState[] = ["wacht", "letop", "bezig", "voltooid", "rust", "gepauzeerd"];
+  const rows = useMemo(
+    () =>
+      (agents.data ?? [])
+        .map((a) => ({ a, s: agentState(a, work.data ?? [], tasks.data ?? [], approvals.data ?? [], stop) }))
+        .sort((x, y) => order.indexOf(x.s) - order.indexOf(y.s) || x.a.name.localeCompare(y.a.name)),
+    [agents.data, work.data, tasks.data, approvals.data, stop],
+  );
+  const busy = rows.filter((r) => r.s === "bezig" || r.s === "wacht").length;
+  return (
+    <section className="cw-card" aria-label="Actieve Agents">
+      <div className="cw-card-hd">
+        <h2>
+          <Bot size={22} color="#60a5fa" aria-hidden /> Actieve Agents ({busy})
+        </h2>
+        <button className="cw-more" onClick={() => navigate("workspace")}>
+          Alles bekijken <ArrowRight size={14} aria-hidden />
+        </button>
+      </div>
+      <div className="cw-agents">
+        {rows.slice(0, 3).map(({ a, s }) => {
+          const [label, tone] = STATE_PILL[s];
+          return (
+            <button key={a.id} className="cw-agent" onClick={() => openRail(a.id)} aria-label={`Gesprek met ${a.name} (${label})`}>
+              <AgentAvatar agentId={a.id} status={s} size={44} />
+              <b>{a.name}</b>
+              <span className={`cw-state ${tone}`}>{label}</span>
+            </button>
+          );
+        })}
+        <button className="cw-agent add" onClick={() => navigate("agents")}>
+          <Plus size={26} aria-hidden />
+          Agent toevoegen
         </button>
       </div>
     </section>
   );
 }
 
-function Greeting({ big = false }: { big?: boolean }) {
-  const { weergave } = useApp();
-  const now = useNow();
-  const name = weergave.display_name;
-  return (
-    <div className="greeting">
-      <span className="wave" aria-hidden>
-        {now.getHours() < 18 ? "👋" : "🌙"}
-      </span>
-      <div>
-        <h1 className={big ? "big" : ""}>
-          {greeting(now.getHours())}
-          {name ? `, ${name}` : ""}
-        </h1>
-        <p>{big ? "Wat wil je vandaag doen? Typ het gewoon, of kies hieronder." : "Klaar om vandaag meer te bereiken?"}</p>
-      </div>
-    </div>
-  );
+function actionIcon(action: string): [LucideIcon, string] {
+  const a = action.toLowerCase();
+  if (a.includes("bestelling") || a.includes("shopify") || a.includes("webshop")) return [ShoppingCart, "#8b5cf6"];
+  if (a.includes("automatisering") || a.includes("runtime")) return [Zap, "#f59e0b"];
+  if (a.includes("afgerond") || a.includes("goedgekeurd") || a.includes("klaar") || a.includes("afgevinkt")) return [CircleCheck, "#22c55e"];
+  if (a.includes("noodstop") || a.includes("mislukt") || a.includes("fout")) return [TriangleAlert, "#ef4444"];
+  if (a.includes("factuur")) return [FileText, "#0ea5e9"];
+  return [AudioLines, "#60a5fa"];
 }
 
-function Clock() {
-  const now = useNow();
+/** Recente Activiteit uit het echte actielogboek; klik = details. */
+function RecentActivity() {
+  const { backend, navigate } = useApp();
+  const log = usePolled(useCallback(() => backend.readLog(5), [backend]), 8000);
+  const [open, setOpen] = useState<number | null>(null);
   return (
-    <div className="clock" aria-label="Datum en tijd">
-      <small>{now.toLocaleDateString("nl-NL", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</small>
-      <b>{now.toLocaleTimeString("nl-NL", { hour: "2-digit", minute: "2-digit" })}</b>
-    </div>
-  );
-}
-
-/** Eenvoudige modus: grote knoppen, de assistent en alleen wat vandaag telt. */
-function SimpleHome({ data }: { data: HomeData }) {
-  const { navigate, pendingApprovals } = useApp();
-  return (
-    <div className="home simple-home">
-      <div className="simple-main">
-        <Greeting big />
-        {pendingApprovals ? (
-          <button className="card attention-bar" onClick={() => navigate("approvals")}>
-            <CheckCircle2 size={22} aria-hidden />
-            <span className="grow">
-              <b>
-                {pendingApprovals} {pendingApprovals === 1 ? "ding wacht" : "dingen wachten"} op jouw akkoord
-              </b>
-              <small>Niets gebeurt zonder jou. Bekijk en beslis.</small>
-            </span>
-            <ChevronRight size={18} aria-hidden />
-          </button>
-        ) : null}
-        <QuickStart large />
-        <section className="card stack" aria-label="Browser en AI-websites">
-          <h2>Browser en AI-websites</h2>
-          <p className="muted">ChatGPT, Claude en andere websites blijven ook in eenvoudige modus bereikbaar.</p>
-          <button className="btn primary" onClick={() => navigate("browser")}>Browser openen</button>
-        </section>
-        <Today data={data} />
-      </div>
-      <aside className="card simple-side">
-        <Clock />
-        <Assistant data={data} compact />
-      </aside>
-    </div>
-  );
-}
-
-/** Home (B73): begroeting, assistent, kerncijfers en de panelen in de volgorde die de gebruiker kiest. */
-export function Home() {
-  const { settings, weergave } = useApp();
-  const data = useHomeData();
-  const [editing, setEditing] = useState(false);
-  if (!settings) return <p className="muted">Laden…</p>;
-  if (settings.simple_view) return <SimpleHome data={data} />;
-
-  const shown = (weergave.block_order.length ? weergave.block_order : DEFAULT_WEERGAVE.block_order).filter((b) => !weergave.hidden_blocks.includes(b));
-  const panels = shown.filter((b) => PANELS.includes(b));
-  const firstPanel = shown.findIndex((b) => PANELS.includes(b));
-  const render = (b: HomeBlock) => {
-    switch (b) {
-      case "vandaag":
-        return <Today key={b} data={data} />;
-      case "agents":
-        return <AgentStatus key={b} data={data} />;
-      case "activiteit":
-        return <RecentActivity key={b} data={data} />;
-      case "snelstart":
-        return <QuickStart key={b} />;
-      case "aanbevolen":
-        return <Suggestions key={b} list={data.suggestions} />;
-      case "bedrijf":
-        return <EditionSection key={b} />;
-      case "systeem":
-        return <SystemSection key={b} />;
-      case "browser":
-        return <DashboardBrowser key={b} />;
-    }
-  };
-
-  return (
-    <div className="home stack">
-      <div className="hero">
-        <div className="hero-left">
-          <div className="hero-top">
-            <Greeting />
-            <Clock />
-          </div>
-          <Kpis data={data} />
-        </div>
-        <Assistant data={data} />
-      </div>
-      {shown.map((b, i) =>
-        PANELS.includes(b) ? (
-          i === firstPanel ? (
-            <div key="panels" className={`panel-row n${panels.length}`}>
-              {panels.map(render)}
-            </div>
-          ) : null
-        ) : (
-          render(b)
-        ),
-      )}
-      {editing ? (
-        <Customize onDone={() => setEditing(false)} />
-      ) : (
-        <button className="btn ghost small customize-btn" onClick={() => setEditing(true)}>
-          <SlidersHorizontal size={15} aria-hidden /> Home aanpassen
+    <section className="cw-card" aria-label="Recente Activiteit">
+      <div className="cw-card-hd">
+        <h2>
+          <AudioLines size={22} color="#60a5fa" aria-hidden /> Recente Activiteit
+        </h2>
+        <button className="cw-more" onClick={() => navigate("log")}>
+          Alles bekijken <ArrowRight size={14} aria-hidden />
         </button>
-      )}
+      </div>
+      {log.data && log.data.length === 0 && <p className="cw-empty">Nog niets gebeurd.</p>}
+      <ul className="cw-activity">
+        {(log.data ?? []).slice(0, 4).map((e, i) => {
+          const [Icon, color] = actionIcon(e.action);
+          return (
+            <li key={`${e.time}-${i}`}>
+              <button onClick={() => setOpen(open === i ? null : i)} aria-expanded={open === i}>
+                <Icon size={19} color={color} aria-hidden />
+                <span className="cw-act-text">{e.action}</span>
+                <time dateTime={e.time}>{ago(e.time)}</time>
+              </button>
+              {open === i && (
+                <p className="cw-act-detail">
+                  {e.actor} · {e.detail || "geen details"}
+                </p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+export function Home() {
+  const [days, setDays] = useState(30);
+  const { data, demo, error } = useKpis(days);
+  return (
+    <div className="cw">
+      <Hero demo={demo} />
+      <div className="cw-body">
+        <Tiles />
+        {error && <div className="error-banner">{error}</div>}
+        <Kpis k={data} />
+        <div className="cw-row">
+          <RevenueChart k={data} days={days} setDays={setDays} />
+          <MyTasks />
+        </div>
+        <div className="cw-row">
+          <ActiveAgents />
+          <RecentActivity />
+        </div>
+        <HomeMore />
+      </div>
     </div>
   );
 }

@@ -16,6 +16,25 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Command Workspace: goedgekeurd ontwerp (B92) (06-11)
+
+Branch `feature/command-workspace`. Akkoord founder op de voorbeeldafbeeldingen; nog geen PR (wacht op akkoord).
+
+| Controle (opdracht hoofdstuk 9) | Uitkomst |
+|---|---|
+| Vergelijking op 1672 × 941 met het goedgekeurde ontwerp | PASS (zelfde indeling, kleuren en volgorde; verschillen: echte cijfers i.p.v. voorbeeldcijfers, robot is een eigen tekening) |
+| Schermen 1440, 1280, 1024, 768 en 390 | PASS (demo-backend in Chromium); 1280: zijbalk-onderkant scrolt |
+| Midden donker, zijkanten blauw/paars, ARIA-portret, drie rode KITT-balken | PASS |
+| Klik op agent (midden of rechts) = gesprek met die agent; "Terug" = ARIA | PASS (Vitest) |
+| Cijfers, taken, activiteit en agents uit echte gegevens of "Nog niet gekoppeld" | PASS (kerntests + Vitest) |
+| Geen stille betaalde AI; kosten eerlijk (Modellen, AI-gebruik: onbekend ≠ €0) | PASS |
+| Bestaande pagina's en tests | PASS (Vitest 141/141, kern 692, clippy schoon) |
+| Toetsenbord, schermlezer-labels, minder beweging | Deels: labels en focus aanwezig, niet met een echte schermlezer getest |
+| Nederlands/Engels/Arabisch | FAIL (nog niet): de vertalingen komen met teams fase C |
+| Windows, macOS, Linux echt geïnstalleerd | Niet getest (pas na een release) |
+
+Bekend: het ARIA-portret komt uit het pakket (172 × 241 pixels) en is op grote schermen wat zacht; een groter bestand van de founder maakt het scherp.
+
 ## Samenwerking en snelheid (B90, betrouwbaarheid fase 3) (05-11)
 
 | Onderdeel | Status |

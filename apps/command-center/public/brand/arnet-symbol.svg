@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="ARNET OS symbol">
+<defs><linearGradient id="g" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#277CFF"/><stop offset=".48" stop-color="#824FFF"/><stop offset="1" stop-color="#51EBFF"/></linearGradient><filter id="glow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+<path d="M17 103 L57 21 Q64 9 73 25 L112 103 L87 103 L66 56 L42 103Z" fill="url(#g)" opacity=".42" filter="url(#glow)"/>
+<path d="M18 105 L57 21 Q64 8 72 21 L112 105 L86 105 L65 57 L44 105Z" fill="url(#g)"/>
+<path d="M50 78 L79 78 L88 97 L42 97Z" fill="#E9F0FF" opacity=".85"/>
+</svg>

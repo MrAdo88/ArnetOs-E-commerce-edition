@@ -1,55 +1,197 @@
-import { ChevronsLeft, ChevronsRight, Pin } from "lucide-react";
+import { useCallback, useState } from "react";
+import { ChevronDown, ChevronsLeft, ChevronsRight, CircleCheck, Code, Crown, Gauge, LayoutDashboard, Megaphone, Pin, Plus, ShoppingCart, SquarePlay, TrendingUp, User } from "lucide-react";
 import { useApp } from "../App";
+import { errorText } from "../lib/api";
+import { usePolled } from "../lib/hooks";
+import { formatCents } from "../lib/format";
 import { GROUPS, groupOf, PAGES, type Page } from "../lib/navigatie";
-import { recentPages } from "../lib/recent";
-import { ProfileMenu } from "./ProfileMenu";
+import type { WorkspaceInfo } from "../lib/types";
 
-/** Logo: gestileerde A (eigen tekening). */
+/** Logo: het ARNET-symbool (B92, verloop blauw–paars). */
 export function Logo({ size = 32 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 34 34" aria-hidden>
+    <svg width={size} height={size} viewBox="0 0 128 128" aria-hidden>
       <defs>
-        <linearGradient id="arnet-logo" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#60a5fa" />
-          <stop offset="1" stopColor="var(--violet, #3b82f6)" />
+        <linearGradient id="arnet-logo" x1="0" y1="1" x2="1" y2="0">
+          <stop stopColor="#277CFF" />
+          <stop offset=".48" stopColor="#824FFF" />
+          <stop offset="1" stopColor="#51EBFF" />
         </linearGradient>
       </defs>
-      <path d="M17 3 L31 31 H24 L17 16 L10 31 H3 Z" fill="url(#arnet-logo)" />
-      <path d="M6 21 Q17 14 28 21" stroke="#93c5fd" strokeWidth="2.4" fill="none" />
+      <path d="M18 105 L57 21 Q64 8 72 21 L112 105 L86 105 L65 57 L44 105Z" fill="url(#arnet-logo)" />
+      <path d="M50 78 L79 78 L88 97 L42 97Z" fill="#E9F0FF" opacity=".85" />
     </svg>
   );
 }
 
+/** Icoon en kleur van een workspace (op soort; de standaardworkspace volgt de editie). */
+function workspaceLook(w: WorkspaceInfo, editionId: string | undefined) {
+  const kind = w.kinds[0] ?? (w.id === "standaard" ? (editionId === "content" ? "content" : editionId === "developer" ? "software" : editionId === "business" ? "dienstverlening" : "webshop") : "anders");
+  const map: Record<string, [typeof ShoppingCart, string]> = {
+    webshop: [ShoppingCart, "#8b5cf6"],
+    content: [SquarePlay, "#ef4444"],
+    software: [Code, "#3b82f6"],
+    dienstverlening: [TrendingUp, "#10b981"],
+    marketing: [Megaphone, "#ec4899"],
+    persoonlijk: [User, "#64748b"],
+  };
+  return map[kind] ?? [LayoutDashboard, "#6366f1"];
+}
+
+/** Mijn Workspaces (B87/B92): echte workspaces; wisselen geldt na een herstart (nooit halverwege een taak). */
+function Workspaces() {
+  const { backend, edition } = useApp();
+  const ov = usePolled(useCallback(() => backend.workspacesOverview(), [backend]), 30000);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const act = async (f: () => Promise<unknown>, ok: string) => {
+    setMsg(null);
+    try {
+      await f();
+      ov.reload();
+      setMsg({ ok: true, text: ok });
+    } catch (e) {
+      setMsg({ ok: false, text: errorText(e) });
+    }
+  };
+  const data = ov.data;
+  return (
+    <section className="ws-box" aria-label="Mijn Workspaces">
+      <h4>Mijn Workspaces</h4>
+      <ul>
+        {data?.items.map((w) => {
+          const [Icon, color] = workspaceLook(w, edition?.id);
+          const current = w.id === data.current;
+          const chosen = w.id === data.chosen;
+          return (
+            <li key={w.id}>
+              <button
+                className={`ws-item${current ? " on" : ""}`}
+                aria-current={current ? "true" : undefined}
+                onClick={() => (chosen ? undefined : void act(() => backend.workspaceChoose(w.id), `${w.name} opent na een herstart van ARNET.`))}
+                title={current ? "Hier werk je nu in" : chosen ? "Opent na een herstart" : `Wisselen naar ${w.name}`}
+              >
+                <span className="ws-icon" style={{ background: color }}>
+                  <Icon size={13} color="#fff" aria-hidden />
+                </span>
+                <span className="nav-text">{w.name}</span>
+                {current && <CircleCheck size={17} className="ws-check" aria-label="huidige workspace" />}
+                {!current && chosen && <small className="ws-next">na herstart</small>}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+      {adding ? (
+        <form
+          className="ws-add-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act(async () => {
+              await backend.workspaceCreate(name, []);
+              setName("");
+              setAdding(false);
+            }, "Workspace aangemaakt: eigen gegevens en sleutels, leeg team.");
+          }}
+        >
+          <input aria-label="Naam nieuwe workspace" value={name} maxLength={60} autoFocus onChange={(e) => setName(e.target.value)} placeholder="Naam, bijv. Mijn tweede shop" />
+          <button className="btn primary small" disabled={!name.trim()}>
+            Maken
+          </button>
+        </form>
+      ) : (
+        <button className="ws-item" onClick={() => setAdding(true)}>
+          <Plus size={17} aria-hidden />
+          <span className="nav-text">Workspace toevoegen</span>
+        </button>
+      )}
+      {msg && (
+        <p className={`small-text ${msg.ok ? "ok-text" : "error-text"}`} role="status">
+          {msg.text}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** ARNET-kaart onderaan: editie, AI-gebruik deze maand (eerlijk: onbekend ≠ €0) en systeemstatus. */
+function SystemCard() {
+  const { backend, edition, stop, navigate } = useApp();
+  const kpis = usePolled(useCallback(() => backend.dashboardKpis(30), [backend]), 60000);
+  const runtime = usePolled(useCallback(() => backend.runtimeStatus(), [backend]), 15000);
+  const k = kpis.data;
+  const spent = k?.ai_cents_month;
+  const budget = k?.ai_budget_month ?? null;
+  const pct = spent != null && budget ? Math.min(100, Math.round((spent / budget) * 100)) : null;
+  const healthy = !stop?.active && runtime.data?.alive !== false;
+  const state = stop?.active ? "noodstop actief" : runtime.data?.alive === false ? "niet actief" : runtime.data ? "gezond" : "controleren…";
+  return (
+    <section className="sys-card" aria-label="ARNET OS">
+      <div className="sys-head">
+        <Logo size={28} />
+        <span className="nav-text">
+          <b>ARNET OS</b>
+          <small>{edition?.name ?? "Editie laden…"}</small>
+        </span>
+        <Crown size={18} color="#fbbf24" aria-hidden className="nav-text" />
+      </div>
+      <button className="sys-row" onClick={() => navigate("aiconnect")} title="AI-gebruik deze maand (alle agents)">
+        <Gauge size={16} aria-hidden />
+        <span className="nav-text">AI-gebruik</span>
+        <b className="nav-text">{spent === undefined ? "…" : spent === null ? "onbekend" : pct !== null ? `${pct}%` : formatCents(spent)}</b>
+      </button>
+      {pct !== null && (
+        <span className="sys-bar nav-text" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-label="AI-gebruik van de maandgrens">
+          <i style={{ width: `${pct}%` }} />
+        </span>
+      )}
+      <button className="sys-row" onClick={() => navigate(stop?.active ? "settings" : "log")}>
+        <i className={`sys-dot ${healthy ? "ok" : "bad"}`} aria-hidden />
+        <span className="nav-text">Systeem</span>
+        <small className="nav-text sys-state">{state}</small>
+      </button>
+    </section>
+  );
+}
+
 /**
- * Zijbalk met zeven hoofdgroepen (B73). De groep van de huidige pagina klapt open en toont zijn
- * pagina's; vastgepinde en laatst gebruikte apps staan eronder. Inklappen: alleen iconen.
+ * Zijbalk (B92, goedgekeurd ontwerp): Dashboard, Mijn Werk, Agents, Apps, Browser, Projecten,
+ * Automatiseringen, Analytics, Bestanden, AI Studio en Workspaces. De groep van de huidige pagina
+ * klapt open en toont zijn pagina's. Inklappen: alleen iconen.
  */
 export function Sidebar({ editionPages }: { editionPages: Page[] }) {
-  const { page, pages, navigate, pendingApprovals, weergave, setWeergave, edition } = useApp();
-  const recent = recentPages();
+  const { page, pages, navigate, pendingApprovals, weergave, setWeergave, backend } = useApp();
   const current = groupOf(page);
   const collapsed = weergave.sidebar_collapsed;
+  const [wsOpen, setWsOpen] = useState(true);
+  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30000);
+  const appCount = GROUPS.find((g) => g.id === "apps")!.pages.filter((p) => editionPages.includes(p)).length;
   const pinned = weergave.pinned.filter((p): p is Page => p in PAGES && editionPages.includes(p as Page)).slice(0, 6);
-  const recentList = recent.filter((p) => editionPages.includes(p) && !pinned.includes(p) && p !== page).slice(0, 3);
+  const counts: Partial<Record<string, number>> = { werk: pendingApprovals ?? 0, ai: agents.data?.length ?? 0, apps: appCount };
 
   return (
     <aside className="sidebar">
-      <div className="brand">
-        <Logo />
-        <div className="brand-text">
-          <div className="brand-name">
-            ARNET <span>OS</span>
-          </div>
-          {edition && <div className="brand-sub">{edition.name}</div>}
-        </div>
-      </div>
       <nav aria-label="Hoofdmenu">
         {GROUPS.map((g) => {
+          if (g.id === "settings") return null;
+          const Icon = g.icon;
+          if (g.id === "workspaces") {
+            return (
+              <div key={g.id} className="nav-group">
+                <button className="nav-item group" onClick={() => setWsOpen(!wsOpen)} aria-expanded={wsOpen} title={collapsed ? g.label : undefined}>
+                  <Icon size={21} aria-hidden />
+                  <span className="nav-text">{g.label}</span>
+                  <ChevronDown size={17} className="nav-text nav-chev" aria-hidden style={{ transform: wsOpen ? "none" : "rotate(-90deg)" }} />
+                </button>
+              </div>
+            );
+          }
           const visible = g.pages.filter((p) => pages.includes(p));
           if (visible.length === 0) return null;
           const open = g.id === current.id;
-          const Icon = g.icon;
-          const count = g.id === "activity" && pendingApprovals ? pendingApprovals : 0;
+          const count = counts[g.id] ?? 0;
+          const waiting = g.id === "werk" && count > 0;
           return (
             <div key={g.id} className="nav-group">
               <button
@@ -57,13 +199,13 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                 onClick={() => navigate(visible[0])}
                 aria-current={open && visible.length === 1 ? "page" : undefined}
                 aria-expanded={visible.length > 1 ? open : undefined}
-                aria-label={count > 0 ? `${g.label}, ${count} wachtend` : undefined}
+                aria-label={waiting ? `${g.label}, ${count} wachtend` : undefined}
                 title={collapsed ? g.label : undefined}
               >
-                <Icon size={20} aria-hidden />
+                <Icon size={21} aria-hidden />
                 <span className="nav-text">{g.label}</span>
                 {count > 0 && (
-                  <span className="nav-count" aria-hidden>
+                  <span className={`nav-count${waiting ? " warn" : ""}`} aria-hidden>
                     {count}
                   </span>
                 )}
@@ -80,7 +222,7 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                     >
                       <span className="nav-text">{PAGES[p].label}</span>
                       {p === "approvals" && pendingApprovals ? (
-                        <span className="nav-count" aria-hidden>
+                        <span className="nav-count warn" aria-hidden>
                           {pendingApprovals}
                         </span>
                       ) : null}
@@ -91,15 +233,14 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
             </div>
           );
         })}
-
         {pinned.length > 0 && (
           <>
             <div className="nav-label">Vastgepind</div>
             {pinned.map((p) => {
-              const Icon = PAGES[p].icon;
+              const PIcon = PAGES[p].icon;
               return (
                 <button key={p} className="nav-item" onClick={() => navigate(p)} aria-label={`${PAGES[p].label} (vastgepind)`} title={collapsed ? PAGES[p].label : undefined}>
-                  <Icon size={17} aria-hidden />
+                  <PIcon size={18} aria-hidden />
                   <span className="nav-text">{PAGES[p].label}</span>
                   <Pin size={12} className="nav-pin" aria-hidden />
                 </button>
@@ -107,24 +248,12 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
             })}
           </>
         )}
-        {recentList.length > 0 && !collapsed && (
-          <>
-            <div className="nav-label">Recent</div>
-            {recentList.map((p) => {
-              const Icon = PAGES[p].icon;
-              return (
-                <button key={p} className="nav-item" onClick={() => navigate(p)} aria-label={`${PAGES[p].label} (recent)`}>
-                  <Icon size={17} aria-hidden />
-                  <span className="nav-text">{PAGES[p].label}</span>
-                </button>
-              );
-            })}
-          </>
-        )}
       </nav>
+      {wsOpen && !collapsed && <Workspaces />}
       <div className="sidebar-foot">
+        <SystemCard />
         <button
-          className="nav-item"
+          className="nav-item collapse-btn"
           onClick={() => setWeergave({ sidebar_collapsed: !collapsed })}
           aria-label={collapsed ? "Zijbalk uitklappen" : "Zijbalk inklappen"}
           title={collapsed ? "Zijbalk uitklappen" : "Zijbalk inklappen"}
@@ -132,8 +261,6 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
           {collapsed ? <ChevronsRight size={18} aria-hidden /> : <ChevronsLeft size={18} aria-hidden />}
           <span className="nav-text">Inklappen</span>
         </button>
-        <ProfileMenu />
-        <div className="sidebar-version profile-text">ARNET OS {edition?.version ?? "1.0"}</div>
       </div>
     </aside>
   );

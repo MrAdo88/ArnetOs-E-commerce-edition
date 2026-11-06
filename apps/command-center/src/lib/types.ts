@@ -1864,6 +1864,66 @@ export interface WorkStep {
   ok: boolean;
 }
 
+/** Command Workspace (B92): echte dashboardcijfers; null = niet gekoppeld of geen vergelijking. */
+export interface DashboardKpis {
+  shop_linked: boolean;
+  currency: string | null;
+  last_shop_sync: string | null;
+  revenue_30d: number | null;
+  orders_30d: number | null;
+  revenue_prev_30d: number | null;
+  orders_prev_30d: number | null;
+  revenue_series: { day: string; cents: number }[];
+  analytics_linked: boolean;
+  conversion_pct: number | null;
+  conversion_period: string | null;
+  automations_active: number;
+  automations_total: number;
+  /** AI-kosten deze maand in eurocent; null = onbekend (nooit €0 tonen). */
+  ai_cents_month: number | null;
+  /** Maandgrens voor alle agents samen; null = geen grens. */
+  ai_budget_month: number | null;
+}
+
+/** "Mijn Taken" (B92): eigen takenlijst van de gebruiker. */
+export interface Todo {
+  id: number;
+  title: string;
+  due: string | null;
+  done_at: string | null;
+  created_at: string;
+}
+
+export interface FileEntry {
+  path: string;
+  name: string;
+  folder: string;
+  size: number;
+  modified: string;
+}
+
+export interface FilesOverview {
+  root: string;
+  exists: boolean;
+  files: FileEntry[];
+  more: boolean;
+}
+
+export interface WorkspaceInfo {
+  id: string;
+  name: string;
+  kinds: string[];
+  created_at: string;
+}
+
+export interface WorkspaceOverview {
+  /** De workspace waarmee de app nu werkt. */
+  current: string;
+  /** Gekozen voor de volgende start (anders dan current = herstart nodig). */
+  chosen: string;
+  items: WorkspaceInfo[];
+}
+
 /** Planner (B89): een terugkerende of geplande taak voor één agent. */
 export type ScheduleKind = "eenmalig" | "dagelijks" | "werkdagen" | "wekelijks" | "maandelijks";
 export type CatchUp = "overslaan" | "een_keer" | "beperkt";

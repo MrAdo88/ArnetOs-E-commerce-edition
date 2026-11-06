@@ -114,12 +114,12 @@ export function AssistantFigure({ size = 220, state = "rust" }: { size?: number;
   return (
     <span className={`aria-figure ${state}`} style={{ width: size, height: size }} aria-hidden>
       <span className="aria-halo" />
-      <img className="aria-portrait" src={`${import.meta.env.BASE_URL}agents/aria.webp`} alt="" draggable={false} />
+      <img className="aria-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />
     </span>
   );
 }
 
 /** Klein rond gezicht van ARIA (rechterbalk, gesprek). */
 export function AriaFace({ size = 30 }: { size?: number }) {
-  return <img className="aria-face" src={`${import.meta.env.BASE_URL}agents/aria-gezicht.webp`} alt="" width={size} height={size} draggable={false} aria-hidden />;
+  return <img className="aria-face" src={`${import.meta.env.BASE_URL}brand/aria-gezicht.webp`} alt="" width={size} height={size} draggable={false} aria-hidden />;
 }

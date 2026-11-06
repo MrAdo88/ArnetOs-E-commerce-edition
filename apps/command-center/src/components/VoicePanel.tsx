@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AudioLines, Check, Download, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
+import { Check, Download, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
@@ -132,7 +132,10 @@ export function VoicePanel({
   answer,
   agentLabel,
   agentId,
+  quick,
 }: {
+  /** Snelknoppen naast "Praat" (Chat, Afbeelding, Video, Taken; B92). */
+  quick?: React.ReactNode;
   /** "aria" of het id van de agent met wie je praat (voor het stemprofiel). */
   agentId: string;
   onSpoken: (text: string) => void;
@@ -278,23 +281,78 @@ export function VoicePanel({
   };
 
   return (
-    <section className="rail-box rail-voice" aria-label="ARNET Voice">
-      <h3>
-        ARNET Voice
-        {state === "luistert" && (
-          <span className="mic-live" role="status">
-            <span className="mic-dot" aria-hidden /> Microfoon aan
-          </span>
-        )}
-      </h3>
+    <section className="rail-voice" aria-label="ARNET Voice">
       <KittMeter levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
       <div className="rail-voice-state" aria-live="polite">
         <span>
           {state === "luistert" ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />} {VOICE_STATE_TEXT[state]}
           {state === "luistert" ? ` · praat met ${agentLabel}` : ""}
         </span>
+        {state === "luistert" && (
+          <span className="mic-live" role="status">
+            <span className="mic-dot" aria-hidden /> Microfoon aan
+          </span>
+        )}
+        {(active || state === "verwerkt") && (
+          <button className="btn ghost small" onClick={stopAll} aria-label="Stoppen">
+            <Square size={13} aria-hidden /> Stop
+          </button>
+        )}
+        <button
+          className="icon-btn small"
+          onClick={() => setWeergave({ voice_reply: !weergave.voice_reply })}
+          aria-pressed={weergave.voice_reply}
+          aria-label={weergave.voice_reply ? "Voorlezen staat aan" : "Voorlezen staat uit"}
+          title={weergave.voice_reply ? "Antwoorden worden voorgelezen na een gesproken vraag" : "Antwoorden worden niet voorgelezen"}
+        >
+          {weergave.voice_reply ? <Volume2 size={15} aria-hidden /> : <VolumeX size={15} aria-hidden />}
+        </button>
       </div>
-      <dl className="rail-voice-info">
+      {error && (
+        <p className="error-text small-text" role="alert">
+          {error}
+        </p>
+      )}
+      {consent && (
+        <div className="voice-consent">
+          <p className="small-text">
+            De microfoon gaat <b>alleen aan zolang je de knop ingedrukt houdt</b> (je ziet dan "Microfoon aan"). Wat je zegt wordt op deze computer omgezet naar tekst en
+            niet bewaard of verstuurd.
+          </p>
+          <button className="btn primary small" onClick={() => setWeergave({ voice_mic_ok: true })}>
+            Begrepen, microfoon gebruiken
+          </button>
+        </div>
+      )}
+      <div className="quick-actions">
+        {ready && !consent ? (
+          <button
+            className={`qa ptt${state === "luistert" ? " on" : ""}`}
+            disabled={state === "verwerkt" || state === "geen_toestemming" || state === "geen_microfoon"}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture?.(e.pointerId);
+              void begin();
+            }}
+            onPointerUp={() => void finish()}
+            onPointerCancel={() => void finish()}
+            onKeyDown={keyDown}
+            onKeyUp={keyUp}
+            aria-pressed={state === "luistert"}
+            aria-label={state === "luistert" ? "Laat los om te versturen" : "Houd in om te praten"}
+            title="Houd ingedrukt (muis of spatiebalk) en praat; laat los om te versturen"
+          >
+            <Mic size={24} aria-hidden />
+            <span>{state === "luistert" ? "Laat los" : "Praat"}</span>
+          </button>
+        ) : (
+          <button className="qa ptt" onClick={() => setSetup((v) => !v)} aria-expanded={setup} aria-label="Spraak instellen" disabled={consent}>
+            <Mic size={24} aria-hidden />
+            <span>Praat</span>
+          </button>
+        )}
+        {quick}
+      </div>
+      <dl className="rail-voice-info" hidden={!setup}>
         <dt>Spraak</dt>
         <dd>{sttText}</dd>
         <dt>Stem</dt>
@@ -305,70 +363,19 @@ export function VoicePanel({
           {settings?.ai_model ? ` · ${settings.ai_model}` : ""}
         </dd>
       </dl>
-      {error && (
-        <p className="error-text small-text" role="alert">
-          {error}
-        </p>
-      )}
-      {consent ? (
-        <div className="voice-consent">
-          <p className="small-text">
-            De microfoon gaat <b>alleen aan zolang je de knop ingedrukt houdt</b> (je ziet dan "Microfoon aan"). Wat je zegt wordt op deze computer omgezet naar tekst en
-            niet bewaard of verstuurd.
-          </p>
-          <button className="btn primary small" onClick={() => setWeergave({ voice_mic_ok: true })}>
-            Begrepen, microfoon gebruiken
-          </button>
-        </div>
-      ) : (
-        <div className="rail-voice-btns">
-          {ready ? (
-            <button
-              className={`btn small ptt${state === "luistert" ? " on" : ""}`}
-              disabled={state === "verwerkt" || state === "geen_toestemming" || state === "geen_microfoon"}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture?.(e.pointerId);
-                void begin();
-              }}
-              onPointerUp={() => void finish()}
-              onPointerCancel={() => void finish()}
-              onKeyDown={keyDown}
-              onKeyUp={keyUp}
-              aria-pressed={state === "luistert"}
-              title="Houd ingedrukt (muis of spatiebalk) en praat; laat los om te versturen"
-            >
-              <AudioLines size={14} aria-hidden /> {state === "luistert" ? "Laat los om te versturen" : "Houd in om te praten"}
-            </button>
-          ) : (
-            <button className="btn small" onClick={() => setSetup((v) => !v)} aria-expanded={setup}>
-              <AudioLines size={14} aria-hidden /> Spraak instellen
-            </button>
-          )}
-          {(active || state === "verwerkt") && (
-            <button className="btn ghost small" onClick={stopAll} aria-label="Stoppen">
-              <Square size={13} aria-hidden /> Stop
-            </button>
-          )}
-          <button
-            className="icon-btn small"
-            onClick={() => setWeergave({ voice_reply: !weergave.voice_reply })}
-            aria-pressed={weergave.voice_reply}
-            aria-label={weergave.voice_reply ? "Voorlezen staat aan" : "Voorlezen staat uit"}
-            title={weergave.voice_reply ? "Antwoorden worden voorgelezen na een gesproken vraag" : "Antwoorden worden niet voorgelezen"}
-          >
-            {weergave.voice_reply ? <Volume2 size={15} aria-hidden /> : <VolumeX size={15} aria-hidden />}
-          </button>
-          <button className="btn ghost small" onClick={() => navigate("voice")}>
-            Voice Studio
-          </button>
-        </div>
-      )}
       {ready && status && !status.tts_ready && status.tts_engine !== "geen" && !setup && (
         <button className="link small-text" onClick={() => setSetup(true)}>
           Stem instellen om antwoorden te laten voorlezen
         </button>
       )}
-      {setup && status && <VoiceSetup status={status} onChanged={refresh} />}
+      {setup && status && (
+        <>
+          <VoiceSetup status={status} onChanged={refresh} />
+          <button className="btn ghost small" onClick={() => navigate("voice")}>
+            Voice Studio
+          </button>
+        </>
+      )}
     </section>
   );
 }
