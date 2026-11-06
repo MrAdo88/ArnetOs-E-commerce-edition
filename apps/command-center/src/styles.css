@@ -2989,3 +2989,23 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 @keyframes dl-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .progress.indeterminate .progress-fill { animation: none; width: 100%; opacity: 0.45; } }
 html[data-beweging="uit"] .progress.indeterminate .progress-fill { animation: none; width: 100%; opacity: 0.45; }
+/* Koppelwizard (B97) */
+.connect-wizard { display: flex; flex-direction: column; gap: 12px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.connect-steps { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 0.85rem; color: var(--muted); }
+.connect-steps li { display: inline-flex; align-items: center; gap: 6px; }
+.connect-steps li > span { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border); font-size: 0.75rem; }
+.connect-steps li.now { color: var(--text); font-weight: 600; }
+.connect-steps li.now > span { background: var(--violet); border-color: var(--violet); color: #fff; }
+.connect-steps li.done > span { background: var(--teal); border-color: var(--teal); color: #fff; }
+.connect-list { margin: 0; padding-inline-start: 20px; display: flex; flex-direction: column; gap: 6px; }
+/* Instellingen in zes tegels (B96) */
+.settings-search { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); }
+.settings-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text); font: inherit; outline: none; }
+.settings-search:focus-within { border-color: var(--link); box-shadow: 0 0 0 3px rgba(var(--violet-rgb), 0.25); }
+.settings-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.settings-tile { display: flex; align-items: center; gap: 14px; padding: 16px; text-align: start; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); cursor: pointer; }
+.settings-tile:hover, .settings-tile:focus-visible { border-color: var(--link); background: var(--surface-2); }
+.settings-tile svg { flex: none; color: var(--link); }
+.settings-tile b { display: block; font-size: 1rem; }
+.settings-tile small { display: block; color: var(--muted); margin-top: 2px; }
+.settings-cat-title { margin: 0; font-size: 1.15rem; }

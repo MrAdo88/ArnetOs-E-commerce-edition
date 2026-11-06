@@ -32,7 +32,7 @@ export function Webshop() {
           <BrandIcon name="shopify" size={28} />
           <p>
             Er is nog geen Shopify-winkel gekoppeld.{" "}
-            <button className="link" onClick={() => navigate("settings")}>
+            <button className="link" onClick={() => navigate("settings", "webshop")}>
               Koppel je winkel bij Instellingen
             </button>
           </p>

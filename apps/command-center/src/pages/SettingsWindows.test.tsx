@@ -8,7 +8,12 @@ afterEach(() => { cleanup(); localStorage.clear(); });
 
 function navigate(container: HTMLElement, label: string) {
   const view = within(container);
-  if (label === "Instellingen") { fireEvent.click(within(container.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" })); return; }
+  if (label === "Instellingen") {
+    fireEvent.click(within(container.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" }));
+    // Instellingen opent met tegels (B96); bedrijfsgegevens staan onder Apps & Accounts.
+    fireEvent.click(within(container).getByRole("button", { name: /^Apps & Accounts/ }));
+    return;
+  }
   const menu = within(view.getByRole("navigation", { name: "Hoofdmenu" }));
   const direct = menu.queryAllByRole("button", { name: label });
   if (direct.length) { fireEvent.click(direct[0]); return; }

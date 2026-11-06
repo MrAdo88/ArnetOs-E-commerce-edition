@@ -227,7 +227,7 @@ export function Invoices() {
         <div className="card warning" role="note">
           <span>
             Om te kunnen versturen ontbreekt nog: {missing.data.join(", ")}.{" "}
-            <button className="link" onClick={() => navigate("settings")}>
+            <button className="link" onClick={() => navigate("settings", "facturen")}>
               Vul dit in bij Instellingen
             </button>
           </span>

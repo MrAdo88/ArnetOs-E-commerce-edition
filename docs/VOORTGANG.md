@@ -19,6 +19,12 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 ## Downloads & Installaties (B98) (06-11)
 
 UX-opdracht stap 4. Bestanden → Downloads: Actief / Wachtrij / Voltooid, echte voortgang (Studio, Ollama, ARNET LLM), bewegend balkje bij spraak/updates/ondertitels, annuleren en opnieuw, teller in de zijbalk. ✅ Vitest met nagebootste downloads (bytes, snelheid na twee metingen, annuleren, opnieuw, geen percentage zonder meting). ⏳ Niet met een echte grote download op Windows/macOS getest.
+## Koppelwizard per app (B97) (06-11)
+
+UX-opdracht stap 3 (bouwt op de logo's van PR #181). Kaart per app (Google, Microsoft, Instagram/Facebook, Notion, Shopify, Zapier/Make/n8n) met status en een wizard in vijf stappen met officiële links. ✅ Vitest (koppelen via de wizard, controleren, klaar, Shopify eerlijk "Niet verbonden") en schermafbeelding (demo). ⏳ Niet getest met jouw echte accounts.
+## Instellingen in zes tegels (B96) (06-11)
+
+UX-opdracht "Ultimate User-Friendly", stap 2. Tegels, zoeken, links naar het juiste blok en veilig herstellen. ✅ Vitest (145/145, nieuwe test B96) en schermafbeelding in Chromium (demo); bestaande blokken en opgeslagen gegevens ongewijzigd.
 
 ## Spraak: microfoon kiezen en testen (B94) (06-11)
 
