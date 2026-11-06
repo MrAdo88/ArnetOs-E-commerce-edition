@@ -255,6 +255,14 @@ impl Lang {
             Lang::Ar => "لم يتم التكليف",
         }
     }
+    /// Fout van de AI, in de taal van de vraag (B93); de technische oorzaak blijft erachter staan.
+    fn failed(self, error: &str) -> String {
+        match self {
+            Lang::Nl => format!("Het lukte me nu niet om te antwoorden: {error}"),
+            Lang::En => format!("I couldn't answer right now. Cause: {error}"),
+            Lang::Ar => format!("لم أتمكن من الإجابة الآن. السبب: {error}"),
+        }
+    }
     fn empty_answer(self) -> &'static str {
         match self {
             Lang::Nl => "Ik heb daar nu geen goed antwoord op. Kun je iets meer vertellen over wat je wilt weten of laten doen?",
@@ -705,7 +713,7 @@ fn respond(
         Ok(raw) => raw,
         Err(e) => {
             // Ook een fout is een eerlijk bericht in het gesprek; het bericht van de gebruiker blijft staan.
-            let msg = format!("Het lukte me nu niet om te antwoorden: {e}");
+            let msg = lang.failed(&e);
             add_message(conn, id, "assistent", &msg)?;
             return view(conn, id);
         }
@@ -1207,9 +1215,12 @@ mod tests {
         let dead = Settings { ollama_url: "http://127.0.0.1:9".into(), ..dead };
         let v = ask(&conn, &p, &dead, &Endpoints::default(), Some(v.conversation.id), "Nog een vraag").unwrap();
         assert!(v.messages.last().unwrap().content.starts_with("Het lukte me nu niet om te antwoorden"), "{:?}", v.messages);
+        // In de taal van de vraag (B93; meting fase 6: een Arabische vraag kreeg een Nederlandse fout).
+        let ar = ask(&conn, &p, &dead, &Endpoints::default(), None, "اكتب حملة تسويقية لفصل الصيف").unwrap();
+        assert!(ar.messages.last().unwrap().content.starts_with("لم أتمكن من الإجابة الآن"), "{:?}", ar.messages);
         crate::store::set_emergency_stop(&p, true, "test").unwrap();
         assert!(ask(&conn, &p, &dead, &Endpoints::default(), None, "x").unwrap_err().contains("Noodstop"));
-        assert_eq!(list(&conn, None).unwrap().len(), 1, "niets opgeslagen bij noodstop");
+        assert_eq!(list(&conn, None).unwrap().len(), 2, "niets opgeslagen bij noodstop");
     }
 
     #[test]
