@@ -409,13 +409,14 @@ jobs:
             ontbrekende koppeling geeft meteen uitleg; ARIA belooft geen teamwerk dat niet is gestart en antwoordt bij een
             fout in jouw taal. Getest met tests en echte gratis modellen; nog niet met een echte microfoon op Windows of Mac.
 
-            v0.15: eenvoudiger voor iedereen. Instellingen opent met zes tegels (Algemeen, AI & Agents, Apps & Accounts,
-            Downloads & Opslag, Privacy & Beveiliging, Geavanceerd) en een zoekbalk; "Herstel standaardinstellingen" zet alleen
-            de weergave terug. Koppelingen: per app een kaart met het echte logo en de status, en "Koppelen" leidt je in vijf
-            stappen met de officiële links (inloggen bij Google of Microsoft, of een sleutel of webhook-adres plakken; dat staat
-            er eerlijk bij). Nieuw: Bestanden → Downloads, alle downloads en installaties op één plek; een percentage en de
-            resterende tijd staan er alleen als ARNET ze echt meet. Logo's worden meegeleverd, er wordt niets van internet gehaald.
-            Getest met tests en een demo; nog niet met echte accounts of een grote download op Windows of Mac.
+            v0.15: eenvoudiger en persoonlijker. Instellingen opent met zes tegels en een zoekbalk. Koppelingen: elke dienst
+            (Gmail, Outlook, Meta, Shopify, YouTube, Twitch, Ollama en meer) opent in een eigen scherm in de stijl van die
+            dienst, met eerlijke status ("Verbonden" alleen na een echte koppeling of test) en schakelaars voor mail, agenda en
+            bestanden. Nieuw: een openingswizard in 7 stappen (taal, account, bedrijf, doelen, team, AI, controleren) en de
+            pagina Mijn team: kies zelf je agents, dezelfde rol mag vaker, en bij archiveren draag je lopend werk over.
+            ARNET is er nu ook in het Engels en Arabisch (rechts naar links) voor de wizard, het menu en Mijn team.
+            Bestanden → Downloads toont alle downloads op één plek, met alleen echt gemeten voortgang.
+            Getest met tests en een demo; inloggen met Google, GitHub of Apple werkt pas als het ARNET-account is ingesteld.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
