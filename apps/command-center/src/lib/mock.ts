@@ -43,6 +43,9 @@ import type {
   WorkItem,
   Automation,
   AutomationRun,
+  Todo,
+  WorkspaceInfo,
+  BackgroundChoices,
   NewAutomation,
   Schedule,
   CreativeAsset,
@@ -1134,6 +1137,31 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const automations: Automation[] = [];
   const automationRunsStore: AutomationRun[] = [];
   const automationKeys = new Map<string, number>();
+  // Command Workspace (demo, B92): eigen taken en workspaces; geen webshop of Analytics gekoppeld.
+  const day = (n: number) => {
+    const d = new Date(Date.now() + n * 86400000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const todos: Todo[] = newUser
+    ? []
+    : [
+        { id: 1, title: "Nieuwe productlijst uploaden", due: day(0), done_at: now(), created_at: now() },
+        { id: 2, title: "Content voor volgende week", due: day(0), done_at: null, created_at: now() },
+        { id: 3, title: "Advertentiecampagne starten", due: day(0), done_at: null, created_at: now() },
+        { id: 4, title: "Voorraad controleren", due: day(1), done_at: null, created_at: now() },
+      ];
+  const workspaceList: WorkspaceInfo[] = [{ id: "standaard", name: "Mijn bedrijf", kinds: [], created_at: "" }];
+  let chosenWorkspace = "standaard";
+  const workspaceOverview = () => ({ current: "standaard", chosen: chosenWorkspace, items: workspaceList.map((w) => ({ ...w })) });
+  let background: BackgroundChoices = { doorwerken: false, starten_bij_inloggen: false };
+  const backgroundStatusOf = () => {
+    const uitleg = stop.active
+      ? "De noodstop staat aan: er start niets, ook niet op de achtergrond."
+      : background.doorwerken
+        ? "ARNET werkt door zolang de app draait, ook met het venster dicht (icoon bij de klok). Niet als je de app afsluit, of als de computer uit staat of slaapt."
+        : 'ARNET werkt alleen zolang dit venster open is. Zet "Doorwerken op de achtergrond" aan om ook met het venster dicht door te werken.';
+    return { runtime: "app" as const, noodstop: stop.active, keuzes: { ...background }, last_gap_from: null, last_gap_to: null, uitleg };
+  };
   const workSteps = new Map<number, WorkStep[]>();
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
@@ -2580,6 +2608,71 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
       append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
       return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
+    },
+    async dashboardKpis(days) {
+      const active = automations.filter((a) => a.status === "actief").length;
+      void days;
+      return {
+        shop_linked: false, currency: null, last_shop_sync: null, revenue_30d: null, orders_30d: null, revenue_prev_30d: null, orders_prev_30d: null,
+        revenue_series: [], analytics_linked: false, conversion_pct: null, conversion_period: null, automations_active: active, automations_total: automations.length, ai_cents_month: 0, ai_budget_month: null,
+      };
+    },
+    async todosList() {
+      return [...todos].sort((a, b) => Number(!!a.done_at) - Number(!!b.done_at) || (a.due ?? "9999").localeCompare(b.due ?? "9999") || a.id - b.id).map((t) => ({ ...t }));
+    },
+    async todoAdd(title, due) {
+      const t = title.trim();
+      if (!t || t.length > 200) throw "Een taak is 1 tot 200 tekens";
+      if (due && !/^\d{4}-\d{2}-\d{2}$/.test(due)) throw "Kies een geldige dag";
+      const todo: Todo = { id: todos.length + 1, title: t, due: due || null, done_at: null, created_at: now() };
+      todos.push(todo);
+      append("Taak toegevoegd", t);
+      return { ...todo };
+    },
+    async todoDone(id, done) {
+      const t = todos.find((x) => x.id === id);
+      if (!t) throw "Onbekende taak";
+      t.done_at = done ? now() : null;
+      append(done ? "Taak afgevinkt" : "Taak weer open", t.title);
+      return { ...t };
+    },
+    async todoDelete(id) {
+      const i = todos.findIndex((x) => x.id === id);
+      if (i < 0) throw "Onbekende taak";
+      append("Taak verwijderd", todos[i].title);
+      todos.splice(i, 1);
+    },
+    async filesList() {
+      return { root: "Documenten/ARNET", exists: false, files: [], more: false };
+    },
+    async filesOpen() {
+      throw "In de demo zijn er geen bestanden om te openen";
+    },
+    async workspacesOverview() {
+      return workspaceOverview();
+    },
+    async workspaceCreate(name, kinds) {
+      const n = name.trim();
+      if (!n || n.length > 60) throw "De naam van een workspace is 1 tot 60 tekens";
+      const base = n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "werkruimte";
+      let id = base;
+      for (let i = 2; workspaceList.some((w) => w.id === id); i++) id = `${base}-${i}`;
+      workspaceList.push({ id, name: n, kinds, created_at: now() });
+      append("Workspace aangemaakt", n);
+      return workspaceOverview();
+    },
+    async workspaceChoose(id) {
+      if (!workspaceList.some((w) => w.id === id)) throw "Onbekende workspace";
+      chosenWorkspace = id;
+      return workspaceOverview();
+    },
+    async backgroundStatus() {
+      return backgroundStatusOf();
+    },
+    async backgroundSave(k) {
+      background = { doorwerken: k.doorwerken, starten_bij_inloggen: k.doorwerken && k.starten_bij_inloggen };
+      append("Achtergrond", `doorwerken ${background.doorwerken ? "aan" : "uit"}, starten bij inloggen ${background.starten_bij_inloggen ? "aan" : "uit"}`);
+      return backgroundStatusOf();
     },
     // Planner (demo): dezelfde regels als planner.rs, zonder echte uitvoering.
     async automationsList() {

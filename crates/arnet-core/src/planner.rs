@@ -509,6 +509,27 @@ fn refresh_block(conn: &Connection, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// Eén rustige melding per uitkomst (B91): elk resultaat één keer; dezelfde fout van dezelfde
+/// automatisering maar één keer (geen herhaalde meldingen).
+fn notify_run(conn: &Connection, automation_id: i64, run_id: i64, state: &str, error: &str) -> Result<(), String> {
+    let title: String = conn.query_row("SELECT title FROM automations WHERE id = ?1", [automation_id], |r| r.get(0)).map_err(err)?;
+    let (key, text) = match state {
+        "geslaagd" => (format!("automatisering-{automation_id}-{run_id}"), format!("Automatisering \"{title}\" is klaar. Het resultaat staat bij Taken → Automatiseringen.")),
+        "geannuleerd" => return Ok(()),
+        _ => {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            error.hash(&mut h);
+            (
+                format!("automatisering-{automation_id}-fout-{:x}", h.finish()),
+                format!("Automatisering \"{title}\": {} — {}", if state == "geblokkeerd" { "geblokkeerd" } else { "niet gelukt" }, if error.is_empty() { "zie Taken → Automatiseringen" } else { error }),
+            )
+        }
+    };
+    crate::notify::enqueue(conn, "automatisering", &key, &text)?;
+    Ok(())
+}
+
 fn finish_run(conn: &Connection, run_id: i64, state: &str, result: &str, error: &str, cost: Option<i64>) -> Result<(), String> {
     conn.execute(
         "UPDATE automation_runs SET state = ?2, result = ?3, error = ?4, cost_cents = COALESCE(?5, cost_cents), finished_at = ?6 WHERE id = ?1",
@@ -600,6 +621,7 @@ fn sync(conn: &Connection, paths: &Paths) -> Result<(), String> {
                 };
                 let _ = werk::cancel(conn, paths, item.id);
                 finish_run(conn, r.id, "geblokkeerd", "", &why, cost)?;
+                notify_run(conn, r.automation_id, r.id, "geblokkeerd", &why)?;
                 continue;
             }
         }
@@ -615,6 +637,7 @@ fn sync(conn: &Connection, paths: &Paths) -> Result<(), String> {
             let result = item.result.clone().unwrap_or_default();
             let error = if state == "geslaagd" { String::new() } else { item.next_action.clone() };
             finish_run(conn, r.id, state, &result, &error, cost)?;
+            notify_run(conn, r.automation_id, r.id, state, &error)?;
         } else if state != r.state {
             conn.execute("UPDATE automation_runs SET state = ?2 WHERE id = ?1", params![r.id, state]).map_err(err)?;
         }
@@ -660,6 +683,14 @@ pub fn tick(conn: &Connection, paths: &Paths, at: DateTime<Utc>) -> Result<usize
         let split = moments.len().saturating_sub(run_count);
         for m in &moments[..split] {
             claim(conn, id, &ts(*m), "overgeslagen", "Gemist (ARNET draaide niet of de computer sliep); niet ingehaald volgens het inhaalbeleid")?;
+        }
+        if split > 0 {
+            crate::notify::enqueue(
+                conn,
+                "automatisering",
+                &format!("automatisering-{id}-gemist-{}", ts(moments[split - 1])),
+                &format!("Automatisering \"{}\": {split} keer niet uitgevoerd terwijl ARNET niet draaide (app dicht, slaapstand of computer uit).", a.title),
+            )?;
         }
         // In de wachtrij; ze starten één voor één (nooit dezelfde automatisering dubbel tegelijk).
         for m in &moments[split..] {
@@ -849,6 +880,11 @@ mod tests {
         assert_eq!((count(c.id, "geslaagd"), count(c.id, "bezig"), count(c.id, "gepland")), (1, 1, 1));
         // Daarna gewoon weer volgens planning.
         assert_eq!(get(&conn, a.id).unwrap().next_run_at.as_deref(), Some("2026-11-07T07:00:00Z"));
+        // Eerlijk gemeld (B91): één melding per automatisering, niet zes.
+        let notes = crate::notify::list(&conn, 50).unwrap();
+        let missed: Vec<_> = notes.iter().filter(|n| n.text.contains("niet uitgevoerd terwijl ARNET niet draaide")).collect();
+        assert_eq!(missed.len(), 3, "{missed:?}");
+        assert!(missed.iter().any(|n| n.text.contains("\"Bedrijfsbriefing\": 6 keer")));
     }
 
     #[test]
@@ -895,6 +931,10 @@ mod tests {
         tick(&conn, &p, utc("2026-11-09T08:01:00Z")).unwrap();
         let run = runs(&conn, b.id, 1).unwrap().remove(0);
         assert_eq!((run.state.as_str(), run.cost_cents), ("geblokkeerd", None));
+        // Dezelfde fout opnieuw: geen tweede melding.
+        let before = crate::notify::list(&conn, 50).unwrap().len();
+        notify_run(&conn, b.id, run.id + 100, "geblokkeerd", &run.error).unwrap();
+        assert_eq!(crate::notify::list(&conn, 50).unwrap().len(), before);
         assert!(run.error.contains("onbekend"));
         assert_eq!(werk::get(&conn, run.work_id.unwrap()).unwrap().state, werk::CANCELLED);
     }

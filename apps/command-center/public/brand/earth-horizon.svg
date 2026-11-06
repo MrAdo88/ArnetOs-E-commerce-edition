@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 380" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Blue Earth horizon decorative background">
+<defs><radialGradient id="space"><stop stop-color="#163466"/><stop offset=".68" stop-color="#07172F"/><stop offset="1" stop-color="#050E20"/></radialGradient><linearGradient id="earth" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#1358B2" stop-opacity=".8"/><stop offset=".3" stop-color="#0C2A57"/><stop offset="1" stop-color="#091326"/></linearGradient><filter id="blur"><feGaussianBlur stdDeviation="12"/></filter><filter id="wide"><feGaussianBlur stdDeviation="25"/></filter></defs>
+<rect width="1600" height="380" fill="url(#space)"/>
+<g opacity=".8" fill="#A5D9FF"><circle cx="130" cy="82" r="1.6"/><circle cx="305" cy="38" r="1"/><circle cx="492" cy="118" r="1.5"/><circle cx="845" cy="31" r="1"/><circle cx="1170" cy="78" r="1.2"/><circle cx="1460" cy="48" r="1.8"/></g>
+<ellipse cx="804" cy="370" rx="970" ry="275" fill="url(#earth)"/>
+<ellipse cx="804" cy="365" rx="963" ry="269" fill="none" stroke="#33B7FF" stroke-width="24" opacity=".65" filter="url(#wide)"/>
+<ellipse cx="804" cy="365" rx="966" ry="268" fill="none" stroke="#6CDDFF" stroke-width="4" opacity=".98"/>
+<path d="M340 270 Q550 180 750 230 Q900 170 1040 218 Q1270 235 1390 280" fill="none" stroke="#2378C7" stroke-width="6" opacity=".2"/>
+<g fill="#F7AC53" opacity=".7"><circle cx="710" cy="242" r="2"/><circle cx="745" cy="238" r="3"/><circle cx="760" cy="260" r="2"/><circle cx="888" cy="247" r="3"/><circle cx="920" cy="261" r="1.5"/><circle cx="1008" cy="252" r="2"/></g>
+</svg>

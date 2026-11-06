@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
-import type { AccountStatus, AiProvider, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UpdateInfo } from "../lib/types";
+import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UpdateInfo } from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -441,6 +441,55 @@ const EVENTS: {
   { key: "notify_dropship", label: "Bestelling ligt stil (dropshipping)" },
   { key: "notify_stream", label: "Livestream begint of hapert" },
 ];
+
+/** Achtergrond (B91): doorwerken met het venster dicht en starten bij inloggen; beide standaard uit. */
+function BackgroundCard() {
+  const { backend } = useApp();
+  const [status, setStatus] = useState<BackgroundStatus | null>(null);
+  const [feedback, setFeedback] = useState<Feedback>(null);
+  useEffect(() => {
+    backend.backgroundStatus().then(setStatus).catch((e) => setFeedback({ ok: false, text: errorText(e) }));
+  }, [backend]);
+  const save = async (k: BackgroundChoices) => {
+    setFeedback(null);
+    try {
+      setStatus(await backend.backgroundSave(k));
+      setFeedback({ ok: true, text: "Opgeslagen" });
+    } catch (e) {
+      setFeedback({ ok: false, text: errorText(e) });
+    }
+  };
+  const k = status?.keuzes;
+  return (
+    <section className="card" aria-label="Achtergrond">
+      <h2>Achtergrond</h2>
+      <p className="muted">
+        Geplande taken en werk van je agents lopen alleen zolang ARNET draait. Op je eigen computer betekent dat: nooit als de computer uit
+        staat of slaapt. Er is geen (betaalde) server nodig.
+      </p>
+      {k && (
+        <>
+          <label className="toggle">
+            <input type="checkbox" checked={k.doorwerken} onChange={(e) => void save({ ...k, doorwerken: e.target.checked })} />
+            <span>
+              Doorwerken op de achtergrond
+              <span className="muted"> — venster sluiten verbergt ARNET; een icoon bij de klok blijft staan. Afsluiten via dat icoon stopt alles.</span>
+            </span>
+          </label>
+          <label className="toggle">
+            <input type="checkbox" disabled={!k.doorwerken} checked={k.starten_bij_inloggen} onChange={(e) => void save({ ...k, starten_bij_inloggen: e.target.checked })} />
+            <span>
+              Starten bij inloggen
+              <span className="muted"> — ARNET start zonder venster als je inlogt op deze computer (alleen met doorwerken aan).</span>
+            </span>
+          </label>
+          <p role="status">{status.uitleg}</p>
+        </>
+      )}
+      <Message feedback={feedback} />
+    </section>
+  );
+}
 
 function Message({ feedback }: { feedback: Feedback }) {
   if (!feedback) return null;
@@ -1266,6 +1315,8 @@ export function SettingsPage() {
       </section>
 
       <WeergaveCard />
+
+      <BackgroundCard />
 
       <BackupCard />
 

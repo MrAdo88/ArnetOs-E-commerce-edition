@@ -1435,6 +1435,17 @@ CREATE TABLE IF NOT EXISTS automation_runs (
 );
 ";
 
+/// Command Workspace (B92): "Mijn Taken", de eigen takenlijst van de gebruiker.
+const SCHEMA_V46: &str = "
+CREATE TABLE IF NOT EXISTS todos (
+    id          INTEGER PRIMARY KEY,
+    title       TEXT NOT NULL,
+    due         TEXT,
+    done_at     TEXT,
+    created_at  TEXT NOT NULL
+);
+";
+
 const AGENT_COLUMNS: [(&str, &str); 12] = [
     ("template_id", "TEXT NOT NULL DEFAULT ''"),
     ("template_version", "INTEGER NOT NULL DEFAULT 1"),
@@ -1489,7 +1500,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 45 { return Ok(()); }
+    if version == 46 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1498,7 +1509,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 45 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 46 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1679,6 +1690,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 45 {
         conn.execute_batch(&format!("{SCHEMA_V45} PRAGMA user_version = 45;")).map_err(err)?;
     }
+    if version < 46 {
+        conn.execute_batch(&format!("{SCHEMA_V46} PRAGMA user_version = 46;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1840,7 +1854,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (45, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (46, 1, 5000, 0, 0, 0));
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.
@@ -1859,6 +1873,9 @@ mod tests {
         // V45 (B89): planner-tabellen bestaan, leeg.
         let autos: i64 = conn.query_row("SELECT COUNT(*) FROM automations", [], |r| r.get(0)).unwrap();
         assert_eq!(autos, 0);
+        // V46 (B92): eigen takenlijst bestaat, leeg.
+        let todos: i64 = conn.query_row("SELECT COUNT(*) FROM todos", [], |r| r.get(0)).unwrap();
+        assert_eq!(todos, 0);
     }
 
     #[test]
@@ -1876,7 +1893,7 @@ mod tests {
             conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
             conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
         );
-        assert_eq!((version,count),(45,1));
+        assert_eq!((version,count),(46,1));
         assert_eq!(conn.query_row(
             "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
         ).unwrap(),0);

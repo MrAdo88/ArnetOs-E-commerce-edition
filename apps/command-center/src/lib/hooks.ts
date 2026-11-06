@@ -104,6 +104,16 @@ export function usePolled<T>(load: () => Promise<T>, intervalMs = 5000, timeoutM
     } else {
       void reload();
     }
+    // Wachtte dit scherm op een oude aanvraag (bijv. na een tweede mount), dan meteen opnieuw laden
+    // zodra die klaar is, in plaats van een hele pollingronde te wachten.
+    const waiting = flight.current
+      ? setInterval(() => {
+          if (!flight.current) {
+            clearInterval(waiting);
+            void reload();
+          }
+        }, 50)
+      : undefined;
     const timer = setInterval(() => {
       if (!flight.current && Date.now() >= nextPoll.current) void reload();
     }, Math.max(1, intervalMs));
@@ -111,6 +121,7 @@ export function usePolled<T>(load: () => Promise<T>, intervalMs = 5000, timeoutM
       active.current = false;
       generation.current += 1;
       clearInterval(timer);
+      if (waiting) clearInterval(waiting);
       if (flight.current) {
         flight.current.expired = true;
         clearTimeout(flight.current.timer);

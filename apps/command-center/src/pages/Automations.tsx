@@ -79,6 +79,8 @@ export function Automations() {
   const { backend } = useApp();
   const list = usePolled(useCallback(() => backend.automationsList(), [backend]), 10000);
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
+  // Eerlijk (B91): draait er nu iets dat automatiseringen kan uitvoeren?
+  const background = usePolled(useCallback(() => backend.backgroundStatus(), [backend]), 30000);
   const [timezone, setTimezone] = useState("Europe/Amsterdam");
   const [form, setForm] = useState<NewAutomation>(() => emptyForm("Europe/Amsterdam"));
   const [editing, setEditing] = useState<number | null>(null);
@@ -141,6 +143,15 @@ export function Automations() {
         goedkeuringen als altijd: betalen en dingen naar buiten sturen gaan nooit vanzelf. Een automatisering draait alleen zolang ARNET aanstaat (de
         app of de achtergrondservice); gemiste momenten worden volgens jouw keuze ingehaald of overgeslagen, en eerlijk vastgelegd.
       </p>
+
+      {background.data && (
+        <p className={background.data.runtime === "geen" || background.data.noodstop ? "error-text" : "muted"} role="note" aria-label="Wanneer automatiseringen draaien">
+          {background.data.uitleg}
+          {background.data.last_gap_to && background.data.last_gap_from && (
+            <> Laatst draaide ARNET niet van {formatDateTime(background.data.last_gap_from)} tot {formatDateTime(background.data.last_gap_to)}.</>
+          )}
+        </p>
+      )}
 
       {showForm && (
         <div className="card stack" role="form" aria-label={editing === null ? "Nieuwe automatisering" : "Automatisering wijzigen"}>

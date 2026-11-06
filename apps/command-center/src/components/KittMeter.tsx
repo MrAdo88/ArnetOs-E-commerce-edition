@@ -1,5 +1,5 @@
 /**
- * ARNET Voice (B82, fase B): precies drie VERTICALE kolommen van losse LED-blokjes,
+ * ARNET Voice (B82, fase B; B92: liggend): drie balken van losse LED-blokjes,
  * drie even hoge kolommen, horizontaal gespiegeld vanuit het midden (B84, zoals het voorbeeld van
  * de founder). Zoals bij KITT branden de buitenste twee altijd even ver en de middelste het verst;
  * het midden is het felst, naar de uiteinden donkerder rood. De blokjes gaan alleen aan op echt geluid (`levels`, 0–1 per kolom): zonder geluid
@@ -36,22 +36,27 @@ export function litSegments(levels: [number, number, number]): [number, number, 
   return [Math.max(0, side), mid, Math.max(0, side)];
 }
 
+/**
+ * Drie LIGGENDE rode balken naast elkaar (B92, goedgekeurd ontwerp). In rust branden ze zacht;
+ * op echt geluid lichten de blokjes vanuit het midden van elke balk naar links en rechts op
+ * (gespiegeld), de middelste balk het verst. Geen geluid = geen beweging.
+ */
 export function KittMeter({ levels = [0, 0, 0], label }: { levels?: [number, number, number]; label: string }) {
   const lit = litSegments(levels);
-  // Horizontale spiegeling (B84, variant A): vanuit de middellijn even ver omhoog als omlaag.
-  const half = (n: number, c: number, dir: "up" | "down") => (
+  const half = (n: number, c: number, dir: "left" | "right") => (
     <div className={`kitt-half ${dir}`}>
       {Array.from({ length: n }, (_, i) => (
         <span key={i} className={`kitt-seg${i < lit[c] ? " lit" : ""}`} style={{ ["--d" as string]: (i / (n - 1)).toFixed(2) }} />
       ))}
     </div>
   );
+  const quiet = lit.every((n) => n === 0);
   return (
-    <div className="kitt-house" role="img" aria-label={label}>
+    <div className={`kitt-house${quiet ? " idle" : ""}`} role="img" aria-label={label}>
       {KITT_SEGMENTS.map((n, c) => (
         <div key={c} className="kitt-col" data-lit={lit[c]}>
-          {half(n, c, "up")}
-          {half(n, c, "down")}
+          {half(n, c, "left")}
+          {half(n, c, "right")}
         </div>
       ))}
     </div>

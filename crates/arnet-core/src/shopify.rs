@@ -221,13 +221,17 @@ pub struct SyncReport {
     pub low_stock: Vec<String>,
 }
 
-/// Leest producten en de bestellingen van de laatste 30 dagen en bewaart een momentopname
+/// Zoveel dagen aan bestellingen bewaart ARNET lokaal.
+pub const SYNC_DAYS: i64 = 60;
+
+/// Leest producten en de bestellingen van de laatste 60 dagen (30 dagen + de 30 ervoor, voor de
+/// vergelijking op het dashboard, B92) en bewaart een momentopname
 /// in de lokale database. Schrijft NIETS naar Shopify.
 pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, String> {
     let shop = shop_info(base, token)?;
     let products = paged(base, token, PRODUCTS_QUERY, "products", json!({}), 40)?;
-    let since = (chrono::Local::now() - chrono::Duration::days(30)).format("%Y-%m-%d").to_string();
-    let orders = paged(base, token, ORDERS_QUERY, "orders", json!({ "q": format!("created_at:>={since}") }), 80)?;
+    let since = (chrono::Local::now() - chrono::Duration::days(SYNC_DAYS)).format("%Y-%m-%d").to_string();
+    let orders = paged(base, token, ORDERS_QUERY, "orders", json!({ "q": format!("created_at:>={since}") }), 160)?;
 
     let tx = conn.unchecked_transaction().map_err(err)?;
     tx.execute("DELETE FROM shopify_products", []).map_err(err)?;

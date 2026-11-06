@@ -1,6 +1,8 @@
 //! ARNET Command Center — Tauri-opdrachten die de interface mag aanroepen.
 
+mod achtergrond;
 mod creative;
+mod werkplek;
 mod snel;
 mod contentkalender;
 mod onderzoek;
@@ -1867,6 +1869,7 @@ fn main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         .inner_size(1280.0, 800.0)
         .min_inner_size(960.0, 600.0)
         .maximized(true)
+        .visible(!achtergrond::start_hidden())
         .build()?;
     let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
     // Microfoon (B83): alleen deze eigen webweergave (geen websites) mag hem gebruiken, en de app
@@ -1902,12 +1905,15 @@ pub fn run() {
     creative::start_workers();
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        // Starten bij inloggen (B91): alleen aan als de gebruiker het aanzet; dan zonder venster.
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![achtergrond::HIDDEN_ARG])))
         .setup(|app| {
             // Meegeleverde whisper.cpp (ARNET Desktop): spraak, ondertitels en Learning Studio.
             if let Ok(dir) = tauri::Manager::path(app).resource_dir() {
                 arnet_core::subtitles::set_bundled_dir(dir.join("whisper"));
             }
             main_window(app)?;
+            achtergrond::setup(app)?;
             updates::setup(app)?;
             // `--browser <adres>`: dat adres meteen in ARNET Browser openen (bijv. vanaf een snelkoppeling).
             let args: Vec<String> = std::env::args().collect();
@@ -1921,6 +1927,18 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             updates::update_check,
             updates::update_install,
+            werkplek::dashboard_kpis,
+            werkplek::todos_list,
+            werkplek::todo_add,
+            werkplek::todo_done,
+            werkplek::todo_delete,
+            werkplek::files_list,
+            werkplek::files_open,
+            werkplek::workspaces_overview,
+            werkplek::workspace_create,
+            werkplek::workspace_choose,
+            achtergrond::background_status,
+            achtergrond::background_save,
             get_edition,
             weergave_get,
             weergave_save,
