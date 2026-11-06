@@ -71,7 +71,7 @@ function Providers() {
           </tr>
         </tbody>
       </table>
-      <button className="btn ghost" onClick={() => navigate("settings")}>
+      <button className="btn ghost" onClick={() => navigate("settings", "ai-aanbieder")}>
         Standaard-AI en sleutels kiezen bij Instellingen
       </button>
     </section>

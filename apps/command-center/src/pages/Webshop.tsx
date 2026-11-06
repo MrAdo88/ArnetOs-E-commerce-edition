@@ -30,7 +30,7 @@ export function Webshop() {
         <div className="card empty">
           <p>
             Er is nog geen Shopify-winkel gekoppeld.{" "}
-            <button className="link" onClick={() => navigate("settings")}>
+            <button className="link" onClick={() => navigate("settings", "webshop")}>
               Koppel je winkel bij Instellingen
             </button>
           </p>
