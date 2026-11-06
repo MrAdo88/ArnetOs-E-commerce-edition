@@ -47,7 +47,7 @@ jobs:
           mkdir -p ~/apt-cache/partial
           sudo apt-get update -q
           sudo -E apt-get install -y -q --no-install-recommends -o Dir::Cache::Archives="$HOME/apt-cache" \
-            libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev ffmpeg fonts-dejavu-core poppler-utils libxml2-utils
+            libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev libayatana-appindicator3-dev ffmpeg fonts-dejavu-core poppler-utils libxml2-utils
           sudo rm -rf ~/apt-cache/partial ~/apt-cache/lock
           sudo chown -R "$USER" ~/apt-cache
 

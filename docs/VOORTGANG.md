@@ -34,6 +34,17 @@ Branch `feature/command-workspace`. Akkoord founder op de voorbeeldafbeeldingen;
 | Windows, macOS, Linux echt geïnstalleerd | Niet getest (pas na een release) |
 
 Bekend: het ARIA-portret komt uit het pakket (172 × 241 pixels) en is op grote schermen wat zacht; een groter bestand van de founder maakt het scherp.
+## Eerlijke achtergrondwerking (B91, betrouwbaarheid fase 5) (06-11)
+
+| Onderdeel | Status |
+|---|---|
+| Instellingen → Achtergrond: doorwerken (icoon bij de klok) en starten bij inloggen, standaard uit | ✅ gebouwd + Vitest (demo); ⏳ niet geprobeerd op echte Windows/macOS/Linux |
+| Eerlijke stand (venster / achtergrond / dienst / niet actief / noodstop) op Automatiseringen | ✅ kerntest + Vitest |
+| Onderbreking (app dicht, slaapstand, computer uit) met van/tot in logboek en status | ✅ kerntest |
+| Meldingen: één per resultaat, één per gemiste reeks, dezelfde fout niet herhaald | ✅ kerntest |
+| Vooraf goedgekeurde terugkerende externe acties | ⛔ bewust niet: externe schrijfacties blijven per keer via Goedkeuringen |
+
+Niet getest: het icoon bij de klok en autostart op een echte computer (Linux heeft daarvoor libayatana-appindicator nodig; Windows en macOS hebben het ingebouwd).
 
 ## Samenwerking en snelheid (B90, betrouwbaarheid fase 3) (05-11)
 

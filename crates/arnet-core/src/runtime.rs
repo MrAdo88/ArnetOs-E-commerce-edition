@@ -41,6 +41,22 @@ pub struct RuntimeStatus {
     pub paused: bool,
     pub demo_mode: bool,
     pub last_error: Option<String>,
+    /// Laatste periode waarin geen runtime draaide (B91): app dicht, slaapstand of computer uit.
+    /// Planningen in die periode volgen het inhaalbeleid van de planner.
+    #[serde(default)]
+    pub last_gap_from: Option<String>,
+    #[serde(default)]
+    pub last_gap_to: Option<String>,
+}
+
+/// Hoe lang zonder hartslag telt als "ARNET draaide niet" (B91).
+pub const GAP_SECONDS: i64 = 180;
+
+/// Was er een onderbreking tussen de vorige hartslag en nu? Geeft (van, tot) in UTC.
+pub fn gap_since(previous_tick: &str, now: chrono::DateTime<chrono::Utc>, tick_seconds: u64) -> Option<(String, String)> {
+    let prev = chrono::DateTime::parse_from_rfc3339(previous_tick).ok()?.with_timezone(&chrono::Utc);
+    let limit = GAP_SECONDS.max(3 * tick_seconds as i64);
+    ((now - prev).num_seconds() > limit).then(|| (previous_tick.to_string(), now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))
 }
 
 pub fn write_status(paths: &Paths, status: &RuntimeStatus) -> Result<(), String> {
@@ -87,10 +103,18 @@ pub fn run_loop(paths: &Paths, version: &str, interval: u64, opts: Options, once
         let chat_paths = paths.clone();
         std::thread::spawn(move || stream::chat_supervisor(&chat_paths, stream::TWITCH_CHAT_URL));
     }
+    // Vorige hartslag (van welke runtime dan ook): lag die lang geleden, dan draaide ARNET niet.
+    let mut previous_tick = read_status(paths).map(|s| {
+        status.last_gap_from = s.last_gap_from.clone();
+        status.last_gap_to = s.last_gap_to.clone();
+        s.last_tick
+    });
     let mut conn = None;
     let mut was_paused = false;
     loop {
         if yield_to_other && other_alive(paths) {
+            // De andere runtime houdt de hartslag bij; geen valse onderbreking als wij overnemen.
+            previous_tick = read_status(paths).map(|s| s.last_tick);
             if once {
                 return Ok(());
             }
@@ -104,6 +128,14 @@ pub fn run_loop(paths: &Paths, version: &str, interval: u64, opts: Options, once
         // Bij een databasefout de verbinding opnieuw openen in de volgende ronde.
         if conn.is_none() {
             conn = crate::db::open(paths).map_err(|e| status.last_error = Some(e)).ok();
+        }
+        // Onderbreking vastleggen (één keer, met van/tot), vóór de ronde: de planner haalt in.
+        if let Some(prev) = previous_tick.take().filter(|p| !p.is_empty()) {
+            if let Some((from, to)) = gap_since(&prev, chrono::Utc::now(), interval) {
+                let _ = append_log(paths, "Agent-runtime", "ARNET draaide niet", &format!("van {from} tot {to} (app dicht, slaapstand of computer uit); gemiste planningen volgen het inhaalbeleid"));
+                status.last_gap_from = Some(from);
+                status.last_gap_to = Some(to);
+            }
         }
         if let Some(c) = &conn {
             match tick(c, paths, &opts) {
@@ -128,6 +160,7 @@ pub fn run_loop(paths: &Paths, version: &str, interval: u64, opts: Options, once
         status.paused = paused;
         status.demo_mode = load_settings(paths).map(|s| s.demo_mode).unwrap_or(false);
         status.last_tick = crate::store::now();
+        previous_tick = Some(status.last_tick.clone());
         if let Err(e) = write_status(paths, &status) {
             eprintln!("Kan status niet schrijven: {e}");
         }

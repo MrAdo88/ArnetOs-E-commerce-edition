@@ -25,6 +25,8 @@ import type {
   FilesOverview,
   Todo,
   WorkspaceOverview,
+  BackgroundChoices,
+  BackgroundStatus,
   NewAutomation,
   WorkItem,
   WorkStep,
@@ -363,6 +365,9 @@ export interface Backend {
   workspacesOverview(): Promise<WorkspaceOverview>;
   workspaceCreate(name: string, kinds: string[]): Promise<WorkspaceOverview>;
   workspaceChoose(id: string): Promise<WorkspaceOverview>;
+  /** Achtergrond (B91): eerlijke stand en keuzes (icoon bij de klok, starten bij inloggen). */
+  backgroundStatus(): Promise<BackgroundStatus>;
+  backgroundSave(keuzes: BackgroundChoices): Promise<BackgroundStatus>;
   /** Planner (B89): geplande en terugkerende taken. */
   automationsList(): Promise<Automation[]>;
   automationRuns(id: number): Promise<AutomationRun[]>;
@@ -803,6 +808,8 @@ export const tauriBackend: Backend = {
   workspacesOverview: () => invoke("workspaces_overview"),
   workspaceCreate: (name, kinds) => invoke("workspace_create", { name, kinds }),
   workspaceChoose: (id) => invoke("workspace_choose", { id }),
+  backgroundStatus: () => invoke("background_status"),
+  backgroundSave: (keuzes) => invoke("background_save", { keuzes }),
   automationsList: () => invoke("automations_list"),
   automationRuns: (id) => invoke("automation_runs", { id }),
   automationCreate: (automation, requestKey) => invoke("automation_create", { automation, requestKey: requestKey ?? null }),
