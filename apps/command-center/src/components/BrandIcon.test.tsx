@@ -45,8 +45,10 @@ describe("BrandIcon-bestanden", () => {
       expect(svg, f).not.toMatch(/<script|\son[a-z]+=|href="http|xlink:href="http/i);
     }
     // Merklogo's die zonder kleur zwart zouden worden, hebben hun merkkleur.
-    for (const [f, hex] of [["shopify", "7AB55C"], ["facebook", "0866FF"], ["instagram", "FF0069"], ["slack", "4A154B"], ["trello", "0052CC"], ["discord", "5865F2"]]) {
+    for (const [f, hex] of [["shopify", "7AB55C"], ["zapier", "FF4F00"], ["facebook", "0866FF"], ["instagram", "FF0069"], ["slack", "4A154B"], ["trello", "0052CC"], ["discord", "5865F2"]]) {
       expect(svgs[f], f).toContain(`fill="#${hex}"`);
     }
+    // Een echt logo, geen los streepje (het eerste Zapier-bestand was alleen een balk).
+    expect(svgs.zapier.length).toBeGreaterThan(500);
   });
 });

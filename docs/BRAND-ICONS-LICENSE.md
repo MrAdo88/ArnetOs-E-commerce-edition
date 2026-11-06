@@ -3,7 +3,7 @@
 The local assets in `apps/command-center/public/brand-icons` identify third-party providers only. Their use does **not** imply endorsement or affiliation. Logos are trademarks of their respective owners. Review each brand's guidelines before redistribution.
 
 - LobeHub/lobe-icons (`packages/static-svg/icons`): https://github.com/lobehub/lobe-icons — MIT License (reproduced below).
-- Simple Icons 15.0.0 (`facebook.svg`, `instagram.svg`, `shopify.svg`, `slack.svg`, `trello.svg`, `github.svg`, `discord.svg`): https://github.com/simple-icons/simple-icons — CC0-1.0 for icons; brand trademarks remain with their owners. ARNET adds only the brand colour from Simple Icons as `fill` (otherwise the shape would render black); the shapes are unchanged. Brand guidelines: shopify.com/brand-assets, about.meta.com/brand/resources, slack.com/brand-guidelines, atlassian.design/foundations/logos, github.com/logos, discord.com/branding.
+- Simple Icons 15.0.0 (`facebook.svg`, `instagram.svg`, `shopify.svg`, `zapier.svg`, `slack.svg`, `trello.svg`, `github.svg`, `discord.svg`): https://github.com/simple-icons/simple-icons — CC0-1.0 for icons; brand trademarks remain with their owners. ARNET adds only the brand colour from Simple Icons as `fill` (otherwise the shape would render black); the shapes are unchanged. Brand guidelines: shopify.com/brand-assets, about.meta.com/brand/resources, slack.com/brand-guidelines, atlassian.design/foundations/logos, github.com/logos, discord.com/branding.
 - Assets are bundled locally; ARNET does not request icon data from a remote service at runtime.
 
 ## LobeHub MIT License
