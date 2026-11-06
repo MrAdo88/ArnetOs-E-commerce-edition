@@ -42,6 +42,11 @@ const nav = (name: string) => {
   if (direct.length) return fireEvent.click(direct[0]);
   fireEvent.click(screen.getByRole("button", { name }));
 };
+/** Instellingen openen en een van de zes tegels kiezen (B96). */
+const settingsTile = (tile: string) => {
+  nav("Instellingen");
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${tile.replace(/[&]/g, "\\$&")}`) }));
+};
 /** Alle pagina's die via het menu bereikbaar zijn (elke groep even openklappen; daarna terug naar Home). */
 const menuLabels = () => {
   const labels = new Set<string>();
@@ -772,7 +777,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("AI & Agents");
 
     fireEvent.click(await screen.findByLabelText(/Claude \(Anthropic\)/));
     const input = (await screen.findByLabelText("Claude (Anthropic) API-sleutel")) as HTMLInputElement;
@@ -792,7 +797,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("Apps & Accounts");
 
     const email = (await screen.findByLabelText("E-mailadres")) as HTMLInputElement;
     const password = screen.getByLabelText("Wachtwoord") as HTMLInputElement;
@@ -827,7 +832,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("Geavanceerd");
     expect(await screen.findByText("Nu in gebruik: geen proxy (rechtstreeks).")).toBeTruthy();
 
     const proxy = (await screen.findByLabelText("Proxy-adres")) as HTMLInputElement;
@@ -851,7 +856,7 @@ describe("Command Center", () => {
     pac.proxyStatus = async () => ({ source: "systeem", proxy: "http://proxy.bedrijf.nl:3128", pac: "http://wpad/wpad.dat" });
     render(<App backend={pac} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("Geavanceerd");
     expect(await screen.findByText(/Nu in gebruik: http:\/\/proxy.bedrijf.nl:3128 \(de instelling van deze computer\)/)).toBeTruthy();
     expect(screen.getByText(/automatisch configuratiebestand \(http:\/\/wpad\/wpad.dat\); dat kan ARNET niet lezen/)).toBeTruthy();
   });
@@ -860,7 +865,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("AI & Agents");
 
     fireEvent.click(await screen.findByRole("radio", { name: /^OpenAI/ }));
     await waitFor(async () => expect((await backend.getSettings()).ai_provider).toBe("openai"));
@@ -871,7 +876,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("AI & Agents");
     fireEvent.click(await screen.findByRole("radio", { name: /^Google Gemini/ }));
     await waitFor(async () => expect((await backend.getSettings()).ai_provider).toBe("gemini"));
     await screen.findByText(/Opgeslagen/); // wacht tot de automatische opslag én versieoverdracht klaar zijn
@@ -1032,7 +1037,7 @@ describe("Command Center", () => {
     await screen.findByText("Systeemstatus");
     nav("Taken");
     expect(await screen.findByRole("note", { name: "Wanneer automatiseringen draaien" })).toHaveProperty("textContent", expect.stringContaining("alleen zolang dit venster open is"));
-    nav("Instellingen");
+    settingsTile("AI & Agents");
     const card = within(await screen.findByRole("region", { name: "Achtergrond" }));
     const keep = (await card.findByLabelText(/Doorwerken op de achtergrond/)) as HTMLInputElement;
     const login = card.getByLabelText(/Starten bij inloggen/) as HTMLInputElement;
@@ -1072,7 +1077,7 @@ describe("Command Center", () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("Algemeen");
     fireEvent.click(await screen.findByRole("button", { name: "Demogegevens wissen" }));
     expect((await backend.listTasks(10)).length).toBe(2);
     fireEvent.click(screen.getByRole("button", { name: "Ja, wissen" }));
@@ -1083,7 +1088,7 @@ describe("Command Center", () => {
   it("weigert een Supabase-adres zonder https", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("Geavanceerd");
 
     fireEvent.change(await screen.findByPlaceholderText("https://jouwproject.supabase.co"), {
       target: { value: "http://onveilig.supabase.co" },
@@ -1129,7 +1134,7 @@ describe("Command Center", () => {
   it("stelt WhatsApp-meldingen in en stuurt een testbericht", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("Algemeen");
 
     const phone = await screen.findByPlaceholderText("+31612345678");
     const card = phone.closest("section")!;
@@ -1150,7 +1155,7 @@ describe("Command Center", () => {
   it("weigert een WhatsApp-nummer zonder landcode en meldt als er geen kanaal is", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("Algemeen");
 
     const phone = await screen.findByPlaceholderText("+31612345678");
     const card = phone.closest("section")!;
@@ -1183,7 +1188,7 @@ describe("Command Center", () => {
     nav("Financiën");
     expect(await screen.findByText(/Er is nog geen winkel gekoppeld/)).toBeTruthy();
 
-    nav("Instellingen");
+    settingsTile("Apps & Accounts");
     fireEvent.change(await screen.findByPlaceholderText(/jouwwinkel/), { target: { value: "testwinkel" } });
     nav("Instellingen opslaan");
     await screen.findByText(/Opgeslagen/);
@@ -1379,7 +1384,7 @@ describe("Command Center", () => {
     deb.updateCheck = async () => ({ configured: true, current: "0.4.0", version: "0.4.1", notes: null, can_install: false, download_url: "https://mrado88.github.io/arnet-os-updates/desktop/" });
     render(<App backend={deb} />);
     await screen.findByText(/Er is een nieuwe versie/);
-    nav("Instellingen");
+    settingsTile("Algemeen");
     fireEvent.click(await screen.findByRole("button", { name: "Controleren op updates" }));
     expect(await screen.findByText(/kan zichzelf niet bijwerken/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Nu installeren" })).toBeNull();
@@ -1389,7 +1394,7 @@ describe("Command Center", () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
     expect(screen.queryByText(/Er is een nieuwe versie/)).toBeNull();
-    nav("Instellingen");
+    settingsTile("Algemeen");
     fireEvent.click(await screen.findByRole("button", { name: "Controleren op updates" }));
     expect(await screen.findByText(/nog niet ingesteld/)).toBeTruthy();
   });
@@ -1409,7 +1414,7 @@ describe("Command Center", () => {
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     expect(menuLabels().has("Webshop")).toBe(true);
-    nav("Instellingen");
+    settingsTile("Algemeen");
     const select = (await screen.findByLabelText("Editie")) as HTMLSelectElement;
     expect(select.value).toBe("e-commerce");
     expect(select.options.length).toBe(8);
@@ -2025,7 +2030,7 @@ describe("Command Center", () => {
     fireEvent.click(await p.findByRole("button", { name: "Startset toevoegen" }));
     expect(await p.findByText("2 startvraag/-vragen toegevoegd.")).toBeTruthy();
     // Projectmap alleen in de Developer Edition
-    nav("Instellingen");
+    settingsTile("AI & Agents");
     expect(await screen.findByText("Projecten (engineering-team)")).toBeTruthy();
   });
 
@@ -2035,8 +2040,12 @@ describe("Command Center", () => {
     nav("Agents");
     await screen.findAllByText("Klantenservice");
     expect(screen.queryByText("Engineering-lead")).toBeNull();
-    nav("Instellingen");
+    settingsTile("Geavanceerd");
     await screen.findByText("Netwerk (proxy)");
+    expect(screen.queryByText("Projecten (engineering-team)")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
+    fireEvent.click(screen.getByRole("button", { name: /^AI & Agents/ }));
+    await screen.findByText("AI-aanbieder");
     expect(screen.queryByText("Projecten (engineering-team)")).toBeNull();
   });
 
@@ -2658,6 +2667,53 @@ describe("Command Center", () => {
     expect(await screen.findByText("Gemarkeerd als betaald")).toBeTruthy();
   });
 
+  it("Instellingen: zes tegels, zoeken, links naar het juiste blok en veilig herstellen (B96)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Instellingen");
+    // Eerst alleen tegels: geen lange lijst
+    for (const t of ["Algemeen", "AI & Agents", "Apps & Accounts", "Downloads & Opslag", "Privacy & Beveiliging", "Geavanceerd"]) {
+      expect(screen.getByRole("button", { name: new RegExp(`^${t.replace("&", "\\&")}`) })).toBeTruthy();
+    }
+    expect(screen.queryByText("AI-aanbieder")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Instellingen opslaan" })).toBeNull();
+    // Zoeken: "proxy" vindt het netwerkblok, ook al zit dat onder Geavanceerd
+    fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "proxy" } });
+    expect(await screen.findByText("Netwerk (proxy)")).toBeTruthy();
+    expect(screen.getByText(/1 onderdeel\/onderdelen gevonden/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "xyzzy" } });
+    expect(await screen.findByText(/Niets gevonden/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "" } });
+    // Tegel kiezen en terug
+    fireEvent.click(screen.getByRole("button", { name: /^Geavanceerd/ }));
+    expect(await screen.findByText("Database (Supabase)")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Instellingen opslaan" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
+
+    // Herstellen: eerst bevestigen; naam en AI-keuze blijven
+    fireEvent.click(screen.getByRole("button", { name: /^Algemeen/ }));
+    fireEvent.change(await screen.findByLabelText("Je naam (in de begroeting)"), { target: { value: "Sanne" } });
+    fireEvent.click(screen.getByRole("button", { name: "Namen bewaren" }));
+    fireEvent.click(within(screen.getByRole("region", { name: "Weergave" })).getByRole("button", { name: "Licht" }));
+    await waitFor(async () => expect((await backend.weergaveGet())).toMatchObject({ theme: "licht", display_name: "Sanne" }));
+    fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
+    const aiBefore = (await backend.getSettings()).ai_provider;
+    fireEvent.click(await screen.findByRole("button", { name: "Herstel standaardinstellingen" }));
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Standaardinstellingen herstellen" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Ja, herstellen" }));
+    expect(await screen.findByText(/Weergave teruggezet/)).toBeTruthy();
+    await waitFor(async () => expect((await backend.weergaveGet()).theme).not.toBe("licht"));
+    expect((await backend.weergaveGet()).display_name).toBe("Sanne");
+    expect((await backend.getSettings()).ai_provider).toBe(aiBefore);
+
+    // Link vanaf Webshop opent meteen Apps & Accounts met het Shopify-blok
+    nav("Webshop");
+    fireEvent.click(await screen.findByRole("button", { name: /Koppel je winkel bij Instellingen/ }));
+    expect(await screen.findByText("Webshop (Shopify)")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Apps & Accounts" })).toBeTruthy();
+  });
+
   it("Klantenservice: mail lezen, concept aanpassen, versturen na goedkeuring", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
@@ -2780,7 +2836,7 @@ describe("Command Center", () => {
     nav("Dropshipping");
     expect(await screen.findByText(/Er zijn nog geen winkelgegevens/)).toBeTruthy();
 
-    nav("Instellingen");
+    settingsTile("Apps & Accounts");
     fireEvent.change(await screen.findByPlaceholderText(/jouwwinkel/), { target: { value: "testwinkel" } });
     nav("Instellingen opslaan");
     await screen.findByText(/Opgeslagen/);
@@ -2838,7 +2894,7 @@ describe("Command Center", () => {
     expect(await screen.findByText(/Nog geen video's/)).toBeTruthy();
     expect(screen.getByText(/Haal eerst je winkelgegevens op/)).toBeTruthy();
 
-    nav("Instellingen");
+    settingsTile("Apps & Accounts");
     fireEvent.change(await screen.findByPlaceholderText(/jouwwinkel/), { target: { value: "testwinkel" } });
     nav("Instellingen opslaan");
     await screen.findByText(/Opgeslagen/);
@@ -2931,7 +2987,7 @@ describe("Command Center", () => {
   it("Back-up: maken met wachtwoord, terugzetten alleen met noodstop", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
-    nav("Instellingen");
+    settingsTile("Privacy & Beveiliging");
     const pw = await screen.findByLabelText("Wachtwoord back-up");
     fireEvent.change(pw, { target: { value: "geheim-wachtwoord" } });
     fireEvent.change(screen.getByLabelText("Wachtwoord back-up herhalen"), { target: { value: "anders" } });

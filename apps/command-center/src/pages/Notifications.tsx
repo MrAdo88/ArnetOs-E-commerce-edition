@@ -35,7 +35,7 @@ export function Notifications() {
         ) : (
           <>Er is nog geen kanaal ingesteld.</>
         )}{" "}
-        <button className="link" onClick={() => navigate("settings")}>
+        <button className="link" onClick={() => navigate("settings", "meldingen")}>
           Meldingen instellen
         </button>
       </p>
