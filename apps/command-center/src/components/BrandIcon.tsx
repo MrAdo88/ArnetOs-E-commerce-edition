@@ -33,10 +33,26 @@ export function brandIconSrc(name: string): string | null {
 
 /** Decorative brand identification; adjacent text remains the accessible label. */
 export function BrandIcon({ name, size = 22 }: { name: string; size?: number }) {
-  const src = brandIconSrc(name);
+  // App-catalogus (B101): "catalog:<bestand>" = meegeleverd Simple Icons-logo; "mono:<Naam>" = eerste letter.
+  if (name.startsWith("mono:")) {
+    const label = name.slice(5);
+    return (
+      <span className="brand-logo brand-mono" style={{ width: size + 12, height: size + 12, fontSize: Math.round(size * 0.7), background: monoColor(label), ["--mono" as string]: monoColor(label) }} aria-hidden="true">
+        {label.replace(/[^\p{L}\p{N}]/gu, "").slice(0, 1).toUpperCase() || "?"}
+      </span>
+    );
+  }
+  const src = name.startsWith("catalog:") && /^catalog:[a-z0-9]{1,60}$/.test(name) ? `${import.meta.env.BASE_URL}brand-icons/catalog/${name.slice(8)}.svg` : brandIconSrc(name);
   return (
     <span className="brand-logo" style={{ width: size + 12, height: size + 12 }} aria-hidden="true">
       {src ? <img src={src} width={size} height={size} alt="" loading="lazy" draggable={false} /> : <Plug size={size} />}
     </span>
   );
+}
+
+/** Vaste, rustige kleur per naam voor de letter-logo's (geen merkkleur verzinnen). */
+function monoColor(label: string): string {
+  let h = 0;
+  for (const c of label) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return `hsl(${h} 45% 42%)`;
 }

@@ -7,6 +7,7 @@ import type { AppsOverview, EventItem, FileItem, MailItem, NotionPage } from "..
 import { BrandIcon } from "../components/BrandIcon";
 import { CATEGORY_LABEL, INTEGRATIONS, statusOf, type IntegrationCategory } from "../lib/integraties";
 import { usePolled } from "../lib/hooks";
+import { CATALOG, CATALOG_CATEGORY, catalogBrand, searchCatalog, type CatalogCategory } from "../lib/appcatalogus";
 
 // App-koppelingen (B71, docs/KOPPELINGEN.md): Gmail/Outlook, Google Agenda/Outlook-agenda,
 // Instagram/Facebook, Google Drive/OneDrive, Notion en webhooks naar Zapier, Make of n8n.
@@ -94,6 +95,80 @@ function Connections({ overview }: { overview: AppsOverview | null; reload: () =
           </div>
         </div>
       ))}
+    </section>
+  );
+}
+
+/**
+ * App-catalogus (B101): honderden bekende apps, eerlijk "via Zapier, Make of n8n". Eén klik opent
+ * dezelfde console als de eigen koppelingen, met de stappen en wat (nog) niet kan.
+ */
+function AppCatalog({ overview }: { overview: AppsOverview | null }) {
+  const { navigate } = useApp();
+  const [query, setQuery] = useState("");
+  const [cat, setCat] = useState<CatalogCategory | "">("");
+  const [shown, setShown] = useState(48);
+  const list = searchCatalog(query, cat);
+  const hooks = overview?.webhooks ?? [];
+  return (
+    <section className="card stack" role="region" aria-label="Meer apps">
+      <h2 className="section-title">
+        <Plug size={18} aria-hidden /> Meer apps ({CATALOG.length})
+      </h2>
+      <p className="muted">
+        Deze apps verbind je via je eigen <b>Zapier, Make of n8n</b>: ARNET stuurt na jouw goedkeuring een bericht, jouw zap of scenario zet het in de app. Lezen uit
+        deze apps kan (nog) niet. Of een app in Zapier, Make of n8n zit, zie je daar zelf.
+      </p>
+      <div className="row">
+        <input
+          type="search"
+          className="app-catalog-search"
+          aria-label="Zoek een app"
+          placeholder="Zoek een app, bijv. HubSpot of Mollie"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setShown(48);
+          }}
+        />
+        <select aria-label="Soort app" value={cat} onChange={(e) => (setCat(e.target.value as CatalogCategory | ""), setShown(48))}>
+          <option value="">Alle soorten</option>
+          {(Object.keys(CATALOG_CATEGORY) as CatalogCategory[]).map((c) => (
+            <option key={c} value={c}>
+              {CATALOG_CATEGORY[c]}
+            </option>
+          ))}
+        </select>
+      </div>
+      {list.length === 0 ? (
+        <p className="muted">Geen app gevonden. Staat hij in Zapier, Make of n8n? Dan kun je hem toch koppelen via Zapier, Make en n8n hierboven.</p>
+      ) : (
+        <div className="ia-cards app-catalog">
+          {list.slice(0, shown).map((a) => {
+            const hook = hooks.find((w) => w.name.toLowerCase().includes(a.name.toLowerCase()));
+            return (
+              <div key={a.id} className="ia-tile" role="group" aria-label={a.name}>
+                <span className="ia-tile-logo">
+                  <BrandIcon name={catalogBrand(a)} size={22} />
+                </span>
+                <span className="g">
+                  <b>{a.name}</b>
+                  <small>{CATALOG_CATEGORY[a.category]}</small>
+                </span>
+                <span className={`badge ${hook ? "planned" : "off"}`}>{hook ? "Webhook ingesteld" : "Via Zapier, Make of n8n"}</span>
+                <button className="btn small" onClick={() => navigate("koppeling", `app:${a.id}`)} aria-label={`${a.name} openen`}>
+                  Openen
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {list.length > shown && (
+        <button className="btn ghost" onClick={() => setShown(shown + 96)}>
+          Meer tonen ({list.length - shown})
+        </button>
+      )}
     </section>
   );
 }
@@ -492,6 +567,7 @@ export function Apps() {
         logboek.
       </p>
       <Connections overview={overview} reload={reload} />
+      <AppCatalog overview={overview} />
       {mailApps.length > 0 && <MailBox apps={mailApps} />}
       {mailApps.length > 0 && <Agenda apps={mailApps} />}
       {(mailApps.length > 0 || notion) && <Files apps={mailApps} notion={notion} />}
