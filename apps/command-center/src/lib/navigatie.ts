@@ -37,6 +37,8 @@ import {
   Store,
   TrendingUp,
   Users,
+  UsersRound,
+  WandSparkles,
   Wallet,
   LayoutDashboard,
   SquareCheckBig,
@@ -46,6 +48,8 @@ import {
 
 export type Page =
   | "dashboard"
+  | "team"
+  | "welkom"
   | "automations"
   | "files"
   | "downloads"
@@ -102,6 +106,8 @@ export const PAGES: Record<Page, PageInfo> = {
   files: { label: "Bestanden", icon: FolderOpen, group: "files", hint: "Wat ARNET voor je maakte en bewaarde", keywords: "documenten pdf export map", color: "#3b82f6" },
   downloads: { label: "Downloads", icon: HardDriveDownload, group: "files", hint: "Downloads en installaties met voortgang", keywords: "download installeren voortgang model update wachtrij", color: "#14b8a6" },
   workspace: { label: "Overzicht", icon: BotMessageSquare, group: "ai", hint: "Al je agents en wat ze doen", keywords: "ai workspace agents status" },
+  team: { label: "Mijn team", icon: UsersRound, group: "ai", hint: "Je eigen team: agents toevoegen, aanpassen, pauzeren en archiveren", keywords: "team persoonlijk agent toevoegen dupliceren archiveren specialist" },
+  welkom: { label: "Mijn team personaliseren", icon: WandSparkles, group: "ai", hint: "De openingswizard: taal, account, bedrijf, doelen en je team", keywords: "wizard welkom onboarding taal account personaliseren" },
   agents: { label: "Agents", icon: Bot, group: "ai", hint: "Agents instellen, opdrachten en limieten", keywords: "opdracht budget limiet autonomie" },
   learning: { label: "Learning Studio", icon: GraduationCap, group: "ai", hint: "Agents slimmer maken met je eigen kennis", keywords: "kennis leren bronnen", color: "#8b5cf6" },
   voice: { label: "Voice Studio", icon: AudioLines, group: "studio", hint: "Praten met je agents, stemmen en voice-overs", keywords: "spraak stem microfoon voorlezen voice-over whisper piper", color: "#dc2626" },
@@ -146,7 +152,7 @@ export interface Group {
 export const GROUPS: Group[] = [
   { id: "home", label: "Dashboard", icon: House, pages: ["dashboard"] },
   { id: "werk", label: "Mijn Werk", icon: SquareCheckBig, pages: ["tasks", "approvals", "notifications", "log"] },
-  { id: "ai", label: "Agents", icon: Bot, pages: ["workspace", "agents", "learning", "aiconnect"] },
+  { id: "ai", label: "Agents", icon: Bot, pages: ["workspace", "team", "agents", "learning", "aiconnect"] },
   {
     id: "apps",
     label: "Apps",
@@ -166,10 +172,10 @@ export const GROUPS: Group[] = [
 ];
 
 /** Pagina's die in elke editie staan (kern van ARNET). */
-const CORE: Page[] = ["koppeling", "dashboard", "automations", "files", "downloads", "workspace", "launcher", "projects", "learning", "voice", "apps", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
+const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "workspace", "launcher", "projects", "learning", "voice", "apps", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
 
 /** Pagina's in de eenvoudige modus (B69): de rest blijft bereikbaar via Applicaties en zoeken. */
-export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "automations", "files", "downloads", "browser", "creative", "growth", "workspace", "launcher", "projects", "apps", "agents", "tasks", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
+export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "browser", "creative", "growth", "workspace", "launcher", "projects", "apps", "agents", "tasks", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
 
 export function allowedPages(editionPages: string[] | null): Page[] {
   const all = Object.keys(PAGES) as Page[];

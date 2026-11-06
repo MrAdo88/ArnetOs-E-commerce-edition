@@ -209,6 +209,17 @@ import type {
   Task,
   LocalAdvice,
   Weergave,
+  AuthOptions,
+  SignUpResult,
+  TeamTemplate,
+  AgentProfile,
+  OpenWork,
+  OnboardingDraft,
+  OnboardingState,
+  TeamSuggestion,
+  TeamPreset,
+  AutomationIdea,
+  OnboardingFinished,
 } from "./types";
 
 export * from "./rules";
@@ -344,6 +355,28 @@ export interface Backend {
   accountStatus(): Promise<AccountStatus>;
   accountSignIn(email: string, password: string): Promise<AccountStatus>;
   accountSignOut(): Promise<void>;
+  /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
+  accountOptions(): Promise<AuthOptions>;
+  accountSignUp(email: string, password: string): Promise<SignUpResult>;
+  accountResend(email: string): Promise<void>;
+  accountRecover(email: string): Promise<void>;
+  accountResetPassword(email: string, code: string, password: string): Promise<AccountStatus>;
+  /** Inloggen met Apple, Google of GitHub via de systeembrowser (PKCE). */
+  accountOauth(provider: "apple" | "google" | "github"): Promise<AccountStatus>;
+  /** Mijn team (B100). */
+  teamTemplates(): Promise<TeamTemplate[]>;
+  teamAll(): Promise<Agent[]>;
+  teamAdd(templateId: string, profile: AgentProfile): Promise<Agent>;
+  teamUpdate(id: string, profile: AgentProfile): Promise<Agent>;
+  teamSetStatus(id: string, status: "actief" | "gepauzeerd" | "gearchiveerd", transferTo: string | null): Promise<Agent>;
+  teamDuplicate(id: string, name: string): Promise<Agent>;
+  teamOpenWork(id: string): Promise<OpenWork>;
+  /** Openingswizard (B100). */
+  onboardingLoad(): Promise<OnboardingState>;
+  onboardingSave(draft: OnboardingDraft): Promise<OnboardingState>;
+  onboardingIdeas(kinds: string[], goals: string[]): Promise<{ suggestions: TeamSuggestion[]; presets: TeamPreset[] }>;
+  onboardingAutomations(templates: string[]): Promise<AutomationIdea[]>;
+  onboardingFinish(draft: OnboardingDraft): Promise<OnboardingFinished>;
   listAgents(): Promise<Agent[]>;
   setAgentLimits(agentId: string, autoLimitCents: number, hardLimitCents: number | null): Promise<Agent>;
   listPlatforms(): Promise<Platform[]>;
@@ -791,6 +824,24 @@ export const tauriBackend: Backend = {
   accountStatus: () => invoke("account_status"),
   accountSignIn: (email, password) => invoke("account_sign_in", { email, password }),
   accountSignOut: () => invoke("account_sign_out"),
+  accountOptions: () => invoke("account_options"),
+  accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
+  accountResend: (email) => invoke("account_resend", { email }),
+  accountRecover: (email) => invoke("account_recover", { email }),
+  accountResetPassword: (email, code, password) => invoke("account_reset_password", { email, code, password }),
+  accountOauth: (provider) => invoke("account_oauth", { provider }),
+  teamTemplates: () => invoke("team_templates"),
+  teamAll: () => invoke("team_all"),
+  teamAdd: (templateId, profile) => invoke("team_add", { templateId, profile }),
+  teamUpdate: (id, profile) => invoke("team_update", { id, profile }),
+  teamSetStatus: (id, status, transferTo) => invoke("team_set_status", { id, status, transferTo }),
+  teamDuplicate: (id, name) => invoke("team_duplicate", { id, name }),
+  teamOpenWork: (id) => invoke("team_open_work", { id }),
+  onboardingLoad: () => invoke("onboarding_load"),
+  onboardingSave: (draft) => invoke("onboarding_save", { draft }),
+  onboardingIdeas: (kinds, goals) => invoke("onboarding_ideas", { kinds, goals }),
+  onboardingAutomations: (templates) => invoke("onboarding_automations", { templates }),
+  onboardingFinish: (draft) => invoke("onboarding_finish", { draft }),
   listAgents: () => invoke("list_agents"),
   setAgentLimits: (agentId, autoLimitCents, hardLimitCents) =>
     invoke("set_agent_limits", { agentId, autoLimitCents, hardLimitCents }),

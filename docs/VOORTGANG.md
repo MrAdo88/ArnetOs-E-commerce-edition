@@ -141,11 +141,11 @@ Masterprompt founder; plan en keuzes goedgekeurd (talen: Nederlands, Engels, Ara
 |---|---|---|
 | A | Audit en voorstel | ✅ |
 | B | Workspaces (eigen database + sleutels), persoonlijke agents (schema V44), teambeheer in de kern, ARIA alleen actieve agents | ✅ kern + tests (nog geen schermen) |
-| C | Vertaalsysteem NL/EN/AR (RTL) + accountflows (registreren, bevestigen, herstel; Google/GitHub/Apple) | ⏳ — wacht op: welk Supabase-project; providerconfiguratie |
-| D | Wizard in 7 stappen, hervatbaar, zonder duplicaten | ⏳ |
-| E | "Mijn team", dynamische routering overal | ⏳ |
+| C | Vertaalsysteem NL/EN/AR (RTL) + accountflows (registreren, bevestigen, herstel; Google/GitHub/Apple) | ✅ gebouwd (B100); ✅ getest tegen nagebootste Supabase; ⛔ echte inlog wacht op Supabase-project + providers (`ACCOUNT-INSTELLEN.md`) |
+| D | Wizard in 7 stappen, hervatbaar, zonder duplicaten | ✅ kern + scherm + Vitest |
+| E | "Mijn team", dynamische routering overal | ✅ scherm + overdracht (ook automatiseringen); vaste "ceo"-standaard weg uit formulieren |
 | F | Planner voor terugkerende taken (B89) | ✅ kern + scherm (Taken → Automatiseringen) + ARIA-zinnen NL/EN |
-| G | Acceptatie (16 scenario's) | ⏳ |
+| G | Acceptatie (16 scenario's) | ✅ `ACCEPTATIE-TEAMS.md` (13 ✅, 2 deels, 1 ⛔ wacht op providers) |
 
 Getest in fase B (kern, Rust): workspaces gescheiden (taken, team, map, logboek, keyring), standaardworkspace = bestaande gegevens op hun plek, twee agents van hetzelfde template onafhankelijk, profiel kan rechten/budget/ID niet veranderen, archiveren alleen met overdracht (geen verweesd werk), gepauzeerde agent werkt niet, ARIA ziet persoonlijk team met specialisme, migratie V44 herhaalbaar zonder verlies. Niet getest: schermen (die komen in D/E), een echte installatie.
 
@@ -303,6 +303,7 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 - [ ] CallMeBot-sleutel aanvragen en WhatsApp-meldingen instellen (zie [`FASE-5-TESTEN.md`](FASE-5-TESTEN.md))
 - [x] Updatekanaal instellen (3 stappen in [`UPDATES-INSTELLEN.md`](UPDATES-INSTELLEN.md)) — gedaan 22-10, vanaf de iPhone
 - [ ] Anon-sleutel invullen in Command Center → Instellingen → Database en **Verbinding testen**
+- [ ] ARNET-account (B100): bevestig welk Supabase-project het wordt (bijv. `arnet-os`) en volg [`ACCOUNT-INSTELLEN.md`](ACCOUNT-INSTELLEN.md) (e-mail bevestigen aan, herstelmail met `{{ .Token }}`, redirect `http://127.0.0.1:*/**`, eventueel Google/GitHub; Apple kost € 99/jaar)
 - [x] Google Cloud-project aangemaakt (29-10)
 - [ ] AI-koppeling proberen met de Claude-app op Windows of Mac (Instellingen → AI Connect → configuratie kopiëren)
 - [ ] Apps koppelen (zie `docs/KOPPELINGEN.md` → "Wat de founder zelf moet doen"): Google-API's aanzetten, Microsoft-app, Meta-app + paginasleutel, Notion-integratie, eventueel een Zapier-webhook

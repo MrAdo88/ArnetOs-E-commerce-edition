@@ -296,7 +296,7 @@ function LessonsTab({ overview, agents, reload }: { overview: LearnOverview; age
 
 function SearchTab({ agents }: { agents: Agent[] }) {
   const { backend } = useApp();
-  const [agent, setAgent] = useState(agents[0]?.id ?? "ceo");
+  const [agent, setAgent] = useState(agents[0]?.id ?? "");
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<LearnHit[] | null>(null);
   const { message, busy, run } = useAction();
@@ -346,7 +346,7 @@ function SearchTab({ agents }: { agents: Agent[] }) {
 function SettingsTab({ overview, agents, reload }: { overview: LearnOverview; agents: Agent[]; reload: () => void }) {
   const { backend } = useApp();
   const { message, busy, run } = useAction(reload);
-  const [agent, setAgent] = useState(agents[0]?.id ?? "ceo");
+  const [agent, setAgent] = useState(agents[0]?.id ?? "");
   const st = overview.status;
   return (
     <div className="stack">

@@ -28,7 +28,9 @@ import { Ledger } from "./pages/Ledger";
 import { Quotes } from "./pages/Quotes";
 import { Relations } from "./pages/Relations";
 import { Support } from "./pages/Support";
-import { Welcome } from "./pages/Welcome";
+import { Onboarding } from "./pages/Onboarding";
+import { MyTeam } from "./pages/MyTeam";
+import { I18nProvider, dirOf, translate, hasKey } from "./i18n";
 import { Apps } from "./pages/Apps";
 import { AiConnect } from "./pages/AiConnect";
 import { Browser } from "./pages/Browser";
@@ -169,6 +171,14 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     return () => mq?.removeEventListener?.("change", apply);
   }, [weergave.theme, weergave.density, weergave.motion]);
 
+  // Taal van de interface (B100): lang en schrijfrichting op <html> (Arabisch: rechts naar links)
+  const uiLang = weergave.ui_language || "nl";
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = uiLang;
+    root.dir = dirOf(uiLang);
+  }, [uiLang]);
+
   // Ctrl+K (Windows/Linux) of Cmd+K (Mac): zoeken op elke pagina
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -278,9 +288,13 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
 
   const info = PAGES[page];
   const group = groupOf(page);
+  const tl = (key: string, fallback: string) => (uiLang === "nl" || !hasKey(key) ? fallback : translate(uiLang, key));
+  // Openingswizard (B100): voor een nieuwe gebruiker, of vrijwillig via "Mijn team personaliseren".
+  const showWizard = !!settings && (!settings.welcome_done || page === "welkom");
 
   return (
     <AppContext.Provider value={state}>
+     <I18nProvider lang={uiLang}>
       <div className={`shell with-rail${weergave.sidebar_collapsed ? " collapsed" : ""}${weergave.rail_collapsed ? " rail-collapsed" : ""}`}>
         <Topbar />
         <Sidebar editionPages={editionPages} />
@@ -307,19 +321,20 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           )}
 
           <div className="content">
-            {settings && !settings.welcome_done && <Welcome settings={settings} />}
-            {page !== "dashboard" && (
+            {showWizard && settings && <Onboarding settings={settings} />}
+            {!showWizard && page !== "dashboard" && (
               <header className="page-head">
                 {group.id !== "settings" && group.id !== "projects" && (
                   <div className="crumbs">
-                    {group.label} › {info.label}
+                    {tl(`group.${group.id}`, group.label)} › {tl(`nav.${page}`, info.label)}
                   </div>
                 )}
-                <h1>{page === "workspace" ? "AI Workspace" : page === "launcher" ? "Applicaties" : info.label}</h1>
+                <h1>{page === "workspace" ? "AI Workspace" : page === "launcher" ? "Applicaties" : tl(`nav.${page}`, info.label)}</h1>
               </header>
             )}
-            <PageErrorBoundary key={page}>
+            {!showWizard && <PageErrorBoundary key={page}>
               {page === "dashboard" && <Dashboard />}
+            {page === "team" && <MyTeam />}
             {page === "workspace" && <Workspace />}
             {page === "automations" && <Automations />}
             {page === "files" && <Files />}
@@ -355,7 +370,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "notifications" && <Notifications />}
             {page === "log" && <ActionLog />}
               {page === "settings" && <SettingsPage />}
-            </PageErrorBoundary>
+            </PageErrorBoundary>}
           </div>
         </main>
         {!weergave.rail_collapsed && <RightRail />}
@@ -377,6 +392,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         </div>
       )}
       {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
+     </I18nProvider>
     </AppContext.Provider>
   );
 }

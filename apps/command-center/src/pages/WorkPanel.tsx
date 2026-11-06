@@ -47,7 +47,9 @@ function Steps({ id }: { id: number }) {
 export function WorkPanel({ agents }: { agents: Agent[] }) {
   const { backend } = useApp();
   const items = usePolled(useCallback(() => backend.workList(), [backend]), 5000);
-  const [form, setForm] = useState({ agent_id: "ceo", title: "", description: "", required_outputs: "", acceptance_criteria: "", priority: 2 });
+  // Standaard de eerste actieve agent uit het eigen team (B100: geen vaste agentnaam).
+  const firstAgent = agents.find((a) => a.status === "actief")?.id ?? agents[0]?.id ?? "";
+  const [form, setForm] = useState({ agent_id: firstAgent, title: "", description: "", required_outputs: "", acceptance_criteria: "", priority: 2 });
   const [open, setOpen] = useState<number | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);

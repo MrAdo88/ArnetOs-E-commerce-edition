@@ -2711,6 +2711,112 @@ export interface Weergave {
   voice_mic_ok: boolean;
   /** Eigen stem en tempo per agent (sleutel = agent-id of "aria"). */
   voice_profiles: Record<string, VoiceProfile>;
+  /** Teams fase C (B100): taal van de interface ("" = nog niet gekozen; dan Nederlands). */
+  ui_language: "" | UiLang;
+  /** Voorkeurstaal voor gesprekken ("" = gelijk aan de interface). */
+  chat_language: "" | UiLang;
+  /** Taal van zakelijke content ("" = gelijk aan de interface). */
+  content_language: "" | UiLang;
+  /** IANA-tijdzone ("" = die van de computer). */
+  timezone: string;
+}
+
+export type UiLang = "nl" | "en" | "ar";
+
+/** Aanmeldmethoden die het Supabase-project echt aanbiedt (B100). */
+export interface AuthOptions {
+  configured: boolean;
+  email: boolean;
+  signup: boolean;
+  providers: ("apple" | "google" | "github")[];
+  message: string | null;
+}
+
+export interface SignUpResult {
+  needs_confirmation: boolean;
+  status: AccountStatus;
+}
+
+/** Starttemplate voor het team (B87/B100). */
+export interface TeamTemplate {
+  id: string;
+  name: string;
+  role: string;
+  in_team: number;
+}
+
+export interface AgentProfile {
+  name: string;
+  specialism: string;
+  purpose: string;
+  avatar: string;
+  color: string;
+  language: "" | UiLang;
+  style: "" | "zakelijk" | "vriendelijk" | "kort";
+}
+
+export interface OpenWork {
+  tasks: number;
+  work: number;
+  automations: number;
+}
+
+export interface TeamSlot {
+  slot: string;
+  template_id: string;
+  profile: AgentProfile;
+}
+
+export type WorkspaceKind = "webshop" | "dienstverlening" | "marketing" | "content" | "software" | "onderzoek" | "persoonlijk" | "anders";
+export type OnboardingGoal = "verkopen" | "klanten" | "marketing" | "content" | "administratie" | "software" | "onderzoek" | "planning";
+
+export interface OnboardingDraft {
+  step: number;
+  company: string;
+  about: string;
+  aim: string;
+  works: "" | "alleen" | "samen";
+  time_sinks: string;
+  kinds: WorkspaceKind[];
+  goals: OnboardingGoal[];
+  route: "" | "voorstel" | "startteam" | "zelf";
+  preset: string;
+  team: TeamSlot[];
+  ai: "" | "lokaal" | "aanbieder" | "later";
+  automations: string[];
+  key: string;
+}
+
+export interface OnboardingState {
+  draft: OnboardingDraft;
+  finished: boolean;
+  finished_at: string;
+}
+
+export interface TeamSuggestion {
+  template_id: string;
+  why: string;
+}
+
+export interface TeamPreset {
+  id: string;
+  templates: string[];
+}
+
+export interface AutomationIdea {
+  id: string;
+  title: string;
+  instruction: string;
+  template_id: string;
+  schedule: Schedule;
+  needs: string;
+}
+
+export interface OnboardingFinished {
+  agents: Agent[];
+  automations: Automation[];
+  missing: string[];
+  set_aside: string[];
 }
 
 export interface VoiceProfile {
