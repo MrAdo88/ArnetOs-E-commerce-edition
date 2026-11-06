@@ -1,0 +1,181 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { Backend } from "./api";
+import type { Page } from "./navigatie";
+
+/**
+ * Downloads en installaties op één plek (B98, UX-opdracht stap 4). Er komt geen nieuwe opslag bij:
+ * de voortgang komt uit wat ARNET al meet (Creative Studio, Ollama, ARNET LLM). Onderdelen die
+ * geen voortgang melden (spraak, updates, ondertitels) worden alleen gevolgd zolang ze lopen, met
+ * een bewegend balkje zonder percentage. Er wordt nooit een percentage of tijd verzonnen.
+ */
+export type DlState = "wachtrij" | "bezig" | "klaar" | "mislukt" | "geannuleerd";
+
+export interface DlTask {
+  id: string;
+  title: string;
+  /** Merk voor het logo (BrandIcon), bijv. "ollama". */
+  brand?: string;
+  state: DlState;
+  /** Bytes, alleen als de bron ze echt meldt. */
+  done: number | null;
+  total: number | null;
+  /** 0–1, alleen als de bron voortgang meldt; null = onbekend (bewegend balkje). */
+  fraction: number | null;
+  stage: string;
+  error: string | null;
+  page: Page;
+  /** Kan verder waar hij was na annuleren of een herstart (half bestand blijft staan). */
+  resumable: boolean;
+  cancel?: () => Promise<unknown>;
+  retry?: () => Promise<unknown>;
+  /** Gemeten op deze computer; null = nog niet te meten. */
+  bytesPerSecond?: number | null;
+  secondsLeft?: number | null;
+}
+
+// --- Onderdelen zonder eigen voortgang: gevolgd zolang de opdracht loopt (alleen in dit venster) ---
+
+const tracked = new Map<string, DlTask>();
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
+
+/** Volg een download of installatie die zelf geen voortgang meldt. Geeft het resultaat door. */
+export async function trackDownload<T>(id: string, title: string, page: Page, run: () => Promise<T>): Promise<T> {
+  const base: DlTask = { id: `onderdeel:${id}`, title, state: "bezig", done: null, total: null, fraction: null, stage: "Bezig met downloaden en installeren…", error: null, page, resumable: false };
+  tracked.set(base.id, base);
+  notify();
+  try {
+    const r = await run();
+    tracked.set(base.id, { ...base, state: "klaar", fraction: 1, stage: "Gedownload en geïnstalleerd" });
+    return r;
+  } catch (e) {
+    tracked.set(base.id, { ...base, state: "mislukt", stage: "Mislukt", error: String((e as { message?: string })?.message ?? e), retry: () => trackDownload(id, title, page, run) });
+    throw e;
+  } finally {
+    notify();
+  }
+}
+
+/** Alleen voor tests. */
+export function resetTracked() {
+  tracked.clear();
+  notify();
+}
+
+// --- Bronnen samenvoegen ---
+
+async function collect(backend: Backend): Promise<DlTask[]> {
+  const out: DlTask[] = [];
+  const [jobs, pulls, llm] = await Promise.all([
+    backend.creativeJobs(40).catch(() => []),
+    backend.ollamaPullProgress().catch(() => []),
+    backend.arnetLlmCatalogProgress().catch(() => null),
+  ]);
+  for (const j of jobs) {
+    if (j.kind !== "motor" && j.kind !== "model") continue;
+    const active = j.state === "wachtrij" || j.state === "bezig";
+    out.push({
+      id: `creative:${j.id}`,
+      title: j.kind === "motor" ? "AI-motor voor beeld en video" : `Beeldmodel ${j.model_id}`,
+      state: j.state,
+      done: null,
+      total: null,
+      fraction: j.state === "bezig" ? j.progress : j.state === "klaar" ? 1 : null,
+      stage: j.message || (j.state === "wachtrij" ? "Wacht op de vorige download" : ""),
+      error: j.state === "mislukt" ? j.message : null,
+      page: "creative",
+      resumable: true,
+      cancel: active ? () => backend.creativeCancel(j.id) : undefined,
+      retry: j.state === "mislukt" || j.state === "geannuleerd" ? () => backend.creativeDownload(j.kind as "motor" | "model", j.model_id) : undefined,
+    });
+  }
+  for (const p of pulls) {
+    const total = p.total > 0 ? p.total : null;
+    out.push({
+      id: `ollama:${p.name}`,
+      title: `AI-model ${p.name} (Ollama)`,
+      brand: "ollama",
+      state: p.error ? "mislukt" : p.done ? "klaar" : "bezig",
+      done: total ? p.completed : null,
+      total,
+      fraction: p.done && !p.error ? 1 : total ? Math.min(1, p.completed / total) : null,
+      stage: p.error ? "Mislukt" : p.status || "Downloaden…",
+      error: p.error,
+      page: "aiconnect",
+      resumable: true,
+      retry: p.error ? () => backend.ollamaPull(p.name) : undefined,
+    });
+  }
+  if (llm && llm.id) {
+    const total = llm.total > 0 ? llm.total : null;
+    const state: DlState = llm.running ? "bezig" : llm.error ? "mislukt" : total && llm.done >= total ? "klaar" : "geannuleerd";
+    out.push({
+      id: `arnetllm:${llm.id}`,
+      title: `ARNET LLM-model ${llm.id}`,
+      state,
+      done: total ? llm.done : null,
+      total,
+      fraction: total ? Math.min(1, llm.done / total) : null,
+      stage: llm.running ? "Downloaden en controleren…" : llm.error ? "Mislukt" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
+      error: llm.error,
+      page: "aiconnect",
+      resumable: true,
+      cancel: llm.running ? () => backend.arnetLlmCatalogCancel() : undefined,
+    });
+  }
+  out.push(...tracked.values());
+  return out;
+}
+
+/** Snelheid en resterende tijd alleen uit echte metingen (twee opeenvolgende waarnemingen). */
+function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | null; fraction: number | null }>, now: number): DlTask[] {
+  return tasks.map((task) => {
+    const p = prev.get(task.id);
+    prev.set(task.id, { t: now, done: task.done, fraction: task.fraction });
+    if (task.state !== "bezig" || !p) return { ...task, bytesPerSecond: null, secondsLeft: null };
+    const dt = (now - p.t) / 1000;
+    if (dt < 0.5) return { ...task, bytesPerSecond: null, secondsLeft: null };
+    if (task.done !== null && task.total !== null && p.done !== null && task.done > p.done) {
+      const bps = (task.done - p.done) / dt;
+      return { ...task, bytesPerSecond: bps, secondsLeft: Math.max(0, (task.total - task.done) / bps) };
+    }
+    if (task.fraction !== null && p.fraction !== null && task.fraction > p.fraction) {
+      const rate = (task.fraction - p.fraction) / dt;
+      return { ...task, bytesPerSecond: null, secondsLeft: Math.max(0, (1 - task.fraction) / rate) };
+    }
+    return { ...task, bytesPerSecond: null, secondsLeft: null };
+  });
+}
+
+/** Alle downloads, ververst elke `ms` milliseconden. */
+export function useDownloads(backend: Backend, ms = 1500) {
+  const [tasks, setTasks] = useState<DlTask[] | null>(null);
+  const prev = useRef(new Map<string, { t: number; done: number | null; fraction: number | null }>());
+  const load = useCallback(() => {
+    void collect(backend).then((t) => setTasks(measure(t, prev.current, Date.now())));
+  }, [backend]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(load, ms);
+    listeners.add(load);
+    return () => {
+      clearInterval(timer);
+      listeners.delete(load);
+    };
+  }, [load, ms]);
+  return { tasks, reload: load };
+}
+
+export const isActive = (t: DlTask) => t.state === "bezig" || t.state === "wachtrij";
+
+export function formatBytes(n: number): string {
+  if (n >= 1e9) return `${(n / 1e9).toLocaleString("nl-NL", { maximumFractionDigits: 1 })} GB`;
+  if (n >= 1e6) return `${(n / 1e6).toLocaleString("nl-NL", { maximumFractionDigits: 1 })} MB`;
+  return `${Math.max(0, Math.round(n / 1e3)).toLocaleString("nl-NL")} kB`;
+}
+
+export function formatLeft(s: number): string {
+  if (s < 60) return `± ${Math.max(1, Math.round(s))} sec`;
+  if (s < 3600) return `± ${Math.round(s / 60)} min`;
+  return `± ${(s / 3600).toLocaleString("nl-NL", { maximumFractionDigits: 1 })} uur`;
+}

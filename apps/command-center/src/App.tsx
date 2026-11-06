@@ -44,6 +44,7 @@ import { Projects } from "./pages/Projects";
 import { Workspace } from "./pages/Workspace";
 import { Automations } from "./pages/Automations";
 import { Files } from "./pages/Files";
+import { Downloads } from "./pages/Downloads";
 import { Dock } from "./components/Dock";
 import { formatDateTime } from "./lib/format";
 
@@ -321,6 +322,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "workspace" && <Workspace />}
             {page === "automations" && <Automations />}
             {page === "files" && <Files />}
+            {page === "downloads" && <Downloads />}
             {page === "launcher" && <Launcher />}
             {page === "projects" && <Projects />}
             {page === "growth" && <Growth />}

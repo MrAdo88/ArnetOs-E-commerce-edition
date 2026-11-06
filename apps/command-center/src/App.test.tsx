@@ -5,6 +5,7 @@ import { BotText, RichText } from "./components/Chat";
 import { unreadFor } from "./components/RightRail";
 import { litSegments } from "./components/KittMeter";
 import { bandLevels, encodeWav16k, smooth, fromBase64, toBase64 } from "./lib/voice";
+import { resetTracked, trackDownload } from "./lib/downloads";
 import { GROUPS, groupOf, PAGES, type Page } from "./lib/navigatie";
 import { AGENT_AVATARS, avatarMotion } from "./lib/avatars";
 import { agentState, DONE_WINDOW_MS } from "./components/AgentAvatar";
@@ -315,6 +316,74 @@ describe("Command Center", () => {
     await backend.decideApproval(waiting[0].id, true);
     const o = await backend.appsOverview();
     expect(o.actions.map((a) => a.status).sort()).toEqual(["gedaan", "wacht_op_goedkeuring"]);
+  });
+
+  it("Downloads: echte voortgang, annuleren, opnieuw en een eerlijk balkje zonder percentage (B98, nagebootste downloads)", async () => {
+    const base = createMockBackend();
+    let done = 1_000_000_000;
+    const cancelled: number[] = [];
+    const retried: string[] = [];
+    let release: () => void = () => undefined;
+    const backend = {
+      ...base,
+      // Nagebootst: een Ollama-model dat echt bytes meldt, een mislukt model en een beeldmodel in de wachtrij.
+      ollamaPullProgress: async () => {
+        done += 250_000_000;
+        return [
+          { name: "qwen2.5:7b", status: "pulling", completed: done, total: 4_700_000_000, done: false, error: null },
+          { name: "llama3:8b", status: "", completed: 0, total: 0, done: true, error: "Ollama is niet bereikbaar" },
+        ];
+      },
+      ollamaPull: async (n: string) => {
+        retried.push(n);
+      },
+      creativeJobs: async () => [
+        { id: 7, project_id: null, scene_id: null, kind: "model" as const, model_id: "sdxl", params: {}, state: "bezig" as const, progress: 0.25, message: "SDXL downloaden (1,7 GB van 6,9 GB)", outputs: [], created_by: "gebruiker", created_at: "", started_at: "", finished_at: null, seconds: null },
+        { id: 8, project_id: null, scene_id: null, kind: "motor" as const, model_id: "", params: {}, state: "wachtrij" as const, progress: 0, message: "", outputs: [], created_by: "gebruiker", created_at: "", started_at: null, finished_at: null, seconds: null },
+      ],
+      creativeCancel: async (id: number) => {
+        cancelled.push(id);
+        return (await base.creativeJobs(1))[0];
+      },
+      voiceInstallStt: (_model: string) => new Promise<void>((r) => (release = r)),
+    };
+    resetTracked();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Downloads");
+    const list = await screen.findByRole("tablist", { name: "Downloads" });
+    expect(within(list).getByRole("tab", { name: "Actief (2)" })).toBeTruthy();
+    const ollama = within(await screen.findByRole("listitem", { name: "AI-model qwen2.5:7b (Ollama)" }));
+    // Bytes en percentage komen van Ollama zelf; snelheid en tijd pas na twee metingen
+    expect(ollama.getByText(/GB \/ 4,7 GB/)).toBeTruthy();
+    await waitFor(() => expect(ollama.getByText(/MB\/s · ± /)).toBeTruthy(), { timeout: 4000 });
+    expect(ollama.getByRole("progressbar").getAttribute("aria-valuenow")).not.toBeNull();
+    expect(ollama.queryByRole("button", { name: /annuleren/ })).toBeNull(); // Ollama kan niet worden gestopt vanuit ARNET
+    // Beeldmodel: voortgang uit de Studio, annuleren kan
+    const sdxl = within(screen.getByRole("listitem", { name: "Beeldmodel sdxl" }));
+    expect(sdxl.getByText("25%")).toBeTruthy();
+    fireEvent.click(sdxl.getByRole("button", { name: "Beeldmodel sdxl annuleren" }));
+    await waitFor(() => expect(cancelled).toEqual([7]));
+    // Wachtrij en voltooid (met opnieuw proberen)
+    fireEvent.click(within(list).getByRole("tab", { name: "Wachtrij (1)" }));
+    expect(screen.getByRole("listitem", { name: "AI-motor voor beeld en video" })).toBeTruthy();
+    fireEvent.click(within(list).getByRole("tab", { name: /Voltooid/ }));
+    const failed = within(screen.getByRole("listitem", { name: "AI-model llama3:8b (Ollama)" }));
+    expect(failed.getByText("Ollama is niet bereikbaar")).toBeTruthy();
+    fireEvent.click(failed.getByRole("button", { name: /opnieuw proberen/ }));
+    await waitFor(() => expect(retried).toEqual(["llama3:8b"]));
+    // Spraak meldt geen voortgang: bewegend balkje, geen verzonnen percentage
+    const tracked = trackDownload("stt-test", "Spraakherkenning Whisper (test)", "voice", () => backend.voiceInstallStt("base"));
+    fireEvent.click(within(list).getByRole("tab", { name: /Actief/ }));
+    const stt = within(await screen.findByRole("listitem", { name: "Spraakherkenning Whisper (test)" }));
+    expect(stt.getByRole("progressbar", { name: /nog niet te meten/ }).getAttribute("aria-valuenow")).toBeNull();
+    expect(stt.queryByText(/%/)).toBeNull();
+    release();
+    await tracked;
+    fireEvent.click(within(list).getByRole("tab", { name: /Voltooid/ }));
+    expect(within(await screen.findByRole("listitem", { name: "Spraakherkenning Whisper (test)" })).getByText("Klaar")).toBeTruthy();
+    // Teller in de zijbalk bij Bestanden
+    await waitFor(() => expect(within(mainMenu()).getAllByRole("button", { name: "Bestanden" })[0].getAttribute("aria-description")).toMatch(/^\d download\(s\) bezig$/), { timeout: 6000 });
   });
 
   it("Apps: webhook naar Zapier en een post inplannen vanuit de contentkalender", async () => {
@@ -2713,6 +2782,10 @@ describe("Command Center", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Geavanceerd/ }));
     expect(await screen.findByText("Database (Supabase)")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Instellingen opslaan" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
+    // Downloads & Opslag verwijst naar de nieuwe pagina Downloads (B98)
+    fireEvent.click(screen.getByRole("button", { name: /^Downloads & Opslag/ }));
+    expect(await screen.findByRole("button", { name: "Downloads en installaties bekijken" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
 
     // Herstellen: eerst bevestigen; naam en AI-keuze blijven

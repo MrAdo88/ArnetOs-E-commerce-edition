@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { trackDownload } from "../lib/downloads";
 import { Download, FolderOpen, Play, Save, ShieldCheck, Square, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -253,7 +254,7 @@ export function VoiceStudio() {
                     <td>{m.installed ? "geïnstalleerd" : status.stt_program ? "niet gedownload" : "programma ontbreekt"}</td>
                     <td>
                       {!m.installed && status.stt_program && (
-                        <button className="btn ghost small" disabled={!!busy} onClick={() => void run(`stt-${m.id}`, () => backend.voiceInstallStt(m.id))}>
+                        <button className="btn ghost small" disabled={!!busy} onClick={() => void run(`stt-${m.id}`, () => trackDownload(`stt-${m.id}`, `Spraakherkenning Whisper (${m.id})`, "voice", () => backend.voiceInstallStt(m.id)))}>
                           <Download size={14} aria-hidden /> {busy === `stt-${m.id}` ? "Bezig…" : "Downloaden"}
                         </button>
                       )}
@@ -281,7 +282,7 @@ export function VoiceStudio() {
                           <button
                             className="btn ghost small"
                             disabled={!!busy || !status.tts_engine_installed}
-                            onClick={() => void run(`v-${v.id}`, () => backend.voiceInstallVoice(v.id))}
+                            onClick={() => void run(`v-${v.id}`, () => trackDownload(`stem-${v.id}`, `Stem ${v.label}`, "voice", () => backend.voiceInstallVoice(v.id)))}
                             title={status.tts_engine_installed ? undefined : "Download eerst de stemmotor"}
                           >
                             <Download size={14} aria-hidden /> {busy === `v-${v.id}` ? "Bezig…" : "Downloaden"}

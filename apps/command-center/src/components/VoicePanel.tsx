@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { trackDownload } from "../lib/downloads";
 import { Check, Download, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -52,12 +53,12 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
           ) : (
             <span className="voice-choice">
               {turbo && (
-                <button className="btn primary small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => backend.voiceInstallStt("turbo"))}>
+                <button className="btn primary small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => trackDownload("stt-turbo", "Spraakherkenning Whisper (Beste)", "voice", () => backend.voiceInstallStt("turbo")))}>
                   <Download size={14} aria-hidden /> {busy === "stt" ? "Bezig…" : `Beste (${MB(turbo.size)})`}
                 </button>
               )}
               {base && (
-                <button className="btn small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => backend.voiceInstallStt("base"))}>
+                <button className="btn small" disabled={!status.stt_program || !!busy} onClick={() => void run("stt", () => trackDownload("stt-base", "Spraakherkenning Whisper (Snel)", "voice", () => backend.voiceInstallStt("base")))}>
                   <Download size={14} aria-hidden /> {`Snel (${MB(base.size)})`}
                 </button>
               )}
@@ -81,7 +82,7 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
             </span>
           ) : (
             status.tts_engine === "piper" && (
-              <button className="btn small" disabled={!!busy} onClick={() => void run("engine", () => backend.voiceInstallEngine())}>
+              <button className="btn small" disabled={!!busy} onClick={() => void run("engine", () => trackDownload("tts-motor", "Stemmotor (Piper)", "voice", () => backend.voiceInstallEngine()))}>
                 <Download size={14} aria-hidden /> {busy === "engine" ? "Bezig…" : "Downloaden"}
               </button>
             )
@@ -102,7 +103,7 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
               {chosen && <small>Licentie: {chosen.license}</small>}
             </span>
             {chosen && !chosen.installed && (
-              <button className="btn small" disabled={!!busy || !status.tts_engine_installed} onClick={() => void run("voice", () => backend.voiceInstallVoice(voice))}>
+              <button className="btn small" disabled={!!busy || !status.tts_engine_installed} onClick={() => void run("voice", () => trackDownload(`stem-${voice}`, `Stem ${voice}`, "voice", () => backend.voiceInstallVoice(voice)))}>
                 <Download size={14} aria-hidden /> {busy === "voice" ? "Bezig…" : "Downloaden"}
               </button>
             )}
