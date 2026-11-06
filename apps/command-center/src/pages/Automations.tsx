@@ -40,11 +40,12 @@ export function runCost(r: AutomationRun): string {
   return r.cost_cents === null ? "kosten onbekend" : formatCents(r.cost_cents);
 }
 
-function emptyForm(timezone: string): NewAutomation {
+/** Standaard de eerste actieve agent uit het eigen team (B100: geen vaste agentnaam). */
+function emptyForm(timezone: string, agentId = ""): NewAutomation {
   return {
     title: "",
     instruction: "",
-    agent_id: "ceo",
+    agent_id: agentId,
     schedule: { kind: "werkdagen", time: "08:00", days: [1], day_of_month: 1, date: "" },
     timezone,
     catch_up: "een_keer",
@@ -79,6 +80,10 @@ export function Automations() {
   const { backend } = useApp();
   const list = usePolled(useCallback(() => backend.automationsList(), [backend]), 10000);
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]));
+  const firstAgent = (agents.data ?? []).find((a) => a.status === "actief")?.id ?? "";
+  useEffect(() => {
+    if (firstAgent) setForm((f) => (f.agent_id ? f : { ...f, agent_id: firstAgent }));
+  }, [firstAgent]);
   // Eerlijk (B91): draait er nu iets dat automatiseringen kan uitvoeren?
   const background = usePolled(useCallback(() => backend.backgroundStatus(), [backend]), 30000);
   const [timezone, setTimezone] = useState("Europe/Amsterdam");
@@ -119,7 +124,7 @@ export function Automations() {
   const save = () =>
     run(async () => {
       const a = editing === null ? await backend.automationCreate(form, requestKey) : await backend.automationUpdate(editing, form);
-      setForm(emptyForm(timezone));
+      setForm(emptyForm(timezone, firstAgent));
       setEditing(null);
       setShowForm(false);
       setRequestKey(crypto.randomUUID?.() ?? String(Date.now()));
@@ -255,7 +260,7 @@ export function Automations() {
               onClick={() => {
                 setShowForm(false);
                 setEditing(null);
-                setForm(emptyForm(timezone));
+                setForm(emptyForm(timezone, firstAgent));
               }}
             >
               Annuleren

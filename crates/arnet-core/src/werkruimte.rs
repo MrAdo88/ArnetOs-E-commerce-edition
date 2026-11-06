@@ -150,6 +150,20 @@ pub fn rename(root: &Paths, id: &str, name: &str) -> Result<Workspace, String> {
     Ok(out)
 }
 
+/// Naam en soort van een workspace bijwerken (wizard: "Bedrijf of project").
+pub fn update_details(root: &Paths, id: &str, name: &str, kinds: &[String]) -> Result<Workspace, String> {
+    if let Some(k) = kinds.iter().find(|k| !KINDS.contains(&k.as_str())) {
+        return Err(format!("Onbekende soort: {k}"));
+    }
+    rename(root, id, name)?;
+    let mut r = load(root);
+    let ws = r.items.iter_mut().find(|w| w.id == id).ok_or("Onbekende workspace")?;
+    ws.kinds = kinds.to_vec();
+    let out = ws.clone();
+    save(root, &r)?;
+    Ok(out)
+}
+
 /// De workspace kiezen voor de volgende start van de app. Het lopende proces blijft bij zijn
 /// workspace tot de herstart (geen wissel halverwege een taak).
 pub fn set_active(root: &Paths, id: &str) -> Result<Workspace, String> {

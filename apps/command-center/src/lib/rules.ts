@@ -449,6 +449,10 @@ export const DEFAULT_WEERGAVE: Weergave = {
   voice_lang: "auto",
   voice_mic_ok: false,
   voice_profiles: {},
+  ui_language: "",
+  chat_language: "",
+  content_language: "",
+  timezone: "",
 };
 
 /** Aanbeveling op Home (B73): altijd afgeleid uit echte gegevens, nooit verzonnen. */

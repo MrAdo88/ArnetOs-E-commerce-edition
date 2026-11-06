@@ -14,7 +14,7 @@ const ICONS: Readonly<Record<string, string>> = {
   mistral: "mistral", openrouter: "openrouter", groq: "groq",
   deepseek: "deepseek", xai: "grok", grok: "grok",
   perplexity: "perplexity", copilot: "copilot",
-  slack: "slack", trello: "trello", github: "github", discord: "discord",
+  slack: "slack", trello: "trello", github: "github", discord: "discord", apple: "apple",
 };
 
 /** Is er een echt logo voor deze software? */

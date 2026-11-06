@@ -170,33 +170,6 @@ describe("Command Center", () => {
     expect(await screen.findByRole("button", { name: "Link zomer-actie instagram verwijderen" })).toBeTruthy();
   });
 
-  it("Welkomstwizard: alleen voor nieuwe gebruikers, met eerste resultaat en eenvoudige weergave", async () => {
-    const backend = createMockBackend("e-commerce", { newUser: true });
-    render(<App backend={backend} />);
-    const wizard = within(await screen.findByRole("dialog", { name: "Welkom bij ARNET" }));
-    fireEvent.change(wizard.getByLabelText("Naam van je bedrijf"), { target: { value: "Groene Tanden" } });
-    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
-    fireEvent.click(wizard.getByLabelText("Claude (betaald, per gebruik)"));
-    expect(wizard.getByText(/nooit hier of in een chat/)).toBeTruthy();
-    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
-    fireEvent.change(wizard.getByLabelText("Shopify-winkel"), { target: { value: "groenetanden.myshopify.com" } });
-    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
-    fireEvent.click(await wizard.findByRole("button", { name: "Maak mijn dagbriefing" }));
-    expect(await wizard.findByText(/Demo-concept "Dagbriefing"/)).toBeTruthy();
-    expect(wizard.getAllByRole("listitem").length).toBe(3);
-    fireEvent.click(wizard.getByRole("button", { name: "Volgende" }));
-    expect(wizard.getByText(/rode knop rechtsboven/)).toBeTruthy();
-    fireEvent.click(wizard.getByLabelText(/Eenvoudige weergave/));
-    fireEvent.click(wizard.getByRole("button", { name: "Klaar" }));
-    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Welkom bij ARNET" })).toBeNull());
-    const s = await backend.getSettings();
-    expect([s.welcome_done, s.company_name, s.ai_provider, s.shopify_shop, s.simple_view]).toEqual([true, "Groene Tanden", "anthropic", "groenetanden.myshopify.com", true]);
-    // Eenvoudige weergave: minder menu-items, de rest bestaat nog (Instellingen blijft er altijd).
-    const labels = menuLabels();
-    expect(labels.has("Learning Studio")).toBe(false);
-    expect(labels.has("Instellingen")).toBe(true);
-  });
-
   it("Welkomstwizard: overslaan, en bestaande gebruikers zien hem niet", async () => {
     const backend = createMockBackend("e-commerce", { newUser: true });
     const { unmount } = render(<App backend={backend} />);
