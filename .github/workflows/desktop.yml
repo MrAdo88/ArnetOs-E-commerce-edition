@@ -402,6 +402,13 @@ jobs:
             achtergrond met een icoon bij de klok (standaard uit). Getest met tests en een demo; het icoon bij de klok en
             starten bij inloggen zijn nog niet op een echte Windows-, Mac- of Linux-computer geprobeerd.
 
+            v0.14.1: spraak werkt beter op je eigen computer. In Voice Studio → Microfoon kies je welke microfoon ARNET
+            gebruikt en test je hem 4 seconden; hoort ARNET (bijna) niets, dan zegt hij via welke microfoon en wat je in
+            Windows of op de Mac kunt doen. Verder: een mail of factuur die door een time-out of herstart misschien al is
+            verstuurd heet "onzeker" en wordt nooit vanzelf opnieuw verstuurd (Klantenservice: "Wel/Niet aangekomen"); een
+            ontbrekende koppeling geeft meteen uitleg; ARIA belooft geen teamwerk dat niet is gestart en antwoordt bij een
+            fout in jouw taal. Getest met tests en echte gratis modellen; nog niet met een echte microfoon op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
