@@ -1864,6 +1864,23 @@ export interface WorkStep {
   ok: boolean;
 }
 
+/** Achtergrondwerking (B91): beide standaard uit. */
+export interface BackgroundChoices {
+  doorwerken: boolean;
+  starten_bij_inloggen: boolean;
+}
+
+export interface BackgroundStatus {
+  /** "app" (in dit venster), "dienst" (aparte achtergronddienst) of "geen". */
+  runtime: "app" | "dienst" | "geen";
+  noodstop: boolean;
+  keuzes: BackgroundChoices;
+  last_gap_from: string | null;
+  last_gap_to: string | null;
+  /** Uitleg in gewone taal: wanneer automatiseringen wel en niet draaien. */
+  uitleg: string;
+}
+
 /** Planner (B89): een terugkerende of geplande taak voor één agent. */
 export type ScheduleKind = "eenmalig" | "dagelijks" | "werkdagen" | "wekelijks" | "maandelijks";
 export type CatchUp = "overslaan" | "een_keer" | "beperkt";

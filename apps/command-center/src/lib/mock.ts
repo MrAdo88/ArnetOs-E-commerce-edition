@@ -43,6 +43,7 @@ import type {
   WorkItem,
   Automation,
   AutomationRun,
+  BackgroundChoices,
   NewAutomation,
   Schedule,
   CreativeAsset,
@@ -1134,6 +1135,15 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
   const automations: Automation[] = [];
   const automationRunsStore: AutomationRun[] = [];
   const automationKeys = new Map<string, number>();
+  let background: BackgroundChoices = { doorwerken: false, starten_bij_inloggen: false };
+  const backgroundStatusOf = () => {
+    const uitleg = stop.active
+      ? "De noodstop staat aan: er start niets, ook niet op de achtergrond."
+      : background.doorwerken
+        ? "ARNET werkt door zolang de app draait, ook met het venster dicht (icoon bij de klok). Niet als je de app afsluit, of als de computer uit staat of slaapt."
+        : 'ARNET werkt alleen zolang dit venster open is. Zet "Doorwerken op de achtergrond" aan om ook met het venster dicht door te werken.';
+    return { runtime: "app" as const, noodstop: stop.active, keuzes: { ...background }, last_gap_from: null, last_gap_to: null, uitleg };
+  };
   const workSteps = new Map<number, WorkStep[]>();
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
@@ -2580,6 +2590,14 @@ export function createMockBackend(editionId = "e-commerce", { newUser = false }:
       const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
       append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
       return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
+    },
+    async backgroundStatus() {
+      return backgroundStatusOf();
+    },
+    async backgroundSave(k) {
+      background = { doorwerken: k.doorwerken, starten_bij_inloggen: k.doorwerken && k.starten_bij_inloggen };
+      append("Achtergrond", `doorwerken ${background.doorwerken ? "aan" : "uit"}, starten bij inloggen ${background.starten_bij_inloggen ? "aan" : "uit"}`);
+      return backgroundStatusOf();
     },
     // Planner (demo): dezelfde regels als planner.rs, zonder echte uitvoering.
     async automationsList() {

@@ -945,6 +945,27 @@ describe("Command Center", () => {
     expect(await backend.automationsList()).toHaveLength(0);
   });
 
+  it("Achtergrond: standaard uit, eerlijke uitleg, starten bij inloggen alleen met doorwerken (B91)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Taken");
+    expect(await screen.findByRole("note", { name: "Wanneer automatiseringen draaien" })).toHaveProperty("textContent", expect.stringContaining("alleen zolang dit venster open is"));
+    nav("Instellingen");
+    const card = within(await screen.findByRole("region", { name: "Achtergrond" }));
+    const keep = (await card.findByLabelText(/Doorwerken op de achtergrond/)) as HTMLInputElement;
+    const login = card.getByLabelText(/Starten bij inloggen/) as HTMLInputElement;
+    expect([keep.checked, login.checked, login.disabled]).toEqual([false, false, true]);
+    fireEvent.click(keep);
+    expect(await card.findByText(/ook met het venster dicht/)).toBeTruthy();
+    await waitFor(() => expect((card.getByLabelText(/Starten bij inloggen/) as HTMLInputElement).disabled).toBe(false));
+    fireEvent.click(card.getByLabelText(/Starten bij inloggen/));
+    await waitFor(async () => expect((await backend.backgroundStatus()).keuzes).toEqual({ doorwerken: true, starten_bij_inloggen: true }));
+    // Doorwerken uit = ook starten bij inloggen uit.
+    fireEvent.click(card.getByLabelText(/Doorwerken op de achtergrond/));
+    await waitFor(async () => expect((await backend.backgroundStatus()).keuzes).toEqual({ doorwerken: false, starten_bij_inloggen: false }));
+  });
+
   it("toont de waarschuwing van de CEO-agent en past limieten aan", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

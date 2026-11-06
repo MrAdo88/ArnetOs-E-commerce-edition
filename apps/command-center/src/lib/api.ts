@@ -21,6 +21,8 @@ import type {
   NewWork,
   Automation,
   AutomationRun,
+  BackgroundChoices,
+  BackgroundStatus,
   NewAutomation,
   WorkItem,
   WorkStep,
@@ -347,6 +349,9 @@ export interface Backend {
   workCreate(work: NewWork): Promise<WorkItem>;
   workCancel(id: number): Promise<WorkItem>;
   workRetry(id: number): Promise<WorkItem>;
+  /** Achtergrond (B91): eerlijke stand en keuzes (icoon bij de klok, starten bij inloggen). */
+  backgroundStatus(): Promise<BackgroundStatus>;
+  backgroundSave(keuzes: BackgroundChoices): Promise<BackgroundStatus>;
   /** Planner (B89): geplande en terugkerende taken. */
   automationsList(): Promise<Automation[]>;
   automationRuns(id: number): Promise<AutomationRun[]>;
@@ -777,6 +782,8 @@ export const tauriBackend: Backend = {
   workTools: () => invoke("work_tools"),
   workCreate: (work) => invoke("work_create", { work }),
   workCancel: (id) => invoke("work_cancel", { id }),
+  backgroundStatus: () => invoke("background_status"),
+  backgroundSave: (keuzes) => invoke("background_save", { keuzes }),
   automationsList: () => invoke("automations_list"),
   automationRuns: (id) => invoke("automation_runs", { id }),
   automationCreate: (automation, requestKey) => invoke("automation_create", { automation, requestKey: requestKey ?? null }),
