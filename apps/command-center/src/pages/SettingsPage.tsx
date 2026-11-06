@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { trackDownload } from "../lib/downloads";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -214,7 +215,7 @@ function UpdateCard() {
     setBusy(true);
     setFeedback({ ok: true, text: "Downloaden en controleren… ARNET start daarna opnieuw." });
     try {
-      await backend.updateInstall();
+      await trackDownload("update", "Update van ARNET Desktop", "settings", () => backend.updateInstall());
     } catch (e) {
       setFeedback({ ok: false, text: errorText(e) });
       setBusy(false);

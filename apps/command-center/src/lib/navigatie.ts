@@ -5,6 +5,7 @@
 
 import {
   AudioLines,
+  HardDriveDownload,
   ChartColumn,
   Bell,
   BookOpen,
@@ -47,6 +48,7 @@ export type Page =
   | "dashboard"
   | "automations"
   | "files"
+  | "downloads"
   | "workspace"
   | "launcher"
   | "projects"
@@ -97,6 +99,7 @@ export const PAGES: Record<Page, PageInfo> = {
   dashboard: { label: "Dashboard", icon: House, group: "home", hint: "Je overzicht van vandaag", keywords: "home start overzicht" },
   automations: { label: "Automatiseringen", icon: Zap, group: "automations", hint: "Taken die vanzelf op vaste tijden draaien", keywords: "planner planning schema herhalen iedere elke automatisch", color: "#f59e0b" },
   files: { label: "Bestanden", icon: FolderOpen, group: "files", hint: "Wat ARNET voor je maakte en bewaarde", keywords: "documenten pdf export map", color: "#3b82f6" },
+  downloads: { label: "Downloads", icon: HardDriveDownload, group: "files", hint: "Downloads en installaties met voortgang", keywords: "download installeren voortgang model update wachtrij", color: "#14b8a6" },
   workspace: { label: "Overzicht", icon: BotMessageSquare, group: "ai", hint: "Al je agents en wat ze doen", keywords: "ai workspace agents status" },
   agents: { label: "Agents", icon: Bot, group: "ai", hint: "Agents instellen, opdrachten en limieten", keywords: "opdracht budget limiet autonomie" },
   learning: { label: "Learning Studio", icon: GraduationCap, group: "ai", hint: "Agents slimmer maken met je eigen kennis", keywords: "kennis leren bronnen", color: "#8b5cf6" },
@@ -152,7 +155,7 @@ export const GROUPS: Group[] = [
   { id: "projects", label: "Projecten", icon: FolderOpen, pages: ["projects"] },
   { id: "automations", label: "Automatiseringen", icon: Zap, pages: ["automations"] },
   { id: "analytics", label: "Analytics", icon: ChartColumn, pages: ["growth", "marketing"] },
-  { id: "files", label: "Bestanden", icon: FolderOpen, pages: ["files"] },
+  { id: "files", label: "Bestanden", icon: FolderOpen, pages: ["files", "downloads"] },
   { id: "studio", label: "AI Studio", icon: Sparkles, pages: ["creative", "video", "voice"] },
   /** Workspaces heeft geen eigen pagina: de knop klapt de lijst met workspaces open (zijbalk). */
   { id: "workspaces", label: "Workspaces", icon: LayoutDashboard, pages: [] },
@@ -161,10 +164,10 @@ export const GROUPS: Group[] = [
 ];
 
 /** Pagina's die in elke editie staan (kern van ARNET). */
-const CORE: Page[] = ["dashboard", "automations", "files", "workspace", "launcher", "projects", "learning", "voice", "apps", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
+const CORE: Page[] = ["dashboard", "automations", "files", "downloads", "workspace", "launcher", "projects", "learning", "voice", "apps", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
 
 /** Pagina's in de eenvoudige modus (B69): de rest blijft bereikbaar via Applicaties en zoeken. */
-export const SIMPLE_PAGES: Page[] = ["dashboard", "automations", "files", "browser", "creative", "growth", "workspace", "launcher", "projects", "apps", "agents", "tasks", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
+export const SIMPLE_PAGES: Page[] = ["dashboard", "automations", "files", "downloads", "browser", "creative", "growth", "workspace", "launcher", "projects", "apps", "agents", "tasks", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
 
 export function allowedPages(editionPages: string[] | null): Page[] {
   const all = Object.keys(PAGES) as Page[];

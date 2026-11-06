@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Downloads & Installaties (B98) (06-11)
+
+UX-opdracht stap 4. Bestanden → Downloads: Actief / Wachtrij / Voltooid, echte voortgang (Studio, Ollama, ARNET LLM), bewegend balkje bij spraak/updates/ondertitels, annuleren en opnieuw, teller in de zijbalk. ✅ Vitest met nagebootste downloads (bytes, snelheid na twee metingen, annuleren, opnieuw, geen percentage zonder meting). ⏳ Niet met een echte grote download op Windows/macOS getest.
+
 ## Spraak: microfoon kiezen en testen (B94) (06-11)
 
 Aanleiding: "Ik hoorde geen spraak" bij de founder (echte computer). Voice Studio → Microfoon (kiezen + 4 s testen), opname zonder echo-onderdrukking en met automatische versterking, en een melding met de naam van de microfoon en hulp per systeem. ✅ Vitest met nagebootste microfoon; ⏳ niet geprobeerd met een echte microfoon op Windows/macOS (founder).

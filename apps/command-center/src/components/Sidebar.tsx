@@ -6,6 +6,7 @@ import { usePolled } from "../lib/hooks";
 import { formatCents } from "../lib/format";
 import { GROUPS, groupOf, PAGES, type Page } from "../lib/navigatie";
 import type { WorkspaceInfo } from "../lib/types";
+import { isActive, useDownloads } from "../lib/downloads";
 
 /** Logo: het ARNET-symbool (B92, verloop blauw–paars). */
 export function Logo({ size = 32 }: { size?: number }) {
@@ -168,7 +169,9 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 30000);
   const appCount = GROUPS.find((g) => g.id === "apps")!.pages.filter((p) => editionPages.includes(p)).length;
   const pinned = weergave.pinned.filter((p): p is Page => p in PAGES && editionPages.includes(p as Page)).slice(0, 6);
-  const counts: Partial<Record<string, number>> = { werk: pendingApprovals ?? 0, ai: agents.data?.length ?? 0, apps: appCount };
+  const downloads = useDownloads(backend, 4000);
+  const activeDownloads = (downloads.tasks ?? []).filter(isActive).length;
+  const counts: Partial<Record<string, number>> = { werk: pendingApprovals ?? 0, ai: agents.data?.length ?? 0, apps: appCount, files: activeDownloads };
 
   return (
     <aside className="sidebar">
@@ -200,6 +203,7 @@ export function Sidebar({ editionPages }: { editionPages: Page[] }) {
                 aria-current={open && visible.length === 1 ? "page" : undefined}
                 aria-expanded={visible.length > 1 ? open : undefined}
                 aria-label={waiting ? `${g.label}, ${count} wachtend` : undefined}
+                aria-description={g.id === "files" && count > 0 ? `${count} download(s) bezig` : undefined}
                 title={collapsed ? g.label : undefined}
               >
                 <Icon size={21} aria-hidden />

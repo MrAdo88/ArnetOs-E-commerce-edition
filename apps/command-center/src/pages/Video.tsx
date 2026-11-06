@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { trackDownload } from "../lib/downloads";
 import { Captions, Clapperboard, Copy, Download, FolderOpen, Image, Scissors, ShieldCheck, Smartphone } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -120,7 +121,7 @@ function Subtitles({ onMade }: { onMade: () => void }) {
               ) : m.downloading !== null ? (
                 <span>downloaden… {Math.floor((m.downloading * 100) / m.size)}%</span>
               ) : (
-                <button className="btn ghost small" disabled={!!busy} onClick={() => act("downloaden", () => backend.subtitlesDownload(m.id))}>
+                <button className="btn ghost small" disabled={!!busy} onClick={() => act("downloaden", () => trackDownload(`ondertitels-${m.id}`, `Ondertitelmodel ${m.label}`, "video", () => backend.subtitlesDownload(m.id)))}>
                   <Download size={14} aria-hidden /> Downloaden
                 </button>
               )}

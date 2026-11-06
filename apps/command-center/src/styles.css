@@ -2977,3 +2977,15 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .brand-icons { margin-inline-start: 8px; }
 .brand-logo { display: inline-flex; align-items: center; justify-content: center; flex: none; background: #fff; color: #263243; border: 1px solid #e6e9ed; border-radius: 9px; padding: 5px; box-sizing: border-box; vertical-align: middle; }
 .brand-logo img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+
+/* Downloads & Installaties (B98) */
+.dl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.dl-row { display: flex; align-items: center; gap: 14px; }
+.dl-icon { display: inline-flex; align-items: center; justify-content: center; width: 38px; height: 38px; flex: none; border-radius: 9px; background: var(--surface-2); color: var(--teal); }
+.dl-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.dl-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.progress .progress-fill { background: linear-gradient(90deg, var(--violet), var(--link)); }
+.progress.indeterminate .progress-fill { width: 35%; animation: dl-slide 1.4s ease-in-out infinite; }
+@keyframes dl-slide { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .progress.indeterminate .progress-fill { animation: none; width: 100%; opacity: 0.45; } }
+html[data-beweging="uit"] .progress.indeterminate .progress-fill { animation: none; width: 100%; opacity: 0.45; }
