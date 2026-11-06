@@ -393,6 +393,15 @@ jobs:
             zulke verzonnen zinnen tegengehouden. Nieuw: het taalmodel "Beste" (Whisper large-v3-turbo, 574 MB, gratis en
             op je eigen computer) dat Nederlands veel beter verstaat; ARNET gebruikt automatisch het beste model dat je hebt.
 
+            v0.14: nieuw Command Workspace-ontwerp. Menu met Dashboard, Mijn Werk, Agents, Apps, Browser, Projecten,
+            Automatiseringen, Analytics, Bestanden, AI Studio en Workspaces; een donker (of licht) midden met app-tegels,
+            echte kerncijfers (of "Nog niet gekoppeld"), omzetgrafiek, Mijn Taken (afvinken), actieve agents en activiteit;
+            rechts ARIA met tabbladen, drie rode KITT-balken en het gesprek (klik op een agent = gesprek met die agent).
+            Nieuw: Automatiseringen (taken op vaste tijden, ook via "iedere maandag om 9 uur ..." aan ARIA), antwoorden die
+            zin voor zin verschijnen, betere overdracht aan specialisten zonder dubbel werk, en doorwerken op de
+            achtergrond met een icoon bij de klok (standaard uit). Getest met tests en een demo; het icoon bij de klok en
+            starten bij inloggen zijn nog niet op een echte Windows-, Mac- of Linux-computer geprobeerd.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
