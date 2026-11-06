@@ -107,7 +107,7 @@ function AppCatalog({ overview }: { overview: AppsOverview | null }) {
   const { navigate } = useApp();
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState<CatalogCategory | "">("");
-  const [shown, setShown] = useState(48);
+  const [shown, setShown] = useState(24);
   const list = searchCatalog(query, cat);
   const hooks = overview?.webhooks ?? [];
   return (
@@ -128,10 +128,10 @@ function AppCatalog({ overview }: { overview: AppsOverview | null }) {
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
-            setShown(48);
+            setShown(24);
           }}
         />
-        <select aria-label="Soort app" value={cat} onChange={(e) => (setCat(e.target.value as CatalogCategory | ""), setShown(48))}>
+        <select aria-label="Soort app" value={cat} onChange={(e) => (setCat(e.target.value as CatalogCategory | ""), setShown(24))}>
           <option value="">Alle soorten</option>
           {(Object.keys(CATALOG_CATEGORY) as CatalogCategory[]).map((c) => (
             <option key={c} value={c}>
