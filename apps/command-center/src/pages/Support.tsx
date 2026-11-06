@@ -141,7 +141,7 @@ export function Support() {
         <div className="card warning" role="note">
           <span>
             Klantenservice staat uit of de server voor inkomende e-mail ontbreekt.{" "}
-            <button className="link" onClick={() => navigate("settings")}>
+            <button className="link" onClick={() => navigate("settings", "klantenservice")}>
               Instellen bij Instellingen
             </button>
           </span>

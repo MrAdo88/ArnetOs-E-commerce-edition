@@ -293,7 +293,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           {newVersion && page !== "settings" && (
             <div className="signal update-signal" role="note">
               Er is een nieuwe versie van ARNET Desktop: {newVersion}.{" "}
-              <button className="btn ghost" onClick={() => navigate("settings")}>
+              <button className="btn ghost" onClick={() => navigate("settings", "updates")}>
                 Bekijk bij Instellingen
               </button>
             </div>

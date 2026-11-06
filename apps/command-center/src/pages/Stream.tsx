@@ -272,7 +272,7 @@ export function Stream() {
                 >
                   <PlugZap size={16} aria-hidden /> OBS automatisch koppelen
                 </button>
-                <button className="link" onClick={() => navigate("settings")}>
+                <button className="link" onClick={() => navigate("settings", "livestream")}>
                   Zelf instellen bij Instellingen
                 </button>
               </div>
@@ -291,7 +291,7 @@ export function Stream() {
           ) : (
             <p className="muted">
               Chat meelezen staat uit.{" "}
-              <button className="link" onClick={() => navigate("settings")}>
+              <button className="link" onClick={() => navigate("settings", "livestream")}>
                 Twitch-kanaal invullen bij Instellingen
               </button>
             </p>
