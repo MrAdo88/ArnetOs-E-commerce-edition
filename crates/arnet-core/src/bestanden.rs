@@ -42,7 +42,12 @@ fn walk(dir: &Path, base: &Path, depth: usize, out: &mut Vec<Bestand>) {
                 walk(&p, base, depth - 1, out);
             }
         } else if meta.is_file() {
-            let folder = p.parent().and_then(|f| f.strip_prefix(base).ok()).map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+            // Altijd met "/" (ook op Windows), zodat het scherm overal hetzelfde toont.
+            let folder = p
+                .parent()
+                .and_then(|f| f.strip_prefix(base).ok())
+                .map(|f| f.components().map(|c| c.as_os_str().to_string_lossy().to_string()).collect::<Vec<_>>().join("/"))
+                .unwrap_or_default();
             let modified = meta
                 .modified()
                 .ok()
@@ -90,7 +95,7 @@ mod tests {
         assert!(o.exists && !o.more);
         assert_eq!(o.files.len(), 2);
         let f = o.files.iter().find(|f| f.name == "F-001.pdf").unwrap();
-        assert_eq!((f.folder.as_str(), f.size), (std::path::Path::new("Facturen/2026").to_string_lossy().as_ref(), 3));
+        assert_eq!((f.folder.as_str(), f.size), ("Facturen/2026", 3), "ook op Windows met /");
         assert_eq!(list_in(d.path(), 1).files.len(), 1);
         assert!(list_in(d.path(), 1).more);
         assert!(!list_in(&d.path().join("bestaat-niet"), 10).exists);
