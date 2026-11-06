@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
+import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
 import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UpdateInfo } from "../lib/types";
 
 type Feedback = { ok: boolean; text: string } | null;
@@ -654,6 +655,19 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cleared, setCleared] = useState<Feedback>(null);
+  // Tegels en zoeken (B96): een link met een doel ("webshop", "weergave", …) opent die tegel meteen.
+  const { focus, navigate, weergave, setWeergave } = useApp();
+  const target = sectionFor(focus);
+  const [cat, setCat] = useState<SettingsCat | null>(target ? SECTIONS[target].cat : null);
+  const [query, setQuery] = useState("");
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetDone, setResetDone] = useState<Feedback>(null);
+  useEffect(() => {
+    if (target) {
+      setCat(SECTIONS[target].cat);
+      setQuery("");
+    }
+  }, [target, focus]);
 
   const loadSecrets = () =>
     backend
@@ -810,8 +824,43 @@ export function SettingsPage() {
   const info = aiProvider(shownProvider);
   const providerKey: SecretName | null = info?.secret ?? null;
 
+  const resetView = () => {
+    setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name, assistant_name: weergave.assistant_name, voice_profiles: weergave.voice_profiles, voice_mic_ok: weergave.voice_mic_ok });
+    setConfirmReset(false);
+    setResetDone({ ok: true, text: "Weergave teruggezet. Sleutels, koppelingen, bedrijfsgegevens en je AI-keuze zijn niet veranderd." });
+  };
+  const showSave = !!(query.trim() || (cat && cat !== "privacy" && cat !== "opslag"));
+
   return (
+    <SettingsNav.Provider value={{ cat, query, focus: target }}>
     <div className="stack narrow">
+      <SettingsHeader
+        cat={cat}
+        query={query}
+        onCat={(c) => {
+          setCat(c);
+          setResetDone(null);
+        }}
+        onQuery={setQuery}
+        onReset={() => setConfirmReset(true)}
+      />
+      {confirmReset && (
+        <div className="card warning" role="alertdialog" aria-label="Standaardinstellingen herstellen">
+          <strong>Standaardinstellingen herstellen?</strong>
+          <span className="muted">
+            Dit zet de weergave terug: thema, ruimte, beweging, menu en de blokken op Home. Je naam, sleutels, koppelingen, bedrijfsgegevens en AI-keuze blijven staan.
+          </span>
+          <div className="row">
+            <button className="btn stop" onClick={resetView}>
+              Ja, herstellen
+            </button>
+            <button className="btn ghost" onClick={() => setConfirmReset(false)}>
+              Annuleren
+            </button>
+          </div>
+        </div>
+      )}
+      <Message feedback={resetDone} />
       {keyringError && (
         <div className="card warning" role="alert">
           <strong>De systeem-keyring is niet bereikbaar</strong>
@@ -821,6 +870,7 @@ export function SettingsPage() {
           </span>
         </div>
       )}
+      <Sec id="ai-aanbieder">
       <section className="card">
         <h2>AI-aanbieder</h2>
         <p className="muted">Kies welke AI de agents gebruiken. Je kunt later altijd wisselen.</p>
@@ -920,7 +970,9 @@ export function SettingsPage() {
           </>
         )}
       </section>
+      </Sec>
 
+      <Sec id="database">
       <section className="card">
         <h2>Database (Supabase)</h2>
         <p className="muted">
@@ -943,13 +995,21 @@ export function SettingsPage() {
         </button>
         {supabase && <Message feedback={{ ok: supabase.ok, text: supabase.message }} />}
       </section>
+      </Sec>
 
-      <EditionCard />
+      <Sec id="editie">
+        <EditionCard />
+      </Sec>
 
-      <AccountCard />
+      <Sec id="account">
+        <AccountCard />
+      </Sec>
 
-      <UpdateCard />
+      <Sec id="updates">
+        <UpdateCard />
+      </Sec>
 
+      <Sec id="netwerk">
       <section className="card">
         <h2>Netwerk (proxy)</h2>
         <p className="muted">
@@ -967,8 +1027,10 @@ export function SettingsPage() {
           />
         </label>
       </section>
+      </Sec>
 
       {edition?.agents.includes("eng_lead") && (
+        <Sec id="projecten">
         <section className="card">
           <h2>Projecten (engineering-team)</h2>
           <p className="muted">
@@ -981,8 +1043,10 @@ export function SettingsPage() {
             <input placeholder="bijv. C:\Users\naam\Projecten" value={form.projects_dir} onChange={(e) => update("projects_dir", e.target.value.trim())} />
           </label>
         </section>
+        </Sec>
       )}
 
+      <Sec id="webshop">
       <section className="card">
         <h2>Webshop (Shopify)</h2>
         <p className="muted">
@@ -1020,7 +1084,9 @@ export function SettingsPage() {
         </button>
         <Message feedback={shop} />
       </section>
+      </Sec>
 
+      <Sec id="meldingen">
       <section className="card">
         <h2>Meldingen (Executive Assistant)</h2>
         <p className="muted">
@@ -1094,7 +1160,9 @@ export function SettingsPage() {
         </button>
         <Message feedback={notifyResult} />
       </section>
+      </Sec>
 
+      <Sec id="facturen">
       <section className="card">
         <h2>Facturen: bedrijfsgegevens en e-mail</h2>
         <p className="muted">
@@ -1169,7 +1237,9 @@ export function SettingsPage() {
         </button>
         <Message feedback={mailResult} />
       </section>
+      </Sec>
 
+      <Sec id="klantenservice">
       <section className="card">
         <h2>Klantenservice (inkomende e-mail)</h2>
         <p className="muted">
@@ -1208,7 +1278,9 @@ export function SettingsPage() {
           </span>
         </label>
       </section>
+      </Sec>
 
+      <Sec id="livestream">
       <section className="card">
         <h2>Livestream</h2>
         <p className="muted">
@@ -1243,7 +1315,9 @@ export function SettingsPage() {
           De chat wordt anoniem meegelezen: er is geen Twitch-account of sleutel nodig, en er wordt nooit iets in de chat geschreven.
         </p>
       </section>
+      </Sec>
 
+      <Sec id="dropshipping">
       <section className="card">
         <h2>Dropshipping</h2>
         <p className="muted">
@@ -1283,7 +1357,9 @@ export function SettingsPage() {
           </label>
         </div>
       </section>
+      </Sec>
 
+      <Sec id="marketing">
       <section className="card">
         <h2>Marketing (Meta-advertenties)</h2>
         <p className="muted">
@@ -1313,13 +1389,21 @@ export function SettingsPage() {
           </span>
         </label>
       </section>
+      </Sec>
 
-      <WeergaveCard />
+      <Sec id="weergave">
+        <WeergaveCard />
+      </Sec>
 
-      <BackgroundCard />
+      <Sec id="achtergrond">
+        <BackgroundCard />
+      </Sec>
 
-      <BackupCard />
+      <Sec id="backup">
+        <BackupCard />
+      </Sec>
 
+      <Sec id="algemeen">
       <section className="card">
         <h2>Algemeen</h2>
         <label className="toggle">
@@ -1361,13 +1445,44 @@ export function SettingsPage() {
           <Message feedback={cleared} />
         </div>
       </section>
+      </Sec>
 
+      <Sec id="opslag">
+        <section className="card">
+          <h2>Downloads en opslag</h2>
+          <p className="muted">Modellen en onderdelen download je alleen na een klik; ze staan op deze computer. Beheer ze per onderdeel:</p>
+          <div className="row">
+            <button className="btn ghost" onClick={() => navigate("aiconnect")}>AI-modellen (AI Connect)</button>
+            <button className="btn ghost" onClick={() => navigate("voice")}>Spraak (Voice Studio)</button>
+            <button className="btn ghost" onClick={() => navigate("creative")}>Beeld en video (Creative Studio)</button>
+            <button className="btn ghost" onClick={() => navigate("files")}>Bestanden (Documenten/ARNET)</button>
+          </div>
+        </section>
+      </Sec>
+
+      <Sec id="sleutels">
+        <section className="card">
+          <h2>Sleutels en toegang</h2>
+          <p className="muted">
+            API-sleutels en wachtwoorden staan alleen in de beveiligde opslag van je computer (keyring), nooit in een bestand of het logboek.
+            {keyringError ? " De keyring is nu niet bereikbaar (zie de melding bovenaan)." : ` ${secrets.filter((x) => x.stored).length} van ${secrets.length} sleutels opgeslagen.`}
+          </p>
+          <div className="row">
+            <button className="btn ghost" onClick={() => navigate("apps")}>Koppelingen beheren</button>
+            <button className="btn ghost" onClick={() => navigate("aiconnect")}>AI-koppeling (Claude-app) beheren</button>
+            <button className="btn ghost" onClick={() => navigate("log")}>Actielogboek</button>
+          </div>
+        </section>
+      </Sec>
+
+      {showSave && (
       <div className="row">
         <button className="btn primary" onClick={() => save()}>
           <Save size={16} aria-hidden /> Instellingen opslaan
         </button>
         <Message feedback={saved} />
       </div>
+      )}
       {saved && !saved.ok && saved.text.includes("Instellingen zijn intussen") && (
         <div className="row">
           <button className="btn ghost" disabled={busy} onClick={() => void reloadAfterConflict()}>Instellingen opnieuw laden</button>
@@ -1375,6 +1490,7 @@ export function SettingsPage() {
         </div>
       )}
     </div>
+    </SettingsNav.Provider>
   );
 }
 

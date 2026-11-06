@@ -47,7 +47,7 @@ function Ads() {
         <div className="card warning" role="note">
           <span>
             Nog geen Meta-advertentieaccount gekoppeld.{" "}
-            <button className="link" onClick={() => navigate("settings")}>
+            <button className="link" onClick={() => navigate("settings", "marketing")}>
               Koppelen bij Instellingen
             </button>
           </span>

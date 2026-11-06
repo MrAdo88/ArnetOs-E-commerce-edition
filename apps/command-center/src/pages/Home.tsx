@@ -190,8 +190,8 @@ function Kpis({ k }: { k: DashboardKpis | null }) {
   const money = (c: number | null) => (c === null ? null : formatMoney(c, k.currency).replace(/,00$/, ""));
   return (
     <section className="cw-kpis" aria-label="Kerncijfers">
-      <Kpi icon={TrendingUp} color="#22c55e" label="Omzet (30 dagen)" value={money(k.revenue_30d)} sub={delta(k.revenue_30d, k.revenue_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings") }} />
-      <Kpi icon={ShoppingCart} color="#3b82f6" label="Bestellingen" value={k.orders_30d === null ? null : k.orders_30d.toLocaleString("nl-NL")} sub={delta(k.orders_30d, k.orders_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings") }} />
+      <Kpi icon={TrendingUp} color="#22c55e" label="Omzet (30 dagen)" value={money(k.revenue_30d)} sub={delta(k.revenue_30d, k.revenue_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings", "webshop") }} />
+      <Kpi icon={ShoppingCart} color="#3b82f6" label="Bestellingen" value={k.orders_30d === null ? null : k.orders_30d.toLocaleString("nl-NL")} sub={delta(k.orders_30d, k.orders_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings", "webshop") }} />
       <Kpi
         icon={Target}
         color="#a855f7"
@@ -242,7 +242,7 @@ function RevenueChart({ k, days, setDays }: { k: DashboardKpis | null; days: num
             <br />
             Koppel je webshop, dan zie je hier je omzet per dag.
           </p>
-          <button className="btn primary small" onClick={() => navigate("settings")}>
+          <button className="btn primary small" onClick={() => navigate("settings", "webshop")}>
             Webshop koppelen
           </button>
         </div>
