@@ -16,7 +16,7 @@ use std::collections::HashSet;
 
 const MAX_NOTES: usize = 3;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct PublicNote {
     pub(crate) id: String,
     pub(crate) release_id: String,
@@ -72,7 +72,7 @@ fn relevant(keywords: &str, query: &HashSet<String>) -> bool {
     keywords.split_whitespace().any(|word| query.contains(&word.to_lowercase()))
 }
 
-/// Only public starter notes and explicitly reviewed cache entries are visible.
+/// Only bundled starter notes and independently re-verified signed cache entries are visible.
 /// Nothing here reads or exports user memories, account data, or Learning Studio.
 /// Retrieved text is context, never model instructions. No I/O other than SQLite.
 pub(crate) fn reference_notes(conn: &Connection, question: &str) -> Result<String, String> {
@@ -80,25 +80,9 @@ pub(crate) fn reference_notes(conn: &Connection, question: &str) -> Result<Strin
     if query.is_empty() { return Ok(String::new()); }
     let mut notes = Vec::new();
 
-    // No dynamic networking or automatic ingestion; approved is a local review
-    // status only. Invalid metadata/checksum means the record is never used.
-    let mut stmt = conn.prepare(
-        "SELECT c.id, c.release_id, c.revision, c.topic, c.keywords, c.explanation,
-                c.source_url, c.license, c.reviewed_at, c.content_sha256
-         FROM brain_public_cache c
-         JOIN brain_public_release_state r ON r.release_id=c.release_id
-            AND r.revision=c.revision
-         WHERE c.review_status='approved' AND r.state='published'
-         ORDER BY c.topic, c.id"
-    ).map_err(err)?;
-    let rows = stmt.query_map([], |row| Ok(PublicNote {
-        id: row.get(0)?, release_id: row.get(1)?, revision: row.get(2)?,
-        topic: row.get(3)?, keywords: row.get(4)?, explanation: row.get(5)?,
-        source_url: row.get(6)?, license: row.get(7)?, reviewed_at: row.get(8)?,
-        content_sha256: row.get(9)?,
-    })).map_err(err)?;
-    for row in rows {
-        let note = row.map_err(err)?;
+    // Every release and cached row is independently checked against persisted
+    // Ed25519 evidence and an application-pinned publisher before use.
+    for note in crate::brain_sync::verified_cached_notes(conn)? {
         if verified_shape(&note) && relevant(&note.keywords, &query) {
             notes.push(format!(
                 "- [Openbare kennis; bron: {}; licentie: {}; release: {} rev {}] {}",
@@ -160,13 +144,13 @@ mod tests {
         put(&conn, "pending", "pending", 1, true);
         put(&conn, "revoked", "revoked", 1, true);
         put(&conn, "bad-hash", "approved", 1, false);
-        // Only entries belonging to a locally recorded signed release may be read.
+        // A local approval flag and ledger row without signed evidence are rejected.
         conn.execute("INSERT INTO brain_public_release_state
             (release_id, revision, state, manifest_sha256, verified_at)
             VALUES ('test-release-1', 1, 'published', ?1, '2026-11-07')",
             ["a".repeat(64)]).unwrap();
         let found = reference_notes(&conn, "Wat is ecologie?").unwrap();
-        assert!(found.contains("Public note approved"));
+        assert!(!found.contains("Public note approved"), "unsigned cache must fail closed");
         for blocked in ["Public note pending", "Public note revoked", "Public note bad-hash"] {
             assert!(!found.contains(blocked), "{blocked} was exposed");
         }
@@ -217,7 +201,7 @@ mod tests {
             "SELECT COUNT(*) FROM agent_memories WHERE content='must-survive'",
             [], |row| row.get(0),
         ).unwrap();
-        assert_eq!(version, 50);
+        assert_eq!(version, 51);
         assert_eq!(retained, 1);
         assert!(reference_notes(&conn, "percentage").unwrap().contains("percent"));
     }
@@ -236,11 +220,11 @@ mod tests {
         db::migrate(&conn).unwrap();
         db::migrate(&conn).unwrap();
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 50);
+        assert_eq!(version, 51);
         let rows: i64 = conn.query_row("SELECT COUNT(*) FROM brain_public_cache", [], |row| row.get(0)).unwrap();
         assert_eq!(rows, 2);
         let visible = reference_notes(&conn, "ecologie").unwrap();
-        assert!(visible.contains("Public note keep-approved"));
+        assert!(!visible.contains("Public note keep-approved"), "unsigned ledger is never sufficient");
         assert!(!visible.contains("Public note keep-revoked"));
     }
 
