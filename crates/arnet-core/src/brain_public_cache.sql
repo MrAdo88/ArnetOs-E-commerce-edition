@@ -3,7 +3,7 @@
 -- from agent_memories, learn_sources, conversations or customer data.
 -- A future sync adapter must verify a trusted publisher signature and licensing
 -- BEFORE marking a row approved. SHA-256 provides integrity, NOT authenticity.
-CREATE TABLE brain_public_cache (
+CREATE TABLE IF NOT EXISTS brain_public_cache (
     id               TEXT PRIMARY KEY NOT NULL CHECK(length(id) BETWEEN 1 AND 100),
     release_id       TEXT NOT NULL CHECK(length(release_id) BETWEEN 1 AND 100),
     revision         INTEGER NOT NULL CHECK(revision > 0),
@@ -17,4 +17,4 @@ CREATE TABLE brain_public_cache (
     review_status    TEXT NOT NULL DEFAULT 'pending'
                      CHECK(review_status IN ('pending', 'approved', 'revoked'))
 );
-CREATE INDEX brain_public_cache_approved ON brain_public_cache(review_status, topic, id);
+CREATE INDEX IF NOT EXISTS brain_public_cache_approved ON brain_public_cache(review_status, topic, id);
