@@ -212,7 +212,7 @@ export function Chat({
     setText("");
     setError(null);
     try {
-      if (await tryAction(t, spoken)) return;
+      if (!/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
       const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, setStreamed);
       setView(v);
       if (spoken) {
@@ -372,6 +372,10 @@ export function Chat({
           {error}
         </p>
       )}
+      <button type="button" className="btn ghost small" disabled={!!pending}
+        onClick={() => setText((current) => /^\/brain(?:\s|$)/.test(current) ? current : `/brain ${current}`)}>
+        Algemene vraag aan Brain
+      </button>
       <form
         className="chat-input"
         onSubmit={(e) => {

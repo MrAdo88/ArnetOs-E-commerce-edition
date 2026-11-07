@@ -5,14 +5,17 @@ on:
   push:
     branches:
       - feature/arnet-autonomous-business-brain-chatgpt-20261102
+      - feature/arnet-universal-brain-foundation-chatgpt-20261107
     paths:
       - .github/workflows/arnet-brain-2j-exact-question-macos.yml
+      - crates/arnet-core/tests/brain_provider_live.rs
+      - crates/arnet-core/src/brain.rs
 
 permissions:
   contents: read
 
 concurrency:
-  group: arnet-brain-pr132-macos
+  group: arnet-brain-macos-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -76,12 +79,20 @@ jobs:
             'http://127.0.0.1:11434/api/generate' -o "$RUNNER_TEMP/ollama-prewarm.json"
           python3 -c 'import json,os; p=json.load(open(os.path.join(os.environ["RUNNER_TEMP"],"ollama-prewarm.json"))); print("prewarm done",p.get("done"),"input",p.get("prompt_eval_count"),"output",p.get("eval_count"),"total ns",p.get("total_duration"))'
           "$OLLAMA_BIN" ps
+      - name: General Brain live provider acceptance
+        if: github.ref_name == 'feature/arnet-universal-brain-foundation-chatgpt-20261107'
+        shell: bash
+        working-directory: crates/arnet-core
+        timeout-minutes: 20
+        run: cargo test --locked --test brain_provider_live -- --ignored --nocapture
       - name: Unit validation of question-bound schema
+        if: github.ref_name != 'feature/arnet-universal-brain-foundation-chatgpt-20261107'
         shell: bash
         working-directory: crates/arnet-core
         run: |
           cargo test --locked --lib reasoning_loop::tests:: -- --nocapture
       - name: Real ARNET Brain two-pass inference — macOS
+        if: github.ref_name != 'feature/arnet-universal-brain-foundation-chatgpt-20261107'
         shell: bash
         working-directory: crates/arnet-core
         timeout-minutes: 15
@@ -98,7 +109,7 @@ jobs:
           "$OLLAMA_BIN" ps || true
           tail -n 120 "$RUNNER_TEMP/ollama-macos.log" || true
       - name: Publish macOS scope
-        if: always()
+        if: always() && github.ref_name != 'feature/arnet-universal-brain-foundation-chatgpt-20261107'
         shell: bash
         run: |
           echo 'macOS hosted: native Rust Business Brain, verified official Ollama, real local Qwen two-pass with temporary synthetic SQLite.' >> "$GITHUB_STEP_SUMMARY"

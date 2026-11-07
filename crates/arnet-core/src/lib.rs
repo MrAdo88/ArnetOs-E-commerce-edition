@@ -106,3 +106,5 @@ pub mod reasoning_quality;
 pub mod aria_acties;
 pub mod onboarding;
 pub mod youtube;
+
+pub mod brain;

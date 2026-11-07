@@ -1500,7 +1500,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 46 { return Ok(()); }
+    if version == 48 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1509,7 +1509,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 46 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 48 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1693,6 +1693,45 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 46 {
         conn.execute_batch(&format!("{SCHEMA_V46} PRAGMA user_version = 46;")).map_err(err)?;
     }
+    if version < 47 {
+        conn.execute_batch(include_str!("brain_catalog.sql")).map_err(err)?;
+        conn.pragma_update(None, "user_version", 47).map_err(err)?;
+    }
+    if version < 48 {
+        migrate_brain_history(conn)?;
+        conn.pragma_update(None, "user_version", 48).map_err(err)?;
+    }
+    Ok(())
+}
+
+fn migrate_brain_history(conn: &Connection) -> Result<(), String> {
+    let exists: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('conversation_messages') WHERE name='display_only')",
+        [], |row| row.get(0),
+    ).map_err(err)?;
+    if exists { return Ok(()); }
+    conn.execute_batch("ALTER TABLE conversation_messages ADD COLUMN display_only INTEGER NOT NULL DEFAULT 0 CHECK(display_only IN (0, 1))").map_err(err)?;
+
+    // V47 did not link answers to their questions. Once a Brain turn starts,
+    // concurrent replies cannot reliably be attributed. Keep that legacy
+    // suffix visible locally, but out of future provider requests.
+    let mut stmt = conn.prepare(
+        "SELECT conversation_id, id, content FROM conversation_messages
+         WHERE role='gebruiker' AND content GLOB '/brain*' ORDER BY id",
+    ).map_err(err)?;
+    let mut first = std::collections::BTreeMap::new();
+    let mut rows = stmt.query([]).map_err(err)?;
+    while let Some(row) = rows.next().map_err(err)? {
+        let content: String = row.get(2).map_err(err)?;
+        if crate::brain::question(&content).is_some() {
+            first.entry(row.get::<_, i64>(0).map_err(err)?)
+                .or_insert(row.get::<_, i64>(1).map_err(err)?);
+        }
+    }
+    for (conversation, start) in first {
+        conn.execute("UPDATE conversation_messages SET display_only=1 WHERE conversation_id=?1 AND id>=?2",
+            rusqlite::params![conversation, start]).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1854,7 +1893,7 @@ mod tests {
         let products: i64 = conn.query_row("SELECT COUNT(*) FROM shopify_products", [], |r| r.get(0)).unwrap();
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
-        assert_eq!((version, tasks, limit, products, configs, sources), (46, 1, 5000, 0, 0, 0));
+        assert_eq!((version, tasks, limit, products, configs, sources), (48, 1, 5000, 0, 0, 0));
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.
@@ -1893,7 +1932,7 @@ mod tests {
             conn.query_row("PRAGMA user_version",[],|r|r.get(0)).unwrap(),
             conn.query_row("SELECT COUNT(*) FROM tasks WHERE title='oude taak'",[],|r|r.get(0)).unwrap(),
         );
-        assert_eq!((version,count),(46,1));
+        assert_eq!((version,count),(48,1));
         assert_eq!(conn.query_row(
             "SELECT COUNT(*) FROM autonomous_research_steps",[],|r|r.get::<_,i64>(0)
         ).unwrap(),0);

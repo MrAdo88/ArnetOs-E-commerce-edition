@@ -90,12 +90,12 @@ fn conversation(conn: &Connection, id: i64) -> Result<Conversation, String> {
     .ok_or_else(|| "Dit gesprek bestaat niet (meer)".to_string())
 }
 
-fn messages(conn: &Connection, id: i64) -> Result<Vec<Message>, String> {
+fn messages(conn: &Connection, id: i64, include_display_only: bool) -> Result<Vec<Message>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, role, content, created_at FROM conversation_messages WHERE conversation_id = ?1 ORDER BY id")
+        .prepare("SELECT id, role, content, created_at FROM conversation_messages WHERE conversation_id = ?1 AND (?2 OR display_only = 0) ORDER BY id")
         .map_err(err)?;
     let rows = stmt
-        .query_map([id], |r| Ok(Message { id: r.get(0)?, role: r.get(1)?, content: r.get(2)?, created_at: r.get(3)? }))
+        .query_map(params![id, include_display_only], |r| Ok(Message { id: r.get(0)?, role: r.get(1)?, content: r.get(2)?, created_at: r.get(3)? }))
         .map_err(err)?
         .collect::<Result<_, _>>()
         .map_err(err)?;
@@ -121,7 +121,7 @@ fn team(conn: &Connection, id: i64) -> Result<Vec<TeamTask>, String> {
 }
 
 pub fn view(conn: &Connection, id: i64) -> Result<ConversationView, String> {
-    Ok(ConversationView { conversation: conversation(conn, id)?, messages: messages(conn, id)?, team: team(conn, id)? })
+    Ok(ConversationView { conversation: conversation(conn, id)?, messages: messages(conn, id, true)?, team: team(conn, id)? })
 }
 
 /// Een gesprek wissen (berichten en koppelingen; de werkstromen zelf blijven in Werkstromen staan).
@@ -135,10 +135,14 @@ pub fn delete(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
 }
 
 fn add_message(conn: &Connection, conversation_id: i64, role: &str, content: &str) -> Result<i64, String> {
+    insert_message(conn, conversation_id, role, content, false)
+}
+
+fn insert_message(conn: &Connection, conversation_id: i64, role: &str, content: &str, display_only: bool) -> Result<i64, String> {
     let t = now();
     conn.execute(
-        "INSERT INTO conversation_messages (conversation_id, role, content, created_at) VALUES (?1, ?2, ?3, ?4)",
-        params![conversation_id, role, content, t],
+        "INSERT INTO conversation_messages (conversation_id, role, content, created_at, display_only) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![conversation_id, role, content, t, display_only],
     )
     .map_err(err)?;
     let id = conn.last_insert_rowid();
@@ -472,14 +476,13 @@ Laat \"taken\" leeg als je het zelf beantwoordt."
     )
 }
 
-fn history_text(conn: &Connection, conversation_id: i64, name: &str) -> Result<String, String> {
-    let all = messages(conn, conversation_id)?;
+fn history_text(all: &[Message], name: &str) -> String {
     let start = all.len().saturating_sub(HISTORY);
-    Ok(all[start..]
+    all[start..]
         .iter()
         .map(|m| format!("{}: {}", if m.role == "gebruiker" { "Gebruiker" } else { name }, shorten(&m.content, HISTORY_CHARS)))
         .collect::<Vec<_>>()
-        .join("\n"))
+        .join("\n")
 }
 
 /// Tekst van het model naar (antwoord, taken). Geen bruikbare JSON: dan is de hele tekst het antwoord
@@ -720,9 +723,17 @@ fn respond(
             conn.last_insert_rowid()
         }
     };
-    let history = history_text(conn, id, &name)?;
+    if let Some(question) = crate::brain::question(text) {
+        insert_message(conn, id, "gebruiker", text, true)?;
+        let reply = crate::brain::answer(conn, paths, settings, endpoints, &model_agent, question)
+            .unwrap_or_else(|error| error);
+        insert_message(conn, id, "assistent", &reply, true)?;
+        return view(conn, id);
+    }
+    let model_messages = messages(conn, id, false)?;
+    let history = history_text(&model_messages, &name);
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
-    let earlier: Vec<String> = messages(conn, id)?.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
+    let earlier: Vec<String> = model_messages.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
     // Bij twijfel (bijv. "Oké") de vorige taal, anders de gekozen gesprekstaal (B100).
     let preferred = match crate::weergave::load(paths).chat_lang() {
         "en" => Some(Lang::En),
@@ -968,7 +979,7 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
         if all_terminal {
             let question = conn
                 .query_row(
-                    "SELECT content FROM conversation_messages WHERE conversation_id = ?1 AND role = 'gebruiker' AND id < ?2 ORDER BY id DESC LIMIT 1",
+                    "SELECT content FROM conversation_messages WHERE conversation_id = ?1 AND display_only = 0 AND role = 'gebruiker' AND id < ?2 ORDER BY id DESC LIMIT 1",
                     params![conversation_id, message_id],
                     |r| r.get::<_, String>(0),
                 )
@@ -1245,6 +1256,59 @@ mod tests {
             .collect();
         let (url, seen) = server(responses);
         (Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: url, ..Settings::default() }, seen)
+    }
+
+    #[test]
+    fn v47_upgrade_preserves_the_transcript_and_isolates_ambiguous_legacy_replies() {
+        let (_dir, _paths, conn) = setup();
+        conn.execute_batch("ALTER TABLE conversation_messages DROP COLUMN display_only;
+            PRAGMA user_version=47;
+            INSERT INTO conversations(id, agent_id, title, created_at, updated_at) VALUES
+            (101, 'aria', 'mixed', '', ''), (102, 'aria', 'normal', '', '');").unwrap();
+        for (id, role, content) in [
+            (101, "gebruiker", "ordinary context"),
+            (101, "gebruiker", "/brain\tprivate question"),
+            (101, "gebruiker", "overlapping turn"),
+            (101, "assistent", "delayed private answer"),
+            (102, "gebruiker", "/brainstorm is ordinary"),
+        ] {
+            conn.execute("INSERT INTO conversation_messages(conversation_id, role, content, created_at)
+                VALUES (?1, ?2, ?3, '')", params![id, role, content]).unwrap();
+        }
+        crate::db::migrate(&conn).unwrap();
+        assert_eq!(messages(&conn, 101, true).unwrap().len(), 4);
+        let safe = messages(&conn, 101, false).unwrap();
+        assert_eq!(safe.len(), 1);
+        assert_eq!(safe[0].content, "ordinary context");
+        assert_eq!(messages(&conn, 102, false).unwrap().len(), 1);
+        add_message(&conn, 101, "gebruiker", "new ordinary turn").unwrap();
+        assert_eq!(messages(&conn, 101, false).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn brain_turns_stay_visible_but_never_enter_the_next_model_request() {
+        let (_dir, paths, conn) = setup();
+        let (mut settings, seen) = ai(vec![
+            "BRAIN_REPLY_PRIVATE".into(),
+            json!({"antwoord":"Hallo","taken":[]}).to_string(),
+        ]);
+        settings.demo_mode = false;
+        let endpoints = Endpoints::default();
+        let refused = ask(&conn, &paths, &settings, &endpoints, None, "/brain REFUSED_PRIVATE").unwrap();
+        let id = Some(refused.conversation.id);
+        assert!(refused.messages.last().unwrap().content.contains("/brain @ollama"));
+        assert!(seen.lock().unwrap().is_empty());
+        let allowed = ask(&conn, &paths, &settings, &endpoints, id, "/brain @ollama ALLOWED_PRIVATE").unwrap();
+        assert_eq!(allowed.messages.last().unwrap().content, "BRAIN_REPLY_PRIVATE");
+        let next = ask(&conn, &paths, &settings, &endpoints, id, "Gewoon vervolgbericht").unwrap();
+        assert_eq!(next.messages.len(), 6);
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].2.contains("ALLOWED_PRIVATE"));
+        assert!(requests[1].2.contains("Gewoon vervolgbericht"));
+        for private in ["REFUSED_PRIVATE", "ALLOWED_PRIVATE", "BRAIN_REPLY_PRIVATE", "/brain @ollama"] {
+            assert!(!requests[1].2.contains(private), "Brain turn leaked to the next request: {private}");
+        }
     }
 
     #[test]
