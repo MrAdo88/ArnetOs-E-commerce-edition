@@ -1,7 +1,7 @@
 name: Cross-platform isolated acceptance smoke
 
-# Manual by default. Targeted workflow-only pushes validate PR #193 V49,
-# PR #195 V50, and V51 signed-evidence read hardening; source pushes stay cheap.
+# Manual by default. Targeted workflow-only push validates PR #193 V49,
+# V50/V51 verified release proof and V52 independent checkpoint acceptance.
 on:
   workflow_dispatch:
   push:
@@ -10,6 +10,7 @@ on:
       - feature/arnet-brain-public-knowledge-cache-20261107
       - feature/arnet-brain-verified-offline-sync-20261107
       - feature/arnet-brain-signed-evidence-v51-20261107
+      - feature/arnet-brain-signed-checkpoint-20261107
     paths:
       - .github/workflows/cross-platform-acceptance.yml
 
@@ -62,7 +63,10 @@ jobs:
       - name: Universal Brain V50/V51 Ed25519, offline proof, restart and rollback acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_sync::tests -- --nocapture
-      - name: Legacy backup restoration and V50 upgrade
+      - name: V52 signed checkpoint and rollback protection acceptance
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_checkpoint::tests -- --nocapture
+      - name: Legacy backup restoration and V51 upgrade
         working-directory: crates/arnet-core
         run: cargo test --locked --lib backup::tests::schema34_backup_restores_legacy_json_and_survives_reopen -- --exact
       - name: Publish test evidence
@@ -70,6 +74,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, web build, V49 cache, V50/V51 Ed25519 persisted-proof/rollback and legacy backup tests." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49, V50/V51 signed evidence, V52 OS-independent checkpoint tests and legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
