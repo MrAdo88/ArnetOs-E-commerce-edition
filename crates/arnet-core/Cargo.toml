@@ -23,6 +23,8 @@ printpdf = "0.7"
 # zodat er geen verouderde TLS-bibliotheek meer in ARNET zit.
 imap = { version = "3.0.0-alpha.15", default-features = false }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+# Ed25519 signature verification; already present transitively in all lockfiles.
+ring = "=0.17.14"
 webpki-roots = "1"
 # Certificaten van het besturingssysteem (bijv. van een bedrijfsproxy), naast webpki-roots
 rustls-native-certs = "0.8"
