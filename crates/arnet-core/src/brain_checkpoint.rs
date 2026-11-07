@@ -8,9 +8,8 @@
 //! No local mechanism can discover remote revocations while fully offline.
 use chrono::{DateTime, Duration, Utc};
 use ring::signature::{UnparsedPublicKey, ED25519};
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use base64::Engine;
 
@@ -93,9 +92,10 @@ fn parse_time(value: &str) -> Result<DateTime<Utc>, String> {
 
 /// Checkpoint MUST originate outside the local SQLite file. It is signed by
 /// an application-pinned publisher and cannot be forged by rewriting SHA-256.
-fn verify(raw: &[u8], signature: &[u8], pinned_key: &[u8; 32])
-    -> Result<VerifiedCheckpoint, String>
-{
+fn verify_with_expiry_policy(
+    raw: &[u8], signature: &[u8], pinned_key: &[u8; 32],
+    require_fresh: bool,
+) -> Result<VerifiedCheckpoint, String> {
     if raw.is_empty() || raw.len() > MAX_BYTES || signature.len() != 64 {
         return Err("Kenniscontrolepunt heeft ongeldige grootte".into());
     }
@@ -116,7 +116,7 @@ fn verify(raw: &[u8], signature: &[u8], pinned_key: &[u8; 32])
     let issued = parse_time(&parsed.issued_at)?;
     let expires = parse_time(&parsed.expires_at)?;
     if issued > now + Duration::minutes(5)
-        || expires <= now || expires <= issued
+        || (require_fresh && expires <= now) || expires <= issued
         || expires - issued > Duration::days(30)
     {
         return Err("Kenniscontrolepunt is verlopen of ongeldig gedateerd".into());
@@ -136,6 +136,12 @@ fn verify(raw: &[u8], signature: &[u8], pinned_key: &[u8; 32])
         previous_id = &item.release_id;
     }
     Ok(VerifiedCheckpoint { checkpoint: parsed })
+}
+
+fn verify(raw: &[u8], signature: &[u8], pinned_key: &[u8; 32])
+    -> Result<VerifiedCheckpoint, String>
+{
+    verify_with_expiry_policy(raw, signature, pinned_key, true)
 }
 
 fn find_pinned_key(key_id: &str) -> Option<&'static [u8; 32]> {
@@ -175,7 +181,7 @@ fn parse_stored(s: &str) -> Result<(String, Vec<u8>, Vec<u8>), String> {
     Ok((proof.key_id, raw, sig))
 }
 
-fn load_pinned() -> Result<Option<VerifiedCheckpoint>, String> {
+fn load_with_expiry_policy(require_fresh: bool) -> Result<Option<VerifiedCheckpoint>, String> {
     if !trusted_checkpoint_configured() {
         return Ok(None);
     }
@@ -187,7 +193,11 @@ fn load_pinned() -> Result<Option<VerifiedCheckpoint>, String> {
     let (id, raw, sig) = parse_stored(&secret)?;
     let key = find_pinned_key(&id)
         .ok_or_else(|| "Onbekende kennischeckpoint-uitgever in OS-opslag".to_string())?;
-    verify(&raw, &sig, key).map(Some)
+    verify_with_expiry_policy(&raw, &sig, key, require_fresh).map(Some)
+}
+
+fn load_pinned() -> Result<Option<VerifiedCheckpoint>, String> {
+    load_with_expiry_policy(true)
 }
 
 /// Gate called from the public-cache reader when real publisher keys are
@@ -209,7 +219,9 @@ pub fn save_trusted_checkpoint(
     let key = find_pinned_key(key_id)
         .ok_or_else(|| "Geen goedgekeurde checkpoint-uitgever geconfigureerd".to_string())?;
     let incoming = verify(raw, signature, key)?;
-    if let Some(previous) = load_pinned()? {
+    // An expired but authentic previous checkpoint is still a valid
+    // anti-rollback floor. It must not permanently block renewal.
+    if let Some(previous) = load_with_expiry_policy(false)? {
         if incoming.sequence() <= previous.sequence() {
             return Err("Terugzetten van een ouder ondertekend kenniscontrolepunt geweigerd".into());
         }
@@ -398,4 +410,19 @@ mod tests {
         assert!(save_trusted_checkpoint("server-supplied", &raw, &sig)
             .unwrap_err().contains("Geen goedgekeurde"));
     }
+    #[test]
+    fn expired_signed_checkpoint_remains_a_monotonic_floor_for_refresh() {
+        let mut expired = model(10, 10, "published");
+        expired.expires_at = (Utc::now() - Duration::seconds(2)).to_rfc3339();
+        let (old_bytes, old_sig, key) = signed(&expired);
+        assert!(verify(&old_bytes, &old_sig, &key).is_err(),
+            "expired checkpoint cannot authorize knowledge reads");
+        let old_floor = verify_with_expiry_policy(&old_bytes, &old_sig, &key, false).unwrap();
+        let (new_bytes, new_sig, _) = signed(&model(11, 11, "published"));
+        let renewed = verify(&new_bytes, &new_sig, &key).unwrap();
+        assert!(renewed.sequence() > old_floor.sequence(),
+            "a newer, valid signed checkpoint must be allowed to replace expired proof");
+        assert!(old_floor.sequence() < renewed.sequence());
+    }
+
 }
