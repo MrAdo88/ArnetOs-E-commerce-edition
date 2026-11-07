@@ -191,7 +191,7 @@ fn with_writer_lock<T>(
     std::fs::create_dir_all(lock_dir)
         .map_err(|_| "ARNET kan de veilige checkpoint-lockmap niet openen".to_string())?;
     let file = OpenOptions::new()
-        .read(true).write(true).create(true)
+        .read(true).write(true).create(true).truncate(false)
         .open(lock_dir.join(LOCK_FILENAME))
         .map_err(|_| "ARNET kan checkpoint-lock niet openen".to_string())?;
 
