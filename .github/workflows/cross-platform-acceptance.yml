@@ -1,12 +1,14 @@
 name: Cross-platform isolated acceptance smoke
 
-# Manual by default. One targeted push trigger validates the current PR #132
-# acceptance workflow change without recurring matrix runs on later code pushes.
+# Manual by default. Targeted workflow-file changes also validate the original
+# Business Brain acceptance branch and PR #192. Ordinary code pushes do not
+# trigger this expensive cross-platform matrix.
 on:
   workflow_dispatch:
   push:
     branches:
       - feature/arnet-autonomous-business-brain-chatgpt-20261102
+      - feature/arnet-brain-business-provider-consent
     paths:
       - .github/workflows/cross-platform-acceptance.yml
 
