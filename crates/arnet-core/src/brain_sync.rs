@@ -398,4 +398,69 @@ mod tests {
         ).unwrap();
         assert_eq!(count, 0);
     }
+    #[test]
+    fn failed_sqlite_insert_rolls_back_prior_public_release() {
+        let conn = db::open_in_memory().unwrap();
+        let (v1, sig1, key) = signed(&fixture("published", 1));
+        verify_and_apply(&conn, &v1, &sig1, &key).unwrap();
+
+        // Simulate failure AFTER the old cached rows were deleted inside the
+        // import transaction. SQLite must recover both data and revision.
+        conn.execute_batch(
+            "CREATE TRIGGER reject_new_brain_cache
+             BEFORE INSERT ON brain_public_cache
+             BEGIN SELECT RAISE(ABORT, 'synthetic insert failure'); END;"
+        ).unwrap();
+        let (v2, sig2, _) = signed(&fixture("published", 2));
+        assert!(verify_and_apply(&conn, &v2, &sig2, &key).is_err());
+
+        let (revision, state): (i64, String) = conn.query_row(
+            "SELECT revision, state FROM brain_public_release_state
+             WHERE release_id='open-science'",
+            [], |r| Ok((r.get(0)?, r.get(1)?)),
+        ).unwrap();
+        assert_eq!(revision, 1);
+        assert_eq!(state, "published");
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM brain_public_cache
+             WHERE release_id='open-science' AND revision=1",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(count, 1, "failed import must restore prior public rows");
+        assert!(brain_shared::reference_notes(&conn, "fotosynthese")
+            .unwrap().contains("Light powers photosynthesis"));
+
+        // After fixing the write error, exactly the pending next revision
+        // is accepted; the failed attempt must not poison replay protection.
+        conn.execute_batch("DROP TRIGGER reject_new_brain_cache;").unwrap();
+        let imported = verify_and_apply(&conn, &v2, &sig2, &key).unwrap();
+        assert_eq!(imported.revision, 2);
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM brain_public_cache
+             WHERE release_id='open-science' AND revision=2",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn same_signed_release_stays_isolated_between_workspace_databases() {
+        let workspace_a = db::open_in_memory().unwrap();
+        let workspace_b = db::open_in_memory().unwrap();
+        let (raw, signature, key) = signed(&fixture("published", 1));
+        verify_and_apply(&workspace_a, &raw, &signature, &key).unwrap();
+
+        assert!(brain_shared::reference_notes(&workspace_a, "fotosynthese")
+            .unwrap().contains("Light powers photosynthesis"));
+        let notes_b = brain_shared::reference_notes(&workspace_b, "fotosynthese")
+            .unwrap();
+        assert!(!notes_b.contains("Light powers photosynthesis"));
+        assert!(notes_b.contains("Plants"), "bundled public starter knowledge remains readable");
+        let count: i64 = workspace_b.query_row(
+            "SELECT COUNT(*) FROM brain_public_release_state",
+            [], |r| r.get(0),
+        ).unwrap();
+        assert_eq!(count, 0, "release state must never cross workspaces");
+    }
+
 }
