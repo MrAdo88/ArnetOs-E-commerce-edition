@@ -9,7 +9,6 @@
 //! signature. No network sync, public upload, or untrusted approval API exists
 //! in this phase. A future importer MUST verify a trusted release signature,
 //! publication rights and revocation before writing approved rows.
-use crate::db::err;
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
