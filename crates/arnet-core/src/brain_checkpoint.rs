@@ -548,24 +548,66 @@ mod tests {
         assert!(!valid_id("alpha/beta"));
     }
 
-    /// Real OS storage is tested only when explicitly selected by a developer
-    /// on a disposable profile. Test credentials use a unique service, NEVER
-    /// the production checkpoint service or any real account key.
+    /// Opt-in acceptance on disposable OS runner profiles only. Each
+    /// run uses a randomized TEST service, never real ARNET credentials.
+    /// A real native backend is required: do not mock Keychain, Credential
+    /// Manager, or Secret Service. CI runs this exact ignored test explicitly.
     #[test]
-    #[ignore = "requires an OS credential backend with an unlocked disposable test profile"]
+    #[ignore = "requires an unlocked, disposable native OS credential profile"]
     fn isolated_os_credential_smoke_without_real_arnet_credentials() {
         let dir = tempfile::tempdir().unwrap();
         let suffix = dir.path().file_name().unwrap().to_string_lossy();
-        let service = format!("arnet-checkpoint-test-{}-{suffix}", std::process::id());
+        let service = format!("arnet-checkpoint-acceptance-{}-{suffix}", std::process::id());
         assert_ne!(service, KEYRING_SERVICE);
-        let entry = keyring::Entry::new(&service, "single-use-checkpoint").unwrap();
-        struct Cleanup(keyring::Entry);
-        impl Drop for Cleanup {
-            fn drop(&mut self) { let _ = self.0.delete_credential(); }
+        let primary_name = "workspace-a-checkpoint";
+        let secondary_name = "workspace-b-checkpoint";
+        let primary = keyring::Entry::new(&service, primary_name).unwrap();
+        let secondary = keyring::Entry::new(&service, secondary_name).unwrap();
+        struct Cleanup {
+            primary: keyring::Entry,
+            secondary: keyring::Entry,
         }
-        let _cleanup = Cleanup(entry);
-        _cleanup.0.set_password("test-signed-checkpoint-proof").unwrap();
-        assert_eq!(_cleanup.0.get_password().unwrap(), "test-signed-checkpoint-proof");
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = self.primary.delete_credential();
+                let _ = self.secondary.delete_credential();
+            }
+        }
+        // RAII guarantees best-effort cleanup even when an assertion fails.
+        let clean = Cleanup { primary, secondary };
+
+        let (raw, signature, test_public_key) = signed(&model(21, 7, "published"));
+        let encoded = serde_json::to_string(&StoredProof {
+            key_id: "test-only-ed25519".into(),
+            manifest_b64: base64::engine::general_purpose::STANDARD.encode(&raw),
+            signature_b64: base64::engine::general_purpose::STANDARD.encode(&signature),
+        }).unwrap();
+
+        clean.primary.set_password(&encoded).unwrap();
+        let reopened = keyring::Entry::new(&service, primary_name).unwrap();
+        let stored = reopened.get_password().unwrap();
+        assert_eq!(stored, encoded, "the exact signed checkpoint must survive reopening");
+        let (key_id, stored_bytes, stored_sig) = parse_stored(&stored).unwrap();
+        assert_eq!(key_id, "test-only-ed25519");
+        let verified = verify(&stored_bytes, &stored_sig, &test_public_key).unwrap();
+        assert!(verified.allows("open-science", 7, "published", &"a".repeat(64)));
+        check_local(&db_with(7, "published", &"a".repeat(64)), &verified).unwrap();
+
+        // Distinct credential identities must not cross the workspace
+        // boundary, even when they share the test-only service.
+        assert!(matches!(
+            clean.secondary.get_password(),
+            Err(keyring::Error::NoEntry)
+        ), "workspace-b may not see workspace-a checkpoint");
+        clean.secondary.set_password("independent-test-only-proof").unwrap();
+        assert_eq!(reopened.get_password().unwrap(), encoded);
+
+        clean.primary.delete_credential().unwrap();
+        assert!(matches!(
+            reopened.get_password(),
+            Err(keyring::Error::NoEntry)
+        ), "deleted test credential must remain inaccessible");
+        clean.secondary.delete_credential().unwrap();
     }
 
 }
