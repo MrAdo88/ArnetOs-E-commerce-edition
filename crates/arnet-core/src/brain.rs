@@ -41,9 +41,8 @@ pub fn answer(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: 
         (Some(&tag[1..]), query.trim())
     } else { (None, input) };
     if query.is_empty() { return Err("Typ je vraag na /brain.".into()); }
-    let local = provider == "arnet_llm" || (provider == "ollama" &&
-        matches!(settings.ollama_url.trim_end_matches('/'), "http://localhost:11434" | "http://127.0.0.1:11434"));
-    if (consent.is_some() || !local) && consent != Some(provider) {
+    // Even a loopback Ollama server can route the selected model to Ollama Cloud.
+    if (consent.is_some() || provider != "arnet_llm") && consent != Some(provider) {
         return Err(format!("Gekozen aanbieder: {provider}. Om je vraag en eventuele algemene kennisnotities eenmalig te delen, typ /brain @{provider} gevolgd door je vraag. Er kunnen kosten gelden."));
     }
     agentconfig::check_budget(conn, &agents::get(conn, agent_id)?, &cfg.budget)?;
@@ -78,9 +77,9 @@ mod tests {
         let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };
         let conn = crate::db::open_in_memory().unwrap();
         for provider in agentconfig::PROVIDERS {
-            if ["standaard", "ollama", "arnet_llm"].contains(&provider) { continue; }
-            let settings = Settings { ai_provider: provider.into(), demo_mode: false, ..Settings::default() };
-            for input in ["Wat is een percentage?", "@ollama Wat is een percentage?"] {
+            if ["standaard", "arnet_llm"].contains(&provider) { continue; }
+            let settings = Settings { ai_provider: provider.into(), ai_model: "example:cloud".into(), ollama_url: "http://127.0.0.1:11434".into(), demo_mode: false, ..Settings::default() };
+            for input in ["Wat is een percentage?", "@ander Wat is een percentage?"] {
                 let error = answer(&conn, &paths, &settings, &Endpoints::default(), "ceo", input).unwrap_err();
                 assert!(error.contains(&format!("/brain @{provider}")), "{error}");
             }

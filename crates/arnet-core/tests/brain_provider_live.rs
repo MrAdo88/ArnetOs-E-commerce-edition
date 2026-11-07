@@ -15,11 +15,7 @@ fn real_general_question_uses_selected_provider() {
             ai_compat_url: "http://127.0.0.1:11434/v1".into(), ..Settings::default()
         };
         let question = "What is the capital of France? Answer in one word.";
-        let message = if provider == "compatibel" {
-            format!("/brain @compatibel {question}")
-        } else {
-            format!("/brain {question}")
-        };
+        let message = format!("/brain @{provider} {question}");
         let view = assistent::ask(&conn, &paths, &settings, &Endpoints::default(), None, &message).unwrap();
         let answer = view.messages.last().unwrap();
         assert_eq!(answer.role, "assistent");
