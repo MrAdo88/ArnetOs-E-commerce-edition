@@ -3197,8 +3197,11 @@ export function createMockBackend(
     async listTasks(limit) {
       return tasks.slice(0, limit).map((t) => ({ ...t }));
     },
-    async localReasoning(_taskId) {
-      throw new Error("Lokale modeladvisering is uitsluitend beschikbaar in de geïnstalleerde ARNET-app met geconfigureerde Ollama.");
+    async businessReasoningPreview() {
+      throw new Error("Bedrijfsanalyse is beschikbaar in de geïnstalleerde ARNET-app.");
+    },
+    async localReasoning() {
+      throw new Error("Bedrijfsanalyse is beschikbaar in de geïnstalleerde ARNET-app.");
     },
     async listApprovals(status, limit) {
       return approvals.filter((a) => status === null || a.status === status).slice(0, limit).map((a) => ({ ...a }));

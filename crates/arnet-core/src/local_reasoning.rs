@@ -1,14 +1,8 @@
-//! Fase 2C/2D (opt-in): begrensde evidence-gegronde lokale AI-redenering.
-//!
-//! Deze interface is expliciet en nog NIET in de automatische runtime-tick
-//! aangesloten. Gebruikers moeten in Settings autonomous_reasoning_local
-//! inschakelen en het CEO-agentmodel op een expliciet OLLAMA-model vastzetten.
-//! Alleen een voltooide, interne en gecontroleerde onderzoeksrapportage mag
-//! worden beoordeeld. Maximaal twee modelaanroepen na expliciete gebruikersactie. Geen provider-fallback, geen API-sleutels, geen extern
-//! web, geen agent-tools, geen uitgaven en geen bedrijfsmutaties.
+//! Handmatig advies over gecontroleerde bedrijfsbronnen. De gebruiker bevestigt per taak
+//! het model, de bestemming en de brongegevens voordat de twee modelstappen beginnen.
 
 use crate::agentconfig;
-use crate::ai::Request;
+use crate::ai::{self, Completion, Endpoints, Request};
 use crate::db::err;
 use crate::efficient_ollama::OllamaAdapter;
 use crate::store::{emergency_active, Paths, Settings};
@@ -20,7 +14,8 @@ use std::time::Instant;
 
 const MAX_CONTEXT_CHARS: usize = 6_000;
 const MAX_REPLY_BYTES: usize = 6_000;
-const ADVICE_MARKER: &str = "\n\nARNET LOCAL AI ADVIES (niet uitgevoerd):\n";
+const LEGACY_MARKER: &str = "\n\nARNET LOCAL AI ADVIES (niet uitgevoerd):\n";
+const ADVICE_MARKER: &str = "\n\nARNET AI ADVIES (niet uitgevoerd):\n";
 
 // The two model calls are strictly bounded (no automatic retries). A native
 // cold-start or a CPU-only device may need more than the old 60s HTTP timeout.
@@ -69,31 +64,71 @@ pub fn parse_advice(text: &str, source: &str) -> Result<LocalAdvice, String> {
     Ok(advice)
 }
 
-/// Fail-closed policy: NO AI if no explicit user opt-in, if the CEO model
-/// resolves indirectly to a paid provider or if fallback is configured.
-/// This checks permissions before loading hardware or sending local HTTP.
-pub fn authorized_model(
-    conn: &Connection, settings: &Settings, paths: &Paths
-) -> Result<String, String> {
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AnalysisPreview {
+    pub task_id: i64,
+    pub provider: String,
+    pub model: String,
+    pub endpoint: String,
+    pub title: String,
+    pub evidence: String,
+}
+
+fn selected_route(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints)
+    -> Result<(String, String, String), String>
+{
     if !settings.autonomous_reasoning_local || settings.demo_mode || emergency_active(paths) {
-        return Err("Autonoom lokaal AI-advies is uitgeschakeld of gepauzeerd".into());
+        return Err("Bedrijfsanalyse is uitgeschakeld of gepauzeerd".into());
     }
     let cfg = agentconfig::get(conn, "ceo")?.config;
-    if cfg.autonomy < 3
-        || !cfg.tools.get("ai").is_some_and(|ops| ops.iter().any(|op| op == "uitvoeren")) {
+    if cfg.autonomy < 3 || !cfg.tools.get("ai").is_some_and(|ops| ops.iter().any(|op| op == "uitvoeren")) {
         return Err("CEO-autonomie of recht om AI te gebruiken ontbreekt".into());
     }
-    if cfg.model.primary.provider != "ollama"
-        || cfg.model.primary.model.trim().is_empty()
-        || cfg.model.fallback.is_some()
-        || cfg.model.max_retries != 0 {
-        return Err("Kies voor autonome analyse expliciet één Ollama-model zonder fallback of herhalingen".into());
+    let (provider, model) = agentconfig::resolve(settings, &cfg.model.primary);
+    if model.trim().is_empty() {
+        return Err("Kies een specifiek model voor de CEO of bij de algemene AI-instellingen".into());
     }
-    // Refuse SSRF / localhost lookalikes. The adapter also pins DNS to
-    // 127.0.0.1, disables proxies and redirects, and checks memory budget.
-    OllamaAdapter::new(paths, &settings.ollama_url)?;
-    crate::ollama_beheer::check_name(&cfg.model.primary.model)?;
-    Ok(cfg.model.primary.model)
+    let endpoint = match provider {
+        "arnet_llm" => {
+            agentconfig::native_preview_policy(&cfg.tools, &cfg.budget)?;
+            "Op dit apparaat".to_owned()
+        }
+        "ollama" => {
+            OllamaAdapter::new(paths, &settings.ollama_url)?;
+            crate::ollama_beheer::check_name(model)?;
+            settings.ollama_url.clone()
+        }
+        "openai" => endpoints.openai.clone(),
+        "anthropic" => endpoints.anthropic.clone(),
+        other => ai::compatible_base(settings, endpoints, other)?,
+    };
+    Ok((provider.to_owned(), model.to_owned(), endpoint))
+}
+
+pub fn preview(conn: &Connection, paths: &Paths, endpoints: &Endpoints, id: i64) -> Result<AnalysisPreview, String> {
+    let settings = crate::store::load_settings(paths)?;
+    let (provider, model, endpoint) = selected_route(conn, paths, &settings, endpoints)?;
+    let (title, source) = source_task(conn, id)?;
+    let snapshot = crate::research_tools::collect_for_task(conn, paths, id)?;
+    let evidence = format!("{source}\n\n{}", snapshot.render());
+    if evidence.chars().count() > MAX_CONTEXT_CHARS {
+        return Err("Onderzoeksrapport met bronnen is te groot voor de analyse".into());
+    }
+    Ok(AnalysisPreview { task_id: id, provider, model, endpoint, title, evidence })
+}
+
+// Validate the evidence enum even on providers with prompt-only JSON support.
+fn verify_stage_citations(raw: &str, synthesis: bool, allowed: &[String]) -> Result<(), String> {
+    if raw.len() > MAX_REPLY_BYTES { return Err("Modelantwoord is te lang".into()); }
+    let doc: serde_json::Value = serde_json::from_str(raw).map_err(|_| "Ongeldig JSON-modelantwoord")?;
+    let field = if synthesis { "antwoorden" } else { "vragen" };
+    let rows = doc[field].as_array().filter(|rows| rows.len() == 1).ok_or("Precies één onderzoeksvraag vereist")?;
+    let verified = |value: &serde_json::Value| value.as_str().is_some_and(|s| allowed.iter().any(|a| a == s));
+    if !verified(&rows[0]["bewijs"]) { return Err("Ongeldige bronverwijzing van het model".into()); }
+    if synthesis && !doc["advies"]["bewijs"].as_array().is_some_and(|refs| refs.len() == 1 && verified(&refs[0])) {
+        return Err("Advies bevat een ongecontroleerde bronverwijzing".into());
+    }
+    Ok(())
 }
 
 fn source_task(conn: &Connection, id: i64) -> Result<(String, String), String> {
@@ -101,8 +136,8 @@ fn source_task(conn: &Connection, id: i64) -> Result<(String, String), String> {
     if task.demo || task.agent_id != "ceo" || task.status != tasks::KLAAR
         || !task.title.starts_with("[ARNET] Onderzoek ")
         || !task.result.as_deref().is_some_and(|s| s.starts_with("ARNET INTERNE GEDELEGEERDE BEVINDINGEN"))
-        || task.result.as_deref().is_some_and(|s| s.contains(ADVICE_MARKER)) {
-        return Err("Alleen een nieuw, afgerond intern onderzoeksrapport kan lokaal worden beoordeeld".into());
+        || task.result.as_deref().is_some_and(|s| s.contains(ADVICE_MARKER) || s.contains(LEGACY_MARKER)) {
+        return Err("Alleen een nieuw, afgerond intern onderzoeksrapport kan worden beoordeeld".into());
     }
     let result = task.result.unwrap_or_default();
     if result.chars().count() > MAX_CONTEXT_CHARS {
@@ -111,14 +146,22 @@ fn source_task(conn: &Connection, id: i64) -> Result<(String, String), String> {
     Ok((task.title, result))
 }
 
-/// Handmatig expliciete opt-in analyse; nog geen auto-run.
-/// Het lokale model mag alleen een concept schrijven. Een succesvolle
-/// completion wordt samen met het originele rapport opgeslagen. Bij conflict,
-/// uitgeschakelde instelling of noodstop wordt NIETS overschreven.
+/// Run the reviewed task once and store only verified draft advice.
 pub fn analyze_task(
-    conn: &Connection, paths: &Paths, settings: &Settings, id: i64
+    conn: &Connection, paths: &Paths, endpoints: &Endpoints, id: i64, consent: &AnalysisPreview,
 ) -> Result<LocalAdvice, String> {
-    let model = authorized_model(conn, settings, paths)?;
+    // Prevent two desktop windows/processes from charging for the same report.
+    let lock_path = paths.data_dir.join(format!(".brain-analysis-{id}.lock"));
+    let lock = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false)
+        .open(lock_path).map_err(|e| e.to_string())?;
+    fs2::FileExt::try_lock_exclusive(&lock).map_err(|_| "Voor deze taak loopt al een analyse")?;
+    let verify_consent = || -> Result<(), String> {
+        if &preview(conn, paths, endpoints, id)? != consent {
+            return Err("Taak, bronnen of modelbestemming gewijzigd. Bekijk en bevestig de analyse opnieuw.".into());
+        }
+        Ok(())
+    };
+    verify_consent()?;
     let (title, source) = source_task(conn, id)?;
     // Fase 2E: read-only evidence only through a fixed, permission-checked
     // local tool registry. It may not execute LLM-provided queries or URLs.
@@ -131,16 +174,16 @@ pub fn analyze_task(
     if grounded.chars().count() > MAX_CONTEXT_CHARS {
         return Err("Onderzoeksrapport plus aanvullende gecontroleerde bronnen is te groot".into());
     }
-    let adapter = OllamaAdapter::new(paths, &settings.ollama_url)?;
-    let hw = crate::studio_engine::detect(&paths.data_dir);
-    let cancel = AtomicBool::new(false);
+    if grounded != consent.evidence || title != consent.title {
+        return Err("De bronnen zijn veranderd; bekijk het onderzoek opnieuw".into());
+    }
     let started = Instant::now();
     let mut input_tokens = 0_u64;
     let mut output_tokens = 0_u64;
     let mut usage_complete = true;
     let run = crate::reasoning_loop::run_two_pass_with_verified_questions(&title, &grounded, |system, prompt, tokens, questions| {
         if emergency_active(paths) {
-            return Err("Noodstop tijdens lokale redeneerlus".into());
+            return Err("Noodstop tijdens bedrijfsanalyse".into());
         }
         // The model may only cite these exact excerpts from independently
         // permission-checked local tools. Schema-constrained output plus
@@ -148,27 +191,59 @@ pub fn analyze_task(
         let bounded_prompt = format!(
             "{prompt}\n\nGebruik voor elk bewijs UITSLUITEND één exacte waarde uit deze JSON-lijst (niet wijzigen): {evidence_list}"
         );
-        let req = Request {
-            provider: "ollama",
-            model: &model,
-            system,
-            prompt: &bounded_prompt,
-            max_output_tokens: Some(tokens),
-            temperature: Some(0.1),
-            timeout_secs: stage_deadline_seconds(tokens),
-            ..Request::default()
-        };
+        verify_consent()?;
+        let settings = crate::store::load_settings(paths)?;
+        let mut cfg = agentconfig::get(conn, "ceo")?.config;
+        // Pin the confirmed route instead of resolving a changing default provider.
+        cfg.model.primary.provider.clone_from(&consent.provider);
+        cfg.model.primary.model.clone_from(&consent.model);
+        cfg.model.fallback = None;
+        cfg.model.local_first = None;
+        cfg.model.max_retries = 0;
+        let tokens = tokens.min(cfg.model.max_output_tokens.unwrap_or(tokens));
+        cfg.model.max_output_tokens = Some(tokens);
+        agentconfig::check_budget(conn, &crate::agents::get(conn, "ceo")?, &cfg.budget)?;
         let schema = crate::reasoning_loop::output_schema_for_stage(system, &approved_evidence, questions)?;
-        let reply = adapter.generate_structured(&hw, &req, &schema, false, &cancel)?;
-        if emergency_active(paths) {
-            return Err("Noodstop tijdens lokaal modelantwoord".into());
-        }
-        input_tokens = input_tokens.saturating_add(reply.completion.input_tokens);
-        output_tokens = output_tokens.saturating_add(reply.completion.output_tokens);
-        if reply.completion.input_tokens == 0 || reply.completion.output_tokens == 0 {
-            usage_complete = false;
-        }
-        Ok(reply.completion.text)
+        let reply = match consent.provider.as_str() {
+            "ollama" => {
+                let adapter = OllamaAdapter::new(paths, &consent.endpoint)?;
+                let hw = crate::studio_engine::detect(&paths.data_dir);
+                let req = Request {
+                    provider: "ollama", model: &consent.model, system, prompt: &bounded_prompt,
+                    max_output_tokens: Some(tokens), temperature: Some(0.1),
+                    timeout_secs: stage_deadline_seconds(tokens), ..Request::default()
+                };
+                let reply = adapter.generate_structured(&hw, &req, &schema, false, &AtomicBool::new(false))?.completion;
+                agentconfig::record(conn, "ceo", "ollama", &reply, &cfg.budget, "taak")?;
+                reply
+            }
+            provider => {
+                let instructions = if provider == "compatibel" {
+                    system.to_owned()
+                } else {
+                    format!("{system}\nReturn only JSON matching this schema:\n{schema}")
+                };
+                if provider == "arnet_llm" {
+                    agentconfig::native_preview_policy(&cfg.tools, &cfg.budget)?;
+                    let result = crate::arnet_llm_planner::preview_with_system_limit(
+                        paths, &consent.model, &instructions, &bounded_prompt, tokens)?;
+                    Completion { text: result.text, model: result.model, input_tokens: 0,
+                        output_tokens: 0, provider_request_id: None }
+                } else {
+                    // Custom endpoints are user-configurable: bind dispatch to the reviewed endpoint.
+                    let mut pinned = settings;
+                    pinned.ai_compat_url.clone_from(&consent.endpoint);
+                    agentconfig::run_metered_format(conn, "ceo", &pinned, endpoints, &cfg,
+                        &instructions, &bounded_prompt, 0, "taak", true, Some(&schema))?.1
+                }
+            }
+        };
+        if emergency_active(paths) { return Err("Noodstop tijdens de analyse".into()); }
+        input_tokens = input_tokens.saturating_add(reply.input_tokens);
+        output_tokens = output_tokens.saturating_add(reply.output_tokens);
+        usage_complete &= reply.input_tokens > 0 && reply.output_tokens > 0;
+        verify_stage_citations(&reply.text, questions.is_some(), &approved_evidence)?;
+        Ok(reply.text)
     })?;
     let quality = crate::reasoning_quality::assess(&run, &grounded, &snapshot)?;
     let metrics = crate::reasoning_quality::ModelMetrics {
@@ -177,12 +252,8 @@ pub fn analyze_task(
         output_tokens: usage_complete.then_some(output_tokens),
     };
     // Reauthorize against the LATEST stored user settings and agent permissions;
-    // user can revoke access while one of the two local calls is running.
-    let latest_settings = crate::store::load_settings(paths)?;
-    let latest_model = authorized_model(conn, &latest_settings, paths)?;
-    if latest_model != model || latest_settings.ollama_url != settings.ollama_url {
-        return Err("Het lokale AI-model of verbindingsadres is tussentijds gewijzigd".into());
-    }
+    // The user can revoke access while either model call is running.
+    verify_consent()?;
     // A stock sync, cost, permission or failure record can change while the
     // two model calls are running; stale tool evidence must never be persisted.
     if crate::research_tools::collect_for_task(conn, paths, id)? != snapshot {
@@ -190,9 +261,11 @@ pub fn analyze_task(
     }
     if emergency_active(paths) { return Err("Noodstop: geen advies opgeslagen".into()); }
     let advice = run.advies.clone();
-    let text = serde_json::to_string_pretty(
-        &crate::reasoning_quality::AuditedAdvice { analysis: run, quality, metrics }
-    ).map_err(|e|e.to_string())?;
+    let mut report = serde_json::to_value(crate::reasoning_quality::AuditedAdvice { analysis: run, quality, metrics })
+        .map_err(|e| e.to_string())?;
+    report["provider"] = serde_json::json!(consent.provider);
+    report["model"] = serde_json::json!(consent.model);
+    let text = serde_json::to_string_pretty(&report).map_err(|e|e.to_string())?;
     // Optimistic compare-and-swap: never silently overwrite a user-edited
     // report or a concurrent reasoning result.
     let updated = conn.execute(
@@ -201,7 +274,7 @@ pub fn analyze_task(
         rusqlite::params![format!("{source}\n\n{additional}{ADVICE_MARKER}{text}"),
             crate::store::now(),id,source,tasks::KLAAR],
     ).map_err(err)?;
-    if updated == 0 { return Err("Onderzoek is intussen gewijzigd; lokaal advies niet opgeslagen".into()); }
+    if updated == 0 { return Err("Onderzoek is intussen gewijzigd; advies niet opgeslagen".into()); }
     Ok(advice)
 }
 
@@ -239,26 +312,21 @@ mod tests {
         assert!(parse_advice(&"x".repeat(6001),source()).is_err());
     }
     #[test]
-    fn default_is_off_and_paid_or_indirect_model_is_rejected() {
+    fn disabled_analysis_blocks_all_routes_and_enabled_analysis_uses_saved_ceo_model() {
         let (_d,p,conn)=setup();
         let mut settings=Settings { demo_mode:false,..Settings::default() };
-        assert!(authorized_model(&conn,&settings,&p).is_err());
+        let endpoints = Endpoints::default();
+        assert!(selected_route(&conn,&p,&settings,&endpoints).is_err());
         settings.autonomous_reasoning_local=true;
-        assert!(authorized_model(&conn,&settings,&p).is_err(),"standaard model mag geen stil fallback zijn");
         let mut cfg=agentconfig::get(&conn,"ceo").unwrap().config;
         cfg.autonomy=3;
-        cfg.model.primary.provider="openai".into();
-        cfg.model.primary.model="gpt-6".into();
-        cfg.model.fallback=None;
-        cfg.model.max_retries=0;
+        cfg.model.primary.provider="standaard".into();
+        cfg.model.primary.model=String::new();
         agentconfig::save(&conn,&p,"ceo",&cfg,agentconfig::USER,"test").unwrap();
-        assert!(authorized_model(&conn,&settings,&p).is_err(),"betaald provider geweigerd");
-        cfg.model.primary.provider="ollama".into();
-        cfg.model.primary.model="local:q4".into();
-        agentconfig::save(&conn,&p,"ceo",&cfg,agentconfig::USER,"test").unwrap();
-        assert_eq!(authorized_model(&conn,&settings,&p).unwrap(),"local:q4");
-        settings.ollama_url="http://localhost.evil:11434".into();
-        assert!(authorized_model(&conn,&settings,&p).is_err(),"remote localhost-lookalike geweigerd");
+        settings.ai_provider="openai".into();
+        settings.ai_model="example-model".into();
+        let (provider, model, _) = selected_route(&conn,&p,&settings,&endpoints).unwrap();
+        assert_eq!((provider.as_str(),model.as_str()),("openai","example-model"));
     }
     #[test]
     fn rejects_unfinished_demo_or_already_reviewed_task() {

@@ -784,10 +784,15 @@ fn set_platform_limit(platform: String, hard_limit_cents: Option<Cents>) -> Resu
 /// Expliciet gebruikersverzoek: maximaal één lokaal, gecontroleerd conceptadvies.
 /// De lokale modelaanroep draait buiten de Tauri-UI-thread.
 #[tauri::command]
-async fn local_reasoning_analyze(task_id: i64) -> Result<arnet_core::local_reasoning::LocalAdvice, String> {
+async fn business_reasoning_preview(task_id: i64) -> Result<arnet_core::local_reasoning::AnalysisPreview, String> {
     let p = paths()?;
-    let settings = store::load_settings(&p)?;
-    blocking(move || arnet_core::local_reasoning::analyze_task(&db::open(&p)?, &p, &settings, task_id)).await
+    blocking(move || arnet_core::local_reasoning::preview(&db::open(&p)?, &p, &arnet_core::ai::Endpoints::default(), task_id)).await
+}
+
+#[tauri::command]
+async fn local_reasoning_analyze(task_id: i64, consent: arnet_core::local_reasoning::AnalysisPreview) -> Result<arnet_core::local_reasoning::LocalAdvice, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::local_reasoning::analyze_task(&db::open(&p)?, &p, &arnet_core::ai::Endpoints::default(), task_id, &consent)).await
 }
 
 #[tauri::command(async)]
@@ -2275,6 +2280,7 @@ pub fn run() {
             list_platforms,
             set_platform_limit,
             list_tasks,
+            business_reasoning_preview,
             local_reasoning_analyze,
             list_approvals,
             decide_approval,

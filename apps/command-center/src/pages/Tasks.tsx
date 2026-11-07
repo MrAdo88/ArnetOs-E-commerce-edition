@@ -4,6 +4,7 @@ import { formatDateTime } from "../lib/format";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
 import { TASK_STATUS } from "../lib/labels";
+import type { AnalysisPreview } from "../lib/types";
 import { BrainAdviceReport } from "../components/BrainAdviceReport";
 import { Automations } from "./Automations";
 
@@ -11,13 +12,19 @@ export function Tasks() {
   const { backend, settings } = useApp();
   const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
   const [adviceError, setAdviceError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<AnalysisPreview | null>(null);
   const load = useCallback(() => backend.listTasks(200), [backend]);
   const { data, error, reload } = usePolled(load);
-  const advise = async (id: number) => {
+  const advise = async (id: number, confirmed?: AnalysisPreview) => {
     setBusyTaskId(id);
     setAdviceError(null);
     try {
-      await backend.localReasoning(id);
+      setPreview(null);
+      if (!confirmed) {
+        setPreview(await backend.businessReasoningPreview(id));
+        return;
+      }
+      await backend.localReasoning(id, confirmed);
       await reload();
     } catch (e) {
       setAdviceError(errorText(e));
@@ -60,10 +67,23 @@ export function Tasks() {
                   {t.result && <BrainAdviceReport result={t.result} />}
                   {settings?.autonomous_reasoning_local && !t.demo && t.agent_id === "ceo" && t.status === "klaar"
                     && t.result?.startsWith("ARNET INTERNE GEDELEGEERDE BEVINDINGEN")
-                    && !t.result?.includes("ARNET LOCAL AI ADVIES") && (
-                      <button className="btn ghost" type="button" disabled={busyTaskId !== null}
+                    && !t.result?.includes("ARNET LOCAL AI ADVIES") && !t.result?.includes("ARNET AI ADVIES") && (
+                      preview?.task_id === t.id ? (
+                        <div className="card" aria-label="Bedrijfsanalyse bevestigen">
+                          <strong>{preview.provider} · {preview.model}</strong>
+                          <p>Bestemming: {preview.endpoint}</p>
+                          <p>{preview.provider === "arnet_llm" ? "Dit model draait op dit apparaat." : "Dit model ontvangt het rapport en de onderstaande bedrijfsgegevens. De aanbieder kan kosten rekenen."} De analyse doet maximaal twee modeloproepen.</p>
+                          <details><summary>Bekijk de gegevens voor dit onderzoek</summary>
+                            <strong>{preview.title}</strong>
+                            <pre style={{ whiteSpace: "pre-wrap" }}>{preview.evidence}</pre>
+                          </details>
+                          <button type="button" className="btn" disabled={busyTaskId !== null}
+                            onClick={() => void advise(t.id, preview)}>Eenmalig toestaan en starten</button>
+                          <button type="button" className="btn ghost" onClick={() => setPreview(null)}>Annuleren</button>
+                        </div>
+                      ) : <button className="btn ghost" type="button" disabled={busyTaskId !== null}
                         onClick={() => void advise(t.id)}>
-                        {busyTaskId === t.id ? "Lokaal onderzoek (2 stappen; dit kan enkele minuten duren)..." : "Lokaal AI-advies in 2 stappen"}
+                        {busyTaskId === t.id ? "Bezig met bedrijfsanalyse…" : "Bedrijfsonderzoek bekijken"}
                       </button>
                     )}
                 </td>

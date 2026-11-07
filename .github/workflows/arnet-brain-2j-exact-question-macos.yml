@@ -6,10 +6,13 @@ on:
     branches:
       - feature/arnet-autonomous-business-brain-chatgpt-20261102
       - feature/arnet-universal-brain-foundation-chatgpt-20261107
+      - feature/arnet-brain-business-provider-consent
     paths:
       - .github/workflows/arnet-brain-2j-exact-question-macos.yml
       - crates/arnet-core/tests/brain_provider_live.rs
       - crates/arnet-core/src/brain.rs
+      - crates/arnet-core/src/local_reasoning.rs
+      - crates/arnet-core/tests/business_brain_acceptance.rs
 
 permissions:
   contents: read
@@ -85,14 +88,27 @@ jobs:
         working-directory: crates/arnet-core
         timeout-minutes: 20
         run: cargo test --locked --test brain_provider_live -- --ignored --nocapture
+      - name: Live Business Brain via the selected CEO provider
+        if: github.ref_name == 'feature/arnet-brain-business-provider-consent'
+        working-directory: crates/arnet-core
+        timeout-minutes: 20
+        env:
+          ARNET_BRAIN_TEST_OLLAMA_MODEL: qwen2.5:0.5b
+          ARNET_BRAIN_TEST_OLLAMA_URL: http://127.0.0.1:11434
+        shell: bash
+        run: |
+          set -euo pipefail
+          for provider in ollama compatibel; do
+            ARNET_BRAIN_TEST_PROVIDER="$provider" cargo test --locked --test business_brain_acceptance live_installed_ollama_acceptance -- --ignored --nocapture
+          done
       - name: Unit validation of question-bound schema
-        if: github.ref_name != 'feature/arnet-universal-brain-foundation-chatgpt-20261107'
+        if: github.ref_name == 'feature/arnet-autonomous-business-brain-chatgpt-20261102'
         shell: bash
         working-directory: crates/arnet-core
         run: |
           cargo test --locked --lib reasoning_loop::tests:: -- --nocapture
       - name: Real ARNET Brain two-pass inference — macOS
-        if: github.ref_name != 'feature/arnet-universal-brain-foundation-chatgpt-20261107'
+        if: github.ref_name == 'feature/arnet-autonomous-business-brain-chatgpt-20261102'
         shell: bash
         working-directory: crates/arnet-core
         timeout-minutes: 15
@@ -109,7 +125,7 @@ jobs:
           "$OLLAMA_BIN" ps || true
           tail -n 120 "$RUNNER_TEMP/ollama-macos.log" || true
       - name: Publish macOS scope
-        if: always() && github.ref_name != 'feature/arnet-universal-brain-foundation-chatgpt-20261107'
+        if: always() && github.ref_name == 'feature/arnet-autonomous-business-brain-chatgpt-20261102'
         shell: bash
         run: |
           echo 'macOS hosted: native Rust Business Brain, verified official Ollama, real local Qwen two-pass with temporary synthetic SQLite.' >> "$GITHUB_STEP_SUMMARY"
