@@ -1,0 +1,401 @@
+//! Fail-closed, offline importer for signed PUBLIC knowledge releases.
+//!
+//! No HTTP, credentials, provider calls, user-memory reads or background tasks.
+//! Production importing is deliberately unavailable until an independently
+//! reviewed publisher key is pinned into an ARNET release. Remote-supplied keys
+//! and user-editable settings are NEVER a trust anchor.
+use crate::{brain_shared::{self, PublicNote}, db::err};
+use chrono::{DateTime, Duration, Utc};
+use ring::signature::{UnparsedPublicKey, ED25519};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::HashSet;
+
+const PROTOCOL: &str = "arnet.brain.public.v1";
+const DOMAIN: &[u8] = b"ARNET-BRAIN-PUBLIC-RELEASE-V1\0";
+const MAX_MANIFEST_BYTES: usize = 256 * 1024;
+const MAX_ITEMS: usize = 128;
+
+// Fail closed: no real publisher key has been approved or provisioned yet.
+// A future reviewed release must pin actual public keys with key-id and
+// rotation/revocation policy in the application binary (NOT the server).
+const PINNED_PUBLISHERS: &[(&str, &[u8; 32])] = &[];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    protocol: String,
+    release_id: String,
+    revision: i64,
+    state: String,
+    issued_at: String,
+    expires_at: String,
+    items: Vec<ManifestItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ManifestItem {
+    id: String,
+    topic: String,
+    keywords: String,
+    explanation: String,
+    source_url: String,
+    license: String,
+    reviewed_at: String,
+    content_sha256: String,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SyncOutcome {
+    pub release_id: String,
+    pub revision: i64,
+    pub status: String,
+    pub imported_items: usize,
+}
+
+/// Until ARNET has an approved public signing key, this is always false.
+pub fn trusted_publisher_configured() -> bool {
+    !PINNED_PUBLISHERS.is_empty()
+}
+
+/// Accepts only keys compiled into ARNET by a separately reviewed release.
+/// Caller-supplied or remotely distributed public keys are not trusted.
+/// This function does no network I/O and NEVER accesses customer records.
+pub fn import_signed_public_bundle(
+    conn: &Connection, key_id: &str, raw_manifest: &[u8], signature: &[u8],
+) -> Result<SyncOutcome, String> {
+    let key = PINNED_PUBLISHERS.iter()
+        .find(|(id, _)| *id == key_id)
+        .map(|(_, key)| *key)
+        .ok_or_else(|| "ARNET heeft nog geen vertrouwde uitgeverssleutel; synchronisatie is uitgeschakeld.".to_string())?;
+    verify_and_apply(conn, raw_manifest, signature, key)
+}
+
+fn signature_message(raw: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(DOMAIN.len() + raw.len());
+    bytes.extend_from_slice(DOMAIN);
+    bytes.extend_from_slice(raw);
+    bytes
+}
+
+fn id_valid(text: &str, max_len: usize) -> bool {
+    !text.is_empty()
+        && text.len() <= max_len
+        && text.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_')
+}
+
+fn safe_text(text: &str, max_len: usize) -> bool {
+    !text.trim().is_empty()
+        && text.len() <= max_len
+        && !text.chars().any(char::is_control)
+}
+
+fn parse_date(text: &str) -> Result<DateTime<Utc>, String> {
+    DateTime::parse_from_rfc3339(text)
+        .map(|d| d.with_timezone(&Utc))
+        .map_err(|_| "Ongeldige UTC-datum in ondertekend manifest".to_string())
+}
+
+fn verify_and_apply(
+    conn: &Connection, raw: &[u8], signature: &[u8], trusted_key: &[u8; 32],
+) -> Result<SyncOutcome, String> {
+    if raw.is_empty() || raw.len() > MAX_MANIFEST_BYTES || signature.len() != 64 {
+        return Err("Onjuiste grootte van kennisupdate of handtekening".into());
+    }
+    UnparsedPublicKey::new(&ED25519, trusted_key)
+        .verify(&signature_message(raw), signature)
+        .map_err(|_| "Kennisupdate heeft geen geldige Ed25519-handtekening".to_string())?;
+    let manifest: Manifest = serde_json::from_slice(raw)
+        .map_err(|_| "Ongeldig of onbekend kennismanifest".to_string())?;
+
+    // Signed bytes must be precisely the canonical field-ordered JSON bytes.
+    // Unknown and duplicate fields cannot be silently normalized away.
+    if serde_json::to_vec(&manifest).map_err(|e| e.to_string())? != raw {
+        return Err("Kennismanifest heeft een niet-canonieke codering".into());
+    }
+    if manifest.protocol != PROTOCOL
+        || !id_valid(&manifest.release_id, 60)
+        || manifest.revision <= 0
+        || !matches!(manifest.state.as_str(), "published" | "revoked")
+        || manifest.items.len() > MAX_ITEMS
+        || (manifest.state == "published" && manifest.items.is_empty())
+        || (manifest.state == "revoked" && !manifest.items.is_empty())
+    {
+        return Err("Kennismanifest heeft een ongeldige versie of inhoud".into());
+    }
+    let issued = parse_date(&manifest.issued_at)?;
+    let expires = parse_date(&manifest.expires_at)?;
+    let now = Utc::now();
+    if issued > now + Duration::minutes(5)
+        || expires <= now
+        || expires <= issued
+        || expires - issued > Duration::days(30)
+    {
+        return Err("Kennismanifest is verlopen of heeft een ongeldige geldigheidsduur".into());
+    }
+
+    let mut seen = HashSet::new();
+    let mut valid_items = Vec::with_capacity(manifest.items.len());
+    for item in &manifest.items {
+        if !id_valid(&item.id, 30)
+            || !seen.insert(&item.id)
+            || !safe_text(&item.topic, 100)
+            || !safe_text(&item.keywords, 500)
+            || !safe_text(&item.explanation, 1000)
+            || !item.source_url.starts_with("https://")
+            || !safe_text(&item.source_url, 600)
+            || item.source_url.chars().any(char::is_whitespace)
+            || item.source_url.contains('@')
+            || !safe_text(&item.reviewed_at, 40)
+            || parse_date(&item.reviewed_at).is_err()
+        {
+            return Err("Kennisupdate bevat onveilige, dubbele of onvolledige brondata".into());
+        }
+        // Attribution is not represented in SQLite V49 or the Brain answer.
+        // Restrict imports to CC0 until an attributed UX/data migration exists.
+        if item.license != "CC0-1.0" {
+            return Err("Licentie vereist nog expliciete bronvermelding; import geweigerd".into());
+        }
+        let mut note = PublicNote {
+            id: format!("{}:{}", manifest.release_id, item.id),
+            release_id: manifest.release_id.clone(),
+            revision: manifest.revision,
+            topic: item.topic.clone(),
+            keywords: item.keywords.clone(),
+            explanation: item.explanation.clone(),
+            source_url: item.source_url.clone(),
+            license: item.license.clone(),
+            reviewed_at: item.reviewed_at.clone(),
+            content_sha256: item.content_sha256.clone(),
+        };
+        let digest = brain_shared::digest(&note);
+        if !digest.eq(&note.content_sha256) {
+            return Err("Controlegetal van kennisitem komt niet overeen met de bron".into());
+        }
+        note.content_sha256 = digest;
+        valid_items.push(note);
+    }
+
+    let manifest_hash = format!("{:x}", Sha256::digest(raw));
+    let tx = rusqlite::Transaction::new_unchecked(
+        conn, rusqlite::TransactionBehavior::Immediate
+    ).map_err(err)?;
+    let version: i64 = tx.query_row(
+        "PRAGMA user_version", [], |row| row.get(0)
+    ).map_err(err)?;
+    if version != 50 {
+        return Err("Kennisimport vereist SQLite-schema V50".into());
+    }
+    let previous: Option<(i64, String)> = tx.query_row(
+        "SELECT revision, state FROM brain_public_release_state WHERE release_id=?1",
+        [&manifest.release_id], |row| Ok((row.get(0)?, row.get(1)?)),
+    ).optional().map_err(err)?;
+    if let Some((revision, state)) = previous {
+        if manifest.revision <= revision {
+            return Err("Oude of reeds geïmporteerde kennisrelease geweigerd".into());
+        }
+        if state == "revoked" && manifest.state != "revoked" {
+            return Err("Een ingetrokken release kan niet opnieuw worden gepubliceerd".into());
+        }
+    }
+
+    // All metadata, checksums, signatures, validity and replay checks passed.
+    // One transaction updates *only* these two public-knowledge tables.
+    tx.execute(
+        "DELETE FROM brain_public_cache WHERE release_id=?1",
+        [&manifest.release_id],
+    ).map_err(err)?;
+    for note in &valid_items {
+        tx.execute(
+            "INSERT INTO brain_public_cache
+             (id, release_id, revision, topic, keywords, explanation, source_url,
+              license, reviewed_at, content_sha256, review_status)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,'approved')",
+            params![note.id, note.release_id, note.revision, note.topic,
+                    note.keywords, note.explanation, note.source_url,
+                    note.license, note.reviewed_at, note.content_sha256],
+        ).map_err(err)?;
+    }
+    tx.execute(
+        "INSERT INTO brain_public_release_state
+         (release_id, revision, state, manifest_sha256, verified_at)
+         VALUES (?1,?2,?3,?4,?5)
+         ON CONFLICT(release_id) DO UPDATE
+         SET revision=excluded.revision, state=excluded.state,
+             manifest_sha256=excluded.manifest_sha256,
+             verified_at=excluded.verified_at",
+        params![manifest.release_id, manifest.revision, manifest.state,
+                manifest_hash, crate::store::now()],
+    ).map_err(err)?;
+    tx.commit().map_err(err)?;
+
+    Ok(SyncOutcome {
+        release_id: manifest.release_id,
+        revision: manifest.revision,
+        status: manifest.state,
+        imported_items: valid_items.len(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db;
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+
+    const TEST_SEED: [u8; 32] = [17u8; 32];
+
+    fn keypair() -> Ed25519KeyPair {
+        Ed25519KeyPair::from_seed_unchecked(&TEST_SEED).unwrap()
+    }
+
+    fn fixture(state: &str, revision: i64) -> Manifest {
+        let issued = Utc::now() - Duration::minutes(5);
+        let mut manifest = Manifest {
+            protocol: PROTOCOL.into(),
+            release_id: "open-science".into(),
+            revision,
+            state: state.into(),
+            issued_at: issued.to_rfc3339(),
+            expires_at: (issued + Duration::days(3)).to_rfc3339(),
+            items: vec![],
+        };
+        if state == "published" {
+            let item = ManifestItem {
+                id: "photosynthesis".into(),
+                topic: "biology".into(),
+                keywords: "photosynthese fotosyntheseproces".into(),
+                explanation: "Light powers photosynthesis in plants.".into(),
+                source_url: "https://example.org/biology".into(),
+                license: "CC0-1.0".into(),
+                reviewed_at: issued.to_rfc3339(),
+                content_sha256: String::new(),
+            };
+            let mut note = PublicNote {
+                id: format!("{}:{}", manifest.release_id, item.id),
+                release_id: manifest.release_id.clone(),
+                revision: manifest.revision, topic: item.topic.clone(),
+                keywords: item.keywords.clone(), explanation: item.explanation.clone(),
+                source_url: item.source_url.clone(), license: item.license.clone(),
+                reviewed_at: item.reviewed_at.clone(), content_sha256: String::new(),
+            };
+            note.content_sha256 = brain_shared::digest(&note);
+            manifest.items.push(ManifestItem { content_sha256: note.content_sha256, ..item });
+        }
+        manifest
+    }
+
+    fn signed(manifest: &Manifest) -> (Vec<u8>, Vec<u8>, [u8; 32]) {
+        let key = keypair();
+        let raw = serde_json::to_vec(manifest).unwrap();
+        let sig = key.sign(&signature_message(&raw)).as_ref().to_vec();
+        let pubkey: [u8; 32] = key.public_key().as_ref().try_into().unwrap();
+        (raw, sig, pubkey)
+    }
+
+    #[test]
+    fn production_fails_closed_without_pinned_publisher() {
+        let conn = db::open_in_memory().unwrap();
+        let (raw, sig, _) = signed(&fixture("published", 1));
+        assert!(!trusted_publisher_configured());
+        assert!(import_signed_public_bundle(&conn, "untrusted-server", &raw, &sig)
+            .unwrap_err().contains("uitgeschakeld"));
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM brain_public_cache", [], |r| r.get(0)
+        ).unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn valid_signed_release_is_visible_without_private_memory_movement() {
+        let conn = db::open_in_memory().unwrap();
+        conn.execute("INSERT INTO agent_memories
+            (agent_id, kind, project, title, content, source, approved,
+             created_by, created_at, updated_at)
+            VALUES ('ceo', 'feit', '', 'private', 'DO-NOT-LEAK', 'gebruiker', 1,
+                    'gebruiker', '2026-11-07', '2026-11-07')", []).unwrap();
+        let (raw, sig, key) = signed(&fixture("published", 1));
+        let outcome = verify_and_apply(&conn, &raw, &sig, &key).unwrap();
+        assert_eq!((outcome.revision, outcome.imported_items), (1, 1));
+        let notes = brain_shared::reference_notes(&conn, "fotosynthese").unwrap();
+        assert!(notes.contains("Light powers photosynthesis"));
+        assert!(!notes.contains("DO-NOT-LEAK"));
+        let private: String = conn.query_row(
+            "SELECT content FROM agent_memories WHERE title='private'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(private, "DO-NOT-LEAK");
+    }
+
+    #[test]
+    fn tampered_or_wrong_key_bundle_is_rejected_atomically() {
+        let conn = db::open_in_memory().unwrap();
+        let (raw, sig, key) = signed(&fixture("published", 1));
+        let mut bad = raw.clone();
+        bad[0] = b' ';
+        assert!(verify_and_apply(&conn, &bad, &sig, &key).is_err());
+        assert!(verify_and_apply(&conn, &raw, &sig, &[0u8; 32]).is_err());
+        assert!(verify_and_apply(&conn, &raw, &[0u8; 64], &key).is_err());
+        assert!(verify_and_apply(&conn, &raw, &sig[..63], &key).is_err());
+
+        // A correctly signed but non-canonical representation also fails.
+        let mut trailing = raw.clone();
+        trailing.push(b' ');
+        let alt_signature = keypair().sign(&signature_message(&trailing));
+        assert!(verify_and_apply(&conn, &trailing, alt_signature.as_ref(), &key).is_err());
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM brain_public_release_state", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn revoke_and_replay_protection_cannot_restore_stale_items() {
+        let conn = db::open_in_memory().unwrap();
+        let (raw, sig, key) = signed(&fixture("published", 1));
+        verify_and_apply(&conn, &raw, &sig, &key).unwrap();
+        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        let (revoke, revoke_sig, _) = signed(&fixture("revoked", 2));
+        let outcome = verify_and_apply(&conn, &revoke, &revoke_sig, &key).unwrap();
+        assert_eq!(outcome.status, "revoked");
+        assert_eq!(outcome.imported_items, 0);
+        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        let (republish, repub_sig, _) = signed(&fixture("published", 3));
+        assert!(verify_and_apply(&conn, &republish, &repub_sig, &key).is_err());
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM brain_public_cache WHERE release_id='open-science'",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn invalid_licensing_checksum_duplicate_or_expired_data_fails_closed() {
+        let conn = db::open_in_memory().unwrap();
+        let mut manifest = fixture("published", 1);
+        manifest.items[0].license = "CC-BY-4.0".into();
+        let (raw, sig, key) = signed(&manifest);
+        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+
+        manifest.items[0].license = "CC0-1.0".into();
+        manifest.items[0].explanation = "Modified without new checksum".into();
+        let (raw, sig, _) = signed(&manifest);
+        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+
+        let mut duplicate = fixture("published", 1);
+        duplicate.items.push(duplicate.items[0].clone());
+        let (raw, sig, _) = signed(&duplicate);
+        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+
+        let mut expired = fixture("published", 1);
+        expired.expires_at = (Utc::now() - Duration::seconds(5)).to_rfc3339();
+        let (raw, sig, _) = signed(&expired);
+        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM brain_public_release_state", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(count, 0);
+    }
+}
