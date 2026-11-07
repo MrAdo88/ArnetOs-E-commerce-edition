@@ -16,6 +16,22 @@ use std::collections::HashSet;
 
 const MAX_NOTES: usize = 3;
 
+// The bundled starter catalogue is a build-time trust anchor. SQLite is
+// writable and MUST NOT be used as an authority for the built-in notes.
+// Legacy V47 brain_catalog rows remain in SQLite solely for compatibility.
+const BUNDLED_STARTER_CATALOG: &[(&str, &str, &str)] = &[
+    ("binary", "binair binary tweetallig",
+     "The binary number system uses digits 0 and 1. From right to left, each place is worth twice the previous place."),
+    ("percent", "procent percentage percent procenten",
+     "One percent means one hundredth. To find p percent of an amount, multiply the amount by p and divide by 100."),
+    ("photosynthesis", "fotosynthese photosynthesis",
+     "Plants use light energy to make sugars from water and carbon dioxide during photosynthesis. Oxygen is released."),
+    ("seasons", "seizoenen seasons jaargetijden",
+     "Earth has seasons because its axis is tilted. As Earth orbits the Sun, the angle and duration of sunlight change in each hemisphere."),
+    ("water-cycle", "waterkringloop watercyclus",
+     "Water evaporates, condenses into droplets, and returns to the surface as precipitation. Some water flows into rivers or seeps into the ground."),
+];
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct PublicNote {
     pub(crate) id: String,
@@ -92,16 +108,12 @@ pub(crate) fn reference_notes(conn: &Connection, question: &str) -> Result<Strin
         }
     }
 
-    // Preserve V47 starter knowledge for every existing and new installation.
-    let mut stmt = conn.prepare(
-        "SELECT keywords, explanation FROM brain_catalog ORDER BY topic"
-    ).map_err(err)?;
-    let rows = stmt.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    }).map_err(err)?;
-    for row in rows {
-        let (keywords, explanation) = row.map_err(err)?;
-        if relevant(&keywords, &query) {
+    // Preserve the five V47 starter facts, but read trusted, compiled
+    // bytes instead of potentially tampered SQLite rows. An attacker with
+    // local database write access can no longer modify the Brain's built-in
+    // reference context by editing brain_catalog.
+    for (_, keywords, explanation) in BUNDLED_STARTER_CATALOG {
+        if relevant(keywords, &query) {
             notes.push(format!("- [ARNET meegeleverde openbare startkennis] {explanation}"));
             if notes.len() == MAX_NOTES { break; }
         }
@@ -226,6 +238,46 @@ mod tests {
         let visible = reference_notes(&conn, "ecologie").unwrap();
         assert!(!visible.contains("Public note keep-approved"), "unsigned ledger is never sufficient");
         assert!(!visible.contains("Public note keep-revoked"));
+    }
+
+    #[test]
+    fn built_in_catalog_ignores_sqlite_tampering_and_missing_table() {
+        let conn = db::open_in_memory().unwrap();
+        let original = reference_notes(&conn, "fotosynthese").unwrap();
+        assert!(original.contains("Plants use light energy"));
+        conn.execute(
+            "UPDATE brain_catalog SET keywords='fotosynthese',
+             explanation='UNSIGNED SQL INJECTION' WHERE topic='photosynthesis'",
+            [],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO brain_catalog(topic, keywords, explanation)
+             VALUES ('forged','fotosynthese','FORGED SOURCE WITHOUT SIGNATURE')",
+            [],
+        ).unwrap();
+        assert_eq!(original, reference_notes(&conn, "fotosynthese").unwrap());
+        assert!(!reference_notes(&conn, "fotosynthese").unwrap().contains("INJECTION"));
+        // A legacy database with a missing starter table must still return
+        // the original safe built-ins from the immutable app build.
+        conn.execute_batch("DROP TABLE brain_catalog").unwrap();
+        assert_eq!(original, reference_notes(&conn, "fotosynthese").unwrap());
+    }
+
+    #[test]
+    fn built_in_catalog_matches_original_seed_on_fresh_database() {
+        let conn = db::open_in_memory().unwrap();
+        let mut stmt = conn.prepare(
+            "SELECT topic, keywords, explanation FROM brain_catalog ORDER BY topic"
+        ).unwrap();
+        let items: Vec<(String, String, String)> = stmt.query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        }).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+        assert_eq!(items.len(), BUNDLED_STARTER_CATALOG.len());
+        for (from_sql, compiled) in items.iter().zip(BUNDLED_STARTER_CATALOG.iter()) {
+            assert_eq!(from_sql.0, compiled.0);
+            assert_eq!(from_sql.1, compiled.1);
+            assert_eq!(from_sql.2, compiled.2);
+        }
     }
 
     #[test]
