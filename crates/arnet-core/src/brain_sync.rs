@@ -276,6 +276,19 @@ fn pinned_read_key(key_id: &str) -> Option<&'static [u8; 32]> {
 /// Always reverify persisted signed bytes and every matching SQLite cache row.
 /// A local ledger flag or checksum is NEVER a substitute for a pinned signer.
 pub(crate) fn verified_cached_notes(conn: &Connection) -> Result<Vec<PublicNote>, String> {
+    // Enforce a separate signed high-watermark when a real publisher key
+    // becomes active. The OS keyring checkpoint is independent of SQLite.
+    // If keyring or checkpoint verification fails, expose NO cached notes.
+    // Production pins are deliberately empty in this draft; deterministic
+    // test fixtures use their own test-only key and do not touch the OS.
+    let checkpoint = if PINNED_PUBLISHERS.is_empty() {
+        None
+    } else {
+        match crate::brain_checkpoint::current_read_policy() {
+            Ok(Some(policy)) => Some(policy),
+            _ => return Ok(Vec::new()),
+        }
+    };
     let mut ledger = conn.prepare(
         "SELECT s.release_id, s.revision, s.state, s.manifest_sha256,
                 e.key_id, e.manifest_bytes, e.signature_ed25519
@@ -304,6 +317,13 @@ pub(crate) fn verified_cached_notes(conn: &Connection) -> Result<Vec<PublicNote>
             || manifest.revision != revision
             || manifest.state != state
         {
+            continue;
+        }
+        if checkpoint.as_ref().is_some_and(|p|
+            !p.allows(&release_id, revision, &state, &manifest_hash)
+        ) {
+            // A restored older database, missing checkpoint entry, revoked
+            // release, or mismatched digest is blocked at read time.
             continue;
         }
         let mut local = conn.prepare(
