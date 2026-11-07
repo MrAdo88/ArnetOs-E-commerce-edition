@@ -213,4 +213,23 @@ mod tests {
         assert_eq!(retained, 1);
         assert!(reference_notes(&conn, "percentage").unwrap().contains("percent"));
     }
+    #[test]
+    fn replaying_v49_migration_keeps_review_and_revocation_state() {
+        let conn = db::open_in_memory().unwrap();
+        put(&conn, "keep-approved", "approved", 7, true);
+        put(&conn, "keep-revoked", "revoked", 8, true);
+        // Simulate an interrupted/legacy restore where a version marker is
+        // older than tables already present. Replaying the schema must be safe.
+        conn.execute_batch("PRAGMA user_version=43;").unwrap();
+        db::migrate(&conn).unwrap();
+        db::migrate(&conn).unwrap();
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+        assert_eq!(version, 49);
+        let rows: i64 = conn.query_row("SELECT COUNT(*) FROM brain_public_cache", [], |row| row.get(0)).unwrap();
+        assert_eq!(rows, 2);
+        let visible = reference_notes(&conn, "ecologie").unwrap();
+        assert!(visible.contains("Public note keep-approved"));
+        assert!(!visible.contains("Public note keep-revoked"));
+    }
+
 }
