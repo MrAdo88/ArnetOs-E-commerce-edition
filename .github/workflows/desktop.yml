@@ -418,6 +418,10 @@ jobs:
             Bestanden → Downloads toont alle downloads op één plek, met alleen echt gemeten voortgang.
             Getest met tests en een demo; inloggen met Google, GitHub of Apple werkt pas als het ARNET-account is ingesteld.
 
+            v0.15.1: Apps → Koppelingen → Meer apps: 290 bekende apps (CRM, e-mailmarketing, betalen en verzenden,
+            boekhouding, projecten, chat en meer) met zoeken en filter. Je verbindt ze via je eigen Zapier, Make of n8n;
+            ARNET stuurt alleen na jouw goedkeuring een bericht, lezen uit deze apps kan nog niet. Getest met tests en een demo.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
