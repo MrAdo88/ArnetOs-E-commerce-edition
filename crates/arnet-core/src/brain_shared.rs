@@ -83,10 +83,13 @@ pub(crate) fn reference_notes(conn: &Connection, question: &str) -> Result<Strin
     // No dynamic networking or automatic ingestion; approved is a local review
     // status only. Invalid metadata/checksum means the record is never used.
     let mut stmt = conn.prepare(
-        "SELECT id, release_id, revision, topic, keywords, explanation,
-                source_url, license, reviewed_at, content_sha256
-         FROM brain_public_cache WHERE review_status = 'approved'
-         ORDER BY topic, id"
+        "SELECT c.id, c.release_id, c.revision, c.topic, c.keywords, c.explanation,
+                c.source_url, c.license, c.reviewed_at, c.content_sha256
+         FROM brain_public_cache c
+         JOIN brain_public_release_state r ON r.release_id=c.release_id
+            AND r.revision=c.revision
+         WHERE c.review_status='approved' AND r.state='published'
+         ORDER BY c.topic, c.id"
     ).map_err(err)?;
     let rows = stmt.query_map([], |row| Ok(PublicNote {
         id: row.get(0)?, release_id: row.get(1)?, revision: row.get(2)?,
@@ -157,6 +160,11 @@ mod tests {
         put(&conn, "pending", "pending", 1, true);
         put(&conn, "revoked", "revoked", 1, true);
         put(&conn, "bad-hash", "approved", 1, false);
+        // Only entries belonging to a locally recorded signed release may be read.
+        conn.execute("INSERT INTO brain_public_release_state
+            (release_id, revision, state, manifest_sha256, verified_at)
+            VALUES ('test-release-1', 1, 'published', ?1, '2026-11-07')",
+            ["a".repeat(64)]).unwrap();
         let found = reference_notes(&conn, "Wat is ecologie?").unwrap();
         assert!(found.contains("Public note approved"));
         for blocked in ["Public note pending", "Public note revoked", "Public note bad-hash"] {
@@ -218,6 +226,10 @@ mod tests {
         let conn = db::open_in_memory().unwrap();
         put(&conn, "keep-approved", "approved", 7, true);
         put(&conn, "keep-revoked", "revoked", 8, true);
+        conn.execute("INSERT INTO brain_public_release_state
+            (release_id, revision, state, manifest_sha256, verified_at)
+            VALUES ('test-release-1', 7, 'published', ?1, '2026-11-07')",
+            ["b".repeat(64)]).unwrap();
         // Simulate an interrupted/legacy restore where a version marker is
         // older than tables already present. Replaying the schema must be safe.
         conn.execute_batch("PRAGMA user_version=43;").unwrap();
@@ -230,6 +242,15 @@ mod tests {
         let visible = reference_notes(&conn, "ecologie").unwrap();
         assert!(visible.contains("Public note keep-approved"));
         assert!(!visible.contains("Public note keep-revoked"));
+    }
+
+    #[test]
+    fn approved_but_unsigned_cache_entry_is_not_considered_public() {
+        let conn = db::open_in_memory().unwrap();
+        put(&conn, "unlinked", "approved", 1, true);
+        assert!(!reference_notes(&conn, "ecologie").unwrap().contains("unlinked"));
+        // Bundled public facts remain available offline without any release.
+        assert!(reference_notes(&conn, "fotosynthese").unwrap().contains("Plants"));
     }
 
 }
