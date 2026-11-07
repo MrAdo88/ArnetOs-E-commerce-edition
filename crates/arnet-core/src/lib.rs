@@ -101,6 +101,7 @@ pub mod evidence_research;
 pub mod research_delegation;
 pub mod local_reasoning;
 pub mod reasoning_loop;
+mod reasoning_grammar;
 pub mod research_tools;
 pub mod reasoning_quality;
 pub mod aria_acties;

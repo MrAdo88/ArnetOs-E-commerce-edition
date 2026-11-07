@@ -158,14 +158,14 @@ pub fn preview_with_system_limit(paths:&Paths,model_name:&str,system:&str,prompt
     run_registered(paths,model_name,system,prompt,output_tokens,None)
 }
 
-pub(crate) fn analyze_with_schema(paths:&Paths, model:&str, system:&str, prompt:&str,
-                                  tokens:u32, schema:&serde_json::Value) -> Result<LocalPreview,String> {
+pub(crate) fn analyze_with_grammar(paths:&Paths, model:&str, system:&str, prompt:&str,
+                                  tokens:u32, grammar:&str) -> Result<LocalPreview,String> {
     if !(1..=512).contains(&tokens) { return Err("Bedrijfsanalyse ondersteunt 1 tot 512 uitvoertokens per stap".into()); }
-    run_registered(paths,model,system,prompt,tokens,Some(schema))
+    run_registered(paths,model,system,prompt,tokens,Some(grammar))
 }
 
 fn run_registered(paths:&Paths, model_name:&str, system:&str, prompt:&str, output_tokens:u32,
-                  schema:Option<&serde_json::Value>) -> Result<LocalPreview,String> {
+                  grammar:Option<&str>) -> Result<LocalPreview,String> {
     if system.len().saturating_add(prompt.len())>64*1024 || prompt.trim().is_empty() {
         return Err("De lokale modelinvoer is leeg of te groot".into());
     }
@@ -197,9 +197,9 @@ fn run_registered(paths:&Paths, model_name:&str, system:&str, prompt:&str, outpu
     hardware.gpus.clear();
     hardware.unified_memory=false;
     let start=Instant::now();
-    let result=engine.generate_with_schema(
+    let result=engine.generate_with_grammar(
         &hardware,system,prompt,
-        output_tokens,&AtomicBool::new(false),schema
+        output_tokens,&AtomicBool::new(false),grammar
     )?;
     if result.text.trim().is_empty() {
         return Err("De native engine gaf geen antwoord terug".into());

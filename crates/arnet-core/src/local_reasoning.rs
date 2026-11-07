@@ -225,8 +225,9 @@ pub fn analyze_task(
                 };
                 if provider == "arnet_llm" {
                     agentconfig::native_preview_policy(&cfg.tools, &cfg.budget)?;
-                    let result = crate::arnet_llm_planner::analyze_with_schema(
-                        paths, &consent.model, &instructions, &bounded_prompt, tokens, &schema)?;
+                    let grammar = crate::reasoning_grammar::compile(&schema)?;
+                    let result = crate::arnet_llm_planner::analyze_with_grammar(
+                        paths, &consent.model, &instructions, &bounded_prompt, tokens, &grammar)?;
                     Completion { text: result.text, model: result.model, input_tokens: 0,
                         output_tokens: 0, provider_request_id: None }
                 } else {
@@ -270,9 +271,9 @@ pub fn analyze_task(
     // report or a concurrent reasoning result.
     let updated = conn.execute(
         "UPDATE tasks SET result=?1,updated_at=?2 WHERE id=?3
-         AND result=?4 AND status=?5 AND demo=0 AND agent_id='ceo'",
+         AND result=?4 AND status=?5 AND title=?6 AND demo=0 AND agent_id='ceo'",
         rusqlite::params![format!("{source}\n\n{additional}{ADVICE_MARKER}{text}"),
-            crate::store::now(),id,source,tasks::KLAAR],
+            crate::store::now(),id,source,tasks::KLAAR,title],
     ).map_err(err)?;
     if updated == 0 { return Err("Onderzoek is intussen gewijzigd; advies niet opgeslagen".into()); }
     Ok(advice)

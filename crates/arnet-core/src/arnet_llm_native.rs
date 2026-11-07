@@ -179,12 +179,12 @@ impl NativeEngine {
         output_tokens: u32,
         cancelled: &AtomicBool,
     ) -> Result<NativeResult, String> {
-        self.generate_with_schema(hw, system, prompt, output_tokens, cancelled, None)
+        self.generate_with_grammar(hw, system, prompt, output_tokens, cancelled, None)
     }
 
-    pub(crate) fn generate_with_schema(
+    pub(crate) fn generate_with_grammar(
         &self, hw: &Hardware, system: &str, prompt: &str, output_tokens: u32,
-        cancelled: &AtomicBool, schema: Option<&serde_json::Value>,
+        cancelled: &AtomicBool, grammar: Option<&str>,
     ) -> Result<NativeResult, String> {
         if system.len().saturating_add(prompt.len()) > MAX_INPUT_BYTES || prompt.trim().is_empty() {
             return Err("ARNET LLM invoer is leeg of te groot (maximaal 64 KiB)".into());
@@ -201,7 +201,7 @@ impl NativeEngine {
             control.cancel(&lease);
             return Err("ARNET LLM geannuleerd".into());
         }
-        let result = self.generate_verified(&binary, &model, (system, prompt), output_tokens, cancelled, schema);
+        let result = self.generate_verified(&binary, &model, (system, prompt), output_tokens, cancelled, grammar);
         // With a separate llama-cli process, exiting (or killing and waiting)
         // ends process-owned allocations; no claim about external GPU usage.
         control.finish(&lease);
@@ -218,7 +218,7 @@ impl NativeEngine {
         prompt_parts: (&str, &str),
         output_tokens: u32,
         cancelled: &AtomicBool,
-        schema: Option<&serde_json::Value>,
+        grammar: Option<&str>,
     ) -> Result<(String, NativeMetrics), String> {
         let temp = tempfile::Builder::new().prefix("native-request-")
             .tempdir_in(&self.paths.data_dir)
@@ -252,12 +252,12 @@ impl NativeEngine {
             .stdin(Stdio::null())
             .stdout(Stdio::from(out))
             .stderr(Stdio::null());
-        if let Some(schema) = schema {
+        if let Some(grammar) = grammar {
             // Evidence enums contain private data. Only the file path belongs in argv.
-            let schema_path = temp.path().join("schema.json");
-            fs::write(&schema_path, serde_json::to_vec(schema).map_err(|e|e.to_string())?)
+            let grammar_path = temp.path().join("output.gbnf");
+            fs::write(&grammar_path, grammar)
                 .map_err(|e| format!("Modelschema kon niet worden opgeslagen: {e}"))?;
-            cmd.arg("--json-schema-file").arg(schema_path).arg("--temp").arg("0");
+            cmd.arg("--grammar-file").arg(grammar_path).arg("--temp").arg("0");
         }
         #[cfg(windows)]
         {
