@@ -70,7 +70,7 @@ pub fn import_signed_public_bundle(
         .find(|(id, _)| *id == key_id)
         .map(|(_, key)| *key)
         .ok_or_else(|| "ARNET heeft nog geen vertrouwde uitgeverssleutel; synchronisatie is uitgeschakeld.".to_string())?;
-    verify_and_apply(conn, raw_manifest, signature, key)
+    verify_and_apply(conn, key_id, raw_manifest, signature, key)
 }
 
 fn signature_message(raw: &[u8]) -> Vec<u8> {
@@ -98,9 +98,9 @@ fn parse_date(text: &str) -> Result<DateTime<Utc>, String> {
         .map_err(|_| "Ongeldige UTC-datum in ondertekend manifest".to_string())
 }
 
-fn verify_and_apply(
-    conn: &Connection, raw: &[u8], signature: &[u8], trusted_key: &[u8; 32],
-) -> Result<SyncOutcome, String> {
+fn verify_bundle(
+    raw: &[u8], signature: &[u8], trusted_key: &[u8; 32],
+) -> Result<(Manifest, Vec<PublicNote>), String> {
     if raw.is_empty() || raw.len() > MAX_MANIFEST_BYTES || signature.len() != 64 {
         return Err("Onjuiste grootte van kennisupdate of handtekening".into());
     }
@@ -178,6 +178,15 @@ fn verify_and_apply(
         valid_items.push(note);
     }
 
+
+    Ok((manifest, valid_items))
+}
+
+fn verify_and_apply(
+    conn: &Connection, key_id: &str, raw: &[u8], signature: &[u8],
+    trusted_key: &[u8; 32],
+) -> Result<SyncOutcome, String> {
+    let (manifest, valid_items) = verify_bundle(raw, signature, trusted_key)?;
     let manifest_hash = format!("{:x}", Sha256::digest(raw));
     let tx = rusqlite::Transaction::new_unchecked(
         conn, rusqlite::TransactionBehavior::Immediate
@@ -185,8 +194,8 @@ fn verify_and_apply(
     let version: i64 = tx.query_row(
         "PRAGMA user_version", [], |row| row.get(0)
     ).map_err(err)?;
-    if version != 50 {
-        return Err("Kennisimport vereist SQLite-schema V50".into());
+    if version != 51 {
+        return Err("Kennisimport vereist SQLite-schema V51".into());
     }
     let previous: Option<(i64, String)> = tx.query_row(
         "SELECT revision, state FROM brain_public_release_state WHERE release_id=?1",
@@ -229,6 +238,15 @@ fn verify_and_apply(
         params![manifest.release_id, manifest.revision, manifest.state,
                 manifest_hash, crate::store::now()],
     ).map_err(err)?;
+    tx.execute(
+        "INSERT INTO brain_public_release_evidence
+         (release_id, key_id, manifest_bytes, signature_ed25519)
+         VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT(release_id) DO UPDATE SET
+         key_id=excluded.key_id, manifest_bytes=excluded.manifest_bytes,
+         signature_ed25519=excluded.signature_ed25519",
+        params![manifest.release_id, key_id, raw, signature],
+    ).map_err(err)?;
     tx.commit().map_err(err)?;
 
     Ok(SyncOutcome {
@@ -237,6 +255,82 @@ fn verify_and_apply(
         status: manifest.state,
         imported_items: valid_items.len(),
     })
+}
+
+// This key exists in test builds ONLY. Production never trusts it.
+#[cfg(test)]
+const TEST_PUBLISHER_KEY: [u8; 32] = [
+    208,74,178,50,116,43,180,171,58,19,104,189,70,21,228,230,
+    208,34,74,183,26,1,107,175,133,32,163,50,201,119,135,55,
+];
+
+fn pinned_read_key(key_id: &str) -> Option<&'static [u8; 32]> {
+    #[cfg(test)]
+    if key_id == "fixture-key-v1" {
+        return Some(&TEST_PUBLISHER_KEY);
+    }
+    PINNED_PUBLISHERS.iter()
+        .find(|(id, _)| *id == key_id).map(|(_, key)| *key)
+}
+
+/// Always reverify persisted signed bytes and every matching SQLite cache row.
+/// A local ledger flag or checksum is NEVER a substitute for a pinned signer.
+pub(crate) fn verified_cached_notes(conn: &Connection) -> Result<Vec<PublicNote>, String> {
+    let mut ledger = conn.prepare(
+        "SELECT s.release_id, s.revision, s.state, s.manifest_sha256,
+                e.key_id, e.manifest_bytes, e.signature_ed25519
+         FROM brain_public_release_state s
+         JOIN brain_public_release_evidence e ON e.release_id=s.release_id
+         WHERE s.state='published'
+         ORDER BY s.release_id"
+    ).map_err(err)?;
+    let rows = ledger.query_map([], |r| Ok((
+        r.get::<_, String>(0)?, r.get::<_, i64>(1)?,
+        r.get::<_, String>(2)?, r.get::<_, String>(3)?,
+        r.get::<_, String>(4)?, r.get::<_, Vec<u8>>(5)?,
+        r.get::<_, Vec<u8>>(6)?,
+    ))).map_err(err)?;
+    let records = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)?;
+    let mut approved = Vec::new();
+    for (release_id, revision, state, manifest_hash, key_id, raw, signature) in records {
+        let Some(key) = pinned_read_key(&key_id) else { continue };
+        if format!("{:x}", Sha256::digest(&raw)) != manifest_hash {
+            continue;
+        }
+        let Ok((manifest, signed_items)) = verify_bundle(&raw, &signature, key) else {
+            continue;
+        };
+        if manifest.release_id != release_id
+            || manifest.revision != revision
+            || manifest.state != state
+        {
+            continue;
+        }
+        let mut local = conn.prepare(
+            "SELECT id, release_id, revision, topic, keywords, explanation,
+                    source_url, license, reviewed_at, content_sha256
+             FROM brain_public_cache
+             WHERE release_id=?1 AND review_status='approved'
+             ORDER BY id"
+        ).map_err(err)?;
+        let local_rows = local.query_map([&release_id], |r| Ok(PublicNote {
+            id:r.get(0)?, release_id:r.get(1)?, revision:r.get(2)?,
+            topic:r.get(3)?, keywords:r.get(4)?, explanation:r.get(5)?,
+            source_url:r.get(6)?, license:r.get(7)?,
+            reviewed_at:r.get(8)?, content_sha256:r.get(9)?,
+        })).map_err(err)?;
+        let mut actual = local_rows.collect::<rusqlite::Result<Vec<_>>>().map_err(err)?;
+        let mut expected = signed_items;
+        actual.sort_by(|a,b| a.id.cmp(&b.id));
+        expected.sort_by(|a,b| a.id.cmp(&b.id));
+        // The signed manifest must match the cache exactly, including row
+        // count, review status, revision, content, provenance and checksum.
+        // Any local tamper is rejected without exposing the poisoned release.
+        if actual == expected {
+            approved.extend(expected);
+        }
+    }
+    Ok(approved)
 }
 
 #[cfg(test)]
@@ -317,7 +411,7 @@ mod tests {
             VALUES ('ceo', 'feit', '', 'private', 'DO-NOT-LEAK', 'gebruiker', 1,
                     'gebruiker', '2026-11-07', '2026-11-07')", []).unwrap();
         let (raw, sig, key) = signed(&fixture("published", 1));
-        let outcome = verify_and_apply(&conn, &raw, &sig, &key).unwrap();
+        let outcome = verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).unwrap();
         assert_eq!((outcome.revision, outcome.imported_items), (1, 1));
         let notes = brain_shared::reference_notes(&conn, "fotosynthese").unwrap();
         assert!(notes.contains("Light powers photosynthesis"));
@@ -335,16 +429,16 @@ mod tests {
         let (raw, sig, key) = signed(&fixture("published", 1));
         let mut bad = raw.clone();
         bad[0] = b' ';
-        assert!(verify_and_apply(&conn, &bad, &sig, &key).is_err());
-        assert!(verify_and_apply(&conn, &raw, &sig, &[0u8; 32]).is_err());
-        assert!(verify_and_apply(&conn, &raw, &[0u8; 64], &key).is_err());
-        assert!(verify_and_apply(&conn, &raw, &sig[..63], &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &bad, &sig, &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &[0u8; 32]).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &[0u8; 64], &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &sig[..63], &key).is_err());
 
         // A correctly signed but non-canonical representation also fails.
         let mut trailing = raw.clone();
         trailing.push(b' ');
         let alt_signature = keypair().sign(&signature_message(&trailing));
-        assert!(verify_and_apply(&conn, &trailing, alt_signature.as_ref(), &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &trailing, alt_signature.as_ref(), &key).is_err());
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM brain_public_release_state", [], |row| row.get(0)
         ).unwrap();
@@ -355,15 +449,15 @@ mod tests {
     fn revoke_and_replay_protection_cannot_restore_stale_items() {
         let conn = db::open_in_memory().unwrap();
         let (raw, sig, key) = signed(&fixture("published", 1));
-        verify_and_apply(&conn, &raw, &sig, &key).unwrap();
-        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).unwrap();
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).is_err());
         let (revoke, revoke_sig, _) = signed(&fixture("revoked", 2));
-        let outcome = verify_and_apply(&conn, &revoke, &revoke_sig, &key).unwrap();
+        let outcome = verify_and_apply(&conn, "fixture-key-v1", &revoke, &revoke_sig, &key).unwrap();
         assert_eq!(outcome.status, "revoked");
         assert_eq!(outcome.imported_items, 0);
-        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).is_err());
         let (republish, repub_sig, _) = signed(&fixture("published", 3));
-        assert!(verify_and_apply(&conn, &republish, &repub_sig, &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &republish, &repub_sig, &key).is_err());
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM brain_public_cache WHERE release_id='open-science'",
             [], |row| row.get(0),
@@ -377,22 +471,22 @@ mod tests {
         let mut manifest = fixture("published", 1);
         manifest.items[0].license = "CC-BY-4.0".into();
         let (raw, sig, key) = signed(&manifest);
-        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).is_err());
 
         manifest.items[0].license = "CC0-1.0".into();
         manifest.items[0].explanation = "Modified without new checksum".into();
         let (raw, sig, _) = signed(&manifest);
-        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).is_err());
 
         let mut duplicate = fixture("published", 1);
         duplicate.items.push(duplicate.items[0].clone());
         let (raw, sig, _) = signed(&duplicate);
-        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).is_err());
 
         let mut expired = fixture("published", 1);
         expired.expires_at = (Utc::now() - Duration::seconds(5)).to_rfc3339();
         let (raw, sig, _) = signed(&expired);
-        assert!(verify_and_apply(&conn, &raw, &sig, &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).is_err());
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM brain_public_release_state", [], |row| row.get(0)
         ).unwrap();
@@ -402,7 +496,7 @@ mod tests {
     fn failed_sqlite_insert_rolls_back_prior_public_release() {
         let conn = db::open_in_memory().unwrap();
         let (v1, sig1, key) = signed(&fixture("published", 1));
-        verify_and_apply(&conn, &v1, &sig1, &key).unwrap();
+        verify_and_apply(&conn, "fixture-key-v1", &v1, &sig1, &key).unwrap();
 
         // Simulate failure AFTER the old cached rows were deleted inside the
         // import transaction. SQLite must recover both data and revision.
@@ -412,7 +506,7 @@ mod tests {
              BEGIN SELECT RAISE(ABORT, 'synthetic insert failure'); END;"
         ).unwrap();
         let (v2, sig2, _) = signed(&fixture("published", 2));
-        assert!(verify_and_apply(&conn, &v2, &sig2, &key).is_err());
+        assert!(verify_and_apply(&conn, "fixture-key-v1", &v2, &sig2, &key).is_err());
 
         let (revision, state): (i64, String) = conn.query_row(
             "SELECT revision, state FROM brain_public_release_state
@@ -433,7 +527,7 @@ mod tests {
         // After fixing the write error, exactly the pending next revision
         // is accepted; the failed attempt must not poison replay protection.
         conn.execute_batch("DROP TRIGGER reject_new_brain_cache;").unwrap();
-        let imported = verify_and_apply(&conn, &v2, &sig2, &key).unwrap();
+        let imported = verify_and_apply(&conn, "fixture-key-v1", &v2, &sig2, &key).unwrap();
         assert_eq!(imported.revision, 2);
         let count: i64 = conn.query_row(
             "SELECT COUNT(*) FROM brain_public_cache
@@ -448,7 +542,7 @@ mod tests {
         let workspace_a = db::open_in_memory().unwrap();
         let workspace_b = db::open_in_memory().unwrap();
         let (raw, signature, key) = signed(&fixture("published", 1));
-        verify_and_apply(&workspace_a, &raw, &signature, &key).unwrap();
+        verify_and_apply(&workspace_a, "fixture-key-v1", &raw, &signature, &key).unwrap();
 
         assert!(brain_shared::reference_notes(&workspace_a, "fotosynthese")
             .unwrap().contains("Light powers photosynthesis"));
