@@ -1500,7 +1500,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
     // Opening an already current database is a read operation. In WAL mode it
     // must remain possible while the runtime holds an ordinary write transaction.
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version == 48 { return Ok(()); }
+    if version == 49 { return Ok(()); }
     // Eén writer vanaf de versiecontrole; concurrerende processen lezen geen oude versie.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate).map_err(err)?;
     migrate_locked(&tx)?;
@@ -1509,7 +1509,7 @@ pub(crate) fn migrate(conn: &Connection) -> Result<(), String> {
 
 fn migrate_locked(conn: &Connection) -> Result<(), String> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(err)?;
-    if version > 48 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
+    if version > 49 { return Err("Deze database hoort bij een nieuwere ARNET-versie".into()); }
     if version < 1 {
         // Versie 1 is pas voltooid nadat alle standaardagents en platformen zijn ingevoegd.
         // Anders zou een mislukte seed een lege database met user_version=1 achterlaten.
@@ -1700,6 +1700,11 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 48 {
         migrate_brain_history(conn)?;
         conn.pragma_update(None, "user_version", 48).map_err(err)?;
+    }
+    if version < 49 {
+        // Isolated public knowledge cache: no private-data export or network sync.
+        conn.execute_batch(include_str!("brain_public_cache.sql")).map_err(err)?;
+        conn.pragma_update(None, "user_version", 49).map_err(err)?;
     }
     Ok(())
 }
