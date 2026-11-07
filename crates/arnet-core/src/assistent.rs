@@ -1262,6 +1262,7 @@ mod tests {
     fn v47_upgrade_preserves_the_transcript_and_isolates_ambiguous_legacy_replies() {
         let (_dir, _paths, conn) = setup();
         conn.execute_batch("ALTER TABLE conversation_messages DROP COLUMN display_only;
+            DROP TABLE brain_public_cache;
             PRAGMA user_version=47;
             INSERT INTO conversations(id, agent_id, title, created_at, updated_at) VALUES
             (101, 'aria', 'mixed', '', ''), (102, 'aria', 'normal', '', '');").unwrap();
