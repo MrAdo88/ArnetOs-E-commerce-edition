@@ -102,7 +102,7 @@ jobs:
             ARNET_BRAIN_TEST_PROVIDER="$provider" cargo test --locked --test business_brain_acceptance live_installed_ollama_acceptance -- --ignored --nocapture
           done
       - name: Live Business Brain via the verified native ARNET LLM runtime
-        if: github.ref_name == 'feature/arnet-brain-business-provider-consent'
+        if: '!cancelled() && github.ref_name == ''feature/arnet-brain-business-provider-consent'''
         working-directory: crates/arnet-core
         shell: bash
         timeout-minutes: 16

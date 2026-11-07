@@ -6,7 +6,8 @@ use serde_json::Value;
 pub(crate) fn compile(schema: &Value) -> Result<String, String> {
     let root = expression(schema)?;
     Ok(format!("root ::= {root}\n{}", r#"ws ::= [ ]?
-char ::= [^"\\\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F]{4})
+first ::= [^"\\\x00-\x20\x7F]
+char ::= [^"\\\x00-\x1F\x7F]
 "#))
 }
 
@@ -47,7 +48,8 @@ fn expression(node: &Value) -> Result<String, String> {
             }
             let min = node["minLength"].as_u64().ok_or("Minimumlengte ontbreekt")?;
             let max = node["maxLength"].as_u64().ok_or("Maximumlengte ontbreekt")?;
-            Ok(format!("\"\\\"\" char{{{min},{max}}} \"\\\"\""))
+            if min != 1 || max < min { return Err("Ongeldige tekstlimiet".into()); }
+            Ok(format!("\"\\\"\" first char{{0,{}}} \"\\\"\"", max-1))
         }
         _ => Err("Niet ondersteund schema voor lokale bedrijfsanalyse".into()),
     }

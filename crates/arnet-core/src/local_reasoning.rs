@@ -61,6 +61,7 @@ pub fn parse_advice(text: &str, source: &str) -> Result<LocalAdvice, String> {
         || !advice.aanbevelingen.iter().all(|line| is_bounded(line, 300)) {
         return Err("AI heeft onbewezen feiten opgegeven of is buiten de antwoordlimiet".into());
     }
+    transaction.commit().map_err(err)?;
     Ok(advice)
 }
 
@@ -189,7 +190,7 @@ pub fn analyze_task(
         // permission-checked local tools. Schema-constrained output plus
         // the original post-generation literal evidence validation.
         let bounded_prompt = format!(
-            "{prompt}\n\nGebruik voor elk bewijs UITSLUITEND één exacte waarde uit deze JSON-lijst (niet wijzigen): {evidence_list}"
+            "{prompt}\n\nSchrijf elke vraag en elk antwoord in één korte zin op één regel, zonder enters of tabs. Gebruik voor elk bewijs UITSLUITEND één exacte waarde uit deze JSON-lijst (niet wijzigen): {evidence_list}"
         );
         verify_consent()?;
         let settings = crate::store::load_settings(paths)?;
@@ -202,15 +203,29 @@ pub fn analyze_task(
         cfg.model.max_retries = 0;
         let tokens = tokens.min(cfg.model.max_output_tokens.unwrap_or(tokens));
         cfg.model.max_output_tokens = Some(tokens);
+        cfg.model.temperature = Some(0.0);
         agentconfig::check_budget(conn, &crate::agents::get(conn, "ceo")?, &cfg.budget)?;
-        let schema = crate::reasoning_loop::output_schema_for_stage(system, &approved_evidence, questions)?;
+        let mut schema = crate::reasoning_loop::output_schema_for_stage(system, &approved_evidence, questions)?;
+        // The validator rejects control characters and whitespace-only fields.
+        // Encode the same constraints before sampling on grammar-aware routes.
+        for (path, max) in [
+            ("/properties/vragen/items/properties/vraag", 240),
+            ("/properties/antwoorden/items/properties/antwoord", 180),
+            ("/properties/advies/properties/hypothese", 180),
+            ("/properties/advies/properties/aanbevelingen/items", 140),
+            ("/properties/advies/properties/alternatieven/items", 140),
+        ] {
+            if let Some(field) = schema.pointer_mut(path) {
+                field["pattern"] = serde_json::json!(format!(r"^[^\x00-\x20\x22\x5c\x7f][^\x00-\x1f\x22\x5c\x7f]{{0,{}}}$", max - 1));
+            }
+        }
         let reply = match consent.provider.as_str() {
             "ollama" => {
                 let adapter = OllamaAdapter::new(paths, &consent.endpoint)?;
                 let hw = crate::studio_engine::detect(&paths.data_dir);
                 let req = Request {
                     provider: "ollama", model: &consent.model, system, prompt: &bounded_prompt,
-                    max_output_tokens: Some(tokens), temperature: Some(0.1),
+                    max_output_tokens: Some(tokens), temperature: Some(0.0),
                     timeout_secs: stage_deadline_seconds(tokens), ..Request::default()
                 };
                 let reply = adapter.generate_structured(&hw, &req, &schema, false, &AtomicBool::new(false))?.completion;
@@ -252,6 +267,9 @@ pub fn analyze_task(
         input_tokens: usage_complete.then_some(input_tokens),
         output_tokens: usage_complete.then_some(output_tokens),
     };
+    // Serialize the final source/permission checks and update with other DB writers.
+    let transaction = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)
+        .map_err(err)?;
     // Reauthorize against the LATEST stored user settings and agent permissions;
     // The user can revoke access while either model call is running.
     verify_consent()?;
