@@ -104,6 +104,7 @@ dependencies = [
  "qrcode",
  "quick-xml",
  "rand_core 0.6.4",
+ "ring",
  "rusqlite",
  "rustls",
  "rustls-native-certs",
