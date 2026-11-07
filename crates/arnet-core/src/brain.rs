@@ -58,7 +58,7 @@ pub fn answer(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: 
     cfg.model.fallback = None;
     cfg.model.max_retries = 0;
     let (_, reply) = agentconfig::run_metered(conn, agent_id, settings, endpoints, &cfg,
-        &system, query, 0, "brain")?;
+        &system, query, 0, "taak")?;
     Ok(reply.text)
 }
 

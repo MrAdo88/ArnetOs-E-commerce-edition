@@ -26,7 +26,7 @@ fn real_general_question_uses_selected_provider() {
         assert!(answer.content.to_lowercase().contains("paris"), "{provider}: {}", answer.content);
         assert!(view.team.is_empty());
         let calls: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM ai_usage WHERE kind='brain' AND provider=?1 AND model=?2 AND output_tokens>0",
+            "SELECT COUNT(*) FROM ai_usage WHERE agent_id='ceo' AND kind='taak' AND provider=?1 AND model=?2 AND output_tokens>0",
             [provider, model], |row| row.get(0)
         ).unwrap();
         assert_eq!(calls, 1, "{provider} must record one measured completion");
