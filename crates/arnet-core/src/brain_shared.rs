@@ -17,21 +17,21 @@ use std::collections::HashSet;
 const MAX_NOTES: usize = 3;
 
 #[derive(Debug)]
-struct PublicNote {
-    id: String,
-    release_id: String,
-    revision: i64,
-    topic: String,
-    keywords: String,
-    explanation: String,
-    source_url: String,
-    license: String,
-    reviewed_at: String,
-    content_sha256: String,
+pub(crate) struct PublicNote {
+    pub(crate) id: String,
+    pub(crate) release_id: String,
+    pub(crate) revision: i64,
+    pub(crate) topic: String,
+    pub(crate) keywords: String,
+    pub(crate) explanation: String,
+    pub(crate) source_url: String,
+    pub(crate) license: String,
+    pub(crate) reviewed_at: String,
+    pub(crate) content_sha256: String,
 }
 
 /// Canonical length-prefixed digest; neither an authorization nor a signature.
-fn digest(note: &PublicNote) -> String {
+pub(crate) fn digest(note: &PublicNote) -> String {
     let mut hash = Sha256::new();
     for part in [
         note.id.as_str(), note.release_id.as_str(), note.topic.as_str(),
@@ -209,7 +209,7 @@ mod tests {
             "SELECT COUNT(*) FROM agent_memories WHERE content='must-survive'",
             [], |row| row.get(0),
         ).unwrap();
-        assert_eq!(version, 49);
+        assert_eq!(version, 50);
         assert_eq!(retained, 1);
         assert!(reference_notes(&conn, "percentage").unwrap().contains("percent"));
     }
@@ -224,7 +224,7 @@ mod tests {
         db::migrate(&conn).unwrap();
         db::migrate(&conn).unwrap();
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 49);
+        assert_eq!(version, 50);
         let rows: i64 = conn.query_row("SELECT COUNT(*) FROM brain_public_cache", [], |row| row.get(0)).unwrap();
         assert_eq!(rows, 2);
         let visible = reference_notes(&conn, "ecologie").unwrap();
