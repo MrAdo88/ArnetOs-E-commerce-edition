@@ -360,6 +360,45 @@ function AccountCard() {
   );
 }
 
+/** ARIA-acties (B102): wat ARIA zelf mag openen en lezen. Wordt meteen bewaard. */
+function AriaActionsCard() {
+  const { backend, settings, reloadSettings } = useApp();
+  const [error, setError] = useState<string | null>(null);
+  if (!settings) return null;
+  const toggle = async (key: "aria_navigeren" | "aria_lezen", value: boolean) => {
+    setError(null);
+    try {
+      await backend.patchSettings({ [key]: value, revision: settings.revision ?? "" });
+      await reloadSettings();
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+  return (
+    <section className="card stack" aria-label="ARIA-acties">
+      <h2>ARIA-acties</h2>
+      <p className="muted">
+        Zeg of typ bijv. "ARIA, open Downloads", "open Meta Ads en ga naar campagnes" of "ga naar Facturen". ARIA opent alleen ARNET-schermen, bekende mappen en officiële
+        websites, en zegt eerlijk wat er echt gebeurde. Versturen, publiceren, betalen en verwijderen blijven altijd via jouw goedkeuring; de noodstop houdt alles tegen.
+      </p>
+      <label className="row">
+        <input type="checkbox" checked={settings.aria_navigeren} onChange={(e) => void toggle("aria_navigeren", e.target.checked)} aria-label="ARIA mag openen en navigeren" />
+        <span>
+          <b>Niveau 1 – openen en navigeren</b>: schermen, websites in de ARNET Browser en bekende mappen (Downloads, Documenten, …).
+        </span>
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={settings.aria_lezen} onChange={(e) => void toggle("aria_lezen", e.target.checked)} aria-label="ARIA mag lezen via koppelingen" />
+        <span>
+          <b>Niveau 2 – lezen via koppelingen</b>: bijv. je lopende Meta-campagnes, alleen als je erom vraagt.
+        </span>
+      </label>
+      <p className="card-note">Programma's starten en bestanden zoeken komen in een volgende fase. Alles wat ARIA doet staat in het actielogboek.</p>
+      {error && <Message feedback={{ ok: false, text: error }} />}
+    </section>
+  );
+}
+
 function BackupCard() {
   const { backend, reloadSettings } = useApp();
   const [password, setPassword] = useState("");
@@ -1473,6 +1512,10 @@ export function SettingsPage() {
 
       <Sec id="weergave">
         <WeergaveCard />
+      </Sec>
+
+      <Sec id="aria">
+        <AriaActionsCard />
       </Sec>
 
       <Sec id="achtergrond">

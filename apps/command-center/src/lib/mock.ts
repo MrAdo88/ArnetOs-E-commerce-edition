@@ -36,6 +36,7 @@ import {
   arnetLlmFit,
 } from "./rules";
 import type {
+  AriaPageState,
   AuthOptions,
   AgentProfile,
   AutomationIdea,
@@ -590,6 +591,52 @@ function nextRun(s: Schedule, after: Date): string | null {
   return null;
 }
 
+/** ARIA-acties (B102): zelfde vaste lijsten en regels als arnet-core/aria_acties.rs. */
+const ARIA_FOLDERS: [string, string, string[]][] = [
+  ["bureaublad", "Bureaublad", ["bureaublad", "desktop"]],
+  ["documenten", "Documenten", ["documenten", "documents", "mijn documenten"]],
+  ["downloads", "Downloads", ["downloads", "download", "gedownloade bestanden"]],
+  ["afbeeldingen", "Afbeeldingen", ["afbeeldingen", "foto's", "fotos", "pictures", "photos", "images"]],
+  ["videos", "Video's", ["video's", "videos", "films", "movies"]],
+  ["muziek", "Muziek", ["muziek", "music"]],
+  ["arnet", "ARNET-map", ["arnet-map", "arnet map", "arnet-bestanden", "projectmap", "project folder", "mijn projectmap"]],
+];
+const ARIA_SITES: [string, string, string[], string, [string, string[], string][]][] = [
+  ["meta-ads", "Meta Ads Manager", ["meta ads", "meta ads manager", "ads manager", "advertentiebeheer", "facebook ads", "instagram ads"], "https://adsmanager.facebook.com/adsmanager/", [["campagnes", ["campagnes", "campagne", "campaigns", "campaign"], "https://adsmanager.facebook.com/adsmanager/manage/campaigns"]]],
+  ["facebook", "Facebook", ["facebook"], "https://www.facebook.com/", []],
+  ["instagram", "Instagram", ["instagram"], "https://www.instagram.com/", []],
+  ["gmail", "Gmail", ["gmail", "google mail"], "https://mail.google.com/", []],
+  ["outlook", "Outlook", ["outlook", "hotmail", "outlook mail"], "https://outlook.live.com/mail/", []],
+  ["google-drive", "Google Drive", ["google drive", "drive"], "https://drive.google.com/", []],
+  ["google-agenda", "Google Agenda", ["google agenda", "google calendar"], "https://calendar.google.com/", []],
+  ["shopify", "Shopify-beheer", ["shopify", "shopify dashboard", "shopify admin", "mijn winkel", "webshopbeheer"], "https://admin.shopify.com/", []],
+  ["notion", "Notion", ["notion"], "https://www.notion.so/", []],
+  ["youtube", "YouTube", ["youtube"], "https://www.youtube.com/", [["studio", ["studio", "youtube studio", "mijn kanaal", "my channel"], "https://studio.youtube.com/"]]],
+  ["tiktok", "TikTok", ["tiktok"], "https://www.tiktok.com/", []],
+  ["pinterest", "Pinterest", ["pinterest"], "https://www.pinterest.com/", []],
+  ["twitch", "Twitch", ["twitch"], "https://www.twitch.tv/", []],
+  ["github", "GitHub", ["github"], "https://github.com/", []],
+  ["discord", "Discord", ["discord"], "https://discord.com/app", []],
+  ["slack", "Slack", ["slack"], "https://app.slack.com/", []],
+  ["linkedin", "LinkedIn", ["linkedin"], "https://www.linkedin.com/", []],
+  ["google-analytics", "Google Analytics", ["google analytics", "analytics van google"], "https://analytics.google.com/", []],
+  ["chatgpt", "ChatGPT", ["chatgpt", "chat gpt"], "https://chatgpt.com/", []],
+  ["claude", "Claude", ["claude"], "https://claude.ai/", []],
+];
+
+export function ariaPageStateOf(url: string): AriaPageState {
+  const lower = url.toLowerCase();
+  const rest = lower.split("://")[1] ?? "";
+  const host = rest.split(/[/?#]/)[0].split("@").pop()!.split(":")[0];
+  const slash = rest.indexOf("/");
+  const path = slash >= 0 ? rest.slice(slash) : "";
+  const hosts = ["accounts.google.com", "login.microsoftonline.com", "login.live.com", "accounts.shopify.com", "auth.openai.com", "login.tiktok.com"];
+  const paths = ["/login", "/signin", "/sign-in", "/log-in", "/accounts/login", "/checkpoint", "/auth/login", "/session"];
+  const login =
+    hosts.includes(host) || paths.some((p) => path.startsWith(p) || path.includes(`${p}?`) || path.includes(`${p}/`)) || (host.endsWith("facebook.com") && (path.startsWith("/login") || path.includes("login.php")));
+  return { host, login_required: login };
+}
+
 /** Startteams en voorstellen: zelfde regels als arnet-core/onboarding.rs. */
 const PRESETS: TeamPreset[] = [
   { id: "webshop", templates: ["shopify", "marketing", "klantenservice", "facturatie", "finance"] },
@@ -842,6 +889,8 @@ export function createMockBackend(
     notify_stream: true,
     subtitle_model: "base",
     apps_off: [],
+    aria_navigeren: true,
+    aria_lezen: true,
   };
   const installedModels = new Set<string>();
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
@@ -1904,6 +1953,41 @@ export function createMockBackend(
       account = null;
       secrets.delete("supabase_refresh_token");
       append("Uitgelogd bij ARNET-account", mail);
+    },
+    async ariaTargets() {
+      return {
+        folders: ARIA_FOLDERS.map(([id, name, aliases]) => ({ id, name, aliases: [...aliases], available: true })),
+        destinations: ARIA_SITES.map(([id, name, aliases, , subs]) => ({ id, name, aliases: [...aliases], subs: subs.map(([sid, al]) => ({ id: sid, aliases: [...al] })) })),
+      };
+    },
+    async ariaCheck(niveau) {
+      if (stop.active) throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
+      if (!(niveau === "navigeren" ? settings.aria_navigeren : settings.aria_lezen)) throw `Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (${niveau})`;
+    },
+    async ariaOpenFolder(id) {
+      await api.ariaCheck("navigeren");
+      const f = ARIA_FOLDERS.find((x) => x[0] === id);
+      if (!f) throw "Deze map kent ARIA niet. Kies Bureaublad, Documenten, Downloads, Afbeeldingen, Video's, Muziek of de ARNET-map";
+      return id === "arnet" ? "~/Documenten/ARNET" : `~/${f[1]}`;
+    },
+    async ariaDestination(id, sub) {
+      await api.ariaCheck("navigeren");
+      const site = ARIA_SITES.find((x) => x[0] === id);
+      if (!site) throw "Deze website staat niet in ARIA's lijst met officiële adressen";
+      if (sub) {
+        const s = site[4].find((x) => x[0] === sub);
+        if (!s) throw `Dat onderdeel van ${site[1]} kent ARIA niet`;
+        return [s[2], site[1]];
+      }
+      const shop = settings.shopify_shop.trim().replace(/\.myshopify\.com$/, "");
+      if (id === "shopify" && /^[a-z0-9-]+$/i.test(shop)) return [`https://admin.shopify.com/store/${shop}`, site[1]];
+      return [site[3], site[1]];
+    },
+    async ariaPageState(url) {
+      return ariaPageStateOf(url);
+    },
+    async ariaLog(kind, target, outcome, detail) {
+      append(`ARIA-actie: ${kind} (${outcome})`, `${target}${detail ? ` — ${detail}` : ""}`, "ARIA");
     },
     async accountOptions() {
       if (!settings.supabase_url || !secrets.has("supabase_anon_key"))

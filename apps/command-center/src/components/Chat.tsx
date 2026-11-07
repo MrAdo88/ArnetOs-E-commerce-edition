@@ -2,7 +2,10 @@ import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } fr
 import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
+import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
+import { ariaSummary, parseAriaCommand, runAriaSteps, type AriaResult } from "../lib/ariaActies";
+import { PAGES } from "../lib/navigatie";
+import { useT } from "../i18n";
 import { AgentAvatar } from "./AgentAvatar";
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
@@ -124,8 +127,16 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, settings } = useApp();
+  const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
+  // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
+  const [acts, setActs] = useState<{ id: number; text: string; results: AriaResult[] | null }[]>([]);
+  const targets = useRef<AriaTargets | null>(null);
+  const pageRef = useRef(page);
+  pageRef.current = page;
+  const themeRef = useRef(weergave.theme);
+  themeRef.current = weergave.theme;
   const [list, setList] = useState<AssistantConversation[]>([]);
   const [view, setView] = useState<AssistantView | null>(null);
   const [text, setText] = useState("");
@@ -168,6 +179,32 @@ export function Chat({
     end.current?.scrollIntoView?.({ block: "end" });
   }, [view?.messages.length, pending]);
 
+  // ARIA-acties: is de zin een bekende opdracht ("open Downloads"), dan voert ARIA die uit en
+  // controleert ze; anders gaat de zin gewoon naar het gesprek. Tekst en spraak gaan via deze weg.
+  const tryAction = async (raw: string, spoken: boolean): Promise<boolean> => {
+    if (agent !== "aria") return false;
+    if (!targets.current) targets.current = await backend.ariaTargets().catch(() => null);
+    if (!targets.current) return false;
+    const steps = parseAriaCommand(raw, allPages, targets.current);
+    if (!steps) return false;
+    const id = Date.now() + Math.random();
+    setActs((a) => [...a.slice(-5), { id, text: raw, results: null }]);
+    const results = await runAriaSteps(steps, {
+      backend,
+      lang,
+      navigate,
+      currentPage: () => pageRef.current,
+      setTheme: (theme) => setWeergave({ theme }),
+      currentTheme: () => themeRef.current,
+      stopActive: !!stop?.active,
+      navigationOn: settings?.aria_navigeren ?? true,
+      pageLabel: (p) => label(`nav.${p}`, PAGES[p].label),
+    });
+    setActs((a) => a.map((x) => (x.id === id ? { ...x, results } : x)));
+    if (spoken) onAnswer?.(ariaSummary(results));
+    return true;
+  };
+
   const send = async (raw: string, spoken = false) => {
     const t = raw.trim();
     if (!t || pending) return;
@@ -175,6 +212,7 @@ export function Chat({
     setText("");
     setError(null);
     try {
+      if (await tryAction(t, spoken)) return;
       const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, setStreamed);
       setView(v);
       if (spoken) {
@@ -275,7 +313,37 @@ export function Chat({
             {m.role === "assistent" && teamFor(m.id).length > 0 && <TeamCard tasks={teamFor(m.id)} />}
           </div>
         ))}
-        {pending && (
+        {acts.map((a) => (
+          <div key={a.id} className="chat-msg-group">
+            <div className="chat-msg user">
+              <div className="chat-bubble">
+                <p>{a.text}</p>
+              </div>
+            </div>
+            <div className="chat-msg bot">
+              <div className="chat-bubble aria-act" role="status" aria-label={t("aria.title")}>
+                {a.results === null ? (
+                  <p>{t("aria.busy")}</p>
+                ) : (
+                  <ul className="aria-act-list">
+                    {a.results.map((r, i) => (
+                      <li key={i}>
+                        <span className={`badge ${r.outcome === "gelukt" ? "ok" : r.outcome === "onbekend" || r.outcome === "inloggen" ? "planned" : "danger"}`}>{t(`aria.state.${r.outcome}`)}</span>
+                        <span className="aria-act-msg">{r.message}</span>
+                        {r.next && (
+                          <button className="btn small" onClick={() => navigate(r.next!.page, r.next!.focus ?? null)}>
+                            {r.next.label}
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          </div>
+        ))}
+        {pending && !acts.some((a) => a.results === null) && (
           <>
             <div className="chat-msg user">
               <div className="chat-bubble">

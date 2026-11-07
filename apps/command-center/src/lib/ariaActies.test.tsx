@@ -1,0 +1,147 @@
+// ARIA-acties fase 1 (B102): opdrachten begrijpen en echt uitvoeren, met controle. Tegen de
+// demo-backend (nagebootste browser en mappen); de vaste lijsten en regels zijn ook in de kern getest.
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "../App";
+import { createMockBackend } from "./api";
+import { parseAriaCommand, runAriaSteps, type AriaDeps } from "./ariaActies";
+import { allowedPages, type Page } from "./navigatie";
+import type { Backend } from "./api";
+
+afterEach(() => cleanup());
+
+const PAGES_ALL = allowedPages(null);
+const fast = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.min(ms, 5)));
+
+async function targets() {
+  return createMockBackend().ariaTargets();
+}
+
+function deps(backend: Backend, over: Partial<AriaDeps> = {}): AriaDeps & { page: Page } {
+  const state = { page: "dashboard" as Page, theme: "donker" as "donker" | "licht" | "systeem" };
+  const d = {
+    backend,
+    lang: "nl" as const,
+    navigate: (p: Page) => {
+      state.page = p;
+    },
+    currentPage: () => state.page,
+    setTheme: (t: "donker" | "licht" | "systeem") => {
+      state.theme = t;
+    },
+    currentTheme: () => state.theme,
+    stopActive: false,
+    navigationOn: true,
+    pageLabel: (p: Page) => p,
+    wait: fast,
+    ...over,
+    get page() {
+      return state.page;
+    },
+  };
+  return d;
+}
+
+describe("ARIA-acties (B102)", () => {
+  it("begrijpt Nederlandse en Engelse opdrachten met vaste doelen", async () => {
+    const t = await targets();
+    const p = (s: string) => parseAriaCommand(s, PAGES_ALL, t);
+    expect(p("ARIA, open Downloads")).toEqual([{ type: "folder", id: "downloads", name: "Downloads" }]);
+    expect(p("open mijn downloads map")).toEqual([{ type: "folder", id: "downloads", name: "Downloads" }]);
+    expect(p("ga naar Facturen")).toEqual([{ type: "page", page: "invoices" }]);
+    expect(p("show me my invoices")).toEqual([{ type: "page", page: "invoices" }]);
+    expect(p("ARIA, open Meta Ads, ga naar campagnes en laat zien wat er loopt")).toEqual([
+      { type: "site", id: "meta-ads", name: "Meta Ads Manager", sub: null },
+      { type: "site", id: "meta-ads", name: "Meta Ads Manager", sub: "campagnes" },
+      { type: "campaigns" },
+    ]);
+    expect(p("open my browser and navigate to YouTube")).toEqual([{ type: "page", page: "browser" }, { type: "site", id: "youtube", name: "YouTube", sub: null }]);
+    expect(p("zet donkere modus aan")).toEqual([{ type: "theme", theme: "donker" }]);
+    expect(p("switch to light mode")).toEqual([{ type: "theme", theme: "licht" }]);
+    // Geen bekend doel of geen opdracht: gewoon naar het gesprek (geen actie).
+    expect(p("Hoe ging de verkoop deze week?")).toBeNull();
+    expect(p("open /etc/passwd")).toBeNull();
+    expect(p("open C:\\Windows\\System32")).toBeNull();
+    expect(p("verwijder mijn downloads")).toBeNull();
+    expect(p("open downloads en verwijder alles")).toBeNull();
+    expect(p("open https://evil.example")).toBeNull();
+  });
+
+  it("scherm openen pas 'gelukt' na controle; map eerlijk 'doorgegeven'", async () => {
+    const backend = createMockBackend();
+    const d = deps(backend);
+    const r = await runAriaSteps(parseAriaCommand("open facturen", PAGES_ALL, await backend.ariaTargets())!, d);
+    expect(r[0]).toMatchObject({ outcome: "gelukt", message: "invoices is geopend." });
+    expect(d.page).toBe("invoices");
+    // Navigatie die niet aankomt: mislukt, niet gelukt.
+    const stuck = deps(backend, { navigate: () => undefined });
+    expect((await runAriaSteps([{ type: "page", page: "finance" }], stuck))[0].outcome).toBe("mislukt");
+    const f = await runAriaSteps([{ type: "folder", id: "downloads", name: "Downloads" }], d);
+    expect(f[0]).toMatchObject({ outcome: "onbekend" });
+    expect(f[0].message).toMatch(/gevraagd de map Downloads te openen/);
+    const log = await backend.readLog(20);
+    expect(log.some((l) => l.action === "ARIA-actie: map (onbekend)")).toBe(true);
+  });
+
+  it("Meta Ads: opent het officiële adres, herkent een inlogpagina en leest campagnes via de koppeling", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const steps = parseAriaCommand("open Meta Ads, ga naar campagnes en laat zien wat er loopt", PAGES_ALL, t)!;
+    // Nog niet gekoppeld: geopend, maar lezen geblokkeerd met een knop om te koppelen.
+    let r = await runAriaSteps(steps, deps(backend));
+    expect(r.map((x) => x.outcome)).toEqual(["gelukt", "gelukt", "geblokkeerd"]);
+    const tabs = await backend.browserTabs();
+    expect(tabs.map((x) => x.url)).toEqual(["https://adsmanager.facebook.com/adsmanager/manage/campaigns"]); // één venster, naar campagnes
+    expect(r[2].next).toMatchObject({ page: "koppeling", focus: "metaads" });
+    // Gekoppeld: echte cijfers van Meta (demo), alleen lopende campagnes.
+    const s = await backend.getSettings();
+    await backend.patchSettings({ meta_ad_account_id: "act_1234567", revision: s.revision ?? "" });
+    await backend.setSecret("meta_access_token", "x");
+    r = await runAriaSteps([{ type: "campaigns" }], deps(backend));
+    expect(r[0].outcome).toBe("gelukt");
+    expect(r[0].message).toMatch(/Er lopen 2 campagne/);
+    expect(r[0].message).toMatch(/Zomeractie/);
+    // Inlogpagina: eerlijk "inloggen nodig", niet "gelukt".
+    const loginBackend: Backend = {
+      ...backend,
+      browserTabs: async () => (await backend.browserTabs()).map((x) => ({ ...x, url: "https://www.facebook.com/login/?next=adsmanager" })),
+    };
+    r = await runAriaSteps([{ type: "site", id: "meta-ads", name: "Meta Ads Manager", sub: null }], deps(loginBackend));
+    expect(r[0]).toMatchObject({ outcome: "inloggen" });
+    expect(r[0].message).toMatch(/je moet eerst inloggen/);
+    // Venster meteen dicht: mislukt.
+    const closed: Backend = { ...backend, browserTabs: async () => [] };
+    r = await runAriaSteps([{ type: "site", id: "youtube", name: "YouTube", sub: null }], deps(closed));
+    expect(r[0].outcome).toBe("mislukt");
+  });
+
+  it("noodstop en uitgezette schakelaar blokkeren; een scherm openen kan bij noodstop nog", async () => {
+    const backend = createMockBackend();
+    await backend.setEmergencyStop(true, "test");
+    let r = await runAriaSteps([{ type: "folder", id: "downloads", name: "Downloads" }, { type: "page", page: "settings" }], deps(backend, { stopActive: true }));
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ outcome: "geblokkeerd" });
+    r = await runAriaSteps([{ type: "page", page: "settings" }], deps(backend, { stopActive: true }));
+    expect(r[0].outcome).toBe("gelukt");
+    // Kern weigert ook rechtstreeks (zonder de app-controle).
+    await expect(backend.ariaOpenFolder("downloads")).rejects.toMatch(/noodstop/);
+    await backend.setEmergencyStop(false, "");
+    r = await runAriaSteps([{ type: "site", id: "gmail", name: "Gmail", sub: null }], deps(backend, { navigationOn: false }));
+    expect(r[0]).toMatchObject({ outcome: "geblokkeerd" });
+    await expect(backend.ariaOpenFolder("../etc")).rejects.toMatch(/kent ARIA niet/);
+  });
+
+  it("in het gesprek: getypte opdracht wordt uitgevoerd, gewone vraag gaat naar ARIA", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "ARIA, ga naar Facturen" } });
+    fireEvent.submit(input.closest("form")!);
+    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
+    await waitFor(() => expect(within(card).getByText("Facturen is geopend.")).toBeTruthy());
+    expect(within(card).getByText("Gelukt")).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
+  });
+});

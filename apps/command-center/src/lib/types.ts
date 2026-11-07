@@ -95,6 +95,10 @@ export interface Settings {
   subtitle_model: "base" | "small" | "turbo";
   /** Uitgezette onderdelen van koppelingen (B99), bijv. "google.mail". */
   apps_off: string[];
+  /** ARIA-acties (B102): niveau 1 navigeren (schermen, websites, mappen). */
+  aria_navigeren: boolean;
+  /** Niveau 2: lezen via koppelingen als je erom vraagt. */
+  aria_lezen: boolean;
 }
 
 export type SecretName =
@@ -2884,4 +2888,26 @@ export interface AssistantView {
   conversation: AssistantConversation;
   messages: AssistantMessage[];
   team: AssistantTeamTask[];
+}
+
+/** ARIA-acties (B102): vaste doelen uit de kern. */
+export interface AriaFolder {
+  id: string;
+  name: string;
+  aliases: string[];
+  available: boolean;
+}
+export interface AriaDestination {
+  id: string;
+  name: string;
+  aliases: string[];
+  subs: { id: string; aliases: string[] }[];
+}
+export interface AriaTargets {
+  folders: AriaFolder[];
+  destinations: AriaDestination[];
+}
+export interface AriaPageState {
+  host: string;
+  login_required: boolean;
 }

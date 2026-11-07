@@ -103,5 +103,6 @@ pub mod local_reasoning;
 pub mod reasoning_loop;
 pub mod research_tools;
 pub mod reasoning_quality;
+pub mod aria_acties;
 pub mod onboarding;
 pub mod youtube;
