@@ -1,12 +1,13 @@
 name: Cross-platform isolated acceptance smoke
 
-# Manual by default. One targeted push trigger validates the current PR #132
-# acceptance workflow change without recurring matrix runs on later code pushes.
+# Manual by default. Targeted push triggers validate the original PR #132
+# workflow and PR #193 V49 knowledge; routine code pushes do not run the matrix.
 on:
   workflow_dispatch:
   push:
     branches:
       - feature/arnet-autonomous-business-brain-chatgpt-20261102
+      - feature/arnet-brain-public-knowledge-cache-20261107
     paths:
       - .github/workflows/cross-platform-acceptance.yml
 
@@ -53,11 +54,14 @@ jobs:
       - name: Business Brain deterministic native acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --test business_brain_acceptance -- --nocapture
+      - name: Universal Brain V49 cache and migration tests
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests -- --nocapture
       - name: Publish test evidence
         if: always()
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, web build and native Rust Business Brain acceptance." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, web build, Business Brain tests and public-knowledge SQLite V49 tests." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
