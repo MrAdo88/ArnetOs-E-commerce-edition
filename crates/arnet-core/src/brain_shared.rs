@@ -154,7 +154,7 @@ mod tests {
         for blocked in ["Public note pending", "Public note revoked", "Public note bad-hash"] {
             assert!(!found.contains(blocked), "{blocked} was exposed");
         }
-        assert!(found.contains("https://example.org/reviewed-facts"));
+        assert!(!found.contains("https://example.org/reviewed-facts"), "unsigned cache source must be invisible");
         assert!(reference_notes(&conn, "fotosynthese").unwrap().contains("Plants"));
         assert!(reference_notes(&conn, "binarytree").unwrap().is_empty());
     }

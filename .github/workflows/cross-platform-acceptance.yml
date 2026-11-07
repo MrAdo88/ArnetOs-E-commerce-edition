@@ -59,7 +59,7 @@ jobs:
       - name: Universal Brain V49 cache and migration tests
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_shared::tests -- --nocapture
-      - name: Universal Brain V50/V51 Ed25519, persisted evidence and rollback acceptance
+      - name: Universal Brain V50/V51 Ed25519, offline proof, restart and rollback acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_sync::tests -- --nocapture
       - name: Legacy backup restoration and V50 upgrade
