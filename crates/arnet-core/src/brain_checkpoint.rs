@@ -11,7 +11,8 @@ use ring::signature::{UnparsedPublicKey, ED25519};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use base64::Engine;
+#[path = "brain_checkpoint_sidecar.rs"]
+mod sidecar;
 use fs2::FileExt;
 use std::fs::OpenOptions;
 use std::path::Path;
@@ -45,14 +46,6 @@ struct CheckpointRelease {
     revision: i64,
     state: String,
     manifest_sha256: String,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredProof {
-    key_id: String,
-    manifest_b64: String,
-    signature_b64: String,
 }
 
 #[derive(Debug)]
@@ -226,22 +219,18 @@ fn ensure_advance(previous: Option<&VerifiedCheckpoint>, next: &VerifiedCheckpoi
 }
 
 
-fn parse_stored(s: &str) -> Result<(String, Vec<u8>, Vec<u8>), String> {
-    if s.len() > (MAX_BYTES * 2) {
-        return Err("Opgeslagen kenniscontrolepunt is te groot".into());
+fn ensure_signed_sequence(checkpoint: &VerifiedCheckpoint, anchor_sequence: u64)
+    -> Result<(), String>
+{
+    if checkpoint.sequence() != anchor_sequence {
+        return Err("OS-anker en ondertekend checkpoint hebben verschillende volgnummers".into());
     }
-    let proof: StoredProof = serde_json::from_str(s)
-        .map_err(|_| "Opgeslagen kenniscontrolepunt is ongeldig".to_string())?;
-    let raw = base64::engine::general_purpose::STANDARD
-        .decode(proof.manifest_b64)
-        .map_err(|_| "Ongeldige kennisbytes in OS-opslag".to_string())?;
-    let sig = base64::engine::general_purpose::STANDARD
-        .decode(proof.signature_b64)
-        .map_err(|_| "Ongeldige handtekening in OS-opslag".to_string())?;
-    Ok((proof.key_id, raw, sig))
+    Ok(())
 }
 
-fn load_with_expiry_policy(require_fresh: bool) -> Result<Option<VerifiedCheckpoint>, String> {
+// Unlocked variant: callers already inside the writer lock MUST use this to
+// avoid a nested lock, while normal reads acquire the same workspace lock.
+fn load_unlocked(require_fresh: bool) -> Result<Option<VerifiedCheckpoint>, String> {
     if !trusted_checkpoint_configured() {
         return Ok(None);
     }
@@ -250,10 +239,21 @@ fn load_with_expiry_policy(require_fresh: bool) -> Result<Option<VerifiedCheckpo
         Err(keyring::Error::NoEntry) => return Ok(None),
         Err(_) => return Err("Veilige OS-sleutelopslag kan niet worden gelezen".into()),
     };
-    let (id, raw, sig) = parse_stored(&secret)?;
+    let workspace_dir = lock_directory(&crate::werkruimte::current_id())?;
+    let (id, raw, sig, anchor_sequence) = sidecar::load_proof(&workspace_dir, &secret)?;
     let key = find_pinned_key(&id)
         .ok_or_else(|| "Onbekende kennischeckpoint-uitgever in OS-opslag".to_string())?;
-    verify_with_expiry_policy(&raw, &sig, key, require_fresh).map(Some)
+    let verified = verify_with_expiry_policy(&raw, &sig, key, require_fresh)?;
+    ensure_signed_sequence(&verified, anchor_sequence)?;
+    Ok(Some(verified))
+}
+
+fn load_with_expiry_policy(require_fresh: bool) -> Result<Option<VerifiedCheckpoint>, String> {
+    if !trusted_checkpoint_configured() {
+        return Ok(None);
+    }
+    let dir = lock_directory(&crate::werkruimte::current_id())?;
+    with_writer_lock(&dir, MAX_WRITER_WAIT, || load_unlocked(require_fresh))
 }
 
 fn load_pinned() -> Result<Option<VerifiedCheckpoint>, String> {
@@ -286,15 +286,15 @@ pub fn save_trusted_checkpoint(
     with_writer_lock(&lock_dir, MAX_WRITER_WAIT, || {
         // Expired but authenticated proof still protects the sequence floor;
         // it must not permanently prevent renewal with a newer signed proof.
-        let previous = load_with_expiry_policy(false)?;
+        let previous = load_unlocked(false)?;
         ensure_advance(previous.as_ref(), &incoming)?;
-        let proof = StoredProof {
-            key_id: key_id.to_string(),
-            manifest_b64: base64::engine::general_purpose::STANDARD.encode(raw),
-            signature_b64: base64::engine::general_purpose::STANDARD.encode(signature),
-        };
-        let serialized = serde_json::to_string(&proof).map_err(|e| e.to_string())?;
-        entry()?.set_password(&serialized)
+        // Crash-safe ordering: immutable sidecar fully persisted BEFORE
+        // the small OS-keyring anchor is committed. A failed credential
+        // write leaves the previous anchor and its proof untouched.
+        let compact = sidecar::prepare_proof(
+            &lock_dir, key_id, raw, signature, incoming.sequence(),
+        )?;
+        entry()?.set_password(&compact)
             .map_err(|_| "Veilige OS-sleutelopslag kon controlepunt niet bewaren".to_string())?;
         Ok(incoming.sequence())
     })
@@ -467,6 +467,15 @@ mod tests {
     }
 
     #[test]
+    fn signed_sequence_must_match_independent_compact_anchor() {
+        let (raw, sig, key) = signed(&model(9, 3, "published"));
+        let checkpoint = verify(&raw, &sig, &key).unwrap();
+        ensure_signed_sequence(&checkpoint, 9).unwrap();
+        assert!(ensure_signed_sequence(&checkpoint, 8).is_err());
+        assert!(ensure_signed_sequence(&checkpoint, 10).is_err());
+    }
+
+    #[test]
     fn production_cannot_accept_unpinned_or_server_supplied_keys() {
         assert!(!trusted_checkpoint_configured());
         let (raw, sig, _) = signed(&model(1, 2, "published"));
@@ -548,10 +557,8 @@ mod tests {
         assert!(!valid_id("alpha/beta"));
     }
 
-    /// Opt-in acceptance on disposable OS runner profiles only. Each
-    /// run uses a randomized TEST service, never real ARNET credentials.
-    /// A real native backend is required: do not mock Keychain, Credential
-    /// Manager, or Secret Service. CI runs this exact ignored test explicitly.
+    /// Only real disposable GitHub OS credentials, NOT live app credentials.
+    /// 256 signed catalogue entries stress the Windows keyring size limit.
     #[test]
     #[ignore = "requires an unlocked, disposable native OS credential profile"]
     fn isolated_os_credential_smoke_without_real_arnet_credentials() {
@@ -559,54 +566,50 @@ mod tests {
         let suffix = dir.path().file_name().unwrap().to_string_lossy();
         let service = format!("arnet-checkpoint-acceptance-{}-{suffix}", std::process::id());
         assert_ne!(service, KEYRING_SERVICE);
-        let primary_name = "workspace-a-checkpoint";
-        let secondary_name = "workspace-b-checkpoint";
-        let primary = keyring::Entry::new(&service, primary_name).unwrap();
-        let secondary = keyring::Entry::new(&service, secondary_name).unwrap();
-        struct Cleanup {
-            primary: keyring::Entry,
-            secondary: keyring::Entry,
-        }
+        let primary = keyring::Entry::new(&service, "workspace-a-checkpoint").unwrap();
+        let secondary = keyring::Entry::new(&service, "workspace-b-checkpoint").unwrap();
+        struct Cleanup { primary: keyring::Entry, secondary: keyring::Entry }
         impl Drop for Cleanup {
             fn drop(&mut self) {
                 let _ = self.primary.delete_credential();
                 let _ = self.secondary.delete_credential();
             }
         }
-        // RAII guarantees best-effort cleanup even when an assertion fails.
         let clean = Cleanup { primary, secondary };
-
-        let (raw, signature, test_public_key) = signed(&model(21, 7, "published"));
-        let encoded = serde_json::to_string(&StoredProof {
-            key_id: "test-only-ed25519".into(),
-            manifest_b64: base64::engine::general_purpose::STANDARD.encode(&raw),
-            signature_b64: base64::engine::general_purpose::STANDARD.encode(&signature),
-        }).unwrap();
-
-        clean.primary.set_password(&encoded).unwrap();
-        let reopened = keyring::Entry::new(&service, primary_name).unwrap();
+        let mut manifest = model(21, 7, "published");
+        manifest.releases = (0..256).map(|n| CheckpointRelease {
+            release_id: format!("release-{n:03}"), revision: 7,
+            state: "published".into(), manifest_sha256: "a".repeat(64),
+        }).collect();
+        let (raw, signature, test_public_key) = signed(&manifest);
+        assert!(raw.len() > 2560, "must test Windows' actual blob limit");
+        let compact = sidecar::prepare_proof(
+            dir.path(), "test-only-ed25519", &raw, &signature, manifest.sequence,
+        ).unwrap();
+        assert!(compact.len() < sidecar::MAX_ANCHOR_BYTES);
+        clean.primary.set_password(&compact).unwrap();
+        let reopened = keyring::Entry::new(&service, "workspace-a-checkpoint").unwrap();
         let stored = reopened.get_password().unwrap();
-        assert_eq!(stored, encoded, "the exact signed checkpoint must survive reopening");
-        let (key_id, stored_bytes, stored_sig) = parse_stored(&stored).unwrap();
+        assert_eq!(stored, compact, "small signed pointer must survive reopen");
+        let (key_id, bytes, signature, sequence) =
+            sidecar::load_proof(dir.path(), &stored).unwrap();
         assert_eq!(key_id, "test-only-ed25519");
-        let verified = verify(&stored_bytes, &stored_sig, &test_public_key).unwrap();
-        assert!(verified.allows("open-science", 7, "published", &"a".repeat(64)));
-        check_local(&db_with(7, "published", &"a".repeat(64)), &verified).unwrap();
-
-        // Distinct credential identities must not cross the workspace
-        // boundary, even when they share the test-only service.
-        assert!(matches!(
-            clean.secondary.get_password(),
-            Err(keyring::Error::NoEntry)
-        ), "workspace-b may not see workspace-a checkpoint");
+        let verified = verify(&bytes, &signature, &test_public_key).unwrap();
+        ensure_signed_sequence(&verified, sequence).unwrap();
+        assert!(verified.allows("release-000", 7, "published", &"a".repeat(64)));
+        assert!(verified.allows("release-255", 7, "published", &"a".repeat(64)));
+        assert!(matches!(clean.secondary.get_password(), Err(keyring::Error::NoEntry)));
         clean.secondary.set_password("independent-test-only-proof").unwrap();
-        assert_eq!(reopened.get_password().unwrap(), encoded);
+        assert_eq!(reopened.get_password().unwrap(), compact);
 
+        // Corrupting the untrusted sidecar cannot override the keyring anchor.
+        let proof_folder = dir.path().join("brain-checkpoint-proofs");
+        let signed_file = std::fs::read_dir(&proof_folder).unwrap()
+            .next().unwrap().unwrap().path();
+        std::fs::write(&signed_file, b"UNSIGNED TAMPER").unwrap();
+        assert!(sidecar::load_proof(dir.path(), &stored).is_err());
         clean.primary.delete_credential().unwrap();
-        assert!(matches!(
-            reopened.get_password(),
-            Err(keyring::Error::NoEntry)
-        ), "deleted test credential must remain inaccessible");
+        assert!(matches!(reopened.get_password(), Err(keyring::Error::NoEntry)));
         clean.secondary.delete_credential().unwrap();
     }
 
