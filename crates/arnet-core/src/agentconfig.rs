@@ -900,7 +900,7 @@ pub fn system_prompt(task_system: &str, p: &Prompts) -> String {
     parts.into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
 }
 
-fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a str, &'a str) {
+pub(crate) fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a str, &'a str) {
     if c.provider == "standaard" {
         (settings.ai_provider.as_str(), if c.model.is_empty() { settings.ai_model.as_str() } else { c.model.as_str() })
     } else if c.model.is_empty() && c.provider == settings.ai_provider {
@@ -1063,7 +1063,7 @@ pub fn generate_native_task(
 
 /// Fail closed when the existing per-agent token quota cannot be measured:
 /// llama-cli currently does not provide reliable per-call token accounting.
-fn native_preview_policy(tools: &BTreeMap<String, Vec<String>>, budget: &Budget) -> Result<(), String> {
+pub(crate) fn native_preview_policy(tools: &BTreeMap<String, Vec<String>>, budget: &Budget) -> Result<(), String> {
     if !tools.get("ai").is_some_and(|ops| ops.iter().any(|op| op == "uitvoeren")) {
         return Err("Deze agent mag geen AI uitvoeren (Agents → Instellingen → Rechten)".into());
     }

@@ -720,6 +720,13 @@ fn respond(
             conn.last_insert_rowid()
         }
     };
+    if let Some(question) = crate::brain::question(text) {
+        add_message(conn, id, "gebruiker", text)?;
+        let reply = crate::brain::answer(conn, paths, settings, endpoints, &model_agent, question)
+            .unwrap_or_else(|error| error);
+        add_message(conn, id, "assistent", &reply)?;
+        return view(conn, id);
+    }
     let history = history_text(conn, id, &name)?;
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
     let earlier: Vec<String> = messages(conn, id)?.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
