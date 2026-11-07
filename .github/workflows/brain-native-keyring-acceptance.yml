@@ -1,12 +1,13 @@
 name: ARNET Brain native OS credential acceptance
 
-# One targeted native keyring matrix for the isolated V54 acceptance branch.
+# Targeted native keyring matrix for isolated V54 and V56 compact-anchor acceptance.
 # No API tokens, user credentials, publisher keys or live database services.
 on:
   workflow_dispatch:
   push:
     branches:
       - feature/arnet-brain-os-keyring-acceptance-20261107
+      - feature/arnet-brain-checkpoint-compact-sidecar-20261108
     paths:
       - .github/workflows/brain-native-keyring-acceptance.yml
 
@@ -68,5 +69,5 @@ jobs:
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Exact commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Test service: randomized temporary ARNET acceptance namespace, never real ARNET account." >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: native OS credential create/store/reopen/signed-proof verify/isolation/delete." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: 256 signed releases, compact OS credential anchor, signed sidecar, re-open, verify, isolation and delete." >> "$GITHUB_STEP_SUMMARY"
           echo "Excluded: production publisher, account OAuth, Supabase, unlocked human desktop profile, packaged installer." >> "$GITHUB_STEP_SUMMARY"
