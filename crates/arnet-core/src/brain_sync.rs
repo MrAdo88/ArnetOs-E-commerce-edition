@@ -266,7 +266,7 @@ mod tests {
             let item = ManifestItem {
                 id: "photosynthesis".into(),
                 topic: "biology".into(),
-                keywords: "photosynthese fotosyntheseproces".into(),
+                keywords: "fotosynthese photosynthesis".into(),
                 explanation: "Light powers photosynthesis in plants.".into(),
                 source_url: "https://example.org/biology".into(),
                 license: "CC0-1.0".into(),
