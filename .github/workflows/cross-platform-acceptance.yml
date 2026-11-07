@@ -1,13 +1,14 @@
 name: Cross-platform isolated acceptance smoke
 
-# Manual by default. Targeted push triggers validate the original PR #132
-# workflow and PR #193 V49 knowledge; routine code pushes do not run the matrix.
+# Manual by default. Targeted workflow-only pushes validate PR #193 V49
+# and dependent PR #195 V50; normal source pushes do not run the costly matrix.
 on:
   workflow_dispatch:
   push:
     branches:
       - feature/arnet-autonomous-business-brain-chatgpt-20261102
       - feature/arnet-brain-public-knowledge-cache-20261107
+      - feature/arnet-brain-verified-offline-sync-20261107
     paths:
       - .github/workflows/cross-platform-acceptance.yml
 
@@ -57,11 +58,17 @@ jobs:
       - name: Universal Brain V49 cache and migration tests
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_shared::tests -- --nocapture
+      - name: Universal Brain V50 Ed25519 and rollback acceptance
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_sync::tests -- --nocapture
+      - name: Legacy backup restoration and V50 upgrade
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib backup::tests::schema34_backup_restores_legacy_json_and_survives_reopen -- --exact
       - name: Publish test evidence
         if: always()
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, web build, Business Brain tests and public-knowledge SQLite V49 tests." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, web build, V49 cache, V50 Ed25519/rollback and legacy backup tests." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
