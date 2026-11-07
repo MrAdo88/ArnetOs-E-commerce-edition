@@ -220,6 +220,8 @@ import type {
   TeamPreset,
   AutomationIdea,
   OnboardingFinished,
+  AriaTargets,
+  AriaPageState,
 } from "./types";
 
 export * from "./rules";
@@ -355,6 +357,13 @@ export interface Backend {
   accountStatus(): Promise<AccountStatus>;
   accountSignIn(email: string, password: string): Promise<AccountStatus>;
   accountSignOut(): Promise<void>;
+  /** ARIA-acties (B102): vaste doelen, mappen openen, officiële adressen, inlogcontrole, logboek. */
+  ariaTargets(): Promise<AriaTargets>;
+  ariaOpenFolder(id: string): Promise<string>;
+  ariaDestination(id: string, sub: string | null): Promise<[string, string]>;
+  ariaPageState(url: string): Promise<AriaPageState>;
+  ariaCheck(niveau: "navigeren" | "lezen"): Promise<void>;
+  ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
   accountSignUp(email: string, password: string): Promise<SignUpResult>;
@@ -825,6 +834,12 @@ export const tauriBackend: Backend = {
   accountSignIn: (email, password) => invoke("account_sign_in", { email, password }),
   accountSignOut: () => invoke("account_sign_out"),
   accountOptions: () => invoke("account_options"),
+  ariaTargets: () => invoke("aria_targets"),
+  ariaOpenFolder: (id) => invoke("aria_open_folder", { id }),
+  ariaDestination: (id, sub) => invoke("aria_destination", { id, sub }),
+  ariaPageState: (url) => invoke("aria_page_state", { url }),
+  ariaCheck: (niveau) => invoke("aria_check", { niveau }),
+  ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
   accountRecover: (email) => invoke("account_recover", { email }),

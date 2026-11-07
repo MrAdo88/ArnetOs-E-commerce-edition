@@ -167,6 +167,10 @@ pub struct Settings {
     /// Onderdelen van een koppeling die de gebruiker heeft uitgezet (B99), bijv. "google.mail".
     /// ARNET leest dan niets meer uit dat onderdeel (afgedwongen in apps_gebruik).
     pub apps_off: Vec<String>,
+    /// ARIA-acties (B102), niveau 1: schermen, officiële websites en bekende mappen openen.
+    pub aria_navigeren: bool,
+    /// Niveau 2: gegevens lezen via een koppeling (bijv. lopende Meta-campagnes) als je erom vraagt.
+    pub aria_lezen: bool,
     /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
     /// Het client-secret en de vernieuwingssleutel staan in de keyring.
     pub youtube_client_id: String,
@@ -291,6 +295,8 @@ impl Default for Settings {
             notify_stream: true,
             subtitle_model: "base".into(),
             apps_off: Vec::new(),
+            aria_navigeren: true,
+            aria_lezen: true,
         }
     }
 }
@@ -456,6 +462,8 @@ impl Settings {
         cmp("Studio zuinig met videogeheugen", onoff(self.studio_low_memory), onoff(new.studio_low_memory));
         cmp("Demo-modus", onoff(self.demo_mode), onoff(new.demo_mode));
         cmp("Uitgezette onderdelen van koppelingen", self.apps_off.join(", "), new.apps_off.join(", "));
+        cmp("ARIA mag navigeren", onoff(self.aria_navigeren), onoff(new.aria_navigeren));
+        cmp("ARIA mag lezen via koppelingen", onoff(self.aria_lezen), onoff(new.aria_lezen));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
         cmp("WhatsApp-nummer", mask(&self.whatsapp_phone), mask(&new.whatsapp_phone));

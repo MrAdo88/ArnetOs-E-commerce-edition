@@ -3160,3 +3160,8 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .brand-mono { display: inline-grid; place-items: center; border-radius: 10px; color: #fff; font-weight: 700; }
 .ia-logo .brand-logo.brand-mono { background: var(--mono, #475569) !important; border-radius: 14px; }
 .app-catalog-search { flex: 1 1 260px; min-width: 200px; }
+
+/* ARIA-acties (B102) */
+.aria-act-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.aria-act-list li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
+.aria-act-msg { white-space: pre-line; flex: 1 1 200px; }

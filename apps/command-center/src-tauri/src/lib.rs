@@ -2,6 +2,7 @@
 
 mod achtergrond;
 mod creative;
+mod aria;
 mod teams;
 mod werkplek;
 mod snel;
@@ -1932,6 +1933,12 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            aria::aria_targets,
+            aria::aria_open_folder,
+            aria::aria_destination,
+            aria::aria_page_state,
+            aria::aria_check,
+            aria::aria_log,
             teams::account_options,
             teams::account_sign_up,
             teams::account_resend,

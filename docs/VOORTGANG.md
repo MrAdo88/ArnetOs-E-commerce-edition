@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## ARIA-acties fase 1: ARIA navigeert (B102) (07-11)
+
+"ARIA, open Downloads", "open Meta Ads, ga naar campagnes en laat zien wat er loopt", "ga naar Facturen", "zet donkere modus aan" — getypt of gesproken. ✅ Kerntests (vaste mappen en adressen, geen eigen paden, inlogpagina herkennen, noodstop/schakelaars, logboek) en Vitest (zinnen NL/EN, controle vóór gelukt, inloggen nodig, venster dicht, noodstop, gesprek). ⏳ Niet getest: echte mappen openen en de ARNET Browser op Windows/macOS/Linux (alleen nagebootst), spraak in de geïnstalleerde app. Fase 2 (programma's), 3 (bestanden zoeken) en 4 (klikken in websites) wachten op akkoord.
+
 ## App-catalogus (B101) (06-11)
 
 Apps → Koppelingen → Meer apps: 290 apps in 15 soorten, via Zapier, Make of n8n (alleen versturen na goedkeuring; lezen nog niet). ✅ Vitest (aantal, unieke ID's, logo's aanwezig en veilig, zoeken, eerlijke status, console openen); schermafbeeldingen in Chromium (demo). ⏳ Stap 2 (koppelingsdienst voor lezen/schrijven) wacht op een apart besluit met kosten.
