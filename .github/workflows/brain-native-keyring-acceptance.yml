@@ -1,0 +1,72 @@
+name: ARNET Brain native OS credential acceptance
+
+# One targeted native keyring matrix for the isolated V54 acceptance branch.
+# No API tokens, user credentials, publisher keys or live database services.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/arnet-brain-os-keyring-acceptance-20261107
+    paths:
+      - .github/workflows/brain-native-keyring-acceptance.yml
+
+permissions:
+  contents: read
+
+jobs:
+  native-credential-store:
+    name: ${{ matrix.os }} isolated native keyring smoke
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    defaults:
+      run:
+        working-directory: crates/arnet-core
+    env:
+      CARGO_INCREMENTAL: '0'
+      RUST_BACKTRACE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Install ephemeral Secret Service dependencies (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libdbus-1-dev pkg-config libssl-dev dbus-x11 gnome-keyring
+      - name: Real Credential Manager / Keychain test (Windows or macOS)
+        if: runner.os != 'Linux'
+        run: cargo test --locked --lib brain_checkpoint::tests::isolated_os_credential_smoke_without_real_arnet_credentials -- --ignored --exact --nocapture
+      - name: Real Secret Service test in disposable D-Bus session (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          dbus-run-session -- bash -euo pipefail -c '
+            tmp=$(mktemp -d)
+            trap '\''rm -rf "$tmp"'\'' EXIT
+            mkdir -m 700 -p "$tmp/runtime" "$tmp/config" "$tmp/data"
+            export XDG_RUNTIME_DIR="$tmp/runtime"
+            export XDG_CONFIG_HOME="$tmp/config"
+            export XDG_DATA_HOME="$tmp/data"
+            password=$(openssl rand -hex 32)
+            eval "$(printf "%s\n" "$password" | gnome-keyring-daemon --unlock --components=secrets)"
+            unset password
+            cargo test --locked --lib brain_checkpoint::tests::isolated_os_credential_smoke_without_real_arnet_credentials -- --ignored --exact --nocapture
+          '
+      - name: Acceptance scope and excluded production paths
+        if: always()
+        shell: bash
+        run: |
+          echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Exact commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Test service: randomized temporary ARNET acceptance namespace, never real ARNET account." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: native OS credential create/store/reopen/signed-proof verify/isolation/delete." >> "$GITHUB_STEP_SUMMARY"
+          echo "Excluded: production publisher, account OAuth, Supabase, unlocked human desktop profile, packaged installer." >> "$GITHUB_STEP_SUMMARY"
