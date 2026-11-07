@@ -179,6 +179,7 @@ fn changed_destination_or_report_invalidates_consent_before_dispatch() {
     let original = local_reasoning::preview(&f.db,&f.paths,&endpoints,f.task_id).unwrap();
     assert_eq!(original.model,"example");
     assert!(original.evidence.contains("voorraad=2 stuks"));
+    let mut settings = store::load_settings(&f.paths).unwrap();
     settings.ai_compat_url = "http://127.0.0.1:2345/v1".into();
     store::save_settings(&f.paths, &settings).unwrap();
     let verify = |consent: &local_reasoning::AnalysisPreview| {
@@ -191,4 +192,40 @@ fn changed_destination_or_report_invalidates_consent_before_dispatch() {
     verify(&changed);
     assert_eq!(tasks::get(&f.db,f.task_id).unwrap().result.as_deref(),Some(REPORT));
     assert_eq!(f.db.query_row("SELECT COUNT(*) FROM ai_usage",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+}
+
+// Runs the same task path with verified native binaries and no network model provider.
+#[cfg(all(target_os="macos", target_arch="aarch64"))]
+#[test]
+#[ignore = "requires pinned macOS llama.cpp runtime and Qwen GGUF"]
+fn live_native_business_analysis() {
+    use arnet_core::{arnet_llm_install, arnet_llm_models};
+    let f = fixture();
+    let archive = std::path::PathBuf::from(std::env::var("ARNET_NATIVE_ARCHIVE").unwrap());
+    let gguf = std::path::PathBuf::from(std::env::var("ARNET_NATIVE_MODEL").unwrap());
+    arnet_llm_install::install_official(&f.paths,&archive,true).unwrap();
+    let model = arnet_llm_models::import(&f.paths,&gguf,"7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed",true).unwrap();
+    let mut cfg = agentconfig::get(&f.db,"ceo").unwrap().config;
+    cfg.autonomy = 3;
+    cfg.model.primary.provider = "arnet_llm".into();
+    cfg.model.primary.model = model.name;
+    cfg.model.max_retries = 0;
+    cfg.model.local_first = None;
+    cfg.model.fallback = None;
+    agentconfig::save(&f.db,&f.paths,"ceo",&cfg,agentconfig::USER,"native fixture").unwrap();
+    let mut settings = store::load_settings(&f.paths).unwrap();
+    settings.demo_mode = false;
+    settings.autonomous_reasoning_local = true;
+    store::save_settings(&f.paths,&settings).unwrap();
+    let endpoints = Default::default();
+    let preview = local_reasoning::preview(&f.db,&f.paths,&endpoints,f.task_id).unwrap();
+    assert_eq!(preview.provider,"arnet_llm");
+    local_reasoning::analyze_task(&f.db,&f.paths,&endpoints,f.task_id,&preview).unwrap();
+    let saved = tasks::get(&f.db,f.task_id).unwrap().result.unwrap();
+    let doc: serde_json::Value = serde_json::from_str(saved.split_once("ARNET AI ADVIES (niet uitgevoerd):\n").unwrap().1).unwrap();
+    assert_eq!(doc["analysis"]["model_aanroepen"],2);
+    assert_eq!(doc["provider"],"arnet_llm");
+    assert!(doc["metrics"]["input_tokens"].is_null());
+    assert!(doc["metrics"]["output_tokens"].is_null());
+    eprintln!("PASS verified native ARNET LLM: two local stages with unmetered token counts");
 }

@@ -101,6 +101,20 @@ jobs:
           for provider in ollama compatibel; do
             ARNET_BRAIN_TEST_PROVIDER="$provider" cargo test --locked --test business_brain_acceptance live_installed_ollama_acceptance -- --ignored --nocapture
           done
+      - name: Live Business Brain via the verified native ARNET LLM runtime
+        if: github.ref_name == 'feature/arnet-brain-business-provider-consent'
+        working-directory: crates/arnet-core
+        shell: bash
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          export ARNET_NATIVE_ARCHIVE="$RUNNER_TEMP/llama-b12038-bin-macos-arm64.tar.gz"
+          export ARNET_NATIVE_MODEL="$RUNNER_TEMP/qwen2.5-0.5b-instruct-q4_0.gguf"
+          curl -fsSL --retry 2 --max-time 240 https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-macos-arm64.tar.gz -o "$ARNET_NATIVE_ARCHIVE"
+          echo "29edaa4ede66b305c080dad0856724d527c0161c94b9326d38a0b305ca747322  $ARNET_NATIVE_ARCHIVE" | shasum -a 256 -c -
+          curl -fsSL --retry 2 --max-time 300 https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_0.gguf -o "$ARNET_NATIVE_MODEL"
+          echo "7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed  $ARNET_NATIVE_MODEL" | shasum -a 256 -c -
+          cargo test --locked --test business_brain_acceptance live_native_business_analysis -- --ignored --nocapture
       - name: Unit validation of question-bound schema
         if: github.ref_name == 'feature/arnet-autonomous-business-brain-chatgpt-20261102'
         shell: bash

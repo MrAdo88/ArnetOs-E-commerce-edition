@@ -218,15 +218,15 @@ pub fn analyze_task(
                 reply
             }
             provider => {
-                let instructions = if provider == "compatibel" {
+                let instructions = if matches!(provider, "compatibel" | "arnet_llm") {
                     system.to_owned()
                 } else {
                     format!("{system}\nReturn only JSON matching this schema:\n{schema}")
                 };
                 if provider == "arnet_llm" {
                     agentconfig::native_preview_policy(&cfg.tools, &cfg.budget)?;
-                    let result = crate::arnet_llm_planner::preview_with_system_limit(
-                        paths, &consent.model, &instructions, &bounded_prompt, tokens)?;
+                    let result = crate::arnet_llm_planner::analyze_with_schema(
+                        paths, &consent.model, &instructions, &bounded_prompt, tokens, &schema)?;
                     Completion { text: result.text, model: result.model, input_tokens: 0,
                         output_tokens: 0, provider_request_id: None }
                 } else {
