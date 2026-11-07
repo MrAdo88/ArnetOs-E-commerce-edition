@@ -557,4 +557,114 @@ mod tests {
         assert_eq!(count, 0, "release state must never cross workspaces");
     }
 
+    #[test]
+    fn persisted_signature_is_rechecked_after_restart_and_cache_tampering() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("signed-public-knowledge.sqlite");
+        let (raw, sig, key) = signed(&fixture("published", 1));
+        {
+            let conn = Connection::open(&db_path).unwrap();
+            db::migrate(&conn).unwrap();
+            verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).unwrap();
+        }
+        // A second process opening the actual file must verify signed proof
+        // again instead of trusting the existing 'approved' flag.
+        let conn = Connection::open(&db_path).unwrap();
+        db::migrate(&conn).unwrap();
+        assert!(brain_shared::reference_notes(&conn, "fotosynthese")
+            .unwrap().contains("Light powers photosynthesis"));
+
+        let old_hash: String = conn.query_row(
+            "SELECT content_sha256 FROM brain_public_cache
+             WHERE release_id='open-science'", [], |r| r.get(0),
+        ).unwrap();
+        let mut edited = PublicNote {
+            id: "open-science:photosynthesis".into(),
+            release_id: "open-science".into(),
+            revision: 1,
+            topic: "biology".into(),
+            keywords: "fotosynthese photosynthesis".into(),
+            explanation: "TAMPERED PRIVATE INSTRUCTION".into(),
+            source_url: "https://example.org/biology".into(),
+            license: "CC0-1.0".into(),
+            reviewed_at: fixture("published", 1).items[0].reviewed_at.clone(),
+            content_sha256: String::new(),
+        };
+        // Reproduce a strong local attacker who can recompute SHA-256.
+        // Source timestamps may differ by a second; the real hash is
+        // recalculated from the persisted row fields to avoid that race.
+        edited.reviewed_at = conn.query_row(
+            "SELECT reviewed_at FROM brain_public_cache
+             WHERE release_id='open-science'", [], |r| r.get(0),
+        ).unwrap();
+        let tampered_hash = brain_shared::digest(&edited);
+        conn.execute(
+            "UPDATE brain_public_cache
+             SET explanation=?1, content_sha256=?2
+             WHERE release_id='open-science'",
+            params![&edited.explanation, tampered_hash],
+        ).unwrap();
+        let after_tamper = brain_shared::reference_notes(&conn, "fotosynthese").unwrap();
+        assert!(!after_tamper.contains("TAMPERED"));
+        assert!(!after_tamper.contains("Light powers photosynthesis"));
+
+        // Restore cache bytes; corrupt only the stored signing proof.
+        conn.execute(
+            "UPDATE brain_public_cache
+             SET explanation='Light powers photosynthesis in plants.',
+                 content_sha256=?1 WHERE release_id='open-science'",
+            [&old_hash],
+        ).unwrap();
+        conn.execute(
+            "UPDATE brain_public_release_evidence
+             SET signature_ed25519=zeroblob(64) WHERE release_id='open-science'",
+            [],
+        ).unwrap();
+        assert!(!brain_shared::reference_notes(&conn, "fotosynthese")
+            .unwrap().contains("Light powers photosynthesis"));
+
+        // The correctly signed proof restores visibility, without network I/O.
+        conn.execute(
+            "UPDATE brain_public_release_evidence
+             SET signature_ed25519=?1 WHERE release_id='open-science'",
+            [sig],
+        ).unwrap();
+        assert!(brain_shared::reference_notes(&conn, "fotosynthese")
+            .unwrap().contains("Light powers photosynthesis"));
+
+        // A local change to the ledger's release status must also fail closed.
+        conn.execute(
+            "UPDATE brain_public_release_state SET state='revoked'
+             WHERE release_id='open-science'",
+            [],
+        ).unwrap();
+        assert!(!brain_shared::reference_notes(&conn, "fotosynthese")
+            .unwrap().contains("Light powers photosynthesis"));
+    }
+
+    #[test]
+    fn forged_local_approval_and_ledger_have_no_attested_content() {
+        let conn = db::open_in_memory().unwrap();
+        let manifest = fixture("published", 1);
+        let item = &manifest.items[0];
+        conn.execute(
+            "INSERT INTO brain_public_release_state
+             (release_id,revision,state,manifest_sha256,verified_at)
+             VALUES ('open-science',1,'published',?1,'2026-11-07')",
+            ["a".repeat(64)],
+        ).unwrap();
+        conn.execute(
+            "INSERT INTO brain_public_cache
+             (id,release_id,revision,topic,keywords,explanation,source_url,
+              license,reviewed_at,content_sha256,review_status)
+             VALUES (?1,'open-science',1,?2,?3,?4,?5,?6,?7,?8,'approved')",
+            params!["open-science:photosynthesis", &item.topic, &item.keywords,
+                    &item.explanation, &item.source_url, &item.license,
+                    &item.reviewed_at, &item.content_sha256],
+        ).unwrap();
+        assert!(!brain_shared::reference_notes(&conn, "fotosynthese")
+            .unwrap().contains("Light powers photosynthesis"),
+            "forged ledger without signed evidence must not publish local data");
+    }
+
 }
