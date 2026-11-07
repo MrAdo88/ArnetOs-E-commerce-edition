@@ -61,7 +61,6 @@ pub fn parse_advice(text: &str, source: &str) -> Result<LocalAdvice, String> {
         || !advice.aanbevelingen.iter().all(|line| is_bounded(line, 300)) {
         return Err("AI heeft onbewezen feiten opgegeven of is buiten de antwoordlimiet".into());
     }
-    transaction.commit().map_err(err)?;
     Ok(advice)
 }
 
@@ -294,6 +293,7 @@ pub fn analyze_task(
             crate::store::now(),id,source,tasks::KLAAR,title],
     ).map_err(err)?;
     if updated == 0 { return Err("Onderzoek is intussen gewijzigd; advies niet opgeslagen".into()); }
+    transaction.commit().map_err(err)?;
     Ok(advice)
 }
 
