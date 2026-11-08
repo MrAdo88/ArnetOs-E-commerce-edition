@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Check, OctagonPause, TriangleAlert } from "lucide-react";
 import { useApp } from "../App";
 import { avatarFor, avatarMotion, type AgentStatus } from "../lib/avatars";
+import { getAvatarPreset } from "../lib/avatarCatalog";
+import { AvatarPortrait } from "./AvatarPortrait";
 import type { Agent, Approval, EmergencyStop, Task, WorkItem } from "../lib/types";
 
 export type AgentState = AgentStatus;
@@ -93,6 +95,8 @@ function Fallback({ agentId }: { agentId: string }) {
 
 export interface AgentAvatarProps {
   agentId: string;
+  /** Een persoonlijke preset. Zonder keuze blijft het bestaande portret. */
+  avatarId?: string;
   /** Echte toestand (agentState); onbekend = neutraal en stil. */
   status?: AgentState | string | null;
   size?: number;
@@ -112,11 +116,12 @@ export interface AgentAvatarProps {
  * beweging" van het systeem en als Avataranimaties uit staat. Het portret beweegt als geheel:
  * ogen en mond zijn geen aparte lagen, dus er is geen knipper- of mondanimatie.
  */
-export function AgentAvatar({ agentId, status, size = 40, animated, className, label }: AgentAvatarProps) {
+export function AgentAvatar({ agentId, avatarId, status, size = 40, animated, className, label }: AgentAvatarProps) {
   const { weergave } = useApp();
   const ref = useRef<HTMLSpanElement>(null);
   const [failed, setFailed] = useState(false);
   const asset = avatarFor(agentId);
+  const preset = getAvatarPreset(avatarId);
   const motion = avatarMotion(status);
   const moving = (animated ?? true) && weergave.avatar_motion && weergave.motion;
 
@@ -142,7 +147,9 @@ export function AgentAvatar({ agentId, status, size = 40, animated, className, l
     >
       <span className="av-ring" />
       <span className="av-face">
-        {asset.file && !failed ? (
+        {preset ? (
+          <AvatarPortrait avatarId={preset.id} size={size} />
+        ) : asset.file && !failed ? (
           <img src={`${import.meta.env.BASE_URL}agents/${asset.file}`} alt="" draggable={false} onError={() => setFailed(true)} />
         ) : (
           <Fallback agentId={agentId} />
