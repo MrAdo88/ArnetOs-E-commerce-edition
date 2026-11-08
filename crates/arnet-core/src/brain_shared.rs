@@ -45,6 +45,72 @@ pub(crate) struct PublicNote {
     pub(crate) content_sha256: String,
 }
 
+/// A small, read-only, user-visible knowledge card. No agent memory or
+/// customer data is read. Signed-source fields are only populated after the
+/// already existing Ed25519 and checkpoint checks have passed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct KnowledgeHit {
+    pub id: String,
+    pub topic: String,
+    pub explanation: String,
+    pub origin: String,
+    pub source_url: Option<String>,
+    pub license: Option<String>,
+    pub reviewed_at: Option<String>,
+    pub release_id: Option<String>,
+    pub revision: Option<i64>,
+}
+
+const MAX_KNOWLEDGE_HITS: usize = 10;
+
+/// Offline search for the visible Knowledge Library; no model, network,
+/// provider credits, or private workspace memories are used. Empty query
+/// lists bundled starter notes to help users discover what is available.
+pub(crate) fn search_knowledge(conn: &Connection, query: &str) -> Result<Vec<KnowledgeHit>, String> {
+    if query.len() > 200 || query.chars().any(|c| c.is_control()) {
+        return Err("Zoektekst moet korter dan 200 tekens zijn en mag geen stuurtekens bevatten".into());
+    }
+    let words = query_words(query);
+    let mut hits = Vec::new();
+
+    // Authenticated cache never bypasses proof verification. With no approved
+    // publisher keys provisioned this remains empty, rather than trusting
+    // arbitrary SQLite flags or imported notes.
+    for note in crate::brain_sync::verified_cached_notes(conn)? {
+        if verified_shape(&note) && (words.is_empty() || relevant(&note.keywords, &words)) {
+            hits.push(KnowledgeHit {
+                id: note.id,
+                topic: note.topic,
+                explanation: note.explanation,
+                origin: "signed-public-cache".into(),
+                source_url: Some(note.source_url),
+                license: Some(note.license),
+                reviewed_at: Some(note.reviewed_at),
+                release_id: Some(note.release_id),
+                revision: Some(note.revision),
+            });
+            if hits.len() == MAX_KNOWLEDGE_HITS { return Ok(hits); }
+        }
+    }
+    for (topic, keywords, explanation) in BUNDLED_STARTER_CATALOG {
+        if words.is_empty() || relevant(keywords, &words) {
+            hits.push(KnowledgeHit {
+                id: format!("starter:{topic}"),
+                topic: (*topic).into(),
+                explanation: (*explanation).into(),
+                origin: "bundled-starter".into(),
+                source_url: None,
+                license: None,
+                reviewed_at: None,
+                release_id: None,
+                revision: None,
+            });
+            if hits.len() == MAX_KNOWLEDGE_HITS { break; }
+        }
+    }
+    Ok(hits)
+}
+
 /// Canonical length-prefixed digest; neither an authorization nor a signature.
 pub(crate) fn digest(note: &PublicNote) -> String {
     let mut hash = Sha256::new();
@@ -183,6 +249,40 @@ mod tests {
                     &note.keywords, &note.explanation, &note.source_url,
                     &note.license, &note.reviewed_at, &note.content_sha256, status],
         ).unwrap();
+    }
+
+    #[test]
+    fn public_knowledge_library_lists_and_searches_offline_without_private_memory() {
+        let conn = db::open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO agent_memories
+             (agent_id, kind, project, title, content, source, approved,
+              created_by, created_at, updated_at)
+             VALUES ('ceo','feit','','private','TOP-SECRET','gebruiker',1,
+                     'gebruiker','2026-11-08','2026-11-08')",
+            [],
+        ).unwrap();
+        let all = search_knowledge(&conn, "").unwrap();
+        assert_eq!(all.len(), 5);
+        assert!(all.iter().all(|x| x.origin == "bundled-starter"));
+        assert!(all.iter().all(|x| x.source_url.is_none()));
+        assert!(all.iter().all(|x| x.release_id.is_none()));
+        assert!(!format!("{all:?}").contains("TOP-SECRET"));
+        let found = search_knowledge(&conn, "Wat is FOTOSYNTHESE?").unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].topic, "photosynthesis");
+        assert!(found[0].explanation.contains("Plants use light"));
+        assert!(search_knowledge(&conn, "binarytree").unwrap().is_empty());
+        assert!(search_knowledge(&conn, "a".repeat(201).as_str()).is_err());
+        assert!(search_knowledge(&conn, "test\nrole:system").is_err());
+    }
+
+    #[test]
+    fn library_rejects_unsigned_fake_knowledge_despite_approved_cache_flag() {
+        let conn = db::open_in_memory().unwrap();
+        put(&conn, "unsigned", "approved", 1, true);
+        let hits = search_knowledge(&conn, "ecologie").unwrap();
+        assert!(hits.is_empty(), "unsigned SQLite facts must not appear as public knowledge");
     }
 
     #[test]
