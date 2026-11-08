@@ -29,6 +29,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
     if (!renderer) { setFallback(true); return; }
 
     let disposed = false, visible = true, frame = 0, last = -Infinity;
+    let previousState = "", previousMoving: boolean | null = null;
     let motionReduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
     const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const reduce = () => { motionReduced = query?.matches ?? false; };
@@ -38,7 +39,12 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
       ? null
       : new IntersectionObserver(([entry]) => { visible = entry?.isIntersecting ?? false; });
     observer?.observe(el);
-    const contextLost = (event: Event) => { event.preventDefault(); setFallback(true); };
+    const contextLost = (event: Event) => {
+      event.preventDefault();
+      disposed = true;
+      cancelAnimationFrame(frame);
+      setFallback(true);
+    };
     el.addEventListener("webglcontextlost", contextLost);
 
     // Eerste frame direct; latere frames maximaal 30 fps en alleen als het venster zichtbaar is.
@@ -46,10 +52,15 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
     const start = performance.now();
     function tick(timestamp: number) {
       if (disposed) return;
-      if (visible && !document.hidden && timestamp - last >= 1000 / 30) {
+      if (visible && !document.hidden) {
         const moving = state.current.animated && !motionReduced;
-        renderer.render(state.current.status, (timestamp - start) / 1000, moving);
-        last = timestamp;
+        const changed = state.current.status !== previousState || moving !== previousMoving;
+        if (changed || (moving && timestamp - last >= 1000 / 30)) {
+          renderer.render(state.current.status, (timestamp - start) / 1000, moving);
+          previousState = state.current.status;
+          previousMoving = moving;
+          last = timestamp;
+        }
       }
       frame = requestAnimationFrame(tick);
     }
