@@ -6,6 +6,10 @@ import { errorText } from "../lib/api";
 interface Workflow { id: string; name: string; active: boolean }
 interface Execution { id: string; workflow_id: string | null; status: string; started_at: string | null; stopped_at: string | null }
 interface Page<T> { data: T[]; next_cursor: string | null }
+interface WorkflowInspection {
+  id: string; name: string; version_id: string | null; active: boolean; node_count: number;
+  potentially_effectful_count: number; node_types_to_review: string[];
+}
 
 const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
@@ -22,6 +26,7 @@ export function N8nPanel() {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [executions, setExecutions] = useState<Execution[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
+  const [inspection, setInspection] = useState<WorkflowInspection | null>(null);
   const [working, setWorking] = useState(false);
   const [note, setNote] = useState("");
   const [draftName, setDraftName] = useState("");
@@ -70,6 +75,7 @@ export function N8nPanel() {
     setNextCursor(page.next_cursor);
     setExecutions([]);
     setSelected(null);
+    setInspection(null);
     setConnected(true);
     if (page.data.length === 0) setNote("Er zijn geen workflows zichtbaar voor deze n8n API-sleutel.");
   };
@@ -93,6 +99,7 @@ export function N8nPanel() {
       setWorkflows([]);
       setExecutions([]);
       setSelected(null);
+      setInspection(null);
       setAddress("");
       setSaved(false);
       await refreshSecrets();
@@ -101,12 +108,19 @@ export function N8nPanel() {
   };
 
   const toggle = (w: Workflow) => {
+    if (!inspection || inspection.id !== w.id || !inspection.version_id) {
+      setNote("Bekijk eerst de actuele workflowcontrole. Een workflow zonder versie-ID kan ARNET niet wijzigen.");
+      return;
+    }
     const verb = w.active ? "deactiveren" : "activeren";
-    if (!window.confirm(`Wil je workflow "${w.name}" echt ${verb} in n8n? Dit verandert de externe workflow.`)) return;
+    const warning = inspection.potentially_effectful_count
+      ? "\nWaarschuwing: " + inspection.potentially_effectful_count + " nodes verdienen extra controle in n8n."
+      : "";
+    if (!window.confirm('Wil je workflow "' + inspection.name + '" echt ' + verb + '? Dit verandert jouw n8n-server.' + warning)) return;
     void action(async () => {
-      await invoke("n8n_set_active", { workflowId: w.id, active: !w.active, confirmed: true });
+      await invoke("n8n_set_active", { workflowId: w.id, expectedVersion: inspection.version_id, active: !w.active, confirmed: true });
       await loadWorkflows();
-      setNote(`Workflow ${verb} is naar n8n verstuurd. Controleer de nieuwe status hierboven.`);
+      setNote("n8n heeft de opdracht verwerkt. Controleer de bijgewerkte status.");
     });
   };
 
@@ -203,10 +217,26 @@ export function N8nPanel() {
               const page = await invoke<Page<Execution>>("n8n_executions", { workflowId: w.id });
               setSelected(w.id); setExecutions(page.data);
             })}>Uitvoeringen</button>
-            <button className="btn small" disabled={working} onClick={() => toggle(w)}>{w.active ? "Deactiveren" : "Activeren"}</button>
+            <button className="btn small" disabled={working} onClick={() => void action(async () => {
+              const review = await invoke<WorkflowInspection>("n8n_inspect", { workflowId: w.id });
+              setInspection(review);
+              setNote("Workflowcontrole opgehaald. Geen inloggegevens of node-inhoud worden getoond.");
+            })}>Veiligheidscontrole</button>
+            <button className="btn small" disabled={working || inspection?.id !== w.id || !inspection.version_id} onClick={() => toggle(w)}>{w.active ? "Deactiveren" : "Activeren"}</button>
           </div>
         </div>
       ))}
+      {inspection && <div className="card stack" role="region" aria-label="n8n veiligheidscontrole">
+        <h3>Controle: {inspection.name}</h3>
+        <p>Nodes: {inspection.node_count}. Mogelijk uitvoerende nodes: {inspection.potentially_effectful_count}. Versie: {inspection.version_id ?? "onbekend"}.</p>
+        {inspection.potentially_effectful_count > 0 && (
+          <p role="alert">Controleer de volgende node-typen en hun rechten in n8n voordat je activeert. ARNET kan hun gedrag niet garanderen.</p>
+        )}
+        {inspection.node_types_to_review.length > 0 && (
+          <ul>{inspection.node_types_to_review.map((type) => <li key={type}>{type}</li>)}</ul>
+        )}
+        <p>Deze controle toont geen geheime API-sleutels, nodeparameters of klantgegevens. Een wijziging in de workflowversie blokkeert de actie.</p>
+      </div>}
       {nextCursor && <button className="btn" disabled={working} onClick={() => void action(() => loadWorkflows(nextCursor))}>Volgende workflows</button>}
       {selected && <div className="stack">
         <h3>Laatste uitvoeringen van workflow {selected}</h3>
