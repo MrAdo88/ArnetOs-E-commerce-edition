@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { avatarFor, avatarMotion, type AgentStatus } from "../lib/avatars";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import { AvatarPortrait } from "./AvatarPortrait";
+import { Avatar3DView } from "./Avatar3DView";
 import type { Agent, Approval, EmergencyStop, Task, WorkItem } from "../lib/types";
 
 export type AgentState = AgentStatus;
@@ -148,7 +149,7 @@ export function AgentAvatar({ agentId, avatarId, status, size = 40, animated, cl
       <span className="av-ring" />
       <span className="av-face">
         {preset ? (
-          <AvatarPortrait avatarId={preset.id} size={size} />
+          size >= 140 ? <Avatar3DView avatarId={preset.id} size={size} status={motion} animated={moving} /> : <AvatarPortrait avatarId={preset.id} size={size} />
         ) : asset.file && !failed ? (
           <img src={`${import.meta.env.BASE_URL}agents/${asset.file}`} alt="" draggable={false} onError={() => setFailed(true)} />
         ) : (
