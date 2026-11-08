@@ -1,7 +1,7 @@
 name: Cross-platform isolated acceptance smoke
 
 # Manual by default. Targeted workflow-only push validates PR #193 V49,
-# V49-V57 public knowledge, signing, checkpoint persistence and safe restore gates.
+# V49-V58 signed knowledge, safe restore and adversarial reference boundary.
 on:
   workflow_dispatch:
   push:
@@ -14,6 +14,7 @@ on:
       - feature/arnet-brain-checkpoint-single-writer-20261107
       - feature/arnet-brain-security-audit-catalog-hardening-20261108
       - feature/arnet-brain-backup-restore-gate-20261108
+      - feature/arnet-brain-prompt-injection-boundary-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
 
@@ -63,6 +64,9 @@ jobs:
       - name: Universal Brain V49/V55 cache, compiled starter integrity and migration tests
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_shared::tests -- --nocapture
+      - name: V58 adversarial reference-message and provider-consent tests
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain::tests -- --nocapture
       - name: Universal Brain V50/V51 Ed25519, offline proof, restart and rollback acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_sync::tests -- --nocapture
@@ -86,6 +90,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57 fail-closed and successful backup restore, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57 backup recovery, V58 untrusted source boundary, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
