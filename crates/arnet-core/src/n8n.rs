@@ -8,6 +8,8 @@ pub struct Workflow {
     pub name: String,
     #[serde(default)]
     pub active: bool,
+    #[serde(default, rename = "activeVersionId")]
+    pub active_version_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -185,8 +187,12 @@ pub fn workflows(cursor: Option<&str>) -> Result<Page<Workflow>, String> {
         Some(c) => format!("workflows?limit=100&cursor={}", escape_query(c)?),
         None => "workflows?limit=100".to_string(),
     };
-    serde_json::from_value(request("GET", &endpoint)?)
-        .map_err(|_| "n8n gaf een onbekend workflow-formaat".into())
+    let mut page: Page<Workflow> = serde_json::from_value(request("GET", &endpoint)?)
+        .map_err(|_| "n8n gaf een onbekend workflow-formaat")?;
+    for workflow in &mut page.data {
+        workflow.active |= workflow.active_version_id.is_some();
+    }
+    Ok(page)
 }
 
 pub fn executions(workflow_id: &str) -> Result<Page<Execution>, String> {
@@ -261,5 +267,7 @@ mod tests {
         let value = serde_json::json!({"data":[{"id":"123","name":"Orders","active":true}],"nextCursor":null});
         let page: Page<Workflow> = serde_json::from_value(value).unwrap();
         assert_eq!(page.data[0].name, "Orders");
+        let newer: Workflow = serde_json::from_value(serde_json::json!({"id":"x","name":"Live","active":false,"activeVersionId":"v1"})).unwrap();
+        assert!(newer.active_version_id.is_some());
     }
 }
