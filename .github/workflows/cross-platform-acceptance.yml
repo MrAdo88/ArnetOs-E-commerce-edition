@@ -21,6 +21,7 @@ on:
       - feature/arnet-brain-relevance-v63-20261108
       - feature/arnet-brain-offline-answer-v64-20261108
       - feature/arnet-brain-offline-practice-v65-20261108
+      - feature/arnet-brain-offline-learning-v66-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
       - apps/command-center/src/components/PublicKnowledgePanel.tsx
@@ -31,6 +32,8 @@ on:
       - crates/arnet-core/src/brain.rs
       - apps/command-center/src/components/PublicKnowledgeAnswer.tsx
       - apps/command-center/src/components/PublicKnowledgePractice.tsx
+      - apps/command-center/src/lib/brain-learning-v66.ts
+      - apps/command-center/src/lib/brain-learning-v66.test.ts
       - crates/arnet-core/src/brain_practice.rs
       - crates/arnet-core/data/brain-public-practice-v65.json
 
