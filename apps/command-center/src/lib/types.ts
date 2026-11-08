@@ -2571,6 +2571,8 @@ export type ResearchOrigin = "openalex" | "crossref" | "arxiv";
 export interface PublicKnowledgeHit {
   id: string;
   topic: string;
+  title: string;
+  category: "rekenen" | "natuur" | "biologie" | "technologie" | "openbaar";
   explanation: string;
   origin: "bundled-starter" | "signed-public-cache";
   source_url: string | null;
