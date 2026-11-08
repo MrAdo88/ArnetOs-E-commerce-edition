@@ -55,3 +55,23 @@ export function rankLocalKnowledge<T extends Entry>(rows: readonly T[], query: s
     .slice(0, 25)
     .map(({ row }) => row);
 }
+
+/** V64: do not promote weak explanation-only matches into an answer.
+ * This selects an existing public article, never generates response text.
+ * The native Rust backend independently applies the same strong-match gate.
+ */
+export function selectOfflineKnowledgeAnswer<T extends Entry>(
+  rows: readonly T[], question: string,
+): T | null {
+  const terms = meaningfulTerms(question);
+  if (!terms.length) return null;
+  const candidates = rankLocalKnowledge(rows, question);
+  return candidates.find((row) => {
+    const aliases = words(row.keywords);
+    const titles = new Set([...words(row.title_nl), ...words(row.title_en)]);
+    return terms.some((term) => titles.has(term) || aliases.has(term) ||
+      (term.length >= 4 && [...titles, ...aliases].some(
+        (candidate) => candidate.length > term.length && candidate.startsWith(term),
+      )));
+  }) ?? null;
+}
