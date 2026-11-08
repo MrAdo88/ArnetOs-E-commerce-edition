@@ -560,6 +560,15 @@ fn brain_search(query: String, language: Option<String>) -> Result<Vec<arnet_cor
     )
 }
 
+// V64: offline, non-generative answer from a pre-existing public item.
+// No model, browser, external service, or private memories are invoked.
+#[tauri::command]
+fn brain_answer(query: String, language: Option<String>) -> Result<Option<arnet_core::brain::KnowledgeHit>, String> {
+    arnet_core::brain::answer_public_question(
+        &conn()?, &query, language.as_deref().unwrap_or("nl")
+    )
+}
+
 // --- Geheugen en evaluaties (B62) ---
 
 #[tauri::command]
@@ -1995,6 +2004,7 @@ pub fn run() {
             contentkalender::content_status,
             contentkalender::content_delete_week,
             brain_search,
+            brain_answer,
             onderzoek::research_search,
             onderzoek::research_answer,
             onderzoek::research_cards,
