@@ -2582,6 +2582,18 @@ export interface PublicKnowledgeHit {
   revision: number | null;
 }
 
+/** V65: immutable public study question, never personal knowledge or AI-generated. */
+export interface PublicPracticeQuestion {
+  id: string;
+  topic: string;
+  category: "rekenen" | "natuur" | "biologie" | "technologie";
+  question: string;
+  options: [string, string, string];
+  correct_index: number;
+  explanation: string;
+  origin: "bundled-starter";
+}
+
 export interface ResearchSource {
   origin: ResearchOrigin;
   title: string;
