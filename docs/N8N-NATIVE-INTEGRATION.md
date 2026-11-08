@@ -33,6 +33,39 @@ andere trigger-typen moeten eerst in n8n zelf worden ingericht.
 5. Laat ARIA of een agent een webhook-voorstel maken; keur de externe actie apart goed.
 6. Kies **Ontkoppelen** om de opgeslagen n8n-gegevens te verwijderen.
 
+## Fase 2 — ARIA → voorstel → inactief concept (8 november 2026)
+
+Nu aanwezig op deze **draft-branch** (niet gemerged):
+- ARIA herkent expliciete verzoeken met **n8n + workflow/automatisering + maak/bouw/create**.
+  Andere vragen en niet-n8n-opdrachten gaan gewoon naar het gesprek.
+- Het opdrachtvoorstel wordt uitsluitend in de tijdelijke UI-context gezet en opent de n8n-console.
+  ARIA meldt **nooit** dat er al een workflow bestaat; geen LLM mag direct schrijven.
+- De gebruiker ziet naam en doel, bevestigt het aanmaken eerst in het scherm en daarna nogmaals
+  met een duidelijke bevestiging. Zonder n8n-account of bij ARNET-noodstop wordt niet geschreven.
+- Het Rust-gedeelte accepteert uitsluitend korte namen/doelen en bouwt zelf een vaste graph:
+  **Manual Trigger**, zonder verbonden nodes, credentials, planning, webhook of externe acties.
+  \`description\` en node-notities tonen de gevraagde uiteindelijke taak; implementatie van echte
+  businessstappen is bewust niet geclaimd.
+- Het concept wordt via \`POST /api/v1/workflows\` verstuurd met \`Idempotency-Key\`;
+  bij netwerkonzekerheid hergebruikt de UI dezelfde code zodat retries niet stil dubbel creëren.
+- Responsecontrole weigert een onverwacht actieve/gepubliceerde workflow (\`active\` en
+  \`activeVersionId\`); registratie in het actielogboek bewaart alleen het ID.
+- Bijkomende unit- en UI-regressietests voor intentherkenning, veilige graph, vereiste bevestiging,
+  omvang en onveilige paden. **De echte n8n API roundtrip is nog niet getest.**
+
+Instructie: zeg tegen ARIA bijvoorbeeld:
+"Maak een n8n-workflow om nieuwe webshopbestellingen te controleren." ARIA opent het voorstel.
+Koppel eerst jouw n8n-instance en bevestig zelf als je een **inactief** concept wilt opslaan.
+Maak de echte uitvoerende stappen daarna handmatig in n8n voordat je ze activeert.
+
+**Begrenzing:** dit is nog géén vrije LLM-gebaseerde workflowgenerator. Vooral het koppelen van
+Shopify, Gmail, Meta en andere write-acties met automatische uitvoering vereist een afzonderlijke
+toestemmings- en beveiligingslaag. AI-gegenereerde n8n-node-JSON wordt bewust niet doorgestuurd.
+
+n8n Public API volgens de officiële documentatie: beschikbaar op n8n Cloud Starter/Pro/Enterprise
+en alle self-hosted edities, maar niet tijdens de n8n Cloud free trial. De create-workflow API vraagt
+\`name\`, \`nodes\`, \`connections\` en \`settings\`; de opgegeven idempotency-header is ondersteund.
+
 ## Acceptatie- en beveiligingsmatrix
 
 | Controle | Verwacht | Status |
