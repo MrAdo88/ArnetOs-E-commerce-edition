@@ -164,15 +164,19 @@ pub fn create_draft(name: &str, purpose: &str, confirmed: bool, request_id: &str
         Err(ureq::Error::Status(code, _)) => return Err(format!("n8n workflow aanmaken mislukt (HTTP {code})")),
         Err(ureq::Error::Transport(_)) => return Err("n8n is niet bereikbaar; het is onbekend of het concept is aangemaakt. Herhaal alleen met dezelfde aanvraagcode".into()),
     };
-    if data["activeVersionId"].as_str().is_some() {
+    parse_created_draft(data)
+}
+
+fn parse_created_draft(data: serde_json::Value) -> Result<Workflow, String> {
+    if !data["activeVersionId"].is_null() {
         return Err("n8n meldde een gepubliceerde workflow na een conceptaanvraag. Controleer n8n onmiddellijk".into());
+    }
+    if data["active"].as_bool() != Some(false) {
+        return Err("n8n bevestigde geen inactief concept. Controleer de workflowlijst voordat je opnieuw probeert".into());
     }
     let workflow: Workflow = serde_json::from_value(data)
         .map_err(|_| "n8n gaf een onjuist workflow-antwoord terug; controleer de lijst op een mogelijk aangemaakt concept")?;
-    // A client must not claim that a remote active workflow is a safe draft.
-    if workflow.active {
-        return Err("n8n meldde een actieve workflow na een ontwerpaanvraag. Controleer n8n onmiddellijk".into());
-    }
+    safe_id(&workflow.id)?;
     Ok(workflow)
 }
 
@@ -359,6 +363,20 @@ mod tests {
         assert!(inspect_value(&oversized).is_err());
         assert!(checked_set_active("1", "", true, true).is_err());
         assert!(checked_set_active("1", "v1", true, false).is_err());
+    }
+
+    #[test]
+    fn draft_creation_requires_explicit_inactive_status() {
+        let mut reply = serde_json::json!({"id":"123","name":"Orders"});
+        assert!(parse_created_draft(reply.clone()).is_err());
+        for active in [serde_json::Value::Null, serde_json::json!("false"), serde_json::json!(true)] {
+            reply["active"] = active;
+            assert!(parse_created_draft(reply.clone()).is_err());
+        }
+        reply["active"] = serde_json::json!(false);
+        assert!(parse_created_draft(reply.clone()).is_ok());
+        reply["activeVersionId"] = serde_json::json!("v1");
+        assert!(parse_created_draft(reply).is_err());
     }
 
     #[test]
