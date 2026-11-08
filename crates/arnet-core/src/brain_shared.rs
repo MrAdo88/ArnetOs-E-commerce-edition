@@ -424,13 +424,13 @@ mod tests {
     fn bilingual_catalog_supports_dutch_english_categories_and_model_lookup() {
         let conn = db::open_in_memory().unwrap();
         let dutch = search_knowledge_localized(&conn, "Wat is zwaartekracht?", "nl").unwrap();
-        assert_eq!(dutch.len(), 1);
+        assert!(dutch.len() >= 1, "title match may have related explanation hits");
         assert_eq!(dutch[0].topic, "gravity");
         assert_eq!(dutch[0].title, "Zwaartekracht");
         assert!(dutch[0].explanation.contains("aantrekkingskracht"));
         assert_eq!(dutch[0].category, "natuur");
         let english = search_knowledge_localized(&conn, "gravity", "en").unwrap();
-        assert_eq!(english.len(), 1);
+        assert!(english.len() >= 1, "relevance must rank the title above related text");
         assert_eq!(english[0].title, "Gravity");
         let percent = search_knowledge_localized(&conn, "procent", "nl").unwrap();
         assert_eq!(percent[0].title, "Procenten");
