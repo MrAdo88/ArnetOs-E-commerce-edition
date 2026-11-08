@@ -142,7 +142,14 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
         }
         crate::brain_checkpoint::verify_local_against_trusted_checkpoint(candidate)
             .map_err(|reason| format!(
-                "Back-up niet teruggezet: openbare kennisrevisies wijken af van het beveiligde                  OS-controlepunt ({reason}). Je bestaande gegevens zijn niet overschreven.                  Gebruik een back-up met passende, geverifieerde openbare kennis of laat de                  kennis eerst veilig bijwerken. Beveiliging overslaan is niet toegestaan."
+                concat!(
+                    "Back-up niet teruggezet: de openbare kennisrevisies komen niet overeen ",
+                    "met het beveiligde OS-controlepunt ({reason}). ",
+                    "Je bestaande gegevens zijn niet overschreven. ",
+                    "Gebruik een back-up met passende geverifieerde kennis, of werk de ",
+                    "kennis eerst bij via een vertrouwde bron. ",
+                    "De veiligheidscontrole kan niet worden overgeslagen."
+                )
             ))
     })
 }
@@ -456,12 +463,12 @@ mod tests {
         assert_eq!(crate::tasks::list(&dst, 10).unwrap()[0].title, tasks_before[0].title);
         assert_eq!(load_settings(&paths).unwrap().company_name, settings_before.company_name);
         assert_eq!(std::fs::read(paths.log_file()).unwrap(), log_before);
-        let revision: Option<i64> = dst.query_row(
-            "SELECT revision FROM brain_public_release_state
+        let restored_rows: i64 = dst.query_row(
+            "SELECT COUNT(*) FROM brain_public_release_state
              WHERE release_id='reviewed-public'",
             [], |r| r.get(0),
-        ).optional().unwrap();
-        assert_eq!(revision, None, "candidate ledger must not be restored on mismatch");
+        ).unwrap();
+        assert_eq!(restored_rows, 0, "candidate ledger must not be restored on mismatch");
     }
 
     #[test]
