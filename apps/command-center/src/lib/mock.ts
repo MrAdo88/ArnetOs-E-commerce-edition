@@ -5,6 +5,7 @@ import type { Backend } from "./api";
 import { formatCents } from "./format";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
 import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
+import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -4473,24 +4474,25 @@ export function createMockBackend(
       return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
     },
     // Bronnen zoeken (K7). Demo: vaste voorbeeldbronnen, zelfde invoerregels als onderzoek.rs.
-    async brainSearch(query) {
+    async brainSearch(query, language) {
       if (query.length > 200 || /[\u0000-\u001f\u007f]/.test(query)) {
         throw "Zoektekst moet korter dan 200 tekens zijn en mag geen stuurtekens bevatten";
       }
-      // The demo mirrors the five compiled public starter facts. There is no
-      // fake "signed" knowledge, no user data, and no outgoing request.
-      const builtins = [
-        { id: "binary", keywords: "binair binary tweetallig", text: "The binary number system uses digits 0 and 1. From right to left, each place is worth twice the previous place." },
-        { id: "percent", keywords: "procent percentage percent procenten", text: "One percent means one hundredth. To find p percent of an amount, multiply the amount by p and divide by 100." },
-        { id: "photosynthesis", keywords: "fotosynthese photosynthesis", text: "Plants use light energy to make sugars from water and carbon dioxide during photosynthesis. Oxygen is released." },
-        { id: "seasons", keywords: "seizoenen seasons jaargetijden", text: "Earth has seasons because its axis is tilted. As Earth orbits the Sun, the angle and duration of sunlight change in each hemisphere." },
-        { id: "water-cycle", keywords: "waterkringloop watercyclus", text: "Water evaporates, condenses into droplets, and returns to the surface as precipitation. Some water flows into rivers or seeps into the ground." },
-      ];
+      const locale = language ?? "en";
+      if (locale !== "nl" && locale !== "en") {
+        throw "Ondersteunde kennistalen zijn Nederlands en Engels";
+      }
+      // Exactly the same 20 compiled public topics as the Rust backend.
+      // A demo never claims signed provenance or imports private memories.
       const words = new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-      return builtins.filter((row) => !words.size || row.keywords.split(" ").some((term) => words.has(term))).map((row) => ({
-        id: "starter:" + row.id,
-        topic: row.id,
-        explanation: row.text,
+      return PUBLIC_KNOWLEDGE.filter(
+        (row) => !words.size || row.keywords.split(" ").some((term) => words.has(term)),
+      ).slice(0, 25).map((row) => ({
+        id: "starter:" + row.topic,
+        topic: row.topic,
+        title: locale === "nl" ? row.title_nl : row.title_en,
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
         origin: "bundled-starter" as const,
         source_url: null,
         license: null,
