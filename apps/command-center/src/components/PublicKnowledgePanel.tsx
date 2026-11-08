@@ -8,20 +8,24 @@ import type { PublicKnowledgeHit } from "../lib/types";
 export function PublicKnowledgePanel() {
   const { backend } = useApp();
   const [query, setQuery] = useState("");
+  const [language, setLanguage] = useState<"nl" | "en">("nl");
+  const [category, setCategory] = useState("alle");
+  const [visibleCount, setVisibleCount] = useState(8);
   const [results, setResults] = useState<PublicKnowledgeHit[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const requestId = useRef(0);
 
-  const search = useCallback(async (term: string) => {
+  const search = useCallback(async (term: string, locale: "nl" | "en") => {
     const id = ++requestId.current;
     setLoading(true);
     setError("");
     try {
-      const hits = await backend.brainSearch(term);
+      const hits = await backend.brainSearch(term, locale);
       if (id === requestId.current) {
         setResults(hits);
+        setVisibleCount(8);
         setSearched(true);
       }
     } catch (e) {
@@ -36,15 +40,18 @@ export function PublicKnowledgePanel() {
   }, [backend]);
 
   useEffect(() => {
-    void search("");
+    void search("", "nl");
     return () => { requestId.current += 1; };
   }, [search]);
+
+  const filtered = results.filter((hit) => category === "alle" || hit.category === category);
+  const visible = filtered.slice(0, visibleCount);
 
   return (
     <section className="card stack" aria-label="ARNET Brain algemene kennis">
       <h3 className="section-title"><BookOpen size={18} aria-hidden /> ARNET Brain · algemene kennis</h3>
       <p className="muted">
-        Doorzoek de meegeleverde kennis, gratis en offline. Dit gebruikt geen AI-tokens en leest geen privégeheugen van agents.
+        Ontdek 20 meegeleverde kennisonderwerpen in het Nederlands of Engels, gratis en offline. Dit gebruikt geen AI-tokens en leest geen privégeheugen van agents.
         Ondertekende openbare kennis verschijnt hier pas nadat de herkomstcontrole is geslaagd.
       </p>
       <div className="row">
@@ -54,29 +61,57 @@ export function PublicKnowledgePanel() {
           value={query}
           maxLength={200}
           onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") void search(query); }}
+          onKeyDown={(e) => { if (e.key === "Enter") void search(query, language); }}
         />
-        <button className="btn primary" disabled={loading} onClick={() => void search(query)}>
+        <button className="btn primary" disabled={loading} onClick={() => void search(query, language)}>
           <Search size={16} aria-hidden /> {loading ? "Zoeken…" : "Zoek kennis"}
         </button>
+      </div>
+
+      <div className="row">
+        <label className="field">
+          <span>Taal</span>
+          <select aria-label="Taal van kennis" value={language} onChange={(e) => {
+            const next = e.target.value as "nl" | "en";
+            setLanguage(next);
+            void search(query, next);
+          }}>
+            <option value="nl">Nederlands</option>
+            <option value="en">English</option>
+          </select>
+        </label>
+        <label className="field">
+          <span>Onderwerp</span>
+          <select aria-label="Kennisrubriek" value={category} onChange={(e) => {
+            setCategory(e.target.value);
+            setVisibleCount(8);
+          }}>
+            <option value="alle">Alle onderwerpen</option>
+            <option value="rekenen">Rekenen</option>
+            <option value="natuur">Natuurwetenschap</option>
+            <option value="biologie">Biologie</option>
+            <option value="technologie">Technologie</option>
+            <option value="openbaar">Ondertekende openbare kennis</option>
+          </select>
+        </label>
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {!error && searched && (
         <p className="muted" aria-live="polite" aria-atomic="true">
-          {results.length} kennisitem(s) gevonden. Dit is geen live internetzoekopdracht.
+          {filtered.length} kennisitem(s) in deze rubriek. Dit is geen live internetzoekopdracht.
         </p>
       )}
-      {!loading && !error && searched && results.length === 0 && (
+      {!loading && !error && searched && filtered.length === 0 && (
         <p className="muted">Geen passende kennis gevonden. Probeer een ander woord. Het aantal onderwerpen wordt later uitgebreid.</p>
       )}
-      {results.length > 0 && (
+      {visible.length > 0 && (
         <ul className="stack">
-          {results.map((hit) => (
+          {visible.map((hit) => (
             <li key={hit.id} className="card stack">
               <div className="row">
-                <strong>{hit.topic.replaceAll("-", " ")}</strong>
+                <strong>{hit.title}</strong>
                 <span className="badge off">
-                  {hit.origin === "bundled-starter" ? "Meegeleverde basiskennis" : "Ondertekende openbare kennis"}
+                  {hit.origin === "bundled-starter" ? hit.category : "Ondertekende openbare kennis"}
                 </span>
               </div>
               <p>{hit.explanation}</p>
@@ -97,6 +132,11 @@ export function PublicKnowledgePanel() {
             </li>
           ))}
         </ul>
+      )}
+      {filtered.length > visibleCount && (
+        <button className="btn ghost" onClick={() => setVisibleCount((count) => count + 8)}>
+          Toon meer kennis ({filtered.length - visibleCount} resterend)
+        </button>
       )}
     </section>
   );
