@@ -1,5 +1,6 @@
 import { useApp } from "../App";
 import { IntegrationConsole } from "../components/IntegrationConsole";
+import { N8nPanel } from "../components/N8nPanel";
 import { integration } from "../lib/integraties";
 import { catalogManifest } from "../lib/appcatalogus";
 
@@ -21,5 +22,5 @@ export function Koppeling() {
       </div>
     );
   }
-  return <IntegrationConsole key={m.id} m={m} />;
+  return m.id === "n8n" ? <N8nPanel /> : <IntegrationConsole key={m.id} m={m} />;
 }
