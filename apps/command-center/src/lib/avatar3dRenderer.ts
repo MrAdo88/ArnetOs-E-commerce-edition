@@ -1,4 +1,5 @@
 import { type Avatar3DMotion, type AvatarMesh, poseAt } from "./avatar3dScene";
+import { bindBustMeshes, posedBustMeshes } from "./avatarRigBinding";
 
 const VERT = `#version 300 es
 precision highp float;
@@ -7,18 +8,12 @@ layout(location=1) in vec3 normal;
 uniform mat4 projection;
 uniform vec3 center;
 uniform vec3 scaleXYZ;
-uniform float yaw;
-uniform float bob;
-uniform float head;
 out vec3 surfaceNormal;
 out vec3 worldPosition;
 void main() {
   vec3 p = position * scaleXYZ + center;
-  float angle = yaw * head;
-  float c = cos(angle), s = sin(angle);
-  p = vec3(c*p.x + s*p.z, p.y + bob*head, -s*p.x + c*p.z);
   vec3 n = normalize(normal / scaleXYZ);
-  surfaceNormal = normalize(vec3(c*n.x + s*n.z, n.y, -s*n.x + c*n.z));
+  surfaceNormal = n;
   worldPosition = p;
   gl_Position = projection * vec4(p - vec3(0.0, 0.05, 4.5), 1.0);
 }`;
@@ -132,13 +127,11 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement, meshes: readonly
       projection: gpu.getUniformLocation(prog, "projection"),
       center: gpu.getUniformLocation(prog, "center"),
       scale: gpu.getUniformLocation(prog, "scaleXYZ"),
-      yaw: gpu.getUniformLocation(prog, "yaw"),
-      bob: gpu.getUniformLocation(prog, "bob"),
-      head: gpu.getUniformLocation(prog, "head"),
       color: gpu.getUniformLocation(prog, "colorRGB"),
     };
     const count = g.indices.length;
-    const prepared = meshes.map((m) => ({ ...m, rgb: rgb(m.color) }));
+    const bound = bindBustMeshes("renderer", meshes);
+    const colors = meshes.map(m => rgb(m.color));
     const pixelRatio = Math.min(1.5, Math.max(1, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
     const px = Math.max(1, Math.round(size * pixelRatio));
     canvas.width = px;
@@ -152,13 +145,12 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement, meshes: readonly
         const pose = poseAt(state, elapsed, moving);
         gpu.clearColor(0, 0, 0, 0);
         gpu.clear(gpu.COLOR_BUFFER_BIT | gpu.DEPTH_BUFFER_BIT);
-        for (const m of prepared) {
+        const posed = posedBustMeshes(bound, pose.yaw, pose.bob);
+        for (let i = 0; i < posed.length; i++) {
+          const m = posed[i];
           gpu.uniform3fv(uniforms.center, m.center);
           gpu.uniform3fv(uniforms.scale, m.size);
-          gpu.uniform3fv(uniforms.color, m.rgb);
-          gpu.uniform1f(uniforms.head, m.head ? 1 : 0);
-          gpu.uniform1f(uniforms.yaw, pose.yaw);
-          gpu.uniform1f(uniforms.bob, pose.bob);
+          gpu.uniform3fv(uniforms.color, colors[i]);
           gpu.drawElements(gpu.TRIANGLES, count, gpu.UNSIGNED_SHORT, 0);
         }
       },
