@@ -1,7 +1,6 @@
 //! Native n8n Public API adapter. Never expose API keys or arbitrary HTTP requests to web content.
 //! Explicit user-controlled operations only; webhook execution continues through ARNET approvals.
 use serde::{Deserialize, Serialize};
-use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Workflow {
@@ -43,7 +42,7 @@ pub fn validate_base_url(value: &str) -> Result<String, String> {
     let raw = value.trim();
     let (scheme, after) = raw.split_once("://").ok_or("Vul het volledige n8n-adres in, beginnend met https://")?;
     let authority = after.trim_end_matches('/');
-    if authority.is_empty() || authority.contains(['/', '?', '#']) || raw.contains(['?', '#'])
+    if authority.is_empty() || authority.chars().any(|c| matches!(c, '/' | '?' | '#')) || raw.chars().any(|c| matches!(c, '?' | '#'))
         || raw.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\')
         || !matches!(scheme, "https" | "http")
     {
@@ -143,7 +142,7 @@ mod tests {
         assert_eq!(validate_base_url("https://my-workflows.n8n.cloud/").unwrap(), "https://my-workflows.n8n.cloud");
         assert_eq!(validate_base_url("http://localhost:5678").unwrap(), "http://localhost:5678");
         for bad in ["http://n8n.example.com", "https://user:pw@example.com", "https://example.com/api/v1",
-                    "https://localhost.attacker.test/", "https://127.0.0.1", "https://example.com/?key=secret",
+                    "http://localhost.attacker.test/", "https://127.0.0.1", "https://example.com/?key=secret",
                     "https://169.254.169.254", "https://example.com\\@evil.test"] {
             assert!(validate_base_url(bad).is_err(), "{bad}");
         }
