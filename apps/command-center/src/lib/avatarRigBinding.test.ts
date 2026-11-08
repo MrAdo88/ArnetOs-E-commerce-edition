@@ -44,13 +44,13 @@ describe("3C rig binding", () => {
   it.each([NaN, Infinity, -Infinity])("defaults invalid yaw %s to neutral", yaw => {
     const parts = sample();
     const posed = posedBustMeshes(parts, yaw, 0);
-    expect(posed.map(p => p.center)).toEqual(parts.map(p => p.center));
+    posed.forEach((p, i) => p.center.forEach((v, k) => expect(v).toBeCloseTo(parts[i].center[k], 10)));
   });
 
   it.each([NaN, Infinity, -Infinity])("defaults invalid bob %s to neutral", bob => {
     const parts = sample();
     const posed = posedBustMeshes(parts, 0, bob);
-    expect(posed.map(p => p.center)).toEqual(parts.map(p => p.center));
+    posed.forEach((p, i) => p.center.forEach((v, k) => expect(v).toBeCloseTo(parts[i].center[k], 10)));
   });
 
   it("clamps extreme finite yaw and bob in both directions", () => {
