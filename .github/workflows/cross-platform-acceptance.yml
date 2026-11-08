@@ -75,6 +75,9 @@ jobs:
       - name: V57 unavailable keyring fails before backup restore
         working-directory: crates/arnet-core
         run: cargo test --locked --lib backup::tests::unavailable_os_checkpoint_fails_closed_before_restore -- --exact
+      - name: V57 successful encrypted backup restore still works
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib backup::tests::backup_round_trip_needs_password_and_emergency_stop -- --exact
       - name: Legacy backup restoration and V51 upgrade
         working-directory: crates/arnet-core
         run: cargo test --locked --lib backup::tests::schema34_backup_restores_legacy_json_and_survives_reopen -- --exact
@@ -83,6 +86,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57 fail-closed backup restore, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57 fail-closed and successful backup restore, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
