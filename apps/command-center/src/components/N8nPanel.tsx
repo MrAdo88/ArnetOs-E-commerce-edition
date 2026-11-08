@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -24,6 +24,13 @@ export function N8nPanel() {
   const [selected, setSelected] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const [note, setNote] = useState("");
+  const [draftName, setDraftName] = useState("");
+  const [draftPurpose, setDraftPurpose] = useState("");
+  const [previewDraft, setPreviewDraft] = useState(false);
+  const [createdDraft, setCreatedDraft] = useState<Workflow | null>(null);
+  // Reuse a request ID after any network timeout; prevents duplicate drafts on retry.
+  const draftRequestId = useRef<string | null>(null);
+
 
   const refreshSecrets = async () => {
     const s = await backend.secretStatus();
@@ -92,6 +99,37 @@ export function N8nPanel() {
     });
   };
 
+  const updateDraft = (field: "name" | "purpose", value: string) => {
+    if (field === "name") setDraftName(value);
+    else setDraftPurpose(value);
+    setPreviewDraft(false);
+    setCreatedDraft(null);
+    draftRequestId.current = null;
+  };
+
+  const createDraft = () => {
+    const name = draftName.trim();
+    const purpose = draftPurpose.trim();
+    if (!name || !purpose || name.length > 120 || purpose.length > 1000) {
+      setNote("Vul een naam (max. 120 tekens) en doel (max. 1000 tekens) in.");
+      return;
+    }
+    // Final explicit consent is separate from simply preparing a draft.
+    if (!window.confirm("In n8n een NIEUW, INACTIEF concept aanmaken?\n\nNaam: " + name + "\nDoel: " + purpose + "\n\nEr worden geen klanten benaderd of andere externe acties uitgevoerd.")) return;
+    void action(async () => {
+      if (!draftRequestId.current) draftRequestId.current = crypto.randomUUID();
+      const workflow = await invoke<Workflow>("n8n_create_draft", {
+        name, purpose, confirmed: true, requestId: draftRequestId.current
+      });
+      setCreatedDraft(workflow);
+      setPreviewDraft(false);
+      draftRequestId.current = null;
+      // Even if list refresh fails, don't hide the successful creation result.
+      try { await loadWorkflows(); } catch { /* user can refresh manually */ }
+      setNote('Concept "' + workflow.name + '" is aangemaakt met ID ' + workflow.id + ". Het is niet geactiveerd; voeg de gewenste nodes eerst handmatig toe in n8n.");
+    });
+  };
+
   return (
     <section className="ia" data-skin="n8n" role="region" aria-label="n8n koppelen" style={{ "--ia-accent": "#ed4b71", "--ia-soft": "#fff1f5" } as React.CSSProperties}>
     <div className="card stack">
@@ -124,6 +162,26 @@ export function N8nPanel() {
       <p>Maak je sleutel in n8n via <strong>Settings → n8n API</strong>. Geef zo min mogelijk rechten. De sleutel komt niet in de browser of in het actielogboek.</p>
       {saved && !connected && <p role="status">Gegevens opgeslagen; de verbinding is nog niet bevestigd.</p>}
       {note && <p role="status">{note}</p>}
+      <hr />
+      <h3>Nieuw workflowconcept voorbereiden</h3>
+      <p>Beschrijf wat de automatisering uiteindelijk moet doen. ARNET maakt uitsluitend een <strong>inactief startconcept</strong> aan, geen complete werkende automatisering. Je voegt de echte koppelingen en stappen zelf toe in n8n.</p>
+      <label>Naam van het concept
+        <input aria-label="Naam nieuw n8n-concept" maxLength={120} placeholder="Bijvoorbeeld: Nieuwe webshopbestelling controleren" value={draftName} onChange={(e) => updateDraft("name", e.target.value)} />
+      </label>
+      <label>Wat moet de workflow uiteindelijk doen?
+        <textarea aria-label="Doel nieuw n8n-concept" maxLength={1000} rows={3} placeholder="Bij een nieuwe bestelling controleren of alles klopt en een klantbericht ter goedkeuring voorbereiden." value={draftPurpose} onChange={(e) => updateDraft("purpose", e.target.value)} />
+      </label>
+      <button className="btn" disabled={!desktop || working || !keyStored || !urlStored || !draftName.trim() || !draftPurpose.trim()} onClick={() => setPreviewDraft(true)}>Concept bekijken</button>
+      {previewDraft && (
+        <div className="card stack" role="region" aria-label="Voorbeeld n8n-concept">
+          <h4>Controleer vóór aanmaken</h4>
+          <p><strong>Naam:</strong> {draftName.trim()}</p>
+          <p><strong>Doel:</strong> {draftPurpose.trim()}</p>
+          <p>De werkstroom bevat alleen een handmatige start, de omschrijving en geen externe acties. De nieuwe workflow blijft uitgeschakeld. n8n kan de conceptgegevens opslaan.</p>
+          <button className="btn primary" disabled={!desktop || working} onClick={createDraft}>Bevestigen en als inactief concept aanmaken</button>
+        </div>
+      )}
+      {createdDraft && <p role="status">Aangemaakt: {createdDraft.name} (ID {createdDraft.id}). Niet actief: open n8n om verder te bouwen.</p>}
       <hr />
       <div className="row between"><h3>Workflows ({workflows.length} op deze pagina)</h3><small>Activeren en deactiveren vereist jouw bevestiging</small></div>
       {workflows.map((w) => (
