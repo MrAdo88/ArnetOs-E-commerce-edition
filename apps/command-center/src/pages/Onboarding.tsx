@@ -18,6 +18,9 @@ import type {
   WorkspaceKind,
 } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
+import { AvatarPicker } from "../components/AvatarPicker";
+import { AvatarPortrait } from "../components/AvatarPortrait";
+import { getAvatarPreset } from "../lib/avatarCatalog";
 import { useAiStatus } from "./Dashboard";
 
 // Openingswizard (B100, teams fase D): 7 stappen, hervatbaar (concept in de kern na elke stap),
@@ -60,6 +63,7 @@ export function Onboarding({ settings }: { settings: Settings }) {
   const [ideas, setIdeas] = useState<{ suggestions: TeamSuggestion[]; presets: TeamPreset[] } | null>(null);
   const [autoIdeas, setAutoIdeas] = useState<AutomationIdea[]>([]);
   const [addRole, setAddRole] = useState("");
+  const [avatarSlot, setAvatarSlot] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<OnboardingFinished | null>(null);
@@ -420,6 +424,11 @@ export function Onboarding({ settings }: { settings: Settings }) {
                       </button>
                     </div>
                   </div>
+                  <div className="row" style={{ marginTop: 8 }}>
+                    <button className="btn ghost small" onClick={() => setAvatarSlot(s.slot)}>Kies avatar</button>
+                    {getAvatarPreset(s.profile.avatar) && <AvatarPortrait avatarId={s.profile.avatar} size={38} />}
+                    <span className="small-text muted">{getAvatarPreset(s.profile.avatar)?.name ?? "Standaardportret"}</span>
+                  </div>
                   <div className="onb-grid">
                     <label className="field">
                       <span>{t("wiz.team.name")}</span>
@@ -468,6 +477,7 @@ export function Onboarding({ settings }: { settings: Settings }) {
               ))}
             </ul>
           )}
+          {avatarSlot && <AvatarPicker value={draft.team.find((s) => s.slot === avatarSlot)?.profile.avatar ?? ""} onChoose={(id) => { updateSlot(avatarSlot, { avatar: id }); setAvatarSlot(null); }} onCancel={() => setAvatarSlot(null)} />}
           <p className="small-text muted">{t("wiz.team.rights")}</p>
           <p className="small-text muted">{t("wiz.team.limit")}</p>
         </div>
