@@ -12,6 +12,7 @@
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 const MAX_NOTES: usize = 3;
 
@@ -30,6 +31,56 @@ const BUNDLED_STARTER_CATALOG: &[(&str, &str, &str)] = &[
     ("water-cycle", "waterkringloop watercyclus",
      "Water evaporates, condenses into droplets, and returns to the surface as precipitation. Some water flows into rivers or seeps into the ground."),
 ];
+
+/// V62: public, locally compiled bilingual articles. JSON is packaged with
+/// the application binary and does not come from SQLite or a server. It is
+/// only the starter collection, not independently audited encyclopedic data.
+#[derive(Debug, serde::Deserialize)]
+struct BundledKnowledgeEntry {
+    topic: String,
+    category: String,
+    keywords: String,
+    title_nl: String,
+    title_en: String,
+    explanation_nl: String,
+    explanation_en: String,
+}
+
+static BILINGUAL_CATALOG: OnceLock<Result<Vec<BundledKnowledgeEntry>, String>> = OnceLock::new();
+
+fn bundled_knowledge() -> Result<&'static [BundledKnowledgeEntry], String> {
+    let result = BILINGUAL_CATALOG.get_or_init(|| {
+        let records: Vec<BundledKnowledgeEntry> = serde_json::from_str(
+            include_str!("../data/brain-public-knowledge-v62.json")
+        ).map_err(|e| format!("Ongeldige meegeleverde kenniscatalogus: {e}"))?;
+        let mut ids = HashSet::new();
+        for item in &records {
+            if !ids.insert(item.topic.as_str())
+                || item.topic.is_empty() || item.category.is_empty()
+                || item.keywords.is_empty() || item.title_nl.is_empty()
+                || item.title_en.is_empty() || item.explanation_nl.is_empty()
+                || item.explanation_en.is_empty()
+                || item.explanation_nl.chars().any(char::is_control)
+                || item.explanation_en.chars().any(char::is_control)
+            {
+                return Err("Meegeleverde kenniscatalogus heeft dubbele of ongeldige items".into());
+            }
+        }
+        // Existing five immutable V47 starter facts are still the authority:
+        // a mismatched translation file cannot silently override their English
+        // content or keyword matching semantics.
+        for (topic, keywords, explanation) in BUNDLED_STARTER_CATALOG {
+            let Some(article) = records.iter().find(|a| a.topic == *topic) else {
+                return Err(format!("Ontbrekend basiskennisitem: {topic}"));
+            };
+            if article.keywords != *keywords || article.explanation_en != *explanation {
+                return Err(format!("Basiskennis wijkt af van de ingebouwde bron: {topic}"));
+            }
+        }
+        Ok(records)
+    });
+    result.as_ref().map(|v| v.as_slice()).map_err(Clone::clone)
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct PublicNote {
@@ -52,6 +103,8 @@ pub(crate) struct PublicNote {
 pub struct KnowledgeHit {
     pub id: String,
     pub topic: String,
+    pub title: String,
+    pub category: String,
     pub explanation: String,
     pub origin: String,
     pub source_url: Option<String>,
@@ -61,25 +114,36 @@ pub struct KnowledgeHit {
     pub revision: Option<i64>,
 }
 
-const MAX_KNOWLEDGE_HITS: usize = 10;
+const MAX_KNOWLEDGE_HITS: usize = 25;
 
 /// Offline search for the visible Knowledge Library; no model, network,
 /// provider credits, or private workspace memories are used. Empty query
 /// lists bundled starter notes to help users discover what is available.
 pub(crate) fn search_knowledge(conn: &Connection, query: &str) -> Result<Vec<KnowledgeHit>, String> {
+    search_knowledge_localized(conn, query, "en")
+}
+
+/// Returns read-only public knowledge in Dutch or English. The language
+/// choice affects presentation only and does not bypass any signature,
+/// checkpoint, revocation, or source-url validation.
+pub(crate) fn search_knowledge_localized(
+    conn: &Connection, query: &str, language: &str,
+) -> Result<Vec<KnowledgeHit>, String> {
     if query.len() > 200 || query.chars().any(|c| c.is_control()) {
         return Err("Zoektekst moet korter dan 200 tekens zijn en mag geen stuurtekens bevatten".into());
     }
+    if language != "nl" && language != "en" {
+        return Err("Ondersteunde kennistalen zijn Nederlands en Engels".into());
+    }
     let words = query_words(query);
     let mut hits = Vec::new();
-
-    // Authenticated cache never bypasses proof verification. With no approved
-    // publisher keys provisioned this remains empty, rather than trusting
-    // arbitrary SQLite flags or imported notes.
+    // The signed public cache is never treated as a trusted local catalog.
     for note in crate::brain_sync::verified_cached_notes(conn)? {
         if verified_shape(&note) && (words.is_empty() || relevant(&note.keywords, &words)) {
             hits.push(KnowledgeHit {
                 id: note.id,
+                title: note.topic.clone(),
+                category: "openbaar".into(),
                 topic: note.topic,
                 explanation: note.explanation,
                 origin: "signed-public-cache".into(),
@@ -92,12 +156,15 @@ pub(crate) fn search_knowledge(conn: &Connection, query: &str) -> Result<Vec<Kno
             if hits.len() == MAX_KNOWLEDGE_HITS { return Ok(hits); }
         }
     }
-    for (topic, keywords, explanation) in BUNDLED_STARTER_CATALOG {
-        if words.is_empty() || relevant(keywords, &words) {
+
+    for item in bundled_knowledge()? {
+        if words.is_empty() || relevant(&item.keywords, &words) {
             hits.push(KnowledgeHit {
-                id: format!("starter:{topic}"),
-                topic: (*topic).into(),
-                explanation: (*explanation).into(),
+                id: format!("starter:{}", item.topic),
+                title: if language == "nl" { &item.title_nl } else { &item.title_en }.clone(),
+                category: item.category.clone(),
+                topic: item.topic.clone(),
+                explanation: if language == "nl" { &item.explanation_nl } else { &item.explanation_en }.clone(),
                 origin: "bundled-starter".into(),
                 source_url: None,
                 license: None,
@@ -220,6 +287,17 @@ pub(crate) fn reference_notes(conn: &Connection, question: &str) -> Result<Strin
             if notes.len() == MAX_NOTES { break; }
         }
     }
+    // Additional compiled knowledge is also available to every model
+    // through the existing read-only /brain pathway, without private data.
+    for item in bundled_knowledge()? {
+        if BUNDLED_STARTER_CATALOG.iter().any(|(topic, _, _)| *topic == item.topic) {
+            continue; // Avoid duplicating the original five starter notes.
+        }
+        if relevant(&item.keywords, &query) {
+            notes.push(format!("- [ARNET meegeleverde openbare startkennis] {}", item.explanation_en));
+            if notes.len() == MAX_NOTES { break; }
+        }
+    }
     Ok(notes.join("\n"))
 }
 
@@ -263,7 +341,7 @@ mod tests {
             [],
         ).unwrap();
         let all = search_knowledge(&conn, "").unwrap();
-        assert_eq!(all.len(), 5);
+        assert_eq!(all.len(), 20);
         assert!(all.iter().all(|x| x.origin == "bundled-starter"));
         assert!(all.iter().all(|x| x.source_url.is_none()));
         assert!(all.iter().all(|x| x.release_id.is_none()));
@@ -275,6 +353,28 @@ mod tests {
         assert!(search_knowledge(&conn, "binarytree").unwrap().is_empty());
         assert!(search_knowledge(&conn, "a".repeat(201).as_str()).is_err());
         assert!(search_knowledge(&conn, "test\nrole:system").is_err());
+    }
+
+    #[test]
+    fn bilingual_catalog_supports_dutch_english_categories_and_model_lookup() {
+        let conn = db::open_in_memory().unwrap();
+        let dutch = search_knowledge_localized(&conn, "Wat is zwaartekracht?", "nl").unwrap();
+        assert_eq!(dutch.len(), 1);
+        assert_eq!(dutch[0].topic, "gravity");
+        assert_eq!(dutch[0].title, "Zwaartekracht");
+        assert!(dutch[0].explanation.contains("aantrekkingskracht"));
+        assert_eq!(dutch[0].category, "natuur");
+        let english = search_knowledge_localized(&conn, "gravity", "en").unwrap();
+        assert_eq!(english.len(), 1);
+        assert_eq!(english[0].title, "Gravity");
+        let percent = search_knowledge_localized(&conn, "procent", "nl").unwrap();
+        assert_eq!(percent[0].title, "Procenten");
+        assert!(percent[0].explanation.contains("honderdste"));
+        let all = search_knowledge_localized(&conn, "", "nl").unwrap();
+        assert_eq!(all.len(), 20);
+        assert!(all.iter().all(|h| h.source_url.is_none()));
+        assert!(search_knowledge_localized(&conn, "procent", "fr").is_err());
+        assert!(reference_notes(&conn, "Wat is een algoritme?").unwrap().contains("sequence of clear steps"));
     }
 
     #[test]
