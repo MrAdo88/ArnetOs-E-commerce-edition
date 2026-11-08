@@ -66,6 +66,28 @@ n8n Public API volgens de officiële documentatie: beschikbaar op n8n Cloud Star
 en alle self-hosted edities, maar niet tijdens de n8n Cloud free trial. De create-workflow API vraagt
 \`name\`, \`nodes\`, \`connections\` en \`settings\`; de opgegeven idempotency-header is ondersteund.
 
+## Fase 3 — veilige inspectie vóór wijzigen (8 november 2026)
+
+Toegevoegd in dezelfde draft-PR:
+- **Veiligheidscontrole** per bestaande workflow: `GET /api/v1/workflows/{id}` op de Rust-kant.
+- Alleen workflow-ID, naam, versie, nodeaantallen en hooguit twaalf node-typen worden naar de
+  interface gestuurd; parameters, credentials, webhookgeheimen en uitvoeringspayloads blijven weg.
+- Een bestaande workflow kan vanuit ARNET pas geactiveerd of gedeactiveerd worden nadat de
+  actuele inspectie is geopend. Alle nodes behalve de Manual Trigger worden voorzichtig als
+  **mogelijk uitvoerend** aangeduid; dat is geen garantie van veiligheid.
+- Bij activatie controleert de Rust-kant `versionId` opnieuw tegen de waarde uit de inspectie.
+  Bij een verschil wordt de wijziging geweigerd; opnieuw inspecteren is verplicht.
+- De native bevestigingsdialoog, noodstop en actielogboek blijven van kracht. Bij verwijderen van
+  de verbinding of het verversen van de lijst vervalt de eerdere inspectie.
+- Voor oudere n8n-versies zonder `versionId` is activeren/deactiveren vanuit ARNET bewust
+  geblokkeerd. Een workflow kan wel gewoon in n8n zelf worden gewijzigd.
+- **Beperking:** de n8n-activate-API biedt geen atomaire compare-and-swap op `versionId`.
+  Tussen de hercontrole en de externe wijziging kan een kleine race ontstaan. Pas na echte
+  platform- en serveracceptatie is deze workflow geschikt voor productie.
+
+Officiële specificatie: https://docs.n8n.io/connect/n8n-api/workflow.md
+(secties 'Retrieve a workflow' en 'Create a workflow').
+
 ## Acceptatie- en beveiligingsmatrix
 
 | Controle | Verwacht | Status |
