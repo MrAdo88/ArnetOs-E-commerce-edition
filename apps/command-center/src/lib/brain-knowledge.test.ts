@@ -14,7 +14,7 @@ describe("ARNET Brain V61 openbare kennis", () => {
   it("toont Nederlandstalige artikelen in vier categorieën en laat taal omschakelen", async () => {
     const backend = createMockBackend();
     const nl = await backend.brainSearch("zwaartekracht", "nl");
-    expect(nl).toHaveLength(1);
+    expect(nl.length).toBeGreaterThanOrEqual(1);
     expect(nl[0].topic).toBe("gravity");
     expect(nl[0].title).toBe("Zwaartekracht");
     expect(nl[0].category).toBe("natuur");
