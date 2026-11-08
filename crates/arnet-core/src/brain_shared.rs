@@ -289,6 +289,7 @@ pub(crate) fn reference_notes(conn: &Connection, question: &str) -> Result<Strin
     }
     // Additional compiled knowledge is also available to every model
     // through the existing read-only /brain pathway, without private data.
+    if notes.len() >= MAX_NOTES { return Ok(notes.join("\n")); }
     for item in bundled_knowledge()? {
         if BUNDLED_STARTER_CATALOG.iter().any(|(topic, _, _)| *topic == item.topic) {
             continue; // Avoid duplicating the original five starter notes.
