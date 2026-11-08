@@ -159,9 +159,9 @@ fn knowledge_match_score(
         let value = if title.contains(word) { 100 }
             else if aliases.contains(word) { 70 }
             else if word.chars().count() >= 4
-                && title.iter().any(|candidate| candidate.starts_with(word) && candidate.len() > word.len()) { 40 }
+                && title.iter().any(|candidate| candidate.starts_with(word.as_str()) && candidate.len() > word.len()) { 40 }
             else if word.chars().count() >= 4
-                && aliases.iter().any(|candidate| candidate.starts_with(word) && candidate.len() > word.len()) { 30 }
+                && aliases.iter().any(|candidate| candidate.starts_with(word.as_str()) && candidate.len() > word.len()) { 30 }
             else if explanation.contains(word) { 8 }
             else { 0 };
         if value > 0 { matches += 1; score += value; }
