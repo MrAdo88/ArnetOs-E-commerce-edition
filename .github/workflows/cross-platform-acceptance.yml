@@ -19,6 +19,7 @@ on:
       - feature/arnet-brain-knowledge-search-v61-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
+      - apps/command-center/src/components/PublicKnowledgePanel.tsx
 
 permissions:
   contents: read
