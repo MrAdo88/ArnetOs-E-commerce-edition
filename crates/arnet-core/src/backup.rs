@@ -144,12 +144,13 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
             .map_err(|reason| format!(
                 concat!(
                     "Back-up niet teruggezet: de openbare kennisrevisies komen niet overeen ",
-                    "met het beveiligde OS-controlepunt ({reason}). ",
+                    "met het beveiligde OS-controlepunt ({}). ",
                     "Je bestaande gegevens zijn niet overschreven. ",
                     "Gebruik een back-up met passende geverifieerde kennis, of werk de ",
                     "kennis eerst bij via een vertrouwde bron. ",
                     "De veiligheidscontrole kan niet worden overgeslagen."
-                )
+                ),
+                reason
             ))
     })
 }
