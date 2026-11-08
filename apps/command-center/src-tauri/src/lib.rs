@@ -2013,6 +2013,7 @@ pub fn run() {
             n8n_bridge::n8n_status,
             n8n_bridge::n8n_workflows,
             n8n_bridge::n8n_executions,
+            n8n_bridge::n8n_inspect,
             n8n_bridge::n8n_set_active,
             n8n_bridge::n8n_create_draft,
             spraak::voice_status,
