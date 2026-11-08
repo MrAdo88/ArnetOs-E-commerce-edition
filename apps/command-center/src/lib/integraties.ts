@@ -222,6 +222,8 @@ export const INTEGRATIONS: IntegrationManifest[] = [
     can: ["Eigen n8n-omgeving met API-sleutel verbinden", "Workflows en uitvoeringen lezen", "Workflows met expliciete bevestiging activeren of deactiveren", "Productiewebhooks via ARNET-goedkeuringen starten"],
     rights: [["Workflows en uitvoeringen lezen", "n8n API"], ["Activeren of deactiveren, alleen na bevestiging", "n8n API"], ["Externe uitvoering vereist ARNET-goedkeuring", "webhook"]],
     prepare: [{ text: "Open n8n → Settings → n8n API om je persoonlijke API-sleutel aan te maken.", link: { label: "n8n API-instructies", url: "https://docs.n8n.io/api/" } }],
+    setup: { page: "koppeling", focus: "n8n", label: "n8n beheren" },
+    tip: "Tip: maak een aparte n8n-API-sleutel voor ARNET met de minimaal benodigde rechten.",
     notYet: "Echte koppeling met jouw n8n-account en end-to-end uitvoering is nog niet getest; achtergrondacties en workflow-editor zijn niet inbegrepen.",
     next: "Je kunt workflows bekijken, uitvoeringen controleren en goedgekeurde webhooks starten.",
   },
