@@ -38,6 +38,37 @@ describe("ARNET Brain V61 openbare kennis", () => {
     expect(items.find((x) => x.topic === "encryption")?.category).toBe("technologie");
   });
 
+  it("rangschikt titelmatches voor losse woorden in uitleg", async () => {
+    const backend = createMockBackend();
+    const results = await backend.brainSearch("Wat is energie en energiebehoud?", "nl");
+    expect(results.length).toBeGreaterThan(0);
+    expect(results[0].topic).toBe("energy");
+    expect(results[0].title).toBe("Behoud van energie");
+    const plants = await backend.brainSearch("Hoe werkt FOTOSYNTHESE?", "nl");
+    expect(plants[0].topic).toBe("photosynthesis");
+  });
+
+  it("vindt verkorte trefwoorden maar geen langere vervalste woorden", async () => {
+    const backend = createMockBackend();
+    expect((await backend.brainSearch("algoritm", "nl"))[0].topic).toBe("algorithms");
+    expect((await backend.brainSearch("photosyn", "en"))[0].topic).toBe("photosynthesis");
+    expect(await backend.brainSearch("phosynth", "en")).toEqual([]);
+    expect(await backend.brainSearch("binarytree", "en")).toEqual([]);
+    expect(await backend.brainSearch("wat is het", "nl")).toEqual([]);
+  });
+
+  it("vindt dezelfde onderwerpen bij Nederlandse en Engelse vragen", async () => {
+    const backend = createMockBackend();
+    const nl = await backend.brainSearch("elektrische stroom", "en");
+    expect(nl[0].topic).toBe("electric-circuits");
+    const en = await backend.brainSearch("electric", "nl");
+    expect(en[0].topic).toBe("electric-circuits");
+    expect(en[0].title).toBe("Elektrische stroomkringen");
+    const all = await backend.brainSearch("", "nl");
+    expect(all).toHaveLength(20);
+    expect(all.every((hit) => hit.origin === "bundled-starter" && hit.source_url === null)).toBe(true);
+  });
+
   it("zoekt met hele woorden en blokkeert onveilige invoer", async () => {
     const backend = createMockBackend();
     const found = await backend.brainSearch("Wat is FOTOSYNTHESE?");
