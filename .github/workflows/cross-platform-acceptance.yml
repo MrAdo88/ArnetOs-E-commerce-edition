@@ -1,7 +1,7 @@
 name: Cross-platform isolated acceptance smoke
 
 # Manual by default. Targeted workflow-only push validates PR #193 V49,
-# V49-V58 signed knowledge, safe restore and adversarial reference boundary.
+# V49-V60 signed knowledge, restore and guarded public-source provenance.
 on:
   workflow_dispatch:
   push:
@@ -15,6 +15,7 @@ on:
       - feature/arnet-brain-security-audit-catalog-hardening-20261108
       - feature/arnet-brain-backup-restore-gate-20261108
       - feature/arnet-brain-prompt-injection-boundary-20261108
+      - feature/arnet-brain-source-url-provenance-v60-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
 
@@ -67,6 +68,9 @@ jobs:
       - name: V58 adversarial reference-message and provider-consent tests
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain::tests -- --nocapture
+      - name: V60 signed manifest source URL rejection before SQLite writes
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_sync::tests::correctly_signed_bundle_with_spoofed_source_url_is_rejected_before_write -- --exact
       - name: Universal Brain V50/V51 Ed25519, offline proof, restart and rollback acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_sync::tests -- --nocapture
@@ -93,6 +97,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 backup recovery and checkpoint writer serialization, V58 untrusted source boundary, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
