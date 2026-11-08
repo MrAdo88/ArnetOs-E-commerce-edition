@@ -3,6 +3,7 @@ import { BookOpen } from "lucide-react";
 import type { Backend } from "../lib/api";
 import { errorText } from "../lib/api";
 import type { PublicPracticeQuestion } from "../lib/types";
+import { summarizePractice, type PracticeAttempt } from "../lib/brain-learning-v66";
 
 type Props = {
   backend: Pick<Backend, "brainPractice">;
@@ -24,6 +25,8 @@ export function PublicKnowledgePractice({ backend, language }: Props) {
   const [current, setCurrent] = useState<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [score, setScore] = useState(0);
+  const [attempts, setAttempts] = useState<PracticeAttempt[]>([]);
+  const progress = summarizePractice(attempts);
   const [complete, setComplete] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -37,6 +40,7 @@ export function PublicKnowledgePractice({ backend, language }: Props) {
     setCurrent(null);
     setSelected(null);
     setScore(0);
+    setAttempts([]);
     setComplete(false);
     void backend.brainPractice(language, category).then((data) => {
       if (id === request.current) setQuestions(data);
@@ -52,12 +56,20 @@ export function PublicKnowledgePractice({ backend, language }: Props) {
     setCurrent(0);
     setSelected(null);
     setScore(0);
+    setAttempts([]);
     setComplete(false);
   };
   const active = current === null ? null : questions[current] ?? null;
   const choose = (index: number) => {
     if (!active || selected !== null) return;
     setSelected(index);
+    setAttempts((previous) => [...previous, {
+      questionId: active.id,
+      topic: active.topic,
+      // Difficulty labels require reviewed question metadata in a later step.
+      difficulty: "beginner",
+      correct: index === active.correct_index,
+    }]);
     if (index === active.correct_index) setScore((value) => value + 1);
   };
   const next = () => {
@@ -110,6 +122,7 @@ export function PublicKnowledgePractice({ backend, language }: Props) {
           <p className="muted">
             {nl ? "Vraag" : "Question"} {current! + 1} {nl ? "van" : "of"} {questions.length}
             {" · "}{nl ? "Goed" : "Correct"}: {score}
+            {" · "}{nl ? "Voortgang" : "Progress"}: {progress.answered}/{questions.length}
           </p>
           <strong>{active.question}</strong>
           <div className="stack" role="group" aria-label={nl ? "Kies een antwoord" : "Choose an answer"}>
@@ -145,7 +158,7 @@ export function PublicKnowledgePractice({ backend, language }: Props) {
       {complete && (
         <div className="stack">
           <p role="status" className="ok-text">
-            {nl ? "Je score" : "Your score"}: {score} {nl ? "van" : "out of"} {questions.length}.
+            {nl ? "Je score" : "Your score"}: {score} {nl ? "van" : "out of"} {questions.length} ({progress.percent}%).
           </p>
           <p className="muted">{nl
             ? "Dit resultaat blijft alleen in dit venster en wordt niet opgeslagen."
