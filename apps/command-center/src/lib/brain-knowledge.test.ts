@@ -5,10 +5,37 @@ describe("ARNET Brain V61 openbare kennis", () => {
   it("toont meegeleverde kennis zonder internet of provider", async () => {
     const backend = createMockBackend();
     const items = await backend.brainSearch("");
-    expect(items).toHaveLength(5);
+    expect(items).toHaveLength(20);
     expect(items.every((x) => x.origin === "bundled-starter")).toBe(true);
     expect(items.every((x) => x.source_url === null && x.release_id === null)).toBe(true);
     expect(items.map((x) => x.topic)).toContain("photosynthesis");
+  });
+
+  it("toont Nederlandstalige artikelen in vier categorieën en laat taal omschakelen", async () => {
+    const backend = createMockBackend();
+    const nl = await backend.brainSearch("zwaartekracht", "nl");
+    expect(nl).toHaveLength(1);
+    expect(nl[0].topic).toBe("gravity");
+    expect(nl[0].title).toBe("Zwaartekracht");
+    expect(nl[0].category).toBe("natuur");
+    expect(nl[0].explanation).toContain("aantrekkingskracht");
+    const en = await backend.brainSearch("gravity", "en");
+    expect(en[0].title).toBe("Gravity");
+    const all = await backend.brainSearch("", "nl");
+    expect(new Set(all.map((hit) => hit.category))).toEqual(
+      new Set(["rekenen", "natuur", "biologie", "technologie"]),
+    );
+    expect(all.every((hit) => hit.source_url === null)).toBe(true);
+    await expect(backend.brainSearch("zwaartekracht", "fr" as "nl")).rejects.toBeTruthy();
+  });
+
+  it("gebruikt dezelfde Nederlandstalige uitleg voor alle gebundelde feiten", async () => {
+    const backend = createMockBackend();
+    const items = await backend.brainSearch("", "nl");
+    expect(items).toHaveLength(20);
+    expect(items.find((x) => x.topic === "photosynthesis")?.explanation).toContain("Planten");
+    expect(items.find((x) => x.topic === "algorithms")?.title).toBe("Algoritmen");
+    expect(items.find((x) => x.topic === "encryption")?.category).toBe("technologie");
   });
 
   it("zoekt met hele woorden en blokkeert onveilige invoer", async () => {
