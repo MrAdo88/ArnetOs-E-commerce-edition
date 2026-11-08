@@ -8,6 +8,7 @@ import type { PublicKnowledgeHit } from "../lib/types";
 export function PublicKnowledgePanel() {
   const { backend } = useApp();
   const [query, setQuery] = useState("");
+  const [activeQuery, setActiveQuery] = useState("");
   const [language, setLanguage] = useState<"nl" | "en">("nl");
   const [category, setCategory] = useState("alle");
   const [visibleCount, setVisibleCount] = useState(8);
@@ -25,6 +26,7 @@ export function PublicKnowledgePanel() {
       const hits = await backend.brainSearch(term, locale);
       if (id === requestId.current) {
         setResults(hits);
+        setActiveQuery(term);
         setVisibleCount(8);
         setSearched(true);
       }
@@ -46,6 +48,18 @@ export function PublicKnowledgePanel() {
 
   const filtered = results.filter((hit) => category === "alle" || hit.category === category);
   const visible = filtered.slice(0, visibleCount);
+  const suggestions = language === "nl"
+    ? ["procent", "fotosynthese", "zwaartekracht", "algoritme"]
+    : ["percent", "photosynthesis", "gravity", "algorithm"];
+  const explore = (term: string) => {
+    setCategory("alle");
+    setQuery(term);
+    void search(term, language);
+  };
+  const categoryName: Record<string, string> = {
+    rekenen: "rekenen", natuur: "natuur", biologie: "biologie",
+    technologie: "technologie", openbaar: "openbare kennis",
+  };
 
   return (
     <section className="card stack" aria-label="ARNET Brain algemene kennis">
@@ -98,11 +112,24 @@ export function PublicKnowledgePanel() {
       {error && <p className="error-text" role="alert">{error}</p>}
       {!error && searched && (
         <p className="muted" aria-live="polite" aria-atomic="true">
-          {filtered.length} kennisitem(s) in deze rubriek. Dit is geen live internetzoekopdracht.
+          {filtered.length} kennisitem(s) in deze rubriek.
+          {activeQuery.trim() ? " Beste trefwoordovereenkomst eerst." : " Blader door de beschikbare onderwerpen."}
+          {" "}Dit is geen live internetzoekopdracht.
         </p>
       )}
       {!loading && !error && searched && filtered.length === 0 && (
-        <p className="muted">Geen passende kennis gevonden. Probeer een ander woord. Het aantal onderwerpen wordt later uitgebreid.</p>
+        <div className="stack">
+          <p className="muted">Geen passende kennis gevonden. Probeer een korter woord of kies een voorbeeldonderwerp. Er is geen internet gezocht.</p>
+        </div>
+      )}
+      {!loading && !error && searched && filtered.length === 0 && (
+        <div className="row" role="group" aria-label="Voorbeeldonderwerpen">
+          {suggestions.map((suggestion) => (
+            <button key={suggestion} className="btn ghost" onClick={() => explore(suggestion)}>
+              {suggestion}
+            </button>
+          ))}
+        </div>
       )}
       {visible.length > 0 && (
         <ul className="stack">
@@ -115,6 +142,15 @@ export function PublicKnowledgePanel() {
                 </span>
               </div>
               <p>{hit.explanation}</p>
+              <div className="row">
+                <button className="btn ghost" onClick={() => {
+                  setCategory(hit.category);
+                  setQuery("");
+                  void search("", language);
+                }}>
+                  Ontdek meer over {categoryName[hit.category] ?? "dit onderwerp"}
+                </button>
+              </div>
               <p className="muted">
                 {hit.origin === "bundled-starter"
                   ? "Bron: ingebouwd in ARNET OS · niet onafhankelijk op actualiteit gecontroleerd"
