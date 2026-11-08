@@ -19,7 +19,7 @@ describe("ARNET Brain V65 offline kennisoefeningen", () => {
     expect(screen.getByText("Welke cijfers gebruikt het binaire stelsel?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Antwoord 1: 0 en 1" }));
     expect(screen.getByRole("status").textContent).toContain("Goed gedaan!");
-    expect(screen.getByText(/Binaire getallen/)).toBeTruthy();
+    expect(screen.getByText(/Het binaire stelsel gebruikt alleen 0 en 1/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Volgende vraag" }));
     expect(screen.getByText("Wat betekent 1 procent?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Antwoord 2: Eén honderdste" }));
