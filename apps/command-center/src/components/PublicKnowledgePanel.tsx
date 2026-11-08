@@ -62,7 +62,7 @@ export function PublicKnowledgePanel() {
       </div>
       {error && <p className="error-text" role="alert">{error}</p>}
       {!error && searched && (
-        <p className="muted" role="status">
+        <p className="muted" aria-live="polite" aria-atomic="true">
           {results.length} kennisitem(s) gevonden. Dit is geen live internetzoekopdracht.
         </p>
       )}
