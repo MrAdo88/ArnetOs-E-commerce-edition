@@ -1,7 +1,7 @@
 name: Cross-platform isolated acceptance smoke
 
 # Manual by default. Targeted workflow-only push validates PR #193 V49,
-# V49-V63 signed knowledge, safe restore, and relevance-ranked bilingual library.
+# V49-V64 signed knowledge, safe restore, and non-generative offline Q&A.
 on:
   workflow_dispatch:
   push:
@@ -19,6 +19,7 @@ on:
       - feature/arnet-brain-knowledge-search-v61-20261108
       - feature/arnet-brain-multilingual-library-v62-20261108
       - feature/arnet-brain-relevance-v63-20261108
+      - feature/arnet-brain-offline-answer-v64-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
       - apps/command-center/src/components/PublicKnowledgePanel.tsx
@@ -26,6 +27,8 @@ on:
       - apps/command-center/src/lib/brain-search.ts
       # Core search/scoring changes must also trigger native OS acceptance.
       - crates/arnet-core/src/brain_shared.rs
+      - crates/arnet-core/src/brain.rs
+      - apps/command-center/src/components/PublicKnowledgeAnswer.tsx
 
 permissions:
   contents: read
@@ -70,6 +73,18 @@ jobs:
       - name: Business Brain deterministic native acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --test business_brain_acceptance -- --nocapture
+      - name: V64 read-only grounded question lookup rejects unrelated text
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain::tests::offline_public_answer_is_a_verbatim_excerpt_not_generated_text -- --exact
+      - name: V64 unknown or invalid public questions fail without fabrication
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain::tests::offline_public_answer_refuses_unknown_or_empty_questions -- --exact
+      - name: V64 prevent explanation-only matches from becoming answers
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::offline_qna_prefers_exact_public_topics_and_refuses_explanation_only_hits -- --exact
+      - name: V64 actual question-answer UI and mock behavior
+        working-directory: apps/command-center
+        run: npm test -- src/components/PublicKnowledgeAnswer.test.tsx
       - name: V63 rank Dutch and English titles ahead of explanatory mentions
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_shared::tests::relevance_prioritizes_exact_titles_over_background_mentions -- --exact
@@ -126,6 +141,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, V61-V63 offline bilingual knowledge, relevance and related categories, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, V61-V64 offline bilingual knowledge, relevance, related categories and grounded excerpts, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
