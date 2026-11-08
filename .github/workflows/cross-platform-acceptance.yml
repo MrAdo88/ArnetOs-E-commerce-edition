@@ -1,7 +1,7 @@
 name: Cross-platform isolated acceptance smoke
 
 # Manual by default. Targeted workflow-only push validates PR #193 V49,
-# V49-V54 public knowledge, signed checkpoints and V55 immutable-starter audit.
+# V49-V57 public knowledge, signing, checkpoint persistence and safe restore gates.
 on:
   workflow_dispatch:
   push:
@@ -13,6 +13,7 @@ on:
       - feature/arnet-brain-signed-checkpoint-20261107
       - feature/arnet-brain-checkpoint-single-writer-20261107
       - feature/arnet-brain-security-audit-catalog-hardening-20261108
+      - feature/arnet-brain-backup-restore-gate-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
 
@@ -68,6 +69,12 @@ jobs:
       - name: V52/V53 signed checkpoint, writer concurrency and rollback acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_checkpoint::tests -- --nocapture
+      - name: V57 fail-closed backup checkpoint mismatch and keyring outage
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib backup::tests::checkpoint_mismatch_blocks_restore_before_live_database_or_settings_change -- --exact
+      - name: V57 unavailable keyring fails before backup restore
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib backup::tests::unavailable_os_checkpoint_fails_closed_before_restore -- --exact
       - name: Legacy backup restoration and V51 upgrade
         working-directory: crates/arnet-core
         run: cargo test --locked --lib backup::tests::schema34_backup_restores_legacy_json_and_survives_reopen -- --exact
@@ -76,6 +83,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, immutable V55 starter knowledge, V49 cache, V50/V51 signing, V52/V53 checkpoint and writer lock, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57 fail-closed backup restore, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
