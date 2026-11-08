@@ -130,7 +130,30 @@ fn open(password: &str, file: &Path) -> Result<Archive, String> {
 
 /// Zet een back-up terug. Alleen met de noodstop aan. Het huidige actielogboek blijft bewaard
 /// (het is het spoor van wat er gebeurd is); is er nog geen logboek, dan komt dat uit de back-up.
+/// Restores private data only if an independently signed public-knowledge
+/// checkpoint (when activated by a reviewed publisher build) still matches
+/// the candidate backup. A mismatch is rejected BEFORE any live DB writes.
 pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path) -> Result<String, String> {
+    restore_with_knowledge_guard(conn, paths, password, file, |candidate| {
+        // The publisher and OS checkpoint trust lists are deliberately empty
+        // in production until a future, separately reviewed release.
+        if !crate::brain_checkpoint::trusted_checkpoint_configured() {
+            return Ok(());
+        }
+        crate::brain_checkpoint::verify_local_against_trusted_checkpoint(candidate)
+            .map_err(|reason| format!(
+                "Back-up niet teruggezet: openbare kennisrevisies wijken af van het beveiligde                  OS-controlepunt ({reason}). Je bestaande gegevens zijn niet overschreven.                  Gebruik een back-up met passende, geverifieerde openbare kennis of laat de                  kennis eerst veilig bijwerken. Beveiliging overslaan is niet toegestaan."
+            ))
+    })
+}
+
+/// This isolated guard seam lets regression tests simulate a signed
+/// checkpoint mismatch without installing real credentials or test signing
+/// keys into the production application. All normal callers use restore().
+fn restore_with_knowledge_guard(
+    conn: &mut Connection, paths: &Paths, password: &str, file: &Path,
+    verify_knowledge: impl FnOnce(&Connection) -> Result<(), String>,
+) -> Result<String, String> {
     use base64::Engine;
     if !emergency_active(paths) {
         return Err("Zet eerst de noodstop aan, zodat geen agent iets doet tijdens het terugzetten".into());
@@ -168,6 +191,12 @@ pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path
     if foreign_key_errors != 0 {
         return Err("De gemigreerde database bevat ongeldige verwijzingen".into());
     }
+    // Critical restore gate: validate the candidate's public releases against
+    // an independently signed OS credential + sidecar BEFORE touching live
+    // settings, task data, logs, or the SQLite backup destination.
+    // Fail closed for missing, expired, corrupt, revoked, older or mismatched
+    // signed checkpoints; the restored DB is only a temporary candidate.
+    verify_knowledge(&src)?;
     // De instellingen staan IN dezelfde SQLite-commit als de teruggezette gegevens.
     // Geen rename van een live WAL-bestand en geen tweede bestandscommit achteraf.
     let _settings_lock = crate::store::settings_write_lock(paths)?;
@@ -380,6 +409,78 @@ mod tests {
         bytes.extend_from_slice(&nonce);
         bytes.extend_from_slice(&sealed);
         std::fs::write(file, bytes).unwrap();
+    }
+
+    #[test]
+    fn checkpoint_mismatch_blocks_restore_before_live_database_or_settings_change() {
+        let (src_dir, src_paths) = setup();
+        let src = crate::db::open(&src_paths).unwrap();
+        crate::tasks::create(&src, "finance", "Taak uit oudere back-up", "", false).unwrap();
+        src.execute(
+            "INSERT INTO brain_public_release_state
+             (release_id, revision, state, manifest_sha256, verified_at)
+             VALUES ('reviewed-public', 1, 'published', ?1, '2026-11-08')",
+            ["a".repeat(64)],
+        ).unwrap();
+        let file = src_dir.path().join("older-public-knowledge.arnetbak");
+        create(&src, &src_paths, "een lang wachtwoord", &file).unwrap();
+
+        let (_dst_dir, paths) = setup();
+        let mut dst = crate::db::open(&paths).unwrap();
+        crate::tasks::create(&dst, "finance", "Taak die moet blijven", "", false).unwrap();
+        save_settings(&paths, &Settings {
+            company_name: "Bestaande winkel".into(), ..Settings::default()
+        }).unwrap();
+        set_emergency_stop(&paths, true, "veilige checkpoint test").unwrap();
+        let settings_before = load_settings(&paths).unwrap();
+        let tasks_before = crate::tasks::list(&dst, 10).unwrap();
+        let log_before = std::fs::read(paths.log_file()).unwrap();
+
+        let err = restore_with_knowledge_guard(
+            &mut dst, &paths, "een lang wachtwoord", &file, |candidate| {
+                let revision: i64 = candidate.query_row(
+                    "SELECT revision FROM brain_public_release_state
+                     WHERE release_id='reviewed-public'",
+                    [], |r| r.get(0),
+                ).map_err(|e| e.to_string())?;
+                // Synthetic representation of an independently signed current
+                // OS checkpoint at revision 4. An older restored DB must fail.
+                if revision < 4 {
+                    Err("KENNIS-CHECKPOINT MISLUKT: back-up is oudere revisie".into())
+                } else {
+                    Ok(())
+                }
+            },
+        ).unwrap_err();
+        assert!(err.contains("KENNIS-CHECKPOINT MISLUKT"), "{err}");
+        assert_eq!(crate::tasks::list(&dst, 10).unwrap()[0].title, tasks_before[0].title);
+        assert_eq!(load_settings(&paths).unwrap().company_name, settings_before.company_name);
+        assert_eq!(std::fs::read(paths.log_file()).unwrap(), log_before);
+        let revision: Option<i64> = dst.query_row(
+            "SELECT revision FROM brain_public_release_state
+             WHERE release_id='reviewed-public'",
+            [], |r| r.get(0),
+        ).optional().unwrap();
+        assert_eq!(revision, None, "candidate ledger must not be restored on mismatch");
+    }
+
+    #[test]
+    fn unavailable_os_checkpoint_fails_closed_before_restore() {
+        let (src_dir, src_paths) = setup();
+        let src = crate::db::open(&src_paths).unwrap();
+        let file = src_dir.path().join("recovery.arnetbak");
+        create(&src, &src_paths, "een lang wachtwoord", &file).unwrap();
+
+        let (_dst_dir, paths) = setup();
+        let mut dst = crate::db::open(&paths).unwrap();
+        crate::tasks::create(&dst, "finance", "Lokale taak behouden", "", false).unwrap();
+        set_emergency_stop(&paths, true, "veiligheidstest").unwrap();
+        let err = restore_with_knowledge_guard(
+            &mut dst, &paths, "een lang wachtwoord", &file,
+            |_| Err("OS-keyring is niet beschikbaar: controle geweigerd".into()),
+        ).unwrap_err();
+        assert!(err.contains("controle geweigerd"));
+        assert_eq!(crate::tasks::list(&dst, 10).unwrap()[0].title, "Lokale taak behouden");
     }
 
     #[test]
