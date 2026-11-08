@@ -46,3 +46,10 @@
   .avatar-picker-card { padding: 8px 4px; min-height: 196px; }
   .avatar-picker-genders .btn { padding: 7px 9px; }
 }
+
+/* Eén live WebGL-preview tegelijk; de 26 kaarten gebruiken alleen SVG. */
+.avatar-picker-stage { display: flex; align-items: center; gap: 14px; min-height: 165px; padding: 8px 16px; background: var(--surface-2); border-radius: 12px; border: 1px solid var(--border); }
+.avatar-picker-stage > div { flex: 1; min-width: 0; }
+.avatar-picker-stage p { margin: 6px 0 0; }
+.avatar-3d-canvas { display: block; object-fit: contain; flex: none; }
+@media (max-width: 520px) { .avatar-picker-stage { min-height: 122px; padding: 8px; gap: 8px; } .avatar-picker-stage .avatar-3d-canvas { width: 105px !important; height: 105px !important; } }
