@@ -102,6 +102,75 @@ fn request(method: &str, endpoint: &str) -> Result<serde_json::Value, String> {
     }
 }
 
+/// A safe, unpublished starter draft: no external requests, code, credentials or schedules.
+/// ARIA may propose a plan, but only the UI may confirm remote creation.
+pub fn draft_payload(name: &str, purpose: &str) -> Result<serde_json::Value, String> {
+    let name = name.trim();
+    let purpose = purpose.trim();
+    if name.is_empty() || name.chars().count() > 120 || name.chars().any(char::is_control) {
+        return Err("Kies een workflownaam van maximaal 120 tekens".into());
+    }
+    if purpose.is_empty() || purpose.chars().count() > 1000 || purpose.chars().any(char::is_control) {
+        return Err("Omschrijf de workflow in maximaal 1000 tekens (één regel)".into());
+    }
+    Ok(serde_json::json!({
+        "name": name,
+        "description": format!("ARNET-ontwerp (NIET actief): {purpose}"),
+        "nodes": [{
+            "name": "Handmatig starten",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [250, 300],
+            "parameters": {},
+            "notesInFlow": true,
+            "notes": format!("ARNET-ontwerp; eerst zelf de gewenste stappen toevoegen en controleren. Doel: {purpose}")
+        }],
+        "connections": {},
+        "settings": { "executionOrder": "v1", "callerPolicy": "none", "availableInMCP": false }
+    }))
+}
+
+fn idempotency_key(value: &str) -> Result<&str, String> {
+    if value.len() < 16 || value.len() > 128 || !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+        return Err("Ongeldige aanvraagcode voor workflow-aanmaak".into());
+    }
+    Ok(value)
+}
+
+/// Create a proposal-like workflow in n8n that is NOT published and has no external actions.
+/// A duplicated timed-out request must reuse the same client-generated idempotency key.
+pub fn create_draft(name: &str, purpose: &str, confirmed: bool, request_id: &str) -> Result<Workflow, String> {
+    if !confirmed {
+        return Err("Nieuwe workflows mogen uitsluitend na expliciete gebruikersbevestiging worden aangemaakt".into());
+    }
+    let body = draft_payload(name, purpose)?;
+    let key = idempotency_key(request_id)?;
+    let (origin, secret) = credentials()?;
+    let agent = crate::http::webhook_agent(&origin)?;
+    let endpoint = format!("{origin}/api/v1/workflows");
+    let response = agent.post(&endpoint)
+        .set("X-N8N-API-KEY", &secret)
+        .set("Accept", "application/json")
+        .set("Idempotency-Key", key)
+        .send_json(body);
+    let data: serde_json::Value = match response {
+        Ok(res) => res.into_json().map_err(|_| "n8n stuurde geen geldig workflow-antwoord terug")?,
+        Err(ureq::Error::Status(401 | 403, _)) => return Err("De n8n API-sleutel mist rechten voor workflow:create".into()),
+        Err(ureq::Error::Status(400 | 422, _)) => return Err("n8n heeft dit concept geweigerd; controleer API-versie en velden".into()),
+        Err(ureq::Error::Status(409, _)) => return Err("n8n verwerkt deze aanvraag al; herhaal dezelfde aanvraagcode later".into()),
+        Err(ureq::Error::Status(429, _)) => return Err("n8n heeft tijdelijk te veel aanvragen; probeer later met dezelfde aanvraagcode".into()),
+        Err(ureq::Error::Status(code, _)) => return Err(format!("n8n workflow aanmaken mislukt (HTTP {code})")),
+        Err(ureq::Error::Transport(_)) => return Err("n8n is niet bereikbaar; het is onbekend of het concept is aangemaakt. Herhaal alleen met dezelfde aanvraagcode".into()),
+    };
+    let workflow: Workflow = serde_json::from_value(data)
+        .map_err(|_| "n8n gaf een onjuist workflow-antwoord terug; controleer de lijst op een mogelijk aangemaakt concept")?;
+    // A client must not claim that a remote active workflow is a safe draft.
+    if workflow.active {
+        return Err("n8n meldde een actieve workflow na een ontwerpaanvraag. Controleer n8n onmiddellijk".into());
+    }
+    Ok(workflow)
+}
+
 pub fn status() -> Result<ConnectionStatus, String> {
     let (address, _) = credentials()?;
     let _ = request("GET", "workflows?limit=1")?;
@@ -159,6 +228,31 @@ mod tests {
     fn remote_mutations_need_consent() {
         assert!(set_active("1", true, false).is_err());
     }
+    #[test]
+    fn safe_draft_has_no_external_actions() {
+        let body = draft_payload("Shopbestellingen", "orders beoordelen en klant informeren").unwrap();
+        assert_eq!(body["name"], "Shopbestellingen");
+        assert_eq!(body["nodes"][0]["type"], "n8n-nodes-base.manualTrigger");
+        assert_eq!(body["nodes"].as_array().unwrap().len(), 1);
+        assert_eq!(body["connections"], serde_json::json!({}));
+        assert_eq!(body["settings"]["availableInMCP"], false);
+        assert_eq!(body["settings"]["callerPolicy"], "none");
+        assert!(body.get("active").is_none());
+        assert!(body.get("credentials").is_none());
+    }
+    #[test]
+    fn unsafe_drafts_and_unconfirmed_creates_are_blocked() {
+        assert!(draft_payload("", "iets").is_err());
+        assert!(draft_payload("A".repeat(121).as_str(), "iets").is_err());
+        assert!(draft_payload("Naam", "").is_err());
+        assert!(draft_payload("Naam", "a\nb").is_err());
+        assert!(draft_payload("Naam", &"x".repeat(1001)).is_err());
+        assert!(create_draft("Naam", "iets", false, "f6f7eafaa08343a2a9ec233412f7a4a1").is_err());
+        assert!(idempotency_key("unsafe/key").is_err());
+        assert!(idempotency_key("x").is_err());
+        assert!(idempotency_key("f6f7eafaa08343a2a9ec233412f7a4a1").is_ok());
+    }
+
     #[test]
     fn pages_parse_without_secrets() {
         let value = serde_json::json!({"data":[{"id":"123","name":"Orders","active":true}],"nextCursor":null});
