@@ -38,7 +38,7 @@ fn service(name: &str) -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 37] = [
+pub const SECRETS: [(&str, &str); 39] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
@@ -70,6 +70,8 @@ pub const SECRETS: [(&str, &str); 37] = [
     ("microsoft_refresh_token", "Microsoft-toegang voor Outlook, Agenda en OneDrive"),
     ("meta_page_token", "Facebook-paginasleutel (posts plaatsen)"),
     ("notion_token", "Notion-integratiesleutel"),
+    ("n8n_base_url", "n8n basisadres"),
+    ("n8n_api_key", "n8n persoonlijke API-sleutel"),
     ("webhook_url_1", "Webhook-adres 1"),
     ("webhook_url_2", "Webhook-adres 2"),
     ("webhook_url_3", "Webhook-adres 3"),
