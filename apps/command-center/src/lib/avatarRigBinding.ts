@@ -7,12 +7,18 @@ export interface RiggedPart extends AvatarMesh {
 }
 
 function clamp(value: number, min: number, max: number): number {
-  if (!Number.isFinite(value)) return min;
+  if (!Number.isFinite(value)) return 0;
   return Math.max(min, Math.min(max, value));
 }
 
+// Rig hierarchy and rest transforms are invariant across avatar presets.
+const REST_JOINTS = restWorldPositions(makeBustRig("avatar-bust"));
+const HEAD_PIVOT = REST_JOINTS[3];
+
 export function bindBustMeshes(presetId: string, meshes: readonly AvatarMesh[]): RiggedPart[] {
-  const world = restWorldPositions(makeBustRig(presetId));
+  // Keep the preset ID in the public API; all presets currently share one bust rig.
+  void presetId;
+  const world = REST_JOINTS;
 
   return meshes.map((mesh) => {
     let jointIndex = 1;
@@ -38,15 +44,14 @@ export function posedBustMeshes(parts: readonly RiggedPart[], yaw: number, bob: 
   const lift = clamp(bob, -0.06, 0.06);
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  const rig = makeBustRig("avatar-pose");
-  const headPivot = restWorldPositions(rig)[3];
+  const headPivot = HEAD_PIVOT;
 
   return parts.map((part) => {
     if (part.jointIndex !== 3 && part.jointIndex !== 4) {
       return { ...part };
     }
 
-    const joint = restWorldPositions(rig)[part.jointIndex];
+    const joint = REST_JOINTS[part.jointIndex];
     const bindCenter: Vec3 = [
       joint[0] + part.bindOffset[0],
       joint[1] + part.bindOffset[1],
