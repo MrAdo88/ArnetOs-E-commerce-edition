@@ -154,6 +154,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
   microsoft_refresh_token: "Microsoft-toegang voor Outlook, Agenda en OneDrive",
   meta_page_token: "Facebook-paginasleutel (posts plaatsen)",
   notion_token: "Notion-integratiesleutel",
+  n8n_base_url: "n8n basisadres",
+  n8n_api_key: "n8n persoonlijke API-sleutel",
   webhook_url_1: "Webhook-adres 1",
   webhook_url_2: "Webhook-adres 2",
   webhook_url_3: "Webhook-adres 3",
