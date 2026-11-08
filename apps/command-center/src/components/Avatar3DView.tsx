@@ -27,6 +27,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
     const meshes = meshesForAvatar(avatarId);
     const renderer = createAvatarRenderer(el, meshes, size);
     if (!renderer) { setFallback(true); return; }
+    const engine = renderer; // TS-narrowing ook binnen de requestAnimationFrame-callback.
 
     let disposed = false, visible = true, frame = 0, last = -Infinity;
     let previousState = "", previousMoving: boolean | null = null;
@@ -48,7 +49,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
     el.addEventListener("webglcontextlost", contextLost);
 
     // Eerste frame direct; latere frames maximaal 30 fps en alleen als het venster zichtbaar is.
-    renderer.render(state.current.status, 0, false);
+    engine.render(state.current.status, 0, false);
     const start = performance.now();
     function tick(timestamp: number) {
       if (disposed) return;
@@ -56,7 +57,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
         const moving = state.current.animated && !motionReduced;
         const changed = state.current.status !== previousState || moving !== previousMoving;
         if (changed || (moving && timestamp - last >= 1000 / 30)) {
-          renderer.render(state.current.status, (timestamp - start) / 1000, moving);
+          engine.render(state.current.status, (timestamp - start) / 1000, moving);
           previousState = state.current.status;
           previousMoving = moving;
           last = timestamp;
@@ -71,7 +72,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
       observer?.disconnect();
       query?.removeEventListener?.("change", reduce);
       el.removeEventListener("webglcontextlost", contextLost);
-      renderer.dispose();
+      engine.dispose();
     };
   }, [avatarId, preset, size]);
 
