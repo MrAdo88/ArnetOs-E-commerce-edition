@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { BookOpen } from "lucide-react";
+import { PublicKnowledgePanel } from "../components/PublicKnowledgePanel";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { FlashCard, ResearchAnswer, ResearchSource } from "../lib/types";
@@ -116,6 +117,7 @@ export function Research() {
       <h2 className="section-title">
         <BookOpen size={18} aria-hidden /> Bronnen zoeken
       </h2>
+      <PublicKnowledgePanel />
       <div className="grid two">
         <div className="card stack" role="region" aria-label="Bronnen">
           <p className="muted">Wetenschappelijke artikelen uit OpenAlex, Crossref en arXiv: gratis, zonder account. ARNET leest alleen.</p>
