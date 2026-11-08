@@ -569,6 +569,14 @@ fn brain_answer(query: String, language: Option<String>) -> Result<Option<arnet_
     )
 }
 
+// V65: pure offline general-knowledge practice; no SQLite, providers, or user memory.
+#[tauri::command]
+fn brain_practice(language: Option<String>, category: Option<String>) -> Result<Vec<arnet_core::brain_practice::PracticeQuestion>, String> {
+    arnet_core::brain_practice::public_practice_questions(
+        language.as_deref().unwrap_or("nl"), category.as_deref(),
+    )
+}
+
 // --- Geheugen en evaluaties (B62) ---
 
 #[tauri::command]
@@ -2005,6 +2013,7 @@ pub fn run() {
             contentkalender::content_delete_week,
             brain_search,
             brain_answer,
+            brain_practice,
             onderzoek::research_search,
             onderzoek::research_answer,
             onderzoek::research_cards,
