@@ -73,6 +73,9 @@ jobs:
       - name: V52/V53 signed checkpoint, writer concurrency and rollback acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_checkpoint::tests -- --nocapture
+      - name: V59 checkpoint writer serialized across restore commit
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib backup::tests::checkpoint_writer_is_blocked_during_verification_and_restore_commit -- --exact
       - name: V57 fail-closed backup checkpoint mismatch and keyring outage
         working-directory: crates/arnet-core
         run: cargo test --locked --lib backup::tests::checkpoint_mismatch_blocks_restore_before_live_database_or_settings_change -- --exact
@@ -90,6 +93,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57 backup recovery, V58 untrusted source boundary, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 backup recovery and checkpoint writer serialization, V58 untrusted source boundary, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash

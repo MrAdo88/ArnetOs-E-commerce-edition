@@ -208,6 +208,50 @@ fn with_writer_lock<T>(
     result
 }
 
+
+/// Hold the same workspace writer lock from backup preflight through the
+/// SQLite restore commit. Otherwise a writer can advance the signed OS
+/// high-watermark between candidate verification and database replacement.
+/// Lock ordering for restore: checkpoint writer -> settings writer.
+pub(crate) fn with_restore_checkpoint_lock<T>(
+    paths: &crate::store::Paths,
+    action: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if !trusted_checkpoint_configured() {
+        return action();
+    }
+    let dir = lock_directory(&crate::werkruimte::current_id())?;
+    if dir != paths.config_dir {
+        return Err("Herstel geweigerd: workspace en checkpoint-lock komen niet overeen".into());
+    }
+    with_writer_lock(&dir, MAX_WRITER_WAIT, action)
+}
+
+/// Only call while with_restore_checkpoint_lock holds the writer lock.
+/// Calling the normal verifier here would deadlock by acquiring it twice.
+pub(crate) fn verify_local_against_trusted_checkpoint_while_locked(
+    conn: &Connection,
+) -> Result<(), String> {
+    if !trusted_checkpoint_configured() {
+        return Err("Kenniscontrolepunten nog niet geactiveerd".into());
+    }
+    let checkpoint = load_unlocked(true)?
+        .ok_or_else(|| "Geen onafhankelijk opgeslagen kenniscontrolepunt aanwezig".to_string())?;
+    check_local(conn, &checkpoint)
+}
+
+#[cfg(test)]
+pub(crate) fn with_test_restore_checkpoint_lock<T>(
+    dir: &Path, action: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    with_writer_lock(dir, MAX_WRITER_WAIT, action)
+}
+
+#[cfg(test)]
+pub(crate) fn try_test_checkpoint_writer(dir: &Path) -> Result<(), String> {
+    with_writer_lock(dir, StdDuration::ZERO, || Ok(()))
+}
+
 fn ensure_advance(previous: Option<&VerifiedCheckpoint>, next: &VerifiedCheckpoint)
     -> Result<(), String>
 {

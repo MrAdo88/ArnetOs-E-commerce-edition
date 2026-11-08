@@ -134,27 +134,28 @@ fn open(password: &str, file: &Path) -> Result<Archive, String> {
 /// checkpoint (when activated by a reviewed publisher build) still matches
 /// the candidate backup. A mismatch is rejected BEFORE any live DB writes.
 pub fn restore(conn: &mut Connection, paths: &Paths, password: &str, file: &Path) -> Result<String, String> {
-    restore_with_knowledge_guard(conn, paths, password, file, |candidate| {
-        // The publisher and OS checkpoint trust lists are deliberately empty
-        // in production until a future, separately reviewed release.
-        if !crate::brain_checkpoint::trusted_checkpoint_configured() {
-            return Ok(());
-        }
-        crate::brain_checkpoint::verify_local_against_trusted_checkpoint(candidate)
-            .map_err(|reason| format!(
-                concat!(
-                    "Back-up niet teruggezet: de openbare kennisrevisies komen niet overeen ",
-                    "met het beveiligde OS-controlepunt ({}). ",
-                    "Je bestaande gegevens zijn niet overschreven. ",
-                    "Gebruik een back-up met passende geverifieerde kennis, of werk de ",
-                    "kennis eerst bij via een vertrouwde bron. ",
-                    "De veiligheidscontrole kan niet worden overgeslagen."
-                ),
-                reason
-            ))
+    crate::brain_checkpoint::with_restore_checkpoint_lock(paths, || {
+        restore_with_knowledge_guard(conn, paths, password, file, |candidate| {
+            // The publisher and OS checkpoint trust lists are deliberately empty
+            // in production until a future, separately reviewed release.
+            if !crate::brain_checkpoint::trusted_checkpoint_configured() {
+                return Ok(());
+            }
+            crate::brain_checkpoint::verify_local_against_trusted_checkpoint_while_locked(candidate)
+                .map_err(|reason| format!(
+                    concat!(
+                        "Back-up niet teruggezet: de openbare kennisrevisies komen niet overeen ",
+                        "met het beveiligde OS-controlepunt ({}). ",
+                        "Je bestaande gegevens zijn niet overschreven. ",
+                        "Gebruik een back-up met passende geverifieerde kennis, of werk de ",
+                        "kennis eerst bij via een vertrouwde bron. ",
+                        "De veiligheidscontrole kan niet worden overgeslagen."
+                    ),
+                    reason
+                ))
+        })
     })
 }
-
 /// This isolated guard seam lets regression tests simulate a signed
 /// checkpoint mismatch without installing real credentials or test signing
 /// keys into the production application. All normal callers use restore().
@@ -470,6 +471,44 @@ mod tests {
             [], |r| r.get(0),
         ).unwrap();
         assert_eq!(restored_rows, 0, "candidate ledger must not be restored on mismatch");
+    }
+
+
+    #[test]
+    fn checkpoint_writer_is_blocked_during_verification_and_restore_commit() {
+        let (source_dir, source_paths) = setup();
+        let source = crate::db::open(&source_paths).unwrap();
+        crate::tasks::create(&source, "finance", "Taak uit back-up", "", false).unwrap();
+        let file = source_dir.path().join("checkpoint-locked.arnetbak");
+        create(&source, &source_paths, "een lang wachtwoord", &file).unwrap();
+
+        let (_target_dir, paths) = setup();
+        let mut target = crate::db::open(&paths).unwrap();
+        crate::tasks::create(&target, "finance", "Oude taak", "", false).unwrap();
+        set_emergency_stop(&paths, true, "checkpoint-lock regressie").unwrap();
+        let dir = paths.config_dir.clone();
+
+        crate::brain_checkpoint::with_test_restore_checkpoint_lock(&dir, || {
+            let competing_dir = dir.clone();
+            restore_with_knowledge_guard(
+                &mut target, &paths, "een lang wachtwoord", &file,
+                move |_| {
+                    let writer = std::thread::spawn(move || {
+                        crate::brain_checkpoint::try_test_checkpoint_writer(&competing_dir)
+                    });
+                    assert!(writer.join().unwrap().is_err(),
+                        "checkpoint writer must not advance after candidate verification");
+                    Ok(())
+                },
+            )?;
+            assert!(crate::brain_checkpoint::try_test_checkpoint_writer(&dir).is_err(),
+                "checkpoint writer must remain blocked after the SQLite restore commit");
+            Ok(())
+        }).unwrap();
+
+        assert!(crate::brain_checkpoint::try_test_checkpoint_writer(&dir).is_ok(),
+            "checkpoint writer must resume after restore releases its lock");
+        assert_eq!(crate::tasks::list(&target, 10).unwrap()[0].title, "Taak uit back-up");
     }
 
     #[test]
