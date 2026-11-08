@@ -162,6 +162,9 @@ pub fn create_draft(name: &str, purpose: &str, confirmed: bool, request_id: &str
         Err(ureq::Error::Status(code, _)) => return Err(format!("n8n workflow aanmaken mislukt (HTTP {code})")),
         Err(ureq::Error::Transport(_)) => return Err("n8n is niet bereikbaar; het is onbekend of het concept is aangemaakt. Herhaal alleen met dezelfde aanvraagcode".into()),
     };
+    if data["activeVersionId"].as_str().is_some() {
+        return Err("n8n meldde een gepubliceerde workflow na een conceptaanvraag. Controleer n8n onmiddellijk".into());
+    }
     let workflow: Workflow = serde_json::from_value(data)
         .map_err(|_| "n8n gaf een onjuist workflow-antwoord terug; controleer de lijst op een mogelijk aangemaakt concept")?;
     // A client must not claim that a remote active workflow is a safe draft.
