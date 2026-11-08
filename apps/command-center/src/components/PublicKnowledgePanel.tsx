@@ -3,6 +3,7 @@ import { BookOpen, Search } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { PublicKnowledgeHit } from "../lib/types";
+import { PublicKnowledgeAnswer } from "./PublicKnowledgeAnswer";
 
 /** V61: Offline public library, not an AI prompt or private agent memory. */
 export function PublicKnowledgePanel() {
@@ -68,6 +69,7 @@ export function PublicKnowledgePanel() {
         Ontdek 20 meegeleverde kennisonderwerpen in het Nederlands of Engels, gratis en offline. Dit gebruikt geen AI-tokens en leest geen privégeheugen van agents.
         Ondertekende openbare kennis verschijnt hier pas nadat de herkomstcontrole is geslaagd.
       </p>
+      <PublicKnowledgeAnswer key={language} backend={backend} language={language} />
       <div className="row">
         <input
           aria-label="Zoek in algemene kennis"
