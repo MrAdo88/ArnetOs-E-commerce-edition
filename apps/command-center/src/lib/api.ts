@@ -629,7 +629,7 @@ export interface Backend {
   lessonsQr(url: string): Promise<Made>;
   /** Bronnen zoeken in OpenAlex, Crossref en arXiv (K7, alleen lezen). */
   /** Gratis offline ARNET Brain publieke kennis doorzoeken. */
-  brainSearch(query: string): Promise<PublicKnowledgeHit[]>;
+  brainSearch(query: string, language?: "nl" | "en"): Promise<PublicKnowledgeHit[]>;
   researchSearch(query: string, origins: string[]): Promise<ResearchResult>;
   researchAnswer(question: string, sources: ResearchSource[]): Promise<ResearchAnswer>;
   researchCards(text: string): Promise<FlashCard[]>;
@@ -1056,7 +1056,7 @@ export const tauriBackend: Backend = {
   lessonsOpenFile: (path) => invoke("lessons_open_file", { path }),
   lessonsHandout: (path) => invoke("lessons_handout", { path }),
   lessonsQr: (url) => invoke("lessons_qr", { url }),
-  brainSearch: (query) => invoke("brain_search", { query }),
+  brainSearch: (query, language) => invoke("brain_search", { query, language: language ?? "en" }),
   researchSearch: (query, origins) => invoke("research_search", { query, origins }),
   researchAnswer: (question, sources) => invoke("research_answer", { question, sources }),
   researchCards: (text) => invoke("research_cards", { text }),
