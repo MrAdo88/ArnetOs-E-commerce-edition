@@ -8,11 +8,16 @@ layout(location=1) in vec3 normal;
 uniform mat4 projection;
 uniform vec3 center;
 uniform vec3 scaleXYZ;
+uniform vec2 yawCS;
 out vec3 surfaceNormal;
 out vec3 worldPosition;
 void main() {
-  vec3 p = position * scaleXYZ + center;
+  mat2 yaw = mat2(yawCS.x, -yawCS.y, yawCS.y, yawCS.x);
+  vec3 p = position * scaleXYZ;
+  p.xz = yaw * p.xz;
+  p += center;
   vec3 n = normalize(normal / scaleXYZ);
+  n.xz = yaw * n.xz;
   surfaceNormal = n;
   worldPosition = p;
   gl_Position = projection * vec4(p - vec3(0.0, 0.05, 4.5), 1.0);
@@ -127,6 +132,7 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement, meshes: readonly
       projection: gpu.getUniformLocation(prog, "projection"),
       center: gpu.getUniformLocation(prog, "center"),
       scale: gpu.getUniformLocation(prog, "scaleXYZ"),
+      yawCS: gpu.getUniformLocation(prog, "yawCS"),
       color: gpu.getUniformLocation(prog, "colorRGB"),
     };
     const count = g.indices.length;
@@ -146,8 +152,12 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement, meshes: readonly
         gpu.clearColor(0, 0, 0, 0);
         gpu.clear(gpu.COLOR_BUFFER_BIT | gpu.DEPTH_BUFFER_BIT);
         const posed = posedBustMeshes(bound, pose.yaw, pose.bob);
+        const yaw = Number.isFinite(pose.yaw) ? pose.yaw : 0;
+        const c = Math.cos(yaw), s = Math.sin(yaw);
         for (let i = 0; i < posed.length; i++) {
           const m = posed[i];
+          const rotates = bound[i].jointIndex === 3 || bound[i].jointIndex === 4;
+          gpu.uniform2f(uniforms.yawCS, rotates ? c : 1, rotates ? s : 0);
           gpu.uniform3fv(uniforms.center, m.center);
           gpu.uniform3fv(uniforms.scale, m.size);
           gpu.uniform3fv(uniforms.color, colors[i]);
