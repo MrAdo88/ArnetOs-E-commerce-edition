@@ -4473,6 +4473,32 @@ export function createMockBackend(
       return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
     },
     // Bronnen zoeken (K7). Demo: vaste voorbeeldbronnen, zelfde invoerregels als onderzoek.rs.
+    async brainSearch(query) {
+      if (query.length > 200 || /[\u0000-\u001f\u007f]/.test(query)) {
+        throw "Zoektekst moet korter dan 200 tekens zijn en mag geen stuurtekens bevatten";
+      }
+      // The demo mirrors the five compiled public starter facts. There is no
+      // fake "signed" knowledge, no user data, and no outgoing request.
+      const builtins = [
+        { id: "binary", keywords: "binair binary tweetallig", text: "The binary number system uses digits 0 and 1. From right to left, each place is worth twice the previous place." },
+        { id: "percent", keywords: "procent percentage percent procenten", text: "One percent means one hundredth. To find p percent of an amount, multiply the amount by p and divide by 100." },
+        { id: "photosynthesis", keywords: "fotosynthese photosynthesis", text: "Plants use light energy to make sugars from water and carbon dioxide during photosynthesis. Oxygen is released." },
+        { id: "seasons", keywords: "seizoenen seasons jaargetijden", text: "Earth has seasons because its axis is tilted. As Earth orbits the Sun, the angle and duration of sunlight change in each hemisphere." },
+        { id: "water-cycle", keywords: "waterkringloop watercyclus", text: "Water evaporates, condenses into droplets, and returns to the surface as precipitation. Some water flows into rivers or seeps into the ground." },
+      ];
+      const words = new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
+      return builtins.filter((row) => !words.size || row.keywords.split(" ").some((term) => words.has(term))).map((row) => ({
+        id: "starter:" + row.id,
+        topic: row.id,
+        explanation: row.text,
+        origin: "bundled-starter" as const,
+        source_url: null,
+        license: null,
+        reviewed_at: null,
+        release_id: null,
+        revision: null,
+      }));
+    },
     async researchSearch(query, origins) {
       const q = query.trim();
       if (q.length < 3 || q.length > 300) throw "Zoek op minstens 3 en hooguit 300 tekens";
