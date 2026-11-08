@@ -24,6 +24,8 @@ on:
       - apps/command-center/src/components/PublicKnowledgePanel.tsx
       - crates/arnet-core/data/brain-public-knowledge-v62.json
       - apps/command-center/src/lib/brain-search.ts
+      # Core search/scoring changes must also trigger native OS acceptance.
+      - crates/arnet-core/src/brain_shared.rs
 
 permissions:
   contents: read
