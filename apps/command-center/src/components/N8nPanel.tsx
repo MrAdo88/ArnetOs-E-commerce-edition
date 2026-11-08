@@ -11,7 +11,7 @@ const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
 /** Native n8n management; ordinary outgoing workflow triggers use ARNET's approved webhooks. */
 export function N8nPanel() {
-  const { backend, navigate } = useApp();
+  const { backend, navigate, n8nDraft, setN8nDraft } = useApp();
   const [address, setAddress] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [saved, setSaved] = useState(false);
@@ -30,6 +30,17 @@ export function N8nPanel() {
   const [createdDraft, setCreatedDraft] = useState<Workflow | null>(null);
   // Reuse a request ID after any network timeout; prevents duplicate drafts on retry.
   const draftRequestId = useRef<string | null>(null);
+  // ARIA can suggest a draft in natural language; only a person can confirm its creation.
+  useEffect(() => {
+    if (!n8nDraft) return;
+    setDraftName(n8nDraft.name);
+    setDraftPurpose(n8nDraft.purpose);
+    setPreviewDraft(true);
+    setCreatedDraft(null);
+    draftRequestId.current = null;
+    setN8nDraft(null);
+  }, [n8nDraft, setN8nDraft]);
+
 
 
   const refreshSecrets = async () => {
@@ -178,7 +189,7 @@ export function N8nPanel() {
           <p><strong>Naam:</strong> {draftName.trim()}</p>
           <p><strong>Doel:</strong> {draftPurpose.trim()}</p>
           <p>De werkstroom bevat alleen een handmatige start, de omschrijving en geen externe acties. De nieuwe workflow blijft uitgeschakeld. n8n kan de conceptgegevens opslaan.</p>
-          <button className="btn primary" disabled={!desktop || working} onClick={createDraft}>Bevestigen en als inactief concept aanmaken</button>
+          <button className="btn primary" disabled={!desktop || working || !keyStored || !urlStored} onClick={createDraft}>Bevestigen en als inactief concept aanmaken</button>
         </div>
       )}
       {createdDraft && <p role="status">Aangemaakt: {createdDraft.name} (ID {createdDraft.id}). Niet actief: open n8n om verder te bouwen.</p>}
