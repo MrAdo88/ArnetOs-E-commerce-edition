@@ -74,6 +74,9 @@ jobs:
       - name: V63 safe autocomplete prefixes do not match spoofed longer tokens
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_shared::tests::shorter_prefix_finds_bilingual_topics_without_matching_longer_spoofs -- --exact
+      - name: V63 mixed-language search stays private and bounded
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::mixed_language_keyword_search_remains_private_and_bounded -- --exact
       - name: V62 compiled bilingual articles, categories and provider-neutral search
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_shared::tests::bilingual_catalog_supports_dutch_english_categories_and_model_lookup -- --exact
