@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AVATAR_PRESETS, AVATAR_STYLES, getAvatarPreset, type AvatarGender, type AvatarStyle } from "../lib/avatarCatalog";
 import { AvatarPortrait } from "./AvatarPortrait";
+import { Avatar3DView } from "./Avatar3DView";
 import "./AvatarPicker.css";
 
 export interface AvatarPickerProps {
@@ -36,7 +37,13 @@ export function AvatarPicker({ value, onChoose, onCancel }: AvatarPickerProps) {
           <div><h2>Kies jouw avatar</h2><p className="muted">26 gratis personages voor iedere ARNET-agent.</p></div>
           <button type="button" className="btn ghost" onClick={onCancel} aria-label="Avatarselectie sluiten">Sluiten</button>
         </header>
-        <p className="small-text muted">Voorlopige 2D-illustraties. De beweegbare 3D-personages volgen in een volgende fase.</p>
+        <p className="small-text muted">2D-miniaturen met een live 3D-buste van de gekozen avatar. De definitieve hoogwaardige 3D-assets volgen later.</p>
+        {current && (
+          <div className="avatar-picker-stage" aria-label="3D-preview van geselecteerde avatar">
+            <Avatar3DView avatarId={current.id} size={150} status="rust" />
+            <div><b>{current.name} · live 3D</b><p className="small-text muted">{current.description}</p><p className="small-text muted">Draait lokaal zonder extra AI-tokens; draait terug naar 2D als WebGL2 niet werkt.</p></div>
+          </div>
+        )}
         <div className="avatar-picker-filters">
           <div className="avatar-picker-genders" aria-label="Presentatie">
             {(["alle", "man", "vrouw"] as const).map((g) => (
