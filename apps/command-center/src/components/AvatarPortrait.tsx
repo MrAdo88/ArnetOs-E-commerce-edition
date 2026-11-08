@@ -1,11 +1,13 @@
+import { useId } from "react";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 
 /** Originele 2D-illustratie voor de selectiecatalogus; geen 3D-model. */
 export function AvatarPortrait({ avatarId, size = 88 }: { avatarId: string; size?: number }) {
+  const unique = useId().replace(/:/g, "");
   const p = getAvatarPreset(avatarId);
   if (!p) return null;
-  const gradient = "arnet-portrait-gradient-" + p.id;
-  const crop = "arnet-portrait-crop-" + p.id;
+  const gradient = "arnet-portrait-gradient-" + unique;
+  const crop = "arnet-portrait-crop-" + unique;
   const curls = p.hairStyle === "curly" || p.hairStyle === "braids";
   const long = p.hairStyle === "long" || p.hairStyle === "braids";
   const veil = p.hairStyle === "hijab";
