@@ -552,6 +552,12 @@ async fn agent_settings_test(agent_id: String, config: agentconfig::AgentConfig,
     blocking(move || agentconfig::test_run(&db::open(&p)?, &p, &settings, &Endpoints::default(), &agent_id, &config, &prompt)).await
 }
 
+// ARNET Brain V61: read-only general knowledge lookup, offline, no model credits.
+#[tauri::command]
+fn brain_search(query: String) -> Result<Vec<arnet_core::brain::KnowledgeHit>, String> {
+    arnet_core::brain::search_public_knowledge(&conn()?, &query)
+}
+
 // --- Geheugen en evaluaties (B62) ---
 
 #[tauri::command]
@@ -1986,6 +1992,7 @@ pub fn run() {
             contentkalender::content_update,
             contentkalender::content_status,
             contentkalender::content_delete_week,
+            brain_search,
             onderzoek::research_search,
             onderzoek::research_answer,
             onderzoek::research_cards,
