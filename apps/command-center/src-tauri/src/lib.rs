@@ -554,8 +554,10 @@ async fn agent_settings_test(agent_id: String, config: agentconfig::AgentConfig,
 
 // ARNET Brain V61: read-only general knowledge lookup, offline, no model credits.
 #[tauri::command]
-fn brain_search(query: String) -> Result<Vec<arnet_core::brain::KnowledgeHit>, String> {
-    arnet_core::brain::search_public_knowledge(&conn()?, &query)
+fn brain_search(query: String, language: Option<String>) -> Result<Vec<arnet_core::brain::KnowledgeHit>, String> {
+    arnet_core::brain::search_public_knowledge_localized(
+        &conn()?, &query, language.as_deref().unwrap_or("en")
+    )
 }
 
 // --- Geheugen en evaluaties (B62) ---
