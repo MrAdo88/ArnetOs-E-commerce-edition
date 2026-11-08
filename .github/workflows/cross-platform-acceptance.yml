@@ -1,7 +1,7 @@
 name: Cross-platform isolated acceptance smoke
 
 # Manual by default. Targeted workflow-only push validates PR #193 V49,
-# V49-V60 signed knowledge, restore and guarded public-source provenance.
+# V49-V61 signed knowledge, safe restore and offline user-facing library.
 on:
   workflow_dispatch:
   push:
@@ -16,6 +16,7 @@ on:
       - feature/arnet-brain-backup-restore-gate-20261108
       - feature/arnet-brain-prompt-injection-boundary-20261108
       - feature/arnet-brain-source-url-provenance-v60-20261108
+      - feature/arnet-brain-knowledge-search-v61-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
 
@@ -62,6 +63,15 @@ jobs:
       - name: Business Brain deterministic native acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --test business_brain_acceptance -- --nocapture
+      - name: V61 offline public library searches and excludes personal data
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::public_knowledge_library_lists_and_searches_offline_without_private_memory -- --exact
+      - name: V61 unsigned fake cache remains invisible to knowledge search
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::library_rejects_unsigned_fake_knowledge_despite_approved_cache_flag -- --exact
+      - name: V61 frontend demo public knowledge search
+        working-directory: apps/command-center
+        run: npm test -- src/lib/brain-knowledge.test.ts
       - name: Universal Brain V49/V55 cache, compiled starter integrity and migration tests
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_shared::tests -- --nocapture
@@ -97,6 +107,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, V61 read-only offline knowledge library, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
