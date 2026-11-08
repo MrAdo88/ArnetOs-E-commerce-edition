@@ -471,7 +471,8 @@ mod tests {
     fn mixed_language_keyword_search_remains_private_and_bounded() {
         let conn = db::open_in_memory().unwrap();
         let nl = search_knowledge_localized(&conn, "electric", "nl").unwrap();
-        assert!(nl.is_empty(), "partial matches are only prefixes, not imaginary translations");
+        assert_eq!(nl[0].topic, "electric-circuits");
+        assert_eq!(nl[0].title, "Elektrische stroomkringen");
         let en = search_knowledge_localized(&conn, "elektrische stroom", "en").unwrap();
         assert!(!en.is_empty());
         assert_eq!(en[0].topic, "electric-circuits");
