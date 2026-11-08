@@ -1,0 +1,182 @@
+[
+  {
+    "topic": "binary",
+    "category": "rekenen",
+    "keywords": "binair binary tweetallig",
+    "title_nl": "Binaire getallen",
+    "title_en": "Binary numbers",
+    "explanation_nl": "Het binaire stelsel gebruikt alleen 0 en 1. Elke positie naar links is twee keer zoveel waard als de vorige.",
+    "explanation_en": "The binary number system uses digits 0 and 1. From right to left, each place is worth twice the previous place."
+  },
+  {
+    "topic": "percent",
+    "category": "rekenen",
+    "keywords": "procent percentage percent procenten",
+    "title_nl": "Procenten",
+    "title_en": "Percentages",
+    "explanation_nl": "Eén procent is één honderdste. Bereken p procent van een getal door het getal met p te vermenigvuldigen en door 100 te delen.",
+    "explanation_en": "One percent means one hundredth. To find p percent of an amount, multiply the amount by p and divide by 100."
+  },
+  {
+    "topic": "photosynthesis",
+    "category": "biologie",
+    "keywords": "fotosynthese photosynthesis",
+    "title_nl": "Fotosynthese",
+    "title_en": "Photosynthesis",
+    "explanation_nl": "Planten gebruiken lichtenergie om uit water en koolstofdioxide suikers te maken. Daarbij komt zuurstof vrij.",
+    "explanation_en": "Plants use light energy to make sugars from water and carbon dioxide during photosynthesis. Oxygen is released."
+  },
+  {
+    "topic": "seasons",
+    "category": "natuur",
+    "keywords": "seizoenen seasons jaargetijden",
+    "title_nl": "Seizoenen",
+    "title_en": "Seasons",
+    "explanation_nl": "De aardas staat schuin. Terwijl de aarde om de zon draait, veranderen de hoek en duur van het zonlicht op beide halfronden.",
+    "explanation_en": "Earth has seasons because its axis is tilted. As Earth orbits the Sun, the angle and duration of sunlight change in each hemisphere."
+  },
+  {
+    "topic": "water-cycle",
+    "category": "natuur",
+    "keywords": "waterkringloop watercyclus",
+    "title_nl": "Waterkringloop",
+    "title_en": "Water cycle",
+    "explanation_nl": "Water verdampt, condenseert tot druppels en valt terug als neerslag. Een deel stroomt via rivieren of zakt de bodem in.",
+    "explanation_en": "Water evaporates, condenses into droplets, and returns to the surface as precipitation. Some water flows into rivers or seeps into the ground."
+  },
+  {
+    "topic": "fractions",
+    "category": "rekenen",
+    "keywords": "breuk breuken fraction fractions teller noemer numerator denominator",
+    "title_nl": "Breuken",
+    "title_en": "Fractions",
+    "explanation_nl": "Een breuk beschrijft een deel van een geheel. De teller staat boven de streep; de noemer geeft aan in hoeveel gelijke delen het geheel is verdeeld.",
+    "explanation_en": "A fraction describes part of a whole. The numerator is above the line; the denominator shows into how many equal parts the whole is divided."
+  },
+  {
+    "topic": "averages",
+    "category": "rekenen",
+    "keywords": "gemiddelde average mean gemiddelden",
+    "title_nl": "Gemiddelde",
+    "title_en": "Arithmetic mean",
+    "explanation_nl": "Het rekenkundig gemiddelde bereken je door alle getallen op te tellen en de som te delen door het aantal getallen.",
+    "explanation_en": "The arithmetic mean is the sum of all numbers divided by the number of numbers."
+  },
+  {
+    "topic": "prime-numbers",
+    "category": "rekenen",
+    "keywords": "priemgetal priemgetallen prime primes",
+    "title_nl": "Priemgetallen",
+    "title_en": "Prime numbers",
+    "explanation_nl": "Een priemgetal is een geheel getal groter dan 1 dat alleen deelbaar is door 1 en zichzelf. Twee is het enige even priemgetal.",
+    "explanation_en": "A prime number is an integer greater than 1 divisible only by 1 and itself. Two is the only even prime number."
+  },
+  {
+    "topic": "probability",
+    "category": "rekenen",
+    "keywords": "kans kansen waarschijnlijkheid probability chance",
+    "title_nl": "Kansberekening",
+    "title_en": "Probability",
+    "explanation_nl": "Bij even waarschijnlijke uitkomsten is de kans op een gebeurtenis het aantal gunstige uitkomsten gedeeld door het totale aantal mogelijke uitkomsten.",
+    "explanation_en": "For equally likely outcomes, probability is the number of favorable outcomes divided by the number of possible outcomes."
+  },
+  {
+    "topic": "triangles",
+    "category": "rekenen",
+    "keywords": "driehoek driehoeken triangle triangles hoeken",
+    "title_nl": "Driehoeken",
+    "title_en": "Triangles",
+    "explanation_nl": "De binnenhoeken van een driehoek op een vlak tellen samen op tot 180 graden.",
+    "explanation_en": "The interior angles of a triangle on a flat plane add up to 180 degrees."
+  },
+  {
+    "topic": "gravity",
+    "category": "natuur",
+    "keywords": "zwaartekracht gravity gravitation",
+    "title_nl": "Zwaartekracht",
+    "title_en": "Gravity",
+    "explanation_nl": "Zwaartekracht is de aantrekkingskracht tussen voorwerpen met massa. Op aarde houdt zij voorwerpen dicht bij de grond.",
+    "explanation_en": "Gravity is attraction between objects with mass. On Earth it pulls objects toward the ground."
+  },
+  {
+    "topic": "states-of-matter",
+    "category": "natuur",
+    "keywords": "aggregatietoestand aggregatietoestanden vast vloeibaar gas solid liquid",
+    "title_nl": "Aggregatietoestanden",
+    "title_en": "States of matter",
+    "explanation_nl": "Stoffen kunnen onder andere vast, vloeibaar of gasvormig zijn. Verwarmen en afkoelen kan een overgang tussen die toestanden veroorzaken.",
+    "explanation_en": "Materials can be solid, liquid or gaseous. Heating or cooling can cause transitions between these states."
+  },
+  {
+    "topic": "electric-circuits",
+    "category": "natuur",
+    "keywords": "stroomkring elektrische spanning stroom circuit voltage current",
+    "title_nl": "Elektrische stroomkringen",
+    "title_en": "Electric circuits",
+    "explanation_nl": "Elektrische stroom kan door een gesloten geleidende kring lopen wanneer er een spanningsbron is. Bij een onderbreking stopt die stroom.",
+    "explanation_en": "Electric current can flow through a closed conducting circuit with a voltage source. An open circuit interrupts that current."
+  },
+  {
+    "topic": "energy",
+    "category": "natuur",
+    "keywords": "energie energy energiebewaring conservation",
+    "title_nl": "Behoud van energie",
+    "title_en": "Conservation of energy",
+    "explanation_nl": "Energie kan worden overgedragen of van vorm veranderen. In een gesloten systeem blijft de totale hoeveelheid energie behouden.",
+    "explanation_en": "Energy can be transferred or change form. In a closed system, the total amount of energy remains constant."
+  },
+  {
+    "topic": "cells",
+    "category": "biologie",
+    "keywords": "cel cell cellen cells celkern",
+    "title_nl": "Cellen",
+    "title_en": "Cells",
+    "explanation_nl": "Een cel is de kleinste structurele en functionele eenheid van levende organismen. Sommige organismen bestaan uit één cel, andere uit vele.",
+    "explanation_en": "A cell is the smallest structural and functional unit of a living organism. Some organisms have one cell, while others have many."
+  },
+  {
+    "topic": "ecosystems",
+    "category": "biologie",
+    "keywords": "ecosysteem ecosystem ecosystemen natuur voedselketen",
+    "title_nl": "Ecosystemen",
+    "title_en": "Ecosystems",
+    "explanation_nl": "Een ecosysteem omvat levende organismen en hun niet-levende omgeving. Organismen beïnvloeden elkaar en wisselen energie en stoffen uit.",
+    "explanation_en": "An ecosystem includes living organisms and their non-living environment. Organisms interact and exchange energy and materials."
+  },
+  {
+    "topic": "planets",
+    "category": "natuur",
+    "keywords": "planeet planet planeten planets zonnestelsel solar system",
+    "title_nl": "Planeten",
+    "title_en": "Planets",
+    "explanation_nl": "Een planeet draait om een ster en is door haar zwaartekracht ongeveer bolvormig. Ons zonnestelsel heeft acht erkende planeten.",
+    "explanation_en": "A planet orbits a star and is approximately round because of gravity. Our solar system has eight recognized planets."
+  },
+  {
+    "topic": "algorithms",
+    "category": "technologie",
+    "keywords": "algoritme algoritmen algorithm algorithms",
+    "title_nl": "Algoritmen",
+    "title_en": "Algorithms",
+    "explanation_nl": "Een algoritme is een reeks duidelijke stappen om een probleem op te lossen of een taak uit te voeren. Een algoritme hoeft geen kunstmatige intelligentie te zijn.",
+    "explanation_en": "An algorithm is a sequence of clear steps for solving a problem or performing a task. An algorithm does not have to use artificial intelligence."
+  },
+  {
+    "topic": "encryption",
+    "category": "technologie",
+    "keywords": "versleuteling encryptie encryption cryptografie cryptography",
+    "title_nl": "Versleuteling",
+    "title_en": "Encryption",
+    "explanation_nl": "Versleuteling zet leesbare informatie met een sleutel om in gegevens die zonder de juiste sleutel moeilijk te lezen zijn.",
+    "explanation_en": "Encryption uses a key to transform readable information into data that is difficult to read without the appropriate key."
+  },
+  {
+    "topic": "computers",
+    "category": "technologie",
+    "keywords": "computer computers processor cpu geheugen memory ram",
+    "title_nl": "Hoe computers werken",
+    "title_en": "How computers work",
+    "explanation_nl": "Een processor voert instructies uit. Het werkgeheugen houdt tijdelijk gegevens beschikbaar; opslag bewaart bestanden ook nadat de stroom uitgaat.",
+    "explanation_en": "A processor executes instructions. Working memory temporarily holds data, while storage retains files after power is switched off."
+  }
+]
