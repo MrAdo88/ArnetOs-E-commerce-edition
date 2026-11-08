@@ -6,6 +6,7 @@ import { formatCents } from "./format";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
 import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
+import PUBLIC_PRACTICE from "../../../../crates/arnet-core/data/brain-public-practice-v65.json";
 import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
 import {
   invoiceTotals,
@@ -4498,6 +4499,32 @@ export function createMockBackend(
         release_id: null,
         revision: null,
       }));
+    },
+    async brainPractice(language, category) {
+      const locale = language ?? "nl";
+      const group = category ?? "alle";
+      if (locale !== "nl" && locale !== "en") {
+        throw "Ondersteunde kennistalen zijn Nederlands en Engels";
+      }
+      if (!["alle", "rekenen", "natuur", "biologie", "technologie"].includes(group)) {
+        throw "Onbekende kennisrubriek";
+      }
+      return PUBLIC_PRACTICE.map((item) => {
+        const article = PUBLIC_KNOWLEDGE.find((row) => row.topic === item.topic);
+        if (!article || item.correct_index < 0 || item.correct_index >= 3) {
+          throw "Oefeninhoud is niet gekoppeld aan basiskennis";
+        }
+        return {
+          id: item.id,
+          topic: item.topic,
+          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie",
+          question: locale === "nl" ? item.question_nl : item.question_en,
+          options: (locale === "nl" ? item.options_nl : item.options_en) as [string, string, string],
+          correct_index: item.correct_index,
+          explanation: locale === "nl" ? article.explanation_nl : article.explanation_en,
+          origin: "bundled-starter" as const,
+        };
+      }).filter((item) => group === "alle" || item.category === group);
     },
     async brainAnswer(query, language) {
       if (!query.trim()) throw "Stel eerst een vraag";
