@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { PublicKnowledgeHit } from "../lib/types";
 import { PublicKnowledgeAnswer } from "./PublicKnowledgeAnswer";
+import { PublicKnowledgePractice } from "./PublicKnowledgePractice";
 
 /** V61: Offline public library, not an AI prompt or private agent memory. */
 export function PublicKnowledgePanel() {
@@ -70,6 +71,7 @@ export function PublicKnowledgePanel() {
         Ondertekende openbare kennis verschijnt hier pas nadat de herkomstcontrole is geslaagd.
       </p>
       <PublicKnowledgeAnswer key={language} backend={backend} language={language} />
+      <PublicKnowledgePractice backend={backend} language={language} />
       <div className="row">
         <input
           aria-label="Zoek in algemene kennis"
