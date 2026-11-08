@@ -80,7 +80,22 @@ fn escape_query(value: &str) -> Result<String, String> {
 fn credentials() -> Result<(String, String), String> {
     let address = crate::secrets::get("n8n_base_url")?.ok_or("Sla eerst het n8n-adres op")?;
     let key = crate::secrets::get("n8n_api_key")?.ok_or("Sla eerst je persoonlijke n8n API-sleutel op")?;
-    Ok((validate_base_url(&address)?, key))
+    credentials_for_origin(&address, &key)
+}
+
+// The destination and key are stored together. A partial save or concurrent address
+// change must never send the previous key to a different n8n instance.
+fn credentials_for_origin(address: &str, stored: &str) -> Result<(String, String), String> {
+    #[derive(Deserialize)]
+    struct BoundKey { origin: String, key: String }
+    let origin = validate_base_url(address)?;
+    let binding: BoundKey = serde_json::from_str(stored)
+        .map_err(|_| "Koppel het n8n-adres opnieuw met de bijbehorende API-sleutel")?;
+    if validate_base_url(&binding.origin)? != origin {
+        return Err("Vul de API-sleutel in die bij dit n8n-adres hoort".into());
+    }
+    crate::secrets::validate_value(&binding.key)?;
+    Ok((origin, binding.key))
 }
 
 /// Only endpoints composed by this module, pinned DNS and zero redirects.
@@ -306,6 +321,14 @@ mod tests {
             assert!(safe_id(bad).is_err(), "{bad}");
         }
         assert_eq!(escape_query("abc+/=").unwrap(), "abc%2B%2F%3D");
+    }
+    #[test]
+    fn api_key_is_bound_to_the_entered_origin() {
+        let bound = r#"{"origin":"https://first.example/","key":"test-key"}"#;
+        assert!(credentials_for_origin("https://first.example", bound).is_ok());
+        assert!(credentials_for_origin("https://second.example", bound).is_err());
+        assert!(credentials_for_origin("https://first.example:8443", bound).is_err());
+        assert!(credentials_for_origin("https://first.example", "old-unbound-key").is_err());
     }
     #[test]
     fn remote_mutations_need_consent() {

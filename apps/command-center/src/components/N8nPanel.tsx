@@ -81,8 +81,17 @@ export function N8nPanel() {
   };
 
   const save = () => action(async () => {
-    if (address.trim()) await backend.setSecret("n8n_base_url", address.trim());
-    if (apiKey.trim()) await backend.setSecret("n8n_api_key", apiKey.trim());
+    const origin = address.trim();
+    const key = apiKey.trim();
+    if (key && !origin) throw new Error("Vul ook het n8n-adres in dat bij deze sleutel hoort.");
+    setConnected(false);
+    setWorkflows([]);
+    setExecutions([]);
+    setInspection(null);
+    setSelected(null);
+    setNextCursor(null);
+    if (origin) await backend.setSecret("n8n_base_url", origin);
+    if (key) await backend.setSecret("n8n_api_key", JSON.stringify({ origin, key }));
     setApiKey("");
     setSaved(true);
     await refreshSecrets();
