@@ -6,6 +6,7 @@ import { formatCents } from "./format";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
 import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
+import { rankLocalKnowledge } from "./brain-search";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -4484,10 +4485,7 @@ export function createMockBackend(
       }
       // Exactly the same 20 compiled public topics as the Rust backend.
       // A demo never claims signed provenance or imports private memories.
-      const words = new Set(query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean));
-      return PUBLIC_KNOWLEDGE.filter(
-        (row) => !words.size || row.keywords.split(" ").some((term) => words.has(term)),
-      ).slice(0, 25).map((row) => ({
+      return rankLocalKnowledge(PUBLIC_KNOWLEDGE, query).map((row) => ({
         id: "starter:" + row.topic,
         topic: row.topic,
         title: locale === "nl" ? row.title_nl : row.title_en,
