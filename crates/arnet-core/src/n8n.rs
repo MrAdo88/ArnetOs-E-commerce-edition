@@ -201,6 +201,76 @@ pub fn executions(workflow_id: &str) -> Result<Page<Execution>, String> {
         .map_err(|_| "n8n gaf een onbekend uitvoeringsformaat".into())
 }
 
+/// Minimal metadata only. Node parameters, credentials, and execution payloads must never
+/// cross the Rust/JS boundary during safety review.
+#[derive(Debug, Clone, Serialize)]
+pub struct WorkflowInspection {
+    pub id: String,
+    pub name: String,
+    pub version_id: Option<String>,
+    pub active: bool,
+    pub node_count: usize,
+    pub potentially_effectful_count: usize,
+    pub node_types_to_review: Vec<String>,
+}
+
+/// Extract a bounded summary of arbitrary untrusted n8n workflow data.
+/// A "manual trigger" is inert while unpublished; every other node deserves review.
+fn inspect_value(raw: &serde_json::Value) -> Result<WorkflowInspection, String> {
+    let id = raw["id"].as_str().ok_or("n8n gaf geen workflow-ID terug")?;
+    safe_id(id)?;
+    let name = raw["name"].as_str().ok_or("n8n gaf geen workflownaam terug")?;
+    let version_id = raw["versionId"].as_str()
+        .filter(|v| !v.is_empty() && v.len() <= 128 && !v.chars().any(char::is_control))
+        .map(str::to_string);
+    let nodes = raw["nodes"].as_array().ok_or("n8n gaf geen nodes terug")?;
+    if nodes.len() > 300 {
+        return Err("Deze workflow heeft te veel nodes voor de veilige ARNET-controle".into());
+    }
+    let mut flagged = 0;
+    let mut types = std::collections::BTreeSet::new();
+    for node in nodes {
+        let node_type = node["type"].as_str().unwrap_or("onbekende node");
+        if node_type != "n8n-nodes-base.manualTrigger" {
+            flagged += 1;
+            // Never show arbitrary node parameters, credentials or user-defined node descriptions.
+            let label: String = node_type.chars().filter(|c| !c.is_control()).take(100).collect();
+            if types.len() < 12 { types.insert(label); }
+        }
+    }
+    let active = raw["activeVersionId"].as_str().is_some() || raw["active"].as_bool().unwrap_or(false);
+    Ok(WorkflowInspection {
+        id: id.to_string(),
+        name: name.chars().take(120).collect(),
+        version_id,
+        active,
+        node_count: nodes.len(),
+        potentially_effectful_count: flagged,
+        node_types_to_review: types.into_iter().collect(),
+    })
+}
+
+pub fn inspect(workflow_id: &str) -> Result<WorkflowInspection, String> {
+    let id = safe_id(workflow_id)?;
+    inspect_value(&request("GET", &format!("workflows/{id}"))?)
+}
+
+/// Reject stale UI decisions: if the workflow graph changed since review, do not change state.
+/// n8n's activate endpoint lacks conditional version headers, so there remains a small
+/// remote race window. Users should still review unexpected external-action nodes in n8n.
+pub fn checked_set_active(workflow_id: &str, expected_version: &str, active: bool, confirmed: bool) -> Result<(), String> {
+    if !confirmed { return Err("Geen gebruikersbevestiging voor n8n".into()); }
+    if expected_version.is_empty() || expected_version.len() > 128 { return Err("Controleer eerst de huidige workflowversie".into()); }
+    let current = inspect(workflow_id)?;
+    if current.version_id.as_deref() != Some(expected_version) {
+        return Err("De n8n-workflow is gewijzigd sinds de controle. Bekijk hem opnieuw voordat je doorgaat".into());
+    }
+    if current.active == active {
+        return Ok(());
+    }
+    set_active(workflow_id, active, confirmed)
+}
+
 /// Activation is a remote mutation, never performed by autonomous agents.
 pub fn set_active(workflow_id: &str, active: bool, confirmed: bool) -> Result<(), String> {
     if !confirmed {
@@ -260,6 +330,35 @@ mod tests {
         assert!(idempotency_key("unsafe/key").is_err());
         assert!(idempotency_key("x").is_err());
         assert!(idempotency_key("f6f7eafaa08343a2a9ec233412f7a4a1").is_ok());
+    }
+
+    #[test]
+    fn review_redacts_node_parameters_and_credentials() {
+        let raw = serde_json::json!({
+            "id":"wf123","name":"Orders","versionId":"ver-1","activeVersionId":null,
+            "nodes":[
+                {"type":"n8n-nodes-base.manualTrigger","parameters":{"secret":"DO-NOT-RETURN"}},
+                {"type":"n8n-nodes-base.httpRequest","parameters":{"token":"private"},"credentials":{"httpHeaderAuth":{"id":"supersecret"}}}
+            ]
+        });
+        let result = inspect_value(&raw).unwrap();
+        let output = serde_json::to_string(&result).unwrap();
+        assert_eq!(result.version_id.as_deref(), Some("ver-1"));
+        assert_eq!(result.node_count, 2);
+        assert_eq!(result.potentially_effectful_count, 1);
+        assert!(output.contains("n8n-nodes-base.httpRequest"));
+        assert!(!output.contains("DO-NOT-RETURN"));
+        assert!(!output.contains("supersecret"));
+        assert!(!output.contains("private"));
+    }
+    #[test]
+    fn review_rejects_untrusted_id_and_oversized_graph() {
+        let path = serde_json::json!({"id":"../admin","name":"bad","nodes":[]});
+        assert!(inspect_value(&path).is_err());
+        let oversized = serde_json::json!({"id":"1","name":"many","nodes":vec![serde_json::json!({"type":"unknown"}) ; 301]});
+        assert!(inspect_value(&oversized).is_err());
+        assert!(checked_set_active("1", "", true, true).is_err());
+        assert!(checked_set_active("1", "v1", true, false).is_err());
     }
 
     #[test]
