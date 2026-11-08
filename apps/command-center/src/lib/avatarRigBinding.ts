@@ -1,9 +1,14 @@
-import type {AvatarMesh} from "./avatar3dScene";
-import {makeBustRig,restWorldPositions,type Vec3} from "./avatarRig";
+import type { AvatarMesh } from "./avatar3dScene";
+import { makeBustRig, restWorldPositions, type Vec3 } from "./avatarRig";
 
 export interface RiggedPart extends AvatarMesh {
   jointIndex: number;
   bindOffset: Vec3;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
 }
 
 export function bindBustMeshes(presetId: string, meshes: readonly AvatarMesh[]): RiggedPart[] {
@@ -23,32 +28,34 @@ export function bindBustMeshes(presetId: string, meshes: readonly AvatarMesh[]):
       mesh.center[1] - origin[1],
       mesh.center[2] - origin[2],
     ];
-    return {...mesh, jointIndex, bindOffset};
+
+    return { ...mesh, jointIndex, bindOffset };
   });
 }
 
 export function posedBustMeshes(parts: readonly RiggedPart[], yaw: number, bob: number): AvatarMesh[] {
-  const angle = Number.isFinite(yaw) ? Math.max(-0.35, Math.min(0.35, yaw)) : 0;
-  const lift = Number.isFinite(bob) ? Math.max(-0.06, Math.min(0.06, bob)) : 0;
+  const angle = clamp(yaw, -0.35, 0.35);
+  const lift = clamp(bob, -0.06, 0.06);
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  // The head joint's rest-world position is the pose pivot; do not duplicate it as a magic coordinate.
-  const headPivot = restWorldPositions(makeBustRig("avatar-pose"))[3];
+  const rig = makeBustRig("avatar-pose");
+  const headPivot = restWorldPositions(rig)[3];
 
   return parts.map((part) => {
-    if (part.jointIndex !== 3 && part.jointIndex !== 4) return {...part};
+    if (part.jointIndex !== 3 && part.jointIndex !== 4) {
+      return { ...part };
+    }
 
-    // Reconstruct the bind position from the joint and offset, then rotate the whole head
-    // (including the jaw) around the head joint. The mouth can later receive its own jaw pose.
-    const world = restWorldPositions(makeBustRig("avatar-pose"));
-    const joint = world[part.jointIndex];
+    const joint = restWorldPositions(rig)[part.jointIndex];
     const bindCenter: Vec3 = [
       joint[0] + part.bindOffset[0],
       joint[1] + part.bindOffset[1],
       joint[2] + part.bindOffset[2],
     ];
+
     const dx = bindCenter[0] - headPivot[0];
     const dz = bindCenter[2] - headPivot[2];
+
     return {
       ...part,
       center: [
