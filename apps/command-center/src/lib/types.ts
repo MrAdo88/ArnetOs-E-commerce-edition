@@ -114,6 +114,8 @@ export type SecretName =
   | "google_workspace_refresh_token"
   | "microsoft_refresh_token"
   | "meta_page_token"
+  | "n8n_base_url"
+  | "n8n_api_key"
   | "notion_token"
   | "webhook_url_1"
   | "webhook_url_2"
