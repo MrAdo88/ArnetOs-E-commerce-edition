@@ -82,6 +82,18 @@ fn bundled_knowledge() -> Result<&'static [BundledKnowledgeEntry], String> {
     result.as_ref().map(|v| v.as_slice()).map_err(Clone::clone)
 }
 
+/// V65: obtains study feedback ONLY from the immutable 20-topic public
+/// catalogue. The signed cache and personal agent/user memories are excluded.
+pub(crate) fn bundled_practice_topic(topic: &str, language: &str) -> Result<Option<(String, String)>, String> {
+    if language != "nl" && language != "en" {
+        return Err("Ondersteunde kennistalen zijn Nederlands en Engels".into());
+    }
+    Ok(bundled_knowledge()?.iter().find(|item| item.topic == topic).map(|item| (
+        item.category.clone(),
+        if language == "nl" { item.explanation_nl.clone() } else { item.explanation_en.clone() },
+    )))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct PublicNote {
     pub(crate) id: String,
