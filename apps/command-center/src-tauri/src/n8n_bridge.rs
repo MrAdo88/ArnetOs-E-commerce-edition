@@ -18,7 +18,12 @@ pub async fn n8n_executions(workflow_id: String) -> Result<n8n::Page<n8n::Execut
 }
 
 #[tauri::command]
-pub async fn n8n_set_active(app: tauri::AppHandle, workflow_id: String, active: bool, confirmed: bool) -> Result<(), String> {
+pub async fn n8n_inspect(workflow_id: String) -> Result<n8n::WorkflowInspection, String> {
+    crate::blocking(move || n8n::inspect(&workflow_id)).await
+}
+
+#[tauri::command]
+pub async fn n8n_set_active(app: tauri::AppHandle, workflow_id: String, expected_version: String, active: bool, confirmed: bool) -> Result<(), String> {
     if !confirmed {
         return Err("Bevestig deze actie eerst zelf".into());
     }
@@ -37,7 +42,7 @@ pub async fn n8n_set_active(app: tauri::AppHandle, workflow_id: String, active: 
         if !approved {
             return Err("n8n-actie geannuleerd in de beveiligde systeembevestiging".into());
         }
-        n8n::set_active(&workflow_id, active, confirmed)?;
+        n8n::checked_set_active(&workflow_id, &expected_version, active, confirmed)?;
         store::append_log(&paths, "gebruiker", if active { "n8n-workflow geactiveerd" } else { "n8n-workflow gedeactiveerd" }, &workflow_id)
     }).await
 }
