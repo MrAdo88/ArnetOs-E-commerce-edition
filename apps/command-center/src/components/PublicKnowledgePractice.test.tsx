@@ -20,6 +20,7 @@ describe("ARNET Brain V65 offline kennisoefeningen", () => {
     fireEvent.click(screen.getByRole("button", { name: "Antwoord 1: 0 en 1" }));
     expect(screen.getByRole("status").textContent).toContain("Goed gedaan!");
     expect(screen.getByText(/Het binaire stelsel gebruikt alleen 0 en 1/)).toBeTruthy();
+    expect(screen.getByText(/Voortgang: 1\/3/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Volgende vraag" }));
     expect(screen.getByText("Wat betekent 1 procent?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Antwoord 2: Eén honderdste" }));
@@ -27,9 +28,10 @@ describe("ARNET Brain V65 offline kennisoefeningen", () => {
     expect(screen.getByText("Hoe heet het getal boven de breukstreep?")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Antwoord 3: De teller" }));
     fireEvent.click(screen.getByRole("button", { name: "Bekijk resultaat" }));
-    expect(screen.getByRole("status").textContent).toContain("Je score: 3 van 3");
+    expect(screen.getByRole("status").textContent).toContain("Je score: 3 van 3 (100%)");
     fireEvent.click(screen.getByRole("button", { name: "Opnieuw oefenen" }));
     expect(screen.getByText("Welke cijfers gebruikt het binaire stelsel?")).toBeTruthy();
+    expect(screen.getByText(/Voortgang: 0\/3/)).toBeTruthy();
     expect(practice).toHaveBeenCalledWith("nl", "rekenen");
     expect(answer).not.toHaveBeenCalled();
     expect(search).not.toHaveBeenCalled();
@@ -47,6 +49,7 @@ describe("ARNET Brain V65 offline kennisoefeningen", () => {
     expect((screen.getByRole("button", { name: "Antwoord 1: 0 en 1" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Volgende vraag" }));
     expect(screen.getByText(/Goed: 0/)).toBeTruthy();
+    expect(screen.getByText(/Voortgang: 1\/3/)).toBeTruthy();
   });
 
   it("werkt in het Engels en reset de oefening bij taalwissel", async () => {
