@@ -6,7 +6,7 @@ import { formatCents } from "./format";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
 import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
-import { rankLocalKnowledge } from "./brain-search";
+import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -4498,6 +4498,31 @@ export function createMockBackend(
         release_id: null,
         revision: null,
       }));
+    },
+    async brainAnswer(query, language) {
+      if (!query.trim()) throw "Stel eerst een vraag";
+      if (query.length > 200 || /[\u0000-\u001f\u007f]/.test(query)) {
+        throw "Zoektekst moet korter dan 200 tekens zijn en mag geen stuurtekens bevatten";
+      }
+      const locale = language ?? "nl";
+      if (locale !== "nl" && locale !== "en") {
+        throw "Ondersteunde kennistalen zijn Nederlands en Engels";
+      }
+      const row = selectOfflineKnowledgeAnswer(PUBLIC_KNOWLEDGE, query);
+      if (!row) return null;
+      return {
+        id: "starter:" + row.topic,
+        topic: row.topic,
+        title: locale === "nl" ? row.title_nl : row.title_en,
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
+        origin: "bundled-starter" as const,
+        source_url: null,
+        license: null,
+        reviewed_at: null,
+        release_id: null,
+        revision: null,
+      };
     },
     async researchSearch(query, origins) {
       const q = query.trim();
