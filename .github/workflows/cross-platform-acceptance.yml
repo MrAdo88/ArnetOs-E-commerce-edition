@@ -32,6 +32,7 @@ on:
       - crates/arnet-core/src/brain.rs
       - apps/command-center/src/components/PublicKnowledgeAnswer.tsx
       - apps/command-center/src/components/PublicKnowledgePractice.tsx
+      - apps/command-center/src/components/PublicKnowledgePractice.test.tsx
       - apps/command-center/src/lib/brain-learning-v66.ts
       - apps/command-center/src/lib/brain-learning-v66.test.ts
       - crates/arnet-core/src/brain_practice.rs
@@ -83,9 +84,9 @@ jobs:
       - name: V65 public quiz catalog, categories and immutable feedback
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_practice::tests -- --nocapture
-      - name: V65 frontend quiz interaction and backend parity
+      - name: V65/V66 frontend quiz interaction, session scoring and backend parity
         working-directory: apps/command-center
-        run: npm test -- src/components/PublicKnowledgePractice.test.tsx src/lib/brain-practice.test.ts
+        run: npm test -- src/components/PublicKnowledgePractice.test.tsx src/lib/brain-practice.test.ts src/lib/brain-learning-v66.test.ts
       - name: V64 read-only grounded question lookup rejects unrelated text
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain::tests::offline_public_answer_is_a_verbatim_excerpt_not_generated_text -- --exact
@@ -154,6 +155,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, V61-V65 offline knowledge, grounded excerpts, bilingual practice and user-only scoring, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, V61-V66 offline knowledge, grounded excerpts, bilingual practice and user-only scoring, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
