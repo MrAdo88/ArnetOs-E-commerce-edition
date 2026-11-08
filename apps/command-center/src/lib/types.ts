@@ -2566,6 +2566,20 @@ export interface Listed<T> {
 
 // ---- Bronnen zoeken (K7) ----
 export type ResearchOrigin = "openalex" | "crossref" | "arxiv";
+/** ARNET Brain V61: publiek doorzoekbare, read-only kennis.
+ * Geen privégeheugen en geen impliciete claim van onafhankelijke feitencontrole. */
+export interface PublicKnowledgeHit {
+  id: string;
+  topic: string;
+  explanation: string;
+  origin: "bundled-starter" | "signed-public-cache";
+  source_url: string | null;
+  license: string | null;
+  reviewed_at: string | null;
+  release_id: string | null;
+  revision: number | null;
+}
+
 export interface ResearchSource {
   origin: ResearchOrigin;
   title: string;
