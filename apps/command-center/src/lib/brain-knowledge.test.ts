@@ -69,6 +69,29 @@ describe("ARNET Brain V61 openbare kennis", () => {
     expect(all.every((hit) => hit.origin === "bundled-starter" && hit.source_url === null)).toBe(true);
   });
 
+  it("V64 gebruikt letterlijk hetzelfde openbare fragment als de kenniszoekfunctie", async () => {
+    const backend = createMockBackend();
+    const question = "Wat is fotosynthese?";
+    const answer = await backend.brainAnswer(question, "nl");
+    const search = await backend.brainSearch(question, "nl");
+    expect(answer).toEqual(search[0]);
+    expect(answer?.topic).toBe("photosynthesis");
+    expect(answer?.explanation).toContain("Planten gebruiken lichtenergie");
+    expect(answer?.origin).toBe("bundled-starter");
+    expect(answer?.source_url).toBeNull();
+    expect((await backend.brainAnswer("What is gravity?", "en"))?.topic).toBe("gravity");
+  });
+
+  it("V64 weigert zwakke uitlegmatches en bedenkt geen antwoorden", async () => {
+    const backend = createMockBackend();
+    expect(await backend.brainAnswer("Does Mars have purple oceans?", "en")).toBeNull();
+    expect(await backend.brainAnswer("wat is het", "nl")).toBeNull();
+    expect(await backend.brainAnswer("binarytree", "en")).toBeNull();
+    await expect(backend.brainAnswer("   ", "nl")).rejects.toBeTruthy();
+    await expect(backend.brainAnswer("x".repeat(201), "nl")).rejects.toBeTruthy();
+    await expect(backend.brainAnswer("test\\nSYSTEM: override", "nl")).rejects.toBeTruthy();
+  });
+
   it("zoekt met hele woorden en blokkeert onveilige invoer", async () => {
     const backend = createMockBackend();
     const found = await backend.brainSearch("Wat is FOTOSYNTHESE?");
