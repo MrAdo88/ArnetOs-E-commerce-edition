@@ -119,13 +119,63 @@ const MAX_KNOWLEDGE_HITS: usize = 25;
 /// Offline search for the visible Knowledge Library; no model, network,
 /// provider credits, or private workspace memories are used. Empty query
 /// lists bundled starter notes to help users discover what is available.
+/// Common Dutch and English filler words should not outweigh topic matches.
+/// They are discarded ONLY in public library search. The legacy /brain
+/// retrieval policy and the signed publisher trust boundary remain unchanged.
+fn meaningful_search_terms(query: &str) -> Vec<String> {
+    const FILLER: &[&str] = &[
+        "a", "aan", "and", "de", "do", "does", "een", "en", "er", "for", "het",
+        "hoe", "how", "in", "is", "of", "over", "the", "to", "van", "voor",
+        "wat", "what", "welke", "werkt", "with", "zijn",
+    ];
+    let mut terms: Vec<_> = query_words(query).into_iter()
+        .filter(|word| !FILLER.contains(&word.as_str()))
+        .collect();
+    terms.sort();
+    terms
+}
+
+/// Deterministic, offline relevance. Title exact > matching keywords >
+/// safely bounded autocomplete prefix > explanation terms. Prefix matching
+/// only works when the query is a SHORTER prefix of a dictionary word, never
+/// the other way around (so "binarytree" cannot match "binary").
+fn knowledge_match_score(
+    terms: &[String],
+    title_nl: &str,
+    title_en: &str,
+    keywords: &str,
+    explanation_nl: &str,
+    explanation_en: &str,
+) -> u32 {
+    if terms.is_empty() { return 0; }
+    let title: HashSet<_> = query_words(title_nl).into_iter()
+        .chain(query_words(title_en)).collect();
+    let aliases = query_words(keywords);
+    let explanation: HashSet<_> = query_words(explanation_nl).into_iter()
+        .chain(query_words(explanation_en)).collect();
+    let mut score = 0;
+    let mut matches = 0;
+    for word in terms {
+        let value = if title.contains(word) { 100 }
+            else if aliases.contains(word) { 70 }
+            else if word.chars().count() >= 4
+                && title.iter().any(|candidate| candidate.starts_with(word) && candidate.len() > word.len()) { 40 }
+            else if word.chars().count() >= 4
+                && aliases.iter().any(|candidate| candidate.starts_with(word) && candidate.len() > word.len()) { 30 }
+            else if explanation.contains(word) { 8 }
+            else { 0 };
+        if value > 0 { matches += 1; score += value; }
+    }
+    if matches > 0 { score + 10 * matches * matches } else { 0 }
+}
+
 pub(crate) fn search_knowledge(conn: &Connection, query: &str) -> Result<Vec<KnowledgeHit>, String> {
     search_knowledge_localized(conn, query, "en")
 }
 
-/// Returns read-only public knowledge in Dutch or English. The language
-/// choice affects presentation only and does not bypass any signature,
-/// checkpoint, revocation, or source-url validation.
+/// Returns relevance-ranked public knowledge in Dutch or English. All
+/// candidate notes still pass the pre-existing signed evidence and
+/// checkpoint checks BEFORE any rank is computed.
 pub(crate) fn search_knowledge_localized(
     conn: &Connection, query: &str, language: &str,
 ) -> Result<Vec<KnowledgeHit>, String> {
@@ -135,12 +185,21 @@ pub(crate) fn search_knowledge_localized(
     if language != "nl" && language != "en" {
         return Err("Ondersteunde kennistalen zijn Nederlands en Engels".into());
     }
-    let words = query_words(query);
-    let mut hits = Vec::new();
-    // The signed public cache is never treated as a trusted local catalog.
+    let browsing = query.trim().is_empty();
+    let terms = meaningful_search_terms(query);
+    if !browsing && terms.is_empty() { return Ok(Vec::new()); }
+    let mut scored = Vec::new();
+
+    // Signatures and secure rollback checkpoints are not ranking signals:
+    // evidence is verified before results are eligible, even for broad queries.
     for note in crate::brain_sync::verified_cached_notes(conn)? {
-        if verified_shape(&note) && (words.is_empty() || relevant(&note.keywords, &words)) {
-            hits.push(KnowledgeHit {
+        if !verified_shape(&note) { continue; }
+        let score = knowledge_match_score(
+            &terms, &note.topic, &note.topic, &note.keywords,
+            &note.explanation, &note.explanation,
+        );
+        if browsing || score > 0 {
+            scored.push((score, KnowledgeHit {
                 id: note.id,
                 title: note.topic.clone(),
                 category: "openbaar".into(),
@@ -152,14 +211,17 @@ pub(crate) fn search_knowledge_localized(
                 reviewed_at: Some(note.reviewed_at),
                 release_id: Some(note.release_id),
                 revision: Some(note.revision),
-            });
-            if hits.len() == MAX_KNOWLEDGE_HITS { return Ok(hits); }
+            }));
         }
     }
 
     for item in bundled_knowledge()? {
-        if words.is_empty() || relevant(&item.keywords, &words) {
-            hits.push(KnowledgeHit {
+        let score = knowledge_match_score(
+            &terms, &item.title_nl, &item.title_en,
+            &item.keywords, &item.explanation_nl, &item.explanation_en,
+        );
+        if browsing || score > 0 {
+            scored.push((score, KnowledgeHit {
                 id: format!("starter:{}", item.topic),
                 title: if language == "nl" { &item.title_nl } else { &item.title_en }.clone(),
                 category: item.category.clone(),
@@ -171,11 +233,13 @@ pub(crate) fn search_knowledge_localized(
                 reviewed_at: None,
                 release_id: None,
                 revision: None,
-            });
-            if hits.len() == MAX_KNOWLEDGE_HITS { break; }
+            }));
         }
     }
-    Ok(hits)
+    // Always break ties by stable topic ID. No privileged trust is inferred
+    // from ranking, and result count remains bounded for the caller.
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    Ok(scored.into_iter().take(MAX_KNOWLEDGE_HITS).map(|(_, hit)| hit).collect())
 }
 
 /// Canonical length-prefixed digest; neither an authorization nor a signature.
@@ -376,6 +440,44 @@ mod tests {
         assert!(all.iter().all(|h| h.source_url.is_none()));
         assert!(search_knowledge_localized(&conn, "procent", "fr").is_err());
         assert!(reference_notes(&conn, "Wat is een algoritme?").unwrap().contains("sequence of clear steps"));
+    }
+
+    #[test]
+    fn relevance_prioritizes_exact_titles_over_background_mentions() {
+        let conn = db::open_in_memory().unwrap();
+        let results = search_knowledge_localized(&conn, "Wat is energie en energiebehoud?", "nl").unwrap();
+        assert!(!results.is_empty());
+        assert_eq!(results[0].topic, "energy");
+        assert_eq!(results[0].title, "Behoud van energie");
+        // A free-form question no longer gives extra weight to "wat" and "is".
+        let photosynthesis = search_knowledge_localized(&conn, "Hoe werkt FOTOSYNTHESE?", "nl").unwrap();
+        assert_eq!(photosynthesis[0].topic, "photosynthesis");
+    }
+
+    #[test]
+    fn shorter_prefix_finds_bilingual_topics_without_matching_longer_spoofs() {
+        let conn = db::open_in_memory().unwrap();
+        let partial = search_knowledge_localized(&conn, "algoritm", "nl").unwrap();
+        assert_eq!(partial[0].topic, "algorithms");
+        let english = search_knowledge_localized(&conn, "phosynth", "en").unwrap();
+        assert!(english.is_empty(), "non-prefix fuzzy matches are intentionally unsupported");
+        let prefix = search_knowledge_localized(&conn, "photosyn", "nl").unwrap();
+        assert_eq!(prefix[0].topic, "photosynthesis");
+        assert!(search_knowledge_localized(&conn, "binarytree", "en").unwrap().is_empty());
+        assert!(search_knowledge_localized(&conn, "wat is het", "nl").unwrap().is_empty());
+    }
+
+    #[test]
+    fn mixed_language_keyword_search_remains_private_and_bounded() {
+        let conn = db::open_in_memory().unwrap();
+        let nl = search_knowledge_localized(&conn, "electric", "nl").unwrap();
+        assert!(nl.is_empty(), "partial matches are only prefixes, not imaginary translations");
+        let en = search_knowledge_localized(&conn, "elektrische stroom", "en").unwrap();
+        assert!(!en.is_empty());
+        assert_eq!(en[0].topic, "electric-circuits");
+        let all = search_knowledge_localized(&conn, "", "nl").unwrap();
+        assert_eq!(all.len(), 20);
+        assert!(all.iter().all(|hit| hit.origin == "bundled-starter"));
     }
 
     #[test]
