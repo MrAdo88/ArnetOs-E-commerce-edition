@@ -93,7 +93,11 @@ export function N8nPanel() {
   };
 
   return (
-    <section className="card stack" aria-label="n8n integratie beheren">
+    <section className="ia" data-skin="n8n" role="region" aria-label="n8n koppelen" style={{ "--ia-accent": "#ed4b71", "--ia-soft": "#fff1f5" } as React.CSSProperties}>
+    <div className="card stack">
+      <h2>n8n koppelen aan ARNET OS</h2>
+      <h3>Wat ARNET OS mag</h3>
+      <p>Workflows en uitvoeringen lezen; activeren of deactiveren alleen met jouw bevestiging.</p>
       <div className="row between">
         <div>
           <h2>n8n — Workflow-automatisering</h2>
@@ -146,6 +150,7 @@ export function N8nPanel() {
       <p>Gebruik een productie-webhook in n8n om een workflow vanuit ARIA of een agent te starten. Externe acties blijven via de bestaande ARNET-goedkeuringen lopen; er is geen automatische uitvoering zonder toestemming.</p>
       <button className="btn" onClick={() => navigate("apps", "webhooks")}>Webhook voor n8n instellen</button>
       <a href="https://docs.n8n.io/api/" target="_blank" rel="noreferrer">Officiële n8n API-handleiding</a>
+    </div>
     </section>
   );
 }
