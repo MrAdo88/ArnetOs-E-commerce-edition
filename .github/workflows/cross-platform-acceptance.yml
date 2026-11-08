@@ -1,7 +1,7 @@
 name: Cross-platform isolated acceptance smoke
 
 # Manual by default. Targeted workflow-only push validates PR #193 V49,
-# V49-V64 signed knowledge, safe restore, and non-generative offline Q&A.
+# V49-V65 signed knowledge, safe restore, offline Q&A and interactive study.
 on:
   workflow_dispatch:
   push:
@@ -20,6 +20,7 @@ on:
       - feature/arnet-brain-multilingual-library-v62-20261108
       - feature/arnet-brain-relevance-v63-20261108
       - feature/arnet-brain-offline-answer-v64-20261108
+      - feature/arnet-brain-offline-practice-v65-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
       - apps/command-center/src/components/PublicKnowledgePanel.tsx
@@ -29,6 +30,9 @@ on:
       - crates/arnet-core/src/brain_shared.rs
       - crates/arnet-core/src/brain.rs
       - apps/command-center/src/components/PublicKnowledgeAnswer.tsx
+      - apps/command-center/src/components/PublicKnowledgePractice.tsx
+      - crates/arnet-core/src/brain_practice.rs
+      - crates/arnet-core/data/brain-public-practice-v65.json
 
 permissions:
   contents: read
@@ -73,6 +77,12 @@ jobs:
       - name: Business Brain deterministic native acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --test business_brain_acceptance -- --nocapture
+      - name: V65 public quiz catalog, categories and immutable feedback
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_practice::tests -- --nocapture
+      - name: V65 frontend quiz interaction and backend parity
+        working-directory: apps/command-center
+        run: npm test -- src/components/PublicKnowledgePractice.test.tsx src/lib/brain-practice.test.ts
       - name: V64 read-only grounded question lookup rejects unrelated text
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain::tests::offline_public_answer_is_a_verbatim_excerpt_not_generated_text -- --exact
@@ -141,6 +151,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, V61-V64 offline bilingual knowledge, relevance, related categories and grounded excerpts, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, V61-V65 offline knowledge, grounded excerpts, bilingual practice and user-only scoring, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash
