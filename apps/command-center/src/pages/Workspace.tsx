@@ -82,7 +82,7 @@ export function Workspace() {
           const pct = cur && st === "bezig" ? workProgress(cur, w) : null;
           return (
             <button key={a.id} className="card agent-tile" onClick={() => navigate("workspace", a.id)} aria-label={`${a.name}: ${STATE_LABEL[st]}`}>
-              <AgentAvatar agentId={a.id} status={st} size={52} />
+              <AgentAvatar agentId={a.id} avatarId={a.avatar} status={st} size={52} />
               <b>{a.name}</b>
               <span className="card-note clamp">{a.role}</span>
               <span className="agent-now">{cur && st !== "rust" ? cur.title : a.kpi.done > 0 ? `${a.kpi.done} taken afgerond` : "Nog geen taken"}</span>
@@ -100,7 +100,7 @@ export function Workspace() {
           ) : (
             recent.map((r) => (
               <button key={r.id} className="row-button" onClick={() => navigate("workspace", r.agent_id)}>
-                <AgentAvatar agentId={r.agent_id} status={states.get(r.agent_id) ?? "rust"} size={32} />
+                <AgentAvatar agentId={r.agent_id} avatarId={list.find((a) => a.id === r.agent_id)?.avatar} status={states.get(r.agent_id) ?? "rust"} size={32} />
                 <span className="grow">
                   {r.title}
                   <small>
@@ -182,7 +182,7 @@ function AgentDetail({ agent, state, work, onBack }: { agent: Agent; state: Agen
         <button className="btn ghost small" onClick={onBack}>
           <ArrowLeft size={15} aria-hidden /> Alle agents
         </button>
-        <AgentAvatar agentId={agent.id} status={state} size={44} />
+        <AgentAvatar agentId={agent.id} avatarId={agent.avatar} status={state} size={44} />
         <div className="grow">
           <h2 className="agent-title">
             {agent.name} <StatePill state={state} />
@@ -205,7 +205,7 @@ function AgentDetail({ agent, state, work, onBack }: { agent: Agent; state: Agen
         <div className="agent-detail">
           <section className="card agent-portrait">
             <div className="portrait">
-              <AgentAvatar agentId={agent.id} status={state} size={150} />
+              <AgentAvatar agentId={agent.id} avatarId={agent.avatar} status={state} size={150} />
             </div>
             <b className="agent-big-name">{agent.name}</b>
             <span className="muted">{agent.role}</span>
