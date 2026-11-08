@@ -112,6 +112,11 @@ export function N8nPanel() {
       setNote("Bekijk eerst de actuele workflowcontrole. Een workflow zonder versie-ID kan ARNET niet wijzigen.");
       return;
     }
+    if (inspection.active !== w.active) {
+      setInspection(null);
+      setNote("De status van deze workflow is veranderd. Haal de lijst opnieuw op en controleer de workflow opnieuw.");
+      return;
+    }
     const verb = w.active ? "deactiveren" : "activeren";
     const warning = inspection.potentially_effectful_count
       ? "\nWaarschuwing: " + inspection.potentially_effectful_count + " nodes verdienen extra controle in n8n."
@@ -218,6 +223,7 @@ export function N8nPanel() {
               setSelected(w.id); setExecutions(page.data);
             })}>Uitvoeringen</button>
             <button className="btn small" disabled={working} onClick={() => void action(async () => {
+              setInspection(null);
               const review = await invoke<WorkflowInspection>("n8n_inspect", { workflowId: w.id });
               setInspection(review);
               setNote("Workflowcontrole opgehaald. Geen inloggegevens of node-inhoud worden getoond.");
