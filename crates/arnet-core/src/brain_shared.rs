@@ -169,6 +169,51 @@ fn knowledge_match_score(
     if matches > 0 { score + 10 * matches * matches } else { 0 }
 }
 
+/// Only exact aliases or a bounded prefix of a title/keyword can select a
+/// question excerpt. Explanation-only hits are useful for browsing, but are
+/// too weak to present as an answer to an unrelated natural-language query.
+fn strong_topic_match(
+    terms: &[String], title_nl: &str, title_en: &str, keywords: &str,
+) -> bool {
+    let titles: HashSet<_> = query_words(title_nl).into_iter()
+        .chain(query_words(title_en)).collect();
+    let aliases = query_words(keywords);
+    terms.iter().any(|word| {
+        titles.contains(word) || aliases.contains(word)
+            || (word.chars().count() >= 4
+                && (titles.iter().any(|candidate| candidate.starts_with(word.as_str()) && candidate.len() > word.len())
+                    || aliases.iter().any(|candidate| candidate.starts_with(word.as_str()) && candidate.len() > word.len())))
+    })
+}
+
+/// V64 read-only grounded Q&A selection; does not produce new assertions.
+/// Reuses the V63 ranked library and only exposes the best *strongly*
+/// matched public item. A matching excerpt is not an independently verified
+/// complete answer to the user's precise question.
+pub(crate) fn answer_knowledge_localized(
+    conn: &Connection, question: &str, language: &str,
+) -> Result<Option<KnowledgeHit>, String> {
+    if question.trim().is_empty() { return Err("Stel eerst een vraag".into()); }
+    let results = search_knowledge_localized(conn, question, language)?;
+    let terms = meaningful_search_terms(question);
+    if terms.is_empty() || results.is_empty() { return Ok(None); }
+    let catalog = bundled_knowledge()?;
+    let signed = crate::brain_sync::verified_cached_notes(conn)?;
+    for hit in results {
+        let eligible = if hit.origin == "bundled-starter" {
+            catalog.iter().find(|item| item.topic == hit.topic)
+                .is_some_and(|item| strong_topic_match(
+                    &terms, &item.title_nl, &item.title_en, &item.keywords))
+        } else if hit.origin == "signed-public-cache" {
+            signed.iter().find(|note| note.id == hit.id && verified_shape(note))
+                .is_some_and(|note| strong_topic_match(
+                    &terms, &note.topic, &note.topic, &note.keywords))
+        } else { false };
+        if eligible { return Ok(Some(hit)); }
+    }
+    Ok(None)
+}
+
 pub(crate) fn search_knowledge(conn: &Connection, query: &str) -> Result<Vec<KnowledgeHit>, String> {
     search_knowledge_localized(conn, query, "en")
 }
@@ -479,6 +524,27 @@ mod tests {
         let all = search_knowledge_localized(&conn, "", "nl").unwrap();
         assert_eq!(all.len(), 20);
         assert!(all.iter().all(|hit| hit.origin == "bundled-starter"));
+    }
+
+    #[test]
+    fn offline_qna_prefers_exact_public_topics_and_refuses_explanation_only_hits() {
+        let conn = db::open_in_memory().unwrap();
+        let hit = answer_knowledge_localized(&conn, "Wat is fotosynthese?", "nl")
+            .unwrap().unwrap();
+        assert_eq!(hit.topic, "photosynthesis");
+        assert!(hit.explanation.starts_with("Planten"));
+        assert_eq!(hit.origin, "bundled-starter");
+        assert!(hit.source_url.is_none());
+        let related = answer_knowledge_localized(&conn, "Hoe zit het met water op Mars?", "nl")
+            .unwrap().unwrap();
+        // A 'water' topic can match, but the caller labels it as an excerpt
+        // and must not fabricate information about Mars.
+        assert_eq!(related.topic, "water-cycle");
+        assert!(answer_knowledge_localized(
+            &conn, "Does Mars have purple oceans?", "en").unwrap().is_none());
+        assert!(answer_knowledge_localized(&conn, "wat is het", "nl")
+            .unwrap().is_none());
+        assert!(answer_knowledge_localized(&conn, " ", "nl").is_err());
     }
 
     #[test]
