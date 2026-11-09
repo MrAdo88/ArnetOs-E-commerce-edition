@@ -109,3 +109,29 @@ Eigen skills staan in `.claude/skills/` (bijv. `iso-bouwen-testen` voor ISO's bo
   voor de interface. (Prettier nu invoeren zou ±30 bestanden herschrijven zonder echte winst.)
 - Grote bestanden: `mock.ts` (demo-backend, ±2800 regels), `Growth.tsx`, `src-tauri/src/lib.rs`.
   `api.ts` is al opgesplitst (koppeling / `rules.ts` / `mock.ts`).
+
+## 8. Tokens besparen: eerst Graphify (B103)
+
+Deze repo staat in Graphify (een kaart van de code: welke functie wat aanroept, welke bestanden bij
+elkaar horen). Vraag eerst Graphify (de `mcp__Graphify__…`-tools) voordat je bestanden opent of
+doorzoekt. Open een bestand pas als Graphify ernaar wijst, of als je het gaat wijzigen.
+
+| Vraag | Tool |
+|---|---|
+| Welke bestanden horen bij deze taak? | `graphify_rank_files` (alleen namen, het goedkoopst) |
+| Waar staat functie/type X? | `graphify_find` |
+| Hoe werkt iets? | `query_graph`, eerst met `skeleton=true` (alleen opzet); volledige code alleen als nodig |
+| Wie roept X aan? | `graphify_callers` |
+| Wat raakt een wijziging aan X? | `graphify_impact` |
+| Welke tests horen bij X? | `graphify_tests_for` |
+| Waar hangt een bestand van af, en wie van hem? | `graphify_file_neighbors` |
+
+- Begin `query_graph` met `budget` 2000–3000; alleen hoger als het antwoord onvolledig is.
+- Niet hele mappen lezen of breed zoeken (`grep -r`, `ls -R`) om je te oriënteren: vraag Graphify.
+- Lees grote bestanden (`mock.ts`, `Growth.tsx`, `src-tauri/src/lib.rs`) alleen rond de regels die
+  je nodig hebt, nooit in één keer helemaal.
+- Gewoon tekstzoeken alleen voor letterlijke teksten, instellingen en namen van omgevingsvariabelen.
+- De kaart toont de code van de laatste indexering (zie `graph_stats`). Bestanden die je net zelf
+  wijzigde, lees je direct.
+- Gratis abonnement: max. 3 repo's en 25.000 knooppunten; van documenten alleen `README.md`.
+  `docs/` lees je dus gewoon zelf, maar alleen het deel dat je nodig hebt.
