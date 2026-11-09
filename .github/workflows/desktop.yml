@@ -422,6 +422,10 @@ jobs:
             boekhouding, projecten, chat en meer) met zoeken en filter. Je verbindt ze via je eigen Zapier, Make of n8n;
             ARNET stuurt alleen na jouw goedkeuring een bericht, lezen uit deze apps kan nog niet. Getest met tests en een demo.
 
+            v0.16.0: ARIA voert opdrachten uit, zoals "ga naar Facturen", "open Downloads" of "open Meta Ads en laat zien
+            welke campagnes lopen". ARIA meldt alleen "gelukt" na controle, zegt eerlijk wanneer je eerst moet inloggen,
+            en de noodstop blokkeert alles buiten ARNET. Updates komen nu via een sneller kanaal. Getest met tests en een demo.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
