@@ -1,0 +1,37 @@
+name: Public knowledge schema proposal
+on:
+  pull_request:
+    paths:
+      - docs/brain-central-public-knowledge-schema.proposal.sql
+      - tools/test-brain-public-schema.sql
+      - .github/workflows/brain-public-schema-proposal.yml
+permissions:
+  contents: read
+jobs:
+  roles-and-visibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ephemeral-test
+        ports:
+          - 5432/tcp
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: ${{ job.services.postgres.ports['5432'] }}
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: ephemeral-test
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Apply proposal and verify both client roles against fixtures
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;'
+          psql -X -v ON_ERROR_STOP=1 -f docs/brain-central-public-knowledge-schema.proposal.sql
+          psql -X -v ON_ERROR_STOP=1 -f tools/test-brain-public-schema.sql
