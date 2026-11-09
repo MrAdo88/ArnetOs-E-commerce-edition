@@ -57,7 +57,52 @@ class UpdateManifestSafetyTests(unittest.TestCase):
             self.publish()
         self.assertFalse((self.out / "latest.json").exists())
         self.assertFalse((self.out / "ARNET-Desktop-setup.exe").exists())
+        self.assertFalse(self.out.exists())
 
+
+    def test_missing_signature_does_not_create_output_directory(self):
+        (self.src / (self.installer.name + ".sig")).unlink()
+        with self.assertRaises(SystemExit):
+            self.publish()
+        self.assertFalse(self.out.exists())
+
+    def test_rejects_symlinked_installer_without_copying(self):
+        outside = self.root / "outside-setup.exe"
+        outside.write_bytes(b"not an update artifact")
+        self.installer.unlink()
+        try:
+            self.installer.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this host")
+        with self.assertRaisesRegex(ValueError, "Symbolische link"):
+            self.publish()
+        self.assertFalse(self.out.exists())
+
+    def test_later_unsafe_platform_does_not_publish_earlier_valid_platform(self):
+        outside = self.root / "outside.AppImage"
+        outside.write_bytes(b"not a trusted linux installer")
+        linux = self.src / "ARNET.AppImage"
+        try:
+            linux.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this host")
+        (self.src / "ARNET.AppImage.sig").write_text("fake-linux-signature")
+        with self.assertRaisesRegex(ValueError, "Symbolische link"):
+            self.publish()
+        self.assertFalse(self.out.exists())
+
+    def test_rejects_symlinked_signature_without_copying(self):
+        outside = self.root / "outside.sig"
+        outside.write_text("not a trusted update signature")
+        signature = self.src / (self.installer.name + ".sig")
+        signature.unlink()
+        try:
+            signature.symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this host")
+        with self.assertRaisesRegex(ValueError, "Symbolische link"):
+            self.publish()
+        self.assertFalse(self.out.exists())
 
 if __name__ == "__main__":
     unittest.main()
