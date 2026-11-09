@@ -956,12 +956,16 @@ describe("Command Center", () => {
 
     // Proxy van Windows/macOS met een PAC-bestand: eerlijk melden dat ARNET dat niet leest
     const pac = createMockBackend();
-    pac.proxyStatus = async () => ({ source: "systeem", proxy: "http://proxy.bedrijf.nl:3128", pac: "http://wpad/wpad.dat" });
+    pac.proxyStatus = async () => ({ source: "systeem", proxy: "http://proxy.bedrijf.nl:3128", pac: "https://user:secret@wpad/wpad.dat?token=abc123" });
     render(<App backend={pac} />);
     await screen.findByText("Systeemstatus");
     settingsTile("Geavanceerd");
     expect(await screen.findByText(/Nu in gebruik: http:\/\/proxy.bedrijf.nl:3128 \(de instelling van deze computer\)/)).toBeTruthy();
-    expect(screen.getByText(/automatisch configuratiebestand \(http:\/\/wpad\/wpad.dat\); dat kan ARNET niet lezen/)).toBeTruthy();
+    const pacNotice = screen.getByText(/automatisch configuratiebestand \(adres afgeschermd voor privacy\); dat kan ARNET niet lezen/);
+    expect(pacNotice).toBeTruthy();
+    for (const secret of ["user:secret", "abc123", "wpad.dat"]) {
+      expect(document.body.textContent).not.toContain(secret);
+    }
   });
 
   it("slaat een gekozen AI-aanbieder meteen op en logt dat", async () => {
