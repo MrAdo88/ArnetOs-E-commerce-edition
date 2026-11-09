@@ -1,8 +1,10 @@
 """Offline regression tests for the signed desktop update manifest builder."""
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
+from unittest import mock
 
 SCRIPT = Path(__file__).with_name("desktop-updatemanifest.py")
 spec = importlib.util.spec_from_file_location("desktop_updatemanifest", SCRIPT)
@@ -140,6 +142,41 @@ class UpdateManifestSafetyTests(unittest.TestCase):
             self.publish()
         self.assertEqual(outside.read_text(), "do not overwrite")
         self.assertFalse((self.out / "ARNET-Desktop-setup.exe").exists())
+
+
+    def test_atomic_manifest_failure_keeps_previous_manifest(self):
+        self.out.mkdir()
+        latest = self.out / "latest.json"
+        latest.write_text("previous manifest")
+        with mock.patch.object(os, "replace", side_effect=OSError("simulated interruption")):
+            with self.assertRaisesRegex(OSError, "simulated interruption"):
+                self.publish()
+        self.assertEqual(latest.read_text(), "previous manifest")
+        self.assertEqual(list(self.out.glob(".latest-*.tmp")), [])
+
+    def test_atomic_manifest_replace_ignores_late_symlink(self):
+        self.out.mkdir()
+        outside = self.root / "outside-manifest"
+        outside.write_text("do not overwrite")
+        target = self.out / "latest.json"
+        real_replace = os.replace
+        calls = []
+
+        def race_injection(src, dst):
+            if Path(dst) == target:
+                try:
+                    target.symlink_to(outside)
+                except (OSError, NotImplementedError):
+                    self.skipTest("symlinks unavailable on this host")
+                calls.append(True)
+            return real_replace(src, dst)
+
+        with mock.patch.object(os, "replace", side_effect=race_injection):
+            self.publish()
+        self.assertTrue(calls, "manifest must be atomically replaced")
+        self.assertFalse(target.is_symlink())
+        self.assertEqual(outside.read_text(), "do not overwrite")
+        self.assertEqual(__import__("json").loads(target.read_text())["version"], "1.2.3")
 
 
 if __name__ == "__main__":

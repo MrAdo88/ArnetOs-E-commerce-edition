@@ -10,8 +10,10 @@ Gebruik: desktop-updatemanifest.py <map met installers en .sig-bestanden> <uitvo
 """
 import datetime
 import json
+import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
@@ -83,7 +85,21 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
         "pub_date": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "platforms": platforms,
     }
-    (out / "latest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    # Publish the manifest last and atomically. A failed write must not leave
+    # a truncated latest.json; os.replace also replaces, rather than follows,
+    # a symlink inserted after the preflight check.
+    fd, temp_name = tempfile.mkstemp(prefix=".latest-", suffix=".tmp", dir=out)
+    temporary = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        # latest.json is a public update-channel document, like the old file.
+        temporary.chmod(0o644)
+        os.replace(temporary, out / "latest.json")
+    finally:
+        temporary.unlink(missing_ok=True)
     return manifest
 
 
