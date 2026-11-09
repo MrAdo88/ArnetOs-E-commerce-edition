@@ -307,9 +307,22 @@ def practice_session():
         visible = execute("return document.body ? document.body.innerText.slice(0, 1500) : '';")
         raise AssertionError(f"{exc}. Native UI after search: {visible!r}") from exc
     click("//button[@role='tab' and normalize-space(.)='Algemene kennis']")
-    # Native WebKit cannot reliably click <option> elements. Use a real
-    # WebDriver ArrowDown key on the focused select (alle -> rekenen).
-    enter("//select[@aria-label='Oefencategorie' and not(@disabled)]", "\ue015")
+    # WebKitGTK does not consistently allow send-keys on an unfocused select.
+    # Click the real select first; then send ArrowDown to its active element.
+    # Keep the selection as a native WebDriver interaction (not JS mutation).
+    category_xpath = "//select[@aria-label='Oefencategorie' and not(@disabled)]"
+    try:
+        click(category_xpath)
+        focused = wire("GET", route("element/active"))
+        assert isinstance(focused, dict) and ELEMENT in focused, f"No focused element: {focused!r}"
+        wire("POST", route(f"element/{quote(focused[ELEMENT])}/value"),
+             {"text": "\ue015", "value": ["\ue015"]})
+        wait_for("Rekenen selected in native UI", lambda: execute(
+            "return document.querySelector('select[aria-label=Oefencategorie]')?.value === 'rekenen'"), 10)
+    except Exception as exc:
+        state = execute("return JSON.stringify({active:document.activeElement?.outerHTML?.slice(0,400), "
+                        "category:document.querySelector('select[aria-label=Oefencategorie]')?.outerHTML?.slice(0,500)})")
+        raise AssertionError(f"Native category selection failed: {exc}. DOM: {state}") from exc
     wait_for("three math questions", lambda: text_contains("3 vragen beschikbaar"))
     click("//button[normalize-space(.)='Start oefenen']")
     answers = ["Antwoord 1: 0 en 1", "Antwoord 2: Eén honderdste", "Antwoord 3: De teller"]
