@@ -337,7 +337,21 @@ def practice_session():
         click(f"//button[@aria-label='{answer}']")
         wait_for("feedback and progress", lambda: text_contains("Goed gedaan!") and text_contains(f"Voortgang: {index}/3"))
         label = "Bekijk resultaat" if index == 3 else "Volgende vraag"
-        click(f"//button[normalize-space(.)='{label}']")
+        result_xpath = f"//button[normalize-space(.)='{label}']"
+        if index == 3:
+            # WebKitGTK can report element-not-interactable for the last button
+            # even when it is visible. Activate it with a real WebDriver Enter key.
+            focused = execute("const b=document.evaluate(" + json.dumps(result_xpath) +
+                              ",document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;"
+                              "if(!b || b.disabled) return false;"
+                              "b.scrollIntoView({block:'center'});b.focus();return document.activeElement===b;")
+            assert focused, "Result button missing, disabled or not focusable"
+            active = wire("GET", route("element/active"))
+            assert isinstance(active, dict) and ELEMENT in active, f"No focused result button: {active!r}"
+            wire("POST", route(f"element/{quote(active[ELEMENT])}/value"),
+                 {"text": "\ue007", "value": ["\ue007"]})
+        else:
+            click(result_xpath)
     wait_for("complete score", lambda: text_contains("Je score: 3 van 3 (100%)"))
     screenshot("practice-score")
     click("//button[normalize-space(.)='Opnieuw oefenen']")
