@@ -472,11 +472,20 @@ jobs:
           # De rest van het kanaal (apt-updates van ARNET OS) blijft staan; alleen desktop/ wordt vervangen.
           git clone -q --depth 1 "git@github.com:${UPDATES_REPO}.git" "$RUNNER_TEMP/kanaal"
           rm -rf "$RUNNER_TEMP/kanaal/desktop" "$RUNNER_TEMP/kanaal/.git"
-          python3 -I tools/desktop-updatemanifest.py uit "$RUNNER_TEMP/kanaal/desktop" "$versie" "$url" "ARNET Desktop $RELEASE"
+          # B104: de installers (honderden MB) staan op een eigen tak `bestanden` en worden via
+          # raw.githubusercontent.com gedownload; GitHub Pages hoeft alleen latest.json te plaatsen
+          # (anders liep het plaatsen op Pages na 10 minuten vast).
+          files_url="https://raw.githubusercontent.com/${UPDATES_REPO}/bestanden/desktop/"
+          python3 -I tools/desktop-updatemanifest.py uit "$RUNNER_TEMP/kanaal/desktop" "$versie" "$files_url" "ARNET Desktop $RELEASE" "$RUNNER_TEMP/bestanden/desktop"
+          cd "$RUNNER_TEMP/bestanden"
+          git init -q -b bestanden && git add -A
+          git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET Desktop ${versie} (installers)"
+          git push -q -f "git@github.com:${UPDATES_REPO}.git" bestanden
+          for f in desktop/*; do curl -fsSI "${files_url}$(basename "$f")" >/dev/null || { echo "::error::Installer niet bereikbaar: ${files_url}$(basename "$f")"; exit 1; }; done
           cd "$RUNNER_TEMP/kanaal"
           git init -q -b main && git add -A
           git -c user.name="ARNET OS" -c user.email="updates@arnet-os.invalid" commit -qm "ARNET Desktop ${versie}"
-          # Steeds één commit met alleen de nieuwste versies: de repository blijft klein.
+          # Steeds één commit met alleen de nieuwste versie: de repository en de Pages-site blijven klein.
           git push -q -f "git@github.com:${UPDATES_REPO}.git" main
           for i in $(seq 1 40); do
             if curl -fsS "${url}latest.json" 2>/dev/null | jq -e --arg v "$versie" '.version == $v' >/dev/null; then
