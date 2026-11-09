@@ -104,5 +104,43 @@ class UpdateManifestSafetyTests(unittest.TestCase):
             self.publish()
         self.assertFalse(self.out.exists())
 
+    def test_rejects_symlinked_output_directory(self):
+        outside = self.root / "external"
+        outside.mkdir()
+        try:
+            self.out.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this host")
+        with self.assertRaisesRegex(ValueError, "Symbolische link"):
+            self.publish()
+        self.assertEqual(list(outside.iterdir()), [])
+
+    def test_rejects_existing_symlinked_installer_target(self):
+        outside = self.root / "outside-installer"
+        outside.write_bytes(b"do not overwrite")
+        self.out.mkdir()
+        try:
+            (self.out / "ARNET-Desktop-setup.exe").symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this host")
+        with self.assertRaisesRegex(ValueError, "Symbolische link"):
+            self.publish()
+        self.assertEqual(outside.read_bytes(), b"do not overwrite")
+        self.assertFalse((self.out / "latest.json").exists())
+
+    def test_rejects_symlinked_manifest_target_before_copying(self):
+        outside = self.root / "outside-manifest"
+        outside.write_text("do not overwrite")
+        self.out.mkdir()
+        try:
+            (self.out / "latest.json").symlink_to(outside)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks unavailable on this host")
+        with self.assertRaisesRegex(ValueError, "Symbolische link"):
+            self.publish()
+        self.assertEqual(outside.read_text(), "do not overwrite")
+        self.assertFalse((self.out / "ARNET-Desktop-setup.exe").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -67,6 +67,13 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
             platforms["darwin-x86_64"] = dict(platforms[key])
     if not platforms:
         raise SystemExit("Geen ondertekende installers gevonden (ontbreekt TAURI_SIGNING_PRIVATE_KEY?)")
+    # Existing output links must never redirect update artifacts or the manifest
+    # outside the intended publication directory. Check every target first.
+    if out.is_symlink():
+        raise ValueError("Symbolische link in update-uitvoermap")
+    for target in [*(out / name for _, name in planned_copies), out / "latest.json"]:
+        if target.is_symlink():
+            raise ValueError(f"Symbolische link in update-uitvoer: {target.name}")
     out.mkdir(parents=True, exist_ok=True)
     for installer, name in planned_copies:
         shutil.copyfile(installer, out / name)
