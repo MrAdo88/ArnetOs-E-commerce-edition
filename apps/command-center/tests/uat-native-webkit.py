@@ -276,12 +276,20 @@ def persistence_on_webview_reload():
     assert runtime_paused(), "Native persisted emergency stop inactive after reload"
     assert text_contains("Noodstop actief"), "Emergency stop banner disappeared after reload"
 
+def open_practice_desktop():
+    wait_for("installed ARNET window", lambda: text_contains("Welkom bij ARNET") or text_contains("Learning Studio") or text_contains("Mijn Werk"), 60)
+    assert execute("return typeof window.__TAURI_INTERNALS__?.invoke === 'function'")
+    if execute("return Boolean(document.querySelector('section[role=dialog]'))"):
+        click("//section[@role='dialog']//button[normalize-space(.)='Overslaan']")
+        wait_for("onboarding closed", lambda: not execute("return Boolean(document.querySelector('section[role=dialog]'))"))
+    wait_for("emergency stop banner", lambda: text_contains("Noodstop actief"))
+
+
 def practice_session():
     click("//nav//button[contains(@class,'group')][.//span[.='Agents' or .='AI Workspace']]")
     click("//nav//button[.//span[.='Learning Studio']]")
     click("//button[@role='tab' and normalize-space(.)='Algemene kennis']")
-    category = find("//select[@aria-label='Oefencategorie']")
-    wire("POST", route(f"element/{quote(category)}/value"), {"text": "r", "value": ["r"]})
+    click("//select[@aria-label='Oefencategorie' and not(@disabled)]/option[@value='rekenen']")
     wait_for("three math questions", lambda: text_contains("3 vragen beschikbaar"))
     click("//button[normalize-space(.)='Start oefenen']")
     answers = ["Antwoord 1: 0 en 1", "Antwoord 2: Eén honderdste", "Antwoord 3: De teller"]
@@ -308,7 +316,7 @@ try:
     SESSION = created.get("sessionId")
     if not SESSION:
         raise RuntimeError(f"No native WebDriver session ID: {created!r}")
-    case("01-native-webkit-window", confirm_real_native_window)
+    case("01-native-webkit-window", open_practice_desktop if os.environ.get("ARNET_UAT_SCENARIO") == "practice" else confirm_real_native_window)
     if RESULTS[-1]["status"] == "PASS" and os.environ.get("ARNET_UAT_SCENARIO") == "practice":
         case("02-native-practice-score-reset", practice_session)
     elif RESULTS[-1]["status"] == "PASS":
