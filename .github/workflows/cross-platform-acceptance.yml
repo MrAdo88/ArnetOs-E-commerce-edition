@@ -34,6 +34,7 @@ on:
       - crates/arnet-core/src/brain_shared.rs
       - crates/arnet-core/src/brain.rs
       - apps/command-center/src/components/PublicKnowledgeAnswer.tsx
+      - apps/command-center/src/App.test.tsx
       - apps/command-center/src/pages/Learning.tsx
       - apps/command-center/src/components/PublicKnowledgePractice.tsx
       - apps/command-center/src/components/PublicKnowledgePractice.test.tsx
