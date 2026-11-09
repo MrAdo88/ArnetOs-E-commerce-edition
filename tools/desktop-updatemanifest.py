@@ -13,6 +13,7 @@ import json
 import shutil
 import sys
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 PLATFORMS = [
     ("windows-x86_64", "-setup.exe"),
@@ -21,7 +22,24 @@ PLATFORMS = [
 ]
 
 
+def checked_update_url(base_url: str) -> str:
+    """Refuse insecure or ambiguous update destinations before publishing files."""
+    if (not base_url or any(ch.isspace() or ord(ch) < 32 for ch in base_url)
+            or any(ch in base_url for ch in "\\?#")):
+        raise ValueError("Update basis-URL moet een ondubbelzinnige HTTPS-URL zijn")
+    try:
+        parsed = urlsplit(base_url)
+        if (parsed.scheme != "https" or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None):
+            raise ValueError("Update basis-URL moet HTTPS zonder inloggegevens gebruiken")
+        _ = parsed.port  # Reject malformed port values as well.
+    except ValueError as error:
+        raise ValueError(f"Ongeldige update basis-URL: {error}") from error
+    return base_url.rstrip("/") + "/"
+
+
 def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
+    update_url = checked_update_url(base_url)
     out.mkdir(parents=True, exist_ok=True)
     platforms = {}
     for key, suffix in PLATFORMS:
@@ -33,9 +51,13 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
         if not sig.is_file():
             print(f"Geen handtekening voor {f.name}: niet opgenomen", file=sys.stderr)
             continue
+        signature = sig.read_text().strip()
+        if not signature:
+            print(f"Lege handtekening voor {f.name}: niet opgenomen", file=sys.stderr)
+            continue
         name = f.name.replace(" ", "-")
         shutil.copyfile(f, out / name)
-        platforms[key] = {"signature": sig.read_text().strip(), "url": base_url.rstrip("/") + "/" + name}
+        platforms[key] = {"signature": signature, "url": update_url + quote(name, safe="")}
         # Universele Mac-app (Apple Silicon + Intel, zie _universal.dmg): ook voor Intel-Macs.
         if key == "darwin-aarch64" and any(p.name.endswith("_universal.dmg") for p in src.iterdir()):
             platforms["darwin-x86_64"] = dict(platforms[key])

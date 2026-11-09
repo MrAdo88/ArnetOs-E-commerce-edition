@@ -1,0 +1,63 @@
+"""Offline regression tests for the signed desktop update manifest builder."""
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).with_name("desktop-updatemanifest.py")
+spec = importlib.util.spec_from_file_location("desktop_updatemanifest", SCRIPT)
+manifest_builder = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(manifest_builder)
+
+
+class UpdateManifestSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.src = self.root / "input"
+        self.out = self.root / "output"
+        self.src.mkdir()
+        self.installer = self.src / "ARNET Desktop-setup.exe"
+        self.installer.write_bytes(b"fake installer, not executable")
+        (self.src / (self.installer.name + ".sig")).write_text("fake-signature")
+
+    def publish(self, base_url="https://updates.example.test/desktop/"):
+        return manifest_builder.main(self.src, self.out, "1.2.3", base_url, "offline test")
+
+    def test_https_manifest_preserves_signature_and_encodes_filename(self):
+        self.installer.rename(self.src / "ARNET #1-setup.exe")
+        (self.src / (self.installer.name + ".sig")).rename(self.src / "ARNET #1-setup.exe.sig")
+        result = self.publish()
+        entry = result["platforms"]["windows-x86_64"]
+        self.assertEqual(entry["url"], "https://updates.example.test/desktop/ARNET-%231-setup.exe")
+        self.assertEqual(entry["signature"], "fake-signature")
+        self.assertTrue((self.out / "ARNET-#1-setup.exe").is_file())
+        self.assertTrue((self.out / "latest.json").is_file())
+
+    def test_rejects_unsafe_urls_without_writing_output(self):
+        for url in (
+            "http://updates.example.test/desktop/",
+            "https://user:pass@updates.example.test/desktop/",
+            "https://updates.example.test/desktop/?token=x",
+            "https://updates.example.test/desktop/#frag",
+            "https://updates.example.test/desktop\\evil",
+            "https://updates.example.test:invalid/desktop/",
+            "https://",
+            "https://updates.example.test/desktop/\n",
+        ):
+            with self.subTest(url=url):
+                with self.assertRaises(ValueError):
+                    self.publish(url)
+                self.assertFalse(self.out.exists())
+
+    def test_empty_signature_is_not_published(self):
+        (self.src / (self.installer.name + ".sig")).write_text(" \n")
+        with self.assertRaises(SystemExit):
+            self.publish()
+        self.assertFalse((self.out / "latest.json").exists())
+        self.assertFalse((self.out / "ARNET-Desktop-setup.exe").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
