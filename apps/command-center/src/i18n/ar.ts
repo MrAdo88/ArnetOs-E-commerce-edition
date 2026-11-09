@@ -293,6 +293,13 @@ export const ar: Record<Key, string> = {
   "aria.folder.videos": "الفيديوهات",
   "aria.folder.muziek": "الموسيقى",
   "aria.folder.arnet": "مجلد ARNET",
+  "aria.appAsked": "طلبت من جهازك فتح {name}. أخبرني إن لم تره.",
+  "aria.filesFound": "وجدت {n} ملف(ات) تطابق \"{q}\". اختر الملف الذي أفتحه:",
+  "aria.filesNone": "لم أجد ملفًا يطابق \"{q}\" في مجلداتك المعتادة.",
+  "aria.fileAsked": "طلبت من جهازك فتح {name}.",
+  "aria.app.rekenmachine": "الآلة الحاسبة",
+  "aria.app.teksteditor": "محرر النصوص",
+  "aria.openFile": "فتح",
 
   // Foutmeldingen
   "err.email": "أدخل بريدًا إلكترونيًا صحيحًا",

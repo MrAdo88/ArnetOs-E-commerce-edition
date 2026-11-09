@@ -2,7 +2,7 @@
 //! inlogcontrole. Alleen doorgeven aan de kern (aria_acties.rs); niets vrijs naar het systeem.
 
 use super::paths;
-use arnet_core::aria_acties::{self, Destination, Folder, PageState};
+use arnet_core::aria_acties::{self, AppTarget, Destination, Folder, FoundFile, PageState};
 use arnet_core::store;
 use serde::Serialize;
 
@@ -10,11 +10,12 @@ use serde::Serialize;
 pub struct Targets {
     folders: Vec<Folder>,
     destinations: Vec<Destination>,
+    apps: Vec<AppTarget>,
 }
 
 #[tauri::command]
 pub fn aria_targets() -> Targets {
-    Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations() }
+    Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps() }
 }
 
 /// Een bekende map openen in het bestandsbeheer van het systeem.
@@ -51,4 +52,30 @@ pub fn aria_check(niveau: String) -> Result<(), String> {
 #[tauri::command]
 pub fn aria_log(kind: String, target: String, outcome: String, detail: String) -> Result<(), String> {
     aria_acties::record(&paths()?, &kind, &target, &outcome, &detail)
+}
+
+/// Fase 2 (B105): bestanden zoeken op naam in de bekende mappen (alleen lezen).
+#[tauri::command]
+pub fn aria_search_files(query: String) -> Result<Vec<FoundFile>, String> {
+    let p = paths()?;
+    aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+    aria_acties::search_files(&query)
+}
+
+/// Een gevonden document, foto, video of geluid openen (nooit programma's of scripts).
+#[tauri::command]
+pub fn aria_open_file(path: String) -> Result<String, String> {
+    let p = paths()?;
+    aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+    let file = aria_acties::openable(&path)?;
+    crate::openen::open(&file).map_err(|e| format!("Je computer kon het bestand niet openen: {e}"))?;
+    Ok(file.to_string_lossy().to_string())
+}
+
+/// Een app uit de vaste lijst starten (rekenmachine, teksteditor).
+#[tauri::command]
+pub fn aria_open_app(id: String) -> Result<String, String> {
+    let p = paths()?;
+    aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+    aria_acties::open_app(&id)
 }
