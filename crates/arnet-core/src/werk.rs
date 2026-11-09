@@ -1366,7 +1366,13 @@ pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize
     if !allow_private && private_host(&crate::http::host_of(u)) {
         return Err("Adressen in het eigen netwerk worden niet gelezen".into());
     }
-    let resp = crate::http::agent(std::time::Duration::from_secs(20)).get(u).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+    // Een redirect kan de vooraf gecontroleerde publieke host omzeilen en
+    // naar een intern adres wijzen. Volg redirects daarom nooit automatisch.
+    let client = crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(20)).redirects(0));
+    let resp = client.get(u).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+    if (300..400).contains(&resp.status()) {
+        return Err("Doorverwijzingen worden niet gevolgd bij het lezen van webpagina's".into());
+    }
     let mut body = String::new();
     std::io::Read::read_to_string(&mut std::io::Read::take(resp.into_reader(), max_bytes), &mut body).map_err(|_| "Pagina kon niet gelezen worden")?;
     let mut text = String::new();
@@ -1765,6 +1771,22 @@ mod tests {
         let (url, _) = server(vec![("200 OK", vec![("Content-Type", "text/html".to_string())], "<html><head><style>.x{}</style><script>alert(1)</script></head><body><h1>Prijzen</h1><p>Koffie &amp; thee: €3</p></body></html>".into())]);
         let text = read_web(&format!("{url}/p"), true).unwrap();
         assert_eq!(text, "Prijzen Koffie & thee: €3");
+    }
+
+    #[test]
+    fn webpagina_lezen_volgt_nooit_redirect_naar_intern_adres() {
+        // Ook een toegestane testserver mag een webreader niet stilzwijgend
+        // doorsturen naar loopback, metadata endpoints of andere hosts.
+        for status in ["302 Found", "307 Temporary Redirect"] {
+            let (url, seen) = server(vec![(
+                status,
+                vec![("Location", "http://169.254.169.254/latest/meta-data/".into())],
+                String::new(),
+            )]);
+            let error = read_web(&format!("{url}/public"), true).unwrap_err();
+            assert!(error.contains("Doorverwijzingen worden niet gevolgd"), "{status}: {error}");
+            assert_eq!(seen.lock().unwrap().len(), 1, "alleen de oorspronkelijke URL mag worden opgevraagd");
+        }
     }
 
     #[test]
