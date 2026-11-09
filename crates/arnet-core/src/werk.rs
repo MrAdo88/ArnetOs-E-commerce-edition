@@ -1368,8 +1368,11 @@ pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize
     }
     // Een redirect kan de vooraf gecontroleerde publieke host omzeilen en
     // naar een intern adres wijzen. Volg redirects daarom nooit automatisch.
-    let client = crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(20)).redirects(0));
-    let resp = client.get(u).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+    let resp = if allow_private {
+        crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(20)).redirects(0)).get(u).call()
+    } else {
+        crate::http::public_web_reader_agent(u)?.get(u).call()
+    }.map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
     if (300..400).contains(&resp.status()) {
         return Err("Doorverwijzingen worden niet gevolgd bij het lezen van webpagina's".into());
     }
