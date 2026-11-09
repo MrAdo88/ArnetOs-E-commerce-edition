@@ -338,6 +338,23 @@ mod tests {
     }
 
     #[test]
+    fn public_web_reader_rejects_mixed_dns_answers_before_socket_connect() {
+        // A public answer must not hide a private address in the same DNS result.
+        // No external network access: the loopback listener detects unsafe fallback.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let loopback = listener.local_addr().unwrap();
+        let public = std::net::SocketAddr::new("93.184.216.34".parse().unwrap(), loopback.port());
+        let url = format!("http://public.example:{}/page", loopback.port());
+        let agent = build_public_web_reader_agent(&url, None, move |netloc| {
+            assert_eq!(netloc, format!("public.example:{}", loopback.port()));
+            Ok(vec![public, loopback])
+        }).unwrap();
+        assert!(agent.get(&url).call().is_err(), "gemengde publieke/private DNS-antwoorden moeten worden geweigerd");
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
+
+    #[test]
     fn webhook_dns_rejects_private_mixed_and_rebound_answers() {
         fn address(ip: &str) -> std::net::SocketAddr { std::net::SocketAddr::new(ip.parse().unwrap(), 443) }
         let public = address("93.184.216.34");
