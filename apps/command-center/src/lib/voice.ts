@@ -204,10 +204,18 @@ export async function startRecording(onLevels: (l: Levels) => void, deviceId: st
     if (name === "NotAllowedError" || name === "SecurityError") throw new MicError("geen_toestemming", "Geen toestemming voor de microfoon");
     throw new MicError("geen_microfoon", "Geen microfoon gevonden");
   }
-  const ctx = audioContext();
-  // Sommige webweergaven starten het geluidsonderdeel "gepauzeerd" (dan komt er niets binnen en
-  // verzint Whisper een zin, B85). Altijd wakker maken.
-  if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
+  let ctx: AudioContext | undefined;
+  try {
+    ctx = audioContext();
+    // Als de webweergave de audio niet kan starten, mag de microfoon niet open blijven.
+    // Een mislukte resume mag ook niet als stille, geslaagde opname worden behandeld.
+    if (ctx.state === "suspended") await ctx.resume();
+  } catch (e) {
+    stream.getTracks().forEach((t) => t.stop());
+    if (ctx) void ctx.close().catch(() => undefined);
+    if (e instanceof MicError) throw e;
+    throw new MicError("geen_microfoon", "Geluid kan niet worden gestart");
+  }
   const source = ctx.createMediaStreamSource(stream);
   const analyser = ctx.createAnalyser();
   analyser.fftSize = 512;
@@ -258,9 +266,15 @@ export interface Playback {
 /** WAV-geluid afspelen, met de meter op de echte uitvoer. */
 export async function playWav(bytes: Uint8Array, onLevels: (l: Levels) => void): Promise<Playback> {
   const ctx = audioContext();
-  if (ctx.state === "suspended") await ctx.resume().catch(() => undefined);
-  const copy = bytes.slice().buffer;
-  const buffer = await ctx.decodeAudioData(copy);
+  let buffer: AudioBuffer;
+  try {
+    if (ctx.state === "suspended") await ctx.resume();
+    buffer = await ctx.decodeAudioData(bytes.slice().buffer);
+  } catch (e) {
+    // Ongeldige WAV of geblokkeerde audio: geen AudioContext achterlaten.
+    void ctx.close().catch(() => undefined);
+    throw e;
+  }
   const src = ctx.createBufferSource();
   src.buffer = buffer;
   const analyser = ctx.createAnalyser();
