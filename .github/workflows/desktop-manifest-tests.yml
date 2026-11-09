@@ -1,0 +1,20 @@
+name: Desktop update manifest tests
+on:
+  pull_request:
+    paths:
+      - tools/desktop-updatemanifest.py
+      - tools/test_desktop_updatemanifest.py
+      - .github/workflows/desktop-manifest-tests.yml
+permissions:
+  contents: read
+jobs:
+  offline-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Validate signed manifest generation and filesystem handling
+        run: python3 -m unittest discover -s tools -p 'test_desktop_updatemanifest.py' -v
