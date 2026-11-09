@@ -276,6 +276,25 @@ def persistence_on_webview_reload():
     assert runtime_paused(), "Native persisted emergency stop inactive after reload"
     assert text_contains("Noodstop actief"), "Emergency stop banner disappeared after reload"
 
+def practice_session():
+    click("//nav//button[contains(@class,'group')][.//span[.='Agents' or .='AI Workspace']]")
+    click("//nav//button[.//span[.='Learning Studio']]")
+    click("//button[@role='tab' and normalize-space(.)='Algemene kennis']")
+    category = find("//select[@aria-label='Oefencategorie']")
+    wire("POST", route(f"element/{quote(category)}/value"), {"text": "r", "value": ["r"]})
+    wait_for("three math questions", lambda: text_contains("3 vragen beschikbaar"))
+    click("//button[normalize-space(.)='Start oefenen']")
+    answers = ["Antwoord 1: 0 en 1", "Antwoord 2: Eén honderdste", "Antwoord 3: De teller"]
+    for index, answer in enumerate(answers, 1):
+        click(f"//button[@aria-label='{answer}']")
+        wait_for("feedback and progress", lambda: text_contains("Goed gedaan!") and text_contains(f"Voortgang: {index}/3"))
+        label = "Bekijk resultaat" if index == 3 else "Volgende vraag"
+        click(f"//button[normalize-space(.)='{label}']")
+    wait_for("complete score", lambda: text_contains("Je score: 3 van 3 (100%)"))
+    screenshot("practice-score")
+    click("//button[normalize-space(.)='Opnieuw oefenen']")
+    wait_for("fresh practice", lambda: text_contains("Goed: 0") and text_contains("Voortgang: 0/3"))
+
 
 try:
     wait_for("native tauri-driver TCP port", lambda: socket.create_connection((HOST, PORT), timeout=2).close() or True, 40)
@@ -290,7 +309,9 @@ try:
     if not SESSION:
         raise RuntimeError(f"No native WebDriver session ID: {created!r}")
     case("01-native-webkit-window", confirm_real_native_window)
-    if RESULTS[-1]["status"] == "PASS":
+    if RESULTS[-1]["status"] == "PASS" and os.environ.get("ARNET_UAT_SCENARIO") == "practice":
+        case("02-native-practice-score-reset", practice_session)
+    elif RESULTS[-1]["status"] == "PASS":
         case("02-native-workflow-stop-cancel", create_cancel_native_workflow)
         if RESULTS[-1]["status"] == "PASS":
             case("03-native-persistence-reload", persistence_on_webview_reload)
@@ -302,7 +323,7 @@ finally:
             print("WebDriver session shutdown: " + str(exc), flush=True)
     summary = {
         "tested_at": datetime.now(timezone.utc).isoformat(),
-        "commit": os.environ.get("GITHUB_SHA", "local"),
+        "commit": os.environ.get("ARNET_UAT_HEAD", os.environ.get("GITHUB_SHA", "local")),
         "driver": "tauri-driver + WebKitWebDriver + installed ARNET Desktop",
         "backend": "native Rust/Tauri with isolated local app database; NOT mock",
         "scenarios": RESULTS,
@@ -317,5 +338,6 @@ finally:
     passed = sum(row["status"] == "PASS" for row in RESULTS)
     print(f"ARNET NATIVE WEBKIT UAT: {passed}/{len(RESULTS)} executed scenarios passed", flush=True)
 
-if len(RESULTS) != 3 or any(row["status"] != "PASS" for row in RESULTS):
+expected = 2 if os.environ.get("ARNET_UAT_SCENARIO") == "practice" else 3
+if len(RESULTS) != expected or any(row["status"] != "PASS" for row in RESULTS):
     raise SystemExit(1)

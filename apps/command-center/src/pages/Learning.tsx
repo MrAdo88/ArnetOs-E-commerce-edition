@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { BookOpenCheck, GraduationCap, Library, Search, Settings2, Upload } from "lucide-react";
+import { PublicKnowledgePanel } from "../components/PublicKnowledgePanel";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
@@ -7,9 +8,10 @@ import type { Agent, LearnHit, LearnLesson, LearnOverview, LearnScope, LearnSour
 
 // Learning Studio (B68): agents werken ook zonder; dit maakt ze optioneel slimmer met eigen bronnen.
 
-type Tab = "toevoegen" | "bibliotheek" | "lessen" | "zoeken" | "instellingen";
+type Tab = "algemeen" | "toevoegen" | "bibliotheek" | "lessen" | "zoeken" | "instellingen";
 const TABS: [Tab, string, typeof Upload][] = [
   ["toevoegen", "Kennis toevoegen", Upload],
+  ["algemeen", "Algemene kennis", BookOpenCheck],
   ["bibliotheek", "Bibliotheek", Library],
   ["lessen", "Lessen en verdeling", BookOpenCheck],
   ["zoeken", "Testen", Search],
@@ -472,6 +474,7 @@ export function Learning() {
         </div>
       </section>
       <section className="card">
+        {tab === "algemeen" && <PublicKnowledgePanel />}
         {tab === "toevoegen" && <AddTab overview={overview} agents={agents} onAdded={() => void load()} />}
         {tab === "bibliotheek" && <LibraryTab overview={overview} agents={agents} reload={() => void load()} />}
         {tab === "lessen" && <LessonsTab overview={overview} agents={agents} reload={() => void load()} />}

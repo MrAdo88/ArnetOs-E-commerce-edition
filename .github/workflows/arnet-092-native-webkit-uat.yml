@@ -9,6 +9,9 @@ on:
       - ".github/workflows/arnet-092-native-webkit-uat.yml"
       - "apps/command-center/tests/uat-native-webkit.py"
       - "docs/ARNET-092-WEBDRIVER-UAT.md"
+      - "apps/command-center/src/pages/Learning.tsx"
+      - "apps/command-center/src/components/PublicKnowledgePractice.tsx"
+      - "apps/command-center/src/lib/brain-learning-v66.ts"
 
 permissions:
   contents: read
@@ -21,7 +24,7 @@ jobs:
   native-webkit-uat:
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.head.ref == 'test/arnet-092-native-webkit-uat-20261104'
+      contains(fromJSON('["test/arnet-092-native-webkit-uat-20261104","feature/arnet-brain-offline-learning-v66-20261108"]'), github.event.pull_request.head.ref)
     runs-on: ubuntu-22.04
     timeout-minutes: 85
     defaults:
@@ -116,6 +119,8 @@ jobs:
       - name: WebDriver clicks in real installed WebKitGTK UI + native Rust
         timeout-minutes: 12
         env:
+          ARNET_UAT_SCENARIO: ${{ github.event.pull_request.head.ref == 'feature/arnet-brain-offline-learning-v66-20261108' && 'practice' || 'agents' }}
+          ARNET_UAT_HEAD: ${{ github.event.pull_request.head.sha }}
           ARNET_NATIVE_UAT_APPLICATION: /usr/bin/arnet-command-center
           ARNET_NATIVE_UAT_DIR: ${{ github.workspace }}/native-uat-evidence
           WEBKIT_DISABLE_COMPOSITING_MODE: "1"
@@ -154,7 +159,7 @@ jobs:
             echo "### ARNET 0.9.2 real native Tauri/WebKitGTK UAT (Linux only)"
             echo "Exact reviewed SHA: $SHA"
             echo "Installed DEB; actual WebKitWebDriver browserName=wry; native Rust/Tauri IPC; persisted noodstop."
-            echo "Expected: app renders native UI, agent workflow persisted, stopped/cancelled, survives WebView reload."
+            echo "The screenshot and scenario report identify the flow exercised on this branch."
             echo "NOT_RUN: Windows/macOS interactive UI, real OAuth/Shopify, Ollama inference, paid APIs, physical hardware."
             echo "This test is NOT production release clearance."
           } >> "$GITHUB_STEP_SUMMARY"
