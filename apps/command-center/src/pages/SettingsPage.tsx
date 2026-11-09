@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
+import { proxyPacNotice } from "../lib/proxyPacNotice";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -187,8 +188,7 @@ function ProxyNow({ saved }: { saved: string }) {
   return (
     <p className="card-note" role="status">
       {status.proxy ? `Nu in gebruik: ${status.proxy} (${PROXY_SOURCE[status.source]}).` : "Nu in gebruik: geen proxy (rechtstreeks)."}
-      {status.pac &&
-        ` Deze computer gebruikt een automatisch configuratiebestand (${status.pac}); dat kan ARNET niet lezen. Werkt internet niet? Vul dan het proxy-adres hieronder in.`}
+      {proxyPacNotice(status.pac)}
     </p>
   );
 }
