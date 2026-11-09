@@ -315,4 +315,45 @@ fn real_catalog_download_registers_a_working_model() {
     assert_clean(&result.text);
     eprintln!("REAL CATALOG ANSWER {:?} {:?}",result.text,result.metrics);
     assert!(result.text.to_lowercase().contains("paris"),"unexpected answer: {}",result.text);
+
+    // Native agent acceptance with the *same* downloaded 0.5B model. The tiny
+    // 15M fixture cannot hold a real agent's saved instructions; do not treat
+    // its expected context failure as evidence of a generated agent answer.
+    use arnet_core::{agentconfig, db};
+    let conn=db::open(&paths).expect("private native agent acceptance database");
+    let agent="marketing";
+    let mut cfg=agentconfig::get(&conn,agent).unwrap().config;
+    cfg.tools.insert("ai".into(),vec!["uitvoeren".into()]);
+    cfg.model.primary=agentconfig::ModelChoice {
+        provider:"arnet_llm".into(),model:model.name.clone(),
+    };
+    cfg.model.fallback=None;
+    cfg.model.local_first=None;
+    cfg.model.allow_paid_fallback=false;
+    cfg.model.temperature=None;
+    cfg.model.effort=None;
+    cfg.model.max_retries=0;
+    cfg.model.timeout_secs=120;
+    cfg.model.max_output_tokens=Some(32);
+    cfg.budget.tokens_per_day=None;
+    cfg.budget.tokens_per_month=None;
+    cfg.budget.cents_per_day=None;
+    cfg.budget.cents_per_month=None;
+    agentconfig::save(&conn,&paths,agent,&cfg,agentconfig::USER,"offline Qwen agent acceptance")
+        .expect("save explicit local-only agent provider");
+    let before=agentconfig::usage(&conn,agent).unwrap();
+    let answer=agentconfig::generate_native_task(
+        &conn,&paths,agent,"Answer briefly in plain text.",
+        "What is the capital of France?",
+    ).expect("real local agent must produce an answer, not a context error");
+    assert_clean(&answer);
+    assert!(answer.to_lowercase().contains("paris"),
+        "real agent gave an incorrect answer: {answer}");
+    let after=agentconfig::usage(&conn,agent).unwrap();
+    assert_eq!((before.calls_today,before.tokens_today),(after.calls_today,after.tokens_today),
+        "native inference must not fabricate metered token usage");
+    assert!(store::read_log(&paths,100).unwrap().iter().any(|x|x.action=="ARNET LLM-agenttaak"),
+        "completed local agent task must be logged");
+    eprintln!("REAL NATIVE AGENT ANSWER PASS platform=linux answer_len={} model={}",
+        answer.len(),model.name);
 }
