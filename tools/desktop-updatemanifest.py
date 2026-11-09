@@ -40,6 +40,27 @@ def checked_update_url(base_url: str) -> str:
     return base_url.rstrip("/") + "/"
 
 
+
+def publish_installer(source: Path, target: Path) -> None:
+    """Stage each installer beside its destination, then replace without following late symlinks.
+
+    A failed copy must leave the previous installer intact. The manifest is
+    published separately only after all installer replacements complete.
+    """
+    fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}-", suffix=".tmp", dir=target.parent)
+    temporary = Path(temp_name)
+    try:
+        with os.fdopen(fd, "wb") as output, source.open("rb") as installer:
+            shutil.copyfileobj(installer, output)
+            output.flush()
+            os.fsync(output.fileno())
+        temporary.chmod(0o644)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+
 def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
     update_url = checked_update_url(base_url)
     # Validate all selected artifacts before creating or copying anything to the output.
@@ -78,7 +99,7 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
             raise ValueError(f"Symbolische link in update-uitvoer: {target.name}")
     out.mkdir(parents=True, exist_ok=True)
     for installer, name in planned_copies:
-        shutil.copyfile(installer, out / name)
+        publish_installer(installer, out / name)
     manifest = {
         "version": version,
         "notes": notes,
