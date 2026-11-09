@@ -25,6 +25,8 @@ on:
     paths:
       - .github/workflows/cross-platform-acceptance.yml
       - .github/workflows/arnet-092-native-webkit-uat.yml
+      # A native WebKit test-only repair must also revalidate the OS matrix on its new head.
+      - apps/command-center/tests/uat-native-webkit.py
       - apps/command-center/src/components/PublicKnowledgePanel.tsx
       - crates/arnet-core/data/brain-public-knowledge-v62.json
       - apps/command-center/src/lib/brain-search.ts
@@ -67,7 +69,16 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
       - name: Integration tests (mock identities; no external credentials)
-        run: npm test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            # Windows 2025 runners showed unrelated jsdom 5s timeouts under
+            # parallel load; retain every assertion while bounding contention.
+            npm test -- --maxWorkers=2 --testTimeout=15000
+          else
+            npm test
+          fi
       - name: Build web frontend
         run: npm run build
       # Extra native Rust acceptance; mock model text and only local SQLite.
