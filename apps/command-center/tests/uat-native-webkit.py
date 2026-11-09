@@ -288,7 +288,17 @@ def open_practice_desktop():
 def practice_session():
     click("//button[starts-with(@aria-label,'Zoeken in ARNET')]")
     enter("//input[@role='combobox']", "Learning Studio")
-    click("//li[@role='option' and contains(., 'Learning Studio')]")
+    # Native WebKit may not dispatch a reliable click on an <li> option.
+    # Use the palette's documented keyboard activation and assert the exact target.
+    wait_for("Learning Studio search result selected", lambda: execute(
+        "return document.querySelector('[role=option][aria-selected=true]')?.id === 'palette-p-learning'"), 15)
+    enter("//input[@role='combobox']", "\ue007")  # WebDriver ENTER
+    try:
+        wait_for("Learning Studio page after palette navigation", lambda: execute(
+            "return Array.from(document.querySelectorAll('h1')).some(h => h.textContent.trim() === 'Learning Studio')"), 20)
+    except AssertionError as exc:
+        visible = execute("return document.body ? document.body.innerText.slice(0, 1500) : '';")
+        raise AssertionError(f"{exc}. Native UI after search: {visible!r}") from exc
     click("//button[@role='tab' and normalize-space(.)='Algemene kennis']")
     click("//select[@aria-label='Oefencategorie' and not(@disabled)]/option[@value='rekenen']")
     wait_for("three math questions", lambda: text_contains("3 vragen beschikbaar"))

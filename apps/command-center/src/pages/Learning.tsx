@@ -454,7 +454,7 @@ export function Learning() {
         </p>
         {tab !== "algemeen" && <>
         {error && <p className="error-text" role="alert">{error}</p>}
-        <button className="btn ghost small" disabled={loading} onClick={() => void load()}>{loading ? "Vernieuwen…" : "Vernieuwen"}</button>
+        <button className="btn ghost small" disabled={loading} onClick={() => void load()}>{loading ? "Vernieuwen…" : error ? "Opnieuw proberen" : "Vernieuwen"}</button>
         {st && <p>
           <span className={`badge ${st.enabled ? "ok" : "off"}`}>Leren {st.enabled ? "aan" : "uit"}</span> <span className="badge off">{st.sources} bron(nen)</span>{" "}
           <span className="badge off">{st.lessons_waiting} les(sen) wachten op jou</span>{" "}
