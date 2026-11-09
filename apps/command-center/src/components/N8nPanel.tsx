@@ -33,7 +33,7 @@ export function N8nPanel() {
   const [draftPurpose, setDraftPurpose] = useState("");
   const [previewDraft, setPreviewDraft] = useState(false);
   const [createdDraft, setCreatedDraft] = useState<Workflow | null>(null);
-  // Reuse a request ID after any network timeout; prevents duplicate drafts on retry.
+  // Reuse the request ID on retry. Server-side deduplication depends on the n8n instance.
   const draftRequestId = useRef<string | null>(null);
   // ARIA can suggest a draft in natural language; only a person can confirm its creation.
   useEffect(() => {

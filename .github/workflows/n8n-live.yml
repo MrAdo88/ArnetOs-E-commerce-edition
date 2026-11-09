@@ -1,0 +1,45 @@
+name: n8n self-hosted connector acceptance
+on:
+  push:
+    branches: ['feature/n8n-native-api-integration-20261108']
+    paths:
+      - '.github/workflows/n8n-live.yml'
+      - 'crates/arnet-core/src/n8n.rs'
+      - 'crates/arnet-core/src/secrets.rs'
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Install native keyring dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libdbus-1-dev pkg-config libssl-dev dbus-x11 gnome-keyring
+      - name: Start a disposable n8n instance on loopback
+        run: |
+          docker run -d --name arnet-n8n -p 127.0.0.1:5678:5678 -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_SECURE_COOKIE=false n8nio/n8n:2.15.1
+          curl --fail --silent --retry 60 --retry-delay 2 --retry-all-errors http://127.0.0.1:5678/healthz/readiness
+      - name: Create a temporary owner, create and inspect an inactive draft through Rust
+        working-directory: crates/arnet-core
+        run: |
+          set -euo pipefail
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          chmod 700 "$dir"
+          origin=http://127.0.0.1:5678
+          curl -fsS -c "$dir/cookie" -H 'Content-Type: application/json' -H 'browser-id: arnet-local-test' --data "$(jq -nc --arg pw "Tt1$(openssl rand -hex 20)" '{email:"owner@example.invalid",firstName:"Test",lastName:"Owner",password:$pw}')" "$origin/rest/owner/setup" >/dev/null
+          export ARNET_N8N_TEST_KEY
+          ARNET_N8N_TEST_KEY=$(curl -fsS -b "$dir/cookie" -H 'Content-Type: application/json' -H 'browser-id: arnet-local-test' --data '{"label":"ARNET disposable","expiresAt":null,"scopes":["workflow:create","workflow:read","workflow:list"]}' "$origin/rest/api-keys" | jq -er '.data.rawApiKey')
+          echo "::add-mask::$ARNET_N8N_TEST_KEY"
+          dbus-run-session -- bash -euc 'eval "$(echo test | gnome-keyring-daemon --unlock --components=secrets)"; cargo test --locked --lib secrets::tests::n8n_live_draft_round_trip -- --ignored --exact'
+      - name: Remove disposable instance
+        if: always()
+        run: docker rm -fv arnet-n8n || true

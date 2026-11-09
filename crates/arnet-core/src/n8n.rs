@@ -132,7 +132,6 @@ pub fn draft_payload(name: &str, purpose: &str) -> Result<serde_json::Value, Str
     }
     Ok(serde_json::json!({
         "name": name,
-        "description": format!("ARNET-ontwerp (NIET actief): {purpose}"),
         "nodes": [{
             "name": "Handmatig starten",
             "type": "n8n-nodes-base.manualTrigger",
@@ -177,13 +176,13 @@ pub fn create_draft(name: &str, purpose: &str, confirmed: bool, request_id: &str
         Err(ureq::Error::Status(409, _)) => return Err("n8n verwerkt deze aanvraag al; herhaal dezelfde aanvraagcode later".into()),
         Err(ureq::Error::Status(429, _)) => return Err("n8n heeft tijdelijk te veel aanvragen; probeer later met dezelfde aanvraagcode".into()),
         Err(ureq::Error::Status(code, _)) => return Err(format!("n8n workflow aanmaken mislukt (HTTP {code})")),
-        Err(ureq::Error::Transport(_)) => return Err("n8n is niet bereikbaar; het is onbekend of het concept is aangemaakt. Herhaal alleen met dezelfde aanvraagcode".into()),
+        Err(ureq::Error::Transport(_)) => return Err("n8n is niet bereikbaar; het is onbekend of het concept is aangemaakt. Controleer eerst de workflowlijst voordat je opnieuw probeert".into()),
     };
     parse_created_draft(data)
 }
 
 fn parse_created_draft(data: serde_json::Value) -> Result<Workflow, String> {
-    if !data["activeVersionId"].is_null() {
+    if !data["activeVersionId"].is_null() || !data["activeVersion"].is_null() {
         return Err("n8n meldde een gepubliceerde workflow na een conceptaanvraag. Controleer n8n onmiddellijk".into());
     }
     if data["active"].as_bool() != Some(false) {
@@ -343,6 +342,8 @@ mod tests {
         assert_eq!(body["connections"], serde_json::json!({}));
         assert_eq!(body["settings"]["availableInMCP"], false);
         assert_eq!(body["settings"]["callerPolicy"], "none");
+        assert!(body.get("description").is_none());
+        assert!(body["nodes"][0]["notes"].as_str().unwrap().contains("orders beoordelen"));
         assert!(body.get("active").is_none());
         assert!(body.get("credentials").is_none());
     }

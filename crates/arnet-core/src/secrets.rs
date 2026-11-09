@@ -247,6 +247,39 @@ mod tests {
         assert_eq!(get("anthropic_api_key").unwrap(), None);
     }
 
+
+    /// Requires a disposable localhost n8n and a temporary unlocked Secret Service.
+    #[test]
+    #[ignore]
+    fn n8n_live_draft_round_trip() {
+        let origin = "http://127.0.0.1:5678";
+        let key = std::env::var("ARNET_N8N_TEST_KEY").expect("ephemeral n8n API key required");
+        let namespace = tempfile::tempdir().unwrap();
+        let service = format!("arnet-n8n-test-{}", namespace.path().file_name().unwrap().to_string_lossy());
+        TEST_SERVICE.with(|name| *name.borrow_mut() = Some(service));
+        struct Cleanup;
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = delete("n8n_api_key");
+                let _ = delete("n8n_base_url");
+                TEST_SERVICE.with(|name| *name.borrow_mut() = None);
+            }
+        }
+        let _cleanup = Cleanup;
+        set("n8n_base_url", origin).unwrap();
+        set("n8n_api_key", &serde_json::json!({"origin":origin,"key":key}).to_string()).unwrap();
+        let api = crate::n8n::status().unwrap();
+        assert!(api.connected);
+        let draft = crate::n8n::create_draft("ARNET acceptance", "Offline test", true, "arnet-local-live-0001").unwrap();
+        assert!(!draft.active);
+        let inspection = crate::n8n::inspect(&draft.id).unwrap();
+        assert!(!inspection.active);
+        assert_eq!(inspection.node_count, 1);
+        assert_eq!(inspection.potentially_effectful_count, 0);
+        let list = crate::n8n::workflows(None).unwrap();
+        assert!(list.data.iter().any(|workflow| workflow.id == draft.id && !workflow.active));
+    }
+
     #[test]
     fn values_are_trimmed_and_checked() {
         assert_eq!(validate_value("  sk-abc123 \n").unwrap(), "sk-abc123");

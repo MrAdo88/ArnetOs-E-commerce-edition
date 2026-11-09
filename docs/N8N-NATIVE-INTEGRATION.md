@@ -44,10 +44,9 @@ Nu aanwezig op deze **draft-branch** (niet gemerged):
   met een duidelijke bevestiging. Zonder n8n-account of bij ARNET-noodstop wordt niet geschreven.
 - Het Rust-gedeelte accepteert uitsluitend korte namen/doelen en bouwt zelf een vaste graph:
   **Manual Trigger**, zonder verbonden nodes, credentials, planning, webhook of externe acties.
-  \`description\` en node-notities tonen de gevraagde uiteindelijke taak; implementatie van echte
-  businessstappen is bewust niet geclaimd.
+  De node-notities bevatten het opgegeven doel.
 - Het concept wordt via \`POST /api/v1/workflows\` verstuurd met \`Idempotency-Key\`;
-  bij netwerkonzekerheid hergebruikt de UI dezelfde code zodat retries niet stil dubbel creëren.
+  bij netwerkonzekerheid moet je de workflowlijst controleren voordat je opnieuw aanmaakt.
 - Responsecontrole weigert een onverwacht actieve/gepubliceerde workflow (\`active\` en
   \`activeVersionId\`); registratie in het actielogboek bewaart alleen het ID.
 - Bijkomende unit- en UI-regressietests voor intentherkenning, veilige graph, vereiste bevestiging,
@@ -64,7 +63,7 @@ toestemmings- en beveiligingslaag. AI-gegenereerde n8n-node-JSON wordt bewust ni
 
 n8n Public API volgens de officiële documentatie: beschikbaar op n8n Cloud Starter/Pro/Enterprise
 en alle self-hosted edities, maar niet tijdens de n8n Cloud free trial. De create-workflow API vraagt
-\`name\`, \`nodes\`, \`connections\` en \`settings\`; de opgegeven idempotency-header is ondersteund.
+\`name\`, \`nodes\`, \`connections\` en \`settings\`; deduplicatie door de server is niet gegarandeerd.
 
 ## Fase 3 — veilige inspectie vóór wijzigen (8 november 2026)
 
