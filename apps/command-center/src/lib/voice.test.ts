@@ -61,4 +61,33 @@ describe("voice: audio resources on startup failures", () => {
     expect(decodeAudioData).not.toHaveBeenCalled();
     expect(close).toHaveBeenCalledOnce();
   });
+  it("releases the microphone on audio graph setup errors", async () => {
+    for (const step of ["source", "analyser", "processor"] as const) {
+      const stop = vi.fn();
+      const close = vi.fn().mockResolvedValue(undefined);
+      vi.stubGlobal("navigator", {
+        mediaDevices: { getUserMedia: vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] }) },
+      });
+      class FaultyAudioContext {
+        state = "running";
+        close = close;
+        createMediaStreamSource() {
+          if (step === "source") throw new Error("audio graph failed");
+          return { connect: vi.fn() };
+        }
+        createAnalyser() {
+          if (step === "analyser") throw new Error("audio graph failed");
+          return { fftSize: 512, smoothingTimeConstant: 0.5 };
+        }
+        createScriptProcessor() {
+          throw new Error("audio graph failed");
+        }
+      }
+      vi.stubGlobal("AudioContext", FaultyAudioContext);
+      await expect(startRecording(() => undefined, "")).rejects.toThrow("Geluid kan niet worden gestart");
+      expect(stop).toHaveBeenCalledOnce();
+      expect(close).toHaveBeenCalledOnce();
+    }
+  });
+
 });
