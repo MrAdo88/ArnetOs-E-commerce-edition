@@ -442,13 +442,7 @@ export function Learning() {
       .catch(() => { if (mounted) setAgents([]); });
     return () => { mounted = false; };
   }, [backend]);
-  if (!overview) return (
-    <section className="card stack" role="region" aria-label="Learning Studio laden">
-      {loading ? <p className="muted" role="status">Learning Studio laden…</p> : <p className="error-text" role="alert">{error || "De bibliotheek kon niet worden geladen."}</p>}
-      {!loading && <button className="btn primary" onClick={() => void load()}>Opnieuw proberen</button>}
-    </section>
-  );
-  const st = overview.status;
+  const st = overview?.status;
   return (
     <div className="stack">
       <section className="card">
@@ -458,13 +452,15 @@ export function Learning() {
         <p className="muted">
           Je agents werken meteen, ook zonder dat je ze iets leert. Hier maak je ze optioneel slimmer met je eigen cursussen, documenten, video's en ervaringen.
         </p>
+        {tab !== "algemeen" && <>
         {error && <p className="error-text" role="alert">{error}</p>}
         <button className="btn ghost small" disabled={loading} onClick={() => void load()}>{loading ? "Vernieuwen…" : "Vernieuwen"}</button>
-        <p>
+        {st && <p>
           <span className={`badge ${st.enabled ? "ok" : "off"}`}>Leren {st.enabled ? "aan" : "uit"}</span> <span className="badge off">{st.sources} bron(nen)</span>{" "}
           <span className="badge off">{st.lessons_waiting} les(sen) wachten op jou</span>{" "}
           <span className="badge off">{st.embed_model ? "Zoeken op betekenis" : "Zoeken op woorden"}</span>
-        </p>
+        </p>}
+        </>}
         <div className="row" role="tablist">
           {TABS.map(([id, label, Icon]) => (
             <button key={id} role="tab" aria-selected={tab === id} className={`btn ${tab === id ? "primary" : "ghost"}`} onClick={() => setTab(id)}>
@@ -475,11 +471,12 @@ export function Learning() {
       </section>
       <section className="card">
         {tab === "algemeen" && <PublicKnowledgePanel />}
-        {tab === "toevoegen" && <AddTab overview={overview} agents={agents} onAdded={() => void load()} />}
-        {tab === "bibliotheek" && <LibraryTab overview={overview} agents={agents} reload={() => void load()} />}
-        {tab === "lessen" && <LessonsTab overview={overview} agents={agents} reload={() => void load()} />}
+        {tab !== "algemeen" && !overview && loading && <p role="status">Learning Studio laden…</p>}
+        {overview && tab === "toevoegen" && <AddTab overview={overview} agents={agents} onAdded={() => void load()} />}
+        {overview && tab === "bibliotheek" && <LibraryTab overview={overview} agents={agents} reload={() => void load()} />}
+        {overview && tab === "lessen" && <LessonsTab overview={overview} agents={agents} reload={() => void load()} />}
         {tab === "zoeken" && <SearchTab agents={agents} />}
-        {tab === "instellingen" && <SettingsTab overview={overview} agents={agents} reload={() => void load()} />}
+        {overview && tab === "instellingen" && <SettingsTab overview={overview} agents={agents} reload={() => void load()} />}
       </section>
     </div>
   );

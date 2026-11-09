@@ -286,8 +286,9 @@ def open_practice_desktop():
 
 
 def practice_session():
-    click("//nav//button[contains(@class,'group')][.//span[.='Agents' or .='AI Workspace']]")
-    click("//nav//button[.//span[.='Learning Studio']]")
+    click("//button[starts-with(@aria-label,'Zoeken in ARNET')]")
+    enter("//input[@role='combobox']", "Learning Studio")
+    click("//li[@role='option' and contains(., 'Learning Studio')]")
     click("//button[@role='tab' and normalize-space(.)='Algemene kennis']")
     click("//select[@aria-label='Oefencategorie' and not(@disabled)]/option[@value='rekenen']")
     wait_for("three math questions", lambda: text_contains("3 vragen beschikbaar"))
