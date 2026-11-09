@@ -307,7 +307,9 @@ def practice_session():
         visible = execute("return document.body ? document.body.innerText.slice(0, 1500) : '';")
         raise AssertionError(f"{exc}. Native UI after search: {visible!r}") from exc
     click("//button[@role='tab' and normalize-space(.)='Algemene kennis']")
-    # Native WebKit cannot reliably click <option> elements. Use a real\n    # WebDriver ArrowDown key on the focused select (alle -> rekenen).\n    enter("//select[@aria-label='Oefencategorie' and not(@disabled)]", "\ue015")
+    # Native WebKit cannot reliably click <option> elements. Use a real
+    # WebDriver ArrowDown key on the focused select (alle -> rekenen).
+    enter("//select[@aria-label='Oefencategorie' and not(@disabled)]", "\ue015")
     wait_for("three math questions", lambda: text_contains("3 vragen beschikbaar"))
     click("//button[normalize-space(.)='Start oefenen']")
     answers = ["Antwoord 1: 0 en 1", "Antwoord 2: Eén honderdste", "Antwoord 3: De teller"]
