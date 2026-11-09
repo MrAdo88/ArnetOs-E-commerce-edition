@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { parseFxRatePpm } from "./finopsFx";
 
 describe("FinOps: exact EUR/USD input, no silent rounding", () => {
-  it.each([
+  it.each<[string, number]>([
     ["0,92", 920_000],
     ["0.912345", 912_345],
     ["0,1", 100_000],
