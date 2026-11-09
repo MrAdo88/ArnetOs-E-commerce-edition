@@ -40,7 +40,8 @@ def checked_update_url(base_url: str) -> str:
 
 def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
     update_url = checked_update_url(base_url)
-    out.mkdir(parents=True, exist_ok=True)
+    # Validate all selected artifacts before creating or copying anything to the output.
+    planned_copies = []
     platforms = {}
     for key, suffix in PLATFORMS:
         files = sorted(p for p in src.iterdir() if p.is_file() and p.name.endswith(suffix))
@@ -48,6 +49,9 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
             continue
         f = files[0]
         sig = f.with_name(f.name + ".sig")
+        # CI artifacts are expected to be regular files, never links to runner files.
+        if f.is_symlink() or sig.is_symlink():
+            raise ValueError(f"Symbolische link in update-artifact: {f.name}")
         if not sig.is_file():
             print(f"Geen handtekening voor {f.name}: niet opgenomen", file=sys.stderr)
             continue
@@ -56,13 +60,16 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str) -> dict:
             print(f"Lege handtekening voor {f.name}: niet opgenomen", file=sys.stderr)
             continue
         name = f.name.replace(" ", "-")
-        shutil.copyfile(f, out / name)
+        planned_copies.append((f, name))
         platforms[key] = {"signature": signature, "url": update_url + quote(name, safe="")}
         # Universele Mac-app (Apple Silicon + Intel, zie _universal.dmg): ook voor Intel-Macs.
         if key == "darwin-aarch64" and any(p.name.endswith("_universal.dmg") for p in src.iterdir()):
             platforms["darwin-x86_64"] = dict(platforms[key])
     if not platforms:
         raise SystemExit("Geen ondertekende installers gevonden (ontbreekt TAURI_SIGNING_PRIVATE_KEY?)")
+    out.mkdir(parents=True, exist_ok=True)
+    for installer, name in planned_copies:
+        shutil.copyfile(installer, out / name)
     manifest = {
         "version": version,
         "notes": notes,
