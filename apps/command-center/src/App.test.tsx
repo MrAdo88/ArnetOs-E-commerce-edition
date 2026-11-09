@@ -394,7 +394,7 @@ describe("Command Center", () => {
     fireEvent.click(screen.getByRole("button", { name: /Doorgaan/ }));
     fireEvent.click(screen.getByRole("button", { name: /Naar Instellingen → Livestream/ }));
     expect(await screen.findByText("Livestream")).toBeTruthy();
-  }, 20000); // opent alle ±28 koppelingen na elkaar (ook het Apps-scherm met de catalogus)
+  }, 60000); // 28 integraties + volledige Apps-catalogus; Windows 2025 CI kan >20s duren, assertions blijven ongewijzigd
 
   it("Apps: webhook naar Zapier en een post inplannen vanuit de contentkalender", async () => {
     const backend = createMockBackend("marketing");
