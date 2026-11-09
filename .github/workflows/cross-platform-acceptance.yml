@@ -24,6 +24,7 @@ on:
       - feature/arnet-brain-offline-learning-v66-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
+      - .github/workflows/arnet-llm-agent-acceptance.yml
       - .github/workflows/arnet-092-native-webkit-uat.yml
       # A native WebKit test-only repair must also revalidate the OS matrix on its new head.
       - apps/command-center/tests/uat-native-webkit.py
