@@ -179,5 +179,42 @@ class UpdateManifestSafetyTests(unittest.TestCase):
         self.assertEqual(__import__("json").loads(target.read_text())["version"], "1.2.3")
 
 
+    def test_installer_copy_interruption_preserves_existing_file(self):
+        self.out.mkdir()
+        target = self.out / "ARNET-Desktop-setup.exe"
+        target.write_bytes(b"previous signed installer")
+        with mock.patch.object(manifest_builder.shutil, "copyfileobj", side_effect=OSError("copy interrupted")):
+            with self.assertRaisesRegex(OSError, "copy interrupted"):
+                self.publish()
+        self.assertEqual(target.read_bytes(), b"previous signed installer")
+        self.assertFalse((self.out / "latest.json").exists())
+        self.assertEqual(list(self.out.glob(".ARNET-Desktop-setup.exe-*.tmp")), [])
+
+    def test_installer_replacement_does_not_follow_late_output_symlink(self):
+        self.out.mkdir()
+        outside = self.root / "outside-installer"
+        outside.write_bytes(b"must stay untouched")
+        target = self.out / "ARNET-Desktop-setup.exe"
+        real_replace = os.replace
+        seen = []
+
+        def race_injection(src, dst):
+            if Path(dst) == target:
+                try:
+                    target.symlink_to(outside)
+                except (OSError, NotImplementedError):
+                    self.skipTest("symlinks unavailable on this host")
+                seen.append(True)
+            return real_replace(src, dst)
+
+        with mock.patch.object(os, "replace", side_effect=race_injection):
+            self.publish()
+        self.assertTrue(seen, "installer must use atomic replacement")
+        self.assertFalse(target.is_symlink())
+        self.assertEqual(outside.read_bytes(), b"must stay untouched")
+        self.assertEqual(target.read_bytes(), b"fake installer, not executable")
+        self.assertTrue((self.out / "latest.json").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()
