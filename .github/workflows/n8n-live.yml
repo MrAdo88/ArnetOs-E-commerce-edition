@@ -4,6 +4,7 @@ on:
     branches: ['feature/n8n-native-api-integration-20261108']
     paths:
       - '.github/workflows/n8n-live.yml'
+      - 'crates/arnet-core/Cargo.lock'
       - 'crates/arnet-core/src/n8n.rs'
       - 'crates/arnet-core/src/secrets.rs'
 permissions:
