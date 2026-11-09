@@ -21,7 +21,6 @@ jobs:
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 3s --health-retries 15
     env:
       PGHOST: 127.0.0.1
-      PGPORT: ${{ job.services.postgres.ports['5432'] }}
       PGUSER: postgres
       PGDATABASE: postgres
       PGPASSWORD: ephemeral-test
@@ -31,6 +30,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
       - name: Apply proposal and verify both client roles against fixtures
+        env:
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
         run: |
           psql -X -v ON_ERROR_STOP=1 -c 'CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role BYPASSRLS;'
           psql -X -v ON_ERROR_STOP=1 -f docs/brain-central-public-knowledge-schema.proposal.sql
