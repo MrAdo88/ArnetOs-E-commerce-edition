@@ -36,11 +36,18 @@ export function agentState(agent: Agent, work: WorkItem[], tasks: Task[], approv
   return "rust";
 }
 
-/** Voortgang van het lopende werk: afgeronde deelstappen / alle deelstappen; null als dat niet bekend is. */
+/**
+ * Voortgang van directe deelstappen (geen onafhankelijke acceptatie-audit).
+ * 100% betekent dat ook de hoofdtaak COMPLETED is. Als alle kinderen klaar
+ * zijn maar de hoofdtaak nog controleert, mag de UI geen 100% suggereren.
+ * Zonder deelstappen is de voortgang onbekend zolang de hoofdtaak open is.
+ */
 export function workProgress(root: WorkItem, work: WorkItem[]): number | null {
   const children = work.filter((w) => w.parent_id === root.id);
   if (children.length === 0) return root.state === "COMPLETED" ? 100 : null;
-  return Math.round((children.filter((c) => c.state === "COMPLETED").length / children.length) * 100);
+  const completed = children.filter((c) => c.state === "COMPLETED").length;
+  const percent = Math.round((completed / children.length) * 100);
+  return root.state === "COMPLETED" ? percent : Math.min(percent, 99);
 }
 
 /** Huidig werk van een agent: eerst wat loopt of wacht, anders het laatste. */
