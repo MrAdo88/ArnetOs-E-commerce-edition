@@ -24,6 +24,7 @@ on:
       - feature/arnet-brain-offline-learning-v66-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
+      - .github/workflows/arnet-092-native-webkit-uat.yml
       - apps/command-center/src/components/PublicKnowledgePanel.tsx
       - crates/arnet-core/data/brain-public-knowledge-v62.json
       - apps/command-center/src/lib/brain-search.ts
