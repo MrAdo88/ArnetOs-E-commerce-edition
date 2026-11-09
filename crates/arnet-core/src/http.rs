@@ -192,6 +192,60 @@ impl Http {
     }
 }
 
+/// Publieke agent-webreads mogen niet via een proxy lopen: die zou DNS zelf
+/// resolven en zo een private bestemming buiten onze controle bereiken.
+/// Resolveer binnen de ureq-connector en controleer ALLE IP-antwoorden voordat
+/// de verbinding met exact die numerieke adressen wordt gemaakt.
+pub(crate) fn public_web_reader_agent(url: &str) -> Result<ureq::Agent, String> {
+    build_public_web_reader_agent(url, proxy_for(url), |netloc| {
+        use std::net::ToSocketAddrs;
+        netloc.to_socket_addrs().map(|a| a.collect())
+    })
+}
+
+fn build_public_web_reader_agent(
+    url: &str,
+    proxy: Option<String>,
+    resolve: impl Fn(&str) -> std::io::Result<Vec<std::net::SocketAddr>> + Send + Sync + 'static,
+) -> Result<ureq::Agent, String> {
+    if proxy.is_some() {
+        return Err("Publieke webpagina's kunnen niet veilig via een proxy worden gecontroleerd".into());
+    }
+    let u = url.trim();
+    if !u.starts_with("https://") && !u.starts_with("http://") {
+        return Err("Alleen http- en https-adressen".into());
+    }
+    let authority = u.split_once("://").ok_or("Ongeldig webadres")?.1
+        .split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.contains('@') {
+        return Err("Webadressen met aanmeldgegevens worden niet gelezen".into());
+    }
+    let host = host_of(u);
+    if crate::werk::private_host(&host) {
+        return Err("Adressen in het eigen netwerk worden niet gelezen".into());
+    }
+    let port_text = if authority.starts_with('[') {
+        let (_, suffix) = authority.split_once(']').ok_or("Ongeldig IPv6-adres")?;
+        if suffix.is_empty() { None } else { Some(suffix.strip_prefix(':').ok_or("Ongeldige poort")?) }
+    } else {
+        authority.split_once(':').map(|(_, port)| port)
+    };
+    let port = port_text.map(|p| p.parse::<u16>()).transpose()
+        .map_err(|_| "Ongeldige poort")?
+        .unwrap_or(if u.starts_with("https://") { 443 } else { 80 });
+    let expected = if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
+    let mut builder = ureq::AgentBuilder::new().timeout(Duration::from_secs(20))
+        .redirects(0).try_proxy_from_env(false)
+        .resolver(move |netloc: &str| {
+            if !netloc.eq_ignore_ascii_case(&expected) {
+                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Webbestemming gewijzigd"));
+            }
+            checked_webhook_addresses(resolve(netloc)?, false)
+        });
+    if let Some(cfg) = tls() { builder = builder.tls_config(cfg); }
+    Ok(builder.build())
+}
+
 /// Webhooks zijn onbetrouwbare bestemmingen. Een forward proxy resolveert zelf en kan
 /// onze adrescontrole omzeilen; die route weigeren we expliciet, zonder direct terug te vallen.
 pub(crate) fn webhook_agent(url: &str) -> Result<ureq::Agent, String> {
@@ -262,6 +316,26 @@ fn public_webhook_ip(ip: std::net::IpAddr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_web_reader_rejects_private_dns_and_proxy_before_connecting() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let url = format!("http://public.example:{}/page", address.port());
+        let a = build_public_web_reader_agent(&url, None, move |netloc| {
+            assert_eq!(netloc, format!("public.example:{}", address.port()));
+            Ok(vec![address])
+        }).unwrap();
+        assert!(a.get(&url).call().is_err(), "DNS-rebinding naar loopback moet worden geweigerd");
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        assert!(build_public_web_reader_agent(&url, Some("http://proxy.example:8080".into()),
+            |_| panic!("een proxy mag geen DNS-resolutie starten")).is_err());
+        assert!(build_public_web_reader_agent("http://127.0.0.1/secret", None,
+            |_| panic!("een privé-host mag niet worden geresolved")).is_err());
+        assert!(build_public_web_reader_agent("http://user:password@public.example/", None,
+            |_| panic!("URL-gebruikersgegevens mogen niet worden doorgestuurd")).is_err());
+    }
 
     #[test]
     fn webhook_dns_rejects_private_mixed_and_rebound_answers() {
