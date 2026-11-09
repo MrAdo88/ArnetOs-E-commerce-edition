@@ -62,7 +62,7 @@ jobs:
           "Windows x64 CPU — pinned installer + real NativeEngine GGUF inference PASS" >> $env:GITHUB_STEP_SUMMARY
 
   real-mac-installer:
-    runs-on: macos-15-arm64
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       ARNET_LLM_REAL_TAR: ${{ github.workspace }}/mac-install-fixtures/llama-b12038-bin-macos-arm64.tar.gz
