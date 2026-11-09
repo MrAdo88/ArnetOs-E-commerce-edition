@@ -216,46 +216,54 @@ export async function startRecording(onLevels: (l: Levels) => void, deviceId: st
     if (e instanceof MicError) throw e;
     throw new MicError("geen_microfoon", "Geluid kan niet worden gestart");
   }
-  const source = ctx.createMediaStreamSource(stream);
-  const analyser = ctx.createAnalyser();
-  analyser.fftSize = 512;
-  analyser.smoothingTimeConstant = 0.5;
-  source.connect(analyser);
-  const chunks: Float32Array[] = [];
-  // ScriptProcessor werkt in alle drie de webweergaven (WebView2, WebKit, WebKitGTK).
-  const proc = ctx.createScriptProcessor(4096, 1, 1);
-  let peak = 0;
-  proc.onaudioprocess = (ev) => {
-    const c = new Float32Array(ev.inputBuffer.getChannelData(0));
-    for (let i = 0; i < c.length; i++) {
-      const v = Math.abs(c[i]);
-      if (v > peak) peak = v;
-    }
-    chunks.push(c);
-  };
-  source.connect(proc);
-  proc.connect(ctx.destination); // nodig om te blijven lopen; de uitvoer is stil
-  const stopMeter = meter(analyser, ctx.sampleRate, onLevels);
-  const rate = ctx.sampleRate;
-  let closed = false;
-  const close = () => {
-    if (closed) return;
-    closed = true;
-    stopMeter();
-    proc.onaudioprocess = null;
+  try {
+    const source = ctx.createMediaStreamSource(stream);
+    const analyser = ctx.createAnalyser();
+    analyser.fftSize = 512;
+    analyser.smoothingTimeConstant = 0.5;
+    source.connect(analyser);
+    const chunks: Float32Array[] = [];
+    // ScriptProcessor werkt in alle drie de webweergaven (WebView2, WebKit, WebKitGTK).
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    let peak = 0;
+    proc.onaudioprocess = (ev) => {
+      const c = new Float32Array(ev.inputBuffer.getChannelData(0));
+      for (let i = 0; i < c.length; i++) {
+        const v = Math.abs(c[i]);
+        if (v > peak) peak = v;
+      }
+      chunks.push(c);
+    };
+    source.connect(proc);
+    proc.connect(ctx.destination); // nodig om te blijven lopen; de uitvoer is stil
+    const stopMeter = meter(analyser, ctx.sampleRate, onLevels);
+    const rate = ctx.sampleRate;
+    let closed = false;
+    const close = () => {
+      if (closed) return;
+      closed = true;
+      stopMeter();
+      proc.onaudioprocess = null;
+      stream.getTracks().forEach((t) => t.stop());
+      void ctx.close().catch(() => undefined);
+    };
+    return {
+      stop() {
+        close();
+        return encodeWav16k(chunks, rate);
+      },
+      cancel: close,
+      seconds: () => chunks.reduce((n, c) => n + c.length, 0) / rate,
+      peak: () => peak,
+      label: () => stream.getAudioTracks?.()[0]?.label ?? "",
+    };
+  } catch (e) {
+    // Fout tijdens het opbouwen van de audiografiek: geef de microfoon altijd vrij.
     stream.getTracks().forEach((t) => t.stop());
     void ctx.close().catch(() => undefined);
-  };
-  return {
-    stop() {
-      close();
-      return encodeWav16k(chunks, rate);
-    },
-    cancel: close,
-    seconds: () => chunks.reduce((n, c) => n + c.length, 0) / rate,
-    peak: () => peak,
-    label: () => stream.getAudioTracks?.()[0]?.label ?? "",
-  };
+    if (e instanceof MicError) throw e;
+    throw new MicError("geen_microfoon", "Geluid kan niet worden gestart");
+  }
 }
 
 export interface Playback {
