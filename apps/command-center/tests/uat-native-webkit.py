@@ -88,13 +88,20 @@ def find(xpath):
 
 def click(xpath):
     eid = find(xpath)
-    wire("POST", route(f"element/{quote(eid)}/click"), {})
+    try:
+        wire("POST", route(f"element/{quote(eid)}/click"), {})
+    except Exception as exc:
+        raise AssertionError(f"Native WebDriver click failed at {xpath!r}: {exc}") from exc
     return eid
 
 
 def enter(xpath, value):
     eid = find(xpath)
-    wire("POST", route(f"element/{quote(eid)}/value"), {"text": value, "value": list(value)})
+    try:
+        wire("POST", route(f"element/{quote(eid)}/value"), {"text": value, "value": list(value)})
+    except Exception as exc:
+        # Do not log entered values: they may contain user data or credentials.
+        raise AssertionError(f"Native WebDriver send-keys failed at {xpath!r}: {exc}") from exc
 
 
 def screenshot(name):
