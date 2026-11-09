@@ -279,9 +279,16 @@ def persistence_on_webview_reload():
 def open_practice_desktop():
     wait_for("installed ARNET window", lambda: text_contains("Welkom bij ARNET") or text_contains("Learning Studio") or text_contains("Mijn Werk"), 60)
     assert execute("return typeof window.__TAURI_INTERNALS__?.invoke === 'function'")
-    if execute("return Boolean(document.querySelector('section[role=dialog]'))"):
-        click("//section[@role='dialog']//button[normalize-space(.)='Overslaan']")
-        wait_for("onboarding closed", lambda: not execute("return Boolean(document.querySelector('section[role=dialog]'))"))
+    # Settings load asynchronously: do not inspect the wizard before hydration.
+    # Otherwise the test may navigate while onboarding is still mounting.
+    wait_for("onboarding or hydrated dashboard", lambda: execute(
+        "return Boolean(document.querySelector('section.onboarding[role=dialog]')) || "
+        "Array.from(document.querySelectorAll('main .content h2')).some(h => h.textContent.trim() === 'Systeemstatus')"), 60)
+    if execute("return Boolean(document.querySelector('section.onboarding[role=dialog]'))"):
+        click("//section[contains(@class,'onboarding') and @role='dialog']//button[normalize-space(.)='Overslaan']")
+        wait_for("onboarding closed and dashboard visible", lambda: execute(
+            "return !document.querySelector('section.onboarding[role=dialog]') && "
+            "Array.from(document.querySelectorAll('main .content h2')).some(h => h.textContent.trim() === 'Systeemstatus')"), 35)
     wait_for("emergency stop banner", lambda: text_contains("Noodstop actief"))
 
 
