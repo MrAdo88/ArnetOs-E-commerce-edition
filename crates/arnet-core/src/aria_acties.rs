@@ -245,19 +245,21 @@ fn words(query: &str) -> Result<Vec<String>, String> {
 
 /// Zoekt bestanden waarvan de naam alle woorden bevat, in de opgegeven mappen. Slaat verborgen
 /// mappen en snelkoppelingen over; hooguit 5 lagen diep en 20.000 items, nieuwste eerst.
-pub fn search_in(roots: &[(String, PathBuf)], query: &str) -> Result<Vec<FoundFile>, String> {
+fn search_in_limited(roots: &[(String, PathBuf)], query: &str, max_entries: usize) -> Result<Vec<FoundFile>, String> {
     let words = words(query)?;
     let mut out = Vec::new();
     let mut seen = 0usize;
-    for (id, root) in roots {
+    'walk: for (id, root) in roots {
         let mut stack = vec![(root.clone(), 0usize)];
         while let Some((dir, depth)) = stack.pop() {
             let Ok(entries) = std::fs::read_dir(&dir) else { continue };
             for e in entries.flatten() {
-                seen += 1;
-                if seen > MAX_ENTRIES {
-                    break;
+                // Stop the entire traversal, not only the current directory.
+                // Otherwise a large tree can continue opening directories after the cap.
+                if seen >= max_entries {
+                    break 'walk;
                 }
+                seen += 1;
                 let name = e.file_name().to_string_lossy().to_string();
                 if name.starts_with('.') {
                     continue;
@@ -280,6 +282,10 @@ pub fn search_in(roots: &[(String, PathBuf)], query: &str) -> Result<Vec<FoundFi
     out.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.name.cmp(&b.name)));
     out.truncate(MAX_RESULTS);
     Ok(out)
+}
+
+pub fn search_in(roots: &[(String, PathBuf)], query: &str) -> Result<Vec<FoundFile>, String> {
+    search_in_limited(roots, query, MAX_ENTRIES)
 }
 
 pub fn search_files(query: &str) -> Result<Vec<FoundFile>, String> {
@@ -460,6 +466,21 @@ mod tests {
         let sneaky = docs.join("../buiten.pdf");
         assert!(openable_in(&roots, sneaky.to_str().unwrap()).unwrap_err().contains("bekende mappen"));
         assert!(openable_in(&roots, docs.join("bestaat-niet.pdf").to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn zoeken_stopt_na_max_entries_over_meerdere_mappen() {
+        let d = tempfile::tempdir().unwrap();
+        let first = d.path().join("Documenten");
+        let second = d.path().join("Downloads");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(first.join("factuur-een.pdf"), "x").unwrap();
+        std::fs::write(second.join("factuur-twee.pdf"), "x").unwrap();
+        let roots = vec![("documenten".to_string(), first), ("downloads".to_string(), second)];
+        let found = search_in_limited(&roots, "factuur", 1).unwrap();
+        assert_eq!(found.len(), 1, "the entry cap must apply across all roots");
+        assert_eq!(found[0].folder, "documenten");
     }
 
     #[test]
