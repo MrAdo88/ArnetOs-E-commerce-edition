@@ -165,3 +165,64 @@ describe("ARNET LLM download failures", () => {
     expect(task?.cancel).toBeUndefined();
   });
 });
+
+describe("download progress: 100% requires a verified successful state", () => {
+  it("does not show 100% while ARNET LLM is still verifying or has failed", async () => {
+    let error: string | null = null;
+    const progressBackend = {
+      creativeJobs: async () => [],
+      ollamaPullProgress: async () => [],
+      arnetLlmCatalogProgress: async () => ({
+        id: "verifying", done: 100, total: 100, running: true, error,
+      }),
+    } as unknown as Backend;
+    const { result } = renderHook(() => useDownloads(progressBackend, 60_000));
+    const current = () => result.current.tasks?.find((task) => task.id === "arnetllm:verifying");
+    await waitFor(() => expect(current()?.state).toBe("bezig"));
+    expect(current()?.fraction).toBeNull();
+
+    error = "Checksum mismatch";
+    act(() => result.current.reload());
+    await waitFor(() => expect(current()?.state).toBe("mislukt"));
+    expect(current()?.fraction).toBeNull();
+  });
+
+  it("does not show 100% for a failed Ollama pull or a Creative job still running", async () => {
+    const progressBackend = {
+      creativeJobs: async () => [{
+        id: 3, project_id: null, scene_id: null,
+        kind: "model", model_id: "verifying", params: {}, state: "bezig",
+        progress: 1, message: "Verifying", outputs: [],
+        created_by: "test", created_at: "2026-11-10T00:00:00Z",
+        started_at: null, finished_at: null, seconds: null,
+      }],
+      ollamaPullProgress: async () => [{
+        name: "broken", completed: 100, total: 100,
+        done: false, error: "Download failed", status: "failed",
+      }],
+      arnetLlmCatalogProgress: async () => null,
+    } as unknown as Backend;
+    const { result } = renderHook(() => useDownloads(progressBackend, 60_000));
+    await waitFor(() => expect(result.current.tasks?.length).toBe(2));
+    expect(result.current.tasks?.find((task) => task.id === "creative:3")).toMatchObject({
+      state: "bezig", fraction: null,
+    });
+    expect(result.current.tasks?.find((task) => task.id === "ollama:broken")).toMatchObject({
+      state: "mislukt", fraction: null,
+    });
+  });
+
+  it("still reports 100% after a successful Ollama download", async () => {
+    const progressBackend = {
+      creativeJobs: async () => [],
+      ollamaPullProgress: async () => [{
+        name: "ready", completed: 100, total: 100,
+        done: true, error: null, status: "success",
+      }],
+      arnetLlmCatalogProgress: async () => null,
+    } as unknown as Backend;
+    const { result } = renderHook(() => useDownloads(progressBackend, 60_000));
+    await waitFor(() => expect(result.current.tasks?.length).toBe(1));
+    expect(result.current.tasks?.[0]).toMatchObject({ state: "klaar", fraction: 1 });
+  });
+});
