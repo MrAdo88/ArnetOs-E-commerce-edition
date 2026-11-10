@@ -1375,8 +1375,12 @@ pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize
     }
     // Niet automatisch doorsturen: een openbare URL kan anders 302 naar localhost,
     // metadata-endpoints of een intranetadres sturen zonder een nieuwe hostcontrole.
-    let resp = crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(20)).redirects(0))
-        .get(u).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+    let resp = if allow_private {
+        crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(20)).redirects(0))
+            .get(u).call()
+    } else {
+        crate::http::public_web_read_agent(u)?.get(u).call()
+    }.map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
     if (300..400).contains(&resp.status()) {
         return Err("Doorverwijzingen worden niet automatisch gevolgd; controleer de nieuwe URL afzonderlijk".into());
     }

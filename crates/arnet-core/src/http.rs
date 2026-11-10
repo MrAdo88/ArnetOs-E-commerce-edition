@@ -259,9 +259,59 @@ fn public_webhook_ip(ip: std::net::IpAddr) -> bool {
     }
 }
 
+/// Publieke agent-webreads mogen nooit via een proxy of ongecontroleerde DNS-route
+/// een intern adres bereiken. DNS-antwoorden worden vóór het verbinden gecontroleerd
+/// en als numerieke SocketAddr's vastgezet (ook tegen DNS rebinding).
+pub(crate) fn public_web_read_agent(url: &str) -> Result<ureq::Agent, String> {
+    use std::net::ToSocketAddrs;
+    build_public_web_read_agent(proxy_for(url), |netloc| {
+        netloc.to_socket_addrs().map(|addresses| addresses.collect())
+    })
+}
+
+fn build_public_web_read_agent(
+    proxy: Option<String>,
+    resolve: impl Fn(&str) -> std::io::Result<Vec<std::net::SocketAddr>> + Send + Sync + 'static,
+) -> Result<ureq::Agent, String> {
+    if proxy.is_some() {
+        return Err("Publieke webpagina's kunnen niet veilig via een proxy worden gelezen; schakel de proxy voor deze aanvraag uit".into());
+    }
+    let mut builder = ureq::AgentBuilder::new()
+        .timeout(Duration::from_secs(20))
+        .redirects(0)
+        .try_proxy_from_env(false)
+        .resolver(move |netloc: &str| checked_webhook_addresses(resolve(netloc)?, false));
+    if let Some(config) = tls() {
+        builder = builder.tls_config(config);
+    }
+    Ok(builder.build())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn public_web_read_never_connects_to_private_dns_or_forward_proxy() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let private_address = listener.local_addr().unwrap();
+        let url = format!("http://public.example:{}/", private_address.port());
+        let resolved = std::sync::Arc::new(AtomicBool::new(false));
+        let observed = resolved.clone();
+        let agent = build_public_web_read_agent(None, move |_| {
+            observed.store(true, Ordering::SeqCst);
+            Ok(vec![private_address])
+        }).unwrap();
+        assert!(agent.get(&url).call().is_err());
+        assert!(resolved.load(Ordering::SeqCst), "de DNS-validator moet werkelijk worden aangeroepen");
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        assert!(build_public_web_read_agent(Some("http://proxy.example:8080".into()), |_| {
+            panic!("bij een proxy mag geen DNS of netwerkverzoek plaatsvinden")
+        }).is_err());
+        assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+    }
 
     #[test]
     fn webhook_dns_rejects_private_mixed_and_rebound_answers() {
