@@ -275,11 +275,9 @@ fn validate_execution_page(page: Page<Execution>, requested_workflow_id: &str) -
         if execution.status.len() > 40 || execution.status.chars().any(char::is_control) {
             return Err("n8n gaf een ongeldige uitvoeringsstatus terug".into());
         }
-        for timestamp in [&execution.started_at, &execution.stopped_at] {
-            if let Some(value) = timestamp {
-                if value.len() > 64 || value.chars().any(char::is_control) {
-                    return Err("n8n gaf een ongeldige uitvoeringstijd terug".into());
-                }
+        for value in [&execution.started_at, &execution.stopped_at].into_iter().flatten() {
+            if value.len() > 64 || value.chars().any(char::is_control) {
+                return Err("n8n gaf een ongeldige uitvoeringstijd terug".into());
             }
         }
     }
@@ -522,6 +520,23 @@ mod tests {
 
         let inspect = serde_json::json!({"id":"1","name":"Orders\nprivate","nodes":[]});
         assert_eq!(inspect_value(&inspect).unwrap().name, "Ordersprivate");
+    }
+
+    #[test]
+    fn execution_timestamps_accept_missing_and_both_present_values() {
+        for (started, stopped) in [
+            (None, None),
+            (Some("2026-11-10T01:00:00Z"), None),
+            (None, Some("2026-11-10T02:00:00Z")),
+            (Some("2026-11-10T01:00:00Z"), Some("2026-11-10T02:00:00Z")),
+        ] {
+            let raw = serde_json::json!({"data":[{
+                "id":"exec_1", "workflowId":"wf_1",
+                "startedAt":started, "stoppedAt":stopped
+            }]});
+            let page: Page<Execution> = serde_json::from_value(raw).unwrap();
+            assert!(validate_execution_page(page, "wf_1").is_ok());
+        }
     }
 
     #[test]
