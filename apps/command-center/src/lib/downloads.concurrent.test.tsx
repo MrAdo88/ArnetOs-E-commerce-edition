@@ -343,3 +343,40 @@ describe("download speed: disappeared and restarted tasks", () => {
     }
   });
 });
+
+describe("download speed: completed task ID reused for a new transfer", () => {
+  it("starts a fresh measurement instead of inheriting the completed transfer's ETA", async () => {
+    let finished = true;
+    let now = 1_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const restartingBackend = {
+        creativeJobs: async () => [],
+        ollamaPullProgress: async () => [{
+          name: "same-model",
+          completed: finished ? 100 : 150,
+          total: finished ? 100 : 200,
+          done: finished,
+          error: null,
+          status: finished ? "success" : "Downloading",
+        }],
+        arnetLlmCatalogProgress: async () => null,
+      } as unknown as Backend;
+      const { result } = renderHook(() => useDownloads(restartingBackend, 60_000));
+      const task = () => result.current.tasks?.find((t) => t.id === "ollama:same-model");
+      await waitFor(() => expect(task()?.state).toBe("klaar"));
+      expect(task()?.bytesPerSecond).toBeNull();
+
+      finished = false;
+      now = 2_000;
+      act(() => result.current.reload());
+      await waitFor(() => expect(task()?.state).toBe("bezig"));
+      // The completed 100-byte transfer must not create a bogus 50 B/s estimate
+      // for a different 200-byte transfer that happens to reuse the same ID.
+      expect(task()?.bytesPerSecond).toBeNull();
+      expect(task()?.secondsLeft).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
