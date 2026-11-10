@@ -203,9 +203,10 @@ fn parse_created_draft(data: serde_json::Value) -> Result<Workflow, String> {
     if data["active"].as_bool() != Some(false) {
         return Err("n8n bevestigde geen inactief concept. Controleer de workflowlijst voordat je opnieuw probeert".into());
     }
-    let workflow: Workflow = serde_json::from_value(data)
+    let mut workflow: Workflow = serde_json::from_value(data)
         .map_err(|_| "n8n gaf een onjuist workflow-antwoord terug; controleer de lijst op een mogelijk aangemaakt concept")?;
     safe_id(&workflow.id)?;
+    workflow.name = display_workflow_name(&workflow.name)?;
     Ok(workflow)
 }
 
@@ -215,10 +216,19 @@ pub fn status() -> Result<ConnectionStatus, String> {
     Ok(ConnectionStatus { connected: true, address })
 }
 
+// Remote labels can contain Unicode bidi overrides/isolates that visually disguise
+// workflow names or node types in the approval UI. Preserve normal RTL letters,
+// but remove directional formatting characters before displaying remote text.
+fn unsafe_display_char(c: char) -> bool {
+    c.is_control() || matches!(c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' |
+        '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+}
+
 // Keep untrusted workflow metadata bounded before returning it to the desktop UI.
 // IDs must also be safe for the follow-up API paths composed by this adapter.
 fn display_workflow_name(name: &str) -> Result<String, String> {
-    let clean: String = name.chars().filter(|c| !c.is_control()).take(120).collect();
+    let clean: String = name.chars().filter(|c| !unsafe_display_char(*c)).take(120).collect();
     if clean.trim().is_empty() {
         return Err("n8n gaf een lege of ongeldige workflownaam terug".into());
     }
@@ -236,7 +246,7 @@ fn validate_workflow_page(mut page: Page<Workflow>) -> Result<Page<Workflow>, St
         safe_id(&workflow.id)?;
         workflow.name = display_workflow_name(&workflow.name)?;
         if let Some(version) = &workflow.active_version_id {
-            if version.is_empty() || version.len() > 128 || version.chars().any(char::is_control) {
+            if version.is_empty() || version.len() > 128 || version.chars().any(unsafe_display_char) {
                 return Err("n8n gaf een ongeldige actieve workflowversie terug".into());
             }
         }
@@ -272,11 +282,11 @@ fn validate_execution_page(page: Page<Execution>, requested_workflow_id: &str) -
                 return Err("n8n gaf een uitvoering van een andere workflow terug".into());
             }
         }
-        if execution.status.len() > 40 || execution.status.chars().any(char::is_control) {
+        if execution.status.len() > 40 || execution.status.chars().any(unsafe_display_char) {
             return Err("n8n gaf een ongeldige uitvoeringsstatus terug".into());
         }
         for value in [&execution.started_at, &execution.stopped_at].into_iter().flatten() {
-            if value.len() > 64 || value.chars().any(char::is_control) {
+            if value.len() > 64 || value.chars().any(unsafe_display_char) {
                 return Err("n8n gaf een ongeldige uitvoeringstijd terug".into());
             }
         }
@@ -311,7 +321,7 @@ fn inspect_value(raw: &serde_json::Value) -> Result<WorkflowInspection, String> 
     safe_id(id)?;
     let name = raw["name"].as_str().ok_or("n8n gaf geen workflownaam terug")?;
     let version_id = raw["versionId"].as_str()
-        .filter(|v| !v.is_empty() && v.len() <= 128 && !v.chars().any(char::is_control))
+        .filter(|v| !v.is_empty() && v.len() <= 128 && !v.chars().any(unsafe_display_char))
         .map(str::to_string);
     let nodes = raw["nodes"].as_array().ok_or("n8n gaf geen nodes terug")?;
     if nodes.len() > 300 {
@@ -324,7 +334,7 @@ fn inspect_value(raw: &serde_json::Value) -> Result<WorkflowInspection, String> 
         if node_type != "n8n-nodes-base.manualTrigger" {
             flagged += 1;
             // Never show arbitrary node parameters, credentials or user-defined node descriptions.
-            let label: String = node_type.chars().filter(|c| !c.is_control()).take(100).collect();
+            let label: String = node_type.chars().filter(|c| !unsafe_display_char(*c)).take(100).collect();
             if types.len() < 12 { types.insert(label); }
         }
     }
@@ -548,6 +558,47 @@ mod tests {
 
         let inspect = serde_json::json!({"id":"1","name":"Orders\nprivate","nodes":[]});
         assert_eq!(inspect_value(&inspect).unwrap().name, "Ordersprivate");
+    }
+
+    #[test]
+    fn remote_n8n_display_text_cannot_spoof_with_bidi_controls() {
+        let raw = serde_json::json!({
+            "data": [{"id":"wf_1", "name":"طلبات\u{202E}evil\u{202C}\u{2066}shop\u{2069}\u{200F}"}]
+        });
+        let page: Page<Workflow> = serde_json::from_value(raw).unwrap();
+        assert_eq!(validate_workflow_page(page).unwrap().data[0].name, "طلباتevilshop");
+        assert_eq!(display_workflow_name("مرحبًا").unwrap(), "مرحبًا");
+        assert!(display_workflow_name("\u{202E}\u{2066}\u{2069}").is_err());
+
+        let inspected = serde_json::json!({
+            "id":"wf_1", "name":"Good\u{202E}bad", "versionId":"v1",
+            "nodes":[{"type":"danger\u{202E}hidden\u{202C}"}]
+        });
+        let summary = inspect_value(&inspected).unwrap();
+        assert_eq!(summary.name, "Goodbad");
+        assert_eq!(summary.node_types_to_review, vec!["dangerhidden".to_string()]);
+        let mut bad_version = inspected.clone();
+        bad_version["versionId"] = serde_json::json!("v1\u{202E}spoof");
+        assert!(inspect_value(&bad_version).unwrap().version_id.is_none());
+
+        let mut created = serde_json::json!({
+            "id":"wf_1", "name":"New\u{2066}draft\u{2069}", "active":false
+        });
+        assert_eq!(parse_created_draft(created.clone()).unwrap().name, "Newdraft");
+        created["name"] = serde_json::json!("\u{202E}\u{202C}");
+        assert!(parse_created_draft(created).is_err());
+
+        let execution = serde_json::json!({"data":[{
+            "id":"exec_1", "workflowId":"wf_1", "status":"success\u{202E}failed"
+        }]});
+        let page: Page<Execution> = serde_json::from_value(execution).unwrap();
+        assert!(validate_execution_page(page, "wf_1").is_err());
+
+        let workflow = serde_json::json!({"data":[{
+            "id":"wf_1", "name":"Safe", "activeVersionId":"v1\u{2066}spoof"
+        }]});
+        let page: Page<Workflow> = serde_json::from_value(workflow).unwrap();
+        assert!(validate_workflow_page(page).is_err());
     }
 
     #[test]
