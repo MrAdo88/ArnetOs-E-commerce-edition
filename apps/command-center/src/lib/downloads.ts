@@ -63,6 +63,13 @@ export function resetTracked() {
   notify();
 }
 
+/** A reported byte count or progress of 100% is not proof that verification finished. */
+function verifiedFraction(progress: number | null, state: DlState): number | null {
+  if (state === "klaar") return 1;
+  if (progress === null || !Number.isFinite(progress) || progress < 0 || progress >= 1) return null;
+  return progress;
+}
+
 // --- Bronnen samenvoegen ---
 
 async function collect(backend: Backend): Promise<DlTask[]> {
@@ -81,7 +88,7 @@ async function collect(backend: Backend): Promise<DlTask[]> {
       state: j.state,
       done: null,
       total: null,
-      fraction: j.state === "bezig" ? j.progress : j.state === "klaar" ? 1 : null,
+      fraction: verifiedFraction(j.progress, j.state),
       stage: j.message || (j.state === "wachtrij" ? "Wacht op de vorige download" : ""),
       error: j.state === "mislukt" ? j.message : null,
       page: "creative",
@@ -99,7 +106,7 @@ async function collect(backend: Backend): Promise<DlTask[]> {
       state: p.error ? "mislukt" : p.done ? "klaar" : "bezig",
       done: total ? p.completed : null,
       total,
-      fraction: p.done && !p.error ? 1 : total ? Math.min(1, p.completed / total) : null,
+      fraction: verifiedFraction(total ? p.completed / total : null, p.error ? "mislukt" : p.done ? "klaar" : "bezig"),
       stage: p.error ? "Mislukt" : p.status || "Downloaden…",
       error: p.error,
       page: "aiconnect",
@@ -116,7 +123,7 @@ async function collect(backend: Backend): Promise<DlTask[]> {
       state,
       done: total ? llm.done : null,
       total,
-      fraction: total ? Math.min(1, llm.done / total) : null,
+      fraction: verifiedFraction(total ? llm.done / total : null, state),
       stage: llm.error ? "Mislukt" : llm.running ? "Downloaden en controleren…" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
       error: llm.error,
       page: "aiconnect",
