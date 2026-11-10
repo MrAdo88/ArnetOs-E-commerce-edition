@@ -109,7 +109,7 @@ async function collect(backend: Backend): Promise<DlTask[]> {
   }
   if (llm && llm.id) {
     const total = llm.total > 0 ? llm.total : null;
-    const state: DlState = llm.running ? "bezig" : llm.error ? "mislukt" : total && llm.done >= total ? "klaar" : "geannuleerd";
+    const state: DlState = llm.error ? "mislukt" : llm.running ? "bezig" : total && llm.done >= total ? "klaar" : "geannuleerd";
     out.push({
       id: `arnetllm:${llm.id}`,
       title: `ARNET LLM-model ${llm.id}`,
@@ -117,11 +117,11 @@ async function collect(backend: Backend): Promise<DlTask[]> {
       done: total ? llm.done : null,
       total,
       fraction: total ? Math.min(1, llm.done / total) : null,
-      stage: llm.running ? "Downloaden en controleren…" : llm.error ? "Mislukt" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
+      stage: llm.error ? "Mislukt" : llm.running ? "Downloaden en controleren…" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
       error: llm.error,
       page: "aiconnect",
       resumable: true,
-      cancel: llm.running ? () => backend.arnetLlmCatalogCancel() : undefined,
+      cancel: state === "bezig" ? () => backend.arnetLlmCatalogCancel() : undefined,
     });
   }
   out.push(...tracked.values());
