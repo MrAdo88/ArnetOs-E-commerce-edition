@@ -144,6 +144,10 @@ async function collect(backend: Backend): Promise<DlTask[]> {
 
 /** Snelheid en resterende tijd alleen uit echte metingen (twee opeenvolgende waarnemingen). */
 function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | null; fraction: number | null }>, now: number): DlTask[] {
+  // A finished or removed task must not leave stale speed samples behind. Reusing its ID
+  // for a later download must start with a fresh measurement, not a fabricated ETA.
+  const present = new Set(tasks.map((task) => task.id));
+  for (const id of prev.keys()) if (!present.has(id)) prev.delete(id);
   return tasks.map((task) => {
     const p = prev.get(task.id);
     prev.set(task.id, { t: now, done: task.done, fraction: task.fraction });
