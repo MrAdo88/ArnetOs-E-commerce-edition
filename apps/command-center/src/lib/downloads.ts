@@ -157,7 +157,9 @@ function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | 
 
 /** Alle downloads, ververst elke `ms` milliseconden. */
 export function useDownloads(backend: Backend, ms = 1500) {
-  const [tasks, setTasks] = useState<DlTask[] | null>(null);
+  // Bind each snapshot to its provider: never show another account's downloads while switching.
+  const [snapshot, setSnapshot] = useState<{ backend: Backend; tasks: DlTask[] | null }>({ backend, tasks: null });
+  const previousBackend = useRef(backend);
   const prev = useRef(new Map<string, { t: number; done: number | null; fraction: number | null }>());
   // A slow earlier poll must never replace a newer snapshot or update an unmounted hook.
   const requestSeq = useRef(0);
@@ -167,12 +169,17 @@ export function useDownloads(backend: Backend, ms = 1500) {
     inFlight.current = true;
     void collect(backend).then((t) => {
       if (request !== requestSeq.current) return;
-      setTasks(measure(t, prev.current, Date.now()));
+      setSnapshot({ backend, tasks: measure(t, prev.current, Date.now()) });
     }).finally(() => {
       if (request === requestSeq.current) inFlight.current = false;
     });
   }, [backend]);
   useEffect(() => {
+    if (previousBackend.current !== backend) {
+      previousBackend.current = backend;
+      // Never calculate transfer rates across accounts/providers with matching task IDs.
+      prev.current.clear();
+    }
     load();
     // A backend slower than the polling interval must still get a chance to finish.
     // Explicit reloads continue to supersede stale requests.
@@ -185,7 +192,7 @@ export function useDownloads(backend: Backend, ms = 1500) {
       listeners.delete(load);
     };
   }, [load, ms]);
-  return { tasks, reload: load };
+  return { tasks: snapshot.backend === backend ? snapshot.tasks : null, reload: load };
 }
 
 export const isActive = (t: DlTask) => t.state === "bezig" || t.state === "wachtrij";
