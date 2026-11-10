@@ -70,6 +70,10 @@ function verifiedFraction(progress: number | null, state: DlState): number | nul
   return progress;
 }
 
+/** Ignore corrupt byte counters; Infinity/NaN must never imply a verified download. */
+const validTotal = (n: number): number | null => Number.isFinite(n) && n > 0 ? n : null;
+const validDone = (n: number): number | null => Number.isFinite(n) && n >= 0 ? n : null;
+
 // --- Bronnen samenvoegen ---
 
 async function collect(backend: Backend): Promise<DlTask[]> {
@@ -98,15 +102,17 @@ async function collect(backend: Backend): Promise<DlTask[]> {
     });
   }
   for (const p of pulls) {
-    const total = p.total > 0 ? p.total : null;
+    const total = validTotal(p.total);
+    const completed = validDone(p.completed);
+    const state: DlState = p.error ? "mislukt" : p.done ? "klaar" : "bezig";
     out.push({
       id: `ollama:${p.name}`,
       title: `AI-model ${p.name} (Ollama)`,
       brand: "ollama",
-      state: p.error ? "mislukt" : p.done ? "klaar" : "bezig",
-      done: total ? p.completed : null,
+      state,
+      done: total !== null ? completed : null,
       total,
-      fraction: verifiedFraction(total ? p.completed / total : null, p.error ? "mislukt" : p.done ? "klaar" : "bezig"),
+      fraction: verifiedFraction(total !== null && completed !== null ? completed / total : null, state),
       stage: p.error ? "Mislukt" : p.status || "Downloaden…",
       error: p.error,
       page: "aiconnect",
@@ -115,15 +121,16 @@ async function collect(backend: Backend): Promise<DlTask[]> {
     });
   }
   if (llm && llm.id) {
-    const total = llm.total > 0 ? llm.total : null;
-    const state: DlState = llm.error ? "mislukt" : llm.running ? "bezig" : total && llm.done >= total ? "klaar" : "geannuleerd";
+    const total = validTotal(llm.total);
+    const completed = validDone(llm.done);
+    const state: DlState = llm.error ? "mislukt" : llm.running ? "bezig" : total !== null && completed !== null && completed >= total ? "klaar" : "geannuleerd";
     out.push({
       id: `arnetllm:${llm.id}`,
       title: `ARNET LLM-model ${llm.id}`,
       state,
-      done: total ? llm.done : null,
+      done: total !== null ? completed : null,
       total,
-      fraction: verifiedFraction(total ? llm.done / total : null, state),
+      fraction: verifiedFraction(total !== null && completed !== null ? completed / total : null, state),
       stage: llm.error ? "Mislukt" : llm.running ? "Downloaden en controleren…" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
       error: llm.error,
       page: "aiconnect",
