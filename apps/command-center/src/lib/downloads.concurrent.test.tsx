@@ -226,3 +226,40 @@ describe("download progress: 100% requires a verified successful state", () => {
     expect(result.current.tasks?.[0]).toMatchObject({ state: "klaar", fraction: 1 });
   });
 });
+
+describe("download polling: provider switch privacy", () => {
+  it("hides the previous provider's downloads immediately while the new backend is pending", async () => {
+    type Pulls = Awaited<ReturnType<Backend["ollamaPullProgress"]>>;
+    let resolveNext!: (pulls: Pulls) => void;
+    const nextResponse = new Promise<Pulls>((resolve) => { resolveNext = resolve; });
+    const oldBackend = {
+      creativeJobs: async () => [],
+      ollamaPullProgress: async () => [{
+        name: "private-old-account", completed: 25, total: 100,
+        done: false, error: null, status: "Downloading",
+      }],
+      arnetLlmCatalogProgress: async () => null,
+    } as unknown as Backend;
+    const newBackend = {
+      creativeJobs: async () => [],
+      ollamaPullProgress: () => nextResponse,
+      arnetLlmCatalogProgress: async () => null,
+    } as unknown as Backend;
+
+    const { result, rerender } = renderHook(
+      ({ currentBackend }) => useDownloads(currentBackend, 60_000),
+      { initialProps: { currentBackend: oldBackend } },
+    );
+    await waitFor(() => expect(result.current.tasks?.[0]?.id).toBe("ollama:private-old-account"));
+
+    rerender({ currentBackend: newBackend });
+    // A previous account's task must never remain visible during the new request.
+    expect(result.current.tasks).toBeNull();
+
+    await act(async () => {
+      resolveNext([]);
+      await nextResponse;
+    });
+    await waitFor(() => expect(result.current.tasks).toEqual([]));
+  });
+});
