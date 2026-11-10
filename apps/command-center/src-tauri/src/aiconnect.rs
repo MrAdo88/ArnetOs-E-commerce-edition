@@ -176,19 +176,29 @@ pub async fn arnet_llm_catalog() -> Result<Vec<arnet_core::arnet_llm_catalog::Ca
     blocking(move || arnet_core::arnet_llm_catalog::overview(&p)).await
 }
 
+/// Reserve the single download slot only after fallible setup succeeds.
+/// A failed paths() lookup must not leave the catalog stuck in "running".
+fn begin_catalog_download<P>(
+    state: &Mutex<CatalogProgress>,
+    cancel: &std::sync::atomic::AtomicBool,
+    id: String,
+    preflight: impl FnOnce() -> Result<P, String>,
+) -> Result<P, String> {
+    let p = preflight()?;
+    let mut s = state.lock().map_err(|_| "Downloadstatus niet beschikbaar".to_string())?;
+    if s.running {
+        return Err("Er loopt al een modeldownload; wacht tot die klaar is of stop hem".into());
+    }
+    // Reset cancellation before publishing running=true; a subsequent cancel must win.
+    cancel.store(false, std::sync::atomic::Ordering::SeqCst);
+    *s = CatalogProgress { id, running: true, ..Default::default() };
+    Ok(p)
+}
+
 /// Eén model downloaden na een klik met licentiebevestiging. Eén download tegelijk.
 #[tauri::command]
 pub async fn arnet_llm_catalog_download(id: String, license_accepted: bool) -> Result<arnet_core::arnet_llm_models::NativeModel, String> {
-    use std::sync::atomic::Ordering;
-    {
-        let mut s = catalog_state().lock().map_err(|_| "Downloadstatus niet beschikbaar")?;
-        if s.running {
-            return Err("Er loopt al een modeldownload; wacht tot die klaar is of stop hem".into());
-        }
-        *s = CatalogProgress { id: id.clone(), running: true, ..Default::default() };
-    }
-    CATALOG_CANCEL.store(false, Ordering::SeqCst);
-    let p = paths()?;
+    let p = begin_catalog_download(catalog_state(), &CATALOG_CANCEL, id.clone(), paths)?;
     let result = blocking(move || {
         arnet_core::arnet_llm_catalog::download(&p, &id, license_accepted, &CATALOG_CANCEL, &mut |done, total| {
             if let Ok(mut s) = catalog_state().lock() {
@@ -318,4 +328,41 @@ pub async fn arnet_llm_preview(
 ) -> Result<arnet_core::arnet_llm_planner::LocalPreview, String> {
     let p=paths()?;
     blocking(move || arnet_core::arnet_llm_planner::preview(&p,&model_name,&prompt)).await
+}
+
+#[cfg(test)]
+mod catalog_download_start_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn preflight_failure_does_not_wedge_the_download_slot() {
+        let state = Mutex::new(CatalogProgress::default());
+        let cancel = AtomicBool::new(true);
+        let failed = begin_catalog_download(&state, &cancel, "broken".into(), || {
+            Err::<(), String>("Appgegevens niet beschikbaar".into())
+        });
+        assert_eq!(failed.unwrap_err(), "Appgegevens niet beschikbaar");
+        {
+            let progress = state.lock().unwrap();
+            assert!(!progress.running);
+            assert!(progress.id.is_empty());
+        }
+        // A failed preflight must not clear a pending cancellation either.
+        assert!(cancel.load(Ordering::SeqCst));
+
+        // A later valid attempt can reserve the slot without restarting ARNET.
+        begin_catalog_download(&state, &cancel, "working".into(), || Ok::<(), String>(())).unwrap();
+        {
+            let progress = state.lock().unwrap();
+            assert!(progress.running);
+            assert_eq!(progress.id, "working");
+        }
+        assert!(!cancel.load(Ordering::SeqCst));
+
+        // An overlapping attempt must not overwrite the active download.
+        let busy = begin_catalog_download(&state, &cancel, "overlap".into(), || Ok::<(), String>(()));
+        assert!(busy.is_err());
+        assert_eq!(state.lock().unwrap().id, "working");
+    }
 }
