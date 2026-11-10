@@ -101,3 +101,29 @@ describe("download polling: out-of-order backend responses", () => {
     expect(result.current.tasks).toEqual([]);
   });
 });
+
+describe("ARNET LLM download failures", () => {
+  it("shows an error and disables cancel even when a stale running flag remains true", async () => {
+    const errorBackend = {
+      creativeJobs: async () => [],
+      ollamaPullProgress: async () => [],
+      arnetLlmCatalogProgress: async () => ({
+        id: "failed-model", done: 50, total: 100,
+        running: true, error: "Checksum mismatch",
+      }),
+    } as unknown as Backend;
+
+    const { result } = renderHook(() => useDownloads(errorBackend, 60_000));
+    await waitFor(() => {
+      expect(result.current.tasks?.find((task) => task.id === "arnetllm:failed-model")).toBeDefined();
+    });
+
+    const task = result.current.tasks?.find((item) => item.id === "arnetllm:failed-model");
+    expect(task).toMatchObject({
+      state: "mislukt",
+      stage: "Mislukt",
+      error: "Checksum mismatch",
+    });
+    expect(task?.cancel).toBeUndefined();
+  });
+});
