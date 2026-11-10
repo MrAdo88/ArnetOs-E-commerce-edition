@@ -154,19 +154,26 @@ export function useDownloads(backend: Backend, ms = 1500) {
   const prev = useRef(new Map<string, { t: number; done: number | null; fraction: number | null }>());
   // A slow earlier poll must never replace a newer snapshot or update an unmounted hook.
   const requestSeq = useRef(0);
+  const inFlight = useRef(false);
   const load = useCallback(() => {
     const request = ++requestSeq.current;
+    inFlight.current = true;
     void collect(backend).then((t) => {
       if (request !== requestSeq.current) return;
       setTasks(measure(t, prev.current, Date.now()));
+    }).finally(() => {
+      if (request === requestSeq.current) inFlight.current = false;
     });
   }, [backend]);
   useEffect(() => {
     load();
-    const timer = setInterval(load, ms);
+    // A backend slower than the polling interval must still get a chance to finish.
+    // Explicit reloads continue to supersede stale requests.
+    const timer = setInterval(() => { if (!inFlight.current) load(); }, ms);
     listeners.add(load);
     return () => {
       requestSeq.current++;
+      inFlight.current = false;
       clearInterval(timer);
       listeners.delete(load);
     };
