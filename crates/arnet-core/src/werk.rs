@@ -1313,7 +1313,8 @@ fn text<'a>(input: &'a Value, key: &str) -> &'a str {
 
 /// Adressen in het eigen netwerk mag de agent niet lezen (geen toegang tot router, NAS, intranet).
 pub fn private_host(host: &str) -> bool {
-    let h = host.trim().to_ascii_lowercase();
+    // Een afsluitende DNS-punt verandert het adres niet: localhost. en 127.0.0.1. blijven lokaal.
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if h.is_empty() || crate::http::is_local(&h) || !h.contains('.') && !h.contains(':') {
         return true;
     }
@@ -1346,7 +1347,13 @@ pub fn private_host(host: &str) -> bool {
     }
     // Sommige URL-/DNS-stacks accepteren verkorte of hexadecimale IPv4-notatie
     // (127.1, 0x7f.0.0.1). Weiger numerieke eindlabels die geen geldig IP zijn.
-    if h.contains('%') || h.rsplit('.').next().is_some_and(|last| !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit())) {
+    if h.contains('%')
+        || h.rsplit('.').next().is_some_and(|last| !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()))
+        || h.split('.').all(|label| {
+            label.strip_prefix("0x").is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                || (!label.is_empty() && label.bytes().all(|b| b.is_ascii_digit()))
+        })
+    {
         return true;
     }
     false
@@ -1366,7 +1373,13 @@ pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize
     if !allow_private && private_host(&crate::http::host_of(u)) {
         return Err("Adressen in het eigen netwerk worden niet gelezen".into());
     }
-    let resp = crate::http::agent(std::time::Duration::from_secs(20)).get(u).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+    // Niet automatisch doorsturen: een openbare URL kan anders 302 naar localhost,
+    // metadata-endpoints of een intranetadres sturen zonder een nieuwe hostcontrole.
+    let resp = crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(20)).redirects(0))
+        .get(u).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+    if (300..400).contains(&resp.status()) {
+        return Err("Doorverwijzingen worden niet automatisch gevolgd; controleer de nieuwe URL afzonderlijk".into());
+    }
     let mut body = String::new();
     std::io::Read::read_to_string(&mut std::io::Read::take(resp.into_reader(), max_bytes), &mut body).map_err(|_| "Pagina kon niet gelezen worden")?;
     let mut text = String::new();
@@ -1754,7 +1767,7 @@ mod tests {
             "2001::1", "2001:db8::1", "3fff::1", "fc00::1", "fe80::1",
             "100.64.0.1", "198.18.0.1", "192.0.0.1", "192.0.0.8",
             "192.88.99.1", "224.0.0.1", "240.0.0.1", "127.1",
-            "0x7f.0.0.1", "fe80::1%25en0",
+            "0x7f.0.0.1", "0x7f.0x0.0x0.0x1", "127.0.0.1.", "localhost.", "router.lan.", "fe80::1%25en0",
         ] {
             assert!(private_host(host), "moet worden geweigerd: {host}");
         }
@@ -1765,6 +1778,17 @@ mod tests {
         let (url, _) = server(vec![("200 OK", vec![("Content-Type", "text/html".to_string())], "<html><head><style>.x{}</style><script>alert(1)</script></head><body><h1>Prijzen</h1><p>Koffie &amp; thee: €3</p></body></html>".into())]);
         let text = read_web(&format!("{url}/p"), true).unwrap();
         assert_eq!(text, "Prijzen Koffie & thee: €3");
+    }
+
+    #[test]
+    fn webpagina_volgt_geen_redirect_naar_intranet() {
+        // Een publieke pagina kan via HTTP 302 naar interne diensten verwijzen.
+        // De agent mag die tweede bestemming nooit automatisch benaderen.
+        let (intern, seen) = server(vec![("200 OK", vec![], "INTERN GEHEIM".into())]);
+        let (start, _) = server(vec![("302 Found", vec![("Location", format!("{intern}/secret"))], "redirect".into())]);
+        let result = read_web(&format!("{start}/start"), true);
+        assert!(!result.as_ref().is_ok_and(|text| text.contains("INTERN GEHEIM")), "redirect mocht niet gevolgd worden: {result:?}");
+        assert!(seen.lock().unwrap().is_empty(), "geen verzoek naar redirectbestemming");
     }
 
     #[test]
