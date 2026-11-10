@@ -263,3 +263,47 @@ describe("download polling: provider switch privacy", () => {
     await waitFor(() => expect(result.current.tasks).toEqual([]));
   });
 });
+
+
+describe("download progress: invalid backend byte counters", () => {
+  it("never treats infinite LLM counters as a completed download", async () => {
+    const corruptBackend = {
+      creativeJobs: async () => [],
+      ollamaPullProgress: async () => [{
+        name: "infinite-pull", completed: Infinity, total: Infinity,
+        done: false, error: null, status: "Downloading",
+      }],
+      arnetLlmCatalogProgress: async () => ({
+        id: "infinite-llm", done: Infinity, total: Infinity,
+        running: false, error: null,
+      }),
+    } as unknown as Backend;
+    const { result } = renderHook(() => useDownloads(corruptBackend, 60_000));
+    await waitFor(() => expect(result.current.tasks?.length).toBe(2));
+    expect(result.current.tasks?.find((t) => t.id === "arnetllm:infinite-llm")).toMatchObject({
+      state: "geannuleerd", done: null, total: null, fraction: null,
+    });
+    expect(result.current.tasks?.find((t) => t.id === "ollama:infinite-pull")).toMatchObject({
+      state: "bezig", done: null, total: null, fraction: null,
+    });
+  });
+
+  it("hides negative and NaN completed bytes even with a valid total", async () => {
+    const corruptBackend = {
+      creativeJobs: async () => [],
+      ollamaPullProgress: async () => [{
+        name: "nan-pull", completed: NaN, total: 100,
+        done: false, error: null, status: "Downloading",
+      }],
+      arnetLlmCatalogProgress: async () => ({
+        id: "negative-llm", done: -5, total: 100,
+        running: true, error: null,
+      }),
+    } as unknown as Backend;
+    const { result } = renderHook(() => useDownloads(corruptBackend, 60_000));
+    await waitFor(() => expect(result.current.tasks?.length).toBe(2));
+    for (const task of result.current.tasks ?? []) {
+      expect(task).toMatchObject({ done: null, total: 100, fraction: null });
+    }
+  });
+});
