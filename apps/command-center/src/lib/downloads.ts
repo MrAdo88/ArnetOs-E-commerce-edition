@@ -46,10 +46,11 @@ export async function trackDownload<T>(id: string, title: string, page: Page, ru
   notify();
   try {
     const r = await run();
-    tracked.set(base.id, { ...base, state: "klaar", fraction: 1, stage: "Gedownload en geïnstalleerd" });
+    // Een oudere, overlappende opdracht mag de status van een nieuwere niet overschrijven.
+    if (tracked.get(base.id) === base) tracked.set(base.id, { ...base, state: "klaar", fraction: 1, stage: "Gedownload en geïnstalleerd" });
     return r;
   } catch (e) {
-    tracked.set(base.id, { ...base, state: "mislukt", stage: "Mislukt", error: String((e as { message?: string })?.message ?? e), retry: () => trackDownload(id, title, page, run) });
+    if (tracked.get(base.id) === base) tracked.set(base.id, { ...base, state: "mislukt", stage: "Mislukt", error: String((e as { message?: string })?.message ?? e), retry: () => trackDownload(id, title, page, run) });
     throw e;
   } finally {
     notify();
