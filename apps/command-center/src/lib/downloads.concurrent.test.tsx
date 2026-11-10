@@ -88,9 +88,12 @@ describe("download polling: out-of-order backend responses", () => {
     await waitFor(() => expect(result.current.tasks).toEqual([]));
 
     const staleJob = {
-      id: "stale", kind: "model", model_id: "old", state: "bezig",
-      progress: 0.5, message: "stale backend response",
-    } as Jobs[number];
+      id: 1, project_id: null, scene_id: null,
+      kind: "model", model_id: "old", params: {}, state: "bezig",
+      progress: 0.5, message: "stale backend response", outputs: [],
+      created_by: "test", created_at: "2026-11-10T00:00:00Z",
+      started_at: null, finished_at: null, seconds: null,
+    } satisfies Jobs[number];
     await act(async () => {
       resolveOld([staleJob]);
       await oldResponse;
