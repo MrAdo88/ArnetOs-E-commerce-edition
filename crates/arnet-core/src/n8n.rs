@@ -340,9 +340,19 @@ fn inspect_value(raw: &serde_json::Value) -> Result<WorkflowInspection, String> 
     })
 }
 
+// A remote n8n instance must not substitute another workflow for the requested ID.
+// This identity check also protects checked_set_active, which re-inspects before mutation.
+fn inspect_for_workflow(raw: &serde_json::Value, requested_id: &str) -> Result<WorkflowInspection, String> {
+    let id = safe_id(requested_id)?;
+    if raw["id"].as_str() != Some(id) {
+        return Err("n8n gaf een andere workflow terug dan gevraagd".into());
+    }
+    inspect_value(raw)
+}
+
 pub fn inspect(workflow_id: &str) -> Result<WorkflowInspection, String> {
     let id = safe_id(workflow_id)?;
-    inspect_value(&request("GET", &format!("workflows/{id}"))?)
+    inspect_for_workflow(&request("GET", &format!("workflows/{id}"))?, id)
 }
 
 /// Reject stale UI decisions: if the workflow graph changed since review, do not change state.
@@ -464,6 +474,24 @@ mod tests {
         assert!(!output.contains("supersecret"));
         assert!(!output.contains("private"));
     }
+    #[test]
+    fn workflow_inspection_rejects_mismatched_remote_identity() {
+        let correct = serde_json::json!({
+            "id": "wf_requested", "name": "Safe", "versionId": "v1", "nodes": []
+        });
+        assert_eq!(inspect_for_workflow(&correct, "wf_requested").unwrap().id, "wf_requested");
+        assert!(inspect_for_workflow(&correct, "wf_other").is_err());
+        assert!(inspect_for_workflow(&correct, "../unsafe").is_err());
+        for mismatched in [
+            serde_json::json!({"id": "wf_other", "name": "Safe", "versionId": "v1", "nodes": []}),
+            serde_json::json!({"name": "Safe", "versionId": "v1", "nodes": []}),
+            serde_json::json!({"id": "WF_REQUESTED", "name": "Safe", "versionId": "v1", "nodes": []})
+        ] {
+            let error = inspect_for_workflow(&mismatched, "wf_requested").unwrap_err();
+            assert!(error.contains("andere workflow"));
+        }
+    }
+
     #[test]
     fn review_rejects_untrusted_id_and_oversized_graph() {
         let path = serde_json::json!({"id":"../admin","name":"bad","nodes":[]});
