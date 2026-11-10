@@ -307,3 +307,39 @@ describe("download progress: invalid backend byte counters", () => {
     }
   });
 });
+
+describe("download speed: disappeared and restarted tasks", () => {
+  it("does not reuse a vanished task's speed sample when its ID returns", async () => {
+    let phase: "first" | "missing" | "restarted" = "first";
+    let now = 1_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const changingBackend = {
+        creativeJobs: async () => [],
+        ollamaPullProgress: async () => phase === "missing" ? [] : [{
+          name: "reused-id", completed: phase === "first" ? 10 : 40,
+          total: 100, done: false, error: null, status: "Downloading",
+        }],
+        arnetLlmCatalogProgress: async () => null,
+      } as unknown as Backend;
+      const { result } = renderHook(() => useDownloads(changingBackend, 60_000));
+      const task = () => result.current.tasks?.find((t) => t.id === "ollama:reused-id");
+      await waitFor(() => expect(task()?.done).toBe(10));
+
+      phase = "missing";
+      now = 2_000;
+      act(() => result.current.reload());
+      await waitFor(() => expect(result.current.tasks).toEqual([]));
+
+      phase = "restarted";
+      now = 3_000;
+      act(() => result.current.reload());
+      await waitFor(() => expect(task()?.done).toBe(40));
+      // Without pruning, the old 10-byte sample yields a fake speed and ETA.
+      expect(task()?.bytesPerSecond).toBeNull();
+      expect(task()?.secondsLeft).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
