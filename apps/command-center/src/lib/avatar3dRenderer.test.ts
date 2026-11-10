@@ -46,6 +46,17 @@ describe("WebGL2 rig renderer regression", () => {
     renderer!.dispose();
   });
 
+  it("keeps GPU transforms finite for invalid animation timestamps", () => {
+    const { canvas, uniforms } = fakeWebGL();
+    const renderer = createAvatarRenderer(canvas, meshes(), 128)!;
+    for (const elapsed of [NaN, Infinity, -Infinity]) {
+      renderer.render("bezig", elapsed, true);
+    }
+    expect(uniforms.center.flat().every(Number.isFinite)).toBe(true);
+    expect(uniforms.yawCS.flat().every(Number.isFinite)).toBe(true);
+    renderer.dispose();
+  });
+
   it("uses neutral transforms when animation is disabled", () => {
     const { canvas, uniforms } = fakeWebGL();
     const source = meshes();
