@@ -152,7 +152,8 @@ export function createAvatarRenderer(canvas: HTMLCanvasElement, meshes: readonly
         gpu.clearColor(0, 0, 0, 0);
         gpu.clear(gpu.COLOR_BUFFER_BIT | gpu.DEPTH_BUFFER_BIT);
         const posed = posedBustMeshes(bound, pose.yaw, pose.bob);
-        const yaw = Number.isFinite(pose.yaw) ? pose.yaw : 0;
+        // Match the CPU rig pose limits, including invalid animation timestamps.
+        const yaw = Number.isFinite(pose.yaw) ? Math.max(-0.35, Math.min(0.35, pose.yaw)) : 0;
         const c = Math.cos(yaw), s = Math.sin(yaw);
         for (let i = 0; i < posed.length; i++) {
           const m = posed[i];
