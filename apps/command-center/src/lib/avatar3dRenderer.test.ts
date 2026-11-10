@@ -57,6 +57,18 @@ describe("WebGL2 rig renderer regression", () => {
     renderer.dispose();
   });
 
+  it("clamps head rotation consistently for extreme elapsed times", () => {
+    const { canvas, uniforms } = fakeWebGL();
+    const renderer = createAvatarRenderer(canvas, meshes(), 128)!;
+    renderer.render("bezig", 1e12, true);
+    for (const [c, s] of uniforms.yawCS) {
+      expect(Number.isFinite(c) && Number.isFinite(s)).toBe(true);
+      expect(Math.abs(s)).toBeLessThanOrEqual(Math.sin(0.35) + 1e-10);
+      expect(c).toBeGreaterThanOrEqual(Math.cos(0.35) - 1e-10);
+    }
+    renderer.dispose();
+  });
+
   it("uses neutral transforms when animation is disabled", () => {
     const { canvas, uniforms } = fakeWebGL();
     const source = meshes();
