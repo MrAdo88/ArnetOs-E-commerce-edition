@@ -152,14 +152,21 @@ function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | 
 export function useDownloads(backend: Backend, ms = 1500) {
   const [tasks, setTasks] = useState<DlTask[] | null>(null);
   const prev = useRef(new Map<string, { t: number; done: number | null; fraction: number | null }>());
+  // A slow earlier poll must never replace a newer snapshot or update an unmounted hook.
+  const requestSeq = useRef(0);
   const load = useCallback(() => {
-    void collect(backend).then((t) => setTasks(measure(t, prev.current, Date.now())));
+    const request = ++requestSeq.current;
+    void collect(backend).then((t) => {
+      if (request !== requestSeq.current) return;
+      setTasks(measure(t, prev.current, Date.now()));
+    });
   }, [backend]);
   useEffect(() => {
     load();
     const timer = setInterval(load, ms);
     listeners.add(load);
     return () => {
+      requestSeq.current++;
       clearInterval(timer);
       listeners.delete(load);
     };

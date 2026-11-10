@@ -61,3 +61,40 @@ describe("tracked downloads: concurrent runs of the same component", () => {
     },
   );
 });
+
+describe("download polling: out-of-order backend responses", () => {
+  it("ignores an older response that arrives after the newest refresh", async () => {
+    type Jobs = Awaited<ReturnType<Backend["creativeJobs"]>>;
+    let resolveOld!: (jobs: Jobs) => void;
+    let resolveNew!: (jobs: Jobs) => void;
+    const oldResponse = new Promise<Jobs>((resolve) => { resolveOld = resolve; });
+    const newResponse = new Promise<Jobs>((resolve) => { resolveNew = resolve; });
+    let calls = 0;
+    const racingBackend = {
+      creativeJobs: () => (++calls === 1 ? oldResponse : newResponse),
+      ollamaPullProgress: async () => [],
+      arnetLlmCatalogProgress: async () => null,
+    } as unknown as Backend;
+
+    const { result } = renderHook(() => useDownloads(racingBackend, 60_000));
+    await waitFor(() => expect(calls).toBe(1));
+    act(() => result.current.reload());
+    await waitFor(() => expect(calls).toBe(2));
+
+    await act(async () => {
+      resolveNew([]);
+      await newResponse;
+    });
+    await waitFor(() => expect(result.current.tasks).toEqual([]));
+
+    const staleJob = {
+      id: "stale", kind: "model", model_id: "old", state: "bezig",
+      progress: 0.5, message: "stale backend response",
+    } as Jobs[number];
+    await act(async () => {
+      resolveOld([staleJob]);
+      await oldResponse;
+    });
+    expect(result.current.tasks).toEqual([]);
+  });
+});
