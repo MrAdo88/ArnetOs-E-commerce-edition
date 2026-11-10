@@ -215,17 +215,44 @@ pub fn status() -> Result<ConnectionStatus, String> {
     Ok(ConnectionStatus { connected: true, address })
 }
 
+// Keep untrusted workflow metadata bounded before returning it to the desktop UI.
+// IDs must also be safe for the follow-up API paths composed by this adapter.
+fn display_workflow_name(name: &str) -> Result<String, String> {
+    let clean: String = name.chars().filter(|c| !c.is_control()).take(120).collect();
+    if clean.trim().is_empty() {
+        return Err("n8n gaf een lege of ongeldige workflownaam terug".into());
+    }
+    Ok(clean)
+}
+
+fn validate_workflow_page(mut page: Page<Workflow>) -> Result<Page<Workflow>, String> {
+    if page.data.len() > 100 {
+        return Err("n8n gaf te veel workflows in één pagina terug".into());
+    }
+    if let Some(cursor) = &page.next_cursor {
+        escape_query(cursor)?;
+    }
+    for workflow in &mut page.data {
+        safe_id(&workflow.id)?;
+        workflow.name = display_workflow_name(&workflow.name)?;
+        if let Some(version) = &workflow.active_version_id {
+            if version.is_empty() || version.len() > 128 || version.chars().any(char::is_control) {
+                return Err("n8n gaf een ongeldige actieve workflowversie terug".into());
+            }
+        }
+        workflow.active |= workflow.active_version_id.is_some();
+    }
+    Ok(page)
+}
+
 pub fn workflows(cursor: Option<&str>) -> Result<Page<Workflow>, String> {
     let endpoint = match cursor {
         Some(c) => format!("workflows?limit=100&cursor={}", escape_query(c)?),
         None => "workflows?limit=100".to_string(),
     };
-    let mut page: Page<Workflow> = serde_json::from_value(request("GET", &endpoint)?)
+    let page: Page<Workflow> = serde_json::from_value(request("GET", &endpoint)?)
         .map_err(|_| "n8n gaf een onbekend workflow-formaat")?;
-    for workflow in &mut page.data {
-        workflow.active |= workflow.active_version_id.is_some();
-    }
-    Ok(page)
+    validate_workflow_page(page)
 }
 
 pub fn executions(workflow_id: &str) -> Result<Page<Execution>, String> {
@@ -274,7 +301,7 @@ fn inspect_value(raw: &serde_json::Value) -> Result<WorkflowInspection, String> 
     let active = raw["activeVersionId"].as_str().is_some() || raw["active"].as_bool().unwrap_or(false);
     Ok(WorkflowInspection {
         id: id.to_string(),
-        name: name.chars().take(120).collect(),
+        name: display_workflow_name(name)?,
         version_id,
         active,
         node_count: nodes.len(),
@@ -429,6 +456,40 @@ mod tests {
         assert!(parse_created_draft(reply.clone()).is_ok());
         reply["activeVersionId"] = serde_json::json!("v1");
         assert!(parse_created_draft(reply).is_err());
+    }
+
+    #[test]
+    fn workflow_metadata_is_bounded_before_reaching_the_desktop() {
+        let raw = serde_json::json!({
+            "data": [{"id":"wf_1","name":format!("{}\n", "a".repeat(150)),
+                      "active":false,"activeVersionId":"v1"}],
+            "nextCursor":"next+/="
+        });
+        let page = validate_workflow_page(serde_json::from_value(raw).unwrap()).unwrap();
+        assert_eq!(page.data[0].name, "a".repeat(120));
+        assert!(page.data[0].active);
+        assert_eq!(page.next_cursor.as_deref(), Some("next+/="));
+
+        for id in ["../admin", "id/secret", "id?x=1"] {
+            let raw = serde_json::json!({"data":[{"id":id,"name":"Safe"}]});
+            let page: Page<Workflow> = serde_json::from_value(raw).unwrap();
+            assert!(validate_workflow_page(page).is_err(), "{id}");
+        }
+        for cursor in ["", &"x".repeat(2049)] {
+            let raw = serde_json::json!({"data":[],"nextCursor":cursor});
+            let page: Page<Workflow> = serde_json::from_value(raw).unwrap();
+            assert!(validate_workflow_page(page).is_err());
+        }
+        let many = serde_json::json!({"data":vec![serde_json::json!({"id":"1","name":"Safe"});101]});
+        let page: Page<Workflow> = serde_json::from_value(many).unwrap();
+        assert!(validate_workflow_page(page).is_err());
+
+        let blank = serde_json::json!({"data":[{"id":"1","name":"\n\r"}]});
+        let page: Page<Workflow> = serde_json::from_value(blank).unwrap();
+        assert!(validate_workflow_page(page).is_err());
+
+        let inspect = serde_json::json!({"id":"1","name":"Orders\nprivate","nodes":[]});
+        assert_eq!(inspect_value(&inspect).unwrap().name, "Ordersprivate");
     }
 
     #[test]
