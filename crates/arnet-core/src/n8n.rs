@@ -255,10 +255,42 @@ pub fn workflows(cursor: Option<&str>) -> Result<Page<Workflow>, String> {
     validate_workflow_page(page)
 }
 
+// Execution lists are remote metadata too: do not forward arbitrary IDs, cursors,
+// oversized pages or control characters into the desktop UI.
+fn validate_execution_page(page: Page<Execution>, requested_workflow_id: &str) -> Result<Page<Execution>, String> {
+    if page.data.len() > 50 {
+        return Err("n8n gaf te veel uitvoeringen in één pagina terug".into());
+    }
+    if let Some(cursor) = &page.next_cursor {
+        escape_query(cursor)?;
+    }
+    for execution in &page.data {
+        safe_id(&execution.id)?;
+        if let Some(id) = &execution.workflow_id {
+            safe_id(id)?;
+            if id != requested_workflow_id {
+                return Err("n8n gaf een uitvoering van een andere workflow terug".into());
+            }
+        }
+        if execution.status.len() > 40 || execution.status.chars().any(char::is_control) {
+            return Err("n8n gaf een ongeldige uitvoeringsstatus terug".into());
+        }
+        for timestamp in [&execution.started_at, &execution.stopped_at] {
+            if let Some(value) = timestamp {
+                if value.len() > 64 || value.chars().any(char::is_control) {
+                    return Err("n8n gaf een ongeldige uitvoeringstijd terug".into());
+                }
+            }
+        }
+    }
+    Ok(page)
+}
+
 pub fn executions(workflow_id: &str) -> Result<Page<Execution>, String> {
     let endpoint = format!("executions?workflowId={}&limit=50", safe_id(workflow_id)?);
-    serde_json::from_value(request("GET", &endpoint)?)
-        .map_err(|_| "n8n gaf een onbekend uitvoeringsformaat".into())
+    let page: Page<Execution> = serde_json::from_value(request("GET", &endpoint)?)
+        .map_err(|_| "n8n gaf een onbekend uitvoeringsformaat".to_string())?;
+    validate_execution_page(page, workflow_id)
 }
 
 /// Minimal metadata only. Node parameters, credentials, and execution payloads must never
@@ -490,6 +522,47 @@ mod tests {
 
         let inspect = serde_json::json!({"id":"1","name":"Orders\nprivate","nodes":[]});
         assert_eq!(inspect_value(&inspect).unwrap().name, "Ordersprivate");
+    }
+
+    #[test]
+    fn execution_metadata_is_bounded_and_scoped_to_requested_workflow() {
+        let valid = serde_json::json!({"data":[{
+            "id":"exec_1","workflowId":"wf_1","status":"success",
+            "startedAt":"2026-11-10T01:00:00.000Z","stoppedAt":null
+        }],"nextCursor":"next+/="});
+        let page: Page<Execution> = serde_json::from_value(valid).unwrap();
+        let checked = validate_execution_page(page, "wf_1").unwrap();
+        assert_eq!(checked.data[0].id, "exec_1");
+        assert_eq!(checked.next_cursor.as_deref(), Some("next+/="));
+
+        for id in ["../admin", "exec/secret", "exec?x=1"] {
+            let raw = serde_json::json!({"data":[{"id":id,"workflowId":"wf_1"}]});
+            let page: Page<Execution> = serde_json::from_value(raw).unwrap();
+            assert!(validate_execution_page(page, "wf_1").is_err(), "{id}");
+        }
+        let wrong_workflow = serde_json::json!({"data":[{"id":"1","workflowId":"wf_2"}]});
+        let page: Page<Execution> = serde_json::from_value(wrong_workflow).unwrap();
+        assert!(validate_execution_page(page, "wf_1").is_err());
+
+        for cursor in ["", &"x".repeat(2049)] {
+            let raw = serde_json::json!({"data":[],"nextCursor":cursor});
+            let page: Page<Execution> = serde_json::from_value(raw).unwrap();
+            assert!(validate_execution_page(page, "wf_1").is_err());
+        }
+        let too_many = serde_json::json!({"data":vec![serde_json::json!({"id":"1"});51]});
+        let page: Page<Execution> = serde_json::from_value(too_many).unwrap();
+        assert!(validate_execution_page(page, "wf_1").is_err());
+
+        for (field, value) in [
+            ("status", "success\\nsecret".replace("\\n", "\n")),
+            ("startedAt", "2026-11-10\\r".replace("\\r", "\r")),
+            ("stoppedAt", "x".repeat(65))
+        ] {
+            let mut raw = serde_json::json!({"data":[{"id":"1","workflowId":"wf_1"}]});
+            raw["data"][0][field] = serde_json::Value::String(value);
+            let page: Page<Execution> = serde_json::from_value(raw).unwrap();
+            assert!(validate_execution_page(page, "wf_1").is_err(), "{field}");
+        }
     }
 
     #[test]
