@@ -1,5 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "./api";
 import { resetTracked, trackDownload, useDownloads } from "./downloads";
 
@@ -99,5 +99,69 @@ describe("download polling: out-of-order backend responses", () => {
       await oldResponse;
     });
     expect(result.current.tasks).toEqual([]);
+  });
+});
+
+describe("download polling: slow backend", () => {
+  it("keeps the first response instead of starving when requests exceed the polling interval", async () => {
+    vi.useFakeTimers();
+    try {
+      type Jobs = Awaited<ReturnType<Backend["creativeJobs"]>>;
+      let resolveSlow!: (jobs: Jobs) => void;
+      const slowResponse = new Promise<Jobs>((resolve) => { resolveSlow = resolve; });
+      let calls = 0;
+      const slowBackend = {
+        creativeJobs: () => (++calls === 1 ? slowResponse : Promise.resolve([])),
+        ollamaPullProgress: async () => [],
+        arnetLlmCatalogProgress: async () => null,
+      } as unknown as Backend;
+
+      const { result } = renderHook(() => useDownloads(slowBackend, 10));
+      expect(calls).toBe(1);
+      await act(async () => { vi.advanceTimersByTime(50); });
+      // The old interval started five more polls, invalidating the slow result.
+      expect(calls).toBe(1);
+
+      const job = {
+        id: 2, project_id: null, scene_id: null,
+        kind: "model", model_id: "slow", params: {}, state: "bezig",
+        progress: 0.25, message: "Downloading", outputs: [],
+        created_by: "test", created_at: "2026-11-10T00:00:00Z",
+        started_at: null, finished_at: null, seconds: null,
+      } satisfies Jobs[number];
+      await act(async () => {
+        resolveSlow([job]);
+        await slowResponse;
+      });
+      expect(result.current.tasks?.find((task) => task.id === "creative:2")?.state).toBe("bezig");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("ARNET LLM download failures", () => {
+  it("shows an error and disables cancel even when a stale running flag remains true", async () => {
+    const errorBackend = {
+      creativeJobs: async () => [],
+      ollamaPullProgress: async () => [],
+      arnetLlmCatalogProgress: async () => ({
+        id: "failed-model", done: 50, total: 100,
+        running: true, error: "Checksum mismatch",
+      }),
+    } as unknown as Backend;
+
+    const { result } = renderHook(() => useDownloads(errorBackend, 60_000));
+    await waitFor(() => {
+      expect(result.current.tasks?.find((task) => task.id === "arnetllm:failed-model")).toBeDefined();
+    });
+
+    const task = result.current.tasks?.find((item) => item.id === "arnetllm:failed-model");
+    expect(task).toMatchObject({
+      state: "mislukt",
+      stage: "Mislukt",
+      error: "Checksum mismatch",
+    });
+    expect(task?.cancel).toBeUndefined();
   });
 });

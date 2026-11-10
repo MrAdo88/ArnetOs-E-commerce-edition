@@ -109,7 +109,7 @@ async function collect(backend: Backend): Promise<DlTask[]> {
   }
   if (llm && llm.id) {
     const total = llm.total > 0 ? llm.total : null;
-    const state: DlState = llm.running ? "bezig" : llm.error ? "mislukt" : total && llm.done >= total ? "klaar" : "geannuleerd";
+    const state: DlState = llm.error ? "mislukt" : llm.running ? "bezig" : total && llm.done >= total ? "klaar" : "geannuleerd";
     out.push({
       id: `arnetllm:${llm.id}`,
       title: `ARNET LLM-model ${llm.id}`,
@@ -117,11 +117,11 @@ async function collect(backend: Backend): Promise<DlTask[]> {
       done: total ? llm.done : null,
       total,
       fraction: total ? Math.min(1, llm.done / total) : null,
-      stage: llm.running ? "Downloaden en controleren…" : llm.error ? "Mislukt" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
+      stage: llm.error ? "Mislukt" : llm.running ? "Downloaden en controleren…" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
       error: llm.error,
       page: "aiconnect",
       resumable: true,
-      cancel: llm.running ? () => backend.arnetLlmCatalogCancel() : undefined,
+      cancel: state === "bezig" ? () => backend.arnetLlmCatalogCancel() : undefined,
     });
   }
   out.push(...tracked.values());
@@ -154,19 +154,26 @@ export function useDownloads(backend: Backend, ms = 1500) {
   const prev = useRef(new Map<string, { t: number; done: number | null; fraction: number | null }>());
   // A slow earlier poll must never replace a newer snapshot or update an unmounted hook.
   const requestSeq = useRef(0);
+  const inFlight = useRef(false);
   const load = useCallback(() => {
     const request = ++requestSeq.current;
+    inFlight.current = true;
     void collect(backend).then((t) => {
       if (request !== requestSeq.current) return;
       setTasks(measure(t, prev.current, Date.now()));
+    }).finally(() => {
+      if (request === requestSeq.current) inFlight.current = false;
     });
   }, [backend]);
   useEffect(() => {
     load();
-    const timer = setInterval(load, ms);
+    // A backend slower than the polling interval must still get a chance to finish.
+    // Explicit reloads continue to supersede stale requests.
+    const timer = setInterval(() => { if (!inFlight.current) load(); }, ms);
     listeners.add(load);
     return () => {
       requestSeq.current++;
+      inFlight.current = false;
       clearInterval(timer);
       listeners.delete(load);
     };
