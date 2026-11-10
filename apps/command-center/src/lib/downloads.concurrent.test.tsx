@@ -380,3 +380,42 @@ describe("download speed: completed task ID reused for a new transfer", () => {
     }
   });
 });
+
+describe("download speed: active transfer changes byte total", () => {
+  it("resets both estimates on a size change, then measures the new transfer", async () => {
+    let completed = 10;
+    let total = 100;
+    let now = 1_000;
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const changingBackend = {
+        creativeJobs: async () => [],
+        ollamaPullProgress: async () => [{
+          name: "same-model", completed, total,
+          done: false, error: null, status: "Downloading",
+        }],
+        arnetLlmCatalogProgress: async () => null,
+      } as unknown as Backend;
+      const { result } = renderHook(() => useDownloads(changingBackend, 60_000));
+      const task = () => result.current.tasks?.find((t) => t.id === "ollama:same-model");
+      await waitFor(() => expect(task()?.done).toBe(10));
+
+      completed = 50;
+      total = 200;
+      now = 2_000;
+      act(() => result.current.reload());
+      await waitFor(() => expect(task()?.total).toBe(200));
+      expect(task()?.bytesPerSecond).toBeNull();
+      expect(task()?.secondsLeft).toBeNull();
+
+      completed = 70;
+      now = 3_000;
+      act(() => result.current.reload());
+      await waitFor(() => expect(task()?.done).toBe(70));
+      expect(task()?.bytesPerSecond).toBe(20);
+      expect(task()?.secondsLeft).toBe(6.5);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});

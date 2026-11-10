@@ -143,7 +143,7 @@ async function collect(backend: Backend): Promise<DlTask[]> {
 }
 
 /** Snelheid en resterende tijd alleen uit echte metingen (twee opeenvolgende waarnemingen). */
-function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | null; fraction: number | null }>, now: number): DlTask[] {
+function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | null; total: number | null; fraction: number | null }>, now: number): DlTask[] {
   // A finished or removed task must not leave stale speed samples behind. Reusing its ID
   // for a later download must start with a fresh measurement, not a fabricated ETA.
   const present = new Set(tasks.map((task) => task.id));
@@ -156,8 +156,9 @@ function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | 
       return { ...task, bytesPerSecond: null, secondsLeft: null };
     }
     const p = prev.get(task.id);
-    prev.set(task.id, { t: now, done: task.done, fraction: task.fraction });
-    if (!p) return { ...task, bytesPerSecond: null, secondsLeft: null };
+    prev.set(task.id, { t: now, done: task.done, total: task.total, fraction: task.fraction });
+    // A changed byte total identifies a new transfer or phase; require a fresh pair of samples.
+    if (!p || p.total !== task.total) return { ...task, bytesPerSecond: null, secondsLeft: null };
     const dt = (now - p.t) / 1000;
     if (dt < 0.5) return { ...task, bytesPerSecond: null, secondsLeft: null };
     if (task.done !== null && task.total !== null && p.done !== null && task.done > p.done) {
@@ -177,7 +178,7 @@ export function useDownloads(backend: Backend, ms = 1500) {
   // Bind each snapshot to its provider: never show another account's downloads while switching.
   const [snapshot, setSnapshot] = useState<{ backend: Backend; tasks: DlTask[] | null }>({ backend, tasks: null });
   const previousBackend = useRef(backend);
-  const prev = useRef(new Map<string, { t: number; done: number | null; fraction: number | null }>());
+  const prev = useRef(new Map<string, { t: number; done: number | null; total: number | null; fraction: number | null }>());
   // A slow earlier poll must never replace a newer snapshot or update an unmounted hook.
   const requestSeq = useRef(0);
   const inFlight = useRef(false);
