@@ -149,9 +149,15 @@ function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | 
   const present = new Set(tasks.map((task) => task.id));
   for (const id of prev.keys()) if (!present.has(id)) prev.delete(id);
   return tasks.map((task) => {
+    // A completed, failed, cancelled or queued task ends the previous transfer session.
+    // The same ID can later be reused for a new run: do not inherit its old speed.
+    if (task.state !== "bezig") {
+      prev.delete(task.id);
+      return { ...task, bytesPerSecond: null, secondsLeft: null };
+    }
     const p = prev.get(task.id);
     prev.set(task.id, { t: now, done: task.done, fraction: task.fraction });
-    if (task.state !== "bezig" || !p) return { ...task, bytesPerSecond: null, secondsLeft: null };
+    if (!p) return { ...task, bytesPerSecond: null, secondsLeft: null };
     const dt = (now - p.t) / 1000;
     if (dt < 0.5) return { ...task, bytesPerSecond: null, secondsLeft: null };
     if (task.done !== null && task.total !== null && p.done !== null && task.done > p.done) {
