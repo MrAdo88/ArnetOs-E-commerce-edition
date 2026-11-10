@@ -41,68 +41,14 @@ jobs:
         run: |
           printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "300";' \
             | sudo tee /etc/apt/apt.conf.d/99arnet-tijdslimieten >/dev/null
-          # Ubuntu 24.04 runners can use mirror+file:/etc/apt/apt-mirrors.txt.
-          # Rewriting *.sources alone leaves the slow Azure mirror in that list.
+          # Ubuntu 24.04 may use mirror+file:/etc/apt/apt-mirrors.txt.
+          # Rewriting only *.sources leaves the slow Azure mirror in the mirrorlist.
           mirror_rewrite='s#https?://azure\.archive\.ubuntu\.com/ubuntu#https://archive.ubuntu.com/ubuntu#g'
-          # Offline regression guard for both HTTP and HTTPS Azure mirror entries.
+          # Offline fixture: both HTTP and HTTPS mirror URLs must be rewritten.
           test_mirrors="$(mktemp)"
           printf '%s\n' 'http://azure.archive.ubuntu.com/ubuntu/' 'https://azure.archive.ubuntu.com/ubuntu/' > "$test_mirrors"
           sed -i -E "$mirror_rewrite" "$test_mirrors"
-          if grep -q 'azure.archive.ubuntu.com' "$test_mirrors" || [ "$(grep -c '^https://archive.ubuntu.com/ubuntu/
-          echo 'set man-db/auto-update false' | sudo debconf-communicate >/dev/null
-          sudo rm -f /var/lib/man-db/auto-update
-          mkdir -p ~/apt-cache/partial
-          sudo apt-get update -q
-          sudo -E apt-get install -y -q --no-install-recommends -o Dir::Cache::Archives="$HOME/apt-cache" \
-            libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev libayatana-appindicator3-dev ffmpeg fonts-dejavu-core poppler-utils libxml2-utils
-          sudo rm -rf ~/apt-cache/partial ~/apt-cache/lock
-          sudo chown -R "$USER" ~/apt-cache
-
-      - name: Pakketcache bewaren
-        if: steps.aptcache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/apt-cache
-          key: apt-${{ hashFiles('.github/workflows/command-center.yml') }}
-
-      - name: Interface
-        run: |
-          npm ci
-          npm run typecheck
-          npm test -- --maxWorkers=1
-          npm run build
-
-      - name: Gedeelde kern (arnet-core)
-        working-directory: crates/arnet-core
-        run: cargo test --locked
-
-      # Elke clippy-waarschuwing laat de controle falen (ook: geen Rust-functies nieuwer dan rust-version)
-      - name: Codekwaliteit (clippy)
-        working-directory: .
-        run: |
-          for d in crates/arnet-core runtime apps/command-center/src-tauri; do
-            (cd "$d" && cargo clippy --locked --all-targets -- -D warnings)
-          done
-
-      - name: Agent-runtime (arnet-agentd)
-        working-directory: runtime
-        run: cargo build --locked && ./target/debug/arnet-agentd --version
-
-      - name: Rust-kant Command Center
-        working-directory: apps/command-center/src-tauri
-        run: cargo test --locked
-
-      - name: Beveiligingscontrole (bekende lekken in onderdelen)
-        working-directory: .
-        run: |
-          python3 tools/check-pdf-reader.py
-          cargo install cargo-audit --locked --quiet
-          for lock in crates/arnet-core/Cargo.lock runtime/Cargo.lock apps/command-center/src-tauri/Cargo.lock; do
-            cargo audit --file "$lock"
-          done
-          tools/npm-audit.sh
-
- "$test_mirrors")" -ne 2 ]; then
+          if grep -q 'azure.archive.ubuntu.com' "$test_mirrors" || [ "$(grep -c '^https://archive.ubuntu.com/ubuntu/$' "$test_mirrors")" -ne 2 ]; then
             echo 'Ubuntu mirror rewrite regression failed' >&2
             exit 1
           fi
