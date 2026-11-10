@@ -1,6 +1,7 @@
 //! Native n8n Public API adapter. Never expose API keys or arbitrary HTTP requests to web content.
 //! Explicit user-controlled operations only; webhook execution continues through ARNET approvals.
 use serde::{Deserialize, Serialize};
+use std::io::Read;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Workflow {
@@ -98,6 +99,20 @@ fn credentials_for_origin(address: &str, stored: &str) -> Result<(String, String
     Ok((origin, binding.key))
 }
 
+// n8n is a remote, untrusted service. Bound even successful HTTP responses before
+// deserializing: workflow node parameters can otherwise exhaust desktop memory.
+const MAX_N8N_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+fn parse_limited_json(reader: impl Read, limit: usize) -> Result<serde_json::Value, String> {
+    let mut bytes = Vec::new();
+    reader.take((limit as u64).saturating_add(1)).read_to_end(&mut bytes)
+        .map_err(|_| "n8n-antwoord kon niet veilig worden gelezen")?;
+    if bytes.len() > limit {
+        return Err("n8n-antwoord is te groot voor de veilige ARNET-controle".into());
+    }
+    serde_json::from_slice(&bytes).map_err(|_| "n8n gaf geen geldig JSON-antwoord".into())
+}
+
 /// Only endpoints composed by this module, pinned DNS and zero redirects.
 fn request(method: &str, endpoint: &str) -> Result<serde_json::Value, String> {
     let (origin, key) = credentials()?;
@@ -110,7 +125,7 @@ fn request(method: &str, endpoint: &str) -> Result<serde_json::Value, String> {
     };
     let response = req.set("X-N8N-API-KEY", &key).set("Accept", "application/json").call();
     match response {
-        Ok(res) => res.into_json().map_err(|_| "n8n gaf geen geldig JSON-antwoord".into()),
+        Ok(res) => parse_limited_json(res.into_reader(), MAX_N8N_RESPONSE_BYTES),
         Err(ureq::Error::Status(401 | 403, _)) => Err("n8n weigerde de API-sleutel of rechten (401/403)".into()),
         Err(ureq::Error::Status(404, _)) => Err("n8n API-endpoint niet beschikbaar (404); controleer adres en API-instellingen".into()),
         Err(ureq::Error::Status(429, _)) => Err("n8n-snelheidslimiet bereikt; probeer later opnieuw".into()),
@@ -170,7 +185,7 @@ pub fn create_draft(name: &str, purpose: &str, confirmed: bool, request_id: &str
         .set("Idempotency-Key", key)
         .send_json(body);
     let data: serde_json::Value = match response {
-        Ok(res) => res.into_json().map_err(|_| "n8n stuurde geen geldig workflow-antwoord terug")?,
+        Ok(res) => parse_limited_json(res.into_reader(), MAX_N8N_RESPONSE_BYTES)?,
         Err(ureq::Error::Status(401 | 403, _)) => return Err("De n8n API-sleutel mist rechten voor workflow:create".into()),
         Err(ureq::Error::Status(400 | 422, _)) => return Err("n8n heeft dit concept geweigerd; controleer API-versie en velden".into()),
         Err(ureq::Error::Status(409, _)) => return Err("n8n verwerkt deze aanvraag al; herhaal dezelfde aanvraagcode later".into()),
@@ -303,6 +318,19 @@ pub fn set_active(workflow_id: &str, active: bool, confirmed: bool) -> Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn n8n_responses_are_bounded_and_errors_do_not_leak_remote_content() {
+        let valid = br#"{"ok":true}"#;
+        assert_eq!(parse_limited_json(valid.as_slice(), valid.len()).unwrap()["ok"], true);
+        assert!(parse_limited_json(valid.as_slice(), valid.len() - 1).unwrap_err().contains("te groot"));
+        // An endless reader must stop at the cap, not keep allocating or hanging.
+        assert!(parse_limited_json(std::io::repeat(b'x'), 32).unwrap_err().contains("te groot"));
+        let malformed = br#"{"secret":"NEVER_ECHO",}"#;
+        let error = parse_limited_json(malformed.as_slice(), 1024).unwrap_err();
+        assert!(error.contains("geen geldig JSON"));
+        assert!(!error.contains("NEVER_ECHO"));
+    }
+
     #[test]
     fn origins_are_strict() {
         assert_eq!(validate_base_url("https://my-workflows.n8n.cloud/").unwrap(), "https://my-workflows.n8n.cloud");
