@@ -89,23 +89,60 @@ fn run_ollama_pull(
     finish.error = work(&mut report).err();
 }
 
+/// Reserve a model slot and recover it if the operating system cannot start the worker.
+/// A failed thread spawn must not leave the model permanently marked as downloading.
+fn start_ollama_pull(
+    state: &Mutex<BTreeMap<String, PullProgress>>,
+    name: &str,
+    spawn: impl FnOnce() -> std::io::Result<()>,
+) -> Result<(), String> {
+    {
+        let mut map = state.lock().map_err(|e| e.to_string())?;
+        if map.get(name).is_some_and(|progress| !progress.done) {
+            return Err(format!("{name} wordt al gedownload"));
+        }
+        map.insert(
+            name.to_string(),
+            PullProgress {
+                name: name.to_string(),
+                status: "starten".into(),
+                completed: 0,
+                total: 0,
+                done: false,
+                error: None,
+            },
+        );
+    }
+
+    if let Err(err) = spawn() {
+        let message = format!("Kon Ollama-modeldownload niet starten: {err}");
+        let mut map = state.lock().map_err(|e| e.to_string())?;
+        if let Some(progress) = map.get_mut(name) {
+            progress.done = true;
+            progress.error = Some(message.clone());
+        }
+        return Err(message);
+    }
+    Ok(())
+}
+
 /// Start een download op de achtergrond; de voortgang via `ollama_pull_progress`.
 #[tauri::command]
 pub fn ollama_pull(name: String) -> Result<(), String> {
     let name = ob::check_name(&name)?;
     let p = paths()?;
     let url = store::load_settings(&p)?.ollama_url;
-    {
-        let mut map = pulls().lock().map_err(|e| e.to_string())?;
-        if map.get(&name).is_some_and(|x| !x.done) {
-            return Err(format!("{name} wordt al gedownload"));
-        }
-        map.insert(name.clone(), PullProgress { name: name.clone(), status: "starten".into(), completed: 0, total: 0, done: false, error: None });
-    }
-    std::thread::spawn(move || {
-        run_ollama_pull(pulls(), &name, |report| ob::pull(&p, &url, &name, report));
-    });
-    Ok(())
+    let worker_name = name.clone();
+    start_ollama_pull(pulls(), &name, move || {
+        std::thread::Builder::new()
+            .name("arnet-ollama-pull".into())
+            .spawn(move || {
+                run_ollama_pull(pulls(), &worker_name, |report| {
+                    ob::pull(&p, &url, &worker_name, report)
+                });
+            })
+            .map(|_| ())
+    })
 }
 
 #[cfg(test)]
@@ -148,6 +185,45 @@ mod ollama_pull_cleanup_tests {
         let map = state.lock().unwrap();
         assert!(map["test-model"].done);
         assert!(map["test-model"].error.is_none());
+    }
+
+    #[test]
+    fn failed_thread_spawn_releases_slot_for_retry() {
+        let state = active_pull();
+        state.lock().unwrap().clear();
+        let err = start_ollama_pull(&state, "test-model", || {
+            Err(std::io::Error::other("worker unavailable"))
+        })
+        .unwrap_err();
+        assert!(err.contains("worker unavailable"));
+        {
+            let map = state.lock().unwrap();
+            let progress = &map["test-model"];
+            assert!(progress.done, "failed spawn must not wedge the model slot");
+            assert_eq!(progress.error.as_deref(), Some(err.as_str()));
+        }
+        let mut started = false;
+        start_ollama_pull(&state, "test-model", || {
+            started = true;
+            Ok(())
+        })
+        .unwrap();
+        assert!(started, "retry must be allowed after spawn failure");
+        assert!(!state.lock().unwrap()["test-model"].done);
+    }
+
+    #[test]
+    fn duplicate_pull_does_not_start_second_worker() {
+        let state = active_pull();
+        let mut started = false;
+        let err = start_ollama_pull(&state, "test-model", || {
+            started = true;
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(err.contains("al gedownload"));
+        assert!(!started, "duplicate request must not launch another worker");
+        assert!(!state.lock().unwrap()["test-model"].done);
     }
 
     #[test]
