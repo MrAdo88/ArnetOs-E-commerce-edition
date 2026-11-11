@@ -555,7 +555,9 @@ pub fn normalize_iban(s: &str) -> Option<String> {
 pub fn mask(phone: &str) -> String {
     let chars: Vec<char> = phone.chars().collect();
     if chars.len() <= 7 {
-        return phone.into();
+        // Short numbers used to be logged verbatim, exposing the entire contact.
+        // Keep formatting characters but never reveal digits in a short number.
+        return chars.into_iter().map(|c| if c.is_numeric() { '•' } else { c }).collect();
     }
     let hidden = chars.len() - 7;
     format!("{}{}{}", chars[..4].iter().collect::<String>(), "•".repeat(hidden), chars[chars.len() - 3..].iter().collect::<String>())
@@ -980,6 +982,19 @@ mod tests {
         let changes = Settings::default().diff(&new);
         assert!(changes.iter().any(|c| c.contains("Proxy") && c.contains("http://***@proxy.bedrijf.nl:8080")), "{changes:?}");
         assert!(changes.iter().all(|c| !c.contains("geheim")), "{changes:?}");
+    }
+
+    #[test]
+    fn korte_whatsapp_nummers_lekken_niet_in_actielogboek() {
+        assert_eq!(mask("1234567"), "•••••••");
+        assert_eq!(mask("+316"), "+•••");
+        assert_eq!(mask("+٣١٦"), "+•••");
+        let changes = Settings::default().diff(&Settings {
+            whatsapp_phone: "1234567".into(),
+            ..Settings::default()
+        });
+        assert!(changes.iter().any(|line| line.contains("WhatsApp-nummer")));
+        assert!(changes.iter().all(|line| !line.contains("1234567")), "{changes:?}");
     }
 
     #[test]
