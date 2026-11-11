@@ -118,9 +118,19 @@ fn status_from(setting: Option<&str>, env_proxy: Option<&str>, system: &SystemPr
 
 /// `http://gebruiker:geheim@proxy:8080` → `http://***@proxy:8080`.
 fn mask(proxy: &str) -> String {
-    match proxy.rsplit_once('@') {
-        Some((before, host)) => format!("{}***@{host}", before.split_once("://").map(|(s, _)| format!("{s}://")).unwrap_or_default()),
-        None => proxy.to_string(),
+    // Status is visible in the UI. Never expose userinfo, paths, query tokens or fragments.
+    let Some((scheme, rest)) = proxy.split_once("://") else {
+        return "[proxy-adres afgeschermd]".into();
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    if host.is_empty() {
+        return "[proxy-adres afgeschermd]".into();
+    }
+    if authority.contains('@') {
+        format!("{scheme}://***@{host}")
+    } else {
+        format!("{scheme}://{host}")
     }
 }
 
@@ -350,6 +360,25 @@ mod tests {
         let s = status_from(Some("http://jan:geheim@proxy:3128"), None, &sys);
         assert_eq!((s.source.as_str(), s.proxy.as_deref()), ("instelling", Some("http://***@proxy:3128")));
         assert_eq!(status_from(None, None, &geen()).source, "geen");
+    }
+
+    #[test]
+    fn proxy_status_masks_sensitive_url_suffixes() {
+        let sys = SystemProxy::default();
+        for (input, expected) in [
+            ("http://user:password@proxy.example:8080/private?token=secret#fragment", "http://***@proxy.example:8080"),
+            ("https://proxy.example:443/private?api_key=secret#fragment", "https://proxy.example:443"),
+            ("http://proxy.example:8080?token=secret", "http://proxy.example:8080"),
+            ("http://proxy.example:8080#secret", "http://proxy.example:8080"),
+            ("invalid?token=secret", "[proxy-adres afgeschermd]"),
+        ] {
+            let status = status_from(Some(input), None, &sys);
+            assert_eq!(status.proxy.as_deref(), Some(expected), "{input}");
+            let visible = status.proxy.unwrap();
+            for secret in ["password", "private", "token", "api_key", "secret", "fragment"] {
+                assert!(!visible.contains(secret), "proxy status exposed {secret}");
+            }
+        }
     }
 
     #[test]
