@@ -184,7 +184,16 @@ fn begin_catalog_download<P>(
     id: String,
     preflight: impl FnOnce() -> Result<P, String>,
 ) -> Result<P, String> {
+    // Reject duplicate requests before doing fallible (potentially slow) setup.
+    // Never hold the mutex across preflight: it may perform filesystem work.
+    {
+        let s = state.lock().map_err(|_| "Downloadstatus niet beschikbaar".to_string())?;
+        if s.running {
+            return Err("Er loopt al een modeldownload; wacht tot die klaar is of stop hem".into());
+        }
+    }
     let p = preflight()?;
+    // Another request may have reserved the slot while preflight was running.
     let mut s = state.lock().map_err(|_| "Downloadstatus niet beschikbaar".to_string())?;
     if s.running {
         return Err("Er loopt al een modeldownload; wacht tot die klaar is of stop hem".into());
@@ -361,8 +370,13 @@ mod catalog_download_start_tests {
         assert!(!cancel.load(Ordering::SeqCst));
 
         // An overlapping attempt must not overwrite the active download.
-        let busy = begin_catalog_download(&state, &cancel, "overlap".into(), || Ok::<(), String>(()));
-        assert!(busy.is_err());
+        // A duplicate request must fail as busy without even invoking preflight.
+        // Previously a failing paths() call masked the active-download error.
+        let busy = begin_catalog_download(&state, &cancel, "overlap".into(), || -> Result<(), String> {
+            panic!("preflight must not run for an already active download");
+        });
+        assert_eq!(busy.unwrap_err(), "Er loopt al een modeldownload; wacht tot die klaar is of stop hem");
         assert_eq!(state.lock().unwrap().id, "working");
+        assert!(!cancel.load(Ordering::SeqCst));
     }
 }
