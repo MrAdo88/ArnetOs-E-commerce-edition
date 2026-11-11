@@ -47,6 +47,48 @@ pub async fn aiconnect_overview() -> Result<AiConnectOverview, String> {
     .await
 }
 
+/// Always finish the progress entry in the worker, including when Ollama panics.
+/// Otherwise a panic leaves done=false and every retry of that model is rejected.
+fn run_ollama_pull(
+    state: &Mutex<BTreeMap<String, PullProgress>>,
+    name: &str,
+    work: impl FnOnce(&mut dyn FnMut(&str, u64, u64)) -> Result<(), String>,
+) {
+    struct Finish<'a> {
+        state: &'a Mutex<BTreeMap<String, PullProgress>>,
+        name: &'a str,
+        error: Option<String>,
+    }
+    impl Drop for Finish<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut map) = self.state.lock() {
+                if let Some(progress) = map.get_mut(self.name) {
+                    progress.done = true;
+                    progress.error = if std::thread::panicking() {
+                        Some("Ollama-modeldownload onverwacht afgebroken".into())
+                    } else {
+                        self.error.take()
+                    };
+                }
+            }
+        }
+    }
+
+    let mut finish = Finish { state, name, error: None };
+    let mut report = |status: &str, completed: u64, total: u64| {
+        if let Ok(mut map) = state.lock() {
+            if let Some(progress) = map.get_mut(name) {
+                progress.status = status.to_string();
+                if total > 0 {
+                    progress.completed = completed;
+                    progress.total = total;
+                }
+            }
+        }
+    };
+    finish.error = work(&mut report).err();
+}
+
 /// Start een download op de achtergrond; de voortgang via `ollama_pull_progress`.
 #[tauri::command]
 pub fn ollama_pull(name: String) -> Result<(), String> {
@@ -61,28 +103,69 @@ pub fn ollama_pull(name: String) -> Result<(), String> {
         map.insert(name.clone(), PullProgress { name: name.clone(), status: "starten".into(), completed: 0, total: 0, done: false, error: None });
     }
     std::thread::spawn(move || {
-        let set = |f: &dyn Fn(&mut PullProgress)| {
-            if let Ok(mut map) = pulls().lock() {
-                if let Some(x) = map.get_mut(&name) {
-                    f(x);
-                }
-            }
-        };
-        let r = ob::pull(&p, &url, &name, &mut |s, c, t| {
-            set(&|x| {
-                x.status = s.to_string();
-                if t > 0 {
-                    x.completed = c;
-                    x.total = t;
-                }
-            })
-        });
-        set(&|x| {
-            x.done = true;
-            x.error = r.as_ref().err().cloned();
-        });
+        run_ollama_pull(pulls(), &name, |report| ob::pull(&p, &url, &name, report));
     });
     Ok(())
+}
+
+#[cfg(test)]
+mod ollama_pull_cleanup_tests {
+    use super::*;
+
+    fn active_pull() -> Mutex<BTreeMap<String, PullProgress>> {
+        Mutex::new(BTreeMap::from([(
+            "test-model".into(),
+            PullProgress {
+                name: "test-model".into(),
+                status: "starten".into(),
+                completed: 0,
+                total: 0,
+                done: false,
+                error: None,
+            },
+        )]))
+    }
+
+    #[test]
+    fn failed_pull_finishes_and_retry_clears_error() {
+        let state = active_pull();
+        run_ollama_pull(&state, "test-model", |report| {
+            report("downloading", 3, 10);
+            Err("network unavailable".into())
+        });
+        {
+            let map = state.lock().unwrap();
+            let progress = &map["test-model"];
+            assert!(progress.done);
+            assert_eq!(progress.error.as_deref(), Some("network unavailable"));
+            assert_eq!(progress.completed, 3);
+            assert_eq!(progress.total, 10);
+        }
+
+        // Simulate the next explicit user request replacing the completed entry.
+        state.lock().unwrap().get_mut("test-model").unwrap().done = false;
+        run_ollama_pull(&state, "test-model", |_| Ok(()));
+        let map = state.lock().unwrap();
+        assert!(map["test-model"].done);
+        assert!(map["test-model"].error.is_none());
+    }
+
+    #[test]
+    fn panicking_pull_finishes_instead_of_blocking_retries() {
+        let state = active_pull();
+        let result = std::panic::catch_unwind(|| {
+            run_ollama_pull(&state, "test-model", |_| -> Result<(), String> {
+                panic!("simulated Ollama worker panic");
+            });
+        });
+        assert!(result.is_err());
+        let map = state.lock().unwrap();
+        assert!(map["test-model"].done, "a panicked worker must release its progress entry");
+        assert_eq!(
+            map["test-model"].error.as_deref(),
+            Some("Ollama-modeldownload onverwacht afgebroken")
+        );
+    }
 }
 
 #[tauri::command]
