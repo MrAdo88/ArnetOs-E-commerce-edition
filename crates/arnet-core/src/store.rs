@@ -554,7 +554,9 @@ pub fn normalize_iban(s: &str) -> Option<String> {
 /// Telefoonnummer in het logboek alleen gedeeltelijk tonen: +316•••••678.
 pub fn mask(phone: &str) -> String {
     let chars: Vec<char> = phone.chars().collect();
-    if chars.len() <= 7 {
+    // Count actual digits, not formatting. Spaces, brackets and '+' must not
+    // turn a short number into a partially disclosed long number in audit logs.
+    if chars.iter().filter(|c| c.is_numeric()).count() <= 7 {
         // Short numbers used to be logged verbatim, exposing the entire contact.
         // Keep formatting characters but never reveal digits in a short number.
         return chars.into_iter().map(|c| if c.is_numeric() { '•' } else { c }).collect();
@@ -989,6 +991,10 @@ mod tests {
         assert_eq!(mask("1234567"), "•••••••");
         assert_eq!(mask("+316"), "+•••");
         assert_eq!(mask("+٣١٦"), "+•••");
+        // Previously formatting pushed a five-digit contact over the 7-character
+        // threshold, exposing every digit through the 4+3 visible positions.
+        assert_eq!(mask("+31 (6) 12"), "+•• (•) ••");
+        assert_eq!(mask("+٣١ (٦) ١٢"), "+•• (•) ••");
         let changes = Settings::default().diff(&Settings {
             whatsapp_phone: "1234567".into(),
             ..Settings::default()
