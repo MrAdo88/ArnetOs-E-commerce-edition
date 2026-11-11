@@ -113,7 +113,19 @@ fn status_from(setting: Option<&str>, env_proxy: Option<&str>, system: &SystemPr
         (None, None, Some(p)) => ("systeem", Some(p)),
         _ => ("geen", None),
     };
-    ProxyStatus { source: source.into(), proxy: proxy.map(|p| mask(&p)), pac: system.pac.clone() }
+    ProxyStatus {
+        source: source.into(),
+        proxy: proxy.map(|p| mask(&p)),
+        // PAC locations may contain passwords, API tokens or local user paths too.
+        pac: system.pac.as_deref().map(|p| {
+            let safe = mask(p);
+            if safe == "[proxy-adres afgeschermd]" {
+                "[PAC-adres afgeschermd]".to_string()
+            } else {
+                safe
+            }
+        }),
+    }
 }
 
 /// `http://gebruiker:geheim@proxy:8080` → `http://***@proxy:8080`.
@@ -373,10 +385,27 @@ mod tests {
     fn status_voor_instellingen_zonder_wachtwoord() {
         let sys = SystemProxy { https: Some("proxy.bedrijf.nl:8080".into()), pac: Some("http://wpad/p.pac".into()), ..Default::default() };
         let s = status_from(None, None, &sys);
-        assert_eq!((s.source.as_str(), s.proxy.as_deref(), s.pac.as_deref()), ("systeem", Some("http://proxy.bedrijf.nl:8080"), Some("http://wpad/p.pac")));
+        assert_eq!((s.source.as_str(), s.proxy.as_deref(), s.pac.as_deref()), ("systeem", Some("http://proxy.bedrijf.nl:8080"), Some("http://wpad")));
         let s = status_from(Some("http://jan:geheim@proxy:3128"), None, &sys);
         assert_eq!((s.source.as_str(), s.proxy.as_deref()), ("instelling", Some("http://***@proxy:3128")));
         assert_eq!(status_from(None, None, &geen()).source, "geen");
+    }
+
+    #[test]
+    fn pac_status_never_exposes_tokens_credentials_or_local_paths() {
+        for (pac, expected) in [
+            ("https://user:secret@wpad.example/config.pac?api_key=private#fragment", "https://***@wpad.example"),
+            ("https://wpad.example/config.pac?token=private", "https://wpad.example"),
+            ("file:///Users/alice/private.pac", "[PAC-adres afgeschermd]"),
+            ("invalid?token=private", "[PAC-adres afgeschermd]"),
+        ] {
+            let sys = SystemProxy { pac: Some(pac.into()), ..Default::default() };
+            let visible = status_from(None, None, &sys).pac.unwrap();
+            assert_eq!(visible, expected, "{pac}");
+            for secret in ["secret", "private", "api_key", "fragment", "alice", "token"] {
+                assert!(!visible.contains(secret), "PAC status exposed {secret}");
+            }
+        }
     }
 
     #[test]
