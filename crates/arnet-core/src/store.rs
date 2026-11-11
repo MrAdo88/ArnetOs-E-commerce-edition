@@ -810,11 +810,15 @@ pub fn read_log(paths: &Paths, limit: usize) -> Result<Vec<LogEntry>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("Kan actielogboek niet lezen: {e}")),
     };
-    let mut entries: Vec<LogEntry> = BufReader::new(file)
-        .lines()
-        .map_while(Result::ok)
-        .filter_map(|line| serde_json::from_str(&line).ok())
-        .collect();
+    // Read raw lines: one invalid UTF-8 byte must not hide later audit events.
+    // Unlike map_while(Result::ok), genuine I/O failures must be reported.
+    let mut entries = Vec::new();
+    for line in BufReader::new(file).split(b'\n') {
+        let line = line.map_err(|e| format!("Kan actielogboek niet volledig lezen: {e}"))?;
+        if let Ok(entry) = serde_json::from_slice::<LogEntry>(&line) {
+            entries.push(entry);
+        }
+    }
     entries.reverse();
     entries.truncate(limit);
     Ok(entries)
@@ -942,6 +946,21 @@ mod tests {
         let conn = crate::db::open(&paths).unwrap();
         conn.execute("UPDATE settings_state SET payload='{kapot'", []).unwrap();
         assert!(load_settings(&paths).unwrap_err().contains("beschadigd"));
+    }
+
+    #[test]
+    fn malformed_utf8_log_line_does_not_hide_later_entries() {
+        let (_dir, paths) = temp_paths();
+        append_log(&paths, "test", "first", "ok").unwrap();
+        let mut file = OpenOptions::new().append(true).open(paths.log_file()).unwrap();
+        file.write_all(b"\\xff\\xfe\\n").unwrap();
+        file.sync_all().unwrap();
+        append_log(&paths, "test", "second", "ok").unwrap();
+
+        let entries = read_log(&paths, 10).unwrap();
+        assert_eq!(entries.len(), 2, "later audit events must remain visible");
+        assert_eq!(entries[0].action, "second");
+        assert_eq!(entries[1].action, "first");
     }
 
     #[test]
