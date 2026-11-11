@@ -462,13 +462,27 @@ impl Settings {
             };
             if authority_end < rest.len() { format!("{origin}/***") } else { origin }
         };
+        // Keep a change visible even when only redacted URL segments differ.
+        let url_change = |old: &str, new: &str| {
+            let old_safe = redact_url(old);
+            let new_safe = redact_url(new);
+            if old != new && old_safe == new_safe {
+                (old_safe, format!("{new_safe} [afgeschermde wijziging]"))
+            } else {
+                (old_safe, new_safe)
+            }
+        };
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
-        cmp("Ollama-adres", redact_url(&self.ollama_url), redact_url(&new.ollama_url));
+        let (old, new_url) = url_change(&self.ollama_url, &new.ollama_url);
+        cmp("Ollama-adres", old, new_url);
         cmp("Autonoom lokaal AI-advies", onoff(self.autonomous_reasoning_local), onoff(new.autonomous_reasoning_local));
-        cmp("Supabase-adres", redact_url(&self.supabase_url), redact_url(&new.supabase_url));
-        cmp("Proxy", redact_url(&self.proxy_url), redact_url(&new.proxy_url));
-        cmp("Eigen AI-adres", redact_url(&self.ai_compat_url), redact_url(&new.ai_compat_url));
+        let (old, new_url) = url_change(&self.supabase_url, &new.supabase_url);
+        cmp("Supabase-adres", old, new_url);
+        let (old, new_url) = url_change(&self.proxy_url, &new.proxy_url);
+        cmp("Proxy", old, new_url);
+        let (old, new_url) = url_change(&self.ai_compat_url, &new.ai_compat_url);
+        cmp("Eigen AI-adres", old, new_url);
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
         cmp("Modelmap Studio", self.studio_models_dir.clone(), new.studio_models_dir.clone());
         cmp("Uitvoermap Studio", self.studio_output_dir.clone(), new.studio_output_dir.clone());
@@ -504,7 +518,12 @@ impl Settings {
         cmp("Meta-advertentieaccount", self.meta_ad_account_id.clone(), new.meta_ad_account_id.clone());
         cmp("YouTube-client-ID", self.youtube_client_id.clone(), new.youtube_client_id.clone());
         cmp("GA4-property", self.ga4_property_id.clone(), new.ga4_property_id.clone());
-        cmp("Search Console-eigendom", if self.search_console_site.contains("://") { redact_url(&self.search_console_site) } else { self.search_console_site.clone() }, if new.search_console_site.contains("://") { redact_url(&new.search_console_site) } else { new.search_console_site.clone() });
+        let (old, new_url) = if self.search_console_site.contains("://") || new.search_console_site.contains("://") {
+            url_change(&self.search_console_site, &new.search_console_site)
+        } else {
+            (self.search_console_site.clone(), new.search_console_site.clone())
+        };
+        cmp("Search Console-eigendom", old, new_url);
         cmp("Stop-loss (centen per 7 dagen)", self.stop_loss_cents.to_string(), new.stop_loss_cents.to_string());
         cmp("Stop-loss minimale ROAS (%)", self.stop_loss_min_roas_pct.to_string(), new.stop_loss_min_roas_pct.to_string());
         cmp("Stop-loss automatisch pauzeren", self.stop_loss_auto_pause.to_string(), new.stop_loss_auto_pause.to_string());
@@ -529,7 +548,8 @@ impl Settings {
         cmp("Beloofde levertijd (dagen)", self.promised_delivery_days.to_string(), new.promised_delivery_days.to_string());
         cmp("Melding: dropshipping", onoff(self.notify_dropship), onoff(new.notify_dropship));
         cmp("OBS meelezen", onoff(self.obs_enabled), onoff(new.obs_enabled));
-        cmp("OBS-adres", redact_url(&self.obs_url), redact_url(&new.obs_url));
+        let (old, new_url) = url_change(&self.obs_url, &new.obs_url);
+        cmp("OBS-adres", old, new_url);
         cmp("Twitch-kanaal", self.twitch_channel.clone(), new.twitch_channel.clone());
         cmp("Melding: livestream", onoff(self.notify_stream), onoff(new.notify_stream));
         cmp("Taalmodel ondertitels", self.subtitle_model.clone(), new.subtitle_model.clone());
@@ -1022,6 +1042,20 @@ mod tests {
         assert!(log.contains("http://***@127.0.0.1:11434/***"), "{log}");
         assert!(log.contains("https://db.example.test/***"), "{log}");
         assert!(log.contains("http://***@proxy.example.test:8080/***"), "{log}");
+
+        // Changing only a hidden token must still produce an audit event.
+        let previous = Settings {
+            ollama_url: "http://127.0.0.1:11434/api?token=first-secret".into(),
+            ..Settings::default()
+        };
+        let next = Settings {
+            ollama_url: "http://127.0.0.1:11434/api?token=second-secret".into(),
+            ..Settings::default()
+        };
+        let token_change = previous.diff(&next).join("\n");
+        assert!(token_change.contains("Ollama-adres"), "{token_change}");
+        assert!(token_change.contains("[afgeschermde wijziging]"), "{token_change}");
+        assert!(!token_change.contains("first-secret") && !token_change.contains("second-secret"));
     }
 
     #[test]
