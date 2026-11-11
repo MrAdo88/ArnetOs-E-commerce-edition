@@ -204,24 +204,48 @@ fn begin_catalog_download<P>(
     Ok(p)
 }
 
+/// Release the single-download slot when the worker itself finishes, even if
+/// the async IPC caller has disconnected. A panic must not wedge future downloads.
+fn run_catalog_download<T>(
+    state: &Mutex<CatalogProgress>,
+    work: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    struct WorkerCleanup<'a>(&'a Mutex<CatalogProgress>);
+    impl Drop for WorkerCleanup<'_> {
+        fn drop(&mut self) {
+            if let Ok(mut progress) = self.0.lock() {
+                progress.running = false;
+                if std::thread::panicking() {
+                    progress.error = Some("Modeldownload onverwacht afgebroken".into());
+                }
+            }
+        }
+    }
+    let _cleanup = WorkerCleanup(state);
+    let result = work();
+    if let Ok(mut progress) = state.lock() {
+        progress.error = result.as_ref().err().cloned();
+    }
+    result
+}
+
 /// Eén model downloaden na een klik met licentiebevestiging. Eén download tegelijk.
 #[tauri::command]
 pub async fn arnet_llm_catalog_download(id: String, license_accepted: bool) -> Result<arnet_core::arnet_llm_models::NativeModel, String> {
     let p = begin_catalog_download(catalog_state(), &CATALOG_CANCEL, id.clone(), paths)?;
-    let result = blocking(move || {
-        arnet_core::arnet_llm_catalog::download(&p, &id, license_accepted, &CATALOG_CANCEL, &mut |done, total| {
-            if let Ok(mut s) = catalog_state().lock() {
-                s.done = done;
-                s.total = total;
-            }
+    // Cleanup belongs to the blocking worker, not to this async request:
+    // closing a window may drop the waiting future while the download continues.
+    blocking(move || {
+        run_catalog_download(catalog_state(), || {
+            arnet_core::arnet_llm_catalog::download(&p, &id, license_accepted, &CATALOG_CANCEL, &mut |done, total| {
+                if let Ok(mut s) = catalog_state().lock() {
+                    s.done = done;
+                    s.total = total;
+                }
+            })
         })
     })
-    .await;
-    if let Ok(mut s) = catalog_state().lock() {
-        s.running = false;
-        s.error = result.as_ref().err().cloned();
-    }
-    result
+    .await
 }
 
 #[tauri::command]
@@ -378,5 +402,46 @@ mod catalog_download_start_tests {
         assert_eq!(busy.unwrap_err(), "Er loopt al een modeldownload; wacht tot die klaar is of stop hem");
         assert_eq!(state.lock().unwrap().id, "working");
         assert!(!cancel.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn detached_worker_releases_download_slot_only_after_work_finishes() {
+        use std::sync::{mpsc, Arc};
+        let state = Arc::new(Mutex::new(CatalogProgress::default()));
+        let cancel = AtomicBool::new(false);
+        begin_catalog_download(&state, &cancel, "first".into(), || Ok::<(), String>(())).unwrap();
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let (done_tx, done_rx) = mpsc::channel();
+        let worker_state = Arc::clone(&state);
+        let handle = std::thread::spawn(move || {
+            let result = run_catalog_download(&worker_state, || {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Err::<(), String>("netwerkfout".into())
+            });
+            done_tx.send(result).unwrap();
+        });
+        drop(handle); // Simulate a disconnected IPC caller: no one awaits the worker.
+        entered_rx.recv().unwrap();
+        assert!(state.lock().unwrap().running, "the active worker still owns the slot");
+        release_tx.send(()).unwrap();
+        assert_eq!(done_rx.recv().unwrap().unwrap_err(), "netwerkfout");
+        let progress = state.lock().unwrap();
+        assert!(!progress.running, "worker completion releases the slot without an IPC waiter");
+        assert_eq!(progress.error.as_deref(), Some("netwerkfout"));
+    }
+
+    #[test]
+    fn panicking_worker_releases_download_slot() {
+        let state = Mutex::new(CatalogProgress { id: "first".into(), running: true, ..Default::default() });
+        let panic = std::panic::catch_unwind(|| {
+            run_catalog_download(&state, || -> Result<(), String> { panic!("test worker panic") })
+        });
+        assert!(panic.is_err());
+        let progress = state.lock().unwrap();
+        assert!(!progress.running);
+        assert_eq!(progress.error.as_deref(), Some("Modeldownload onverwacht afgebroken"));
     }
 }
