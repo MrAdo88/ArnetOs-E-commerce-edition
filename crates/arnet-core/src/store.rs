@@ -444,11 +444,6 @@ impl Settings {
                 changes.push(format!("{name}: {} → {}", show(&old), show(&new)));
             }
         };
-        cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
-        cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
-        cmp("Ollama-adres", redact_url(&self.ollama_url), redact_url(&new.ollama_url));
-        cmp("Autonoom lokaal AI-advies", onoff(self.autonomous_reasoning_local), onoff(new.autonomous_reasoning_local));
-        cmp("Supabase-adres", redact_url(&self.supabase_url), redact_url(&new.supabase_url));
         // URL userinfo, paths, query strings and fragments may contain API keys.
         // Log only the origin, never credentials or path/query/fragment secrets.
         let redact_url = |url: &str| {
@@ -467,6 +462,11 @@ impl Settings {
             };
             if authority_end < rest.len() { format!("{origin}/***") } else { origin }
         };
+        cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
+        cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
+        cmp("Ollama-adres", redact_url(&self.ollama_url), redact_url(&new.ollama_url));
+        cmp("Autonoom lokaal AI-advies", onoff(self.autonomous_reasoning_local), onoff(new.autonomous_reasoning_local));
+        cmp("Supabase-adres", redact_url(&self.supabase_url), redact_url(&new.supabase_url));
         cmp("Proxy", redact_url(&self.proxy_url), redact_url(&new.proxy_url));
         cmp("Eigen AI-adres", redact_url(&self.ai_compat_url), redact_url(&new.ai_compat_url));
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
