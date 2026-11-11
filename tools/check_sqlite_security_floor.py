@@ -17,7 +17,7 @@ MANIFESTS = (
     "crates/arnet-core/Cargo.toml",
     "apps/command-center/src-tauri/Cargo.toml",
 )
-FLOORS = {"libsqlite3-sys": (0, 39, 0), "rusqlite": (0, 41, 0)}
+FLOORS = {"libsqlite3-sys": (0, 39, 1), "rusqlite": (0, 41, 1)}
 
 
 def semver(value: str) -> tuple[int, int, int]:
