@@ -451,6 +451,9 @@ impl Settings {
             let Some((scheme, rest)) = url.split_once("://") else { return "[adres afgeschermd]".into(); };
             let authority_end = rest.find(&['/', '?', '#'][..]).unwrap_or(rest.len());
             let authority = &rest[..authority_end];
+            // An '@' after the authority means a password with an unencoded '/', '?' or '#'
+            // cut it short: what looks like host:port is then really user:password.
+            if rest[authority_end..].contains('@') { return "[adres afgeschermd]".into(); }
             let (host, had_userinfo) = match authority.rsplit_once('@') {
                 Some((_, host)) => (host, true),
                 None => (authority, false),
@@ -1061,6 +1064,22 @@ mod tests {
         assert!(token_change.contains("Ollama-adres"), "{token_change}");
         assert!(token_change.contains("[afgeschermde wijziging]"), "{token_change}");
         assert!(!token_change.contains("first-secret") && !token_change.contains("second-secret"));
+    }
+
+    #[test]
+    fn unencoded_password_delimiters_never_leak_into_audit_diff() {
+        for url in [
+            "http://alice:1234#9@proxy.example.test:8080",
+            "http://alice:1234/9@proxy.example.test:8080",
+            "http://alice:1234?9@proxy.example.test:8080",
+        ] {
+            let changes = Settings::default().diff(&Settings { proxy_url: url.into(), ..Settings::default() });
+            let log = changes.join("\n");
+            assert!(log.contains("Proxy"), "{log}");
+            for secret in ["alice", "1234"] {
+                assert!(!log.contains(secret), "URL userinfo leaked into settings audit diff: {log}");
+            }
+        }
     }
 
     #[test]
