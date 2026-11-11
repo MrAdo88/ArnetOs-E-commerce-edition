@@ -229,14 +229,27 @@ fn run_catalog_download<T>(
     result
 }
 
+/// Perform both slot reservation and cleanup *inside* the blocking worker.
+/// An IPC future cancelled before spawn_blocking is polled must not leave
+/// running=true without any worker to release the slot.
+fn execute_catalog_download<P, T>(
+    state: &Mutex<CatalogProgress>,
+    cancel: &std::sync::atomic::AtomicBool,
+    id: String,
+    preflight: impl FnOnce() -> Result<P, String>,
+    work: impl FnOnce(P) -> Result<T, String>,
+) -> Result<T, String> {
+    let p = begin_catalog_download(state, cancel, id, preflight)?;
+    run_catalog_download(state, || work(p))
+}
+
 /// Eén model downloaden na een klik met licentiebevestiging. Eén download tegelijk.
 #[tauri::command]
 pub async fn arnet_llm_catalog_download(id: String, license_accepted: bool) -> Result<arnet_core::arnet_llm_models::NativeModel, String> {
-    let p = begin_catalog_download(catalog_state(), &CATALOG_CANCEL, id.clone(), paths)?;
-    // Cleanup belongs to the blocking worker, not to this async request:
-    // closing a window may drop the waiting future while the download continues.
+    // No shared state is reserved before the blocking worker actually starts:
+    // the caller may disconnect while its async future is still pending.
     blocking(move || {
-        run_catalog_download(catalog_state(), || {
+        execute_catalog_download(catalog_state(), &CATALOG_CANCEL, id.clone(), paths, |p| {
             arnet_core::arnet_llm_catalog::download(&p, &id, license_accepted, &CATALOG_CANCEL, &mut |done, total| {
                 if let Ok(mut s) = catalog_state().lock() {
                     s.done = done;
@@ -431,6 +444,37 @@ mod catalog_download_start_tests {
         let progress = state.lock().unwrap();
         assert!(!progress.running, "worker completion releases the slot without an IPC waiter");
         assert_eq!(progress.error.as_deref(), Some("netwerkfout"));
+    }
+
+    #[test]
+    fn queued_worker_does_not_reserve_slot_until_it_starts() {
+        use std::sync::{mpsc, Arc};
+        let state = Arc::new(Mutex::new(CatalogProgress::default()));
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (start_tx, start_rx) = mpsc::channel();
+        let (working_tx, working_rx) = mpsc::channel();
+        let (finish_tx, finish_rx) = mpsc::channel();
+        let worker_state = Arc::clone(&state);
+        let handle = std::thread::spawn(move || {
+            let cancel = AtomicBool::new(false);
+            ready_tx.send(()).unwrap();
+            start_rx.recv().unwrap(); // Simulate a queued, not-yet-started blocking task.
+            execute_catalog_download(&worker_state, &cancel, "queued".into(),
+                || Ok::<(), String>(()), |_| {
+                    working_tx.send(()).unwrap();
+                    finish_rx.recv().unwrap();
+                    Ok::<(), String>(())
+                })
+        });
+        ready_rx.recv().unwrap();
+        assert!(!state.lock().unwrap().running,
+            "queued IPC work must not reserve a slot before its worker runs");
+        start_tx.send(()).unwrap();
+        working_rx.recv().unwrap();
+        assert!(state.lock().unwrap().running, "active worker owns the slot");
+        finish_tx.send(()).unwrap();
+        handle.join().unwrap().unwrap();
+        assert!(!state.lock().unwrap().running, "worker releases its slot");
     }
 
     #[test]
