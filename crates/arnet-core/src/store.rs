@@ -462,15 +462,16 @@ impl Settings {
             };
             if authority_end < rest.len() { format!("{origin}/***") } else { origin }
         };
-        // Keep a change visible even when only redacted URL segments differ.
-        let url_change = |old: &str, new: &str| {
-            let old_safe = redact_url(old);
-            let new_safe = redact_url(new);
-            if old != new && old_safe == new_safe {
+        // Preserve audit events when a change affects only hidden values.
+        let redacted_change = |old_raw: &str, new_raw: &str, old_safe: String, new_safe: String| {
+            if old_raw != new_raw && old_safe == new_safe {
                 (old_safe, format!("{new_safe} [afgeschermde wijziging]"))
             } else {
                 (old_safe, new_safe)
             }
+        };
+        let url_change = |old: &str, new: &str| {
+            redacted_change(old, new, redact_url(old), redact_url(new))
         };
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
@@ -493,7 +494,11 @@ impl Settings {
         cmp("ARIA mag lezen via koppelingen", onoff(self.aria_lezen), onoff(new.aria_lezen));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
-        cmp("WhatsApp-nummer", mask(&self.whatsapp_phone), mask(&new.whatsapp_phone));
+        let (old, new_phone) = redacted_change(
+            &self.whatsapp_phone, &new.whatsapp_phone,
+            mask(&self.whatsapp_phone), mask(&new.whatsapp_phone),
+        );
+        cmp("WhatsApp-nummer", old, new_phone);
         cmp("Bureaubladmeldingen", onoff(self.notify_desktop), onoff(new.notify_desktop));
         cmp("Stille uren", quiet(self), quiet(new));
         cmp("Melding: goedkeuringen", onoff(self.notify_approvals), onoff(new.notify_approvals));
@@ -1073,6 +1078,24 @@ mod tests {
         });
         assert!(changes.iter().any(|line| line.contains("WhatsApp-nummer")));
         assert!(changes.iter().all(|line| !line.contains("1234567")), "{changes:?}");
+    }
+
+    #[test]
+    fn changed_hidden_whatsapp_digits_still_produce_audit_event() {
+        // Before the fix both numbers reduced to the same masked string,
+        // so Settings::diff silently dropped the change.
+        for (before, after) in [
+            ("1234567", "7654321"),
+            ("+31612345678", "+31687654678"),
+        ] {
+            let old = Settings { whatsapp_phone: before.into(), ..Settings::default() };
+            let new = Settings { whatsapp_phone: after.into(), ..Settings::default() };
+            let changes = old.diff(&new);
+            let audit = changes.join("\n");
+            assert!(audit.contains("WhatsApp-nummer"), "{audit}");
+            assert!(audit.contains("[afgeschermde wijziging]"), "{audit}");
+            assert!(!audit.contains(before) && !audit.contains(after), "{audit}");
+        }
     }
 
     #[test]
