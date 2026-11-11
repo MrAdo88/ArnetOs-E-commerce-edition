@@ -953,7 +953,7 @@ mod tests {
         let (_dir, paths) = temp_paths();
         append_log(&paths, "test", "first", "ok").unwrap();
         let mut file = OpenOptions::new().append(true).open(paths.log_file()).unwrap();
-        file.write_all(b"\\xff\\xfe\\n").unwrap();
+        file.write_all(b"\xff\xfe\n").unwrap();
         file.sync_all().unwrap();
         append_log(&paths, "test", "second", "ok").unwrap();
 
