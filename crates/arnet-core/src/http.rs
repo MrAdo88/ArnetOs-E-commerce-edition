@@ -54,7 +54,16 @@ pub(crate) fn host_of(url: &str) -> String {
 }
 
 pub(crate) fn is_local(host: &str) -> bool {
-    host == "localhost" || host.ends_with(".localhost") || host == "::1" || host.starts_with("127.") || host == "0.0.0.0"
+    // DNS permits a trailing root dot; it must not send localhost traffic to a proxy.
+    let host = host.trim_end_matches('.');
+    if host == "localhost" || host.ends_with(".localhost") || host == "::1" || host.starts_with("127.") || host == "0.0.0.0" {
+        return true;
+    }
+    // The same loopback endpoint can be written as a full IPv6 address or
+    // an IPv4-mapped IPv6 address (e.g. [::ffff:127.0.0.1]).
+    host.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| {
+        ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|mapped| mapped.is_loopback())
+    })
 }
 
 /// Valt de host onder `NO_PROXY` (komma-lijst; `*` = alles, `.x.nl` of `x.nl` = domein en subdomeinen)?
@@ -469,6 +478,23 @@ mod tests {
         assert_eq!(choose("https://intern.bedrijf.nl/x", p, None, Some(".intern.bedrijf.nl"), &geen()), None);
         assert_eq!(choose("https://ander.nl/x", p, None, Some("intern.bedrijf.nl"), &geen()).as_deref(), p);
         assert_eq!(choose("https://ander.nl/x", p, None, Some("*"), &geen()), None);
+    }
+
+    #[test]
+    fn loopback_aliases_never_leave_via_a_proxy() {
+        let proxy = Some("http://proxy.bedrijf.nl:8080");
+        for local in [
+            "http://localhost.:11434/api/tags",
+            "http://api.localhost.:11434/api/tags",
+            "http://[0:0:0:0:0:0:0:1]:11434/api/tags",
+            "http://[::ffff:127.0.0.1]:11434/api/tags",
+            "http://[::ffff:127.9.8.7]:11434/api/tags",
+        ] {
+            assert_eq!(choose(local, proxy, proxy, None, &geen()), None, "{local}");
+        }
+        // Do not bypass the proxy for non-loopback IPv4-mapped IPv6 addresses.
+        let remote = "http://[::ffff:8.8.8.8]:11434/api/tags";
+        assert_eq!(choose(remote, proxy, proxy, None, &geen()).as_deref(), proxy);
     }
 
     #[test]
