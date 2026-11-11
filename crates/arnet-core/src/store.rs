@@ -444,18 +444,49 @@ impl Settings {
                 changes.push(format!("{name}: {} → {}", show(&old), show(&new)));
             }
         };
+        // URL userinfo, paths, query strings and fragments may contain API keys.
+        // Log only the origin, never credentials or path/query/fragment secrets.
+        let redact_url = |url: &str| {
+            if url.is_empty() { return String::new(); }
+            let Some((scheme, rest)) = url.split_once("://") else { return "[adres afgeschermd]".into(); };
+            let authority_end = rest.find(&['/', '?', '#'][..]).unwrap_or(rest.len());
+            let authority = &rest[..authority_end];
+            // An '@' after the authority means a password with an unencoded '/', '?' or '#'
+            // cut it short: what looks like host:port is then really user:password.
+            if rest[authority_end..].contains('@') { return "[adres afgeschermd]".into(); }
+            let (host, had_userinfo) = match authority.rsplit_once('@') {
+                Some((_, host)) => (host, true),
+                None => (authority, false),
+            };
+            let origin = if had_userinfo {
+                format!("{scheme}://***@{host}")
+            } else {
+                format!("{scheme}://{host}")
+            };
+            if authority_end < rest.len() { format!("{origin}/***") } else { origin }
+        };
+        // Preserve audit events when a change affects only hidden values.
+        let redacted_change = |old_raw: &str, new_raw: &str, old_safe: String, new_safe: String| {
+            if old_raw != new_raw && old_safe == new_safe {
+                (old_safe, format!("{new_safe} [afgeschermde wijziging]"))
+            } else {
+                (old_safe, new_safe)
+            }
+        };
+        let url_change = |old: &str, new: &str| {
+            redacted_change(old, new, redact_url(old), redact_url(new))
+        };
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
-        cmp("Ollama-adres", self.ollama_url.clone(), new.ollama_url.clone());
+        let (old, new_url) = url_change(&self.ollama_url, &new.ollama_url);
+        cmp("Ollama-adres", old, new_url);
         cmp("Autonoom lokaal AI-advies", onoff(self.autonomous_reasoning_local), onoff(new.autonomous_reasoning_local));
-        cmp("Supabase-adres", self.supabase_url.clone(), new.supabase_url.clone());
-        // Een wachtwoord in het proxy-adres komt nooit in het logboek.
-        let hide_login = |u: &str| match u.split_once("://").and_then(|(s, r)| r.rsplit_once('@').map(|(_, h)| format!("{s}://***@{h}"))) {
-            Some(masked) => masked,
-            None => u.to_string(),
-        };
-        cmp("Proxy", hide_login(&self.proxy_url), hide_login(&new.proxy_url));
-        cmp("Eigen AI-adres", hide_login(&self.ai_compat_url), hide_login(&new.ai_compat_url));
+        let (old, new_url) = url_change(&self.supabase_url, &new.supabase_url);
+        cmp("Supabase-adres", old, new_url);
+        let (old, new_url) = url_change(&self.proxy_url, &new.proxy_url);
+        cmp("Proxy", old, new_url);
+        let (old, new_url) = url_change(&self.ai_compat_url, &new.ai_compat_url);
+        cmp("Eigen AI-adres", old, new_url);
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
         cmp("Modelmap Studio", self.studio_models_dir.clone(), new.studio_models_dir.clone());
         cmp("Uitvoermap Studio", self.studio_output_dir.clone(), new.studio_output_dir.clone());
@@ -466,7 +497,11 @@ impl Settings {
         cmp("ARIA mag lezen via koppelingen", onoff(self.aria_lezen), onoff(new.aria_lezen));
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
-        cmp("WhatsApp-nummer", mask(&self.whatsapp_phone), mask(&new.whatsapp_phone));
+        let (old, new_phone) = redacted_change(
+            &self.whatsapp_phone, &new.whatsapp_phone,
+            mask(&self.whatsapp_phone), mask(&new.whatsapp_phone),
+        );
+        cmp("WhatsApp-nummer", old, new_phone);
         cmp("Bureaubladmeldingen", onoff(self.notify_desktop), onoff(new.notify_desktop));
         cmp("Stille uren", quiet(self), quiet(new));
         cmp("Melding: goedkeuringen", onoff(self.notify_approvals), onoff(new.notify_approvals));
@@ -491,7 +526,12 @@ impl Settings {
         cmp("Meta-advertentieaccount", self.meta_ad_account_id.clone(), new.meta_ad_account_id.clone());
         cmp("YouTube-client-ID", self.youtube_client_id.clone(), new.youtube_client_id.clone());
         cmp("GA4-property", self.ga4_property_id.clone(), new.ga4_property_id.clone());
-        cmp("Search Console-eigendom", self.search_console_site.clone(), new.search_console_site.clone());
+        let (old, new_url) = if self.search_console_site.contains("://") || new.search_console_site.contains("://") {
+            url_change(&self.search_console_site, &new.search_console_site)
+        } else {
+            (self.search_console_site.clone(), new.search_console_site.clone())
+        };
+        cmp("Search Console-eigendom", old, new_url);
         cmp("Stop-loss (centen per 7 dagen)", self.stop_loss_cents.to_string(), new.stop_loss_cents.to_string());
         cmp("Stop-loss minimale ROAS (%)", self.stop_loss_min_roas_pct.to_string(), new.stop_loss_min_roas_pct.to_string());
         cmp("Stop-loss automatisch pauzeren", self.stop_loss_auto_pause.to_string(), new.stop_loss_auto_pause.to_string());
@@ -516,7 +556,8 @@ impl Settings {
         cmp("Beloofde levertijd (dagen)", self.promised_delivery_days.to_string(), new.promised_delivery_days.to_string());
         cmp("Melding: dropshipping", onoff(self.notify_dropship), onoff(new.notify_dropship));
         cmp("OBS meelezen", onoff(self.obs_enabled), onoff(new.obs_enabled));
-        cmp("OBS-adres", self.obs_url.clone(), new.obs_url.clone());
+        let (old, new_url) = url_change(&self.obs_url, &new.obs_url);
+        cmp("OBS-adres", old, new_url);
         cmp("Twitch-kanaal", self.twitch_channel.clone(), new.twitch_channel.clone());
         cmp("Melding: livestream", onoff(self.notify_stream), onoff(new.notify_stream));
         cmp("Taalmodel ondertitels", self.subtitle_model.clone(), new.subtitle_model.clone());
@@ -554,8 +595,12 @@ pub fn normalize_iban(s: &str) -> Option<String> {
 /// Telefoonnummer in het logboek alleen gedeeltelijk tonen: +316•••••678.
 pub fn mask(phone: &str) -> String {
     let chars: Vec<char> = phone.chars().collect();
-    if chars.len() <= 7 {
-        return phone.into();
+    // Count actual digits, not formatting. Spaces, brackets and '+' must not
+    // turn a short number into a partially disclosed long number in audit logs.
+    if chars.iter().filter(|c| c.is_numeric()).count() <= 7 {
+        // Short numbers used to be logged verbatim, exposing the entire contact.
+        // Keep formatting characters but never reveal digits in a short number.
+        return chars.into_iter().map(|c| if c.is_numeric() { '•' } else { c }).collect();
     }
     let hidden = chars.len() - 7;
     format!("{}{}{}", chars[..4].iter().collect::<String>(), "•".repeat(hidden), chars[chars.len() - 3..].iter().collect::<String>())
@@ -810,11 +855,15 @@ pub fn read_log(paths: &Paths, limit: usize) -> Result<Vec<LogEntry>, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(format!("Kan actielogboek niet lezen: {e}")),
     };
-    let mut entries: Vec<LogEntry> = BufReader::new(file)
-        .lines()
-        .map_while(Result::ok)
-        .filter_map(|line| serde_json::from_str(&line).ok())
-        .collect();
+    // Read raw lines: one invalid UTF-8 byte must not hide later audit events.
+    // Unlike map_while(Result::ok), genuine I/O failures must be reported.
+    let mut entries = Vec::new();
+    for line in BufReader::new(file).split(b'\n') {
+        let line = line.map_err(|e| format!("Kan actielogboek niet volledig lezen: {e}"))?;
+        if let Ok(entry) = serde_json::from_slice::<LogEntry>(&line) {
+            entries.push(entry);
+        }
+    }
     entries.reverse();
     entries.truncate(limit);
     Ok(entries)
@@ -945,6 +994,21 @@ mod tests {
     }
 
     #[test]
+    fn malformed_utf8_log_line_does_not_hide_later_entries() {
+        let (_dir, paths) = temp_paths();
+        append_log(&paths, "test", "first", "ok").unwrap();
+        let mut file = OpenOptions::new().append(true).open(paths.log_file()).unwrap();
+        file.write_all(b"\xff\xfe\n").unwrap();
+        file.sync_all().unwrap();
+        append_log(&paths, "test", "second", "ok").unwrap();
+
+        let entries = read_log(&paths, 10).unwrap();
+        assert_eq!(entries.len(), 2, "later audit events must remain visible");
+        assert_eq!(entries[0].action, "second");
+        assert_eq!(entries[1].action, "first");
+    }
+
+    #[test]
     fn defaults_when_nothing_saved() {
         let (_d, paths) = temp_paths();
         assert_eq!(load_settings(&paths).unwrap(), Settings::default());
@@ -961,6 +1025,96 @@ mod tests {
         let changes = Settings::default().diff(&new);
         assert!(changes.iter().any(|c| c.contains("Proxy") && c.contains("http://***@proxy.bedrijf.nl:8080")), "{changes:?}");
         assert!(changes.iter().all(|c| !c.contains("geheim")), "{changes:?}");
+    }
+
+    #[test]
+    fn url_credentials_and_query_tokens_never_enter_audit_diff() {
+        let new = Settings {
+            ollama_url: "http://user:ollama-secret@127.0.0.1:11434/api?token=ollama-token".into(),
+            supabase_url: "https://db.example.test/rest/v1?apikey=supabase-secret".into(),
+            proxy_url: "http://user:proxy-secret@proxy.example.test:8080/path?auth=proxy-token".into(),
+            ai_compat_url: "http://user:compat-secret@localhost:1234/v1?api_key=compat-token".into(),
+            obs_url: "ws://user:obs-secret@127.0.0.1:4455/ws?password=obs-token".into(),
+            search_console_site: "https://user:search-secret@search.example.test/site?key=search-token".into(),
+            ..Settings::default()
+        };
+        let changes = Settings::default().diff(&new);
+        let log = changes.join("\n");
+        for secret in [
+            "ollama-secret", "ollama-token", "supabase-secret", "proxy-secret",
+            "proxy-token", "compat-secret", "compat-token", "obs-secret",
+            "obs-token", "search-secret", "search-token",
+        ] {
+            assert!(!log.contains(secret), "URL secret leaked into settings audit diff: {secret}");
+        }
+        assert!(log.contains("http://***@127.0.0.1:11434/***"), "{log}");
+        assert!(log.contains("https://db.example.test/***"), "{log}");
+        assert!(log.contains("http://***@proxy.example.test:8080/***"), "{log}");
+
+        // Changing only a hidden token must still produce an audit event.
+        let previous = Settings {
+            ollama_url: "http://127.0.0.1:11434/api?token=first-secret".into(),
+            ..Settings::default()
+        };
+        let next = Settings {
+            ollama_url: "http://127.0.0.1:11434/api?token=second-secret".into(),
+            ..Settings::default()
+        };
+        let token_change = previous.diff(&next).join("\n");
+        assert!(token_change.contains("Ollama-adres"), "{token_change}");
+        assert!(token_change.contains("[afgeschermde wijziging]"), "{token_change}");
+        assert!(!token_change.contains("first-secret") && !token_change.contains("second-secret"));
+    }
+
+    #[test]
+    fn unencoded_password_delimiters_never_leak_into_audit_diff() {
+        for url in [
+            "http://alice:1234#9@proxy.example.test:8080",
+            "http://alice:1234/9@proxy.example.test:8080",
+            "http://alice:1234?9@proxy.example.test:8080",
+        ] {
+            let changes = Settings::default().diff(&Settings { proxy_url: url.into(), ..Settings::default() });
+            let log = changes.join("\n");
+            assert!(log.contains("Proxy"), "{log}");
+            for secret in ["alice", "1234"] {
+                assert!(!log.contains(secret), "URL userinfo leaked into settings audit diff: {log}");
+            }
+        }
+    }
+
+    #[test]
+    fn korte_whatsapp_nummers_lekken_niet_in_actielogboek() {
+        assert_eq!(mask("1234567"), "•••••••");
+        assert_eq!(mask("+316"), "+•••");
+        assert_eq!(mask("+٣١٦"), "+•••");
+        // Previously formatting pushed a five-digit contact over the 7-character
+        // threshold, exposing every digit through the 4+3 visible positions.
+        assert_eq!(mask("+31 (6) 12"), "+•• (•) ••");
+        assert_eq!(mask("+٣١ (٦) ١٢"), "+•• (•) ••");
+        let changes = Settings::default().diff(&Settings {
+            whatsapp_phone: "1234567".into(),
+            ..Settings::default()
+        });
+        assert!(changes.iter().any(|line| line.contains("WhatsApp-nummer")));
+        assert!(changes.iter().all(|line| !line.contains("1234567")), "{changes:?}");
+    }
+
+    #[test]
+    fn changed_hidden_whatsapp_digits_still_produce_audit_event() {
+        // Before the fix both numbers reduced to the same masked string,
+        // so Settings::diff silently dropped the change.
+        for (before, after) in [
+            ("1234567", "7654321"),
+            ("+31612345678", "+31687654678"),
+        ] {
+            let old = Settings { whatsapp_phone: before.into(), ..Settings::default() };
+            let new = Settings { whatsapp_phone: after.into(), ..Settings::default() };
+            let changes = old.diff(&new);
+            let audit = changes.join("\n");
+            assert!(audit.contains("WhatsApp-nummer"), "{audit}");
+            assert!(audit.contains("[afgeschermde wijziging]"), "{audit}");
+            assert!(!audit.contains(before) && !audit.contains(after), "{audit}");
+        }
     }
 
     #[test]
