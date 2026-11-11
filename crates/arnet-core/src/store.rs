@@ -446,16 +446,29 @@ impl Settings {
         };
         cmp("AI-aanbieder", self.ai_provider.clone(), new.ai_provider.clone());
         cmp("AI-model", self.ai_model.clone(), new.ai_model.clone());
-        cmp("Ollama-adres", self.ollama_url.clone(), new.ollama_url.clone());
+        cmp("Ollama-adres", redact_url(&self.ollama_url), redact_url(&new.ollama_url));
         cmp("Autonoom lokaal AI-advies", onoff(self.autonomous_reasoning_local), onoff(new.autonomous_reasoning_local));
-        cmp("Supabase-adres", self.supabase_url.clone(), new.supabase_url.clone());
-        // Een wachtwoord in het proxy-adres komt nooit in het logboek.
-        let hide_login = |u: &str| match u.split_once("://").and_then(|(s, r)| r.rsplit_once('@').map(|(_, h)| format!("{s}://***@{h}"))) {
-            Some(masked) => masked,
-            None => u.to_string(),
+        cmp("Supabase-adres", redact_url(&self.supabase_url), redact_url(&new.supabase_url));
+        // URL userinfo, paths, query strings and fragments may contain API keys.
+        // Log only the origin, never credentials or path/query/fragment secrets.
+        let redact_url = |url: &str| {
+            if url.is_empty() { return String::new(); }
+            let Some((scheme, rest)) = url.split_once("://") else { return "[adres afgeschermd]".into(); };
+            let authority_end = rest.find(&['/', '?', '#'][..]).unwrap_or(rest.len());
+            let authority = &rest[..authority_end];
+            let (host, had_userinfo) = match authority.rsplit_once('@') {
+                Some((_, host)) => (host, true),
+                None => (authority, false),
+            };
+            let origin = if had_userinfo {
+                format!("{scheme}://***@{host}")
+            } else {
+                format!("{scheme}://{host}")
+            };
+            if authority_end < rest.len() { format!("{origin}/***") } else { origin }
         };
-        cmp("Proxy", hide_login(&self.proxy_url), hide_login(&new.proxy_url));
-        cmp("Eigen AI-adres", hide_login(&self.ai_compat_url), hide_login(&new.ai_compat_url));
+        cmp("Proxy", redact_url(&self.proxy_url), redact_url(&new.proxy_url));
+        cmp("Eigen AI-adres", redact_url(&self.ai_compat_url), redact_url(&new.ai_compat_url));
         cmp("Projectmap", self.projects_dir.clone(), new.projects_dir.clone());
         cmp("Modelmap Studio", self.studio_models_dir.clone(), new.studio_models_dir.clone());
         cmp("Uitvoermap Studio", self.studio_output_dir.clone(), new.studio_output_dir.clone());
@@ -491,7 +504,7 @@ impl Settings {
         cmp("Meta-advertentieaccount", self.meta_ad_account_id.clone(), new.meta_ad_account_id.clone());
         cmp("YouTube-client-ID", self.youtube_client_id.clone(), new.youtube_client_id.clone());
         cmp("GA4-property", self.ga4_property_id.clone(), new.ga4_property_id.clone());
-        cmp("Search Console-eigendom", self.search_console_site.clone(), new.search_console_site.clone());
+        cmp("Search Console-eigendom", if self.search_console_site.contains("://") { redact_url(&self.search_console_site) } else { self.search_console_site.clone() }, if new.search_console_site.contains("://") { redact_url(&new.search_console_site) } else { new.search_console_site.clone() });
         cmp("Stop-loss (centen per 7 dagen)", self.stop_loss_cents.to_string(), new.stop_loss_cents.to_string());
         cmp("Stop-loss minimale ROAS (%)", self.stop_loss_min_roas_pct.to_string(), new.stop_loss_min_roas_pct.to_string());
         cmp("Stop-loss automatisch pauzeren", self.stop_loss_auto_pause.to_string(), new.stop_loss_auto_pause.to_string());
@@ -516,7 +529,7 @@ impl Settings {
         cmp("Beloofde levertijd (dagen)", self.promised_delivery_days.to_string(), new.promised_delivery_days.to_string());
         cmp("Melding: dropshipping", onoff(self.notify_dropship), onoff(new.notify_dropship));
         cmp("OBS meelezen", onoff(self.obs_enabled), onoff(new.obs_enabled));
-        cmp("OBS-adres", self.obs_url.clone(), new.obs_url.clone());
+        cmp("OBS-adres", redact_url(&self.obs_url), redact_url(&new.obs_url));
         cmp("Twitch-kanaal", self.twitch_channel.clone(), new.twitch_channel.clone());
         cmp("Melding: livestream", onoff(self.notify_stream), onoff(new.notify_stream));
         cmp("Taalmodel ondertitels", self.subtitle_model.clone(), new.subtitle_model.clone());
@@ -984,6 +997,31 @@ mod tests {
         let changes = Settings::default().diff(&new);
         assert!(changes.iter().any(|c| c.contains("Proxy") && c.contains("http://***@proxy.bedrijf.nl:8080")), "{changes:?}");
         assert!(changes.iter().all(|c| !c.contains("geheim")), "{changes:?}");
+    }
+
+    #[test]
+    fn url_credentials_and_query_tokens_never_enter_audit_diff() {
+        let new = Settings {
+            ollama_url: "http://user:ollama-secret@127.0.0.1:11434/api?token=ollama-token".into(),
+            supabase_url: "https://db.example.test/rest/v1?apikey=supabase-secret".into(),
+            proxy_url: "http://user:proxy-secret@proxy.example.test:8080/path?auth=proxy-token".into(),
+            ai_compat_url: "http://user:compat-secret@localhost:1234/v1?api_key=compat-token".into(),
+            obs_url: "ws://user:obs-secret@127.0.0.1:4455/ws?password=obs-token".into(),
+            search_console_site: "https://user:search-secret@search.example.test/site?key=search-token".into(),
+            ..Settings::default()
+        };
+        let changes = Settings::default().diff(&new);
+        let log = changes.join("\n");
+        for secret in [
+            "ollama-secret", "ollama-token", "supabase-secret", "proxy-secret",
+            "proxy-token", "compat-secret", "compat-token", "obs-secret",
+            "obs-token", "search-secret", "search-token",
+        ] {
+            assert!(!log.contains(secret), "URL secret leaked into settings audit diff: {secret}");
+        }
+        assert!(log.contains("http://***@127.0.0.1:11434/***"), "{log}");
+        assert!(log.contains("https://db.example.test/***"), "{log}");
+        assert!(log.contains("http://***@proxy.example.test:8080/***"), "{log}");
     }
 
     #[test]
