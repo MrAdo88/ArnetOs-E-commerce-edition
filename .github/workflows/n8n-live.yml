@@ -1,7 +1,7 @@
 name: n8n self-hosted connector acceptance
 on:
   push:
-    branches: ['feature/n8n-native-api-integration-20261108']
+    branches: ['feature/n8n-native-api-integration-20261108', 'fix/n8n-bidi-ui-spoof-20261110-0629']
     paths:
       - '.github/workflows/n8n-live.yml'
       - 'crates/arnet-core/Cargo.lock'
@@ -13,6 +13,9 @@ jobs:
   live:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    concurrency:
+      group: n8n-self-hosted-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
         with:
@@ -21,9 +24,16 @@ jobs:
         with:
           workspaces: crates/arnet-core -> target
       - name: Install native keyring dependencies
+        timeout-minutes: 10
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/99arnet-timeouts >/dev/null
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i -E 's#https?://azure\.archive\.ubuntu\.com/ubuntu#https://archive.ubuntu.com/ubuntu#g' /etc/apt/apt-mirrors.txt
+          fi
           sudo apt-get update -qq
-          sudo apt-get install -y libdbus-1-dev pkg-config libssl-dev dbus-x11 gnome-keyring
+          sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config libssl-dev dbus-x11 gnome-keyring
       - name: Start a disposable n8n instance on loopback
         run: |
           docker run -d --name arnet-n8n -p 127.0.0.1:5678:5678 -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_SECURE_COOKIE=false n8nio/n8n:2.15.1
