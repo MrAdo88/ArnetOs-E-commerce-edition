@@ -27,7 +27,7 @@ base64 = "0.22"
 # Gedeelde kern: opslag, noodstop, logboek, keyring, database, agents, goedkeuringen
 arnet-core = { path = "../../../crates/arnet-core" }
 # Zelfde versie als in arnet-core (databaseverbinding per opdracht)
-rusqlite = "0.41"
+rusqlite = "0.41.1"
 # HTTP voor verbindingstests (Ollama, Supabase), met rustls i.p.v. OpenSSL
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
 
