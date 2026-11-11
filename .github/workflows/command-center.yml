@@ -8,6 +8,13 @@ on:
     branches: [main]
     paths: ["apps/command-center/**", "crates/**", "runtime/**", ".cargo/**", "tools/npm-audit.sh", "tools/check-pdf-reader.py", "tools/check_sqlite_security_floor.py", ".github/workflows/command-center.yml"]
 
+# Zuinig met Actions-minuten (founder, 11-11): een nieuwe push naar dezelfde PR stopt de
+# vorige, achterhaalde run; bij snel na elkaar gemergde PR's wordt alleen de nieuwste stand
+# van main getest. De controle op main zelf blijft bestaan.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-24.04
