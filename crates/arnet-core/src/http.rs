@@ -124,7 +124,24 @@ fn mask(proxy: &str) -> String {
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
-    if host.is_empty() {
+    // Environment/system proxy strings may bypass Settings validation. Reject malformed
+    // authorities rather than echoing a credential-looking host or an unknown scheme.
+    let valid_port = |port: &str| port.parse::<u16>().is_ok_and(|n| n != 0);
+    let valid_host = if let Some(bracketed) = host.strip_prefix('[') {
+        bracketed.split_once(']').is_some_and(|(ip, suffix)| {
+            ip.parse::<std::net::Ipv6Addr>().is_ok()
+                && (suffix.is_empty() || suffix.strip_prefix(':').is_some_and(valid_port))
+        })
+    } else {
+        let (name, port) = host.rsplit_once(':').map_or((host, None), |(name, port)| (name, Some(port)));
+        !name.is_empty()
+            && name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
+            && port.is_none_or(valid_port)
+    };
+    if !matches!(scheme, "http" | "https" | "socks4" | "socks5" | "socks5h")
+        || authority.matches('@').count() > 1
+        || !valid_host
+    {
         return "[proxy-adres afgeschermd]".into();
     }
     if authority.contains('@') {
@@ -371,6 +388,12 @@ mod tests {
             ("http://proxy.example:8080?token=secret", "http://proxy.example:8080"),
             ("http://proxy.example:8080#secret", "http://proxy.example:8080"),
             ("invalid?token=secret", "[proxy-adres afgeschermd]"),
+            ("http://token=secret", "[proxy-adres afgeschermd]"),
+            ("http://proxy.example:secret", "[proxy-adres afgeschermd]"),
+            ("http://user:password@proxy@secret", "[proxy-adres afgeschermd]"),
+            ("secret://proxy.example", "[proxy-adres afgeschermd]"),
+            ("http://[::1]:8080/private?token=secret", "http://[::1]:8080"),
+            ("socks5://proxy.example:1080/private?token=secret", "socks5://proxy.example:1080"),
         ] {
             let status = status_from(Some(input), None, &sys);
             assert_eq!(status.proxy.as_deref(), Some(expected), "{input}");
