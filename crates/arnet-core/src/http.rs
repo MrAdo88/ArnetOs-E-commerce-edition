@@ -113,14 +113,56 @@ fn status_from(setting: Option<&str>, env_proxy: Option<&str>, system: &SystemPr
         (None, None, Some(p)) => ("systeem", Some(p)),
         _ => ("geen", None),
     };
-    ProxyStatus { source: source.into(), proxy: proxy.map(|p| mask(&p)), pac: system.pac.clone() }
+    ProxyStatus {
+        source: source.into(),
+        proxy: proxy.map(|p| mask(&p)),
+        // PAC locations may contain passwords, API tokens or local user paths too.
+        pac: system.pac.as_deref().map(|p| {
+            let safe = mask(p);
+            if safe == "[proxy-adres afgeschermd]" {
+                "[PAC-adres afgeschermd]".to_string()
+            } else {
+                safe
+            }
+        }),
+    }
 }
 
 /// `http://gebruiker:geheim@proxy:8080` → `http://***@proxy:8080`.
 fn mask(proxy: &str) -> String {
-    match proxy.rsplit_once('@') {
-        Some((before, host)) => format!("{}***@{host}", before.split_once("://").map(|(s, _)| format!("{s}://")).unwrap_or_default()),
-        None => proxy.to_string(),
+    // Status is visible in the UI. Never expose userinfo, paths, query tokens or fragments.
+    let Some((scheme, rest)) = proxy.split_once("://") else {
+        return "[proxy-adres afgeschermd]".into();
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = authority.rsplit_once('@').map_or(authority, |(_, host)| host);
+    // Environment/system proxy strings may bypass Settings validation. Reject malformed
+    // authorities rather than echoing a credential-looking host or an unknown scheme.
+    let valid_port = |port: &str| port.parse::<u16>().is_ok_and(|n| n != 0);
+    let valid_host = if let Some(bracketed) = host.strip_prefix('[') {
+        bracketed.split_once(']').is_some_and(|(ip, suffix)| {
+            ip.parse::<std::net::Ipv6Addr>().is_ok()
+                && (suffix.is_empty() || suffix.strip_prefix(':').is_some_and(valid_port))
+        })
+    } else {
+        let (name, port) = host.rsplit_once(':').map_or((host, None), |(name, port)| (name, Some(port)));
+        !name.is_empty()
+            && name.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'-' | b'_'))
+            && port.is_none_or(valid_port)
+    };
+    // An '@' after the authority means a password with an unencoded '/', '?' or '#'
+    // cut the authority short: what looks like host:port is then really user:password.
+    if !matches!(scheme, "http" | "https" | "socks4" | "socks5" | "socks5h")
+        || rest[authority.len()..].contains('@')
+        || authority.matches('@').count() > 1
+        || !valid_host
+    {
+        return "[proxy-adres afgeschermd]".into();
+    }
+    if authority.contains('@') {
+        format!("{scheme}://***@{host}")
+    } else {
+        format!("{scheme}://{host}")
     }
 }
 
@@ -346,10 +388,73 @@ mod tests {
     fn status_voor_instellingen_zonder_wachtwoord() {
         let sys = SystemProxy { https: Some("proxy.bedrijf.nl:8080".into()), pac: Some("http://wpad/p.pac".into()), ..Default::default() };
         let s = status_from(None, None, &sys);
-        assert_eq!((s.source.as_str(), s.proxy.as_deref(), s.pac.as_deref()), ("systeem", Some("http://proxy.bedrijf.nl:8080"), Some("http://wpad/p.pac")));
+        assert_eq!((s.source.as_str(), s.proxy.as_deref(), s.pac.as_deref()), ("systeem", Some("http://proxy.bedrijf.nl:8080"), Some("http://wpad")));
         let s = status_from(Some("http://jan:geheim@proxy:3128"), None, &sys);
         assert_eq!((s.source.as_str(), s.proxy.as_deref()), ("instelling", Some("http://***@proxy:3128")));
         assert_eq!(status_from(None, None, &geen()).source, "geen");
+    }
+
+    #[test]
+    fn pac_status_never_exposes_tokens_credentials_or_local_paths() {
+        for (pac, expected) in [
+            ("https://user:secret@wpad.example/config.pac?api_key=private#fragment", "https://***@wpad.example"),
+            ("https://wpad.example/config.pac?token=private", "https://wpad.example"),
+            ("file:///Users/alice/private.pac", "[PAC-adres afgeschermd]"),
+            ("invalid?token=private", "[PAC-adres afgeschermd]"),
+        ] {
+            let sys = SystemProxy { pac: Some(pac.into()), ..Default::default() };
+            let visible = status_from(None, None, &sys).pac.unwrap();
+            assert_eq!(visible, expected, "{pac}");
+            for secret in ["secret", "private", "api_key", "fragment", "alice", "token"] {
+                assert!(!visible.contains(secret), "PAC status exposed {secret}");
+            }
+        }
+    }
+
+    #[test]
+    fn proxy_status_masks_sensitive_url_suffixes() {
+        let sys = SystemProxy::default();
+        for (input, expected) in [
+            ("http://user:password@proxy.example:8080/private?token=secret#fragment", "http://***@proxy.example:8080"),
+            ("https://proxy.example:443/private?api_key=secret#fragment", "https://proxy.example:443"),
+            ("http://proxy.example:8080?token=secret", "http://proxy.example:8080"),
+            ("http://proxy.example:8080#secret", "http://proxy.example:8080"),
+            ("invalid?token=secret", "[proxy-adres afgeschermd]"),
+            ("http://token=secret", "[proxy-adres afgeschermd]"),
+            ("http://proxy.example:secret", "[proxy-adres afgeschermd]"),
+            ("http://user:password@proxy@secret", "[proxy-adres afgeschermd]"),
+            ("secret://proxy.example", "[proxy-adres afgeschermd]"),
+            ("http://[::1]:8080/private?token=secret", "http://[::1]:8080"),
+            ("socks5://proxy.example:1080/private?token=secret", "socks5://proxy.example:1080"),
+        ] {
+            let status = status_from(Some(input), None, &sys);
+            assert_eq!(status.proxy.as_deref(), Some(expected), "{input}");
+            let visible = status.proxy.unwrap();
+            for secret in ["password", "private", "token", "api_key", "secret", "fragment"] {
+                assert!(!visible.contains(secret), "proxy status exposed {secret}");
+            }
+        }
+    }
+
+    #[test]
+    fn proxy_status_hides_unencoded_userinfo_delimiters() {
+        // Unencoded '#', '/' or '?' in a password ends the authority early; the text before it
+        // looks like host:port, but is really user:password. Fail closed instead of showing it.
+        let sys = SystemProxy::default();
+        for input in [
+            "http://alice:1234#9@proxy.example:8080",
+            "http://alice:1234/9@proxy.example:8080",
+            "http://alice:1234?9@proxy.example:8080",
+            "socks5://alice:4321#x@[::1]:1080",
+        ] {
+            let visible = status_from(Some(input), None, &sys).proxy.unwrap();
+            assert_eq!(visible, "[proxy-adres afgeschermd]", "{input}");
+            for secret in ["alice", "1234", "4321"] {
+                assert!(!visible.contains(secret), "proxy status exposed {secret}");
+            }
+        }
+        let pac = SystemProxy { pac: Some("https://bob:9876#z@wpad.example/p.pac".into()), ..Default::default() };
+        assert_eq!(status_from(None, None, &pac).pac.as_deref(), Some("[PAC-adres afgeschermd]"));
     }
 
     #[test]
