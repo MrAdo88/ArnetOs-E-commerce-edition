@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
 import { createMockBackend } from "./api";
+import { ariaPageStateOf } from "./mock";
 import { parseAriaCommand, runAriaSteps, type AriaDeps } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
@@ -133,6 +134,18 @@ describe("ARIA-acties (B102)", () => {
     const neverLoaded: Backend = { ...backend, browserTabs: async () => (await backend.browserTabs()).map((x) => ({ ...x, loading: true })) };
     const slow = await runAriaSteps([{ type: "site", id: "youtube", name: "YouTube", sub: null }], deps(neverLoaded));
     expect(slow[0].outcome).toBe("onbekend");
+  });
+
+  it("demo-backend herkent inlogpagina's zoals de kern (geen /login in query of gelijkende paden)", () => {
+    const login = (u: string) => ariaPageStateOf(u).login_required;
+    expect(login("https://adsmanager.facebook.com/adsmanager/manage/campaigns?next=/login")).toBe(false);
+    expect(login("https://www.facebook.com?next=/login")).toBe(false);
+    expect(login("https://www.youtube.com/login-information")).toBe(false);
+    expect(login("https://evilfacebook.com/login.php")).toBe(false);
+    expect(login("https://www.facebook.com/login.php?next=/adsmanager")).toBe(true);
+    expect(login("https://www.facebook.com/login/?next=adsmanager")).toBe(true);
+    expect(login("https://example.com/auth/login?continue=/")).toBe(true);
+    expect(login("https://accounts.google.com/v3/signin/identifier")).toBe(true);
   });
 
   it("noodstop en uitgezette schakelaar blokkeren; een scherm openen kan bij noodstop nog", async () => {
