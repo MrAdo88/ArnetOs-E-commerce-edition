@@ -43,7 +43,9 @@ fn env(names: &[&str]) -> Option<String> {
 /// Hostnaam uit een adres: `https://user@api.x.nl:443/pad` → `api.x.nl`.
 pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // HTTP(S) URL parsers treat '\' as a path separator. Match their authority
+    // boundary so public.example\@localhost cannot spoof a loopback destination.
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
     let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
     let host = if let Some(v6) = host_port.strip_prefix('[') {
         v6.split(']').next().unwrap_or("")
@@ -591,6 +593,22 @@ mod tests {
         // Do not bypass the proxy for non-loopback IPv4-mapped IPv6 addresses.
         let remote = "http://[::ffff:8.8.8.8]:11434/api/tags";
         assert_eq!(choose(remote, proxy, proxy, None, &geen()).as_deref(), proxy);
+    }
+
+    #[test]
+    fn backslash_in_authority_cannot_spoof_localhost_to_bypass_proxy() {
+        let proxy = Some("http://proxy.bedrijf.nl:8080");
+        // HTTP URL parsers treat a backslash like a slash. The apparent
+        // @localhost is part of the path, not the destination authority.
+        for remote in [
+            r"http://public.example\@localhost:11434/api/tags",
+            r"https://127.example.com\@127.0.0.1/private",
+            r"http://external.example\@api.localhost.:11434/api",
+        ] {
+            assert_eq!(choose(remote, proxy, proxy, None, &geen()).as_deref(), proxy, "{remote}");
+        }
+        assert_eq!(host_of(r"http://public.example\@localhost:11434/api"), "public.example");
+        assert_eq!(host_of(r"http://localhost\@external.example/path"), "localhost");
     }
 
     #[test]
