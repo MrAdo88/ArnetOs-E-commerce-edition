@@ -1321,10 +1321,33 @@ pub fn private_host(host: &str) -> bool {
         return true;
     }
     if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        // Een openbare agent mag ook geen speciale, niet-routable adressen lezen.
+        // Met name IPv4-mapped IPv6 (::ffff:127.0.0.1), CGNAT en benchmarknetten
+        // werden niet door de oude private/loopback-controle tegengehouden.
         return match ip {
-            std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.octets()[0] == 0 || v4.is_broadcast(),
-            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || (v6.segments()[0] & 0xfe00) == 0xfc00 || (v6.segments()[0] & 0xffc0) == 0xfe80,
+            std::net::IpAddr::V4(v4) => {
+                let [a, b, c, _] = v4.octets();
+                v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified()
+                    || v4.is_broadcast() || v4.is_documentation() || a == 0 || a >= 224
+                    || (a == 100 && (64..=127).contains(&b))
+                    || (a == 192 && b == 0 && c == 0)
+                    || (a == 192 && b == 88 && c == 99)
+                    || (a == 198 && (b == 18 || b == 19))
+            }
+            std::net::IpAddr::V6(v6) => {
+                // Alleen globale unicast; weigert mapped IPv4, NAT64, 6to4,
+                // Teredo, documentatie en gereserveerde 2001::/23-adressen.
+                let s = v6.segments();
+                (s[0] & 0xe000) != 0x2000 || s[0] == 0x2002
+                    || (s[0] == 0x2001 && (s[1] < 0x0200 || s[1] == 0x0db8))
+                    || (s[0] == 0x3fff && s[1] < 0x1000)
+            }
         };
+    }
+    // Sommige URL-/DNS-stacks accepteren verkorte of hexadecimale IPv4-notatie
+    // (127.1, 0x7f.0.0.1). Weiger numerieke eindlabels die geen geldig IP zijn.
+    if h.contains('%') || h.rsplit('.').next().is_some_and(|last| !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit())) {
+        return true;
     }
     false
 }
@@ -1723,7 +1746,20 @@ mod tests {
     #[test]
     fn webpagina_lezen_zonder_eigen_netwerk() {
         assert!(private_host("localhost") && private_host("192.168.1.1") && private_host("10.0.0.2") && private_host("nas") && private_host("router.lan") && private_host("169.254.1.1"));
-        assert!(!private_host("www.voorbeeld.nl") && !private_host("8.8.8.8"));
+        assert!(!private_host("www.voorbeeld.nl") && !private_host("8.8.8.8") && !private_host("2606:4700:4700::1111"));
+        // Speciale IP-reeksen en alternatieve IP-notatie mogen geen intern
+        // netwerkverzoek uit een agentopdracht mogelijk maken.
+        for host in [
+            "::ffff:127.0.0.1", "::1", "64:ff9b::7f00:1", "2002:7f00:1::",
+            "2001::1", "2001:db8::1", "3fff::1", "fc00::1", "fe80::1",
+            "100.64.0.1", "198.18.0.1", "192.0.0.1", "192.0.0.8",
+            "192.88.99.1", "224.0.0.1", "240.0.0.1", "127.1",
+            "0x7f.0.0.1", "fe80::1%25en0",
+        ] {
+            assert!(private_host(host), "moet worden geweigerd: {host}");
+        }
+        assert!(read_web("http://[::ffff:127.0.0.1]:1/x", false).unwrap_err().contains("eigen netwerk"));
+        assert!(read_web("http://127.1:1/x", false).unwrap_err().contains("eigen netwerk"));
         assert!(read_web("http://127.0.0.1:1/x", false).unwrap_err().contains("eigen netwerk"));
         assert!(read_web("file:///etc/passwd", false).unwrap_err().contains("http"));
         let (url, _) = server(vec![("200 OK", vec![("Content-Type", "text/html".to_string())], "<html><head><style>.x{}</style><script>alert(1)</script></head><body><h1>Prijzen</h1><p>Koffie &amp; thee: €3</p></body></html>".into())]);
