@@ -1,0 +1,89 @@
+# Tijdelijke vervanging van .github/workflows/command-center.yml (B-besluit founder 12-11):
+# GitHub Actions draait niet door een betalingsachterstand. Dezelfde zes controles, alleen
+# Linux. Zuinig: één job. CircleCI bouwt alleen branches waarop dit bestand staat; zet in de
+# projectinstellingen ook "Only build pull requests" aan, zodat losse pushes geen credits kosten.
+version: 2.1
+
+jobs:
+  test:
+    docker:
+      - image: cimg/node:22.12
+    # Tauri/WebKit compileren vraagt meer dan 4 GB geheugen; 'large' = 4 CPU / 8 GB.
+    resource_class: large
+    environment:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - checkout
+      - run:
+          name: Systeembibliotheken
+          no_output_timeout: 20m
+          command: |
+            sudo apt-get update -q
+            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
+              libwebkit2gtk-4.1-dev build-essential libssl-dev librsvg2-dev libdbus-1-dev \
+              libayatana-appindicator3-dev ffmpeg fonts-dejavu-core poppler-utils libxml2-utils \
+              pkg-config python3
+      - run:
+          name: Rust
+          command: |
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy
+            echo 'source "$HOME/.cargo/env"' >> "$BASH_ENV"
+      - restore_cache:
+          keys:
+            - cargo-v1-{{ checksum "crates/arnet-core/Cargo.lock" }}-{{ checksum "apps/command-center/src-tauri/Cargo.lock" }}-{{ checksum "runtime/Cargo.lock" }}
+            - cargo-v1-
+      - restore_cache:
+          keys:
+            - npm-v1-{{ checksum "apps/command-center/package-lock.json" }}
+      - run:
+          name: Interface
+          working_directory: apps/command-center
+          command: |
+            npm ci
+            npm run typecheck
+            npm test -- --maxWorkers=1
+            npm run build
+      - save_cache:
+          key: npm-v1-{{ checksum "apps/command-center/package-lock.json" }}
+          paths:
+            - ~/.npm
+      - run:
+          name: Gedeelde kern (arnet-core)
+          working_directory: crates/arnet-core
+          command: cargo test --locked
+      - run:
+          name: Codekwaliteit (clippy)
+          command: |
+            for d in crates/arnet-core runtime apps/command-center/src-tauri; do
+              (cd "$d" && cargo clippy --locked --all-targets -- -D warnings) || exit 1
+            done
+      - run:
+          name: Agent-runtime (arnet-agentd)
+          working_directory: runtime
+          command: cargo build --locked && ./target/debug/arnet-agentd --version
+      - run:
+          name: Rust-kant Command Center
+          working_directory: apps/command-center/src-tauri
+          command: cargo test --locked
+      - run:
+          name: Beveiligingscontrole (bekende lekken in onderdelen)
+          command: |
+            python3 tools/check_sqlite_security_floor.py
+            python3 tools/check-pdf-reader.py
+            cargo install cargo-audit --locked --quiet
+            for lock in crates/arnet-core/Cargo.lock runtime/Cargo.lock apps/command-center/src-tauri/Cargo.lock; do
+              cargo audit --file "$lock"
+            done
+            tools/npm-audit.sh
+      # Alleen de gedownloade crates (klein); de bouwmappen niet, die kosten te veel opslag.
+      - save_cache:
+          key: cargo-v1-{{ checksum "crates/arnet-core/Cargo.lock" }}-{{ checksum "apps/command-center/src-tauri/Cargo.lock" }}-{{ checksum "runtime/Cargo.lock" }}
+          paths:
+            - ~/.cargo/registry
+            - ~/.cargo/bin/cargo-audit
+
+workflows:
+  controle:
+    jobs:
+      - test
