@@ -67,13 +67,32 @@ pub fn set_account(conn: &Connection, paths: &Paths, app: &str, account: &str, d
     require(conn, app)
 }
 
-/// Ontkoppelen: account weg en de sleutels uit de keyring (`secrets`).
+/// Ontkoppelen: eerst de database bijwerken, daarna de sleutels uit de keyring.
 pub fn disconnect(conn: &Connection, paths: &Paths, app: &str, secrets: &[&str]) -> Result<(), String> {
-    for s in secrets {
-        let _ = crate::secrets::delete(s);
-    }
+    disconnect_with(conn, paths, app, secrets, crate::secrets::delete)
+}
+
+// Een SQL-fout mag nooit eerst de enige opgeslagen accountcredentials wissen.
+fn disconnect_with(
+    conn: &Connection,
+    paths: &Paths,
+    app: &str,
+    secrets: &[&str],
+    mut delete_secret: impl FnMut(&str) -> Result<(), String>,
+) -> Result<(), String> {
     conn.execute("DELETE FROM app_accounts WHERE app = ?1", [app]).map_err(err)?;
-    append_log(paths, "gebruiker", "App ontkoppeld", app_name(app))
+    let mut failed = 0;
+    // Probeer ook de overige sleutels op te ruimen als er één mislukt.
+    for s in secrets {
+        if delete_secret(s).is_err() {
+            failed += 1;
+        }
+    }
+    let log = append_log(paths, "gebruiker", if failed == 0 { "App ontkoppeld" } else { "App ontkoppeld (keyring onvolledig)" }, app_name(app));
+    if failed > 0 {
+        return Err(format!("App uit ARNET verwijderd, maar {failed} sleutel(s) konden niet uit de keyring worden gewist"));
+    }
+    log
 }
 
 // --- Acties met goedkeuring ---
@@ -540,6 +559,35 @@ pub(crate) mod tests {
         fn perform(&self, _: &str, _: &Value) -> Result<String, String> {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn disconnect_sql_failure_preserves_credentials() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'test', '', 'now')", []).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_disconnect BEFORE DELETE ON app_accounts BEGIN SELECT RAISE(ABORT, 'teststoring'); END;").unwrap();
+        let called = std::cell::Cell::new(0);
+        let error = disconnect_with(&conn, &paths, "google", &["token1", "token2"], |_| {
+            called.set(called.get() + 1);
+            Ok(())
+        }).unwrap_err();
+        assert!(error.contains("teststoring"), "{error}");
+        assert_eq!(called.get(), 0, "SQL-fout mag geen credentials wissen");
+        assert!(account(&conn, "google").unwrap().is_some());
+    }
+
+    #[test]
+    fn disconnect_keyring_failure_is_visible_and_other_keys_are_attempted() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'test', '', 'now')", []).unwrap();
+        let called = std::cell::RefCell::new(Vec::new());
+        let error = disconnect_with(&conn, &paths, "google", &["token1", "token2"], |s| {
+            called.borrow_mut().push(s.to_string());
+            if s == "token1" { Err("keyring niet bereikbaar".into()) } else { Ok(()) }
+        }).unwrap_err();
+        assert!(error.contains("1 sleutel"), "{error}");
+        assert_eq!(called.borrow().as_slice(), ["token1", "token2"]);
+        assert!(account(&conn, "google").unwrap().is_none());
     }
 
     #[test]
