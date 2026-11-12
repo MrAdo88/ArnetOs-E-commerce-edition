@@ -170,12 +170,24 @@ pub struct PageState {
 pub fn page_state(url: &str) -> PageState {
     let lower = url.to_ascii_lowercase();
     let host = crate::browser::host(&lower);
-    let path = lower.split_once("://").map(|(_, r)| r).and_then(|r| r.split_once('/')).map(|(_, p)| format!("/{p}")).unwrap_or_default();
+    // Alleen het echte pad telt: een /login in query of fragment is geen inlogpagina.
+    let path = lower
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['?', '#']).next().unwrap_or(""))
+        .and_then(|rest| rest.find('/').map(|idx| &rest[idx..]))
+        .unwrap_or("");
+    let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
     let login_hosts = ["accounts.google.com", "login.microsoftonline.com", "login.live.com", "accounts.shopify.com", "auth.openai.com", "login.tiktok.com"];
     let login_paths = ["/login", "/signin", "/sign-in", "/log-in", "/accounts/login", "/checkpoint", "/auth/login", "/session"];
+    // Vergelijk complete padsegmenten, niet /login-hulp of /sign-informatie.
+    let is_login_route = login_paths.iter().any(|p| {
+        let parts: Vec<&str> = p.trim_start_matches('/').split('/').collect();
+        segments.windows(parts.len()).any(|window| window == parts.as_slice())
+    });
+    let facebook_host = host == "facebook.com" || host.ends_with(".facebook.com");
     let login_required = login_hosts.contains(&host.as_str())
-        || login_paths.iter().any(|p| path.starts_with(p) || path.contains(&format!("{p}?")) || path.contains(&format!("{p}/")))
-        || (host.ends_with("facebook.com") && (path.starts_with("/login") || path.contains("login.php")));
+        || is_login_route
+        || (facebook_host && segments.contains(&"login.php"));
     PageState { host, login_required }
 }
 
@@ -251,6 +263,22 @@ mod tests {
         assert!(!page_state("https://adsmanager.facebook.com/adsmanager/manage/campaigns?act=1").login_required);
         assert!(!page_state("https://mail.google.com/mail/u/0/#inbox").login_required);
         assert_eq!(page_state("https://www.youtube.com/").host, "www.youtube.com");
+    }
+
+    #[test]
+    fn inlogdetectie_negeert_query_fragment_en_gelijkende_paden() {
+        // Een campagne-URL met een redirect-parameter is niet zelf een loginpagina.
+        assert!(!page_state("https://adsmanager.facebook.com/adsmanager/manage/campaigns?next=/login").login_required);
+        assert!(!page_state("https://www.facebook.com?next=/login").login_required);
+        assert!(!page_state("https://www.youtube.com/watch?v=/signin").login_required);
+        assert!(!page_state("https://www.youtube.com/docs/login-helper").login_required);
+        assert!(!page_state("https://www.youtube.com/login-information").login_required);
+        // Het suffix van een lookalike-domein is geen geldig facebook.com-subdomein.
+        assert!(!page_state("https://evilfacebook.com/login.php").login_required);
+        // Echte inlogroutes blijven herkend, ook dieper in het pad.
+        assert!(page_state("https://www.facebook.com/login.php?next=/adsmanager").login_required);
+        assert!(page_state("https://example.com/auth/login?continue=/").login_required);
+        assert!(page_state("https://accounts.google.com/v3/signin/identifier").login_required);
     }
 
     #[test]
