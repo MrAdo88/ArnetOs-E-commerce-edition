@@ -1403,11 +1403,14 @@ pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize
     check_web_target(u, allow_private)?;
     // Doorverwijzingen zelf volgen: een openbare pagina kan anders met een 302 naar de router,
     // een NAS of een metadata-adres sturen zonder nieuwe controle. Elke stap wordt gecontroleerd.
+    // Openbare pagina's: per stap een verbinding die het IP-adres zelf opzoekt, ALLE antwoorden
+    // controleert en alleen met die gecontroleerde adressen verbindt (tegen DNS-rebinding).
     let client = crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(20)).redirects(0));
     let mut current = u.to_string();
     let mut hops = 0;
     let resp = loop {
-        let resp = client.get(&current).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+        let request = if allow_private { client.get(&current) } else { crate::http::public_web_reader_agent(&current)?.get(&current) };
+        let resp = request.call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
         if !(300..400).contains(&resp.status()) {
             break resp;
         }
