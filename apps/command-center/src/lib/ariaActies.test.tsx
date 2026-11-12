@@ -115,6 +115,26 @@ describe("ARIA-acties (B102)", () => {
     expect(r[0].outcome).toBe("mislukt");
   });
 
+  it("wacht tot de pagina geladen is: een doorverwijzing naar de inlogpagina is geen 'gelukt'", async () => {
+    // Zoals de echte app: het venster staat meteen in de lijst met het GEVRAAGDE adres en laadt nog;
+    // pas na het laden blijkt dat de site doorverwijst naar de inlogpagina.
+    const backend = createMockBackend();
+    let polls = 0;
+    const redirecting: Backend = {
+      ...backend,
+      browserTabs: async () =>
+        (await backend.browserTabs()).map((x) =>
+          ++polls < 3 ? { ...x, loading: true } : { ...x, url: "https://www.facebook.com/login/?next=adsmanager", loading: false },
+        ),
+    };
+    const r = await runAriaSteps([{ type: "site", id: "meta-ads", name: "Meta Ads Manager", sub: null }], deps(redirecting));
+    expect(r[0]).toMatchObject({ outcome: "inloggen" });
+    // Blijft de pagina laden: eerlijk "onbekend" (traag), nooit "gelukt".
+    const neverLoaded: Backend = { ...backend, browserTabs: async () => (await backend.browserTabs()).map((x) => ({ ...x, loading: true })) };
+    const slow = await runAriaSteps([{ type: "site", id: "youtube", name: "YouTube", sub: null }], deps(neverLoaded));
+    expect(slow[0].outcome).toBe("onbekend");
+  });
+
   it("noodstop en uitgezette schakelaar blokkeren; een scherm openen kan bij noodstop nog", async () => {
     const backend = createMockBackend();
     await backend.setEmergencyStop(true, "test");
