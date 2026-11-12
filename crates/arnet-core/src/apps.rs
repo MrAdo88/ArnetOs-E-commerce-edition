@@ -455,11 +455,26 @@ pub fn set_webhook(conn: &Connection, paths: &Paths, slot: i64, name: &str, url:
 }
 
 pub fn delete_webhook(conn: &Connection, paths: &Paths, slot: i64) -> Result<(), String> {
-    let _ = crate::secrets::delete(&webhook_secret(slot));
-    conn.execute("DELETE FROM app_webhooks WHERE slot = ?1", [slot]).map_err(err)?;
-    if webhooks(conn)?.is_empty() {
-        conn.execute("DELETE FROM app_accounts WHERE app = 'webhook'", []).map_err(err)?;
+    delete_webhook_with(conn, paths, slot, || crate::secrets::delete(&webhook_secret(slot)))
+}
+
+// Commit the database change before touching the OS keyring. A failed SQL delete
+// must never erase the only saved URL for a webhook that is still active.
+fn delete_webhook_with(
+    conn: &Connection,
+    paths: &Paths,
+    slot: i64,
+    delete_secret: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    tx.execute("DELETE FROM app_webhooks WHERE slot = ?1", [slot]).map_err(err)?;
+    let remaining: i64 = tx.query_row("SELECT COUNT(*) FROM app_webhooks", [], |r| r.get(0)).map_err(err)?;
+    if remaining == 0 {
+        tx.execute("DELETE FROM app_accounts WHERE app = 'webhook'", []).map_err(err)?;
     }
+    tx.commit().map_err(err)?;
+    // Do not silently claim that credentials were removed if the keyring fails.
+    delete_secret().map_err(|e| format!("Webhook uit ARNET verwijderd, maar het adres kon niet uit de keyring worden gewist: {e}"))?;
     append_log(paths, "gebruiker", "Webhook verwijderd", &format!("plek {slot}"))
 }
 
@@ -525,6 +540,38 @@ pub(crate) mod tests {
         fn perform(&self, _: &str, _: &Value) -> Result<String, String> {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn webhook_delete_sql_failure_does_not_erase_saved_secret() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_webhooks(slot, name, host, created_at) VALUES(1, 'Test', 'hooks.example', 'now')", []).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_webhook_delete BEFORE DELETE ON app_webhooks BEGIN SELECT RAISE(ABORT, 'teststoring'); END;").unwrap();
+        let called = std::cell::Cell::new(false);
+        let error = delete_webhook_with(&conn, &paths, 1, || {
+            called.set(true);
+            Ok(())
+        }).unwrap_err();
+        assert!(error.contains("teststoring"));
+        assert!(!called.get(), "databasefout mag de keyring niet wissen");
+        assert_eq!(webhooks(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn webhook_delete_removes_db_then_keyring_and_reports_keyring_failure() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_webhooks(slot, name, host, created_at) VALUES(1, 'Test', 'hooks.example', 'now')", []).unwrap();
+        let error = delete_webhook_with(&conn, &paths, 1, || Err("keyring niet bereikbaar".into())).unwrap_err();
+        assert!(error.contains("keyring"), "een achtergebleven sleutel mag niet stilzwijgend worden genegeerd");
+        assert!(webhooks(&conn).unwrap().is_empty());
+
+        // Dezelfde slot mag opnieuw worden opgeschoond nadat de keyring hersteld is.
+        let called = std::cell::Cell::new(false);
+        delete_webhook_with(&conn, &paths, 1, || {
+            called.set(true);
+            Ok(())
+        }).unwrap();
+        assert!(called.get());
     }
 
     #[test]
