@@ -10,9 +10,12 @@ Gebruik: desktop-updatemanifest.py <map met installers en .sig-bestanden> <uitvo
 """
 import datetime
 import json
+import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 PLATFORMS = [
     ("windows-x86_64", "-setup.exe"),
@@ -21,12 +24,50 @@ PLATFORMS = [
 ]
 
 
+def checked_update_url(base_url: str) -> str:
+    """Refuse insecure or ambiguous update destinations before publishing files."""
+    if (not base_url or any(ch.isspace() or ord(ch) < 32 for ch in base_url)
+            or any(ch in base_url for ch in "\\?#")):
+        raise ValueError("Update basis-URL moet een ondubbelzinnige HTTPS-URL zijn")
+    try:
+        parsed = urlsplit(base_url)
+        if (parsed.scheme != "https" or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None):
+            raise ValueError("Update basis-URL moet HTTPS zonder inloggegevens gebruiken")
+        _ = parsed.port  # Reject malformed port values as well.
+    except ValueError as error:
+        raise ValueError(f"Ongeldige update basis-URL: {error}") from error
+    return base_url.rstrip("/") + "/"
+
+
+
+def publish_installer(source: Path, target: Path) -> None:
+    """Stage each installer beside its destination, then replace without following late symlinks.
+
+    A failed copy must leave the previous installer intact. The manifest is
+    published separately only after all installer replacements complete.
+    """
+    fd, temp_name = tempfile.mkstemp(prefix=f".{target.name}-", suffix=".tmp", dir=target.parent)
+    temporary = Path(temp_name)
+    try:
+        with os.fdopen(fd, "wb") as output, source.open("rb") as installer:
+            shutil.copyfileobj(installer, output)
+            output.flush()
+            os.fsync(output.fileno())
+        temporary.chmod(0o644)
+        os.replace(temporary, target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+
 def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_out: Path | None = None) -> dict:
     """`files_out`: installers daar neerzetten in plaats van naast latest.json (dan blijft de
     Pages-site klein; `base_url` wijst dan naar waar die map online staat)."""
-    out.mkdir(parents=True, exist_ok=True)
+    update_url = checked_update_url(base_url)
     dest = files_out or out
-    dest.mkdir(parents=True, exist_ok=True)
+    # Validate all selected artifacts before creating or copying anything to the output.
+    planned_copies = []
     platforms = {}
     for key, suffix in PLATFORMS:
         files = sorted(p for p in src.iterdir() if p.is_file() and p.name.endswith(suffix))
@@ -34,24 +75,56 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_ou
             continue
         f = files[0]
         sig = f.with_name(f.name + ".sig")
+        # CI artifacts are expected to be regular files, never links to runner files.
+        if f.is_symlink() or sig.is_symlink():
+            raise ValueError(f"Symbolische link in update-artifact: {f.name}")
         if not sig.is_file():
             print(f"Geen handtekening voor {f.name}: niet opgenomen", file=sys.stderr)
             continue
+        signature = sig.read_text().strip()
+        if not signature:
+            print(f"Lege handtekening voor {f.name}: niet opgenomen", file=sys.stderr)
+            continue
         name = f.name.replace(" ", "-")
-        shutil.copyfile(f, dest / name)
-        platforms[key] = {"signature": sig.read_text().strip(), "url": base_url.rstrip("/") + "/" + name}
+        planned_copies.append((f, name))
+        platforms[key] = {"signature": signature, "url": update_url + quote(name, safe="")}
         # Universele Mac-app (Apple Silicon + Intel, zie _universal.dmg): ook voor Intel-Macs.
         if key == "darwin-aarch64" and any(p.name.endswith("_universal.dmg") for p in src.iterdir()):
             platforms["darwin-x86_64"] = dict(platforms[key])
     if not platforms:
         raise SystemExit("Geen ondertekende installers gevonden (ontbreekt TAURI_SIGNING_PRIVATE_KEY?)")
+    # Existing output links must never redirect update artifacts or the manifest
+    # outside the intended publication directory. Check every target first.
+    if out.is_symlink() or dest.is_symlink():
+        raise ValueError("Symbolische link in update-uitvoermap")
+    for target in [*(dest / name for _, name in planned_copies), out / "latest.json"]:
+        if target.is_symlink():
+            raise ValueError(f"Symbolische link in update-uitvoer: {target.name}")
+    out.mkdir(parents=True, exist_ok=True)
+    dest.mkdir(parents=True, exist_ok=True)
+    for installer, name in planned_copies:
+        publish_installer(installer, dest / name)
     manifest = {
         "version": version,
         "notes": notes,
         "pub_date": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "platforms": platforms,
     }
-    (out / "latest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    # Publish the manifest last and atomically. A failed write must not leave
+    # a truncated latest.json; os.replace also replaces, rather than follows,
+    # a symlink inserted after the preflight check.
+    fd, temp_name = tempfile.mkstemp(prefix=".latest-", suffix=".tmp", dir=out)
+    temporary = Path(temp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        # latest.json is a public update-channel document, like the old file.
+        temporary.chmod(0o644)
+        os.replace(temporary, out / "latest.json")
+    finally:
+        temporary.unlink(missing_ok=True)
     return manifest
 
 
