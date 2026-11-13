@@ -2,62 +2,119 @@ import { useEffect, useRef, useState } from "react";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import { meshesForAvatar, type Avatar3DMotion } from "../lib/avatar3dScene";
 import { createAvatarRenderer } from "../lib/avatar3dRenderer";
+import { lookUniforms } from "../lib/avatarLooks";
+import { activityFromMotion, createAnimator, REST_POSE, seedFor, type AvatarActivity } from "../lib/avatarAnimator";
+import { chooseQuality, createLivingAvatarRenderer } from "../lib/avatarSdfRenderer";
 import { AvatarPortrait } from "./AvatarPortrait";
 
 export interface Avatar3DViewProps {
   avatarId: string;
   size?: number;
-  status?: Avatar3DMotion;
+  /** Echte toestand van de agent of van ARIA (ook "luistert", "denkt", "spreekt"). */
+  status?: Avatar3DMotion | AvatarActivity;
   animated?: boolean;
+  /**
+   * Echte geluidssterkte van de stem (0–1), of null als er niets gemeten wordt. Alleen hiermee
+   * beweegt de mond; zonder geluid blijft hij dicht.
+   */
+  audioLevel?: () => number | null;
 }
 
-/** Alleen de preview of een groot agentportret gebruikt WebGL; de 26 miniaturen blijven 2D. */
-export function Avatar3DView({ avatarId, size = 200, status = "rust", animated = true }: Avatar3DViewProps) {
+type Mode = "levend" | "eenvoudig" | "plaatje";
+
+const LABEL: Record<string, string> = {
+  bezig: "werkt", wacht: "wacht op goedkeuring", luistert: "luistert", denkt: "denkt na", spreekt: "spreekt", voltooid: "is klaar", fout: "vraagt aandacht",
+};
+
+/**
+ * Alleen de preview of een groot portret gebruikt WebGL; miniaturen blijven 2D.
+ * Volgorde: (1) de levende avatar (knipperen, kijken, uitdrukkingen, mond); (2) is de computer
+ * daar te traag voor, dan de eenvoudige 3D-buste; (3) zonder WebGL2 het getekende plaatje.
+ */
+export function Avatar3DView({ avatarId, size = 200, status = "rust", animated = true, audioLevel }: Avatar3DViewProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [fallback, setFallback] = useState(false);
-  const state = useRef({ status, animated });
-  state.current = { status, animated };
+  const [mode, setMode] = useState<Mode>("levend");
+  const state = useRef({ status, animated, audioLevel });
+  state.current = { status, animated, audioLevel };
   const preset = getAvatarPreset(avatarId);
 
   useEffect(() => {
-    setFallback(false);
-    const el = canvas.current;
-    if (!el || !preset) return;
+    setMode("levend");
+  }, [avatarId, size]);
 
-    const meshes = meshesForAvatar(avatarId);
-    const renderer = createAvatarRenderer(el, meshes, size);
-    if (!renderer) { setFallback(true); return; }
-    const engine = renderer; // TS-narrowing ook binnen de requestAnimationFrame-callback.
+  useEffect(() => {
+    const el = canvas.current;
+    if (!el || !preset || mode === "plaatje") return;
 
     let disposed = false, visible = true, frame = 0, last = -Infinity;
-    let previousState = "", previousMoving: boolean | null = null;
-    let motionReduced = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-    const query = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    const query = typeof window !== "undefined" ? window.matchMedia?.("(prefers-reduced-motion: reduce)") : undefined;
+    let motionReduced = query?.matches === true;
     const reduce = () => { motionReduced = query?.matches ?? false; };
     query?.addEventListener?.("change", reduce);
-
-    const observer = typeof IntersectionObserver === "undefined"
-      ? null
-      : new IntersectionObserver(([entry]) => { visible = entry?.isIntersecting ?? false; });
+    const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver(([entry]) => { visible = entry?.isIntersecting ?? false; });
     observer?.observe(el);
     const contextLost = (event: Event) => {
       event.preventDefault();
       disposed = true;
       cancelAnimationFrame(frame);
-      setFallback(true);
+      setMode("plaatje");
     };
     el.addEventListener("webglcontextlost", contextLost);
-
-    // Eerste frame direct; latere frames maximaal 30 fps en alleen als het venster zichtbaar is.
-    engine.render(state.current.status, 0, false);
+    const cleanup: (() => void)[] = [
+      () => observer?.disconnect(),
+      () => query?.removeEventListener?.("change", reduce),
+      () => el.removeEventListener("webglcontextlost", contextLost),
+    ];
     const start = performance.now();
+    let draw: (seconds: number, moving: boolean) => void;
+    let fps = 30;
+
+    if (mode === "levend") {
+      const look = lookUniforms(avatarId);
+      const living = look ? createLivingAvatarRenderer(el, look, size) : null;
+      if (!living) { setMode("eenvoudig"); cleanup.forEach((f) => f()); return; }
+      // Echte meting op deze computer: te traag = lagere kwaliteit, veel te traag = eenvoudige buste.
+      let verdict = chooseQuality(living.measure(REST_POSE));
+      if (verdict === "laag") {
+        living.setQuality("laag");
+        if (chooseQuality(living.measure(REST_POSE)) === "te_traag") verdict = "te_traag";
+      }
+      if (verdict === "te_traag") {
+        living.dispose();
+        cleanup.forEach((f) => f());
+        // Deze canvas wordt vervangen: geef de grafische kaart meteen vrij.
+        el.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
+        setMode("eenvoudig");
+        return;
+      }
+      fps = verdict === "laag" ? 20 : 30;
+      const animator = createAnimator(seedFor(avatarId));
+      draw = (seconds, moving) => {
+        const level = state.current.audioLevel?.() ?? null;
+        living.render(animator.step(activityFromMotion(state.current.status), seconds, level, moving));
+      };
+      cleanup.push(() => living.dispose());
+    } else {
+      const simple = createAvatarRenderer(el, meshesForAvatar(avatarId), size);
+      if (!simple) { setMode("plaatje"); cleanup.forEach((f) => f()); return; }
+      const known: Avatar3DMotion[] = ["rust", "bezig", "wacht", "fout", "voltooid", "gepauzeerd", "neutraal"];
+      draw = (seconds, moving) => {
+        const s = state.current.status;
+        simple.render((known as string[]).includes(s) ? (s as Avatar3DMotion) : "rust", seconds, moving);
+      };
+      cleanup.push(() => simple.dispose());
+    }
+
+    // Eerste beeld direct; daarna alleen tekenen als het zichtbaar is, en stil = één beeld.
+    let previousState = "", previousMoving: boolean | null = null;
+    draw(0, false);
     function tick(timestamp: number) {
       if (disposed) return;
       if (visible && !document.hidden) {
         const moving = state.current.animated && !motionReduced;
         const changed = state.current.status !== previousState || moving !== previousMoving;
-        if (changed || (moving && timestamp - last >= 1000 / 30)) {
-          engine.render(state.current.status, (timestamp - start) / 1000, moving);
+        if (changed || (moving && timestamp - last >= 1000 / fps)) {
+          draw((timestamp - start) / 1000, moving);
           previousState = state.current.status;
           previousMoving = moving;
           last = timestamp;
@@ -69,23 +126,23 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
     return () => {
       disposed = true;
       cancelAnimationFrame(frame);
-      observer?.disconnect();
-      query?.removeEventListener?.("change", reduce);
-      el.removeEventListener("webglcontextlost", contextLost);
-      engine.dispose();
+      cleanup.forEach((f) => f());
     };
-  }, [avatarId, preset, size]);
+  }, [avatarId, preset, size, mode]);
 
   if (!preset) return null;
-  if (fallback) return <AvatarPortrait avatarId={avatarId} size={size} />;
+  if (mode === "plaatje") return <AvatarPortrait avatarId={avatarId} size={size} />;
 
   return (
     <canvas
+      // Een nieuwe canvas per weergave: een WebGL-context kan niet van soort wisselen.
+      key={mode}
       ref={canvas}
       className="avatar-3d-canvas"
+      data-avatar-mode={mode}
       style={{ width: size, height: size, maxWidth: "100%" }}
       role="img"
-      aria-label={"3D-avatar " + preset.name + ", " + (status === "bezig" ? "werkt" : status === "wacht" ? "wacht op goedkeuring" : "preview")}
+      aria-label={"3D-avatar " + preset.name + ", " + (LABEL[status] ?? "preview")}
     />
   );
 }

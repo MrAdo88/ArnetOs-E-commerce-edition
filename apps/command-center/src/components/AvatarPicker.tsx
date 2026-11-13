@@ -2,7 +2,11 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { AVATAR_PRESETS, AVATAR_STYLES, getAvatarPreset, type AvatarGender, type AvatarStyle } from "../lib/avatarCatalog";
 import { AvatarPortrait } from "./AvatarPortrait";
 import { Avatar3DView } from "./Avatar3DView";
+import type { AvatarActivity } from "../lib/avatarAnimator";
 import "./AvatarPicker.css";
+
+/** Voorbeeld van hoe de avatar reageert. "Spreekt" ontbreekt bewust: de mond beweegt alleen op echt geluid. */
+const DEMO: [AvatarActivity, string][] = [["rust", "Rust"], ["luistert", "Luistert"], ["denkt", "Denkt na"], ["bezig", "Is bezig"], ["voltooid", "Klaar"], ["wacht", "Wacht op jou"], ["fout", "Let op"]];
 
 export interface AvatarPickerProps {
   value: string;
@@ -15,6 +19,7 @@ export function AvatarPicker({ value, onChoose, onCancel }: AvatarPickerProps) {
   const [selected, setSelected] = useState(value);
   const [gender, setGender] = useState<"alle" | AvatarGender>("alle");
   const [style, setStyle] = useState<"alle" | AvatarStyle>("alle");
+  const [demo, setDemo] = useState<AvatarActivity>("rust");
   const dialog = useRef<HTMLElement>(null);
   useEffect(() => { dialog.current?.focus(); }, []);
   const matches = AVATAR_PRESETS.filter((a) => (gender === "alle" || a.gender === gender) && (style === "alle" || a.style === style));
@@ -37,11 +42,17 @@ export function AvatarPicker({ value, onChoose, onCancel }: AvatarPickerProps) {
           <div><h2>Kies jouw avatar</h2><p className="muted">26 gratis personages voor iedere ARNET-agent.</p></div>
           <button type="button" className="btn ghost" onClick={onCancel} aria-label="Avatarselectie sluiten">Sluiten</button>
         </header>
-        <p className="small-text muted">2D-miniaturen met een live 3D-buste van de gekozen avatar. De definitieve hoogwaardige 3D-assets volgen later.</p>
+        <p className="small-text muted">Kies een personage; het grote voorbeeld beweegt echt (ademen, knipperen, kijken, uitdrukkingen).</p>
         {current && (
           <div className="avatar-picker-stage" aria-label="3D-preview van geselecteerde avatar">
-            <Avatar3DView avatarId={current.id} size={150} status="rust" />
-            <div><b>{current.name} · live 3D</b><p className="small-text muted">{current.description}</p><p className="small-text muted">Draait lokaal zonder extra AI-tokens; draait terug naar 2D als WebGL2 niet werkt.</p></div>
+            <Avatar3DView avatarId={current.id} size={180} status={demo} />
+            <div><b>{current.name} · live 3D</b><p className="small-text muted">{current.description}</p><p className="small-text muted">Draait op je eigen computer, zonder AI-kosten. Op een trage computer zie je een eenvoudiger versie.</p>
+              <div className="avatar-picker-demo" role="group" aria-label="Bekijk hoe de avatar reageert">
+                {DEMO.map(([id, label]) => (
+                  <button key={id} type="button" className={"btn small " + (demo === id ? "primary" : "ghost")} aria-pressed={demo === id} onClick={() => setDemo(id)}>{label}</button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
         <div className="avatar-picker-filters">
