@@ -222,6 +222,7 @@ import type {
   OnboardingFinished,
   AriaTargets,
   AriaPageState,
+  AriaFoundFile,
 } from "./types";
 
 export * from "./rules";
@@ -363,7 +364,10 @@ export interface Backend {
   ariaDestination(id: string, sub: string | null): Promise<[string, string]>;
   ariaPageState(url: string): Promise<AriaPageState>;
   ariaCheck(niveau: "navigeren" | "lezen"): Promise<void>;
-  ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
+  ariaSearchFiles(query: string): Promise<AriaFoundFile[]>;
+  ariaOpenFile(path: string): Promise<string>;
+  ariaOpenApp(id: string): Promise<string>;
+  ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
   accountSignUp(email: string, password: string): Promise<SignUpResult>;
@@ -839,6 +843,9 @@ export const tauriBackend: Backend = {
   ariaDestination: (id, sub) => invoke("aria_destination", { id, sub }),
   ariaPageState: (url) => invoke("aria_page_state", { url }),
   ariaCheck: (niveau) => invoke("aria_check", { niveau }),
+  ariaSearchFiles: (query) => invoke("aria_search_files", { query }),
+  ariaOpenFile: (path) => invoke("aria_open_file", { path }),
+  ariaOpenApp: (id) => invoke("aria_open_app", { id }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

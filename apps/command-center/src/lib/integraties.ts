@@ -212,6 +212,22 @@ export const INTEGRATIONS: IntegrationManifest[] = [
     next: "Zoek een pagina bij \"Bestanden en Notion\" op deze pagina.",
   },
   {
+    id: "n8n",
+    name: "n8n",
+    brands: ["n8n"],
+    category: "werk",
+    lead: "Beheer workflows en uitvoeringen via je eigen n8n Cloud of self-hosted installatie. Uitvoeren via bestaande goedgekeurde webhooks.",
+    method: "sleutel",
+    theme: { accent: "#ed4b71", soft: "#fff1f5", art: "wave" },
+    can: ["Eigen n8n-omgeving met API-sleutel verbinden", "Workflows en uitvoeringen lezen", "Workflows met expliciete bevestiging activeren of deactiveren", "Productiewebhooks via ARNET-goedkeuringen starten"],
+    rights: [["Workflows en uitvoeringen lezen", "n8n API"], ["Activeren of deactiveren, alleen na bevestiging", "n8n API"], ["Externe uitvoering vereist ARNET-goedkeuring", "webhook"]],
+    prepare: [{ text: "Open n8n → Settings → n8n API om je persoonlijke API-sleutel aan te maken.", link: { label: "n8n API-instructies", url: "https://docs.n8n.io/api/" } }],
+    setup: { page: "koppeling", focus: "n8n", label: "n8n beheren" },
+    tip: "Tip: maak een aparte n8n-API-sleutel voor ARNET met de minimaal benodigde rechten.",
+    notYet: "Echte koppeling met jouw n8n-account en end-to-end uitvoering is nog niet getest; achtergrondacties en workflow-editor zijn niet inbegrepen.",
+    next: "Je kunt workflows bekijken, uitvoeringen controleren en goedgekeurde webhooks starten.",
+  },
+  {
     id: "webhook",
     name: "Zapier, Make en n8n",
     brands: ["zapier", "make", "n8n"],
@@ -477,6 +493,8 @@ export function statusOf(m: IntegrationManifest, src: StatusSources): { status: 
       const a = acc(m.id);
       return a ? { status: "verbonden", account: a.account } : { status: "niet" };
     }
+    case "n8n":
+      return stored(src.secrets, "n8n_base_url") && stored(src.secrets, "n8n_api_key") ? { status: "ingesteld" } : { status: "niet" };
     case "webhook": {
       const n = src.overview?.webhooks.length ?? 0;
       return n ? { status: "verbonden", account: src.overview!.webhooks.map((w) => w.name).join(", ") } : { status: "niet" };

@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
+import { parseFxRatePpm } from "../lib/finopsFx";
 import type { AiConnectOverview, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 import { BrandIcon } from "../components/BrandIcon";
@@ -668,11 +669,9 @@ export function FinopsReconciliation() {
     finally { setBusyId(null); }
   };
   const approve = async (id: number) => {
-    const rate = Number(fx.replace(",", "."));
-    const scaled = Math.round(rate * 1_000_000);
-    if (!Number.isFinite(rate) || !Number.isSafeInteger(scaled) || rate < 0.1 || rate > 3 ||
-        source.trim().length < 8 || confirmedId !== id) {
-      setMessage({ ok: false, text: "Controleer de koers (EUR per 1 USD), vermeld de bron en datum en bevestig de afrekening." });
+    const scaled = parseFxRatePpm(fx);
+    if (scaled === undefined || source.trim().length < 8 || confirmedId !== id) {
+      setMessage({ ok: false, text: "Gebruik een koers van 0,1–3 met maximaal zes decimalen, vermeld de bron en datum en bevestig de afrekening." });
       return;
     }
     setBusyId(id); setMessage(null);

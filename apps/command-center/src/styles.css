@@ -3165,3 +3165,7 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-act-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .aria-act-list li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 6px; }
 .aria-act-msg { white-space: pre-line; flex: 1 1 200px; }
+.aria-files { list-style: none; margin: 4px 0 0; padding: 0; flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; }
+.aria-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.aria-file-name { flex: 1 1 160px; overflow-wrap: anywhere; }
+.aria-file-note { flex-basis: 100%; font-size: 0.85em; opacity: 0.85; }

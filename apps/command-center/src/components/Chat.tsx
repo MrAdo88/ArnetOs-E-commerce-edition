@@ -3,7 +3,8 @@ import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
-import { ariaSummary, parseAriaCommand, runAriaSteps, type AriaResult } from "../lib/ariaActies";
+import { ariaSummary, openFoundFile, parseAriaCommand, runAriaSteps, type AriaResult } from "../lib/ariaActies";
+import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
 import { AgentAvatar } from "./AgentAvatar";
@@ -127,10 +128,11 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate, page, allPages, setWeergave, stop, settings } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, settings, setN8nDraft } = useApp();
   const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
+  const [fileNote, setFileNote] = useState<Record<string, string>>({});
   const [acts, setActs] = useState<{ id: number; text: string; results: AriaResult[] | null }[]>([]);
   const targets = useRef<AriaTargets | null>(null);
   const pageRef = useRef(page);
@@ -183,6 +185,27 @@ export function Chat({
   // controleert ze; anders gaat de zin gewoon naar het gesprek. Tekst en spraak gaan via deze weg.
   const tryAction = async (raw: string, spoken: boolean): Promise<boolean> => {
     if (agent !== "aria") return false;
+    const proposedN8n = parseN8nDraftRequest(raw);
+    if (proposedN8n) {
+      const permitted = !stop?.active && (settings?.aria_navigeren ?? true);
+      const message = permitted
+        ? "Ik heb een n8n-conceptvoorstel klaargezet. Er is nog geen workflow gemaakt of gestart. Bekijk het voorstel en bevestig zelf."
+        : "ARIA kan het n8n-voorstel niet openen zolang de noodstop of navigatiebeperking aan staat.";
+      const result: AriaResult = {
+        step: { type: "page", page: "koppeling" },
+        outcome: permitted ? "gelukt" : "geblokkeerd",
+        message,
+        ...(permitted ? { next: { label: "Bekijk n8n-voorstel", page: "koppeling" as const, focus: "n8n" } } : {}),
+      };
+      const id = Date.now() + Math.random();
+      setActs((a) => [...a.slice(-5), { id, text: raw, results: [result] }]);
+      if (permitted) {
+        setN8nDraft(proposedN8n);
+        navigate("koppeling", "n8n");
+      }
+      if (spoken) onAnswer?.(message);
+      return true;
+    }
     if (!targets.current) targets.current = await backend.ariaTargets().catch(() => null);
     if (!targets.current) return false;
     const steps = parseAriaCommand(raw, allPages, targets.current);
@@ -330,6 +353,25 @@ export function Chat({
                       <li key={i}>
                         <span className={`badge ${r.outcome === "gelukt" ? "ok" : r.outcome === "onbekend" || r.outcome === "inloggen" ? "planned" : "danger"}`}>{t(`aria.state.${r.outcome}`)}</span>
                         <span className="aria-act-msg">{r.message}</span>
+                        {r.files && (
+                          <ul className="aria-files" aria-label={r.message}>
+                            {r.files.map((f) => (
+                              <li key={f.path}>
+                                <span className="aria-file-name" title={f.path}>{f.name}</span>
+                                <button
+                                  className="btn small"
+                                  onClick={async () => {
+                                    const res = await openFoundFile(backend, f, lang);
+                                    setFileNote((n) => ({ ...n, [f.path]: res.message }));
+                                  }}
+                                >
+                                  {t("aria.openFile")}
+                                </button>
+                                {fileNote[f.path] && <span className="aria-file-note" role="status">{fileNote[f.path]}</span>}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                         {r.next && (
                           <button className="btn small" onClick={() => navigate(r.next!.page, r.next!.focus ?? null)}>
                             {r.next.label}

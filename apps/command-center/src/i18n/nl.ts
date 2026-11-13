@@ -297,6 +297,13 @@ export const nl = {
   "aria.folder.videos": "Video's",
   "aria.folder.muziek": "Muziek",
   "aria.folder.arnet": "ARNET-map",
+  "aria.appAsked": "Ik heb je computer gevraagd de {name} te openen. Zie je hem niet, zeg het dan.",
+  "aria.filesFound": "Ik vond {n} bestand(en) met \"{q}\". Kies welk bestand ik open:",
+  "aria.filesNone": "Ik vond geen bestand met \"{q}\" in je bekende mappen.",
+  "aria.fileAsked": "Ik heb je computer gevraagd {name} te openen.",
+  "aria.app.rekenmachine": "rekenmachine",
+  "aria.app.teksteditor": "teksteditor",
+  "aria.openFile": "Openen",
 
   // Foutmeldingen
   "err.email": "Vul een geldig e-mailadres in",

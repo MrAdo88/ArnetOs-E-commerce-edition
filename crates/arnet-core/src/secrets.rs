@@ -38,7 +38,7 @@ fn service(name: &str) -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 37] = [
+pub const SECRETS: [(&str, &str); 39] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
@@ -70,6 +70,8 @@ pub const SECRETS: [(&str, &str); 37] = [
     ("microsoft_refresh_token", "Microsoft-toegang voor Outlook, Agenda en OneDrive"),
     ("meta_page_token", "Facebook-paginasleutel (posts plaatsen)"),
     ("notion_token", "Notion-integratiesleutel"),
+    ("n8n_base_url", "n8n basisadres"),
+    ("n8n_api_key", "n8n persoonlijke API-sleutel"),
     ("webhook_url_1", "Webhook-adres 1"),
     ("webhook_url_2", "Webhook-adres 2"),
     ("webhook_url_3", "Webhook-adres 3"),
@@ -243,6 +245,39 @@ mod tests {
         assert!(st.iter().any(|s| s.name == "openai_api_key" && !s.stored));
         delete("anthropic_api_key").unwrap();
         assert_eq!(get("anthropic_api_key").unwrap(), None);
+    }
+
+
+    /// Requires a disposable localhost n8n and a temporary unlocked Secret Service.
+    #[test]
+    #[ignore]
+    fn n8n_live_draft_round_trip() {
+        let origin = "http://127.0.0.1:5678";
+        let key = std::env::var("ARNET_N8N_TEST_KEY").expect("ephemeral n8n API key required");
+        let namespace = tempfile::tempdir().unwrap();
+        let service = format!("arnet-n8n-test-{}", namespace.path().file_name().unwrap().to_string_lossy());
+        TEST_SERVICE.with(|name| *name.borrow_mut() = Some(service));
+        struct Cleanup;
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = delete("n8n_api_key");
+                let _ = delete("n8n_base_url");
+                TEST_SERVICE.with(|name| *name.borrow_mut() = None);
+            }
+        }
+        let _cleanup = Cleanup;
+        set("n8n_base_url", origin).unwrap();
+        set("n8n_api_key", &serde_json::json!({"origin":origin,"key":key}).to_string()).unwrap();
+        let api = crate::n8n::status().unwrap();
+        assert!(api.connected);
+        let draft = crate::n8n::create_draft("ARNET acceptance", "Offline test", true, "arnet-local-live-0001").unwrap();
+        assert!(!draft.active);
+        let inspection = crate::n8n::inspect(&draft.id).unwrap();
+        assert!(!inspection.active);
+        assert_eq!(inspection.node_count, 1);
+        assert_eq!(inspection.potentially_effectful_count, 0);
+        let list = crate::n8n::workflows(None).unwrap();
+        assert!(list.data.iter().any(|workflow| workflow.id == draft.id && !workflow.active));
     }
 
     #[test]

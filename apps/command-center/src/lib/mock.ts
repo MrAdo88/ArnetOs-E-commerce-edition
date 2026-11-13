@@ -37,6 +37,7 @@ import {
 } from "./rules";
 import type {
   AriaPageState,
+  AriaFoundFile,
   AuthOptions,
   AgentProfile,
   AutomationIdea,
@@ -154,6 +155,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
   microsoft_refresh_token: "Microsoft-toegang voor Outlook, Agenda en OneDrive",
   meta_page_token: "Facebook-paginasleutel (posts plaatsen)",
   notion_token: "Notion-integratiesleutel",
+  n8n_base_url: "n8n basisadres",
+  n8n_api_key: "n8n persoonlijke API-sleutel",
   webhook_url_1: "Webhook-adres 1",
   webhook_url_2: "Webhook-adres 2",
   webhook_url_3: "Webhook-adres 3",
@@ -624,16 +627,35 @@ const ARIA_SITES: [string, string, string[], string, [string, string[], string][
   ["claude", "Claude", ["claude"], "https://claude.ai/", []],
 ];
 
+/** ARIA fase 2 (B105): vaste apps en een paar demobestanden; zelfde regels als de kern. */
+const ARIA_APPS: [string, string, string[]][] = [
+  ["rekenmachine", "Rekenmachine", ["rekenmachine", "calculator", "rekenapp"]],
+  ["teksteditor", "Teksteditor", ["teksteditor", "kladblok", "notepad", "text editor", "texteditor", "textedit"]],
+];
+const ARIA_OPENABLE = "pdf txt md rtf csv doc docx odt xls xlsx ods ppt pptx odp pages numbers key png jpg jpeg gif webp bmp heic tif tiff mp4 mov mkv webm avi m4v mp3 wav m4a flac ogg aac".split(" ");
+const ARIA_DEMO_FILES: AriaFoundFile[] = [
+  { name: "Factuur Jansen 2026-014.pdf", path: "~/Documenten/Facturen/2026/Factuur Jansen 2026-014.pdf", folder: "documenten", modified: 1793000000 },
+  { name: "Offerte Jansen.docx", path: "~/Documenten/Offerte Jansen.docx", folder: "documenten", modified: 1792000000 },
+  { name: "productfoto-zomer.jpg", path: "~/Afbeeldingen/productfoto-zomer.jpg", folder: "afbeeldingen", modified: 1791000000 },
+  { name: "installer-jansen.exe", path: "~/Downloads/installer-jansen.exe", folder: "downloads", modified: 1790000000 },
+];
+
 export function ariaPageStateOf(url: string): AriaPageState {
   const lower = url.toLowerCase();
   const rest = lower.split("://")[1] ?? "";
   const host = rest.split(/[/?#]/)[0].split("@").pop()!.split(":")[0];
-  const slash = rest.indexOf("/");
-  const path = slash >= 0 ? rest.slice(slash) : "";
+  // Zelfde regel als aria_acties::page_state: alleen hele padsegmenten, geen query of fragment.
+  const beforeQuery = rest.split(/[?#]/)[0];
+  const slash = beforeQuery.indexOf("/");
+  const segments = (slash >= 0 ? beforeQuery.slice(slash) : "").split("/").filter(Boolean);
   const hosts = ["accounts.google.com", "login.microsoftonline.com", "login.live.com", "accounts.shopify.com", "auth.openai.com", "login.tiktok.com"];
   const paths = ["/login", "/signin", "/sign-in", "/log-in", "/accounts/login", "/checkpoint", "/auth/login", "/session"];
-  const login =
-    hosts.includes(host) || paths.some((p) => path.startsWith(p) || path.includes(`${p}?`) || path.includes(`${p}/`)) || (host.endsWith("facebook.com") && (path.startsWith("/login") || path.includes("login.php")));
+  const isLoginRoute = paths.some((p) => {
+    const parts = p.slice(1).split("/");
+    return segments.some((_, i) => parts.every((part, j) => segments[i + j] === part));
+  });
+  const facebookHost = host === "facebook.com" || host.endsWith(".facebook.com");
+  const login = hosts.includes(host) || isLoginRoute || (facebookHost && segments.includes("login.php"));
   return { host, login_required: login };
 }
 
@@ -1957,6 +1979,7 @@ export function createMockBackend(
     async ariaTargets() {
       return {
         folders: ARIA_FOLDERS.map(([id, name, aliases]) => ({ id, name, aliases: [...aliases], available: true })),
+        apps: ARIA_APPS.map(([id, name, aliases]) => ({ id, name, aliases: [...aliases] })),
         destinations: ARIA_SITES.map(([id, name, aliases, , subs]) => ({ id, name, aliases: [...aliases], subs: subs.map(([sid, al]) => ({ id: sid, aliases: [...al] })) })),
       };
     },
@@ -1985,6 +2008,26 @@ export function createMockBackend(
     },
     async ariaPageState(url) {
       return ariaPageStateOf(url);
+    },
+    async ariaSearchFiles(query) {
+      await api.ariaCheck("navigeren");
+      const q = query.trim().toLowerCase();
+      if ([...q].length < 2 || [...q].length > 80) throw "Geef een zoekwoord van 2 tot 80 tekens";
+      const words = q.split(/\s+/);
+      return ARIA_DEMO_FILES.filter((f) => words.every((w) => f.name.toLowerCase().includes(w))).sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0));
+    },
+    async ariaOpenFile(path) {
+      await api.ariaCheck("navigeren");
+      const f = ARIA_DEMO_FILES.find((x) => x.path === path);
+      if (!f) throw "ARIA opent alleen bestanden uit je bekende mappen (Documenten, Downloads, …)";
+      if (!ARIA_OPENABLE.includes(f.name.split(".").pop()!.toLowerCase())) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";
+      return f.path;
+    },
+    async ariaOpenApp(id) {
+      await api.ariaCheck("navigeren");
+      const a = ARIA_APPS.find((x) => x[0] === id);
+      if (!a) throw "Deze app kent ARIA niet. ARIA kan nu de rekenmachine en de teksteditor openen";
+      return a[1];
     },
     async ariaLog(kind, target, outcome, detail) {
       append(`ARIA-actie: ${kind} (${outcome})`, `${target}${detail ? ` — ${detail}` : ""}`, "ARIA");
