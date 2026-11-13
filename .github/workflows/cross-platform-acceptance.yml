@@ -1,7 +1,7 @@
 name: Cross-platform isolated acceptance smoke
 
 # Manual by default. Targeted workflow-only push validates PR #193 V49,
-# V49-V58 signed knowledge, safe restore and adversarial reference boundary.
+# V49-V65 signed knowledge, safe restore, offline Q&A and interactive study.
 on:
   workflow_dispatch:
   push:
@@ -15,8 +15,34 @@ on:
       - feature/arnet-brain-security-audit-catalog-hardening-20261108
       - feature/arnet-brain-backup-restore-gate-20261108
       - feature/arnet-brain-prompt-injection-boundary-20261108
+      - feature/arnet-brain-source-url-provenance-v60-20261108
+      - feature/arnet-brain-knowledge-search-v61-20261108
+      - feature/arnet-brain-multilingual-library-v62-20261108
+      - feature/arnet-brain-relevance-v63-20261108
+      - feature/arnet-brain-offline-answer-v64-20261108
+      - feature/arnet-brain-offline-practice-v65-20261108
+      - feature/arnet-brain-offline-learning-v66-20261108
     paths:
       - .github/workflows/cross-platform-acceptance.yml
+      - .github/workflows/arnet-llm-agent-acceptance.yml
+      - .github/workflows/arnet-092-native-webkit-uat.yml
+      # A native WebKit test-only repair must also revalidate the OS matrix on its new head.
+      - apps/command-center/tests/uat-native-webkit.py
+      - apps/command-center/src/components/PublicKnowledgePanel.tsx
+      - crates/arnet-core/data/brain-public-knowledge-v62.json
+      - apps/command-center/src/lib/brain-search.ts
+      # Core search/scoring changes must also trigger native OS acceptance.
+      - crates/arnet-core/src/brain_shared.rs
+      - crates/arnet-core/src/brain.rs
+      - apps/command-center/src/components/PublicKnowledgeAnswer.tsx
+      - apps/command-center/src/App.test.tsx
+      - apps/command-center/src/pages/Learning.tsx
+      - apps/command-center/src/components/PublicKnowledgePractice.tsx
+      - apps/command-center/src/components/PublicKnowledgePractice.test.tsx
+      - apps/command-center/src/lib/brain-learning-v66.ts
+      - apps/command-center/src/lib/brain-learning-v66.test.ts
+      - crates/arnet-core/src/brain_practice.rs
+      - crates/arnet-core/data/brain-public-practice-v65.json
 
 permissions:
   contents: read
@@ -45,7 +71,16 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
       - name: Integration tests (mock identities; no external credentials)
-        run: npm test
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            # Windows 2025 runners showed unrelated jsdom 5s timeouts under
+            # parallel load; retain every assertion while bounding contention.
+            npm test -- --maxWorkers=2 --testTimeout=15000
+          else
+            npm test
+          fi
       - name: Build web frontend
         run: npm run build
       # Extra native Rust acceptance; mock model text and only local SQLite.
@@ -61,12 +96,54 @@ jobs:
       - name: Business Brain deterministic native acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --test business_brain_acceptance -- --nocapture
+      - name: V65 public quiz catalog, categories and immutable feedback
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_practice::tests -- --nocapture
+      - name: V65/V66 frontend quiz interaction, session scoring and backend parity
+        working-directory: apps/command-center
+        run: npm test -- src/components/PublicKnowledgePractice.test.tsx src/lib/brain-practice.test.ts src/lib/brain-learning-v66.test.ts
+      - name: V64 read-only grounded question lookup rejects unrelated text
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain::tests::offline_public_answer_is_a_verbatim_excerpt_not_generated_text -- --exact
+      - name: V64 unknown or invalid public questions fail without fabrication
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain::tests::offline_public_answer_refuses_unknown_or_empty_questions -- --exact
+      - name: V64 prevent explanation-only matches from becoming answers
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::offline_qna_prefers_exact_public_topics_and_refuses_explanation_only_hits -- --exact
+      - name: V64 actual question-answer UI and mock behavior
+        working-directory: apps/command-center
+        run: npm test -- src/components/PublicKnowledgeAnswer.test.tsx
+      - name: V63 rank Dutch and English titles ahead of explanatory mentions
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::relevance_prioritizes_exact_titles_over_background_mentions -- --exact
+      - name: V63 safe autocomplete prefixes do not match spoofed longer tokens
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::shorter_prefix_finds_bilingual_topics_without_matching_longer_spoofs -- --exact
+      - name: V63 mixed-language search stays private and bounded
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::mixed_language_keyword_search_remains_private_and_bounded -- --exact
+      - name: V62 compiled bilingual articles, categories and provider-neutral search
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::bilingual_catalog_supports_dutch_english_categories_and_model_lookup -- --exact
+      - name: V61 offline public library searches and excludes personal data
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::public_knowledge_library_lists_and_searches_offline_without_private_memory -- --exact
+      - name: V61 unsigned fake cache remains invisible to knowledge search
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_shared::tests::library_rejects_unsigned_fake_knowledge_despite_approved_cache_flag -- --exact
+      - name: V61 frontend demo public knowledge search
+        working-directory: apps/command-center
+        run: npm test -- src/lib/brain-knowledge.test.ts
       - name: Universal Brain V49/V55 cache, compiled starter integrity and migration tests
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_shared::tests -- --nocapture
       - name: V58 adversarial reference-message and provider-consent tests
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain::tests -- --nocapture
+      - name: V60 signed manifest source URL rejection before SQLite writes
+        working-directory: crates/arnet-core
+        run: cargo test --locked --lib brain_sync::tests::correctly_signed_bundle_with_spoofed_source_url_is_rejected_before_write -- --exact
       - name: Universal Brain V50/V51 Ed25519, offline proof, restart and rollback acceptance
         working-directory: crates/arnet-core
         run: cargo test --locked --lib brain_sync::tests -- --nocapture
@@ -93,6 +170,6 @@ jobs:
         run: |
           echo "OS: ${{ runner.os }}" >> "$GITHUB_STEP_SUMMARY"
           echo "Commit: ${{ github.sha }}" >> "$GITHUB_STEP_SUMMARY"
-          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 backup recovery and checkpoint writer serialization, V58 untrusted source boundary, legacy backup." >> "$GITHUB_STEP_SUMMARY"
+          echo "Scope: frontend, mocked integrations, V49-V56 immutable knowledge and signed checkpoint, V57/V59 recovery and writer locking, V58 untrusted model context, V60 source URL hardening, V61-V66 offline knowledge, grounded excerpts, bilingual practice and user-only scoring, legacy backup." >> "$GITHUB_STEP_SUMMARY"
           echo "Not tested: real Ollama inference, interactive WebView, touchpad, desktop packaging or live OAuth." >> "$GITHUB_STEP_SUMMARY"
         shell: bash

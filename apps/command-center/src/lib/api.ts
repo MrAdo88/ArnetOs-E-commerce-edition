@@ -44,6 +44,8 @@ import type {
   AiProvider,
   ContentPost,
   ResearchSource,
+  PublicKnowledgeHit,
+  PublicPracticeQuestion,
   AppAction,
   McpInfo,
   BrowserTab,
@@ -630,6 +632,12 @@ export interface Backend {
   lessonsOpenFile(path: string): Promise<void>;
   lessonsHandout(path: string): Promise<Made>;
   lessonsQr(url: string): Promise<Made>;
+  /** Gratis offline ARNET Brain publieke kennis doorzoeken. */
+  brainSearch(query: string, language?: "nl" | "en"): Promise<PublicKnowledgeHit[]>;
+  /** Offline bronfragment bij vraag; null als er geen sterk passend item is. */
+  brainAnswer(question: string, language?: "nl" | "en"): Promise<PublicKnowledgeHit | null>;
+  /** V65: vaste openbare oefenvragen; geen netwerk, tegoed of privégeheugen. */
+  brainPractice(language?: "nl" | "en", category?: string): Promise<PublicPracticeQuestion[]>;
   /** Bronnen zoeken in OpenAlex, Crossref en arXiv (K7, alleen lezen). */
   researchSearch(query: string, origins: string[]): Promise<ResearchResult>;
   researchAnswer(question: string, sources: ResearchSource[]): Promise<ResearchAnswer>;
@@ -1060,6 +1068,9 @@ export const tauriBackend: Backend = {
   lessonsOpenFile: (path) => invoke("lessons_open_file", { path }),
   lessonsHandout: (path) => invoke("lessons_handout", { path }),
   lessonsQr: (url) => invoke("lessons_qr", { url }),
+  brainSearch: (query, language) => invoke("brain_search", { query, language: language ?? "en" }),
+  brainAnswer: (question, language) => invoke("brain_answer", { query: question, language: language ?? "nl" }),
+  brainPractice: (language, category) => invoke("brain_practice", { language: language ?? "nl", category: category ?? "alle" }),
   researchSearch: (query, origins) => invoke("research_search", { query, origins }),
   researchAnswer: (question, sources) => invoke("research_answer", { question, sources }),
   researchCards: (text) => invoke("research_cards", { text }),
