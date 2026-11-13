@@ -8,6 +8,9 @@ import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
 import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
+import { AvatarPicker } from "../components/AvatarPicker";
+import { AvatarPortrait } from "../components/AvatarPortrait";
+import { getAvatarPreset } from "../lib/avatarCatalog";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -682,6 +685,35 @@ function LanguageFields() {
 }
 
 /** Weergave (B73): naam, assistent, thema, ruimte, beweging en Home. Wordt meteen bewaard. */
+/** Avatar van ARIA kiezen (B108): een personage uit de collectie, of terug naar het vaste portret. */
+function AriaAvatarChoice() {
+  const { weergave, setWeergave } = useApp();
+  const [open, setOpen] = useState(false);
+  const preset = getAvatarPreset(weergave.aria_avatar);
+  const name = weergave.assistant_name || "ARIA";
+  return (
+    <div className="aria-avatar-row">
+      {preset ? <AvatarPortrait avatarId={preset.id} size={48} /> : null}
+      <span>
+        Avatar van {name}: <b>{preset ? preset.name : "vast portret"}</b>
+      </span>
+      <button className="btn" onClick={() => setOpen(true)}>
+        Avatar van {name} kiezen
+      </button>
+      {open && (
+        <AvatarPicker
+          value={preset?.id ?? ""}
+          onCancel={() => setOpen(false)}
+          onChoose={(id) => {
+            setWeergave({ aria_avatar: id });
+            setOpen(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 function WeergaveCard() {
   const { weergave, setWeergave, focus } = useApp();
   const ref = useRef<HTMLElement>(null);
@@ -719,6 +751,7 @@ function WeergaveCard() {
         <Segmented label="Beweging (overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
         <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />
       </div>
+      <AriaAvatarChoice />
       <LanguageFields />
       <p className="card-note">
         Avataranimaties: de portretten van de agents bewegen rustig mee met wat ze doen; uit = stilstaande portretten. Vraagt je computer om minder beweging, of staat Beweging uit, dan staat alles stil. Vastgepinde apps kies je bij Applicaties; de blokken op Home via "Home

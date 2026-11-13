@@ -2732,6 +2732,8 @@ export interface Weergave {
   motion: boolean;
   /** Avataranimaties (B74) */
   avatar_motion: boolean;
+  /** Avatar van ARIA uit de Avatar Collection; "" = het vaste portret. */
+  aria_avatar?: string;
   hidden_blocks: HomeBlock[];
   block_order: HomeBlock[];
   display_name: string;

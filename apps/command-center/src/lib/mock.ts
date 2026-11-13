@@ -1574,6 +1574,7 @@ export function createMockBackend(
       if (next.pinned.length > 12) throw "Je kunt maximaal 12 apps vastpinnen";
       if (!next.pinned.every((x) => /^[a-z_-]{1,40}$/.test(x))) throw "Onbekende pagina bij vastgepinde apps";
       if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";
+      if (next.aria_avatar && !/^[a-z_-]{1,40}$/.test(next.aria_avatar)) throw "Onbekende avatar voor de assistent";
       if ([...next.display_name].length > 40) throw "Je naam mag maximaal 40 tekens zijn";
       if (!next.assistant_name || [...next.assistant_name].length > 20) throw "De naam van de assistent is 1 tot 20 tekens";
       for (const l of [next.ui_language ?? "", next.chat_language ?? "", next.content_language ?? ""]) if (!["", "nl", "en", "ar"].includes(l)) throw "Kies Nederlands, Engels of Arabisch";

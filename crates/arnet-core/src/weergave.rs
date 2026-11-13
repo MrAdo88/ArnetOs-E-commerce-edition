@@ -33,6 +33,9 @@ pub struct Weergave {
     pub motion: bool,
     /// Avataranimaties (B74): de portretten van de agents bewegen met hun toestand. Uit = stilstaand.
     pub avatar_motion: bool,
+    /// Avatar van ARIA uit de Avatar Collection (bijv. "maya"); leeg = het vaste portret.
+    /// Alleen een uiterlijk: geen rol, recht of werkstroom.
+    pub aria_avatar: String,
     pub hidden_blocks: Vec<String>,
     pub block_order: Vec<String>,
     /// Naam in de begroeting ("Goedemiddag, Sanne"); leeg = zonder naam.
@@ -88,6 +91,7 @@ impl Default for Weergave {
             pinned: Vec::new(),
             motion: true,
             avatar_motion: true,
+            aria_avatar: String::new(),
             hidden_blocks: Vec::new(),
             block_order: BLOCKS.iter().map(|b| b.to_string()).collect(),
             display_name: String::new(),
@@ -153,6 +157,9 @@ impl Weergave {
         }
         if !["auto", "nl", "en", "ar"].contains(&self.voice_lang.as_str()) {
             return Err("Kies automatisch, Nederlands, Engels of Arabisch".into());
+        }
+        if !self.aria_avatar.is_empty() && !page_id(&self.aria_avatar) {
+            return Err("Onbekende avatar voor de assistent".into());
         }
         if !plain_text(&self.voice_id, 80) {
             return Err("Onbekende stem".into());
@@ -326,5 +333,6 @@ mod tests {
         assert_eq!(w.theme, "licht");
         assert_eq!(w.assistant_name, "ARIA");
         assert!(w.avatar_motion, "oud bestand zonder het veld: avataranimaties aan");
+        assert_eq!(w.aria_avatar, "", "oud bestand zonder het veld: vast portret");
     }
 }
