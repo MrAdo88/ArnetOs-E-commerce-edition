@@ -25,7 +25,7 @@ function report(warnings: string[] = []) {
 }
 it("toont waarschuwingen, bronnen en lokale metingen als conceptadvies", () => {
   render(<BrainAdviceReport result={report(["Voorraadverschil: controle vereist"])} />);
-  expect(screen.getByRole("region", { name: "Lokaal AI-conceptadvies" })).toBeTruthy();
+  expect(screen.getByRole("region", { name: "AI-conceptadvies" })).toBeTruthy();
   expect(screen.getByText(/Voorraad kan opraken/)).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toContain("Voorraadverschil");
   expect(screen.getByText(/44 invoer/)).toBeTruthy();

@@ -5,7 +5,7 @@
 
 use arnet_core::{
     agentconfig, db, local_reasoning, reasoning_loop, reasoning_quality,
-    research_tools, store::{self,Paths,Settings}, tasks,
+    research_tools, store::{self,Paths}, tasks,
 };
 use rusqlite::Connection;
 
@@ -119,12 +119,7 @@ fn emergency_stop_denies_research_before_local_model_calls() {
     let f=fixture();
     store::set_emergency_stop(&f.paths,true,"acceptance").unwrap();
     assert!(research_tools::collect_for_task(&f.db,&f.paths,f.task_id).is_err());
-    let settings=Settings {
-        demo_mode:false,
-        autonomous_reasoning_local:true,
-        ..Settings::default()
-    };
-    assert!(local_reasoning::authorized_model(&f.db,&settings,&f.paths).is_err());
+    assert!(local_reasoning::preview(&f.db,&f.paths,&Default::default(),f.task_id).is_err());
 }
 /// Run explicitly with a locally installed Ollama model; this test never
 /// downloads a model and never reads non-synthetic business records.
@@ -138,7 +133,9 @@ fn live_installed_ollama_acceptance() {
     let f=fixture();
     let mut config=agentconfig::get(&f.db,"ceo").unwrap().config;
     config.autonomy=3;
-    config.model.primary.provider="ollama".into();
+    let provider = std::env::var("ARNET_BRAIN_TEST_PROVIDER").unwrap_or_else(|_| "ollama".into());
+    assert!(matches!(provider.as_str(), "ollama" | "compatibel"));
+    config.model.primary.provider=provider.clone();
     config.model.primary.model=model;
     config.model.fallback=None;
     config.model.max_retries=0;
@@ -146,13 +143,89 @@ fn live_installed_ollama_acceptance() {
     let mut settings=store::load_settings(&f.paths).unwrap();
     settings.demo_mode=false;
     settings.autonomous_reasoning_local=true;
+    settings.ai_compat_url=format!("{url}/v1");
     settings.ollama_url=url;
     store::save_settings(&f.paths,&settings).unwrap();
-    let advice=local_reasoning::analyze_task(&f.db,&f.paths,
-        &store::load_settings(&f.paths).unwrap(),f.task_id)
+    let endpoints = Default::default();
+    let consent = local_reasoning::preview(&f.db,&f.paths,&endpoints,f.task_id).unwrap();
+    assert_eq!(consent.provider, provider);
+    let advice=local_reasoning::analyze_task(&f.db,&f.paths,&endpoints,f.task_id,&consent)
         .expect("real model must pass grounded strict-JSON acceptance");
     assert!(!advice.bewijs.is_empty());
     let saved=tasks::get(&f.db,f.task_id).unwrap().result.unwrap();
-    assert!(saved.contains("ARNET LOCAL AI ADVIES"));
+    assert!(saved.contains("ARNET AI ADVIES"));
     assert!(saved.contains("model_aanroepen"));
+    let calls: i64 = f.db.query_row("SELECT COUNT(*) FROM ai_usage WHERE agent_id='ceo' AND provider=?1 AND kind='taak' AND output_tokens>0", [&provider], |r|r.get(0)).unwrap();
+    assert_eq!(calls, 2, "account for both model stages");
+    eprintln!("PASS real business analysis via {provider}: two measured calls and a verified report");
+}
+
+#[test]
+fn changed_destination_or_report_invalidates_consent_before_dispatch() {
+    let f = fixture();
+    let mut settings = store::load_settings(&f.paths).unwrap();
+    settings.demo_mode = false;
+    settings.autonomous_reasoning_local = true;
+    settings.ai_provider = "compatibel".into();
+    settings.ai_model = "example".into();
+    settings.ai_compat_url = "http://127.0.0.1:1234/v1".into();
+    store::save_settings(&f.paths, &settings).unwrap();
+    let mut cfg = agentconfig::get(&f.db,"ceo").unwrap().config;
+    cfg.autonomy = 3;
+    cfg.model.primary.provider = "standaard".into();
+    cfg.model.primary.model.clear();
+    agentconfig::save(&f.db,&f.paths,"ceo",&cfg,agentconfig::USER,"test").unwrap();
+    let endpoints = Default::default();
+    let original = local_reasoning::preview(&f.db,&f.paths,&endpoints,f.task_id).unwrap();
+    assert_eq!(original.model,"example");
+    assert!(original.evidence.contains("voorraad=2 stuks"));
+    let mut settings = store::load_settings(&f.paths).unwrap();
+    settings.ai_compat_url = "http://127.0.0.1:2345/v1".into();
+    store::save_settings(&f.paths, &settings).unwrap();
+    let verify = |consent: &local_reasoning::AnalysisPreview| {
+        let error = local_reasoning::analyze_task(&f.db,&f.paths,&endpoints,f.task_id,consent).unwrap_err();
+        assert!(error.contains("opnieuw"), "{error}");
+    };
+    verify(&original);
+    let changed = local_reasoning::preview(&f.db,&f.paths,&endpoints,f.task_id).unwrap();
+    f.db.execute("UPDATE shopify_products SET inventory=9 WHERE id='p1'",[]).unwrap();
+    verify(&changed);
+    assert_eq!(tasks::get(&f.db,f.task_id).unwrap().result.as_deref(),Some(REPORT));
+    assert_eq!(f.db.query_row("SELECT COUNT(*) FROM ai_usage",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+}
+
+// Runs the same task path with verified native binaries and no network model provider.
+#[cfg(all(target_os="macos", target_arch="aarch64"))]
+#[test]
+#[ignore = "requires pinned macOS llama.cpp runtime and Qwen GGUF"]
+fn live_native_business_analysis() {
+    use arnet_core::{arnet_llm_install, arnet_llm_models};
+    let f = fixture();
+    let archive = std::path::PathBuf::from(std::env::var("ARNET_NATIVE_ARCHIVE").unwrap());
+    let gguf = std::path::PathBuf::from(std::env::var("ARNET_NATIVE_MODEL").unwrap());
+    arnet_llm_install::install_official(&f.paths,&archive,true).unwrap();
+    let model = arnet_llm_models::import(&f.paths,&gguf,"7671c0c304e6ce5a7fc577bcb12aba01e2c155cc2efd29b2213c95b18edaf6ed",true).unwrap();
+    let mut cfg = agentconfig::get(&f.db,"ceo").unwrap().config;
+    cfg.autonomy = 3;
+    cfg.model.primary.provider = "arnet_llm".into();
+    cfg.model.primary.model = model.name;
+    cfg.model.max_retries = 0;
+    cfg.model.local_first = None;
+    cfg.model.fallback = None;
+    agentconfig::save(&f.db,&f.paths,"ceo",&cfg,agentconfig::USER,"native fixture").unwrap();
+    let mut settings = store::load_settings(&f.paths).unwrap();
+    settings.demo_mode = false;
+    settings.autonomous_reasoning_local = true;
+    store::save_settings(&f.paths,&settings).unwrap();
+    let endpoints = Default::default();
+    let preview = local_reasoning::preview(&f.db,&f.paths,&endpoints,f.task_id).unwrap();
+    assert_eq!(preview.provider,"arnet_llm");
+    local_reasoning::analyze_task(&f.db,&f.paths,&endpoints,f.task_id,&preview).unwrap();
+    let saved = tasks::get(&f.db,f.task_id).unwrap().result.unwrap();
+    let doc: serde_json::Value = serde_json::from_str(saved.split_once("ARNET AI ADVIES (niet uitgevoerd):\n").unwrap().1).unwrap();
+    assert_eq!(doc["analysis"]["model_aanroepen"],2);
+    assert_eq!(doc["provider"],"arnet_llm");
+    assert!(doc["metrics"]["input_tokens"].is_null());
+    assert!(doc["metrics"]["output_tokens"].is_null());
+    eprintln!("PASS verified native ARNET LLM: two local stages with unmetered token counts");
 }
