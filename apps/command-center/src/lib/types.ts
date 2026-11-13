@@ -2908,6 +2908,13 @@ export interface AriaDestination {
 export interface AriaTargets {
   folders: AriaFolder[];
   destinations: AriaDestination[];
+  apps: { id: string; name: string; aliases: string[] }[];
+}
+export interface AriaFoundFile {
+  name: string;
+  path: string;
+  folder: string;
+  modified: number | null;
 }
 export interface AriaPageState {
   host: string;

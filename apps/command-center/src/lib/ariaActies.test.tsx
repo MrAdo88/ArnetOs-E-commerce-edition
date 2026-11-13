@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { parseAriaCommand, runAriaSteps, type AriaDeps } from "./ariaActies";
+import { openFoundFile, parseAriaCommand, runAriaSteps, type AriaDeps } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -176,5 +176,53 @@ describe("ARIA-acties (B102)", () => {
     await waitFor(() => expect(within(card).getByText("Facturen is geopend.")).toBeTruthy());
     expect(within(card).getByText("Gelukt")).toBeTruthy();
     expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
+  });
+
+  it("fase 2: bestanden zoeken, alleen documenten openen, vaste apps (B105)", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    expect(p("ARIA, zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
+    expect(p("find my invoice files")).toEqual([{ type: "search", query: "invoice" }]);
+    expect(p("open de rekenmachine")).toEqual([{ type: "app", id: "rekenmachine", name: "Rekenmachine" }]);
+    expect(p("open notepad")).toEqual([{ type: "app", id: "teksteditor", name: "Teksteditor" }]);
+    expect(p("open terminal")).toBeNull();
+    expect(p("zoek x")).toBeNull();
+    const d = deps(backend);
+    let r = await runAriaSteps(p("zoek factuur jansen")!, d);
+    expect(r[0]).toMatchObject({ outcome: "gelukt" });
+    expect(r[0].files?.map((f) => f.name)).toEqual(["Factuur Jansen 2026-014.pdf"]);
+    r = await runAriaSteps([{ type: "search", query: "jansen" }], d);
+    const files = r[0].files!;
+    expect(files).toHaveLength(3);
+    expect((await openFoundFile(backend, files.find((f) => f.name.endsWith(".pdf"))!, "nl")).ok).toBe(true);
+    const exe = await openFoundFile(backend, files.find((f) => f.name.endsWith(".exe"))!, "nl");
+    expect(exe.ok).toBe(false);
+    expect(exe.message).toMatch(/geen programma/);
+    r = await runAriaSteps([{ type: "search", query: "bestaatniet" }], d);
+    expect(r[0].message).toMatch(/geen bestand/);
+    r = await runAriaSteps([{ type: "app", id: "rekenmachine", name: "Rekenmachine" }], d);
+    expect(r[0]).toMatchObject({ outcome: "onbekend" });
+    expect(r[0].message).toMatch(/rekenmachine/);
+    // Noodstop blokkeert zoeken en apps.
+    r = await runAriaSteps([{ type: "search", query: "jansen" }], deps(backend, { stopActive: true }));
+    expect(r[0].outcome).toBe("geblokkeerd");
+    const log = await backend.readLog(30);
+    expect(log.some((l) => l.action === "ARIA-actie: zoeken (gelukt)")).toBe(true);
+    expect(log.some((l) => l.action === "ARIA-actie: bestand (geblokkeerd)")).toBe(true);
+  });
+
+  it("in het gesprek: zoekresultaten met een knop Openen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "zoek de offerte van jansen" } });
+    fireEvent.submit(input.closest("form")!);
+    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
+    await waitFor(() => expect(within(card).getByText("Offerte Jansen.docx")).toBeTruthy());
+    fireEvent.click(within(card).getByRole("button", { name: "Openen" }));
+    await waitFor(() => expect(within(card).getByText(/gevraagd Offerte Jansen.docx te openen/)).toBeTruthy());
   });
 });

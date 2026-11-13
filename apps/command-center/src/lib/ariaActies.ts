@@ -8,14 +8,16 @@
 import type { Backend } from "./api";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
-import type { AriaTargets, CampaignStats, ThemeChoice } from "./types";
+import type { AriaFoundFile, AriaTargets, CampaignStats, ThemeChoice } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
   | { type: "folder"; id: string; name: string }
   | { type: "site"; id: string; name: string; sub: string | null }
   | { type: "theme"; theme: ThemeChoice }
-  | { type: "campaigns" };
+  | { type: "campaigns" }
+  | { type: "app"; id: string; name: string }
+  | { type: "search"; query: string };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen";
 
@@ -25,6 +27,19 @@ export interface AriaResult {
   message: string;
   /** Een vervolgknop, bijv. "Meta Ads koppelen". */
   next?: { label: string; page: Page; focus?: string };
+  /** Gevonden bestanden (fase 2): de gebruiker kiest zelf welk bestand opengaat. */
+  files?: AriaFoundFile[];
+}
+
+// Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
+const SEARCH = /^(?:zoek(?:\s+(?:naar|op))?|vind|find|search(?:\s+for)?|look\s+for|waar\s+(?:is|staat))\s+(.+)$/;
+const SEARCH_FILLER = /\b(?:mijn|m'n|de|het|een|van|voor|met|my|the|a|an|of|for|with|bestand(?:en)?|files?|documents?|document(?:en)?|alsjeblieft|please|even|op|computer|pc|laptop)\b/g;
+
+function searchQuery(clause: string): string | null {
+  const m = clause.match(SEARCH);
+  if (!m) return null;
+  const q = m[1].replace(/[,.;]/g, " ").replace(SEARCH_FILLER, " ").replace(/\s+/g, " ").trim();
+  return q.length >= 2 && q.length <= 80 ? q : null;
 }
 
 const norm = (s: string) =>
@@ -86,8 +101,18 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       steps.push({ type: "campaigns" });
       continue;
     }
+    const query = searchQuery(clause);
+    if (query) {
+      steps.push({ type: "search", query });
+      continue;
+    }
     const t = target(clause);
     if (!t) return null;
+    const app = (targets.apps ?? []).find((a) => a.aliases.some((x) => norm(x) === t));
+    if (app) {
+      steps.push({ type: "app", id: app.id, name: app.name });
+      continue;
+    }
     const theme = THEMES.find(([re]) => re.test(t));
     if (theme) {
       steps.push({ type: "theme", theme: theme[1] });
@@ -171,6 +196,8 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const out: AriaResult[] = [];
   const siteTabs = new Map<string, string>();
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") => d.backend.ariaLog(kind, target, outcome, detail).catch(() => undefined);
+  const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" ? "app" : s.type === "search" ? "zoeken" : "lezen";
 
   for (const step of steps) {
     let r: AriaResult;
@@ -178,7 +205,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
     if (d.stopActive && step.type !== "page") {
       r = { step, outcome: "geblokkeerd", message: t("aria.stop") };
       out.push(r);
-      await log(step.type === "folder" ? "map" : step.type === "site" ? "website" : step.type === "theme" ? "weergave" : "lezen", "noodstop", "geblokkeerd");
+      await log(kindOf(step), "noodstop", "geblokkeerd");
       break;
     }
     if (!d.navigationOn && step.type !== "campaigns") {
@@ -202,6 +229,17 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         // Of het venster echt opengaat, ziet ARNET niet: eerlijk "doorgegeven", niet "gelukt".
         r = { step, outcome: "onbekend", message: t("aria.folderAsked", { name: folderName(step, d.lang) }) };
         await log("map", step.name, "onbekend", "doorgegeven aan het bestandsbeheer van het systeem");
+      } else if (step.type === "app") {
+        await d.backend.ariaOpenApp(step.id);
+        // Of het venster verschijnt, ziet ARNET niet: eerlijk "doorgegeven".
+        r = { step, outcome: "onbekend", message: t("aria.appAsked", { name: appName(step, d.lang) }) };
+        await log("app", step.name, "onbekend", "doorgegeven aan het systeem");
+      } else if (step.type === "search") {
+        const files = await d.backend.ariaSearchFiles(step.query);
+        r = files.length
+          ? { step, outcome: "gelukt", message: t("aria.filesFound", { n: files.length, q: step.query }), files }
+          : { step, outcome: "gelukt", message: t("aria.filesNone", { q: step.query }) };
+        await log("zoeken", step.query, "gelukt", `${files.length} bestand(en) gevonden`);
       } else if (step.type === "site") {
         const [url, name] = await d.backend.ariaDestination(step.id, step.sub);
         const want = (await d.backend.ariaPageState(url)).host;
@@ -257,10 +295,9 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
       }
     } catch (e) {
       const msg = errText(e);
-      const blocked = /noodstop|staat uit|kent ARIA niet|niet in ARIA's lijst/.test(msg);
+      const blocked = /noodstop|staat uit|kent ARIA niet|niet in ARIA's lijst|geen programma/.test(msg);
       r = { step, outcome: blocked ? "geblokkeerd" : "mislukt", message: msg };
-      const kind = step.type === "folder" ? "map" : step.type === "site" ? "website" : step.type === "theme" ? "weergave" : step.type === "page" ? "scherm" : "lezen";
-      await log(kind, "name" in step ? step.name : step.type, r.outcome, msg);
+      await log(kindOf(step), "name" in step ? step.name : step.type === "search" ? step.query : step.type, r.outcome, msg);
     }
     out.push(r);
     if (r.outcome === "mislukt" || r.outcome === "geblokkeerd") break;
@@ -271,6 +308,24 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
 function folderName(step: Extract<AriaStep, { type: "folder" }>, lang: string): string {
   const key = `aria.folder.${step.id}`;
   return lang !== "nl" && hasKey(key) ? translate(lang as "en", key) : step.name;
+}
+
+function appName(step: Extract<AriaStep, { type: "app" }>, lang: string): string {
+  const key = `aria.app.${step.id}`;
+  return lang !== "nl" && hasKey(key) ? translate(lang as "en", key) : step.name.toLowerCase();
+}
+
+/** Een gevonden bestand openen (na een klik van de gebruiker); geeft de uitkomst als tekst. */
+export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang: "nl" | "en" | "ar"): Promise<{ ok: boolean; message: string }> {
+  try {
+    await backend.ariaOpenFile(file.path);
+    await backend.ariaLog("bestand", file.name, "onbekend", "doorgegeven aan het systeem").catch(() => undefined);
+    return { ok: true, message: translate(lang, "aria.fileAsked", { name: file.name }) };
+  } catch (e) {
+    const msg = typeof e === "string" ? e : e instanceof Error ? e.message : String(e);
+    await backend.ariaLog("bestand", file.name, /geen programma|bekende mappen|noodstop|staat uit/.test(msg) ? "geblokkeerd" : "mislukt", msg).catch(() => undefined);
+    return { ok: false, message: msg };
+  }
 }
 
 /** Korte samenvatting om voor te lezen (spraak). */

@@ -9,12 +9,15 @@
 //!   gemeld ("je moet eerst inloggen"), nooit "gelukt".
 //! - Wat de app zelf doet (scherm openen, weergave wijzigen) controleert de app na afloop; dit
 //!   bestand levert de doelen, de inlogcontrole en de regel in het actielogboek.
+//! - **Fase 2 (B105)**: bestanden zoeken op naam (alleen in de bekende mappen, alleen lezen) en een
+//!   gevonden document, foto, video of geluid openen; een paar vaste apps openen (rekenmachine,
+//!   teksteditor). Programma's en scripts opent ARIA nooit, ook niet als ze in Downloads staan.
 //! - Gevoelige acties (publiceren, versturen, betalen, verwijderen) zitten hier niet in: die blijven
 //!   via de bestaande goedkeuringen lopen.
 
 use crate::store::{append_log, Paths, Settings};
 use serde::Serialize;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Folder {
@@ -212,10 +215,171 @@ pub fn check(paths: &Paths, settings: &Settings, niveau: &str) -> Result<(), Str
 /// Eén regel in het actielogboek per ARIA-actie (wat, waarop, met welke uitkomst).
 pub fn record(paths: &Paths, kind: &str, target: &str, outcome: &str, detail: &str) -> Result<(), String> {
     let clean = |s: &str, n: usize| s.chars().filter(|c| !c.is_control()).take(n).collect::<String>();
-    if !["scherm", "map", "website", "weergave", "lezen"].contains(&kind) || !["gelukt", "geblokkeerd", "mislukt", "onbekend", "inloggen"].contains(&outcome) {
+    if !["scherm", "map", "website", "weergave", "lezen", "zoeken", "bestand", "app"].contains(&kind) || !["gelukt", "geblokkeerd", "mislukt", "onbekend", "inloggen"].contains(&outcome) {
         return Err("Onbekende ARIA-actie".into());
     }
     append_log(paths, "ARIA", &format!("ARIA-actie: {kind} ({outcome})"), &format!("{}{}", clean(target, 120), if detail.is_empty() { String::new() } else { format!(" — {}", clean(detail, 300)) }))
+}
+
+// ---------- Fase 2 (B105): bestanden zoeken en openen, vaste apps ----------
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct FoundFile {
+    pub name: String,
+    pub path: String,
+    /// Id van de bekende map waarin het bestand staat.
+    pub folder: String,
+    /// Laatst gewijzigd (seconden sinds 1970, UTC); `None` als het systeem het niet weet.
+    pub modified: Option<u64>,
+}
+
+const MAX_RESULTS: usize = 20;
+const MAX_DEPTH: usize = 5;
+const MAX_ENTRIES: usize = 20_000;
+
+/// Alleen deze soorten bestanden opent ARIA: documenten, foto's, video en geluid. Nooit programma's
+/// of scripts (.exe, .sh, .bat, .app, .AppImage, .lnk, .desktop, .js, …).
+const OPENABLE: &[&str] = &[
+    "pdf", "txt", "md", "rtf", "csv", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "pages", "numbers", "key", "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "tif", "tiff", "mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "m4a", "flac", "ogg", "aac",
+];
+
+fn search_roots() -> Vec<(String, PathBuf)> {
+    FOLDERS.iter().filter_map(|(id, ..)| folder_path(id).filter(|p| p.is_dir()).map(|p| (id.to_string(), p))).collect()
+}
+
+fn words(query: &str) -> Result<Vec<String>, String> {
+    let q = query.trim().to_lowercase();
+    if q.chars().count() < 2 || q.chars().count() > 80 {
+        return Err("Geef een zoekwoord van 2 tot 80 tekens".into());
+    }
+    Ok(q.split_whitespace().map(str::to_string).collect())
+}
+
+/// Zoekt bestanden waarvan de naam alle woorden bevat, in de opgegeven mappen. Slaat verborgen
+/// mappen en snelkoppelingen over; hooguit 5 lagen diep en 20.000 items, nieuwste eerst.
+fn search_in_limited(roots: &[(String, PathBuf)], query: &str, max_entries: usize) -> Result<Vec<FoundFile>, String> {
+    let words = words(query)?;
+    let mut out = Vec::new();
+    let mut seen = 0usize;
+    'walk: for (id, root) in roots {
+        let mut stack = vec![(root.clone(), 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for e in entries.flatten() {
+                // Stop the entire traversal, not only the current directory.
+                // Otherwise a large tree can continue opening directories after the cap.
+                if seen >= max_entries {
+                    break 'walk;
+                }
+                seen += 1;
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_dir() {
+                    if depth + 1 < MAX_DEPTH {
+                        stack.push((e.path(), depth + 1));
+                    }
+                } else if ft.is_file() {
+                    let low = name.to_lowercase();
+                    if words.iter().all(|w| low.contains(w.as_str())) {
+                        let modified = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
+                        out.push(FoundFile { name, path: e.path().to_string_lossy().to_string(), folder: id.clone(), modified });
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.name.cmp(&b.name)));
+    out.truncate(MAX_RESULTS);
+    Ok(out)
+}
+
+pub fn search_in(roots: &[(String, PathBuf)], query: &str) -> Result<Vec<FoundFile>, String> {
+    search_in_limited(roots, query, MAX_ENTRIES)
+}
+
+pub fn search_files(query: &str) -> Result<Vec<FoundFile>, String> {
+    search_in(&search_roots(), query)
+}
+
+/// Controleert een pad uit de zoekresultaten vóór het openen: het moet echt een bestand zijn in een
+/// van de bekende mappen (na het oplossen van `..` en snelkoppelingen) en een document, foto, video
+/// of geluid zijn.
+pub fn openable_in(roots: &[(String, PathBuf)], path: &str) -> Result<PathBuf, String> {
+    let real = Path::new(path).canonicalize().map_err(|_| "Dit bestand bestaat niet (meer)".to_string())?;
+    if !real.is_file() {
+        return Err("Dit is geen bestand".into());
+    }
+    let inside = roots.iter().any(|(_, r)| r.canonicalize().is_ok_and(|r| real.starts_with(r)));
+    if !inside {
+        return Err("ARIA opent alleen bestanden uit je bekende mappen (Documenten, Downloads, …)".into());
+    }
+    let ext = real.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if !OPENABLE.contains(&ext.as_str()) {
+        return Err("ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt".into());
+    }
+    Ok(real)
+}
+
+pub fn openable(path: &str) -> Result<PathBuf, String> {
+    openable_in(&search_roots(), path)
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct AppTarget {
+    pub id: String,
+    pub name: String,
+    pub aliases: Vec<String>,
+}
+
+const APPS: [(&str, &str, &[&str]); 2] = [
+    ("rekenmachine", "Rekenmachine", &["rekenmachine", "calculator", "rekenapp"]),
+    ("teksteditor", "Teksteditor", &["teksteditor", "kladblok", "notepad", "text editor", "texteditor", "textedit"]),
+];
+
+pub fn apps() -> Vec<AppTarget> {
+    APPS.iter().map(|(id, name, al)| AppTarget { id: id.to_string(), name: name.to_string(), aliases: al.iter().map(|a| a.to_string()).collect() }).collect()
+}
+
+/// Vaste opdracht per app en systeem (nooit tekst van de gebruiker of de AI).
+fn app_command(id: &str) -> Option<(String, Vec<&'static str>)> {
+    if cfg!(target_os = "windows") {
+        return match id {
+            "rekenmachine" => Some(("calc.exe".into(), vec![])),
+            "teksteditor" => Some(("notepad.exe".into(), vec![])),
+            _ => None,
+        };
+    }
+    if cfg!(target_os = "macos") {
+        return match id {
+            "rekenmachine" => Some(("open".into(), vec!["-a", "Calculator"])),
+            "teksteditor" => Some(("open".into(), vec!["-a", "TextEdit"])),
+            _ => None,
+        };
+    }
+    let candidates: &[&str] = match id {
+        "rekenmachine" => &["gnome-calculator", "kcalc", "mate-calc", "galculator", "qalculate-gtk", "xcalc"],
+        "teksteditor" => &["gnome-text-editor", "gedit", "kate", "kwrite", "mousepad", "xed", "pluma", "featherpad"],
+        _ => return None,
+    };
+    let path = std::env::var_os("PATH")?;
+    candidates.iter().find_map(|c| std::env::split_paths(&path).map(|d| d.join(c)).find(|p| p.is_file()).map(|p| (p.to_string_lossy().to_string(), vec![])))
+}
+
+/// Start een app uit de vaste lijst. Of het venster echt verschijnt, ziet ARNET niet.
+pub fn open_app(id: &str) -> Result<String, String> {
+    let name = APPS.iter().find(|a| a.0 == id).map(|a| a.1).ok_or("Deze app kent ARIA niet. ARIA kan nu de rekenmachine en de teksteditor openen")?;
+    let (prog, args) = app_command(id).ok_or_else(|| format!("Er staat geen {} op deze computer die ARIA kent", name.to_lowercase()))?;
+    std::process::Command::new(&prog)
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("{name} starten lukte niet: {e}"))?;
+    Ok(name.to_string())
 }
 
 #[cfg(test)]
@@ -301,5 +465,58 @@ mod tests {
         assert!(record(&p, "shell", "rm -rf", "gelukt", "").is_err());
         let log = crate::store::read_log(&p, 5).unwrap();
         assert!(log.iter().any(|l| l.action == "ARIA-actie: website (inloggen)" && !l.detail.contains('\n')));
+    }
+
+    #[test]
+    fn bestanden_zoeken_alleen_in_bekende_mappen() {
+        let d = tempfile::tempdir().unwrap();
+        let docs = d.path().join("Documenten");
+        std::fs::create_dir_all(docs.join("Facturen/2026")).unwrap();
+        std::fs::create_dir_all(docs.join(".verborgen")).unwrap();
+        std::fs::write(docs.join("Facturen/2026/Factuur Jansen.pdf"), "x").unwrap();
+        std::fs::write(docs.join("offerte jansen.docx"), "x").unwrap();
+        std::fs::write(docs.join(".verborgen/factuur jansen geheim.pdf"), "x").unwrap();
+        std::fs::write(docs.join("factuur jansen.exe"), "x").unwrap();
+        let roots = vec![("documenten".to_string(), docs.clone())];
+        let r = search_in(&roots, "factuur JANSEN").unwrap();
+        let names: Vec<&str> = r.iter().map(|f| f.name.as_str()).collect();
+        assert!(names.contains(&"Factuur Jansen.pdf") && names.contains(&"factuur jansen.exe"));
+        assert!(!names.iter().any(|n| n.contains("geheim")), "geen verborgen mappen");
+        assert!(r.iter().all(|f| f.folder == "documenten"));
+        assert!(search_in(&roots, "x").is_err(), "te kort");
+        // Openen: alleen documenten binnen de bekende mappen.
+        let pdf = r.iter().find(|f| f.name.ends_with(".pdf")).unwrap();
+        assert!(openable_in(&roots, &pdf.path).is_ok());
+        assert!(openable_in(&roots, docs.join("factuur jansen.exe").to_str().unwrap()).unwrap_err().contains("geen programma"));
+        let outside = d.path().join("buiten.pdf");
+        std::fs::write(&outside, "x").unwrap();
+        assert!(openable_in(&roots, outside.to_str().unwrap()).unwrap_err().contains("bekende mappen"));
+        let sneaky = docs.join("../buiten.pdf");
+        assert!(openable_in(&roots, sneaky.to_str().unwrap()).unwrap_err().contains("bekende mappen"));
+        assert!(openable_in(&roots, docs.join("bestaat-niet.pdf").to_str().unwrap()).is_err());
+    }
+
+    #[test]
+    fn zoeken_stopt_na_max_entries_over_meerdere_mappen() {
+        let d = tempfile::tempdir().unwrap();
+        let first = d.path().join("Documenten");
+        let second = d.path().join("Downloads");
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::create_dir_all(&second).unwrap();
+        std::fs::write(first.join("factuur-een.pdf"), "x").unwrap();
+        std::fs::write(second.join("factuur-twee.pdf"), "x").unwrap();
+        let roots = vec![("documenten".to_string(), first), ("downloads".to_string(), second)];
+        let found = search_in_limited(&roots, "factuur", 1).unwrap();
+        assert_eq!(found.len(), 1, "the entry cap must apply across all roots");
+        assert_eq!(found[0].folder, "documenten");
+    }
+
+    #[test]
+    fn apps_alleen_uit_de_vaste_lijst() {
+        assert!(open_app("rm -rf /").unwrap_err().contains("kent ARIA niet"));
+        assert!(open_app("../calc").is_err());
+        let ids: Vec<String> = apps().into_iter().map(|a| a.id).collect();
+        assert_eq!(ids, ["rekenmachine", "teksteditor"]);
+        assert!(record(&tempfile::tempdir().map(|d| Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") }).unwrap(), "app", "Rekenmachine", "onbekend", "").is_ok());
     }
 }
