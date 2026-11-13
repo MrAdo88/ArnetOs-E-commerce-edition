@@ -19,4 +19,18 @@ describe("ARIA naar n8n — uitsluitend voorstel", () => {
       "Maak n8n workflow " + "x".repeat(1001)
     ]) expect(parseN8nDraftRequest(text)).toBeNull();
   });
+  it("weigert expliciete ontkenningen in Nederlands en Engels", () => {
+    for (const text of [
+      "ARIA, maak geen n8n workflow voor deze klant",
+      "ARIA, maak alsjeblieft niet een n8n workflow",
+      "Please don't create an n8n workflow for my team",
+      "Do not build an n8n automation for my account",
+      "I do not want you to create an n8n workflow",
+      "Ik wil niet dat je een n8n workflow gaat bouwen"
+    ]) expect(parseN8nDraftRequest(text)).toBeNull();
+  });
+  it("laat bevestigende opdrachten met een beperking van het workflowgedrag toe", () => {
+    expect(parseN8nDraftRequest("Maak een n8n workflow die geen e-mails verstuurt")).not.toBeNull();
+    expect(parseN8nDraftRequest("Create an n8n workflow that does not send emails")).not.toBeNull();
+  });
 });
