@@ -1,6 +1,8 @@
 # ARNET Desktop — stabilisatieplan (featurestop)
 
-**Ingangsdatum:** 11 november 2026. **Status:** actief totdat de founder expliciet herstart van featureontwikkeling goedkeurt.
+**Ingangsdatum:** 11 november 2026. **Status:** afgerond en **opgeheven** door de founder op 13 november 2026 (B106).
+
+**Resultaat:** 16 reparatie-PR's op main (#254, #258, #257, #253/#255, #260, #261, #222, #264, #265, #266, #267, #268, #269, #270, #271, #272); 24 achterhaalde/vervangen PR's gesloten (branches bewaard). Getest met alle stappen van `command-center.yml` lokaal, omdat GitHub Actions sinds 11-11 niet draait (betalingsachterstand). Nog open: één bevestigingsrun op main en een native Windows/macOS-test zodra Actions weer werkt.
 
 ## Doel
 
