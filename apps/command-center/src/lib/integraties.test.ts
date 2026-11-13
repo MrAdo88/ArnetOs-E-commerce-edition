@@ -16,7 +16,7 @@ describe("Integratieregistry (B99)", () => {
       // Schakelaars alleen waar de kern ze afdwingt
       for (const o of m.options ?? []) expect(["google.mail", "google.agenda", "google.bestanden", "microsoft.mail", "microsoft.agenda", "microsoft.bestanden"]).toContain(o.key);
     }
-    for (const id of ["google", "microsoft", "meta", "metaads", "notion", "webhook", "shopify", "youtube", "tiktok", "pinterest", "analytics", "twitch", "obs", "email", "whatsapp", "supabase", "ollama", "ai-openai", "ai-anthropic", "ai-mistral", "ai-compatibel"]) expect(ids.has(id), id).toBe(true);
+    for (const id of ["google", "microsoft", "meta", "metaads", "notion", "n8n", "webhook", "shopify", "youtube", "tiktok", "pinterest", "analytics", "twitch", "obs", "email", "whatsapp", "supabase", "ollama", "ai-openai", "ai-anthropic", "ai-mistral", "ai-compatibel"]) expect(ids.has(id), id).toBe(true);
   });
 
   it("stappen passen zich aan: geen inlogstap zonder OAuth, Kiezen alleen met echte schakelaars", () => {
@@ -24,6 +24,19 @@ describe("Integratieregistry (B99)", () => {
     expect(stepsFor(by("google"))).toEqual(["Overzicht", "Inloggen", "Kiezen", "Controleren"]);
     expect(stepsFor(by("twitch"))).toEqual(["Overzicht", "Kanaal", "Controleren"]);
     expect(stepsFor(by("ai-mistral"))).toEqual(["Overzicht", "Sleutel", "Controleren"]);
+  });
+
+  it("n8n heeft een eigen veilige koppeling en claimt geen ongeteste verbinding", () => {
+    const n8n = INTEGRATIONS.find((m) => m.id === "n8n")!;
+    expect(n8n.setup?.focus).toBe("n8n");
+    expect(n8n.method).toBe("sleutel");
+    const src = { overview: null, settings: null, channels: [], secrets: [] };
+    expect(statusOf(n8n, src).status).toBe("niet");
+    const secrets = [
+      { name: "n8n_base_url", label: "", stored: true },
+      { name: "n8n_api_key", label: "", stored: true },
+    ] as never;
+    expect(statusOf(n8n, { ...src, secrets }).status).toBe("ingesteld");
   });
 
   it("status is eerlijk: een sleutel is 'ingesteld', pas een gekoppeld account of kanaal is 'verbonden'", () => {

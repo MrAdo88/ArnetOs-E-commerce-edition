@@ -48,7 +48,26 @@ jobs:
         run: |
           printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' 'DPkg::Lock::Timeout "300";' \
             | sudo tee /etc/apt/apt.conf.d/99arnet-tijdslimieten >/dev/null
-          sudo sed -i 's#http://azure.archive.ubuntu.com/ubuntu#http://archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
+          # Ubuntu 24.04 may use mirror+file:/etc/apt/apt-mirrors.txt.
+          # Rewriting only *.sources leaves the slow Azure mirror in the mirrorlist.
+          mirror_rewrite='s#https?://azure\.archive\.ubuntu\.com/ubuntu#https://archive.ubuntu.com/ubuntu#g'
+          # Offline fixture: both HTTP and HTTPS mirror URLs must be rewritten.
+          test_mirrors="$(mktemp)"
+          printf '%s\n' 'http://azure.archive.ubuntu.com/ubuntu/' 'https://azure.archive.ubuntu.com/ubuntu/' > "$test_mirrors"
+          sed -i -E "$mirror_rewrite" "$test_mirrors"
+          if grep -q 'azure.archive.ubuntu.com' "$test_mirrors" || [ "$(grep -c '^https://archive.ubuntu.com/ubuntu/$' "$test_mirrors")" -ne 2 ]; then
+            echo 'Ubuntu mirror rewrite regression failed' >&2
+            exit 1
+          fi
+          rm -f "$test_mirrors"
+          if [ -f /etc/apt/apt-mirrors.txt ]; then
+            sudo sed -i -E "$mirror_rewrite" /etc/apt/apt-mirrors.txt
+            if grep -q 'azure.archive.ubuntu.com' /etc/apt/apt-mirrors.txt; then
+              echo 'Azure Ubuntu mirror remains in apt mirrorlist' >&2
+              exit 1
+            fi
+          fi
+          sudo sed -i -E "$mirror_rewrite" /etc/apt/sources.list.d/*.sources /etc/apt/sources.list 2>/dev/null || true
           echo 'set man-db/auto-update false' | sudo debconf-communicate >/dev/null
           sudo rm -f /var/lib/man-db/auto-update
           mkdir -p ~/apt-cache/partial
