@@ -2570,6 +2570,34 @@ export interface Listed<T> {
 
 // ---- Bronnen zoeken (K7) ----
 export type ResearchOrigin = "openalex" | "crossref" | "arxiv";
+/** ARNET Brain V61: publiek doorzoekbare, read-only kennis.
+ * Geen privégeheugen en geen impliciete claim van onafhankelijke feitencontrole. */
+export interface PublicKnowledgeHit {
+  id: string;
+  topic: string;
+  title: string;
+  category: "rekenen" | "natuur" | "biologie" | "technologie" | "openbaar";
+  explanation: string;
+  origin: "bundled-starter" | "signed-public-cache";
+  source_url: string | null;
+  license: string | null;
+  reviewed_at: string | null;
+  release_id: string | null;
+  revision: number | null;
+}
+
+/** V65: immutable public study question, never personal knowledge or AI-generated. */
+export interface PublicPracticeQuestion {
+  id: string;
+  topic: string;
+  category: "rekenen" | "natuur" | "biologie" | "technologie";
+  question: string;
+  options: [string, string, string];
+  correct_index: number;
+  explanation: string;
+  origin: "bundled-starter";
+}
+
 export interface ResearchSource {
   origin: ResearchOrigin;
   title: string;

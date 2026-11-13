@@ -249,6 +249,37 @@ fn real_llama_cpp_generates_without_ollama() {
         assert!(agentconfig::save(&conn,&paths,agent,&local,agentconfig::USER,"unsafe unmetered budget").is_err());
         let log=store::read_log(&paths,100).unwrap();
         assert!(log.iter().all(|x|!x.detail.contains(prompt)));
+        // The 15M fixture above can fail on full agent instructions. Validate
+        // an ACTUAL generated answer with the pinned 0.5B catalogue model on
+        // platforms whose native runtime installer is supported and audited.
+        let qwen=arnet_core::arnet_llm_catalog::download(
+            &paths,"qwen2.5-0.5b",true,&AtomicBool::new(false),&mut |_,_|{}
+        ).expect("pinned Qwen download and explicit licence acknowledgement");
+        let mut qwen_cfg=agentconfig::get(&conn,agent).unwrap().config;
+        qwen_cfg.model.primary.model=qwen.name.clone();
+        qwen_cfg.model.max_output_tokens=Some(32);
+        agentconfig::save(&conn,&paths,agent,&qwen_cfg,agentconfig::USER,
+            "real native Qwen agent acceptance").expect("save Qwen local-only provider");
+        let qwen_before=agentconfig::usage(&conn,agent).unwrap();
+        let logs_before=store::read_log(&paths,100).unwrap().iter()
+            .filter(|x|x.action=="ARNET LLM-agenttaak").count();
+        let answer=agentconfig::generate_native_task(
+            &conn,&paths,agent,"Answer briefly in plain text.",
+            "What is the capital of France?",
+        ).expect("supported native agent must generate a real Qwen answer");
+        assert_clean(&answer);
+        assert!(answer.to_lowercase().contains("paris"),
+            "real native Qwen agent gave incorrect answer: {answer}");
+        let qwen_after=agentconfig::usage(&conn,agent).unwrap();
+        assert_eq!((qwen_before.calls_today,qwen_before.tokens_today),
+            (qwen_after.calls_today,qwen_after.tokens_today),
+            "native agent must not invent token metering");
+        assert_eq!(store::read_log(&paths,100).unwrap().iter()
+            .filter(|x|x.action=="ARNET LLM-agenttaak").count(),logs_before+1,
+            "only a completed native Qwen task may be logged");
+        eprintln!("REAL NATIVE QWEN AGENT ANSWER PASS platform={} answer_len={}",
+            std::env::consts::OS,answer.len());
+
         let target=models_dir.join(MODEL_FILE);
         let mut f=std::fs::OpenOptions::new().read(true).write(true).open(target).unwrap();
         f.seek(SeekFrom::End(-1)).unwrap();
@@ -315,4 +346,47 @@ fn real_catalog_download_registers_a_working_model() {
     assert_clean(&result.text);
     eprintln!("REAL CATALOG ANSWER {:?} {:?}",result.text,result.metrics);
     assert!(result.text.to_lowercase().contains("paris"),"unexpected answer: {}",result.text);
+
+    // Native agent acceptance with the *same* downloaded 0.5B model. The tiny
+    // 15M fixture cannot hold a real agent's saved instructions; do not treat
+    // its expected context failure as evidence of a generated agent answer.
+    use arnet_core::{agentconfig, db};
+    let conn=db::open(&paths).expect("private native agent acceptance database");
+    let agent="marketing";
+    let mut cfg=agentconfig::get(&conn,agent).unwrap().config;
+    cfg.tools.insert("ai".into(),vec!["uitvoeren".into()]);
+    cfg.model.primary=agentconfig::ModelChoice {
+        provider:"arnet_llm".into(),model:model.name.clone(),
+    };
+    cfg.model.fallback=None;
+    cfg.model.local_first=None;
+    cfg.model.allow_paid_fallback=false;
+    cfg.model.temperature=None;
+    cfg.model.effort=None;
+    cfg.model.max_retries=0;
+    cfg.model.timeout_secs=120;
+    cfg.model.max_output_tokens=Some(32);
+    cfg.budget.tokens_per_day=None;
+    cfg.budget.tokens_per_month=None;
+    cfg.budget.cents_per_day=None;
+    cfg.budget.cents_per_month=None;
+    agentconfig::save(&conn,&paths,agent,&cfg,agentconfig::USER,"offline Qwen agent acceptance")
+        .expect("save explicit local-only agent provider");
+    // Linux currently supports the verified NativeEngine path above, but NOT
+    // the user-facing installer/status gate used by generate_native_task.
+    // Never bypass that fail-closed gate merely to make acceptance green.
+    assert!(!arnet_core::arnet_llm_install::status(&paths).supported);
+    let before=agentconfig::usage(&conn,agent).unwrap();
+    let error=agentconfig::generate_native_task(
+        &conn,&paths,agent,"Answer briefly in plain text.",
+        "What is the capital of France?",
+    ).expect_err("unsupported Linux agent runtime must fail closed");
+    assert!(error.contains("Lokale proefrun geweigerd"),
+        "unexpected Linux runtime rejection: {error}");
+    let after=agentconfig::usage(&conn,agent).unwrap();
+    assert_eq!((before.calls_today,before.tokens_today),(after.calls_today,after.tokens_today),
+        "rejected local inference must not fabricate metered token usage");
+    assert!(!store::read_log(&paths,100).unwrap().iter().any(|x|x.action=="ARNET LLM-agenttaak"),
+        "rejected agent task must never be logged as completed");
+    eprintln!("REAL LINUX QWEN ENGINE PASS; native agent remains UNSUPPORTED (fail-closed)");
 }

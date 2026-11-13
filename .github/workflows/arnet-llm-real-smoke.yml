@@ -4,7 +4,7 @@ name: ARNET LLM echte CPU-inferentie
 
 on:
   push:
-    branches: [feature/arnet-llm-real-acceptance-20261102]
+    branches: [feature/arnet-llm-real-acceptance-20261102, feature/arnet-brain-offline-learning-v66-20261108]
     paths:
       - .github/workflows/arnet-llm-real-smoke.yml
       - crates/arnet-core/tests/arnet_llm_real_smoke.rs

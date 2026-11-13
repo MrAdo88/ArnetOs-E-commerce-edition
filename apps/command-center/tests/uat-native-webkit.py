@@ -88,13 +88,20 @@ def find(xpath):
 
 def click(xpath):
     eid = find(xpath)
-    wire("POST", route(f"element/{quote(eid)}/click"), {})
+    try:
+        wire("POST", route(f"element/{quote(eid)}/click"), {})
+    except Exception as exc:
+        raise AssertionError(f"Native WebDriver click failed at {xpath!r}: {exc}") from exc
     return eid
 
 
 def enter(xpath, value):
     eid = find(xpath)
-    wire("POST", route(f"element/{quote(eid)}/value"), {"text": value, "value": list(value)})
+    try:
+        wire("POST", route(f"element/{quote(eid)}/value"), {"text": value, "value": list(value)})
+    except Exception as exc:
+        # Do not log entered values: they may contain user data or credentials.
+        raise AssertionError(f"Native WebDriver send-keys failed at {xpath!r}: {exc}") from exc
 
 
 def screenshot(name):
@@ -276,6 +283,80 @@ def persistence_on_webview_reload():
     assert runtime_paused(), "Native persisted emergency stop inactive after reload"
     assert text_contains("Noodstop actief"), "Emergency stop banner disappeared after reload"
 
+def open_practice_desktop():
+    wait_for("installed ARNET window", lambda: text_contains("Welkom bij ARNET") or text_contains("Learning Studio") or text_contains("Mijn Werk"), 60)
+    assert execute("return typeof window.__TAURI_INTERNALS__?.invoke === 'function'")
+    # Settings load asynchronously: do not inspect the wizard before hydration.
+    # Otherwise the test may navigate while onboarding is still mounting.
+    wait_for("onboarding or hydrated dashboard", lambda: execute(
+        "return Boolean(document.querySelector('section.onboarding[role=dialog]')) || "
+        "Array.from(document.querySelectorAll('main .content h2')).some(h => h.textContent.trim() === 'Systeemstatus')"), 60)
+    if execute("return Boolean(document.querySelector('section.onboarding[role=dialog]'))"):
+        click("//section[contains(@class,'onboarding') and @role='dialog']//button[normalize-space(.)='Overslaan']")
+        wait_for("onboarding closed and dashboard visible", lambda: execute(
+            "return !document.querySelector('section.onboarding[role=dialog]') && "
+            "Array.from(document.querySelectorAll('main .content h2')).some(h => h.textContent.trim() === 'Systeemstatus')"), 35)
+    wait_for("emergency stop banner", lambda: text_contains("Noodstop actief"))
+
+
+def practice_session():
+    click("//button[starts-with(@aria-label,'Zoeken in ARNET')]")
+    enter("//input[@role='combobox']", "Learning Studio")
+    # Native WebKit may not dispatch a reliable click on an <li> option.
+    # Use the palette's documented keyboard activation and assert the exact target.
+    wait_for("Learning Studio search result selected", lambda: execute(
+        "return document.querySelector('[role=option][aria-selected=true]')?.id === 'palette-p-learning'"), 15)
+    enter("//input[@role='combobox']", "\ue007")  # WebDriver ENTER
+    try:
+        wait_for("Learning Studio page after palette navigation", lambda: execute(
+            "return Array.from(document.querySelectorAll('h1')).some(h => h.textContent.trim() === 'Learning Studio')"), 20)
+    except AssertionError as exc:
+        visible = execute("return document.body ? document.body.innerText.slice(0, 1500) : '';")
+        raise AssertionError(f"{exc}. Native UI after search: {visible!r}") from exc
+    click("//button[@role='tab' and normalize-space(.)='Algemene kennis']")
+    # WebKitGTK does not consistently allow send-keys on an unfocused select.
+    # Click the real select first; then send ArrowDown to its active element.
+    # Keep the selection as a native WebDriver interaction (not JS mutation).
+    category_xpath = "//select[@aria-label='Oefencategorie' and not(@disabled)]"
+    try:
+        click(category_xpath)
+        focused = wire("GET", route("element/active"))
+        assert isinstance(focused, dict) and ELEMENT in focused, f"No focused element: {focused!r}"
+        wire("POST", route(f"element/{quote(focused[ELEMENT])}/value"),
+             {"text": "\ue015", "value": ["\ue015"]})
+        wait_for("Rekenen selected in native UI", lambda: execute(
+            "return document.querySelector('select[aria-label=Oefencategorie]')?.value === 'rekenen'"), 10)
+    except Exception as exc:
+        state = execute("return JSON.stringify({active:document.activeElement?.outerHTML?.slice(0,400), "
+                        "category:document.querySelector('select[aria-label=Oefencategorie]')?.outerHTML?.slice(0,500)})")
+        raise AssertionError(f"Native category selection failed: {exc}. DOM: {state}") from exc
+    wait_for("three math questions", lambda: text_contains("3 vragen beschikbaar"))
+    click("//button[normalize-space(.)='Start oefenen']")
+    answers = ["Antwoord 1: 0 en 1", "Antwoord 2: Eén honderdste", "Antwoord 3: De teller"]
+    for index, answer in enumerate(answers, 1):
+        click(f"//button[@aria-label='{answer}']")
+        wait_for("feedback and progress", lambda: text_contains("Goed gedaan!") and text_contains(f"Voortgang: {index}/3"))
+        label = "Bekijk resultaat" if index == 3 else "Volgende vraag"
+        result_xpath = f"//button[normalize-space(.)='{label}']"
+        if index == 3:
+            # WebKitGTK can report element-not-interactable for the last button
+            # even when it is visible. Activate it with a real WebDriver Enter key.
+            focused = execute("const b=document.evaluate(" + json.dumps(result_xpath) +
+                              ",document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;"
+                              "if(!b || b.disabled) return false;"
+                              "b.scrollIntoView({block:'center'});b.focus();return document.activeElement===b;")
+            assert focused, "Result button missing, disabled or not focusable"
+            active = wire("GET", route("element/active"))
+            assert isinstance(active, dict) and ELEMENT in active, f"No focused result button: {active!r}"
+            wire("POST", route(f"element/{quote(active[ELEMENT])}/value"),
+                 {"text": "\ue007", "value": ["\ue007"]})
+        else:
+            click(result_xpath)
+    wait_for("complete score", lambda: text_contains("Je score: 3 van 3 (100%)"))
+    screenshot("practice-score")
+    click("//button[normalize-space(.)='Opnieuw oefenen']")
+    wait_for("fresh practice", lambda: text_contains("Goed: 0") and text_contains("Voortgang: 0/3"))
+
 
 try:
     wait_for("native tauri-driver TCP port", lambda: socket.create_connection((HOST, PORT), timeout=2).close() or True, 40)
@@ -289,8 +370,10 @@ try:
     SESSION = created.get("sessionId")
     if not SESSION:
         raise RuntimeError(f"No native WebDriver session ID: {created!r}")
-    case("01-native-webkit-window", confirm_real_native_window)
-    if RESULTS[-1]["status"] == "PASS":
+    case("01-native-webkit-window", open_practice_desktop if os.environ.get("ARNET_UAT_SCENARIO") == "practice" else confirm_real_native_window)
+    if RESULTS[-1]["status"] == "PASS" and os.environ.get("ARNET_UAT_SCENARIO") == "practice":
+        case("02-native-practice-score-reset", practice_session)
+    elif RESULTS[-1]["status"] == "PASS":
         case("02-native-workflow-stop-cancel", create_cancel_native_workflow)
         if RESULTS[-1]["status"] == "PASS":
             case("03-native-persistence-reload", persistence_on_webview_reload)
@@ -302,7 +385,7 @@ finally:
             print("WebDriver session shutdown: " + str(exc), flush=True)
     summary = {
         "tested_at": datetime.now(timezone.utc).isoformat(),
-        "commit": os.environ.get("GITHUB_SHA", "local"),
+        "commit": os.environ.get("ARNET_UAT_HEAD", os.environ.get("GITHUB_SHA", "local")),
         "driver": "tauri-driver + WebKitWebDriver + installed ARNET Desktop",
         "backend": "native Rust/Tauri with isolated local app database; NOT mock",
         "scenarios": RESULTS,
@@ -317,5 +400,6 @@ finally:
     passed = sum(row["status"] == "PASS" for row in RESULTS)
     print(f"ARNET NATIVE WEBKIT UAT: {passed}/{len(RESULTS)} executed scenarios passed", flush=True)
 
-if len(RESULTS) != 3 or any(row["status"] != "PASS" for row in RESULTS):
+expected = 2 if os.environ.get("ARNET_UAT_SCENARIO") == "practice" else 3
+if len(RESULTS) != expected or any(row["status"] != "PASS" for row in RESULTS):
     raise SystemExit(1)

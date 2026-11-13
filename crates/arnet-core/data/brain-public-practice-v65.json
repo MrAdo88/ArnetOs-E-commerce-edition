@@ -1,0 +1,206 @@
+[
+  {
+    "id": "practice:binary",
+    "topic": "binary",
+    "question_nl": "Welke cijfers gebruikt het binaire stelsel?",
+    "question_en": "Which digits are used in the binary system?",
+    "options_nl": [
+      "0 en 1",
+      "1 tot en met 9",
+      "Alle letters"
+    ],
+    "options_en": [
+      "0 and 1",
+      "1 through 9",
+      "All letters"
+    ],
+    "correct_index": 0
+  },
+  {
+    "id": "practice:percent",
+    "topic": "percent",
+    "question_nl": "Wat betekent 1 procent?",
+    "question_en": "What does 1 percent mean?",
+    "options_nl": [
+      "Eén tiende",
+      "Eén honderdste",
+      "Eén duizendste"
+    ],
+    "options_en": [
+      "One tenth",
+      "One hundredth",
+      "One thousandth"
+    ],
+    "correct_index": 1
+  },
+  {
+    "id": "practice:fractions",
+    "topic": "fractions",
+    "question_nl": "Hoe heet het getal boven de breukstreep?",
+    "question_en": "What is the number above a fraction line called?",
+    "options_nl": [
+      "De noemer",
+      "Het gemiddelde",
+      "De teller"
+    ],
+    "options_en": [
+      "The denominator",
+      "The mean",
+      "The numerator"
+    ],
+    "correct_index": 2
+  },
+  {
+    "id": "practice:photosynthesis",
+    "topic": "photosynthesis",
+    "question_nl": "Wat gebruiken planten bij fotosynthese als energiebron?",
+    "question_en": "What energy source do plants use in photosynthesis?",
+    "options_nl": [
+      "Lichtenergie",
+      "Zwaartekracht",
+      "Windkracht"
+    ],
+    "options_en": [
+      "Light energy",
+      "Gravity",
+      "Wind power"
+    ],
+    "correct_index": 0
+  },
+  {
+    "id": "practice:cells",
+    "topic": "cells",
+    "question_nl": "Wat is een cel in een levend organisme?",
+    "question_en": "What is a cell in a living organism?",
+    "options_nl": [
+      "Een planeet",
+      "De kleinste structurele en functionele eenheid",
+      "Een soort stroomkring"
+    ],
+    "options_en": [
+      "A planet",
+      "The smallest structural and functional unit",
+      "A type of circuit"
+    ],
+    "correct_index": 1
+  },
+  {
+    "id": "practice:ecosystems",
+    "topic": "ecosystems",
+    "question_nl": "Wat hoort bij een ecosysteem?",
+    "question_en": "What belongs to an ecosystem?",
+    "options_nl": [
+      "Alleen dieren",
+      "Alleen bomen",
+      "Levende organismen en hun niet-levende omgeving"
+    ],
+    "options_en": [
+      "Only animals",
+      "Only trees",
+      "Living organisms and their non-living environment"
+    ],
+    "correct_index": 2
+  },
+  {
+    "id": "practice:gravity",
+    "topic": "gravity",
+    "question_nl": "Wat veroorzaakt zwaartekracht tussen voorwerpen?",
+    "question_en": "What causes gravitational attraction between objects?",
+    "options_nl": [
+      "Massa",
+      "Hun kleur",
+      "Hun temperatuur alleen"
+    ],
+    "options_en": [
+      "Mass",
+      "Their color",
+      "Their temperature alone"
+    ],
+    "correct_index": 0
+  },
+  {
+    "id": "practice:water-cycle",
+    "topic": "water-cycle",
+    "question_nl": "Hoe heet water dat vanuit de lucht terugvalt naar het aardoppervlak?",
+    "question_en": "What is water falling from the atmosphere back to Earth called?",
+    "options_nl": [
+      "Verdamping",
+      "Neerslag",
+      "Versleuteling"
+    ],
+    "options_en": [
+      "Evaporation",
+      "Precipitation",
+      "Encryption"
+    ],
+    "correct_index": 1
+  },
+  {
+    "id": "practice:seasons",
+    "topic": "seasons",
+    "question_nl": "Waarom kent de aarde seizoenen?",
+    "question_en": "Why does Earth experience seasons?",
+    "options_nl": [
+      "Door de kleur van wolken",
+      "Omdat de zon elke dag even fel schijnt",
+      "Door de schuine aardas tijdens de omloop om de zon"
+    ],
+    "options_en": [
+      "Because of cloud colors",
+      "Because sunlight is identical every day",
+      "Because Earth is tilted as it orbits the Sun"
+    ],
+    "correct_index": 2
+  },
+  {
+    "id": "practice:algorithms",
+    "topic": "algorithms",
+    "question_nl": "Wat is een algoritme?",
+    "question_en": "What is an algorithm?",
+    "options_nl": [
+      "Een reeks duidelijke stappen om een taak uit te voeren",
+      "Altijd een AI-model",
+      "Een fysiek onderdeel van een computer"
+    ],
+    "options_en": [
+      "A sequence of clear steps to perform a task",
+      "Always an AI model",
+      "A physical computer part"
+    ],
+    "correct_index": 0
+  },
+  {
+    "id": "practice:encryption",
+    "topic": "encryption",
+    "question_nl": "Waarvoor wordt een sleutel gebruikt bij versleuteling?",
+    "question_en": "What is a key used for in encryption?",
+    "options_nl": [
+      "Om het scherm helderder te maken",
+      "Om leesbare informatie om te zetten in moeilijk leesbare gegevens",
+      "Om internet sneller te maken"
+    ],
+    "options_en": [
+      "To make the screen brighter",
+      "To transform readable information into hard-to-read data",
+      "To speed up the internet"
+    ],
+    "correct_index": 1
+  },
+  {
+    "id": "practice:computers",
+    "topic": "computers",
+    "question_nl": "Welk onderdeel voert instructies uit in een computer?",
+    "question_en": "Which computer component executes instructions?",
+    "options_nl": [
+      "Een muismat",
+      "Een luidspreker",
+      "Een processor"
+    ],
+    "options_en": [
+      "A mousepad",
+      "A loudspeaker",
+      "A processor"
+    ],
+    "correct_index": 2
+  }
+]

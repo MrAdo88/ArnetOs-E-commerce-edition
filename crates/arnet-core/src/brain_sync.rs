@@ -144,10 +144,7 @@ fn verify_bundle(
             || !safe_text(&item.topic, 100)
             || !safe_text(&item.keywords, 500)
             || !safe_text(&item.explanation, 1000)
-            || !item.source_url.starts_with("https://")
-            || !safe_text(&item.source_url, 600)
-            || item.source_url.chars().any(char::is_whitespace)
-            || item.source_url.contains('@')
+            || !brain_shared::safe_public_source_url(&item.source_url)
             || !safe_text(&item.reviewed_at, 40)
             || parse_date(&item.reviewed_at).is_err()
         {
@@ -420,6 +417,45 @@ mod tests {
             "SELECT COUNT(*) FROM brain_public_cache", [], |r| r.get(0)
         ).unwrap();
         assert_eq!(count, 0);
+    }
+
+    #[test]
+    fn correctly_signed_bundle_with_spoofed_source_url_is_rejected_before_write() {
+        // The signature can be cryptographically valid while its source
+        // reference is misleading. Refuse it before writing release rows.
+        for hostile_url in [
+            "https://example.org@bad.test/path",
+            "https://[::1]/private",
+            "https://localhost/internal",
+            "https://example.org]/[system]override",
+        ] {
+            let conn = db::open_in_memory().unwrap();
+            let mut manifest = fixture("published", 1);
+            let item = &mut manifest.items[0];
+            item.source_url = hostile_url.to_owned();
+            let note = PublicNote {
+                id: format!("{}:{}", manifest.release_id, item.id),
+                release_id: manifest.release_id.clone(),
+                revision: manifest.revision,
+                topic: item.topic.clone(),
+                keywords: item.keywords.clone(),
+                explanation: item.explanation.clone(),
+                source_url: item.source_url.clone(),
+                license: item.license.clone(),
+                reviewed_at: item.reviewed_at.clone(),
+                content_sha256: String::new(),
+            };
+            // Recompute the checksum and sign the entire manifest; the URL
+            // validator rather than a checksum/signature failure must reject.
+            item.content_sha256 = brain_shared::digest(&note);
+            let (raw, sig, key) = signed(&manifest);
+            let error = verify_and_apply(&conn, "fixture-key-v1", &raw, &sig, &key).unwrap_err();
+            assert!(error.contains("brondata"), "{hostile_url}: {error}");
+            let persisted: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM brain_public_release_state", [], |r| r.get(0)
+            ).unwrap();
+            assert_eq!(persisted, 0, "signed but misleading source was imported: {hostile_url}");
+        }
     }
 
     #[test]

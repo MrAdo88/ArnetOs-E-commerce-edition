@@ -5,6 +5,9 @@ import type { Backend } from "./api";
 import { formatCents } from "./format";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
 import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
+import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
+import PUBLIC_PRACTICE from "../../../../crates/arnet-core/data/brain-public-practice-v65.json";
+import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -4516,6 +4519,81 @@ export function createMockBackend(
       return { path: `/home/demo/Lessen/Hand-outs/qr-${m[1].toLowerCase().replace(/^www\./, "")}.svg`, bytes: 6_812 };
     },
     // Bronnen zoeken (K7). Demo: vaste voorbeeldbronnen, zelfde invoerregels als onderzoek.rs.
+    async brainSearch(query, language) {
+      if (query.length > 200 || /[\u0000-\u001f\u007f]/.test(query)) {
+        throw "Zoektekst moet korter dan 200 tekens zijn en mag geen stuurtekens bevatten";
+      }
+      const locale = language ?? "en";
+      if (locale !== "nl" && locale !== "en") {
+        throw "Ondersteunde kennistalen zijn Nederlands en Engels";
+      }
+      // Exactly the same 20 compiled public topics as the Rust backend.
+      // A demo never claims signed provenance or imports private memories.
+      return rankLocalKnowledge(PUBLIC_KNOWLEDGE, query).map((row) => ({
+        id: "starter:" + row.topic,
+        topic: row.topic,
+        title: locale === "nl" ? row.title_nl : row.title_en,
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
+        origin: "bundled-starter" as const,
+        source_url: null,
+        license: null,
+        reviewed_at: null,
+        release_id: null,
+        revision: null,
+      }));
+    },
+    async brainPractice(language, category) {
+      const locale = language ?? "nl";
+      const group = category ?? "alle";
+      if (locale !== "nl" && locale !== "en") {
+        throw "Ondersteunde kennistalen zijn Nederlands en Engels";
+      }
+      if (!["alle", "rekenen", "natuur", "biologie", "technologie"].includes(group)) {
+        throw "Onbekende kennisrubriek";
+      }
+      return PUBLIC_PRACTICE.map((item) => {
+        const article = PUBLIC_KNOWLEDGE.find((row) => row.topic === item.topic);
+        if (!article || item.correct_index < 0 || item.correct_index >= 3) {
+          throw "Oefeninhoud is niet gekoppeld aan basiskennis";
+        }
+        return {
+          id: item.id,
+          topic: item.topic,
+          category: article.category as "rekenen" | "natuur" | "biologie" | "technologie",
+          question: locale === "nl" ? item.question_nl : item.question_en,
+          options: (locale === "nl" ? item.options_nl : item.options_en) as [string, string, string],
+          correct_index: item.correct_index,
+          explanation: locale === "nl" ? article.explanation_nl : article.explanation_en,
+          origin: "bundled-starter" as const,
+        };
+      }).filter((item) => group === "alle" || item.category === group);
+    },
+    async brainAnswer(query, language) {
+      if (!query.trim()) throw "Stel eerst een vraag";
+      if (query.length > 200 || /[\u0000-\u001f\u007f]/.test(query)) {
+        throw "Zoektekst moet korter dan 200 tekens zijn en mag geen stuurtekens bevatten";
+      }
+      const locale = language ?? "nl";
+      if (locale !== "nl" && locale !== "en") {
+        throw "Ondersteunde kennistalen zijn Nederlands en Engels";
+      }
+      const row = selectOfflineKnowledgeAnswer(PUBLIC_KNOWLEDGE, query);
+      if (!row) return null;
+      return {
+        id: "starter:" + row.topic,
+        topic: row.topic,
+        title: locale === "nl" ? row.title_nl : row.title_en,
+        category: row.category as "rekenen" | "natuur" | "biologie" | "technologie",
+        explanation: locale === "nl" ? row.explanation_nl : row.explanation_en,
+        origin: "bundled-starter" as const,
+        source_url: null,
+        license: null,
+        reviewed_at: null,
+        release_id: null,
+        revision: null,
+      };
+    },
     async researchSearch(query, origins) {
       const q = query.trim();
       if (q.length < 3 || q.length > 300) throw "Zoek op minstens 3 en hooguit 300 tekens";

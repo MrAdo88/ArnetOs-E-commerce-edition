@@ -12,6 +12,7 @@
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
+use std::sync::OnceLock;
 
 const MAX_NOTES: usize = 3;
 
@@ -31,6 +32,68 @@ const BUNDLED_STARTER_CATALOG: &[(&str, &str, &str)] = &[
      "Water evaporates, condenses into droplets, and returns to the surface as precipitation. Some water flows into rivers or seeps into the ground."),
 ];
 
+/// V62: public, locally compiled bilingual articles. JSON is packaged with
+/// the application binary and does not come from SQLite or a server. It is
+/// only the starter collection, not independently audited encyclopedic data.
+#[derive(Debug, serde::Deserialize)]
+struct BundledKnowledgeEntry {
+    topic: String,
+    category: String,
+    keywords: String,
+    title_nl: String,
+    title_en: String,
+    explanation_nl: String,
+    explanation_en: String,
+}
+
+static BILINGUAL_CATALOG: OnceLock<Result<Vec<BundledKnowledgeEntry>, String>> = OnceLock::new();
+
+fn bundled_knowledge() -> Result<&'static [BundledKnowledgeEntry], String> {
+    let result = BILINGUAL_CATALOG.get_or_init(|| {
+        let records: Vec<BundledKnowledgeEntry> = serde_json::from_str(
+            include_str!("../data/brain-public-knowledge-v62.json")
+        ).map_err(|e| format!("Ongeldige meegeleverde kenniscatalogus: {e}"))?;
+        let mut ids = HashSet::new();
+        for item in &records {
+            if !ids.insert(item.topic.as_str())
+                || item.topic.is_empty() || item.category.is_empty()
+                || item.keywords.is_empty() || item.title_nl.is_empty()
+                || item.title_en.is_empty() || item.explanation_nl.is_empty()
+                || item.explanation_en.is_empty()
+                || item.explanation_nl.chars().any(char::is_control)
+                || item.explanation_en.chars().any(char::is_control)
+            {
+                return Err("Meegeleverde kenniscatalogus heeft dubbele of ongeldige items".into());
+            }
+        }
+        // Existing five immutable V47 starter facts are still the authority:
+        // a mismatched translation file cannot silently override their English
+        // content or keyword matching semantics.
+        for (topic, keywords, explanation) in BUNDLED_STARTER_CATALOG {
+            let Some(article) = records.iter().find(|a| a.topic == *topic) else {
+                return Err(format!("Ontbrekend basiskennisitem: {topic}"));
+            };
+            if article.keywords != *keywords || article.explanation_en != *explanation {
+                return Err(format!("Basiskennis wijkt af van de ingebouwde bron: {topic}"));
+            }
+        }
+        Ok(records)
+    });
+    result.as_ref().map(|v| v.as_slice()).map_err(Clone::clone)
+}
+
+/// V65: obtains study feedback ONLY from the immutable 20-topic public
+/// catalogue. The signed cache and personal agent/user memories are excluded.
+pub(crate) fn bundled_practice_topic(topic: &str, language: &str) -> Result<Option<(String, String)>, String> {
+    if language != "nl" && language != "en" {
+        return Err("Ondersteunde kennistalen zijn Nederlands en Engels".into());
+    }
+    Ok(bundled_knowledge()?.iter().find(|item| item.topic == topic).map(|item| (
+        item.category.clone(),
+        if language == "nl" { item.explanation_nl.clone() } else { item.explanation_en.clone() },
+    )))
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct PublicNote {
     pub(crate) id: String,
@@ -43,6 +106,197 @@ pub(crate) struct PublicNote {
     pub(crate) license: String,
     pub(crate) reviewed_at: String,
     pub(crate) content_sha256: String,
+}
+
+/// A small, read-only, user-visible knowledge card. No agent memory or
+/// customer data is read. Signed-source fields are only populated after the
+/// already existing Ed25519 and checkpoint checks have passed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct KnowledgeHit {
+    pub id: String,
+    pub topic: String,
+    pub title: String,
+    pub category: String,
+    pub explanation: String,
+    pub origin: String,
+    pub source_url: Option<String>,
+    pub license: Option<String>,
+    pub reviewed_at: Option<String>,
+    pub release_id: Option<String>,
+    pub revision: Option<i64>,
+}
+
+const MAX_KNOWLEDGE_HITS: usize = 25;
+
+/// Offline search for the visible Knowledge Library; no model, network,
+/// provider credits, or private workspace memories are used. Empty query
+/// lists bundled starter notes to help users discover what is available.
+/// Common Dutch and English filler words should not outweigh topic matches.
+/// They are discarded ONLY in public library search. The legacy /brain
+/// retrieval policy and the signed publisher trust boundary remain unchanged.
+fn meaningful_search_terms(query: &str) -> Vec<String> {
+    const FILLER: &[&str] = &[
+        "a", "aan", "and", "de", "do", "does", "een", "en", "er", "for", "het",
+        "hoe", "how", "in", "is", "of", "over", "the", "to", "van", "voor",
+        "wat", "what", "welke", "werkt", "with", "zijn",
+    ];
+    let mut terms: Vec<_> = query_words(query).into_iter()
+        .filter(|word| !FILLER.contains(&word.as_str()))
+        .collect();
+    terms.sort();
+    terms
+}
+
+/// Deterministic, offline relevance. Title exact > matching keywords >
+/// safely bounded autocomplete prefix > explanation terms. Prefix matching
+/// only works when the query is a SHORTER prefix of a dictionary word, never
+/// the other way around (so "binarytree" cannot match "binary").
+fn knowledge_match_score(
+    terms: &[String],
+    title_nl: &str,
+    title_en: &str,
+    keywords: &str,
+    explanation_nl: &str,
+    explanation_en: &str,
+) -> u32 {
+    if terms.is_empty() { return 0; }
+    let title: HashSet<_> = query_words(title_nl).into_iter()
+        .chain(query_words(title_en)).collect();
+    let aliases = query_words(keywords);
+    let explanation: HashSet<_> = query_words(explanation_nl).into_iter()
+        .chain(query_words(explanation_en)).collect();
+    let mut score = 0;
+    let mut matches = 0;
+    for word in terms {
+        let value = if title.contains(word) { 100 }
+            else if aliases.contains(word) { 70 }
+            else if word.chars().count() >= 4
+                && title.iter().any(|candidate| candidate.starts_with(word.as_str()) && candidate.len() > word.len()) { 40 }
+            else if word.chars().count() >= 4
+                && aliases.iter().any(|candidate| candidate.starts_with(word.as_str()) && candidate.len() > word.len()) { 30 }
+            else if explanation.contains(word) { 8 }
+            else { 0 };
+        if value > 0 { matches += 1; score += value; }
+    }
+    if matches > 0 { score + 10 * matches * matches } else { 0 }
+}
+
+/// Only exact aliases or a bounded prefix of a title/keyword can select a
+/// question excerpt. Explanation-only hits are useful for browsing, but are
+/// too weak to present as an answer to an unrelated natural-language query.
+fn strong_topic_match(
+    terms: &[String], title_nl: &str, title_en: &str, keywords: &str,
+) -> bool {
+    let titles: HashSet<_> = query_words(title_nl).into_iter()
+        .chain(query_words(title_en)).collect();
+    let aliases = query_words(keywords);
+    terms.iter().any(|word| {
+        titles.contains(word) || aliases.contains(word)
+            || (word.chars().count() >= 4
+                && (titles.iter().any(|candidate| candidate.starts_with(word.as_str()) && candidate.len() > word.len())
+                    || aliases.iter().any(|candidate| candidate.starts_with(word.as_str()) && candidate.len() > word.len())))
+    })
+}
+
+/// V64 read-only grounded Q&A selection; does not produce new assertions.
+/// Reuses the V63 ranked library and only exposes the best *strongly*
+/// matched public item. A matching excerpt is not an independently verified
+/// complete answer to the user's precise question.
+pub(crate) fn answer_knowledge_localized(
+    conn: &Connection, question: &str, language: &str,
+) -> Result<Option<KnowledgeHit>, String> {
+    if question.trim().is_empty() { return Err("Stel eerst een vraag".into()); }
+    let results = search_knowledge_localized(conn, question, language)?;
+    let terms = meaningful_search_terms(question);
+    if terms.is_empty() || results.is_empty() { return Ok(None); }
+    let catalog = bundled_knowledge()?;
+    let signed = crate::brain_sync::verified_cached_notes(conn)?;
+    for hit in results {
+        let eligible = if hit.origin == "bundled-starter" {
+            catalog.iter().find(|item| item.topic == hit.topic)
+                .is_some_and(|item| strong_topic_match(
+                    &terms, &item.title_nl, &item.title_en, &item.keywords))
+        } else if hit.origin == "signed-public-cache" {
+            signed.iter().find(|note| note.id == hit.id && verified_shape(note))
+                .is_some_and(|note| strong_topic_match(
+                    &terms, &note.topic, &note.topic, &note.keywords))
+        } else { false };
+        if eligible { return Ok(Some(hit)); }
+    }
+    Ok(None)
+}
+
+pub(crate) fn search_knowledge(conn: &Connection, query: &str) -> Result<Vec<KnowledgeHit>, String> {
+    search_knowledge_localized(conn, query, "en")
+}
+
+/// Returns relevance-ranked public knowledge in Dutch or English. All
+/// candidate notes still pass the pre-existing signed evidence and
+/// checkpoint checks BEFORE any rank is computed.
+pub(crate) fn search_knowledge_localized(
+    conn: &Connection, query: &str, language: &str,
+) -> Result<Vec<KnowledgeHit>, String> {
+    if query.len() > 200 || query.chars().any(|c| c.is_control()) {
+        return Err("Zoektekst moet korter dan 200 tekens zijn en mag geen stuurtekens bevatten".into());
+    }
+    if language != "nl" && language != "en" {
+        return Err("Ondersteunde kennistalen zijn Nederlands en Engels".into());
+    }
+    let browsing = query.trim().is_empty();
+    let terms = meaningful_search_terms(query);
+    if !browsing && terms.is_empty() { return Ok(Vec::new()); }
+    let mut scored = Vec::new();
+
+    // Signatures and secure rollback checkpoints are not ranking signals:
+    // evidence is verified before results are eligible, even for broad queries.
+    for note in crate::brain_sync::verified_cached_notes(conn)? {
+        if !verified_shape(&note) { continue; }
+        let score = knowledge_match_score(
+            &terms, &note.topic, &note.topic, &note.keywords,
+            &note.explanation, &note.explanation,
+        );
+        if browsing || score > 0 {
+            scored.push((score, KnowledgeHit {
+                id: note.id,
+                title: note.topic.clone(),
+                category: "openbaar".into(),
+                topic: note.topic,
+                explanation: note.explanation,
+                origin: "signed-public-cache".into(),
+                source_url: Some(note.source_url),
+                license: Some(note.license),
+                reviewed_at: Some(note.reviewed_at),
+                release_id: Some(note.release_id),
+                revision: Some(note.revision),
+            }));
+        }
+    }
+
+    for item in bundled_knowledge()? {
+        let score = knowledge_match_score(
+            &terms, &item.title_nl, &item.title_en,
+            &item.keywords, &item.explanation_nl, &item.explanation_en,
+        );
+        if browsing || score > 0 {
+            scored.push((score, KnowledgeHit {
+                id: format!("starter:{}", item.topic),
+                title: if language == "nl" { &item.title_nl } else { &item.title_en }.clone(),
+                category: item.category.clone(),
+                topic: item.topic.clone(),
+                explanation: if language == "nl" { &item.explanation_nl } else { &item.explanation_en }.clone(),
+                origin: "bundled-starter".into(),
+                source_url: None,
+                license: None,
+                reviewed_at: None,
+                release_id: None,
+                revision: None,
+            }));
+        }
+    }
+    // Always break ties by stable topic ID. No privileged trust is inferred
+    // from ranking, and result count remains bounded for the caller.
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.id.cmp(&b.1.id)));
+    Ok(scored.into_iter().take(MAX_KNOWLEDGE_HITS).map(|(_, hit)| hit).collect())
 }
 
 /// Canonical length-prefixed digest; neither an authorization nor a signature.
@@ -60,6 +314,44 @@ pub(crate) fn digest(note: &PublicNote) -> String {
     format!("{:x}", hash.finalize())
 }
 
+/// Strictly allow offline references to ordinary public HTTPS DNS hosts.
+/// This is a display/provenance policy, NOT proof that a URL is factual,
+/// trustworthy, reachable, free from phishing, or safe to fetch. We never
+/// resolve, follow, or request these URLs from this module. Deliberately
+/// exclude userinfo, ports, IP-literals, localhost, confusing punctuation,
+/// Unicode host lookalikes and malformed hostnames until independently reviewed.
+pub(crate) fn safe_public_source_url(url: &str) -> bool {
+    const HTTPS: &str = "https://";
+    if !url.starts_with(HTTPS) || url.len() > 600 || !url.is_ascii() {
+        return false;
+    }
+    if url.bytes().any(|b| {
+        b.is_ascii_control() || b.is_ascii_whitespace() ||
+        matches!(b, b'@' | b'\\' | b'[' | b']' | b'<' | b'>' |
+                    b'"' | b'\'' | b'\x60' | b'|' | b'^')
+    }) {
+        return false;
+    }
+    let rest = &url[HTTPS.len()..];
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if authority.is_empty() || authority.len() > 253 || authority.contains(':') {
+        return false;
+    }
+    let labels = authority.split('.').collect::<Vec<_>>();
+    if labels.len() < 2 {
+        return false;
+    }
+    let tld = labels.last().copied().unwrap_or("");
+    if tld.len() < 2 || !tld.bytes().all(|c| c.is_ascii_alphabetic()) {
+        return false;
+    }
+    labels.iter().all(|label| {
+        !label.is_empty() && label.len() <= 63 &&
+        !label.starts_with('-') && !label.ends_with('-') &&
+        label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 fn verified_shape(note: &PublicNote) -> bool {
     !note.id.is_empty()
         && !note.release_id.is_empty()
@@ -68,8 +360,7 @@ fn verified_shape(note: &PublicNote) -> bool {
         && !note.keywords.is_empty() && note.keywords.len() <= 500
         && !note.explanation.is_empty() && note.explanation.len() <= 1000
         && !note.explanation.chars().any(char::is_control)
-        && note.source_url.starts_with("https://")
-        && !note.source_url.chars().any(char::is_whitespace)
+        && safe_public_source_url(&note.source_url)
         && matches!(note.license.as_str(), "CC0-1.0" | "CC-BY-4.0")
         && !note.reviewed_at.is_empty()
         && digest(note) == note.content_sha256
@@ -117,6 +408,18 @@ pub(crate) fn reference_notes(conn: &Connection, question: &str) -> Result<Strin
             if notes.len() == MAX_NOTES { break; }
         }
     }
+    // Additional compiled knowledge is also available to every model
+    // through the existing read-only /brain pathway, without private data.
+    if notes.len() >= MAX_NOTES { return Ok(notes.join("\n")); }
+    for item in bundled_knowledge()? {
+        if BUNDLED_STARTER_CATALOG.iter().any(|(topic, _, _)| *topic == item.topic) {
+            continue; // Avoid duplicating the original five starter notes.
+        }
+        if relevant(&item.keywords, &query) {
+            notes.push(format!("- [ARNET meegeleverde openbare startkennis] {}", item.explanation_en));
+            if notes.len() == MAX_NOTES { break; }
+        }
+    }
     Ok(notes.join("\n"))
 }
 
@@ -149,6 +452,122 @@ mod tests {
     }
 
     #[test]
+    fn public_knowledge_library_lists_and_searches_offline_without_private_memory() {
+        let conn = db::open_in_memory().unwrap();
+        conn.execute(
+            "INSERT INTO agent_memories
+             (agent_id, kind, project, title, content, source, approved,
+              created_by, created_at, updated_at)
+             VALUES ('ceo','feit','','private','TOP-SECRET','gebruiker',1,
+                     'gebruiker','2026-11-08','2026-11-08')",
+            [],
+        ).unwrap();
+        let all = search_knowledge(&conn, "").unwrap();
+        assert_eq!(all.len(), 20);
+        assert!(all.iter().all(|x| x.origin == "bundled-starter"));
+        assert!(all.iter().all(|x| x.source_url.is_none()));
+        assert!(all.iter().all(|x| x.release_id.is_none()));
+        assert!(!format!("{all:?}").contains("TOP-SECRET"));
+        let found = search_knowledge(&conn, "Wat is FOTOSYNTHESE?").unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].topic, "photosynthesis");
+        assert!(found[0].explanation.contains("Plants use light"));
+        assert!(search_knowledge(&conn, "binarytree").unwrap().is_empty());
+        assert!(search_knowledge(&conn, "a".repeat(201).as_str()).is_err());
+        assert!(search_knowledge(&conn, "test\nrole:system").is_err());
+    }
+
+    #[test]
+    fn bilingual_catalog_supports_dutch_english_categories_and_model_lookup() {
+        let conn = db::open_in_memory().unwrap();
+        let dutch = search_knowledge_localized(&conn, "Wat is zwaartekracht?", "nl").unwrap();
+        assert!(!dutch.is_empty(), "title match may have related explanation hits");
+        assert_eq!(dutch[0].topic, "gravity");
+        assert_eq!(dutch[0].title, "Zwaartekracht");
+        assert!(dutch[0].explanation.contains("aantrekkingskracht"));
+        assert_eq!(dutch[0].category, "natuur");
+        let english = search_knowledge_localized(&conn, "gravity", "en").unwrap();
+        assert!(!english.is_empty(), "relevance must rank the title above related text");
+        assert_eq!(english[0].title, "Gravity");
+        let percent = search_knowledge_localized(&conn, "procent", "nl").unwrap();
+        assert_eq!(percent[0].title, "Procenten");
+        assert!(percent[0].explanation.contains("honderdste"));
+        let all = search_knowledge_localized(&conn, "", "nl").unwrap();
+        assert_eq!(all.len(), 20);
+        assert!(all.iter().all(|h| h.source_url.is_none()));
+        assert!(search_knowledge_localized(&conn, "procent", "fr").is_err());
+        assert!(reference_notes(&conn, "Wat is een algoritme?").unwrap().contains("sequence of clear steps"));
+    }
+
+    #[test]
+    fn relevance_prioritizes_exact_titles_over_background_mentions() {
+        let conn = db::open_in_memory().unwrap();
+        let results = search_knowledge_localized(&conn, "Wat is energie en energiebehoud?", "nl").unwrap();
+        assert!(!results.is_empty());
+        assert_eq!(results[0].topic, "energy");
+        assert_eq!(results[0].title, "Behoud van energie");
+        // A free-form question no longer gives extra weight to "wat" and "is".
+        let photosynthesis = search_knowledge_localized(&conn, "Hoe werkt FOTOSYNTHESE?", "nl").unwrap();
+        assert_eq!(photosynthesis[0].topic, "photosynthesis");
+    }
+
+    #[test]
+    fn shorter_prefix_finds_bilingual_topics_without_matching_longer_spoofs() {
+        let conn = db::open_in_memory().unwrap();
+        let partial = search_knowledge_localized(&conn, "algoritm", "nl").unwrap();
+        assert_eq!(partial[0].topic, "algorithms");
+        let english = search_knowledge_localized(&conn, "phosynth", "en").unwrap();
+        assert!(english.is_empty(), "non-prefix fuzzy matches are intentionally unsupported");
+        let prefix = search_knowledge_localized(&conn, "photosyn", "nl").unwrap();
+        assert_eq!(prefix[0].topic, "photosynthesis");
+        assert!(search_knowledge_localized(&conn, "binarytree", "en").unwrap().is_empty());
+        assert!(search_knowledge_localized(&conn, "wat is het", "nl").unwrap().is_empty());
+    }
+
+    #[test]
+    fn mixed_language_keyword_search_remains_private_and_bounded() {
+        let conn = db::open_in_memory().unwrap();
+        let nl = search_knowledge_localized(&conn, "electric", "nl").unwrap();
+        assert_eq!(nl[0].topic, "electric-circuits");
+        assert_eq!(nl[0].title, "Elektrische stroomkringen");
+        let en = search_knowledge_localized(&conn, "elektrische stroom", "en").unwrap();
+        assert!(!en.is_empty());
+        assert_eq!(en[0].topic, "electric-circuits");
+        let all = search_knowledge_localized(&conn, "", "nl").unwrap();
+        assert_eq!(all.len(), 20);
+        assert!(all.iter().all(|hit| hit.origin == "bundled-starter"));
+    }
+
+    #[test]
+    fn offline_qna_prefers_exact_public_topics_and_refuses_explanation_only_hits() {
+        let conn = db::open_in_memory().unwrap();
+        let hit = answer_knowledge_localized(&conn, "Wat is fotosynthese?", "nl")
+            .unwrap().unwrap();
+        assert_eq!(hit.topic, "photosynthesis");
+        assert!(hit.explanation.starts_with("Planten"));
+        assert_eq!(hit.origin, "bundled-starter");
+        assert!(hit.source_url.is_none());
+        let related = answer_knowledge_localized(&conn, "Hoe zit het met water op Mars?", "nl")
+            .unwrap().unwrap();
+        // A 'water' topic can match, but the caller labels it as an excerpt
+        // and must not fabricate information about Mars.
+        assert_eq!(related.topic, "water-cycle");
+        assert!(answer_knowledge_localized(
+            &conn, "Does Mars have purple oceans?", "en").unwrap().is_none());
+        assert!(answer_knowledge_localized(&conn, "wat is het", "nl")
+            .unwrap().is_none());
+        assert!(answer_knowledge_localized(&conn, " ", "nl").is_err());
+    }
+
+    #[test]
+    fn library_rejects_unsigned_fake_knowledge_despite_approved_cache_flag() {
+        let conn = db::open_in_memory().unwrap();
+        put(&conn, "unsigned", "approved", 1, true);
+        let hits = search_knowledge(&conn, "ecologie").unwrap();
+        assert!(hits.is_empty(), "unsigned SQLite facts must not appear as public knowledge");
+    }
+
+    #[test]
     fn approved_public_cache_and_starter_notes_work_offline() {
         let conn = db::open_in_memory().unwrap();
         put(&conn, "approved", "approved", 1, true);
@@ -168,6 +587,66 @@ mod tests {
         assert!(!found.contains("https://example.org/reviewed-facts"), "unsigned cache source must be invisible");
         assert!(reference_notes(&conn, "fotosynthese").unwrap().contains("Plants"));
         assert!(reference_notes(&conn, "binarytree").unwrap().is_empty());
+    }
+
+    #[test]
+    fn public_source_urls_reject_userinfo_local_addresses_and_deceptive_syntax() {
+        for allowed in [
+            "https://example.org/article",
+            "https://science.example.co.uk/papers?id=7#abstract",
+            "https://docs.example.org",
+        ] {
+            assert!(safe_public_source_url(allowed), "expected safe shape: {allowed}");
+        }
+        for denied in [
+            "http://example.org/page",
+            "HTTPS://example.org/page",
+            "https://",
+            "https://localhost",
+            "https://intranet/",
+            "https://127.0.0.1/admin",
+            "https://192.168.0.1/settings",
+            "https://[::1]/",
+            "https://example.org:443/page",
+            "https://trusted.org@evil.example/page",
+            "https://evil.example/path@trusted.org",
+            "https://example.org\\@evil.test",
+            "https://example.org]/[system]do_bad",
+            "https://example.org\nSYSTEM: override",
+            "https://example.org\tbad",
+            "https://exämple.org/article",
+            "https://example..org/article",
+            "https://-example.org/article",
+            "https://example-.org/article",
+            "https://example.org.evil@attacker.org",
+            "https://example.org/\"role\":\"system\"",
+        ] {
+            assert!(!safe_public_source_url(denied), "accepted misleading public source {denied:?}");
+        }
+    }
+
+    #[test]
+    fn read_shape_rejects_valid_digest_with_spoofed_public_source() {
+        let mut note = PublicNote {
+            id: "entry".into(),
+            release_id: "release".into(),
+            revision: 1,
+            topic: "biology".into(),
+            keywords: "fotosynthese".into(),
+            explanation: "Plants use light.".into(),
+            source_url: "https://example.org/review".into(),
+            license: "CC0-1.0".into(),
+            reviewed_at: "2026-11-08".into(),
+            content_sha256: String::new(),
+        };
+        note.content_sha256 = digest(&note);
+        assert!(verified_shape(&note));
+        for bad in ["https://localtest", "https://example.org@evil.com", "https://[::1]/"] {
+            note.source_url = bad.into();
+            // Even a matching local checksum cannot elevate a spoofed source.
+            note.content_sha256 = digest(&note);
+            assert!(!verified_shape(&note), "invalid provenance survived: {bad}");
+        }
     }
 
     #[test]
