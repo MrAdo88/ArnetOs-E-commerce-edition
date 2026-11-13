@@ -422,7 +422,7 @@ function ActiveAgents() {
           const [label, tone] = STATE_PILL[s];
           return (
             <button key={a.id} className="cw-agent" onClick={() => openRail(a.id)} aria-label={`Gesprek met ${a.name} (${label})`}>
-              <AgentAvatar agentId={a.id} status={s} size={44} />
+              <AgentAvatar agentId={a.id} avatarId={a.avatar} status={s} size={44} />
               <b>{a.name}</b>
               <span className={`cw-state ${tone}`}>{label}</span>
             </button>

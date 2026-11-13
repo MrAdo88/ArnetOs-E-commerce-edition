@@ -1,0 +1,39 @@
+name: Avatar WebGL2 rendering on macOS
+on:
+  push:
+    branches: ['feature/avatar-collection-v1-phase3c-skinning-20261108']
+    paths:
+      - '.github/workflows/avatar-webgl.yml'
+      - 'apps/command-center/tests/avatar-webgl.mjs'
+      - 'apps/command-center/src/lib/avatar*.ts'
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: macos-15
+    timeout-minutes: 18
+    defaults:
+      run:
+        working-directory: apps/command-center
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - run: npm ci
+      - name: Install isolated browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --no-save --no-package-lock playwright@1.56.1
+          "$RUNNER_TEMP/browser/node_modules/.bin/playwright" install chromium
+      - name: Render 26 presets and compare rest and moving frames
+        env:
+          ARNET_PLAYWRIGHT: ${{ runner.temp }}/browser/node_modules/playwright
+          ARNET_AVATAR_EVIDENCE: ${{ runner.temp }}/avatar-evidence
+        run: node tests/avatar-webgl.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: avatar-webgl-macos
+          path: ${{ runner.temp }}/avatar-evidence/
+          retention-days: 7

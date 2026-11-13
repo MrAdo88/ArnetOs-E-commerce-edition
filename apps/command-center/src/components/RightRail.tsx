@@ -176,7 +176,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   const row = ({ a, state, cur, progress, unread }: (typeof all)[number]) => (
     <li key={a.id}>
       <button className={`rail-agent${selected === a.id ? " on" : ""}`} onClick={() => select(a.id)} aria-pressed={selected === a.id} aria-label={`Gesprek met ${a.name}${unread ? `, ${unread} nieuw` : ""}`}>
-        <AgentAvatar agentId={a.id} status={state} size={32} />
+        <AgentAvatar agentId={a.id} avatarId={a.avatar} status={state} size={32} />
         <span className="grow">
           <span className="rail-agent-top">
             <b>{a.name}</b>
@@ -327,7 +327,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
                 return (
                   <li key={x.id}>
                     <button onClick={() => select(x.agent_id)}>
-                      <AgentAvatar agentId={x.agent_id} size={26} />
+                      <AgentAvatar agentId={x.agent_id} avatarId={list.find((a) => a.id === x.agent_id)?.avatar} size={26} />
                       <span className="grow">
                         <b>{x.title}</b>
                         <small>
