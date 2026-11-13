@@ -632,13 +632,13 @@ export interface Backend {
   lessonsOpenFile(path: string): Promise<void>;
   lessonsHandout(path: string): Promise<Made>;
   lessonsQr(url: string): Promise<Made>;
-  /** Bronnen zoeken in OpenAlex, Crossref en arXiv (K7, alleen lezen). */
   /** Gratis offline ARNET Brain publieke kennis doorzoeken. */
   brainSearch(query: string, language?: "nl" | "en"): Promise<PublicKnowledgeHit[]>;
   /** Offline bronfragment bij vraag; null als er geen sterk passend item is. */
   brainAnswer(question: string, language?: "nl" | "en"): Promise<PublicKnowledgeHit | null>;
-  /** V65: fetch static public quiz cards; no network, credits or private memory. */
+  /** V65: vaste openbare oefenvragen; geen netwerk, tegoed of privégeheugen. */
   brainPractice(language?: "nl" | "en", category?: string): Promise<PublicPracticeQuestion[]>;
+  /** Bronnen zoeken in OpenAlex, Crossref en arXiv (K7, alleen lezen). */
   researchSearch(query: string, origins: string[]): Promise<ResearchResult>;
   researchAnswer(question: string, sources: ResearchSource[]): Promise<ResearchAnswer>;
   researchCards(text: string): Promise<FlashCard[]>;
