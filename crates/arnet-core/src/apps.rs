@@ -459,6 +459,7 @@ pub fn set_webhook(conn: &Connection, paths: &Paths, slot: i64, name: &str, url:
 
 // Write all SQLite rows before replacing a keyring value. If storing or committing
 // fails, restore the previous URL so an existing webhook remains usable.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn set_webhook_with(
     conn: &Connection,
     paths: &Paths,
