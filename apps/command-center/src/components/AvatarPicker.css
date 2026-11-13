@@ -53,3 +53,5 @@
 .avatar-picker-stage p { margin: 6px 0 0; }
 .avatar-3d-canvas { display: block; object-fit: contain; flex: none; }
 @media (max-width: 520px) { .avatar-picker-stage { min-height: 122px; padding: 8px; gap: 8px; } .avatar-picker-stage .avatar-3d-canvas { width: 105px !important; height: 105px !important; } }
+
+.avatar-picker-demo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
