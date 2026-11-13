@@ -1468,6 +1468,20 @@ pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn loopback_spellings_stay_private_after_strict_proxy_check() {
+        // Sinds de proxyregel (is_local) alleen echte 127-IP's als lokaal ziet, moet
+        // private_host zelf alle andere schrijfwijzen van de eigen computer blijven weigeren.
+        for h in ["127.1", "127.0.1", "127.0.0.1", "127.0.0.1.", "0177.0.0.1", "0x7f.0.0.1",
+                  "0x7f000001", "2130706433", "::1", "::ffff:127.0.0.1",
+                  "0:0:0:0:0:0:0:1", "localhost.", "api.localhost", "0.0.0.0"] {
+            assert!(private_host(h), "{h} moet als eigen netwerk gelden");
+        }
+        for h in ["example.org", "127.example.com", "8.8.8.8"] {
+            assert!(!private_host(h), "{h} is geen eigen-netwerkadres op zichzelf");
+        }
+    }
     use crate::db::open_in_memory;
     use crate::relaties::RelationInput;
     use crate::store::{read_log, set_emergency_stop};

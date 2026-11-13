@@ -459,7 +459,7 @@ pub fn set_webhook(conn: &Connection, paths: &Paths, slot: i64, name: &str, url:
 
 // Write all SQLite rows before replacing a keyring value. If storing or committing
 // fails, restore the previous URL so an existing webhook remains usable.
-fn set_webhook_with(
+pub(crate) fn set_webhook_with(
     conn: &Connection,
     paths: &Paths,
     slot: i64,
@@ -535,7 +535,11 @@ fn delete_webhook_with(
     }
     tx.commit().map_err(err)?;
     // Do not silently claim that credentials were removed if the keyring fails.
-    delete_secret().map_err(|e| format!("Webhook uit ARNET verwijderd, maar het adres kon niet uit de keyring worden gewist: {e}"))?;
+    // De webhook is wel uit de database: dat moet altijd in het actielogboek staan.
+    if let Err(e) = delete_secret() {
+        append_log(paths, "gebruiker", "Webhook verwijderd (keyring onvolledig)", &format!("plek {slot}"))?;
+        return Err(format!("Webhook uit ARNET verwijderd, maar het adres kon niet uit de keyring worden gewist: {e}"));
+    }
     append_log(paths, "gebruiker", "Webhook verwijderd", &format!("plek {slot}"))
 }
 
@@ -705,6 +709,9 @@ pub(crate) mod tests {
         let error = delete_webhook_with(&conn, &paths, 1, || Err("keyring niet bereikbaar".into())).unwrap_err();
         assert!(error.contains("keyring"), "een achtergebleven sleutel mag niet stilzwijgend worden genegeerd");
         assert!(webhooks(&conn).unwrap().is_empty());
+        let log = std::fs::read_to_string(paths.log_file()).unwrap();
+        assert!(log.contains("Webhook verwijderd (keyring onvolledig)"),
+            "verwijderen uit de database moet in het actielogboek staan, ook als de keyring faalt");
 
         // Dezelfde slot mag opnieuw worden opgeschoond nadat de keyring hersteld is.
         let called = std::cell::Cell::new(false);
@@ -846,8 +853,10 @@ pub(crate) mod tests {
             stored.borrow_mut().push((k.to_string(), v.to_string()));
             Ok(())
         };
-        assert!(set_webhook(&conn, &p, 9, "x", "https://a.nl", &store).is_err());
-        let w = set_webhook(&conn, &p, 1, "Zapier: Google Sheets", "https://hooks.zapier.com/hooks/catch/1/geheim/", &store).unwrap();
+        // Nagebootste keyring: de test mag de echte systeem-keyring niet nodig hebben.
+        let (load, remove) = (|_: &str| Ok(None), |_: &str| Ok(()));
+        assert!(set_webhook_with(&conn, &p, 9, "x", "https://a.nl", &store, &load, &remove).is_err());
+        let w = set_webhook_with(&conn, &p, 1, "Zapier: Google Sheets", "https://hooks.zapier.com/hooks/catch/1/geheim/", &store, &load, &remove).unwrap();
         assert_eq!((w.host.as_str(), stored.borrow()[0].0.as_str()), ("hooks.zapier.com", "webhook_url_1"));
         assert!(account(&conn, "webhook").unwrap().is_some());
         let a = propose_webhook(&conn, &p, "assistent", 1, "Nieuwe bestelling", &json!({"order": 12})).unwrap();
@@ -857,7 +866,7 @@ pub(crate) mod tests {
         assert_eq!(client.perform("webhook", &a.payload).unwrap(), "ontvangen (HTTP 200)");
         let req = &seen.lock().unwrap()[0];
         assert!(req.1 == "/hook/1" && req.2.contains("\"bron\":\"ARNET\"") && req.2.contains("\"order\":12"), "{req:?}");
-        delete_webhook(&conn, &p, 1).unwrap();
+        delete_webhook_with(&conn, &p, 1, || Ok(())).unwrap();
         assert!(account(&conn, "webhook").unwrap().is_none());
         assert!(propose_webhook(&conn, &p, "assistent", 1, "x", &json!({})).is_err());
     }
