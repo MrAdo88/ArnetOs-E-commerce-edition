@@ -5,6 +5,9 @@ import { errorText } from "../lib/api";
 import { useT, type Key } from "../i18n";
 import type { Agent, AgentProfile, OpenWork, TeamTemplate } from "../lib/types";
 import { AgentAvatar } from "../components/AgentAvatar";
+import { AvatarPicker } from "../components/AvatarPicker";
+import { AvatarPortrait } from "../components/AvatarPortrait";
+import { getAvatarPreset } from "../lib/avatarCatalog";
 import { useAgentText } from "./Onboarding";
 
 // Mijn team (B100, teams fase E): agents toevoegen (een rol mag vaker), aanpassen, dupliceren,
@@ -19,6 +22,7 @@ function Member({ a, team, templates, onDone }: { a: Agent; team: Agent[]; templ
   const { t, tErr } = useT();
   const agentText = useAgentText();
   const [edit, setEdit] = useState<AgentProfile | null>(null);
+  const [pickAvatar, setPickAvatar] = useState(false);
   const [pending, setPending] = useState<{ status: "gepauzeerd" | "gearchiveerd"; work: OpenWork } | null>(null);
   const [to, setTo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +59,7 @@ function Member({ a, team, templates, onDone }: { a: Agent; team: Agent[]; templ
   return (
     <li className="card team-member" aria-label={a.name} style={a.color ? { borderInlineStartColor: a.color } : undefined}>
       <div className="row">
-        <AgentAvatar agentId={tpl} size={40} />
+        <AgentAvatar agentId={tpl} avatarId={a.avatar} size={40} />
         <div className="stack" style={{ gap: 2, flex: 1 }}>
           <b>{a.name}</b>
           <span className="small-text muted">
@@ -108,6 +112,12 @@ function Member({ a, team, templates, onDone }: { a: Agent; team: Agent[]; templ
               <input type="color" value={edit.color || "#6366f1"} onChange={(e) => setEdit({ ...edit, color: e.target.value })} />
             </label>
           </div>
+          <div className="row">
+            <button className="btn ghost" onClick={() => setPickAvatar(true)}>Kies avatar</button>
+            <span className="small-text muted">{getAvatarPreset(edit.avatar)?.name ?? "Standaardportret"}</span>
+            {getAvatarPreset(edit.avatar) && <AvatarPortrait avatarId={edit.avatar} size={40} />}
+          </div>
+          {pickAvatar && <AvatarPicker value={edit.avatar} onChoose={(id) => { setEdit({ ...edit, avatar: id }); setPickAvatar(false); }} onCancel={() => setPickAvatar(false)} />}
           <div className="row">
             <button
               className="btn primary"

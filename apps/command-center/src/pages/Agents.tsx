@@ -129,7 +129,7 @@ function AgentCard({ agent, state, onChanged, onSettings }: { agent: Agent; stat
   return (
     <div className={`card agent-card${agent.signal ? " flagged" : ""}`}>
       <div className="agent-head">
-        <AgentAvatar agentId={agent.id} status={state} size={40} />
+        <AgentAvatar agentId={agent.id} avatarId={agent.avatar} status={state} size={40} />
         <h3 className="grow">{agent.name}</h3>
         <AgentBadge agent={agent} />
       </div>

@@ -1,0 +1,55 @@
+/* Fase 2: keuze van 2D-avatars, aansluitend bij ARNET-huisstijl. */
+.avatar-picker-backdrop {
+  position: fixed; inset: 0; z-index: 1200; background: rgba(0,0,0,.78);
+  display: grid; place-items: center; padding: 12px;
+}
+.avatar-picker-panel {
+  width: min(100%,1000px); max-height: min(92vh,940px); overflow: hidden;
+  display: flex; flex-direction: column; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 16px;
+  box-shadow: 0 20px 70px rgba(0,0,0,.6);
+  padding: clamp(12px,2vw,24px); gap: 12px; color: var(--text);
+}
+.avatar-picker-top,.avatar-picker-footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+}
+.avatar-picker-top h2 { font-size: 21px; }
+.avatar-picker-top p { margin: 4px 0 0; }
+.avatar-picker-filters,.avatar-picker-genders,.avatar-picker-actions,.avatar-picker-choice {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.avatar-picker-filters { justify-content: space-between; }
+.avatar-picker-filters label { display: flex; align-items: center; gap: 8px; }
+.avatar-picker-filters select {
+  background: var(--bg-2); color: var(--text); border: 1px solid var(--border);
+  padding: 8px; border-radius: 8px;
+}
+.avatar-picker-scroll { overflow: auto; min-height: 90px; overscroll-behavior: contain; }
+.avatar-picker-grid { display: grid; grid-template-columns: repeat(auto-fill,minmax(158px,1fr)); gap: 10px; }
+.avatar-picker-card {
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+  gap: 4px; min-height: 207px; padding: 13px 8px;
+  background: var(--surface-2); color: var(--text);
+  border: 2px solid var(--border); border-radius: 12px; cursor: pointer;
+}
+.avatar-picker-card.selected { border-color: var(--accent-2); background: var(--surface-3); }
+.avatar-picker-card:hover { border-color: var(--accent-2); }
+.avatar-picker-card b { font-size: 14px; }
+.avatar-picker-card span { color: var(--accent-2); font-size: 12px; }
+.avatar-picker-card small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.avatar-picker-choice { font-size: 13px; font-weight: 600; }
+.avatar-picker-footer { padding-top: 12px; border-top: 1px solid var(--border); }
+.avatar-portrait-preview { display: block; max-width: 100%; flex: none; }
+@media (max-width:520px) {
+  .avatar-picker-panel { max-height: 96vh; }
+  .avatar-picker-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; }
+  .avatar-picker-card { padding: 8px 4px; min-height: 196px; }
+  .avatar-picker-genders .btn { padding: 7px 9px; }
+}
+
+/* Eén live WebGL-preview tegelijk; de 26 kaarten gebruiken alleen SVG. */
+.avatar-picker-stage { display: flex; align-items: center; gap: 14px; min-height: 165px; padding: 8px 16px; background: var(--surface-2); border-radius: 12px; border: 1px solid var(--border); }
+.avatar-picker-stage > div { flex: 1; min-width: 0; }
+.avatar-picker-stage p { margin: 6px 0 0; }
+.avatar-3d-canvas { display: block; object-fit: contain; flex: none; }
+@media (max-width: 520px) { .avatar-picker-stage { min-height: 122px; padding: 8px; gap: 8px; } .avatar-picker-stage .avatar-3d-canvas { width: 105px !important; height: 105px !important; } }
