@@ -2453,6 +2453,8 @@ export interface BrowserTab {
   title: string;
   private: boolean;
   profile: string;
+  /** De pagina laadt nog: `url` kan dan nog het gevraagde adres zijn, niet waar de site uitkomt. */
+  loading?: boolean;
 }
 /** Plek van het ingebouwde tabblad in het venster (CSS-pixels). */
 export interface EmbedBounds {

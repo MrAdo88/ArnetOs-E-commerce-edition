@@ -252,7 +252,9 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
             const tabs = await d.backend.browserTabs();
             const now = tabs.find((x) => x.label === tab.label);
             if (!now) return { closed: true as const, url: "" };
-            return now.url && now.url !== "about:blank" ? { closed: false as const, url: now.url } : null;
+            // Pas na het laden: tot dan toont het venster het gevraagde adres, niet een eventuele
+            // doorverwijzing naar de inlogpagina ("gelukt" mag alleen na die controle).
+            return now.url && now.url !== "about:blank" && !now.loading ? { closed: false as const, url: now.url } : null;
           },
           12,
           500,

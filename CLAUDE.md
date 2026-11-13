@@ -3,6 +3,20 @@
 Dit bestand leest Claude (Claude Code) bij elke sessie. Het zijn de vaste regels van de founder.
 Bij twijfel gaan deze regels voor op eigen inschatting.
 
+## Featurestop opgeheven (13-11-2026, B106)
+
+De featurestop van 11-11 is door de founder opgeheven: er wordt weer gebouwd. De stabilisatie
+staat op main (zie [Stabilisatieplan](docs/STABILISATIE.md)). Wat blijft gelden uit die periode:
+
+- **Bevroren featurebranches lopen achter op main** (o.a. SQLite-patch #254, B104 updatekanaal).
+  Altijd eerst main erin, en controleer per bestand of main het sinds de basis heeft gewijzigd:
+  zo voorkom je dat een oude branch nieuwere fixes stilletjes terugdraait.
+- **Zolang GitHub Actions niet draait** (betalingsachterstand): vóór elke merge lokaal alle stappen
+  van `command-center.yml` draaien en de exacte SHA melden; mergen alleen met akkoord van de founder.
+- Eén ding tegelijk; eerlijk melden wat wel en niet getest is (native Windows/macOS apart).
+
+---
+
 ## 1. Wie en hoe
 
 - **Hoofdproduct (sinds 28-10, B52): ARNET Desktop** — één installeerbare app voor Windows, macOS

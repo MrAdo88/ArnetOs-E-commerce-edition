@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
 import { createMockBackend } from "./api";
+import { ariaPageStateOf } from "./mock";
 import { openFoundFile, parseAriaCommand, runAriaSteps, type AriaDeps } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
@@ -113,6 +114,38 @@ describe("ARIA-acties (B102)", () => {
     const closed: Backend = { ...backend, browserTabs: async () => [] };
     r = await runAriaSteps([{ type: "site", id: "youtube", name: "YouTube", sub: null }], deps(closed));
     expect(r[0].outcome).toBe("mislukt");
+  });
+
+  it("wacht tot de pagina geladen is: een doorverwijzing naar de inlogpagina is geen 'gelukt'", async () => {
+    // Zoals de echte app: het venster staat meteen in de lijst met het GEVRAAGDE adres en laadt nog;
+    // pas na het laden blijkt dat de site doorverwijst naar de inlogpagina.
+    const backend = createMockBackend();
+    let polls = 0;
+    const redirecting: Backend = {
+      ...backend,
+      browserTabs: async () =>
+        (await backend.browserTabs()).map((x) =>
+          ++polls < 3 ? { ...x, loading: true } : { ...x, url: "https://www.facebook.com/login/?next=adsmanager", loading: false },
+        ),
+    };
+    const r = await runAriaSteps([{ type: "site", id: "meta-ads", name: "Meta Ads Manager", sub: null }], deps(redirecting));
+    expect(r[0]).toMatchObject({ outcome: "inloggen" });
+    // Blijft de pagina laden: eerlijk "onbekend" (traag), nooit "gelukt".
+    const neverLoaded: Backend = { ...backend, browserTabs: async () => (await backend.browserTabs()).map((x) => ({ ...x, loading: true })) };
+    const slow = await runAriaSteps([{ type: "site", id: "youtube", name: "YouTube", sub: null }], deps(neverLoaded));
+    expect(slow[0].outcome).toBe("onbekend");
+  });
+
+  it("demo-backend herkent inlogpagina's zoals de kern (geen /login in query of gelijkende paden)", () => {
+    const login = (u: string) => ariaPageStateOf(u).login_required;
+    expect(login("https://adsmanager.facebook.com/adsmanager/manage/campaigns?next=/login")).toBe(false);
+    expect(login("https://www.facebook.com?next=/login")).toBe(false);
+    expect(login("https://www.youtube.com/login-information")).toBe(false);
+    expect(login("https://evilfacebook.com/login.php")).toBe(false);
+    expect(login("https://www.facebook.com/login.php?next=/adsmanager")).toBe(true);
+    expect(login("https://www.facebook.com/login/?next=adsmanager")).toBe(true);
+    expect(login("https://example.com/auth/login?continue=/")).toBe(true);
+    expect(login("https://accounts.google.com/v3/signin/identifier")).toBe(true);
   });
 
   it("noodstop en uitgezette schakelaar blokkeren; een scherm openen kan bij noodstop nog", async () => {

@@ -642,12 +642,18 @@ export function ariaPageStateOf(url: string): AriaPageState {
   const lower = url.toLowerCase();
   const rest = lower.split("://")[1] ?? "";
   const host = rest.split(/[/?#]/)[0].split("@").pop()!.split(":")[0];
-  const slash = rest.indexOf("/");
-  const path = slash >= 0 ? rest.slice(slash) : "";
+  // Zelfde regel als aria_acties::page_state: alleen hele padsegmenten, geen query of fragment.
+  const beforeQuery = rest.split(/[?#]/)[0];
+  const slash = beforeQuery.indexOf("/");
+  const segments = (slash >= 0 ? beforeQuery.slice(slash) : "").split("/").filter(Boolean);
   const hosts = ["accounts.google.com", "login.microsoftonline.com", "login.live.com", "accounts.shopify.com", "auth.openai.com", "login.tiktok.com"];
   const paths = ["/login", "/signin", "/sign-in", "/log-in", "/accounts/login", "/checkpoint", "/auth/login", "/session"];
-  const login =
-    hosts.includes(host) || paths.some((p) => path.startsWith(p) || path.includes(`${p}?`) || path.includes(`${p}/`)) || (host.endsWith("facebook.com") && (path.startsWith("/login") || path.includes("login.php")));
+  const isLoginRoute = paths.some((p) => {
+    const parts = p.slice(1).split("/");
+    return segments.some((_, i) => parts.every((part, j) => segments[i + j] === part));
+  });
+  const facebookHost = host === "facebook.com" || host.endsWith(".facebook.com");
+  const login = hosts.includes(host) || isLoginRoute || (facebookHost && segments.includes("login.php"));
   return { host, login_required: login };
 }
 
