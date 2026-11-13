@@ -9,6 +9,7 @@ mod snel;
 mod contentkalender;
 mod onderzoek;
 mod apps;
+mod n8n_bridge;
 mod aiconnect;
 mod browser;
 mod leren;
@@ -1939,6 +1940,9 @@ pub fn run() {
             aria::aria_page_state,
             aria::aria_check,
             aria::aria_log,
+            aria::aria_search_files,
+            aria::aria_open_file,
+            aria::aria_open_app,
             teams::account_options,
             teams::account_sign_up,
             teams::account_resend,
@@ -2009,6 +2013,12 @@ pub fn run() {
             apps::apps_webhook_set,
             apps::apps_webhook_delete,
             apps::apps_webhook_propose,
+            n8n_bridge::n8n_status,
+            n8n_bridge::n8n_workflows,
+            n8n_bridge::n8n_executions,
+            n8n_bridge::n8n_inspect,
+            n8n_bridge::n8n_set_active,
+            n8n_bridge::n8n_create_draft,
             spraak::voice_status,
             spraak::voice_install_stt,
             spraak::voice_install_engine,

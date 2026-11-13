@@ -114,6 +114,8 @@ export type SecretName =
   | "google_workspace_refresh_token"
   | "microsoft_refresh_token"
   | "meta_page_token"
+  | "n8n_base_url"
+  | "n8n_api_key"
   | "notion_token"
   | "webhook_url_1"
   | "webhook_url_2"
@@ -2453,6 +2455,8 @@ export interface BrowserTab {
   title: string;
   private: boolean;
   profile: string;
+  /** De pagina laadt nog: `url` kan dan nog het gevraagde adres zijn, niet waar de site uitkomt. */
+  loading?: boolean;
 }
 /** Plek van het ingebouwde tabblad in het venster (CSS-pixels). */
 export interface EmbedBounds {
@@ -2906,6 +2910,13 @@ export interface AriaDestination {
 export interface AriaTargets {
   folders: AriaFolder[];
   destinations: AriaDestination[];
+  apps: { id: string; name: string; aliases: string[] }[];
+}
+export interface AriaFoundFile {
+  name: string;
+  path: string;
+  folder: string;
+  modified: number | null;
 }
 export interface AriaPageState {
   host: string;

@@ -4,6 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatBytes, formatLeft, isActive, useDownloads, type DlTask } from "../lib/downloads";
 import { BrandIcon } from "../components/BrandIcon";
+import { downloadPercent } from "../lib/downloadProgress";
 
 type Tab = "actief" | "wachtrij" | "voltooid";
 
@@ -21,7 +22,7 @@ function Row({ t, onDone }: { t: DlTask; onDone: () => void }) {
       onDone();
     }
   };
-  const pct = t.fraction !== null ? Math.round(t.fraction * 100) : null;
+  const pct = downloadPercent(t.fraction, t.state);
   const facts = [
     t.done !== null && t.total !== null ? `${formatBytes(t.done)} / ${formatBytes(t.total)}` : null,
     t.bytesPerSecond ? `${formatBytes(t.bytesPerSecond)}/s` : null,

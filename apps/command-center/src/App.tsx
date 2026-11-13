@@ -50,6 +50,7 @@ import { Downloads } from "./pages/Downloads";
 import { Koppeling } from "./pages/Koppeling";
 import { Dock } from "./components/Dock";
 import { formatDateTime } from "./lib/format";
+import type { N8nDraft } from "./lib/n8nDraft";
 
 export type { Page } from "./lib/navigatie";
 
@@ -67,6 +68,9 @@ interface AppState {
   navigate: (page: Page, focus?: string | null) => void;
   page: Page;
   focus: string | null;
+  /** Tijdelijke opdracht aan n8n; alleen lokaal voorstel, nooit automatisch uitvoeren. */
+  n8nDraft: N8nDraft | null;
+  setN8nDraft: (draft: N8nDraft | null) => void;
   /** Pagina's in het menu (deze editie en modus). */
   pages: Page[];
   /** Alle pagina's van deze editie (ook in de eenvoudige modus bereikbaar via Applicaties en zoeken). */
@@ -101,6 +105,7 @@ export function useApp(): AppState {
 export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [page, setPage] = useState<Page>("dashboard");
   const [focus, setFocus] = useState<string | null>(null);
+  const [n8nDraft, setN8nDraft] = useState<N8nDraft | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [stop, setStop] = useState<EmergencyStop | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -267,6 +272,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     navigate,
     page,
     focus,
+    n8nDraft,
+    setN8nDraft,
     pages,
     allPages: editionPages,
     pendingApprovals,

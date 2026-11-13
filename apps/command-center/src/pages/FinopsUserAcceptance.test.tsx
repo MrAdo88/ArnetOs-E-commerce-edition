@@ -80,6 +80,37 @@ describe("C7 FinOps user acceptance: explicit approvals and fail-closed UI", () 
     await waitFor(() => expect(approve).toHaveBeenCalledWith(7, 920000, "ECB 2026-11-04"));
   });
 
+  it("rejects ambiguous or overprecise FX input before a verified receipt is settled", async () => {
+    const approve = vi.fn().mockResolvedValue({ settled_eur_millicents: 912 });
+    context.backend = {
+      finopsReconcileCandidates: vi.fn().mockResolvedValue([{
+        reservation_id: 42, agent_id: "ceo", day: "2026-11-04", model: "vendor/a",
+        reservation_status: "uncertain", provider_request_id: "gen-42",
+        reserved_millicents: 1000, receipt_status: "verified_usd",
+        billed_microusd: 1000000, verified_at: "2026-11-04", settled_eur_millicents: null,
+      }]),
+      finopsVerifyOpenrouter: vi.fn(),
+      finopsApproveEurConversion: approve,
+    };
+    const view = within(render(<FinopsReconciliation />).container);
+    await view.findByText("gen-42");
+    const rate = view.getByLabelText("EUR per USD koers");
+    const checkbox = view.getByRole("checkbox", { name: /verzoek 42/ });
+    const button = view.getByRole("button", { name: "EUR-bedrag bevestigen" });
+    fireEvent.change(view.getByLabelText("Koersbron en datum"), { target: { value: "ECB 2026-11-04" } });
+    for (const invalid of ["1e0", "0,9123456", "0,9.0", "3,000001"]) {
+      fireEvent.change(rate, { target: { value: invalid } });
+      fireEvent.click(checkbox);
+      fireEvent.click(button);
+      expect(approve).not.toHaveBeenCalled();
+      expect(view.getByText(/maximaal zes decimalen/)).toBeTruthy();
+    }
+    fireEvent.change(rate, { target: { value: "0,912345" } });
+    fireEvent.click(checkbox);
+    fireEvent.click(button);
+    await waitFor(() => expect(approve).toHaveBeenCalledWith(42, 912345, "ECB 2026-11-04"));
+  });
+
   it("ties each final EUR confirmation to one specific verified generation", async () => {
     const approve = vi.fn().mockResolvedValue({ settled_eur_millicents: 2 });
     context.backend = {

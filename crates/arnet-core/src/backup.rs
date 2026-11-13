@@ -74,8 +74,10 @@ pub fn create(conn: &Connection, paths: &Paths, password: &str, dest: &Path) -> 
     };
     let log = {
         let _log_lock = crate::store::log_write_lock(paths)?;
-        match std::fs::read_to_string(paths.log_file()) {
-            Ok(log) => Some(log),
+        // Bytes, not read_to_string: one invalid UTF-8 line (which read_log skips) must not
+        // make every backup impossible. Valid lines stay byte-identical; only bad bytes become U+FFFD.
+        match std::fs::read(paths.log_file()) {
+            Ok(log) => Some(String::from_utf8_lossy(&log).into_owned()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(format!("Actielogboek lezen mislukt: {e}")),
         }
@@ -577,5 +579,29 @@ mod tests {
         std::fs::write(&other, b"geen back-up, maar een foto").unwrap();
         assert_eq!(restore(&mut conn, &p, "een lang wachtwoord", &other).unwrap_err(), "Dit is geen ARNET-back-up");
     }
-}
 
+    #[test]
+    fn corrupt_log_line_does_not_block_backup_or_hide_history() {
+        // read_log tolerates one invalid UTF-8 line; a backup must not be impossible because of it.
+        let (dir, source) = setup();
+        let conn = crate::db::open(&source).unwrap();
+        append_log(&source, "gebruiker", "Voor de beschadiging", "ok").unwrap();
+        {
+            use std::io::Write;
+            let mut f = std::fs::OpenOptions::new().append(true).open(source.log_file()).unwrap();
+            f.write_all(b"\xff\xfe kapotte regel\n").unwrap();
+        }
+        append_log(&source, "gebruiker", "Na de beschadiging", "ok").unwrap();
+        let file = dir.path().join("met-kapotte-regel.arnetbak");
+        create(&conn, &source, "een lang wachtwoord", &file).unwrap();
+
+        let (_target_dir, target) = setup();
+        let mut target_conn = crate::db::open(&target).unwrap();
+        set_emergency_stop(&target, true, "test").unwrap();
+        if target.log_file().exists() { std::fs::remove_file(target.log_file()).unwrap(); }
+        restore(&mut target_conn, &target, "een lang wachtwoord", &file).unwrap();
+        let actions: Vec<String> = read_log(&target, 50).unwrap().into_iter().map(|e| e.action).collect();
+        assert!(actions.iter().any(|a| a == "Voor de beschadiging"), "{actions:?}");
+        assert!(actions.iter().any(|a| a == "Na de beschadiging"), "{actions:?}");
+    }
+}
