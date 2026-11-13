@@ -23,6 +23,24 @@ pub const ACTIONS: [(&str, &str); 6] = [
     ("muziek", "Eigen muziek eronder"),
 ];
 const AUDIO_EXT: [&str; 5] = ["mp3", "wav", "m4a", "aac", "ogg"];
+const MAX_MONTAGE_INPUTS: usize = 32;
+const MAX_MONTAGE_DIMENSION: u32 = 8192;
+const MAX_MONTAGE_FPS: u32 = 120;
+const MAX_MONTAGE_PIXELS: u64 = 7680 * 4320;
+
+/// Fail closed on malformed or resource-exhausting FFmpeg output parameters.
+fn validate_video_output(width: u32, height: u32, fps: u32) -> Result<(), String> {
+    if !(16..=MAX_MONTAGE_DIMENSION).contains(&width)
+        || !(16..=MAX_MONTAGE_DIMENSION).contains(&height)
+        || width % 2 != 0
+        || height % 2 != 0
+        || u64::from(width) * u64::from(height) > MAX_MONTAGE_PIXELS
+        || !(1..=MAX_MONTAGE_FPS).contains(&fps)
+    {
+        return Err("Montage: kies even afmetingen vanaf 16 pixels tot 8K en 1–120 beelden per seconde".into());
+    }
+    Ok(())
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -51,7 +69,11 @@ pub fn montage_args(p: &MontageParams, out: &Path) -> Result<Vec<String>, String
             if p.inputs.len() < 2 {
                 return Err("Kies minstens twee video's om samen te voegen".into());
             }
+            if p.inputs.len() > MAX_MONTAGE_INPUTS {
+                return Err("Kies maximaal 32 video's per montage".into());
+            }
             let (w, h, fps) = (if p.width > 0 { p.width } else { 1280 }, if p.height > 0 { p.height } else { 720 }, if p.fps > 0 { p.fps } else { 24 });
+            validate_video_output(w, h, fps)?;
             for i in &p.inputs {
                 a.extend([s("-i"), i.clone()]);
             }
@@ -66,7 +88,7 @@ pub fn montage_args(p: &MontageParams, out: &Path) -> Result<Vec<String>, String
             a.extend([s("-filter_complex"), filter, s("-map"), s("[uit]"), s("-an")]);
         }
         "inkorten" => {
-            if p.inputs.len() != 1 || p.start < 0.0 || p.end <= p.start {
+            if p.inputs.len() != 1 || !p.start.is_finite() || !p.end.is_finite() || p.start < 0.0 || p.end <= p.start {
                 return Err("Kies één video en een eind dat na het begin ligt".into());
             }
             a.extend([s("-ss"), format!("{:.3}", p.start), s("-to"), format!("{:.3}", p.end), s("-i"), p.inputs[0].clone(), s("-an")]);
@@ -82,6 +104,9 @@ pub fn montage_args(p: &MontageParams, out: &Path) -> Result<Vec<String>, String
         "vloeiender" => {
             one(p)?;
             let fps = if p.fps > 0 { p.fps } else { 48 };
+            if fps > MAX_MONTAGE_FPS {
+                return Err("Montage: kies maximaal 120 beelden per seconde".into());
+            }
             a.extend([s("-i"), p.inputs[0].clone(), s("-vf"), format!("minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:vsbmc=1"), s("-an")]);
         }
         "muziek" => {
@@ -171,6 +196,52 @@ mod tests {
         assert!(montage_args(&p("vloeiender", &["/a.webm"]), Path::new("/u.mp4")).unwrap().iter().any(|x| x.starts_with("minterpolate=fps=48")));
         assert!(montage_args(&p("muziek", &["/a.webm"]), Path::new("/u.mp4")).unwrap_err().contains("muziek"));
         assert!(montage_args(&p("toveren", &["/a.webm"]), Path::new("/u.mp4")).is_err());
+    }
+
+    #[test]
+    fn montage_rejects_non_finite_trim_times() {
+        let out = Path::new("/uit.mp4");
+        let mut trim = p("inkorten", &["/a.webm"]);
+        trim.end = 10.0;
+        for start in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            trim.start = start;
+            assert!(montage_args(&trim, out).is_err(), "invalid start: {start}");
+        }
+        trim.start = 1.0;
+        for end in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            trim.end = end;
+            assert!(montage_args(&trim, out).is_err(), "invalid end: {end}");
+        }
+        trim.end = 2.0;
+        assert!(montage_args(&trim, out).is_ok());
+    }
+
+    #[test]
+    fn montage_bounds_ffmpeg_resource_parameters() {
+        let out = Path::new("/uit.mp4");
+        let mut merge = p("samenvoegen", &["/a.webm", "/b.webm"]);
+        merge.width = 7680;
+        merge.height = 4320;
+        merge.fps = 120;
+        assert!(montage_args(&merge, out).is_ok(), "valid 8K and 120 fps");
+
+        merge.width = 8192;
+        assert!(montage_args(&merge, out).is_err(), "oversized pixel count");
+        merge.width = 7681;
+        assert!(montage_args(&merge, out).is_err(), "odd output width");
+        merge.width = 7680;
+        merge.fps = 121;
+        assert!(montage_args(&merge, out).is_err(), "excessive frame rate");
+
+        let mut many = p("samenvoegen", &[]);
+        many.inputs = (0..33).map(|i| format!("/clip{i}.webm")).collect();
+        assert!(montage_args(&many, out).is_err(), "too many inputs");
+
+        let mut interpolate = p("vloeiender", &["/a.webm"]);
+        interpolate.fps = 120;
+        assert!(montage_args(&interpolate, out).is_ok());
+        interpolate.fps = 121;
+        assert!(montage_args(&interpolate, out).is_err());
     }
 
     /// Echt: twee korte video's maken met FFmpeg, ze als Studio-resultaat registreren, samenvoegen
