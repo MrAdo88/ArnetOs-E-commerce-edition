@@ -896,7 +896,7 @@ mod tests {
         // Met de noodstop aan mag ook de AI-koppeling geen voorstellen meer doen (via de goedkeuringslaag).
         let (_d2, p2) = setup(&["voorstellen"], true);
         let conn2 = crate::db::open(&p2).unwrap();
-        crate::apps::set_webhook(&conn2, &p2, 1, "Zapier", "https://hooks.zapier.com/x", &|_, _| Ok(())).unwrap();
+        crate::apps::set_webhook_with(&conn2, &p2, 1, "Zapier", "https://hooks.zapier.com/x", &|_, _| Ok(()), &|_| Ok(None), &|_| Ok(())).unwrap();
         let r = run(&p2, &[init(), call_tool(2, "arnet_propose_webhook", json!({"webhook": 1, "message": "Nieuwe klant"}))]);
         assert!(r[1]["result"]["content"][0]["text"].as_str().unwrap().contains("nog niets verstuurd"), "{}", r[1]);
         crate::store::set_emergency_stop(&p2, true, "x").unwrap();

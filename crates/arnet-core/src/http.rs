@@ -43,7 +43,9 @@ fn env(names: &[&str]) -> Option<String> {
 /// Hostnaam uit een adres: `https://user@api.x.nl:443/pad` → `api.x.nl`.
 pub(crate) fn host_of(url: &str) -> String {
     let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // HTTP(S) URL parsers treat '\' as a path separator. Match their authority
+    // boundary so public.example\@localhost cannot spoof a loopback destination.
+    let authority = rest.split(['/', '\\', '?', '#']).next().unwrap_or("");
     let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
     let host = if let Some(v6) = host_port.strip_prefix('[') {
         v6.split(']').next().unwrap_or("")
@@ -54,7 +56,21 @@ pub(crate) fn host_of(url: &str) -> String {
 }
 
 pub(crate) fn is_local(host: &str) -> bool {
-    host == "localhost" || host.ends_with(".localhost") || host == "::1" || host.starts_with("127.") || host == "0.0.0.0"
+    // DNS permits a trailing root dot; it must not send localhost traffic to a proxy.
+    let host = host.trim_end_matches('.');
+    if host == "localhost" || host.ends_with(".localhost") || host == "::1" || host == "0.0.0.0" {
+        return true;
+    }
+    // Only real numeric IPv4 loopback addresses may bypass a configured proxy.
+    // A DNS name such as 127.example.com is not a loopback IP address.
+    if host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback()) {
+        return true;
+    }
+    // The same loopback endpoint can be written as a full IPv6 address or
+    // an IPv4-mapped IPv6 address (e.g. [::ffff:127.0.0.1]).
+    host.parse::<std::net::Ipv6Addr>().is_ok_and(|ip| {
+        ip.is_loopback() || ip.to_ipv4_mapped().is_some_and(|mapped| mapped.is_loopback())
+    })
 }
 
 /// Valt de host onder `NO_PROXY` (komma-lijst; `*` = alles, `.x.nl` of `x.nl` = domein en subdomeinen)?
@@ -560,6 +576,60 @@ mod tests {
         assert_eq!(choose("https://intern.bedrijf.nl/x", p, None, Some(".intern.bedrijf.nl"), &geen()), None);
         assert_eq!(choose("https://ander.nl/x", p, None, Some("intern.bedrijf.nl"), &geen()).as_deref(), p);
         assert_eq!(choose("https://ander.nl/x", p, None, Some("*"), &geen()), None);
+    }
+
+    #[test]
+    fn loopback_aliases_never_leave_via_a_proxy() {
+        let proxy = Some("http://proxy.bedrijf.nl:8080");
+        for local in [
+            "http://localhost.:11434/api/tags",
+            "http://api.localhost.:11434/api/tags",
+            "http://[0:0:0:0:0:0:0:1]:11434/api/tags",
+            "http://[::ffff:127.0.0.1]:11434/api/tags",
+            "http://[::ffff:127.9.8.7]:11434/api/tags",
+        ] {
+            assert_eq!(choose(local, proxy, proxy, None, &geen()), None, "{local}");
+        }
+        // Do not bypass the proxy for non-loopback IPv4-mapped IPv6 addresses.
+        let remote = "http://[::ffff:8.8.8.8]:11434/api/tags";
+        assert_eq!(choose(remote, proxy, proxy, None, &geen()).as_deref(), proxy);
+    }
+
+    #[test]
+    fn backslash_in_authority_cannot_spoof_localhost_to_bypass_proxy() {
+        let proxy = Some("http://proxy.bedrijf.nl:8080");
+        // HTTP URL parsers treat a backslash like a slash. The apparent
+        // @localhost is part of the path, not the destination authority.
+        for remote in [
+            r"http://public.example\@localhost:11434/api/tags",
+            r"https://127.example.com\@127.0.0.1/private",
+            r"http://external.example\@api.localhost.:11434/api",
+        ] {
+            assert_eq!(choose(remote, proxy, proxy, None, &geen()).as_deref(), proxy, "{remote}");
+        }
+        assert_eq!(host_of(r"http://public.example\@localhost:11434/api"), "public.example");
+        assert_eq!(host_of(r"http://localhost\@external.example/path"), "localhost");
+    }
+
+    #[test]
+    fn numeric_ipv4_loopback_only_bypasses_proxy() {
+        let proxy = Some("http://proxy.bedrijf.nl:8080");
+        for local in [
+            "http://127.0.0.1:11434/api/tags",
+            "http://127.42.0.9:11434/api/tags",
+            "http://127.0.0.1.:11434/api/tags",
+        ] {
+            assert_eq!(choose(local, proxy, proxy, None, &geen()), None, "{local}");
+        }
+        // These hostnames start with "127." but can resolve to a public server.
+        // They must not silently bypass a corporate proxy.
+        for remote in [
+            "https://127.example.com/path",
+            "https://127.0.0.1.example.com/path",
+            "https://127.0.0.999/path",
+        ] {
+            assert_eq!(choose(remote, proxy, proxy, None, &geen()).as_deref(), proxy, "{remote}");
+        }
     }
 
     #[test]

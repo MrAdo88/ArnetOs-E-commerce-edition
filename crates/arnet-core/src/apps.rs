@@ -67,13 +67,32 @@ pub fn set_account(conn: &Connection, paths: &Paths, app: &str, account: &str, d
     require(conn, app)
 }
 
-/// Ontkoppelen: account weg en de sleutels uit de keyring (`secrets`).
+/// Ontkoppelen: eerst de database bijwerken, daarna de sleutels uit de keyring.
 pub fn disconnect(conn: &Connection, paths: &Paths, app: &str, secrets: &[&str]) -> Result<(), String> {
-    for s in secrets {
-        let _ = crate::secrets::delete(s);
-    }
+    disconnect_with(conn, paths, app, secrets, crate::secrets::delete)
+}
+
+// Een SQL-fout mag nooit eerst de enige opgeslagen accountcredentials wissen.
+fn disconnect_with(
+    conn: &Connection,
+    paths: &Paths,
+    app: &str,
+    secrets: &[&str],
+    mut delete_secret: impl FnMut(&str) -> Result<(), String>,
+) -> Result<(), String> {
     conn.execute("DELETE FROM app_accounts WHERE app = ?1", [app]).map_err(err)?;
-    append_log(paths, "gebruiker", "App ontkoppeld", app_name(app))
+    let mut failed = 0;
+    // Probeer ook de overige sleutels op te ruimen als er één mislukt.
+    for s in secrets {
+        if delete_secret(s).is_err() {
+            failed += 1;
+        }
+    }
+    let log = append_log(paths, "gebruiker", if failed == 0 { "App ontkoppeld" } else { "App ontkoppeld (keyring onvolledig)" }, app_name(app));
+    if failed > 0 {
+        return Err(format!("App uit ARNET verwijderd, maar {failed} sleutel(s) konden niet uit de keyring worden gewist"));
+    }
+    log
 }
 
 // --- Acties met goedkeuring ---
@@ -435,19 +454,62 @@ pub fn check_webhook_url(url: &str) -> Result<String, String> {
 
 /// Een webhook bewaren (adres in de keyring, naam en domein in de database).
 pub fn set_webhook(conn: &Connection, paths: &Paths, slot: i64, name: &str, url: &str, store: &dyn Fn(&str, &str) -> Result<(), String>) -> Result<Webhook, String> {
+    set_webhook_with(conn, paths, slot, name, url, store, &crate::secrets::get, &crate::secrets::delete)
+}
+
+// Write all SQLite rows before replacing a keyring value. If storing or committing
+// fails, restore the previous URL so an existing webhook remains usable.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn set_webhook_with(
+    conn: &Connection,
+    paths: &Paths,
+    slot: i64,
+    name: &str,
+    url: &str,
+    store: &dyn Fn(&str, &str) -> Result<(), String>,
+    load: &dyn Fn(&str) -> Result<Option<String>, String>,
+    remove: &dyn Fn(&str) -> Result<(), String>,
+) -> Result<Webhook, String> {
     if !(1..=WEBHOOK_SLOTS).contains(&slot) {
         return Err(format!("Kies plek 1 tot {WEBHOOK_SLOTS}"));
     }
     let name = one_line(name, "Naam", 60)?;
     let host = check_webhook_url(url)?;
-    store(&webhook_secret(slot), url.trim())?;
-    conn.execute(
+    let secret = webhook_secret(slot);
+    let previous = load(&secret)?;
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    tx.execute(
         "INSERT INTO app_webhooks (slot, name, host, created_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(slot) DO UPDATE SET name = ?2, host = ?3, created_at = ?4",
         params![slot, name, host, now()],
     )
     .map_err(err)?;
-    if account(conn, "webhook")?.is_none() {
-        set_account(conn, paths, "webhook", "webhooks", "")?;
+    let new_account = account(&tx, "webhook")?.is_none();
+    if new_account {
+        tx.execute(
+            "INSERT INTO app_accounts (app, account, detail, connected_at) VALUES ('webhook', 'webhooks', '', ?1)",
+            [now()],
+        )
+        .map_err(err)?;
+    }
+
+    let restore = || match previous.as_deref() {
+        Some(old) => store(&secret, old),
+        None => remove(&secret),
+    };
+    if let Err(e) = store(&secret, url.trim()) {
+        return Err(match restore() {
+            Ok(()) => e,
+            Err(recovery) => format!("{e}; herstel van eerder webhook-adres mislukt: {recovery}"),
+        });
+    }
+    if let Err(e) = tx.commit() {
+        return Err(match restore() {
+            Ok(()) => err(e),
+            Err(recovery) => format!("Webhook-database niet opgeslagen: {}; herstel van eerder adres mislukt: {recovery}", err(e)),
+        });
+    }
+    if new_account {
+        append_log(paths, "gebruiker", "App gekoppeld", &format!("{}: webhooks", app_name("webhook")))?;
     } else {
         append_log(paths, "gebruiker", "Webhook bewaard", &format!("{name} ({host})"))?;
     }
@@ -455,10 +517,29 @@ pub fn set_webhook(conn: &Connection, paths: &Paths, slot: i64, name: &str, url:
 }
 
 pub fn delete_webhook(conn: &Connection, paths: &Paths, slot: i64) -> Result<(), String> {
-    let _ = crate::secrets::delete(&webhook_secret(slot));
-    conn.execute("DELETE FROM app_webhooks WHERE slot = ?1", [slot]).map_err(err)?;
-    if webhooks(conn)?.is_empty() {
-        conn.execute("DELETE FROM app_accounts WHERE app = 'webhook'", []).map_err(err)?;
+    delete_webhook_with(conn, paths, slot, || crate::secrets::delete(&webhook_secret(slot)))
+}
+
+// Commit the database change before touching the OS keyring. A failed SQL delete
+// must never erase the only saved URL for a webhook that is still active.
+fn delete_webhook_with(
+    conn: &Connection,
+    paths: &Paths,
+    slot: i64,
+    delete_secret: impl FnOnce() -> Result<(), String>,
+) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    tx.execute("DELETE FROM app_webhooks WHERE slot = ?1", [slot]).map_err(err)?;
+    let remaining: i64 = tx.query_row("SELECT COUNT(*) FROM app_webhooks", [], |r| r.get(0)).map_err(err)?;
+    if remaining == 0 {
+        tx.execute("DELETE FROM app_accounts WHERE app = 'webhook'", []).map_err(err)?;
+    }
+    tx.commit().map_err(err)?;
+    // Do not silently claim that credentials were removed if the keyring fails.
+    // De webhook is wel uit de database: dat moet altijd in het actielogboek staan.
+    if let Err(e) = delete_secret() {
+        append_log(paths, "gebruiker", "Webhook verwijderd (keyring onvolledig)", &format!("plek {slot}"))?;
+        return Err(format!("Webhook uit ARNET verwijderd, maar het adres kon niet uit de keyring worden gewist: {e}"));
     }
     append_log(paths, "gebruiker", "Webhook verwijderd", &format!("plek {slot}"))
 }
@@ -525,6 +606,121 @@ pub(crate) mod tests {
         fn perform(&self, _: &str, _: &Value) -> Result<String, String> {
             self.0.clone()
         }
+    }
+
+    #[test]
+    fn disconnect_sql_failure_preserves_credentials() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'test', '', 'now')", []).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_disconnect BEFORE DELETE ON app_accounts BEGIN SELECT RAISE(ABORT, 'teststoring'); END;").unwrap();
+        let called = std::cell::Cell::new(0);
+        let error = disconnect_with(&conn, &paths, "google", &["token1", "token2"], |_| {
+            called.set(called.get() + 1);
+            Ok(())
+        }).unwrap_err();
+        assert!(error.contains("teststoring"), "{error}");
+        assert_eq!(called.get(), 0, "SQL-fout mag geen credentials wissen");
+        assert!(account(&conn, "google").unwrap().is_some());
+    }
+
+    #[test]
+    fn disconnect_keyring_failure_is_visible_and_other_keys_are_attempted() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('google', 'test', '', 'now')", []).unwrap();
+        let called = std::cell::RefCell::new(Vec::new());
+        let error = disconnect_with(&conn, &paths, "google", &["token1", "token2"], |s| {
+            called.borrow_mut().push(s.to_string());
+            if s == "token1" { Err("keyring niet bereikbaar".into()) } else { Ok(()) }
+        }).unwrap_err();
+        assert!(error.contains("1 sleutel"), "{error}");
+        assert_eq!(called.borrow().as_slice(), ["token1", "token2"]);
+        assert!(account(&conn, "google").unwrap().is_none());
+    }
+
+    #[test]
+    fn webhook_save_sql_failure_preserves_previous_url_and_rows() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_webhooks(slot, name, host, created_at) VALUES(1, 'Oud', 'old.example', 'now')", []).unwrap();
+        conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('webhook', 'webhooks', '', 'now')", []).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_webhook_update BEFORE UPDATE ON app_webhooks BEGIN SELECT RAISE(ABORT, 'teststoring'); END;").unwrap();
+        let stored = std::cell::RefCell::new(Some("https://old.example/hook".to_string()));
+        let writes = std::cell::Cell::new(0);
+        let save = |_: &str, value: &str| { writes.set(writes.get() + 1); *stored.borrow_mut() = Some(value.to_string()); Ok(()) };
+        let load = |_: &str| Ok(stored.borrow().clone());
+        let remove = |_: &str| { *stored.borrow_mut() = None; Ok(()) };
+        let error = set_webhook_with(&conn, &paths, 1, "Nieuw", "https://new.example/hook", &save, &load, &remove).unwrap_err();
+        assert!(error.contains("teststoring"), "{error}");
+        assert_eq!(writes.get(), 0, "SQL-fout mag bestaande URL niet overschrijven");
+        assert_eq!(stored.borrow().as_deref(), Some("https://old.example/hook"));
+        assert_eq!(webhooks(&conn).unwrap()[0].host, "old.example");
+    }
+
+    #[test]
+    fn webhook_save_account_failure_rolls_back_without_touching_keyring() {
+        let (_d, paths, conn) = setup();
+        conn.execute_batch("CREATE TRIGGER reject_webhook_account BEFORE INSERT ON app_accounts BEGIN SELECT RAISE(ABORT, 'teststoring'); END;").unwrap();
+        let writes = std::cell::Cell::new(0);
+        let save = |_: &str, _: &str| { writes.set(writes.get() + 1); Ok(()) };
+        let load = |_: &str| Ok(None);
+        let remove = |_: &str| Ok(());
+        let error = set_webhook_with(&conn, &paths, 1, "Nieuw", "https://new.example/hook", &save, &load, &remove).unwrap_err();
+        assert!(error.contains("teststoring"), "{error}");
+        assert_eq!(writes.get(), 0);
+        assert!(webhooks(&conn).unwrap().is_empty());
+        assert!(account(&conn, "webhook").unwrap().is_none());
+    }
+
+    #[test]
+    fn webhook_save_keyring_failure_rolls_back_database_and_restores_old_url() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_webhooks(slot, name, host, created_at) VALUES(1, 'Oud', 'old.example', 'now')", []).unwrap();
+        conn.execute("INSERT INTO app_accounts(app, account, detail, connected_at) VALUES('webhook', 'webhooks', '', 'now')", []).unwrap();
+        let stored = std::cell::RefCell::new(Some("https://old.example/hook".to_string()));
+        let save = |_: &str, value: &str| {
+            *stored.borrow_mut() = Some(value.to_string());
+            if value == "https://new.example/hook" { Err("keyring teststoring".into()) } else { Ok(()) }
+        };
+        let load = |_: &str| Ok(stored.borrow().clone());
+        let remove = |_: &str| { *stored.borrow_mut() = None; Ok(()) };
+        let error = set_webhook_with(&conn, &paths, 1, "Nieuw", "https://new.example/hook", &save, &load, &remove).unwrap_err();
+        assert!(error.contains("keyring teststoring"), "{error}");
+        assert_eq!(stored.borrow().as_deref(), Some("https://old.example/hook"));
+        assert_eq!(webhooks(&conn).unwrap()[0].host, "old.example");
+    }
+
+    #[test]
+    fn webhook_delete_sql_failure_does_not_erase_saved_secret() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_webhooks(slot, name, host, created_at) VALUES(1, 'Test', 'hooks.example', 'now')", []).unwrap();
+        conn.execute_batch("CREATE TRIGGER reject_webhook_delete BEFORE DELETE ON app_webhooks BEGIN SELECT RAISE(ABORT, 'teststoring'); END;").unwrap();
+        let called = std::cell::Cell::new(false);
+        let error = delete_webhook_with(&conn, &paths, 1, || {
+            called.set(true);
+            Ok(())
+        }).unwrap_err();
+        assert!(error.contains("teststoring"));
+        assert!(!called.get(), "databasefout mag de keyring niet wissen");
+        assert_eq!(webhooks(&conn).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn webhook_delete_removes_db_then_keyring_and_reports_keyring_failure() {
+        let (_d, paths, conn) = setup();
+        conn.execute("INSERT INTO app_webhooks(slot, name, host, created_at) VALUES(1, 'Test', 'hooks.example', 'now')", []).unwrap();
+        let error = delete_webhook_with(&conn, &paths, 1, || Err("keyring niet bereikbaar".into())).unwrap_err();
+        assert!(error.contains("keyring"), "een achtergebleven sleutel mag niet stilzwijgend worden genegeerd");
+        assert!(webhooks(&conn).unwrap().is_empty());
+        let log = std::fs::read_to_string(paths.log_file()).unwrap();
+        assert!(log.contains("Webhook verwijderd (keyring onvolledig)"),
+            "verwijderen uit de database moet in het actielogboek staan, ook als de keyring faalt");
+
+        // Dezelfde slot mag opnieuw worden opgeschoond nadat de keyring hersteld is.
+        let called = std::cell::Cell::new(false);
+        delete_webhook_with(&conn, &paths, 1, || {
+            called.set(true);
+            Ok(())
+        }).unwrap();
+        assert!(called.get());
     }
 
     #[test]
@@ -658,8 +854,10 @@ pub(crate) mod tests {
             stored.borrow_mut().push((k.to_string(), v.to_string()));
             Ok(())
         };
-        assert!(set_webhook(&conn, &p, 9, "x", "https://a.nl", &store).is_err());
-        let w = set_webhook(&conn, &p, 1, "Zapier: Google Sheets", "https://hooks.zapier.com/hooks/catch/1/geheim/", &store).unwrap();
+        // Nagebootste keyring: de test mag de echte systeem-keyring niet nodig hebben.
+        let (load, remove) = (|_: &str| Ok(None), |_: &str| Ok(()));
+        assert!(set_webhook_with(&conn, &p, 9, "x", "https://a.nl", &store, &load, &remove).is_err());
+        let w = set_webhook_with(&conn, &p, 1, "Zapier: Google Sheets", "https://hooks.zapier.com/hooks/catch/1/geheim/", &store, &load, &remove).unwrap();
         assert_eq!((w.host.as_str(), stored.borrow()[0].0.as_str()), ("hooks.zapier.com", "webhook_url_1"));
         assert!(account(&conn, "webhook").unwrap().is_some());
         let a = propose_webhook(&conn, &p, "assistent", 1, "Nieuwe bestelling", &json!({"order": 12})).unwrap();
@@ -669,7 +867,7 @@ pub(crate) mod tests {
         assert_eq!(client.perform("webhook", &a.payload).unwrap(), "ontvangen (HTTP 200)");
         let req = &seen.lock().unwrap()[0];
         assert!(req.1 == "/hook/1" && req.2.contains("\"bron\":\"ARNET\"") && req.2.contains("\"order\":12"), "{req:?}");
-        delete_webhook(&conn, &p, 1).unwrap();
+        delete_webhook_with(&conn, &p, 1, || Ok(())).unwrap();
         assert!(account(&conn, "webhook").unwrap().is_none());
         assert!(propose_webhook(&conn, &p, "assistent", 1, "x", &json!({})).is_err());
     }
