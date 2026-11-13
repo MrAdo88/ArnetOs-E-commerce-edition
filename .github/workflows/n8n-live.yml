@@ -1,12 +1,8 @@
 name: n8n self-hosted connector acceptance
+# Alleen handmatig (Actions → "n8n self-hosted connector acceptance" → Run workflow): start een
+# wegwerp-n8n in Docker en test de echte koppeling. Zuinig met Actions-minuten (B106).
 on:
-  push:
-    branches: ['feature/n8n-native-api-integration-20261108', 'fix/n8n-bidi-ui-spoof-20261110-0629']
-    paths:
-      - '.github/workflows/n8n-live.yml'
-      - 'crates/arnet-core/Cargo.lock'
-      - 'crates/arnet-core/src/n8n.rs'
-      - 'crates/arnet-core/src/secrets.rs'
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
