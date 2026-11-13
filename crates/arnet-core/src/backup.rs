@@ -394,7 +394,7 @@ mod tests {
         // Synthetisch schema-34 bestand: ook tabellen die pas in latere versies
         // ontstonden moeten worden verwijderd. Alleen user_version verlagen
         // zou een onmogelijke oude database met nieuwere tabellen opleveren.
-        source_conn.execute_batch("DROP TABLE autonomous_research_steps; DROP TABLE restore_log_pending; DROP TABLE settings_state; PRAGMA user_version=34;").unwrap();
+        source_conn.execute_batch("DROP TABLE autonomous_research_steps; DROP TABLE restore_log_pending; DROP TABLE settings_state; DROP TABLE brain_public_cache; DROP TABLE brain_public_release_state; DROP TABLE brain_public_release_evidence; PRAGMA user_version=34;").unwrap();
         let legacy_copy = source_dir.path().join("legacy.db");
         source_conn.execute("VACUUM INTO ?1", [legacy_copy.to_string_lossy()]).unwrap();
         let mut settings = serde_json::to_value(Settings { company_name: "Winkel uit schema 34".into(), ..Settings::default() }).unwrap();
@@ -420,7 +420,7 @@ mod tests {
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].title, "Oude back-uptaak");
         let version: i64 = reopened.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-        assert_eq!(version, 48);
+        assert_eq!(version, 51);
         let research_steps: i64 = reopened.query_row("SELECT COUNT(*) FROM autonomous_research_steps", [], |r| r.get(0)).unwrap();
         assert_eq!(research_steps, 0, "de nieuwe onderzoekstabel moet na herstel leeg en bruikbaar zijn");
         assert!(std::fs::read(target.log_file()).unwrap().starts_with(&history_before));
