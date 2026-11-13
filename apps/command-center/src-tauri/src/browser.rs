@@ -31,6 +31,9 @@ pub struct Tab {
     title: String,
     private: bool,
     profile: String,
+    /// De pagina laadt nog: `url` is dan nog het gevraagde adres, niet waar de site uitkomt
+    /// (bijv. een doorverwijzing naar de inlogpagina). ARIA wacht hierop voor "gelukt".
+    loading: bool,
 }
 
 fn tabs() -> &'static Mutex<BTreeMap<String, Tab>> {
@@ -107,15 +110,17 @@ fn open_window(app: &AppHandle, url: &str, private: bool, profile: &str) -> Resu
         .on_page_load({
             let p = p.clone();
             move |w, payload| {
+                let label = w.label().to_string();
                 if payload.event() != tauri::webview::PageLoadEvent::Finished {
+                    update(&label, |t| t.loading = true);
                     return;
                 }
                 let url = payload.url().to_string();
-                let label = w.label().to_string();
                 let mut private_tab = true;
                 let mut title = String::new();
                 update(&label, |t| {
                     t.url = url.clone();
+                    t.loading = false;
                     title = t.title.clone();
                     private_tab = t.private;
                 });
@@ -135,7 +140,7 @@ fn open_window(app: &AppHandle, url: &str, private: bool, profile: &str) -> Resu
         }
     }
     let window = b.build().map_err(|e| format!("Het browservenster kon niet openen: {e}"))?;
-    let tab = Tab { label: label.clone(), url: url.clone(), title: String::new(), private, profile };
+    let tab = Tab { label: label.clone(), url: url.clone(), title: String::new(), private, profile, loading: true };
     tabs().lock().map_err(|e| e.to_string())?.insert(label.clone(), tab.clone());
     window.on_window_event(move |e| {
         if let tauri::WindowEvent::Destroyed = e {
@@ -195,7 +200,10 @@ fn window(app: &AppHandle, label: &str) -> Result<tauri::WebviewWindow, String> 
 pub fn browser_go(app: AppHandle, label: String, input: String) -> Result<(), String> {
     let w = window(&app, &label)?;
     let url = browser::resolve_input(&input, &engine())?;
-    w.navigate(url.parse().map_err(|_| "Dit is geen geldig webadres".to_string())?).map_err(|e| e.to_string())
+    let parsed = url.parse().map_err(|_| "Dit is geen geldig webadres".to_string())?;
+    // Tot de nieuwe pagina geladen is, hoort de oude url niet als "aangekomen" te tellen.
+    update(&label, |t| t.loading = true);
+    w.navigate(parsed).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -422,7 +430,7 @@ fn open_embed(app: AppHandle, input: String, bounds: Bounds) -> Result<Tab, Stri
     window
         .add_child(b, tauri::LogicalPosition::new(bounds.x, bounds.y), tauri::LogicalSize::new(bounds.width.max(50.0), bounds.height.max(50.0)))
         .map_err(|e| format!("Het ingebouwde tabblad kon niet openen: {e}. Gebruik het pijltje voor een eigen venster."))?;
-    let tab = Tab { label: label.clone(), url: url.clone(), title: browser::host(&url), private: false, profile: "standaard".into() };
+    let tab = Tab { label: label.clone(), url: url.clone(), title: browser::host(&url), private: false, profile: "standaard".into(), loading: false };
     embeds().lock().map_err(|e| e.to_string())?.insert(label.clone(), tab.clone());
     show_only(&app, Some(&label), Some(bounds))?;
     Ok(tab)

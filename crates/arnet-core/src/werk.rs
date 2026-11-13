@@ -1313,7 +1313,8 @@ fn text<'a>(input: &'a Value, key: &str) -> &'a str {
 
 /// Adressen in het eigen netwerk mag de agent niet lezen (geen toegang tot router, NAS, intranet).
 pub fn private_host(host: &str) -> bool {
-    let h = host.trim().to_ascii_lowercase();
+    // Een afsluitende DNS-punt verandert het adres niet: router.lan. en localhost. blijven lokaal.
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
     if h.is_empty() || crate::http::is_local(&h) || !h.contains('.') && !h.contains(':') {
         return true;
     }
@@ -1321,10 +1322,40 @@ pub fn private_host(host: &str) -> bool {
         return true;
     }
     if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        // Een openbare agent mag ook geen speciale, niet-routable adressen lezen.
+        // Met name IPv4-mapped IPv6 (::ffff:127.0.0.1), CGNAT en benchmarknetten
+        // werden niet door de oude private/loopback-controle tegengehouden.
         return match ip {
-            std::net::IpAddr::V4(v4) => v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.octets()[0] == 0 || v4.is_broadcast(),
-            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || (v6.segments()[0] & 0xfe00) == 0xfc00 || (v6.segments()[0] & 0xffc0) == 0xfe80,
+            std::net::IpAddr::V4(v4) => {
+                let [a, b, c, _] = v4.octets();
+                v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified()
+                    || v4.is_broadcast() || v4.is_documentation() || a == 0 || a >= 224
+                    || (a == 100 && (64..=127).contains(&b))
+                    || (a == 192 && b == 0 && c == 0)
+                    || (a == 192 && b == 88 && c == 99)
+                    || (a == 198 && (b == 18 || b == 19))
+            }
+            std::net::IpAddr::V6(v6) => {
+                // Alleen globale unicast; weigert mapped IPv4, NAT64, 6to4,
+                // Teredo, documentatie en gereserveerde 2001::/23-adressen.
+                let s = v6.segments();
+                (s[0] & 0xe000) != 0x2000 || s[0] == 0x2002
+                    || (s[0] == 0x2001 && (s[1] < 0x0200 || s[1] == 0x0db8))
+                    || (s[0] == 0x3fff && s[1] < 0x1000)
+            }
         };
+    }
+    // Sommige URL-/DNS-stacks accepteren verkorte of hexadecimale IPv4-notatie
+    // (127.1, 0x7f.0.0.1). Weiger numerieke eindlabels die geen geldig IP zijn.
+    // Ook volledig hexadecimale notatie (0x7f.0x0.0x0.0x1) is een IP-adres.
+    if h.contains('%')
+        || h.rsplit('.').next().is_some_and(|last| !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()))
+        || h.split('.').all(|label| {
+            label.strip_prefix("0x").is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
+                || (!label.is_empty() && label.bytes().all(|b| b.is_ascii_digit()))
+        })
+    {
+        return true;
     }
     false
 }
@@ -1334,16 +1365,62 @@ pub fn read_web(url: &str, allow_private: bool) -> Result<String, String> {
     web_text(url, allow_private, 300_000, 6_000)
 }
 
-/// Tekst van een openbare webpagina: hooguit `max_bytes` lezen, hooguit `max_chars` teruggeven.
-pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize) -> Result<String, String> {
-    let u = url.trim();
+/// Mag de agent dit adres opvragen? Ook gebruikt voor elk doel van een doorverwijzing.
+fn check_web_target(u: &str, allow_private: bool) -> Result<(), String> {
     if !(u.starts_with("https://") || u.starts_with("http://")) {
         return Err("Alleen http- en https-adressen".into());
     }
     if !allow_private && private_host(&crate::http::host_of(u)) {
         return Err("Adressen in het eigen netwerk worden niet gelezen".into());
     }
-    let resp = crate::http::agent(std::time::Duration::from_secs(20)).get(u).call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+    Ok(())
+}
+
+/// Het volledige, gecontroleerde adres van een doorverwijzing (`Location`), ook als die relatief is.
+fn redirect_target(current: &str, location: &str, allow_private: bool) -> Result<String, String> {
+    let loc = location.trim();
+    let (scheme, rest) = current.split_once("://").ok_or("Ongeldig webadres")?;
+    let origin_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let origin = format!("{scheme}://{}", &rest[..origin_end]);
+    let next = if loc.contains("://") {
+        loc.to_string()
+    } else if let Some(r) = loc.strip_prefix("//") {
+        format!("{scheme}://{r}")
+    } else if loc.starts_with('/') {
+        format!("{origin}{loc}")
+    } else {
+        let path = rest[origin_end..].split(['?', '#']).next().unwrap_or("");
+        let dir = path.rsplit_once('/').map_or("", |(d, _)| d);
+        format!("{origin}{dir}/{loc}")
+    };
+    check_web_target(&next, allow_private)?;
+    Ok(next)
+}
+
+/// Tekst van een openbare webpagina: hooguit `max_bytes` lezen, hooguit `max_chars` teruggeven.
+pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize) -> Result<String, String> {
+    let u = url.trim();
+    check_web_target(u, allow_private)?;
+    // Doorverwijzingen zelf volgen: een openbare pagina kan anders met een 302 naar de router,
+    // een NAS of een metadata-adres sturen zonder nieuwe controle. Elke stap wordt gecontroleerd.
+    // Openbare pagina's: per stap een verbinding die het IP-adres zelf opzoekt, ALLE antwoorden
+    // controleert en alleen met die gecontroleerde adressen verbindt (tegen DNS-rebinding).
+    let client = crate::http::agent_with(|b| b.timeout(std::time::Duration::from_secs(20)).redirects(0));
+    let mut current = u.to_string();
+    let mut hops = 0;
+    let resp = loop {
+        let request = if allow_private { client.get(&current) } else { crate::http::public_web_reader_agent(&current)?.get(&current) };
+        let resp = request.call().map_err(|e| format!("Pagina niet bereikbaar: {e}"))?;
+        if !(300..400).contains(&resp.status()) {
+            break resp;
+        }
+        if hops == 5 {
+            return Err("Te veel doorverwijzingen bij het lezen van deze webpagina".into());
+        }
+        let location = resp.header("Location").ok_or("Doorverwijzing zonder nieuw adres")?.to_string();
+        current = redirect_target(&current, &location, allow_private)?;
+        hops += 1;
+    };
     let mut body = String::new();
     std::io::Read::read_to_string(&mut std::io::Read::take(resp.into_reader(), max_bytes), &mut body).map_err(|_| "Pagina kon niet gelezen worden")?;
     let mut text = String::new();
@@ -1723,12 +1800,55 @@ mod tests {
     #[test]
     fn webpagina_lezen_zonder_eigen_netwerk() {
         assert!(private_host("localhost") && private_host("192.168.1.1") && private_host("10.0.0.2") && private_host("nas") && private_host("router.lan") && private_host("169.254.1.1"));
-        assert!(!private_host("www.voorbeeld.nl") && !private_host("8.8.8.8"));
+        assert!(!private_host("www.voorbeeld.nl") && !private_host("8.8.8.8") && !private_host("2606:4700:4700::1111"));
+        // Speciale IP-reeksen en alternatieve IP-notatie mogen geen intern
+        // netwerkverzoek uit een agentopdracht mogelijk maken.
+        for host in [
+            "::ffff:127.0.0.1", "::1", "64:ff9b::7f00:1", "2002:7f00:1::",
+            "2001::1", "2001:db8::1", "3fff::1", "fc00::1", "fe80::1",
+            "100.64.0.1", "198.18.0.1", "192.0.0.1", "192.0.0.8",
+            "192.88.99.1", "224.0.0.1", "240.0.0.1", "127.1",
+            "0x7f.0.0.1", "fe80::1%25en0",
+        ] {
+            assert!(private_host(host), "moet worden geweigerd: {host}");
+        }
+        assert!(read_web("http://[::ffff:127.0.0.1]:1/x", false).unwrap_err().contains("eigen netwerk"));
+        assert!(read_web("http://127.1:1/x", false).unwrap_err().contains("eigen netwerk"));
         assert!(read_web("http://127.0.0.1:1/x", false).unwrap_err().contains("eigen netwerk"));
         assert!(read_web("file:///etc/passwd", false).unwrap_err().contains("http"));
         let (url, _) = server(vec![("200 OK", vec![("Content-Type", "text/html".to_string())], "<html><head><style>.x{}</style><script>alert(1)</script></head><body><h1>Prijzen</h1><p>Koffie &amp; thee: €3</p></body></html>".into())]);
         let text = read_web(&format!("{url}/p"), true).unwrap();
         assert_eq!(text, "Prijzen Koffie & thee: €3");
+    }
+
+    #[test]
+    fn webpagina_doorverwijzing_wordt_per_stap_gecontroleerd() {
+        // Gewone doorverwijzing (bijv. naar /nieuw) blijft werken: de agent leest de eindpagina.
+        let (url, seen) = server(vec![
+            ("301 Moved Permanently", vec![("Location", "/nieuw".into())], String::new()),
+            ("200 OK", vec![("Content-Type", "text/html".to_string())], "<p>Openingstijden</p>".into()),
+        ]);
+        assert_eq!(read_web(&format!("{url}/oud"), true).unwrap(), "Openingstijden");
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        // Doorverwijzing naar een intern adres: geweigerd vóór er een verzoek naar uitgaat.
+        for doel in ["http://169.254.169.254/latest/meta-data/", "http://router.lan./", "http://0x7f.0x0.0x0.0x1/", "file:///etc/passwd"] {
+            assert!(redirect_target("https://voorbeeld.nl/a", doel, false).is_err(), "{doel}");
+        }
+        assert_eq!(redirect_target("https://voorbeeld.nl/a/b", "/c?d=1", false).unwrap(), "https://voorbeeld.nl/c?d=1");
+        assert_eq!(redirect_target("http://voorbeeld.nl/a", "https://www.voorbeeld.nl/", false).unwrap(), "https://www.voorbeeld.nl/");
+        assert_eq!(redirect_target("https://voorbeeld.nl/a", "//cdn.voorbeeld.nl/x", false).unwrap(), "https://cdn.voorbeeld.nl/x");
+        // Eindeloos doorsturen stopt netjes.
+        let lus: Vec<_> = (0..6).map(|_| ("302 Found", vec![("Location", "/weer".to_string())], String::new())).collect();
+        let (url, _) = server(lus);
+        assert!(read_web(&url, true).unwrap_err().contains("Te veel doorverwijzingen"));
+    }
+
+    #[test]
+    fn eigen_netwerk_ook_met_afsluitende_punt_of_hex_notatie() {
+        for host in ["router.lan.", "nas.local.", "localhost.", "127.0.0.1.", "0x7f.0x0.0x0.0x1", "0x7f.1"] {
+            assert!(private_host(host), "moet worden geweigerd: {host}");
+        }
+        assert!(!private_host("www.voorbeeld.nl.") && !private_host("cafe.nl"));
     }
 
     #[test]

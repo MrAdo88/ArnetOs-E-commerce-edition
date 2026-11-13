@@ -2455,6 +2455,8 @@ export interface BrowserTab {
   title: string;
   private: boolean;
   profile: string;
+  /** De pagina laadt nog: `url` kan dan nog het gevraagde adres zijn, niet waar de site uitkomt. */
+  loading?: boolean;
 }
 /** Plek van het ingebouwde tabblad in het venster (CSS-pixels). */
 export interface EmbedBounds {
@@ -2908,6 +2910,13 @@ export interface AriaDestination {
 export interface AriaTargets {
   folders: AriaFolder[];
   destinations: AriaDestination[];
+  apps: { id: string; name: string; aliases: string[] }[];
+}
+export interface AriaFoundFile {
+  name: string;
+  path: string;
+  folder: string;
+  modified: number | null;
 }
 export interface AriaPageState {
   host: string;

@@ -46,10 +46,11 @@ export async function trackDownload<T>(id: string, title: string, page: Page, ru
   notify();
   try {
     const r = await run();
-    tracked.set(base.id, { ...base, state: "klaar", fraction: 1, stage: "Gedownload en geïnstalleerd" });
+    // Een oudere, overlappende opdracht mag de status van een nieuwere niet overschrijven.
+    if (tracked.get(base.id) === base) tracked.set(base.id, { ...base, state: "klaar", fraction: 1, stage: "Gedownload en geïnstalleerd" });
     return r;
   } catch (e) {
-    tracked.set(base.id, { ...base, state: "mislukt", stage: "Mislukt", error: String((e as { message?: string })?.message ?? e), retry: () => trackDownload(id, title, page, run) });
+    if (tracked.get(base.id) === base) tracked.set(base.id, { ...base, state: "mislukt", stage: "Mislukt", error: String((e as { message?: string })?.message ?? e), retry: () => trackDownload(id, title, page, run) });
     throw e;
   } finally {
     notify();
@@ -61,6 +62,17 @@ export function resetTracked() {
   tracked.clear();
   notify();
 }
+
+/** A reported byte count or progress of 100% is not proof that verification finished. */
+function verifiedFraction(progress: number | null, state: DlState): number | null {
+  if (state === "klaar") return 1;
+  if (progress === null || !Number.isFinite(progress) || progress < 0 || progress >= 1) return null;
+  return progress;
+}
+
+/** Ignore corrupt byte counters; Infinity/NaN must never imply a verified download. */
+const validTotal = (n: number): number | null => Number.isFinite(n) && n > 0 ? n : null;
+const validDone = (n: number): number | null => Number.isFinite(n) && n >= 0 ? n : null;
 
 // --- Bronnen samenvoegen ---
 
@@ -80,7 +92,7 @@ async function collect(backend: Backend): Promise<DlTask[]> {
       state: j.state,
       done: null,
       total: null,
-      fraction: j.state === "bezig" ? j.progress : j.state === "klaar" ? 1 : null,
+      fraction: verifiedFraction(j.progress, j.state),
       stage: j.message || (j.state === "wachtrij" ? "Wacht op de vorige download" : ""),
       error: j.state === "mislukt" ? j.message : null,
       page: "creative",
@@ -90,15 +102,17 @@ async function collect(backend: Backend): Promise<DlTask[]> {
     });
   }
   for (const p of pulls) {
-    const total = p.total > 0 ? p.total : null;
+    const total = validTotal(p.total);
+    const completed = validDone(p.completed);
+    const state: DlState = p.error ? "mislukt" : p.done ? "klaar" : "bezig";
     out.push({
       id: `ollama:${p.name}`,
       title: `AI-model ${p.name} (Ollama)`,
       brand: "ollama",
-      state: p.error ? "mislukt" : p.done ? "klaar" : "bezig",
-      done: total ? p.completed : null,
+      state,
+      done: total !== null ? completed : null,
       total,
-      fraction: p.done && !p.error ? 1 : total ? Math.min(1, p.completed / total) : null,
+      fraction: verifiedFraction(total !== null && completed !== null ? completed / total : null, state),
       stage: p.error ? "Mislukt" : p.status || "Downloaden…",
       error: p.error,
       page: "aiconnect",
@@ -107,20 +121,21 @@ async function collect(backend: Backend): Promise<DlTask[]> {
     });
   }
   if (llm && llm.id) {
-    const total = llm.total > 0 ? llm.total : null;
-    const state: DlState = llm.running ? "bezig" : llm.error ? "mislukt" : total && llm.done >= total ? "klaar" : "geannuleerd";
+    const total = validTotal(llm.total);
+    const completed = validDone(llm.done);
+    const state: DlState = llm.error ? "mislukt" : llm.running ? "bezig" : total !== null && completed !== null && completed >= total ? "klaar" : "geannuleerd";
     out.push({
       id: `arnetllm:${llm.id}`,
       title: `ARNET LLM-model ${llm.id}`,
       state,
-      done: total ? llm.done : null,
+      done: total !== null ? completed : null,
       total,
-      fraction: total ? Math.min(1, llm.done / total) : null,
-      stage: llm.running ? "Downloaden en controleren…" : llm.error ? "Mislukt" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
+      fraction: verifiedFraction(total !== null && completed !== null ? completed / total : null, state),
+      stage: llm.error ? "Mislukt" : llm.running ? "Downloaden en controleren…" : state === "klaar" ? "Klaar en gecontroleerd" : "Gestopt",
       error: llm.error,
       page: "aiconnect",
       resumable: true,
-      cancel: llm.running ? () => backend.arnetLlmCatalogCancel() : undefined,
+      cancel: state === "bezig" ? () => backend.arnetLlmCatalogCancel() : undefined,
     });
   }
   out.push(...tracked.values());
@@ -128,11 +143,22 @@ async function collect(backend: Backend): Promise<DlTask[]> {
 }
 
 /** Snelheid en resterende tijd alleen uit echte metingen (twee opeenvolgende waarnemingen). */
-function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | null; fraction: number | null }>, now: number): DlTask[] {
+function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | null; total: number | null; fraction: number | null }>, now: number): DlTask[] {
+  // A finished or removed task must not leave stale speed samples behind. Reusing its ID
+  // for a later download must start with a fresh measurement, not a fabricated ETA.
+  const present = new Set(tasks.map((task) => task.id));
+  for (const id of prev.keys()) if (!present.has(id)) prev.delete(id);
   return tasks.map((task) => {
+    // A completed, failed, cancelled or queued task ends the previous transfer session.
+    // The same ID can later be reused for a new run: do not inherit its old speed.
+    if (task.state !== "bezig") {
+      prev.delete(task.id);
+      return { ...task, bytesPerSecond: null, secondsLeft: null };
+    }
     const p = prev.get(task.id);
-    prev.set(task.id, { t: now, done: task.done, fraction: task.fraction });
-    if (task.state !== "bezig" || !p) return { ...task, bytesPerSecond: null, secondsLeft: null };
+    prev.set(task.id, { t: now, done: task.done, total: task.total, fraction: task.fraction });
+    // A changed byte total identifies a new transfer or phase; require a fresh pair of samples.
+    if (!p || p.total !== task.total) return { ...task, bytesPerSecond: null, secondsLeft: null };
     const dt = (now - p.t) / 1000;
     if (dt < 0.5) return { ...task, bytesPerSecond: null, secondsLeft: null };
     if (task.done !== null && task.total !== null && p.done !== null && task.done > p.done) {
@@ -149,21 +175,42 @@ function measure(tasks: DlTask[], prev: Map<string, { t: number; done: number | 
 
 /** Alle downloads, ververst elke `ms` milliseconden. */
 export function useDownloads(backend: Backend, ms = 1500) {
-  const [tasks, setTasks] = useState<DlTask[] | null>(null);
-  const prev = useRef(new Map<string, { t: number; done: number | null; fraction: number | null }>());
+  // Bind each snapshot to its provider: never show another account's downloads while switching.
+  const [snapshot, setSnapshot] = useState<{ backend: Backend; tasks: DlTask[] | null }>({ backend, tasks: null });
+  const previousBackend = useRef(backend);
+  const prev = useRef(new Map<string, { t: number; done: number | null; total: number | null; fraction: number | null }>());
+  // A slow earlier poll must never replace a newer snapshot or update an unmounted hook.
+  const requestSeq = useRef(0);
+  const inFlight = useRef(false);
   const load = useCallback(() => {
-    void collect(backend).then((t) => setTasks(measure(t, prev.current, Date.now())));
+    const request = ++requestSeq.current;
+    inFlight.current = true;
+    void collect(backend).then((t) => {
+      if (request !== requestSeq.current) return;
+      setSnapshot({ backend, tasks: measure(t, prev.current, Date.now()) });
+    }).finally(() => {
+      if (request === requestSeq.current) inFlight.current = false;
+    });
   }, [backend]);
   useEffect(() => {
+    if (previousBackend.current !== backend) {
+      previousBackend.current = backend;
+      // Never calculate transfer rates across accounts/providers with matching task IDs.
+      prev.current.clear();
+    }
     load();
-    const timer = setInterval(load, ms);
+    // A backend slower than the polling interval must still get a chance to finish.
+    // Explicit reloads continue to supersede stale requests.
+    const timer = setInterval(() => { if (!inFlight.current) load(); }, ms);
     listeners.add(load);
     return () => {
+      requestSeq.current++;
+      inFlight.current = false;
       clearInterval(timer);
       listeners.delete(load);
     };
   }, [load, ms]);
-  return { tasks, reload: load };
+  return { tasks: snapshot.backend === backend ? snapshot.tasks : null, reload: load };
 }
 
 export const isActive = (t: DlTask) => t.state === "bezig" || t.state === "wachtrij";
