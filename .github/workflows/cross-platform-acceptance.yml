@@ -1,12 +1,19 @@
 name: Cross-platform isolated acceptance smoke
 
+<<<<<<< .github/workflows/cross-platform-acceptance.yml
 # Manual by default. Targeted workflow-only push validates PR #193 V49,
 # V49-V65 signed knowledge, safe restore, offline Q&A and interactive study.
+=======
+# Manual by default. Targeted workflow-file changes also validate the original
+# Business Brain acceptance branch and PR #192. Ordinary code pushes do not
+# trigger this expensive cross-platform matrix.
+>>>>>>> /tmp/claude-0/-home-user/0b28f0ee-fadc-5884-bc38-8083447ac37c/scratchpad/mf192/.github_workflows_cross-platform-acceptance.yml.br
 on:
   workflow_dispatch:
   push:
     branches:
       - feature/arnet-autonomous-business-brain-chatgpt-20261102
+<<<<<<< .github/workflows/cross-platform-acceptance.yml
       - feature/arnet-brain-public-knowledge-cache-20261107
       - feature/arnet-brain-verified-offline-sync-20261107
       - feature/arnet-brain-signed-evidence-v51-20261107
@@ -22,6 +29,9 @@ on:
       - feature/arnet-brain-offline-answer-v64-20261108
       - feature/arnet-brain-offline-practice-v65-20261108
       - feature/arnet-brain-offline-learning-v66-20261108
+=======
+      - feature/arnet-brain-business-provider-consent
+>>>>>>> /tmp/claude-0/-home-user/0b28f0ee-fadc-5884-bc38-8083447ac37c/scratchpad/mf192/.github_workflows_cross-platform-acceptance.yml.br
     paths:
       - .github/workflows/cross-platform-acceptance.yml
       - .github/workflows/arnet-llm-agent-acceptance.yml

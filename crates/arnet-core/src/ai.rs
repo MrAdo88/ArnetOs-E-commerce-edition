@@ -211,6 +211,10 @@ pub fn json_mode(provider: &str) -> bool {
 }
 
 pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Result<Completion, String> {
+    complete_with_schema(settings, endpoints, req, None)
+}
+
+pub(crate) fn complete_with_schema(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
     match req.provider {
         "ollama" => ollama_with(&settings.ollama_url, req),
         "anthropic" => {
@@ -228,7 +232,7 @@ pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Re
                 if key.is_none() && id != "compatibel" {
                     return Err(format!("Geen {label} API-sleutel ingesteld"));
                 }
-                compatible_with(label, &base, key.as_deref(), req)
+                compatible_with_format(label, &base, key.as_deref(), req, schema.filter(|_| id == "compatibel"))
             }
             None => Err(format!("Onbekende AI-aanbieder: {other}")),
         },
@@ -260,6 +264,10 @@ pub fn compatible_base(settings: &Settings, endpoints: &Endpoints, provider: &st
 /// Een OpenAI-compatibele Chat Completions API (`{base}/chat/completions`). `max_tokens` in plaats
 /// van `max_completion_tokens`: dat kennen alle compatibele aanbieders.
 pub fn compatible_with(label: &str, base: &str, key: Option<&str>, req: &Request) -> Result<Completion, String> {
+    compatible_with_format(label, base, key, req, None)
+}
+
+fn compatible_with_format(label: &str, base: &str, key: Option<&str>, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
     if req.model.is_empty() {
         return Err(format!("Kies eerst een {label}-model (knop \"Verbinding testen\" toont welke er zijn)"));
     }
@@ -276,7 +284,11 @@ pub fn compatible_with(label: &str, base: &str, key: Option<&str>, req: &Request
     if let Some(n) = req.max_output_tokens {
         body["max_tokens"] = json!(n);
     }
-    if req.json && json_mode(req.provider) {
+    if let Some(schema) = schema {
+        body["response_format"] = json!({"type":"json_schema", "json_schema":{
+            "name":"business_analysis", "schema":schema
+        }});
+    } else if req.json && json_mode(req.provider) {
         body["response_format"] = json!({ "type": "json_object" });
     }
     let mut call = agent(req.timeout_secs).post(&format!("{}/chat/completions", base.trim_end_matches('/')));

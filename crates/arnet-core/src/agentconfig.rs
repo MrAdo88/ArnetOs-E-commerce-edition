@@ -799,6 +799,15 @@ pub(crate) fn run_metered_with(
     conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
 ) -> Result<(String, Completion), String> {
+    run_metered_format(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, None)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn run_metered_format(
+    conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
+    cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
+    schema: Option<&serde_json::Value>,
+) -> Result<(String, Completion), String> {
     let b = &cfg.budget;
     let global = finops_policy(conn)?;
     let money_capped = b.cents_per_request.is_some() || b.cents_per_day.is_some()
@@ -806,7 +815,7 @@ pub(crate) fn run_metered_with(
         || global.cents_per_day.is_some() || global.cents_per_month.is_some();
     let has_cap = b.tokens_per_day.is_some() || b.tokens_per_month.is_some() || money_capped;
     if !has_cap {
-        let (provider, completion) = run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, json)?;
+        let (provider, completion) = run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, json, schema)?;
         record(conn, agent_id, &provider, &completion, b, kind)?;
         return Ok((provider, completion));
     }
@@ -851,7 +860,7 @@ pub(crate) fn run_metered_with(
                 let (tokens, cost) = estimated_allowance(system, prompt, request.max_output_tokens.unwrap_or(0), b)?;
                 Some(reserve_budget(conn, agent_id, provider, model, tokens, cost, b)?)
             };
-            match ai::complete(settings, endpoints, &request) {
+            match ai::complete_with_schema(settings, endpoints, &request, schema) {
                 Ok(completion) => {
                     if let Some(id) = reservation {
                         record_finops_link(conn, id, provider, &completion, kind)?;
@@ -944,10 +953,11 @@ fn transient(e: &str) -> bool {
 /// Uitvoeren met de instellingen `cfg`: hoofdmodel met herhalingen, daarna het reservemodel.
 #[cfg(test)]
 pub(crate) fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64) -> Result<(String, Completion), String> {
-    run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, false)
+    run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, false, None)
 }
 
-fn run_with(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, json: bool) -> Result<(String, Completion), String> {
+#[allow(clippy::too_many_arguments)]
+fn run_with(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, json: bool, schema: Option<&serde_json::Value>) -> Result<(String, Completion), String> {
     let m = &cfg.model;
     if m.primary.provider == "arnet_llm" || m.fallback.as_ref().is_some_and(|f| f.provider == "arnet_llm") {
         return Err("ARNET LLM wordt uitsluitend via de gecontroleerde lokale agentrouter uitgevoerd; geen API-fallback".into());
@@ -971,7 +981,7 @@ fn run_with(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, syste
             json: json && ai::json_mode(provider),
         };
         for attempt in 0..=m.max_retries {
-            match ai::complete(settings, endpoints, &req) {
+            match ai::complete_with_schema(settings, endpoints, &req, schema) {
                 Ok(c) => return Ok((provider.to_string(), c)),
                 Err(e) => {
                     let retry = transient(&e) && attempt < m.max_retries;

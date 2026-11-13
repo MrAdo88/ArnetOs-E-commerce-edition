@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 
 /** Read-only, safe presentation of audited ARNET Business Brain drafts. */
-const MARKER = "\n\nARNET LOCAL AI ADVIES (niet uitgevoerd):\n";
+const CURRENT_MARKER = "\n\nARNET AI ADVIES (niet uitgevoerd):\n";
+const LEGACY_MARKER = "\n\nARNET LOCAL AI ADVIES (niet uitgevoerd):\n";
 type Obj = Record<string, unknown>;
 type Proof = { vraag: string; antwoord: string; bewijs: string; onzekerheid: string };
 type Advice = {
@@ -31,14 +32,15 @@ const level = (x: unknown): x is Advice["zekerheid"] => x === "laag" || x === "m
 const tokenCount = (x: unknown): x is number | null => x === null || integer(x);
 
 export function parseBrainAdviceReport(result: string): ParsedBrainReport {
-  const markerAt = result.indexOf(MARKER);
+  const marker = result.includes(CURRENT_MARKER) ? CURRENT_MARKER : LEGACY_MARKER;
+  const markerAt = result.indexOf(marker);
   if (markerAt < 0) {
-    return result.includes("ARNET LOCAL AI ADVIES")
-      ? { kind: "invalid", source: result.split("ARNET LOCAL AI ADVIES")[0] }
+    return /ARNET (?:LOCAL )?AI ADVIES/.test(result)
+      ? { kind: "invalid", source: result.split(/ARNET (?:LOCAL )?AI ADVIES/)[0] }
       : { kind: "plain", source: result };
   }
   const source = result.slice(0, markerAt);
-  const payload = result.slice(markerAt + MARKER.length);
+  const payload = result.slice(markerAt + marker.length);
   if (result.length > 50_000 || payload.length > 15_000 || payload.trim().length === 0) {
     return { kind: "invalid", source };
   }
@@ -111,7 +113,7 @@ export function BrainAdviceReport({ result }: { result: string }) {
   }
   const { advice, quality, metrics } = report;
   return (
-    <section className="card" aria-label="Lokaal AI-conceptadvies" style={{ marginTop: 8, maxWidth: 650 }}>
+    <section className="card" aria-label="AI-conceptadvies" style={{ marginTop: 8, maxWidth: 650 }}>
       <div className="badge planned">AI-conceptadvies — niets uitgevoerd</div>
       <p><strong>Conclusie:</strong> {advice.hypothese}</p>
       <p className="muted">Modelzekerheid: {advice.zekerheid}. Dit is geen bewezen juistheid.</p>

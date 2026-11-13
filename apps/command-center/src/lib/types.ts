@@ -2950,3 +2950,12 @@ export interface AriaPageState {
   host: string;
   login_required: boolean;
 }
+
+export interface AnalysisPreview {
+  task_id: number;
+  provider: string;
+  model: string;
+  endpoint: string;
+  title: string;
+  evidence: string;
+}
