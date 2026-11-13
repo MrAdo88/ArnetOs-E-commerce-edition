@@ -11,13 +11,20 @@ use ring::signature::{UnparsedPublicKey, ED25519};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use base64::Engine;
+#[path = "brain_checkpoint_sidecar.rs"]
+mod sidecar;
+use fs2::FileExt;
+use std::fs::OpenOptions;
+use std::path::Path;
+use std::time::{Duration as StdDuration, Instant};
 
 const DOMAIN: &[u8] = b"ARNET-BRAIN-PUBLIC-CHECKPOINT-V1\0";
 const PROTOCOL: &str = "arnet.brain.checkpoint.v1";
 const MAX_BYTES: usize = 64 * 1024;
 const MAX_RELEASES: usize = 256;
 const KEYRING_SERVICE: &str = "arnet-os/public-knowledge-checkpoint";
+const LOCK_FILENAME: &str = ".brain-public-checkpoint-writer.lock";
+const MAX_WRITER_WAIT: StdDuration = StdDuration::from_secs(2);
 // Reviewed product releases must add publisher verification keys here.
 // The production trust list is EMPTY. Remote-provided keys are never trusted.
 const TRUSTED_CHECKPOINT_KEYS: &[(&str, &[u8; 32])] = &[];
@@ -39,14 +46,6 @@ struct CheckpointRelease {
     revision: i64,
     state: String,
     manifest_sha256: String,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct StoredProof {
-    key_id: String,
-    manifest_b64: String,
-    signature_b64: String,
 }
 
 #[derive(Debug)]
@@ -166,22 +165,116 @@ fn entry() -> Result<keyring::Entry, String> {
         .map_err(|_| "Veilige OS-sleutelopslag niet beschikbaar".to_string())
 }
 
-fn parse_stored(s: &str) -> Result<(String, Vec<u8>, Vec<u8>), String> {
-    if s.len() > (MAX_BYTES * 2) {
-        return Err("Opgeslagen kenniscontrolepunt is te groot".into());
+fn lock_directory(workspace: &str) -> Result<std::path::PathBuf, String> {
+    if !valid_id(workspace) {
+        return Err("Ongeldige workspace voor checkpoint-lock".into());
     }
-    let proof: StoredProof = serde_json::from_str(s)
-        .map_err(|_| "Opgeslagen kenniscontrolepunt is ongeldig".to_string())?;
-    let raw = base64::engine::general_purpose::STANDARD
-        .decode(proof.manifest_b64)
-        .map_err(|_| "Ongeldige kennisbytes in OS-opslag".to_string())?;
-    let sig = base64::engine::general_purpose::STANDARD
-        .decode(proof.signature_b64)
-        .map_err(|_| "Ongeldige handtekening in OS-opslag".to_string())?;
-    Ok((proof.key_id, raw, sig))
+    Ok(crate::store::Paths::root()?.workspace(workspace).config_dir)
 }
 
-fn load_with_expiry_policy(require_fresh: bool) -> Result<Option<VerifiedCheckpoint>, String> {
+/// All cooperating processes use the SAME per-workspace advisory OS file
+/// lock for read/compare/write of the credential. A rejected acquisition
+/// never reads or modifies the credential and returns a retryable error.
+/// The lock file contains NO secret, private content or checkpoint.
+fn with_writer_lock<T>(
+    lock_dir: &Path,
+    max_wait: StdDuration,
+    action: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    std::fs::create_dir_all(lock_dir)
+        .map_err(|_| "ARNET kan de veilige checkpoint-lockmap niet openen".to_string())?;
+    let file = OpenOptions::new()
+        .read(true).write(true).create(true).truncate(false)
+        .open(lock_dir.join(LOCK_FILENAME))
+        .map_err(|_| "ARNET kan checkpoint-lock niet openen".to_string())?;
+
+    let deadline = Instant::now() + max_wait;
+    loop {
+        match file.try_lock_exclusive() {
+            Ok(()) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if Instant::now() >= deadline {
+                    return Err("Kenniscontrolepunt is tijdelijk in gebruik; probeer opnieuw".into());
+                }
+                std::thread::sleep(StdDuration::from_millis(20));
+            }
+            // Every other error is fail-closed; do not proceed without a lock.
+            Err(_) => return Err("Checkpoint-lock niet beschikbaar; opslag blijft ongewijzigd".into()),
+        }
+    }
+    let result = action();
+    // Dropping the file releases the platform lock on error as well.
+    drop(file);
+    result
+}
+
+
+/// Hold the same workspace writer lock from backup preflight through the
+/// SQLite restore commit. Otherwise a writer can advance the signed OS
+/// high-watermark between candidate verification and database replacement.
+/// Lock ordering for restore: checkpoint writer -> settings writer.
+pub(crate) fn with_restore_checkpoint_lock<T>(
+    paths: &crate::store::Paths,
+    action: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if !trusted_checkpoint_configured() {
+        return action();
+    }
+    let dir = lock_directory(&crate::werkruimte::current_id())?;
+    if dir != paths.config_dir {
+        return Err("Herstel geweigerd: workspace en checkpoint-lock komen niet overeen".into());
+    }
+    with_writer_lock(&dir, MAX_WRITER_WAIT, action)
+}
+
+/// Only call while with_restore_checkpoint_lock holds the writer lock.
+/// Calling the normal verifier here would deadlock by acquiring it twice.
+pub(crate) fn verify_local_against_trusted_checkpoint_while_locked(
+    conn: &Connection,
+) -> Result<(), String> {
+    if !trusted_checkpoint_configured() {
+        return Err("Kenniscontrolepunten nog niet geactiveerd".into());
+    }
+    let checkpoint = load_unlocked(true)?
+        .ok_or_else(|| "Geen onafhankelijk opgeslagen kenniscontrolepunt aanwezig".to_string())?;
+    check_local(conn, &checkpoint)
+}
+
+#[cfg(test)]
+pub(crate) fn with_test_restore_checkpoint_lock<T>(
+    dir: &Path, action: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    with_writer_lock(dir, MAX_WRITER_WAIT, action)
+}
+
+#[cfg(test)]
+pub(crate) fn try_test_checkpoint_writer(dir: &Path) -> Result<(), String> {
+    with_writer_lock(dir, StdDuration::ZERO, || Ok(()))
+}
+
+fn ensure_advance(previous: Option<&VerifiedCheckpoint>, next: &VerifiedCheckpoint)
+    -> Result<(), String>
+{
+    if previous.is_some_and(|p| next.sequence() <= p.sequence()) {
+        Err("Terugzetten van een ouder ondertekend kenniscontrolepunt geweigerd".into())
+    } else {
+        Ok(())
+    }
+}
+
+
+fn ensure_signed_sequence(checkpoint: &VerifiedCheckpoint, anchor_sequence: u64)
+    -> Result<(), String>
+{
+    if checkpoint.sequence() != anchor_sequence {
+        return Err("OS-anker en ondertekend checkpoint hebben verschillende volgnummers".into());
+    }
+    Ok(())
+}
+
+// Unlocked variant: callers already inside the writer lock MUST use this to
+// avoid a nested lock, while normal reads acquire the same workspace lock.
+fn load_unlocked(require_fresh: bool) -> Result<Option<VerifiedCheckpoint>, String> {
     if !trusted_checkpoint_configured() {
         return Ok(None);
     }
@@ -190,10 +283,21 @@ fn load_with_expiry_policy(require_fresh: bool) -> Result<Option<VerifiedCheckpo
         Err(keyring::Error::NoEntry) => return Ok(None),
         Err(_) => return Err("Veilige OS-sleutelopslag kan niet worden gelezen".into()),
     };
-    let (id, raw, sig) = parse_stored(&secret)?;
+    let workspace_dir = lock_directory(&crate::werkruimte::current_id())?;
+    let (id, raw, sig, anchor_sequence) = sidecar::load_proof(&workspace_dir, &secret)?;
     let key = find_pinned_key(&id)
         .ok_or_else(|| "Onbekende kennischeckpoint-uitgever in OS-opslag".to_string())?;
-    verify_with_expiry_policy(&raw, &sig, key, require_fresh).map(Some)
+    let verified = verify_with_expiry_policy(&raw, &sig, key, require_fresh)?;
+    ensure_signed_sequence(&verified, anchor_sequence)?;
+    Ok(Some(verified))
+}
+
+fn load_with_expiry_policy(require_fresh: bool) -> Result<Option<VerifiedCheckpoint>, String> {
+    if !trusted_checkpoint_configured() {
+        return Ok(None);
+    }
+    let dir = lock_directory(&crate::werkruimte::current_id())?;
+    with_writer_lock(&dir, MAX_WRITER_WAIT, || load_unlocked(require_fresh))
 }
 
 fn load_pinned() -> Result<Option<VerifiedCheckpoint>, String> {
@@ -219,22 +323,25 @@ pub fn save_trusted_checkpoint(
     let key = find_pinned_key(key_id)
         .ok_or_else(|| "Geen goedgekeurde checkpoint-uitgever geconfigureerd".to_string())?;
     let incoming = verify(raw, signature, key)?;
-    // An expired but authentic previous checkpoint is still a valid
-    // anti-rollback floor. It must not permanently block renewal.
-    if let Some(previous) = load_with_expiry_policy(false)? {
-        if incoming.sequence() <= previous.sequence() {
-            return Err("Terugzetten van een ouder ondertekend kenniscontrolepunt geweigerd".into());
-        }
-    }
-    let proof = StoredProof {
-        key_id: key_id.to_string(),
-        manifest_b64: base64::engine::general_purpose::STANDARD.encode(raw),
-        signature_b64: base64::engine::general_purpose::STANDARD.encode(signature),
-    };
-    let serialized = serde_json::to_string(&proof).map_err(|e| e.to_string())?;
-    entry()?.set_password(&serialized)
-        .map_err(|_| "Veilige OS-sleutelopslag kon controlepunt niet bewaren".to_string())?;
-    Ok(incoming.sequence())
+    // Critical section: never read old sequence BEFORE acquiring a
+    // workspace-scoped interprocess lock, or two writers can race.
+    let workspace = crate::werkruimte::current_id();
+    let lock_dir = lock_directory(&workspace)?;
+    with_writer_lock(&lock_dir, MAX_WRITER_WAIT, || {
+        // Expired but authenticated proof still protects the sequence floor;
+        // it must not permanently prevent renewal with a newer signed proof.
+        let previous = load_unlocked(false)?;
+        ensure_advance(previous.as_ref(), &incoming)?;
+        // Crash-safe ordering: immutable sidecar fully persisted BEFORE
+        // the small OS-keyring anchor is committed. A failed credential
+        // write leaves the previous anchor and its proof untouched.
+        let compact = sidecar::prepare_proof(
+            &lock_dir, key_id, raw, signature, incoming.sequence(),
+        )?;
+        entry()?.set_password(&compact)
+            .map_err(|_| "Veilige OS-sleutelopslag kon controlepunt niet bewaren".to_string())?;
+        Ok(incoming.sequence())
+    })
 }
 
 /// A signed checkpoint that survives outside SQLite identifies a local DB
@@ -404,6 +511,15 @@ mod tests {
     }
 
     #[test]
+    fn signed_sequence_must_match_independent_compact_anchor() {
+        let (raw, sig, key) = signed(&model(9, 3, "published"));
+        let checkpoint = verify(&raw, &sig, &key).unwrap();
+        ensure_signed_sequence(&checkpoint, 9).unwrap();
+        assert!(ensure_signed_sequence(&checkpoint, 8).is_err());
+        assert!(ensure_signed_sequence(&checkpoint, 10).is_err());
+    }
+
+    #[test]
     fn production_cannot_accept_unpinned_or_server_supplied_keys() {
         assert!(!trusted_checkpoint_configured());
         let (raw, sig, _) = signed(&model(1, 2, "published"));
@@ -423,6 +539,122 @@ mod tests {
         assert!(renewed.sequence() > old_floor.sequence(),
             "a newer, valid signed checkpoint must be allowed to replace expired proof");
         assert!(old_floor.sequence() < renewed.sequence());
+    }
+
+    #[test]
+    fn locked_writer_serializes_competing_processes_and_fails_closed_on_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        let held_dir = dir.path().to_path_buf();
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || with_writer_lock(
+            &held_dir, StdDuration::from_millis(200),
+            || {
+                ready_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                Ok::<_, String>(())
+            },
+        ));
+        ready_rx.recv().unwrap();
+
+        // The second thread cannot even enter the read/compare/write closure.
+        let mut touched = false;
+        let concurrent: Result<(), String> = with_writer_lock(
+            dir.path(), StdDuration::from_millis(60),
+            || { touched = true; Ok(()) },
+        );
+        assert!(concurrent.is_err(), "a locked checkpoint must never be overwritten");
+        assert!(!touched, "comparison must happen only while holding the lock");
+
+        release_tx.send(()).unwrap();
+        holder.join().unwrap().unwrap();
+        let mut entered = false;
+        with_writer_lock(dir.path(), StdDuration::from_millis(300), || {
+            entered = true;
+            Ok(())
+        }).unwrap();
+        assert!(entered);
+    }
+
+    #[test]
+    fn writer_sequence_policy_blocks_same_or_older_signed_checkpoints() {
+        let (old_bytes, old_sig, key) = signed(&model(10, 1, "published"));
+        let (new_bytes, new_sig, _) = signed(&model(11, 2, "published"));
+        let previous = verify(&old_bytes, &old_sig, &key).unwrap();
+        let next = verify(&new_bytes, &new_sig, &key).unwrap();
+        ensure_advance(None, &previous).unwrap();
+        ensure_advance(Some(&previous), &next).unwrap();
+        assert!(ensure_advance(Some(&next), &next).is_err());
+        assert!(ensure_advance(Some(&next), &previous).is_err());
+    }
+
+    #[test]
+    fn workspace_checkpoint_locks_use_separate_config_paths() {
+        let a = crate::store::Paths {
+            config_dir: std::path::PathBuf::from("arnet-config"),
+            data_dir: std::path::PathBuf::from("arnet-data"),
+        };
+        assert_ne!(a.workspace("alpha").config_dir.join(LOCK_FILENAME),
+                   a.workspace("beta").config_dir.join(LOCK_FILENAME));
+        assert!(valid_id("alpha"));
+        assert!(!valid_id("../alpha"));
+        assert!(!valid_id("alpha/beta"));
+    }
+
+    /// Only real disposable GitHub OS credentials, NOT live app credentials.
+    /// 256 signed catalogue entries stress the Windows keyring size limit.
+    #[test]
+    #[ignore = "requires an unlocked, disposable native OS credential profile"]
+    fn isolated_os_credential_smoke_without_real_arnet_credentials() {
+        let dir = tempfile::tempdir().unwrap();
+        let suffix = dir.path().file_name().unwrap().to_string_lossy();
+        let service = format!("arnet-checkpoint-acceptance-{}-{suffix}", std::process::id());
+        assert_ne!(service, KEYRING_SERVICE);
+        let primary = keyring::Entry::new(&service, "workspace-a-checkpoint").unwrap();
+        let secondary = keyring::Entry::new(&service, "workspace-b-checkpoint").unwrap();
+        struct Cleanup { primary: keyring::Entry, secondary: keyring::Entry }
+        impl Drop for Cleanup {
+            fn drop(&mut self) {
+                let _ = self.primary.delete_credential();
+                let _ = self.secondary.delete_credential();
+            }
+        }
+        let clean = Cleanup { primary, secondary };
+        let mut manifest = model(21, 7, "published");
+        manifest.releases = (0..256).map(|n| CheckpointRelease {
+            release_id: format!("release-{n:03}"), revision: 7,
+            state: "published".into(), manifest_sha256: "a".repeat(64),
+        }).collect();
+        let (raw, signature, test_public_key) = signed(&manifest);
+        assert!(raw.len() > 2560, "must test Windows' actual blob limit");
+        let compact = sidecar::prepare_proof(
+            dir.path(), "test-only-ed25519", &raw, &signature, manifest.sequence,
+        ).unwrap();
+        assert!(compact.len() < sidecar::MAX_ANCHOR_BYTES);
+        clean.primary.set_password(&compact).unwrap();
+        let reopened = keyring::Entry::new(&service, "workspace-a-checkpoint").unwrap();
+        let stored = reopened.get_password().unwrap();
+        assert_eq!(stored, compact, "small signed pointer must survive reopen");
+        let (key_id, bytes, signature, sequence) =
+            sidecar::load_proof(dir.path(), &stored).unwrap();
+        assert_eq!(key_id, "test-only-ed25519");
+        let verified = verify(&bytes, &signature, &test_public_key).unwrap();
+        ensure_signed_sequence(&verified, sequence).unwrap();
+        assert!(verified.allows("release-000", 7, "published", &"a".repeat(64)));
+        assert!(verified.allows("release-255", 7, "published", &"a".repeat(64)));
+        assert!(matches!(clean.secondary.get_password(), Err(keyring::Error::NoEntry)));
+        clean.secondary.set_password("independent-test-only-proof").unwrap();
+        assert_eq!(reopened.get_password().unwrap(), compact);
+
+        // Corrupting the untrusted sidecar cannot override the keyring anchor.
+        let proof_folder = dir.path().join("brain-checkpoint-proofs");
+        let signed_file = std::fs::read_dir(&proof_folder).unwrap()
+            .next().unwrap().unwrap().path();
+        std::fs::write(&signed_file, b"UNSIGNED TAMPER").unwrap();
+        assert!(sidecar::load_proof(dir.path(), &stored).is_err());
+        clean.primary.delete_credential().unwrap();
+        assert!(matches!(reopened.get_password(), Err(keyring::Error::NoEntry)));
+        clean.secondary.delete_credential().unwrap();
     }
 
 }
