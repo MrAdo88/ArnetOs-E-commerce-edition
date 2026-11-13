@@ -29,3 +29,9 @@
 - Alleen buste (hoofd en schouders): nog geen armen, handen of zwaaien.
 - ARIA heeft nog geen eigen avatar uit deze collectie; koppeling met de stem (luistert/denkt/spreekt) is de volgende stap.
 - Aanpas-studio (huid, haar, kleding kiezen), eerste-keer-wizard voor ARIA, opslag per account, gratis/premium-indeling.
+
+## Fase 5, deel 1 (B108): avatar van ARIA
+- Kiezen: Instellingen → Weergave → "Avatar van ARIA kiezen". Leeg = het vaste portret.
+- Boven de stemweergave in de rechterbalk; volgt de echte stemtoestand (luistert, denkt, spreekt).
+- De mond volgt de gemeten geluidssterkte van de voorgelezen stem (dezelfde meting als de rode balken).
+- NIET GETEST: met een echte microfoon en echte voorgelezen stem in de geïnstalleerde app; Windows, macOS, echte grafische kaart.

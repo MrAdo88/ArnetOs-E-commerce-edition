@@ -3169,3 +3169,8 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .aria-file-name { flex: 1 1 160px; overflow-wrap: anywhere; }
 .aria-file-note { flex-basis: 100%; font-size: 0.85em; opacity: 0.85; }
+
+/* Avatar van ARIA boven de stemweergave (B108) */
+.aria-avatar { display: flex; justify-content: center; margin: 0 0 6px; }
+.aria-avatar canvas, .aria-avatar svg { border-radius: 16px; }
+.aria-avatar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }

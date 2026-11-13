@@ -439,6 +439,7 @@ export const DEFAULT_WEERGAVE: Weergave = {
   pinned: [],
   motion: true,
   avatar_motion: true,
+  aria_avatar: "",
   hidden_blocks: [],
   block_order: [...HOME_BLOCKS],
   display_name: "",

@@ -1,3 +1,4 @@
+import { AriaAvatar } from "./AriaAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
 import { Check, Download, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
@@ -294,6 +295,7 @@ export function VoicePanel({
 
   return (
     <section className="rail-voice" aria-label="ARNET Voice">
+      {agentId === "aria" && <AriaAvatar state={state} levels={levels} />}
       <KittMeter levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
       <div className="rail-voice-state" aria-live="polite">
         <span>
