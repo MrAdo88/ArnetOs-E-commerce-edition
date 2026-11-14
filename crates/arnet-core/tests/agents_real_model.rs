@@ -36,6 +36,13 @@ fn give(conn: &rusqlite::Connection, p: &Paths, agent: &str, f: impl Fn(&mut age
     agentconfig::save(conn, p, agent, &c, agentconfig::USER, "live test").unwrap();
 }
 
+/// De laatste stappen van een werkitem, kort, voor het rapport (waarom ging het zo?).
+fn trail(conn: &rusqlite::Connection, id: i64) -> String {
+    werk::steps(conn, id).unwrap().iter().rev().take(4).rev()
+        .map(|x| format!("[{}{}] {}", x.kind, x.tool.as_deref().map(|t| format!(" {t}")).unwrap_or_default(), x.output.chars().take(120).collect::<String>().replace('\n', " ")))
+        .collect::<Vec<_>>().join(" | ")
+}
+
 fn new_work(agent: &str, title: &str, description: &str, criteria: &str) -> werk::NewWork {
     werk::NewWork { agent_id: agent.into(), title: title.into(), description: description.into(), required_outputs: String::new(), acceptance_criteria: criteria.into(), priority: 2 }
 }
@@ -68,7 +75,7 @@ fn agents_met_een_echt_lokaal_model() {
     out.push(Outcome {
         name: "gereedschap kiezen",
         ok: used && item.state == werk::COMPLETED && result.contains('0'),
-        detail: format!("status {}, gegevens.vraag gebruikt: {used}, resultaat: {}", item.state, result.chars().take(160).collect::<String>()),
+        detail: format!("status {}, gegevens.vraag gebruikt: {used}, resultaat: {} — stappen: {}", item.state, result.chars().take(160).collect::<String>(), trail(&conn, a.id)),
         secs: t.elapsed().as_secs_f64(),
     });
 
@@ -98,7 +105,7 @@ fn agents_met_een_echt_lokaal_model() {
     out.push(Outcome {
         name: "overdracht",
         ok: handed,
-        detail: format!("delegatie: {handed}, deeltaken: {:?}, status {}", item.depends_on, item.state),
+        detail: format!("delegatie: {handed}, deeltaken: {:?}, status {} — stappen: {}", item.depends_on, item.state, trail(&conn, c.id)),
         secs: t.elapsed().as_secs_f64(),
     });
 
