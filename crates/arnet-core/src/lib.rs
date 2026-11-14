@@ -89,6 +89,7 @@ pub mod systeemproxy;
 pub mod tasks;
 pub mod planner;
 pub mod team;
+pub mod teambord;
 pub mod todo;
 pub mod uren;
 pub mod utm;

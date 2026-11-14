@@ -2040,6 +2040,27 @@ describe("Command Center", () => {
     expect((await backend.workList()).find((w) => w.id === 2)?.state).toBe("CANCELLED");
   });
 
+  it("Teambord (B111): gedeelde notities en gecontroleerde deelresultaten bij een werkstroom", async () => {
+    const base = createMockBackend();
+    await base.workCreate({ agent_id: "ceo", title: "Weekoverzicht", description: "Maak het weekoverzicht", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    const entries = [
+      { id: 2, root_id: 1, key: "resultaat-2", kind: "resultaat" as const, content: "Facturen tellen: 0 open facturen", author: "finance", work_item_id: 2, version: 1, verified: true, updated_at: "2026-11-14T09:00:00Z" },
+      { id: 1, root_id: 1, key: "bron", kind: "notitie" as const, content: "Facturen uit de eigen administratie", author: "finance", work_item_id: 2, version: 2, verified: false, updated_at: "2026-11-14T08:59:00Z" },
+    ];
+    const asked: number[] = [];
+    const backend = { ...base, workBoard: async (root: number) => { asked.push(root); return root === 1 ? entries : []; } };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Weekoverzicht" }));
+    const board = await screen.findByRole("region", { name: "Teambord van opdracht 1" });
+    expect(within(board).getByText("Resultaat, gecontroleerd")).toBeTruthy();
+    expect(within(board).getByText("Facturen tellen: 0 open facturen")).toBeTruthy();
+    expect(within(board).getByText("Notitie")).toBeTruthy();
+    expect(within(board).getByText(/finance · versie 2/)).toBeTruthy();
+    expect(asked).toContain(1);
+  });
+
   it("Geheugen en evaluaties: les goedkeuren, sleutel geweigerd, testronde met score", async () => {
     const backend = createMockBackend();
     // Een afgeronde werkstroom stelt een les voor die nog niet meetelt

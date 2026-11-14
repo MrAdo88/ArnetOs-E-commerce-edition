@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
-import type { Agent, WorkItem, WorkState, WorkStep } from "../lib/types";
+import type { Agent, BoardEntry, WorkItem, WorkState, WorkStep } from "../lib/types";
 
 const STATE: Record<WorkState, { label: string; tone: string }> = {
   QUEUED: { label: "In de wachtrij", tone: "off" },
@@ -24,7 +24,32 @@ const KIND: Record<string, string> = {
   notitie: "Notitie",
   goedkeuring: "Goedkeuring",
   delegatie: "Delegatie",
+  teambord: "Teambord",
 };
+
+/** Teambord (B111): wat de agents van deze opdracht met elkaar delen. Alleen zichtbaar als er iets op staat. */
+export function Board({ rootId }: { rootId: number }) {
+  const { backend } = useApp();
+  const board = usePolled(useCallback(() => backend.workBoard(rootId), [backend, rootId]), 5000);
+  if (!board.data?.length) return null;
+  return (
+    <section className="stack" aria-label={`Teambord van opdracht ${rootId}`}>
+      <h4>Teambord</h4>
+      <p className="small-text muted">Wat de agents van deze opdracht met elkaar delen. Alleen binnen ARNET.</p>
+      <ul className="stack">
+        {board.data.map((e: BoardEntry) => (
+          <li key={e.id}>
+            <span className={`badge ${e.kind === "resultaat" ? (e.verified ? "ok" : "planned") : "neutral"}`}>
+              {e.kind === "resultaat" ? (e.verified ? "Resultaat, gecontroleerd" : "Resultaat, niet gecontroleerd") : "Notitie"}
+            </span>{" "}
+            <b>{e.key}</b> <span className="muted">· {e.author} · versie {e.version} · {formatDateTime(e.updated_at)}</span>
+            <div className="pre-line">{e.content}</div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 function Steps({ id }: { id: number }) {
   const { backend } = useApp();
@@ -163,6 +188,7 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
                   {w.result && <div className="pre-line">{w.result}</div>}
                   {w.next_action && <div className="card-note">{w.next_action}</div>}
                   {open === w.id && <Steps id={w.id} />}
+                  {open === w.id && <Board rootId={w.root_id} />}
                 </td>
                 <td>
                   <span className={`badge ${STATE[w.state].tone}`}>{STATE[w.state].label}</span>
