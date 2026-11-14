@@ -426,6 +426,14 @@ jobs:
             welke campagnes lopen". ARIA meldt alleen "gelukt" na controle, zegt eerlijk wanneer je eerst moet inloggen,
             en de noodstop blokkeert alles buiten ARNET. Updates komen nu via een sneller kanaal. Getest met tests en een demo.
 
+            v0.17.0: levende avatars. De 26 avatars zijn nu personages met een eigen gezicht die ademen, knipperen,
+            rondkijken en reageren op wat er echt gebeurt. ARIA kan een eigen avatar krijgen (Instellingen → Weergave, of
+            meteen in de welkomstwizard) die luistert, nadenkt en meepraat met de voorgelezen stem; de mond beweegt alleen
+            op echt geluid. In de aanpas-studio kies je zelf huid, kapsel, kleding en accessoires. Op een trage computer zie
+            je een eenvoudiger versie. Verder: ARIA zoekt bestanden op naam en opent de rekenmachine of teksteditor, n8n-
+            workflows beheren na goedkeuring, ARNET Brain met een offline kennisbibliotheek, en beveiligingsherstel.
+            Avatars getest met tests en in een browser zonder echte videokaart; nog niet op Windows, Mac of een echte videokaart.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
