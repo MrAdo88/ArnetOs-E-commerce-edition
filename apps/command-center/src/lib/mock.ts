@@ -42,6 +42,7 @@ import type {
   AriaPageState,
   AriaFoundFile,
   BoardEntry,
+  StalledWork,
   AuthOptions,
   AgentProfile,
   AutomationIdea,
@@ -3177,6 +3178,18 @@ export function createMockBackend(
     // Takenmotor (demo): geen echte AI; laat zien hoe een werkstroom verloopt.
     async workList() {
       return [...workItems].reverse().map((w) => ({ ...w }));
+    },
+    async workStalled() {
+      // Zelfde regels als werk::stalled in de kern (60 minuten zonder voortgang; goedkeuring na 24 uur).
+      const nowMs = Date.now();
+      const out: StalledWork[] = [];
+      for (const w of workItems) {
+        const minutes = Math.floor((nowMs - Date.parse(w.updated_at)) / 60_000);
+        if (w.state === "APPROVAL_REQUIRED" && minutes >= 24 * 60) out.push({ item_id: w.id, title: w.title, agent_name: w.agent_name, state: w.state, minutes, reason: `Wacht al ${Math.floor(minutes / 60)} uur op jouw goedkeuring` });
+        else if ((w.state === "QUEUED" || w.state === "RUNNING") && minutes >= 60)
+          out.push({ item_id: w.id, title: w.title, agent_name: w.agent_name, state: w.state, minutes, reason: `Al ${minutes} minuten geen voortgang. Staat ARNET of de achtergronddienst aan, en is de AI bereikbaar?` });
+      }
+      return out;
     },
     async workBoard(rootId) {
       // De demo heeft geen echte agents die samenwerken: het bord blijft leeg (zie arnet-core/teambord.rs).

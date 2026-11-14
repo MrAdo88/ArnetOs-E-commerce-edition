@@ -25,6 +25,7 @@ const KIND: Record<string, string> = {
   goedkeuring: "Goedkeuring",
   delegatie: "Delegatie",
   teambord: "Teambord",
+  herverdeeld: "Opnieuw toegewezen",
 };
 
 /** Teambord (B111): wat de agents van deze opdracht met elkaar delen. Alleen zichtbaar als er iets op staat. */
@@ -72,6 +73,7 @@ function Steps({ id }: { id: number }) {
 export function WorkPanel({ agents }: { agents: Agent[] }) {
   const { backend } = useApp();
   const items = usePolled(useCallback(() => backend.workList(), [backend]), 5000);
+  const stalled = usePolled(useCallback(() => backend.workStalled(), [backend]), 30000);
   // Standaard de eerste actieve agent uit het eigen team (B100: geen vaste agentnaam).
   const firstAgent = agents.find((a) => a.status === "actief")?.id ?? agents[0]?.id ?? "";
   const [form, setForm] = useState({ agent_id: firstAgent, title: "", description: "", required_outputs: "", acceptance_criteria: "", priority: 2 });
@@ -162,6 +164,19 @@ export function WorkPanel({ agents }: { agents: Agent[] }) {
         <p className={message.ok ? "ok-text" : "error-text"} role="status">
           {message.text}
         </p>
+      )}
+
+      {stalled.data && stalled.data.length > 0 && (
+        <div className="card-note" role="alert" aria-label="Werk dat stil staat">
+          <b>Staat stil</b>
+          <ul>
+            {stalled.data.map((x) => (
+              <li key={x.item_id}>
+                #{x.item_id} {x.title} ({x.agent_name}): {x.reason}
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
 
       {items.data && items.data.length > 0 && (

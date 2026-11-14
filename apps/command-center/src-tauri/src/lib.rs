@@ -739,6 +739,12 @@ fn work_board(root_id: i64) -> Result<Vec<arnet_core::teambord::BoardEntry>, Str
     arnet_core::teambord::read(&conn()?, root_id)
 }
 
+/// Werk dat te lang stil staat (B112); alleen melden, niets veranderen.
+#[tauri::command]
+fn work_stalled() -> Result<Vec<werk::Stalled>, String> {
+    werk::stalled_now(&conn()?)
+}
+
 #[tauri::command]
 fn work_tools() -> Vec<WorkTool> {
     werk::TOOLS.iter().map(|t| WorkTool { id: t.id, category: t.category, op: t.op, description: t.description }).collect()
@@ -2304,6 +2310,7 @@ pub fn run() {
             work_list,
             work_steps,
             work_board,
+            work_stalled,
             work_tools,
             work_create,
             work_cancel,
