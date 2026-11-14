@@ -1862,6 +1862,20 @@ export interface WorkItem {
   updated_at: string;
 }
 
+/** Teambord (B111): gedeelde notities en deelresultaten van één hoofdopdracht. */
+export interface BoardEntry {
+  id: number;
+  root_id: number;
+  key: string;
+  kind: "notitie" | "resultaat";
+  content: string;
+  author: string;
+  work_item_id: number | null;
+  version: number;
+  verified: boolean;
+  updated_at: string;
+}
+
 export interface WorkStep {
   id: number;
   at: string;

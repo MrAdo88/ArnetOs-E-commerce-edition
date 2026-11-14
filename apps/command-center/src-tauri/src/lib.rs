@@ -733,6 +733,12 @@ fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
     werk::steps(&conn()?, id)
 }
 
+/// Teambord (B111) van een hoofdopdracht; de gebruiker mag alle borden zien.
+#[tauri::command]
+fn work_board(root_id: i64) -> Result<Vec<arnet_core::teambord::BoardEntry>, String> {
+    arnet_core::teambord::read(&conn()?, root_id)
+}
+
 #[tauri::command]
 fn work_tools() -> Vec<WorkTool> {
     werk::TOOLS.iter().map(|t| WorkTool { id: t.id, category: t.category, op: t.op, description: t.description }).collect()
@@ -2297,6 +2303,7 @@ pub fn run() {
             improve_dataset,
             work_list,
             work_steps,
+            work_board,
             work_tools,
             work_create,
             work_cancel,

@@ -191,8 +191,9 @@ fn verify_and_apply(
     let version: i64 = tx.query_row(
         "PRAGMA user_version", [], |row| row.get(0)
     ).map_err(err)?;
-    if version != 51 {
-        return Err("Kennisimport vereist SQLite-schema V51".into());
+    // Alleen op een volledig bijgewerkte database (V51 of later).
+    if version != crate::db::LATEST {
+        return Err(format!("Kennisimport vereist SQLite-schema V{}", crate::db::LATEST));
     }
     let previous: Option<(i64, String)> = tx.query_row(
         "SELECT revision, state FROM brain_public_release_state WHERE release_id=?1",

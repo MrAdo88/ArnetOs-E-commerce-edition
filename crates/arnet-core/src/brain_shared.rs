@@ -725,7 +725,7 @@ mod tests {
             "SELECT COUNT(*) FROM agent_memories WHERE content='must-survive'",
             [], |row| row.get(0),
         ).unwrap();
-        assert_eq!(version, 51);
+        assert_eq!(version, crate::db::LATEST);
         assert_eq!(retained, 1);
         assert!(reference_notes(&conn, "percentage").unwrap().contains("percent"));
     }
@@ -744,7 +744,7 @@ mod tests {
         db::migrate(&conn).unwrap();
         db::migrate(&conn).unwrap();
         let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
-        assert_eq!(version, 51);
+        assert_eq!(version, crate::db::LATEST);
         let rows: i64 = conn.query_row("SELECT COUNT(*) FROM brain_public_cache", [], |row| row.get(0)).unwrap();
         assert_eq!(rows, 2);
         let visible = reference_notes(&conn, "ecologie").unwrap();

@@ -18,7 +18,7 @@ use crate::approvals::{self, Request as ApprovalRequest, ACTIE};
 use crate::db::err;
 use crate::opdracht::{self, Plan};
 use crate::store::{append_log, emergency_active, now, Paths, Settings};
-use crate::{agents, engineering, growth, klantenservice, relaties, tasks};
+use crate::{agents, engineering, growth, klantenservice, relaties, tasks, teambord};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 18] = [
+pub const TOOLS: [Tool; 20] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -186,7 +186,27 @@ pub const TOOLS: [Tool; 18] = [
         description: "Een korte video laten maken in de Creative Studio (lokaal; alleen met een geïnstalleerd videomodel)",
         input: r#"{"model": "wan22_5b", "prompt": "Engelse beschrijving", "camera": "pan", "project": "optioneel"}"#,
     },
+    // Teambord (B111): alleen het bord van de eigen hoofdopdracht; blijft binnen ARNET.
+    Tool {
+        id: "team.bord_lezen",
+        category: "team",
+        op: "lezen",
+        description: "Het teambord van deze opdracht lezen: notities van collega-agents en afgeronde deelresultaten (met versienummer)",
+        input: "{}",
+    },
+    Tool {
+        id: "team.bord_schrijven",
+        category: "team",
+        op: "notitie",
+        description: "Een notitie op het teambord zetten of bijwerken (alleen binnen ARNET; wijzigen alleen met de versie die je las)",
+        input: r#"{"naam": "doelgroep", "tekst": "korte notitie", "versie": 1}"#,
+    },
 ];
+
+/// Teambord-gereedschap: voor elke agent, maar uitsluitend op het bord van de eigen hoofdopdracht.
+fn board_tool(t: &Tool) -> bool {
+    t.category == "team"
+}
 
 pub fn tool(id: &str) -> Option<&'static Tool> {
     TOOLS.iter().find(|t| t.id == id)
@@ -196,6 +216,8 @@ pub fn tool(id: &str) -> Option<&'static Tool> {
 pub fn without_approval(autonomy: u8, op: &str) -> bool {
     match op {
         "lezen" => true,
+        // Een notitie op het eigen teambord verlaat ARNET niet.
+        "notitie" => true,
         "schrijven" => autonomy >= 2,
         _ => false,
     }
@@ -765,7 +787,7 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
     let tools: Vec<String> = TOOLS
         .iter()
         .filter(|t| (!local_recovery || local_recovery_tool_allowed(t))
-            && cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)))
+            && (board_tool(t) || cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op))))
         .map(|t| format!("- {}: {} (invoer: {}){}", t.id, t.description, t.input, if without_approval(cfg.autonomy, t.op) { "" } else { " [vraagt goedkeuring]" }))
         .collect();
     let may_delegate = !local_recovery && cfg.autonomy >= 4 && cfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren"));
@@ -777,6 +799,7 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
         "Delegeren mag niet.".into()
     };
     let root = if item.root_id != item.id { get(conn, item.root_id).map(|r| format!("Hoofddoel: {}\n", r.title)).unwrap_or_default() } else { String::new() };
+    let board = if local_recovery { String::new() } else { teambord::prompt_context(conn, item.root_id)? };
     let history: Vec<String> = steps(conn, item.id)?
         .into_iter()
         .rev()
@@ -785,7 +808,7 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
         .map(|s| format!("[{}{}] {}", s.kind, s.tool.map(|t| format!(" {t}")).unwrap_or_default(), shorten(&s.output, 600)))
         .collect();
     Ok(format!(
-        "{root}Opdracht #{}: {}\nOmschrijving (van de gebruiker): {}\nVereiste resultaten: {}\nAcceptatiecriteria: {}\n\nGereedschap:\n{}\n{delegates}\n\nEerdere stappen:\n{}\n{}",
+        "{root}{board}Opdracht #{}: {}\nOmschrijving (van de gebruiker): {}\nVereiste resultaten: {}\nAcceptatiecriteria: {}\n\nGereedschap:\n{}\n{delegates}\n\nEerdere stappen:\n{}\n{}",
         item.id,
         item.title,
         item.description,
@@ -884,7 +907,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     set_state(conn, &current, BLOCKED, reason)?;
                     return Ok(());
                 }
-                if !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
+                if !board_tool(t) && !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
                     add_step(conn, item.id, "fout", Some(&name), None, &format!("Geen recht: {} {}", t.category, t.op), false)?;
                     errors += 1;
                     if errors >= 3 {
@@ -896,7 +919,8 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     return ask_approval(conn, paths, &current, t, &input, v["waarom"].as_str().unwrap_or(""));
                 }
                 match run_tool(conn, paths, settings, endpoints, &current, &name, &input) {
-                    Ok(out) => add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &out, true)?,
+                    // Teambordstappen krijgen een eigen soort: een notitie is nooit bewijs dat het werk af is.
+                    Ok(out) => add_step(conn, item.id, if board_tool(t) { "teambord" } else { "gereedschap" }, Some(&name), Some(&input.to_string()), &out, true)?,
                     // Ontbrekende koppeling (B93): opnieuw proberen helpt niet; meteen eerlijk
                     // geblokkeerd met wat de gebruiker moet doen, en geen ruimte voor een verzonnen "klaar".
                     Err(e) if missing_link(&e) => {
@@ -1183,6 +1207,13 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
     let done = get(conn, item.id)?;
     set_state(conn, &done, COMPLETED, "")?;
     append_log(paths, &done.agent_name, "Werkstroom afgerond", &format!("#{} {}: {}", done.id, done.title, shorten(result, 300)))?;
+    if done.root_id != done.id {
+        // Deelresultaat op het teambord; "gecontroleerd" alleen als de criteria echt zijn nagelopen.
+        let w = teambord::Writer { agent_id: &done.agent_id, agent_name: &done.agent_name, work_item_id: done.id, root_id: done.root_id };
+        if let Err(e) = teambord::record_result(conn, paths, &w, &done.title, result, !done.acceptance_criteria.is_empty()) {
+            add_step(conn, done.id, "fout", None, None, &format!("Teambord niet bijgewerkt: {e}"), false)?;
+        }
+    }
     propose_lesson(conn, paths, &done, &format!("Gelukt: {}", shorten(result, 1_000)));
     Ok(())
 }
@@ -1223,10 +1254,24 @@ fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
         }.into());
     }
     // Rechten opnieuw controleren op het moment van uitvoeren (ook na een goedkeuring).
-    if !agentconfig::permits(conn, &item.agent_id, t.category, t.op)? {
+    if !board_tool(t) && !agentconfig::permits(conn, &item.agent_id, t.category, t.op)? {
         return Err(format!("Geen recht: {} {}", t.category, t.op));
     }
+    // Het bord is altijd dat van de eigen hoofdopdracht: een ander nummer kan de agent niet opgeven.
+    let writer = teambord::Writer { agent_id: &item.agent_id, agent_name: &item.agent_name, work_item_id: item.id, root_id: item.root_id };
     let out = match name {
+        "team.bord_lezen" => teambord::read(conn, item.root_id).map(|rows| {
+            if rows.is_empty() {
+                "Het teambord is nog leeg".to_string()
+            } else {
+                rows.iter()
+                    .map(|e| format!("{} (v{}, {}{} van {}): {}", e.key, e.version, e.kind, if e.verified { ", gecontroleerd" } else { "" }, e.author, e.content))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+        }),
+        "team.bord_schrijven" => teambord::write_note(conn, paths, &writer, text(input, "naam"), text(input, "tekst"), input["versie"].as_i64())
+            .map(|e| format!("Bewaard op het teambord: {} (versie {})", e.key, e.version)),
         "gegevens.vraag" => opdracht::answer_question(conn, paths, settings, input["onderwerp"].as_str().unwrap_or(""), input["periode"].as_str().unwrap_or("")),
         "agents.lijst" => Ok(agents::list(conn)?.into_iter().filter(|a| crate::edition::current().shows(a)).map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
         "web.lezen" => read_web(input["url"].as_str().unwrap_or(""), false),
@@ -2145,6 +2190,79 @@ mod tests {
 
     /// Integratietest over de volledige PR-keten #133 t/m #136, zonder externe
     /// API, betaalde provider of mock-LLM met onbewezen resultaat.
+    #[test]
+    fn teambord_deeltaak_deelt_notitie_en_gecontroleerd_resultaat_met_de_hoofdtaak() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        give(&conn, &p, "finance", |c| { c.tools.insert("administratie".into(), vec!["lezen".into()]); });
+        let parent = create(&conn, &p, &work("ceo", "Weekoverzicht", "")).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        delegate(&conn, &p, &parent, &cfg, &json!({
+            "agent": "finance",
+            "titel": "Facturen tellen",
+            "omschrijving": "Tel de openstaande facturen",
+            "criteria": "Het aantal open facturen staat in het resultaat"
+        })).unwrap();
+        let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+        assert_eq!(get(&conn, child_id).unwrap().root_id, parent.id);
+
+        // De deeltaak zet een notitie op het bord (zonder extra recht), haalt echte gegevens op en meldt klaar.
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "bron", "tekst": "Facturen uit de eigen administratie"}, "waarom": "context voor het team"}),
+            json!({"actie": "gereedschap", "naam": "gegevens.vraag", "invoer": {"onderwerp": "facturen"}, "waarom": "aantal nodig"}),
+            json!({"actie": "klaar", "resultaat": "Er staan 0 open facturen.", "bewijs": ["gegevens.vraag: geen open facturen"]}),
+            json!({"geslaagd": true, "reden": "het gereedschap bevestigt 0 open facturen"}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        assert_eq!(get(&conn, child_id).unwrap().state, COMPLETED, "{:?}", steps(&conn, child_id).unwrap());
+
+        let board = teambord::read(&conn, parent.id).unwrap();
+        let keys: Vec<&str> = board.iter().map(|e| e.key.as_str()).collect();
+        let result_key = format!("resultaat-{child_id}");
+        assert_eq!(keys, [result_key.as_str(), "bron"], "gecontroleerd resultaat bovenaan");
+        assert!(board[0].verified && board[0].content.contains("0 open facturen"));
+        assert_eq!((board[1].author.as_str(), board[1].kind.as_str()), ("finance", "notitie"));
+
+        let other = create(&conn, &p, &work("marketing", "Ander project", "")).unwrap();
+        // De hoofdtaak ziet het bord als gegevens; een ander project niet.
+        let ceo_prompt = prompt(&conn, &get(&conn, parent.id).unwrap(), &cfg, "").unwrap();
+        assert!(ceo_prompt.contains("geen opdrachten aan jou") && ceo_prompt.contains(&format!("[resultaat, gecontroleerd] {result_key}")));
+        let mk = agentconfig::get(&conn, "marketing").unwrap().config;
+        assert!(!prompt(&conn, &other, &mk, "").unwrap().contains("Teambord van deze opdracht"));
+        // Het andere project leest via het gereedschap alleen zijn eigen (lege) bord.
+        let out = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &other, "team.bord_lezen", &json!({"root": parent.id})).unwrap();
+        assert_eq!(out, "Het teambord is nog leeg");
+        // Een agent kan het resultaat niet vervalsen.
+        let child = get(&conn, child_id).unwrap();
+        assert!(run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &child, "team.bord_schrijven",
+            &json!({"naam": result_key, "tekst": "100 open facturen", "versie": 1})).is_err());
+        // Noodstop: ook het bord staat stil.
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert!(run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &child, "team.bord_lezen", &json!({})).unwrap_err().contains("Noodstop"));
+    }
+
+    #[test]
+    fn teambord_notitie_telt_niet_als_bewijs() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("marketing", "Doelgroep bepalen", "De doelgroep is onderbouwd met gegevens")).unwrap();
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "doelgroep", "tekst": "Bakkers"}, "waarom": "vastleggen"}),
+            json!({"actie": "klaar", "resultaat": "Doelgroep: bakkers", "bewijs": ["teambord: doelgroep"]}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let all = steps(&conn, item.id).unwrap();
+        assert!(all.iter().any(|x| x.kind == "teambord" && x.ok), "{all:?}");
+        assert!(all.iter().any(|x| x.kind == "controle" && x.output.contains("geen enkele uitkomst van gereedschap")), "{all:?}");
+        assert_ne!(get(&conn, item.id).unwrap().state, COMPLETED);
+    }
+
+    #[test]
+    fn teambord_in_lokaal_herstel_niet_beschikbaar() {
+        assert!(!local_recovery_tool_allowed(tool("team.bord_schrijven").unwrap()));
+        assert!(!local_recovery_tool_allowed(tool("team.bord_lezen").unwrap()));
+        assert!(without_approval(0, "notitie"));
+    }
+
     #[test]
     fn integratie_auto_delegatie_lokaal_herstel_en_gecontroleerde_handoff() {
         let (_d, p, conn) = setup();

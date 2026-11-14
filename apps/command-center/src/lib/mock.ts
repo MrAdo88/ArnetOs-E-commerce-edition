@@ -41,6 +41,7 @@ import {
 import type {
   AriaPageState,
   AriaFoundFile,
+  BoardEntry,
   AuthOptions,
   AgentProfile,
   AutomationIdea,
@@ -1364,6 +1365,7 @@ export function createMockBackend(
     return { runtime: "app" as const, noodstop: stop.active, keuzes: { ...background }, last_gap_from: null, last_gap_to: null, uitleg };
   };
   const workSteps = new Map<number, WorkStep[]>();
+  const workBoards = new Map<number, BoardEntry[]>();
   // Geheugen en evaluaties (B62), zelfde regels als geheugen.rs en evaluatie.rs
   const memories: Memory[] = [];
   const evalCases: EvalCase[] = [];
@@ -3175,6 +3177,10 @@ export function createMockBackend(
     // Takenmotor (demo): geen echte AI; laat zien hoe een werkstroom verloopt.
     async workList() {
       return [...workItems].reverse().map((w) => ({ ...w }));
+    },
+    async workBoard(rootId) {
+      // De demo heeft geen echte agents die samenwerken: het bord blijft leeg (zie arnet-core/teambord.rs).
+      return (workBoards.get(rootId) ?? []).map((x) => ({ ...x }));
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
