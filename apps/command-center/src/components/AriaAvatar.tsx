@@ -43,6 +43,7 @@ export function AriaAvatar({ state, levels, size = 168 }: { state: VoiceState; l
     <div className="aria-avatar" data-activity={ariaActivity(state)}>
       <Avatar3DView
         avatarId={preset.id}
+        custom={weergave.avatar_custom?.aria}
         size={size}
         status={ariaActivity(state)}
         animated={weergave.avatar_motion && weergave.motion}

@@ -6,6 +6,7 @@ import { useT, type Key } from "../i18n";
 import type { Agent, AgentProfile, OpenWork, TeamTemplate } from "../lib/types";
 import { AgentAvatar } from "../components/AgentAvatar";
 import { AvatarPicker } from "../components/AvatarPicker";
+import { AvatarStudio } from "../components/AvatarStudio";
 import { AvatarPortrait } from "../components/AvatarPortrait";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import { useAgentText } from "./Onboarding";
@@ -18,11 +19,12 @@ import { useAgentText } from "./Onboarding";
 const profileOf = (a: Agent): AgentProfile => ({ name: a.name, specialism: a.specialism, purpose: a.purpose, avatar: a.avatar, color: a.color, language: a.language, style: a.style });
 
 function Member({ a, team, templates, onDone }: { a: Agent; team: Agent[]; templates: TeamTemplate[]; onDone: () => void }) {
-  const { backend, navigate } = useApp();
+  const { backend, navigate, weergave, setWeergave } = useApp();
   const { t, tErr } = useT();
   const agentText = useAgentText();
   const [edit, setEdit] = useState<AgentProfile | null>(null);
   const [pickAvatar, setPickAvatar] = useState(false);
+  const [studio, setStudio] = useState(false);
   const [pending, setPending] = useState<{ status: "gepauzeerd" | "gearchiveerd"; work: OpenWork } | null>(null);
   const [to, setTo] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -115,8 +117,24 @@ function Member({ a, team, templates, onDone }: { a: Agent; team: Agent[]; templ
           <div className="row">
             <button className="btn ghost" onClick={() => setPickAvatar(true)}>Kies avatar</button>
             <span className="small-text muted">{getAvatarPreset(edit.avatar)?.name ?? "Standaardportret"}</span>
-            {getAvatarPreset(edit.avatar) && <AvatarPortrait avatarId={edit.avatar} size={40} />}
+            {getAvatarPreset(edit.avatar) && <AvatarPortrait avatarId={edit.avatar} size={40} custom={weergave.avatar_custom?.[a.id]} />}
+            {getAvatarPreset(edit.avatar) && <button className="btn ghost" onClick={() => setStudio(true)}>Uiterlijk aanpassen</button>}
           </div>
+          {studio && getAvatarPreset(edit.avatar) && (
+            <AvatarStudio
+              avatarId={edit.avatar}
+              name={edit.name || a.id}
+              value={weergave.avatar_custom?.[a.id]}
+              onCancel={() => setStudio(false)}
+              onSave={(c) => {
+                const all = { ...(weergave.avatar_custom ?? {}) };
+                if (c) all[a.id] = c;
+                else delete all[a.id];
+                setWeergave({ avatar_custom: all });
+                setStudio(false);
+              }}
+            />
+          )}
           {pickAvatar && <AvatarPicker value={edit.avatar} onChoose={(id) => { setEdit({ ...edit, avatar: id }); setPickAvatar(false); }} onCancel={() => setPickAvatar(false)} />}
           <div className="row">
             <button

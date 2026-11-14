@@ -9,6 +9,7 @@ import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCa
 import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
+import { AvatarStudio } from "../components/AvatarStudio";
 import { AvatarPortrait } from "../components/AvatarPortrait";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 
@@ -689,17 +690,39 @@ function LanguageFields() {
 function AriaAvatarChoice() {
   const { weergave, setWeergave } = useApp();
   const [open, setOpen] = useState(false);
+  const [studio, setStudio] = useState(false);
   const preset = getAvatarPreset(weergave.aria_avatar);
+  const custom = weergave.avatar_custom?.aria;
   const name = weergave.assistant_name || "ARIA";
   return (
     <div className="aria-avatar-row">
-      {preset ? <AvatarPortrait avatarId={preset.id} size={48} /> : null}
+      {preset ? <AvatarPortrait avatarId={preset.id} size={48} custom={custom} /> : null}
       <span>
         Avatar van {name}: <b>{preset ? preset.name : "vast portret"}</b>
       </span>
       <button className="btn" onClick={() => setOpen(true)}>
         Avatar van {name} kiezen
       </button>
+      {preset && (
+        <button className="btn" onClick={() => setStudio(true)}>
+          Uiterlijk aanpassen
+        </button>
+      )}
+      {studio && preset && (
+        <AvatarStudio
+          avatarId={preset.id}
+          name={name}
+          value={custom}
+          onCancel={() => setStudio(false)}
+          onSave={(c) => {
+            const all = { ...(weergave.avatar_custom ?? {}) };
+            if (c) all.aria = c;
+            else delete all.aria;
+            setWeergave({ avatar_custom: all });
+            setStudio(false);
+          }}
+        />
+      )}
       {open && (
         <AvatarPicker
           value={preset?.id ?? ""}

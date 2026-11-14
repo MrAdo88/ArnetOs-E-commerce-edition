@@ -1,18 +1,21 @@
 import { useId } from "react";
 import { getAvatarPreset } from "../lib/avatarCatalog";
+import { customizedPreset } from "../lib/avatarLooks";
+import type { AvatarCustom } from "../lib/types";
 
 /** Originele 2D-illustratie voor de selectiecatalogus; geen 3D-model. */
-export function AvatarPortrait({ avatarId, size = 88 }: { avatarId: string; size?: number }) {
+export function AvatarPortrait({ avatarId, size = 88, custom }: { avatarId: string; size?: number; custom?: AvatarCustom | null }) {
   const unique = useId().replace(/:/g, "");
-  const p = getAvatarPreset(avatarId);
-  if (!p) return null;
+  const base = getAvatarPreset(avatarId);
+  if (!base) return null;
+  const p = customizedPreset(base, custom);
   const gradient = "arnet-portrait-gradient-" + unique;
   const crop = "arnet-portrait-crop-" + unique;
   const curls = p.hairStyle === "curly" || p.hairStyle === "braids";
   const long = p.hairStyle === "long" || p.hairStyle === "braids";
   const veil = p.hairStyle === "hijab";
   const bun = p.hairStyle === "bun";
-  const beard = ["atlas", "malik", "amir", "omar", "elias"].includes(p.id);
+  const beard = custom && custom.beard >= 0 ? custom.beard > 0 : ["atlas", "malik", "amir", "omar", "elias"].includes(p.id);
   return (
     <svg className="avatar-portrait-preview" viewBox="0 0 120 120" width={size} height={size} role="img" aria-label={"2D-illustratie: " + p.name}>
       <defs>

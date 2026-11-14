@@ -35,3 +35,10 @@
 - Boven de stemweergave in de rechterbalk; volgt de echte stemtoestand (luistert, denkt, spreekt).
 - De mond volgt de gemeten geluidssterkte van de voorgelezen stem (dezelfde meting als de rode balken).
 - NIET GETEST: met een echte microfoon en echte voorgelezen stem in de geïnstalleerde app; Windows, macOS, echte grafische kaart.
+
+## Fase 4, deel 1 (B109): aanpas-studio
+- Openen: Instellingen → Weergave → "Uiterlijk aanpassen" (ARIA), of Mijn team → agent bewerken → "Uiterlijk aanpassen".
+- Keuzes: huid, kapsel, kapselvorm, haarkleur, ogen, kleding, kleuren, baard, bril, koptelefoon, oorbellen. Live voorbeeld met reacties.
+- Opslag: `avatar_custom` in de weergave-instellingen; blijft bewaard na herstart en update. Plaat: `docs/img/avatars-aanpas-studio.png`.
+- NIET GETEST: de studio doorklikken in de geïnstalleerde app; Windows, macOS, echte grafische kaart.
+- Nog niet: gezichtsvorm aanpassen, achtergronden en effecten, wizard bij het eerste gebruik, gratis/premium-indeling.

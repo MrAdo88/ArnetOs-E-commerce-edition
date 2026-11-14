@@ -1575,6 +1575,17 @@ export function createMockBackend(
       if (!next.pinned.every((x) => /^[a-z_-]{1,40}$/.test(x))) throw "Onbekende pagina bij vastgepinde apps";
       if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";
       if (next.aria_avatar && !/^[a-z_-]{1,40}$/.test(next.aria_avatar)) throw "Onbekende avatar voor de assistent";
+      {
+        // Aanpas-studio: zelfde regels als AvatarCustom::valid in arnet-core/weergave.rs
+        const entries = Object.entries(next.avatar_custom ?? {});
+        const hex = (c: string) => c === "" || /^#[0-9a-fA-F]{6}$/.test(c);
+        const between = (v: number, lo: number, hi: number) => Number.isInteger(v) && v >= lo && v <= hi;
+        if (entries.length > 80) throw "Te veel aangepaste avatars";
+        for (const [who, c] of entries) {
+          const ok = /^[a-z_-]{1,40}$/.test(who) && [c.skin, c.hair, c.eye, c.cloth, c.accent].every(hex) && ["", "short", "long", "curly", "braids", "bun", "hijab"].includes(c.hair_style) && between(c.hair_variant, -1, 3) && between(c.outfit, -1, 4) && [c.glasses, c.headphones, c.earrings].every((v) => between(v, -1, 1)) && between(c.beard, -1, 2);
+          if (!ok) throw "Onbekende keuze in de aanpas-studio";
+        }
+      }
       if ([...next.display_name].length > 40) throw "Je naam mag maximaal 40 tekens zijn";
       if (!next.assistant_name || [...next.assistant_name].length > 20) throw "De naam van de assistent is 1 tot 20 tekens";
       for (const l of [next.ui_language ?? "", next.chat_language ?? "", next.content_language ?? ""]) if (!["", "nl", "en", "ar"].includes(l)) throw "Kies Nederlands, Engels of Arabisch";
