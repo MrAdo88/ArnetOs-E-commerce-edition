@@ -12,7 +12,7 @@
 //! - Voorstellen voor het team komen uit vaste regels (werkt zonder AI-model); niets wordt
 //!   aangezet omdat het als voorstel verschijnt.
 
-use crate::agents;
+use crate::{agentconfig, agents};
 use crate::planner;
 use crate::store::{append_log, load_settings, now, read_json, save_settings, write_json, Paths};
 use crate::team::{self, Profile};
@@ -60,7 +60,20 @@ pub struct Draft {
     pub automations: Vec<String>,
     /// Vaste sleutel van deze wizardronde (tegen dubbel aanmaken).
     pub key: String,
+    /// Werkwijze van het team (B113): "" = niets wijzigen, "voorzichtig" (autonomie 1: alles eerst
+    /// voorleggen), "gewoon" (2: lezen en concepten zelf, versturen na goedkeuring) of "zelfstandig"
+    /// (3). Nooit 4 (zelf delegeren) via de wizard: dat zet de gebruiker bewust per agent aan.
+    pub work_mode: String,
+    /// Bij geld altijd eerst vragen: automatische limiet 0 voor het hele team. None = niets wijzigen.
+    pub money_ask: Option<bool>,
+    /// Meldingen: "" = niets wijzigen, "alles", "belangrijk" (goedkeuringen en budget) of "geen".
+    pub notify: String,
+    /// Stille uren (van, tot; lokale tijd, 0–23). None = niets wijzigen.
+    pub quiet: Option<[u8; 2]>,
 }
+
+pub const WORK_MODES: [(&str, u8); 3] = [("voorzichtig", 1), ("gewoon", 2), ("zelfstandig", 3)];
+const NOTIFY_CHOICES: [&str; 4] = ["", "alles", "belangrijk", "geen"];
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -181,6 +194,15 @@ pub fn validate(d: &Draft) -> Result<(), String> {
     }
     if d.automations.len() > 10 || !plain(&d.key, 80) || !plain(&d.preset, 40) {
         return Err("Ongeldig concept".into());
+    }
+    if !d.work_mode.is_empty() && !WORK_MODES.iter().any(|(m, _)| *m == d.work_mode) {
+        return Err("Kies voorzichtig, gewoon of zelfstandig".into());
+    }
+    if !NOTIFY_CHOICES.contains(&d.notify.as_str()) {
+        return Err("Kies alle meldingen, alleen belangrijke of geen".into());
+    }
+    if d.quiet.is_some_and(|[a, b]| a > 23 || b > 23) {
+        return Err("Stille uren zijn tussen 0 en 23 uur".into());
     }
     Ok(())
 }
@@ -403,6 +425,25 @@ pub fn finish(conn: &Connection, paths: &Paths, draft: &Draft, timezone: &str, a
         }
     }
 
+    // Werkwijze en geld (B113): alleen wat de gebruiker in de wizard koos, voor het gekozen team.
+    if let Some((mode, level)) = WORK_MODES.iter().find(|(m, _)| *m == draft.work_mode) {
+        for id in &team_ids {
+            let mut cfg = agentconfig::get(conn, id)?.config;
+            if cfg.autonomy != *level {
+                cfg.autonomy = *level;
+                agentconfig::save(conn, paths, id, &cfg, agentconfig::USER, &format!("wizard: werkwijze {mode}"))?;
+            }
+        }
+    }
+    if draft.money_ask == Some(true) {
+        for id in &team_ids {
+            let a = agents::get(conn, id)?;
+            if a.auto_limit_cents != 0 {
+                agents::set_limits(conn, paths, id, 0, a.hard_limit_cents)?;
+            }
+        }
+    }
+
     // Automatiseringen (alleen wat de gebruiker koos; vaste sleutel tegen dubbel aanmaken).
     let chosen_templates: Vec<String> = draft.team.iter().map(|s| s.template_id.clone()).collect();
     let mut automations = Vec::new();
@@ -428,9 +469,44 @@ pub fn finish(conn: &Connection, paths: &Paths, draft: &Draft, timezone: &str, a
     if (fresh || settings.company_name.trim().is_empty()) && !draft.company.trim().is_empty() {
         settings.company_name = draft.company.trim().to_string();
     }
-    if !settings.welcome_done || settings.company_name != load_settings(paths)?.company_name {
+    // Meldingen (B113): goedkeuringen blijven altijd zichtbaar in de app, ook bij "geen".
+    match draft.notify.as_str() {
+        "alles" => {
+            settings.notify_desktop = true;
+            settings.notify_approvals = true;
+            settings.notify_budget = true;
+            settings.notify_sales = true;
+            settings.notify_stock = true;
+            settings.notify_briefing = true;
+        }
+        "belangrijk" => {
+            settings.notify_desktop = true;
+            settings.notify_approvals = true;
+            settings.notify_budget = true;
+            settings.notify_sales = false;
+            settings.notify_stock = false;
+            settings.notify_briefing = false;
+        }
+        "geen" => settings.notify_desktop = false,
+        _ => {}
+    }
+    if let Some([from, until]) = draft.quiet {
+        settings.quiet_from = from;
+        settings.quiet_until = until;
+    }
+    let before = load_settings(paths)?;
+    if !settings.welcome_done || settings != before {
         settings.welcome_done = true;
         save_settings(paths, &settings)?;
+    }
+    if !draft.work_mode.is_empty() || draft.money_ask.is_some() || !draft.notify.is_empty() || draft.quiet.is_some() {
+        append_log(paths, "gebruiker", "Werkwijze ingesteld via de wizard", &format!(
+            "werkwijze {}, geld {}, meldingen {}, stille uren {}",
+            if draft.work_mode.is_empty() { "ongewijzigd" } else { &draft.work_mode },
+            match draft.money_ask { Some(true) => "altijd vragen", Some(false) => "ongewijzigd (eigen limieten)", None => "ongewijzigd" },
+            if draft.notify.is_empty() { "ongewijzigd" } else { &draft.notify },
+            draft.quiet.map(|[a, b]| format!("{a}:00–{b}:00")).unwrap_or_else(|| "ongewijzigd".into()),
+        ))?;
     }
     if f.applied.finished_at.is_empty() {
         f.applied.finished_at = now();
@@ -567,5 +643,54 @@ mod tests {
         assert!(presets().iter().all(|p| !p.templates.is_empty()));
         let ideas = automation_suggestions(&["klantenservice".to_string()]);
         assert!(ideas.iter().any(|i| i.id == "klantmail") && !ideas.iter().any(|i| i.id == "contentplanning"));
+    }
+
+    #[test]
+    fn werkwijze_geld_en_meldingen_uit_de_wizard() {
+        let (_d, p, conn) = setup();
+        let mut d = draft();
+        d.key = "k-regels".into();
+        d.work_mode = "voorzichtig".into();
+        d.money_ask = Some(true);
+        d.notify = "belangrijk".into();
+        d.quiet = Some([22, 7]);
+        let done = finish(&conn, &p, &d, "Europe/Amsterdam", chrono::Utc::now()).unwrap();
+        for a in &done.agents {
+            assert_eq!(agentconfig::get(&conn, &a.id).unwrap().config.autonomy, 1, "{}", a.id);
+            assert_eq!(agents::get(&conn, &a.id).unwrap().auto_limit_cents, 0, "{}", a.id);
+        }
+        let s = load_settings(&p).unwrap();
+        assert!(s.notify_desktop && s.notify_approvals && s.notify_budget && !s.notify_sales && !s.notify_briefing);
+        assert_eq!((s.quiet_from, s.quiet_until), (22, 7));
+        assert!(crate::store::read_log(&p, 30).unwrap().iter().any(|l| l.action == "Werkwijze ingesteld via de wizard" && l.detail.contains("voorzichtig")));
+        // Nooit autonomie 4 via de wizard; onbekende keuzes worden geweigerd.
+        for bad in [
+            Draft { work_mode: "alles-zelf".into(), ..d.clone() },
+            Draft { notify: "soms".into(), ..d.clone() },
+            Draft { quiet: Some([24, 7]), ..d.clone() },
+        ] {
+            assert!(validate(&bad).is_err(), "{bad:?}");
+        }
+        assert!(WORK_MODES.iter().all(|(_, n)| *n < 4));
+    }
+
+    #[test]
+    fn zonder_keuzes_blijft_alles_zoals_het_was() {
+        let (_d, p, conn) = setup();
+        let before = load_settings(&p).unwrap();
+        let mut d = draft();
+        d.key = "k-leeg".into();
+        let limits: Vec<(String, i64, u8)> = d.team.iter().map(|s| {
+            let a = agents::get(&conn, &s.template_id).unwrap();
+            (a.id.clone(), a.auto_limit_cents, agentconfig::get(&conn, &a.id).unwrap().config.autonomy)
+        }).collect();
+        let done = finish(&conn, &p, &d, "Europe/Amsterdam", chrono::Utc::now()).unwrap();
+        let s = load_settings(&p).unwrap();
+        assert_eq!((s.notify_desktop, s.notify_sales, s.quiet_from), (before.notify_desktop, before.notify_sales, before.quiet_from));
+        let (_, auto, autonomy) = &limits[0];
+        let first = &done.agents[0];
+        assert_eq!(agentconfig::get(&conn, &first.id).unwrap().config.autonomy, *autonomy);
+        assert_eq!(agents::get(&conn, &first.id).unwrap().auto_limit_cents, *auto);
+        assert!(!crate::store::read_log(&p, 30).unwrap().iter().any(|l| l.action == "Werkwijze ingesteld via de wizard"));
     }
 }

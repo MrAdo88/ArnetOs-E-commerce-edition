@@ -720,7 +720,7 @@ export function automationIdeas(templates: string[]): AutomationIdea[] {
   return out;
 }
 
-export const EMPTY_DRAFT: OnboardingDraft = { step: 0, company: "", about: "", aim: "", works: "", time_sinks: "", kinds: [], goals: [], route: "", preset: "", team: [], ai: "", automations: [], key: "" };
+export const EMPTY_DRAFT: OnboardingDraft = { step: 0, company: "", about: "", aim: "", works: "", time_sinks: "", kinds: [], goals: [], route: "", preset: "", team: [], ai: "", automations: [], key: "", work_mode: "", money_ask: null, notify: "", quiet: null };
 
 export function createMockBackend(
   editionId = "e-commerce",
@@ -1339,6 +1339,10 @@ export function createMockBackend(
       if (!x.template_id) throw "Kies een rol voor elk teamlid";
       validateProfile(x.profile);
     }
+    // Zelfde regels als onboarding::validate in de kern (B113).
+    if (d.work_mode && !["voorzichtig", "gewoon", "zelfstandig"].includes(d.work_mode)) throw "Kies voorzichtig, gewoon of zelfstandig";
+    if (d.notify && !["alles", "belangrijk", "geen"].includes(d.notify)) throw "Kies alle meldingen, alleen belangrijke of geen";
+    if (d.quiet && d.quiet.some((h) => !Number.isInteger(h) || h < 0 || h > 23)) throw "Stille uren zijn tussen 0 en 23 uur";
   };
   // Command Workspace (demo, B92): eigen taken en workspaces; geen webshop of Analytics gekoppeld.
   const day = (n: number) => {
@@ -2198,6 +2202,16 @@ export function createMockBackend(
           }
         }
       }
+      // Werkwijze, geld en meldingen (B113): zelfde regels als onboarding::finish in de kern.
+      const levels: Record<string, number> = { voorzichtig: 1, gewoon: 2, zelfstandig: 3 };
+      const level = draft.work_mode ? levels[draft.work_mode] : undefined;
+      if (level !== undefined) for (const id of ids) agentStore(id).current.config.autonomy = level;
+      if (draft.money_ask === true) for (const id of ids) { const a = agents.find((x) => x.id === id); if (a) a.auto_limit_cents = 0; }
+      if (draft.notify === "alles") settings = { ...settings, notify_desktop: true, notify_approvals: true, notify_budget: true, notify_sales: true, notify_stock: true, notify_briefing: true };
+      if (draft.notify === "belangrijk") settings = { ...settings, notify_desktop: true, notify_approvals: true, notify_budget: true, notify_sales: false, notify_stock: false, notify_briefing: false };
+      if (draft.notify === "geen") settings = { ...settings, notify_desktop: false };
+      if (draft.quiet) settings = { ...settings, quiet_from: draft.quiet[0], quiet_until: draft.quiet[1] };
+      if (draft.work_mode || draft.money_ask != null || draft.notify || draft.quiet) append("Werkwijze ingesteld via de wizard", `werkwijze ${draft.work_mode || "ongewijzigd"}, meldingen ${draft.notify || "ongewijzigd"}`);
       const templates = draft.team.map((x) => x.template_id);
       const made: Automation[] = [];
       const zone = weergave.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/Amsterdam";
