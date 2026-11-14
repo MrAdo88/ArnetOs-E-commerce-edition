@@ -2864,6 +2864,14 @@ export interface OnboardingDraft {
   ai: "" | "lokaal" | "aanbieder" | "later";
   automations: string[];
   key: string;
+  /** Werkwijze (B113): "" = niets wijzigen; voorzichtig = autonomie 1, gewoon = 2, zelfstandig = 3. */
+  work_mode?: "" | "voorzichtig" | "gewoon" | "zelfstandig";
+  /** Bij geld altijd eerst vragen (automatische limiet 0). null = niets wijzigen. */
+  money_ask?: boolean | null;
+  /** Meldingen: "" = niets wijzigen. */
+  notify?: "" | "alles" | "belangrijk" | "geen";
+  /** Stille uren [van, tot] (0–23). null = niets wijzigen. */
+  quiet?: [number, number] | null;
 }
 
 export interface OnboardingState {

@@ -83,9 +83,16 @@ describe("Persoonlijke teams (B100)", () => {
     fireEvent.click(await w.findByLabelText(/Later instellen/));
     expect(w.getByText("Instagram/Facebook (alleen nodig om te plaatsen)")).toBeTruthy();
     fireEvent.click(await w.findByLabelText("Contentplanning voor de week"));
+    // Werkwijze en meldingen (B113): standaard "Gewoon" en geld altijd vragen; wij kiezen voorzichtig.
+    expect((w.getByLabelText(/^Gewoon/) as HTMLInputElement).checked).toBe(true);
+    expect((w.getByLabelText(/Bij geld altijd eerst mij vragen/) as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(w.getByLabelText(/^Voorzichtig/));
+    fireEvent.click(w.getByLabelText(/^Alleen belangrijk/));
+    fireEvent.click(w.getByLabelText(/Geen meldingen 's nachts/));
     next(w);
     // 7. Controleren en starten
     expect(await w.findByText("Klaar om te starten?")).toBeTruthy();
+    expect(w.getByText(/Voorzichtig · Geld: altijd eerst vragen · Alleen belangrijk · Geen meldingen 's nachts/)).toBeTruthy();
     expect(w.getByText(/Mila \(Marketing\), Sam \(Marketing\)/)).toBeTruthy();
     fireEvent.click(w.getByRole("button", { name: "Start mijn team" }));
     w = await wizard();
@@ -104,6 +111,12 @@ describe("Persoonlijke teams (B100)", () => {
     expect((await backend.automationsList()).length).toBe(1);
     const s = await backend.getSettings();
     expect([s.welcome_done, s.company_name]).toEqual([true, "Groene Tanden"]);
+    // Werkwijze toegepast op het gekozen team; meldingen en stille uren ingesteld.
+    for (const a of list.filter((x) => x.name !== "CEO")) {
+      expect((await backend.agentSettings(a.id)).stored.config.autonomy, a.name).toBe(1);
+      expect(a.auto_limit_cents, a.name).toBe(0);
+    }
+    expect([s.notify_desktop, s.notify_approvals, s.notify_budget, s.notify_sales, s.quiet_from, s.quiet_until]).toEqual([true, true, true, false, 22, 7]);
   });
 
   it("onderbroken wizard gaat verder waar je was (scenario 4)", async () => {

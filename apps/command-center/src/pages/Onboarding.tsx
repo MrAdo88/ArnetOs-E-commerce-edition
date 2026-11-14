@@ -32,7 +32,7 @@ import { useAiStatus } from "./Dashboard";
 const STEP_KEYS: Key[] = ["wiz.step.lang", "wiz.step.account", "wiz.step.company", "wiz.step.goals", "wiz.step.team", "wiz.step.ai", "wiz.step.review"];
 const KINDS: WorkspaceKind[] = ["webshop", "dienstverlening", "marketing", "content", "software", "onderzoek", "persoonlijk", "anders"];
 const GOALS: OnboardingGoal[] = ["verkopen", "klanten", "marketing", "content", "administratie", "software", "onderzoek", "planning"];
-const EMPTY: OnboardingDraft = { step: 0, company: "", about: "", aim: "", works: "", time_sinks: "", kinds: [], goals: [], route: "", preset: "", team: [], ai: "", automations: [], key: "" };
+const EMPTY: OnboardingDraft = { step: 0, company: "", about: "", aim: "", works: "", time_sinks: "", kinds: [], goals: [], route: "", preset: "", team: [], ai: "", automations: [], key: "", work_mode: "", money_ask: null, notify: "", quiet: null };
 
 /** Naam of rol van een template in de gekozen taal (de kern bewaart Nederlands). */
 export function useAgentText() {
@@ -96,6 +96,7 @@ export function Onboarding({ settings }: { settings: Settings }) {
   if (!draft) return <p className="muted">{t("common.loading")}</p>;
 
   const set = (patch: Partial<OnboardingDraft>) => setDraft({ ...draft, ...patch });
+  const workMode = draft.work_mode || "gewoon";
   const tplName = (id: string) => {
     const tp = templates.find((x) => x.id === id);
     return agentText(id, "name", tp?.name ?? id);
@@ -142,7 +143,8 @@ export function Onboarding({ settings }: { settings: Settings }) {
     setBusy(true);
     setError(null);
     try {
-      const saved = await backend.onboardingSave({ ...draft, step: 6 });
+      // Werkwijze en geld: wat je ziet, is wat geldt (standaard "gewoon" en geld altijd vragen).
+      const saved = await backend.onboardingSave({ ...draft, step: 6, work_mode: draft.work_mode || "gewoon", money_ask: draft.money_ask ?? true });
       setDraft(saved.draft);
       const r = await backend.onboardingFinish(saved.draft);
       setDone(r);
@@ -505,6 +507,48 @@ export function Onboarding({ settings }: { settings: Settings }) {
               ))}
             </div>
           </fieldset>
+          <fieldset className="onb-fieldset">
+            <legend>{t("wiz.rules.title")}</legend>
+            <div className="onb-choices" role="radiogroup" aria-label={t("wiz.rules.title")}>
+              {(["voorzichtig", "gewoon", "zelfstandig"] as const).map((id) => (
+                <label key={id} className={`onb-choice${workMode === id ? " on" : ""}`}>
+                  <input type="radio" name="work-mode" checked={workMode === id} onChange={() => set({ work_mode: id })} />
+                  <b>{t(`wiz.rules.${id}` as Key)}</b>
+                  <small>{t(`wiz.rules.${id}Help` as Key)}</small>
+                </label>
+              ))}
+            </div>
+            <label className="row">
+              <input type="checkbox" checked={draft.money_ask ?? true} onChange={(e) => set({ money_ask: e.target.checked })} />
+              <span>
+                <b>{t("wiz.rules.money")}</b>
+                <br />
+                <small className="muted">{t("wiz.rules.moneyHelp")}</small>
+              </span>
+            </label>
+          </fieldset>
+          <fieldset className="onb-fieldset">
+            <legend>{t("wiz.rules.notify")}</legend>
+            <div className="onb-choices" role="radiogroup" aria-label={t("wiz.rules.notify")}>
+              {(
+                [
+                  ["alles", "wiz.rules.notifyAll", null],
+                  ["belangrijk", "wiz.rules.notifyImportant", "wiz.rules.notifyImportantHelp"],
+                  ["geen", "wiz.rules.notifyNone", "wiz.rules.notifyNoneHelp"],
+                ] as const
+              ).map(([id, label, help]) => (
+                <label key={id} className={`onb-choice${draft.notify === id ? " on" : ""}`}>
+                  <input type="radio" name="notify" checked={draft.notify === id} onChange={() => set({ notify: id })} />
+                  <b>{t(label)}</b>
+                  {help && <small>{t(help)}</small>}
+                </label>
+              ))}
+            </div>
+            <label className="row">
+              <input type="checkbox" checked={!!draft.quiet} onChange={(e) => set({ quiet: e.target.checked ? [22, 7] : null })} />
+              <span>{t("wiz.rules.quiet")}</span>
+            </label>
+          </fieldset>
           <h3 className="onb-q">{t("wiz.ai.connections")}</h3>
           {connections.length === 0 ? (
             <p className="muted small-text">{t("wiz.ai.noConnections")}</p>
@@ -558,6 +602,15 @@ export function Onboarding({ settings }: { settings: Settings }) {
             <dd>{draft.ai === "lokaal" ? t("wiz.ai.local") : draft.ai === "aanbieder" ? t("wiz.ai.provider") : t("wiz.ai.later")}</dd>
             <dt>{t("wiz.review.rights")}</dt>
             <dd>{t("wiz.review.rightsValue")}</dd>
+            <dt>{t("wiz.review.rules")}</dt>
+            <dd>
+              {[
+                t(`wiz.rules.${workMode}` as Key),
+                t(draft.money_ask ?? true ? "wiz.review.money" : "wiz.review.moneyOwn"),
+                draft.notify === "alles" ? t("wiz.rules.notifyAll") : draft.notify === "belangrijk" ? t("wiz.rules.notifyImportant") : draft.notify === "geen" ? t("wiz.rules.notifyNone") : t("wiz.review.notifyKeep"),
+                ...(draft.quiet ? [t("wiz.rules.quiet")] : []),
+              ].join(" · ")}
+            </dd>
             <dt>{t("wiz.review.automations")}</dt>
             <dd>{autoIdeas.filter((i) => draft.automations.includes(i.id)).map(autoTitle).join(", ") || t("wiz.review.none")}</dd>
             {(connections.length > 0 || ai.aiReady === false) && (
