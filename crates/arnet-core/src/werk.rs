@@ -203,6 +203,27 @@ pub const TOOLS: [Tool; 20] = [
     },
 ];
 
+/// Kleine lokale modellen schrijven soms de gereedschapsnaam als actie
+/// (`{"actie": "gegevens.vraag", ...}` in plaats van `{"actie": "gereedschap", "naam": "gegevens.vraag"}`).
+/// Gemeten met qwen2.5:3b (B115). Alleen een bestaand gereedschap wordt zo herkend; de rechten,
+/// autonomie en goedkeuring worden daarna precies hetzelfde gecontroleerd.
+fn normalize_tool_action(v: &mut Value) {
+    let Some(name) = v["actie"].as_str().filter(|a| tool(a).is_some()).map(str::to_string) else { return };
+    if !v.is_object() {
+        return;
+    }
+    if v.get("invoer").is_none() {
+        // Soms staat de invoer los in het antwoord; neem alleen platte velden over.
+        let fields: serde_json::Map<String, Value> = v.as_object().unwrap().iter()
+            .filter(|(k, val)| !matches!(k.as_str(), "actie" | "waarom" | "naam") && (val.is_string() || val.is_number()))
+            .map(|(k, val)| (k.clone(), val.clone()))
+            .collect();
+        v["invoer"] = Value::Object(fields);
+    }
+    v["naam"] = json!(name);
+    v["actie"] = json!("gereedschap");
+}
+
 /// Teambord-gereedschap: voor elke agent, maar uitsluitend op het bord van de eigen hoofdopdracht.
 fn board_tool(t: &Tool) -> bool {
     t.category == "team"
@@ -1055,7 +1076,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                 return bump_attempt(conn, paths, &current, &e);
             }
         };
-        let Some(v) = opdracht::parse_json(&answer) else {
+        let Some(mut v) = opdracht::parse_json(&answer) else {
             add_step(conn, item.id, "fout", None, None, &format!("Geen bruikbaar antwoord van de AI: {}", shorten(&answer, 300)), false)?;
             errors += 1;
             if errors >= 2 {
@@ -1063,6 +1084,7 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             }
             continue;
         };
+        normalize_tool_action(&mut v);
         match v["actie"].as_str().unwrap_or("") {
             "gereedschap" => {
                 let name = v["naam"].as_str().unwrap_or("").to_string();
@@ -2588,6 +2610,40 @@ mod tests {
         delegate(&conn, &p, &third, &cfg, &json!({"agent": "hulp", "titel": "Lijstje", "omschrijving": "Maak een lijstje"})).unwrap();
         let log = crate::store::read_log(&p, 50).unwrap();
         assert!(log.iter().any(|l| l.action == "Tijdelijke hulpagent gemaakt") && log.iter().any(|l| l.action == "Tijdelijke hulpagent opgeruimd"));
+    }
+
+    #[test]
+    fn gereedschapsnaam_als_actie_wordt_herkend_maar_niet_ruimer() {
+        let mut v = json!({"actie": "gegevens.vraag", "onderwerp": "facturen", "waarom": "aantal"});
+        normalize_tool_action(&mut v);
+        assert_eq!(v["actie"], "gereedschap");
+        assert_eq!(v["naam"], "gegevens.vraag");
+        assert_eq!(v["invoer"], json!({"onderwerp": "facturen"}));
+        let mut v = json!({"actie": "web.lezen", "invoer": {"url": "https://example.com"}});
+        normalize_tool_action(&mut v);
+        assert_eq!(v["invoer"], json!({"url": "https://example.com"}), "bestaande invoer blijft");
+        // Een onbekende of verzonnen naam verandert niets.
+        for raw in [json!({"actie": "klaar", "resultaat": "x"}), json!({"actie": "rm -rf"}), json!({"actie": "gegevens.verwijder"})] {
+            let mut v = raw.clone();
+            normalize_tool_action(&mut v);
+            assert_eq!(v, raw);
+        }
+    }
+
+    #[test]
+    fn gereedschapsnaam_als_actie_doorloopt_dezelfde_rechtencontrole() {
+        let (_d, p, conn) = setup();
+        // Marketing heeft geen recht op administratie lezen: ook via de korte vorm geen gegevens.
+        let item = create(&conn, &p, &work("marketing", "Facturen tellen", "")).unwrap();
+        let s = ai(vec![
+            json!({"actie": "administratie.factuur_concept", "klant": "Bakkerij", "bedrag": "75"}),
+            json!({"actie": "administratie.factuur_concept", "klant": "Bakkerij", "bedrag": "75"}),
+            json!({"actie": "administratie.factuur_concept", "klant": "Bakkerij", "bedrag": "75"}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let all = steps(&conn, item.id).unwrap();
+        assert!(all.iter().any(|x| x.kind == "fout" && x.output.starts_with("Geen recht")), "{all:?}");
+        assert!(!all.iter().any(|x| x.kind == "gereedschap" && x.ok));
     }
 
     #[test]

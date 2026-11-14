@@ -1103,7 +1103,10 @@ mod tests {
         assert!(s.kind == "youtube" && s.chars > 60);
         assert!(log.lock().unwrap()[0].1.contains("/watch?v=abcdefghijk") && log.lock().unwrap()[1].1.contains("/api/timedtext"));
         // Zonder AI: lessen op trefwoorden voor de passende agents (wachten op goedkeuring).
-        let lessons = analyze(&conn, &p, &Settings::default(), &Endpoints::default(), s.id).unwrap();
+        // Een poort waar niets luistert: ook als er op deze computer een echte Ollama draait,
+        // blijft deze test zonder AI (eerder wisselde de uitkomst dan per keer).
+        let no_ai = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let lessons = analyze(&conn, &p, &no_ai, &Endpoints::default(), s.id).unwrap();
         let who: Vec<&str> = lessons.iter().map(|l| l.agent_id.as_str()).collect();
         assert!(who.contains(&"finance") && who.contains(&"marketing") && who.contains(&"ceo"), "{who:?}");
         assert!(lessons.iter().all(|l| l.status == "voorgesteld"));
