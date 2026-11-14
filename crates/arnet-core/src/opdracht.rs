@@ -176,6 +176,9 @@ pub fn execute(conn: &Connection, paths: &Paths, settings: &Settings, endpoints:
 
 /// Antwoord op een vraag, uitgerekend uit de eigen gegevens. Geen gegevens = dat zeggen, nooit 0 verzinnen.
 pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Settings, topic: &str, period: &str) -> Result<String, String> {
+    let Some(topic) = canonical_topic(topic) else {
+        return Err(format!("Over dat onderwerp kan ik nog geen vraag beantwoorden. Kies als onderwerp één van: {}. {KAN_NU}", TOPICS.join(", ")));
+    };
     match topic {
         "verkoop" | "omzet" | "bestellingen" => sales_answer(conn, settings, period),
         "facturen" | "factuur" => invoices_answer(conn),
@@ -216,6 +219,36 @@ pub(crate) fn answer_question(conn: &Connection, paths: &Paths, settings: &Setti
             Ok(format!("Vandaag {} regel(s) in het actielogboek. Laatste: {}{}.", today.len(), items.join("; "), more(today.len(), 5)))
         }
         _ => Err(format!("Over dat onderwerp kan ik nog geen vraag beantwoorden. {KAN_NU}")),
+    }
+}
+
+/// De onderwerpen waar `answer_question` antwoord op heeft (de eerste naam per groep).
+const TOPICS: [&str; 5] = ["verkoop", "facturen", "goedkeuringen", "taken", "logboek"];
+
+/// Het onderwerp zoals een mens of een (klein) AI-model het schrijft, terug naar één bekend onderwerp:
+/// "Facturen", "open facturen" of "aantal open facturen" → "facturen". Alleen als precies één soort
+/// onderwerp in de tekst staat; "facturen en taken" is dubbelzinnig en geeft niets.
+fn canonical_topic(raw: &str) -> Option<&'static str> {
+    let lower = raw.trim().to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let group = |w: &str| -> Option<&'static str> {
+        Some(match w {
+            "verkoop" | "verkopen" | "omzet" | "bestellingen" => "verkoop",
+            "facturen" | "factuur" => "facturen",
+            "goedkeuringen" | "goedkeuring" => "goedkeuringen",
+            "taken" | "taak" => "taken",
+            "logboek" | "actielogboek" => "logboek",
+            _ => return None,
+        })
+    };
+    let mut found: Vec<&'static str> = words.iter().filter_map(|w| group(w)).collect();
+    found.sort_unstable();
+    found.dedup();
+    match found.as_slice() {
+        [one] => Some(one),
+        // Alleen "vandaag" (zonder ander onderwerp) betekent: wat er vandaag in het logboek staat.
+        [] if words == ["vandaag"] => Some("logboek"),
+        _ => None,
     }
 }
 
@@ -486,6 +519,25 @@ mod tests {
         let log = read_log(&p, 50).unwrap();
         assert!(log.iter().any(|e| e.actor == ACTOR && e.action == "Opdracht begrepen"));
         assert!(log.iter().any(|e| e.actor == ACTOR && e.action == "Opdracht uitgevoerd"));
+    }
+
+    #[test]
+    fn onderwerp_zoals_een_ai_het_schrijft_wordt_herkend_maar_niet_ruimer() {
+        for (raw, want) in [("facturen", "facturen"), ("Facturen", "facturen"), ("open facturen", "facturen"), ("aantal open facturen", "facturen"),
+            ("factuur", "facturen"), ("omzet", "verkoop"), ("verkoop vandaag", "verkoop"), ("open taken", "taken"), ("vandaag", "logboek"), (" goedkeuringen ", "goedkeuringen")] {
+            assert_eq!(canonical_topic(raw), Some(want), "{raw}");
+        }
+        // Dubbelzinnig, leeg of onbekend: niets raden.
+        for raw in ["facturen en taken", "", "klanten", "facturenlijst", "weer"] {
+            assert_eq!(canonical_topic(raw), None, "{raw}");
+        }
+        // De foutmelding noemt wat wel kan, zodat een agent het opnieuw kan proberen.
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let conn = crate::db::open_in_memory().unwrap();
+        let e = answer_question(&conn, &p, &Settings::default(), "klanten", "").unwrap_err();
+        assert!(e.contains("verkoop, facturen, goedkeuringen, taken, logboek"), "{e}");
+        assert!(answer_question(&conn, &p, &Settings::default(), "open facturen", "").unwrap().contains("facturen"));
     }
 
     #[test]
