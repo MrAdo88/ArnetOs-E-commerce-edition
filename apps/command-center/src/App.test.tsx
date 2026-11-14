@@ -2061,6 +2061,22 @@ describe("Command Center", () => {
     expect(asked).toContain(1);
   });
 
+  it("Bewaking (B112): werk dat te lang stil staat wordt gemeld", async () => {
+    const base = createMockBackend();
+    await base.workCreate({ agent_id: "finance", title: "Weekcijfers", description: "Zoek de verkoop op", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    const backend = {
+      ...base,
+      workStalled: async () => [{ item_id: 1, title: "Weekcijfers", agent_name: "Finance", state: "QUEUED", minutes: 95, reason: "Al 95 minuten geen voortgang. Staat ARNET of de achtergronddienst aan, en is de AI bereikbaar?" }],
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    const alert = await screen.findByRole("alert", { name: "Werk dat stil staat" });
+    expect(within(alert).getByText(/#1 Weekcijfers \(Finance\): Al 95 minuten geen voortgang/)).toBeTruthy();
+    // De demo-backend volgt dezelfde regel: net gestart werk staat niet stil.
+    expect(await base.workStalled()).toEqual([]);
+  });
+
   it("Geheugen en evaluaties: les goedkeuren, sleutel geweigerd, testronde met score", async () => {
     const backend = createMockBackend();
     // Een afgeronde werkstroom stelt een les voor die nog niet meetelt

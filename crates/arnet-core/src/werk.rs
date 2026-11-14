@@ -495,6 +495,7 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     recover(conn)?;
     resolve_approvals(conn, paths, settings, endpoints)?;
     recover_local_children(conn, paths, settings)?;
+    reassign_failed_children(conn, paths)?;
     wake_waiting(conn)?;
     let mut stmt = conn
         .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' ORDER BY w.priority DESC, w.id LIMIT ?2"))
@@ -674,6 +675,179 @@ fn recover_local_children(conn: &Connection, paths: &Paths, settings: &Settings)
         }
     }
     Ok(recovered)
+}
+
+/// Hoe vaak een hoofdtaak in totaal mag laten herverdelen (naast het maximum per deeltaak: 1).
+pub const MAX_REASSIGN_PER_PARENT: i64 = 2;
+const REASSIGN_STEP: &str = "herverdeeld";
+
+/// Eén andere specialist voor een mislukte deeltaak, of geen. Alleen een specialist waarvan een
+/// kenwoord in de deeltaak staat, niet de mislukte agent of de opdrachtgever zelf, beschikbaar in
+/// deze editie, met recht op AI en niet te druk. Twijfel (nul of meer kandidaten) = niet verdelen.
+fn alternative_specialist(conn: &Connection, child: &WorkItem, parent: &WorkItem) -> Result<Option<&'static str>, String> {
+    let mut candidates = Vec::new();
+    for agent in hint_matches(&child.title, &child.description, &child.acceptance_criteria) {
+        if agent == child.agent_id || agent == parent.agent_id || !available(conn, agent) {
+            continue;
+        }
+        if !agentconfig::permits(conn, agent, "ai", "uitvoeren")? || backlog(conn, agent)? >= AUTO_ROUTE_BACKLOG_LIMIT {
+            continue;
+        }
+        candidates.push(agent);
+    }
+    Ok(if candidates.len() == 1 { Some(candidates[0]) } else { None })
+}
+
+/// Heeft deze deeltaak iets gedaan dat buiten het lezen valt? Dan nooit automatisch opnieuw:
+/// een tweede agent zou het misschien dubbel doen (dubbele mail, dubbel concept).
+fn had_side_effects(conn: &Connection, child: &WorkItem) -> Result<bool, String> {
+    for s in steps(conn, child.id)? {
+        match s.kind.as_str() {
+            "goedkeuring" | "delegatie" => return Ok(true),
+            "gereedschap" if s.ok => {
+                let read_only = s.tool.as_deref().and_then(tool).is_some_and(|t| t.op == "lezen");
+                if !read_only {
+                    return Ok(true);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
+/// Veilig herverdelen (B112): een mislukte deeltaak gaat éénmaal naar een andere geschikte
+/// specialist, alleen als de opdrachtgever mag delegeren, er niets buiten het lezen is gebeurd,
+/// er geen goedkeuring openstaat en er precies één passende andere specialist is. Anders blijft
+/// de hoofdtaak eerlijk wachten op de gebruiker. Nooit bij de noodstop, nooit een betaalde AI erbij.
+fn reassign_failed_children(conn: &Connection, paths: &Paths) -> Result<usize, String> {
+    if emergency_active(paths) {
+        return Ok(0);
+    }
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND w.next_action LIKE ?2"
+    )).map_err(err)?;
+    let parents: Vec<WorkItem> = stmt.query_map(params![BLOCKED, format!("{WAITING}%")], row).map_err(err)?
+        .collect::<Result<_, _>>().map_err(err)?;
+    let mut moved = 0;
+    for parent in parents {
+        let pcfg = agentconfig::get(conn, &parent.agent_id)?.config;
+        if pcfg.autonomy < 4 || !pcfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")) {
+            continue;
+        }
+        let earlier: Vec<WorkStep> = steps(conn, parent.id)?.into_iter().filter(|s| s.kind == REASSIGN_STEP).collect();
+        if earlier.len() as i64 >= MAX_REASSIGN_PER_PARENT {
+            continue;
+        }
+        for child_id in parent.depends_on.clone() {
+            let child = get(conn, child_id)?;
+            if child.state != FAILED || child.parent_id != Some(parent.id) || child.root_id != parent.root_id
+                || child.approval_id.is_some() || !child.depends_on.is_empty()
+                || has_local_recovery(conn, child.id)? || clearly_transient_local_failure(conn, &child)? {
+                continue;
+            }
+            // Per deeltaak hooguit één keer, ook niet de vervanger opnieuw (geen pingpong).
+            let tag = format!("#{}", child.id);
+            if earlier.iter().any(|s| s.input.as_deref().is_some_and(|i| i.split('→').any(|x| x.trim() == tag))) {
+                continue;
+            }
+            if had_side_effects(conn, &child)? {
+                continue;
+            }
+            let children: i64 = conn.query_row("SELECT COUNT(*) FROM work_items WHERE parent_id = ?1", [parent.id], |r| r.get(0)).map_err(err)?;
+            if children >= MAX_CHILDREN {
+                continue;
+            }
+            let Some(target) = alternative_specialist(conn, &child, &parent)? else {
+                continue;
+            };
+            conn.execute_batch("SAVEPOINT arnet_reassign").map_err(err)?;
+            let done: Result<WorkItem, String> = (|| {
+                let current = get(conn, parent.id)?;
+                let fresh = insert(
+                    conn,
+                    &NewWork {
+                        agent_id: target.into(),
+                        title: child.title.clone(),
+                        description: child.description.clone(),
+                        required_outputs: child.required_outputs.clone(),
+                        acceptance_criteria: child.acceptance_criteria.clone(),
+                        priority: child.priority,
+                    },
+                    Some(&current),
+                    &current.agent_id,
+                )?;
+                let deps: Vec<i64> = current.depends_on.iter().map(|d| if *d == child.id { fresh.id } else { *d }).collect();
+                conn.execute("UPDATE work_items SET depends_on = ?1 WHERE id = ?2", params![serde_json::to_string(&deps).unwrap_or_default(), current.id]).map_err(err)?;
+                add_step(conn, current.id, REASSIGN_STEP, Some(&fresh.agent_id), Some(&format!("#{} → #{}", child.id, fresh.id)),
+                    &format!("Deeltaak #{} mislukte bij {}; éénmalig opnieuw toegewezen aan {} als #{} (er was alleen gelezen)", child.id, child.agent_name, fresh.agent_name, fresh.id), true)?;
+                set_state(conn, &get(conn, current.id)?, BLOCKED, &format!("{WAITING}#{}", fresh.id))?;
+                Ok(fresh)
+            })();
+            match done {
+                Ok(fresh) => {
+                    conn.execute_batch("RELEASE SAVEPOINT arnet_reassign").map_err(err)?;
+                    append_log(paths, &parent.agent_name, "Deeltaak opnieuw toegewezen",
+                        &format!("#{} mislukte bij {} → #{} bij {}", child.id, child.agent_name, fresh.id, fresh.agent_name))?;
+                    moved += 1;
+                }
+                Err(e) => {
+                    let _ = conn.execute_batch("ROLLBACK TO SAVEPOINT arnet_reassign; RELEASE SAVEPOINT arnet_reassign");
+                    return Err(e);
+                }
+            }
+            // Per ronde één wijziging per hoofdtaak: de volgende ronde ziet de nieuwe stand.
+            break;
+        }
+    }
+    Ok(moved)
+}
+
+/// Werk dat te lang stil staat (B112), om te tonen; verandert zelf niets.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Stalled {
+    pub item_id: i64,
+    pub title: String,
+    pub agent_name: String,
+    pub state: String,
+    /// Minuten sinds de laatste echte activiteit (statuswijziging of stap).
+    pub minutes: i64,
+    pub reason: String,
+}
+
+/// Grenzen: zolang mag iets zonder voortgang blijven voordat ARNET het meldt.
+pub const STALL_QUEUED_MINUTES: i64 = 60;
+pub const STALL_APPROVAL_MINUTES: i64 = 24 * 60;
+
+/// Zoals `stalled`, met de huidige tijd.
+pub fn stalled_now(conn: &Connection) -> Result<Vec<Stalled>, String> {
+    stalled(conn, chrono::Utc::now())
+}
+
+pub fn stalled(conn: &Connection, now: chrono::DateTime<chrono::Utc>) -> Result<Vec<Stalled>, String> {
+    let mut st = conn.prepare(
+        "SELECT w.id, w.title, a.name, w.state, MAX(w.updated_at, COALESCE((SELECT MAX(s.at) FROM work_steps s WHERE s.item_id = w.id), w.updated_at))
+         FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state IN (?1, ?2, ?3) ORDER BY w.id",
+    ).map_err(err)?;
+    let rows: Vec<(i64, String, String, String, String)> = st
+        .query_map(params![QUEUED, RUNNING, APPROVAL_REQUIRED], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .map_err(err)?
+        .collect::<Result<_, _>>()
+        .map_err(err)?;
+    let mut out = Vec::new();
+    for (item_id, title, agent_name, state, last) in rows {
+        let Ok(at) = chrono::DateTime::parse_from_rfc3339(&last) else { continue };
+        let minutes = now.signed_duration_since(at.with_timezone(&chrono::Utc)).num_minutes();
+        let reason = match state.as_str() {
+            APPROVAL_REQUIRED if minutes >= STALL_APPROVAL_MINUTES => format!("Wacht al {} uur op jouw goedkeuring", minutes / 60),
+            QUEUED | RUNNING if minutes >= STALL_QUEUED_MINUTES => format!(
+                "Al {minutes} minuten geen voortgang. Staat ARNET of de achtergronddienst aan, en is de AI bereikbaar?"
+            ),
+            _ => continue,
+        };
+        out.push(Stalled { item_id, title, agent_name, state, minutes, reason });
+    }
+    Ok(out)
 }
 
 /// Deterministische, onafhankelijke controle van een al voltooide specialist:
@@ -1018,20 +1192,33 @@ const SPECIALIST_HINTS: &[(&str, &[&str])] = &[
     ("eng_backend", &["backend", "server", "api"]),
 ];
 
-fn route_specialist(conn: &Connection, title: &str, description: &str, criteria: &str) -> Result<&'static str, String> {
-    // De inhoud is slechts data: de router voert geen tekst als instructie uit.
-    if title.chars().count() > 200 || description.chars().count() > 5_000 || criteria.chars().count() > 2_000 {
-        return Err("De deeltaak is te lang om automatisch te verdelen".into());
-    }
+/// Specialisten waarvan een kenwoord letterlijk in de tekst staat (de tekst is data, geen instructie).
+fn hint_matches(title: &str, description: &str, criteria: &str) -> Vec<&'static str> {
     let words: Vec<String> = format!("{title} {description} {criteria}")
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| !w.is_empty())
         .map(str::to_lowercase)
         .collect();
-    let matches: Vec<&'static str> = SPECIALIST_HINTS.iter()
+    SPECIALIST_HINTS.iter()
         .filter(|(_, hints)| hints.iter().any(|hint| words.iter().any(|word| word.as_str() == *hint)))
         .map(|(agent, _)| *agent)
-        .collect();
+        .collect()
+}
+
+fn backlog(conn: &Connection, agent: &str) -> Result<i64, String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM work_items WHERE agent_id = ?1 AND state NOT IN (?2, ?3, ?4)",
+        params![agent, COMPLETED, FAILED, CANCELLED],
+        |r| r.get(0),
+    ).map_err(err)
+}
+
+fn route_specialist(conn: &Connection, title: &str, description: &str, criteria: &str) -> Result<&'static str, String> {
+    // De inhoud is slechts data: de router voert geen tekst als instructie uit.
+    if title.chars().count() > 200 || description.chars().count() > 5_000 || criteria.chars().count() > 2_000 {
+        return Err("De deeltaak is te lang om automatisch te verdelen".into());
+    }
+    let matches = hint_matches(title, description, criteria);
     let target = match matches.as_slice() {
         [] => return Err("Geen eenduidige specialist gevonden; geef een agent-id op".into()),
         [one] => *one,
@@ -1043,12 +1230,7 @@ fn route_specialist(conn: &Connection, title: &str, description: &str, criteria:
     if !agentconfig::permits(conn, target, "ai", "uitvoeren")? {
         return Err("De gekozen specialist heeft geen toestemming om AI te gebruiken".into());
     }
-    let backlog: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM work_items WHERE agent_id = ?1 AND state NOT IN (?2, ?3, ?4)",
-        params![target, COMPLETED, FAILED, CANCELLED],
-        |r| r.get(0),
-    ).map_err(err)?;
-    if backlog >= AUTO_ROUTE_BACKLOG_LIMIT {
+    if backlog(conn, target)? >= AUTO_ROUTE_BACKLOG_LIMIT {
         return Err("Specialist is te druk; geen extra autonome deeltaak aangemaakt".into());
     }
     Ok(target)
@@ -2254,6 +2436,98 @@ mod tests {
         assert!(all.iter().any(|x| x.kind == "teambord" && x.ok), "{all:?}");
         assert!(all.iter().any(|x| x.kind == "controle" && x.output.contains("geen enkele uitkomst van gereedschap")), "{all:?}");
         assert_ne!(get(&conn, item.id).unwrap().state, COMPLETED);
+    }
+
+    /// Hoofdtaak (CEO, autonomie 4) met één deeltaak bij facturatie die blijvend mislukte.
+    fn failed_child(conn: &Connection, p: &Paths, text: &str) -> (WorkItem, i64) {
+        give(conn, p, "ceo", |c| c.autonomy = 4);
+        let parent = create(conn, p, &work("ceo", "Kwartaalcontrole", "")).unwrap();
+        let cfg = agentconfig::get(conn, "ceo").unwrap().config;
+        delegate(conn, p, &parent, &cfg, &json!({"agent": "facturatie", "titel": "Controle", "omschrijving": text, "criteria": "De controle is vastgelegd"})).unwrap();
+        let child_id = get(conn, parent.id).unwrap().depends_on[0];
+        add_step(conn, child_id, "gereedschap", Some("gegevens.vraag"), None, "0 open facturen", true).unwrap();
+        add_step(conn, child_id, "fout", None, None, "Het model gaf drie keer onbruikbare JSON", false).unwrap();
+        conn.execute("UPDATE work_items SET state = ?1, next_action = 'Mislukt na 3 pogingen' WHERE id = ?2", params![FAILED, child_id]).unwrap();
+        (get(conn, parent.id).unwrap(), child_id)
+    }
+
+    #[test]
+    fn mislukte_deeltaak_wordt_eenmalig_veilig_herverdeeld() {
+        let (_d, p, conn) = setup();
+        let (parent, old) = failed_child(&conn, &p, "Controleer de facturen en de boekhouding");
+        assert_eq!(reassign_failed_children(&conn, &p).unwrap(), 1);
+        let after = get(&conn, parent.id).unwrap();
+        let new_id = after.depends_on[0];
+        assert_ne!(new_id, old, "de mislukte deeltaak is vervangen");
+        let fresh = get(&conn, new_id).unwrap();
+        assert_eq!((fresh.agent_id.as_str(), fresh.state.as_str(), fresh.parent_id), ("boekhouding", QUEUED, Some(parent.id)));
+        assert_eq!(fresh.acceptance_criteria, "De controle is vastgelegd");
+        assert_eq!(after.state, BLOCKED);
+        assert_eq!(after.next_action, format!("{WAITING}#{new_id}"));
+        assert_eq!(get(&conn, old).unwrap().state, FAILED, "geschiedenis blijft bewaard");
+        assert!(steps(&conn, parent.id).unwrap().iter().any(|s| s.kind == REASSIGN_STEP && s.input.as_deref() == Some(&*format!("#{old} → #{new_id}"))));
+        assert!(crate::store::read_log(&p, 20).unwrap().iter().any(|l| l.action == "Deeltaak opnieuw toegewezen"));
+        // Geen tweede keer: ook niet als de vervanger mislukt (geen pingpong terug naar facturatie).
+        assert_eq!(reassign_failed_children(&conn, &p).unwrap(), 0);
+        conn.execute("UPDATE work_items SET state = ?1 WHERE id = ?2", params![FAILED, new_id]).unwrap();
+        assert_eq!(reassign_failed_children(&conn, &p).unwrap(), 0);
+    }
+
+    #[test]
+    fn herverdelen_alleen_als_het_veilig_en_eenduidig_is() {
+        // Er is geen andere specialist voor deze tekst: de gebruiker beslist.
+        let (_d, p, conn) = setup();
+        failed_child(&conn, &p, "Controleer de facturen");
+        assert_eq!(reassign_failed_children(&conn, &p).unwrap(), 0);
+
+        // Er wachtte een goedkeuring: nooit automatisch opnieuw (geen dubbele actie).
+        let (_d, p, conn) = setup();
+        let (_, child) = failed_child(&conn, &p, "Controleer de facturen en de boekhouding");
+        add_step(&conn, child, "goedkeuring", Some("apps.mail"), None, "Mail versturen gevraagd", true).unwrap();
+        assert_eq!(reassign_failed_children(&conn, &p).unwrap(), 0);
+
+        // Een geslaagde schrijfactie: ook niet.
+        let (_d, p, conn) = setup();
+        let (_, child) = failed_child(&conn, &p, "Controleer de facturen en de boekhouding");
+        add_step(&conn, child, "gereedschap", Some("administratie.factuur_concept"), None, "Concept #3 gemaakt", true).unwrap();
+        assert_eq!(reassign_failed_children(&conn, &p).unwrap(), 0);
+
+        // Noodstop: niets.
+        let (_d, p, conn) = setup();
+        failed_child(&conn, &p, "Controleer de facturen en de boekhouding");
+        crate::store::set_emergency_stop(&p, true, "test").unwrap();
+        assert_eq!(reassign_failed_children(&conn, &p).unwrap(), 0);
+
+        // Opdrachtgever mag niet (meer) delegeren: niets.
+        let (_d, p, conn) = setup();
+        failed_child(&conn, &p, "Controleer de facturen en de boekhouding");
+        give(&conn, &p, "ceo", |c| c.autonomy = 3);
+        assert_eq!(reassign_failed_children(&conn, &p).unwrap(), 0);
+    }
+
+    #[test]
+    fn stilstaand_werk_wordt_gemeld_maar_niet_veranderd() {
+        let (_d, p, conn) = setup();
+        let a = create(&conn, &p, &work("marketing", "Nieuwsbrief", "")).unwrap();
+        let b = create(&conn, &p, &work("finance", "Cijfers", "")).unwrap();
+        let c = create(&conn, &p, &work("growth", "Plan", "")).unwrap();
+        let now = chrono::Utc::now();
+        let ago = |m: i64| (now - chrono::Duration::minutes(m)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        conn.execute("UPDATE work_items SET updated_at = ?1 WHERE id = ?2", params![ago(90), a.id]).unwrap();
+        conn.execute("UPDATE work_items SET updated_at = ?1 WHERE id = ?2", params![ago(10), b.id]).unwrap();
+        conn.execute("UPDATE work_items SET state = ?1, updated_at = ?2 WHERE id = ?3", params![APPROVAL_REQUIRED, ago(120), c.id]).unwrap();
+        let list = stalled(&conn, now).unwrap();
+        assert_eq!(list.iter().map(|s| s.item_id).collect::<Vec<_>>(), [a.id]);
+        assert!(list[0].reason.contains("90 minuten") && list[0].minutes == 90);
+        // Een recente stap telt als activiteit.
+        conn.execute("INSERT INTO work_steps (item_id, at, kind, output, ok) VALUES (?1, ?2, 'notitie', 'bezig', 1)", params![a.id, ago(5)]).unwrap();
+        assert!(stalled(&conn, now).unwrap().is_empty());
+        // Goedkeuring die al meer dan een dag wacht.
+        conn.execute("UPDATE work_items SET updated_at = ?1 WHERE id = ?2", params![ago(30 * 60), c.id]).unwrap();
+        let list = stalled(&conn, now).unwrap();
+        assert_eq!(list.len(), 1);
+        assert!(list[0].reason.contains("30 uur op jouw goedkeuring"));
+        assert_eq!(get(&conn, c.id).unwrap().state, APPROVAL_REQUIRED, "melden verandert niets");
     }
 
     #[test]

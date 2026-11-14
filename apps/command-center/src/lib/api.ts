@@ -227,6 +227,7 @@ import type {
   AriaPageState,
   AriaFoundFile,
   BoardEntry,
+  StalledWork,
 } from "./types";
 
 export * from "./rules";
@@ -400,6 +401,7 @@ export interface Backend {
   workList(): Promise<WorkItem[]>;
   workSteps(id: number): Promise<WorkStep[]>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
+  workStalled(): Promise<StalledWork[]>;
   workTools(): Promise<WorkTool[]>;
   workCreate(work: NewWork): Promise<WorkItem>;
   workCancel(id: number): Promise<WorkItem>;
@@ -883,6 +885,7 @@ export const tauriBackend: Backend = {
   workList: () => invoke("work_list"),
   workSteps: (id) => invoke("work_steps", { id }),
   workBoard: (rootId) => invoke("work_board", { rootId }),
+  workStalled: () => invoke("work_stalled"),
   workTools: () => invoke("work_tools"),
   workCreate: (work) => invoke("work_create", { work }),
   workCancel: (id) => invoke("work_cancel", { id }),

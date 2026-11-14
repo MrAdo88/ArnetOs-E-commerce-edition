@@ -1862,6 +1862,16 @@ export interface WorkItem {
   updated_at: string;
 }
 
+/** Werk dat te lang stil staat (B112). */
+export interface StalledWork {
+  item_id: number;
+  title: string;
+  agent_name: string;
+  state: string;
+  minutes: number;
+  reason: string;
+}
+
 /** Teambord (B111): gedeelde notities en deelresultaten van één hoofdopdracht. */
 export interface BoardEntry {
   id: number;
