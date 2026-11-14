@@ -53,6 +53,9 @@ pub struct Weergave {
     pub voice_mic_ok: bool,
     /// Eigen stem en tempo per agent (Voice Studio, B83); sleutel = agent-id of "aria".
     pub voice_profiles: BTreeMap<String, VoiceProfile>,
+    /// Aanpas-studio (B109): eigen uiterlijk bovenop het gekozen personage; sleutel = agent-id of "aria".
+    /// Alleen een uiterlijk: geen rol, recht of werkstroom.
+    pub avatar_custom: BTreeMap<String, AvatarCustom>,
     /// Teams fase C (B100): taal van de interface. "" = nog niet gekozen (de app stelt dan de
     /// systeemtaal voor); "nl", "en" of "ar" (rechts naar links).
     pub ui_language: String,
@@ -81,6 +84,54 @@ impl Default for VoiceProfile {
 
 pub const MAX_VOICE_PROFILES: usize = 40;
 
+/// Eigen keuzes in de aanpas-studio. Leeg of -1 = zoals het gekozen personage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AvatarCustom {
+    /// Kleuren als "#rrggbb"; "" = van het personage.
+    pub skin: String,
+    pub hair: String,
+    pub eye: String,
+    pub cloth: String,
+    pub accent: String,
+    /// "", "short", "long", "curly", "braids", "bun" of "hijab".
+    pub hair_style: String,
+    /// -1 of 0–3.
+    pub hair_variant: i8,
+    /// -1 of 0–4 (pak, hoodie, T-shirt, coltrui, tech-jack).
+    pub outfit: i8,
+    /// -1 (personage), 0 (uit) of 1 (aan).
+    pub glasses: i8,
+    pub headphones: i8,
+    pub earrings: i8,
+    /// -1 of 0–2 (geen, stoppels, vol).
+    pub beard: i8,
+}
+
+impl Default for AvatarCustom {
+    fn default() -> Self {
+        Self { skin: String::new(), hair: String::new(), eye: String::new(), cloth: String::new(), accent: String::new(), hair_style: String::new(), hair_variant: -1, outfit: -1, glasses: -1, headphones: -1, earrings: -1, beard: -1 }
+    }
+}
+
+pub const MAX_AVATAR_CUSTOM: usize = 80;
+const HAIR_STYLES: [&str; 7] = ["", "short", "long", "curly", "braids", "bun", "hijab"];
+
+fn hex_color(s: &str) -> bool {
+    s.is_empty() || (s.len() == 7 && s.starts_with('#') && s[1..].chars().all(|c| c.is_ascii_hexdigit()))
+}
+
+impl AvatarCustom {
+    fn valid(&self) -> bool {
+        [&self.skin, &self.hair, &self.eye, &self.cloth, &self.accent].iter().all(|c| hex_color(c))
+            && HAIR_STYLES.contains(&self.hair_style.as_str())
+            && (-1..=3).contains(&self.hair_variant)
+            && (-1..=4).contains(&self.outfit)
+            && [self.glasses, self.headphones, self.earrings].iter().all(|v| (-1..=1).contains(v))
+            && (-1..=2).contains(&self.beard)
+    }
+}
+
 impl Default for Weergave {
     fn default() -> Self {
         Self {
@@ -102,6 +153,7 @@ impl Default for Weergave {
             voice_lang: "auto".into(),
             voice_mic_ok: false,
             voice_profiles: BTreeMap::new(),
+            avatar_custom: BTreeMap::new(),
             ui_language: String::new(),
             chat_language: String::new(),
             content_language: String::new(),
@@ -181,6 +233,14 @@ impl Weergave {
             }
             if !(0.5..=2.0).contains(&prof.speed) {
                 return Err("Het spreektempo is 0,5 tot 2".into());
+            }
+        }
+        if self.avatar_custom.len() > MAX_AVATAR_CUSTOM {
+            return Err("Te veel aangepaste avatars".into());
+        }
+        for (who, custom) in &self.avatar_custom {
+            if !page_id(who) || !custom.valid() {
+                return Err("Onbekende keuze in de aanpas-studio".into());
             }
         }
         Ok(())
@@ -312,6 +372,11 @@ mod tests {
             Weergave { voice_speed: f32::NAN, ..ok.clone() },
             Weergave { voice_lang: "fr".into(), ..ok.clone() },
             Weergave { voice_profiles: [("../x".to_string(), VoiceProfile::default())].into(), ..ok.clone() },
+            Weergave { avatar_custom: [("../x".to_string(), AvatarCustom::default())].into(), ..ok.clone() },
+            Weergave { avatar_custom: [("aria".to_string(), AvatarCustom { skin: "rood".into(), ..AvatarCustom::default() })].into(), ..ok.clone() },
+            Weergave { avatar_custom: [("aria".to_string(), AvatarCustom { skin: "#12345g".into(), ..AvatarCustom::default() })].into(), ..ok.clone() },
+            Weergave { avatar_custom: [("aria".to_string(), AvatarCustom { outfit: 9, ..AvatarCustom::default() })].into(), ..ok.clone() },
+            Weergave { avatar_custom: [("aria".to_string(), AvatarCustom { hair_style: "mohawk".into(), ..AvatarCustom::default() })].into(), ..ok.clone() },
             Weergave { voice_profiles: [("marketing".to_string(), VoiceProfile { voice_id: String::new(), speed: 9.0 })].into(), ..ok.clone() },
         ] {
             assert!(save(&p, &bad).is_err(), "{bad:?}");
@@ -334,5 +399,22 @@ mod tests {
         assert_eq!(w.assistant_name, "ARIA");
         assert!(w.avatar_motion, "oud bestand zonder het veld: avataranimaties aan");
         assert_eq!(w.aria_avatar, "", "oud bestand zonder het veld: vast portret");
+    }
+
+    #[test]
+    fn aanpas_studio_keuzes_blijven_bewaard() {
+        let (_d, p) = temp();
+        let custom = AvatarCustom { skin: "#8a5136".into(), hair: "#AABBCC".into(), hair_style: "curly".into(), hair_variant: 2, outfit: 1, glasses: 1, beard: 0, ..AvatarCustom::default() };
+        let w = Weergave { aria_avatar: "maya".into(), avatar_custom: [("aria".to_string(), custom.clone()), ("marketing".to_string(), AvatarCustom::default())].into(), ..Weergave::default() };
+        save(&p, &w).unwrap();
+        let back = load(&p);
+        assert_eq!(back.avatar_custom.get("aria"), Some(&custom), "na herstart nog hetzelfde");
+        assert_eq!(back.aria_avatar, "maya");
+        // Oud bestand zonder het veld: geen aanpassingen, niets kwijt.
+        assert!(Weergave::default().avatar_custom.is_empty());
+        let old: Weergave = serde_json::from_str(r#"{"theme":"licht"}"#).unwrap();
+        assert!(old.avatar_custom.is_empty());
+        let part: AvatarCustom = serde_json::from_str(r##"{"skin":"#112233"}"##).unwrap();
+        assert_eq!((part.outfit, part.glasses, part.hair_variant), (-1, -1, -1), "ontbrekende keuzes = zoals het personage");
     }
 }

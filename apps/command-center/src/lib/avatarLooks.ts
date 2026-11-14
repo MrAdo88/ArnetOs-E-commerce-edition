@@ -2,6 +2,7 @@
 // Elke van de 26 avatars krijgt eigen gelaatsvorm, ogen, kapselvariant, kleding en accessoires.
 // Alles is eigen, procedureel ontwerp: geen gekopieerde personages of gekochte modellen.
 import { getAvatarPreset, type AvatarPreset } from "./avatarCatalog";
+import type { AvatarCustom } from "./types";
 
 /** 0 pak/blazer, 1 hoodie, 2 T-shirt, 3 coltrui, 4 tech-jack (met lichtlijnen). */
 export type AvatarOutfit = 0 | 1 | 2 | 3 | 4;
@@ -89,10 +90,41 @@ export interface AvatarLookUniforms {
   acc: [number, number, number, number];
 }
 
-export function lookUniforms(avatarId: string): AvatarLookUniforms | null {
-  const p = getAvatarPreset(avatarId);
-  if (!p) return null;
-  const l = lookFor(avatarId);
+export const NO_CUSTOM: Readonly<AvatarCustom> = Object.freeze({ skin: "", hair: "", eye: "", cloth: "", accent: "", hair_style: "", hair_variant: -1, outfit: -1, glasses: -1, headphones: -1, earrings: -1, beard: -1 });
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const pick = (own: string | undefined, base: string) => (own && HEX.test(own) ? own : base);
+const num = (own: number | undefined, base: number, lo: number, hi: number) => (typeof own === "number" && Number.isInteger(own) && own >= lo && own <= hi ? own : base);
+
+/** Is er iets aangepast? (Alles leeg of -1 = precies het personage.) */
+export function isCustomized(c: AvatarCustom | null | undefined): boolean {
+  if (!c) return false;
+  return (Object.keys(NO_CUSTOM) as (keyof AvatarCustom)[]).some((k) => c[k] !== undefined && c[k] !== NO_CUSTOM[k]);
+}
+
+/** Het personage met de eigen keuzes eroverheen (kleuren, kapsel, bril); voor plaatje en eenvoudige buste. */
+export function customizedPreset(p: AvatarPreset, c: AvatarCustom | null | undefined): AvatarPreset {
+  if (!c) return p;
+  const style = c.hair_style && c.hair_style in HAIR_INDEX ? c.hair_style : p.hairStyle;
+  return { ...p, skin: pick(c.skin, p.skin), hair: pick(c.hair, p.hair), clothing: pick(c.cloth, p.clothing), accent: pick(c.accent, p.accent), hairStyle: style, glasses: num(c.glasses, p.glasses ? 1 : 0, 0, 1) === 1 };
+}
+
+export function lookUniforms(avatarId: string, custom?: AvatarCustom | null): AvatarLookUniforms | null {
+  const base = getAvatarPreset(avatarId);
+  if (!base) return null;
+  const p = customizedPreset(base, custom);
+  const l0 = lookFor(avatarId);
+  const c = custom ?? undefined;
+  const l: AvatarLook = {
+    ...l0,
+    eyeColor: pick(c?.eye, l0.eyeColor),
+    // Een ander kapsel begint bij variant 0, tenzij je zelf een variant koos.
+    hairVariant: num(c?.hair_variant, p.hairStyle === base.hairStyle ? l0.hairVariant : 0, 0, 3) as AvatarLook["hairVariant"],
+    outfit: num(c?.outfit, l0.outfit, 0, 4) as AvatarOutfit,
+    beard: num(c?.beard, l0.beard, 0, 2) as AvatarLook["beard"],
+    headphones: num(c?.headphones, l0.headphones ? 1 : 0, 0, 1) === 1,
+    earrings: num(c?.earrings, l0.earrings ? 1 : 0, 0, 1) === 1,
+  };
   const female = p.gender === "vrouw" ? 1 : 0;
   return {
     skin: rgb(p.skin),

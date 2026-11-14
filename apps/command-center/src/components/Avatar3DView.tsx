@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { getAvatarPreset } from "../lib/avatarCatalog";
-import { meshesForAvatar, type Avatar3DMotion } from "../lib/avatar3dScene";
+import { buildAvatarMeshes, type Avatar3DMotion } from "../lib/avatar3dScene";
+import type { AvatarCustom } from "../lib/types";
 import { createAvatarRenderer } from "../lib/avatar3dRenderer";
-import { lookUniforms } from "../lib/avatarLooks";
+import { customizedPreset, lookUniforms } from "../lib/avatarLooks";
 import { activityFromMotion, createAnimator, REST_POSE, seedFor, type AvatarActivity } from "../lib/avatarAnimator";
 import { chooseQuality, createLivingAvatarRenderer } from "../lib/avatarSdfRenderer";
 import { AvatarPortrait } from "./AvatarPortrait";
@@ -18,6 +19,8 @@ export interface Avatar3DViewProps {
    * beweegt de mond; zonder geluid blijft hij dicht.
    */
   audioLevel?: () => number | null;
+  /** Eigen keuzes uit de aanpas-studio, bovenop het personage. */
+  custom?: AvatarCustom | null;
 }
 
 type Mode = "levend" | "eenvoudig" | "plaatje";
@@ -31,7 +34,9 @@ const LABEL: Record<string, string> = {
  * Volgorde: (1) de levende avatar (knipperen, kijken, uitdrukkingen, mond); (2) is de computer
  * daar te traag voor, dan de eenvoudige 3D-buste; (3) zonder WebGL2 het getekende plaatje.
  */
-export function Avatar3DView({ avatarId, size = 200, status = "rust", animated = true, audioLevel }: Avatar3DViewProps) {
+export function Avatar3DView({ avatarId, size = 200, status = "rust", animated = true, audioLevel, custom }: Avatar3DViewProps) {
+  // Als tekst, zodat een nieuw object met dezelfde keuzes de tekenroutine niet opnieuw opbouwt.
+  const customKey = custom ? JSON.stringify(custom) : "";
   const canvas = useRef<HTMLCanvasElement>(null);
   const [mode, setMode] = useState<Mode>("levend");
   const state = useRef({ status, animated, audioLevel });
@@ -70,7 +75,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
     let fps = 30;
 
     if (mode === "levend") {
-      const look = lookUniforms(avatarId);
+      const look = lookUniforms(avatarId, customKey ? (JSON.parse(customKey) as AvatarCustom) : null);
       const living = look ? createLivingAvatarRenderer(el, look, size) : null;
       if (!living) { setMode("eenvoudig"); cleanup.forEach((f) => f()); return; }
       // Echte meting op deze computer: te traag = lagere kwaliteit, veel te traag = eenvoudige buste.
@@ -95,7 +100,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
       };
       cleanup.push(() => living.dispose());
     } else {
-      const simple = createAvatarRenderer(el, meshesForAvatar(avatarId), size);
+      const simple = createAvatarRenderer(el, buildAvatarMeshes(customizedPreset(preset, customKey ? (JSON.parse(customKey) as AvatarCustom) : null)), size);
       if (!simple) { setMode("plaatje"); cleanup.forEach((f) => f()); return; }
       const known: Avatar3DMotion[] = ["rust", "bezig", "wacht", "fout", "voltooid", "gepauzeerd", "neutraal"];
       draw = (seconds, moving) => {
@@ -128,10 +133,10 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
       cancelAnimationFrame(frame);
       cleanup.forEach((f) => f());
     };
-  }, [avatarId, preset, size, mode]);
+  }, [avatarId, preset, size, mode, customKey]);
 
   if (!preset) return null;
-  if (mode === "plaatje") return <AvatarPortrait avatarId={avatarId} size={size} />;
+  if (mode === "plaatje") return <AvatarPortrait avatarId={avatarId} size={size} custom={custom} />;
 
   return (
     <canvas

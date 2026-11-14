@@ -157,7 +157,7 @@ export function AgentAvatar({ agentId, avatarId, status, size = 40, animated, cl
       <span className="av-ring" />
       <span className="av-face">
         {preset ? (
-          size >= 140 ? <Avatar3DView avatarId={preset.id} size={size} status={motion} animated={moving} /> : <AvatarPortrait avatarId={preset.id} size={size} />
+          size >= 140 ? <Avatar3DView avatarId={preset.id} size={size} status={motion} animated={moving} custom={weergave.avatar_custom?.[agentId]} /> : <AvatarPortrait avatarId={preset.id} size={size} custom={weergave.avatar_custom?.[agentId]} />
         ) : asset.file && !failed ? (
           <img src={`${import.meta.env.BASE_URL}agents/${asset.file}`} alt="" draggable={false} onError={() => setFailed(true)} />
         ) : (

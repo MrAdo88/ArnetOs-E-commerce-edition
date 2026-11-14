@@ -55,3 +55,15 @@
 @media (max-width: 520px) { .avatar-picker-stage { min-height: 122px; padding: 8px; gap: 8px; } .avatar-picker-stage .avatar-3d-canvas { width: 105px !important; height: 105px !important; } }
 
 .avatar-picker-demo { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
+/* Aanpas-studio (B109) */
+.avatar-studio-body { display: grid; grid-template-columns: minmax(220px, 260px) 1fr; gap: 16px; overflow: auto; min-height: 0; }
+.avatar-studio-stage { display: flex; flex-direction: column; align-items: center; gap: 8px; position: sticky; top: 0; align-self: start; }
+.avatar-studio-options { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.studio-group { border: 0; padding: 0; margin: 0; }
+.studio-group legend { font-weight: 600; font-size: 13px; margin-bottom: 4px; padding: 0; }
+.studio-swatches, .studio-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.studio-swatch { width: 36px; height: 36px; border-radius: 50%; border: 2px solid rgba(127, 127, 127, 0.45); cursor: pointer; padding: 0; }
+.studio-swatch.on { outline: 3px solid var(--accent, #6aa7ff); outline-offset: 2px; }
+.studio-swatch:focus-visible { outline: 3px solid var(--accent, #6aa7ff); outline-offset: 2px; }
+@media (max-width: 720px) { .avatar-studio-body { grid-template-columns: 1fr; } .avatar-studio-stage { position: static; } }

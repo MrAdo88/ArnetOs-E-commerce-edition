@@ -2722,6 +2722,21 @@ export interface NewLearnSource {
 /** Weergave-voorkeuren (B73, eigen bestand naast de instellingen; zie arnet-core/weergave.rs). */
 export type ThemeChoice = "donker" | "licht" | "systeem";
 export type HomeBlock = "vandaag" | "agents" | "activiteit" | "snelstart" | "aanbevolen" | "bedrijf" | "systeem" | "browser";
+/** Eigen keuzes in de aanpas-studio; "" of -1 = zoals het gekozen personage. */
+export interface AvatarCustom {
+  skin: string;
+  hair: string;
+  eye: string;
+  cloth: string;
+  accent: string;
+  hair_style: "" | "short" | "long" | "curly" | "braids" | "bun" | "hijab";
+  hair_variant: number;
+  outfit: number;
+  glasses: number;
+  headphones: number;
+  earrings: number;
+  beard: number;
+}
 export interface Weergave {
   theme: ThemeChoice;
   density: "ruim" | "compact";
@@ -2749,6 +2764,8 @@ export interface Weergave {
   voice_mic_ok: boolean;
   /** Eigen stem en tempo per agent (sleutel = agent-id of "aria"). */
   voice_profiles: Record<string, VoiceProfile>;
+  /** Aanpas-studio (B109): eigen uiterlijk per agent-id of "aria", bovenop het gekozen personage. */
+  avatar_custom?: Record<string, AvatarCustom>;
   /** Teams fase C (B100): taal van de interface ("" = nog niet gekozen; dan Nederlands). */
   ui_language: "" | UiLang;
   /** Voorkeurstaal voor gesprekken ("" = gelijk aan de interface). */
