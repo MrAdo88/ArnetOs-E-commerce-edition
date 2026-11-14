@@ -20,6 +20,7 @@ import type {
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarPortrait } from "../components/AvatarPortrait";
+import { AriaAvatarWizard } from "../components/AriaAvatarWizard";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import { useAiStatus } from "./Dashboard";
 
@@ -270,6 +271,7 @@ export function Onboarding({ settings }: { settings: Settings }) {
           <p className="small-text muted">{t("wiz.lang.timezone", { zone: weergave.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "?" })}</p>
         </fieldset>
       )}
+      {step === 0 && <AriaAvatarWizard />}
 
       {step === 1 && <AccountPanel compact />}
 

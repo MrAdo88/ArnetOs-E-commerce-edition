@@ -42,3 +42,9 @@
 - Opslag: `avatar_custom` in de weergave-instellingen; blijft bewaard na herstart en update. Plaat: `docs/img/avatars-aanpas-studio.png`.
 - NIET GETEST: de studio doorklikken in de geïnstalleerde app; Windows, macOS, echte grafische kaart.
 - Nog niet: gezichtsvorm aanpassen, achtergronden en effecten, wizard bij het eerste gebruik, gratis/premium-indeling.
+
+## Fase 4, deel 2 (B110): wizard bij het eerste gebruik en edities
+- Eerste scherm van de welkomstwizard: man/vrouw, personages, bewegend voorbeeld, aanpas-studio. Later wijzigen: Instellingen → Weergave.
+- `avatarEditions.ts`: aanbevolen man en vrouw per editie, en de centrale indeling gratis/premium (nu alles gratis).
+- NIET GETEST: de wizard doorlopen in de geïnstalleerde app; Windows, macOS, echte grafische kaart.
+- Nog niet: eigen kleding, kleuren en effecten per editie (bijv. RGB-effecten voor streamers); armen en gebaren.
