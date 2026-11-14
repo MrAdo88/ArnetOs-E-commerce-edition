@@ -235,7 +235,11 @@ pub fn render_slides(ffmpeg: &str, s: &Slides, work: &Path, out: &Path) -> Resul
     }
     let n = s.images.len();
     args.extend(["-f", "lavfi", "-t", &SLIDE_SECS.to_string(), "-i", "color=c=0x14182b:s=1080x1920:r=30"].map(String::from));
-    args.extend(["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"].map(String::from));
+    // De stille geluidsbron is van zichzelf oneindig. Alleen "-shortest" is niet genoeg: nieuwere
+    // FFmpeg-versies (macOS, Homebrew) lieten dan tientallen seconden extra geluid door. Daarom
+    // krijgt het geluid hier exact de lengte van de video, en de uitvoer ook.
+    let total = (SLIDE_SECS * (n + 1) as f64).to_string();
+    args.extend(["-f", "lavfi", "-t", &total, "-i", "anullsrc=r=44100:cl=stereo"].map(String::from));
 
     let fade = format!("fade=t=in:st=0:d=0.3,fade=t=out:st={}:d=0.3", SLIDE_SECS - 0.3);
     let draw = |file: &str, size: u32, y: &str| {
@@ -270,7 +274,7 @@ pub fn render_slides(ffmpeg: &str, s: &Slides, work: &Path, out: &Path) -> Resul
     graph.push(format!("{inputs}concat=n={}:v=1:a=0[out]", n + 1));
 
     args.extend(["-filter_complex".into(), graph.join(";")]);
-    args.extend(["-map", "[out]", "-map", &format!("{}:a", n + 1), "-shortest"].map(String::from));
+    args.extend(["-map", "[out]", "-map", &format!("{}:a", n + 1), "-shortest", "-t", &total].map(String::from));
     args.extend(["-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"].map(String::from));
     args.push(out.to_string_lossy().into());
     run_in(ffmpeg, &args, Some(work))?;
