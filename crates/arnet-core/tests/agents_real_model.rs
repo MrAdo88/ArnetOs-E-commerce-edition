@@ -43,8 +43,25 @@ fn trail(conn: &rusqlite::Connection, id: i64) -> String {
         .collect::<Vec<_>>().join(" | ")
 }
 
+/// "0", "nul" of "geen (open) facturen" betekenen allemaal: er staat niets open. Een ander getal niet.
+fn says_zero(result: &str) -> bool {
+    let r = result.to_lowercase();
+    let other_number = r.chars().any(|c| c.is_ascii_digit() && c != '0');
+    !other_number && (r.contains('0') || r.contains("nul") || r.contains("geen"))
+}
+
 fn new_work(agent: &str, title: &str, description: &str, criteria: &str) -> werk::NewWork {
     werk::NewWork { agent_id: agent.into(), title: title.into(), description: description.into(), required_outputs: String::new(), acceptance_criteria: criteria.into(), priority: 2 }
+}
+
+#[test]
+fn nul_in_woorden_telt_als_nul() {
+    assert!(says_zero("Er staan geen open facturen."));
+    assert!(says_zero("0 open facturen"));
+    assert!(says_zero("Nul facturen staan open"));
+    assert!(!says_zero("Er staan 3 facturen open"));
+    assert!(!says_zero("Er staan 10 facturen open"), "10 bevat een 0 maar is geen nul");
+    assert!(!says_zero("Ik weet het niet"));
 }
 
 #[test]
@@ -74,7 +91,7 @@ fn agents_met_een_echt_lokaal_model() {
     let result = item.result.clone().unwrap_or_default();
     out.push(Outcome {
         name: "gereedschap kiezen",
-        ok: used && item.state == werk::COMPLETED && result.contains('0'),
+        ok: used && item.state == werk::COMPLETED && says_zero(&result),
         detail: format!("status {}, gegevens.vraag gebruikt: {used}, resultaat: {} — stappen: {}", item.state, result.chars().take(160).collect::<String>(), trail(&conn, a.id)),
         secs: t.elapsed().as_secs_f64(),
     });
