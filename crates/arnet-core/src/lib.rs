@@ -65,6 +65,7 @@ pub mod growth_content;
 pub mod growth_auto;
 pub mod growth_channels;
 pub mod growth_memory;
+pub mod hulpagent;
 pub mod http;
 pub mod pinterest;
 pub mod tiktok;

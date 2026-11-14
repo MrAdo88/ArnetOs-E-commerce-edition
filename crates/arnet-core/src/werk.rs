@@ -496,6 +496,7 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     resolve_approvals(conn, paths, settings, endpoints)?;
     recover_local_children(conn, paths, settings)?;
     reassign_failed_children(conn, paths)?;
+    crate::hulpagent::cleanup(conn, paths)?;
     wake_waiting(conn)?;
     let mut stmt = conn
         .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' ORDER BY w.priority DESC, w.id LIMIT ?2"))
@@ -968,7 +969,7 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
     let delegates = if may_delegate {
         let edition = crate::edition::current();
         let list: Vec<String> = agents::list(conn)?.into_iter().filter(|a| a.id != item.agent_id && edition.shows(a)).map(|a| format!("{} ({})", a.id, a.role)).collect();
-        format!("Je mag delegeren aan: {}. Gebruik agent=auto alleen voor een duidelijk afgebakende specialistische deeltaak; bij meerdere vakgebieden kies expliciet of blokkeer.", list.join("; "))
+        format!("Je mag delegeren aan: {}. Gebruik agent=auto alleen voor een duidelijk afgebakende specialistische deeltaak; bij meerdere vakgebieden kies expliciet of blokkeer. Past geen specialist, dan agent=hulp: een tijdelijke hulpagent die alleen interne gegevens leest (hooguit één per opdracht).", list.join("; "))
     } else {
         "Delegeren mag niet.".into()
     };
@@ -1265,7 +1266,23 @@ fn delegate(conn: &Connection, paths: &Paths, item: &WorkItem, cfg: &agentconfig
     let title = v["titel"].as_str().unwrap_or("").trim();
     let description = v["omschrijving"].as_str().unwrap_or("").trim();
     let criteria = v["criteria"].as_str().unwrap_or("").trim();
-    let target = if requested == "auto" {
+    let helper_id: String;
+    let target: &str = if requested == "hulp" {
+        // Tijdelijke hulpagent (B114): alleen als er geen eenduidige specialist is, en niet dubbel.
+        let dup: Option<i64> = conn.query_row(
+            "SELECT id FROM work_items WHERE parent_id = ?1 AND agent_id LIKE 'hulp-%' AND LOWER(TRIM(title)) = LOWER(?2) AND LOWER(TRIM(description)) = LOWER(?3) LIMIT 1",
+            params![item.id, title, description],
+            |r| r.get(0),
+        ).optional().map_err(err)?;
+        if let Some(id) = dup {
+            return Err(format!("Dezelfde deeltaak bestaat al als #{id}; gebruik de bestaande uitkomst"));
+        }
+        if let Ok(specialist) = route_specialist(conn, title, description, criteria) {
+            return Err(format!("Er is een passende specialist ({specialist}); gebruik agent=auto in plaats van een hulpagent"));
+        }
+        helper_id = crate::hulpagent::create(conn, paths, &item.agent_id, cfg, item.root_id, title)?;
+        &helper_id
+    } else if requested == "auto" {
         route_specialist(conn, title, description, criteria)?
     } else {
         requested
@@ -2528,6 +2545,49 @@ mod tests {
         assert_eq!(list.len(), 1);
         assert!(list[0].reason.contains("30 uur op jouw goedkeuring"));
         assert_eq!(get(&conn, c.id).unwrap().state, APPROVAL_REQUIRED, "melden verandert niets");
+    }
+
+    #[test]
+    fn tijdelijke_hulpagent_alleen_lezen_begrensd_en_opgeruimd() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| c.autonomy = 4);
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        let parent = create(&conn, &p, &work("ceo", "Weekoverzicht", "")).unwrap();
+        delegate(&conn, &p, &parent, &cfg, &json!({"agent": "hulp", "titel": "Vragen op een rij", "omschrijving": "Zet de vragen van deze week op een rij", "criteria": ""})).unwrap();
+        let child = get(&conn, get(&conn, parent.id).unwrap().depends_on[0]).unwrap();
+        let helper = child.agent_id.clone();
+        assert_eq!(helper, format!("hulp-{}-1", parent.id));
+        let a = agents::get(&conn, &helper).unwrap();
+        assert_eq!((a.status.as_str(), a.personal, a.auto_limit_cents, a.hard_limit_cents), ("actief", true, 0, Some(0)));
+        let hc = agentconfig::get(&conn, &helper).unwrap().config;
+        assert_eq!(hc.autonomy, 1, "kan zelf niet delegeren");
+        assert_eq!(hc.tools.keys().cloned().collect::<Vec<_>>(), ["administratie", "ai", "winkel"]);
+        assert!(hc.tools.values().flatten().all(|o| o == "lezen" || o == "uitvoeren"));
+        assert!(hc.model.fallback.is_none(), "geen extra (betaald) reservemodel");
+        assert_eq!(hc.model.primary, cfg.model.primary, "zelfde AI als de opdrachtgever");
+        // Schrijven mag de hulpagent niet.
+        assert!(run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &child, "administratie.factuur_concept", &json!({})).unwrap_err().contains("Geen recht"));
+        // Grenzen: niet dubbel, één per opdracht, niet als er een specialist past, geen hulp van een hulp.
+        let again = get(&conn, parent.id).unwrap();
+        assert!(delegate(&conn, &p, &again, &cfg, &json!({"agent": "hulp", "titel": "Vragen op een rij", "omschrijving": "Zet de vragen van deze week op een rij"})).unwrap_err().contains("bestaat al"));
+        assert!(delegate(&conn, &p, &again, &cfg, &json!({"agent": "hulp", "titel": "Iets anders", "omschrijving": "Nog een klus"})).unwrap_err().contains("al een tijdelijke hulpagent"));
+        let other = create(&conn, &p, &work("ceo", "Andere opdracht", "")).unwrap();
+        assert!(delegate(&conn, &p, &other, &cfg, &json!({"agent": "hulp", "titel": "Facturen", "omschrijving": "Tel de open facturen"})).unwrap_err().contains("passende specialist"));
+        assert!(crate::hulpagent::create(&conn, &p, &helper, &hc, other.id, "x").unwrap_err().contains("hulpagent kan zelf"));
+        // Hooguit twee tegelijk in heel ARNET.
+        delegate(&conn, &p, &other, &cfg, &json!({"agent": "hulp", "titel": "Notities ordenen", "omschrijving": "Orden de notities"})).unwrap();
+        let third = create(&conn, &p, &work("ceo", "Derde opdracht", "")).unwrap();
+        assert!(delegate(&conn, &p, &third, &cfg, &json!({"agent": "hulp", "titel": "Lijstje", "omschrijving": "Maak een lijstje"})).unwrap_err().contains("al 2 tijdelijke"));
+        // Opruimen zodra het werk klaar is; daarna is er weer ruimte.
+        assert_eq!(crate::hulpagent::cleanup(&conn, &p).unwrap(), 0, "er loopt nog werk");
+        conn.execute("UPDATE work_items SET result = 'klaar' WHERE id = ?1", params![child.id]).unwrap();
+        set_state(&conn, &get(&conn, child.id).unwrap(), COMPLETED, "").unwrap();
+        assert_eq!(crate::hulpagent::cleanup(&conn, &p).unwrap(), 1);
+        assert_eq!(agents::get(&conn, &helper).unwrap().status, "gearchiveerd");
+        assert_eq!(crate::hulpagent::cleanup(&conn, &p).unwrap(), 0);
+        delegate(&conn, &p, &third, &cfg, &json!({"agent": "hulp", "titel": "Lijstje", "omschrijving": "Maak een lijstje"})).unwrap();
+        let log = crate::store::read_log(&p, 50).unwrap();
+        assert!(log.iter().any(|l| l.action == "Tijdelijke hulpagent gemaakt") && log.iter().any(|l| l.action == "Tijdelijke hulpagent opgeruimd"));
     }
 
     #[test]

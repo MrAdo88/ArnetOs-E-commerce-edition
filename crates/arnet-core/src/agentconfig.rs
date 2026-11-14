@@ -362,6 +362,24 @@ fn or_std(m: &str) -> &str {
 }
 
 /// Instellingen opslaan als nieuwe versie. Alleen de gebruiker; een agent kan zichzelf niets geven.
+/// Eerste instellingen van een tijdelijke hulpagent (B114), door ARNET zelf. Alleen voor een
+/// hulpagent zonder eerdere instellingen, en nooit ruimer dan alleen lezen, autonomie 1 en zonder
+/// reservemodel: zo kan een agent via deze weg nooit rechten van een gewone agent veranderen.
+pub(crate) fn save_helper_initial(conn: &Connection, paths: &Paths, agent_id: &str, cfg: &AgentConfig, by: &str) -> Result<StoredConfig, String> {
+    if !crate::hulpagent::is_helper(agent_id) {
+        return Err("Alleen voor een tijdelijke hulpagent".into());
+    }
+    let existing: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs WHERE agent_id = ?1", [agent_id], |r| r.get(0)).map_err(err)?;
+    if existing != 0 {
+        return Err("Deze hulpagent heeft al instellingen".into());
+    }
+    let read_only = cfg.tools.iter().all(|(t, ops)| ops.iter().all(|o| o == "lezen" || (t == "ai" && o == "uitvoeren")));
+    if cfg.autonomy > 1 || !read_only || cfg.model.fallback.is_some() {
+        return Err("Een hulpagent mag alleen lezen (autonomie 1, geen reservemodel)".into());
+    }
+    store_version(conn, paths, agent_id, cfg, by, "tijdelijke hulpagent: alleen lezen, geen geld, geen delegeren")
+}
+
 pub fn save(conn: &Connection, paths: &Paths, agent_id: &str, cfg: &AgentConfig, by: &str, note: &str) -> Result<StoredConfig, String> {
     if by != USER {
         return Err("Alleen de gebruiker kan de instellingen van een agent wijzigen".into());
