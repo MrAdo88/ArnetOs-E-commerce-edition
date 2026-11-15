@@ -488,7 +488,7 @@ describe("Command Center", () => {
     fireEvent.click(card.getByLabelText(/AI-koppeling aan/));
     await waitFor(async () => expect((await backend.getSettings()).mcp_enabled).toBe(true));
     fireEvent.click(card.getByRole("button", { name: "Test verbinding" }));
-    await waitFor(() => expect(card.getByLabelText("Uitkomst test verbinding").textContent).toContain("13 gereedschappen"));
+    await waitFor(() => expect(card.getByLabelText("Uitkomst test verbinding").textContent).toContain("14 gereedschappen"));
     expect((await backend.readLog(20)).some((e) => e.action === "AI-koppeling getest")).toBe(true);
   });
 

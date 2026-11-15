@@ -81,6 +81,13 @@ nu ziet. Echt getest met Claude Code (`claude mcp list` → Connected); de ander
 
 De computer moet aan staan met ARNET open. **Offline zetten** maakt het adres meteen onbereikbaar.
 
+### Live meekijken en opdrachten geven (B122)
+
+Vraag in ChatGPT of Claude bijvoorbeeld: "Hoe staat mijn ARNET-team ervoor?" (`arnet_team_status`) of "Laat
+Marketing drie posts bedenken en kijk mee tot het klaar is" (`arnet_assign_task` + `arnet_wait_for_task`, dat
+steeds tot 25 seconden wacht op een statuswijziging). Opdrachten van de AI-koppeling zijn te zien
+(`arnet_list_my_tasks`) en te stoppen (`arnet_cancel_task`). Goedkeuren kan alleen in ARNET zelf.
+
 ### Eerlijk over abonnementen
 
 - Een ChatGPT- of Claude-**abonnement** geeft andere programma's geen toegang tot het AI-model. ARNET

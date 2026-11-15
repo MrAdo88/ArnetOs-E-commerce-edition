@@ -40,6 +40,7 @@ pub fn default_model(provider: &str) -> Option<&'static str> {
 }
 
 /// Waar de aanbieders bereikbaar zijn (in tests: een lokale testserver).
+#[derive(Clone)]
 pub struct Endpoints {
     pub anthropic: String,
     pub openai: String,
