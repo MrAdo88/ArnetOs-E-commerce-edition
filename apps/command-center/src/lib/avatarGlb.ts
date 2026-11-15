@@ -2,10 +2,15 @@
  * Echte 3D-avatars uit een GLB-bestand (glTF 2.0, gemaakt in Blender: tools/blender/).
  *
  * Eigen, kleine lezer en tekenroutine (WebGL2), zonder 3D-bibliotheek: alleen wat de avatars nodig
- * hebben (skelet met 8 botten max., shape keys, effen kleuren). Lukt iets niet, dan geeft alles
- * null/een fout terug en valt de weergave terug op de getekende avatar (avatarSdfRenderer).
+ * hebben: skelet (ook een volledig lichaam), shape keys, effen kleuren of een kleurtexture en
+ * animatieclips (avatarClips.ts). Lukt iets niet, dan geeft alles null/een fout terug en valt de
+ * weergave terug op de getekende avatar (avatarSdfRenderer).
+ *
+ * Eisen aan een GLB (zie docs/AVATAR-3D.md): textures in het bestand zelf, geen Draco- of
+ * meshopt-compressie, hoogstens 128 botten en 16 MB.
  */
 import { sanitizePose, type AvatarPose } from "./avatarAnimator";
+import { POSE_STRIDE, type ClipTrack, type GlbClip, type VisemeWeights } from "./avatarClips";
 import { isCustomized } from "./avatarLooks";
 import type { AvatarCustom } from "./types";
 
@@ -18,8 +23,9 @@ export function glbAvatarFile(avatarId: string, custom?: AvatarCustom | null): s
   return Object.prototype.hasOwnProperty.call(GLB_AVATARS, avatarId) ? GLB_AVATARS[avatarId] : null;
 }
 
-export const MAX_JOINTS = 8;
-const MAX_BYTES = 8 * 1024 * 1024;
+export const MAX_JOINTS = 128;
+const MAX_BYTES = 16 * 1024 * 1024;
+const MAX_CLIPS = 64;
 
 export interface GlbPrimitive {
   mesh: string;
@@ -28,7 +34,13 @@ export interface GlbPrimitive {
   joints: Float32Array;
   weights: Float32Array;
   indices: Uint32Array;
-  color: [number, number, number];
+  /** Plek op de texture per hoekpunt (nullen als het model geen texture gebruikt). */
+  uvs: Float32Array;
+  /** Nummer in `GlbModel.images`, of -1 voor een effen kleur. */
+  image: number;
+  /** Onder deze dekking wordt een pixel niet getekend (0 = alles tekenen); voor haar en wimpers. */
+  alphaCutoff: number;
+  color: [number, number, number, number];
   metallic: number;
   roughness: number;
   targetNames: string[];
@@ -42,11 +54,24 @@ export interface GlbJoint {
   pivot: [number, number, number];
   /** Rust-wereldmatrix × inverse bind-matrix (kolom-voor-kolom). */
   bind: Float32Array;
+  /** Inverse bind-matrix (voor clips). */
+  ibm: Float32Array;
+  /** Rust-wereldmatrix van de ouder als die geen bot is (bijv. het Armature-object), anders null. */
+  base: Float32Array | null;
+}
+
+export interface GlbImage {
+  mime: string;
+  bytes: Uint8Array;
 }
 
 export interface GlbModel {
   primitives: GlbPrimitive[];
   joints: GlbJoint[];
+  /** Rusthouding per bot (t3, q4, s3), de basis voor clips. */
+  rest: Float32Array;
+  clips: GlbClip[];
+  images: GlbImage[];
   min: [number, number, number];
   max: [number, number, number];
 }
@@ -82,6 +107,18 @@ function rotationYXZ(yaw: number, pitch: number, roll: number): M4 {
   const rz = new Float32Array([cz, sz, 0, 0, -sz, cz, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
   return mul(ry, mul(rx, rz));
 }
+/** Haalt verplaatsing, draaiing en schaal uit een matrix (zonder scheeftrekking). */
+function decompose(m: ArrayLike<number>): { t: number[]; q: number[]; s: number[] } {
+  const s = [Math.hypot(m[0], m[1], m[2]) || 1, Math.hypot(m[4], m[5], m[6]) || 1, Math.hypot(m[8], m[9], m[10]) || 1];
+  const r00 = m[0] / s[0], r10 = m[1] / s[0], r20 = m[2] / s[0], r01 = m[4] / s[1], r11 = m[5] / s[1], r21 = m[6] / s[1], r02 = m[8] / s[2], r12 = m[9] / s[2], r22 = m[10] / s[2];
+  const trace = r00 + r11 + r22;
+  let q: number[];
+  if (trace > 0) { const k = Math.sqrt(trace + 1) * 2; q = [(r21 - r12) / k, (r02 - r20) / k, (r10 - r01) / k, k / 4]; }
+  else if (r00 > r11 && r00 > r22) { const k = Math.sqrt(1 + r00 - r11 - r22) * 2; q = [k / 4, (r01 + r10) / k, (r02 + r20) / k, (r21 - r12) / k]; }
+  else if (r11 > r22) { const k = Math.sqrt(1 + r11 - r00 - r22) * 2; q = [(r01 + r10) / k, k / 4, (r12 + r21) / k, (r02 - r20) / k]; }
+  else { const k = Math.sqrt(1 + r22 - r00 - r11) * 2; q = [(r02 + r20) / k, (r12 + r21) / k, k / 4, (r10 - r01) / k]; }
+  return { t: [m[12], m[13], m[14]], q, s };
+}
 const aroundPivot = (r: M4, p: readonly number[]) => mul(translation(p[0], p[1], p[2]), mul(r, translation(-p[0], -p[1], -p[2])));
 
 // ---------------------------------------------------------------- GLB lezen
@@ -93,7 +130,15 @@ interface Json {
   accessors?: { bufferView?: number; byteOffset?: number; componentType: number; count: number; type: string; normalized?: boolean }[];
   bufferViews?: { byteOffset?: number; byteLength: number; byteStride?: number }[];
   meshes?: { name?: string; extras?: { targetNames?: string[] }; primitives: { attributes: Record<string, number>; indices?: number; material?: number; targets?: Record<string, number>[] }[] }[];
-  materials?: { pbrMetallicRoughness?: { baseColorFactor?: number[]; metallicFactor?: number; roughnessFactor?: number } }[];
+  materials?: { alphaMode?: string; alphaCutoff?: number; pbrMetallicRoughness?: { baseColorFactor?: number[]; metallicFactor?: number; roughnessFactor?: number; baseColorTexture?: { index: number } } }[];
+  textures?: { source?: number; extensions?: { EXT_texture_webp?: { source?: number } } }[];
+  images?: { bufferView?: number; mimeType?: string; uri?: string }[];
+  animations?: {
+    name?: string;
+    channels: { sampler: number; target: { node?: number; path: string } }[];
+    samplers: { input: number; output: number; interpolation?: string }[];
+  }[];
+  extensionsRequired?: string[];
   nodes?: { name?: string; children?: number[]; mesh?: number; skin?: number; translation?: number[]; rotation?: number[]; scale?: number[]; matrix?: number[] }[];
   skins?: { joints: number[]; inverseBindMatrices?: number }[];
 }
@@ -115,6 +160,9 @@ export function parseGlb(buffer: ArrayBuffer): GlbModel {
   }
   if (!json || !bin) throw new Error("GLB: JSON- of datablok ontbreekt");
   const j = json, data = bin;
+  for (const ext of j.extensionsRequired ?? []) {
+    if (/draco|meshopt/i.test(ext)) throw new Error("GLB: gecomprimeerde meshes (" + ext + ") worden niet ondersteund; exporteer zonder compressie");
+  }
 
   const read = (index: number | undefined): { values: Float32Array; size: number; count: number } => {
     const acc = index === undefined ? undefined : j.accessors?.[index];
@@ -169,10 +217,69 @@ export function parseGlb(buffer: ArrayBuffer): GlbModel {
     const inv = ibm ? ibm.slice(k * 16, k * 16 + 16) : identity();
     let p = parent[node], jp = -1;
     while (p >= 0 && jp < 0) { jp = skin.joints.indexOf(p); p = parent[p]; }
-    return { name: nodes[node].name ?? "bone" + k, parent: jp, pivot: [w[12], w[13], w[14]], bind: mul(w, inv) };
+    const direct = parent[node];
+    const base = direct >= 0 && skin.joints.indexOf(direct) < 0 ? worldOf(direct) : null;
+    return { name: nodes[node].name ?? "bone" + k, parent: jp, pivot: [w[12], w[13], w[14]], bind: mul(w, inv), ibm: inv, base };
   });
   // Ouders altijd vóór kinderen, zodat de keten in één ronde klopt.
   joints.forEach((jt, k) => { if (jt.parent >= k) throw new Error("GLB: onverwachte botvolgorde"); });
+
+  // Rusthouding per bot en de animatieclips (alleen sporen die een bot bewegen).
+  const rest = new Float32Array(joints.length * POSE_STRIDE);
+  skin.joints.forEach((node, k) => {
+    const n = nodes[node];
+    const trs = n.matrix?.length === 16 ? decompose(n.matrix) : { t: n.translation ?? [0, 0, 0], q: n.rotation ?? [0, 0, 0, 1], s: n.scale ?? [1, 1, 1] };
+    rest.set(trs.t, k * POSE_STRIDE);
+    rest.set(trs.q, k * POSE_STRIDE + 3);
+    rest.set(trs.s, k * POSE_STRIDE + 7);
+  });
+  const PATHS: Record<string, ClipTrack["path"]> = { translation: "t", rotation: "r", scale: "s" };
+  const clips: GlbClip[] = (j.animations ?? []).slice(0, MAX_CLIPS).map((anim, i) => {
+    const tracks: ClipTrack[] = [];
+    let duration = 0;
+    for (const ch of anim.channels ?? []) {
+      const path = PATHS[ch.target?.path];
+      const joint = ch.target?.node === undefined ? -1 : skin.joints.indexOf(ch.target.node);
+      const sampler = anim.samplers?.[ch.sampler];
+      if (!path || joint < 0 || !sampler) continue;
+      const times = read(sampler.input).values;
+      const raw = read(sampler.output).values;
+      const width = path === "r" ? 4 : 3;
+      let values = raw;
+      if (sampler.interpolation === "CUBICSPLINE") {
+        // Per sleutel: raaklijn in, waarde, raaklijn uit. Alleen de waarde gebruiken.
+        values = new Float32Array(times.length * width);
+        for (let n = 0; n < times.length; n++) for (let c = 0; c < width; c++) values[n * width + c] = raw[(n * 3 + 1) * width + c];
+      }
+      if (times.length === 0 || values.length !== times.length * width) throw new Error("GLB: animatiespoor past niet");
+      for (let n = 0; n < values.length; n++) if (!Number.isFinite(values[n])) throw new Error("GLB: ongeldige animatiewaarde");
+      const end = times[times.length - 1];
+      if (!Number.isFinite(end) || end < 0) throw new Error("GLB: ongeldige animatietijd");
+      duration = Math.max(duration, end);
+      tracks.push({ joint, path, times, values, step: sampler.interpolation === "STEP" });
+    }
+    return { name: anim.name ?? "clip" + i, duration, tracks };
+  }).filter((c) => c.tracks.length > 0);
+
+  // Kleurtextures: alleen plaatjes die in het GLB zelf zitten.
+  const images: GlbImage[] = [];
+  const imageSlot = new Map<number, number>();
+  const imageFor = (texture: number | undefined): number => {
+    if (texture === undefined) return -1;
+    const tex = j.textures?.[texture];
+    const source = tex?.source ?? tex?.extensions?.EXT_texture_webp?.source;
+    const img = source === undefined ? undefined : j.images?.[source];
+    if (source === undefined || !img) throw new Error("GLB: ontbrekende texture");
+    const known = imageSlot.get(source);
+    if (known !== undefined) return known;
+    const bv = img.bufferView === undefined ? undefined : j.bufferViews?.[img.bufferView];
+    if (!bv) throw new Error("GLB: losse texturebestanden worden niet ondersteund; bewaar textures in het GLB zelf");
+    const start = bv.byteOffset ?? 0;
+    if (start + bv.byteLength > data.byteLength) throw new Error("GLB: texture buiten het bestand");
+    images.push({ mime: img.mimeType ?? "image/png", bytes: new Uint8Array(data.buffer, data.byteOffset + start, bv.byteLength) });
+    imageSlot.set(source, images.length - 1);
+    return images.length - 1;
+  };
 
   const primitives: GlbPrimitive[] = [];
   const min: [number, number, number] = [Infinity, Infinity, Infinity], max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
@@ -196,17 +303,23 @@ export function parseGlb(buffer: ArrayBuffer): GlbModel {
         min[c] = Math.min(min[c], pos.values[i]);
         max[c] = Math.max(max[c], pos.values[i]);
       }
-      const pbr = prim.material !== undefined ? j.materials?.[prim.material]?.pbrMetallicRoughness : undefined;
-      const bc = pbr?.baseColorFactor ?? [0.8, 0.8, 0.8, 1];
+      const material = prim.material !== undefined ? j.materials?.[prim.material] : undefined;
+      const pbr = material?.pbrMetallicRoughness;
+      const image = imageFor(pbr?.baseColorTexture?.index);
+      const bc = pbr?.baseColorFactor ?? (image >= 0 ? [1, 1, 1, 1] : [0.8, 0.8, 0.8, 1]);
+      const uv = prim.attributes.TEXCOORD_0 !== undefined ? read(prim.attributes.TEXCOORD_0).values : new Float32Array(pos.count * 2);
+      if (uv.length !== pos.count * 2) throw new Error("GLB: textureplekken passen niet");
+      const mode = material?.alphaMode ?? "OPAQUE";
       primitives.push({
         mesh: mesh.name ?? "", positions: pos.values, normals: nor, joints: jnt, weights: wgt, indices: idx,
-        color: [bc[0], bc[1], bc[2]], metallic: pbr?.metallicFactor ?? 1, roughness: pbr?.roughnessFactor ?? 1,
+        uvs: uv, image, alphaCutoff: mode === "OPAQUE" ? 0 : (material?.alphaCutoff ?? 0.5),
+        color: [bc[0], bc[1], bc[2], bc[3] ?? 1], metallic: pbr?.metallicFactor ?? 1, roughness: pbr?.roughnessFactor ?? 1,
         targetNames: names.slice(0, targets.length), targets,
       });
     }
   }
   if (primitives.length === 0) throw new Error("GLB: geen meshes");
-  return { primitives, joints, min, max };
+  return { primitives, joints, rest, clips, images, min, max };
 }
 
 const cache = new Map<string, Promise<GlbModel>>();
@@ -228,14 +341,16 @@ const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 
 /**
  * Vertaalt de pose van de animator naar shape keys. De mond gaat alleen open als de animator dat
- * zegt (dus alleen bij echt geluid); viseme_U en viseme_M zijn er voor echte lipsync later.
+ * zegt (dus alleen bij echt geluid). Geeft de app getimede mondvormen mee (`visemes`, van een
+ * spraakmotor), dan bepalen die de mond: dat is echte lipsync.
  */
-export function morphWeights(raw: AvatarPose): Record<string, number> {
+export function morphWeights(raw: AvatarPose, visemes?: VisemeWeights | null): Record<string, number> {
   const p = sanitizePose(raw);
   const brow = (p.browL + p.browR) / 2;
   const open = clamp01(p.mouthOpen);
   const round = clamp01((1 - p.mouthWide) / 0.4);
   const wide = clamp01((p.mouthWide - 1) / 0.4);
+  const timed = (v: number | undefined) => (typeof v === "number" && Number.isFinite(v) ? clamp01(v) : 0);
   return {
     "blink.L": clamp01(p.blink + p.squint * 0.3),
     "blink.R": clamp01(p.blink + p.squint * 0.3),
@@ -243,57 +358,114 @@ export function morphWeights(raw: AvatarPose): Record<string, number> {
     frown: clamp01(-p.smile),
     brows_up: clamp01(brow),
     brows_down: clamp01(-brow + Math.max(0, p.browTilt) * 0.5),
-    viseme_A: open * (1 - round) * (1 - wide),
-    viseme_E: open * wide,
-    viseme_O: open * round,
-    viseme_U: 0,
-    viseme_M: 0,
+    viseme_A: visemes ? timed(visemes.viseme_A) : open * (1 - round) * (1 - wide),
+    viseme_E: visemes ? timed(visemes.viseme_E) : open * wide,
+    viseme_O: visemes ? timed(visemes.viseme_O) : open * round,
+    viseme_U: visemes ? timed(visemes.viseme_U) : 0,
+    viseme_M: visemes ? timed(visemes.viseme_M) : 0,
   };
 }
 
-/** Skinmatrix per bot voor deze pose (kolom-voor-kolom, 16 getallen per bot). */
-export function jointMatrices(model: GlbModel, raw: AvatarPose): Float32Array {
+const plain = (name: string) => name.toLowerCase().replace(/^mixamorig\d*[:_]?/, "").replace(/[^a-z0-9]/g, "");
+
+/** Andere gangbare namen voor dezelfde shape keys (ARKit, Oculus-visemes), zodat elk model past. */
+const TARGET_ALIASES: Record<string, string> = {
+  blinkl: "blink.L", blinkleft: "blink.L", eyeblinkleft: "blink.L", eyeblinkl: "blink.L",
+  blinkr: "blink.R", blinkright: "blink.R", eyeblinkright: "blink.R", eyeblinkr: "blink.R",
+  smile: "smile", mouthsmile: "smile", mouthsmileleft: "smile", mouthsmileright: "smile",
+  frown: "frown", mouthfrown: "frown", mouthfrownleft: "frown", mouthfrownright: "frown",
+  browsup: "brows_up", browinnerup: "brows_up", browouterupleft: "brows_up", browouterupright: "brows_up",
+  browsdown: "brows_down", browdownleft: "brows_down", browdownright: "brows_down",
+  visemea: "viseme_A", visemeaa: "viseme_A", jawopen: "viseme_A",
+  visemee: "viseme_E", visemei: "viseme_E",
+  visemeo: "viseme_O", visemeoh: "viseme_O",
+  visemeu: "viseme_U", visemeou: "viseme_U",
+  visemem: "viseme_M", visemepp: "viseme_M",
+};
+
+/** De vaste naam van een shape key in het model, of null als ARNET hem niet aanstuurt. */
+export function targetKey(name: string): string | null {
+  return TARGET_ALIASES[plain(name)] ?? null;
+}
+
+type Role = "neck" | "head" | "eye" | "root" | null;
+function roleOf(name: string): Role {
+  const n = plain(name);
+  if (n === "head") return "head";
+  if (n === "neck") return "neck";
+  if (n === "eyel" || n === "eyer" || n === "lefteye" || n === "righteye" || n === "eyeleft" || n === "eyeright") return "eye";
+  if (n === "root") return "root";
+  return null;
+}
+
+/**
+ * Skinmatrix per bot voor deze pose (kolom-voor-kolom, 16 getallen per bot). `locals` is de houding
+ * uit een animatieclip (avatarClips.ts); zonder clip geldt de rusthouding. Hoofd, nek en ogen
+ * krijgen daar bovenop de levende beweging van de animator.
+ */
+export function jointMatrices(model: GlbModel, raw: AvatarPose, locals?: Float32Array | null): Float32Array {
   const p = sanitizePose(raw);
-  const local = (name: string): M4 => {
-    switch (name) {
+  const clip = locals && locals.length === model.joints.length * POSE_STRIDE ? locals : null;
+  const extra = (role: Role): M4 | null => {
+    switch (role) {
       case "neck": return rotationYXZ(p.headYaw * 0.35, -p.headPitch * 0.35, p.headRoll * 0.3);
       case "head": return rotationYXZ(p.headYaw * 0.65, -p.headPitch * 0.65, p.headRoll * 0.7);
-      case "eye.L":
-      case "eye.R": return rotationYXZ(p.gazeX * 0.35, -p.gazeY * 0.25, 0);
-      case "root": return translation(0, p.bob * 0.5, 0);
-      default: return identity();
+      case "eye": return rotationYXZ(p.gazeX * 0.35, -p.gazeY * 0.25, 0);
+      // Met een clip doet de clip het ademen en bewegen van het lichaam.
+      case "root": return clip ? null : translation(0, p.bob * 0.5, 0);
+      default: return null;
     }
   };
-  const chain: M4[] = [];
-  const out = new Float32Array(MAX_JOINTS * 16);
+  const chain: (M4 | null)[] = [], world: M4[] = [];
+  const out = new Float32Array(model.joints.length * 16);
   model.joints.forEach((jt, k) => {
-    const d = aroundPivot(local(jt.name), jt.pivot);
-    chain[k] = jt.parent >= 0 ? mul(chain[jt.parent], d) : d;
-    out.set(mul(chain[k], jt.bind), k * 16);
+    let pivot: readonly number[] = jt.pivot, skin = jt.bind;
+    if (clip) {
+      const o = k * POSE_STRIDE;
+      const local = fromTRS([clip[o], clip[o + 1], clip[o + 2]], [clip[o + 3], clip[o + 4], clip[o + 5], clip[o + 6]], [clip[o + 7], clip[o + 8], clip[o + 9]]);
+      const w = jt.base ? mul(jt.base, local) : jt.parent >= 0 ? mul(world[jt.parent], local) : local;
+      world[k] = w;
+      pivot = [w[12], w[13], w[14]];
+      skin = mul(w, jt.ibm);
+    }
+    const above = jt.parent >= 0 ? chain[jt.parent] : null;
+    const own = extra(roleOf(jt.name));
+    const d = own ? aroundPivot(own, pivot) : null;
+    chain[k] = above && d ? mul(above, d) : (above ?? d);
+    const total = chain[k];
+    out.set(total ? mul(total, skin) : skin, k * 16);
   });
-  for (let k = model.joints.length; k < MAX_JOINTS; k++) out.set(identity(), k * 16);
   return out;
 }
 
 // ---------------------------------------------------------------- tekenen (WebGL2)
+// De botmatrices staan in een texture (4 pixels per bot): zo past ook een volledig skelet, wat met
+// losse uniforms niet op elke grafische kaart lukt.
 const VERT = `#version 300 es
 precision highp float;
+precision highp sampler2D;
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNor;
 layout(location=2) in vec4 aJoint;
 layout(location=3) in vec4 aWeight;
+layout(location=4) in vec2 aUv;
 uniform mat4 uViewProj;
-uniform mat4 uJoints[${MAX_JOINTS}];
+uniform sampler2D uJoints;
 out vec3 vNor;
 out vec3 vPos;
+out vec2 vUv;
+mat4 joint(float j){
+  int i = int(j + 0.5);
+  return mat4(texelFetch(uJoints, ivec2(0, i), 0), texelFetch(uJoints, ivec2(1, i), 0), texelFetch(uJoints, ivec2(2, i), 0), texelFetch(uJoints, ivec2(3, i), 0));
+}
 void main(){
   float total = aWeight.x + aWeight.y + aWeight.z + aWeight.w;
   mat4 s = total < 0.001 ? mat4(1.0) :
-    aWeight.x * uJoints[int(aJoint.x)] + aWeight.y * uJoints[int(aJoint.y)] +
-    aWeight.z * uJoints[int(aJoint.z)] + aWeight.w * uJoints[int(aJoint.w)];
+    (aWeight.x * joint(aJoint.x) + aWeight.y * joint(aJoint.y) + aWeight.z * joint(aJoint.z) + aWeight.w * joint(aJoint.w)) / total;
   vec4 p = s * vec4(aPos, 1.0);
   vPos = p.xyz;
   vNor = mat3(s) * aNor;
+  vUv = aUv;
   gl_Position = uViewProj * p;
 }`;
 
@@ -301,21 +473,27 @@ const FRAG = `#version 300 es
 precision highp float;
 in vec3 vNor;
 in vec3 vPos;
-uniform vec3 uColor;
+in vec2 vUv;
+uniform vec4 uColor;
 uniform vec2 uMat;
 uniform vec3 uEye;
+uniform sampler2D uTex;
+uniform float uCutoff;
 out vec4 color;
 void main(){
+  vec4 tex = texture(uTex, vUv);
+  if (uColor.a * tex.a < uCutoff) discard;
+  vec3 albedo = uColor.rgb * tex.rgb;
   vec3 n = normalize(vNor);
   vec3 v = normalize(uEye - vPos);
   if (dot(n, v) < 0.0) n = -n;
   vec3 keyL = normalize(vec3(-0.6, 0.9, 0.9)), fillL = normalize(vec3(0.8, 0.2, 0.7)), rimL = normalize(vec3(0.3, 0.7, -0.9));
   float metal = uMat.x, rough = max(uMat.y, 0.05);
-  vec3 base = uColor * (1.0 - metal * 0.6);
+  vec3 base = albedo * (1.0 - metal * 0.6);
   vec3 lit = base * (0.32 + 0.9 * max(dot(n, keyL), 0.0) + 0.35 * max(dot(n, fillL), 0.0));
   lit += vec3(0.55, 0.5, 0.75) * pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.6 * max(dot(n, rimL) + 0.4, 0.0);
   float shine = pow(max(dot(n, normalize(keyL + v)), 0.0), mix(80.0, 6.0, rough)) * (1.0 - rough) * 0.8;
-  lit += mix(vec3(shine), uColor * shine * 2.0, metal);
+  lit += mix(vec3(shine), albedo * shine * 2.0, metal);
   color = vec4(pow(lit, vec3(1.0 / 2.2)), 1.0);
 }`;
 
@@ -332,12 +510,19 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string): WebGLSh
   return sh;
 }
 
-function viewProjection(model: GlbModel): { m: M4; eye: [number, number, number] } {
-  // Hoofd en schouders in beeld: bovenste ±80% van het model.
+/** "buste" = hoofd en schouders (of bij een heel lichaam: hoofd tot middel); "lichaam" = alles. */
+export type GlbFraming = "buste" | "lichaam";
+
+/** Hoogte (meter) die een buste hoogstens laat zien van een model met een heel lichaam. */
+const BUST_HEIGHT = 0.8;
+
+export function viewProjection(model: GlbModel, framing: GlbFraming = "buste"): { m: M4; eye: [number, number, number] } {
   const h = model.max[1] - model.min[1];
-  const top = model.max[1] + 0.02, bottom = model.min[1] + 0.22 * h;
+  const top = model.max[1] + 0.02;
+  // Buste: bovenste ±80% van een bustemodel, en nooit meer dan 0,8 m van een heel lichaam.
+  const bottom = framing === "lichaam" ? model.min[1] - 0.02 : Math.max(model.min[1] + 0.22 * h, top - BUST_HEIGHT);
   const cy = (top + bottom) / 2, half = (top - bottom) / 2;
-  const fov = (24 * Math.PI) / 180, near = 0.05, far = 10;
+  const fov = (24 * Math.PI) / 180, near = 0.05, far = 20;
   const dist = half / Math.tan(fov / 2);
   const cz = (model.min[2] + model.max[2]) / 2;
   const eye: [number, number, number] = [0, cy, cz + dist];
@@ -346,13 +531,22 @@ function viewProjection(model: GlbModel): { m: M4; eye: [number, number, number]
   return { m: mul(proj, translation(-eye[0], -eye[1], -eye[2])), eye };
 }
 
+export interface GlbRenderInput {
+  /** Houding uit een animatieclip (avatarClips.ts), of null voor de rusthouding. */
+  locals?: Float32Array | null;
+  /** Getimede mondvormen van een spraakmotor, of null om de mond het geluid te laten volgen. */
+  visemes?: VisemeWeights | null;
+}
+
 export interface GlbAvatarRenderer {
-  render: (pose: AvatarPose) => void;
+  render: (pose: AvatarPose, input?: GlbRenderInput) => void;
+  /** Klaar zodra de textures zijn ingelezen; mislukt dat, dan is het model niet bruikbaar. */
+  ready: Promise<void>;
   dispose: () => void;
 }
 
 /** Tekenroutine voor een geladen model; null als WebGL2 ontbreekt of niet werkt op deze computer. */
-export function createGlbAvatarRenderer(canvas: HTMLCanvasElement, model: GlbModel, size: number): GlbAvatarRenderer | null {
+export function createGlbAvatarRenderer(canvas: HTMLCanvasElement, model: GlbModel, size: number, framing: GlbFraming = "buste"): GlbAvatarRenderer | null {
   let gl: WebGL2RenderingContext | null;
   try { gl = canvas.getContext("webgl2", { alpha: true, antialias: true, premultipliedAlpha: true, powerPreference: "low-power" }); }
   catch { return null; }
@@ -360,6 +554,16 @@ export function createGlbAvatarRenderer(canvas: HTMLCanvasElement, model: GlbMod
   const gpu = gl;
   let vs: WebGLShader | undefined, fs: WebGLShader | undefined, prog: WebGLProgram | null = null;
   const made: { vao: WebGLVertexArrayObject | null; buffers: (WebGLBuffer | null)[] }[] = [];
+  const textures: (WebGLTexture | null)[] = [];
+  let disposed = false;
+  const release = () => {
+    disposed = true;
+    for (const m of made) { m.buffers.forEach((b) => gpu.deleteBuffer(b)); gpu.deleteVertexArray(m.vao); }
+    textures.forEach((t) => gpu.deleteTexture(t));
+    if (prog) gpu.deleteProgram(prog);
+    if (vs) gpu.deleteShader(vs);
+    if (fs) gpu.deleteShader(fs);
+  };
   try {
     vs = compile(gpu, gpu.VERTEX_SHADER, VERT);
     fs = compile(gpu, gpu.FRAGMENT_SHADER, FRAG);
@@ -376,10 +580,53 @@ export function createGlbAvatarRenderer(canvas: HTMLCanvasElement, model: GlbMod
     const u = {
       viewProj: gpu.getUniformLocation(prog, "uViewProj"), joints: gpu.getUniformLocation(prog, "uJoints"),
       color: gpu.getUniformLocation(prog, "uColor"), mat: gpu.getUniformLocation(prog, "uMat"), eye: gpu.getUniformLocation(prog, "uEye"),
+      tex: gpu.getUniformLocation(prog, "uTex"), cutoff: gpu.getUniformLocation(prog, "uCutoff"),
     };
-    const cam = viewProjection(model);
+    const cam = viewProjection(model, framing);
     gpu.uniformMatrix4fv(u.viewProj, false, cam.m);
     gpu.uniform3fv(u.eye, cam.eye);
+    gpu.uniform1i(u.joints, 0);
+    gpu.uniform1i(u.tex, 1);
+
+    // Botmatrices: één rij van 4 pixels per bot.
+    const jointTex = gpu.createTexture();
+    textures.push(jointTex);
+    gpu.activeTexture(gpu.TEXTURE0);
+    gpu.bindTexture(gpu.TEXTURE_2D, jointTex);
+    gpu.texParameteri(gpu.TEXTURE_2D, gpu.TEXTURE_MIN_FILTER, gpu.NEAREST);
+    gpu.texParameteri(gpu.TEXTURE_2D, gpu.TEXTURE_MAG_FILTER, gpu.NEAREST);
+    gpu.texParameteri(gpu.TEXTURE_2D, gpu.TEXTURE_WRAP_S, gpu.CLAMP_TO_EDGE);
+    gpu.texParameteri(gpu.TEXTURE_2D, gpu.TEXTURE_WRAP_T, gpu.CLAMP_TO_EDGE);
+    gpu.texImage2D(gpu.TEXTURE_2D, 0, gpu.RGBA32F, 4, model.joints.length, 0, gpu.RGBA, gpu.FLOAT, jointMatrices(model, { ...sanitizePose({}) }));
+
+    // Effen wit voor delen zonder texture; echte textures komen erbij zodra ze zijn ingelezen.
+    const white = gpu.createTexture();
+    textures.push(white);
+    gpu.activeTexture(gpu.TEXTURE1);
+    gpu.bindTexture(gpu.TEXTURE_2D, white);
+    gpu.texImage2D(gpu.TEXTURE_2D, 0, gpu.RGBA8, 1, 1, 0, gpu.RGBA, gpu.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    const colorTex: (WebGLTexture | null)[] = model.images.map(() => null);
+    const decode = typeof createImageBitmap === "function" ? createImageBitmap : null;
+    const ready: Promise<void> = model.images.length === 0 ? Promise.resolve() : !decode
+      ? Promise.reject(new Error("GLB: textures inlezen kan hier niet"))
+      : Promise.all(model.images.map(async (img, i) => {
+        const bitmap = await decode(new Blob([img.bytes as BlobPart], { type: img.mime }), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+        try {
+          if (disposed || gpu.isContextLost()) return;
+          const t = gpu.createTexture();
+          textures.push(t);
+          gpu.activeTexture(gpu.TEXTURE1);
+          gpu.bindTexture(gpu.TEXTURE_2D, t);
+          // sRGB-texture: de grafische kaart rekent zelf om naar lineair licht.
+          gpu.texImage2D(gpu.TEXTURE_2D, 0, gpu.SRGB8_ALPHA8, gpu.RGBA, gpu.UNSIGNED_BYTE, bitmap);
+          gpu.generateMipmap(gpu.TEXTURE_2D);
+          gpu.texParameteri(gpu.TEXTURE_2D, gpu.TEXTURE_MIN_FILTER, gpu.LINEAR_MIPMAP_LINEAR);
+          gpu.texParameteri(gpu.TEXTURE_2D, gpu.TEXTURE_MAG_FILTER, gpu.LINEAR);
+          colorTex[i] = t;
+        } finally { bitmap.close(); }
+      })).then(() => undefined);
+    // Niemand hoeft op `ready` te wachten: een mislukte texture mag geen losse foutmelding geven.
+    ready.catch(() => undefined);
 
     const parts = model.primitives.map((prim) => {
       const vao = gpu.createVertexArray();
@@ -392,16 +639,18 @@ export function createGlbAvatarRenderer(canvas: HTMLCanvasElement, model: GlbMod
         gpu.vertexAttribPointer(loc, size, gpu.FLOAT, false, 0, 0);
         return b;
       };
-      const morphing = prim.targets.length > 0;
+      // Alleen shape keys die ARNET aanstuurt tellen mee; de rest blijft in rust.
+      const keys = prim.targetNames.map(targetKey);
+      const morphing = keys.some((k) => k !== null);
       const pos = attr(0, prim.positions, 3, morphing);
-      const bufs = [pos, attr(1, prim.normals, 3), attr(2, prim.joints, 4), attr(3, prim.weights, 4)];
+      const bufs = [pos, attr(1, prim.normals, 3), attr(2, prim.joints, 4), attr(3, prim.weights, 4), attr(4, prim.uvs, 2)];
       const idx = gpu.createBuffer();
       gpu.bindBuffer(gpu.ELEMENT_ARRAY_BUFFER, idx);
       gpu.bufferData(gpu.ELEMENT_ARRAY_BUFFER, prim.indices, gpu.STATIC_DRAW);
       bufs.push(idx);
       gpu.bindVertexArray(null);
       made.push({ vao, buffers: bufs });
-      return { prim, vao, pos, count: prim.indices.length, morphed: new Float32Array(prim.positions), last: "" };
+      return { prim, vao, pos, keys, morphing, count: prim.indices.length, morphed: morphing ? new Float32Array(prim.positions) : null, last: "" };
     });
 
     const ratio = Math.min(1.5, Math.max(1, typeof window === "undefined" ? 1 : window.devicePixelRatio || 1));
@@ -411,16 +660,20 @@ export function createGlbAvatarRenderer(canvas: HTMLCanvasElement, model: GlbMod
     gpu.viewport(0, 0, px, px);
 
     return {
-      render(pose) {
-        if (gpu.isContextLost()) return;
-        const weights = morphWeights(pose);
-        gpu.uniformMatrix4fv(u.joints, false, jointMatrices(model, pose));
+      ready,
+      render(pose, input) {
+        if (disposed || gpu.isContextLost()) return;
+        const weights = morphWeights(pose, input?.visemes);
+        gpu.activeTexture(gpu.TEXTURE0);
+        gpu.bindTexture(gpu.TEXTURE_2D, jointTex);
+        gpu.texSubImage2D(gpu.TEXTURE_2D, 0, 0, 0, 4, model.joints.length, gpu.RGBA, gpu.FLOAT, jointMatrices(model, pose, input?.locals));
+        gpu.activeTexture(gpu.TEXTURE1);
         gpu.clearColor(0, 0, 0, 0);
         gpu.clear(gpu.COLOR_BUFFER_BIT | gpu.DEPTH_BUFFER_BIT);
         for (const part of parts) {
           const { prim } = part;
-          if (prim.targets.length) {
-            const ws = prim.targetNames.map((n) => weights[n] ?? 0);
+          if (part.morphing && part.morphed) {
+            const ws = part.keys.map((k) => (k ? weights[k] ?? 0 : 0));
             const key = ws.map((w) => w.toFixed(3)).join(",");
             if (key !== part.last) {
               const out = part.morphed;
@@ -435,26 +688,20 @@ export function createGlbAvatarRenderer(canvas: HTMLCanvasElement, model: GlbMod
               part.last = key;
             }
           }
-          gpu.uniform3fv(u.color, prim.color);
+          gpu.bindTexture(gpu.TEXTURE_2D, (prim.image >= 0 ? colorTex[prim.image] : null) ?? white);
+          gpu.uniform4fv(u.color, prim.color);
           gpu.uniform2f(u.mat, prim.metallic, prim.roughness);
+          gpu.uniform1f(u.cutoff, prim.alphaCutoff);
           gpu.bindVertexArray(part.vao);
           gpu.drawElements(gpu.TRIANGLES, part.count, gpu.UNSIGNED_INT, 0);
         }
         gpu.bindVertexArray(null);
       },
-      dispose() {
-        for (const m of made) { m.buffers.forEach((b) => gpu.deleteBuffer(b)); gpu.deleteVertexArray(m.vao); }
-        gpu.deleteProgram(prog);
-        gpu.deleteShader(vs!);
-        gpu.deleteShader(fs!);
-      },
+      dispose: release,
     };
   } catch (e) {
     if (typeof console !== "undefined") console.warn("ARNET-avatar: 3D-model niet beschikbaar", e);
-    for (const m of made) { m.buffers.forEach((b) => gpu.deleteBuffer(b)); gpu.deleteVertexArray(m.vao); }
-    if (prog) gpu.deleteProgram(prog);
-    if (vs) gpu.deleteShader(vs);
-    if (fs) gpu.deleteShader(fs);
+    release();
     return null;
   }
 }

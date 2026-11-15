@@ -6,7 +6,8 @@ import { createAvatarRenderer } from "../lib/avatar3dRenderer";
 import { customizedPreset, lookUniforms } from "../lib/avatarLooks";
 import { activityFromMotion, createAnimator, REST_POSE, seedFor, type AvatarActivity } from "../lib/avatarAnimator";
 import { chooseQuality, createLivingAvatarRenderer } from "../lib/avatarSdfRenderer";
-import { createGlbAvatarRenderer, glbAvatarFile, loadGlbModel } from "../lib/avatarGlb";
+import { createGlbAvatarRenderer, glbAvatarFile, loadGlbModel, type GlbFraming } from "../lib/avatarGlb";
+import { createClipController, type GestureRequest, type VisemeWeights } from "../lib/avatarClips";
 import { AvatarPortrait } from "./AvatarPortrait";
 
 export interface Avatar3DViewProps {
@@ -22,6 +23,15 @@ export interface Avatar3DViewProps {
   audioLevel?: () => number | null;
   /** Eigen keuzes uit de aanpas-studio, bovenop het personage. */
   custom?: AvatarCustom | null;
+  /**
+   * Alleen voor 3D-modellen: getimede mondvormen van een spraakmotor (echte lipsync), of null als
+   * die er niet zijn. Dan volgt de mond de geluidssterkte.
+   */
+  visemes?: () => VisemeWeights | null;
+  /** Alleen voor 3D-modellen met clips: een eenmalig gebaar (groeten, wijzen). Nieuw `id` = opnieuw. */
+  gesture?: GestureRequest | null;
+  /** Alleen voor 3D-modellen: buste (standaard) of het hele lichaam in beeld. */
+  framing?: GlbFraming;
 }
 
 type Mode = "model" | "levend" | "eenvoudig" | "plaatje";
@@ -37,15 +47,15 @@ const LABEL: Record<string, string> = {
  * mond); (2) is de computer daar te traag voor, dan de eenvoudige 3D-buste; (3) zonder WebGL2 het
  * getekende plaatje.
  */
-export function Avatar3DView({ avatarId, size = 200, status = "rust", animated = true, audioLevel, custom }: Avatar3DViewProps) {
+export function Avatar3DView({ avatarId, size = 200, status = "rust", animated = true, audioLevel, custom, visemes, gesture, framing = "buste" }: Avatar3DViewProps) {
   // Als tekst, zodat een nieuw object met dezelfde keuzes de tekenroutine niet opnieuw opbouwt.
   const customKey = custom ? JSON.stringify(custom) : "";
   const canvas = useRef<HTMLCanvasElement>(null);
   const modelFile = glbAvatarFile(avatarId, custom);
   const firstMode: Mode = modelFile ? "model" : "levend";
   const [mode, setMode] = useState<Mode>(firstMode);
-  const state = useRef({ status, animated, audioLevel });
-  state.current = { status, animated, audioLevel };
+  const state = useRef({ status, animated, audioLevel, visemes, gesture });
+  state.current = { status, animated, audioLevel, visemes, gesture };
   const preset = getAvatarPreset(avatarId);
 
   useEffect(() => {
@@ -87,15 +97,22 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
       loopNow = false;
       loadGlbModel(import.meta.env.BASE_URL + modelFile).then((model) => {
         if (disposed) return;
-        const real = createGlbAvatarRenderer(el, model, size);
+        const real = createGlbAvatarRenderer(el, model, size, framing);
         if (!real) { setMode("levend"); return; }
+        cleanup.push(() => real.dispose());
         const animator = createAnimator(seedFor(avatarId));
+        // Lichaam: de clip die bij de echte toestand hoort (als het model clips heeft).
+        const clips = createClipController(model);
         draw = (seconds, moving) => {
           const level = state.current.audioLevel?.() ?? null;
-          real.render(animator.step(activityFromMotion(state.current.status), seconds, level, moving));
+          const activity = activityFromMotion(state.current.status);
+          real.render(animator.step(activity, seconds, level, moving), {
+            locals: clips.step(activity, seconds, state.current.gesture, moving),
+            visemes: state.current.visemes?.() ?? null,
+          });
         };
-        cleanup.push(() => real.dispose());
-        begin();
+        // Pas tekenen als de textures er zijn: een model zonder zijn kleuren tonen we niet.
+        return real.ready.then(() => { if (!disposed) begin(); });
       }).catch((e: unknown) => {
         if (typeof console !== "undefined") console.warn("ARNET-avatar: 3D-model laden mislukt", e);
         if (!disposed) setMode("levend");
@@ -146,10 +163,11 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
       if (disposed) return;
       if (visible && !document.hidden) {
         const moving = state.current.animated && !motionReduced;
-        const changed = state.current.status !== previousState || moving !== previousMoving;
+        const stateKey = state.current.status + "|" + (state.current.gesture?.id ?? "");
+        const changed = stateKey !== previousState || moving !== previousMoving;
         if (changed || (moving && timestamp - last >= 1000 / fps)) {
           draw((timestamp - start) / 1000, moving);
-          previousState = state.current.status;
+          previousState = stateKey;
           previousMoving = moving;
           last = timestamp;
         }
@@ -162,7 +180,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
       cancelAnimationFrame(frame);
       cleanup.forEach((f) => f());
     };
-  }, [avatarId, preset, size, mode, customKey, modelFile]);
+  }, [avatarId, preset, size, mode, customKey, modelFile, framing]);
 
   if (!preset) return null;
   if (mode === "plaatje") return <AvatarPortrait avatarId={avatarId} size={size} custom={custom} />;
