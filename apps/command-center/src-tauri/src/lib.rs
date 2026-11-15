@@ -1918,6 +1918,41 @@ async fn mcp_selftest() -> Result<arnet_core::mcp_clients::SelfTest, String> {
     .await
 }
 
+/// Online koppeling (B121): staat de Tailscale-tunnel aan, en wat is het adres?
+#[tauri::command]
+async fn mcp_tunnel_status() -> Result<arnet_core::tunnel::TunnelStatus, String> {
+    blocking(|| Ok(arnet_core::tunnel::status(store::load_settings(&paths()?)?.mcp_http_port))).await
+}
+
+/// "Online zetten" / "Offline".
+#[tauri::command]
+async fn mcp_tunnel_set(on: bool) -> Result<arnet_core::tunnel::TunnelStatus, String> {
+    blocking(move || arnet_core::tunnel::go_online(&paths()?, on)).await
+}
+
+/// Inlogverzoeken van AI-apps die op Toestaan wachten.
+#[tauri::command(async)]
+fn mcp_oauth_pending() -> Result<Vec<arnet_core::mcp_oauth::Pending>, String> {
+    arnet_core::mcp_oauth::pending(&conn()?)
+}
+
+/// Toestaan of weigeren; kan alleen hier in ARNET, niet via internet.
+#[tauri::command(async)]
+fn mcp_oauth_decide(id: String, allow: bool) -> Result<(), String> {
+    arnet_core::mcp_oauth::decide(&conn()?, &paths()?, &id, allow)
+}
+
+/// Gekoppelde AI-apps (online).
+#[tauri::command(async)]
+fn mcp_oauth_clients() -> Result<Vec<arnet_core::mcp_oauth::Client>, String> {
+    arnet_core::mcp_oauth::clients(&conn()?)
+}
+
+#[tauri::command(async)]
+fn mcp_oauth_revoke(id: String) -> Result<(), String> {
+    arnet_core::mcp_oauth::revoke(&conn()?, &paths()?, &id)
+}
+
 /// Nieuwe toegangssleutel voor de online-variant van de AI-koppeling: in de keyring, en één keer
 /// getoond zodat de gebruiker hem in de assistent kan invullen. De oude sleutel werkt meteen niet meer.
 #[tauri::command]
@@ -2244,6 +2279,12 @@ pub fn run() {
             check_ai,
             mcp_info,
             mcp_selftest,
+            mcp_tunnel_status,
+            mcp_tunnel_set,
+            mcp_oauth_pending,
+            mcp_oauth_decide,
+            mcp_oauth_clients,
+            mcp_oauth_revoke,
             mcp_new_token,
             aiconnect::aiconnect_overview,
             aiconnect::arnet_llm_models,

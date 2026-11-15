@@ -50,6 +50,9 @@ import type {
   AppAction,
   McpInfo,
   McpSelfTest,
+  TunnelStatus,
+  McpPending,
+  McpOAuthClient,
   BrowserTab,
   EmbedBounds,
   Bookmark,
@@ -312,6 +315,14 @@ export interface Backend {
   mcpSelftest(): Promise<McpSelfTest>;
   /** Nieuwe toegangssleutel voor de online-variant; wordt één keer getoond. */
   mcpNewToken(): Promise<string>;
+  /** Online koppeling (B121): Tailscale-tunnel status, aan/uit. */
+  mcpTunnelStatus(): Promise<TunnelStatus>;
+  mcpTunnelSet(on: boolean): Promise<TunnelStatus>;
+  /** Inlogverzoeken van AI-apps, toestaan/weigeren, gekoppelde apps en intrekken. */
+  mcpOauthPending(): Promise<McpPending[]>;
+  mcpOauthDecide(id: string, allow: boolean): Promise<void>;
+  mcpOauthClients(): Promise<McpOAuthClient[]>;
+  mcpOauthRevoke(id: string): Promise<void>;
   /** AI Connect (B72): kostenmodus, Ollama, hardware en aanbevolen modellen. */
   aiconnectOverview(): Promise<AiConnectOverview>;
   arnetLlmModels(): Promise<ArnetLlmModel[]>;
@@ -809,6 +820,12 @@ export const tauriBackend: Backend = {
   mcpInfo: () => invoke("mcp_info"),
   mcpSelftest: () => invoke("mcp_selftest"),
   mcpNewToken: () => invoke("mcp_new_token"),
+  mcpTunnelStatus: () => invoke("mcp_tunnel_status"),
+  mcpTunnelSet: (on) => invoke("mcp_tunnel_set", { on }),
+  mcpOauthPending: () => invoke("mcp_oauth_pending"),
+  mcpOauthDecide: (id, allow) => invoke("mcp_oauth_decide", { id, allow }),
+  mcpOauthClients: () => invoke("mcp_oauth_clients"),
+  mcpOauthRevoke: (id) => invoke("mcp_oauth_revoke", { id }),
   aiconnectOverview: () => invoke("aiconnect_overview"),
   arnetLlmModels: () => invoke("arnet_llm_models"),
   arnetLlmRuntimeStatus: () => invoke("arnet_llm_runtime_status"),

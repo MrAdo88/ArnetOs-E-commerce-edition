@@ -211,6 +211,9 @@ pub struct Settings {
     /// Online-variant van de AI-koppeling (HTTP op 127.0.0.1, met toegangssleutel). Standaard uit.
     pub mcp_http_enabled: bool,
     pub mcp_http_port: u16,
+    /// Publiek https-adres van de online koppeling (B121), bijv. van Tailscale Funnel. Leeg = alleen
+    /// op deze computer. Alleen dan bestaan de inlogpagina (OAuth) en de metadata.
+    pub mcp_public_url: String,
     /// Zoekmachine van ARNET Browser (zie `browser::SEARCH_ENGINES`).
     pub browser_engine: String,
 }
@@ -280,6 +283,7 @@ impl Default for Settings {
             mcp_scopes: vec!["lezen".to_string()],
             mcp_http_enabled: false,
             mcp_http_port: 8765,
+            mcp_public_url: String::new(),
             browser_engine: "duckduckgo".into(),
             youtube_client_id: String::new(),
             meta_ad_account_id: String::new(),
@@ -337,6 +341,9 @@ impl Settings {
         }
         if self.mcp_http_port < 1024 {
             return Err("Kies voor de AI-koppeling een poort van 1024 of hoger".into());
+        }
+        if !self.mcp_public_url.is_empty() && !valid_public_url(&self.mcp_public_url) {
+            return Err("Het online adres moet https://<naam> zijn, zonder pad (bijv. https://pc.voorbeeld.ts.net)".into());
         }
         if self.mcp_scopes.iter().any(|s| !crate::mcp::SCOPES.iter().any(|(id, _)| id == s)) {
             return Err("Onbekend recht voor de AI-koppeling".into());
@@ -547,6 +554,7 @@ impl Settings {
         cmp("AI-koppeling: rechten", self.mcp_scopes.join(", "), new.mcp_scopes.join(", "));
         cmp("AI-koppeling online-variant", onoff(self.mcp_http_enabled), onoff(new.mcp_http_enabled));
         cmp("AI-koppeling poort", self.mcp_http_port.to_string(), new.mcp_http_port.to_string());
+        cmp("AI-koppeling online adres", self.mcp_public_url.clone(), new.mcp_public_url.clone());
         cmp("Zoekmachine browser", self.browser_engine.clone(), new.browser_engine.clone());
         cmp("Groei: autopilot video's per dag", self.growth_autopilot_max_per_day.to_string(), new.growth_autopilot_max_per_day.to_string());
         cmp("Marketing met AI", onoff(self.marketing_ai), onoff(new.marketing_ai));
@@ -627,6 +635,12 @@ pub struct LogEntry {
     pub actor: String,
     pub action: String,
     pub detail: String,
+}
+
+/// `https://host` (met hoogstens een poort), zonder pad, gebruiker of rare tekens.
+pub fn valid_public_url(u: &str) -> bool {
+    let Some(host) = u.strip_prefix("https://") else { return false };
+    !host.is_empty() && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b':') && !host.starts_with(['.', '-', ':'])
 }
 
 pub fn now() -> String {

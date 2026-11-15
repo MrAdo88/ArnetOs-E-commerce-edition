@@ -1455,8 +1455,44 @@ CREATE TABLE IF NOT EXISTS team_board (
 CREATE INDEX IF NOT EXISTS team_board_root ON team_board (root_id);
 ";
 
+/// V53 (B121): online AI-koppeling met eigen inlog (OAuth 2.1, zie mcp_oauth.rs). Apps die zich
+/// aanmelden, inlogverzoeken die op "Toestaan" in ARNET wachten, en gehashte toegangssleutels.
+pub const SCHEMA_V53: &str = "
+CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    redirect_uris TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    approved_at TEXT,
+    last_used_at TEXT,
+    revoked_at TEXT
+);
+CREATE TABLE IF NOT EXISTS mcp_oauth_requests (
+    id TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    redirect_uri TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT '',
+    code_challenge TEXT NOT NULL,
+    match_code TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('wacht', 'toegestaan', 'geweigerd', 'gebruikt', 'verlopen')),
+    code_hash TEXT,
+    code_expires_at TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
+    hash TEXT PRIMARY KEY,
+    client_id TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
+    expires_at TEXT NOT NULL,
+    revoked INTEGER NOT NULL DEFAULT 0 CHECK (revoked IN (0, 1)),
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS mcp_oauth_tokens_client ON mcp_oauth_tokens (client_id);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 52;
+pub const LATEST: i64 = 53;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1741,6 +1777,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 52 {
         conn.execute_batch(&format!("{SCHEMA_V52} PRAGMA user_version = 52;")).map_err(err)?;
     }
+    if version < 53 {
+        conn.execute_batch(&format!("{SCHEMA_V53} PRAGMA user_version = 53;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1934,6 +1973,8 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        let oauth: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('mcp_oauth_clients', 'mcp_oauth_requests', 'mcp_oauth_tokens')", [], |r| r.get(0)).unwrap();
+        assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

@@ -492,6 +492,40 @@ describe("Command Center", () => {
     expect((await backend.readLog(20)).some((e) => e.action === "AI-koppeling getest")).toBe(true);
   });
 
+  it("AI Connect online (B121): pas online met koppeling aan, Toestaan met controlecode, app intrekken", async () => {
+    const backend = createMockBackend("e-commerce", { mcpPendingDemo: true });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const online = within(await screen.findByRole("region", { name: "Online koppeling" }));
+    // Koppeling nog uit: online zetten kan niet.
+    expect((await online.findByRole("button", { name: "Online zetten" }) as HTMLButtonElement).disabled).toBe(true);
+    // Inlogverzoek toont app, adres en controlecode.
+    const req = within(await online.findByRole("alert", { name: "Inlogverzoek van ChatGPT" }));
+    expect(req.getByText("482913")).toBeTruthy();
+    expect(req.getByText(/chatgpt\.com/)).toBeTruthy();
+    // Koppeling aan, dan online.
+    const card = within(screen.getByRole("region", { name: "AI Connect" }));
+    fireEvent.click(card.getByLabelText(/AI-koppeling aan/));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_enabled).toBe(true));
+    await waitFor(() => expect((online.getByRole("button", { name: "Online zetten" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(online.getByRole("button", { name: "Online zetten" }));
+    expect((await online.findByLabelText("Online adres")).textContent).toBe("https://demo-pc.tail0000.ts.net/mcp");
+    expect((await backend.getSettings()).mcp_public_url).toBe("https://demo-pc.tail0000.ts.net");
+    // Toestaan: verzoek weg, app in de lijst; intrekken haalt hem weg.
+    fireEvent.click(req.getByRole("button", { name: "Toestaan" }));
+    const list = within(await online.findByRole("list", { name: "Gekoppelde AI-apps" }));
+    expect(list.getByText("ChatGPT")).toBeTruthy();
+    expect(online.queryByRole("alert", { name: "Inlogverzoek van ChatGPT" })).toBeNull();
+    fireEvent.click(list.getByRole("button", { name: "Intrekken" }));
+    await waitFor(() => expect(online.queryByRole("list", { name: "Gekoppelde AI-apps" })).toBeNull());
+    // Offline: publiek adres weer leeg.
+    fireEvent.click(online.getByRole("button", { name: "Offline zetten" }));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_public_url).toBe(""));
+    const log = await backend.readLog(30);
+    for (const a of ["AI-koppeling online gezet", "AI-app toegestaan", "AI-app ingetrokken", "AI-koppeling offline gezet"]) expect(log.some((e) => e.action === a)).toBe(true);
+  });
+
   it("AI Connect: gratis kostenmodus, Ollama-model downloaden na bevestiging, snelheidstest, betaald reservemodel zichtbaar", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

@@ -725,7 +725,7 @@ export const EMPTY_DRAFT: OnboardingDraft = { step: 0, company: "", about: "", a
 
 export function createMockBackend(
   editionId = "e-commerce",
-  { newUser = false, authProviders = [] }: { newUser?: boolean; authProviders?: AuthOptions["providers"] } = {},
+  { newUser = false, authProviders = [], mcpPendingDemo = false }: { newUser?: boolean; authProviders?: AuthOptions["providers"]; mcpPendingDemo?: boolean } = {},
 ): Backend {
   let edition = mockEdition(editionId);
   let mockFinops = { cents_per_request: null as number | null, cents_per_day: null as number | null, cents_per_month: null as number | null };
@@ -904,6 +904,7 @@ export function createMockBackend(
     mcp_scopes: ["lezen"],
     mcp_http_enabled: false,
     mcp_http_port: 8765,
+    mcp_public_url: "",
     browser_engine: "duckduckgo",
     marketing_ai: false,
     notify_marketing: true,
@@ -1161,6 +1162,12 @@ export function createMockBackend(
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
   const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
+  // Online AI-koppeling (B121): demo-tunnel en (optioneel) een wachtend inlogverzoek voor de tests.
+  const tunnel = { installed: true, running: true, url: "https://demo-pc.tail0000.ts.net", online: false, message: "Klaar om online te zetten.", action_url: "" };
+  let oauthPending: { id: string; client_name: string; redirect_host: string; match_code: string; created_at: string }[] = mcpPendingDemo
+    ? [{ id: "req1", client_name: "ChatGPT", redirect_host: "chatgpt.com", match_code: "482913", created_at: now() }]
+    : [];
+  let oauthClients: { id: string; name: string; redirect_hosts: string[]; created_at: string; approved_at: string | null; last_used_at: string | null }[] = [];
   const llmModels: { name: string; sha256: string; size_bytes: number; registered_at: string; verified_at_import: boolean; license_acknowledged: boolean }[] = [];
   let llmProgress = { id: "", done: 0, total: 0, running: false, error: null as string | null };
   const growth = {
@@ -1688,6 +1695,7 @@ export function createMockBackend(
       if (next.mcp_scopes.some((x) => !["lezen", "taken", "voorstellen"].includes(x))) throw "Onbekend recht voor de AI-koppeling";
       if (!["duckduckgo", "google", "bing", "startpage", "ecosia"].includes(next.browser_engine)) throw "Onbekende zoekmachine";
       if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
+      if (next.mcp_public_url && !/^https:\/\/[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$/.test(next.mcp_public_url)) throw "Het online adres moet https://<naam> zijn, zonder pad (bijv. https://pc.voorbeeld.ts.net)";
       if (next.mcp_http_enabled !== settings.mcp_http_enabled) changes.push(`AI-koppeling online-variant: ${onoff(settings.mcp_http_enabled)} → ${onoff(next.mcp_http_enabled)}`);
       if (next.mcp_enabled !== settings.mcp_enabled) changes.push(`AI-koppeling (MCP): ${onoff(settings.mcp_enabled)} → ${onoff(next.mcp_enabled)}`);
       if (next.mcp_scopes.join(", ") !== settings.mcp_scopes.join(", ")) changes.push(`AI-koppeling: rechten: ${settings.mcp_scopes.join(", ")} → ${next.mcp_scopes.join(", ")}`);
@@ -1962,6 +1970,39 @@ export function createMockBackend(
     async mcpInfo() {
       const exe = "C:\\Program Files\\ARNET Desktop\\arnet-command-center.exe";
       return { exe, config: JSON.stringify({ mcpServers: { arnet: { command: exe, args: ["--mcp"] } } }, null, 2), clients: mcpClientConfigs(exe) };
+    },
+    async mcpTunnelStatus() {
+      return { ...tunnel };
+    },
+    async mcpTunnelSet(on) {
+      // Zelfde regels als tunnel::go_online: online alleen met de AI-koppeling aan.
+      if (on && !settings.mcp_enabled) throw "Zet eerst de AI-koppeling aan (en kies de rechten) voordat je hem online zet";
+      tunnel.online = on;
+      tunnel.message = on ? `Online op ${tunnel.url}. ChatGPT en Claude kunnen nu verbinden (na jouw Toestaan).` : "Klaar om online te zetten.";
+      settings = { ...settings, mcp_http_enabled: on ? true : settings.mcp_http_enabled, mcp_public_url: on ? tunnel.url : "" };
+      append(on ? "AI-koppeling online gezet" : "AI-koppeling offline gezet", on ? tunnel.url : "alleen op deze computer");
+      return { ...tunnel };
+    },
+    async mcpOauthPending() {
+      return oauthPending.map((p) => ({ ...p }));
+    },
+    async mcpOauthDecide(id, allow) {
+      const p = oauthPending.find((x) => x.id === id);
+      if (!p) throw "Dit inlogverzoek bestaat niet meer of is verlopen";
+      oauthPending = oauthPending.filter((x) => x.id !== id);
+      if (allow && !oauthClients.some((c) => c.name === p.client_name)) {
+        oauthClients.push({ id: "app_" + id, name: p.client_name, redirect_hosts: [p.redirect_host], created_at: now(), approved_at: now(), last_used_at: null });
+      }
+      append(allow ? "AI-app toegestaan" : "AI-app geweigerd", p.client_name);
+    },
+    async mcpOauthClients() {
+      return oauthClients.map((c) => ({ ...c }));
+    },
+    async mcpOauthRevoke(id) {
+      const c = oauthClients.find((x) => x.id === id);
+      if (!c) throw "Deze app is niet (meer) gekoppeld";
+      oauthClients = oauthClients.filter((x) => x.id !== id);
+      append("AI-app ingetrokken", c.name);
     },
     async mcpSelftest() {
       // Zelfde regels als mcp_clients::selftest_parse: alleen de noodstop als de koppeling uit staat.

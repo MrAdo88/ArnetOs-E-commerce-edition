@@ -80,6 +80,8 @@ export interface Settings {
   /** Online-variant (HTTP op 127.0.0.1 met toegangssleutel). */
   mcp_http_enabled: boolean;
   mcp_http_port: number;
+  /** Publiek https-adres van de online koppeling (B121); leeg = alleen op deze computer. */
+  mcp_public_url: string;
   /** Zoekmachine van ARNET Browser. */
   browser_engine: string;
   marketing_ai: boolean;
@@ -2529,6 +2531,35 @@ export interface McpInfo {
   exe: string;
   config: string;
   clients: McpClient[];
+}
+
+/** Online koppeling via Tailscale Funnel (B121, kern `tunnel`). */
+export interface TunnelStatus {
+  installed: boolean;
+  running: boolean;
+  url: string;
+  online: boolean;
+  message: string;
+  action_url: string;
+}
+
+/** Inlogverzoek van een AI-app dat op Toestaan wacht (B121). */
+export interface McpPending {
+  id: string;
+  client_name: string;
+  redirect_host: string;
+  match_code: string;
+  created_at: string;
+}
+
+/** Gekoppelde AI-app (online, B121). */
+export interface McpOAuthClient {
+  id: string;
+  name: string;
+  redirect_hosts: string[];
+  created_at: string;
+  approved_at: string | null;
+  last_used_at: string | null;
 }
 
 /** Uitkomst van "Test verbinding" (B120). */
