@@ -715,7 +715,10 @@ pub fn handle_http_with(sess: &mut Session, conn: &Connection, raw_head: &str, b
     let public = public.and_then(|b| public_host(b).map(|h| (b.trim_end_matches('/'), h)));
     // Host moet een loopback-adres zijn (DNS-rebinding), of precies het publieke adres van de tunnel.
     let host = header("host").unwrap_or("");
-    let via_public = public.is_some_and(|(_, h)| host.eq_ignore_ascii_case(h));
+    // Via de tunnel: Host is het publieke adres, of de tunnel geeft het door in een Forwarded-header
+    // (dan kan Host 127.0.0.1 zijn). Zulke verzoeken krijgen nooit de lokale sleutel-toegang.
+    let forwarded = ["x-forwarded-for", "x-forwarded-host", "forwarded", "tailscale-funnel-request"].iter().any(|h| header(h).is_some());
+    let via_public = public.is_some_and(|(_, h)| host.eq_ignore_ascii_case(h)) || forwarded;
     if !local_host(host) && !via_public {
         return http_reply("403 Forbidden", r#"{"error":"ongeldige host"}"#, "");
     }
@@ -807,7 +810,9 @@ pub fn serve_http_with(paths: Paths, endpoints: Endpoints, listener: std::net::T
             Err(e) => return Err(e.to_string()),
         };
         let _ = stream.set_nonblocking(false);
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+        // Kort: via internet mag een trage verbinding de koppeling niet lang bezet houden.
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
         let out = match read_http_request(&mut stream) {
             Ok((head, body)) => handle_http_with(&mut sess, &conn, &head, &body, &token().unwrap_or_default(), public().as_deref()),
             Err(response) => response,
@@ -1165,6 +1170,21 @@ mod tests {
         assert!(call("POST", "/mcp", Some("application/json"), r#"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#, Some(&access), HOST, Some(BASE)).starts_with("HTTP/1.1 401"));
         // GET op /mcp blijft 405, en /token wil een formulier.
         assert!(call("POST", "/token", Some("application/json"), "{}", None, HOST, Some(BASE)).starts_with("HTTP/1.1 415"));
+    }
+
+    #[test]
+    fn via_de_tunnel_doorgestuurd_verzoek_krijgt_nooit_de_lokale_sleutel() {
+        let (_d, paths) = setup(&["lezen"], true);
+        let conn = crate::db::open(&paths).unwrap();
+        let mut sess = Session::new(paths, Endpoints::default());
+        let body = br#"{"jsonrpc":"2.0","id":6,"method":"ping"}"#;
+        let head = |extra: &str| format!("POST /mcp HTTP/1.1\r\nHost: 127.0.0.1:8765{extra}\r\nAuthorization: Bearer lokale-sleutel\r\nContent-Type: application/json\r\nContent-Length: {}", body.len());
+        let base = Some("https://pc.voorbeeld.ts.net");
+        assert!(String::from_utf8(handle_http_with(&mut sess, &conn, &head(""), body, "lokale-sleutel", base)).unwrap().starts_with("HTTP/1.1 200"));
+        for fwd in ["\r\nX-Forwarded-For: 203.0.113.9", "\r\nForwarded: for=203.0.113.9", "\r\nTailscale-Funnel-Request: ?1"] {
+            let r = String::from_utf8(handle_http_with(&mut sess, &conn, &head(fwd), body, "lokale-sleutel", base)).unwrap();
+            assert!(r.starts_with("HTTP/1.1 401"), "{fwd}: {r}");
+        }
     }
 
     #[test]

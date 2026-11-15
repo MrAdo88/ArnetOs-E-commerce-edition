@@ -49,6 +49,7 @@ pub mod apps_gebruik;
 pub mod mcp;
 pub mod mcp_clients;
 pub mod mcp_oauth;
+pub mod tunnel;
 pub mod ollama_beheer;
 pub mod efficient_runtime;
 pub mod efficient_ollama;

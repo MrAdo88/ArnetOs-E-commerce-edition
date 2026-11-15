@@ -53,7 +53,7 @@ gebruiker aanzet bij Instellingen → AI Connect.
 MCP-server via stdin/stdout, zonder venster. Instellingen → AI Connect toont de kant-en-klare
 configuratie (met het pad van ARNET) om in `claude_desktop_config.json` te plakken.
 
-**Online-variant (voorbereid):** HTTP op `http://127.0.0.1:<poort>/mcp` (standaard 8765), alleen met de
+**Online-variant (lokaal, met eigen sleutel):** HTTP op `http://127.0.0.1:<poort>/mcp` (standaard 8765), alleen met de
 geheime toegangssleutel (keyring; "Nieuwe toegangssleutel maken" toont hem één keer), en verzoeken
 vanuit een andere website worden geweigerd. Om dit echt online bereikbaar te maken (ChatGPT en Claude
 op internet kunnen niet bij `127.0.0.1`) is een beveiligde tunnel of server nodig, liefst met OAuth.
@@ -66,6 +66,20 @@ het eigen pad al in. Ondersteund: Claude-app (Windows/Mac), Claude Code, Cursor,
 Windsurf, OpenAI Codex, Gemini CLI en LM Studio. Allemaal via `ARNET --mcp` (stdio), met dezelfde rechten.
 "Test verbinding" doet wat een AI-app doet (handdruk + gereedschapslijst) en zegt hoeveel gereedschap een app
 nu ziet. Echt getest met Claude Code (`claude mcp list` → Connected); de andere apps nog niet zelf.
+
+### Online: ChatGPT en Claude, ook op de telefoon (B121, 15-11)
+
+1. Installeer de gratis Tailscale-app op de computer met ARNET en log in.
+2. ARNET → Instellingen → AI Connect: zet de AI-koppeling en de rechten aan, en druk op **Online zetten**.
+   Vraagt Tailscale eerst om Funnel aan te zetten, dan toont ARNET de link; keur goed en druk nog eens.
+3. ARNET toont het adres (`https://<computer>.<tailnet>.ts.net/mcp`). Plak dat in:
+   - **ChatGPT (Plus):** Instellingen → Apps/Connectors → Geavanceerd → Developer mode → nieuwe app, OAuth.
+     (Menu's heten per 2026 soms anders; bronnen spreken elkaar tegen over schrijfacties op Plus.)
+   - **Claude:** claude.ai → Instellingen → Connectors → eigen connector toevoegen. Daarna ook op de iPhone te gebruiken.
+4. De app opent de ARNET-inlogpagina (geen wachtwoord). In ARNET verschijnt het verzoek met een controlecode:
+   klopt die, klik **Toestaan**. Gekoppelde apps staan in de lijst en zijn per stuk in te trekken.
+
+De computer moet aan staan met ARNET open. **Offline zetten** maakt het adres meteen onbereikbaar.
 
 ### Eerlijk over abonnementen
 

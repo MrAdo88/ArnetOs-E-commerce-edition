@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, McpSelfTest, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -22,6 +22,119 @@ const MCP_SCOPES: [string, string][] = [
   ["taken", "Een agent een opdracht geven (de agent werkt met zijn eigen rechten en goedkeuringen)"],
   ["voorstellen", "Een mail of webhook voorstellen (wordt pas verstuurd na jouw goedkeuring)"],
 ];
+
+/**
+ * Online koppeling (B121): ChatGPT en Claude (ook op telefoon en web) via een https-adres van Tailscale
+ * Funnel, met eigen inlog. Een app krijgt pas toegang na "Toestaan" hier; intrekken werkt meteen.
+ */
+function McpOnline({ enabled, onError }: { enabled: boolean; onError: (text: string) => void }) {
+  const { backend, reloadSettings } = useApp();
+  const [tunnel, setTunnel] = useState<TunnelStatus | null>(null);
+  const [pending, setPending] = useState<McpPending[]>([]);
+  const [apps, setApps] = useState<McpOAuthClient[]>([]);
+  const [busy, setBusy] = useState(false);
+  // Via een ref, zodat een nieuwe functie van de ouder niet steeds opnieuw laden veroorzaakt.
+  const report = useRef(onError);
+  report.current = onError;
+  const refresh = useCallback(async () => {
+    try {
+      const [t, p, c] = await Promise.all([backend.mcpTunnelStatus(), backend.mcpOauthPending(), backend.mcpOauthClients()]);
+      setTunnel(t);
+      setPending(p);
+      setApps(c);
+    } catch (e) {
+      report.current(errorText(e));
+    }
+  }, [backend]);
+  useEffect(() => {
+    void refresh();
+    // Inlogverzoeken komen binnen terwijl de gebruiker kijkt: elke 3 seconden opnieuw.
+    const t = setInterval(() => void backend.mcpOauthPending().then(setPending).catch(() => undefined), 3000);
+    return () => clearInterval(t);
+  }, [backend, refresh]);
+  const act = async (f: () => Promise<unknown>) => {
+    setBusy(true);
+    try {
+      await f();
+      await reloadSettings();
+      await refresh();
+    } catch (e) {
+      report.current(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="stack" role="region" aria-label="Online koppeling">
+      <h3>Online: ChatGPT en Claude (ook op je telefoon)</h3>
+      <p className="muted">
+        Via een beveiligd https-adres van Tailscale (gratis). Een app krijgt pas toegang als jij hier op Toestaan klikt; dezelfde rechten als hierboven. Je computer
+        moet aan staan met ARNET open.
+      </p>
+      {pending.map((p) => (
+        <div key={p.id} className="card" role="alert" aria-label={"Inlogverzoek van " + p.client_name}>
+          <p>
+            <strong>{p.client_name}</strong> ({p.redirect_host}) wil met ARNET verbinden. Controlecode: <strong>{p.match_code}</strong>, moet hetzelfde zijn als in je browser.
+            Heb je dit niet zelf gevraagd, klik dan op Weigeren.
+          </p>
+          <div className="row">
+            <button className="btn" disabled={busy} onClick={() => void act(() => backend.mcpOauthDecide(p.id, true))}>Toestaan</button>
+            <button className="btn ghost" disabled={busy} onClick={() => void act(() => backend.mcpOauthDecide(p.id, false))}>Weigeren</button>
+          </div>
+        </div>
+      ))}
+      {tunnel && (
+        <>
+          <p role="status" aria-label="Status online koppeling" className={tunnel.online ? "ok-text" : "muted"}>
+            {tunnel.message}
+            {tunnel.action_url && (
+              <>
+                {" "}
+                <a href={tunnel.action_url} target="_blank" rel="noreferrer">Funnel aanzetten bij Tailscale</a>
+              </>
+            )}
+          </p>
+          {tunnel.online && tunnel.url && (
+            <p>
+              Adres voor ChatGPT en Claude: <code aria-label="Online adres">{tunnel.url}/mcp</code>
+            </p>
+          )}
+          <div className="row">
+            {tunnel.online ? (
+              <button className="btn ghost" disabled={busy} onClick={() => void act(() => backend.mcpTunnelSet(false))}>Offline zetten</button>
+            ) : (
+              <button className="btn" disabled={busy || !enabled || !tunnel.running || !tunnel.url} onClick={() => void act(() => backend.mcpTunnelSet(true))}>
+                Online zetten
+              </button>
+            )}
+            <button className="btn ghost" disabled={busy} onClick={() => void refresh()}>Vernieuwen</button>
+          </div>
+          {!enabled && <p className="muted">Zet eerst de AI-koppeling aan (bovenaan).</p>}
+        </>
+      )}
+      {tunnel?.online && (
+        <details>
+          <summary>Zo koppel je ChatGPT of Claude</summary>
+          <ol>
+            <li>ChatGPT (Plus): Instellingen → Apps/Connectors → Geavanceerd → Developer mode aan → Nieuwe app/MCP-server. Plak het adres hierboven, kies OAuth.</li>
+            <li>Claude: claude.ai → Instellingen → Connectors → Eigen connector toevoegen. Plak het adres hierboven.</li>
+            <li>De app opent de ARNET-inlogpagina. Kom hier terug, controleer de code en klik Toestaan.</li>
+          </ol>
+        </details>
+      )}
+      {apps.length > 0 && (
+        <ul aria-label="Gekoppelde AI-apps">
+          {apps.map((a) => (
+            <li key={a.id}>
+              <strong>{a.name}</strong> ({a.redirect_hosts.join(", ")}){a.last_used_at ? `, laatst gebruikt ${a.last_used_at.slice(0, 16).replace("T", " ")}` : ""}{" "}
+              <button className="btn ghost" disabled={busy} onClick={() => void act(() => backend.mcpOauthRevoke(a.id))}>Intrekken</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** AI-koppeling (MCP, B72): de Claude-app (of een andere assistent) mag ARNET-gereedschap gebruiken. */
 export function McpCard() {
@@ -124,37 +237,39 @@ export function McpCard() {
           </div>
         );
       })()}
-      <h3>Online-variant (voorbereid)</h3>
-      <p className="muted">
-        Voor assistenten die via een internetadres verbinden (zoals ChatGPT of Claude op internet). ARNET luistert dan alleen op deze computer
-        (http://127.0.0.1:{settings.mcp_http_port}/mcp), met een geheime toegangssleutel. Om het echt online bereikbaar te maken is een beveiligde tunnel of server nodig:
-        dat zet ARNET niet zelf aan en vraagt een apart besluit.
-      </p>
-      <label className="toggle">
-        <input type="checkbox" disabled={!settings.mcp_enabled} checked={settings.mcp_http_enabled} onChange={(e) => void save({ mcp_http_enabled: e.target.checked })} />
-        <span>
-          <strong>Online-variant aan (alleen op deze computer)</strong>
-          <span className="muted block">Dezelfde rechten als hierboven; elk verzoek zonder geldige sleutel of vanuit een website wordt geweigerd en gelogd.</span>
-        </span>
-      </label>
-      <div className="row">
-        <button
-          className="btn ghost"
-          onClick={() =>
-            backend
-              .mcpNewToken()
-              .then((t) => setToken(t))
-              .catch((e) => setFeedback({ ok: false, text: errorText(e) }))
-          }
-        >
-          Nieuwe toegangssleutel maken
-        </button>
-      </div>
-      {token && (
-        <p className="ok-text" role="status">
-          Nieuwe sleutel (alleen nu zichtbaar; de vorige werkt niet meer): <code aria-label="Toegangssleutel">{token}</code>
+      <McpOnline enabled={settings.mcp_enabled} onError={(text) => setFeedback({ ok: false, text })} />
+      <details>
+        <summary>Geavanceerd: eigen toegangssleutel (alleen op deze computer)</summary>
+        <p className="muted">
+          Voor eigen scripts op deze computer (http://127.0.0.1:{settings.mcp_http_port}/mcp). Deze sleutel werkt nooit via internet; ChatGPT en Claude gebruiken
+          de inlog hierboven.
         </p>
-      )}
+        <label className="toggle">
+          <input type="checkbox" disabled={!settings.mcp_enabled} checked={settings.mcp_http_enabled} onChange={(e) => void save({ mcp_http_enabled: e.target.checked })} />
+          <span>
+            <strong>Online-variant aan (alleen op deze computer)</strong>
+            <span className="muted block">Dezelfde rechten als hierboven; elk verzoek zonder geldige sleutel of vanuit een website wordt geweigerd en gelogd.</span>
+          </span>
+        </label>
+        <div className="row">
+          <button
+            className="btn ghost"
+            onClick={() =>
+              backend
+                .mcpNewToken()
+                .then((t) => setToken(t))
+                .catch((e) => setFeedback({ ok: false, text: errorText(e) }))
+            }
+          >
+            Nieuwe toegangssleutel maken
+          </button>
+        </div>
+        {token && (
+          <p className="ok-text" role="status">
+            Nieuwe sleutel (alleen nu zichtbaar; de vorige werkt niet meer): <code aria-label="Toegangssleutel">{token}</code>
+          </p>
+        )}
+      </details>
       {feedback && <Message feedback={feedback} />}
     </section>
   );
