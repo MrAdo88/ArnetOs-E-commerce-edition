@@ -401,4 +401,33 @@ describe("ARIA-acties (B102)", () => {
     await say("open het");
     await waitFor(() => expect(within(rail).getByText(/avatar_malik_v3.glb te openen/)).toBeTruthy());
   });
+
+  it("fase F (B126): opdracht aan een agent, stand opvragen, en het dagoverzicht", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    expect(parseAriaCommand("ARIA, laat Marketing drie posts bedenken en inplannen", PAGES_ALL, tg)).toEqual([{ type: "delegate", agent: "marketing", agentName: "Marketing", task: "drie posts bedenken en inplannen" }]);
+    expect(parseAriaCommand("vraag Finance om de cashflow van deze maand te checken", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "delegate", agent: "finance", task: "de cashflow van deze maand te checken" });
+    expect(parseAriaCommand("ask Marketing to write three posts", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "delegate", agent: "marketing", task: "write three posts" });
+    expect(parseAriaCommand("laat Pietje iets doen", PAGES_ALL, tg)).toBeNull();
+    expect(parseAriaCommand("wat hebben mijn agents vandaag gedaan?", PAGES_ALL, tg)).toEqual([{ type: "today" }]);
+    expect(parseAriaCommand("summarize what my development agents completed today", PAGES_ALL, tg)).toEqual([{ type: "today" }]);
+
+    const d = deps(backend);
+    const empty = await runAriaSteps([{ type: "today" }], d);
+    expect(empty[0].message).toContain("niets afgerond");
+    const [given] = await runAriaSteps(parseAriaCommand("laat Marketing drie posts bedenken", PAGES_ALL, tg)!, d);
+    expect(given.outcome).toBe("gelukt");
+    expect(given.message).toMatch(/Opdracht #\d+ gegeven aan Marketing/);
+    const ctx = contextFrom([given])!;
+    expect(parseAriaCommand("hoe staat het ermee?", PAGES_ALL, tg, ctx)).toEqual([{ type: "workStatus", id: given.work }]);
+    expect(parseAriaCommand("hoe staat het ermee?", PAGES_ALL, tg, null)).toBeNull();
+    const [status] = await runAriaSteps([{ type: "workStatus", id: given.work! }], d);
+    expect(status.message).toContain("in de wachtrij");
+    const [day] = await runAriaSteps([{ type: "today" }], d);
+    expect(day.message).toContain("Nog bezig: 1");
+    // Uitgezet: ARIA geeft geen opdrachten.
+    await backend.patchSettings({ aria_opdrachten: false, revision: (await backend.getSettings()).revision ?? "" });
+    const [off] = await runAriaSteps([{ type: "delegate", agent: "marketing", agentName: "Marketing", task: "nog iets doen" }], d);
+    expect(off.outcome).toBe("geblokkeerd");
+  });
 });

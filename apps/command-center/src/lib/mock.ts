@@ -44,6 +44,7 @@ import type {
   AriaFoundFile,
   BoardEntry,
   StalledWork,
+  WorkToday,
   AuthOptions,
   AgentProfile,
   AutomationIdea,
@@ -934,6 +935,7 @@ export function createMockBackend(
     aria_navigeren: true,
     aria_lezen: true,
     aria_apps_allowed: [],
+    aria_opdrachten: true,
   };
   const installedModels = new Set<string>();
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
@@ -2081,12 +2083,13 @@ export function createMockBackend(
         apps: ARIA_APPS.map(([id, name, aliases]) => ({ id, name, aliases: [...aliases] })),
         installed: DEMO_INSTALLED.map((a) => ({ ...a, aliases: [...a.aliases], project: [...a.project] })),
         file_kinds: ARIA_FILE_KINDS.map(([k, e]) => [k, [...e]] as [string, string[]]),
+        agents: agents.filter((a) => a.status === "actief" || a.status === "gepauzeerd").map((a) => [a.id, a.name] as [string, string]),
         destinations: ARIA_SITES.map(([id, name, aliases, , subs]) => ({ id, name, aliases: [...aliases], subs: subs.map(([sid, al]) => ({ id: sid, aliases: [...al] })) })),
       };
     },
     async ariaCheck(niveau) {
       if (stop.active) throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
-      if (!(niveau === "navigeren" ? settings.aria_navigeren : settings.aria_lezen)) throw `Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (${niveau})`;
+      if (!(niveau === "navigeren" ? settings.aria_navigeren : niveau === "opdrachten" ? settings.aria_opdrachten : settings.aria_lezen)) throw `Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (${niveau})`;
     },
     async ariaOpenFolder(id) {
       await api.ariaCheck("navigeren");
@@ -3311,6 +3314,21 @@ export function createMockBackend(
     // Takenmotor (demo): geen echte AI; laat zien hoe een werkstroom verloopt.
     async workList() {
       return [...workItems].reverse().map((w) => ({ ...w }));
+    },
+    async workToday() {
+      // Zelfde regels als werk::today: hoofdopdrachten die vandaag zijn bijgewerkt, per stand.
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const out: WorkToday = { done: [], failed: [], waiting: [], busy: [] };
+      for (const w of [...workItems].reverse()) {
+        if (w.parent_id !== null || Date.parse(w.updated_at) < start.getTime()) continue;
+        const d = { id: w.id, agent: w.agent_name, title: w.title, state: w.state, note: (w.result || w.next_action).slice(0, 200), evidence: w.evidence.length };
+        if (w.state === "COMPLETED") out.done.push(d);
+        else if (w.state === "FAILED" || w.state === "CANCELLED") out.failed.push(d);
+        else if (w.state === "APPROVAL_REQUIRED" || w.state === "BLOCKED") out.waiting.push(d);
+        else out.busy.push(d);
+      }
+      return out;
     },
     async workStalled() {
       // Zelfde regels als werk::stalled in de kern (60 minuten zonder voortgang; goedkeuring na 24 uur).

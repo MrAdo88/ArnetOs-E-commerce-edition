@@ -527,7 +527,7 @@ function AriaActionsCard() {
   const { backend, settings, reloadSettings } = useApp();
   const [error, setError] = useState<string | null>(null);
   if (!settings) return null;
-  const toggle = async (key: "aria_navigeren" | "aria_lezen", value: boolean) => {
+  const toggle = async (key: "aria_navigeren" | "aria_lezen" | "aria_opdrachten", value: boolean) => {
     setError(null);
     try {
       await backend.patchSettings({ [key]: value, revision: settings.revision ?? "" });
@@ -553,6 +553,12 @@ function AriaActionsCard() {
         <input type="checkbox" checked={settings.aria_lezen} onChange={(e) => void toggle("aria_lezen", e.target.checked)} aria-label="ARIA mag lezen via koppelingen" />
         <span>
           <b>Niveau 2 – lezen via koppelingen</b>: bijv. je lopende Meta-campagnes, alleen als je erom vraagt.
+        </span>
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={settings.aria_opdrachten} onChange={(e) => void toggle("aria_opdrachten", e.target.checked)} aria-label="ARIA mag opdrachten aan agents geven" />
+        <span>
+          <b>Niveau 3 – opdrachten aan je agents</b>: bijv. "laat Marketing drie posts bedenken". De agent werkt met zijn eigen rechten, budget en goedkeuringen.
         </span>
       </label>
       <AriaProgramsList />

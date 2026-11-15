@@ -103,6 +103,8 @@ export interface Settings {
   aria_lezen: boolean;
   /** Programma's die ARIA mag starten (B123). */
   aria_apps_allowed: string[];
+  /** Niveau 3 (B126): ARIA mag opdrachten aan je agents geven. */
+  aria_opdrachten: boolean;
 }
 
 export type SecretName =
@@ -1867,6 +1869,22 @@ export interface WorkItem {
 }
 
 /** Werk dat te lang stil staat (B112). */
+/** Dagoverzicht van het team (B126, kern werk::today). */
+export interface DayItem {
+  id: number;
+  agent: string;
+  title: string;
+  state: string;
+  note: string;
+  evidence: number;
+}
+export interface WorkToday {
+  done: DayItem[];
+  failed: DayItem[];
+  waiting: DayItem[];
+  busy: DayItem[];
+}
+
 export interface StalledWork {
   item_id: number;
   title: string;
@@ -3047,6 +3065,8 @@ export interface AriaTargets {
   installed?: { id: string; name: string; aliases: string[]; project?: string[] }[];
   /** Soorten bestanden die je bij naam kunt vragen (B124): [woord, extensies]. */
   file_kinds?: [string, string[]][];
+  /** Het team (B126): [id, naam]. */
+  agents?: [string, string][];
 }
 /** Uitkomst van een programma starten (B123). */
 export interface AriaLaunchResult {

@@ -239,7 +239,8 @@ export function Chat({
     });
     const all = [...prior, ...done];
     setActs((a) => a.map((x) => (x.id === id ? { ...x, results: all, running: false } : x)));
-    ariaCtx.current = contextFrom(all) ?? ariaCtx.current;
+    const next = contextFrom(all);
+    if (next) ariaCtx.current = { files: next.files.length ? next.files : ariaCtx.current?.files ?? [], openWith: next.files.length ? next.openWith : ariaCtx.current?.openWith ?? null, work: next.work ?? ariaCtx.current?.work ?? null };
     return all;
   };
 

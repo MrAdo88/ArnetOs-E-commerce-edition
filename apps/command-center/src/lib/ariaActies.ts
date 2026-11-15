@@ -24,6 +24,12 @@ export type AriaStep =
   | { type: "openLatest"; id: string; name: string; exts: string[]; query: string }
   /** Vervolg op een zoekresultaat (fase C): "open het", "open de tweede". */
   | { type: "openFound"; file: AriaFoundFile; app: { id: string; name: string } | null }
+  /** Fase F (B126): een agent een opdracht geven; de agent werkt met zijn eigen rechten en goedkeuringen. */
+  | { type: "delegate"; agent: string; agentName: string; task: string }
+  /** De stand van een opdracht die ARIA gaf ("hoe staat het ermee?"). */
+  | { type: "workStatus"; id: number }
+  /** Wat het team vandaag deed. */
+  | { type: "today" }
   | { type: "search"; query: string };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
@@ -38,6 +44,8 @@ export interface AriaResult {
   allow?: { id: string; name: string; file?: string };
   /** Knoppen bij gevonden bestanden openen in dit programma i.p.v. het standaardprogramma (B124). */
   openWith?: { id: string; name: string };
+  /** Opdracht die ARIA gaf (B126), voor "hoe staat het ermee?". */
+  work?: number;
   /** Gevonden bestanden (fase 2): de gebruiker kiest zelf welk bestand opengaat. */
   files?: AriaFoundFile[];
 }
@@ -139,6 +147,25 @@ function pageAliases(pages: Page[]): [string, Page][] {
 export interface AriaContext {
   files: AriaFoundFile[];
   openWith: { id: string; name: string } | null;
+  /** Laatste opdracht die ARIA gaf (B126). */
+  work?: number | null;
+}
+
+// B126: "laat Marketing drie posts bedenken", "vraag Finance om de cashflow te checken", "ask Marketing to …".
+const DELEGATE_NL = /^(?:laat|vraag)\s+(?:de\s+|het\s+)?(.+?)\s+(?:agent\s+)?(?:om\s+)?(.{4,})$/;
+const DELEGATE_EN = /^(?:ask|tell|have|let)\s+(?:the\s+)?(.+?)\s+(?:agent\s+)?(?:to\s+)?(.{4,})$/;
+const STATUS = /^(?:hoe\s+(?:staat\s+het(?:\s+(?:ermee|met\s+(?:de|die|mijn)\s+opdracht))?|gaat\s+het\s+(?:ermee|met\s+(?:de|die|mijn)\s+opdracht))|wat\s+is\s+de\s+stand|status|what'?s\s+the\s+status|how'?s\s+it\s+going|is\s+(?:het|hij|ze)\s+(?:al\s+)?klaar|is\s+it\s+done)\??$/;
+const TODAY = /(?:wat\s+(?:hebben|deden)\s+(?:mijn\s+|de\s+)?(?:development\s+|ontwikkel)?agents?\s+vandaag\s+(?:gedaan|bereikt|afgerond)|wat\s+is\s+er\s+vandaag\s+(?:gedaan|afgerond)|samenvatting\s+van\s+vandaag|dagoverzicht|what\s+did\s+my\s+(?:development\s+)?agents\s+(?:do|complete|finish)\s+today|summari[sz]e\s+(?:what\s+)?my\s+(?:development\s+)?agents\s+(?:completed|did|finished)\s+today)/;
+
+function delegation(clause: string, targets: AriaTargets): AriaStep | null {
+  const m = clause.match(DELEGATE_NL) ?? clause.match(DELEGATE_EN);
+  if (!m) return null;
+  const who = norm(m[1]);
+  const agent = (targets.agents ?? []).find(([id, name]) => norm(name) === who || norm(id) === who);
+  if (!agent) return null;
+  const task = m[2].replace(/^(?:om\s+|to\s+)/, "").trim();
+  if (task.length < 4 || task.length > 500) return null;
+  return { type: "delegate", agent: agent[0], agentName: agent[1], task };
 }
 
 const ORDINAL: [RegExp, number][] = [
@@ -161,6 +188,9 @@ function followUp(clause: string, ctx: AriaContext | null | undefined): AriaStep
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const body = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   if (!body || body.length > 200) return null;
+  // Een opdracht aan een agent ("laat Marketing posts bedenken en inplannen") is één zin: niet splitsen.
+  const whole = delegation(body, targets);
+  if (whole) return [whole];
   const clauses = body.split(SPLIT).filter(Boolean);
   if (clauses.length === 0 || clauses.length > 4) return null;
   const aliases = pageAliases(pages);
@@ -170,6 +200,20 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
     // "laat zien wat er loopt" na Meta Ads: lopende campagnes lezen.
     if (RUNNING.test(clause) && (lastSite?.id === "meta-ads" || /campagn|campaign|meta|advertent|ads\b/.test(clause))) {
       steps.push({ type: "campaigns" });
+      continue;
+    }
+    // Fase F (B126): dagoverzicht, opdracht aan een agent, en de stand daarvan.
+    if (TODAY.test(clause)) {
+      steps.push({ type: "today" });
+      continue;
+    }
+    if (STATUS.test(clause) && ctx?.work) {
+      steps.push({ type: "workStatus", id: ctx.work });
+      continue;
+    }
+    const delegate = delegation(clause, targets);
+    if (delegate) {
+      steps.push(delegate);
       continue;
     }
     // Fase C: "open het" / "open de tweede" na een zoekresultaat.
@@ -305,7 +349,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "search" ? "zoeken" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : "lezen";
 
   const retries = d.retries ?? 1;
   const tried = new Map<number, number>();
@@ -362,6 +406,31 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = { step, outcome: res.status === "doorgegeven" ? "onbekend" : "gelukt", message: res.message };
         }
         await log("app", step.name, r.outcome, res.status);
+      } else if (step.type === "delegate") {
+        await d.backend.ariaCheck("opdrachten");
+        const w = await d.backend.workCreate({ agent_id: step.agent, title: step.task.slice(0, 200), description: step.task, required_outputs: "", acceptance_criteria: "", priority: 2 });
+        // Gelukt = de opdracht staat echt in de takenmotor (nummer terug); het werk zelf volgt.
+        r = { step, outcome: "gelukt", message: t("aria.delegated", { id: w.id, name: w.agent_name }), work: w.id };
+        await log("lezen", `opdracht #${w.id} → ${w.agent_name}`, "gelukt", step.task.slice(0, 120));
+      } else if (step.type === "workStatus") {
+        const w = (await d.backend.workList()).find((x) => x.id === step.id);
+        if (!w) {
+          r = { step, outcome: "mislukt", message: t("aria.workGone", { id: step.id }) };
+        } else {
+          const extra = w.result || w.next_action;
+          r = { step, outcome: "gelukt", message: `${t("aria.workState", { id: w.id, name: w.agent_name, state: t(`aria.ws.${w.state}`) })}${extra ? `\n${extra}` : ""}`, work: w.id };
+        }
+      } else if (step.type === "today") {
+        await d.backend.ariaCheck("lezen");
+        const day = await d.backend.workToday();
+        const line = (x: { id: number; agent: string; title: string; note: string; evidence: number }) => `• #${x.id} ${x.agent}: ${x.title}${x.note ? ` — ${x.note}` : ""}${x.evidence ? ` (${x.evidence} bewijs)` : ""}`;
+        const parts: string[] = [];
+        if (day.done.length) parts.push(`${t("aria.todayDone", { n: day.done.length })}\n${day.done.map(line).join("\n")}`);
+        if (day.waiting.length) parts.push(`${t("aria.todayWaiting", { n: day.waiting.length })}\n${day.waiting.map(line).join("\n")}`);
+        if (day.busy.length) parts.push(t("aria.todayBusy", { n: day.busy.length }));
+        if (day.failed.length) parts.push(`${t("aria.todayFailed", { n: day.failed.length })}\n${day.failed.map(line).join("\n")}`);
+        r = { step, outcome: "gelukt", message: parts.length ? parts.join("\n") : t("aria.todayNone") };
+        await log("lezen", "dagoverzicht", "gelukt", `${day.done.length} klaar, ${day.waiting.length} wacht, ${day.busy.length} bezig, ${day.failed.length} mislukt`);
       } else if (step.type === "openFound") {
         if (step.app) {
           const res = await d.backend.ariaOpenWith(step.app.id, step.file.path);
@@ -487,7 +556,9 @@ export function resumeIndex(steps: AriaStep[], results: AriaResult[]): number | 
 /** Fase C: wat ARIA onthoudt voor een vervolgzin ("open het"). */
 export function contextFrom(results: AriaResult[]): AriaContext | null {
   const withFiles = [...results].reverse().find((r) => r.files?.length);
-  return withFiles ? { files: withFiles.files!, openWith: withFiles.openWith ?? null } : null;
+  const work = [...results].reverse().find((r) => r.work)?.work ?? null;
+  if (!withFiles && !work) return null;
+  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work };
 }
 
 function folderName(step: Extract<AriaStep, { type: "folder" }>, lang: string): string {

@@ -233,6 +233,7 @@ import type {
   AriaFoundFile,
   BoardEntry,
   StalledWork,
+  WorkToday,
 } from "./types";
 
 export * from "./rules";
@@ -383,7 +384,7 @@ export interface Backend {
   ariaOpenFolder(id: string): Promise<string>;
   ariaDestination(id: string, sub: string | null): Promise<[string, string]>;
   ariaPageState(url: string): Promise<AriaPageState>;
-  ariaCheck(niveau: "navigeren" | "lezen"): Promise<void>;
+  ariaCheck(niveau: "navigeren" | "lezen" | "opdrachten"): Promise<void>;
   ariaSearchFiles(query: string): Promise<AriaFoundFile[]>;
   ariaOpenFile(path: string): Promise<string>;
   ariaOpenApp(id: string): Promise<string>;
@@ -425,6 +426,8 @@ export interface Backend {
   workSteps(id: number): Promise<WorkStep[]>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
   workStalled(): Promise<StalledWork[]>;
+  /** Wat het team vandaag deed (B126). */
+  workToday(): Promise<WorkToday>;
   workTools(): Promise<WorkTool[]>;
   workCreate(work: NewWork): Promise<WorkItem>;
   workCancel(id: number): Promise<WorkItem>;
@@ -920,6 +923,7 @@ export const tauriBackend: Backend = {
   workSteps: (id) => invoke("work_steps", { id }),
   workBoard: (rootId) => invoke("work_board", { rootId }),
   workStalled: () => invoke("work_stalled"),
+  workToday: () => invoke("work_today"),
   workTools: () => invoke("work_tools"),
   workCreate: (work) => invoke("work_create", { work }),
   workCancel: (id) => invoke("work_cancel", { id }),

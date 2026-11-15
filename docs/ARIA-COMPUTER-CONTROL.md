@@ -18,4 +18,6 @@ De noemer blijft 11. Een criterium telt pas als "klaar" met implementatie én te
 | 10 | Meerstaps-uitvoering met annuleren, herstel en hervatten (fase C) | **Klaar** | B125: Stop, één nieuwe poging bij tijdelijke fout, Verder, vervolgzinnen, live voortgang; Vitest (`ariaActies.test.tsx`, fase C). Beperking: hervatten na herstart van de app niet |
 | 11 | Echt Meta-account (OAuth, accountkeuze, lezen) (fase E) | Geblokkeerd | vraagt het echte account van de founder |
 
+Extra (buiten de 11): fase F, opdrachten aan agents en dagoverzicht (B126), getest in Vitest en de kern.
+
 **Score: 8/11** (criterium 8 telt pas na native acceptatie op Windows en macOS).

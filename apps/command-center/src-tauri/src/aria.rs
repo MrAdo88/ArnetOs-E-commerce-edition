@@ -16,11 +16,13 @@ pub struct Targets {
     installed: Vec<InstalledApp>,
     /// Soorten bestanden die je bij naam kunt vragen ("nieuwste GLB", B124).
     file_kinds: Vec<(String, Vec<String>)>,
+    /// Het team (B126): aan wie ARIA een opdracht kan geven.
+    agents: Vec<(String, String)>,
 }
 
 #[tauri::command]
 pub fn aria_targets() -> Targets {
-    Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps(), installed: desktop_apps::installed(), file_kinds: aria_acties::FILE_KINDS.iter().map(|(k, e)| (k.to_string(), e.iter().map(|x| x.to_string()).collect())).collect() }
+    Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps(), installed: desktop_apps::installed(), file_kinds: aria_acties::FILE_KINDS.iter().map(|(k, e)| (k.to_string(), e.iter().map(|x| x.to_string()).collect())).collect(), agents: team() }
 }
 
 /// Een bekende map openen in het bestandsbeheer van het systeem.
@@ -128,4 +130,8 @@ pub async fn aria_open_with(app_id: String, path: String) -> Result<LaunchResult
         desktop_apps::open_file(&app, &settings.aria_apps_allowed, &file, std::time::Duration::from_secs(10))
     })
     .await
+}
+
+fn team() -> Vec<(String, String)> {
+    super::conn().and_then(|c| arnet_core::agents::list(&c)).map(|l| l.into_iter().filter(|a| a.status == "actief" || a.status == "gepauzeerd").map(|a| (a.id, a.name)).collect()).unwrap_or_default()
 }

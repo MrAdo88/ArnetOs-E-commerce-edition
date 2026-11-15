@@ -749,6 +749,12 @@ fn work_stalled() -> Result<Vec<werk::Stalled>, String> {
     werk::stalled_now(&conn()?)
 }
 
+/// Wat het team vandaag deed (B126), voor ARIA ("wat hebben mijn agents vandaag gedaan?").
+#[tauri::command(async)]
+fn work_today() -> Result<werk::Today, String> {
+    werk::today(&conn()?)
+}
+
 #[tauri::command]
 fn work_tools() -> Vec<WorkTool> {
     werk::TOOLS.iter().map(|t| WorkTool { id: t.id, category: t.category, op: t.op, description: t.description }).collect()
@@ -2377,6 +2383,7 @@ pub fn run() {
             work_steps,
             work_board,
             work_stalled,
+            work_today,
             work_tools,
             work_create,
             work_cancel,
