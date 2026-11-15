@@ -15,7 +15,7 @@ De noemer blijft 11. Een criterium telt pas als "klaar" met implementatie én te
 | 7 | Rechten, noodstop en actielogboek | Klaar | idem + kern |
 | 8 | Geïnstalleerde programma's starten en bestanden erin openen, met toestemming + controle (fase A) | **Geïmplementeerd, deels geverifieerd** | B123/B124: echte start, "draaide al" en bestand als argument op Linux in `desktop_apps` tests; nieuwste bestand zoeken en vragen bij twijfel in Vitest; Windows/macOS en de verpakte app nog niet |
 | 9 | Spraak → opdracht → uitvoering → controle (fase B) | Gedeeltelijk | spraak en opdrachten delen dezelfde weg (B102); echte microfoon-acceptatie van een uitgevoerde opdracht ontbreekt |
-| 10 | Meerstaps-uitvoering met annuleren, herstel en hervatten (fase C) | Gedeeltelijk | stappen na elkaar met stop bij fout; annuleren/hervatten ontbreekt |
+| 10 | Meerstaps-uitvoering met annuleren, herstel en hervatten (fase C) | **Klaar** | B125: Stop, één nieuwe poging bij tijdelijke fout, Verder, vervolgzinnen, live voortgang; Vitest (`ariaActies.test.tsx`, fase C). Beperking: hervatten na herstart van de app niet |
 | 11 | Echt Meta-account (OAuth, accountkeuze, lezen) (fase E) | Geblokkeerd | vraagt het echte account van de founder |
 
-**Score: 7/11** (criterium 8 telt pas na native acceptatie op Windows en macOS).
+**Score: 8/11** (criterium 8 telt pas na native acceptatie op Windows en macOS).
