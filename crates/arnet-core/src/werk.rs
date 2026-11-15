@@ -1277,8 +1277,11 @@ fn route_specialist(conn: &Connection, title: &str, description: &str, criteria:
 }
 
 /// Mag werk naar deze agent (B87)? Alleen actieve agents uit dit team en deze editie.
+/// Kan deze agent werk krijgen? Alleen teamleden (actief of gepauzeerd) die in deze editie
+/// zichtbaar zijn: nooit een gearchiveerde agent of een losse template, want daar blijft werk
+/// eeuwig liggen.
 fn available(conn: &Connection, id: &str) -> bool {
-    agents::get(conn, id).is_ok_and(|a| crate::edition::current().shows(&a))
+    agents::get(conn, id).is_ok_and(|a| (a.status == "actief" || a.status == "gepauzeerd") && crate::edition::current().shows(&a))
 }
 
 fn delegate(conn: &Connection, paths: &Paths, item: &WorkItem, cfg: &agentconfig::AgentConfig, v: &Value) -> Result<(), String> {
@@ -1328,6 +1331,11 @@ fn delegate(conn: &Connection, paths: &Paths, item: &WorkItem, cfg: &agentconfig
     };
     if target == item.agent_id {
         return Err("niet aan jezelf".into());
+    }
+    // Een tijdelijke hulpagent hoort bij één opdracht (B114). Hem bij naam aanspreken zou de
+    // grens "één per opdracht" omzeilen; alleen agent=hulp maakt er een (en dan voor deze opdracht).
+    if requested != "hulp" && crate::hulpagent::is_helper(target) {
+        return Err("een tijdelijke hulpagent krijg je alleen via agent=hulp".into());
     }
     // Het model mag geen verborgen/specialistische agent in een andere editie
     // aanspreken, ook niet door een vrije JSON-agent-id te verzinnen.
@@ -1859,6 +1867,29 @@ mod tests {
         step(&conn2, &p2, &s, &Endpoints::default()).unwrap();
         let after = get(&conn2, blocked.id).unwrap();
         assert_eq!(after.state, BLOCKED, "{:?}", steps(&conn2, blocked.id).unwrap());
+    }
+
+    #[test]
+    fn delegeren_naar_gearchiveerde_agent_template_of_andermans_hulpagent_geweigerd() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "ceo", |c| {
+            c.autonomy = 4;
+            c.tools.insert("agents".into(), vec!["uitvoeren".into()]);
+        });
+        let parent_cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        // Een hulpagent van een andere opdracht (#99).
+        let other = crate::hulpagent::create(&conn, &p, "ceo", &parent_cfg, 99, "ander klusje").unwrap();
+        conn.execute("UPDATE agents SET status = 'gearchiveerd' WHERE id = 'marketing'", []).unwrap();
+        let item = create(&conn, &p, &work("ceo", "Verdeel het werk", "")).unwrap();
+        let item = get(&conn, item.id).unwrap();
+        let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+        let ask = |agent: &str| json!({"actie": "delegeren", "agent": agent, "titel": "Iets doen", "omschrijving": "x", "criteria": ""});
+        assert!(delegate(&conn, &p, &item, &cfg, &ask(&other)).unwrap_err().contains("alleen via agent=hulp"));
+        assert!(delegate(&conn, &p, &item, &cfg, &ask("marketing")).unwrap_err().contains("niet beschikbaar"), "gearchiveerd");
+        // Een geldige teamgenoot werkt nog steeds.
+        delegate(&conn, &p, &item, &cfg, &ask("facturatie")).unwrap();
+        let kids: i64 = conn.query_row("SELECT COUNT(*) FROM work_items WHERE parent_id = ?1", [item.id], |r| r.get(0)).unwrap();
+        assert_eq!(kids, 1);
     }
 
     #[test]
