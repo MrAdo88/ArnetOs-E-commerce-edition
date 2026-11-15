@@ -2514,9 +2514,29 @@ export interface PageAnswer {
   note: string;
 }
 
+/** Instelling voor één AI-app op deze computer (B120, uit de kern `mcp_clients`). */
+export interface McpClient {
+  id: string;
+  name: string;
+  /** "json", "toml" of "opdracht" */
+  kind: string;
+  place: string;
+  steps: string[];
+  text: string;
+}
+
 export interface McpInfo {
   exe: string;
   config: string;
+  clients: McpClient[];
+}
+
+/** Uitkomst van "Test verbinding" (B120). */
+export interface McpSelfTest {
+  ok: boolean;
+  protocol: string;
+  tools: string[];
+  message: string;
 }
 
 // ---- App-koppelingen (B71) ----

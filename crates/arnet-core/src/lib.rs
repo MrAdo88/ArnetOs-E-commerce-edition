@@ -47,6 +47,7 @@ pub mod n8n;
 pub mod meta_posts;
 pub mod apps_gebruik;
 pub mod mcp;
+pub mod mcp_clients;
 pub mod ollama_beheer;
 pub mod efficient_runtime;
 pub mod efficient_ollama;

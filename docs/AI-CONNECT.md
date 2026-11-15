@@ -59,6 +59,14 @@ vanuit een andere website worden geweigerd. Om dit echt online bereikbaar te mak
 op internet kunnen niet bij `127.0.0.1`) is een beveiligde tunnel of server nodig, liefst met OAuth.
 **Dat zet ARNET niet zelf aan; het vraagt een apart besluit van de founder (mogelijk kosten).**
 
+### Alle AI-apps op deze computer (B120, 15-11)
+
+Instellingen → AI Connect → "Een AI-app op deze computer koppelen": kies de app en volg de stappen. ARNET vult
+het eigen pad al in. Ondersteund: Claude-app (Windows/Mac), Claude Code, Cursor, VS Code (GitHub Copilot),
+Windsurf, OpenAI Codex, Gemini CLI en LM Studio. Allemaal via `ARNET --mcp` (stdio), met dezelfde rechten.
+"Test verbinding" doet wat een AI-app doet (handdruk + gereedschapslijst) en zegt hoeveel gereedschap een app
+nu ziet. Echt getest met Claude Code (`claude mcp list` → Connected); de andere apps nog niet zelf.
+
 ### Eerlijk over abonnementen
 
 - Een ChatGPT- of Claude-**abonnement** geeft andere programma's geen toegang tot het AI-model. ARNET
