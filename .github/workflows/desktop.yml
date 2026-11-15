@@ -444,6 +444,14 @@ jobs:
             doorgeven van werk en productvideo's met geluid op de juiste lengte. Getest met tests en een automatische
             installatie op Windows, Mac en Linux; nog niet door gebruikers.
 
+            v0.19.0: ChatGPT, Claude en andere AI-apps praten met je ARNET-team. Op je computer: kant-en-klare
+            instellingen voor 8 AI-apps (Claude-app, Claude Code, Cursor, VS Code, Windsurf, Codex, Gemini CLI, LM Studio)
+            met een knop "Test verbinding". Online (ook op je telefoon): met "Online zetten" via de gratis Tailscale-app
+            krijgt ARNET een beveiligd adres voor ChatGPT en Claude; een app krijgt pas toegang als jij in ARNET op
+            Toestaan klikt (met controlecode), en intrekken werkt meteen. Live: vraag de stand van je team op, geef een
+            agent een opdracht en kijk mee tot het klaar is, of stop een opdracht. Goedkeuren kan alleen in ARNET.
+            Getest met tests en met Claude Code; nog niet met ChatGPT, Claude.ai of Tailscale zelf.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
