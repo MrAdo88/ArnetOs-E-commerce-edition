@@ -515,18 +515,36 @@ fn http_reply(status: &str, body: &str, extra: &str) -> Vec<u8> {
     format!("HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}Connection: close\r\n\r\n{body}", body.len()).into_bytes()
 }
 
+/// Paden die zonder body met GET mogen (inlog en metadata van de online koppeling, B121).
+fn get_path(path: &str) -> bool {
+    matches!(
+        path.split('?').next().unwrap_or(""),
+        "/.well-known/oauth-protected-resource" | "/.well-known/oauth-protected-resource/mcp" | "/.well-known/oauth-authorization-server" | "/.well-known/openid-configuration" | "/authorize" | "/authorize/wacht"
+    )
+}
+
+/// Welk soort body een POST-pad verwacht.
+fn post_media(path: &str) -> &'static str {
+    match path.split('?').next().unwrap_or("") {
+        "/token" => "application/x-www-form-urlencoded",
+        _ => "application/json",
+    }
+}
+
 /// Strikte framing van de lokale MCP-HTTP-verbinding. Geen chunked bodies,
 /// dubbele veiligheidsheaders of onduidelijke lengte (request smuggling).
 fn http_body_length(raw_head: &str) -> Result<usize, Vec<u8>> {
     let bad = || http_reply("400 Bad Request", r#"{"error":"ongeldige HTTP-headers"}"#, "");
-    // MCP Streamable HTTP: GET/DELETE zonder request body moet 405 opleveren,
-    // niet 411 Length Required. Houd de server bewust POST-only.
+    // MCP Streamable HTTP: GET/DELETE op /mcp zonder request body moet 405 opleveren,
+    // niet 411 Length Required. Alleen de inlog- en metadatapaden mogen GET (zonder body).
     let mut request = raw_head.lines().next().unwrap_or("").split_whitespace();
     let (method, path, version) = (request.next(), request.next(), request.next());
     if method.is_none() || path.is_none() || version != Some("HTTP/1.1") || request.next().is_some() {
         return Err(bad());
     }
-    if method != Some("POST") {
+    let path = path.unwrap_or("");
+    let is_get = method == Some("GET") && get_path(path);
+    if method != Some("POST") && !is_get {
         return Err(http_reply("405 Method Not Allowed", r#"{"error":"alleen POST"}"#, "Allow: POST\r\n"));
     }
     let mut size = None;
@@ -572,14 +590,19 @@ fn http_body_length(raw_head: &str) -> Result<usize, Vec<u8>> {
         }
     }
     if !seen_host { return Err(bad()); }
+    if is_get {
+        // GET heeft nooit een body.
+        return if size.unwrap_or(0) == 0 { Ok(0) } else { Err(bad()) };
+    }
     let Some(size) = size else {
         return Err(http_reply("411 Length Required", r#"{"error":"content-length verplicht"}"#, ""));
     };
     if size > MAX_BODY {
         return Err(http_reply("413 Content Too Large", r#"{"error":"JSON te groot"}"#, ""));
     }
-    if !content_type.is_some_and(|ct: String| ct.split(';').next().is_some_and(|media| media.trim() == "application/json")) {
-        return Err(http_reply("415 Unsupported Media Type", r#"{"error":"alleen application/json"}"#, ""));
+    let want = post_media(path);
+    if !content_type.is_some_and(|ct: String| ct.split(';').next().is_some_and(|media| media.trim() == want)) {
+        return Err(http_reply("415 Unsupported Media Type", &format!(r#"{{"error":"alleen {want}"}}"#), ""));
     }
     Ok(size)
 }
@@ -620,11 +643,64 @@ fn read_http_request(stream: &mut std::net::TcpStream) -> Result<(String, Vec<u8
 }
 
 /// Eén HTTP-verzoek (Streamable HTTP, alleen JSON-antwoorden). `token`: de sleutel uit de keyring.
+/// Alleen op deze computer; zie `handle_http_with` voor de online koppeling.
 pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: &[u8], token: &str) -> Vec<u8> {
+    handle_http_with(sess, conn, raw_head, body, token, None)
+}
+
+/// Het publieke https-adres zonder schema (alleen de host), bijv. "pc.voorbeeld.ts.net".
+fn public_host(base: &str) -> Option<&str> {
+    base.strip_prefix("https://").map(|h| h.trim_end_matches('/')).filter(|h| !h.is_empty() && !h.contains('/') && !h.contains('@'))
+}
+
+fn html_escape(s: &str) -> String {
+    s.chars().map(|c| match c { '<' => "&lt;".into(), '>' => "&gt;".into(), '&' => "&amp;".into(), '"' => "&quot;".into(), '\'' => "&#39;".into(), c => c.to_string() }).collect()
+}
+
+/// De inlogpagina (B121): geen wachtwoord, alleen "klik Toestaan in ARNET" met een controlecode.
+fn authorize_page(title: &str, text: &str, refresh: Option<&str>) -> Vec<u8> {
+    let meta = refresh.map(|u| format!(r#"<meta http-equiv="refresh" content="3;url={}">"#, html_escape(u))).unwrap_or_default();
+    let body = format!(
+        r#"<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{meta}<title>ARNET – inloggen</title><style>body{{font-family:system-ui,sans-serif;background:#0b1530;color:#e8ecf8;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:16px}}main{{max-width:420px;background:#13204a;border-radius:16px;padding:28px}}h1{{font-size:20px}}.code{{font-size:32px;letter-spacing:6px;font-weight:700;color:#8fb3ff}}p{{line-height:1.5}}</style></head><body><main><h1>{}</h1>{}</main></body></html>"#,
+        html_escape(title),
+        text
+    );
+    format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nX-Frame-Options: DENY\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )
+    .into_bytes()
+}
+
+fn redirect(to: &str) -> Vec<u8> {
+    format!("HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n").into_bytes()
+}
+
+fn oauth_view(r: Result<crate::mcp_oauth::Authorize, crate::mcp_oauth::OAuthError>) -> Vec<u8> {
+    use crate::mcp_oauth::Authorize;
+    match r {
+        Ok(Authorize::Redirect(to)) => redirect(&to),
+        Ok(Authorize::Waiting { request_id, client_name, match_code }) => authorize_page(
+            &format!("{client_name} wil met ARNET verbinden"),
+            &format!(
+                "<p>Open <strong>ARNET op je computer</strong>. Daar staat dit verzoek bij AI Connect. Klik op <strong>Toestaan</strong> als je dit zelf hebt gevraagd.</p><p>Controlecode (moet hetzelfde zijn als in ARNET):</p><p class=\"code\">{}</p><p>Deze pagina gaat vanzelf verder.</p>",
+                html_escape(&match_code)
+            ),
+            Some(&format!("/authorize/wacht?id={request_id}")),
+        ),
+        Err(e) => authorize_page("Inloggen lukt niet", &format!("<p>{}</p>", html_escape(&e.description)), None),
+    }
+}
+
+/// Zoals `handle_http`, plus de online koppeling als `public` het https-adres is (bijv. van Tailscale
+/// Funnel): inlog met OAuth (B121) en metadata. Toegang tot /mcp met de lokale sleutel of een
+/// OAuth-toegangssleutel.
+pub fn handle_http_with(sess: &mut Session, conn: &Connection, raw_head: &str, body: &[u8], token: &str, public: Option<&str>) -> Vec<u8> {
     let mut lines = raw_head.lines();
     let request = lines.next().unwrap_or("");
     let mut parts = request.split_whitespace();
-    let (method, path) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let (method, target) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let headers: Vec<(String, String)> = lines.filter_map(|l| l.split_once(':')).map(|(k, v)| (k.trim().to_lowercase(), v.trim().to_string())).collect();
     let header = |k: &str| headers.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     // Ook bij directe aanroep van handle_http geen incomplete of ambigue
@@ -636,22 +712,63 @@ pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: 
     if body.len() != len {
         return http_reply("400 Bad Request", r#"{"error":"onvolledige of extra JSON-bytes"}"#, "");
     }
-    if path.split('?').next() != Some("/mcp") {
-        return http_reply("404 Not Found", r#"{"error":"niet gevonden"}"#, "");
-    }
-    // Host moet een loopback-adres zijn, ook als een pagina via DNS-rebinding
-    // een lokaal IP probeert te bereiken. Bearer-auth blijft verplicht.
-    if !header("host").is_some_and(local_host) {
+    let public = public.and_then(|b| public_host(b).map(|h| (b.trim_end_matches('/'), h)));
+    // Host moet een loopback-adres zijn (DNS-rebinding), of precies het publieke adres van de tunnel.
+    let host = header("host").unwrap_or("");
+    let via_public = public.is_some_and(|(_, h)| host.eq_ignore_ascii_case(h));
+    if !local_host(host) && !via_public {
         return http_reply("403 Forbidden", r#"{"error":"ongeldige host"}"#, "");
     }
-    if !origin_ok(header("origin")) {
+    let origin_fine = origin_ok(header("origin")) || public.is_some_and(|(b, _)| header("origin") == Some(b));
+    if !origin_fine {
         let _ = append_log(&sess.paths, "AI-koppeling (http)", "AI-koppeling geweigerd", "verzoek vanuit een andere website (Origin)");
         return http_reply("403 Forbidden", r#"{"error":"verzoek vanuit een andere website geweigerd"}"#, "");
     }
+    // Inlog en metadata bestaan alleen als er een publiek adres is.
+    if path != "/mcp" {
+        let Some((base, _)) = public else {
+            return http_reply("404 Not Found", r#"{"error":"niet gevonden"}"#, "");
+        };
+        let form = crate::mcp_oauth::parse_form(if method == "GET" { query } else { std::str::from_utf8(body).unwrap_or("\u{0}") });
+        return match (method, path) {
+            ("GET", "/.well-known/oauth-protected-resource") | ("GET", "/.well-known/oauth-protected-resource/mcp") => http_reply("200 OK", &crate::mcp_oauth::protected_resource_metadata(base).to_string(), ""),
+            ("GET", "/.well-known/oauth-authorization-server") | ("GET", "/.well-known/openid-configuration") => http_reply("200 OK", &crate::mcp_oauth::authorization_server_metadata(base).to_string(), ""),
+            ("GET", "/authorize") => match form {
+                Some(q) => oauth_view(crate::mcp_oauth::authorize(conn, &sess.paths, base, &q)),
+                None => authorize_page("Inloggen lukt niet", "<p>Ongeldig verzoek.</p>", None),
+            },
+            ("GET", "/authorize/wacht") => {
+                let id = form.as_ref().and_then(|q| q.iter().find(|(k, _)| k == "id").map(|(_, v)| v.clone())).unwrap_or_default();
+                oauth_view(crate::mcp_oauth::poll(conn, base, &id))
+            }
+            ("POST", "/register") => match serde_json::from_slice::<Value>(body) {
+                Ok(v) => match crate::mcp_oauth::register(conn, &sess.paths, &v) {
+                    Ok(out) => http_reply("201 Created", &out.to_string(), ""),
+                    Err(e) => http_reply("400 Bad Request", &e.json().to_string(), ""),
+                },
+                Err(_) => http_reply("400 Bad Request", r#"{"error":"invalid_client_metadata","error_description":"geen geldige JSON"}"#, ""),
+            },
+            ("POST", "/token") => match form {
+                Some(f) => match crate::mcp_oauth::token(conn, &sess.paths, &f) {
+                    Ok(out) => http_reply("200 OK", &out.to_string(), ""),
+                    Err(e) => http_reply(if e.code == "invalid_client" { "401 Unauthorized" } else { "400 Bad Request" }, &e.json().to_string(), ""),
+                },
+                None => http_reply("400 Bad Request", r#"{"error":"invalid_request","error_description":"ongeldig formulier"}"#, ""),
+            },
+            _ => http_reply("404 Not Found", r#"{"error":"niet gevonden"}"#, ""),
+        };
+    }
     let given = header("authorization").and_then(|v| v.strip_prefix("Bearer ")).unwrap_or("");
-    if token.is_empty() || !same(given, token) {
+    // De lokale sleutel geldt alleen op deze computer; via internet alleen de OAuth-inlog.
+    let local_key = !via_public && !token.is_empty() && same(given, token);
+    let app = if local_key { None } else { crate::mcp_oauth::verify(conn, given) };
+    if !local_key && app.is_none() {
         let _ = append_log(&sess.paths, "AI-koppeling (http)", "AI-koppeling geweigerd", "geen of verkeerde toegangssleutel");
-        return http_reply("401 Unauthorized", r#"{"error":"toegangssleutel ontbreekt of klopt niet"}"#, "WWW-Authenticate: Bearer\r\n");
+        let challenge = match public {
+            Some((b, _)) => format!("WWW-Authenticate: Bearer resource_metadata=\"{b}/.well-known/oauth-protected-resource\"\r\n"),
+            None => "WWW-Authenticate: Bearer\r\n".into(),
+        };
+        return http_reply("401 Unauthorized", r#"{"error":"toegangssleutel ontbreekt of klopt niet"}"#, &challenge);
     }
     if method != "POST" {
         return http_reply("405 Method Not Allowed", r#"{"error":"alleen POST"}"#, "Allow: POST\r\n");
@@ -660,6 +777,8 @@ pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: 
         Ok(v) => v,
         Err(_) => return http_reply("400 Bad Request", &error(&Value::Null, -32700, "Geen geldige JSON").to_string(), ""),
     };
+    // In het logboek staat welke app het was (bijv. "ChatGPT").
+    sess.client = app.unwrap_or_else(|| "online-koppeling".into());
     match handle(sess, conn, &msg) {
         Some(a) => http_reply("200 OK", &a.to_string(), ""),
         None => b"HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
@@ -669,6 +788,11 @@ pub fn handle_http(sess: &mut Session, conn: &Connection, raw_head: &str, body: 
 /// Luistert op 127.0.0.1:`port` tot `stop` waar wordt. De sleutel wordt per verzoek uit `token` gelezen
 /// (intrekken of vernieuwen werkt meteen).
 pub fn serve_http(paths: Paths, endpoints: Endpoints, listener: std::net::TcpListener, token: &dyn Fn() -> Option<String>, stop: &dyn Fn() -> bool) -> Result<(), String> {
+    serve_http_with(paths, endpoints, listener, token, &|| None, stop)
+}
+
+/// Zoals `serve_http`, met het publieke https-adres (per verzoek gelezen; leeg = alleen lokaal).
+pub fn serve_http_with(paths: Paths, endpoints: Endpoints, listener: std::net::TcpListener, token: &dyn Fn() -> Option<String>, public: &dyn Fn() -> Option<String>, stop: &dyn Fn() -> bool) -> Result<(), String> {
     let conn = crate::db::open(&paths)?;
     let mut sess = Session::new(paths, endpoints);
     sess.client = "online-koppeling".into();
@@ -685,7 +809,7 @@ pub fn serve_http(paths: Paths, endpoints: Endpoints, listener: std::net::TcpLis
         let _ = stream.set_nonblocking(false);
         let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
         let out = match read_http_request(&mut stream) {
-            Ok((head, body)) => handle_http(&mut sess, &conn, &head, &body, &token().unwrap_or_default()),
+            Ok((head, body)) => handle_http_with(&mut sess, &conn, &head, &body, &token().unwrap_or_default(), public().as_deref()),
             Err(response) => response,
         };
         let _ = stream.write_all(&out);
@@ -713,7 +837,8 @@ pub fn http_supervisor(paths: Paths) {
                         }
                         !on.get()
                     };
-                    let _ = serve_http(paths.clone(), Endpoints::default(), listener, &|| crate::secrets::get(TOKEN_SECRET).ok().flatten(), &stop);
+                    let public = || Some(load_settings(&paths).unwrap_or_default().mcp_public_url).filter(|u| !u.is_empty());
+                    let _ = serve_http_with(paths.clone(), Endpoints::default(), listener, &|| crate::secrets::get(TOKEN_SECRET).ok().flatten(), &public, &stop);
                     let _ = append_log(&paths, "ARNET", "AI-koppeling (http) gestopt", "");
                 }
                 Err(e) => {
@@ -969,6 +1094,111 @@ mod tests {
         );
         assert!(status(&too_large, payload.as_bytes()).starts_with("HTTP/1.1 413"));
         assert!(status(&head.replace("application/json", "text/plain"), payload.as_bytes()).starts_with("HTTP/1.1 415"));
+    }
+
+    #[test]
+    fn online_koppeling_volledige_oauth_inlog_zoals_chatgpt_en_daarna_gereedschap() {
+        use base64::Engine;
+        use sha2::Digest;
+        let (_d, paths) = setup(&["lezen"], true);
+        let conn = crate::db::open(&paths).unwrap();
+        let mut sess = Session::new(paths.clone(), Endpoints::default());
+        const BASE: &str = "https://pc.voorbeeld.ts.net";
+        const HOST: &str = "pc.voorbeeld.ts.net";
+        let mut call = |method: &str, target: &str, ctype: Option<&str>, body: &str, auth: Option<&str>, host: &str, public: Option<&str>| -> String {
+            let mut head = format!("{method} {target} HTTP/1.1\r\nHost: {host}");
+            if let Some(a) = auth { head.push_str(&format!("\r\nAuthorization: Bearer {a}")); }
+            if let Some(c) = ctype { head.push_str(&format!("\r\nContent-Type: {c}\r\nContent-Length: {}", body.len())); }
+            String::from_utf8(handle_http_with(&mut sess, &conn, &head, body.as_bytes(), "lokale-sleutel", public)).unwrap()
+        };
+        let json_body = |r: &str| -> Value { serde_json::from_str(r.split("\r\n\r\n").nth(1).unwrap()).unwrap() };
+        // Zonder publiek adres bestaan inlog en metadata niet.
+        assert!(call("GET", "/.well-known/oauth-authorization-server", None, "", None, "127.0.0.1:8765", None).starts_with("HTTP/1.1 404"));
+        // Ander publiek adres dan ingesteld: geweigerd (Host-controle).
+        assert!(call("GET", "/.well-known/oauth-protected-resource", None, "", None, "evil.example", Some(BASE)).starts_with("HTTP/1.1 403"));
+        // 1. Zonder sleutel: 401 met verwijzing naar de metadata (zo vindt ChatGPT de inlog).
+        let r = call("POST", "/mcp", Some("application/json"), r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#, None, HOST, Some(BASE));
+        assert!(r.starts_with("HTTP/1.1 401") && r.contains(r#"resource_metadata="https://pc.voorbeeld.ts.net/.well-known/oauth-protected-resource""#), "{r}");
+        let meta = json_body(&call("GET", "/.well-known/oauth-protected-resource/mcp", None, "", None, HOST, Some(BASE)));
+        assert_eq!(meta["authorization_servers"][0], BASE);
+        let asm = json_body(&call("GET", "/.well-known/oauth-authorization-server", None, "", None, HOST, Some(BASE)));
+        assert_eq!(asm["token_endpoint"], "https://pc.voorbeeld.ts.net/token");
+        // 2. Aanmelden.
+        let redirect = "https://chatgpt.com/connector_platform_oauth_redirect";
+        let reg = call("POST", "/register", Some("application/json"), &json!({"client_name": "ChatGPT", "redirect_uris": [redirect]}).to_string(), None, HOST, Some(BASE));
+        assert!(reg.starts_with("HTTP/1.1 201"), "{reg}");
+        let client_id = json_body(&reg)["client_id"].as_str().unwrap().to_string();
+        // 3. Inlogpagina: geen wachtwoord, wel de controlecode en automatisch verversen.
+        let verifier = "a".repeat(43) + "B-._~9";
+        let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()));
+        let target = format!("/authorize?response_type=code&client_id={client_id}&redirect_uri=https%3A%2F%2Fchatgpt.com%2Fconnector_platform_oauth_redirect&code_challenge={challenge}&code_challenge_method=S256&state=abc&resource=https%3A%2F%2Fpc.voorbeeld.ts.net%2Fmcp");
+        let page = call("GET", &target, None, "", None, HOST, Some(BASE));
+        assert!(page.starts_with("HTTP/1.1 200") && page.contains("Toestaan") && page.contains("X-Frame-Options: DENY") && !page.to_lowercase().contains("password"), "{page}");
+        let wait = page.split("url=").nth(1).unwrap().split('"').next().unwrap().to_string();
+        assert!(call("GET", &wait, None, "", None, HOST, Some(BASE)).contains("Controlecode"), "nog wachten");
+        // 4. De gebruiker klikt Toestaan in ARNET.
+        let req = crate::mcp_oauth::pending(&conn).unwrap()[0].clone();
+        assert_eq!((req.client_name.as_str(), req.redirect_host.as_str()), ("ChatGPT", "chatgpt.com"));
+        crate::mcp_oauth::decide(&conn, &paths, &req.id, true).unwrap();
+        let back = call("GET", &wait, None, "", None, HOST, Some(BASE));
+        assert!(back.starts_with("HTTP/1.1 302"), "{back}");
+        let location = back.lines().find_map(|l| l.strip_prefix("Location: ")).unwrap().to_string();
+        assert!(location.starts_with(redirect) && location.contains("state=abc"));
+        let code = location.split("code=").nth(1).unwrap().split('&').next().unwrap().to_string();
+        // 5. Code inruilen (formulier).
+        let tok = call("POST", "/token", Some("application/x-www-form-urlencoded"), &format!("grant_type=authorization_code&code={code}&client_id={client_id}&redirect_uri=https%3A%2F%2Fchatgpt.com%2Fconnector_platform_oauth_redirect&code_verifier={verifier}"), None, HOST, Some(BASE));
+        assert!(tok.starts_with("HTTP/1.1 200"), "{tok}");
+        let access = json_body(&tok)["access_token"].as_str().unwrap().to_string();
+        // 6. Echt gereedschap, binnen de rechten (alleen lezen aan).
+        let list = json_body(&call("POST", "/mcp", Some("application/json"), r#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#, Some(&access), HOST, Some(BASE)));
+        let names: Vec<&str> = list["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+        assert!(names.contains(&"arnet_list_agents") && !names.contains(&"arnet_assign_task"), "{names:?}");
+        let agents = call("POST", "/mcp", Some("application/json"), r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"arnet_list_agents","arguments":{}}}"#, Some(&access), HOST, Some(BASE));
+        assert!(agents.starts_with("HTTP/1.1 200") && agents.contains("Marketing"), "{agents}");
+        let log = read_log(&paths, 50).unwrap();
+        assert!(log.iter().any(|e| e.actor.contains("ChatGPT")), "logboek noemt de app");
+        // De lokale sleutel werkt niet via het publieke adres, wel op deze computer.
+        assert!(call("POST", "/mcp", Some("application/json"), r#"{"jsonrpc":"2.0","id":5,"method":"ping"}"#, Some("lokale-sleutel"), HOST, Some(BASE)).starts_with("HTTP/1.1 401"));
+        assert!(call("POST", "/mcp", Some("application/json"), r#"{"jsonrpc":"2.0","id":5,"method":"ping"}"#, Some("lokale-sleutel"), "127.0.0.1:8765", Some(BASE)).starts_with("HTTP/1.1 200"));
+        // 7. Intrekken werkt meteen.
+        crate::mcp_oauth::revoke(&conn, &paths, &client_id).unwrap();
+        assert!(call("POST", "/mcp", Some("application/json"), r#"{"jsonrpc":"2.0","id":4,"method":"tools/list"}"#, Some(&access), HOST, Some(BASE)).starts_with("HTTP/1.1 401"));
+        // GET op /mcp blijft 405, en /token wil een formulier.
+        assert!(call("POST", "/token", Some("application/json"), "{}", None, HOST, Some(BASE)).starts_with("HTTP/1.1 415"));
+    }
+
+    #[test]
+    fn online_koppeling_over_echte_tcp_met_get_query_en_formulier() {
+        use std::io::{Read as _, Write as _};
+        let (_d, paths) = setup(&["lezen"], true);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let stop2 = stop.clone();
+        let p2 = paths.clone();
+        let server = std::thread::spawn(move || {
+            serve_http_with(p2, Endpoints::default(), listener, &|| Some("geheim".into()), &|| Some("https://pc.voorbeeld.ts.net".into()), &|| stop2.load(std::sync::atomic::Ordering::SeqCst)).unwrap()
+        });
+        let send = |raw: String| -> String {
+            let mut c = std::net::TcpStream::connect(addr).unwrap();
+            c.write_all(raw.as_bytes()).unwrap();
+            let mut out = String::new();
+            c.read_to_string(&mut out).unwrap();
+            out
+        };
+        let meta = send("GET /.well-known/oauth-authorization-server HTTP/1.1\r\nHost: pc.voorbeeld.ts.net\r\n\r\n".into());
+        assert!(meta.starts_with("HTTP/1.1 200") && meta.contains("registration_endpoint"), "{meta}");
+        let body = r#"{"client_name":"Claude","redirect_uris":["https://claude.ai/api/mcp/auth_callback"]}"#;
+        let reg = send(format!("POST /register HTTP/1.1\r\nHost: pc.voorbeeld.ts.net\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}", body.len()));
+        assert!(reg.starts_with("HTTP/1.1 201"), "{reg}");
+        let form = "grant_type=authorization_code&code=onzin&client_id=x";
+        let tok = send(format!("POST /token HTTP/1.1\r\nHost: pc.voorbeeld.ts.net\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{form}", form.len()));
+        assert!(tok.starts_with("HTTP/1.1 400") && tok.contains("invalid_grant"), "{tok}");
+        // GET met een body wordt geweigerd; GET op /mcp blijft 405.
+        assert!(send("GET /authorize?x=1 HTTP/1.1\r\nHost: pc.voorbeeld.ts.net\r\nContent-Length: 3\r\n\r\nabc".into()).starts_with("HTTP/1.1 400"));
+        assert!(send("GET /mcp HTTP/1.1\r\nHost: pc.voorbeeld.ts.net\r\n\r\n".into()).starts_with("HTTP/1.1 405"));
+        stop.store(true, std::sync::atomic::Ordering::SeqCst);
+        server.join().unwrap();
     }
 
     #[test]
