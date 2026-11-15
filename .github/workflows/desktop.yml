@@ -434,6 +434,16 @@ jobs:
             workflows beheren na goedkeuring, ARNET Brain met een offline kennisbibliotheek, en beveiligingsherstel.
             Avatars getest met tests en in een browser zonder echte videokaart; nog niet op Windows, Mac of een echte videokaart.
 
+            v0.18.0: slimmere agents die samenwerken. Een team deelt een teambord met notities en gecontroleerde resultaten;
+            werk dat stilstaat wordt gemeld, een mislukte deeltaak gaat (alleen-lezen) één keer naar een andere specialist,
+            en als er geen specialist past kan een tijdelijke hulpagent helpen die alleen leest en daarna wordt opgeruimd.
+            In de welkomstwizard kies je hoe zelfstandig je team werkt, of geld altijd goedkeuring vraagt en wanneer je
+            meldingen krijgt. Agents begrijpen vragen in gewone woorden ("open facturen") en geven werk beter door aan de
+            juiste specialist; getest met een echt lokaal model (qwen2.5:7b via Ollama, 15 van 15 geslaagd). Een antwoord
+            dat niet tegen echte gegevens is nagekeken, staat erbij als "niet gecontroleerd". Verder: beveiligingsfix bij het
+            doorgeven van werk en productvideo's met geluid op de juiste lengte. Getest met tests en een automatische
+            installatie op Windows, Mac en Linux; nog niet door gebruikers.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
