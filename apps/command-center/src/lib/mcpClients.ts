@@ -28,8 +28,8 @@ export function mcpClientConfigs(exe: string): McpClient[] {
 
 /** Zelfde gereedschap per recht als de kern (mcp::tools), voor de demo-zelftest. */
 export const MCP_TOOLS_BY_SCOPE: Record<string, string[]> = {
-  lezen: ["arnet_list_agents", "arnet_get_tasks", "arnet_list_workflows", "arnet_get_workflow", "arnet_get_agent_capabilities", "arnet_get_sales", "arnet_get_approvals", "arnet_get_activity", "arnet_search_knowledge", "arnet_get_agenda", "arnet_get_mail", "arnet_list_quick_tasks"],
-  taken: ["arnet_assign_task", "arnet_get_task_status", "arnet_run_quick_task"],
+  lezen: ["arnet_list_agents", "arnet_get_tasks", "arnet_list_workflows", "arnet_get_workflow", "arnet_get_agent_capabilities", "arnet_get_sales", "arnet_get_approvals", "arnet_get_activity", "arnet_search_knowledge", "arnet_get_agenda", "arnet_get_mail", "arnet_list_quick_tasks", "arnet_team_status"],
+  taken: ["arnet_assign_task", "arnet_get_task_status", "arnet_run_quick_task", "arnet_wait_for_task", "arnet_list_my_tasks", "arnet_cancel_task"],
   voorstellen: ["arnet_propose_mail", "arnet_propose_webhook"],
   altijd: ["arnet_emergency_stop"],
 };
