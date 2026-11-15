@@ -1500,6 +1500,28 @@ async fn marketing_sync_now() -> Result<marketing::Overview, String> {
 }
 
 
+/// Meta (B128): de advertentieaccounts waar de opgeslagen sleutel bij kan, om uit te kiezen. Alleen lezen.
+#[tauri::command]
+async fn marketing_accounts() -> Result<Vec<marketing::AdAccountChoice>, String> {
+    blocking(|| {
+        let token = secrets::get("meta_access_token")?.ok_or("Sla eerst je Meta-toegangssleutel op")?;
+        marketing::ad_accounts(&Endpoints::default().meta, &token)
+    })
+    .await
+}
+
+/// Meta (B128): van wie is de sleutel, en mag hij advertenties lezen? Alleen lezen.
+#[tauri::command]
+async fn marketing_check_token() -> Result<marketing::TokenCheck, String> {
+    blocking(|| {
+        let token = secrets::get("meta_access_token")?.ok_or("Sla eerst je Meta-toegangssleutel op")?;
+        let c = marketing::check_token(&Endpoints::default().meta, &token)?;
+        store::append_log(&paths()?, "gebruiker", "Meta-sleutel gecontroleerd", &format!("{}; ads_read: {}", c.user, if c.ads_read { "ja" } else { "nee" }))?;
+        Ok(c)
+    })
+    .await
+}
+
 /// Concepttekst voor een product; de gebruiker plaatst of verstuurt die zelf.
 #[tauri::command]
 async fn marketing_concept(product_id: String, kind: String) -> Result<Concept, String> {
@@ -2433,6 +2455,8 @@ pub fn run() {
             marketing_overview,
             marketing_seo,
             marketing_sync_now,
+            marketing_accounts,
+            marketing_check_token,
             marketing_concept,
             proxy_status,
             command_interpret,

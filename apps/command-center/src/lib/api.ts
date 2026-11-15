@@ -232,6 +232,8 @@ import type {
   AriaFoundFile,
   BoardEntry,
   StalledWork,
+  AdAccountChoice,
+  MetaTokenCheck,
 } from "./types";
 
 export * from "./rules";
@@ -585,6 +587,9 @@ export interface Backend {
   supportRequestReply(id: number, text: string): Promise<Approval>;
   marketingOverview(): Promise<MarketingOverview>;
   marketingSeo(): Promise<SeoIssue[]>;
+  /** Meta (B128): accounts bij de sleutel, en de sleutel controleren (alleen lezen). */
+  marketingAccounts(): Promise<AdAccountChoice[]>;
+  marketingCheckToken(): Promise<MetaTokenCheck>;
   marketingSyncNow(): Promise<MarketingOverview>;
   marketingConcept(productId: string, kind: "social" | "email"): Promise<Concept>;
   proxyStatus(): Promise<ProxyStatus>;
@@ -1060,6 +1065,8 @@ export const tauriBackend: Backend = {
   marketingOverview: () => invoke("marketing_overview"),
   marketingSeo: () => invoke("marketing_seo"),
   marketingSyncNow: () => invoke("marketing_sync_now"),
+  marketingAccounts: () => invoke("marketing_accounts"),
+  marketingCheckToken: () => invoke("marketing_check_token"),
   marketingConcept: (productId, kind) => invoke("marketing_concept", { productId, kind }),
   proxyStatus: () => invoke("proxy_status"),
   updateCheck: () => invoke("update_check"),

@@ -464,6 +464,23 @@ describe("Command Center", () => {
     expect(log.some((e) => e.detail.startsWith("AI-koppeling (MCP): uit → aan"))).toBe(true);
   });
 
+  it("Meta (B128): sleutel controleren en account kiezen uit de lijst; uitgeschakeld account niet kiesbaar", async () => {
+    const backend = createMockBackend();
+    await backend.setSecret("meta_access_token", "demo-sleutel");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("Apps & Accounts");
+    const picker = within(await screen.findByRole("region", { name: "Meta-account controleren en kiezen" }));
+    fireEvent.click(picker.getByRole("button", { name: "Verbinding controleren" }));
+    expect((await picker.findByRole("status")).textContent).toContain("mag advertenties lezen");
+    fireEvent.click(picker.getByRole("button", { name: "Account kiezen uit de lijst" }));
+    const list = within(await picker.findByRole("list", { name: "Advertentieaccounts bij deze sleutel" }));
+    const buttons = list.getAllByRole("button", { name: "Kiezen" }) as HTMLButtonElement[];
+    expect(buttons.map((b) => b.disabled)).toEqual([false, true]);
+    fireEvent.click(buttons[0]);
+    await waitFor(async () => expect((await backend.getSettings()).meta_ad_account_id).toBe("act_1234567"));
+  });
+
   it("AI Connect: instellingen voor 8 AI-apps en Test verbinding volgt de rechten (B120)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
