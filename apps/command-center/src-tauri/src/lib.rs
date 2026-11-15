@@ -79,6 +79,10 @@ fn conn() -> Result<Connection, String> {
 
 /// Voert blokkerend werk (netwerk, keyring) uit buiten de hoofdthread,
 /// zodat het venster blijft reageren.
+pub(crate) async fn blocking_task<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    blocking(f).await
+}
+
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
     tauri::async_runtime::spawn_blocking(f)
         .await
@@ -2036,6 +2040,8 @@ pub fn run() {
             aria::aria_search_files,
             aria::aria_open_file,
             aria::aria_open_app,
+            aria::aria_launch_app,
+            aria::aria_allow_app,
             teams::account_options,
             teams::account_sign_up,
             teams::account_resend,

@@ -225,4 +225,52 @@ describe("ARIA-acties (B102)", () => {
     fireEvent.click(within(card).getByRole("button", { name: "Openen" }));
     await waitFor(() => expect(within(card).getByText(/gevraagd Offerte Jansen.docx te openen/)).toBeTruthy());
   });
+
+  it("programma's (B123): 'open Blender' herkent geïnstalleerde apps, eerst Toestaan, dan echt gestart", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    // Herkent de naam, ook zonder versienummer; verzonnen programma's niet.
+    expect(parseAriaCommand("ARIA, open Blender", PAGES_ALL, tg)).toEqual([{ type: "program", id: "linux:blender", name: "Blender" }]);
+    expect(parseAriaCommand("start gimp", PAGES_ALL, tg)).toEqual([{ type: "program", id: "linux:gimp", name: "GIMP 2.10" }]);
+    expect(parseAriaCommand("open rm -rf", PAGES_ALL, tg)).toBeNull();
+    const d = deps(backend);
+    const first = await runAriaSteps([{ type: "program", id: "linux:blender", name: "Blender" }], d);
+    expect(first[0].outcome).toBe("geblokkeerd");
+    expect(first[0].allow).toEqual({ id: "linux:blender", name: "Blender" });
+    await backend.ariaAllowApp("linux:blender", true);
+    expect((await backend.getSettings()).aria_apps_allowed).toEqual(["linux:blender"]);
+    const ok = await runAriaSteps([{ type: "program", id: "linux:blender", name: "Blender" }], d);
+    expect(ok[0].outcome).toBe("gelukt");
+    expect(ok[0].message).toContain("gecontroleerd");
+    const again = await runAriaSteps([{ type: "program", id: "linux:blender", name: "Blender" }], d);
+    expect(again[0].message).toContain("draaide al");
+    // Noodstop of schakelaar uit: niets starten.
+    const stopped = await runAriaSteps([{ type: "program", id: "linux:gimp", name: "GIMP 2.10" }], deps(backend, { stopActive: true }));
+    expect(stopped[0].outcome).toBe("geblokkeerd");
+    expect((await backend.readLog(20)).some((e) => e.action === "ARIA mag programma starten")).toBe(true);
+  });
+
+  it("in het gesprek: 'open Blender' toont Toestaan en openen, en start daarna", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "ARIA, open Blender" } });
+    fireEvent.submit(input.closest("form")!);
+    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
+    const allow = await within(card).findByRole("button", { name: "Toestaan en Blender openen" });
+    fireEvent.click(allow);
+    await waitFor(() => expect(within(card).getByText(/Blender is gestart \(gecontroleerd/)).toBeTruthy());
+  });
+
+  it("toestemming intrekken: daarna vraagt ARIA weer eerst (B123)", async () => {
+    const backend = createMockBackend();
+    await backend.ariaAllowApp("linux:gimp", true);
+    expect((await backend.getSettings()).aria_apps_allowed).toEqual(["linux:gimp"]);
+    await backend.ariaAllowApp("linux:gimp", false);
+    expect((await backend.getSettings()).aria_apps_allowed).toEqual([]);
+    expect((await backend.ariaLaunchApp("linux:gimp")).status).toBe("toestemming");
+    await expect(backend.ariaAllowApp("linux:verzonnen", true)).rejects.toBeTruthy();
+  });
 });

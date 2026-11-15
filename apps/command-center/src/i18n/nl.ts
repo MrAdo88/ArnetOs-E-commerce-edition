@@ -318,6 +318,7 @@ export const nl = {
   "aria.folder.muziek": "Muziek",
   "aria.folder.arnet": "ARNET-map",
   "aria.appAsked": "Ik heb je computer gevraagd de {name} te openen. Zie je hem niet, zeg het dan.",
+  "aria.allowApp": "Toestaan en {name} openen",
   "aria.filesFound": "Ik vond {n} bestand(en) met \"{q}\". Kies welk bestand ik open:",
   "aria.filesNone": "Ik vond geen bestand met \"{q}\" in je bekende mappen.",
   "aria.fileAsked": "Ik heb je computer gevraagd {name} te openen.",

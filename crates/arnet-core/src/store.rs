@@ -171,6 +171,9 @@ pub struct Settings {
     pub aria_navigeren: bool,
     /// Niveau 2: gegevens lezen via een koppeling (bijv. lopende Meta-campagnes) als je erom vraagt.
     pub aria_lezen: bool,
+    /// Programma's die ARIA mag starten (B123): id's uit `desktop_apps::installed`, alleen na
+    /// "Toestaan" door de gebruiker. Leeg = ARIA start geen geïnstalleerde programma's.
+    pub aria_apps_allowed: Vec<String>,
     /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
     /// Het client-secret en de vernieuwingssleutel staan in de keyring.
     pub youtube_client_id: String,
@@ -301,6 +304,7 @@ impl Default for Settings {
             apps_off: Vec::new(),
             aria_navigeren: true,
             aria_lezen: true,
+            aria_apps_allowed: Vec::new(),
         }
     }
 }
@@ -341,6 +345,9 @@ impl Settings {
         }
         if self.mcp_http_port < 1024 {
             return Err("Kies voor de AI-koppeling een poort van 1024 of hoger".into());
+        }
+        if !crate::desktop_apps::valid_allowed(&self.aria_apps_allowed) {
+            return Err("Ongeldige lijst met programma's voor ARIA".into());
         }
         if !self.mcp_public_url.is_empty() && !valid_public_url(&self.mcp_public_url) {
             return Err("Het online adres moet https://<naam> zijn, zonder pad (bijv. https://pc.voorbeeld.ts.net)".into());
@@ -502,6 +509,7 @@ impl Settings {
         cmp("Uitgezette onderdelen van koppelingen", self.apps_off.join(", "), new.apps_off.join(", "));
         cmp("ARIA mag navigeren", onoff(self.aria_navigeren), onoff(new.aria_navigeren));
         cmp("ARIA mag lezen via koppelingen", onoff(self.aria_lezen), onoff(new.aria_lezen));
+        cmp("Programma's die ARIA mag starten", self.aria_apps_allowed.len().to_string(), new.aria_apps_allowed.len().to_string());
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());
         let (old, new_phone) = redacted_change(

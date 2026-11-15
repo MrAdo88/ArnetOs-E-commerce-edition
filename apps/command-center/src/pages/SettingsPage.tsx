@@ -555,9 +555,57 @@ function AriaActionsCard() {
           <b>Niveau 2 – lezen via koppelingen</b>: bijv. je lopende Meta-campagnes, alleen als je erom vraagt.
         </span>
       </label>
-      <p className="card-note">Programma's starten en bestanden zoeken komen in een volgende fase. Alles wat ARIA doet staat in het actielogboek.</p>
+      <AriaProgramsList />
+      <p className="card-note">Alles wat ARIA doet staat in het actielogboek.</p>
       {error && <Message feedback={{ ok: false, text: error }} />}
     </section>
+  );
+}
+
+/** Programma's die ARIA mag starten (B123): alleen na "Toestaan"; hier intrekken. */
+function AriaProgramsList() {
+  const { backend, settings, reloadSettings } = useApp();
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    backend
+      .ariaTargets()
+      .then((t) => setNames(Object.fromEntries((t.installed ?? []).map((a) => [a.id, a.name]))))
+      .catch(() => setNames({}));
+  }, [backend]);
+  const allowed = settings?.aria_apps_allowed ?? [];
+  return (
+    <div className="stack" role="region" aria-label="Programma's die ARIA mag starten">
+      <p>
+        <b>Programma's starten</b>: zeg bijv. "ARIA, open Blender". De eerste keer vraagt ARIA of dat mag; daarna start hij het programma en controleert hij of het echt draait.
+      </p>
+      {allowed.length === 0 ? (
+        <p className="muted">ARIA mag nog geen programma's starten.</p>
+      ) : (
+        <ul>
+          {allowed.map((id) => (
+            <li key={id}>
+              {names[id] ?? id}{" "}
+              <button
+                className="btn ghost small"
+                onClick={async () => {
+                  setError(null);
+                  try {
+                    await backend.ariaAllowApp(id, false);
+                    await reloadSettings();
+                  } catch (e) {
+                    setError(errorText(e));
+                  }
+                }}
+              >
+                Intrekken
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <Message feedback={{ ok: false, text: error }} />}
+    </div>
   );
 }
 

@@ -1,0 +1,497 @@
+//! ARIA Computer Control, fase A1 (B123): geïnstalleerde programma's starten, met toestemming per
+//! programma, en daarna controleren of het echt draait.
+//!
+//! Veiligheid (bewust streng):
+//! - **Alleen geïnstalleerde programma's** die het systeem zelf aanbiedt: Linux `.desktop`-bestanden
+//!   (zoals in het menu), macOS `.app`-bundels in de programmamappen, Windows snelkoppelingen in het
+//!   Startmenu. Nooit een pad, opdracht of argument uit de zin van de gebruiker of uit een AI.
+//! - **Toestemming per programma**: ARIA start alleen wat in `aria_apps_allowed` staat. De eerste
+//!   keer vraagt ARIA "Toestaan?"; dat kan alleen de gebruiker in ARNET.
+//! - **Geen shell**: starten gaat met een vaste lijst argumenten (Linux: de Exec-regel van het
+//!   systeem zonder shell; macOS: `open -a <bundel>`; Windows: `explorer.exe
+//!   <snelkoppeling>`). Exec-regels met shell-tekens of `sh -c` worden geweigerd.
+//! - **Eerlijk resultaat**: "gestart" alleen als er binnen de tijd een nieuw proces van dat programma
+//!   draait; draaide het al, dan "draaide al"; zien we niets, dan "doorgegeven" (nooit "gelukt").
+//! - Noodstop en de schakelaar "navigeren" gelden (`aria_acties::check`), alles in het logboek.
+
+use serde::Serialize;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct InstalledApp {
+    /// Vaste id: "linux:<desktop-id>", "mac:<pad>", "win:<pad>".
+    pub id: String,
+    pub name: String,
+    /// Woorden waarmee ARIA hem herkent (kleine letters): de naam, en de naam zonder versienummer.
+    pub aliases: Vec<String>,
+}
+
+const MAX_APPS: usize = 2_000;
+
+fn clean_name(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).take(80).collect::<String>().trim().to_string()
+}
+
+/// "Blender 4.2" → ["blender 4.2", "blender"]; "Visual Studio Code" → ["visual studio code"].
+pub fn aliases_for(name: &str) -> Vec<String> {
+    let lower = name.to_lowercase();
+    let mut out = vec![lower.clone()];
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let mut cut = words.clone();
+    while cut.len() > 1 && cut.last().is_some_and(|w| w.chars().all(|c| c.is_ascii_digit() || c == '.' || c == 'x' || c == '-') || matches!(*w, "(64-bit)" | "(x64)" | "x64" | "64-bit" | "lts")) {
+        cut.pop();
+    }
+    let short = cut.join(" ");
+    if short != lower && !short.is_empty() {
+        out.push(short);
+    }
+    out
+}
+
+// ---------------------------------------------------------------- Linux
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesktopEntry {
+    pub name: String,
+    pub exec: String,
+    pub hidden: bool,
+}
+
+/// De [Desktop Entry]-groep lezen (alleen wat we nodig hebben).
+pub fn parse_desktop_entry(text: &str) -> Option<DesktopEntry> {
+    let mut in_main = false;
+    let (mut name, mut exec, mut hidden, mut is_app) = (None::<String>, None::<String>, false, false);
+    for line in text.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_main = line == "[Desktop Entry]";
+            continue;
+        }
+        if !in_main {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else { continue };
+        match k.trim() {
+            "Name" => name = Some(clean_name(v)),
+            "Exec" => exec = Some(v.trim().to_string()),
+            "NoDisplay" | "Hidden" if v.trim().eq_ignore_ascii_case("true") => hidden = true,
+            "Type" => is_app = v.trim() == "Application",
+            _ => {}
+        }
+    }
+    let (name, exec) = (name?, exec?);
+    (is_app && !name.is_empty()).then_some(DesktopEntry { name, exec, hidden })
+}
+
+/// Een Exec-regel omzetten in programma + argumenten, zonder shell. Veldcodes (%f, %U, …) vallen
+/// weg (ARIA geeft geen bestanden mee via deze weg). Weigert alles wat een shell nodig zou hebben.
+pub fn exec_argv(exec: &str) -> Result<Vec<String>, String> {
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut in_quotes = false;
+    let mut has = false;
+    let mut chars = exec.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                in_quotes = !in_quotes;
+                has = true;
+            }
+            '\\' if in_quotes => {
+                if let Some(n) = chars.next() {
+                    cur.push(n);
+                }
+            }
+            ' ' | '\t' if !in_quotes => {
+                if has || !cur.is_empty() {
+                    args.push(std::mem::take(&mut cur));
+                    has = false;
+                }
+            }
+            c => cur.push(c),
+        }
+    }
+    if in_quotes {
+        return Err("Exec-regel met open aanhalingsteken".into());
+    }
+    if has || !cur.is_empty() {
+        args.push(cur);
+    }
+    // Alleen de bekende veldcodes van de specificatie vallen weg; een onbekende code = weigeren.
+    const CODES: [&str; 13] = ["%f", "%F", "%u", "%U", "%i", "%c", "%k", "%d", "%D", "%n", "%N", "%v", "%m"];
+    let args: Vec<String> = args.into_iter().filter(|a| !CODES.contains(&a.as_str())).collect();
+    if args.is_empty() {
+        return Err("Lege Exec-regel".into());
+    }
+    let shell_chars = ['|', '&', ';', '<', '>', '`', '$', '(', ')'];
+    let first = Path::new(&args[0]).file_name().and_then(|f| f.to_str()).unwrap_or("");
+    if args.iter().any(|a| a.contains(shell_chars)) || matches!(first, "sh" | "bash" | "zsh" | "dash" | "fish") {
+        return Err("Dit programma start via een shell; dat doet ARIA niet".into());
+    }
+    if args.iter().any(|a| a.replace("%%", "").contains('%')) {
+        return Err("Onbekende veldcode in de Exec-regel".into());
+    }
+    Ok(args.into_iter().map(|a| a.replace("%%", "%")).collect())
+}
+
+fn linux_dirs() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = ["/usr/share/applications", "/usr/local/share/applications", "/var/lib/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications"].iter().map(PathBuf::from).collect();
+    if let Some(h) = dirs::home_dir() {
+        v.push(h.join(".local/share/applications"));
+        v.push(h.join(".local/share/flatpak/exports/share/applications"));
+    }
+    v
+}
+
+pub fn scan_linux(dirs: &[PathBuf]) -> Vec<(InstalledApp, DesktopEntry)> {
+    let mut out = Vec::new();
+    let mut seen = BTreeSet::new();
+    // Gebruikersmap gaat voor (zoals het menu): later gevonden id's met dezelfde naam overslaan.
+    for d in dirs.iter().rev() {
+        let Ok(rd) = std::fs::read_dir(d) else { continue };
+        for e in rd.flatten().take(MAX_APPS) {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("desktop") {
+                continue;
+            }
+            let Some(stem) = p.file_stem().and_then(|s| s.to_str()).map(str::to_string) else { continue };
+            if !seen.insert(stem.clone()) {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&p) else { continue };
+            let Some(entry) = parse_desktop_entry(&text) else { continue };
+            if entry.hidden {
+                continue;
+            }
+            out.push((InstalledApp { id: format!("linux:{stem}"), aliases: aliases_for(&entry.name), name: entry.name.clone() }, entry));
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- macOS
+
+fn mac_dirs() -> Vec<PathBuf> {
+    let mut v = vec![PathBuf::from("/Applications"), PathBuf::from("/Applications/Utilities"), PathBuf::from("/System/Applications"), PathBuf::from("/System/Applications/Utilities")];
+    if let Some(h) = dirs::home_dir() {
+        v.push(h.join("Applications"));
+    }
+    v
+}
+
+pub fn scan_mac(dirs: &[PathBuf]) -> Vec<InstalledApp> {
+    let mut out = Vec::new();
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(d) else { continue };
+        for e in rd.flatten().take(MAX_APPS) {
+            let p = e.path();
+            if p.extension().and_then(|x| x.to_str()) != Some("app") || !p.is_dir() {
+                continue;
+            }
+            let Some(name) = p.file_stem().and_then(|s| s.to_str()).map(clean_name) else { continue };
+            out.push(InstalledApp { id: format!("mac:{}", p.display()), aliases: aliases_for(&name), name });
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- Windows
+
+fn windows_dirs() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    for var in ["ProgramData", "APPDATA"] {
+        if let Some(base) = std::env::var_os(var) {
+            v.push(PathBuf::from(base).join("Microsoft").join("Windows").join("Start Menu").join("Programs"));
+        }
+    }
+    v
+}
+
+pub fn scan_windows(dirs: &[PathBuf]) -> Vec<InstalledApp> {
+    fn walk(dir: &Path, depth: usize, out: &mut Vec<InstalledApp>) {
+        if depth > 3 || out.len() >= MAX_APPS {
+            return;
+        }
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, depth + 1, out);
+            } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case("lnk")) {
+                let Some(name) = p.file_stem().and_then(|s| s.to_str()).map(clean_name) else { continue };
+                let lower = name.to_lowercase();
+                // Verwijderprogramma's en handleidingen zijn geen programma's om te starten.
+                if ["uninstall", "verwijder", "deinstall", "readme", "help", "documentation"].iter().any(|w| lower.contains(w)) {
+                    continue;
+                }
+                out.push(InstalledApp { id: format!("win:{}", p.display()), aliases: aliases_for(&name), name });
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for d in dirs {
+        walk(d, 0, &mut out);
+    }
+    out
+}
+
+// ---------------------------------------------------------------- overzicht en starten
+
+/// Alle geïnstalleerde programma's op deze computer (gesorteerd op naam, zonder dubbele namen).
+pub fn installed() -> Vec<InstalledApp> {
+    let mut list = if cfg!(target_os = "windows") {
+        scan_windows(&windows_dirs())
+    } else if cfg!(target_os = "macos") {
+        scan_mac(&mac_dirs())
+    } else {
+        scan_linux(&linux_dirs()).into_iter().map(|(a, _)| a).collect()
+    };
+    list.sort_by_key(|a| a.name.to_lowercase());
+    list.dedup_by(|a, b| a.name.eq_ignore_ascii_case(&b.name));
+    list
+}
+
+/// Een programma uit de lijst halen op id (nooit een pad dat niet uit de scan komt).
+pub fn find(id: &str) -> Option<InstalledApp> {
+    installed().into_iter().find(|a| a.id == id)
+}
+
+/// Het woord waaraan we het draaiende proces herkennen (kleine letters).
+fn process_hint(app: &InstalledApp, dirs: &[PathBuf]) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Some(stem) = app.id.strip_prefix("linux:") {
+        if let Some((_, e)) = scan_linux(dirs).into_iter().find(|(a, _)| a.id == app.id) {
+            if let Ok(argv) = exec_argv(&e.exec) {
+                // "env FOO=1 blender" of "flatpak run org.x.Y": het echte programma zoeken.
+                let prog = argv.iter().find(|a| !a.contains('=') && *a != "env").cloned().unwrap_or_default();
+                if let Some(n) = Path::new(&prog).file_name().and_then(|f| f.to_str()) {
+                    v.push(n.to_lowercase());
+                }
+            }
+        }
+        v.push(stem.rsplit('.').next().unwrap_or(stem).to_lowercase());
+    }
+    if let Some(p) = app.id.strip_prefix("mac:") {
+        // Het programma in Contents/MacOS (meestal één bestand met de naam van de app).
+        if let Ok(rd) = std::fs::read_dir(Path::new(p).join("Contents/MacOS")) {
+            for e in rd.flatten() {
+                if let Some(n) = e.file_name().to_str() {
+                    v.push(n.to_lowercase());
+                }
+            }
+        }
+    }
+    if let Some(first) = app.aliases.last().and_then(|a| a.split_whitespace().next()) {
+        v.push(first.to_string());
+    }
+    v.retain(|h| h.len() >= 3);
+    v.dedup();
+    v
+}
+
+/// Namen van draaiende processen (kleine letters, alleen de programmanaam).
+pub fn running_processes() -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    if cfg!(target_os = "linux") {
+        if let Ok(rd) = std::fs::read_dir("/proc") {
+            for e in rd.flatten() {
+                if !e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) {
+                    continue;
+                }
+                if let Ok(c) = std::fs::read_to_string(e.path().join("comm")) {
+                    out.insert(c.trim().to_lowercase());
+                }
+                if let Ok(cmd) = std::fs::read(e.path().join("cmdline")) {
+                    if let Some(first) = cmd.split(|b| *b == 0).next() {
+                        if let Some(n) = Path::new(&String::from_utf8_lossy(first).to_string()).file_name().and_then(|f| f.to_str()) {
+                            out.insert(n.to_lowercase());
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        let (prog, args): (&str, &[&str]) = if cfg!(target_os = "windows") { ("tasklist", &["/FO", "CSV", "/NH"]) } else { ("ps", &["-axo", "comm="]) };
+        if let Ok(o) = Command::new(prog).args(args).stdin(Stdio::null()).stderr(Stdio::null()).output() {
+            for line in String::from_utf8_lossy(&o.stdout).lines() {
+                let first = line.split("\",\"").next().unwrap_or(line).trim_matches('"').trim();
+                if let Some(n) = Path::new(first).file_name().and_then(|f| f.to_str()) {
+                    let n = n.to_lowercase();
+                    out.insert(n.trim_end_matches(".exe").to_string());
+                    out.insert(n);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Draait een proces dat bij deze hints past? (Linux kort `comm` af op 15 tekens.)
+pub fn matches(hints: &[String], procs: &BTreeSet<String>) -> bool {
+    procs.iter().any(|p| hints.iter().any(|h| p == h || p.trim_end_matches(".exe") == h || (h.len() > 15 && p.len() == 15 && h.starts_with(p.as_str())) || (h.len() >= 4 && p.starts_with(h.as_str()) && p.len() <= h.len() + 6)))
+}
+
+/// Programma + argumenten om te starten (vast, zonder shell).
+fn launch_command(app: &InstalledApp, dirs: &[PathBuf]) -> Result<(String, Vec<String>), String> {
+    if app.id.starts_with("linux:") {
+        // De Exec-regel van het systeem, zonder shell (zie exec_argv).
+        let (_, e) = scan_linux(dirs).into_iter().find(|(a, _)| a.id == app.id).ok_or("Programma niet (meer) gevonden")?;
+        let argv = exec_argv(&e.exec)?;
+        return Ok((argv[0].clone(), argv[1..].to_vec()));
+    }
+    if let Some(p) = app.id.strip_prefix("mac:") {
+        return Ok(("open".into(), vec!["-a".into(), p.to_string()]));
+    }
+    if let Some(p) = app.id.strip_prefix("win:") {
+        let windir = std::env::var_os("WINDIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("C:\\Windows"));
+        return Ok((windir.join("explorer.exe").to_string_lossy().to_string(), vec![p.to_string()]));
+    }
+    Err("Onbekend soort programma".into())
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct LaunchResult {
+    /// "gestart" (gezien), "draaide_al", "doorgegeven" (niet te zien) of "toestemming" (eerst toestaan).
+    pub status: String,
+    pub name: String,
+    pub message: String,
+}
+
+/// Starten en controleren. `allowed`: de lijst die de gebruiker zelf heeft goedgekeurd.
+pub fn launch(app: &InstalledApp, allowed: &[String], timeout: Duration) -> Result<LaunchResult, String> {
+    launch_with(app, allowed, timeout, &linux_dirs())
+}
+
+/// Zoals `launch`, met de mappen waarin Linux-programma's staan (voor tests).
+pub fn launch_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf]) -> Result<LaunchResult, String> {
+    if !allowed.iter().any(|a| a == &app.id) {
+        return Ok(LaunchResult { status: "toestemming".into(), name: app.name.clone(), message: format!("{} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.", app.name) });
+    }
+    let hints = process_hint(app, dirs);
+    let before = running_processes();
+    let was_running = matches(&hints, &before);
+    let (prog, args) = launch_command(app, dirs)?;
+    Command::new(&prog).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("{} starten lukte niet: {e}", app.name))?;
+    if was_running {
+        return Ok(LaunchResult { status: "draaide_al".into(), name: app.name.clone(), message: format!("{} draaide al; ik heb hem opnieuw aangeroepen (meestal komt het venster dan naar voren).", app.name) });
+    }
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        std::thread::sleep(Duration::from_millis(400));
+        if matches(&hints, &running_processes()) {
+            return Ok(LaunchResult { status: "gestart".into(), name: app.name.clone(), message: format!("{} is gestart (gecontroleerd: het programma draait).", app.name) });
+        }
+    }
+    Ok(LaunchResult { status: "doorgegeven".into(), name: app.name.clone(), message: format!("{} is doorgegeven aan het systeem, maar ik zie hem (nog) niet draaien. Kijk even of hij opent.", app.name) })
+}
+
+/// Toestaan of intrekken door de gebruiker (alleen vanuit ARNET zelf). Alleen bestaande programma's.
+pub fn set_allowed(paths: &crate::store::Paths, id: &str, allow: bool) -> Result<Vec<String>, String> {
+    let mut s = crate::store::load_settings(paths)?;
+    let name = if allow { find(id).ok_or("Dit programma staat niet (meer) op deze computer")?.name } else { id.to_string() };
+    s.aria_apps_allowed.retain(|x| x != id);
+    if allow {
+        s.aria_apps_allowed.push(id.to_string());
+    }
+    crate::store::save_settings(paths, &s)?;
+    crate::store::append_log(paths, "gebruiker", if allow { "ARIA mag programma starten" } else { "ARIA mag programma niet meer starten" }, &name)?;
+    Ok(s.aria_apps_allowed)
+}
+
+/// De lijst met toegestane programma's netjes houden (alleen id's van bestaande soorten, max 200).
+pub fn valid_allowed(list: &[String]) -> bool {
+    list.len() <= 200 && list.iter().all(|i| i.len() <= 400 && (i.starts_with("linux:") || i.starts_with("mac:") || i.starts_with("win:")) && !i.chars().any(|c| c.is_control()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn desktopbestand_wordt_streng_gelezen() {
+        let e = parse_desktop_entry("[Desktop Entry]\nType=Application\nName=Blender 4.2\nExec=blender %f\n[Desktop Action new]\nName=Nieuw\nExec=evil\n").unwrap();
+        assert_eq!((e.name.as_str(), e.exec.as_str(), e.hidden), ("Blender 4.2", "blender %f", false));
+        assert!(parse_desktop_entry("[Desktop Entry]\nType=Link\nName=X\nExec=x\n").is_none(), "geen programma");
+        assert!(parse_desktop_entry("[Desktop Entry]\nType=Application\nName=X\nExec=x\nNoDisplay=true\n").unwrap().hidden);
+    }
+
+    #[test]
+    fn exec_regel_zonder_shell_en_zonder_veldcodes() {
+        assert_eq!(exec_argv("blender %f").unwrap(), vec!["blender"]);
+        assert_eq!(exec_argv("\"/opt/My App/app\" --new-window %U").unwrap(), vec!["/opt/My App/app", "--new-window"]);
+        assert_eq!(exec_argv("env GDK_BACKEND=x11 code --unity-launch %F").unwrap(), vec!["env", "GDK_BACKEND=x11", "code", "--unity-launch"]);
+        for bad in ["sh -c \"rm -rf ~\"", "bash -c x", "app; rm x", "app && y", "app `id`", "app $(id)", "app > /tmp/x", "\"open", "app %z"] {
+            assert!(exec_argv(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn namen_en_herkenning() {
+        assert_eq!(aliases_for("Blender 4.2"), vec!["blender 4.2", "blender"]);
+        assert_eq!(aliases_for("Visual Studio Code"), vec!["visual studio code"]);
+        assert_eq!(aliases_for("7-Zip"), vec!["7-zip"]);
+        let procs: BTreeSet<String> = ["blender".to_string(), "gnome-text-edit".to_string(), "code.exe".to_string(), "code".to_string()].into();
+        assert!(matches(&["blender".into()], &procs));
+        assert!(matches(&["gnome-text-editor".into()], &procs), "Linux kort af op 15 tekens");
+        assert!(matches(&["code".into()], &procs));
+        assert!(!matches(&["gimp".into()], &procs));
+    }
+
+    #[test]
+    fn scannen_per_systeem_met_testmappen() {
+        let d = tempfile::tempdir().unwrap();
+        let lin = d.path().join("apps");
+        std::fs::create_dir_all(&lin).unwrap();
+        std::fs::write(lin.join("blender.desktop"), "[Desktop Entry]\nType=Application\nName=Blender\nExec=blender %f\n").unwrap();
+        std::fs::write(lin.join("verborgen.desktop"), "[Desktop Entry]\nType=Application\nName=Verborgen\nExec=x\nNoDisplay=true\n").unwrap();
+        std::fs::write(lin.join("geen.txt"), "x").unwrap();
+        let found = scan_linux(std::slice::from_ref(&lin));
+        assert_eq!(found.iter().map(|(a, _)| a.id.as_str()).collect::<Vec<_>>(), vec!["linux:blender"]);
+        let mac = d.path().join("Applications");
+        std::fs::create_dir_all(mac.join("Blender.app/Contents/MacOS")).unwrap();
+        std::fs::write(mac.join("los.app"), "geen map").unwrap();
+        let m = scan_mac(std::slice::from_ref(&mac));
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].name, "Blender");
+        let win = d.path().join("Programs");
+        std::fs::create_dir_all(win.join("Blender Foundation")).unwrap();
+        std::fs::write(win.join("Blender Foundation/Blender 4.2.lnk"), "").unwrap();
+        std::fs::write(win.join("Blender Foundation/Uninstall Blender.lnk"), "").unwrap();
+        let w = scan_windows(&[win]);
+        assert_eq!(w.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(), vec!["Blender 4.2"]);
+        assert!(w[0].aliases.contains(&"blender".to_string()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn echt_starten_en_zien_dat_het_draait_of_al_draaide() {
+        let d = tempfile::tempdir().unwrap();
+        let apps = d.path().join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        // Een echt programma met een unieke naam (kopie van `sleep`), zodat we het proces herkennen.
+        let bin = d.path().join("arnettestprog");
+        std::fs::copy("/bin/sleep", &bin).unwrap();
+        std::fs::write(apps.join("arnettestprog.desktop"), format!("[Desktop Entry]\nType=Application\nName=ARNET Testprog\nExec={} 20 %f\n", bin.display())).unwrap();
+        let dirs = vec![apps];
+        let (app, _) = scan_linux(&dirs).into_iter().next().unwrap();
+        let allowed = vec![app.id.clone()];
+        let r = launch_with(&app, &allowed, Duration::from_secs(5), &dirs).unwrap();
+        assert_eq!(r.status, "gestart", "{r:?}");
+        let again = launch_with(&app, &allowed, Duration::from_secs(1), &dirs).unwrap();
+        assert_eq!(again.status, "draaide_al", "{again:?}");
+        let _ = Command::new("pkill").arg("-x").arg("arnettestprog").status();
+    }
+
+    #[test]
+    fn zonder_toestemming_wordt_niets_gestart() {
+        let app = InstalledApp { id: "linux:bestaat-niet-xyz".into(), name: "Testprogramma".into(), aliases: vec!["testprogramma".into()] };
+        let r = launch(&app, &[], Duration::from_millis(10)).unwrap();
+        assert_eq!(r.status, "toestemming");
+        assert!(valid_allowed(&["linux:blender".into(), "win:C:\\x.lnk".into()]));
+        assert!(!valid_allowed(&["/usr/bin/rm".into()]));
+        assert!(!valid_allowed(&["linux:a\nb".into()]));
+    }
+}

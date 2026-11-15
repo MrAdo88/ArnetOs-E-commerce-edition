@@ -101,6 +101,8 @@ export interface Settings {
   aria_navigeren: boolean;
   /** Niveau 2: lezen via koppelingen als je erom vraagt. */
   aria_lezen: boolean;
+  /** Programma's die ARIA mag starten (B123). */
+  aria_apps_allowed: string[];
 }
 
 export type SecretName =
@@ -3041,6 +3043,15 @@ export interface AriaTargets {
   folders: AriaFolder[];
   destinations: AriaDestination[];
   apps: { id: string; name: string; aliases: string[] }[];
+  /** Geïnstalleerde programma's (B123); ARIA start ze alleen na "Toestaan". */
+  installed?: { id: string; name: string; aliases: string[] }[];
+}
+/** Uitkomst van een programma starten (B123). */
+export interface AriaLaunchResult {
+  /** "gestart" (gezien), "draaide_al", "doorgegeven" of "toestemming". */
+  status: string;
+  name: string;
+  message: string;
 }
 export interface AriaFoundFile {
   name: string;

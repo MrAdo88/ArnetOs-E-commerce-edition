@@ -228,6 +228,7 @@ import type {
   AutomationIdea,
   OnboardingFinished,
   AriaTargets,
+  AriaLaunchResult,
   AriaPageState,
   AriaFoundFile,
   BoardEntry,
@@ -386,6 +387,10 @@ export interface Backend {
   ariaSearchFiles(query: string): Promise<AriaFoundFile[]>;
   ariaOpenFile(path: string): Promise<string>;
   ariaOpenApp(id: string): Promise<string>;
+  /** Geïnstalleerd programma starten en controleren (B123). */
+  ariaLaunchApp(id: string): Promise<AriaLaunchResult>;
+  /** Toestaan of intrekken dat ARIA dit programma mag starten. */
+  ariaAllowApp(id: string, allow: boolean): Promise<string[]>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -881,6 +886,8 @@ export const tauriBackend: Backend = {
   ariaSearchFiles: (query) => invoke("aria_search_files", { query }),
   ariaOpenFile: (path) => invoke("aria_open_file", { path }),
   ariaOpenApp: (id) => invoke("aria_open_app", { id }),
+  ariaLaunchApp: (id) => invoke("aria_launch_app", { id }),
+  ariaAllowApp: (id, allow) => invoke("aria_allow_app", { id, allow }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

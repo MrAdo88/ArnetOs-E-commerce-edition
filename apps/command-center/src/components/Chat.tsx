@@ -3,7 +3,7 @@ import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
-import { ariaSummary, openFoundFile, parseAriaCommand, runAriaSteps, type AriaResult } from "../lib/ariaActies";
+import { allowAndLaunch, ariaSummary, openFoundFile, parseAriaCommand, runAriaSteps, type AriaResult } from "../lib/ariaActies";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
@@ -128,7 +128,7 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate, page, allPages, setWeergave, stop, settings, setN8nDraft } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, settings, setN8nDraft, reloadSettings } = useApp();
   const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
@@ -372,6 +372,19 @@ export function Chat({
                             ))}
                           </ul>
                         )}
+                        {r.allow && (
+                          <button
+                            className="btn small"
+                            onClick={async () => {
+                              const res = await allowAndLaunch(backend, r.allow!);
+                              setFileNote((n) => ({ ...n, [r.allow!.id]: res.message }));
+                              await reloadSettings();
+                            }}
+                          >
+                            {t("aria.allowApp", { name: r.allow.name })}
+                          </button>
+                        )}
+                        {r.allow && fileNote[r.allow.id] && <span className="aria-file-note" role="status">{fileNote[r.allow.id]}</span>}
                         {r.next && (
                           <button className="btn small" onClick={() => navigate(r.next!.page, r.next!.focus ?? null)}>
                             {r.next.label}

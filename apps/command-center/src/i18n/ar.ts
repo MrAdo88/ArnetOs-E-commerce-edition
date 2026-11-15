@@ -314,6 +314,7 @@ export const ar: Record<Key, string> = {
   "aria.folder.muziek": "الموسيقى",
   "aria.folder.arnet": "مجلد ARNET",
   "aria.appAsked": "طلبت من جهازك فتح {name}. أخبرني إن لم تره.",
+  "aria.allowApp": "السماح وفتح {name}",
   "aria.filesFound": "وجدت {n} ملف(ات) تطابق \"{q}\". اختر الملف الذي أفتحه:",
   "aria.filesNone": "لم أجد ملفًا يطابق \"{q}\" في مجلداتك المعتادة.",
   "aria.fileAsked": "طلبت من جهازك فتح {name}.",

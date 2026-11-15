@@ -1,0 +1,21 @@
+# ARIA Computer Control — voortgang (11 vaste criteria)
+
+**Let op:** de oorspronkelijke lijst met 11 criteria van de voortgangsmonitor stond niet in de repository.
+Hieronder de reconstructie uit de Master Prompt v3.0 (7 eerder als klaar gemelde punten + 4 open fasen).
+De noemer blijft 11. Een criterium telt pas als "klaar" met implementatie én test- of acceptatiebewijs.
+
+| # | Criterium | Stand | Bewijs |
+|---|---|---|---|
+| 1 | Opdrachten veilig begrijpen (NL/EN, vaste doelen, anders gewoon gesprek) | Klaar | `ariaActies.test.tsx` (B102) |
+| 2 | Navigeren tussen ARNET-schermen, met controle | Klaar | idem |
+| 3 | Officiële websites openen, inlogpagina herkennen | Klaar | idem + kern `aria_acties` |
+| 4 | Systeemmappen openen (eerlijk "doorgegeven") | Klaar | idem |
+| 5 | Weergave wisselen (donker/licht), met controle | Klaar | idem |
+| 6 | Meta-campagnes lezen via de koppeling | Klaar (tegen nagebootste server) | idem; echt account: zie 11 |
+| 7 | Rechten, noodstop en actielogboek | Klaar | idem + kern |
+| 8 | Geïnstalleerde programma's starten met toestemming + controle dat het draait (fase A) | **Geïmplementeerd, deels geverifieerd** | B123: echte start + "draaide al" op Linux in `desktop_apps` tests; Windows/macOS en de verpakte app nog niet |
+| 9 | Spraak → opdracht → uitvoering → controle (fase B) | Gedeeltelijk | spraak en opdrachten delen dezelfde weg (B102); echte microfoon-acceptatie van een uitgevoerde opdracht ontbreekt |
+| 10 | Meerstaps-uitvoering met annuleren, herstel en hervatten (fase C) | Gedeeltelijk | stappen na elkaar met stop bij fout; annuleren/hervatten ontbreekt |
+| 11 | Echt Meta-account (OAuth, accountkeuze, lezen) (fase E) | Geblokkeerd | vraagt het echte account van de founder |
+
+**Score: 7/11** (criterium 8 telt pas na native acceptatie op Windows en macOS).

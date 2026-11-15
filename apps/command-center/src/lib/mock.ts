@@ -920,6 +920,7 @@ export function createMockBackend(
     apps_off: [],
     aria_navigeren: true,
     aria_lezen: true,
+    aria_apps_allowed: [],
   };
   const installedModels = new Set<string>();
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
@@ -1162,6 +1163,13 @@ export function createMockBackend(
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
   const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
+  // Demo: geïnstalleerde programma's en welke er "draaien" (B123).
+  const DEMO_INSTALLED = [
+    { id: "linux:blender", name: "Blender", aliases: ["blender"] },
+    { id: "linux:gimp", name: "GIMP 2.10", aliases: ["gimp 2.10", "gimp"] },
+    { id: "linux:code", name: "Visual Studio Code", aliases: ["visual studio code"] },
+  ];
+  const demoRunning = new Set<string>();
   // Online AI-koppeling (B121): demo-tunnel en (optioneel) een wachtend inlogverzoek voor de tests.
   const tunnel = { installed: true, running: true, url: "https://demo-pc.tail0000.ts.net", online: false, message: "Klaar om online te zetten.", action_url: "" };
   let oauthPending: { id: string; client_name: string; redirect_host: string; match_code: string; created_at: string }[] = mcpPendingDemo
@@ -2058,6 +2066,7 @@ export function createMockBackend(
       return {
         folders: ARIA_FOLDERS.map(([id, name, aliases]) => ({ id, name, aliases: [...aliases], available: true })),
         apps: ARIA_APPS.map(([id, name, aliases]) => ({ id, name, aliases: [...aliases] })),
+        installed: DEMO_INSTALLED.map((a) => ({ ...a, aliases: [...a.aliases] })),
         destinations: ARIA_SITES.map(([id, name, aliases, , subs]) => ({ id, name, aliases: [...aliases], subs: subs.map(([sid, al]) => ({ id: sid, aliases: [...al] })) })),
       };
     },
@@ -2100,6 +2109,27 @@ export function createMockBackend(
       if (!f) throw "ARIA opent alleen bestanden uit je bekende mappen (Documenten, Downloads, …)";
       if (!ARIA_OPENABLE.includes(f.name.split(".").pop()!.toLowerCase())) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";
       return f.path;
+    },
+    async ariaLaunchApp(id) {
+      // Zelfde regels als desktop_apps::launch: alleen na Toestaan; demo "ziet" het programma draaien.
+      await api.ariaCheck("navigeren");
+      const app = DEMO_INSTALLED.find((a) => a.id === id);
+      if (!app) throw "Dit programma staat niet (meer) op deze computer";
+      if (!settings.aria_apps_allowed.includes(id)) {
+        return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
+      }
+      if (demoRunning.has(id)) return { status: "draaide_al", name: app.name, message: `${app.name} draaide al; ik heb hem opnieuw aangeroepen (meestal komt het venster dan naar voren).` };
+      demoRunning.add(id);
+      return { status: "gestart", name: app.name, message: `${app.name} is gestart (gecontroleerd: het programma draait).` };
+    },
+    async ariaAllowApp(id, allow) {
+      const app = DEMO_INSTALLED.find((a) => a.id === id);
+      if (allow && !app) throw "Dit programma staat niet (meer) op deze computer";
+      const list = settings.aria_apps_allowed.filter((x) => x !== id);
+      if (allow) list.push(id);
+      settings = { ...settings, aria_apps_allowed: list };
+      append(allow ? "ARIA mag programma starten" : "ARIA mag programma niet meer starten", app?.name ?? id);
+      return [...list];
     },
     async ariaOpenApp(id) {
       await api.ariaCheck("navigeren");

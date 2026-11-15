@@ -313,6 +313,7 @@ export const en: Record<Key, string> = {
   "aria.folder.muziek": "Music",
   "aria.folder.arnet": "ARNET folder",
   "aria.appAsked": "I asked your computer to open the {name}. Tell me if you don't see it.",
+  "aria.allowApp": "Allow and open {name}",
   "aria.filesFound": "I found {n} file(s) matching \"{q}\". Choose which one to open:",
   "aria.filesNone": "I found no file matching \"{q}\" in your usual folders.",
   "aria.fileAsked": "I asked your computer to open {name}.",

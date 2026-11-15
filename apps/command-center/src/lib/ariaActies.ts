@@ -17,6 +17,7 @@ export type AriaStep =
   | { type: "theme"; theme: ThemeChoice }
   | { type: "campaigns" }
   | { type: "app"; id: string; name: string }
+  | { type: "program"; id: string; name: string }
   | { type: "search"; query: string };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen";
@@ -27,6 +28,8 @@ export interface AriaResult {
   message: string;
   /** Een vervolgknop, bijv. "Meta Ads koppelen". */
   next?: { label: string; page: Page; focus?: string };
+  /** Programma dat eerst toestemming nodig heeft (B123): knop "Toestaan en openen". */
+  allow?: { id: string; name: string };
   /** Gevonden bestanden (fase 2): de gebruiker kiest zelf welk bestand opengaat. */
   files?: AriaFoundFile[];
 }
@@ -113,6 +116,12 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       steps.push({ type: "app", id: app.id, name: app.name });
       continue;
     }
+    // Geïnstalleerd programma (B123): exacte naam, of de naam zonder versienummer.
+    const program = (targets.installed ?? []).find((a) => a.aliases.some((x) => norm(x) === t));
+    if (program) {
+      steps.push({ type: "program", id: program.id, name: program.name });
+      continue;
+    }
     const theme = THEMES.find(([re]) => re.test(t));
     if (theme) {
       steps.push({ type: "theme", theme: theme[1] });
@@ -197,7 +206,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const siteTabs = new Map<string, string>();
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") => d.backend.ariaLog(kind, target, outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" ? "app" : s.type === "search" ? "zoeken" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" ? "app" : s.type === "search" ? "zoeken" : "lezen";
 
   for (const step of steps) {
     let r: AriaResult;
@@ -234,6 +243,15 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         // Of het venster verschijnt, ziet ARNET niet: eerlijk "doorgegeven".
         r = { step, outcome: "onbekend", message: t("aria.appAsked", { name: appName(step, d.lang) }) };
         await log("app", step.name, "onbekend", "doorgegeven aan het systeem");
+      } else if (step.type === "program") {
+        const res = await d.backend.ariaLaunchApp(step.id);
+        if (res.status === "toestemming") {
+          r = { step, outcome: "geblokkeerd", message: res.message, allow: { id: step.id, name: step.name } };
+        } else {
+          // "gelukt" alleen als ARNET het programma echt ziet draaien.
+          r = { step, outcome: res.status === "doorgegeven" ? "onbekend" : "gelukt", message: res.message };
+        }
+        await log("app", step.name, r.outcome, res.status);
       } else if (step.type === "search") {
         const files = await d.backend.ariaSearchFiles(step.query);
         r = files.length
@@ -331,4 +349,16 @@ export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang:
 /** Korte samenvatting om voor te lezen (spraak). */
 export function ariaSummary(results: AriaResult[]): string {
   return results.map((r) => r.message.split("\n")[0]).join(" ");
+}
+
+/** "Toestaan en openen" (B123): toestemming geven en meteen starten. */
+export async function allowAndLaunch(backend: Backend, app: { id: string; name: string }): Promise<{ ok: boolean; message: string }> {
+  try {
+    await backend.ariaAllowApp(app.id, true);
+    const res = await backend.ariaLaunchApp(app.id);
+    await backend.ariaLog("app", app.name, res.status === "doorgegeven" ? "onbekend" : "gelukt", res.status).catch(() => undefined);
+    return { ok: res.status !== "doorgegeven", message: res.message };
+  } catch (e) {
+    return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+  }
 }
