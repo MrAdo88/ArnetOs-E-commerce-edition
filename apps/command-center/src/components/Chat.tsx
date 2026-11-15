@@ -3,7 +3,7 @@ import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
-import { allowAndLaunch, ariaSummary, openFoundFile, parseAriaCommand, runAriaSteps, type AriaResult } from "../lib/ariaActies";
+import { allowAndLaunch, ariaSummary, openFoundFile, openWithProgram, parseAriaCommand, runAriaSteps, type AriaResult } from "../lib/ariaActies";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
@@ -361,11 +361,11 @@ export function Chat({
                                 <button
                                   className="btn small"
                                   onClick={async () => {
-                                    const res = await openFoundFile(backend, f, lang);
+                                    const res = r.openWith ? await openWithProgram(backend, r.openWith, f) : await openFoundFile(backend, f, lang);
                                     setFileNote((n) => ({ ...n, [f.path]: res.message }));
                                   }}
                                 >
-                                  {t("aria.openFile")}
+                                  {r.openWith ? t("aria.openIn", { name: r.openWith.name }) : t("aria.openFile")}
                                 </button>
                                 {fileNote[f.path] && <span className="aria-file-note" role="status">{fileNote[f.path]}</span>}
                               </li>

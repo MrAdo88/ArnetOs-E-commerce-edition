@@ -3044,7 +3044,9 @@ export interface AriaTargets {
   destinations: AriaDestination[];
   apps: { id: string; name: string; aliases: string[] }[];
   /** Geïnstalleerde programma's (B123); ARIA start ze alleen na "Toestaan". */
-  installed?: { id: string; name: string; aliases: string[] }[];
+  installed?: { id: string; name: string; aliases: string[]; project?: string[] }[];
+  /** Soorten bestanden die je bij naam kunt vragen (B124): [woord, extensies]. */
+  file_kinds?: [string, string[]][];
 }
 /** Uitkomst van een programma starten (B123). */
 export interface AriaLaunchResult {

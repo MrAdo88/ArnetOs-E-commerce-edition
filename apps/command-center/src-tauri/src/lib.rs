@@ -2042,6 +2042,8 @@ pub fn run() {
             aria::aria_open_app,
             aria::aria_launch_app,
             aria::aria_allow_app,
+            aria::aria_latest_files,
+            aria::aria_open_with,
             teams::account_options,
             teams::account_sign_up,
             teams::account_resend,

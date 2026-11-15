@@ -391,6 +391,10 @@ export interface Backend {
   ariaLaunchApp(id: string): Promise<AriaLaunchResult>;
   /** Toestaan of intrekken dat ARIA dit programma mag starten. */
   ariaAllowApp(id: string, allow: boolean): Promise<string[]>;
+  /** Nieuwste bestanden van een soort in de bekende mappen (B124). */
+  ariaLatestFiles(exts: string[], query: string, folder: string | null): Promise<AriaFoundFile[]>;
+  /** Een gevonden bestand openen in een toegestaan programma, met controle (B124). */
+  ariaOpenWith(appId: string, path: string): Promise<AriaLaunchResult>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -888,6 +892,8 @@ export const tauriBackend: Backend = {
   ariaOpenApp: (id) => invoke("aria_open_app", { id }),
   ariaLaunchApp: (id) => invoke("aria_launch_app", { id }),
   ariaAllowApp: (id, allow) => invoke("aria_allow_app", { id, allow }),
+  ariaLatestFiles: (exts, query, folder) => invoke("aria_latest_files", { exts, query, folder }),
+  ariaOpenWith: (appId, path) => invoke("aria_open_with", { appId, path }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

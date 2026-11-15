@@ -273,4 +273,55 @@ describe("ARIA-acties (B102)", () => {
     expect((await backend.ariaLaunchApp("linux:gimp")).status).toBe("toestemming");
     await expect(backend.ariaAllowApp("linux:verzonnen", true)).rejects.toBeTruthy();
   });
+
+  it("B124: nieuwste bestand per soort, ook na 'open Downloads', en 'laad mijn laatste avatar project' in Blender", async () => {
+    const tg = await targets();
+    expect(parseAriaCommand("open my downloads folder and find the latest glb file", PAGES_ALL, tg)).toEqual([
+      { type: "folder", id: "downloads", name: "Downloads" },
+      { type: "latest", kind: "glb", exts: ["glb"], query: "", folder: "downloads" },
+    ]);
+    expect(parseAriaCommand("zoek mijn nieuwste GLB-bestand in Downloads", PAGES_ALL, tg)).toEqual([{ type: "latest", kind: "glb", exts: ["glb"], query: "", folder: "downloads" }]);
+    expect(parseAriaCommand("ARIA, open Blender en laad mijn laatste avatar project", PAGES_ALL, tg)).toEqual([{ type: "openLatest", id: "linux:blender", name: "Blender", exts: ["blend"], query: "avatar" }]);
+    expect(parseAriaCommand("open Blender and load my latest avatar project", PAGES_ALL, tg)).toEqual([{ type: "openLatest", id: "linux:blender", name: "Blender", exts: ["blend"], query: "avatar" }]);
+    // Onbekend soort zonder programma: gewoon gesprek.
+    expect(parseAriaCommand("toon de laatste nieuwtjes", PAGES_ALL, tg)).toBeNull();
+
+    const backend = createMockBackend();
+    const d = deps(backend);
+    const [latest] = await runAriaSteps([{ type: "latest", kind: "glb", exts: ["glb"], query: "", folder: "downloads" }], d);
+    expect(latest.outcome).toBe("gelukt");
+    expect(latest.files?.map((f) => f.name)).toEqual(["avatar_malik_v3.glb", "avatar_malik_v2.glb"]);
+    // Eerst toestemming voor Blender, met het gevonden bestand onthouden.
+    const step = { type: "openLatest" as const, id: "linux:blender", name: "Blender", exts: ["blend"], query: "avatar" };
+    const [first] = await runAriaSteps([step], d);
+    expect(first.outcome).toBe("geblokkeerd");
+    expect(first.allow?.file).toContain("avatar_project_v4.blend");
+    await backend.ariaAllowApp("linux:blender", true);
+    const [opened] = await runAriaSteps([step], d);
+    expect(opened.outcome).toBe("gelukt");
+    expect(opened.message).toContain("avatar_project_v4.blend");
+    // Zonder zoekwoord zijn twee .blend-bestanden bijna even nieuw (50 s): ARIA vraagt welke.
+    const [choose] = await runAriaSteps([{ ...step, query: "" }], d);
+    expect(choose.outcome).toBe("onbekend");
+    expect(choose.openWith).toEqual({ id: "linux:blender", name: "Blender" });
+    expect(choose.files?.length).toBeGreaterThan(1);
+    // Niets gevonden: eerlijk mislukt.
+    const [none] = await runAriaSteps([{ ...step, query: "bestaatniet" }], d);
+    expect(none.outcome).toBe("mislukt");
+  });
+
+  it("in het gesprek: bij twijfel kies je zelf 'Openen in Blender'", async () => {
+    const backend = createMockBackend();
+    await backend.ariaAllowApp("linux:blender", true);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "open Blender en laad mijn laatste project" } });
+    fireEvent.submit(input.closest("form")!);
+    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
+    const buttons = await within(card).findAllByRole("button", { name: "Openen in Blender" });
+    fireEvent.click(buttons[0]);
+    await waitFor(() => expect(within(card).getByText(/Blender is gestart met avatar_project_v4.blend/)).toBeTruthy());
+  });
 });
