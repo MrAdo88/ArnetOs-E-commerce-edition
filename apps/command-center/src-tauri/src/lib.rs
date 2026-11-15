@@ -1893,13 +1893,29 @@ struct McpInfo {
     exe: String,
     /// Kant-en-klare inhoud voor claude_desktop_config.json.
     config: String,
+    /// Instellingen en stappen voor alle bekende AI-apps op deze computer (B120).
+    clients: Vec<arnet_core::mcp_clients::ClientConfig>,
 }
 
 #[tauri::command]
 fn mcp_info() -> Result<McpInfo, String> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
     let config = serde_json::to_string_pretty(&arnet_core::mcp::claude_config(&exe)).map_err(|e| e.to_string())?;
-    Ok(McpInfo { exe, config })
+    let clients = arnet_core::mcp_clients::client_configs(&exe);
+    Ok(McpInfo { exe, config, clients })
+}
+
+/// "Test verbinding": ARNET start zichzelf met `--mcp`, zoals een AI-app, en controleert de handdruk
+/// en de lijst met gereedschap (B120).
+#[tauri::command]
+async fn mcp_selftest() -> Result<arnet_core::mcp_clients::SelfTest, String> {
+    blocking(|| {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let t = arnet_core::mcp_clients::selftest(&exe, std::time::Duration::from_secs(15));
+        store::append_log(&paths()?, "gebruiker", "AI-koppeling getest", &t.message)?;
+        Ok(t)
+    })
+    .await
 }
 
 /// Nieuwe toegangssleutel voor de online-variant van de AI-koppeling: in de keyring, en één keer
@@ -2227,6 +2243,7 @@ pub fn run() {
             check_ollama,
             check_ai,
             mcp_info,
+            mcp_selftest,
             mcp_new_token,
             aiconnect::aiconnect_overview,
             aiconnect::arnet_llm_models,

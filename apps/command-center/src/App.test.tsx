@@ -455,13 +455,41 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toEqual(["lezen", "taken"]));
     fireEvent.click(card.getByLabelText(/^Lezen/));
     await waitFor(async () => expect((await backend.getSettings()).mcp_scopes).toEqual(["taken"]));
-    expect(card.getByLabelText("Configuratie voor de Claude-app").textContent).toContain('"--mcp"');
+    expect(card.getByLabelText("Instelling voor Claude-app (Windows en Mac)").textContent).toContain('"--mcp"');
     fireEvent.click(card.getByLabelText(/Online-variant aan/));
     await waitFor(async () => expect((await backend.getSettings()).mcp_http_enabled).toBe(true));
     fireEvent.click(card.getByRole("button", { name: "Nieuwe toegangssleutel maken" }));
     expect((await card.findByLabelText("Toegangssleutel")).textContent!.length).toBeGreaterThan(40);
     const log = await backend.readLog(10);
     expect(log.some((e) => e.detail.startsWith("AI-koppeling (MCP): uit → aan"))).toBe(true);
+  });
+
+  it("AI Connect: instellingen voor 8 AI-apps en Test verbinding volgt de rechten (B120)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const card = within(await screen.findByRole("region", { name: "AI Connect" }));
+    const select = (await card.findByLabelText("Welke AI-app")) as HTMLSelectElement;
+    expect(select.options.length).toBe(8);
+    // Codex gebruikt TOML, met het pad en --mcp.
+    fireEvent.change(select, { target: { value: "codex" } });
+    const codex = card.getByLabelText("Instelling voor OpenAI Codex (terminal en app)").textContent!;
+    expect(codex).toContain("[mcp_servers.arnet]");
+    expect(codex).toContain('args = ["--mcp"]');
+    expect(card.getByLabelText("Stappen voor OpenAI Codex (terminal en app)").querySelectorAll("li").length).toBeGreaterThan(1);
+    // VS Code gebruikt "servers" met type stdio.
+    fireEvent.change(select, { target: { value: "vscode" } });
+    expect(JSON.parse(card.getByLabelText("Instelling voor VS Code (GitHub Copilot)").textContent!).servers.arnet.type).toBe("stdio");
+    // Koppeling uit: test lukt, maar een AI-app ziet alleen de noodstop.
+    fireEvent.click(card.getByRole("button", { name: "Test verbinding" }));
+    expect((await card.findByLabelText("Uitkomst test verbinding")).textContent).toContain("alleen de noodstop");
+    // Aan met leesrecht: meer gereedschap.
+    fireEvent.click(card.getByLabelText(/AI-koppeling aan/));
+    await waitFor(async () => expect((await backend.getSettings()).mcp_enabled).toBe(true));
+    fireEvent.click(card.getByRole("button", { name: "Test verbinding" }));
+    await waitFor(() => expect(card.getByLabelText("Uitkomst test verbinding").textContent).toContain("13 gereedschappen"));
+    expect((await backend.readLog(20)).some((e) => e.action === "AI-koppeling getest")).toBe(true);
   });
 
   it("AI Connect: gratis kostenmodus, Ollama-model downloaden na bevestiging, snelheidstest, betaald reservemodel zichtbaar", async () => {

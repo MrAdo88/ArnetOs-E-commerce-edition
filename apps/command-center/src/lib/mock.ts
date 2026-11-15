@@ -3,6 +3,7 @@
 
 import type { Backend } from "./api";
 import { formatCents } from "./format";
+import { MCP_TOOLS_BY_SCOPE, mcpClientConfigs } from "./mcpClients";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
 import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
@@ -1960,7 +1961,21 @@ export function createMockBackend(
     },
     async mcpInfo() {
       const exe = "C:\\Program Files\\ARNET Desktop\\arnet-command-center.exe";
-      return { exe, config: JSON.stringify({ mcpServers: { arnet: { command: exe, args: ["--mcp"] } } }, null, 2) };
+      return { exe, config: JSON.stringify({ mcpServers: { arnet: { command: exe, args: ["--mcp"] } } }, null, 2), clients: mcpClientConfigs(exe) };
+    },
+    async mcpSelftest() {
+      // Zelfde regels als mcp_clients::selftest_parse: alleen de noodstop als de koppeling uit staat.
+      const tools = [
+        ...(settings.mcp_enabled ? settings.mcp_scopes.flatMap((s) => MCP_TOOLS_BY_SCOPE[s] ?? []) : []),
+        ...MCP_TOOLS_BY_SCOPE.altijd,
+      ];
+      const protocol = "2025-06-18";
+      const onlyStop = tools.every((t) => t === "arnet_emergency_stop");
+      const message = onlyStop
+        ? `De koppeling werkt (protocol ${protocol}). Een AI-app ziet nu alleen de noodstop: zet hierboven de AI-koppeling en de gewenste rechten aan.`
+        : `De koppeling werkt (protocol ${protocol}). Een AI-app ziet nu ${tools.length} gereedschappen, volgens de rechten hierboven.`;
+      append("AI-koppeling getest", message);
+      return { ok: true, protocol, tools, message };
     },
     async checkAi(provider) {
       const info = AI_PROVIDERS.find((p) => p.id === provider);

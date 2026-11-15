@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, McpSelfTest, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -30,9 +30,23 @@ export function McpCard() {
   const [feedback, setFeedback] = useState<Feedback>(null);
   const [copied, setCopied] = useState(false);
   const [token, setToken] = useState<string | null>(null);
+  const [appId, setAppId] = useState("claude-app");
+  const [test, setTest] = useState<McpSelfTest | null>(null);
+  const [testing, setTesting] = useState(false);
   useEffect(() => {
     backend.mcpInfo().then(setInfo).catch(() => setInfo(null));
   }, [backend]);
+  const runTest = async () => {
+    setTesting(true);
+    setTest(null);
+    try {
+      setTest(await backend.mcpSelftest());
+    } catch (e) {
+      setTest({ ok: false, protocol: "", tools: [], message: errorText(e) });
+    } finally {
+      setTesting(false);
+    }
+  };
   if (!settings) return null;
   const save = async (patch: Partial<Settings>) => {
     setFeedback(null);
@@ -69,18 +83,47 @@ export function McpCard() {
           </span>
         </label>
       ))}
-      {info && (
-        <div className="stack">
-          <p className="muted">
-            Claude-app: Instellingen → Ontwikkelaar → Configuratie bewerken, plak dit in claude_desktop_config.json en start de Claude-app opnieuw. (ChatGPT kan
-            alleen via een online adres verbinden; dat staat nog niet aan.)
-          </p>
-          <pre className="concept" aria-label="Configuratie voor de Claude-app">{info.config}</pre>
-          <button className="btn ghost" onClick={() => void navigator.clipboard?.writeText(info.config).then(() => setCopied(true), () => setCopied(false))}>
-            {copied ? "Gekopieerd" : "Kopiëren"}
-          </button>
-        </div>
-      )}
+      {info && (() => {
+        const app = info.clients.find((c) => c.id === appId) ?? info.clients[0];
+        if (!app) return null;
+        return (
+          <div className="stack">
+            <h3>Een AI-app op deze computer koppelen</h3>
+            <label className="field">
+              <span>Welke AI-app?</span>
+              <select aria-label="Welke AI-app" value={app.id} onChange={(e) => { setAppId(e.target.value); setCopied(false); }}>
+                {info.clients.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </label>
+            <ol aria-label={"Stappen voor " + app.name}>
+              {app.steps.map((step) => (
+                <li key={step}>{step}</li>
+              ))}
+            </ol>
+            <p className="muted">Waar: {app.place}</p>
+            <pre className="concept" aria-label={"Instelling voor " + app.name}>{app.text}</pre>
+            <div className="row">
+              <button className="btn ghost" onClick={() => void navigator.clipboard?.writeText(app.text).then(() => setCopied(true), () => setCopied(false))}>
+                {copied ? "Gekopieerd" : "Kopiëren"}
+              </button>
+              <button className="btn" disabled={testing} onClick={() => void runTest()}>
+                {testing ? "Bezig met testen…" : "Test verbinding"}
+              </button>
+            </div>
+            {test && (
+              <p role="status" aria-label="Uitkomst test verbinding" className={test.ok ? "ok-text" : "error-text"}>
+                {test.ok ? "Gelukt: " : "Niet gelukt: "}
+                {test.message}
+              </p>
+            )}
+            <p className="muted">
+              ChatGPT en Claude op je telefoon of in de browser kunnen niet bij een programma op je computer; die hebben een online adres nodig (zie hieronder, nog niet aan).
+            </p>
+          </div>
+        );
+      })()}
       <h3>Online-variant (voorbereid)</h3>
       <p className="muted">
         Voor assistenten die via een internetadres verbinden (zoals ChatGPT of Claude op internet). ARNET luistert dan alleen op deze computer

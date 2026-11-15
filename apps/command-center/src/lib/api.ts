@@ -49,6 +49,7 @@ import type {
   PublicPracticeQuestion,
   AppAction,
   McpInfo,
+  McpSelfTest,
   BrowserTab,
   EmbedBounds,
   Bookmark,
@@ -307,6 +308,8 @@ export interface Backend {
   checkAi(provider: AiProvider): Promise<CheckResult>;
   /** AI-koppeling (MCP): pad van deze app en de configuratie voor de Claude-app. */
   mcpInfo(): Promise<McpInfo>;
+  /** "Test verbinding": ARNET start zichzelf als koppeling, zoals een AI-app dat doet. */
+  mcpSelftest(): Promise<McpSelfTest>;
   /** Nieuwe toegangssleutel voor de online-variant; wordt één keer getoond. */
   mcpNewToken(): Promise<string>;
   /** AI Connect (B72): kostenmodus, Ollama, hardware en aanbevolen modellen. */
@@ -804,6 +807,7 @@ export const tauriBackend: Backend = {
   checkOllama: () => invoke("check_ollama"),
   checkAi: (provider) => invoke("check_ai", { provider }),
   mcpInfo: () => invoke("mcp_info"),
+  mcpSelftest: () => invoke("mcp_selftest"),
   mcpNewToken: () => invoke("mcp_new_token"),
   aiconnectOverview: () => invoke("aiconnect_overview"),
   arnetLlmModels: () => invoke("arnet_llm_models"),
