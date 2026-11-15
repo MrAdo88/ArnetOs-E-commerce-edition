@@ -612,3 +612,36 @@ export async function openWithProgram(backend: Backend, app: { id: string; name:
     return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
   }
 }
+
+/** Fase B (B127): wat ARIA hardop zegt vóór het uitvoeren ("Ik open Blender."). Kort; het echte resultaat volgt daarna. */
+export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): string {
+  const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(lang, key, vars);
+  const first = steps[0];
+  if (!first) return "";
+  const more = steps.length > 1 ? ` ${t("aria.say.more", { n: steps.length - 1 })}` : "";
+  const name = (() => {
+    switch (first.type) {
+      case "program":
+      case "openLatest":
+        return t("aria.say.open", { name: first.name });
+      case "app":
+      case "folder":
+      case "site":
+        return t("aria.say.open", { name: first.name });
+      case "page":
+        return t("aria.say.go");
+      case "latest":
+      case "search":
+        return t("aria.say.search");
+      case "delegate":
+        return t("aria.say.delegate", { name: first.agentName });
+      case "today":
+      case "workStatus":
+      case "campaigns":
+        return t("aria.say.check");
+      default:
+        return t("aria.say.ok");
+    }
+  })();
+  return `${name}${more}`;
+}

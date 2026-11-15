@@ -3,7 +3,7 @@ import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
-import { allowAndLaunch, ariaSummary, contextFrom, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { allowAndLaunch, ariaAnnounce, ariaSummary, contextFrom, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
@@ -215,6 +215,8 @@ export function Chat({
     if (!steps) return false;
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { id, text: raw, results: null, steps, running: true }]);
+    // Fase B: eerst hardop zeggen wat ARIA gaat doen; het echte resultaat volgt na de controle.
+    if (spoken) onAnswer?.(ariaAnnounce(steps, lang));
     const results = await executeSteps(id, steps, []);
     if (spoken) onAnswer?.(ariaSummary(results));
     return true;
