@@ -152,8 +152,11 @@ pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
     PageRead { url: url.into(), final_url: final_url.into(), redirected_elsewhere, login_required, title, headings, text, warnings, note }
 }
 
+/// Ophalen: (adres waar de pagina uitkwam, HTML).
+pub type Fetch<'a> = &'a dyn Fn(&str) -> Result<(String, String), String>;
+
 /// Een pagina lezen met een eigen ophaalfunctie (voor tests).
-pub fn read_with(url: &str, fetch: &dyn Fn(&str) -> Result<(String, String), String>) -> Result<PageRead, String> {
+pub fn read_with(url: &str, fetch: Fetch) -> Result<PageRead, String> {
     let url = crate::browser::check_url(url)?;
     let (final_url, html) = fetch(&url)?;
     Ok(parse(&url, &final_url, &html))
