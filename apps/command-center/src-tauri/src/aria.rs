@@ -3,7 +3,8 @@
 
 use super::paths;
 use arnet_core::aria_acties::{self, AppTarget, Destination, Folder, FoundFile, PageState};
-use arnet_core::desktop_apps::{self, InstalledApp, LaunchResult};
+use arnet_core::aria_beheer;
+use arnet_core::desktop_apps::{self, CloseResult, InstalledApp, LaunchResult};
 use arnet_core::store;
 use serde::Serialize;
 
@@ -134,4 +135,60 @@ pub async fn aria_open_with(app_id: String, path: String) -> Result<LaunchResult
 
 fn team() -> Vec<(String, String)> {
     super::conn().and_then(|c| arnet_core::agents::list(&c)).map(|l| l.into_iter().filter(|a| a.status == "actief" || a.status == "gepauzeerd").map(|a| (a.id, a.name)).collect()).unwrap_or_default()
+}
+
+// ---------- B129 (ARIA Computer Control v4, fase A): bestanden beheren en programma's sluiten ----------
+
+/// Projectmap maken en eventueel bestanden erin kopiëren of verplaatsen ("copy"/"move"). Verplaatsen
+/// zonder `confirmed` doet niets en geeft "bevestigen" terug.
+#[tauri::command]
+pub async fn aria_organize(name: String, files: Vec<String>, mode: String, confirmed: bool) -> Result<aria_beheer::ActionReport, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        let mode = match mode.as_str() {
+            "move" => aria_beheer::Mode::Move,
+            "copy" => aria_beheer::Mode::Copy,
+            _ => return Err("Onbekende manier (kopiëren of verplaatsen)".into()),
+        };
+        Ok(aria_beheer::organize(&p, &settings, &aria_beheer::Places::system(), &name, &files, mode, confirmed))
+    })
+    .await
+}
+
+/// Verplaatsen ongedaan maken (alleen wat ARIA zelf naar een projectmap verplaatste).
+#[tauri::command]
+pub async fn aria_undo_move(items: Vec<aria_beheer::Item>) -> Result<aria_beheer::ActionReport, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        Ok(aria_beheer::undo_move(&p, &settings, &aria_beheer::Places::system(), &items))
+    })
+    .await
+}
+
+#[tauri::command]
+pub fn aria_rename(path: String, new_name: String, confirmed: bool) -> Result<aria_beheer::ActionReport, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    Ok(aria_beheer::rename(&p, &settings, &aria_beheer::roots(), &path, &new_name, confirmed))
+}
+
+/// Een toegestaan programma netjes sluiten, na bevestiging, en controleren dat het weg is.
+#[tauri::command]
+pub async fn aria_close_app(id: String, confirmed: bool) -> Result<CloseResult, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "beheren")?;
+        let app = desktop_apps::find(&id).ok_or("Dit programma staat niet (meer) op deze computer")?;
+        if !confirmed {
+            return Ok(CloseResult { status: "bevestigen".into(), name: app.name.clone(), message: format!("Ik sluit {}. Werk dat niet is opgeslagen kan verloren gaan; bevestig dit eerst.", app.name) });
+        }
+        let r = desktop_apps::close(&app, &settings.aria_apps_allowed, std::time::Duration::from_secs(10))?;
+        let outcome = if r.status == "gesloten" || r.status == "draaide_niet" { "gelukt" } else if r.status == "toestemming" { "geblokkeerd" } else { "onbekend" };
+        let _ = aria_acties::record(&p, "app", &format!("sluiten: {}", app.name), outcome, &r.status);
+        Ok(r)
+    })
+    .await
 }

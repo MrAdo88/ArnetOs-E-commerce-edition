@@ -205,6 +205,7 @@ pub fn check(paths: &Paths, settings: &Settings, niveau: &str) -> Result<(), Str
         "navigeren" => settings.aria_navigeren,
         "lezen" => settings.aria_lezen,
         "opdrachten" => settings.aria_opdrachten,
+        "beheren" => settings.aria_beheren,
         _ => return Err("Onbekend niveau".into()),
     };
     if !on {

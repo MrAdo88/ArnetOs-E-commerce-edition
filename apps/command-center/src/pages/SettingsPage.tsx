@@ -527,7 +527,7 @@ function AriaActionsCard() {
   const { backend, settings, reloadSettings } = useApp();
   const [error, setError] = useState<string | null>(null);
   if (!settings) return null;
-  const toggle = async (key: "aria_navigeren" | "aria_lezen" | "aria_opdrachten", value: boolean) => {
+  const toggle = async (key: "aria_navigeren" | "aria_lezen" | "aria_opdrachten" | "aria_beheren", value: boolean) => {
     setError(null);
     try {
       await backend.patchSettings({ [key]: value, revision: settings.revision ?? "" });
@@ -559,6 +559,13 @@ function AriaActionsCard() {
         <input type="checkbox" checked={settings.aria_opdrachten} onChange={(e) => void toggle("aria_opdrachten", e.target.checked)} aria-label="ARIA mag opdrachten aan agents geven" />
         <span>
           <b>Niveau 3 – opdrachten aan je agents</b>: bijv. "laat Marketing drie posts bedenken". De agent werkt met zijn eigen rechten, budget en goedkeuringen.
+        </span>
+      </label>
+      <label className="row">
+        <input type="checkbox" checked={settings.aria_beheren} onChange={(e) => void toggle("aria_beheren", e.target.checked)} aria-label="ARIA mag bestanden beheren en programma's sluiten" />
+        <span>
+          <b>Niveau 4 – bestanden beheren en programma's sluiten</b> (standaard uit): projectmappen maken in de ARNET-map, bestanden kopiëren, verplaatsen (na jouw
+          bevestiging, met Ongedaan maken) en hernoemen, en toegestane programma's netjes sluiten. Verwijderen kan ARIA niet.
         </span>
       </label>
       <AriaProgramsList />

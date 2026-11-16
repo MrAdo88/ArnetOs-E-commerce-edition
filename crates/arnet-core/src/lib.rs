@@ -48,6 +48,7 @@ pub mod meta_posts;
 pub mod apps_gebruik;
 pub mod mcp;
 pub mod desktop_apps;
+pub mod aria_beheer;
 pub mod mcp_clients;
 pub mod mcp_oauth;
 pub mod tunnel;

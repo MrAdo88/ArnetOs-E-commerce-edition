@@ -8,7 +8,7 @@
 import type { Backend } from "./api";
 import { PAGES, type Page } from "./navigatie";
 import { translate, hasKey } from "../i18n";
-import type { AriaFoundFile, AriaTargets, CampaignStats, ThemeChoice } from "./types";
+import type { AriaActionReport, AriaFoundFile, AriaItem, AriaTargets, CampaignStats, EmergencyStop, ThemeChoice } from "./types";
 
 export type AriaStep =
   | { type: "page"; page: Page }
@@ -30,7 +30,21 @@ export type AriaStep =
   | { type: "workStatus"; id: number }
   /** Wat het team vandaag deed. */
   | { type: "today" }
-  | { type: "search"; query: string };
+  | { type: "search"; query: string }
+  /** B129 (v4 fase A): projectmap maken, eventueel met de gevonden bestanden (kopiëren of verplaatsen). */
+  | { type: "project"; name: string; files: AriaFoundFile[]; mode: "copy" | "move" }
+  /** Een gevonden bestand hernoemen (na bevestiging). */
+  | { type: "rename"; file: AriaFoundFile; name: string }
+  /** Een toegestaan programma netjes sluiten (na bevestiging). */
+  | { type: "close"; id: string; name: string }
+  /** "Stop alles": de noodstop aan (uitzetten blijft handwerk in ARNET). */
+  | { type: "stopAll" };
+
+/** Wat de gebruiker eerst moet bevestigen (B129). */
+export type AriaConfirm =
+  | { kind: "move"; name: string; files: string[] }
+  | { kind: "rename"; path: string; name: string }
+  | { kind: "close"; id: string; name: string };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -48,6 +62,12 @@ export interface AriaResult {
   work?: number;
   /** Gevonden bestanden (fase 2): de gebruiker kiest zelf welk bestand opengaat. */
   files?: AriaFoundFile[];
+  /** B129: knop "Bevestigen" (verplaatsen, hernoemen, sluiten). */
+  confirm?: AriaConfirm;
+  /** B129: verplaatste bestanden, voor de knop "Ongedaan maken". */
+  undo?: AriaItem[];
+  /** B129: taaknummer in het actielogboek. */
+  taskId?: string;
 }
 
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
@@ -168,6 +188,25 @@ function delegation(clause: string, targets: AriaTargets): AriaStep | null {
   return { type: "delegate", agent: agent[0], agentName: agent[1], task };
 }
 
+// B129: "maak een projectmap Avatar", "zet deze bestanden in een nieuwe projectmap Avatar",
+// "verplaats ze naar projectmap Klant X", "hernoem de tweede naar offerte klant", "sluit Blender", "stop alles".
+const PROJECT_WORD = String.raw`(?:projectmap|project\s*map|project\s+folder|projectfolder|map|folder)`;
+const NAMED = String.raw`(?:\s+(?:met\s+de\s+naam|genaamd|called|named|voor|for))?`;
+const PROJECT = new RegExp(String.raw`^(?:maak|creeer|create|make)\s+(?:een\s+|a\s+)?(?:nieuwe?\s+|new\s+)?(?:projectmap|project\s*map|project\s+folder|projectfolder)${NAMED}\s+(.+)$`);
+const ORGANIZE = new RegExp(String.raw`^(kopieer|copy|verplaats|move|zet|stop|put|organiseer|orden|organi[sz]e)\s+(?:(?:deze|die|de|alle|these|those|the|all|ze|them)\s+)*(?:(?:gevonden\s+)?(?:bestanden|files)\s+)?(?:in|naar|into|to)\s+(?:een\s+|a\s+|de\s+|het\s+|the\s+)?(?:nieuwe?\s+|new\s+)?${PROJECT_WORD}${NAMED}(?:\s+(.+))?$`);
+const RENAME = /^(?:hernoem|rename)\s+(.+?)\s+(?:naar|in|to)\s+(.+)$/;
+const CLOSE = /^(?:sluit|close|quit|beeindig)\s+(.+?)(?:\s+af)?$/;
+const STOP_ALL = /^(?:stop\s+(?:alles|alle\s+acties|everything|all)|noodstop(?:\s+aan)?|emergency\s+stop|alles\s+stoppen)$/;
+
+/** De naam zoals de gebruiker hem schreef (hoofdletters, accenten): de laatste woorden van de zin, als die
+ * na normaliseren gelijk zijn aan de herkende naam. Anders de herkende naam zelf. */
+function rawName(text: string, normalized: string): string {
+  const k = normalized.split(" ").length;
+  const words = text.trim().split(/\s+/);
+  const cand = words.slice(-k).join(" ").replace(/^["'“”‘’]+|["'“”‘’.!?]+$/g, "").trim();
+  return cand && norm(cand) === normalized ? cand : normalized;
+}
+
 const ORDINAL: [RegExp, number][] = [
   [/^(?:het|die|dat|hem|deze|dit|it|that(?: one)?|this(?: one)?|de eerste|het eerste|eerste|the first(?: one)?|first(?: one)?|nummer 1|number 1)$/, 0],
   [/^(?:de tweede|het tweede|tweede|the second(?: one)?|second(?: one)?|nummer 2|number 2)$/, 1],
@@ -185,9 +224,48 @@ function followUp(clause: string, ctx: AriaContext | null | undefined): AriaStep
   return { type: "openFound", file: ctx.files[hit[1]], app: ctx.openWith };
 }
 
+function today(): string {
+  const d = new Date();
+  return `Project ${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** B129: bestandsbeheer en sluiten (alleen hele zin, niet gesplitst op "en": namen kunnen "en" bevatten). */
+function manage(body: string, text: string, targets: AriaTargets, ctx: AriaContext | null | undefined): AriaStep | null {
+  if (STOP_ALL.test(body)) return { type: "stopAll" };
+  const p = body.match(PROJECT);
+  if (p) {
+    const n = p[1].trim();
+    return n.length <= 60 ? { type: "project", name: rawName(text, n), files: [], mode: "copy" } : null;
+  }
+  const o = body.match(ORGANIZE);
+  if (o && ctx?.files.length) {
+    const n = (o[2] ?? "").trim();
+    if (n.length > 60) return null;
+    if (n && targets.folders.some((f) => f.aliases.some((a) => norm(a) === n))) return null;
+    const name = n ? rawName(text, n) : today();
+    return { type: "project", name, files: ctx.files, mode: /^(?:verplaats|move)$/.test(o[1]) ? "move" : "copy" };
+  }
+  const r = body.match(RENAME);
+  if (r && ctx?.files.length) {
+    const hit = ORDINAL.find(([re]) => re.test(r[1].trim()));
+    const n = r[2].trim();
+    if (!hit || hit[1] >= ctx.files.length || !n || n.length > 60) return null;
+    return { type: "rename", file: ctx.files[hit[1]], name: rawName(text, n) };
+  }
+  const c = body.match(CLOSE);
+  if (c) {
+    const t = c[1].replace(FILLER, " ").replace(/\s+/g, " ").trim();
+    const program = (targets.installed ?? []).find((a) => a.aliases.some((x) => norm(x) === t));
+    if (program) return { type: "close", id: program.id, name: program.name };
+  }
+  return null;
+}
+
 export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const body = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   if (!body || body.length > 200) return null;
+  const managed = manage(body, text, targets, ctx);
+  if (managed) return [managed];
   // Een opdracht aan een agent ("laat Marketing posts bedenken en inplannen") is één zin: niet splitsen.
   const whole = delegation(body, targets);
   if (whole) return [whole];
@@ -322,6 +400,8 @@ export interface AriaDeps {
   onProgress?: (results: AriaResult[]) => void;
   /** Fase C: hoe vaak een stap die door een tijdelijke fout mislukt opnieuw mag (standaard 1). */
   retries?: number;
+  /** B129: na "stop alles" de nieuwe noodstopstand doorgeven aan de app. */
+  onStopAll?: (s: EmergencyStop) => void;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -349,7 +429,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" ? "app" : "lezen";
 
   const retries = d.retries ?? 1;
   const tried = new Map<number, number>();
@@ -365,19 +445,37 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
       break;
     }
     // Noodstop: alles buiten ARNET staat stil; een ARNET-scherm openen kan nog (om hem uit te zetten).
-    if (d.stopActive && step.type !== "page") {
+    if (d.stopActive && step.type !== "page" && step.type !== "stopAll") {
       r = { step, outcome: "geblokkeerd", message: t("aria.stop") };
       out.push(r);
       await log(kindOf(step), "noodstop", "geblokkeerd");
       break;
     }
-    if (!d.navigationOn && step.type !== "campaigns") {
+    if (!d.navigationOn && step.type !== "campaigns" && step.type !== "stopAll") {
       r = { step, outcome: "geblokkeerd", message: t("aria.off"), next: { label: t("aria.toSettings"), page: "settings", focus: "aria" } };
       out.push(r);
       break;
     }
     try {
-      if (step.type === "page") {
+      if (step.type === "stopAll") {
+        // Veilig richting: alleen áán. Gelukt pas als de noodstop echt aan staat.
+        await d.backend.setEmergencyStop(true, "Gevraagd aan ARIA: stop alles");
+        const now = await d.backend.getEmergencyStop();
+        d.onStopAll?.(now);
+        r = now.active ? { step, outcome: "gelukt", message: t("aria.stopAllOk") } : { step, outcome: "mislukt", message: t("aria.stopAllFail") };
+        await log("scherm", "noodstop", r.outcome, "stop alles (ARIA)");
+      } else if (step.type === "project") {
+        const rep = await d.backend.ariaOrganize(step.name, step.files.map((f) => f.path), step.mode, false);
+        r = reportResult(step, rep);
+        if (rep.permission === "bevestigen") r = { ...r, confirm: { kind: "move", name: step.name, files: step.files.map((f) => f.path) } };
+      } else if (step.type === "rename") {
+        const rep = await d.backend.ariaRename(step.file.path, step.name, false);
+        r = reportResult(step, rep);
+        if (rep.permission === "bevestigen") r = { ...r, confirm: { kind: "rename", path: step.file.path, name: step.name } };
+      } else if (step.type === "close") {
+        const res = await d.backend.ariaCloseApp(step.id, false);
+        r = res.status === "bevestigen" ? { step, outcome: "onbekend", message: res.message, confirm: { kind: "close", id: step.id, name: step.name } } : { step, outcome: "mislukt", message: res.message };
+      } else if (step.type === "page") {
         d.navigate(step.page);
         const ok = await waitFor(() => d.currentPage() === step.page, 10, 60, wait);
         r = ok ? { step, outcome: "gelukt", message: t("aria.pageOk", { name: d.pageLabel(step.page) }) } : { step, outcome: "mislukt", message: t("aria.pageFail", { name: d.pageLabel(step.page) }) };
@@ -545,6 +643,39 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   return out;
 }
 
+/** B129: een rapport van de kern omzetten naar een ARIA-resultaat (eerlijk: "gelukt" alleen als gecontroleerd). */
+function reportResult(step: AriaStep, rep: AriaActionReport): AriaResult {
+  const outcome: AriaOutcome =
+    rep.permission === "bevestigen" ? "onbekend" : rep.permission !== "toegestaan" ? "geblokkeerd" : rep.state === "klaar" && rep.verified ? "gelukt" : rep.state === "deels" ? "onbekend" : "mislukt";
+  const moved = rep.items.filter((i) => i.state === "verplaatst");
+  return { step, outcome, message: rep.message, taskId: rep.task_id, ...(moved.length ? { undo: moved } : {}) };
+}
+
+/** B129: na "Bevestigen" de actie echt uitvoeren. */
+export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{ ok: boolean; message: string; undo?: AriaItem[] }> {
+  try {
+    if (c.kind === "close") {
+      const res = await backend.ariaCloseApp(c.id, true);
+      return { ok: res.status === "gesloten" || res.status === "draaide_niet", message: res.message };
+    }
+    const rep = c.kind === "move" ? await backend.ariaOrganize(c.name, c.files, "move", true) : await backend.ariaRename(c.path, c.name, true);
+    const moved = rep.items.filter((i) => i.state === "verplaatst");
+    return { ok: rep.state === "klaar" && rep.verified, message: rep.message, ...(moved.length ? { undo: moved } : {}) };
+  } catch (e) {
+    return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** B129: verplaatsen ongedaan maken. */
+export async function undoMove(backend: Backend, items: AriaItem[]): Promise<{ ok: boolean; message: string }> {
+  try {
+    const rep = await backend.ariaUndoMove(items);
+    return { ok: rep.state === "klaar" && rep.verified, message: rep.message };
+  } catch (e) {
+    return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+  }
+}
+
 /** Fase C: waar kan "Verder" beginnen? De eerste stap die niet gelukt is (gestopt of mislukt). */
 export function resumeIndex(steps: AriaStep[], results: AriaResult[]): number | null {
   const last = results[results.length - 1];
@@ -639,6 +770,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "workStatus":
       case "campaigns":
         return t("aria.say.check");
+      case "stopAll":
+        return t("aria.say.stopAll");
       default:
         return t("aria.say.ok");
     }
