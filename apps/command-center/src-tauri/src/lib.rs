@@ -2076,6 +2076,8 @@ pub fn run() {
             aria::aria_undo_move,
             aria::aria_rename,
             aria::aria_close_app,
+            aria::aria_focus_app,
+            aria::aria_running_apps,
             teams::account_options,
             teams::account_sign_up,
             teams::account_resend,

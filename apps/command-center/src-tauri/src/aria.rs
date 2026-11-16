@@ -4,7 +4,7 @@
 use super::paths;
 use arnet_core::aria_acties::{self, AppTarget, Destination, Folder, FoundFile, PageState};
 use arnet_core::aria_beheer;
-use arnet_core::desktop_apps::{self, CloseResult, InstalledApp, LaunchResult};
+use arnet_core::desktop_apps::{self, CloseResult, FocusResult, InstalledApp, LaunchResult};
 use arnet_core::store;
 use serde::Serialize;
 
@@ -189,6 +189,40 @@ pub async fn aria_close_app(id: String, confirmed: bool) -> Result<CloseResult, 
         let outcome = if r.status == "gesloten" || r.status == "draaide_niet" { "gelukt" } else if r.status == "toestemming" { "geblokkeerd" } else { "onbekend" };
         let _ = aria_acties::record(&p, "app", &format!("sluiten: {}", app.name), outcome, &r.status);
         Ok(r)
+    })
+    .await
+}
+
+/// Het venster van een toegestaan programma naar voren halen en controleren (v4 fase A, B130).
+#[tauri::command]
+pub async fn aria_focus_app(id: String) -> Result<FocusResult, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let app = desktop_apps::find(&id).ok_or("Dit programma staat niet (meer) op deze computer")?;
+        let r = desktop_apps::focus(&app, &settings.aria_apps_allowed)?;
+        let outcome = match r.status.as_str() {
+            "voorgrond" => "gelukt",
+            "toestemming" => "geblokkeerd",
+            "draaide_niet" | "niet_mogelijk" => "mislukt",
+            _ => "onbekend",
+        };
+        let _ = aria_acties::record(&p, "app", &format!("naar voren: {}", app.name), outcome, &r.status);
+        Ok(r)
+    })
+    .await
+}
+
+/// Welke geïnstalleerde programma's nu draaien (alleen namen; alleen lezen).
+#[tauri::command]
+pub async fn aria_running_apps() -> Result<Vec<InstalledApp>, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+        let list = desktop_apps::running_installed();
+        let _ = aria_acties::record(&p, "lezen", "draaiende programma's", "gelukt", &format!("{} programma('s)", list.len()));
+        Ok(list)
     })
     .await
 }
