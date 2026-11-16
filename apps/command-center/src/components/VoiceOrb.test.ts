@@ -14,6 +14,9 @@ describe("Concept B audio orb", () => {
     expect(Math.max(...bars)).toBeGreaterThan(0.4);
     expect(bars.every((v) => Number.isFinite(v) && v >= 0 && v <= 1)).toBe(true);
   });
+  it("does not display leftover microphone samples after recording stops", () => {
+    expect(voiceOrbBars([0.9, 0.7, 0.5], false)).toEqual(Array(64).fill(0));
+  });
   it("clamps over-range input", () => {
     expect(voiceOrbBars([10, 0, 0])).toEqual(voiceOrbBars([1, 0, 0]));
   });
