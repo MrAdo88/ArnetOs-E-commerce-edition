@@ -616,4 +616,30 @@ describe("ARIA-acties (B102)", () => {
     const [none] = await runAriaSteps([{ type: "submitForm" }], deps(backend));
     expect(none.message).toContain("nog niets ingevuld");
   });
+
+  it("B133: 'wat kun je?' geeft de echte stand; nooit 'verbonden' zonder account en sleutel", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    expect(parseAriaCommand("ARIA, wat kun je allemaal?", PAGES_ALL, tg)).toEqual([{ type: "capabilities" }]);
+    expect(parseAriaCommand("welke koppelingen werken er nu", PAGES_ALL, tg)).toEqual([{ type: "capabilities" }]);
+    expect(parseAriaCommand("what can you do", PAGES_ALL, tg)).toEqual([{ type: "capabilities" }]);
+
+    const [first] = await runAriaSteps([{ type: "capabilities" }], deps(backend));
+    expect(first.outcome).toBe("gelukt");
+    expect(first.message).toContain("Meta Ads (Facebook en Instagram advertenties): niet gekoppeld");
+    expect(first.message).toContain("Bestanden en mappen: klaar (1 van 3 acties mogen nu)");
+
+    // Alleen een sleutel: eerlijk "niet gecontroleerd", niet "verbonden".
+    await backend.setSecret("meta_access_token", "demo-sleutel");
+    const caps = await backend.ariaCapabilities();
+    const meta = caps.find((c) => c.id === "meta-ads")!;
+    expect(meta.status).toBe("sleutel_aanwezig");
+    expect(meta.next).toContain("Kies je advertentieaccount");
+    expect(meta.operations.find((o) => o.name === "Budget wijzigen")).toMatchObject({ confirm: true, allowed: false });
+
+    // Noodstop: alles buiten ARNET geblokkeerd.
+    await backend.setEmergencyStop(true, "test");
+    const blocked = await backend.ariaCapabilities();
+    expect(blocked.filter((c) => c.id !== "agents").every((c) => c.status === "geblokkeerd" && c.operations.every((o) => !o.allowed))).toBe(true);
+  });
 });
