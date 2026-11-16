@@ -4063,6 +4063,18 @@ export function createMockBackend(
         { product_id: "2", title: "Yogamat Pro", issues: ["Productnaam is kort (11 tekens); 20–70 tekens met een duidelijke omschrijving werkt beter in Google"] },
       ];
     },
+    async marketingAccounts() {
+      if (!secrets.has("meta_access_token")) throw "Sla eerst je Meta-toegangssleutel op";
+      return [
+        { account_id: "act_1234567", name: "Testadvertenties", currency: "EUR", active: true },
+        { account_id: "act_7654321", name: "Oude shop (uitgeschakeld)", currency: "EUR", active: false },
+      ];
+    },
+    async marketingCheckToken() {
+      if (!secrets.has("meta_access_token")) throw "Sla eerst je Meta-toegangssleutel op";
+      append("Meta-sleutel gecontroleerd", "Demo; ads_read: ja");
+      return { user: "Demo-gebruiker", ads_read: true, extra: [] };
+    },
     async marketingSyncNow() {
       if (!/^(act_)?\d{5,20}$/.test(settings.meta_ad_account_id.trim())) throw "Vul eerst het Meta-advertentieaccount in bij Instellingen → Marketing";
       if (!secrets.has("meta_access_token")) throw "Sla eerst de Meta-toegangssleutel op bij Instellingen → Marketing";

@@ -1871,6 +1871,18 @@ export interface WorkItem {
 }
 
 /** Werk dat te lang stil staat (B112). */
+/** Meta (B128): advertentieaccount om uit te kiezen, en wat de sleutel kan. */
+export interface AdAccountChoice {
+  account_id: string;
+  name: string;
+  currency: string;
+  active: boolean;
+}
+export interface MetaTokenCheck {
+  user: string;
+  ads_read: boolean;
+  extra: string[];
+}
 /** Dagoverzicht van het team (B126, kern werk::today). */
 export interface DayItem {
   id: number;

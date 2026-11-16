@@ -38,12 +38,72 @@ pub fn is_configured(settings: &Settings) -> bool {
     normalize_account(&settings.meta_ad_account_id).is_some()
 }
 
+/// Begin van de melding bij "te veel verzoeken" (B128); zie `is_rate_limit`.
+pub const RATE_LIMIT: &str = "Meta vraagt om even te wachten (te veel verzoeken)";
+
+pub fn is_rate_limit(e: &str) -> bool {
+    e.starts_with(RATE_LIMIT)
+}
+
+/// Na "te veel verzoeken": de volgende automatische poging pas over `minutes` minuten (B128).
+pub fn back_off(conn: &Connection, minutes: i64) -> Result<(), String> {
+    let until = (chrono::Utc::now() + chrono::Duration::minutes(minutes - SYNC_INTERVAL_MINS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    conn.execute("INSERT INTO ad_account (id, last_attempt) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET last_attempt = ?1", [until]).map_err(err)?;
+    Ok(())
+}
+
+/// Een advertentieaccount waar de sleutel bij kan (B128), om uit te kiezen in plaats van over te tikken.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct AdAccountChoice {
+    pub account_id: String,
+    pub name: String,
+    pub currency: String,
+    /// Meta: 1 = actief; anders uitgeschakeld, onbetaald, in controle, enz.
+    pub active: bool,
+}
+
+/// Alleen lezen: alle advertentieaccounts die bij deze sleutel horen.
+pub fn ad_accounts(base: &str, token: &str) -> Result<Vec<AdAccountChoice>, String> {
+    let list = meta_list(base, "me/adaccounts?fields=account_id,name,currency,account_status&limit=100", token, 5)?;
+    let mut out: Vec<AdAccountChoice> = list
+        .iter()
+        .filter_map(|a| {
+            let id = normalize_account(a["account_id"].as_str().or_else(|| a["id"].as_str())?)?;
+            Some(AdAccountChoice { account_id: id, name: a["name"].as_str().unwrap_or("").chars().take(100).collect(), currency: a["currency"].as_str().unwrap_or("").chars().take(5).collect(), active: a["account_status"].as_i64() == Some(1) })
+        })
+        .collect();
+    out.sort_by(|a, b| b.active.cmp(&a.active).then(a.name.cmp(&b.name)));
+    Ok(out)
+}
+
+/// Wat kan deze sleutel? (B128): van wie hij is, en of `ads_read` echt is toegestaan.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct TokenCheck {
+    pub user: String,
+    pub ads_read: bool,
+    /// Rechten die meer kunnen dan lezen (bijv. ads_management): eerlijk melden, ARNET gebruikt ze niet.
+    pub extra: Vec<String>,
+}
+
+pub fn check_token(base: &str, token: &str) -> Result<TokenCheck, String> {
+    let me = meta_get(&format!("{base}/me?fields=id,name"), token)?;
+    let perms = meta_get(&format!("{base}/me/permissions"), token)?;
+    let granted: Vec<String> = perms["data"].as_array().cloned().unwrap_or_default().iter().filter(|p| p["status"].as_str() == Some("granted")).filter_map(|p| p["permission"].as_str().map(str::to_string)).collect();
+    let extra = granted.iter().filter(|p| matches!(p.as_str(), "ads_management" | "business_management" | "pages_manage_posts" | "publish_video")).cloned().collect();
+    Ok(TokenCheck { user: me["name"].as_str().or_else(|| me["id"].as_str()).unwrap_or("onbekend").chars().take(100).collect(), ads_read: granted.iter().any(|p| p == "ads_read"), extra })
+}
+
 fn meta_error(e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(code, r) => {
             let body: Value = r.into_json().unwrap_or(Value::Null);
             let msg = body["error"]["message"].as_str().unwrap_or("onbekende fout");
-            if body["error"]["code"].as_i64() == Some(190) || code == 401 {
+            let meta_code = body["error"]["code"].as_i64().unwrap_or(0);
+            // Te veel verzoeken (B128): Meta's eigen codes of HTTP 429. Dan wachten, niet blijven proberen.
+            if code == 429 || matches!(meta_code, 4 | 17 | 32 | 613) || (80000..=80014).contains(&meta_code) {
+                return format!("{RATE_LIMIT} — ARNET probeert het over een uur opnieuw");
+            }
+            if meta_code == 190 || code == 401 {
                 "De Meta-toegangssleutel is ongeldig of verlopen — maak een nieuwe aan".into()
             } else if body["error"]["code"].as_i64() == Some(200) || code == 403 {
                 "Meta weigert: de sleutel mist het recht ads_read of hoort niet bij dit advertentieaccount".into()
@@ -165,6 +225,10 @@ pub fn mark_attempt(conn: &Connection) -> Result<(), String> {
 pub fn record_error(conn: &Connection, e: &str) -> Result<(), String> {
     conn.execute("INSERT INTO ad_account (id, last_error) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET last_error = ?1", [e])
         .map_err(err)?;
+    // Te veel verzoeken (B128): een uur niets meer vragen, ook niet automatisch.
+    if is_rate_limit(e) {
+        back_off(conn, 60)?;
+    }
     Ok(())
 }
 
@@ -548,6 +612,37 @@ pub mod tests {
             v["paging"] = json!({"next": n});
         }
         v.to_string()
+    }
+
+    #[test]
+    fn accounts_kiezen_sleutel_controleren_en_wachten_bij_te_veel_verzoeken() {
+        let (_d, _p, conn) = setup();
+        let accounts = json!({"data": [
+            {"account_id": "111222333", "name": "Oude shop", "currency": "EUR", "account_status": 2},
+            {"account_id": "444555666", "name": "Arnet Ads", "currency": "EUR", "account_status": 1},
+            {"account_id": "x", "name": "kapot"}
+        ]}).to_string();
+        let (url, seen) = serve(vec![("200 OK", accounts)]);
+        let list = ad_accounts(&url, "geheim").unwrap();
+        assert_eq!(list.iter().map(|a| a.account_id.as_str()).collect::<Vec<_>>(), vec!["act_444555666", "act_111222333"], "actief eerst, ongeldige weg");
+        assert!(list[0].active && !list[1].active);
+        assert!(seen.join().unwrap()[0].contains("me/adaccounts"));
+        let (url, _) = serve(vec![
+            ("200 OK", json!({"id": "1", "name": "Adil"}).to_string()),
+            ("200 OK", json!({"data": [{"permission": "ads_read", "status": "granted"}, {"permission": "ads_management", "status": "granted"}, {"permission": "email", "status": "declined"}]}).to_string()),
+        ]);
+        let c = check_token(&url, "geheim").unwrap();
+        assert_eq!((c.user.as_str(), c.ads_read, c.extra.clone()), ("Adil", true, vec!["ads_management".to_string()]));
+        // Te veel verzoeken: duidelijke melding en een uur niet opnieuw.
+        let (url, _) = serve(vec![("400 Bad Request", json!({"error": {"code": 17, "message": "User request limit reached"}}).to_string())]);
+        let e = sync(&conn, &url, "act_444555666", "geheim").unwrap_err();
+        assert!(is_rate_limit(&e), "{e}");
+        record_error(&conn, &e).unwrap();
+        assert!(!sync_due(&conn).unwrap(), "binnen het uur geen nieuwe poging");
+        let (url, _) = serve(vec![("429 Too Many Requests", "{}".into())]);
+        assert!(is_rate_limit(&ad_accounts(&url, "x").unwrap_err()));
+        let (url, _) = serve(vec![("400 Bad Request", json!({"error": {"code": 190, "message": "expired"}}).to_string())]);
+        assert!(check_token(&url, "oud").unwrap_err().contains("verlopen"));
     }
 
     #[test]

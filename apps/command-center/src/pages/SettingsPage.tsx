@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -1032,6 +1032,66 @@ export function mergeSettingsDraft(previous: Settings | null, draft: Settings | 
   return { ...latest, ...patch, revision: conflicts || unresolved ? draft.revision : latest.revision };
 }
 
+/**
+ * Meta (B128): de sleutel controleren (van wie, mag hij lezen?) en het advertentieaccount kiezen uit
+ * de accounts die bij de sleutel horen, in plaats van het nummer over te tikken. Alleen lezen.
+ */
+function MetaAccountPicker({ current, onPick }: { current: string; onPick: (id: string) => void }) {
+  const { backend } = useApp();
+  const [check, setCheck] = useState<MetaTokenCheck | null>(null);
+  const [accounts, setAccounts] = useState<AdAccountChoice[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const run = async (f: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await f();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="stack" role="region" aria-label="Meta-account controleren en kiezen">
+      <div className="row">
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => setCheck(await backend.marketingCheckToken()))}>
+          Verbinding controleren
+        </button>
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => setAccounts(await backend.marketingAccounts()))}>
+          Account kiezen uit de lijst
+        </button>
+      </div>
+      {check && (
+        <p role="status" className={check.ads_read ? "ok-text" : "error-text"}>
+          Sleutel van {check.user}: {check.ads_read ? "mag advertenties lezen (ads_read)." : "mist het recht ads_read; maak een sleutel met ads_read."}
+          {check.extra.length > 0 && ` Let op: de sleutel kan ook meer (${check.extra.join(", ")}). ARNET gebruikt dat niet; een sleutel met alleen ads_read is veiliger.`}
+        </p>
+      )}
+      {accounts && (accounts.length === 0 ? (
+        <p className="muted">Deze sleutel hoort bij geen enkel advertentieaccount.</p>
+      ) : (
+        <ul aria-label="Advertentieaccounts bij deze sleutel">
+          {accounts.map((a) => (
+            <li key={a.account_id}>
+              <b>{a.name || a.account_id}</b> ({a.account_id}, {a.currency}){a.active ? "" : " — uitgeschakeld bij Meta"}{" "}
+              {a.account_id === current ? (
+                <span className="badge ok">Gekozen</span>
+              ) : (
+                <button className="btn small" disabled={!a.active} onClick={() => onPick(a.account_id)}>
+                  Kiezen
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      ))}
+      {error && <Message feedback={{ ok: false, text: error }} />}
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const { backend, settings, reloadSettings, edition } = useApp();
   const [form, setForm] = useState<Settings | null>(settings);
@@ -1771,6 +1831,7 @@ export function SettingsPage() {
           </label>
         </div>
         {secret("meta_access_token") && <SecretField status={secret("meta_access_token")!} onChanged={loadSecrets} />}
+        <MetaAccountPicker current={form.meta_ad_account_id} onPick={(id) => choose("meta_ad_account_id", id)} />
         <label className="toggle">
           <input type="checkbox" checked={form.marketing_ai} onChange={(e) => choose("marketing_ai", e.target.checked)} />
           <span>
