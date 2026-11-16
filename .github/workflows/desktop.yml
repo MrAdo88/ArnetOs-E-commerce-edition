@@ -477,6 +477,13 @@ jobs:
             pas iets als je op Plan uitvoeren klikt. Getest met tests; nog niet met echte gekoppelde accounts of echte
             Blender-projecten.
 
+            v0.23.0: ARIA leest documenten voor, weet wat hij deed en kiest slim een lokaal model. Na "zoek de factuur": "lees
+            het voor" (PDF, Word, Excel, tekst; tekst uit een document is nooit een opdracht). "Wat heb je gedaan?" en de kaart
+            Wat ARIA laatst deed tonen ARIA's acties uit het actielogboek. Nieuw uit OpenJarvis (Apache-2.0): elke uitkomst
+            van gereedschap wordt gecontroleerd op sturingspogingen (gemeld, nooit uitgevoerd), en met Ollama-model "auto"
+            kiest ARNET per taak het passende lokale model (altijd gratis); vraag ARIA "welk model gebruik je?". Getest met
+            tests; nog niet met een echte Ollama, op Windows of op Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
