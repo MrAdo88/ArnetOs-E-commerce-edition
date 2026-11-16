@@ -313,3 +313,9 @@ pub async fn aria_capabilities() -> Result<Vec<arnet_core::capabilities::Capabil
     })
     .await
 }
+
+/// Wat ARIA laatst deed (B136): uit het actielogboek, alleen ARIA's eigen regels, nieuwste eerst.
+#[tauri::command]
+pub fn aria_history(limit: usize) -> Result<Vec<aria_acties::HistoryItem>, String> {
+    aria_acties::history(&paths()?, limit)
+}

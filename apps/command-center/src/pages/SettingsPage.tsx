@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AriaCapability, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, AriaCapability, AriaHistoryItem, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -553,6 +553,42 @@ function AriaCapabilitiesCard() {
           </li>
         ))}
       </ul>
+    </section>
+  );
+}
+
+/** B136: wat ARIA laatst deed (uit het actielogboek), met uitkomst en taaknummer. */
+function AriaHistoryCard() {
+  const { backend } = useApp();
+  const [items, setItems] = useState<AriaHistoryItem[] | null>(null);
+  const load = useCallback(() => backend.ariaHistory(15).then(setItems).catch(() => setItems([])), [backend]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const badge: Record<string, string> = { gelukt: "ok", onbekend: "planned", inloggen: "planned", geblokkeerd: "danger", mislukt: "danger" };
+  if (!items) return null;
+  return (
+    <section className="card stack" aria-label="Wat ARIA laatst deed">
+      <div className="row">
+        <h2>Wat ARIA laatst deed</h2>
+        <button className="btn small ghost" onClick={() => void load()}>
+          Vernieuwen
+        </button>
+      </div>
+      {items.length === 0 ? (
+        <p className="muted">ARIA heeft nog niets gedaan.</p>
+      ) : (
+        <ul className="aria-history">
+          {items.map((h, i) => (
+            <li key={`${h.time}-${i}`}>
+              <span className="muted small">{new Date(h.time).toLocaleString("nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span> <b>{h.action}</b>{" "}
+              <span className={`badge ${badge[h.outcome] ?? "muted"}`}>{h.outcome}</span>
+              {h.detail && <span className="small"> {h.detail.slice(0, 140)}</span>}
+              {h.task_id && <span className="muted small"> ({h.task_id})</span>}
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }
@@ -1888,6 +1924,7 @@ export function SettingsPage() {
       <Sec id="aria">
         <AriaActionsCard />
         <AriaCapabilitiesCard />
+        <AriaHistoryCard />
       </Sec>
 
       <Sec id="achtergrond">

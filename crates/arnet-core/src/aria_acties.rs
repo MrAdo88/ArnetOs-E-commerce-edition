@@ -471,6 +471,57 @@ pub fn open_app(id: &str) -> Result<String, String> {
     Ok(name.to_string())
 }
 
+// ---------- B136 (v4 fase H): wat ARIA laatst deed ----------
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct HistoryItem {
+    /// UTC-tijd uit het actielogboek.
+    pub time: String,
+    /// Soort actie ("app", "bestand", "website", "kopiëren", …).
+    pub action: String,
+    /// "gelukt", "geblokkeerd", "mislukt", "onbekend" of "inloggen".
+    pub outcome: String,
+    /// Waarop (programma, bestand, website, …) en extra uitleg.
+    pub detail: String,
+    /// Taaknummer (bij bestandsbeheer), leeg als er geen is.
+    pub task_id: String,
+}
+
+/// Zet één regel uit het actielogboek om (alleen regels van ARIA zelf).
+pub fn history_item(e: &crate::store::LogEntry) -> Option<HistoryItem> {
+    if e.actor != "ARIA" {
+        return None;
+    }
+    let rest = e.action.strip_prefix("ARIA-actie: ")?;
+    let clean = |s: &str| s.chars().filter(|c| !c.is_control()).take(300).collect::<String>();
+    // Vorm 1 (record): "kind (uitkomst)".
+    if let Some((kind, out)) = rest.rsplit_once(" (").and_then(|(k, o)| o.strip_suffix(')').map(|o| (k, o))) {
+        return Some(HistoryItem { time: e.time.clone(), action: clean(kind), outcome: clean(out), detail: clean(&e.detail), task_id: String::new() });
+    }
+    // Vorm 2 (bestandsbeheer): "[taak] stand · toestemming · gecontroleerd: ja …".
+    let task_id = e.detail.strip_prefix('[').and_then(|d| d.split_once(']')).map(|(t, _)| t.to_string()).unwrap_or_default();
+    let after = e.detail.split_once("] ").map(|(_, r)| r).unwrap_or(&e.detail);
+    let mut parts = after.split(" · ");
+    let state = parts.next().unwrap_or("");
+    let permission = parts.next().unwrap_or("");
+    let outcome = if permission != "toegestaan" && !permission.is_empty() {
+        "geblokkeerd"
+    } else {
+        match state {
+            "klaar" => "gelukt",
+            "deels" => "onbekend",
+            "niet_uitgevoerd" => "geblokkeerd",
+            _ => "mislukt",
+        }
+    };
+    Some(HistoryItem { time: e.time.clone(), action: clean(rest), outcome: outcome.into(), detail: clean(&parts.collect::<Vec<_>>().join(" · ")), task_id: clean(&task_id) })
+}
+
+/// De laatste ARIA-acties (nieuwste eerst), uit de laatste 3.000 regels van het actielogboek.
+pub fn history(paths: &Paths, limit: usize) -> Result<Vec<HistoryItem>, String> {
+    Ok(crate::store::read_log(paths, 3_000)?.iter().filter_map(history_item).take(limit.min(100)).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -638,5 +689,25 @@ mod tests {
         let ids: Vec<String> = apps().into_iter().map(|a| a.id).collect();
         assert_eq!(ids, ["rekenmachine", "teksteditor"]);
         assert!(record(&tempfile::tempdir().map(|d| Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") }).unwrap(), "app", "Rekenmachine", "onbekend", "").is_ok());
+    }
+
+    #[test]
+    fn geschiedenis_uit_het_actielogboek() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        record(&p, "app", "Blender", "gelukt", "gestart").unwrap();
+        append_log(&p, "gebruiker", "Instellingen opgeslagen", "").unwrap();
+        record(&p, "website", "veld invullen: Naam", "geblokkeerd", "geweigerd").unwrap();
+        append_log(&p, "ARIA", "ARIA-actie: verplaatsen", "[aria-1-0] klaar · toegestaan · gecontroleerd: ja · map: /x/Projecten/Klant").unwrap();
+        append_log(&p, "ARIA", "ARIA-actie: projectmap", "[aria-2-0] niet_uitgevoerd · uit · gecontroleerd: nee").unwrap();
+        let h = history(&p, 10).unwrap();
+        assert_eq!(h.len(), 4, "alleen ARIA, niet de gebruiker: {h:?}");
+        assert_eq!((h[0].action.as_str(), h[0].outcome.as_str(), h[0].task_id.as_str()), ("projectmap", "geblokkeerd", "aria-2-0"));
+        assert_eq!((h[1].action.as_str(), h[1].outcome.as_str()), ("verplaatsen", "gelukt"));
+        assert!(h[1].detail.contains("gecontroleerd: ja"));
+        assert_eq!((h[2].action.as_str(), h[2].outcome.as_str()), ("website", "geblokkeerd"));
+        assert_eq!((h[3].action.as_str(), h[3].outcome.as_str()), ("app", "gelukt"));
+        assert!(h[3].detail.starts_with("Blender"));
+        assert_eq!(history(&p, 2).unwrap().len(), 2);
     }
 }

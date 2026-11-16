@@ -665,6 +665,30 @@ describe("ARIA-acties (B102)", () => {
     expect(within(rail).queryByRole("button", { name: "Plan uitvoeren" })).toBeNull();
   });
 
+  it("B136: 'wat heb je gedaan?' toont ARIA's eigen acties uit het logboek, nieuwste eerst", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const d = deps(backend);
+    expect(parseAriaCommand("ARIA, wat heb je net gedaan?", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    expect(parseAriaCommand("toon je geschiedenis", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    expect(parseAriaCommand("what did you do", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    // "wat hebben mijn agents vandaag gedaan" blijft het dagoverzicht van het team.
+    expect(parseAriaCommand("wat hebben mijn agents vandaag gedaan?", PAGES_ALL, tg)).toEqual([{ type: "today" }]);
+
+    const [empty] = await runAriaSteps([{ type: "history" }], d);
+    expect(empty.message).toContain("nog niets gedaan");
+    await runAriaSteps([{ type: "folder", id: "downloads", name: "Downloads" }], d);
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    await backend.ariaOrganize("Klant", [], "copy", false);
+    const items = await backend.ariaHistory(10);
+    expect(items[0]).toMatchObject({ action: "projectmap", outcome: "gelukt" });
+    expect(items[0].task_id).toMatch(/^aria-/);
+    expect(items[1]).toMatchObject({ action: "map", outcome: "onbekend" });
+    const [hist] = await runAriaSteps([{ type: "history" }], d);
+    expect(hist.message).toContain("Mijn laatste 2 acties");
+    expect(hist.message).toContain("projectmap: Gelukt");
+  });
+
   it("B133: 'wat kun je?' geeft de echte stand; nooit 'verbonden' zonder account en sleutel", async () => {
     const backend = createMockBackend();
     const tg = await targets();

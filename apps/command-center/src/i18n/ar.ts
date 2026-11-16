@@ -346,6 +346,8 @@ export const ar: Record<Key, string> = {
   "aria.stopBtn": "إيقاف",
   "aria.stopped": "توقفت بناءً على طلبك؛ لم تُنفَّذ {n} خطوة.",
   "aria.retried": "(بعد محاولة إضافية واحدة.)",
+  "aria.histTitle": "آخر {n} إجراءات قمت بها (من سجل الإجراءات):",
+  "aria.histNone": "لم أقم بأي شيء مسجل في سجل الإجراءات بعد.",
   "aria.planTitle": "خطة لـ \"{goal}\" (لم يتم تنفيذ أي شيء بعد):",
   "aria.planOpen": "فتح {file} في {app} (تحقق: هل يعمل فعلاً؟)",
   "aria.planDefaultApp": "البرنامج الافتراضي",

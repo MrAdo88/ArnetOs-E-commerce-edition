@@ -51,6 +51,8 @@ export type AriaStep =
   | { type: "submitForm" }
   /** B133: wat ARIA met welke app kan (echte stand). */
   | { type: "capabilities" }
+  /** B136: wat ARIA laatst deed (uit het actielogboek). */
+  | { type: "history" }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -245,6 +247,8 @@ const PLAN_AGENTS: [RegExp, string[]][] = [
   [/3d|avatar|blender|model|ontwerp|design|logo|beeld|afbeelding|animatie|video|foto/, ["creative", "video"]],
   [/campagne|advertentie|post|marketing|social/, ["marketing"]],
 ];
+// B136: "wat heb je (net/vandaag) gedaan?", "toon je geschiedenis", "what did you do?".
+const HISTORY = /^(?:wat\s+heb\s+je\s+(?:net\s+|vandaag\s+|laatst\s+|allemaal\s+)*gedaan|toon\s+(?:je|jouw|de)\s+(?:aria\s+)?geschiedenis|(?:aria\s+)?geschiedenis|what\s+(?:did\s+you\s+(?:just\s+)?do|have\s+you\s+(?:just\s+)?done)|show\s+(?:me\s+)?(?:your\s+)?history)$/;
 const SUBMIT_FORM = /^(?:verstuur|verzend|submit|send)\s+(?:het\s+|dit\s+|the\s+|this\s+)?(?:formulier|form)$/;
 const RAW_LEAD = /^\s*(?:(?:hey|he|hoi|hallo|ok|oke)\s+)?(?:aria[\s,:]*)?(?:(?:kun je|kan je|wil je|can you|could you|please)\s+)?/i;
 
@@ -302,6 +306,7 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   if (RUNNING_APPS.test(body)) return { type: "runningApps" };
   if (SUBMIT_FORM.test(body)) return { type: "submitForm" };
   if (CAPABILITIES.test(body)) return { type: "capabilities" };
+  if (HISTORY.test(body)) return { type: "history" };
   const plan = body.match(PLAN);
   if (plan) {
     const goal = plan[1].trim();
@@ -618,6 +623,15 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = { step, outcome: "onbekend", message: `${t("aria.planTitle", { goal: step.goal })}\n${lines.map((l, n) => `${n + 1}. ${l}`).join("\n")}\n${t("aria.planAsk")}`, plan };
         }
         await log("lezen", `plan: ${step.goal.slice(0, 80)}`, r.outcome, files.length ? files[0].name : "geen bestand");
+      } else if (step.type === "history") {
+        const items = await d.backend.ariaHistory(10);
+        const when = (iso: string) => {
+          const dt = new Date(iso);
+          return Number.isNaN(dt.getTime()) ? iso : dt.toLocaleString(d.lang === "en" ? "en-GB" : d.lang === "ar" ? "ar" : "nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        };
+        r = items.length
+          ? { step, outcome: "gelukt", message: `${t("aria.histTitle", { n: items.length })}\n${items.map((h) => `• ${when(h.time)} · ${h.action}: ${t(`aria.state.${h.outcome}` as Parameters<typeof translate>[1])}${h.detail ? ` — ${h.detail.slice(0, 120)}` : ""}${h.task_id ? ` (${h.task_id})` : ""}`).join("\n")}` }
+          : { step, outcome: "gelukt", message: t("aria.histNone") };
       } else if (step.type === "capabilities") {
         const caps = await d.backend.ariaCapabilities();
         const lines = caps.map((c) => `• ${c.name}: ${t(`aria.cap.${c.status}` as Parameters<typeof translate>[1])} (${t("aria.capOps", { n: c.operations.filter((o) => o.allowed).length, m: c.operations.length })})${c.next ? ` — ${c.next}` : ""}`);
@@ -956,6 +970,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "plan":
         return t("aria.say.plan");
       case "submitForm":
+      case "history":
       case "capabilities":
       case "readPage":
       case "runningApps":

@@ -34,7 +34,7 @@ op de geïnstalleerde app met echte microfoon), 10 (echt Meta-account).
 | E | Meerstaps-uitvoering | B125: Stop, één nieuwe poging, Verder; agents via B126; eerst een plan bij grotere doelen, uitvoeren pas na klik (B134) |
 | F | Echt Meta-account | Klaar om te testen op `feature/meta-account`; geblokkeerd op het account |
 | G | Beveiliging | Geen shell, vaste doelen, toestemming per programma, bevestiging bij verplaatsen/hernoemen/sluiten, noodstop, logboek met taaknummer |
-| H | Scherm | Voortgang, Stop, Verder, Bevestigen, Ongedaan maken, taaknummer; een apart takenoverzicht nog niet |
+| H | Scherm | Voortgang, Stop, Verder, Bevestigen, Ongedaan maken, taaknummer, Plan uitvoeren; overzicht per app (B133) en "Wat ARIA laatst deed" (B136) |
 | I | Echte acceptatie | Alleen Linux in tests; Windows/macOS: testlijst voor de founder |
 
 ## Testlijst voor de founder (geïnstalleerde app)
