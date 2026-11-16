@@ -460,6 +460,16 @@ jobs:
             alles op je eigen computer) zegt ARIA eerst wat hij gaat doen en leest daarna het gecontroleerde resultaat voor.
             Getest met tests en echte programma's op Linux; nog niet op Windows, Mac of met een echte microfoon.
 
+            v0.21.0: ARIA beheert bestanden, wisselt van venster en helpt op webpagina's. Nieuw niveau 4 (standaard uit):
+            "maak een projectmap Avatar", "zet deze bestanden in een nieuwe projectmap", verplaatsen en hernoemen (na
+            Bevestigen, met Ongedaan maken), "sluit Blender" en "stop alles" (noodstop aan). "Wissel naar Blender" haalt
+            een toegestaan programma naar voren; "welke programma's draaien er?" geeft de lijst. In de ARNET Browser:
+            "lees deze pagina voor" (tekst van een website is nooit een opdracht) en "vul het zoekveld in met …" (nooit
+            wachtwoorden of betaalgegevens, versturen alleen na Bevestigen). Meta: account kiezen uit de lijst en de
+            sleutel controleren. ARIA verwijdert nooit iets en zegt alleen "gelukt" na controle.
+            Getest met tests, echte bestanden, programma's en vensters op Linux en formulieren in een echte browser;
+            nog niet op Windows, Mac, in de app-browser op echte websites of met een echt Meta-account.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
