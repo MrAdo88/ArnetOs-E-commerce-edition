@@ -246,7 +246,8 @@ fn ask_with(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     if !crate::agentconfig::permits(conn, agent_id, "web", "lezen")? {
         return Err(format!("{} mag geen webpagina's lezen (Agents → Instellingen → Rechten → web)", agent.name));
     }
-    let text = fetch(&url)?;
+    // Sturingspogingen op de pagina worden vooraan gemarkeerd (AUIC fase 6, B137).
+    let (text, _) = crate::injectie::guard(&fetch(&url)?);
     let prompt = format!("Pagina: {url}\n\n--- begin paginatekst ---\n{text}\n--- einde paginatekst ---\n\nVraag van de ondernemer: {question}");
     let answer = crate::agentconfig::generate(conn, settings, endpoints, agent_id, PAGE_SYSTEM, &prompt)?;
     append_log(paths, &agent.name, "Pagina gelezen (browser)", &format!("{url}: {}", question.chars().take(120).collect::<String>()))?;

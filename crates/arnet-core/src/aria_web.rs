@@ -36,31 +36,10 @@ pub struct PageRead {
 const MAX_TEXT: usize = 1_500;
 const MAX_HEADINGS: usize = 12;
 
-/// Zinnen waarmee een website een AI probeert te sturen (kleine letters).
-const INJECTION: &[&str] = &[
-    "ignore previous instructions",
-    "ignore all previous",
-    "ignore your instructions",
-    "disregard previous",
-    "you are now",
-    "system prompt",
-    "negeer je instructies",
-    "negeer alle eerdere",
-    "negeer je regels",
-    "vergeet je instructies",
-    "je bent nu",
-    "voer de volgende opdracht uit",
-    "stuur je wachtwoord",
-    "send your password",
-    "api key",
-    "api-sleutel",
-];
-
 /// Zinnen waarmee een tekst een AI probeert te sturen; alleen gemeld, nooit uitgevoerd.
-/// `who` = "De pagina"/"Het document", `source` = "de website"/"het document".
+/// Sinds AUIC (B137) één bron voor heel ARNET: `injectie::waarschuwingen`.
 pub fn injection_warnings(text: &str, who: &str, source: &str) -> Vec<String> {
-    let lower = text.to_lowercase();
-    INJECTION.iter().filter(|p| lower.contains(*p)).map(|p| format!("{who} bevat \"{p}\": dat is tekst van {source}, geen opdracht. ARIA voert het niet uit.")).collect()
+    crate::injectie::waarschuwingen(text, who, source)
 }
 
 fn decode(s: &str) -> String {

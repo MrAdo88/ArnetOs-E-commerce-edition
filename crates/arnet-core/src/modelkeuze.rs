@@ -1,0 +1,225 @@
+//! Slimme modelkeuze voor lokale AI (AUIC fase 2, B138): bij Ollama-model "auto" kiest ARNET per taak
+//! het geïnstalleerde model dat past bij hoe moeilijk de taak is.
+//!
+//! - Alleen tussen modellen die al op de computer staan (Ollama): **altijd lokaal en gratis**, nooit
+//!   een betaalde of cloud-aanroep. De gewone budget-, rechten- en noodstopregels blijven gelden.
+//! - Eenvoudige taak → het kleinste model (sneller, minder geheugen); code → een code-model als dat er
+//!   is; rekenen, redeneren of lange taken → het grootste model. Twijfel → een model dat al geladen is
+//!   (geen extra geheugen en geen wachttijd voor laden).
+//! - Inbeddingsmodellen (embeddings) doen niet mee.
+//!
+//! Herkomst: de moeilijkheidsinschatting (signalen, gewichten, niveaus, tokenbudgetten) is overgezet uit
+//! OpenJarvis (`src/openjarvis/learning/routing/complexity.py` en de regels van `router.py`, upstream
+//! commit 3b1aa1792af41c5dfb14b31ed15a3d4573b58067, Apache License 2.0, © de OpenJarvis-auteurs).
+//! Wijzigingen door ARNET: omgezet naar Rust, Nederlandse signaalwoorden toegevoegd, keuze alleen tussen
+//! lokale Ollama-modellen, voorkeur voor een al geladen model. Zie THIRD_PARTY_NOTICES.md.
+
+use regex::Regex;
+use serde::Serialize;
+use std::sync::LazyLock;
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Moeilijkheid {
+    /// 0.0 (heel eenvoudig) tot 1.0 (heel moeilijk).
+    pub score: f64,
+    /// "triviaal", "eenvoudig", "gemiddeld", "moeilijk" of "zeer_moeilijk".
+    pub niveau: &'static str,
+    /// Aanbevolen maximale antwoordlengte (tokens).
+    pub max_tokens: u32,
+    pub code: bool,
+    pub rekenen: bool,
+    pub redeneren: bool,
+}
+
+fn re(p: &str) -> Regex {
+    Regex::new(p).expect("vast patroon")
+}
+
+static CODE: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)```|`[^`]+`|\bdef\s|\bclass\s|\bimport\s|\bfunction\s|\bconst\s|\bvar\s|\blet\s|\bif\s*\(|->|=>|\{\s*\}|\bfor\s+\w+\s+in\s|#include|System\.out|\bfn\s+\w+\s*\("));
+static REKENEN: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bsolve\b|\bintegral\b|\bequation\b|\bproof\b|\bderivative\b|\bmatrix\b|\btheorem\b|\bcalculate\b|\bcompute\b|\bsigma\b|\bsum\b|\blimit\b|\bprobability\b|\bbereken\w*|\bvergelijking\b|\bbewijs\b|\bkans\b|\bprocent\w*|\bmarge\b|\bbtw\b|\bkostprijs\b|\brendement\b"));
+static REDENEREN: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bexplain\b|\banalyze\b|\bcompare\b|\bwhy\b|\bstep[- ]by[- ]step\b|\breason\b|\bthink\b|\bpros\s+and\s+cons\b|\btrade-?\s*offs?\b|\bevaluate\b|\bleg\s+uit\b|\buitleg\b|\banalyseer\b|\bvergelijk\b|\bwaarom\b|\bstap\s+voor\s+stap\b|\bvoor-?\s+en\s+nadelen\b|\bbeoordeel\b|\bafweg\w*"));
+static MEERSTAPS: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bstep\s*\d|\bstap\s*\d|\b(?:and\s+also|additionally|furthermore|daarnaast|bovendien|en\s+ook)\b|\b\d+\.\s"));
+static CREATIEF: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bcreate\b|\bdesign\b|\bdraft\b|\bcompose\b|\bontwerp\w*|\bschrijf\b|\bmaak\s+een\b|\bbedenk\b"));
+static VOLGORDE: LazyLock<[(Regex, Regex); 4]> = LazyLock::new(|| {
+    [(re(r"(?i)\bthen\b"), re(r"(?i)\bthen\b")), (re(r"(?i)\bfirst\b"), re(r"(?i)\bnext\b")), (re(r"(?i)\beerst\b"), re(r"(?i)\b(?:daarna|dan|vervolgens)\b")), (re(r"(?i)\bdaarna\b"), re(r"(?i)\bdaarna\b"))]
+});
+static NUMMERS: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\s*\d+[.)]\s"));
+static OPSOMMING: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\s*[-*]\s"));
+static DENKMODEL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)qwen3\.5|qwq|deepseek-r1|o1-|o3-|o4-"));
+
+fn in_volgorde(text: &str, a: &Regex, b: &Regex) -> bool {
+    a.find(text).is_some_and(|m| b.find_at(text, m.end()).is_some())
+}
+
+/// Hoe moeilijk is deze taak? (Zelfde gewichten als OpenJarvis: lengte 20%, domein 25%, redeneren 25%,
+/// aantal deelvragen 15%, creatief 15%.)
+pub fn moeilijkheid(text: &str) -> Moeilijkheid {
+    let len = text.chars().count();
+    let lengte: f64 = match len {
+        0..20 => 0.0,
+        20..100 => 0.3,
+        100..300 => 0.6,
+        300..800 => 0.8,
+        _ => 1.0,
+    };
+    let code = CODE.is_match(text);
+    let rekenen = REKENEN.is_match(text);
+    let domein = match (code, rekenen) {
+        (true, true) => 1.0,
+        (false, true) => 0.8,
+        (true, false) => 0.7,
+        _ => 0.0,
+    };
+    let redeneren = REDENEREN.is_match(text);
+    let meerstaps = MEERSTAPS.is_match(text) || VOLGORDE.iter().any(|(a, b)| in_volgorde(text, a, b));
+    let reden = match (redeneren, meerstaps) {
+        (true, true) => 1.0,
+        (false, true) => 0.8,
+        (true, false) => 0.6,
+        _ => 0.0,
+    };
+    let delen = text.matches('?').count() + NUMMERS.find_iter(text).count() + OPSOMMING.find_iter(text).count();
+    let meer = match delen {
+        0..=1 => 0.0,
+        2..=3 => 0.5,
+        _ => 1.0,
+    };
+    let creatief = if CREATIEF.is_match(text) { 0.7 } else { 0.0 };
+    let score = (0.20 * lengte + 0.25 * domein + 0.25 * reden + 0.15 * meer + 0.15 * creatief).clamp(0.0, 1.0);
+    let (niveau, max_tokens) = if score < 0.15 {
+        ("triviaal", 1024)
+    } else if score < 0.30 {
+        ("eenvoudig", 2048)
+    } else if score < 0.55 {
+        ("gemiddeld", 4096)
+    } else if score < 0.80 {
+        ("moeilijk", 8192)
+    } else {
+        ("zeer_moeilijk", 16384)
+    };
+    Moeilijkheid { score: (score * 1000.0).round() / 1000.0, niveau, max_tokens, code, rekenen, redeneren: redeneren || meerstaps }
+}
+
+/// Denkmodellen (met interne gedachtegang) hebben ruimere antwoordlengte nodig.
+pub fn is_denkmodel(model: &str) -> bool {
+    DENKMODEL.is_match(model)
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Kandidaat {
+    pub name: String,
+    /// Miljarden parameters (0 als onbekend).
+    pub size_b: f64,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Keuze {
+    pub model: String,
+    pub reden: String,
+    pub moeilijkheid: Moeilijkheid,
+}
+
+/// "7.6B" → 7.6, "500M" → 0.5, onbekend → 0.
+pub fn parameters(s: &str) -> f64 {
+    let t = s.trim().to_uppercase();
+    let (num, mult) = if let Some(n) = t.strip_suffix('B') { (n, 1.0) } else if let Some(n) = t.strip_suffix('M') { (n, 0.001) } else { (t.as_str(), 1.0) };
+    num.trim().parse::<f64>().map(|v| v * mult).unwrap_or(0.0)
+}
+
+fn is_embedding(name: &str) -> bool {
+    let n = name.to_lowercase();
+    n.contains("embed") || n.contains("bge-") || n.contains("minilm")
+}
+
+/// Kies een lokaal model voor deze taak. `geladen` = modellen die Ollama nu in het geheugen heeft.
+pub fn kies(text: &str, kandidaten: &[Kandidaat], geladen: &[String]) -> Option<Keuze> {
+    let mut models: Vec<&Kandidaat> = kandidaten.iter().filter(|k| !k.name.is_empty() && !is_embedding(&k.name)).collect();
+    if models.is_empty() {
+        return None;
+    }
+    models.sort_by(|a, b| a.size_b.partial_cmp(&b.size_b).unwrap_or(std::cmp::Ordering::Equal).then(a.name.cmp(&b.name)));
+    let m = moeilijkheid(text);
+    let known: Vec<&&Kandidaat> = models.iter().filter(|k| k.size_b > 0.0).collect();
+    let smallest = known.first().copied().copied().unwrap_or(models[0]);
+    let largest = known.last().copied().copied().unwrap_or(models[models.len() - 1]);
+    let (pick, reden): (&Kandidaat, String) = if let Some(c) = m.code.then(|| models.iter().find(|k| k.name.to_lowercase().contains("code"))).flatten() {
+        (c, "code in de taak: een code-model".into())
+    } else if m.score <= 0.20 {
+        (smallest, "eenvoudige taak: het kleinste model (sneller, minder geheugen)".into())
+    } else if m.rekenen || m.score >= 0.55 || m.redeneren {
+        (largest, "rekenen, redeneren of een moeilijke taak: het grootste model".into())
+    } else if let Some(l) = models.iter().find(|k| geladen.iter().any(|g| g == &k.name)) {
+        (l, "gemiddelde taak: een model dat al geladen is (geen extra geheugen of wachttijd)".into())
+    } else {
+        (largest, "gemiddelde taak: het grootste model".into())
+    };
+    Some(Keuze { model: pick.name.clone(), reden: format!("{reden} (moeilijkheid {:.2}, {})", m.score, m.niveau), moeilijkheid: m })
+}
+
+/// De laatste keuze per agent (alleen in het geheugen van dit programma; niets geheims).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct LaatsteKeuze {
+    pub agent: String,
+    pub model: String,
+    pub reden: String,
+    /// UTC-tijd.
+    pub time: String,
+}
+
+static LAATSTE: LazyLock<std::sync::Mutex<std::collections::BTreeMap<String, LaatsteKeuze>>> = LazyLock::new(Default::default);
+
+/// Onthoud welke keuze "auto" voor deze agent maakte (voor ARIA: "welk model gebruik je?").
+pub fn onthoud(agent: &str, keuze: &Keuze) {
+    if let Ok(mut m) = LAATSTE.lock() {
+        m.insert(agent.to_string(), LaatsteKeuze { agent: agent.to_string(), model: keuze.model.clone(), reden: keuze.reden.clone(), time: crate::store::now() });
+    }
+}
+
+/// De laatste keuzes van "auto", per agent.
+pub fn laatste() -> Vec<LaatsteKeuze> {
+    LAATSTE.lock().map(|m| m.values().cloned().collect()).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn k(n: &str, b: f64) -> Kandidaat {
+        Kandidaat { name: n.into(), size_b: b }
+    }
+
+    #[test]
+    fn moeilijkheid_zoals_openjarvis_en_in_het_nederlands() {
+        // Zelfde drempels als OpenJarvis.
+        assert_eq!(moeilijkheid("hi").niveau, "triviaal");
+        let code = moeilijkheid("Fix this: ```def add(a, b): return a - b```");
+        assert!(code.code && code.score > 0.15, "{code:?}");
+        let en = moeilijkheid("Explain step by step why the derivative of x^2 is 2x, then compare it with the integral. First prove it, next calculate an example.");
+        assert!(en.rekenen && en.redeneren && en.score >= 0.55, "{en:?}");
+        let nl = moeilijkheid("Leg stap voor stap uit waarom onze marge daalt en bereken de kostprijs. Vergelijk daarna de voor- en nadelen van twee leveranciers.");
+        assert!(nl.rekenen && nl.redeneren && nl.score >= 0.30, "{nl:?}");
+        assert!(moeilijkheid("Bedankt!").score < 0.15);
+        assert_eq!(moeilijkheid("x".repeat(900).as_str()).max_tokens, 2048, "alleen lang = eenvoudig (20% gewicht)");
+        assert!(is_denkmodel("deepseek-r1:7b") && !is_denkmodel("qwen2.5:7b"));
+        assert_eq!((parameters("7.6B"), parameters("500M"), parameters("?")), (7.6, 0.5, 0.0));
+    }
+
+    #[test]
+    fn kies_klein_voor_eenvoudig_groot_voor_moeilijk_code_voor_code() {
+        let models = vec![k("qwen2.5:7b", 7.6), k("llama3.2:1b", 1.2), k("qwen2.5-coder:7b", 7.6), k("nomic-embed-text", 0.1)];
+        assert_eq!(kies("Hoi!", &models, &[]).unwrap().model, "llama3.2:1b");
+        let hard = kies("Leg stap voor stap uit waarom de omzet daalt en bereken de marge per product.", &models, &[]).unwrap();
+        assert!(hard.model.starts_with("qwen2.5") && !hard.model.contains("embed"), "{hard:?}");
+        assert_eq!(kies("Waarom faalt `fn main() { }` hier?", &models, &[]).unwrap().model, "qwen2.5-coder:7b");
+        // Gemiddeld: liever een model dat al geladen is.
+        let mid = kies("Maak een korte productbeschrijving voor een blauwe winterjas met capuchon voor onze webshop.", &models, &["llama3.2:1b".into()]).unwrap();
+        assert!(mid.reden.contains("al geladen") || mid.reden.contains("kleinste"), "{mid:?}");
+        assert!(kies("hoi", &[k("nomic-embed-text", 0.1)], &[]).is_none(), "geen bruikbaar model");
+        assert!(kies("hoi", &[], &[]).is_none());
+        let keuze = kies("Hoi!", &models, &[]).unwrap();
+        onthoud("test-agent-modelkeuze", &keuze);
+        let l = laatste().into_iter().find(|x| x.agent == "test-agent-modelkeuze").unwrap();
+        assert_eq!(l.model, "llama3.2:1b");
+        assert!(l.reden.contains("kleinste"));
+    }
+}

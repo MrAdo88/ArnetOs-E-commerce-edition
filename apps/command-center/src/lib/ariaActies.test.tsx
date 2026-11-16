@@ -665,6 +665,40 @@ describe("ARIA-acties (B102)", () => {
     expect(within(rail).queryByRole("button", { name: "Plan uitvoeren" })).toBeNull();
   });
 
+  it("B139: 'welk model gebruik je?' toont de keuze van 'auto' of zegt eerlijk dat er nog geen is", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    expect(parseAriaCommand("ARIA, welk model gebruik je nu?", PAGES_ALL, tg)).toEqual([{ type: "modelChoice" }]);
+    expect(parseAriaCommand("waarom dat model?", PAGES_ALL, tg)).toEqual([{ type: "modelChoice" }]);
+    expect(parseAriaCommand("which model are you using", PAGES_ALL, tg)).toEqual([{ type: "modelChoice" }]);
+    const [none] = await runAriaSteps([{ type: "modelChoice" }], deps(backend));
+    expect(none.message).toContain('Nog geen agent heeft model "auto" gebruikt');
+  });
+
+  it("B136: 'wat heb je gedaan?' toont ARIA's eigen acties uit het logboek, nieuwste eerst", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const d = deps(backend);
+    expect(parseAriaCommand("ARIA, wat heb je net gedaan?", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    expect(parseAriaCommand("toon je geschiedenis", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    expect(parseAriaCommand("what did you do", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    // "wat hebben mijn agents vandaag gedaan" blijft het dagoverzicht van het team.
+    expect(parseAriaCommand("wat hebben mijn agents vandaag gedaan?", PAGES_ALL, tg)).toEqual([{ type: "today" }]);
+
+    const [empty] = await runAriaSteps([{ type: "history" }], d);
+    expect(empty.message).toContain("nog niets gedaan");
+    await runAriaSteps([{ type: "folder", id: "downloads", name: "Downloads" }], d);
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    await backend.ariaOrganize("Klant", [], "copy", false);
+    const items = await backend.ariaHistory(10);
+    expect(items[0]).toMatchObject({ action: "projectmap", outcome: "gelukt" });
+    expect(items[0].task_id).toMatch(/^aria-/);
+    expect(items[1]).toMatchObject({ action: "map", outcome: "onbekend" });
+    const [hist] = await runAriaSteps([{ type: "history" }], d);
+    expect(hist.message).toContain("Mijn laatste 2 acties");
+    expect(hist.message).toContain("projectmap: Gelukt");
+  });
+
   it("B135: 'zoek de factuur' en daarna 'lees het voor'; tekst uit het document is nooit een opdracht", async () => {
     const backend = createMockBackend();
     const tg = await targets();

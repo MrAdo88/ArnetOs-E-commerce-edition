@@ -3154,6 +3154,21 @@ export interface AriaCapability {
   cancel: boolean;
   next: string;
 }
+/** B139: welk lokaal model "auto" laatst voor een agent koos, en waarom. */
+export interface AriaModelChoice {
+  agent: string;
+  model: string;
+  reden: string;
+  time: string;
+}
+/** B136: één regel uit wat ARIA laatst deed. */
+export interface AriaHistoryItem {
+  time: string;
+  action: string;
+  outcome: string;
+  detail: string;
+  task_id: string;
+}
 /** B135: wat ARIA uit een document las. */
 export interface AriaDocRead {
   name: string;
