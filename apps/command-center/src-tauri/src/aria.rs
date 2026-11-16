@@ -314,6 +314,12 @@ pub async fn aria_capabilities() -> Result<Vec<arnet_core::capabilities::Capabil
     .await
 }
 
+/// Welk model "auto" laatst per agent koos en waarom (AUIC fase 8, B139).
+#[tauri::command]
+pub fn aria_model_choices() -> Vec<arnet_core::modelkeuze::LaatsteKeuze> {
+    arnet_core::modelkeuze::laatste()
+}
+
 /// Wat ARIA laatst deed (B136): uit het actielogboek, alleen ARIA's eigen regels, nieuwste eerst.
 #[tauri::command]
 pub fn aria_history(limit: usize) -> Result<Vec<aria_acties::HistoryItem>, String> {

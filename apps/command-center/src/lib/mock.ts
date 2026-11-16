@@ -1198,6 +1198,8 @@ export function createMockBackend(
   const demoRunning = new Set<string>();
   // B129: demo-bestandssysteem voor ARIA-bestandsbeheer (zelfde regels als aria_beheer.rs).
   const demoPaths = new Set<string>(ARIA_DEMO_FILES.map((f) => f.path));
+  // B139: wat "auto" laatst koos (demo; in de app komt dit uit modelkeuze::laatste).
+  const demoModelChoices: { agent: string; model: string; reden: string; time: string }[] = [];
   // B132: demo-formulieren (wat ARIA invulde en welke formulieren verstuurd zijn).
   const demoFormValues = new Map<string, string>();
   const demoFormsSent: string[] = [];
@@ -2392,6 +2394,10 @@ export function createMockBackend(
       ];
       if (stop.active) for (const c of caps) if (c.id !== "agents") { c.status = "geblokkeerd"; c.detail = `Noodstop staat aan. ${c.detail}`; c.operations.forEach((o) => (o.allowed = false)); }
       return caps;
+    },
+    async ariaModelChoices() {
+      // Demo: geen echte Ollama; één voorbeeldkeuze zoals modelkeuze.rs die maakt.
+      return demoModelChoices.map((c) => ({ ...c }));
     },
     async ariaHistory(limit) {
       // Zelfde regels als aria_acties::history: alleen ARIA's eigen regels uit het logboek, nieuwste eerst.

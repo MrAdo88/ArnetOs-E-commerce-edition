@@ -51,6 +51,8 @@ export type AriaStep =
   | { type: "submitForm" }
   /** B133: wat ARIA met welke app kan (echte stand). */
   | { type: "capabilities" }
+  /** B139 (AUIC fase 8): welk lokaal model "auto" koos en waarom. */
+  | { type: "modelChoice" }
   /** B136: wat ARIA laatst deed (uit het actielogboek). */
   | { type: "history" }
   /** B135: een gevonden document voorlezen ("lees het voor", "lees de tweede voor"). */
@@ -249,6 +251,8 @@ const PLAN_AGENTS: [RegExp, string[]][] = [
   [/3d|avatar|blender|model|ontwerp|design|logo|beeld|afbeelding|animatie|video|foto/, ["creative", "video"]],
   [/campagne|advertentie|post|marketing|social/, ["marketing"]],
 ];
+// B139: "welk model gebruik je?", "waarom dat model?", "which model are you using?".
+const MODEL_CHOICE = /^(?:welk(?:e)?\s+(?:ai[- ]?)?model(?:len)?\s+(?:gebruik(?:t|en)?|kies(?:t)?)\s+(?:je|jij|de\s+agents?|mijn\s+agents?|ze)(?:\s+nu)?|waarom\s+(?:dat|dit|die)\s+model|which\s+model\s+(?:are\s+you|is\s+it|do\s+(?:you|the\s+agents))\s+(?:using|use))$/;
 // B136: "wat heb je (net/vandaag) gedaan?", "toon je geschiedenis", "what did you do?".
 const HISTORY = /^(?:wat\s+heb\s+je\s+(?:net\s+|vandaag\s+|laatst\s+|allemaal\s+)*gedaan|toon\s+(?:je|jouw|de)\s+(?:aria\s+)?geschiedenis|(?:aria\s+)?geschiedenis|what\s+(?:did\s+you\s+(?:just\s+)?do|have\s+you\s+(?:just\s+)?done)|show\s+(?:me\s+)?(?:your\s+)?history)$/;
 const SUBMIT_FORM = /^(?:verstuur|verzend|submit|send)\s+(?:het\s+|dit\s+|the\s+|this\s+)?(?:formulier|form)$/;
@@ -318,6 +322,7 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   if (RUNNING_APPS.test(body)) return { type: "runningApps" };
   if (SUBMIT_FORM.test(body)) return { type: "submitForm" };
   if (CAPABILITIES.test(body)) return { type: "capabilities" };
+  if (MODEL_CHOICE.test(body)) return { type: "modelChoice" };
   if (HISTORY.test(body)) return { type: "history" };
   const plan = body.match(PLAN);
   if (plan) {
@@ -635,6 +640,11 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = { step, outcome: "onbekend", message: `${t("aria.planTitle", { goal: step.goal })}\n${lines.map((l, n) => `${n + 1}. ${l}`).join("\n")}\n${t("aria.planAsk")}`, plan };
         }
         await log("lezen", `plan: ${step.goal.slice(0, 80)}`, r.outcome, files.length ? files[0].name : "geen bestand");
+      } else if (step.type === "modelChoice") {
+        const list = await d.backend.ariaModelChoices();
+        r = list.length
+          ? { step, outcome: "gelukt", message: `${t("aria.modelTitle")}\n${list.map((c) => `• ${c.agent}: ${c.model} — ${c.reden}`).join("\n")}` }
+          : { step, outcome: "gelukt", message: t("aria.modelNone") };
       } else if (step.type === "history") {
         const items = await d.backend.ariaHistory(10);
         const when = (iso: string) => {
@@ -990,6 +1000,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "readDoc":
         return t("aria.say.read");
       case "submitForm":
+      case "modelChoice":
       case "history":
       case "capabilities":
       case "readPage":
