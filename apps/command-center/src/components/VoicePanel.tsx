@@ -416,7 +416,7 @@ export function VoicePanel({
   return (
     <section className="rail-voice" aria-label="ARNET Voice">
       {agentId === "aria" && <AriaAvatar state={state} levels={levels} />}
-      <VoiceOrb levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} mode={state === "luistert" ? "listening" : state === "spreekt" ? "speaking" : state === "verwerkt" ? "processing" : "idle"} />
+      <VoiceOrb levels={levels} signalActive={active || wake} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} mode={state === "luistert" || wake ? "listening" : state === "spreekt" ? "speaking" : state === "verwerkt" ? "processing" : "idle"} />
       <div className="rail-voice-state" aria-live="polite">
         <span>
           {state === "luistert" ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />} {VOICE_STATE_TEXT[state]}
