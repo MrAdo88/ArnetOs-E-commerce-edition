@@ -5,7 +5,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { Agent, SpeechStatus, Weergave } from "../lib/types";
 import { fromBase64, listMicrophones, MicError, micChoice, micHelp, playWav, QUIET_PEAK, setMicChoice, SILENT, startRecording, type Levels, type Microphone, type Playback } from "../lib/voice";
-import { KittMeter } from "../components/KittMeter";
+import { VoiceOrb } from "../components/VoiceOrb";
 import { VoiceSetup } from "../components/VoicePanel";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
@@ -105,7 +105,7 @@ function MicrophoneCard() {
           </button>
         </div>
       </div>
-      {testing && <KittMeter levels={levels} label="Microfoontest" />}
+      {testing && <VoiceOrb levels={levels} label="Microfoontest" mode={testing ? "listening" : "idle"} />}
       {result && (
         <p className={result.ok ? "ok-text" : "error-text"} role="status">
           {result.text}
@@ -376,7 +376,7 @@ export function VoiceStudio() {
           </label>
         </div>
         <div className="voiceover-meter">
-          <KittMeter levels={preview.levels} label={preview.playing === "over" ? "Stemweergave: speelt af" : "Stemweergave: stil"} />
+          <VoiceOrb levels={preview.levels} label={preview.playing === "over" ? "Stemweergave: speelt af" : "Stemweergave: stil"} mode={preview.playing ? "speaking" : "idle"} />
         </div>
         <div className="row-actions">
           <button
