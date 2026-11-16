@@ -47,6 +47,7 @@ pub mod n8n;
 pub mod meta_posts;
 pub mod apps_gebruik;
 pub mod mcp;
+pub mod desktop_apps;
 pub mod mcp_clients;
 pub mod mcp_oauth;
 pub mod tunnel;

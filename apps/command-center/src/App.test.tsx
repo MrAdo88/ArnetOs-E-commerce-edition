@@ -481,6 +481,21 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).meta_ad_account_id).toBe("act_1234567"));
   });
 
+  it("Hey ARIA (B127): alleen na een klik; zonder microfoon gaat het netjes weer uit met uitleg", async () => {
+    const backend = createMockBackend();
+    await backend.voiceInstallStt("base");
+    await backend.weergaveSave({ ...(await backend.weergaveGet()), voice_mic_ok: true });
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = within(screen.getByRole("complementary", { name: "Agents, stem en gesprek" }));
+    const wake = await rail.findByRole("button", { name: "Hey ARIA aanzetten" });
+    expect(wake.getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(wake);
+    await waitFor(() => expect(rail.getByRole("button", { name: "Hey ARIA aanzetten" }).getAttribute("aria-pressed")).toBe("false"));
+    expect(rail.queryByText(/Luistert naar "Hey ARIA"/)).toBeNull();
+  });
+
   it("AI Connect: instellingen voor 8 AI-apps en Test verbinding volgt de rechten (B120)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

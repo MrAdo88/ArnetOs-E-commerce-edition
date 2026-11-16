@@ -17,9 +17,22 @@ export type AriaStep =
   | { type: "theme"; theme: ThemeChoice }
   | { type: "campaigns" }
   | { type: "app"; id: string; name: string }
+  | { type: "program"; id: string; name: string }
+  /** Nieuwste bestanden van een soort (B124), eventueel in één bekende map. */
+  | { type: "latest"; kind: string; exts: string[]; query: string; folder: string | null }
+  /** Nieuwste projectbestand openen in een programma (B124): "open Blender en laad mijn laatste avatar-project". */
+  | { type: "openLatest"; id: string; name: string; exts: string[]; query: string }
+  /** Vervolg op een zoekresultaat (fase C): "open het", "open de tweede". */
+  | { type: "openFound"; file: AriaFoundFile; app: { id: string; name: string } | null }
+  /** Fase F (B126): een agent een opdracht geven; de agent werkt met zijn eigen rechten en goedkeuringen. */
+  | { type: "delegate"; agent: string; agentName: string; task: string }
+  /** De stand van een opdracht die ARIA gaf ("hoe staat het ermee?"). */
+  | { type: "workStatus"; id: number }
+  /** Wat het team vandaag deed. */
+  | { type: "today" }
   | { type: "search"; query: string };
 
-export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen";
+export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
 export interface AriaResult {
   step: AriaStep;
@@ -27,6 +40,12 @@ export interface AriaResult {
   message: string;
   /** Een vervolgknop, bijv. "Meta Ads koppelen". */
   next?: { label: string; page: Page; focus?: string };
+  /** Programma dat eerst toestemming nodig heeft (B123): knop "Toestaan en openen". */
+  allow?: { id: string; name: string; file?: string };
+  /** Knoppen bij gevonden bestanden openen in dit programma i.p.v. het standaardprogramma (B124). */
+  openWith?: { id: string; name: string };
+  /** Opdracht die ARIA gaf (B126), voor "hoe staat het ermee?". */
+  work?: number;
   /** Gevonden bestanden (fase 2): de gebruiker kiest zelf welk bestand opengaat. */
   files?: AriaFoundFile[];
 }
@@ -71,6 +90,43 @@ const THEMES: [RegExp, ThemeChoice][] = [
 ];
 const RUNNING = /(?:wat (?:er )?(?:loopt|draait)(?: er)?|lopende campagnes?|actieve campagnes?|what'?s running|running campaigns?|active campaigns?|wat er actief is)/;
 
+// B124: "zoek mijn nieuwste GLB-bestand (in Downloads)", "find the latest glb file", "laad mijn laatste avatar project".
+const LATEST = /^(?:(?:zoek|vind|find|search(?:\s+for)?|look\s+for|toon|show|laad|load|open)(?:\s+(?:me|mij))?\s+)?(?:(?:mijn|m'n|de|het|my|the)\s+)?(?:nieuwste|laatste|recentste|meest recente|latest|newest|most recent|last)\s+(.+)$/;
+const LATEST_TAIL = /\s+(?:in|uit|from|op)\s+(?:(?:mijn|m'n|de|het|my|the)\s+)?(.+)$/;
+const LATEST_FILLER = /\b(?:bestand(?:en)?|files?|projectbestand(?:en)?|project(?:en)?|projects?|map|folder|van|of|met|with)\b/g;
+const LOAD_VERB = /^(?:laad|load|open|openen)\b/;
+
+/** "nieuwste glb bestand in downloads" → soort, zoekwoorden, map. */
+function latestParts(clause: string, targets: AriaTargets): { kind: string | null; exts: string[]; query: string; folder: string | null } | null {
+  const m = clause.replace(/-/g, " ").match(LATEST);
+  if (!m) return null;
+  let rest = m[1];
+  let folder: string | null = null;
+  const tail = rest.match(LATEST_TAIL);
+  if (tail) {
+    const f = targets.folders.find((x) => x.aliases.some((a) => norm(a) === norm(tail[1]).replace(/\s+(?:map|folder)$/, "")));
+    if (f) {
+      folder = f.id;
+      rest = rest.slice(0, tail.index);
+    }
+  }
+  rest = ` ${norm(rest)} `;
+  let kind: string | null = null;
+  let exts: string[] = [];
+  const kinds = [...(targets.file_kinds ?? [])].sort((a, b) => b[0].length - a[0].length);
+  for (const [k, e] of kinds) {
+    if (rest.includes(` ${norm(k).replace(/-/g, " ")} `)) {
+      kind = k;
+      exts = e;
+      rest = rest.replace(` ${norm(k).replace(/-/g, " ")} `, " ");
+      break;
+    }
+  }
+  const query = rest.replace(LATEST_FILLER, " ").replace(/\s+/g, " ").trim();
+  if (query.length > 60) return null;
+  return { kind, exts, query, folder };
+}
+
 function pageAliases(pages: Page[]): [string, Page][] {
   const out: [string, Page][] = [];
   for (const p of pages) {
@@ -87,9 +143,54 @@ function pageAliases(pages: Page[]): [string, Page][] {
  * Zet een zin om in stappen. Geeft null als niet elk deel een bekend doel heeft (dan gaat de zin
  * gewoon naar het gesprek met ARIA).
  */
-export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets): AriaStep[] | null {
+/** Wat ARIA nog weet van de vorige opdracht (fase C): de gevonden bestanden, om "open het" te begrijpen. */
+export interface AriaContext {
+  files: AriaFoundFile[];
+  openWith: { id: string; name: string } | null;
+  /** Laatste opdracht die ARIA gaf (B126). */
+  work?: number | null;
+}
+
+// B126: "laat Marketing drie posts bedenken", "vraag Finance om de cashflow te checken", "ask Marketing to …".
+const DELEGATE_NL = /^(?:laat|vraag)\s+(?:de\s+|het\s+)?(.+?)\s+(?:agent\s+)?(?:om\s+)?(.{4,})$/;
+const DELEGATE_EN = /^(?:ask|tell|have|let)\s+(?:the\s+)?(.+?)\s+(?:agent\s+)?(?:to\s+)?(.{4,})$/;
+const STATUS = /^(?:hoe\s+(?:staat\s+het(?:\s+(?:ermee|met\s+(?:de|die|mijn)\s+opdracht))?|gaat\s+het\s+(?:ermee|met\s+(?:de|die|mijn)\s+opdracht))|wat\s+is\s+de\s+stand|status|what'?s\s+the\s+status|how'?s\s+it\s+going|is\s+(?:het|hij|ze)\s+(?:al\s+)?klaar|is\s+it\s+done)\??$/;
+const TODAY = /(?:wat\s+(?:hebben|deden)\s+(?:mijn\s+|de\s+)?(?:development\s+|ontwikkel)?agents?\s+vandaag\s+(?:gedaan|bereikt|afgerond)|wat\s+is\s+er\s+vandaag\s+(?:gedaan|afgerond)|samenvatting\s+van\s+vandaag|dagoverzicht|what\s+did\s+my\s+(?:development\s+)?agents\s+(?:do|complete|finish)\s+today|summari[sz]e\s+(?:what\s+)?my\s+(?:development\s+)?agents\s+(?:completed|did|finished)\s+today)/;
+
+function delegation(clause: string, targets: AriaTargets): AriaStep | null {
+  const m = clause.match(DELEGATE_NL) ?? clause.match(DELEGATE_EN);
+  if (!m) return null;
+  const who = norm(m[1]);
+  const agent = (targets.agents ?? []).find(([id, name]) => norm(name) === who || norm(id) === who);
+  if (!agent) return null;
+  const task = m[2].replace(/^(?:om\s+|to\s+)/, "").trim();
+  if (task.length < 4 || task.length > 500) return null;
+  return { type: "delegate", agent: agent[0], agentName: agent[1], task };
+}
+
+const ORDINAL: [RegExp, number][] = [
+  [/^(?:het|die|dat|hem|deze|dit|it|that(?: one)?|this(?: one)?|de eerste|het eerste|eerste|the first(?: one)?|first(?: one)?|nummer 1|number 1)$/, 0],
+  [/^(?:de tweede|het tweede|tweede|the second(?: one)?|second(?: one)?|nummer 2|number 2)$/, 1],
+  [/^(?:de derde|het derde|derde|the third(?: one)?|third(?: one)?|nummer 3|number 3)$/, 2],
+];
+const FOLLOW = /^(?:open(?:en)?|start|laad|load)\s+(.+)$/;
+
+function followUp(clause: string, ctx: AriaContext | null | undefined): AriaStep | null {
+  if (!ctx?.files.length) return null;
+  const m = clause.match(FOLLOW);
+  if (!m) return null;
+  const which = m[1].replace(/\s+(?:maar|dan|please|alsjeblieft|even)$/, "").trim();
+  const hit = ORDINAL.find(([re]) => re.test(which));
+  if (!hit || hit[1] >= ctx.files.length) return null;
+  return { type: "openFound", file: ctx.files[hit[1]], app: ctx.openWith };
+}
+
+export function parseAriaCommand(text: string, pages: Page[], targets: AriaTargets, ctx?: AriaContext | null): AriaStep[] | null {
   const body = norm(text).replace(LEAD, "").replace(/^[,\s]+/, "");
   if (!body || body.length > 200) return null;
+  // Een opdracht aan een agent ("laat Marketing posts bedenken en inplannen") is één zin: niet splitsen.
+  const whole = delegation(body, targets);
+  if (whole) return [whole];
   const clauses = body.split(SPLIT).filter(Boolean);
   if (clauses.length === 0 || clauses.length > 4) return null;
   const aliases = pageAliases(pages);
@@ -101,6 +202,44 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       steps.push({ type: "campaigns" });
       continue;
     }
+    // Fase F (B126): dagoverzicht, opdracht aan een agent, en de stand daarvan.
+    if (TODAY.test(clause)) {
+      steps.push({ type: "today" });
+      continue;
+    }
+    if (STATUS.test(clause) && ctx?.work) {
+      steps.push({ type: "workStatus", id: ctx.work });
+      continue;
+    }
+    const delegate = delegation(clause, targets);
+    if (delegate) {
+      steps.push(delegate);
+      continue;
+    }
+    // Fase C: "open het" / "open de tweede" na een zoekresultaat.
+    const follow = steps.length === 0 ? followUp(clause, ctx) : null;
+    if (follow) {
+      steps.push(follow);
+      continue;
+    }
+    // B124: nieuwste bestand; na een programma ("open Blender en laad mijn laatste avatar project")
+    // wordt het één stap: dat programma openen met dat bestand.
+    const lastStep = steps[steps.length - 1];
+    const latest = latestParts(clause, targets);
+    if (latest) {
+      if (lastStep?.type === "program" && (LOAD_VERB.test(clause) || latest.kind === null)) {
+        const app = (targets.installed ?? []).find((a) => a.id === lastStep.id);
+        const exts = latest.exts.length ? latest.exts : app?.project ?? [];
+        if (!exts.length) return null;
+        steps[steps.length - 1] = { type: "openLatest", id: lastStep.id, name: lastStep.name, exts, query: latest.query };
+        continue;
+      }
+      if (latest.kind) {
+        const folder = latest.folder ?? (lastStep?.type === "folder" ? lastStep.id : null);
+        steps.push({ type: "latest", kind: latest.kind, exts: latest.exts, query: latest.query, folder });
+        continue;
+      }
+    }
     const query = searchQuery(clause);
     if (query) {
       steps.push({ type: "search", query });
@@ -111,6 +250,12 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
     const app = (targets.apps ?? []).find((a) => a.aliases.some((x) => norm(x) === t));
     if (app) {
       steps.push({ type: "app", id: app.id, name: app.name });
+      continue;
+    }
+    // Geïnstalleerd programma (B123): exacte naam, of de naam zonder versienummer.
+    const program = (targets.installed ?? []).find((a) => a.aliases.some((x) => norm(x) === t));
+    if (program) {
+      steps.push({ type: "program", id: program.id, name: program.name });
       continue;
     }
     const theme = THEMES.find(([re]) => re.test(t));
@@ -171,6 +316,12 @@ export interface AriaDeps {
   pageLabel: (p: Page) => string;
   /** Wachten (in tests korter). */
   wait?: (ms: number) => Promise<void>;
+  /** Fase C: heeft de gebruiker op Stop gedrukt? Wordt vóór elke stap (en tijdens wachten) gecontroleerd. */
+  cancelled?: () => boolean;
+  /** Fase C: na elke stap de tussenstand (voor live voortgang). */
+  onProgress?: (results: AriaResult[]) => void;
+  /** Fase C: hoe vaak een stap die door een tijdelijke fout mislukt opnieuw mag (standaard 1). */
+  retries?: number;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -195,12 +346,24 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
   const out: AriaResult[] = [];
   const siteTabs = new Map<string, string>();
-  const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") => d.backend.ariaLog(kind, target, outcome, detail).catch(() => undefined);
+  const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
+    d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" ? "app" : s.type === "search" ? "zoeken" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : "lezen";
 
-  for (const step of steps) {
+  const retries = d.retries ?? 1;
+  const tried = new Map<number, number>();
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
     let r: AriaResult;
+    // Stop gedrukt: deze en de volgende stappen gebeuren niet (eerlijk "gestopt", niet "mislukt").
+    if (d.cancelled?.()) {
+      r = { step, outcome: "gestopt", message: t("aria.stopped", { n: steps.length - i }) };
+      out.push(r);
+      d.onProgress?.([...out]);
+      await log(kindOf(step), "gestopt door de gebruiker", "geblokkeerd", `${steps.length - i} stap(pen) niet uitgevoerd`);
+      break;
+    }
     // Noodstop: alles buiten ARNET staat stil; een ARNET-scherm openen kan nog (om hem uit te zetten).
     if (d.stopActive && step.type !== "page") {
       r = { step, outcome: "geblokkeerd", message: t("aria.stop") };
@@ -234,6 +397,71 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         // Of het venster verschijnt, ziet ARNET niet: eerlijk "doorgegeven".
         r = { step, outcome: "onbekend", message: t("aria.appAsked", { name: appName(step, d.lang) }) };
         await log("app", step.name, "onbekend", "doorgegeven aan het systeem");
+      } else if (step.type === "program") {
+        const res = await d.backend.ariaLaunchApp(step.id);
+        if (res.status === "toestemming") {
+          r = { step, outcome: "geblokkeerd", message: res.message, allow: { id: step.id, name: step.name } };
+        } else {
+          // "gelukt" alleen als ARNET het programma echt ziet draaien.
+          r = { step, outcome: res.status === "doorgegeven" ? "onbekend" : "gelukt", message: res.message };
+        }
+        await log("app", step.name, r.outcome, res.status);
+      } else if (step.type === "delegate") {
+        await d.backend.ariaCheck("opdrachten");
+        const w = await d.backend.workCreate({ agent_id: step.agent, title: step.task.slice(0, 200), description: step.task, required_outputs: "", acceptance_criteria: "", priority: 2 });
+        // Gelukt = de opdracht staat echt in de takenmotor (nummer terug); het werk zelf volgt.
+        r = { step, outcome: "gelukt", message: t("aria.delegated", { id: w.id, name: w.agent_name }), work: w.id };
+        await log("lezen", `opdracht #${w.id} → ${w.agent_name}`, "gelukt", step.task.slice(0, 120));
+      } else if (step.type === "workStatus") {
+        const w = (await d.backend.workList()).find((x) => x.id === step.id);
+        if (!w) {
+          r = { step, outcome: "mislukt", message: t("aria.workGone", { id: step.id }) };
+        } else {
+          const extra = w.result || w.next_action;
+          r = { step, outcome: "gelukt", message: `${t("aria.workState", { id: w.id, name: w.agent_name, state: t(`aria.ws.${w.state}`) })}${extra ? `\n${extra}` : ""}`, work: w.id };
+        }
+      } else if (step.type === "today") {
+        await d.backend.ariaCheck("lezen");
+        const day = await d.backend.workToday();
+        const line = (x: { id: number; agent: string; title: string; note: string; evidence: number }) => `• #${x.id} ${x.agent}: ${x.title}${x.note ? ` — ${x.note}` : ""}${x.evidence ? ` (${x.evidence} bewijs)` : ""}`;
+        const parts: string[] = [];
+        if (day.done.length) parts.push(`${t("aria.todayDone", { n: day.done.length })}\n${day.done.map(line).join("\n")}`);
+        if (day.waiting.length) parts.push(`${t("aria.todayWaiting", { n: day.waiting.length })}\n${day.waiting.map(line).join("\n")}`);
+        if (day.busy.length) parts.push(t("aria.todayBusy", { n: day.busy.length }));
+        if (day.failed.length) parts.push(`${t("aria.todayFailed", { n: day.failed.length })}\n${day.failed.map(line).join("\n")}`);
+        r = { step, outcome: "gelukt", message: parts.length ? parts.join("\n") : t("aria.todayNone") };
+        await log("lezen", "dagoverzicht", "gelukt", `${day.done.length} klaar, ${day.waiting.length} wacht, ${day.busy.length} bezig, ${day.failed.length} mislukt`);
+      } else if (step.type === "openFound") {
+        if (step.app) {
+          const res = await d.backend.ariaOpenWith(step.app.id, step.file.path);
+          if (res.status === "toestemming") r = { step, outcome: "geblokkeerd", message: res.message, allow: { ...step.app, file: step.file.path } };
+          else r = { step, outcome: res.status === "doorgegeven" ? "onbekend" : "gelukt", message: res.message };
+        } else {
+          await d.backend.ariaOpenFile(step.file.path);
+          r = { step, outcome: "onbekend", message: t("aria.fileAsked", { name: step.file.name }) };
+        }
+        await log("bestand", step.file.name, r.outcome, step.app ? `in ${step.app.name}` : "standaardprogramma");
+      } else if (step.type === "latest") {
+        const files = (await d.backend.ariaLatestFiles(step.exts, step.query, step.folder)).slice(0, 5);
+        const what = `${step.kind}${step.query ? ` "${step.query}"` : ""}`;
+        r = files.length
+          ? { step, outcome: "gelukt", message: t("aria.latestFound", { what, name: files[0].name }), files }
+          : { step, outcome: "gelukt", message: t("aria.latestNone", { what }) };
+        await log("zoeken", what, "gelukt", `${files.length} bestand(en), nieuwste eerst`);
+      } else if (step.type === "openLatest") {
+        const files = (await d.backend.ariaLatestFiles(step.exts, step.query, null)).slice(0, 5);
+        const what = step.query || step.exts.join("/");
+        if (!files.length) {
+          r = { step, outcome: "mislukt", message: t("aria.projectNone", { what, name: step.name }) };
+        } else if (files.length > 1 && files[0].modified !== null && files[1].modified !== null && files[0].modified - files[1].modified < 120) {
+          // Twee bijna even nieuw: niet gokken, de gebruiker kiest.
+          r = { step, outcome: "onbekend", message: t("aria.projectChoose", { name: step.name }), files, openWith: { id: step.id, name: step.name } };
+        } else {
+          const res = await d.backend.ariaOpenWith(step.id, files[0].path);
+          if (res.status === "toestemming") r = { step, outcome: "geblokkeerd", message: res.message, allow: { id: step.id, name: step.name, file: files[0].path } };
+          else r = { step, outcome: res.status === "doorgegeven" ? "onbekend" : "gelukt", message: res.message };
+        }
+        await log("app", `${step.name} → ${what}`, r.outcome, files.length ? files[0].name : "geen bestand");
       } else if (step.type === "search") {
         const files = await d.backend.ariaSearchFiles(step.query);
         r = files.length
@@ -295,14 +523,42 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
       }
     } catch (e) {
       const msg = errText(e);
-      const blocked = /noodstop|staat uit|kent ARIA niet|niet in ARIA's lijst|geen programma/.test(msg);
+      const blocked = /noodstop|staat uit|kent ARIA niet|niet in ARIA's lijst|geen programma|bekende mappen|niet \(meer\)|Onbekend/.test(msg);
+      // Fase C: een tijdelijke fout (bijv. "lukte niet", time-out) één keer opnieuw proberen; nooit
+      // bij een weigering, en niet als de gebruiker intussen op Stop drukte.
+      const n = tried.get(i) ?? 0;
+      if (!blocked && n < retries && !d.cancelled?.()) {
+        tried.set(i, n + 1);
+        await log(kindOf(step), "opnieuw proberen", "onbekend", msg);
+        await wait(800);
+        i--;
+        continue;
+      }
       r = { step, outcome: blocked ? "geblokkeerd" : "mislukt", message: msg };
       await log(kindOf(step), "name" in step ? step.name : step.type === "search" ? step.query : step.type, r.outcome, msg);
     }
+    if (tried.get(i)) r = { ...r, message: `${r.message} ${t("aria.retried")}` };
     out.push(r);
+    d.onProgress?.([...out]);
     if (r.outcome === "mislukt" || r.outcome === "geblokkeerd") break;
   }
   return out;
+}
+
+/** Fase C: waar kan "Verder" beginnen? De eerste stap die niet gelukt is (gestopt of mislukt). */
+export function resumeIndex(steps: AriaStep[], results: AriaResult[]): number | null {
+  const last = results[results.length - 1];
+  if (!last || !["gestopt", "mislukt"].includes(last.outcome)) return null;
+  const at = results.length - 1;
+  return at < steps.length ? at : null;
+}
+
+/** Fase C: wat ARIA onthoudt voor een vervolgzin ("open het"). */
+export function contextFrom(results: AriaResult[]): AriaContext | null {
+  const withFiles = [...results].reverse().find((r) => r.files?.length);
+  const work = [...results].reverse().find((r) => r.work)?.work ?? null;
+  if (!withFiles && !work) return null;
+  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work };
 }
 
 function folderName(step: Extract<AriaStep, { type: "folder" }>, lang: string): string {
@@ -331,4 +587,61 @@ export async function openFoundFile(backend: Backend, file: AriaFoundFile, lang:
 /** Korte samenvatting om voor te lezen (spraak). */
 export function ariaSummary(results: AriaResult[]): string {
   return results.map((r) => r.message.split("\n")[0]).join(" ");
+}
+
+/** "Toestaan en openen" (B123): toestemming geven en meteen starten. */
+export async function allowAndLaunch(backend: Backend, app: { id: string; name: string; file?: string }): Promise<{ ok: boolean; message: string }> {
+  try {
+    await backend.ariaAllowApp(app.id, true);
+    const res = app.file ? await backend.ariaOpenWith(app.id, app.file) : await backend.ariaLaunchApp(app.id);
+    await backend.ariaLog("app", app.name, res.status === "doorgegeven" ? "onbekend" : "gelukt", res.status).catch(() => undefined);
+    return { ok: res.status !== "doorgegeven", message: res.message };
+  } catch (e) {
+    return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Een gevonden bestand openen in een programma (keuze van de gebruiker, B124). */
+export async function openWithProgram(backend: Backend, app: { id: string; name: string }, file: AriaFoundFile): Promise<{ ok: boolean; message: string }> {
+  try {
+    const res = await backend.ariaOpenWith(app.id, file.path);
+    if (res.status === "toestemming") return allowAndLaunch(backend, { ...app, file: file.path });
+    await backend.ariaLog("app", `${app.name} → ${file.name}`, res.status === "doorgegeven" ? "onbekend" : "gelukt", res.status).catch(() => undefined);
+    return { ok: res.status !== "doorgegeven", message: res.message };
+  } catch (e) {
+    return { ok: false, message: typeof e === "string" ? e : e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/** Fase B (B127): wat ARIA hardop zegt vóór het uitvoeren ("Ik open Blender."). Kort; het echte resultaat volgt daarna. */
+export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): string {
+  const t = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(lang, key, vars);
+  const first = steps[0];
+  if (!first) return "";
+  const more = steps.length > 1 ? ` ${t("aria.say.more", { n: steps.length - 1 })}` : "";
+  const name = (() => {
+    switch (first.type) {
+      case "program":
+      case "openLatest":
+        return t("aria.say.open", { name: first.name });
+      case "app":
+      case "folder":
+      case "site":
+        return t("aria.say.open", { name: first.name });
+      case "page":
+        return t("aria.say.go");
+      case "latest":
+      case "search":
+        return t("aria.say.search");
+      case "delegate":
+        return t("aria.say.delegate", { name: first.agentName });
+      case "today":
+      case "workStatus":
+      case "campaigns":
+        return t("aria.say.check");
+      default:
+        return t("aria.say.ok");
+    }
+  })();
+  return `${name}${more}`;
 }

@@ -3,6 +3,7 @@
 
 use super::paths;
 use arnet_core::aria_acties::{self, AppTarget, Destination, Folder, FoundFile, PageState};
+use arnet_core::desktop_apps::{self, InstalledApp, LaunchResult};
 use arnet_core::store;
 use serde::Serialize;
 
@@ -11,11 +12,17 @@ pub struct Targets {
     folders: Vec<Folder>,
     destinations: Vec<Destination>,
     apps: Vec<AppTarget>,
+    /// Geïnstalleerde programma's (B123); starten alleen na "Toestaan".
+    installed: Vec<InstalledApp>,
+    /// Soorten bestanden die je bij naam kunt vragen ("nieuwste GLB", B124).
+    file_kinds: Vec<(String, Vec<String>)>,
+    /// Het team (B126): aan wie ARIA een opdracht kan geven.
+    agents: Vec<(String, String)>,
 }
 
 #[tauri::command]
 pub fn aria_targets() -> Targets {
-    Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps() }
+    Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps(), installed: desktop_apps::installed(), file_kinds: aria_acties::FILE_KINDS.iter().map(|(k, e)| (k.to_string(), e.iter().map(|x| x.to_string()).collect())).collect(), agents: team() }
 }
 
 /// Een bekende map openen in het bestandsbeheer van het systeem.
@@ -78,4 +85,53 @@ pub fn aria_open_app(id: String) -> Result<String, String> {
     let p = paths()?;
     aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
     aria_acties::open_app(&id)
+}
+
+/// Een geïnstalleerd programma starten (B123): alleen als de gebruiker het heeft toegestaan, en daarna
+/// controleren of het echt draait.
+#[tauri::command]
+pub async fn aria_launch_app(id: String) -> Result<LaunchResult, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let app = desktop_apps::find(&id).ok_or("Dit programma staat niet (meer) op deze computer")?;
+        desktop_apps::launch(&app, &settings.aria_apps_allowed, std::time::Duration::from_secs(10))
+    })
+    .await
+}
+
+/// Toestaan (of intrekken) dat ARIA dit programma mag starten. Alleen vanuit ARNET zelf.
+#[tauri::command]
+pub fn aria_allow_app(id: String, allow: bool) -> Result<Vec<String>, String> {
+    desktop_apps::set_allowed(&paths()?, &id, allow)
+}
+
+/// Nieuwste bestanden van een soort in de bekende mappen (B124, alleen lezen).
+#[tauri::command]
+pub async fn aria_latest_files(exts: Vec<String>, query: String, folder: Option<String>) -> Result<Vec<FoundFile>, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+        aria_acties::latest_files(&exts, &query, folder.as_deref())
+    })
+    .await
+}
+
+/// Een gevonden bestand openen in een toegestaan programma, en controleren dat het draait (B124).
+#[tauri::command]
+pub async fn aria_open_with(app_id: String, path: String) -> Result<LaunchResult, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let file = aria_acties::openable(&path)?;
+        let app = desktop_apps::find(&app_id).ok_or("Dit programma staat niet (meer) op deze computer")?;
+        desktop_apps::open_file(&app, &settings.aria_apps_allowed, &file, std::time::Duration::from_secs(10))
+    })
+    .await
+}
+
+fn team() -> Vec<(String, String)> {
+    super::conn().and_then(|c| arnet_core::agents::list(&c)).map(|l| l.into_iter().filter(|a| a.status == "actief" || a.status == "gepauzeerd").map(|a| (a.id, a.name)).collect()).unwrap_or_default()
 }

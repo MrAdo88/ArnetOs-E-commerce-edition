@@ -204,6 +204,7 @@ pub fn check(paths: &Paths, settings: &Settings, niveau: &str) -> Result<(), Str
     let on = match niveau {
         "navigeren" => settings.aria_navigeren,
         "lezen" => settings.aria_lezen,
+        "opdrachten" => settings.aria_opdrachten,
         _ => return Err("Onbekend niveau".into()),
     };
     if !on {
@@ -241,7 +242,94 @@ const MAX_ENTRIES: usize = 20_000;
 /// of scripts (.exe, .sh, .bat, .app, .AppImage, .lnk, .desktop, .js, …).
 const OPENABLE: &[&str] = &[
     "pdf", "txt", "md", "rtf", "csv", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "pages", "numbers", "key", "png", "jpg", "jpeg", "gif", "webp", "bmp", "heic", "tif", "tiff", "mp4", "mov", "mkv", "webm", "avi", "m4v", "mp3", "wav", "m4a", "flac", "ogg", "aac",
+    // 3D en ontwerp (B124): databestanden, geen programma's. (Blender voert scripts in .blend niet
+    // automatisch uit, tenzij de gebruiker dat zelf aanzet.)
+    "glb", "gltf", "obj", "fbx", "stl", "blend", "svg", "psd", "xcf", "kra",
 ];
+
+/// Soorten bestanden die je bij naam kunt vragen ("nieuwste GLB", "laatste foto", B124).
+/// (woord zoals de gebruiker het zegt, extensies). Langste woorden eerst bij het zoeken.
+pub const FILE_KINDS: &[(&str, &[&str])] = &[
+    ("3d model", &["glb", "gltf", "obj", "fbx", "stl"]),
+    ("3d-model", &["glb", "gltf", "obj", "fbx", "stl"]),
+    ("glb", &["glb"]),
+    ("gltf", &["gltf", "glb"]),
+    ("obj", &["obj"]),
+    ("fbx", &["fbx"]),
+    ("stl", &["stl"]),
+    ("blend", &["blend"]),
+    ("blender", &["blend"]),
+    ("pdf", &["pdf"]),
+    ("foto", &["jpg", "jpeg", "png", "heic", "webp"]),
+    ("photo", &["jpg", "jpeg", "png", "heic", "webp"]),
+    ("afbeelding", &["jpg", "jpeg", "png", "heic", "webp", "gif", "svg"]),
+    ("image", &["jpg", "jpeg", "png", "heic", "webp", "gif", "svg"]),
+    ("screenshot", &["png", "jpg", "jpeg"]),
+    ("video", &["mp4", "mov", "mkv", "webm", "m4v", "avi"]),
+    ("document", &["pdf", "docx", "doc", "odt", "txt", "md", "rtf", "pages"]),
+    ("spreadsheet", &["xlsx", "xls", "csv", "ods", "numbers"]),
+    ("excel", &["xlsx", "xls", "csv"]),
+    ("presentatie", &["pptx", "ppt", "odp", "key"]),
+    ("presentation", &["pptx", "ppt", "odp", "key"]),
+    ("svg", &["svg"]),
+    ("psd", &["psd"]),
+];
+
+pub fn file_kind(word: &str) -> Option<&'static [&'static str]> {
+    let w = word.trim().to_lowercase();
+    FILE_KINDS.iter().find(|(k, _)| *k == w.as_str()).map(|(_, e)| *e)
+}
+
+/// Nieuwste bestanden van een soort (B124): alleen in de bekende mappen (of één daarvan), optioneel met
+/// woorden in de naam. Zelfde grenzen als zoeken (geen verborgen mappen, 5 lagen, 20.000 items).
+pub fn latest_in(roots: &[(String, PathBuf)], exts: &[String], query: &str, folder: Option<&str>) -> Result<Vec<FoundFile>, String> {
+    if exts.is_empty() || exts.len() > 10 || exts.iter().any(|e| !OPENABLE.contains(&e.as_str())) {
+        return Err("Onbekend soort bestand".into());
+    }
+    let words: Vec<String> = query.to_lowercase().split_whitespace().filter(|w| w.chars().count() >= 2).take(6).map(str::to_string).collect();
+    let roots: Vec<(String, PathBuf)> = roots.iter().filter(|(id, _)| folder.is_none_or(|f| f == id)).cloned().collect();
+    if roots.is_empty() {
+        return Err("Die map kent ARIA niet".into());
+    }
+    let mut out = Vec::new();
+    let mut seen = 0usize;
+    'walk: for (id, root) in &roots {
+        let mut stack = vec![(root.clone(), 0usize)];
+        while let Some((dir, depth)) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for e in entries.flatten() {
+                if seen >= MAX_ENTRIES {
+                    break 'walk;
+                }
+                seen += 1;
+                let name = e.file_name().to_string_lossy().to_string();
+                if name.starts_with('.') {
+                    continue;
+                }
+                let Ok(ft) = e.file_type() else { continue };
+                if ft.is_dir() {
+                    if depth + 1 < MAX_DEPTH {
+                        stack.push((e.path(), depth + 1));
+                    }
+                } else if ft.is_file() {
+                    let low = name.to_lowercase();
+                    let ext = Path::new(&low).extension().and_then(|x| x.to_str()).unwrap_or("").to_string();
+                    if exts.contains(&ext) && words.iter().all(|w| low.contains(w.as_str())) {
+                        let modified = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_secs());
+                        out.push(FoundFile { name, path: e.path().to_string_lossy().to_string(), folder: id.clone(), modified });
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| b.modified.cmp(&a.modified).then(a.name.cmp(&b.name)));
+    out.truncate(MAX_RESULTS);
+    Ok(out)
+}
+
+pub fn latest_files(exts: &[String], query: &str, folder: Option<&str>) -> Result<Vec<FoundFile>, String> {
+    latest_in(&search_roots(), exts, query, folder)
+}
 
 fn search_roots() -> Vec<(String, PathBuf)> {
     FOLDERS.iter().filter_map(|(id, ..)| folder_path(id).filter(|p| p.is_dir()).map(|p| (id.to_string(), p))).collect()
@@ -385,6 +473,37 @@ pub fn open_app(id: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nieuwste_bestanden_per_soort_alleen_in_bekende_mappen() {
+        let d = tempfile::tempdir().unwrap();
+        let dl = d.path().join("Downloads");
+        std::fs::create_dir_all(dl.join("avatars")).unwrap();
+        std::fs::create_dir_all(dl.join(".verborgen")).unwrap();
+        let docs = d.path().join("Documenten");
+        std::fs::create_dir_all(&docs).unwrap();
+        let mk = |p: PathBuf, age: u64| {
+            std::fs::write(&p, "x").unwrap();
+            let t = std::time::SystemTime::now() - std::time::Duration::from_secs(age);
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(t).unwrap();
+        };
+        mk(dl.join("oud.glb"), 500);
+        mk(dl.join("avatars/nieuw_avatar.glb"), 10);
+        mk(dl.join(".verborgen/geheim.glb"), 1);
+        mk(dl.join("script.sh"), 1);
+        mk(docs.join("avatar_v2.blend"), 20);
+        mk(docs.join("avatar_v1.blend"), 900);
+        let roots = vec![("downloads".to_string(), dl), ("documenten".to_string(), docs)];
+        let glb: Vec<String> = file_kind("glb").unwrap().iter().map(|s| s.to_string()).collect();
+        let r = latest_in(&roots, &glb, "", Some("downloads")).unwrap();
+        assert_eq!(r.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["nieuw_avatar.glb", "oud.glb"], "nieuwste eerst, verborgen map overgeslagen");
+        let blend = vec!["blend".to_string()];
+        let r = latest_in(&roots, &blend, "avatar", None).unwrap();
+        assert_eq!(r[0].name, "avatar_v2.blend");
+        assert!(latest_in(&roots, &["sh".to_string()], "", None).is_err(), "nooit scripts");
+        assert!(latest_in(&roots, &glb, "", Some("systeem")).is_err());
+        assert!(file_kind("3D model").is_some() && file_kind("exe").is_none());
+    }
 
     #[test]
     fn mappen_alleen_uit_de_vaste_lijst() {

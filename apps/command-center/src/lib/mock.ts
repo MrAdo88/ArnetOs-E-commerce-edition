@@ -44,6 +44,7 @@ import type {
   AriaFoundFile,
   BoardEntry,
   StalledWork,
+  WorkToday,
   AuthOptions,
   AgentProfile,
   AutomationIdea,
@@ -638,12 +639,25 @@ const ARIA_APPS: [string, string, string[]][] = [
   ["rekenmachine", "Rekenmachine", ["rekenmachine", "calculator", "rekenapp"]],
   ["teksteditor", "Teksteditor", ["teksteditor", "kladblok", "notepad", "text editor", "texteditor", "textedit"]],
 ];
-const ARIA_OPENABLE = "pdf txt md rtf csv doc docx odt xls xlsx ods ppt pptx odp pages numbers key png jpg jpeg gif webp bmp heic tif tiff mp4 mov mkv webm avi m4v mp3 wav m4a flac ogg aac".split(" ");
+const ARIA_OPENABLE = "pdf txt md rtf csv doc docx odt xls xlsx ods ppt pptx odp pages numbers key png jpg jpeg gif webp bmp heic tif tiff mp4 mov mkv webm avi m4v mp3 wav m4a flac ogg aac glb gltf obj fbx stl blend svg psd xcf kra".split(" ");
+// Zelfde soorten als aria_acties::FILE_KINDS (B124).
+const ARIA_FILE_KINDS: [string, string[]][] = [
+  ["3d model", ["glb", "gltf", "obj", "fbx", "stl"]], ["3d-model", ["glb", "gltf", "obj", "fbx", "stl"]], ["glb", ["glb"]], ["gltf", ["gltf", "glb"]], ["obj", ["obj"]], ["fbx", ["fbx"]], ["stl", ["stl"]],
+  ["blend", ["blend"]], ["blender", ["blend"]], ["pdf", ["pdf"]], ["foto", ["jpg", "jpeg", "png", "heic", "webp"]], ["photo", ["jpg", "jpeg", "png", "heic", "webp"]],
+  ["afbeelding", ["jpg", "jpeg", "png", "heic", "webp", "gif", "svg"]], ["image", ["jpg", "jpeg", "png", "heic", "webp", "gif", "svg"]], ["screenshot", ["png", "jpg", "jpeg"]],
+  ["video", ["mp4", "mov", "mkv", "webm", "m4v", "avi"]], ["document", ["pdf", "docx", "doc", "odt", "txt", "md", "rtf", "pages"]], ["spreadsheet", ["xlsx", "xls", "csv", "ods", "numbers"]],
+  ["excel", ["xlsx", "xls", "csv"]], ["presentatie", ["pptx", "ppt", "odp", "key"]], ["presentation", ["pptx", "ppt", "odp", "key"]], ["svg", ["svg"]], ["psd", ["psd"]],
+];
 const ARIA_DEMO_FILES: AriaFoundFile[] = [
   { name: "Factuur Jansen 2026-014.pdf", path: "~/Documenten/Facturen/2026/Factuur Jansen 2026-014.pdf", folder: "documenten", modified: 1793000000 },
   { name: "Offerte Jansen.docx", path: "~/Documenten/Offerte Jansen.docx", folder: "documenten", modified: 1792000000 },
   { name: "productfoto-zomer.jpg", path: "~/Afbeeldingen/productfoto-zomer.jpg", folder: "afbeeldingen", modified: 1791000000 },
   { name: "installer-jansen.exe", path: "~/Downloads/installer-jansen.exe", folder: "downloads", modified: 1790000000 },
+  { name: "avatar_malik_v3.glb", path: "~/Downloads/avatar_malik_v3.glb", folder: "downloads", modified: 1793500000 },
+  { name: "avatar_malik_v2.glb", path: "~/Downloads/avatar_malik_v2.glb", folder: "downloads", modified: 1793400000 },
+  { name: "avatar_project_v4.blend", path: "~/Documenten/Blender/avatar_project_v4.blend", folder: "documenten", modified: 1793600000 },
+  { name: "avatar_project_v3.blend", path: "~/Documenten/Blender/avatar_project_v3.blend", folder: "documenten", modified: 1793100000 },
+  { name: "winkel_logo.blend", path: "~/Documenten/Blender/winkel_logo.blend", folder: "documenten", modified: 1793599950 },
 ];
 
 export function ariaPageStateOf(url: string): AriaPageState {
@@ -920,6 +934,8 @@ export function createMockBackend(
     apps_off: [],
     aria_navigeren: true,
     aria_lezen: true,
+    aria_apps_allowed: [],
+    aria_opdrachten: true,
   };
   const installedModels = new Set<string>();
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
@@ -1162,6 +1178,13 @@ export function createMockBackend(
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
   const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
+  // Demo: geïnstalleerde programma's en welke er "draaien" (B123).
+  const DEMO_INSTALLED = [
+    { id: "linux:blender", name: "Blender", aliases: ["blender"], project: ["blend"] },
+    { id: "linux:gimp", name: "GIMP 2.10", aliases: ["gimp 2.10", "gimp"], project: ["xcf"] },
+    { id: "linux:code", name: "Visual Studio Code", aliases: ["visual studio code"], project: [] as string[] },
+  ];
+  const demoRunning = new Set<string>();
   // Online AI-koppeling (B121): demo-tunnel en (optioneel) een wachtend inlogverzoek voor de tests.
   const tunnel = { installed: true, running: true, url: "https://demo-pc.tail0000.ts.net", online: false, message: "Klaar om online te zetten.", action_url: "" };
   let oauthPending: { id: string; client_name: string; redirect_host: string; match_code: string; created_at: string }[] = mcpPendingDemo
@@ -2058,12 +2081,15 @@ export function createMockBackend(
       return {
         folders: ARIA_FOLDERS.map(([id, name, aliases]) => ({ id, name, aliases: [...aliases], available: true })),
         apps: ARIA_APPS.map(([id, name, aliases]) => ({ id, name, aliases: [...aliases] })),
+        installed: DEMO_INSTALLED.map((a) => ({ ...a, aliases: [...a.aliases], project: [...a.project] })),
+        file_kinds: ARIA_FILE_KINDS.map(([k, e]) => [k, [...e]] as [string, string[]]),
+        agents: agents.filter((a) => a.status === "actief" || a.status === "gepauzeerd").map((a) => [a.id, a.name] as [string, string]),
         destinations: ARIA_SITES.map(([id, name, aliases, , subs]) => ({ id, name, aliases: [...aliases], subs: subs.map(([sid, al]) => ({ id: sid, aliases: [...al] })) })),
       };
     },
     async ariaCheck(niveau) {
       if (stop.active) throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
-      if (!(niveau === "navigeren" ? settings.aria_navigeren : settings.aria_lezen)) throw `Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (${niveau})`;
+      if (!(niveau === "navigeren" ? settings.aria_navigeren : niveau === "opdrachten" ? settings.aria_opdrachten : settings.aria_lezen)) throw `Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (${niveau})`;
     },
     async ariaOpenFolder(id) {
       await api.ariaCheck("navigeren");
@@ -2100,6 +2126,46 @@ export function createMockBackend(
       if (!f) throw "ARIA opent alleen bestanden uit je bekende mappen (Documenten, Downloads, …)";
       if (!ARIA_OPENABLE.includes(f.name.split(".").pop()!.toLowerCase())) throw "ARIA opent alleen documenten, foto's, video's en geluid, geen programma's of scripts. Open dit zelf als je het vertrouwt";
       return f.path;
+    },
+    async ariaLaunchApp(id) {
+      // Zelfde regels als desktop_apps::launch: alleen na Toestaan; demo "ziet" het programma draaien.
+      await api.ariaCheck("navigeren");
+      const app = DEMO_INSTALLED.find((a) => a.id === id);
+      if (!app) throw "Dit programma staat niet (meer) op deze computer";
+      if (!settings.aria_apps_allowed.includes(id)) {
+        return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
+      }
+      if (demoRunning.has(id)) return { status: "draaide_al", name: app.name, message: `${app.name} draaide al; ik heb hem opnieuw aangeroepen (meestal komt het venster dan naar voren).` };
+      demoRunning.add(id);
+      return { status: "gestart", name: app.name, message: `${app.name} is gestart (gecontroleerd: het programma draait).` };
+    },
+    async ariaLatestFiles(exts, query, folder) {
+      await api.ariaCheck("navigeren");
+      if (!exts.length || exts.length > 10 || exts.some((e) => !ARIA_OPENABLE.includes(e))) throw "Onbekend soort bestand";
+      const words = query.toLowerCase().split(/\s+/).filter((w) => w.length >= 2).slice(0, 6);
+      return ARIA_DEMO_FILES.filter((f) => (!folder || f.folder === folder) && exts.includes(f.name.split(".").pop()!.toLowerCase()) && words.every((w) => f.name.toLowerCase().includes(w)))
+        .sort((a, b) => (b.modified ?? 0) - (a.modified ?? 0))
+        .slice(0, 20);
+    },
+    async ariaOpenWith(appId, path) {
+      const f = await api.ariaOpenFile(path).then(() => ARIA_DEMO_FILES.find((x) => x.path === path));
+      const app = DEMO_INSTALLED.find((a) => a.id === appId);
+      if (!app) throw "Dit programma staat niet (meer) op deze computer";
+      if (!settings.aria_apps_allowed.includes(appId)) return { status: "toestemming", name: app.name, message: `${app.name} staat nog niet op de lijst van programma's die ARIA mag starten. Klik op Toestaan als je dat wilt.` };
+      const was = demoRunning.has(appId);
+      demoRunning.add(appId);
+      return was
+        ? { status: "draaide_al", name: app.name, message: `${app.name} draaide al; ik heb hem met ${f?.name} opnieuw aangeroepen.` }
+        : { status: "gestart", name: app.name, message: `${app.name} is gestart met ${f?.name} (gecontroleerd: het programma draait).` };
+    },
+    async ariaAllowApp(id, allow) {
+      const app = DEMO_INSTALLED.find((a) => a.id === id);
+      if (allow && !app) throw "Dit programma staat niet (meer) op deze computer";
+      const list = settings.aria_apps_allowed.filter((x) => x !== id);
+      if (allow) list.push(id);
+      settings = { ...settings, aria_apps_allowed: list };
+      append(allow ? "ARIA mag programma starten" : "ARIA mag programma niet meer starten", app?.name ?? id);
+      return [...list];
     },
     async ariaOpenApp(id) {
       await api.ariaCheck("navigeren");
@@ -3248,6 +3314,21 @@ export function createMockBackend(
     // Takenmotor (demo): geen echte AI; laat zien hoe een werkstroom verloopt.
     async workList() {
       return [...workItems].reverse().map((w) => ({ ...w }));
+    },
+    async workToday() {
+      // Zelfde regels als werk::today: hoofdopdrachten die vandaag zijn bijgewerkt, per stand.
+      const start = new Date();
+      start.setHours(0, 0, 0, 0);
+      const out: WorkToday = { done: [], failed: [], waiting: [], busy: [] };
+      for (const w of [...workItems].reverse()) {
+        if (w.parent_id !== null || Date.parse(w.updated_at) < start.getTime()) continue;
+        const d = { id: w.id, agent: w.agent_name, title: w.title, state: w.state, note: (w.result || w.next_action).slice(0, 200), evidence: w.evidence.length };
+        if (w.state === "COMPLETED") out.done.push(d);
+        else if (w.state === "FAILED" || w.state === "CANCELLED") out.failed.push(d);
+        else if (w.state === "APPROVAL_REQUIRED" || w.state === "BLOCKED") out.waiting.push(d);
+        else out.busy.push(d);
+      }
+      return out;
     },
     async workStalled() {
       // Zelfde regels als werk::stalled in de kern (60 minuten zonder voortgang; goedkeuring na 24 uur).

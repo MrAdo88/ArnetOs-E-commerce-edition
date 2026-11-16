@@ -1,13 +1,15 @@
 import { AriaAvatar } from "./AriaAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
-import { Check, Download, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
+import { Check, Download, Ear, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
 import { fromBase64, MicError, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
 import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS } from "../lib/wakeword";
+import { translate } from "../i18n";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
@@ -186,6 +188,7 @@ export function VoicePanel({
   );
 
   const stopAll = () => {
+    speakGen.current++;
     rec.current?.cancel();
     rec.current = null;
     play.current?.stop();
@@ -243,30 +246,146 @@ export function VoicePanel({
   };
 
   // Antwoord voorlezen (alleen na een gesproken vraag, en alleen als voorlezen aan staat en kan).
+  // Fase B (B127): na elkaar (eerst "Ik open Blender.", dan het echte resultaat), nooit door elkaar.
   const lastAnswer = useRef(0);
+  const speakQueue = useRef<Promise<void>>(Promise.resolve());
+  const speakGen = useRef(0);
+  const say = useCallback(
+    (text: string) => {
+      if (!text || !weergave.voice_reply || !status?.tts_ready) return;
+      const gen = speakGen.current;
+      speakQueue.current = speakQueue.current.then(async () => {
+        if (gen !== speakGen.current) return;
+        try {
+          const b64 = await backend.voiceSpeak(text, profile.voice_id, profile.speed);
+          if (gen !== speakGen.current || rec.current) return;
+          setState("spreekt");
+          play.current = await playWav(fromBase64(b64), setLevels);
+          await play.current.done;
+        } catch (e) {
+          if (gen === speakGen.current) setError(errorText(e));
+        } finally {
+          play.current = null;
+          setState((s) => (s === "spreekt" ? "stil" : s));
+        }
+      });
+    },
+    [backend, status?.tts_ready, weergave.voice_reply, profile.voice_id, profile.speed],
+  );
   useEffect(() => {
     if (!answer || answer.nonce === lastAnswer.current) return;
     lastAnswer.current = answer.nonce;
-    if (!weergave.voice_reply || !status?.tts_ready) return;
-    let cancelled = false;
-    (async () => {
+    say(answer.text);
+  }, [answer, say]);
+
+  // ---- "Hey ARIA" handsfree (fase B, B127). Alleen na een klik, nooit vanzelf; niet bewaard. ----
+  const [wake, setWake] = useState(false);
+  const [wakeNote, setWakeNote] = useState<string | null>(null);
+  const wakeRec = useRef<Recording | null>(null);
+  const wakeOn = useRef(false);
+  const armedUntil = useRef(0);
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const purge = useRef<ReturnType<typeof setInterval> | null>(null);
+  const lang = (weergave.voice_lang === "en" ? "en" : weergave.voice_lang === "ar" ? "ar" : "nl") as "nl" | "en" | "ar";
+
+  const stopWake = useCallback((note: string | null = null) => {
+    wakeOn.current = false;
+    wakeRec.current?.cancel();
+    wakeRec.current = null;
+    if (idle.current) clearTimeout(idle.current);
+    if (purge.current) clearInterval(purge.current);
+    setWake(false);
+    setWakeNote(note);
+    setLevels(SILENT);
+  }, []);
+
+  const resetIdle = useCallback(() => {
+    if (idle.current) clearTimeout(idle.current);
+    idle.current = setTimeout(() => stopWake(translate(lang, "aria.wakeOff")), WAKE_IDLE_MS);
+  }, [lang, stopWake]);
+
+  const handleSegment = useCallback(
+    async (r: Recording) => {
+      const wav = r.stop();
+      if (r.seconds() < 0.4 || r.peak() < QUIET_PEAK) return;
+      let text = "";
       try {
-        const b64 = await backend.voiceSpeak(answer.text, profile.voice_id, profile.speed);
-        if (cancelled || rec.current) return;
-        setState("spreekt");
-        play.current = await playWav(fromBase64(b64), setLevels);
-        await play.current.done;
-      } catch (e) {
-        if (!cancelled) setError(errorText(e));
-      } finally {
-        play.current = null;
-        if (!cancelled) setState((s) => (s === "spreekt" ? "stil" : s));
+        text = await backend.voiceTranscribe(toBase64(wav), weergave.voice_lang);
+      } catch {
+        return;
       }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [answer, backend, status?.tts_ready, weergave.voice_reply, profile.voice_id, profile.speed]);
+      if (!wakeOn.current) return;
+      const w = parseWake(text);
+      if (w) {
+        resetIdle();
+        if (w.rest) onSpoken(w.rest);
+        else {
+          armedUntil.current = Date.now() + WAKE_ARMED_MS;
+          say(translate(lang, "aria.wakeAck"));
+        }
+      } else if (armedUntil.current > Date.now() && text.trim()) {
+        armedUntil.current = 0;
+        resetIdle();
+        onSpoken(text.trim());
+      }
+      // Alles wat niet met "Hey ARIA" begint, wordt genegeerd en niet bewaard.
+    },
+    [backend, weergave.voice_lang, onSpoken, resetIdle, say, lang],
+  );
+
+  const listenNext = useCallback(async () => {
+    if (!wakeOn.current) return;
+    const seg = createSegmenter();
+    // Het geluidsniveau kan al binnenkomen voordat startRecording klaar is: daarom een losse verwijzing.
+    let self: Recording | null = null;
+    try {
+      const r = await startRecording((l) => {
+        setLevels(l);
+        // Terwijl ARIA zelf praat niet luisteren (anders hoort ARIA zichzelf).
+        if (play.current) {
+          seg.reset();
+          return;
+        }
+        if (seg.feed(Math.max(l[0], l[1], l[2]), performance.now()) === "end" && self && wakeRec.current === self) {
+          const done = self;
+          wakeRec.current = null;
+          void listenNext();
+          void handleSegment(done);
+        }
+      });
+      if (!wakeOn.current) {
+        r.cancel();
+        return;
+      }
+      self = r;
+      wakeRec.current = r;
+    } catch (e) {
+      stopWake(e instanceof MicError ? micHelp() : errorText(e));
+    }
+  }, [handleSegment, stopWake]);
+
+  const toggleWake = () => {
+    if (wakeOn.current) {
+      stopWake();
+      return;
+    }
+    stopAll();
+    wakeOn.current = true;
+    setWake(true);
+    setWakeNote(null);
+    resetIdle();
+    // Lange stilte: oude opname weggooien en opnieuw beginnen (niets bewaren).
+    purge.current = setInterval(() => {
+      const r = wakeRec.current;
+      if (r && r.seconds() > 20) {
+        wakeRec.current = null;
+        r.cancel();
+        void listenNext();
+      }
+    }, 5000);
+    void listenNext();
+  };
+  useEffect(() => () => stopWake(), [stopWake]);
 
   const provider = AI_PROVIDERS.find((p) => p.id === settings?.ai_provider)?.label ?? settings?.ai_provider ?? "onbekend";
   const chosenVoice = status?.voices.find((v) => v.id === profile.voice_id && v.installed) ?? status?.voices.find((v) => v.installed);
@@ -347,7 +466,7 @@ export function VoicePanel({
         {ready && !consent ? (
           <button
             className={`qa ptt${state === "luistert" ? " on" : ""}`}
-            disabled={state === "verwerkt" || state === "geen_toestemming" || state === "geen_microfoon"}
+            disabled={wake || state === "verwerkt" || state === "geen_toestemming" || state === "geen_microfoon"}
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture?.(e.pointerId);
               void begin();
@@ -369,8 +488,26 @@ export function VoicePanel({
             <span>Praat</span>
           </button>
         )}
+        {ready && !consent && (
+          <button
+            className={`qa${wake ? " on" : ""}`}
+            onClick={toggleWake}
+            aria-pressed={wake}
+            aria-label={wake ? "Hey ARIA staat aan" : "Hey ARIA aanzetten"}
+            title={translate(lang, "aria.wakeOn")}
+          >
+            <Ear size={22} aria-hidden />
+            <span>{translate(lang, "aria.wake")}</span>
+          </button>
+        )}
         {quick}
       </div>
+      {wake && (
+        <p className="mic-live small-text" role="status">
+          <span className="mic-dot" aria-hidden /> {translate(lang, "aria.wakeOn")}
+        </p>
+      )}
+      {wakeNote && !wake && <p className="muted small-text" role="status">{wakeNote}</p>}
       <dl className="rail-voice-info" hidden={!setup}>
         <dt>Spraak</dt>
         <dd>{sttText}</dd>
