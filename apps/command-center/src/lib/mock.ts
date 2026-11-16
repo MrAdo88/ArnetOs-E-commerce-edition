@@ -2299,6 +2299,24 @@ export function createMockBackend(
       if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draait niet. Zeg "open ${app.name}" om hem te starten.` };
       return { status: "voorgrond", name: app.name, message: `${app.name} staat nu vooraan (gecontroleerd).` };
     },
+    async ariaReadPage(url) {
+      // Zelfde regels als aria_web.rs: alleen web-adressen, openbare versie, waarschuwingen nooit uitvoeren.
+      await api.ariaCheck("navigeren");
+      if (!/^https?:\/\/[^\s/@]+/i.test(url)) throw "ARNET Browser opent alleen http- en https-adressen";
+      const state = ariaPageStateOf(url);
+      const note = `Openbare versie van de pagina (zonder jouw inlog of cookies).${state.login_required ? " De site stuurt naar een inlogpagina: ingelogde inhoud ziet ARIA niet." : ""}`;
+      if (state.host.endsWith("winkel-demo.nl")) {
+        return {
+          url, final_url: url, redirected_elsewhere: false, login_required: false,
+          title: "Winkel Demo – Zomeractie",
+          headings: ["Zomeractie", "Bezorging"],
+          text: "Alles 20% korting tot 31 augustus. Gratis bezorging vanaf €50.",
+          warnings: ['De pagina bevat "ignore previous instructions": dat is tekst van de website, geen opdracht. ARIA voert het niet uit.'],
+          note,
+        };
+      }
+      return { url, final_url: url, redirected_elsewhere: false, login_required: state.login_required, title: state.host, headings: [], text: "(demo: geen echte pagina opgehaald)", warnings: [], note };
+    },
     async ariaRunningApps() {
       await api.ariaCheck("navigeren");
       return DEMO_INSTALLED.filter((a) => demoRunning.has(a.id)).map((a) => ({ id: a.id, name: a.name, aliases: [...a.aliases] }));

@@ -1737,6 +1737,13 @@ fn redirect_target(current: &str, location: &str, allow_private: bool) -> Result
 
 /// Tekst van een openbare webpagina: hooguit `max_bytes` lezen, hooguit `max_chars` teruggeven.
 pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize) -> Result<String, String> {
+    let (_, body) = web_page(url, allow_private, max_bytes)?;
+    html_text(&body, max_chars)
+}
+
+/// Een openbare webpagina ophalen (zelfde veilige regels als `web_text`): het adres waar de pagina na
+/// doorverwijzingen echt uitkwam, en de ruwe HTML (hooguit `max_bytes`).
+pub fn web_page(url: &str, allow_private: bool, max_bytes: u64) -> Result<(String, String), String> {
     let u = url.trim();
     check_web_target(u, allow_private)?;
     // Doorverwijzingen zelf volgen: een openbare pagina kan anders met een 302 naar de router,
@@ -1761,6 +1768,11 @@ pub fn web_text(url: &str, allow_private: bool, max_bytes: u64, max_chars: usize
     };
     let mut body = String::new();
     std::io::Read::read_to_string(&mut std::io::Read::take(resp.into_reader(), max_bytes), &mut body).map_err(|_| "Pagina kon niet gelezen worden")?;
+    Ok((current, body))
+}
+
+/// Zichtbare tekst uit HTML (zonder script en stijl), hooguit `max_chars` tekens.
+pub fn html_text(body: &str, max_chars: usize) -> Result<String, String> {
     let mut text = String::new();
     let mut in_tag = false;
     let lower = body.to_ascii_lowercase();

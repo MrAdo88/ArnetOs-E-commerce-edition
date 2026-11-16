@@ -3119,6 +3119,19 @@ export interface AriaCloseResult {
   name: string;
   message: string;
 }
+/** B131: wat ARIA van een webpagina las (openbare versie). */
+export interface AriaPageRead {
+  url: string;
+  final_url: string;
+  redirected_elsewhere: boolean;
+  login_required: boolean;
+  title: string;
+  headings: string[];
+  text: string;
+  /** Zinnen die de pagina gebruikt om een AI te sturen: alleen gemeld, nooit uitgevoerd. */
+  warnings: string[];
+  note: string;
+}
 export interface AriaFoundFile {
   name: string;
   path: string;

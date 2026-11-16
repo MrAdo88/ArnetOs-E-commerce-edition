@@ -226,3 +226,21 @@ pub async fn aria_running_apps() -> Result<Vec<InstalledApp>, String> {
     })
     .await
 }
+
+/// De openbare versie van een webpagina lezen: titel, koppen, begin van de tekst en waarschuwingen
+/// (B131, v4 fase B). Paginatekst is data, nooit een opdracht.
+#[tauri::command]
+pub async fn aria_read_page(url: String) -> Result<arnet_core::aria_web::PageRead, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+        let r = arnet_core::aria_web::read(&url);
+        let (outcome, detail) = match &r {
+            Ok(page) => (if page.login_required { "inloggen" } else { "gelukt" }, format!("{} kop(pen), {} waarschuwing(en)", page.headings.len(), page.warnings.len())),
+            Err(e) => ("mislukt", e.clone()),
+        };
+        let _ = aria_acties::record(&p, "lezen", &format!("pagina: {}", arnet_core::browser::host(&url)), outcome, &detail);
+        r
+    })
+    .await
+}
