@@ -7,7 +7,8 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
 import { fromBase64, MicError, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
-import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+import { VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+import { VoiceOrb } from "./VoiceOrb";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
 
@@ -415,7 +416,7 @@ export function VoicePanel({
   return (
     <section className="rail-voice" aria-label="ARNET Voice">
       {agentId === "aria" && <AriaAvatar state={state} levels={levels} />}
-      <KittMeter levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
+      <VoiceOrb levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} mode={state === "luistert" ? "listening" : state === "spreekt" ? "speaking" : state === "verwerkt" ? "processing" : "idle"} />
       <div className="rail-voice-state" aria-live="polite">
         <span>
           {state === "luistert" ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />} {VOICE_STATE_TEXT[state]}
