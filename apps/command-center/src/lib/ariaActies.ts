@@ -42,7 +42,9 @@ export type AriaStep =
   /** B130: venster van een programma naar voren halen ("wissel naar Blender"). */
   | { type: "focus"; id: string; name: string }
   /** B130: welke programma's nu open staan. */
-  | { type: "runningApps" };
+  | { type: "runningApps" }
+  /** B131: de webpagina die open staat lezen (openbare versie; paginatekst is data, geen opdracht). */
+  | { type: "readPage" };
 
 /** Wat de gebruiker eerst moet bevestigen (B129). */
 export type AriaConfirm =
@@ -208,6 +210,8 @@ const FOCUS: RegExp[] = [
   /^focus(?:\s+on)?\s+(.+)$/,
   /^bring\s+(.+?)\s+to\s+(?:the\s+)?front$/,
 ];
+// B131: "lees deze pagina (voor)", "wat staat er op deze pagina?", "read this page", "what's on this page?".
+const READ_PAGE = /^(?:(?:lees|read)\s+(?:(?:deze|de|die|this|the)\s+)?(?:web)?(?:pagina|page|site|website)(?:\s+(?:voor|hardop|aloud|out\s+loud|to\s+me))?(?:\s+(?:voor|aan)\s+mij)?|wat\s+staat\s+er\s+op\s+(?:deze|de|die)\s+(?:web)?(?:pagina|site|website)|what'?s\s+on\s+(?:this|the)\s+(?:page|site|website)|what\s+does\s+(?:this|the)\s+page\s+say)$/;
 const RUNNING_APPS = /^(?:welke\s+(?:programma'?s|apps?)\s+(?:draaien|staan\s+open|zijn\s+open|heb\s+ik\s+open)(?:\s+er)?(?:\s+nu)?|wat\s+(?:draait|staat\s+open)\s+(?:er\s+)?(?:nu\s+)?op\s+(?:mijn\s+)?(?:computer|pc|laptop)|(?:which|what)\s+(?:apps|programs)\s+are\s+(?:running|open)(?:\s+now)?)$/;
 const STOP_ALL = /^(?:stop\s+(?:alles|alle\s+acties|everything|all)|noodstop(?:\s+aan)?|emergency\s+stop|alles\s+stoppen)$/;
 
@@ -302,6 +306,10 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       continue;
     }
     // Fase F (B126): dagoverzicht, opdracht aan een agent, en de stand daarvan.
+    if (READ_PAGE.test(clause)) {
+      steps.push({ type: "readPage" });
+      continue;
+    }
     if (TODAY.test(clause)) {
       steps.push({ type: "today" });
       continue;
@@ -504,6 +512,24 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
               : res.status === "doorgegeven"
                 ? { step, outcome: "onbekend", message: res.message }
                 : { step, outcome: "mislukt", message: res.message };
+      } else if (step.type === "readPage") {
+        // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
+        const all = [...(await d.backend.browserTabs()), ...(await d.backend.browserEmbedTabs().catch(() => []))];
+        const own = [...siteTabs.values()].pop();
+        const tab = (own && all.find((x) => x.label === own)) || all[all.length - 1];
+        if (!tab || !tab.url || tab.url === "about:blank") {
+          r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
+        } else {
+          const page = await d.backend.ariaReadPage(tab.url);
+          const parts = [t("aria.readTitle", { title: page.title || tab.title || tab.url })];
+          if (page.headings.length) parts.push(`${t("aria.readHeadings")}\n${page.headings.map((h) => `• ${h}`).join("\n")}`);
+          if (page.text) parts.push(page.text.length > 500 ? `${page.text.slice(0, 500)}…` : page.text);
+          parts.push(...page.warnings.map((w) => `⚠ ${w}`));
+          parts.push(page.note);
+          // Paginatekst wordt alleen getoond/voorgelezen, nooit als opdracht uitgevoerd.
+          r = { step, outcome: page.login_required ? "inloggen" : "gelukt", message: parts.join("\n") };
+        }
+        await log("lezen", tab?.url ? `pagina: ${tab.url.slice(0, 100)}` : "pagina", r.outcome);
       } else if (step.type === "runningApps") {
         const list = await d.backend.ariaRunningApps();
         r = { step, outcome: "gelukt", message: list.length ? `${t("aria.runningList", { n: list.length })}\n${list.map((a) => `• ${a.name}`).join("\n")}` : t("aria.runningNone") };
@@ -808,6 +834,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.check");
       case "focus":
         return t("aria.say.switch", { name: first.name });
+      case "readPage":
       case "runningApps":
         return t("aria.say.check");
       case "stopAll":

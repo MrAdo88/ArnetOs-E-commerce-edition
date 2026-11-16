@@ -232,6 +232,7 @@ import type {
   AriaActionReport,
   AriaItem,
   AriaCloseResult,
+  AriaPageRead,
   AriaPageState,
   AriaFoundFile,
   BoardEntry,
@@ -411,6 +412,8 @@ export interface Backend {
   ariaFocusApp(id: string): Promise<AriaCloseResult>;
   /** B130: welke geïnstalleerde programma's nu draaien (alleen namen). */
   ariaRunningApps(): Promise<{ id: string; name: string; aliases: string[] }[]>;
+  /** B131: de openbare versie van een webpagina lezen (titel, koppen, tekst, waarschuwingen). */
+  ariaReadPage(url: string): Promise<AriaPageRead>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -921,6 +924,7 @@ export const tauriBackend: Backend = {
   ariaCloseApp: (id, confirmed) => invoke("aria_close_app", { id, confirmed }),
   ariaFocusApp: (id) => invoke("aria_focus_app", { id }),
   ariaRunningApps: () => invoke("aria_running_apps"),
+  ariaReadPage: (url) => invoke("aria_read_page", { url }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

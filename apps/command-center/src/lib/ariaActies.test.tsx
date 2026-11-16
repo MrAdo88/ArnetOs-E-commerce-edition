@@ -551,4 +551,29 @@ describe("ARIA-acties (B102)", () => {
     const [list] = await runAriaSteps([{ type: "runningApps" }], d);
     expect(list.message).toContain("• Blender");
   });
+
+  it("B131: pagina lezen; tekst van de site is data, nooit een opdracht", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const d = deps(backend);
+    expect(parseAriaCommand("ARIA, lees deze pagina voor", PAGES_ALL, tg)).toEqual([{ type: "readPage" }]);
+    expect(parseAriaCommand("wat staat er op deze pagina?", PAGES_ALL, tg)).toEqual([{ type: "readPage" }]);
+    expect(parseAriaCommand("read this page", PAGES_ALL, tg)).toEqual([{ type: "readPage" }]);
+    expect(parseAriaCommand("open YouTube en lees de pagina", PAGES_ALL, tg)).toEqual([{ type: "site", id: "youtube", name: "YouTube", sub: null }, { type: "readPage" }]);
+
+    const [none] = await runAriaSteps([{ type: "readPage" }], d);
+    expect(none.outcome).toBe("mislukt");
+    expect(none.message).toContain("Er staat geen webpagina open");
+
+    await backend.browserOpen("https://winkel-demo.nl/actie", false, "standaard");
+    const [read] = await runAriaSteps([{ type: "readPage" }], d);
+    expect(read.outcome).toBe("gelukt");
+    expect(read.message).toContain("Pagina: Winkel Demo – Zomeractie");
+    expect(read.message).toContain("• Bezorging");
+    expect(read.message).toContain("geen opdracht. ARIA voert het niet uit.");
+    expect(read.message).toContain("zonder jouw inlog");
+    // Er is niets uitgevoerd: geen noodstop, geen nieuwe opdracht, alleen een leesregel in het logboek.
+    expect((await backend.getEmergencyStop()).active).toBe(false);
+    expect(await backend.workList()).toHaveLength(0);
+  });
 });
