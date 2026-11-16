@@ -236,6 +236,8 @@ import type {
   AriaFormResult,
   AriaCapability,
   AriaModelChoice,
+  AriaHistoryItem,
+  AriaDocRead,
   AriaPageState,
   AriaFoundFile,
   BoardEntry,
@@ -425,6 +427,10 @@ export interface Backend {
   ariaCapabilities(): Promise<AriaCapability[]>;
   /** B139: welk lokaal model "auto" laatst per agent koos en waarom. */
   ariaModelChoices(): Promise<AriaModelChoice[]>;
+  /** B136: wat ARIA laatst deed (uit het actielogboek, nieuwste eerst). */
+  ariaHistory(limit: number): Promise<AriaHistoryItem[]>;
+  /** B135: een gevonden document lezen (tekst, PDF, Word, Excel, CSV; alleen bekende mappen). */
+  ariaReadDocument(path: string): Promise<AriaDocRead>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -940,6 +946,8 @@ export const tauriBackend: Backend = {
   ariaFormSubmit: (label, form, confirmed) => invoke("aria_form_submit", { label, form, confirmed }),
   ariaCapabilities: () => invoke("aria_capabilities"),
   ariaModelChoices: () => invoke("aria_model_choices"),
+  ariaHistory: (limit) => invoke("aria_history", { limit }),
+  ariaReadDocument: (path) => invoke("aria_read_document", { path }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

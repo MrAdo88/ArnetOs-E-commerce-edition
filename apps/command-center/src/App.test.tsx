@@ -1005,6 +1005,18 @@ describe("Command Center", () => {
     expect(document.body.textContent).not.toContain("demo-sleutel");
   });
 
+  it("Wat ARIA laatst deed (B136): kaart in Instellingen met uitkomst", async () => {
+    const backend = createMockBackend();
+    await backend.ariaLog("app", "Blender", "gelukt", "gestart");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "Wat ARIA laatst deed" }));
+    const row = (await card.findByText("app")).closest("li") as HTMLElement;
+    expect(row.textContent).toContain("gelukt");
+    expect(row.textContent).toContain("Blender");
+  });
+
   it("ARNET-account: inloggen zonder wachtwoord te bewaren, organisatie zien, uitloggen", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

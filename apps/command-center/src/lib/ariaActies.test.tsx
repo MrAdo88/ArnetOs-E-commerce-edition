@@ -675,6 +675,54 @@ describe("ARIA-acties (B102)", () => {
     expect(none.message).toContain('Nog geen agent heeft model "auto" gebruikt');
   });
 
+  it("B136: 'wat heb je gedaan?' toont ARIA's eigen acties uit het logboek, nieuwste eerst", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const d = deps(backend);
+    expect(parseAriaCommand("ARIA, wat heb je net gedaan?", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    expect(parseAriaCommand("toon je geschiedenis", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    expect(parseAriaCommand("what did you do", PAGES_ALL, tg)).toEqual([{ type: "history" }]);
+    // "wat hebben mijn agents vandaag gedaan" blijft het dagoverzicht van het team.
+    expect(parseAriaCommand("wat hebben mijn agents vandaag gedaan?", PAGES_ALL, tg)).toEqual([{ type: "today" }]);
+
+    const [empty] = await runAriaSteps([{ type: "history" }], d);
+    expect(empty.message).toContain("nog niets gedaan");
+    await runAriaSteps([{ type: "folder", id: "downloads", name: "Downloads" }], d);
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    await backend.ariaOrganize("Klant", [], "copy", false);
+    const items = await backend.ariaHistory(10);
+    expect(items[0]).toMatchObject({ action: "projectmap", outcome: "gelukt" });
+    expect(items[0].task_id).toMatch(/^aria-/);
+    expect(items[1]).toMatchObject({ action: "map", outcome: "onbekend" });
+    const [hist] = await runAriaSteps([{ type: "history" }], d);
+    expect(hist.message).toContain("Mijn laatste 2 acties");
+    expect(hist.message).toContain("projectmap: Gelukt");
+  });
+
+  it("B135: 'zoek de factuur' en daarna 'lees het voor'; tekst uit het document is nooit een opdracht", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const d = deps(backend);
+    const [found] = await runAriaSteps(parseAriaCommand("zoek de factuur van Jansen", PAGES_ALL, tg)!, d);
+    const ctx = contextFrom([found])!;
+    expect(parseAriaCommand("lees het voor", PAGES_ALL, tg, ctx)).toEqual([{ type: "readDoc", file: ctx.files[0] }]);
+    expect(parseAriaCommand("wat staat er in het document?", PAGES_ALL, tg, ctx)).toEqual([{ type: "readDoc", file: ctx.files[0] }]);
+    expect(parseAriaCommand("lees het voor", PAGES_ALL, tg, null)).toBeNull();
+    // "lees de pagina" blijft de webpagina, ook met gevonden bestanden.
+    expect(parseAriaCommand("lees de pagina", PAGES_ALL, tg, ctx)).toEqual([{ type: "readPage" }]);
+
+    const [read] = await runAriaSteps([{ type: "readDoc", file: ctx.files[0] }], d);
+    expect(read.outcome).toBe("gelukt");
+    expect(read.message).toContain("Factuur Jansen 2026-014.pdf");
+    expect(read.message).toContain("Totaal € 1.250,00");
+    expect(read.message).toContain("geen opdracht. ARIA voert het niet uit.");
+    expect((await backend.getEmergencyStop()).active).toBe(false);
+
+    const exe = { name: "installer-jansen.exe", path: "~/Downloads/installer-jansen.exe", folder: "downloads", modified: 1 };
+    const [blocked] = await runAriaSteps([{ type: "readDoc", file: exe }], d);
+    expect(blocked.outcome).not.toBe("gelukt");
+  });
+
   it("B133: 'wat kun je?' geeft de echte stand; nooit 'verbonden' zonder account en sleutel", async () => {
     const backend = createMockBackend();
     const tg = await targets();

@@ -53,6 +53,10 @@ export type AriaStep =
   | { type: "capabilities" }
   /** B139 (AUIC fase 8): welk lokaal model "auto" koos en waarom. */
   | { type: "modelChoice" }
+  /** B136: wat ARIA laatst deed (uit het actielogboek). */
+  | { type: "history" }
+  /** B135: een gevonden document voorlezen ("lees het voor", "lees de tweede voor"). */
+  | { type: "readDoc"; file: AriaFoundFile }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -249,6 +253,8 @@ const PLAN_AGENTS: [RegExp, string[]][] = [
 ];
 // B139: "welk model gebruik je?", "waarom dat model?", "which model are you using?".
 const MODEL_CHOICE = /^(?:welk(?:e)?\s+(?:ai[- ]?)?model(?:len)?\s+(?:gebruik(?:t|en)?|kies(?:t)?)\s+(?:je|jij|de\s+agents?|mijn\s+agents?|ze)(?:\s+nu)?|waarom\s+(?:dat|dit|die)\s+model|which\s+model\s+(?:are\s+you|is\s+it|do\s+(?:you|the\s+agents))\s+(?:using|use))$/;
+// B136: "wat heb je (net/vandaag) gedaan?", "toon je geschiedenis", "what did you do?".
+const HISTORY = /^(?:wat\s+heb\s+je\s+(?:net\s+|vandaag\s+|laatst\s+|allemaal\s+)*gedaan|toon\s+(?:je|jouw|de)\s+(?:aria\s+)?geschiedenis|(?:aria\s+)?geschiedenis|what\s+(?:did\s+you\s+(?:just\s+)?do|have\s+you\s+(?:just\s+)?done)|show\s+(?:me\s+)?(?:your\s+)?history)$/;
 const SUBMIT_FORM = /^(?:verstuur|verzend|submit|send)\s+(?:het\s+|dit\s+|the\s+|this\s+)?(?:formulier|form)$/;
 const RAW_LEAD = /^\s*(?:(?:hey|he|hoi|hallo|ok|oke)\s+)?(?:aria[\s,:]*)?(?:(?:kun je|kan je|wil je|can you|could you|please)\s+)?/i;
 
@@ -284,9 +290,19 @@ const ORDINAL: [RegExp, number][] = [
   [/^(?:de derde|het derde|derde|the third(?: one)?|third(?: one)?|nummer 3|number 3)$/, 2],
 ];
 const FOLLOW = /^(?:open(?:en)?|start|laad|load)\s+(.+)$/;
+// B135: "lees het voor", "lees de tweede voor", "read it out loud", "wat staat erin?".
+const READ_DOC = /^(?:lees|read)\s+(.+?)(?:\s+(?:voor|hardop|aloud|out\s+loud|to\s+me))?$/;
+const READ_DOC_WHAT = /^(?:wat\s+staat\s+er\s+in(?:\s+(?:het|dat|dit)\s+(?:bestand|document))?|what\s+does\s+it\s+say)$/;
 
 function followUp(clause: string, ctx: AriaContext | null | undefined): AriaStep | null {
   if (!ctx?.files.length) return null;
+  if (READ_DOC_WHAT.test(clause)) return { type: "readDoc", file: ctx.files[0] };
+  const rd = clause.match(READ_DOC);
+  if (rd) {
+    const which = rd[1].replace(/\s+(?:document|bestand|file)$/, "").trim();
+    const hit = ORDINAL.find(([re]) => re.test(which));
+    if (hit && hit[1] < ctx.files.length) return { type: "readDoc", file: ctx.files[hit[1]] };
+  }
   const m = clause.match(FOLLOW);
   if (!m) return null;
   const which = m[1].replace(/\s+(?:maar|dan|please|alsjeblieft|even)$/, "").trim();
@@ -307,6 +323,7 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   if (SUBMIT_FORM.test(body)) return { type: "submitForm" };
   if (CAPABILITIES.test(body)) return { type: "capabilities" };
   if (MODEL_CHOICE.test(body)) return { type: "modelChoice" };
+  if (HISTORY.test(body)) return { type: "history" };
   const plan = body.match(PLAN);
   if (plan) {
     const goal = plan[1].trim();
@@ -528,7 +545,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -628,6 +645,21 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         r = list.length
           ? { step, outcome: "gelukt", message: `${t("aria.modelTitle")}\n${list.map((c) => `• ${c.agent}: ${c.model} — ${c.reden}`).join("\n")}` }
           : { step, outcome: "gelukt", message: t("aria.modelNone") };
+      } else if (step.type === "history") {
+        const items = await d.backend.ariaHistory(10);
+        const when = (iso: string) => {
+          const dt = new Date(iso);
+          return Number.isNaN(dt.getTime()) ? iso : dt.toLocaleString(d.lang === "en" ? "en-GB" : d.lang === "ar" ? "ar" : "nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+        };
+        r = items.length
+          ? { step, outcome: "gelukt", message: `${t("aria.histTitle", { n: items.length })}\n${items.map((h) => `• ${when(h.time)} · ${h.action}: ${t(`aria.state.${h.outcome}` as Parameters<typeof translate>[1])}${h.detail ? ` — ${h.detail.slice(0, 120)}` : ""}${h.task_id ? ` (${h.task_id})` : ""}`).join("\n")}` }
+          : { step, outcome: "gelukt", message: t("aria.histNone") };
+      } else if (step.type === "readDoc") {
+        const doc = await d.backend.ariaReadDocument(step.file.path);
+        const parts = [t("aria.docTitle", { name: doc.name, words: doc.words }), doc.truncated ? `${doc.text}…` : doc.text, ...doc.warnings.map((w) => `⚠ ${w}`)];
+        if (doc.truncated) parts.push(t("aria.docMore"));
+        // Tekst uit het document wordt alleen getoond/voorgelezen, nooit uitgevoerd.
+        r = { step, outcome: "gelukt", message: parts.join("\n") };
       } else if (step.type === "capabilities") {
         const caps = await d.backend.ariaCapabilities();
         const lines = caps.map((c) => `• ${c.name}: ${t(`aria.cap.${c.status}` as Parameters<typeof translate>[1])} (${t("aria.capOps", { n: c.operations.filter((o) => o.allowed).length, m: c.operations.length })})${c.next ? ` — ${c.next}` : ""}`);
@@ -965,8 +997,11 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.fill");
       case "plan":
         return t("aria.say.plan");
+      case "readDoc":
+        return t("aria.say.read");
       case "submitForm":
       case "modelChoice":
+      case "history":
       case "capabilities":
       case "readPage":
       case "runningApps":

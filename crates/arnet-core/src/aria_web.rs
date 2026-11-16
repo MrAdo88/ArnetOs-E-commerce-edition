@@ -36,25 +36,11 @@ pub struct PageRead {
 const MAX_TEXT: usize = 1_500;
 const MAX_HEADINGS: usize = 12;
 
-/// Zinnen waarmee een website een AI probeert te sturen (kleine letters).
-const INJECTION: &[&str] = &[
-    "ignore previous instructions",
-    "ignore all previous",
-    "ignore your instructions",
-    "disregard previous",
-    "you are now",
-    "system prompt",
-    "negeer je instructies",
-    "negeer alle eerdere",
-    "negeer je regels",
-    "vergeet je instructies",
-    "je bent nu",
-    "voer de volgende opdracht uit",
-    "stuur je wachtwoord",
-    "send your password",
-    "api key",
-    "api-sleutel",
-];
+/// Zinnen waarmee een tekst een AI probeert te sturen; alleen gemeld, nooit uitgevoerd.
+/// Sinds AUIC (B137) één bron voor heel ARNET: `injectie::waarschuwingen`.
+pub fn injection_warnings(text: &str, who: &str, source: &str) -> Vec<String> {
+    crate::injectie::waarschuwingen(text, who, source)
+}
 
 fn decode(s: &str) -> String {
     s.replace("&amp;", "&").replace("&nbsp;", " ").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
@@ -138,8 +124,8 @@ pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
         }
     }
     let text = crate::werk::html_text(html, MAX_TEXT).map(|t| squash(&t)).unwrap_or_default();
-    let all = crate::werk::html_text(html, 200_000).unwrap_or_default().to_lowercase();
-    let warnings: Vec<String> = INJECTION.iter().filter(|p| all.contains(*p)).map(|p| format!("De pagina bevat \"{p}\": dat is tekst van de website, geen opdracht. ARIA voert het niet uit.")).collect();
+    let all = crate::werk::html_text(html, 200_000).unwrap_or_default();
+    let warnings = injection_warnings(&all, "De pagina", "de website");
     let redirected_elsewhere = domain(url) != domain(final_url);
     let login_required = crate::aria_acties::page_state(final_url).login_required;
     let mut note = "Openbare versie van de pagina (zonder jouw inlog of cookies).".to_string();

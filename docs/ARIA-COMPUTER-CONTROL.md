@@ -27,14 +27,14 @@ op de geïnstalleerde app met echte microfoon), 10 (echt Meta-account).
 
 | Fase | Onderwerp | Stand |
 |---|---|---|
-| A | Echte computerbediening | Programma's starten/sluiten, bestanden zoeken/openen, projectmappen, kopiëren/verplaatsen/hernoemen, vensters naar voren halen en draaiende programma's tonen: gebouwd. Documenten lezen en binnen vensters klikken: nog niet |
+| A | Echte computerbediening | Programma's starten/sluiten, bestanden zoeken/openen, projectmappen, kopiëren/verplaatsen/hernoemen, vensters naar voren halen, draaiende programma's tonen en documenten voorlezen (B135): gebouwd. Binnen vensters van andere programma's klikken: nog niet |
 | B | Browserbediening | Websites openen + inlogpagina herkennen, pagina lezen (titel, koppen, tekst; waarschuwing bij sturingspogingen, B131), formulieren invullen met controle en versturen alleen na Bevestigen (B132): gebouwd. Downloads en meerstaps web: nog niet |
 | C | Stem naar actie | "Hey ARIA", push-to-talk, lokale Whisper/Piper, onderbreken, Stop: gebouwd; echte microfoontest ontbreekt |
 | D | MCP en app-koppelingen | MCP-server (ChatGPT/Claude) live; overzicht "wat kan ARIA per app" met eerlijke stand (B133). Nog niet: Blender-specifieke koppeling, GitHub-acties vanuit ARIA |
 | E | Meerstaps-uitvoering | B125: Stop, één nieuwe poging, Verder; agents via B126; eerst een plan bij grotere doelen, uitvoeren pas na klik (B134) |
 | F | Echt Meta-account | Klaar om te testen op `feature/meta-account`; geblokkeerd op het account |
 | G | Beveiliging | Geen shell, vaste doelen, toestemming per programma, bevestiging bij verplaatsen/hernoemen/sluiten, noodstop, logboek met taaknummer |
-| H | Scherm | Voortgang, Stop, Verder, Bevestigen, Ongedaan maken, taaknummer; een apart takenoverzicht nog niet |
+| H | Scherm | Voortgang, Stop, Verder, Bevestigen, Ongedaan maken, taaknummer, Plan uitvoeren; overzicht per app (B133) en "Wat ARIA laatst deed" (B136) |
 | I | Echte acceptatie | Alleen Linux in tests; Windows/macOS: testlijst voor de founder |
 
 ## Testlijst voor de founder (geïnstalleerde app)

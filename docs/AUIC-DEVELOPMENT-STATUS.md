@@ -1,6 +1,6 @@
 # ARNET Unified Intelligence Core: ontwikkelstand (checkpoint)
 
-Branch: `feature/auic` (basis: main `7adee15`). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
+Branch: `feature/auic` (main erin tot en met #318). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
 Beslissingen: [AUIC-ARCHITECTURE-DECISIONS.md](AUIC-ARCHITECTURE-DECISIONS.md).
 
 Statussen: **COMPLETED** (gebouwd én aangetoond), **IN PROGRESS**, **BLOCKED**, **FAILED**, **NOT STARTED**.
@@ -21,10 +21,10 @@ deels af telt naar rato van de afgeronde eisen.
 | 8 | ARIA-integratie | IN PROGRESS | ARIA vertelt welk model "auto" koos en waarom (B139); ARIA delegeert al aan agents (B126) en toont plannen (B134) | Voortgang van gedelegeerde taken live in ARIA, hervatten vanaf checkpoint | 30% |
 | 9 | Commerciële distributie | IN PROGRESS | Licentie, herkomst, upstream-commit en wijzigingen voor overgenomen code (THIRD_PARTY_NOTICES.md) | Volledige inventaris van alle afhankelijkheden van ARNET (cargo/npm), modellicenties | 30% |
 | 10 | Testen en stabiliseren | IN PROGRESS | Kern-, integratie- en securitytests voor B137/B138; volledige lokale CI | Native Windows/macOS-acceptatie (BLOCKED: geen machines in deze omgeving) | 10% |
-| 11 | Dubbelingen opruimen | NOT STARTED | Geen dubbele systemen ingevoerd (geen tweede database, scheduler of proces) | Oude losse zinnenlijsten vervangen door `injectie.rs` (na merge van B135) | 0% |
+| 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; de losse zinnenlijst van ARIA (pagina's en documenten) vervangen door `injectie::waarschuwingen` (één bron) | De lijst in `leren.rs` (Learning Studio) samenvoegen met `injectie.rs`; oude adapters na verdere fasen | 20% |
 | 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
 
-**Gewogen voortgang: ±23%** ((100 + 30 + 0 + 0 + 20 + 30 + 0 + 30 + 30 + 10 + 0 + 0) / 12).
+**Gewogen voortgang: ±24%** ((100 + 30 + 0 + 0 + 20 + 30 + 0 + 30 + 30 + 10 + 20 + 0) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
@@ -39,7 +39,7 @@ deels af telt naar rato van de afgeronde eisen.
 
 ## Volgende stap
 
-1. Na merge van #317 (B135): de losse zinnenlijst in `aria_web` vervangen door `injectie::waarschuwingen` (fase 11).
+1. De zinnenlijst in `leren.rs` samenvoegen met `injectie.rs` (fase 11).
 2. Fase 8: live voortgang van gedelegeerde taken in ARIA.
 3. Fase 3: verificatie als vaste laatste stap in de takenmotor beoordelen tegen wat er al is.
 
