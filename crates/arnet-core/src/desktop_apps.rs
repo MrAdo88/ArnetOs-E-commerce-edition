@@ -321,6 +321,11 @@ fn process_hint(app: &InstalledApp, dirs: &[PathBuf]) -> Vec<String> {
     v
 }
 
+/// Linux: staat het proces op "Z" (beëindigd, wacht op opruimen)?
+fn is_zombie(proc_dir: &Path) -> bool {
+    std::fs::read_to_string(proc_dir.join("stat")).ok().and_then(|s| s.rsplit_once(')').map(|(_, r)| r.trim_start().starts_with('Z'))).unwrap_or(false)
+}
+
 /// Namen van draaiende processen (kleine letters, alleen de programmanaam).
 pub fn running_processes() -> BTreeSet<String> {
     let mut out = BTreeSet::new();
@@ -328,6 +333,10 @@ pub fn running_processes() -> BTreeSet<String> {
         if let Ok(rd) = std::fs::read_dir("/proc") {
             for e in rd.flatten() {
                 if !e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit())) {
+                    continue;
+                }
+                // Een beëindigd proces dat nog niet is opgeruimd (zombie) draait niet meer.
+                if is_zombie(&e.path()) {
                     continue;
                 }
                 if let Ok(c) = std::fs::read_to_string(e.path().join("comm")) {
@@ -438,7 +447,11 @@ pub fn launch_file_with(app: &InstalledApp, allowed: &[String], timeout: Duratio
     let before = running_processes();
     let was_running = matches(&hints, &before);
     let (prog, args) = launch_command(app, dirs, file)?;
-    Command::new(&prog).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("{} starten lukte niet: {e}", app.name))?;
+    let mut child = Command::new(&prog).args(&args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map_err(|e| format!("{} starten lukte niet: {e}", app.name))?;
+    // Opruimen als het programma later stopt (anders blijft het als "zombie" in de proceslijst staan).
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
     let what = file.and_then(|f| f.file_name()).map(|n| format!(" met {}", n.to_string_lossy())).unwrap_or_default();
     let win_note = if file.is_some() && app.id.starts_with("win:") { " (op Windows met het standaardprogramma voor dit soort bestand)" } else { "" };
     if was_running {
@@ -452,6 +465,97 @@ pub fn launch_file_with(app: &InstalledApp, allowed: &[String], timeout: Duratio
         }
     }
     Ok(LaunchResult { status: "doorgegeven".into(), name: app.name.clone(), message: format!("{} is doorgegeven aan het systeem, maar ik zie hem (nog) niet draaien. Kijk even of hij opent.", app.name) })
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct CloseResult {
+    /// "gesloten" (gecontroleerd weg), "draait_nog" (bijv. vraagt om op te slaan), "draaide_niet" of "toestemming".
+    pub status: String,
+    pub name: String,
+    pub message: String,
+}
+
+/// Proces-id's van dit programma (alleen processen van de huidige gebruiker, niet ARNET zelf). Linux/macOS.
+fn matching_pids(hints: &[String]) -> Vec<u32> {
+    let me = std::process::id();
+    let mut out = Vec::new();
+    if cfg!(target_os = "linux") {
+        let uid = |pid: &str| std::fs::read_to_string(format!("/proc/{pid}/status")).ok().and_then(|s| s.lines().find(|l| l.starts_with("Uid:")).and_then(|l| l.split_whitespace().nth(1).map(str::to_string)));
+        let my_uid = uid("self");
+        let Ok(rd) = std::fs::read_dir("/proc") else { return out };
+        for e in rd.flatten() {
+            let Some(pid) = e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()) else { continue };
+            if pid == me || uid(&pid.to_string()) != my_uid || is_zombie(&e.path()) {
+                continue;
+            }
+            let mut names = BTreeSet::new();
+            if let Ok(c) = std::fs::read_to_string(e.path().join("comm")) {
+                names.insert(c.trim().to_lowercase());
+            }
+            if let Ok(cmd) = std::fs::read(e.path().join("cmdline")) {
+                if let Some(n) = cmd.split(|b| *b == 0).next().and_then(|f| Path::new(&String::from_utf8_lossy(f).to_string()).file_name().and_then(|x| x.to_str()).map(str::to_lowercase)) {
+                    names.insert(n);
+                }
+            }
+            if matches(hints, &names) {
+                out.push(pid);
+            }
+        }
+    } else if let Ok(o) = Command::new("ps").args(["-xo", "pid=,comm="]).stdin(Stdio::null()).stderr(Stdio::null()).output() {
+        for line in String::from_utf8_lossy(&o.stdout).lines() {
+            let mut it = line.trim().splitn(2, ' ');
+            let (Some(pid), Some(cmd)) = (it.next().and_then(|p| p.parse::<u32>().ok()), it.next()) else { continue };
+            let name = Path::new(cmd.trim()).file_name().and_then(|f| f.to_str()).unwrap_or("").to_lowercase();
+            if pid != me && matches(hints, &BTreeSet::from([name])) {
+                out.push(pid);
+            }
+        }
+    }
+    out
+}
+
+/// Een programma netjes laten afsluiten (fase A, v4) en controleren dat het echt weg is. Alleen
+/// programma's die de gebruiker voor ARIA heeft toegestaan; de app vraagt vooraf om bevestiging
+/// (niet-opgeslagen werk). Nooit geforceerd: Windows krijgt een gewone sluitopdracht (`taskkill`
+/// zonder /F), macOS "quit" (het programma kan vragen om op te slaan), Linux het nette signaal TERM.
+pub fn close(app: &InstalledApp, allowed: &[String], timeout: Duration) -> Result<CloseResult, String> {
+    close_with(app, allowed, timeout, &linux_dirs())
+}
+
+pub fn close_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dirs: &[PathBuf]) -> Result<CloseResult, String> {
+    if !allowed.iter().any(|a| a == &app.id) {
+        return Ok(CloseResult { status: "toestemming".into(), name: app.name.clone(), message: format!("{} staat niet op de lijst van programma's die ARIA mag bedienen.", app.name) });
+    }
+    let hints = process_hint(app, dirs);
+    if !matches(&hints, &running_processes()) {
+        return Ok(CloseResult { status: "draaide_niet".into(), name: app.name.clone(), message: format!("{} draaide niet; er is niets gesloten.", app.name) });
+    }
+    if let Some(p) = app.id.strip_prefix("mac:") {
+        let stem = Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if stem.is_empty() || stem.chars().any(|c| c == '"' || c == '\\' || c.is_control()) {
+            return Err("Deze programmanaam kan ARIA niet veilig doorgeven".into());
+        }
+        Command::new("osascript").args(["-e", &format!("quit app \"{stem}\"")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().map_err(|e| format!("Sluiten lukte niet: {e}"))?;
+    } else if app.id.starts_with("win:") {
+        for h in &hints {
+            let exe = if h.ends_with(".exe") { h.clone() } else { format!("{h}.exe") };
+            if exe.chars().all(|c| c.is_alphanumeric() || " ._-".contains(c)) {
+                let _ = Command::new("taskkill").args(["/IM", &exe]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            }
+        }
+    } else {
+        for pid in matching_pids(&hints) {
+            let _ = Command::new("kill").args(["-TERM", &pid.to_string()]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        }
+    }
+    let start = Instant::now();
+    while start.elapsed() < timeout {
+        std::thread::sleep(Duration::from_millis(300));
+        if !matches(&hints, &running_processes()) {
+            return Ok(CloseResult { status: "gesloten".into(), name: app.name.clone(), message: format!("{} is gesloten (gecontroleerd: het programma draait niet meer).", app.name) });
+        }
+    }
+    Ok(CloseResult { status: "draait_nog".into(), name: app.name.clone(), message: format!("{} draait nog. Misschien vraagt het of je wilt opslaan: kijk even in het programma.", app.name) })
 }
 
 /// Toestaan of intrekken door de gebruiker (alleen vanuit ARNET zelf). Alleen bestaande programma's.
@@ -582,6 +686,26 @@ mod tests {
         let seen = std::fs::read_dir("/proc").unwrap().flatten().any(|e| std::fs::read(e.path().join("cmdline")).is_ok_and(|c| String::from_utf8_lossy(&c).contains("mijn avatar.blend") && String::from_utf8_lossy(&c).contains("arnettestview")));
         assert!(seen, "bestand als argument meegegeven");
         let _ = Command::new("pkill").arg("-x").arg("arnettestview").status();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn echt_sluiten_en_controleren_dat_het_weg_is() {
+        let d = tempfile::tempdir().unwrap();
+        let apps = d.path().join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let bin = d.path().join("arnettestsluit");
+        std::fs::copy("/bin/sleep", &bin).unwrap();
+        std::fs::write(apps.join("arnettestsluit.desktop"), format!("[Desktop Entry]\nType=Application\nName=ARNET Testsluit\nExec={} 30\n", bin.display())).unwrap();
+        let dirs = vec![apps];
+        let (app, _) = scan_linux(&dirs).into_iter().next().unwrap();
+        let allowed = vec![app.id.clone()];
+        assert_eq!(close_with(&app, &[], Duration::from_secs(1), &dirs).unwrap().status, "toestemming");
+        assert_eq!(close_with(&app, &allowed, Duration::from_secs(1), &dirs).unwrap().status, "draaide_niet");
+        assert_eq!(launch_with(&app, &allowed, Duration::from_secs(5), &dirs).unwrap().status, "gestart");
+        let r = close_with(&app, &allowed, Duration::from_secs(5), &dirs).unwrap();
+        assert_eq!(r.status, "gesloten", "{r:?}");
+        assert!(!matches(&process_hint(&app, &dirs), &running_processes()), "echt weg");
     }
 
     #[test]

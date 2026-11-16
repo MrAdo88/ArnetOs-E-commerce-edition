@@ -105,6 +105,8 @@ export interface Settings {
   aria_apps_allowed: string[];
   /** Niveau 3 (B126): ARIA mag opdrachten aan je agents geven. */
   aria_opdrachten: boolean;
+  /** B129: projectmappen, kopiëren/verplaatsen/hernoemen, programma's sluiten (standaard uit). */
+  aria_beheren: boolean;
 }
 
 export type SecretName =
@@ -3083,6 +3085,36 @@ export interface AriaTargets {
 /** Uitkomst van een programma starten (B123). */
 export interface AriaLaunchResult {
   /** "gestart" (gezien), "draaide_al", "doorgegeven" of "toestemming". */
+  status: string;
+  name: string;
+  message: string;
+}
+/** B129: één bestand in een ARIA-bestandsactie. */
+export interface AriaItem {
+  source: string;
+  target: string;
+  /** "gekopieerd", "verplaatst", "hernoemd", "teruggezet", "overgeslagen" of "mislukt". */
+  state: string;
+  error: string;
+}
+/** B129 (v4): gestructureerd resultaat van een ARIA-actie, met taaknummer voor het logboek. */
+export interface AriaActionReport {
+  task_id: string;
+  action: string;
+  tool: string;
+  /** "toegestaan", "bevestigen", "uit" of "noodstop". */
+  permission: string;
+  /** "klaar", "deels", "mislukt" of "niet_uitgevoerd". */
+  state: string;
+  verified: boolean;
+  message: string;
+  error: string;
+  audit_ref: string;
+  folder: string;
+  items: AriaItem[];
+}
+export interface AriaCloseResult {
+  /** "gesloten", "draait_nog", "draaide_niet", "toestemming" of "bevestigen". */
   status: string;
   name: string;
   message: string;

@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { contextFrom, openFoundFile, parseAriaCommand, resumeIndex, runAriaSteps, type AriaDeps, type AriaStep } from "./ariaActies";
+import { confirmAction, contextFrom, openFoundFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -429,5 +429,97 @@ describe("ARIA-acties (B102)", () => {
     await backend.patchSettings({ aria_opdrachten: false, revision: (await backend.getSettings()).revision ?? "" });
     const [off] = await runAriaSteps([{ type: "delegate", agent: "marketing", agentName: "Marketing", task: "nog iets doen" }], d);
     expect(off.outcome).toBe("geblokkeerd");
+  });
+  it("B129: projectmap, bestanden kopiëren/verplaatsen met bevestiging en ongedaan maken, hernoemen", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const d = deps(backend);
+    const [found] = await runAriaSteps(parseAriaCommand("zoek de nieuwste glb", PAGES_ALL, tg)!, d);
+    const ctx = contextFrom([found])!;
+    expect(parseAriaCommand('ARIA, maak een nieuwe projectmap "Avatar Malik"', PAGES_ALL, tg)).toEqual([{ type: "project", name: "Avatar Malik", files: [], mode: "copy" }]);
+    expect(parseAriaCommand("create a project folder called Avatar", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "project", name: "Avatar" });
+    const organize = parseAriaCommand("ARIA, organiseer deze bestanden in een nieuwe projectmap Avatar", PAGES_ALL, tg, ctx)!;
+    expect(organize[0]).toMatchObject({ type: "project", name: "Avatar", mode: "copy" });
+    expect((organize[0] as Extract<AriaStep, { type: "project" }>).files).toHaveLength(2);
+    expect(parseAriaCommand("verplaats ze naar projectmap Klant", PAGES_ALL, tg, ctx)?.[0]).toMatchObject({ type: "project", name: "Klant", mode: "move" });
+    expect(parseAriaCommand("zet deze bestanden in een nieuwe projectmap", PAGES_ALL, tg, ctx)?.[0]).toMatchObject({ type: "project", name: expect.stringMatching(/^Project \d{4}-\d{2}-\d{2}$/) });
+    expect(parseAriaCommand("zet deze bestanden in de map Downloads", PAGES_ALL, tg, ctx)).toBeNull();
+    expect(parseAriaCommand("verplaats ze naar projectmap Klant", PAGES_ALL, tg, null)).toBeNull();
+    expect(parseAriaCommand("hernoem de tweede naar Avatar oud", PAGES_ALL, tg, ctx)?.[0]).toMatchObject({ type: "rename", name: "Avatar oud" });
+
+    // Standaard uit: niets gebeurt.
+    const [off] = await runAriaSteps(organize, d);
+    expect(off.outcome).toBe("geblokkeerd");
+    expect(off.message).toContain("staat uit");
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+
+    const [copied] = await runAriaSteps(organize, d);
+    expect(copied.outcome).toBe("gelukt");
+    expect(copied.message).toContain("2 van 2 bestand(en) gekopieerd");
+    expect(copied.taskId).toMatch(/^aria-/);
+    expect(copied.undo).toBeUndefined();
+
+    // Verplaatsen: eerst bevestigen, dan echt, dan ongedaan maken.
+    const [ask] = await runAriaSteps(parseAriaCommand("verplaats ze naar projectmap Klant", PAGES_ALL, tg, ctx)!, d);
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.confirm?.kind).toBe("move");
+    const done = await confirmAction(backend, ask.confirm!);
+    expect(done.ok).toBe(true);
+    expect(done.undo).toHaveLength(2);
+    expect((await backend.ariaOrganize("Klant", [ctx.files[0].path], "copy", false)).items[0].error).toContain("bestaat niet");
+    const back = await undoMove(backend, done.undo!);
+    expect(back).toEqual({ ok: true, message: "2 van 2 bestand(en) teruggezet op de oude plek." });
+
+    // Hernoemen: bevestigen, extensie blijft.
+    const [ren] = await runAriaSteps(parseAriaCommand("hernoem de tweede naar Avatar oud", PAGES_ALL, tg, ctx)!, d);
+    expect(ren.confirm?.kind).toBe("rename");
+    expect(await confirmAction(backend, ren.confirm!)).toMatchObject({ ok: true, message: 'Hernoemd naar "Avatar oud.glb" (gecontroleerd).' });
+    expect((await backend.ariaRename(ctx.files[0].path, "x.exe", true)).message).toContain("extensie");
+  });
+
+  it("B129: programma sluiten na bevestiging, en 'stop alles' zet de noodstop aan", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const d = deps(backend);
+    expect(parseAriaCommand("ARIA, sluit Blender", PAGES_ALL, tg)).toEqual([{ type: "close", id: "linux:blender", name: "Blender" }]);
+    expect(parseAriaCommand("close blender", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "close" });
+    expect(parseAriaCommand("sluit Pietje", PAGES_ALL, tg)).toBeNull();
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    await backend.ariaAllowApp("linux:blender", true);
+    await backend.ariaLaunchApp("linux:blender");
+    const [ask] = await runAriaSteps([{ type: "close", id: "linux:blender", name: "Blender" }], d);
+    expect(ask.confirm).toEqual({ kind: "close", id: "linux:blender", name: "Blender" });
+    expect(await confirmAction(backend, ask.confirm!)).toMatchObject({ ok: true, message: expect.stringContaining("is gesloten (gecontroleerd") });
+    expect((await backend.ariaLaunchApp("linux:blender")).status).toBe("gestart");
+
+    expect(parseAriaCommand("ARIA, stop alles", PAGES_ALL, tg)).toEqual([{ type: "stopAll" }]);
+    expect(parseAriaCommand("stop everything", PAGES_ALL, tg)).toEqual([{ type: "stopAll" }]);
+    let seen = false;
+    const [stopped] = await runAriaSteps([{ type: "stopAll" }], deps(backend, { navigationOn: false, onStopAll: (s) => (seen = s.active) }));
+    expect(stopped.outcome).toBe("gelukt");
+    expect(seen).toBe(true);
+    expect((await backend.getEmergencyStop()).active).toBe(true);
+    // Daarna doet ARIA niets meer buiten ARNET (ook niet bestanden beheren).
+    expect((await backend.ariaOrganize("X", [], "copy", false)).permission).toBe("noodstop");
+  });
+
+  it("in het gesprek: 'verplaats ze naar projectmap Klant', Bevestigen en Ongedaan maken", async () => {
+    const backend = createMockBackend();
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const say = async (text: string) => {
+      const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.submit(input.closest("form")!);
+    };
+    await say("zoek de nieuwste glb");
+    await within(rail).findByText(/Nieuwste glb: avatar_malik_v3.glb/);
+    await say("verplaats ze naar projectmap Klant");
+    fireEvent.click(await within(rail).findByRole("button", { name: "Bevestigen" }));
+    await within(rail).findByText(/2 van 2 bestand\(en\) verplaatst naar "Klant"/);
+    fireEvent.click(await within(rail).findByRole("button", { name: "Ongedaan maken" }));
+    await within(rail).findByText(/2 van 2 bestand\(en\) teruggezet/);
   });
 });
