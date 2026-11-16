@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { openFoundFile, parseAriaCommand, runAriaSteps, type AriaDeps } from "./ariaActies";
+import { contextFrom, openFoundFile, parseAriaCommand, resumeIndex, runAriaSteps, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -323,5 +323,82 @@ describe("ARIA-acties (B102)", () => {
     const buttons = await within(card).findAllByRole("button", { name: "Openen in Blender" });
     fireEvent.click(buttons[0]);
     await waitFor(() => expect(within(card).getByText(/Blender is gestart met avatar_project_v4.blend/)).toBeTruthy());
+  });
+
+  it("fase C: Stop tussen stappen, eerlijk 'gestopt', en Verder gaat door waar het bleef", async () => {
+    const backend = createMockBackend();
+    const steps: AriaStep[] = [
+      { type: "page", page: "invoices" as Page },
+      { type: "theme", theme: "licht" },
+      { type: "folder", id: "downloads", name: "Downloads" },
+    ];
+    let stop = false;
+    const seen: number[] = [];
+    const d = deps(backend, { cancelled: () => stop, onProgress: (r) => { seen.push(r.length); if (r.length === 1) stop = true; } });
+    const first = await runAriaSteps(steps, d);
+    expect(first.map((r) => r.outcome)).toEqual(["gelukt", "gestopt"]);
+    expect(first[1].message).toContain("2 stap(pen) niet uitgevoerd");
+    expect(seen).toEqual([1, 2]);
+    expect(d.page).toBe("invoices");
+    // Verder: vanaf de gestopte stap, de rest wordt alsnog gedaan.
+    const at = resumeIndex(steps, first)!;
+    expect(at).toBe(1);
+    stop = false;
+    const rest = await runAriaSteps(steps.slice(at), deps(backend));
+    expect(rest.map((r) => r.outcome)).toEqual(["gelukt", "onbekend"]);
+    expect(resumeIndex(steps, [...first.slice(0, at), ...rest])).toBeNull();
+    expect((await backend.readLog(20)).some((e) => e.detail.includes("gestopt door de gebruiker"))).toBe(true);
+  });
+
+  it("fase C: tijdelijke fout één keer opnieuw, weigering nooit opnieuw", async () => {
+    const base = createMockBackend();
+    let calls = 0;
+    const flaky: Backend = { ...base, ariaOpenFolder: async (id: string) => { calls++; if (calls === 1) throw "Je computer kon de map niet openen: bezet"; return base.ariaOpenFolder(id); } };
+    const [r] = await runAriaSteps([{ type: "folder", id: "downloads", name: "Downloads" }], deps(flaky));
+    expect(calls).toBe(2);
+    expect(r.outcome).toBe("onbekend");
+    expect(r.message).toContain("Na één nieuwe poging");
+    let refused = 0;
+    const strict: Backend = { ...base, ariaOpenFolder: async () => { refused++; throw "Deze map kent ARIA niet"; } };
+    const [b] = await runAriaSteps([{ type: "folder", id: "x", name: "X" }], deps(strict));
+    expect(refused).toBe(1);
+    expect(b.outcome).toBe("geblokkeerd");
+    let always = 0;
+    const broken: Backend = { ...base, ariaOpenFolder: async () => { always++; throw "lukte niet"; } };
+    const [c] = await runAriaSteps([{ type: "folder", id: "downloads", name: "Downloads" }], deps(broken));
+    expect(always).toBe(2);
+    expect(c.outcome).toBe("mislukt");
+  });
+
+  it("fase C: vervolgzin 'open het' of 'open de tweede' na een zoekresultaat", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const results = await runAriaSteps([{ type: "latest", kind: "glb", exts: ["glb"], query: "", folder: "downloads" }], deps(backend));
+    const ctx = contextFrom(results)!;
+    expect(ctx.files[0].name).toBe("avatar_malik_v3.glb");
+    expect(parseAriaCommand("open het", PAGES_ALL, tg, ctx)).toEqual([{ type: "openFound", file: ctx.files[0], app: null }]);
+    expect(parseAriaCommand("open de tweede", PAGES_ALL, tg, ctx)).toEqual([{ type: "openFound", file: ctx.files[1], app: null }]);
+    expect(parseAriaCommand("open the first one", PAGES_ALL, tg, ctx)?.[0]).toMatchObject({ type: "openFound" });
+    expect(parseAriaCommand("open de vijfde", PAGES_ALL, tg, ctx)).toBeNull();
+    expect(parseAriaCommand("open het", PAGES_ALL, tg, null)).toBeNull();
+    const [opened] = await runAriaSteps(parseAriaCommand("open het", PAGES_ALL, tg, ctx)!, deps(backend));
+    expect(opened.outcome).toBe("onbekend");
+    expect(opened.message).toContain("avatar_malik_v3.glb");
+  });
+
+  it("in het gesprek: 'zoek de nieuwste glb' en daarna 'open het'", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const say = async (text: string) => {
+      const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.submit(input.closest("form")!);
+    };
+    await say("zoek de nieuwste glb");
+    await within(rail).findByText(/Nieuwste glb: avatar_malik_v3.glb/);
+    await say("open het");
+    await waitFor(() => expect(within(rail).getByText(/avatar_malik_v3.glb te openen/)).toBeTruthy());
   });
 });
