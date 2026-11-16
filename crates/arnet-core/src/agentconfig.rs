@@ -826,6 +826,9 @@ pub(crate) fn run_metered_format(
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
     schema: Option<&serde_json::Value>,
 ) -> Result<(String, Completion), String> {
+    // Ollama-model "auto" (AUIC fase 2, B138): per taak het passende lokale model kiezen.
+    let auto = auto_model(settings, cfg, &format!("{system}\n{prompt}"))?;
+    let cfg = auto.as_ref().unwrap_or(cfg);
     let b = &cfg.budget;
     let global = finops_policy(conn)?;
     let money_capped = b.cents_per_request.is_some() || b.cents_per_day.is_some()
@@ -935,6 +938,24 @@ pub(crate) fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a st
     } else {
         (c.provider.as_str(), c.model.as_str())
     }
+}
+
+/// Bij Ollama-model "auto": kies per taak een geïnstalleerd lokaal model (B138, `modelkeuze`).
+/// Alleen Ollama (lokaal, gratis); een reservemodel blijft zoals ingesteld. Geen model: eerlijke fout.
+fn auto_model(settings: &Settings, cfg: &AgentConfig, text: &str) -> Result<Option<AgentConfig>, String> {
+    if resolve(settings, &cfg.model.primary) != ("ollama", "auto") {
+        return Ok(None);
+    }
+    let st = crate::ollama_beheer::status(&settings.ollama_url);
+    if !st.running {
+        return Err(format!("Modelkeuze \"auto\": {}", st.message));
+    }
+    let kandidaten: Vec<crate::modelkeuze::Kandidaat> = st.models.iter().map(|m| crate::modelkeuze::Kandidaat { name: m.name.clone(), size_b: crate::modelkeuze::parameters(&m.parameters) }).collect();
+    let geladen: Vec<String> = st.loaded.iter().map(|l| l.name.clone()).collect();
+    let keuze = crate::modelkeuze::kies(text, &kandidaten, &geladen).ok_or("Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect.")?;
+    let mut c = cfg.clone();
+    c.model.primary = ModelChoice { provider: "ollama".into(), model: keuze.model };
+    Ok(Some(c))
 }
 
 /// Gratis = op de eigen computer (Ollama). Een eigen AI-adres kan ook een betaalde cloud zijn: niet gratis.
@@ -1328,6 +1349,35 @@ mod tests {
         assert!(s.starts_with("Vaste regel: verzin niets."));
         assert!(s.contains("de regels hierboven gaan altijd voor") && s.contains("Doelen: Snel antwoorden") && s.contains("Doe nooit: kortingen beloven"));
         assert_eq!(system_prompt("Alleen dit", &Prompts::default()), "Alleen dit");
+    }
+
+    #[test]
+    fn auto_model_kiest_lokaal_per_taak_en_nooit_betaald() {
+        // AUIC fase 2 (B138): Ollama-model "auto" kiest per taak een geïnstalleerd lokaal model.
+        let (_d, p, conn) = setup();
+        let mut cfg = get(&conn, "klantenservice").unwrap().config;
+        cfg.model.primary = ModelChoice { provider: "ollama".into(), model: "auto".into() };
+        save(&conn, &p, "klantenservice", &cfg, USER, "").unwrap();
+        let tags = json!({"models": [
+            {"name": "llama3.2:1b", "size": 1_300_000_000u64, "details": {"parameter_size": "1.2B"}},
+            {"name": "qwen2.5:7b", "size": 4_700_000_000u64, "details": {"parameter_size": "7.6B"}},
+            {"name": "nomic-embed-text:latest", "size": 270_000_000u64, "details": {"parameter_size": "137M"}}]});
+        let reply = |m: &str| json!({"response": "Klaar", "model": m, "prompt_eval_count": 10, "eval_count": 5});
+        // Eenvoudig: het kleinste model.
+        let (s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", tags.clone()), ("200 OK", json!({"models": []})), ("200 OK", reply("llama3.2:1b"))]);
+        assert_eq!(generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap(), "Klaar");
+        let calls = seen.lock().unwrap().clone();
+        assert_eq!(calls.iter().map(|c| c.1.as_str()).collect::<Vec<_>>(), ["/api/version", "/api/tags", "/api/ps", "/api/generate"]);
+        assert!(calls[3].2.contains("\"model\":\"llama3.2:1b\""), "{}", calls[3].2);
+        // Moeilijk (rekenen en redeneren): het grootste model, nooit het inbeddingsmodel.
+        let (s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", tags), ("200 OK", json!({"models": []})), ("200 OK", reply("qwen2.5:7b"))]);
+        generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Leg stap voor stap uit waarom de marge daalt en bereken de kostprijs per product.").unwrap();
+        assert!(seen.lock().unwrap()[3].2.contains("\"model\":\"qwen2.5:7b\""));
+        // Geen modellen: eerlijke fout, geen aanroep naar een andere (betaalde) dienst.
+        let (s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", json!({"models": []})), ("200 OK", json!({"models": []}))]);
+        let err = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap_err();
+        assert!(err.contains("nog geen bruikbaar Ollama-model"), "{err}");
+        assert_eq!(seen.lock().unwrap().len(), 3, "geen AI-aanroep zonder model");
     }
 
     #[test]
