@@ -350,6 +350,8 @@ export const nl = {
   "aria.stopBtn": "Stop",
   "aria.stopped": "Gestopt op jouw verzoek; {n} stap(pen) niet uitgevoerd.",
   "aria.retried": "(Na één nieuwe poging.)",
+  "aria.modelTitle": "Laatste keuze van \"auto\" per agent (altijd een lokaal model, gratis):",
+  "aria.modelNone": "Nog geen agent heeft model \"auto\" gebruikt. Zet bij een agent Ollama met model \"auto\" om ARNET per taak het passende lokale model te laten kiezen.",
   "aria.planTitle": "Plan voor \"{goal}\" (er is nog niets gedaan):",
   "aria.planOpen": "{file} openen in {app} (controle: draait het echt?)",
   "aria.planDefaultApp": "het standaardprogramma",

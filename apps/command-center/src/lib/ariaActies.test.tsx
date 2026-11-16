@@ -665,6 +665,16 @@ describe("ARIA-acties (B102)", () => {
     expect(within(rail).queryByRole("button", { name: "Plan uitvoeren" })).toBeNull();
   });
 
+  it("B139: 'welk model gebruik je?' toont de keuze van 'auto' of zegt eerlijk dat er nog geen is", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    expect(parseAriaCommand("ARIA, welk model gebruik je nu?", PAGES_ALL, tg)).toEqual([{ type: "modelChoice" }]);
+    expect(parseAriaCommand("waarom dat model?", PAGES_ALL, tg)).toEqual([{ type: "modelChoice" }]);
+    expect(parseAriaCommand("which model are you using", PAGES_ALL, tg)).toEqual([{ type: "modelChoice" }]);
+    const [none] = await runAriaSteps([{ type: "modelChoice" }], deps(backend));
+    expect(none.message).toContain('Nog geen agent heeft model "auto" gebruikt');
+  });
+
   it("B133: 'wat kun je?' geeft de echte stand; nooit 'verbonden' zonder account en sleutel", async () => {
     const backend = createMockBackend();
     const tg = await targets();

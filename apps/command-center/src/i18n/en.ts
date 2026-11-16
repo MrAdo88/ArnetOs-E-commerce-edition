@@ -345,6 +345,8 @@ export const en: Record<Key, string> = {
   "aria.stopBtn": "Stop",
   "aria.stopped": "Stopped at your request; {n} step(s) not done.",
   "aria.retried": "(After one retry.)",
+  "aria.modelTitle": "Latest \"auto\" choice per agent (always a local model, free):",
+  "aria.modelNone": "No agent has used model \"auto\" yet. Set an agent to Ollama with model \"auto\" to let ARNET pick the right local model per task.",
   "aria.planTitle": "Plan for \"{goal}\" (nothing has been done yet):",
   "aria.planOpen": "Open {file} in {app} (check: is it really running?)",
   "aria.planDefaultApp": "the default program",

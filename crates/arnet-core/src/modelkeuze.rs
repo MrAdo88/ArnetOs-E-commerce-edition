@@ -156,6 +156,30 @@ pub fn kies(text: &str, kandidaten: &[Kandidaat], geladen: &[String]) -> Option<
     Some(Keuze { model: pick.name.clone(), reden: format!("{reden} (moeilijkheid {:.2}, {})", m.score, m.niveau), moeilijkheid: m })
 }
 
+/// De laatste keuze per agent (alleen in het geheugen van dit programma; niets geheims).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct LaatsteKeuze {
+    pub agent: String,
+    pub model: String,
+    pub reden: String,
+    /// UTC-tijd.
+    pub time: String,
+}
+
+static LAATSTE: LazyLock<std::sync::Mutex<std::collections::BTreeMap<String, LaatsteKeuze>>> = LazyLock::new(Default::default);
+
+/// Onthoud welke keuze "auto" voor deze agent maakte (voor ARIA: "welk model gebruik je?").
+pub fn onthoud(agent: &str, keuze: &Keuze) {
+    if let Ok(mut m) = LAATSTE.lock() {
+        m.insert(agent.to_string(), LaatsteKeuze { agent: agent.to_string(), model: keuze.model.clone(), reden: keuze.reden.clone(), time: crate::store::now() });
+    }
+}
+
+/// De laatste keuzes van "auto", per agent.
+pub fn laatste() -> Vec<LaatsteKeuze> {
+    LAATSTE.lock().map(|m| m.values().cloned().collect()).unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +216,10 @@ mod tests {
         assert!(mid.reden.contains("al geladen") || mid.reden.contains("kleinste"), "{mid:?}");
         assert!(kies("hoi", &[k("nomic-embed-text", 0.1)], &[]).is_none(), "geen bruikbaar model");
         assert!(kies("hoi", &[], &[]).is_none());
+        let keuze = kies("Hoi!", &models, &[]).unwrap();
+        onthoud("test-agent-modelkeuze", &keuze);
+        let l = laatste().into_iter().find(|x| x.agent == "test-agent-modelkeuze").unwrap();
+        assert_eq!(l.model, "llama3.2:1b");
+        assert!(l.reden.contains("kleinste"));
     }
 }

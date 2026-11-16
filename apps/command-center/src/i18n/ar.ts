@@ -346,6 +346,8 @@ export const ar: Record<Key, string> = {
   "aria.stopBtn": "إيقاف",
   "aria.stopped": "توقفت بناءً على طلبك؛ لم تُنفَّذ {n} خطوة.",
   "aria.retried": "(بعد محاولة إضافية واحدة.)",
+  "aria.modelTitle": "آخر اختيار لـ \"auto\" لكل وكيل (نموذج محلي دائماً، مجاني):",
+  "aria.modelNone": "لم يستخدم أي وكيل النموذج \"auto\" بعد. اضبط وكيلاً على Ollama بالنموذج \"auto\" ليختار ARNET النموذج المحلي المناسب لكل مهمة.",
   "aria.planTitle": "خطة لـ \"{goal}\" (لم يتم تنفيذ أي شيء بعد):",
   "aria.planOpen": "فتح {file} في {app} (تحقق: هل يعمل فعلاً؟)",
   "aria.planDefaultApp": "البرنامج الافتراضي",

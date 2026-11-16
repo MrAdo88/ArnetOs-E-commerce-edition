@@ -827,7 +827,7 @@ pub(crate) fn run_metered_format(
     schema: Option<&serde_json::Value>,
 ) -> Result<(String, Completion), String> {
     // Ollama-model "auto" (AUIC fase 2, B138): per taak het passende lokale model kiezen.
-    let auto = auto_model(settings, cfg, &format!("{system}\n{prompt}"))?;
+    let auto = auto_model(settings, cfg, agent_id, &format!("{system}\n{prompt}"))?;
     let cfg = auto.as_ref().unwrap_or(cfg);
     let b = &cfg.budget;
     let global = finops_policy(conn)?;
@@ -942,7 +942,7 @@ pub(crate) fn resolve<'a>(settings: &'a Settings, c: &'a ModelChoice) -> (&'a st
 
 /// Bij Ollama-model "auto": kies per taak een geïnstalleerd lokaal model (B138, `modelkeuze`).
 /// Alleen Ollama (lokaal, gratis); een reservemodel blijft zoals ingesteld. Geen model: eerlijke fout.
-fn auto_model(settings: &Settings, cfg: &AgentConfig, text: &str) -> Result<Option<AgentConfig>, String> {
+fn auto_model(settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str) -> Result<Option<AgentConfig>, String> {
     if resolve(settings, &cfg.model.primary) != ("ollama", "auto") {
         return Ok(None);
     }
@@ -953,6 +953,7 @@ fn auto_model(settings: &Settings, cfg: &AgentConfig, text: &str) -> Result<Opti
     let kandidaten: Vec<crate::modelkeuze::Kandidaat> = st.models.iter().map(|m| crate::modelkeuze::Kandidaat { name: m.name.clone(), size_b: crate::modelkeuze::parameters(&m.parameters) }).collect();
     let geladen: Vec<String> = st.loaded.iter().map(|l| l.name.clone()).collect();
     let keuze = crate::modelkeuze::kies(text, &kandidaten, &geladen).ok_or("Modelkeuze \"auto\": er staat nog geen bruikbaar Ollama-model op deze computer. Download er een bij AI Connect.")?;
+    crate::modelkeuze::onthoud(agent_id, &keuze);
     let mut c = cfg.clone();
     c.model.primary = ModelChoice { provider: "ollama".into(), model: keuze.model };
     Ok(Some(c))
@@ -1373,6 +1374,10 @@ mod tests {
         let (s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", tags), ("200 OK", json!({"models": []})), ("200 OK", reply("qwen2.5:7b"))]);
         generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Leg stap voor stap uit waarom de marge daalt en bereken de kostprijs per product.").unwrap();
         assert!(seen.lock().unwrap()[3].2.contains("\"model\":\"qwen2.5:7b\""));
+        // ARIA kan zien welk model gekozen werd en waarom (fase 8).
+        let last = crate::modelkeuze::laatste().into_iter().find(|l| l.agent == "klantenservice").unwrap();
+        assert_eq!(last.model, "qwen2.5:7b");
+        assert!(last.reden.contains("grootste model"));
         // Geen modellen: eerlijke fout, geen aanroep naar een andere (betaalde) dienst.
         let (s, seen) = ollama(vec![("200 OK", json!({"version": "0.5.0"})), ("200 OK", json!({"models": []})), ("200 OK", json!({"models": []}))]);
         let err = generate(&conn, &s, &Endpoints::default(), "klantenservice", "", "Hoi").unwrap_err();

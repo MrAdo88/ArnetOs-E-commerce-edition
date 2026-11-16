@@ -3154,6 +3154,13 @@ export interface AriaCapability {
   cancel: boolean;
   next: string;
 }
+/** B139: welk lokaal model "auto" laatst voor een agent koos, en waarom. */
+export interface AriaModelChoice {
+  agent: string;
+  model: string;
+  reden: string;
+  time: string;
+}
 export interface AriaFoundFile {
   name: string;
   path: string;
