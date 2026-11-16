@@ -226,6 +226,13 @@ export function Chat({
     return true;
   };
 
+  /** B134: een goedgekeurd plan uitvoeren als nieuwe reeks (met voortgang, Stop en controles). */
+  const runPlan = async (steps: AriaStep[], text: string) => {
+    const id = Date.now() + Math.random();
+    setActs((a) => [...a.slice(-5), { id, text: `${t("aria.planRun")}: ${text}`, results: null, steps, running: true }]);
+    await executeSteps(id, steps, []);
+  };
+
   /** Stappen uitvoeren met live voortgang en Stop (fase C); `prior` = al gedane stappen bij "Verder". */
   const executeSteps = async (id: number, steps: AriaStep[], prior: AriaResult[]): Promise<AriaResult[]> => {
     cancelled.current[id] = false;
@@ -425,6 +432,17 @@ export function Chat({
                         )}
                         {r.allow && fileNote[r.allow.id] && <span className="aria-file-note" role="status">{fileNote[r.allow.id]}</span>}
                         {r.taskId && <span className="muted small"> {t("aria.task", { id: r.taskId })}</span>}
+                        {r.plan && !confirmed[`${a.id}-${i}-plan`] && (
+                          <button
+                            className="btn small"
+                            onClick={() => {
+                              setConfirmed((c) => ({ ...c, [`${a.id}-${i}-plan`]: true }));
+                              void runPlan(r.plan!, a.text);
+                            }}
+                          >
+                            {t("aria.planRun")}
+                          </button>
+                        )}
                         {r.confirm && !confirmed[`${a.id}-${i}`] && (
                           <button
                             className="btn small"

@@ -31,7 +31,7 @@ op de geïnstalleerde app met echte microfoon), 10 (echt Meta-account).
 | B | Browserbediening | Websites openen + inlogpagina herkennen, pagina lezen (titel, koppen, tekst; waarschuwing bij sturingspogingen, B131), formulieren invullen met controle en versturen alleen na Bevestigen (B132): gebouwd. Downloads en meerstaps web: nog niet |
 | C | Stem naar actie | "Hey ARIA", push-to-talk, lokale Whisper/Piper, onderbreken, Stop: gebouwd; echte microfoontest ontbreekt |
 | D | MCP en app-koppelingen | MCP-server (ChatGPT/Claude) live; overzicht "wat kan ARIA per app" met eerlijke stand (B133). Nog niet: Blender-specifieke koppeling, GitHub-acties vanuit ARIA |
-| E | Meerstaps-uitvoering | B125: Stop, één nieuwe poging, Verder; agents via B126 |
+| E | Meerstaps-uitvoering | B125: Stop, één nieuwe poging, Verder; agents via B126; eerst een plan bij grotere doelen, uitvoeren pas na klik (B134) |
 | F | Echt Meta-account | Klaar om te testen op `feature/meta-account`; geblokkeerd op het account |
 | G | Beveiliging | Geen shell, vaste doelen, toestemming per programma, bevestiging bij verplaatsen/hernoemen/sluiten, noodstop, logboek met taaknummer |
 | H | Scherm | Voortgang, Stop, Verder, Bevestigen, Ongedaan maken, taaknummer; een apart takenoverzicht nog niet |

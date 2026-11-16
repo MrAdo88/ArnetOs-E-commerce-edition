@@ -617,6 +617,54 @@ describe("ARIA-acties (B102)", () => {
     expect(none.message).toContain("nog niets ingevuld");
   });
 
+  it("B134: 'ga verder met mijn 3D-avatar' wordt eerst een plan; pas na de klik gebeurt er iets", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const step = parseAriaCommand("ARIA, ga verder met mijn 3D-avatar", PAGES_ALL, tg)![0] as Extract<AriaStep, { type: "plan" }>;
+    expect(step).toMatchObject({ type: "plan", goal: "3d-avatar", query: "avatar" });
+    expect(step.apps.map((a) => a.id)).toContain("linux:blender");
+    const creative = (tg.agents ?? []).find(([id]) => id === "creative");
+    expect(step.agent).toEqual(creative ? { id: "creative", name: creative[1] } : null);
+    expect(parseAriaCommand("continue developing my avatar", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "plan", query: "avatar" });
+
+    const work = (await backend.workList()).length;
+    const [planned] = await runAriaSteps([step], deps(backend));
+    expect(planned.outcome).toBe("onbekend");
+    expect(planned.message).toContain("er is nog niets gedaan");
+    expect(planned.message).toContain("avatar_project_v4.blend openen in Blender");
+    expect(planned.plan?.[0]).toMatchObject({ type: "openFound", app: { id: "linux:blender", name: "Blender" } });
+    // Alleen plannen: niets gestart en geen opdracht gegeven.
+    expect((await backend.ariaRunningApps()).length).toBe(0);
+    expect((await backend.workList()).length).toBe(work);
+
+    // Na "Plan uitvoeren" (met toestemming voor Blender) gebeurt het echt, met controles.
+    await backend.ariaAllowApp("linux:blender", true);
+    const done = await runAriaSteps(planned.plan!, deps(backend));
+    expect(done[0]).toMatchObject({ outcome: "gelukt" });
+    expect(done[0].message).toContain("Blender is gestart met avatar_project_v4.blend");
+    if (step.agent) expect(done[1].message).toMatch(/Opdracht #\d+ gegeven aan/);
+
+    const [none] = await runAriaSteps(parseAriaCommand("ga verder met de kerstfilm", PAGES_ALL, tg)!, deps(backend));
+    expect(none.outcome).toBe("mislukt");
+    expect(none.message).toContain('geen projectbestand met "kerstfilm"');
+  });
+
+  it("in het gesprek: plan tonen, 'Plan uitvoeren' voert het pas uit", async () => {
+    const backend = createMockBackend();
+    await backend.ariaAllowApp("linux:blender", true);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "ga verder met mijn 3D-avatar" } });
+    fireEvent.submit(input.closest("form")!);
+    await within(rail).findByText(/er is nog niets gedaan/);
+    expect((await backend.ariaRunningApps()).length).toBe(0);
+    fireEvent.click(await within(rail).findByRole("button", { name: "Plan uitvoeren" }));
+    await waitFor(() => expect(within(rail).getByText(/Blender is gestart met avatar_project_v4.blend/)).toBeTruthy());
+    expect(within(rail).queryByRole("button", { name: "Plan uitvoeren" })).toBeNull();
+  });
+
   it("B133: 'wat kun je?' geeft de echte stand; nooit 'verbonden' zonder account en sleutel", async () => {
     const backend = createMockBackend();
     const tg = await targets();

@@ -50,7 +50,9 @@ export type AriaStep =
   /** B132: het laatst ingevulde formulier versturen: geeft altijd eerst een Bevestigen-knop. */
   | { type: "submitForm" }
   /** B133: wat ARIA met welke app kan (echte stand). */
-  | { type: "capabilities" };
+  | { type: "capabilities" }
+  /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
+  | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
 /** Wat de gebruiker eerst moet bevestigen (B129). */
 export type AriaConfirm =
@@ -83,6 +85,8 @@ export interface AriaResult {
   taskId?: string;
   /** B132: het formulier waarin ARIA net iets invulde (voor "verstuur het formulier"). */
   form?: { label: string; form: number };
+  /** B134: een plan dat pas na "Plan uitvoeren" gebeurt (elke stap met de gewone controles). */
+  plan?: AriaStep[];
 }
 
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
@@ -233,6 +237,14 @@ const FILL_RES: [RegExp, number, number][] = [
 ];
 // B133: "wat kun je?", "wat kan ARIA met welke app?", "welke koppelingen heb je?", "what can you do?".
 const CAPABILITIES = /^(?:wat\s+(?:kun|kan)\s+(?:je|jij|aria)(?:\s+(?:allemaal|nu|voor\s+mij))*(?:\s+(?:met\s+)?(?:welke\s+)?(?:apps?|programma'?s|koppelingen))?|welke\s+koppelingen\s+(?:heb\s+je|zijn\s+er|werken(?:\s+er)?)(?:\s+nu)?|wat\s+is\s+er\s+gekoppeld|what\s+can\s+you\s+do(?:\s+with\s+(?:which|my)\s+apps)?|which\s+(?:apps|integrations)\s+are\s+connected)$/;
+// B134: "ga verder met mijn 3D-avatar", "werk verder aan het winkellogo", "continue developing my avatar".
+const PLAN = /^(?:ga\s+verder\s+met|werk\s+verder\s+aan|ga\s+door\s+met|continue(?:\s+(?:working\s+on|developing|with))?|keep\s+working\s+on)\s+(?:(?:mijn|m'n|de|het|my|the)\s+)?(.{2,80})$/;
+const PLAN_FILLER = /\b(?:3d|2d|project(?:en)?|projects?|model(?:len)?|bestand(?:en)?|files?|ontwikkelen|ontwikkeling|maken|develop(?:ing)?|werk|work)\b/g;
+/** Welke agent past bij het doel (alleen agents die er zijn; anders geen). */
+const PLAN_AGENTS: [RegExp, string[]][] = [
+  [/3d|avatar|blender|model|ontwerp|design|logo|beeld|afbeelding|animatie|video|foto/, ["creative", "video"]],
+  [/campagne|advertentie|post|marketing|social/, ["marketing"]],
+];
 const SUBMIT_FORM = /^(?:verstuur|verzend|submit|send)\s+(?:het\s+|dit\s+|the\s+|this\s+)?(?:formulier|form)$/;
 const RAW_LEAD = /^\s*(?:(?:hey|he|hoi|hallo|ok|oke)\s+)?(?:aria[\s,:]*)?(?:(?:kun je|kan je|wil je|can you|could you|please)\s+)?/i;
 
@@ -290,6 +302,15 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   if (RUNNING_APPS.test(body)) return { type: "runningApps" };
   if (SUBMIT_FORM.test(body)) return { type: "submitForm" };
   if (CAPABILITIES.test(body)) return { type: "capabilities" };
+  const plan = body.match(PLAN);
+  if (plan) {
+    const goal = plan[1].trim();
+    const query = norm(goal).replace(/-/g, " ").replace(PLAN_FILLER, " ").replace(/\s+/g, " ").trim();
+    const apps = (targets.installed ?? []).filter((a) => (a.project ?? []).length).map((a) => ({ id: a.id, name: a.name, project: [...(a.project ?? [])] }));
+    const ids = PLAN_AGENTS.find(([re]) => re.test(norm(goal)))?.[1] ?? [];
+    const found = ids.map((id) => (targets.agents ?? []).find(([a]) => a === id)).find(Boolean);
+    if (query && apps.length) return { type: "plan", goal, query, apps, agent: found ? { id: found[0], name: found[1] } : null };
+  }
   const fill = fillStep(body, text);
   if (fill) return fill;
   for (const re of FOCUS) {
@@ -573,6 +594,30 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = { step, outcome, message: res.message };
           if (res.status === "ingevuld" && res.form >= 0) r = { ...r, form: { label: tab.label, form: res.form }, confirm: { kind: "submit", label: tab.label, form: res.form } };
         }
+      } else if (step.type === "plan") {
+        // Alleen plannen: niets openen of opdragen tot de gebruiker op "Plan uitvoeren" klikt.
+        const exts = [...new Set(step.apps.flatMap((a) => a.project))];
+        const files = (await d.backend.ariaLatestFiles(exts, step.query, null)).slice(0, 5);
+        if (!files.length) {
+          r = { step, outcome: "mislukt", message: t("aria.planNone", { what: step.query }) };
+        } else if (files.length > 1 && files[0].modified !== null && files[1].modified !== null && files[0].modified - files[1].modified < 120) {
+          r = { step, outcome: "onbekend", message: t("aria.planChoose"), files };
+        } else {
+          const file = files[0];
+          const ext = file.name.split(".").pop()!.toLowerCase();
+          const app = step.apps.find((a) => a.project.includes(ext)) ?? null;
+          const plan: AriaStep[] = [{ type: "openFound", file, app: app ? { id: app.id, name: app.name } : null }];
+          const lines = [t("aria.planOpen", { file: file.name, app: app?.name ?? t("aria.planDefaultApp") })];
+          if (step.agent) {
+            const task = `Ga verder met "${step.goal}". Werkbestand: ${file.name}. Maak een voorstel voor de volgende stap en lever het resultaat als bestand in de ARNET-map; verander het werkbestand niet zonder akkoord.`;
+            plan.push({ type: "delegate", agent: step.agent.id, agentName: step.agent.name, task });
+            lines.push(t("aria.planDelegate", { name: step.agent.name }));
+          } else {
+            lines.push(t("aria.planNoAgent"));
+          }
+          r = { step, outcome: "onbekend", message: `${t("aria.planTitle", { goal: step.goal })}\n${lines.map((l, n) => `${n + 1}. ${l}`).join("\n")}\n${t("aria.planAsk")}`, plan };
+        }
+        await log("lezen", `plan: ${step.goal.slice(0, 80)}`, r.outcome, files.length ? files[0].name : "geen bestand");
       } else if (step.type === "capabilities") {
         const caps = await d.backend.ariaCapabilities();
         const lines = caps.map((c) => `• ${c.name}: ${t(`aria.cap.${c.status}` as Parameters<typeof translate>[1])} (${t("aria.capOps", { n: c.operations.filter((o) => o.allowed).length, m: c.operations.length })})${c.next ? ` — ${c.next}` : ""}`);
@@ -908,6 +953,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.switch", { name: first.name });
       case "fill":
         return t("aria.say.fill");
+      case "plan":
+        return t("aria.say.plan");
       case "submitForm":
       case "capabilities":
       case "readPage":
