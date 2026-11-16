@@ -23,6 +23,17 @@ export function voiceOrbBars(levels: AudioLevels): number[] {
 /** Concept B: accessible, responsive, purple/blue sound-reactive halo.
  * Presentation only: never starts the microphone, alters the audio stream or records data.
  */
+/** The audio halo follows measured intensity; no fabricated animation. */
+export function voiceOrbWavePath(bars: readonly number[]): string {
+  if (bars.length === 0) return "";
+  const points = bars.map((value, index) => {
+    const angle = (index / bars.length) * Math.PI * 2 - Math.PI / 2;
+    const radius = 82 + Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0)) * 10;
+    return `${(120 + Math.cos(angle) * radius).toFixed(2)} ${(120 + Math.sin(angle) * radius).toFixed(2)}`;
+  });
+  return `M ${points.join(" L ")} Z`;
+}
+
 export function VoiceOrb({
   levels = [0, 0, 0],
   label,
@@ -74,7 +85,7 @@ export function VoiceOrb({
             />
           ))}
         </g>
-        <circle className="voice-orb-halo" cx="120" cy="120" r="82" fill="none" stroke={"url(#" + id + "-edge)"} strokeWidth={3 + energy * 3} />
+        <path className="voice-orb-halo" d={voiceOrbWavePath(bars)} fill="none" stroke={"url(#" + id + "-edge)"} strokeWidth={3 + energy * 3} strokeLinejoin="round" />
         <circle cx="120" cy="120" r="74" fill="#0c0d24" fillOpacity="0.62" />
         <circle className="voice-orb-core" cx="120" cy="120" r="65" fill={"url(#" + id + "-core)"} />
         <path d="M58 133 C78 102 95 153 119 137 C139 123 158 93 183 110 C176 147 161 173 131 180 C101 185 70 163 58 133Z" fill={"url(#" + id + "-ribbon)"} opacity={0.54 + energy * 0.36} />
