@@ -376,7 +376,7 @@ export function VoiceStudio() {
           </label>
         </div>
         <div className="voiceover-meter">
-          <VoiceOrb levels={preview.levels} label={preview.playing === "over" ? "Stemweergave: speelt af" : "Stemweergave: stil"} mode={preview.playing ? "speaking" : "idle"} />
+          <VoiceOrb levels={preview.levels} signalActive={!!preview.playing} label={preview.playing === "over" ? "Stemweergave: speelt af" : "Stemweergave: stil"} mode={preview.playing ? "speaking" : "idle"} />
         </div>
         <div className="row-actions">
           <button
