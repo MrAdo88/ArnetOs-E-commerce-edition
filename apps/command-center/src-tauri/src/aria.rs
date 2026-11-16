@@ -319,3 +319,17 @@ pub async fn aria_capabilities() -> Result<Vec<arnet_core::capabilities::Capabil
 pub fn aria_history(limit: usize) -> Result<Vec<aria_acties::HistoryItem>, String> {
     aria_acties::history(&paths()?, limit)
 }
+
+/// Een gevonden document voorlezen (B135): alleen uit de bekende mappen, alleen lezen.
+#[tauri::command]
+pub async fn aria_read_document(path: String) -> Result<aria_acties::DocRead, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "navigeren")?;
+        let r = aria_acties::read_document(&p, &path);
+        let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let _ = aria_acties::record(&p, "bestand", &format!("voorlezen: {name}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}

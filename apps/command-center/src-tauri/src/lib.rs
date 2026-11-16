@@ -2083,6 +2083,7 @@ pub fn run() {
             aria::aria_form_submit,
             aria::aria_capabilities,
             aria::aria_history,
+            aria::aria_read_document,
             teams::account_options,
             teams::account_sign_up,
             teams::account_resend,
