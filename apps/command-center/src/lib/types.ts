@@ -3154,6 +3154,15 @@ export interface AriaCapability {
   cancel: boolean;
   next: string;
 }
+/** B135: wat ARIA uit een document las. */
+export interface AriaDocRead {
+  name: string;
+  kind: string;
+  text: string;
+  words: number;
+  truncated: boolean;
+  warnings: string[];
+}
 export interface AriaFoundFile {
   name: string;
   path: string;

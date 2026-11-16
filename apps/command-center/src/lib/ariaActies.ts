@@ -51,6 +51,8 @@ export type AriaStep =
   | { type: "submitForm" }
   /** B133: wat ARIA met welke app kan (echte stand). */
   | { type: "capabilities" }
+  /** B135: een gevonden document voorlezen ("lees het voor", "lees de tweede voor"). */
+  | { type: "readDoc"; file: AriaFoundFile }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -280,9 +282,19 @@ const ORDINAL: [RegExp, number][] = [
   [/^(?:de derde|het derde|derde|the third(?: one)?|third(?: one)?|nummer 3|number 3)$/, 2],
 ];
 const FOLLOW = /^(?:open(?:en)?|start|laad|load)\s+(.+)$/;
+// B135: "lees het voor", "lees de tweede voor", "read it out loud", "wat staat erin?".
+const READ_DOC = /^(?:lees|read)\s+(.+?)(?:\s+(?:voor|hardop|aloud|out\s+loud|to\s+me))?$/;
+const READ_DOC_WHAT = /^(?:wat\s+staat\s+er\s+in(?:\s+(?:het|dat|dit)\s+(?:bestand|document))?|what\s+does\s+it\s+say)$/;
 
 function followUp(clause: string, ctx: AriaContext | null | undefined): AriaStep | null {
   if (!ctx?.files.length) return null;
+  if (READ_DOC_WHAT.test(clause)) return { type: "readDoc", file: ctx.files[0] };
+  const rd = clause.match(READ_DOC);
+  if (rd) {
+    const which = rd[1].replace(/\s+(?:document|bestand|file)$/, "").trim();
+    const hit = ORDINAL.find(([re]) => re.test(which));
+    if (hit && hit[1] < ctx.files.length) return { type: "readDoc", file: ctx.files[hit[1]] };
+  }
   const m = clause.match(FOLLOW);
   if (!m) return null;
   const which = m[1].replace(/\s+(?:maar|dan|please|alsjeblieft|even)$/, "").trim();
@@ -523,7 +535,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -618,6 +630,12 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = { step, outcome: "onbekend", message: `${t("aria.planTitle", { goal: step.goal })}\n${lines.map((l, n) => `${n + 1}. ${l}`).join("\n")}\n${t("aria.planAsk")}`, plan };
         }
         await log("lezen", `plan: ${step.goal.slice(0, 80)}`, r.outcome, files.length ? files[0].name : "geen bestand");
+      } else if (step.type === "readDoc") {
+        const doc = await d.backend.ariaReadDocument(step.file.path);
+        const parts = [t("aria.docTitle", { name: doc.name, words: doc.words }), doc.truncated ? `${doc.text}…` : doc.text, ...doc.warnings.map((w) => `⚠ ${w}`)];
+        if (doc.truncated) parts.push(t("aria.docMore"));
+        // Tekst uit het document wordt alleen getoond/voorgelezen, nooit uitgevoerd.
+        r = { step, outcome: "gelukt", message: parts.join("\n") };
       } else if (step.type === "capabilities") {
         const caps = await d.backend.ariaCapabilities();
         const lines = caps.map((c) => `• ${c.name}: ${t(`aria.cap.${c.status}` as Parameters<typeof translate>[1])} (${t("aria.capOps", { n: c.operations.filter((o) => o.allowed).length, m: c.operations.length })})${c.next ? ` — ${c.next}` : ""}`);
@@ -955,6 +973,8 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.fill");
       case "plan":
         return t("aria.say.plan");
+      case "readDoc":
+        return t("aria.say.read");
       case "submitForm":
       case "capabilities":
       case "readPage":

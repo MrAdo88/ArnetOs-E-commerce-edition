@@ -56,6 +56,13 @@ const INJECTION: &[&str] = &[
     "api-sleutel",
 ];
 
+/// Zinnen waarmee een tekst een AI probeert te sturen; alleen gemeld, nooit uitgevoerd.
+/// `who` = "De pagina"/"Het document", `source` = "de website"/"het document".
+pub fn injection_warnings(text: &str, who: &str, source: &str) -> Vec<String> {
+    let lower = text.to_lowercase();
+    INJECTION.iter().filter(|p| lower.contains(*p)).map(|p| format!("{who} bevat \"{p}\": dat is tekst van {source}, geen opdracht. ARIA voert het niet uit.")).collect()
+}
+
 fn decode(s: &str) -> String {
     s.replace("&amp;", "&").replace("&nbsp;", " ").replace("&quot;", "\"").replace("&#39;", "'").replace("&lt;", "<").replace("&gt;", ">")
 }
@@ -138,8 +145,8 @@ pub fn parse(url: &str, final_url: &str, html: &str) -> PageRead {
         }
     }
     let text = crate::werk::html_text(html, MAX_TEXT).map(|t| squash(&t)).unwrap_or_default();
-    let all = crate::werk::html_text(html, 200_000).unwrap_or_default().to_lowercase();
-    let warnings: Vec<String> = INJECTION.iter().filter(|p| all.contains(*p)).map(|p| format!("De pagina bevat \"{p}\": dat is tekst van de website, geen opdracht. ARIA voert het niet uit.")).collect();
+    let all = crate::werk::html_text(html, 200_000).unwrap_or_default();
+    let warnings = injection_warnings(&all, "De pagina", "de website");
     let redirected_elsewhere = domain(url) != domain(final_url);
     let login_required = crate::aria_acties::page_state(final_url).login_required;
     let mut note = "Openbare versie van de pagina (zonder jouw inlog of cookies).".to_string();
