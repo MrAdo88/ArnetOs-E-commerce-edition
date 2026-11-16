@@ -452,6 +452,14 @@ jobs:
             agent een opdracht en kijk mee tot het klaar is, of stop een opdracht. Goedkeuren kan alleen in ARNET.
             Getest met tests en met Claude Code; nog niet met ChatGPT, Claude.ai of Tailscale zelf.
 
+            v0.20.0: ARIA bedient je computer. Zeg of typ "open Blender": ARIA start alleen programma's die jij hebt
+            toegestaan en kijkt of ze echt draaien. "Zoek mijn nieuwste GLB-bestand" of "open Blender en laad mijn laatste
+            avatar-project" vindt het nieuwste bestand in je bekende mappen; bij twijfel kies je zelf. Taken in meerdere
+            stappen tonen de voortgang, met Stop en Verder. "Laat Marketing drie posts bedenken" geeft een agent een
+            opdracht, en "wat hebben mijn agents vandaag gedaan?" geeft het dagoverzicht. Met "Hey ARIA" (na een klik,
+            alles op je eigen computer) zegt ARIA eerst wat hij gaat doen en leest daarna het gecontroleerde resultaat voor.
+            Getest met tests en echte programma's op Linux; nog niet op Windows, Mac of met een echte microfoon.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
