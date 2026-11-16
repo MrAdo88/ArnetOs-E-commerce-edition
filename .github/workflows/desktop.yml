@@ -470,6 +470,13 @@ jobs:
             Getest met tests, echte bestanden, programma's en vensters op Linux en formulieren in een echte browser;
             nog niet op Windows, Mac, in de app-browser op echte websites of met een echt Meta-account.
 
+            v0.22.0: ARIA weet wat het kan en plant grotere taken. Vraag "wat kun je?" of kijk bij Instellingen → AI & Agents →
+            Wat ARIA kan per app: per koppeling de echte stand ("verbonden" alleen met account én sleutel, anders eerlijk
+            "niet gekoppeld" of "sleutel aanwezig, niet gecontroleerd") en wat eerst jouw bevestiging vraagt. "Ga verder met
+            mijn 3D-avatar" maakt eerst een plan (nieuwste projectbestand, het juiste programma en een passende agent) en doet
+            pas iets als je op Plan uitvoeren klikt. Getest met tests; nog niet met echte gekoppelde accounts of echte
+            Blender-projecten.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
