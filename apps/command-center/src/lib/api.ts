@@ -228,10 +228,12 @@ import type {
   AutomationIdea,
   OnboardingFinished,
   AriaTargets,
+  AriaLaunchResult,
   AriaPageState,
   AriaFoundFile,
   BoardEntry,
   StalledWork,
+  WorkToday,
 } from "./types";
 
 export * from "./rules";
@@ -382,10 +384,18 @@ export interface Backend {
   ariaOpenFolder(id: string): Promise<string>;
   ariaDestination(id: string, sub: string | null): Promise<[string, string]>;
   ariaPageState(url: string): Promise<AriaPageState>;
-  ariaCheck(niveau: "navigeren" | "lezen"): Promise<void>;
+  ariaCheck(niveau: "navigeren" | "lezen" | "opdrachten"): Promise<void>;
   ariaSearchFiles(query: string): Promise<AriaFoundFile[]>;
   ariaOpenFile(path: string): Promise<string>;
   ariaOpenApp(id: string): Promise<string>;
+  /** Geïnstalleerd programma starten en controleren (B123). */
+  ariaLaunchApp(id: string): Promise<AriaLaunchResult>;
+  /** Toestaan of intrekken dat ARIA dit programma mag starten. */
+  ariaAllowApp(id: string, allow: boolean): Promise<string[]>;
+  /** Nieuwste bestanden van een soort in de bekende mappen (B124). */
+  ariaLatestFiles(exts: string[], query: string, folder: string | null): Promise<AriaFoundFile[]>;
+  /** Een gevonden bestand openen in een toegestaan programma, met controle (B124). */
+  ariaOpenWith(appId: string, path: string): Promise<AriaLaunchResult>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -416,6 +426,8 @@ export interface Backend {
   workSteps(id: number): Promise<WorkStep[]>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
   workStalled(): Promise<StalledWork[]>;
+  /** Wat het team vandaag deed (B126). */
+  workToday(): Promise<WorkToday>;
   workTools(): Promise<WorkTool[]>;
   workCreate(work: NewWork): Promise<WorkItem>;
   workCancel(id: number): Promise<WorkItem>;
@@ -881,6 +893,10 @@ export const tauriBackend: Backend = {
   ariaSearchFiles: (query) => invoke("aria_search_files", { query }),
   ariaOpenFile: (path) => invoke("aria_open_file", { path }),
   ariaOpenApp: (id) => invoke("aria_open_app", { id }),
+  ariaLaunchApp: (id) => invoke("aria_launch_app", { id }),
+  ariaAllowApp: (id, allow) => invoke("aria_allow_app", { id, allow }),
+  ariaLatestFiles: (exts, query, folder) => invoke("aria_latest_files", { exts, query, folder }),
+  ariaOpenWith: (appId, path) => invoke("aria_open_with", { appId, path }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
@@ -907,6 +923,7 @@ export const tauriBackend: Backend = {
   workSteps: (id) => invoke("work_steps", { id }),
   workBoard: (rootId) => invoke("work_board", { rootId }),
   workStalled: () => invoke("work_stalled"),
+  workToday: () => invoke("work_today"),
   workTools: () => invoke("work_tools"),
   workCreate: (work) => invoke("work_create", { work }),
   workCancel: (id) => invoke("work_cancel", { id }),

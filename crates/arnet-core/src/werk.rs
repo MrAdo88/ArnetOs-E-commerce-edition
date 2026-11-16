@@ -352,6 +352,48 @@ pub fn list(conn: &Connection, limit: usize) -> Result<Vec<WorkItem>, String> {
     rows.collect::<Result<_, _>>().map_err(err)
 }
 
+/// Eén regel voor het dagoverzicht (B126).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct DayItem {
+    pub id: i64,
+    pub agent: String,
+    pub title: String,
+    pub state: String,
+    /// Kort resultaat of volgende stap (max 200 tekens).
+    pub note: String,
+    pub evidence: usize,
+}
+
+/// Wat het team vandaag deed (B126): hoofdopdrachten die vandaag (lokale tijd) zijn bijgewerkt,
+/// per stand. Alleen echte gegevens; leeg = er is vandaag niets gebeurd.
+#[derive(Clone, Debug, Serialize, PartialEq, Default)]
+pub struct Today {
+    pub done: Vec<DayItem>,
+    pub failed: Vec<DayItem>,
+    pub waiting: Vec<DayItem>,
+    pub busy: Vec<DayItem>,
+}
+
+pub fn today(conn: &Connection) -> Result<Today, String> {
+    let start = crate::db::local_day_start();
+    let mut stmt = conn
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.parent_id IS NULL AND w.updated_at >= ?1 ORDER BY w.updated_at DESC LIMIT 100"))
+        .map_err(err)?;
+    let items: Vec<WorkItem> = stmt.query_map([start], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut t = Today::default();
+    for w in items {
+        let note: String = w.result.clone().filter(|r| !r.is_empty()).unwrap_or_else(|| w.next_action.clone()).chars().take(200).collect();
+        let d = DayItem { id: w.id, agent: w.agent_name.clone(), title: w.title.clone(), state: w.state.clone(), note, evidence: w.evidence.len() };
+        match w.state.as_str() {
+            COMPLETED => t.done.push(d),
+            FAILED | CANCELLED => t.failed.push(d),
+            APPROVAL_REQUIRED | BLOCKED => t.waiting.push(d),
+            _ => t.busy.push(d),
+        }
+    }
+    Ok(t)
+}
+
 pub fn steps(conn: &Connection, id: i64) -> Result<Vec<WorkStep>, String> {
     let mut stmt = conn.prepare("SELECT id, at, kind, tool, input, output, ok FROM work_steps WHERE item_id = ?1 ORDER BY id").map_err(err)?;
     let rows = stmt
@@ -1867,6 +1909,24 @@ mod tests {
         step(&conn2, &p2, &s, &Endpoints::default()).unwrap();
         let after = get(&conn2, blocked.id).unwrap();
         assert_eq!(after.state, BLOCKED, "{:?}", steps(&conn2, blocked.id).unwrap());
+    }
+
+    #[test]
+    fn dagoverzicht_alleen_hoofdopdrachten_van_vandaag_per_stand() {
+        let (_d, p, conn) = setup();
+        let done = create(&conn, &p, &work("finance", "Facturen tellen", "")).unwrap();
+        conn.execute("UPDATE work_items SET state = 'COMPLETED', result = 'Er staan 3 facturen open.', evidence = '[\"gegevens.vraag\"]' WHERE id = ?1", [done.id]).unwrap();
+        let wait = create(&conn, &p, &work("marketing", "Posts", "")).unwrap();
+        conn.execute("UPDATE work_items SET state = 'APPROVAL_REQUIRED', next_action = 'Wacht op goedkeuring #4' WHERE id = ?1", [wait.id]).unwrap();
+        let old = create(&conn, &p, &work("finance", "Oud", "")).unwrap();
+        conn.execute("UPDATE work_items SET state = 'COMPLETED', updated_at = '2020-01-01T00:00:00Z' WHERE id = ?1", [old.id]).unwrap();
+        let busy = create(&conn, &p, &work("finance", "Bezig", "")).unwrap();
+        let t = today(&conn).unwrap();
+        assert_eq!(t.done.len(), 1);
+        assert_eq!((t.done[0].note.as_str(), t.done[0].evidence), ("Er staan 3 facturen open.", 1));
+        assert_eq!(t.waiting[0].note, "Wacht op goedkeuring #4");
+        assert_eq!(t.busy.iter().map(|x| x.id).collect::<Vec<_>>(), vec![busy.id]);
+        assert!(t.failed.is_empty() && !t.done.iter().any(|x| x.id == old.id), "oud werk telt niet mee");
     }
 
     #[test]
