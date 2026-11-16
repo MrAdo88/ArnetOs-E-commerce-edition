@@ -10,8 +10,8 @@ const BAR_COUNT = 64;
 /** Convert the three real microphone/playback bands into stable radial amplitudes.
  * Invalid values are silent; there is no simulated sound or animation timer.
  */
-export function voiceOrbBars(levels: AudioLevels): number[] {
-  const clean = levels.map((value) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0);
+export function voiceOrbBars(levels: AudioLevels, signalActive = true): number[] {
+  const clean = signalActive ? levels.map((value) => Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0) : [0, 0, 0];
   const peak = Math.max(...clean);
   return Array.from({ length: BAR_COUNT }, (_, index) => {
     const variation = 0.48 + 0.52 * Math.pow(Math.sin((index / BAR_COUNT) * Math.PI * 4 + 0.45), 2);
@@ -38,13 +38,16 @@ export function VoiceOrb({
   levels = [0, 0, 0],
   label,
   mode = "idle",
+  signalActive = true,
 }: {
   levels?: AudioLevels;
   label: string;
   mode?: VoiceOrbMode;
+  /** Ignore stale microphone/playback levels when input is stopped. */
+  signalActive?: boolean;
 }) {
   const id = useId().replace(/:/g, "");
-  const bars = voiceOrbBars(levels);
+  const bars = voiceOrbBars(levels, signalActive);
   const energy = Math.max(...bars);
 
   return (
