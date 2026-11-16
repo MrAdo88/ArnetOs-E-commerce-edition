@@ -300,3 +300,16 @@ pub async fn aria_form_submit(app: tauri::AppHandle, label: String, form: i64, c
     })
     .await
 }
+
+/// Wat kan ARIA met welke app (B133, v4 fase D): echte stand per koppeling, zonder sleutelwaarden.
+#[tauri::command]
+pub async fn aria_capabilities() -> Result<Vec<arnet_core::capabilities::Capability>, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        let accounts = super::conn().and_then(|c| arnet_core::apps::accounts(&c)).map(|l| l.into_iter().map(|a| a.app).collect()).unwrap_or_default();
+        let has = |n: &str| arnet_core::secrets::get(n).ok().flatten().is_some();
+        Ok(arnet_core::capabilities::registry(&arnet_core::capabilities::Inputs { settings: &settings, emergency: store::emergency_active(&p), has_secret: &has, accounts }))
+    })
+    .await
+}

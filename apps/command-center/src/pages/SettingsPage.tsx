@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, AriaCapability, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -518,6 +518,41 @@ function AccountCard() {
       )}
       {status?.message && <Message feedback={{ ok: false, text: status.message }} />}
       <Message feedback={feedback} />
+    </section>
+  );
+}
+
+/** B133: wat ARIA met welke app kan, met de echte stand (nooit "verbonden" zonder account en sleutel). */
+function AriaCapabilitiesCard() {
+  const { backend, settings } = useApp();
+  const [caps, setCaps] = useState<AriaCapability[] | null>(null);
+  useEffect(() => {
+    backend.ariaCapabilities().then(setCaps).catch(() => setCaps([]));
+  }, [backend, settings]);
+  const label: Record<string, [string, string]> = {
+    lokaal: ["klaar", "ok"],
+    verbonden: ["verbonden", "ok"],
+    sleutel_aanwezig: ["sleutel aanwezig, niet gecontroleerd", "planned"],
+    niet_gekoppeld: ["niet gekoppeld", "muted"],
+    uit: ["staat uit", "muted"],
+    geblokkeerd: ["noodstop", "danger"],
+  };
+  if (!caps) return null;
+  return (
+    <section className="card stack" aria-label="Wat ARIA kan per app">
+      <h2>Wat ARIA kan per app</h2>
+      <p className="muted">De echte stand: "verbonden" alleen als er een account gekoppeld is én de sleutel bewaard staat. Acties met ✋ vragen eerst jouw bevestiging.</p>
+      <ul className="aria-caps">
+        {caps.map((c) => (
+          <li key={c.id}>
+            <b>{c.name}</b> <span className={`badge ${label[c.status]?.[1] ?? "muted"}`}>{label[c.status]?.[0] ?? c.status}</span>
+            <div className="muted small">
+              {c.operations.map((o) => `${o.allowed ? "✓" : "–"} ${o.name}${o.confirm ? " ✋" : ""}`).join(" · ")}
+            </div>
+            {c.next && <div className="small">{c.next}</div>}
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -1852,6 +1887,7 @@ export function SettingsPage() {
 
       <Sec id="aria">
         <AriaActionsCard />
+        <AriaCapabilitiesCard />
       </Sec>
 
       <Sec id="achtergrond">

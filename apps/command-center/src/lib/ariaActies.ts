@@ -48,7 +48,9 @@ export type AriaStep =
   /** B132: een veld op de open pagina invullen (verstuurt nooit vanzelf). */
   | { type: "fill"; field: string; value: string }
   /** B132: het laatst ingevulde formulier versturen: geeft altijd eerst een Bevestigen-knop. */
-  | { type: "submitForm" };
+  | { type: "submitForm" }
+  /** B133: wat ARIA met welke app kan (echte stand). */
+  | { type: "capabilities" };
 
 /** Wat de gebruiker eerst moet bevestigen (B129). */
 export type AriaConfirm =
@@ -229,6 +231,8 @@ const FILL_RES: [RegExp, number, number][] = [
   [/^(?:fill\s+in|fill)\s+(?:the\s+)?(.+?)\s+with\s+(.+)$/i, 1, 2],
   [/^type\s+(.+?)\s+in(?:to)?\s+(?:the\s+)?((?:field\s+)?\S+(?:\s+\S+)?)$/i, 2, 1],
 ];
+// B133: "wat kun je?", "wat kan ARIA met welke app?", "welke koppelingen heb je?", "what can you do?".
+const CAPABILITIES = /^(?:wat\s+(?:kun|kan)\s+(?:je|jij|aria)(?:\s+(?:allemaal|nu|voor\s+mij))*(?:\s+(?:met\s+)?(?:welke\s+)?(?:apps?|programma'?s|koppelingen))?|welke\s+koppelingen\s+(?:heb\s+je|zijn\s+er|werken(?:\s+er)?)(?:\s+nu)?|wat\s+is\s+er\s+gekoppeld|what\s+can\s+you\s+do(?:\s+with\s+(?:which|my)\s+apps)?|which\s+(?:apps|integrations)\s+are\s+connected)$/;
 const SUBMIT_FORM = /^(?:verstuur|verzend|submit|send)\s+(?:het\s+|dit\s+|the\s+|this\s+)?(?:formulier|form)$/;
 const RAW_LEAD = /^\s*(?:(?:hey|he|hoi|hallo|ok|oke)\s+)?(?:aria[\s,:]*)?(?:(?:kun je|kan je|wil je|can you|could you|please)\s+)?/i;
 
@@ -285,6 +289,7 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   if (STOP_ALL.test(body)) return { type: "stopAll" };
   if (RUNNING_APPS.test(body)) return { type: "runningApps" };
   if (SUBMIT_FORM.test(body)) return { type: "submitForm" };
+  if (CAPABILITIES.test(body)) return { type: "capabilities" };
   const fill = fillStep(body, text);
   if (fill) return fill;
   for (const re of FOCUS) {
@@ -568,6 +573,11 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = { step, outcome, message: res.message };
           if (res.status === "ingevuld" && res.form >= 0) r = { ...r, form: { label: tab.label, form: res.form }, confirm: { kind: "submit", label: tab.label, form: res.form } };
         }
+      } else if (step.type === "capabilities") {
+        const caps = await d.backend.ariaCapabilities();
+        const lines = caps.map((c) => `• ${c.name}: ${t(`aria.cap.${c.status}` as Parameters<typeof translate>[1])} (${t("aria.capOps", { n: c.operations.filter((o) => o.allowed).length, m: c.operations.length })})${c.next ? ` — ${c.next}` : ""}`);
+        r = { step, outcome: "gelukt", message: `${t("aria.capTitle")}\n${lines.join("\n")}` };
+        await log("lezen", "wat ARIA kan", "gelukt", `${caps.length} koppelingen`);
       } else if (step.type === "submitForm") {
         // Nooit meteen versturen: altijd eerst een Bevestigen-knop.
         const f = d.form ?? null;
@@ -899,6 +909,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "fill":
         return t("aria.say.fill");
       case "submitForm":
+      case "capabilities":
       case "readPage":
       case "runningApps":
         return t("aria.say.check");

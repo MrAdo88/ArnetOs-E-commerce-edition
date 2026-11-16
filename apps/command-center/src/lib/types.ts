@@ -3141,6 +3141,19 @@ export interface AriaFormResult {
   message: string;
   fields: string[];
 }
+/** B133: wat ARIA met een app kan, met de echte stand. */
+export interface AriaCapability {
+  id: string;
+  name: string;
+  kind: string;
+  /** "lokaal", "verbonden", "sleutel_aanwezig", "niet_gekoppeld", "uit" of "geblokkeerd". */
+  status: string;
+  detail: string;
+  operations: { name: string; write: boolean; confirm: boolean; needs: string; allowed: boolean }[];
+  limits: string;
+  cancel: boolean;
+  next: string;
+}
 export interface AriaFoundFile {
   name: string;
   path: string;

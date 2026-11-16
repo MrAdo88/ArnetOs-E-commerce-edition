@@ -51,6 +51,7 @@ pub mod desktop_apps;
 pub mod aria_beheer;
 pub mod aria_web;
 pub mod aria_form;
+pub mod capabilities;
 pub mod mcp_clients;
 pub mod mcp_oauth;
 pub mod tunnel;

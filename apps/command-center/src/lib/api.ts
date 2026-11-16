@@ -234,6 +234,7 @@ import type {
   AriaCloseResult,
   AriaPageRead,
   AriaFormResult,
+  AriaCapability,
   AriaPageState,
   AriaFoundFile,
   BoardEntry,
@@ -419,6 +420,8 @@ export interface Backend {
   ariaFormFill(label: string, wanted: string, value: string): Promise<AriaFormResult>;
   /** B132: een formulier versturen, alleen met `confirmed`. */
   ariaFormSubmit(label: string, form: number, confirmed: boolean): Promise<AriaFormResult>;
+  /** B133: wat ARIA met welke app kan (echte stand, geen sleutelwaarden). */
+  ariaCapabilities(): Promise<AriaCapability[]>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -932,6 +935,7 @@ export const tauriBackend: Backend = {
   ariaReadPage: (url) => invoke("aria_read_page", { url }),
   ariaFormFill: (label, wanted, value) => invoke("aria_form_fill", { label, wanted, value }),
   ariaFormSubmit: (label, form, confirmed) => invoke("aria_form_submit", { label, form, confirmed }),
+  ariaCapabilities: () => invoke("aria_capabilities"),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

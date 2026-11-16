@@ -43,6 +43,7 @@ import type {
   AriaPageState,
   AriaFoundFile,
   AriaActionReport,
+  AriaCapability,
   BoardEntry,
   StalledWork,
   WorkToday,
@@ -2353,6 +2354,44 @@ export function createMockBackend(
       if (DEMO_FORM_FIELDS.some((f) => f.form === form && f.sensitive)) return { status: "geweigerd", field: "", form, message: "Dit formulier vraagt om een wachtwoord of betaalgegevens. Dat verstuurt ARIA niet; doe dat zelf.", fields: [] };
       demoFormsSent.push(`${label}:${form}`);
       return { status: "verstuurd", field: "", form, message: "Het formulier is verstuurd. Of de website het goed ontving, zie je op de pagina zelf; ARIA kan dat niet controleren.", fields: [] };
+    },
+    async ariaCapabilities() {
+      // Zelfde regels als capabilities.rs (B133): verbonden = account + sleutel; alleen sleutel = niet gecontroleerd.
+      const has = (n: string) => secrets.has(n as SecretName);
+      const acc = (a: string) => appAccounts.some((x) => x.app === a);
+      const s = settings;
+      const L1 = "ARIA-acties niveau 1 (openen en navigeren)";
+      const L2 = "ARIA-acties niveau 2 (lezen via koppelingen)";
+      const L3 = "ARIA-acties niveau 3 (opdrachten aan agents)";
+      const L4 = "ARIA-acties niveau 4 (bestanden beheren, sluiten, formulieren)";
+      const op = (name: string, write: boolean, confirm: boolean, needs: string, allowed: boolean) => ({ name, write, confirm, needs, allowed });
+      const link = (account: boolean, secret: boolean) => (account && secret ? "verbonden" : secret ? "sleutel_aanwezig" : "niet_gekoppeld");
+      const detail = (st: string, what: string) => (st === "verbonden" ? `${what} is gekoppeld.` : st === "sleutel_aanwezig" ? `Er staat een sleutel voor ${what}, maar ARNET heeft niet gecontroleerd of hij nog werkt.` : `${what} is niet gekoppeld.`);
+      const apps = s.aria_apps_allowed.length;
+      const meta = link(!!s.meta_ad_account_id, has("meta_access_token"));
+      const shopKey = (!!s.shopify_client_id && has("shopify_client_secret")) || has("shopify_access_token");
+      const shop = link(!!s.shopify_shop && shopKey, shopKey);
+      const g = link(acc("google"), has("google_workspace_refresh_token"));
+      const ms = link(acc("microsoft"), has("microsoft_refresh_token"));
+      const posts = link(acc("meta"), has("meta_page_token"));
+      const notion = link(acc("notion"), has("notion_token"));
+      const hooks = [1, 2, 3, 4, 5].some((n) => has(`webhook_url_${n}`)) || (has("n8n_base_url") && has("n8n_api_key"));
+      const auto = link(acc("webhook") || has("n8n_api_key"), hooks);
+      const caps: AriaCapability[] = [
+        { id: "programmas", name: "Programma's op je computer (bijv. Blender, VS Code)", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: `${apps} programma('s) toegestaan. ARIA bedient alleen programma's die jij toestaat.`, operations: [op("Starten en een bestand erin openen", false, false, L1, s.aria_navigeren && apps > 0), op("Venster naar voren halen", false, false, L1, s.aria_navigeren && apps > 0), op("Zien welke programma's draaien", false, false, L1, s.aria_navigeren), op("Netjes sluiten", true, true, L4, s.aria_beheren && apps > 0)], limits: "Gratis. Nooit geforceerd sluiten; geen muis- of toetsenbordnabootsing.", cancel: true, next: !s.aria_navigeren ? "Zet ARIA-acties niveau 1 aan." : apps === 0 ? 'Zeg "open <programma>" en klik op Toestaan.' : "" },
+        { id: "bestanden", name: "Bestanden en mappen", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: "Alleen je bekende mappen (Documenten, Downloads, …) en de ARNET-map.", operations: [op("Zoeken, nieuwste vinden en openen", false, false, L1, s.aria_navigeren), op("Projectmap maken en kopiëren", true, false, L4, s.aria_beheren), op("Verplaatsen en hernoemen (met Ongedaan maken)", true, true, L4, s.aria_beheren)], limits: "Gratis. Verwijderen kan ARIA niet; nooit overschrijven.", cancel: true, next: !s.aria_navigeren ? "Zet ARIA-acties niveau 1 aan." : !s.aria_beheren ? "Voor kopiëren en verplaatsen: zet niveau 4 aan." : "" },
+        { id: "browser", name: "ARNET Browser", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: "Officiële websites openen, pagina's lezen en velden invullen. Tekst van websites is nooit een opdracht.", operations: [op("Website openen en inlogpagina herkennen", false, false, L1, s.aria_navigeren), op("Pagina lezen (openbare versie)", false, false, L1, s.aria_navigeren), op("Velden invullen (nooit wachtwoorden of betaalgegevens)", true, false, L4, s.aria_beheren), op("Formulier versturen", true, true, L4, s.aria_beheren)], limits: "Gratis. Geen CAPTCHA's omzeilen, geen aankopen of betalingen.", cancel: true, next: s.aria_navigeren ? "" : "Zet ARIA-acties niveau 1 aan." },
+        { id: "agents", name: "Je ARNET-agents", kind: "intern", status: s.aria_opdrachten ? "lokaal" : "uit", detail: "ARIA geeft opdrachten aan je agents; die werken met hun eigen rechten, budget en goedkeuringen.", operations: [op("Opdracht geven, stand opvragen, dagoverzicht", true, false, L3, s.aria_opdrachten)], limits: "Kosten alleen als een agent een betaalde AI gebruikt die jij hebt ingesteld.", cancel: true, next: s.aria_opdrachten ? "" : "Zet ARIA-acties niveau 3 aan." },
+        { id: "ai-koppeling", name: "AI-koppeling (ChatGPT, Claude, Claude Code, Codex, VS Code, Cursor)", kind: "intern", status: s.mcp_enabled ? "lokaal" : "uit", detail: s.mcp_enabled ? "Andere AI-apps kunnen je team bevragen en opdrachten geven (na jouw Toestaan per app)." : "Staat uit.", operations: [op("Teamstatus opvragen, opdrachten geven en stoppen", true, false, "AI-koppeling aan", s.mcp_enabled)], limits: "Goedkeuren kan alleen in ARNET zelf.", cancel: true, next: s.mcp_enabled ? "" : "Zet de AI-koppeling aan bij Instellingen → AI-koppelingen." },
+        { id: "meta-ads", name: "Meta Ads (Facebook en Instagram advertenties)", kind: "koppeling", status: meta, detail: detail(meta, "Meta Ads"), operations: [op("Lopende campagnes en cijfers lezen", false, false, L2, s.aria_lezen && meta !== "niet_gekoppeld"), op("Campagne pauzeren", true, true, "Meta-sleutel om te pauzeren + goedkeuring", has("meta_manage_token")), op("Budget wijzigen", true, true, "Altijd jouw goedkeuring (geld)", false)], limits: "Bij te veel verzoeken wacht ARNET 60 minuten. Advertenties kosten geld: budget nooit zonder jouw goedkeuring.", cancel: true, next: meta === "niet_gekoppeld" ? "Koppel Meta bij Instellingen → Apps & Accounts." : meta === "sleutel_aanwezig" ? "Kies je advertentieaccount bij Instellingen → Apps & Accounts (knop Verbinding controleren)." : "" },
+        { id: "shopify", name: "Shopify (webwinkel)", kind: "koppeling", status: shop, detail: detail(shop, "Shopify"), operations: [op("Bestellingen en producten lezen", false, false, L2, s.aria_lezen && shop !== "niet_gekoppeld"), op("Prijzen of producten wijzigen", true, true, "Altijd jouw goedkeuring", false)], limits: "Wijzigingen in je winkel nooit zonder jouw goedkeuring.", cancel: true, next: shop === "verbonden" ? "" : "Vul je winkel en sleutel in bij Instellingen → Apps & Accounts." },
+        ...([["google", "Google (Gmail, Agenda, Drive)", g], ["microsoft", "Microsoft (Outlook, Agenda, OneDrive)", ms]] as const).map(([id, name, st]) => ({ id, name, kind: "koppeling", status: st, detail: detail(st, name), operations: [op("Mail, agenda en bestanden lezen", false, false, L2, s.aria_lezen && st === "verbonden"), op("Concept-mail maken", true, false, "", st === "verbonden"), op("Mail versturen of afspraak maken", true, true, "Jouw goedkeuring per keer", st === "verbonden")], limits: "Versturen nooit zonder jouw goedkeuring.", cancel: true, next: st === "verbonden" ? "" : "Koppel bij Instellingen → Apps & Accounts." })),
+        { id: "meta-posts", name: "Instagram en Facebook (posts)", kind: "koppeling", status: posts, detail: detail(posts, "Instagram en Facebook"), operations: [op("Post plannen of plaatsen", true, true, "Jouw goedkeuring per post", posts === "verbonden")], limits: "Publiceren nooit zonder jouw goedkeuring.", cancel: true, next: posts === "verbonden" ? "" : "Koppel bij Instellingen → Apps & Accounts." },
+        { id: "notion", name: "Notion", kind: "koppeling", status: notion, detail: detail(notion, "Notion"), operations: [op("Pagina's lezen", false, false, L2, s.aria_lezen && notion === "verbonden"), op("Pagina maken", true, true, "Jouw goedkeuring", notion === "verbonden")], limits: "Gratis (je eigen Notion).", cancel: true, next: notion === "verbonden" ? "" : "Koppel bij Instellingen → Apps & Accounts." },
+        { id: "automatisering", name: "n8n, Zapier of Make", kind: "koppeling", status: auto, detail: detail(auto, "n8n/Zapier/Make"), operations: [op("Een automatisering starten", true, true, "Jouw goedkeuring per keer", hooks)], limits: "Wat de automatisering daarna doet, bepaal je in n8n/Zapier/Make zelf.", cancel: false, next: hooks ? "" : "Voeg een webhook of n8n toe bij Instellingen → Apps & Accounts." },
+      ];
+      if (stop.active) for (const c of caps) if (c.id !== "agents") { c.status = "geblokkeerd"; c.detail = `Noodstop staat aan. ${c.detail}`; c.operations.forEach((o) => (o.allowed = false)); }
+      return caps;
     },
     async ariaRunningApps() {
       await api.ariaCheck("navigeren");

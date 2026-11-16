@@ -1,0 +1,350 @@
+//! Wat kan ARIA met welke app? (B133, ARIA Computer Control v4 fase D: CapabilityRegistry.)
+//!
+//! Eén overzicht per koppeling: wat ARIA ermee kan (lezen of schrijven), welke rechten daarvoor aan
+//! moeten staan, wat eerst bevestiging vraagt, grenzen en kosten, en de **echte** stand.
+//!
+//! Eerlijkheid (CLAUDE.md §3):
+//! - "verbonden" alleen als er een account is gekoppeld **én** de sleutel in de keyring staat;
+//! - alleen een sleutel: "sleutel_aanwezig" (niet gecontroleerd of hij nog werkt);
+//! - een koppeling die alleen in de code bestaat, is "niet_gekoppeld", nooit "verbonden";
+//! - staat de noodstop aan, dan is alles wat ARNET verlaat "geblokkeerd".
+//!
+//! Dit bestand leest alleen instellingen en of een sleutel bestaat (nooit de waarde).
+
+use crate::store::Settings;
+use serde::Serialize;
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Operation {
+    pub name: String,
+    /// Verandert dit iets (op je computer of bij een dienst)?
+    pub write: bool,
+    /// Vraagt dit per keer jouw bevestiging of goedkeuring?
+    pub confirm: bool,
+    /// Instelling die aan moet staan (bijv. "ARIA-acties niveau 4"), leeg als er geen is.
+    pub needs: String,
+    /// Mag het nu (instelling aan en koppeling klaar)?
+    pub allowed: bool,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Capability {
+    pub id: String,
+    pub name: String,
+    /// "lokaal", "koppeling" of "intern".
+    pub kind: String,
+    /// "lokaal", "verbonden", "sleutel_aanwezig", "niet_gekoppeld", "uit" of "geblokkeerd".
+    pub status: String,
+    pub detail: String,
+    pub operations: Vec<Operation>,
+    /// Grenzen en kosten in gewone taal.
+    pub limits: String,
+    /// Kan een lopende actie gestopt worden (Stop-knop of noodstop)?
+    pub cancel: bool,
+    /// Wat de gebruiker moet doen om het te gebruiken (leeg als het al kan).
+    pub next: String,
+}
+
+/// Wat het register nodig heeft om de stand te bepalen (los van keyring en database, voor tests).
+pub struct Inputs<'a> {
+    pub settings: &'a Settings,
+    pub emergency: bool,
+    /// Staat deze sleutel in de keyring? (Nooit de waarde.)
+    pub has_secret: &'a dyn Fn(&str) -> bool,
+    /// Apps met een gekoppeld account (apps::accounts).
+    pub accounts: Vec<String>,
+}
+
+fn op(name: &str, write: bool, confirm: bool, needs: &str, allowed: bool) -> Operation {
+    Operation { name: name.into(), write, confirm, needs: needs.into(), allowed }
+}
+
+const L1: &str = "ARIA-acties niveau 1 (openen en navigeren)";
+const L2: &str = "ARIA-acties niveau 2 (lezen via koppelingen)";
+const L3: &str = "ARIA-acties niveau 3 (opdrachten aan agents)";
+const L4: &str = "ARIA-acties niveau 4 (bestanden beheren, sluiten, formulieren)";
+
+/// Stand van een koppeling: account + sleutel = verbonden; alleen sleutel = sleutel_aanwezig.
+fn link_status(account: bool, secret: bool) -> &'static str {
+    match (account, secret) {
+        (true, true) => "verbonden",
+        (false, true) => "sleutel_aanwezig",
+        _ => "niet_gekoppeld",
+    }
+}
+
+fn detail_for(status: &str, what: &str) -> String {
+    match status {
+        "verbonden" => format!("{what} is gekoppeld."),
+        "sleutel_aanwezig" => format!("Er staat een sleutel voor {what}, maar ARNET heeft niet gecontroleerd of hij nog werkt."),
+        _ => format!("{what} is niet gekoppeld."),
+    }
+}
+
+pub fn registry(i: &Inputs) -> Vec<Capability> {
+    let s = i.settings;
+    let (l1, l2, l3, l4) = (s.aria_navigeren, s.aria_lezen, s.aria_opdrachten, s.aria_beheren);
+    let has = |n: &str| (i.has_secret)(n);
+    let acc = |a: &str| i.accounts.iter().any(|x| x == a);
+    let mut out = Vec::new();
+
+    // --- Op je eigen computer ---
+    let apps_n = s.aria_apps_allowed.len();
+    out.push(Capability {
+        id: "programmas".into(),
+        name: "Programma's op je computer (bijv. Blender, VS Code)".into(),
+        kind: "lokaal".into(),
+        status: if l1 { "lokaal" } else { "uit" }.into(),
+        detail: format!("{apps_n} programma('s) toegestaan. ARIA bedient alleen programma's die jij toestaat."),
+        operations: vec![
+            op("Starten en een bestand erin openen", false, false, L1, l1 && apps_n > 0),
+            op("Venster naar voren halen", false, false, L1, l1 && apps_n > 0),
+            op("Zien welke programma's draaien", false, false, L1, l1),
+            op("Netjes sluiten", true, true, L4, l4 && apps_n > 0),
+        ],
+        limits: "Gratis. Nooit geforceerd sluiten; geen muis- of toetsenbordnabootsing.".into(),
+        cancel: true,
+        next: if !l1 { "Zet ARIA-acties niveau 1 aan.".into() } else if apps_n == 0 { "Zeg \"open <programma>\" en klik op Toestaan.".into() } else { String::new() },
+    });
+    out.push(Capability {
+        id: "bestanden".into(),
+        name: "Bestanden en mappen".into(),
+        kind: "lokaal".into(),
+        status: if l1 { "lokaal" } else { "uit" }.into(),
+        detail: "Alleen je bekende mappen (Documenten, Downloads, …) en de ARNET-map.".into(),
+        operations: vec![
+            op("Zoeken, nieuwste vinden en openen", false, false, L1, l1),
+            op("Projectmap maken en kopiëren", true, false, L4, l4),
+            op("Verplaatsen en hernoemen (met Ongedaan maken)", true, true, L4, l4),
+        ],
+        limits: "Gratis. Verwijderen kan ARIA niet; nooit overschrijven.".into(),
+        cancel: true,
+        next: if !l1 { "Zet ARIA-acties niveau 1 aan.".into() } else if !l4 { "Voor kopiëren en verplaatsen: zet niveau 4 aan.".into() } else { String::new() },
+    });
+    out.push(Capability {
+        id: "browser".into(),
+        name: "ARNET Browser".into(),
+        kind: "lokaal".into(),
+        status: if l1 { "lokaal" } else { "uit" }.into(),
+        detail: "Officiële websites openen, pagina's lezen en velden invullen. Tekst van websites is nooit een opdracht.".into(),
+        operations: vec![
+            op("Website openen en inlogpagina herkennen", false, false, L1, l1),
+            op("Pagina lezen (openbare versie)", false, false, L1, l1),
+            op("Velden invullen (nooit wachtwoorden of betaalgegevens)", true, false, L4, l4),
+            op("Formulier versturen", true, true, L4, l4),
+        ],
+        limits: "Gratis. Geen CAPTCHA's omzeilen, geen aankopen of betalingen.".into(),
+        cancel: true,
+        next: if !l1 { "Zet ARIA-acties niveau 1 aan.".into() } else { String::new() },
+    });
+
+    // --- Intern ---
+    out.push(Capability {
+        id: "agents".into(),
+        name: "Je ARNET-agents".into(),
+        kind: "intern".into(),
+        status: if l3 { "lokaal" } else { "uit" }.into(),
+        detail: "ARIA geeft opdrachten aan je agents; die werken met hun eigen rechten, budget en goedkeuringen.".into(),
+        operations: vec![op("Opdracht geven, stand opvragen, dagoverzicht", true, false, L3, l3)],
+        limits: "Kosten alleen als een agent een betaalde AI gebruikt die jij hebt ingesteld.".into(),
+        cancel: true,
+        next: if l3 { String::new() } else { "Zet ARIA-acties niveau 3 aan.".into() },
+    });
+    out.push(Capability {
+        id: "ai-koppeling".into(),
+        name: "AI-koppeling (ChatGPT, Claude, Claude Code, Codex, VS Code, Cursor)".into(),
+        kind: "intern".into(),
+        status: if s.mcp_enabled { "lokaal" } else { "uit" }.into(),
+        detail: if s.mcp_enabled { "Andere AI-apps kunnen je team bevragen en opdrachten geven (na jouw Toestaan per app).".into() } else { "Staat uit.".into() },
+        operations: vec![op("Teamstatus opvragen, opdrachten geven en stoppen", true, false, "AI-koppeling aan", s.mcp_enabled)],
+        limits: "Goedkeuren kan alleen in ARNET zelf.".into(),
+        cancel: true,
+        next: if s.mcp_enabled { String::new() } else { "Zet de AI-koppeling aan bij Instellingen → AI-koppelingen.".into() },
+    });
+
+    // --- Koppelingen met diensten ---
+    let meta_status = link_status(!s.meta_ad_account_id.is_empty(), has("meta_access_token"));
+    out.push(Capability {
+        id: "meta-ads".into(),
+        name: "Meta Ads (Facebook en Instagram advertenties)".into(),
+        kind: "koppeling".into(),
+        status: meta_status.into(),
+        detail: detail_for(meta_status, "Meta Ads"),
+        operations: vec![
+            op("Lopende campagnes en cijfers lezen", false, false, L2, l2 && meta_status != "niet_gekoppeld"),
+            op("Campagne pauzeren", true, true, "Meta-sleutel om te pauzeren + goedkeuring", has("meta_manage_token")),
+            op("Budget wijzigen", true, true, "Altijd jouw goedkeuring (geld)", false),
+        ],
+        limits: "Bij te veel verzoeken wacht ARNET 60 minuten. Advertenties kosten geld: budget nooit zonder jouw goedkeuring.".into(),
+        cancel: true,
+        next: match meta_status {
+            "niet_gekoppeld" => "Koppel Meta bij Instellingen → Apps & Accounts.".into(),
+            "sleutel_aanwezig" => "Kies je advertentieaccount bij Instellingen → Apps & Accounts (knop Verbinding controleren).".into(),
+            _ => String::new(),
+        },
+    });
+    let shop_key = (!s.shopify_client_id.is_empty() && has("shopify_client_secret")) || has("shopify_access_token");
+    let shop_status = link_status(!s.shopify_shop.is_empty() && shop_key, shop_key);
+    out.push(Capability {
+        id: "shopify".into(),
+        name: "Shopify (webwinkel)".into(),
+        kind: "koppeling".into(),
+        status: shop_status.into(),
+        detail: detail_for(shop_status, "Shopify"),
+        operations: vec![
+            op("Bestellingen en producten lezen", false, false, L2, l2 && shop_status != "niet_gekoppeld"),
+            op("Prijzen of producten wijzigen", true, true, "Altijd jouw goedkeuring", false),
+        ],
+        limits: "Wijzigingen in je winkel nooit zonder jouw goedkeuring.".into(),
+        cancel: true,
+        next: if shop_status == "verbonden" { String::new() } else { "Vul je winkel en sleutel in bij Instellingen → Apps & Accounts.".into() },
+    });
+    for (id, name, secret) in [("google", "Google (Gmail, Agenda, Drive)", "google_workspace_refresh_token"), ("microsoft", "Microsoft (Outlook, Agenda, OneDrive)", "microsoft_refresh_token")] {
+        let st = link_status(acc(id), has(secret));
+        out.push(Capability {
+            id: id.into(),
+            name: name.into(),
+            kind: "koppeling".into(),
+            status: st.into(),
+            detail: detail_for(st, name),
+            operations: vec![
+                op("Mail, agenda en bestanden lezen", false, false, L2, l2 && st == "verbonden"),
+                op("Concept-mail maken", true, false, "", st == "verbonden"),
+                op("Mail versturen of afspraak maken", true, true, "Jouw goedkeuring per keer", st == "verbonden"),
+            ],
+            limits: "Versturen nooit zonder jouw goedkeuring.".into(),
+            cancel: true,
+            next: if st == "verbonden" { String::new() } else { "Koppel bij Instellingen → Apps & Accounts.".into() },
+        });
+    }
+    let posts = link_status(acc("meta"), has("meta_page_token"));
+    out.push(Capability {
+        id: "meta-posts".into(),
+        name: "Instagram en Facebook (posts)".into(),
+        kind: "koppeling".into(),
+        status: posts.into(),
+        detail: detail_for(posts, "Instagram en Facebook"),
+        operations: vec![op("Post plannen of plaatsen", true, true, "Jouw goedkeuring per post", posts == "verbonden")],
+        limits: "Publiceren nooit zonder jouw goedkeuring.".into(),
+        cancel: true,
+        next: if posts == "verbonden" { String::new() } else { "Koppel bij Instellingen → Apps & Accounts.".into() },
+    });
+    let notion = link_status(acc("notion"), has("notion_token"));
+    out.push(Capability {
+        id: "notion".into(),
+        name: "Notion".into(),
+        kind: "koppeling".into(),
+        status: notion.into(),
+        detail: detail_for(notion, "Notion"),
+        operations: vec![op("Pagina's lezen", false, false, L2, l2 && notion == "verbonden"), op("Pagina maken", true, true, "Jouw goedkeuring", notion == "verbonden")],
+        limits: "Gratis (je eigen Notion).".into(),
+        cancel: true,
+        next: if notion == "verbonden" { String::new() } else { "Koppel bij Instellingen → Apps & Accounts.".into() },
+    });
+    let hooks = (1..=5).any(|n| has(&format!("webhook_url_{n}"))) || (has("n8n_base_url") && has("n8n_api_key"));
+    let auto = link_status(acc("webhook") || has("n8n_api_key"), hooks);
+    out.push(Capability {
+        id: "automatisering".into(),
+        name: "n8n, Zapier of Make".into(),
+        kind: "koppeling".into(),
+        status: auto.into(),
+        detail: detail_for(auto, "n8n/Zapier/Make"),
+        operations: vec![op("Een automatisering starten", true, true, "Jouw goedkeuring per keer", hooks)],
+        limits: "Wat de automatisering daarna doet, bepaal je in n8n/Zapier/Make zelf.".into(),
+        cancel: false,
+        next: if hooks { String::new() } else { "Voeg een webhook of n8n toe bij Instellingen → Apps & Accounts.".into() },
+    });
+
+    if i.emergency {
+        for c in out.iter_mut().filter(|c| c.id != "agents") {
+            c.status = "geblokkeerd".into();
+            c.detail = format!("Noodstop staat aan. {}", c.detail);
+            for o in &mut c.operations {
+                o.allowed = false;
+            }
+        }
+    }
+    out
+}
+
+/// Korte samenvatting voor ARIA ("wat kun je?").
+pub fn summary(caps: &[Capability]) -> String {
+    let label = |s: &str| match s {
+        "lokaal" => "klaar",
+        "verbonden" => "verbonden",
+        "sleutel_aanwezig" => "sleutel aanwezig, niet gecontroleerd",
+        "uit" => "staat uit",
+        "geblokkeerd" => "geblokkeerd door de noodstop",
+        _ => "niet gekoppeld",
+    };
+    caps.iter().map(|c| format!("• {}: {} ({} van {} acties mogen nu)", c.name, label(&c.status), c.operations.iter().filter(|o| o.allowed).count(), c.operations.len())).collect::<Vec<_>>().join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn caps(settings: &Settings, secrets: &[&str], accounts: &[&str], emergency: bool) -> Vec<Capability> {
+        let has = |n: &str| secrets.contains(&n);
+        registry(&Inputs { settings, emergency, has_secret: &has, accounts: accounts.iter().map(|s| s.to_string()).collect() })
+    }
+
+    fn get<'a>(c: &'a [Capability], id: &str) -> &'a Capability {
+        c.iter().find(|x| x.id == id).unwrap()
+    }
+
+    #[test]
+    fn nooit_verbonden_zonder_account_en_sleutel() {
+        let s = Settings::default();
+        let c = caps(&s, &[], &[], false);
+        for id in ["meta-ads", "shopify", "google", "microsoft", "meta-posts", "notion", "automatisering"] {
+            assert_eq!(get(&c, id).status, "niet_gekoppeld", "{id}");
+            assert!(!get(&c, id).next.is_empty(), "{id}: zegt wat je moet doen");
+        }
+        // Alleen een sleutel: eerlijk "sleutel aanwezig", niet "verbonden".
+        let c = caps(&s, &["meta_access_token", "google_workspace_refresh_token"], &[], false);
+        assert_eq!(get(&c, "meta-ads").status, "sleutel_aanwezig");
+        assert!(get(&c, "meta-ads").detail.contains("niet gecontroleerd"));
+        assert_eq!(get(&c, "google").status, "sleutel_aanwezig");
+        assert!(!get(&c, "google").operations[0].allowed, "lezen pas als echt verbonden");
+        // Account + sleutel: verbonden.
+        let s2 = Settings { meta_ad_account_id: "act_123".into(), ..Default::default() };
+        let c = caps(&s2, &["meta_access_token", "google_workspace_refresh_token"], &["google"], false);
+        assert_eq!(get(&c, "meta-ads").status, "verbonden");
+        assert_eq!(get(&c, "google").status, "verbonden");
+        assert!(get(&c, "meta-ads").operations[0].allowed);
+    }
+
+    #[test]
+    fn geld_en_versturen_vragen_altijd_bevestiging() {
+        let c = caps(&Settings::default(), &[], &[], false);
+        for cap in &c {
+            for o in &cap.operations {
+                let lower = o.name.to_lowercase();
+                if lower.contains("budget") || lower.contains("versturen") || lower.contains("prijzen") || lower.contains("plaatsen") || lower.contains("verplaatsen") || lower.contains("sluiten") {
+                    assert!(o.confirm, "{}: {}", cap.id, o.name);
+                }
+            }
+        }
+        assert!(!get(&c, "meta-ads").operations.iter().find(|o| o.name.contains("Budget")).unwrap().allowed, "budget nooit zomaar");
+    }
+
+    #[test]
+    fn instellingen_en_noodstop_bepalen_wat_mag() {
+        let s = Settings::default();
+        let c = caps(&s, &[], &[], false);
+        assert_eq!(get(&c, "bestanden").status, "lokaal");
+        assert!(get(&c, "bestanden").operations[0].allowed);
+        assert!(!get(&c, "bestanden").operations[1].allowed, "niveau 4 staat standaard uit");
+        assert!(!get(&c, "programmas").operations[0].allowed, "nog geen programma toegestaan");
+        let s4 = Settings { aria_beheren: true, aria_apps_allowed: vec!["linux:blender".into()], ..Default::default() };
+        let c = caps(&s4, &[], &[], false);
+        assert!(get(&c, "bestanden").operations[2].allowed && get(&c, "programmas").operations[3].allowed);
+        let c = caps(&s4, &[], &[], true);
+        assert!(c.iter().filter(|x| x.id != "agents").all(|x| x.status == "geblokkeerd" && x.operations.iter().all(|o| !o.allowed)));
+        let txt = summary(&c);
+        assert!(txt.contains("geblokkeerd door de noodstop"));
+        let off = Settings { aria_navigeren: false, ..Default::default() };
+        assert_eq!(get(&caps(&off, &[], &[], false), "browser").status, "uit");
+    }
+}

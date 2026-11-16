@@ -990,6 +990,21 @@ describe("Command Center", () => {
     expect(JSON.stringify(log)).not.toContain("sk-ant-geheim");
   });
 
+  it("Wat ARIA kan per app (B133): echte stand in Instellingen, met wat je moet doen", async () => {
+    const backend = createMockBackend();
+    await backend.setSecret("meta_access_token", "demo-sleutel");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "Wat ARIA kan per app" }));
+    const meta = (await card.findByText("Meta Ads (Facebook en Instagram advertenties)")).closest("li") as HTMLElement;
+    expect(meta.textContent).toContain("sleutel aanwezig, niet gecontroleerd");
+    expect(meta.textContent).toContain("Budget wijzigen ✋");
+    const notion = card.getByText("Notion").closest("li") as HTMLElement;
+    expect(notion.textContent).toContain("niet gekoppeld");
+    expect(document.body.textContent).not.toContain("demo-sleutel");
+  });
+
   it("ARNET-account: inloggen zonder wachtwoord te bewaren, organisatie zien, uitloggen", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
