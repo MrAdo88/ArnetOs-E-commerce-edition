@@ -38,7 +38,11 @@ export type AriaStep =
   /** Een toegestaan programma netjes sluiten (na bevestiging). */
   | { type: "close"; id: string; name: string }
   /** "Stop alles": de noodstop aan (uitzetten blijft handwerk in ARNET). */
-  | { type: "stopAll" };
+  | { type: "stopAll" }
+  /** B130: venster van een programma naar voren halen ("wissel naar Blender"). */
+  | { type: "focus"; id: string; name: string }
+  /** B130: welke programma's nu open staan. */
+  | { type: "runningApps" };
 
 /** Wat de gebruiker eerst moet bevestigen (B129). */
 export type AriaConfirm =
@@ -196,6 +200,15 @@ const PROJECT = new RegExp(String.raw`^(?:maak|creeer|create|make)\s+(?:een\s+|a
 const ORGANIZE = new RegExp(String.raw`^(kopieer|copy|verplaats|move|zet|stop|put|organiseer|orden|organi[sz]e)\s+(?:(?:deze|die|de|alle|these|those|the|all|ze|them)\s+)*(?:(?:gevonden\s+)?(?:bestanden|files)\s+)?(?:in|naar|into|to)\s+(?:een\s+|a\s+|de\s+|het\s+|the\s+)?(?:nieuwe?\s+|new\s+)?${PROJECT_WORD}${NAMED}(?:\s+(.+))?$`);
 const RENAME = /^(?:hernoem|rename)\s+(.+?)\s+(?:naar|in|to)\s+(.+)$/;
 const CLOSE = /^(?:sluit|close|quit|beeindig)\s+(.+?)(?:\s+af)?$/;
+// B130: "wissel naar Blender", "breng Blender naar voren", "switch to Blender", "welke programma's draaien er?".
+const FOCUS: RegExp[] = [
+  /^(?:wissel|schakel(?:\s+over)?|ga\s+terug)\s+naar\s+(.+)$/,
+  /^(?:breng|zet|haal)\s+(.+?)\s+(?:naar\s+voren|op\s+de\s+voorgrond|vooraan)$/,
+  /^(?:switch|change|go\s+back)\s+to\s+(.+)$/,
+  /^focus(?:\s+on)?\s+(.+)$/,
+  /^bring\s+(.+?)\s+to\s+(?:the\s+)?front$/,
+];
+const RUNNING_APPS = /^(?:welke\s+(?:programma'?s|apps?)\s+(?:draaien|staan\s+open|zijn\s+open|heb\s+ik\s+open)(?:\s+er)?(?:\s+nu)?|wat\s+(?:draait|staat\s+open)\s+(?:er\s+)?(?:nu\s+)?op\s+(?:mijn\s+)?(?:computer|pc|laptop)|(?:which|what)\s+(?:apps|programs)\s+are\s+(?:running|open)(?:\s+now)?)$/;
 const STOP_ALL = /^(?:stop\s+(?:alles|alle\s+acties|everything|all)|noodstop(?:\s+aan)?|emergency\s+stop|alles\s+stoppen)$/;
 
 /** De naam zoals de gebruiker hem schreef (hoofdletters, accenten): de laatste woorden van de zin, als die
@@ -232,6 +245,14 @@ function today(): string {
 /** B129: bestandsbeheer en sluiten (alleen hele zin, niet gesplitst op "en": namen kunnen "en" bevatten). */
 function manage(body: string, text: string, targets: AriaTargets, ctx: AriaContext | null | undefined): AriaStep | null {
   if (STOP_ALL.test(body)) return { type: "stopAll" };
+  if (RUNNING_APPS.test(body)) return { type: "runningApps" };
+  for (const re of FOCUS) {
+    const m = body.match(re);
+    if (!m) continue;
+    const t = m[1].replace(FILLER, " ").replace(/\s+/g, " ").trim();
+    const program = (targets.installed ?? []).find((a) => a.aliases.some((x) => norm(x) === t));
+    if (program) return { type: "focus", id: program.id, name: program.name };
+  }
   const p = body.match(PROJECT);
   if (p) {
     const n = p[1].trim();
@@ -429,7 +450,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" ? "app" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : "lezen";
 
   const retries = d.retries ?? 1;
   const tried = new Map<number, number>();
@@ -472,6 +493,21 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         const rep = await d.backend.ariaRename(step.file.path, step.name, false);
         r = reportResult(step, rep);
         if (rep.permission === "bevestigen") r = { ...r, confirm: { kind: "rename", path: step.file.path, name: step.name } };
+      } else if (step.type === "focus") {
+        const res = await d.backend.ariaFocusApp(step.id);
+        // "gelukt" alleen als het systeem bevestigt dat het venster vooraan staat.
+        r =
+          res.status === "voorgrond"
+            ? { step, outcome: "gelukt", message: res.message }
+            : res.status === "toestemming"
+              ? { step, outcome: "geblokkeerd", message: res.message, allow: { id: step.id, name: step.name } }
+              : res.status === "doorgegeven"
+                ? { step, outcome: "onbekend", message: res.message }
+                : { step, outcome: "mislukt", message: res.message };
+      } else if (step.type === "runningApps") {
+        const list = await d.backend.ariaRunningApps();
+        r = { step, outcome: "gelukt", message: list.length ? `${t("aria.runningList", { n: list.length })}\n${list.map((a) => `• ${a.name}`).join("\n")}` : t("aria.runningNone") };
+        await log("lezen", "draaiende programma's", "gelukt", `${list.length} programma('s)`);
       } else if (step.type === "close") {
         const res = await d.backend.ariaCloseApp(step.id, false);
         r = res.status === "bevestigen" ? { step, outcome: "onbekend", message: res.message, confirm: { kind: "close", id: step.id, name: step.name } } : { step, outcome: "mislukt", message: res.message };
@@ -769,6 +805,10 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
       case "today":
       case "workStatus":
       case "campaigns":
+        return t("aria.say.check");
+      case "focus":
+        return t("aria.say.switch", { name: first.name });
+      case "runningApps":
         return t("aria.say.check");
       case "stopAll":
         return t("aria.say.stopAll");

@@ -2290,6 +2290,19 @@ export function createMockBackend(
       demoRunning.delete(id);
       return { status: "gesloten", name: app.name, message: `${app.name} is gesloten (gecontroleerd: het programma draait niet meer).` };
     },
+    async ariaFocusApp(id) {
+      // Zelfde regels als desktop_apps::focus; de demo "ziet" het venster vooraan.
+      await api.ariaCheck("navigeren");
+      const app = DEMO_INSTALLED.find((a) => a.id === id);
+      if (!app) throw "Dit programma staat niet (meer) op deze computer";
+      if (!settings.aria_apps_allowed.includes(id)) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
+      if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draait niet. Zeg "open ${app.name}" om hem te starten.` };
+      return { status: "voorgrond", name: app.name, message: `${app.name} staat nu vooraan (gecontroleerd).` };
+    },
+    async ariaRunningApps() {
+      await api.ariaCheck("navigeren");
+      return DEMO_INSTALLED.filter((a) => demoRunning.has(a.id)).map((a) => ({ id: a.id, name: a.name, aliases: [...a.aliases] }));
+    },
     async ariaAllowApp(id, allow) {
       const app = DEMO_INSTALLED.find((a) => a.id === id);
       if (allow && !app) throw "Dit programma staat niet (meer) op deze computer";

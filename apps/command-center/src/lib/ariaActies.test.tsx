@@ -522,4 +522,33 @@ describe("ARIA-acties (B102)", () => {
     fireEvent.click(await within(rail).findByRole("button", { name: "Ongedaan maken" }));
     await within(rail).findByText(/2 van 2 bestand\(en\) teruggezet/);
   });
+
+  it("B130: venster naar voren halen en zien welke programma's draaien", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const d = deps(backend);
+    expect(parseAriaCommand("ARIA, wissel naar Blender", PAGES_ALL, tg)).toEqual([{ type: "focus", id: "linux:blender", name: "Blender" }]);
+    expect(parseAriaCommand("breng Blender naar voren", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "focus" });
+    expect(parseAriaCommand("switch to blender", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "focus" });
+    // Geen programma: gewoon de oude betekenis (bijv. weergave) of niets.
+    expect(parseAriaCommand("schakel naar donkere modus", PAGES_ALL, tg)).toEqual([{ type: "theme", theme: "donker" }]);
+    expect(parseAriaCommand("wissel naar Pietje", PAGES_ALL, tg)).toBeNull();
+    expect(parseAriaCommand("welke programma's draaien er?", PAGES_ALL, tg)).toEqual([{ type: "runningApps" }]);
+    expect(parseAriaCommand("which apps are running", PAGES_ALL, tg)).toEqual([{ type: "runningApps" }]);
+
+    const [none] = await runAriaSteps([{ type: "runningApps" }], d);
+    expect(none.message).toContain("geen geïnstalleerde programma's");
+    const [denied] = await runAriaSteps([{ type: "focus", id: "linux:blender", name: "Blender" }], d);
+    expect(denied.outcome).toBe("geblokkeerd");
+    expect(denied.allow?.id).toBe("linux:blender");
+    await backend.ariaAllowApp("linux:blender", true);
+    const [notRunning] = await runAriaSteps([{ type: "focus", id: "linux:blender", name: "Blender" }], d);
+    expect(notRunning.outcome).toBe("mislukt");
+    expect(notRunning.message).toContain('Zeg "open Blender"');
+    await backend.ariaLaunchApp("linux:blender");
+    const [front] = await runAriaSteps([{ type: "focus", id: "linux:blender", name: "Blender" }], d);
+    expect(front).toMatchObject({ outcome: "gelukt", message: "Blender staat nu vooraan (gecontroleerd)." });
+    const [list] = await runAriaSteps([{ type: "runningApps" }], d);
+    expect(list.message).toContain("• Blender");
+  });
 });

@@ -15,8 +15,8 @@ implementatie én passend bewijs. Statussen staan los van elkaar:
 | 7 | Rechten, noodstop en logboek | Telt | idem + kern; "stop alles" per stem/tekst (B129) |
 | 8 | Echte acceptatie op een geïnstalleerd systeem | **Telt nog niet** | Linux: echte processen en bestanden in kerntests (lokaal + CI). Verpakte app op Windows, macOS en Linux nog niet door de founder getest |
 | 9 | Echte spraakacceptatie | **Telt nog niet** | B127 geïmplementeerd + Vitest met nagebootste microfoon; test met echte microfoon ontbreekt |
-| 10 | Echt Meta-account | **Geblokkeerd** | B128 (accountkeuze, sleutelcontrole, wachten bij te veel verzoeken) staat klaar op `feature/meta-account`; vraagt het account van de founder |
-| 11 | Bredere app-/bestandsbediening met toestemming | **Geïmplementeerd + lokaal getest, telt na CI en jouw test** | B123/B124 programma's starten en bestanden openen; B129 projectmap, kopiëren/verplaatsen/hernoemen met bevestiging en ongedaan maken, programma's netjes sluiten; kern met echte bestanden en echt proces op Linux, Vitest |
+| 10 | Echt Meta-account | **Geblokkeerd** | B128 (accountkeuze, sleutelcontrole, wachten bij te veel verzoeken) staat in main; vraagt het account van de founder |
+| 11 | Bredere app-/bestandsbediening met toestemming | **Geïmplementeerd + CI geverifieerd, telt na jouw test** | B123/B124 programma's starten en bestanden openen; B129 projectmap, kopiëren/verplaatsen/hernoemen met bevestiging en ongedaan maken, programma's netjes sluiten (main); B130 vensters naar voren halen en draaiende programma's tonen; kern met echte bestanden, echt proces en echte vensters (Xvfb) op Linux, Vitest |
 
 Extra (buiten de 11): meerstaps-uitvoering (B125) en opdrachten aan agents (B126).
 
@@ -27,7 +27,7 @@ op de geïnstalleerde app met echte microfoon), 10 (echt Meta-account).
 
 | Fase | Onderwerp | Stand |
 |---|---|---|
-| A | Echte computerbediening | Programma's starten/sluiten, bestanden zoeken/openen, projectmappen, kopiëren/verplaatsen/hernoemen: gebouwd. Vensters focussen/wisselen en lezen van documenten: nog niet |
+| A | Echte computerbediening | Programma's starten/sluiten, bestanden zoeken/openen, projectmappen, kopiëren/verplaatsen/hernoemen, vensters naar voren halen en draaiende programma's tonen: gebouwd. Documenten lezen en binnen vensters klikken: nog niet |
 | B | Browserbediening | Websites openen + inlogpagina herkennen: gebouwd. Formulieren invullen, downloads, meerstaps web: nog niet |
 | C | Stem naar actie | "Hey ARIA", push-to-talk, lokale Whisper/Piper, onderbreken, Stop: gebouwd; echte microfoontest ontbreekt |
 | D | MCP en app-koppelingen | MCP-server (ChatGPT/Claude) live; een gezamenlijk "wat kan elke koppeling"-overzicht nog niet |

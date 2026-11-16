@@ -290,9 +290,15 @@ pub fn find(id: &str) -> Option<InstalledApp> {
 
 /// Het woord waaraan we het draaiende proces herkennen (kleine letters).
 fn process_hint(app: &InstalledApp, dirs: &[PathBuf]) -> Vec<String> {
+    let entry = if app.id.starts_with("linux:") { scan_linux(dirs).into_iter().find(|(a, _)| a.id == app.id).map(|(_, e)| e) } else { None };
+    process_hint_with(app, entry.as_ref())
+}
+
+/// Zoals `process_hint`, met het al gelezen desktopbestand (één keer scannen voor een hele lijst).
+fn process_hint_with(app: &InstalledApp, entry: Option<&DesktopEntry>) -> Vec<String> {
     let mut v = Vec::new();
     if let Some(stem) = app.id.strip_prefix("linux:") {
-        if let Some((_, e)) = scan_linux(dirs).into_iter().find(|(a, _)| a.id == app.id) {
+        if let Some(e) = entry {
             if let Ok(argv) = exec_argv(&e.exec) {
                 // "env FOO=1 blender" of "flatpak run org.x.Y": het echte programma zoeken.
                 let prog = argv.iter().find(|a| !a.contains('=') && *a != "env").cloned().unwrap_or_default();
@@ -501,6 +507,16 @@ fn matching_pids(hints: &[String]) -> Vec<u32> {
                 out.push(pid);
             }
         }
+    } else if cfg!(windows) {
+        if let Ok(o) = Command::new("tasklist").args(["/FO", "CSV", "/NH"]).stdin(Stdio::null()).stderr(Stdio::null()).output() {
+            for line in String::from_utf8_lossy(&o.stdout).lines() {
+                let cols: Vec<&str> = line.split("\",\"").map(|c| c.trim_matches('"')).collect();
+                let (Some(name), Some(pid)) = (cols.first(), cols.get(1).and_then(|p| p.parse::<u32>().ok())) else { continue };
+                if pid != me && matches(hints, &BTreeSet::from([name.to_lowercase()])) {
+                    out.push(pid);
+                }
+            }
+        }
     } else if let Ok(o) = Command::new("ps").args(["-xo", "pid=,comm="]).stdin(Stdio::null()).stderr(Stdio::null()).output() {
         for line in String::from_utf8_lossy(&o.stdout).lines() {
             let mut it = line.trim().splitn(2, ' ');
@@ -556,6 +572,157 @@ pub fn close_with(app: &InstalledApp, allowed: &[String], timeout: Duration, dir
         }
     }
     Ok(CloseResult { status: "draait_nog".into(), name: app.name.clone(), message: format!("{} draait nog. Misschien vraagt het of je wilt opslaan: kijk even in het programma.", app.name) })
+}
+
+/// Een opdracht met tijdslimiet (vaste programma's, geen shell); `None` als het programma er niet is of hangt.
+fn run_capture(prog: &str, args: &[&str], timeout: Duration) -> Option<(bool, String)> {
+    let mut child = Command::new(prog).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+    let mut out = child.stdout.take()?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        use std::io::Read;
+        let mut s = String::new();
+        let _ = out.read_to_string(&mut s);
+        let _ = tx.send(s);
+    });
+    match rx.recv_timeout(timeout) {
+        Ok(text) => Some((child.wait().map(|s| s.success()).unwrap_or(false), text)),
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct FocusResult {
+    /// "voorgrond" (gecontroleerd), "doorgegeven" (gevraagd, niet te controleren), "draaide_niet",
+    /// "toestemming" of "niet_mogelijk" (bijv. Wayland zonder hulpmiddel).
+    pub status: String,
+    pub name: String,
+    pub message: String,
+}
+
+fn parse_hex_or_dec(s: &str) -> Option<u64> {
+    let s = s.trim();
+    s.strip_prefix("0x").map_or_else(|| s.parse().ok(), |h| u64::from_str_radix(h, 16).ok())
+}
+
+/// Linux (X11): vensters van deze processen; (venster-id's, gebruikt hulpmiddel).
+fn linux_windows(pids: &[u32]) -> (Vec<u64>, &'static str) {
+    if which("xdotool") {
+        let mut ids = Vec::new();
+        for pid in pids {
+            if let Some((_, text)) = run_capture("xdotool", &["search", "--onlyvisible", "--pid", &pid.to_string()], Duration::from_secs(3)) {
+                ids.extend(text.lines().filter_map(parse_hex_or_dec));
+            }
+        }
+        return (ids, "xdotool");
+    }
+    if which("wmctrl") {
+        let ids = run_capture("wmctrl", &["-lp"], Duration::from_secs(3))
+            .map(|(_, t)| t.lines().filter_map(|l| {
+                let mut it = l.split_whitespace();
+                let id = it.next().and_then(parse_hex_or_dec)?;
+                let pid = it.nth(1).and_then(|p| p.parse::<u32>().ok())?;
+                pids.contains(&pid).then_some(id)
+            }).collect())
+            .unwrap_or_default();
+        return (ids, "wmctrl");
+    }
+    (Vec::new(), "")
+}
+
+/// Welk venster heeft nu de voorgrond (X11)? Via _NET_ACTIVE_WINDOW, anders de toetsenbordfocus.
+fn linux_active() -> Option<u64> {
+    if let Some((true, t)) = run_capture("xprop", &["-root", "_NET_ACTIVE_WINDOW"], Duration::from_secs(2)) {
+        if let Some(id) = t.rsplit(' ').next().and_then(parse_hex_or_dec).filter(|i| *i != 0) {
+            return Some(id);
+        }
+    }
+    run_capture("xdotool", &["getwindowfocus"], Duration::from_secs(2)).and_then(|(ok, t)| if ok { parse_hex_or_dec(&t) } else { None })
+}
+
+fn which(prog: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(prog).is_file()))
+}
+
+/// Het venster van een toegestaan programma naar voren halen (fase A, v4) en controleren of het
+/// echt vooraan staat. Geen muis- of toetsenbordnabootsing: alleen de vensteropdracht van het systeem.
+pub fn focus(app: &InstalledApp, allowed: &[String]) -> Result<FocusResult, String> {
+    focus_with(app, allowed, &linux_dirs())
+}
+
+pub fn focus_with(app: &InstalledApp, allowed: &[String], dirs: &[PathBuf]) -> Result<FocusResult, String> {
+    let r = |status: &str, message: String| Ok(FocusResult { status: status.into(), name: app.name.clone(), message });
+    if !allowed.iter().any(|a| a == &app.id) {
+        return r("toestemming", format!("{} staat niet op de lijst van programma's die ARIA mag bedienen.", app.name));
+    }
+    let hints = process_hint(app, dirs);
+    let pids = matching_pids(&hints);
+    if pids.is_empty() {
+        return r("draaide_niet", format!("{} draait niet. Zeg \"open {}\" om hem te starten.", app.name, app.name));
+    }
+    if cfg!(target_os = "linux") {
+        if std::env::var_os("DISPLAY").is_none() {
+            return r("niet_mogelijk", "Op dit bureaublad (Wayland) kan ARNET vensters niet naar voren halen. Klik zelf op het venster of gebruik Alt+Tab.".into());
+        }
+        let (ids, tool) = linux_windows(&pids);
+        let Some(&id) = ids.last() else {
+            return r("niet_mogelijk", if tool.is_empty() { format!("{} draait, maar om vensters te wisselen heeft ARNET het gratis hulpprogramma xdotool of wmctrl nodig.", app.name) } else { format!("{} draait, maar ik zie geen venster van dit programma.", app.name) });
+        };
+        let ids_s = format!("{id}");
+        let hex = format!("0x{id:x}");
+        let _ = if tool == "xdotool" { run_capture("xdotool", &["windowactivate", &ids_s], Duration::from_secs(3)) } else { run_capture("wmctrl", &["-ia", &hex], Duration::from_secs(3)) };
+        // Zonder vensterbeheerder kan "activeren" niet; dan in elk geval de toetsenbordfocus.
+        if tool == "xdotool" && linux_active() != Some(id) {
+            let _ = run_capture("xdotool", &["windowfocus", &ids_s], Duration::from_secs(3));
+        }
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(3) {
+            if linux_active().is_some_and(|a| ids.contains(&a)) {
+                return r("voorgrond", format!("{} staat nu vooraan (gecontroleerd).", app.name));
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
+        return r("doorgegeven", format!("Ik heb gevraagd {} naar voren te halen, maar kon niet bevestigen dat het lukte.", app.name));
+    }
+    if let Some(p) = app.id.strip_prefix("mac:") {
+        let stem = Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        if stem.is_empty() || stem.chars().any(|c| c == '"' || c == '\\' || c.is_control()) {
+            return Err("Deze programmanaam kan ARIA niet veilig doorgeven".into());
+        }
+        let _ = run_capture("osascript", &["-e", &format!("tell application \"{stem}\" to activate")], Duration::from_secs(5));
+        let front = run_capture("osascript", &["-e", "tell application \"System Events\" to get name of first application process whose frontmost is true"], Duration::from_secs(5));
+        return match front {
+            Some((true, n)) if n.trim().eq_ignore_ascii_case(stem) => r("voorgrond", format!("{} staat nu vooraan (gecontroleerd).", app.name)),
+            Some((true, _)) => r("doorgegeven", format!("Ik heb gevraagd {} naar voren te halen, maar een ander programma staat vooraan.", app.name)),
+            _ => r("doorgegeven", format!("{} is gevraagd naar voren te komen. Controleren kan pas als je ARNET toestemming geeft bij Systeeminstellingen → Privacy → Automatisering.", app.name)),
+        };
+    }
+    // Windows: AppActivate met het proces-id (alleen een getal, geen vrije tekst).
+    for pid in &pids {
+        if let Some((_, out)) = run_capture("powershell", &["-NoProfile", "-NonInteractive", "-Command", &format!("(New-Object -ComObject WScript.Shell).AppActivate({pid})")], Duration::from_secs(8)) {
+            if out.trim().eq_ignore_ascii_case("true") {
+                return r("voorgrond", format!("{} staat nu vooraan (Windows bevestigt het).", app.name));
+            }
+        }
+    }
+    r("doorgegeven", format!("Ik heb gevraagd {} naar voren te halen, maar Windows bevestigde het niet.", app.name))
+}
+
+/// Welke geïnstalleerde programma's draaien nu (één keer scannen). Alleen namen.
+pub fn running_installed() -> Vec<InstalledApp> {
+    running_installed_with(&linux_dirs())
+}
+
+fn running_installed_with(dirs: &[PathBuf]) -> Vec<InstalledApp> {
+    let procs = running_processes();
+    let scanned = if cfg!(target_os = "linux") { scan_linux(dirs) } else { Vec::new() };
+    let entries: std::collections::HashMap<String, DesktopEntry> = scanned.iter().map(|(a, e)| (a.id.clone(), e.clone())).collect();
+    let apps = if cfg!(target_os = "linux") { scanned.into_iter().map(|(a, _)| a).collect() } else { installed() };
+    apps.into_iter().filter(|a| matches(&process_hint_with(a, entries.get(&a.id)), &procs)).collect()
 }
 
 /// Toestaan of intrekken door de gebruiker (alleen vanuit ARNET zelf). Alleen bestaande programma's.
@@ -706,6 +873,50 @@ mod tests {
         let r = close_with(&app, &allowed, Duration::from_secs(5), &dirs).unwrap();
         assert_eq!(r.status, "gesloten", "{r:?}");
         assert!(!matches(&process_hint(&app, &dirs), &running_processes()), "echt weg");
+    }
+
+    /// Echt venster wisselen op een X-scherm. Draait alleen met een scherm en xdotool:
+    /// `DISPLAY=:99 cargo test --lib venster_echt -- --ignored` (met Xvfb, eventueel openbox).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore]
+    fn venster_echt_naar_voren_halen() {
+        assert!(std::env::var_os("DISPLAY").is_some() && which("xdotool") && which("xterm"), "nodig: DISPLAY, xdotool, xterm");
+        let d = tempfile::tempdir().unwrap();
+        let apps = d.path().join("apps");
+        std::fs::create_dir_all(&apps).unwrap();
+        let bin = d.path().join("arnettestvenster");
+        std::fs::copy(std::path::Path::new("/usr/bin/xterm").canonicalize().unwrap(), &bin).unwrap();
+        std::fs::write(apps.join("arnettestvenster.desktop"), format!("[Desktop Entry]\nType=Application\nName=ARNET Testvenster\nExec={} -T arnet-a -e sleep 60\n", bin.display())).unwrap();
+        let dirs = vec![apps];
+        let (app, _) = scan_linux(&dirs).into_iter().next().unwrap();
+        let allowed = vec![app.id.clone()];
+        assert_eq!(focus_with(&app, &allowed, &dirs).unwrap().status, "draaide_niet");
+        let window = |title: &str| {
+            let start = Instant::now();
+            while start.elapsed() < Duration::from_secs(15) {
+                if let Some(id) = run_capture("xdotool", &["search", "--onlyvisible", "--name", title], Duration::from_secs(3)).and_then(|(_, t)| t.lines().next().and_then(parse_hex_or_dec)) {
+                    return id;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            panic!("venster {title} verscheen niet");
+        };
+        assert_eq!(launch_with(&app, &allowed, Duration::from_secs(5), &dirs).unwrap().status, "gestart");
+        let a = window("arnet-a");
+        // Een ander venster pakt de voorgrond.
+        let mut other = Command::new("xterm").args(["-T", "arnet-b", "-e", "sleep", "60"]).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let b = window("arnet-b");
+        let _ = run_capture("xdotool", &["windowactivate", &b.to_string()], Duration::from_secs(3));
+        let _ = run_capture("xdotool", &["windowfocus", &b.to_string()], Duration::from_secs(3));
+        assert_eq!(linux_active(), Some(b), "eerst staat het andere venster vooraan");
+        let r = focus_with(&app, &allowed, &dirs).unwrap();
+        assert_eq!(r.status, "voorgrond", "{r:?}");
+        assert_eq!(linux_active(), Some(a), "nu staat het venster van het programma vooraan");
+        assert!(running_installed_with(&dirs).iter().any(|a| a.id == app.id));
+        let _ = other.kill();
+        let _ = other.wait();
+        let _ = close_with(&app, &allowed, Duration::from_secs(5), &dirs);
     }
 
     #[test]

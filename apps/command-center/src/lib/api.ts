@@ -407,6 +407,10 @@ export interface Backend {
   ariaRename(path: string, newName: string, confirmed: boolean): Promise<AriaActionReport>;
   /** Toegestaan programma netjes sluiten (na bevestiging) en controleren dat het weg is. */
   ariaCloseApp(id: string, confirmed: boolean): Promise<AriaCloseResult>;
+  /** B130: venster van een toegestaan programma naar voren halen, met controle ("voorgrond", "doorgegeven", "draaide_niet", "toestemming", "niet_mogelijk"). */
+  ariaFocusApp(id: string): Promise<AriaCloseResult>;
+  /** B130: welke geïnstalleerde programma's nu draaien (alleen namen). */
+  ariaRunningApps(): Promise<{ id: string; name: string; aliases: string[] }[]>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -915,6 +919,8 @@ export const tauriBackend: Backend = {
   ariaUndoMove: (items) => invoke("aria_undo_move", { items }),
   ariaRename: (path, newName, confirmed) => invoke("aria_rename", { path, newName, confirmed }),
   ariaCloseApp: (id, confirmed) => invoke("aria_close_app", { id, confirmed }),
+  ariaFocusApp: (id) => invoke("aria_focus_app", { id }),
+  ariaRunningApps: () => invoke("aria_running_apps"),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
