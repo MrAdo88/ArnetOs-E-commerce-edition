@@ -576,4 +576,44 @@ describe("ARIA-acties (B102)", () => {
     expect((await backend.getEmergencyStop()).active).toBe(false);
     expect(await backend.workList()).toHaveLength(0);
   });
+
+  it("B132: formulier invullen met controle, nooit gevoelige velden, versturen alleen na Bevestigen", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    expect(parseAriaCommand("ARIA, vul het zoekveld in met Blauwe Schoenen", PAGES_ALL, tg)).toEqual([{ type: "fill", field: "zoekveld", value: "Blauwe Schoenen" }]);
+    expect(parseAriaCommand("typ Jan de Vries in het veld naam", PAGES_ALL, tg)).toEqual([{ type: "fill", field: "veld naam", value: "Jan de Vries" }]);
+    expect(parseAriaCommand("fill in the search box with red shoes", PAGES_ALL, tg)).toEqual([{ type: "fill", field: "search box", value: "red shoes" }]);
+    expect(parseAriaCommand("verstuur het formulier", PAGES_ALL, tg)).toEqual([{ type: "submitForm" }]);
+
+    // Standaard uit (niveau 4).
+    await backend.browserOpen("https://winkel-demo.nl/contact", false, "standaard");
+    const [off] = await runAriaSteps([{ type: "fill", field: "naam", value: "Jan" }], deps(backend));
+    expect(off.outcome).toBe("geblokkeerd");
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+
+    const [filled] = await runAriaSteps(parseAriaCommand("typ Jan de Vries in het veld naam", PAGES_ALL, tg)!, deps(backend));
+    expect(filled.outcome).toBe("gelukt");
+    expect(filled.message).toBe('"Naam" is ingevuld (gecontroleerd). Er is niets verstuurd; klik op Versturen als je dat wilt.');
+    expect(filled.confirm?.kind).toBe("submit");
+
+    const [pw] = await runAriaSteps([{ type: "fill", field: "wachtwoord", value: "geheim123" }], deps(backend));
+    expect(pw.outcome).toBe("geblokkeerd");
+    expect(pw.message).toContain("vult ARIA nooit in");
+    expect(pw.confirm).toBeUndefined();
+
+    const [unknown] = await runAriaSteps([{ type: "fill", field: "postcode", value: "1234 AB" }], deps(backend));
+    expect(unknown.outcome).toBe("mislukt");
+    expect(unknown.message).toContain("Ik zie: Zoeken, Naam, E-mailadres.");
+
+    // "Verstuur het formulier" geeft alleen een knop; pas de klik verstuurt.
+    const ctx = contextFrom([filled])!;
+    const [ask] = await runAriaSteps([{ type: "submitForm" }], deps(backend, { form: ctx.form }));
+    expect(ask.outcome).toBe("onbekend");
+    expect(ask.confirm).toEqual({ kind: "submit", label: ctx.form!.label, form: 1 });
+    const sent = await confirmAction(backend, ask.confirm!);
+    expect(sent.ok).toBe(true);
+    expect(sent.message).toContain("ARIA kan dat niet controleren");
+    const [none] = await runAriaSteps([{ type: "submitForm" }], deps(backend));
+    expect(none.message).toContain("nog niets ingevuld");
+  });
 });

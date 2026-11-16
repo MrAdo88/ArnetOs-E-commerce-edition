@@ -661,6 +661,14 @@ const ARIA_DEMO_FILES: AriaFoundFile[] = [
   { name: "winkel_logo.blend", path: "~/Documenten/Blender/winkel_logo.blend", folder: "documenten", modified: 1793599950 },
 ];
 
+/** B132: velden op de demo-pagina winkel-demo.nl (zelfde soort als in de echte browserproef). */
+const DEMO_FORM_FIELDS = [
+  { label: "Zoeken", kind: "search", form: 0, sensitive: false },
+  { label: "Naam", kind: "text", form: 1, sensitive: false },
+  { label: "E-mailadres", kind: "email", form: 1, sensitive: false },
+  { label: "Wachtwoord", kind: "password", form: 2, sensitive: true },
+];
+
 export function ariaPageStateOf(url: string): AriaPageState {
   const lower = url.toLowerCase();
   const rest = lower.split("://")[1] ?? "";
@@ -1189,6 +1197,9 @@ export function createMockBackend(
   const demoRunning = new Set<string>();
   // B129: demo-bestandssysteem voor ARIA-bestandsbeheer (zelfde regels als aria_beheer.rs).
   const demoPaths = new Set<string>(ARIA_DEMO_FILES.map((f) => f.path));
+  // B132: demo-formulieren (wat ARIA invulde en welke formulieren verstuurd zijn).
+  const demoFormValues = new Map<string, string>();
+  const demoFormsSent: string[] = [];
   let demoTask = 0;
   const ariaReport = (action: string, tool: string): AriaActionReport => {
     const id = `aria-demo-${++demoTask}`;
@@ -2316,6 +2327,32 @@ export function createMockBackend(
         };
       }
       return { url, final_url: url, redirected_elsewhere: false, login_required: state.login_required, title: state.host, headings: [], text: "(demo: geen echte pagina opgehaald)", warnings: [], note };
+    },
+    async ariaFormFill(label, wanted, value) {
+      // Zelfde regels als aria_form.rs: nooit gevoelige velden, controle na invullen, nooit versturen.
+      await api.ariaCheck("beheren");
+      const tab = [...browserTabs, ...embedTabs].find((t) => t.label === label);
+      if (!tab) throw "Dit tabblad is al gesloten";
+      const v = value.trim();
+      if (!v || [...v].length > 500) throw "Geef een waarde van 1 tot 500 tekens";
+      const fields = ariaPageStateOf(tab.url).host.endsWith("winkel-demo.nl") ? DEMO_FORM_FIELDS : [];
+      const names = fields.filter((f) => !f.sensitive).map((f) => f.label);
+      if (!names.length) return { status: "geen_velden", field: "", form: -1, message: "Ik zie op deze pagina geen velden die ARIA mag invullen.", fields: names };
+      const w = wanted.toLowerCase().replace(/zoekveld|zoekbalk/, "zoek").replace(/\b(?:het|de|the|veld|field)\b/g, " ").replace(/\s+/g, " ").trim();
+      const hits = fields.filter((f) => f.label.toLowerCase() === w || (["zoek", "zoeken", "search"].includes(w) && f.kind === "search") || (["e-mail", "email", "mail"].includes(w) && f.kind === "email") || (w.length > 0 && f.label.toLowerCase().includes(w)));
+      if (hits.length !== 1) return { status: "niet_gevonden", field: "", form: -1, message: `Ik weet niet zeker welk veld je bedoelt. Ik zie: ${names.join(", ")}.`, fields: names };
+      const f = hits[0];
+      if (f.sensitive) return { status: "geweigerd", field: f.label, form: f.form, message: `"${f.label}" is een gevoelig veld (wachtwoord, betaalgegevens of iets dergelijks). Dat vult ARIA nooit in; doe dat zelf.`, fields: names };
+      demoFormValues.set(`${label}:${f.label}`, v);
+      return { status: "ingevuld", field: f.label, form: f.form, message: `"${f.label}" is ingevuld (gecontroleerd). Er is niets verstuurd; klik op Versturen als je dat wilt.`, fields: names };
+    },
+    async ariaFormSubmit(label, form, confirmed) {
+      await api.ariaCheck("beheren");
+      if (form < 0) throw "Dit veld staat niet in een formulier; druk zelf op Enter of de knop op de pagina";
+      if (!confirmed) return { status: "bevestigen", field: "", form, message: "Wil je dit formulier echt versturen? Klik op Bevestigen.", fields: [] };
+      if (DEMO_FORM_FIELDS.some((f) => f.form === form && f.sensitive)) return { status: "geweigerd", field: "", form, message: "Dit formulier vraagt om een wachtwoord of betaalgegevens. Dat verstuurt ARIA niet; doe dat zelf.", fields: [] };
+      demoFormsSent.push(`${label}:${form}`);
+      return { status: "verstuurd", field: "", form, message: "Het formulier is verstuurd. Of de website het goed ontving, zie je op de pagina zelf; ARIA kan dat niet controleren.", fields: [] };
     },
     async ariaRunningApps() {
       await api.ariaCheck("navigeren");

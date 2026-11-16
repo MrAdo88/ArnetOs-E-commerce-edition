@@ -28,7 +28,7 @@ op de geïnstalleerde app met echte microfoon), 10 (echt Meta-account).
 | Fase | Onderwerp | Stand |
 |---|---|---|
 | A | Echte computerbediening | Programma's starten/sluiten, bestanden zoeken/openen, projectmappen, kopiëren/verplaatsen/hernoemen, vensters naar voren halen en draaiende programma's tonen: gebouwd. Documenten lezen en binnen vensters klikken: nog niet |
-| B | Browserbediening | Websites openen + inlogpagina herkennen, pagina lezen (titel, koppen, tekst; waarschuwing bij sturingspogingen, B131): gebouwd. Formulieren invullen, downloads, meerstaps web: nog niet |
+| B | Browserbediening | Websites openen + inlogpagina herkennen, pagina lezen (titel, koppen, tekst; waarschuwing bij sturingspogingen, B131), formulieren invullen met controle en versturen alleen na Bevestigen (B132): gebouwd. Downloads en meerstaps web: nog niet |
 | C | Stem naar actie | "Hey ARIA", push-to-talk, lokale Whisper/Piper, onderbreken, Stop: gebouwd; echte microfoontest ontbreekt |
 | D | MCP en app-koppelingen | MCP-server (ChatGPT/Claude) live; een gezamenlijk "wat kan elke koppeling"-overzicht nog niet |
 | E | Meerstaps-uitvoering | B125: Stop, één nieuwe poging, Verder; agents via B126 |

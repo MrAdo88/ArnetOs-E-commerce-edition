@@ -44,13 +44,18 @@ export type AriaStep =
   /** B130: welke programma's nu open staan. */
   | { type: "runningApps" }
   /** B131: de webpagina die open staat lezen (openbare versie; paginatekst is data, geen opdracht). */
-  | { type: "readPage" };
+  | { type: "readPage" }
+  /** B132: een veld op de open pagina invullen (verstuurt nooit vanzelf). */
+  | { type: "fill"; field: string; value: string }
+  /** B132: het laatst ingevulde formulier versturen: geeft altijd eerst een Bevestigen-knop. */
+  | { type: "submitForm" };
 
 /** Wat de gebruiker eerst moet bevestigen (B129). */
 export type AriaConfirm =
   | { kind: "move"; name: string; files: string[] }
   | { kind: "rename"; path: string; name: string }
-  | { kind: "close"; id: string; name: string };
+  | { kind: "close"; id: string; name: string }
+  | { kind: "submit"; label: string; form: number };
 
 export type AriaOutcome = "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen" | "gestopt";
 
@@ -74,6 +79,8 @@ export interface AriaResult {
   undo?: AriaItem[];
   /** B129: taaknummer in het actielogboek. */
   taskId?: string;
+  /** B132: het formulier waarin ARIA net iets invulde (voor "verstuur het formulier"). */
+  form?: { label: string; form: number };
 }
 
 // Fase 2 (B105): "zoek de factuur van Jansen", "find my invoice jansen".
@@ -175,6 +182,8 @@ export interface AriaContext {
   openWith: { id: string; name: string } | null;
   /** Laatste opdracht die ARIA gaf (B126). */
   work?: number | null;
+  /** B132: formulier waarin ARIA het laatst iets invulde. */
+  form?: { label: string; form: number } | null;
 }
 
 // B126: "laat Marketing drie posts bedenken", "vraag Finance om de cashflow te checken", "ask Marketing to …".
@@ -212,6 +221,31 @@ const FOCUS: RegExp[] = [
 ];
 // B131: "lees deze pagina (voor)", "wat staat er op deze pagina?", "read this page", "what's on this page?".
 const READ_PAGE = /^(?:(?:lees|read)\s+(?:(?:deze|de|die|this|the)\s+)?(?:web)?(?:pagina|page|site|website)(?:\s+(?:voor|hardop|aloud|out\s+loud|to\s+me))?(?:\s+(?:voor|aan)\s+mij)?|wat\s+staat\s+er\s+op\s+(?:deze|de|die)\s+(?:web)?(?:pagina|site|website)|what'?s\s+on\s+(?:this|the)\s+(?:page|site|website)|what\s+does\s+(?:this|the)\s+page\s+say)$/;
+// B132: "vul het zoekveld in met blauwe schoenen", "typ Jan Jansen in het veld naam", "fill in the search box with …",
+// "verstuur het formulier". Ook als ruwe tekst (hoofdletters van de waarde blijven staan).
+const FILL_RES: [RegExp, number, number][] = [
+  [/^vul\s+(?:het\s+|de\s+)?(.+?)\s+in\s+met\s+(.+)$/i, 1, 2],
+  [/^typ\s+(.+?)\s+in\s+(?:het\s+|de\s+)?((?:veld\s+)?\S+(?:\s+\S+)?)$/i, 2, 1],
+  [/^(?:fill\s+in|fill)\s+(?:the\s+)?(.+?)\s+with\s+(.+)$/i, 1, 2],
+  [/^type\s+(.+?)\s+in(?:to)?\s+(?:the\s+)?((?:field\s+)?\S+(?:\s+\S+)?)$/i, 2, 1],
+];
+const SUBMIT_FORM = /^(?:verstuur|verzend|submit|send)\s+(?:het\s+|dit\s+|the\s+|this\s+)?(?:formulier|form)$/;
+const RAW_LEAD = /^\s*(?:(?:hey|he|hoi|hallo|ok|oke)\s+)?(?:aria[\s,:]*)?(?:(?:kun je|kan je|wil je|can you|could you|please)\s+)?/i;
+
+function fillStep(body: string, text: string): AriaStep | null {
+  const raw = text.trim().replace(RAW_LEAD, "").replace(/[.!?]+$/, "").trim();
+  for (const [re, fi, vi] of FILL_RES) {
+    const m = body.match(re);
+    if (!m) continue;
+    const r = raw.match(re);
+    const field = m[fi].trim();
+    const value = (r && norm(r[vi]) === norm(m[vi]) ? r[vi] : m[vi]).trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, "");
+    if (!field || field.split(" ").length > 4 || !value || value.length > 500) return null;
+    return { type: "fill", field, value };
+  }
+  return null;
+}
+
 const RUNNING_APPS = /^(?:welke\s+(?:programma'?s|apps?)\s+(?:draaien|staan\s+open|zijn\s+open|heb\s+ik\s+open)(?:\s+er)?(?:\s+nu)?|wat\s+(?:draait|staat\s+open)\s+(?:er\s+)?(?:nu\s+)?op\s+(?:mijn\s+)?(?:computer|pc|laptop)|(?:which|what)\s+(?:apps|programs)\s+are\s+(?:running|open)(?:\s+now)?)$/;
 const STOP_ALL = /^(?:stop\s+(?:alles|alle\s+acties|everything|all)|noodstop(?:\s+aan)?|emergency\s+stop|alles\s+stoppen)$/;
 
@@ -250,6 +284,9 @@ function today(): string {
 function manage(body: string, text: string, targets: AriaTargets, ctx: AriaContext | null | undefined): AriaStep | null {
   if (STOP_ALL.test(body)) return { type: "stopAll" };
   if (RUNNING_APPS.test(body)) return { type: "runningApps" };
+  if (SUBMIT_FORM.test(body)) return { type: "submitForm" };
+  const fill = fillStep(body, text);
+  if (fill) return fill;
   for (const re of FOCUS) {
     const m = body.match(re);
     if (!m) continue;
@@ -431,6 +468,8 @@ export interface AriaDeps {
   retries?: number;
   /** B129: na "stop alles" de nieuwe noodstopstand doorgeven aan de app. */
   onStopAll?: (s: EmergencyStop) => void;
+  /** B132: het formulier waarin ARIA het laatst iets invulde (uit het geheugen van het gesprek). */
+  form?: { label: string; form: number } | null;
 }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -458,8 +497,15 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
+  // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
+  const activeTab = async () => {
+    const all = [...(await d.backend.browserTabs()), ...(await d.backend.browserEmbedTabs().catch(() => []))];
+    const own = [...siteTabs.values()].pop();
+    const tab = (own && all.find((x) => x.label === own)) || all[all.length - 1];
+    return tab && tab.url && tab.url !== "about:blank" ? tab : null;
+  };
   const retries = d.retries ?? 1;
   const tried = new Map<number, number>();
   for (let i = 0; i < steps.length; i++) {
@@ -512,12 +558,23 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
               : res.status === "doorgegeven"
                 ? { step, outcome: "onbekend", message: res.message }
                 : { step, outcome: "mislukt", message: res.message };
+      } else if (step.type === "fill") {
+        const tab = await activeTab();
+        if (!tab) {
+          r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
+        } else {
+          const res = await d.backend.ariaFormFill(tab.label, step.field, step.value);
+          const outcome: AriaOutcome = res.status === "ingevuld" ? "gelukt" : res.status === "geweigerd" ? "geblokkeerd" : res.status === "niet_gecontroleerd" ? "onbekend" : "mislukt";
+          r = { step, outcome, message: res.message };
+          if (res.status === "ingevuld" && res.form >= 0) r = { ...r, form: { label: tab.label, form: res.form }, confirm: { kind: "submit", label: tab.label, form: res.form } };
+        }
+      } else if (step.type === "submitForm") {
+        // Nooit meteen versturen: altijd eerst een Bevestigen-knop.
+        const f = d.form ?? null;
+        r = f ? { step, outcome: "onbekend", message: t("aria.submitAsk"), confirm: { kind: "submit", label: f.label, form: f.form } } : { step, outcome: "mislukt", message: t("aria.submitNone") };
       } else if (step.type === "readPage") {
-        // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
-        const all = [...(await d.backend.browserTabs()), ...(await d.backend.browserEmbedTabs().catch(() => []))];
-        const own = [...siteTabs.values()].pop();
-        const tab = (own && all.find((x) => x.label === own)) || all[all.length - 1];
-        if (!tab || !tab.url || tab.url === "about:blank") {
+        const tab = await activeTab();
+        if (!tab) {
           r = { step, outcome: "mislukt", message: t("aria.readNoTab") };
         } else {
           const page = await d.backend.ariaReadPage(tab.url);
@@ -716,6 +773,10 @@ function reportResult(step: AriaStep, rep: AriaActionReport): AriaResult {
 /** B129: na "Bevestigen" de actie echt uitvoeren. */
 export async function confirmAction(backend: Backend, c: AriaConfirm): Promise<{ ok: boolean; message: string; undo?: AriaItem[] }> {
   try {
+    if (c.kind === "submit") {
+      const res = await backend.ariaFormSubmit(c.label, c.form, true);
+      return { ok: res.status === "verstuurd", message: res.message };
+    }
     if (c.kind === "close") {
       const res = await backend.ariaCloseApp(c.id, true);
       return { ok: res.status === "gesloten" || res.status === "draaide_niet", message: res.message };
@@ -750,8 +811,9 @@ export function resumeIndex(steps: AriaStep[], results: AriaResult[]): number | 
 export function contextFrom(results: AriaResult[]): AriaContext | null {
   const withFiles = [...results].reverse().find((r) => r.files?.length);
   const work = [...results].reverse().find((r) => r.work)?.work ?? null;
-  if (!withFiles && !work) return null;
-  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work };
+  const form = [...results].reverse().find((r) => r.form)?.form ?? null;
+  if (!withFiles && !work && !form) return null;
+  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work, form };
 }
 
 function folderName(step: Extract<AriaStep, { type: "folder" }>, lang: string): string {
@@ -834,6 +896,9 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.check");
       case "focus":
         return t("aria.say.switch", { name: first.name });
+      case "fill":
+        return t("aria.say.fill");
+      case "submitForm":
       case "readPage":
       case "runningApps":
         return t("aria.say.check");

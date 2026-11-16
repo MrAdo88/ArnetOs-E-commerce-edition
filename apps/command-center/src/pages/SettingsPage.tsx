@@ -565,7 +565,8 @@ function AriaActionsCard() {
         <input type="checkbox" checked={settings.aria_beheren} onChange={(e) => void toggle("aria_beheren", e.target.checked)} aria-label="ARIA mag bestanden beheren en programma's sluiten" />
         <span>
           <b>Niveau 4 – bestanden beheren en programma's sluiten</b> (standaard uit): projectmappen maken in de ARNET-map, bestanden kopiëren, verplaatsen (na jouw
-          bevestiging, met Ongedaan maken) en hernoemen, en toegestane programma's netjes sluiten. Verwijderen kan ARIA niet.
+          bevestiging, met Ongedaan maken) en hernoemen, toegestane programma's netjes sluiten, en velden invullen op een webpagina in de ARNET
+          Browser (nooit wachtwoorden of betaalgegevens; versturen alleen na Bevestigen). Verwijderen kan ARIA niet.
         </span>
       </label>
       <AriaProgramsList />
