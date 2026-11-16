@@ -177,6 +177,9 @@ pub struct Settings {
     /// Niveau 3 (B126): ARIA mag op jouw verzoek opdrachten aan je agents geven. De agent werkt met
     /// zijn eigen rechten, budget en goedkeuringen.
     pub aria_opdrachten: bool,
+    /// Niveau 4 (B129): ARIA mag projectmappen maken en bestanden kopiëren, verplaatsen (na
+    /// bevestiging, met ongedaan maken) en hernoemen, en toegestane programma's sluiten. Standaard uit.
+    pub aria_beheren: bool,
     /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
     /// Het client-secret en de vernieuwingssleutel staan in de keyring.
     pub youtube_client_id: String,
@@ -309,6 +312,7 @@ impl Default for Settings {
             aria_lezen: true,
             aria_apps_allowed: Vec::new(),
             aria_opdrachten: true,
+            aria_beheren: false,
         }
     }
 }
@@ -514,6 +518,7 @@ impl Settings {
         cmp("ARIA mag navigeren", onoff(self.aria_navigeren), onoff(new.aria_navigeren));
         cmp("ARIA mag lezen via koppelingen", onoff(self.aria_lezen), onoff(new.aria_lezen));
         cmp("ARIA mag opdrachten aan agents geven", onoff(self.aria_opdrachten), onoff(new.aria_opdrachten));
+        cmp("ARIA mag bestanden beheren en programma's sluiten", onoff(self.aria_beheren), onoff(new.aria_beheren));
         cmp("Programma's die ARIA mag starten", self.aria_apps_allowed.len().to_string(), new.aria_apps_allowed.len().to_string());
         cmp("Shopify-winkel", self.shopify_shop.clone(), new.shopify_shop.clone());
         cmp("Shopify Client-ID", self.shopify_client_id.clone(), new.shopify_client_id.clone());

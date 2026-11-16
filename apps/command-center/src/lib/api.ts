@@ -229,6 +229,9 @@ import type {
   OnboardingFinished,
   AriaTargets,
   AriaLaunchResult,
+  AriaActionReport,
+  AriaItem,
+  AriaCloseResult,
   AriaPageState,
   AriaFoundFile,
   BoardEntry,
@@ -384,7 +387,7 @@ export interface Backend {
   ariaOpenFolder(id: string): Promise<string>;
   ariaDestination(id: string, sub: string | null): Promise<[string, string]>;
   ariaPageState(url: string): Promise<AriaPageState>;
-  ariaCheck(niveau: "navigeren" | "lezen" | "opdrachten"): Promise<void>;
+  ariaCheck(niveau: "navigeren" | "lezen" | "opdrachten" | "beheren"): Promise<void>;
   ariaSearchFiles(query: string): Promise<AriaFoundFile[]>;
   ariaOpenFile(path: string): Promise<string>;
   ariaOpenApp(id: string): Promise<string>;
@@ -396,6 +399,12 @@ export interface Backend {
   ariaLatestFiles(exts: string[], query: string, folder: string | null): Promise<AriaFoundFile[]>;
   /** Een gevonden bestand openen in een toegestaan programma, met controle (B124). */
   ariaOpenWith(appId: string, path: string): Promise<AriaLaunchResult>;
+  /** B129: projectmap maken en bestanden erin kopiëren of verplaatsen (verplaatsen pas na bevestiging). */
+  ariaOrganize(name: string, files: string[], mode: "copy" | "move", confirmed: boolean): Promise<AriaActionReport>;
+  ariaUndoMove(items: AriaItem[]): Promise<AriaActionReport>;
+  ariaRename(path: string, newName: string, confirmed: boolean): Promise<AriaActionReport>;
+  /** Toegestaan programma netjes sluiten (na bevestiging) en controleren dat het weg is. */
+  ariaCloseApp(id: string, confirmed: boolean): Promise<AriaCloseResult>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -897,6 +906,10 @@ export const tauriBackend: Backend = {
   ariaAllowApp: (id, allow) => invoke("aria_allow_app", { id, allow }),
   ariaLatestFiles: (exts, query, folder) => invoke("aria_latest_files", { exts, query, folder }),
   ariaOpenWith: (appId, path) => invoke("aria_open_with", { appId, path }),
+  ariaOrganize: (name, files, mode, confirmed) => invoke("aria_organize", { name, files, mode, confirmed }),
+  ariaUndoMove: (items) => invoke("aria_undo_move", { items }),
+  ariaRename: (path, newName, confirmed) => invoke("aria_rename", { path, newName, confirmed }),
+  ariaCloseApp: (id, confirmed) => invoke("aria_close_app", { id, confirmed }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

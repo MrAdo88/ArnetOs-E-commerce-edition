@@ -3,7 +3,8 @@ import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
-import { allowAndLaunch, ariaAnnounce, ariaSummary, contextFrom, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
@@ -128,7 +129,7 @@ export function Chat({
   agent?: string;
   agentName?: string;
 }) {
-  const { backend, weergave, navigate, page, allPages, setWeergave, stop, settings, setN8nDraft, reloadSettings } = useApp();
+  const { backend, weergave, navigate, page, allPages, setWeergave, stop, setStop, settings, setN8nDraft, reloadSettings } = useApp();
   const { t, lang, label } = useT();
   const name = agent === "aria" ? weergave.assistant_name : agentName ?? agent;
   // ARIA-acties (B102): wat ARIA echt deed (lokaal in dit venster; het logboek bewaart het).
@@ -136,6 +137,9 @@ export function Chat({
   const [acts, setActs] = useState<{ id: number; text: string; results: AriaResult[] | null; steps?: AriaStep[]; running?: boolean }[]>([]);
   // Fase C: Stop per opdracht, en wat ARIA onthoudt voor "open het".
   const cancelled = useRef<Record<number, boolean>>({});
+  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
+  const [undone, setUndone] = useState<Record<string, boolean>>({});
+  const [undoItems, setUndoItems] = useState<Record<string, AriaItem[]>>({});
   const ariaCtx = useRef<AriaContext | null>(null);
   const targets = useRef<AriaTargets | null>(null);
   const pageRef = useRef(page);
@@ -238,6 +242,11 @@ export function Chat({
       pageLabel: (p) => label(`nav.${p}`, PAGES[p].label),
       cancelled: () => !!cancelled.current[id],
       onProgress: (partial) => setActs((a) => a.map((x) => (x.id === id ? { ...x, results: [...prior, ...partial] } : x))),
+      onStopAll: (s) => {
+        // "Stop alles": ook lopende ARIA-reeksen stoppen.
+        for (const k of Object.keys(cancelled.current)) cancelled.current[Number(k)] = true;
+        setStop(s);
+      },
     });
     const all = [...prior, ...done];
     setActs((a) => a.map((x) => (x.id === id ? { ...x, results: all, running: false } : x)));
@@ -414,6 +423,35 @@ export function Chat({
                           </button>
                         )}
                         {r.allow && fileNote[r.allow.id] && <span className="aria-file-note" role="status">{fileNote[r.allow.id]}</span>}
+                        {r.taskId && <span className="muted small"> {t("aria.task", { id: r.taskId })}</span>}
+                        {r.confirm && !confirmed[`${a.id}-${i}`] && (
+                          <button
+                            className="btn small"
+                            onClick={async () => {
+                              const key = `${a.id}-${i}`;
+                              setConfirmed((c) => ({ ...c, [key]: true }));
+                              const res = await confirmAction(backend, r.confirm!);
+                              setFileNote((n) => ({ ...n, [key]: res.message }));
+                              if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
+                            }}
+                          >
+                            {t("aria.confirm")}
+                          </button>
+                        )}
+                        {(r.undo ?? undoItems[`${a.id}-${i}`]) && !undone[`${a.id}-${i}`] && (
+                          <button
+                            className="btn small ghost"
+                            onClick={async () => {
+                              const key = `${a.id}-${i}`;
+                              setUndone((c) => ({ ...c, [key]: true }));
+                              const res = await undoMove(backend, (r.undo ?? undoItems[key])!);
+                              setFileNote((n) => ({ ...n, [key]: res.message }));
+                            }}
+                          >
+                            {t("aria.undo")}
+                          </button>
+                        )}
+                        {fileNote[`${a.id}-${i}`] && <span className="aria-file-note" role="status">{fileNote[`${a.id}-${i}`]}</span>}
                         {r.next && (
                           <button className="btn small" onClick={() => navigate(r.next!.page, r.next!.focus ?? null)}>
                             {r.next.label}

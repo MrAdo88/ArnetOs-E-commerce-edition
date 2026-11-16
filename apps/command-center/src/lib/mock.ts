@@ -42,6 +42,7 @@ import {
 import type {
   AriaPageState,
   AriaFoundFile,
+  AriaActionReport,
   BoardEntry,
   StalledWork,
   WorkToday,
@@ -936,6 +937,7 @@ export function createMockBackend(
     aria_lezen: true,
     aria_apps_allowed: [],
     aria_opdrachten: true,
+    aria_beheren: false,
   };
   const installedModels = new Set<string>();
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
@@ -1185,6 +1187,41 @@ export function createMockBackend(
     { id: "linux:code", name: "Visual Studio Code", aliases: ["visual studio code"], project: [] as string[] },
   ];
   const demoRunning = new Set<string>();
+  // B129: demo-bestandssysteem voor ARIA-bestandsbeheer (zelfde regels als aria_beheer.rs).
+  const demoPaths = new Set<string>(ARIA_DEMO_FILES.map((f) => f.path));
+  let demoTask = 0;
+  const ariaReport = (action: string, tool: string): AriaActionReport => {
+    const id = `aria-demo-${++demoTask}`;
+    return { task_id: id, action, tool, permission: "toegestaan", state: "niet_uitgevoerd", verified: false, message: "", error: "", audit_ref: id, folder: "", items: [] };
+  };
+  const ariaBeheren = (r: AriaActionReport): boolean => {
+    if (stop.active) Object.assign(r, { permission: "noodstop", error: "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET" });
+    else if (!settings.aria_beheren) Object.assign(r, { permission: "uit", error: "Bestanden beheren staat uit bij Instellingen → AI & Agents → ARIA-acties" });
+    else return true;
+    r.message = r.error;
+    return false;
+  };
+  const cleanName = (name: string): string => {
+    const n = name.trim().replace(/[. ]+$/, "");
+    if ([...n].length < 1 || [...n].length > 60) throw "Geef een naam van 1 tot 60 tekens";
+    if (n.startsWith(".") || /[/\\:*?"<>|\u0000-\u001f]/.test(n)) throw 'Een naam mag geen / \\ : * ? " < > | bevatten en niet met een punt beginnen';
+    if (/^(con|prn|aux|nul|com\d|lpt\d)$/i.test(n.split(".")[0])) throw "Deze naam is op Windows gereserveerd; kies een andere";
+    return n;
+  };
+  const freeTarget = (dir: string, name: string): string => {
+    if (!demoPaths.has(`${dir}/${name}`)) return `${dir}/${name}`;
+    const dot = name.lastIndexOf(".");
+    const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+    for (let i = 2; ; i++) if (!demoPaths.has(`${dir}/${stem} (${i})${ext}`)) return `${dir}/${stem} (${i})${ext}`;
+  };
+  const summarize = (r: AriaActionReport, ok: string) => {
+    const good = r.items.filter((i) => i.state === ok).length;
+    const skipped = r.items.filter((i) => i.state === "overgeslagen").length;
+    const failed = r.items.length - good - skipped;
+    r.state = failed === 0 && (good > 0 || skipped > 0) ? "klaar" : good > 0 ? "deels" : "mislukt";
+    r.verified = failed === 0;
+    r.error = r.items.find((i) => i.state === "mislukt")?.error ?? "";
+  };
   // Online AI-koppeling (B121): demo-tunnel en (optioneel) een wachtend inlogverzoek voor de tests.
   const tunnel = { installed: true, running: true, url: "https://demo-pc.tail0000.ts.net", online: false, message: "Klaar om online te zetten.", action_url: "" };
   let oauthPending: { id: string; client_name: string; redirect_host: string; match_code: string; created_at: string }[] = mcpPendingDemo
@@ -2089,7 +2126,7 @@ export function createMockBackend(
     },
     async ariaCheck(niveau) {
       if (stop.active) throw "De noodstop staat aan: ARIA voert nu niets uit buiten ARNET";
-      if (!(niveau === "navigeren" ? settings.aria_navigeren : niveau === "opdrachten" ? settings.aria_opdrachten : settings.aria_lezen)) throw `Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (${niveau})`;
+      if (!(niveau === "navigeren" ? settings.aria_navigeren : niveau === "opdrachten" ? settings.aria_opdrachten : niveau === "beheren" ? settings.aria_beheren : settings.aria_lezen)) throw `Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (${niveau})`;
     },
     async ariaOpenFolder(id) {
       await api.ariaCheck("navigeren");
@@ -2157,6 +2194,101 @@ export function createMockBackend(
       return was
         ? { status: "draaide_al", name: app.name, message: `${app.name} draaide al; ik heb hem met ${f?.name} opnieuw aangeroepen.` }
         : { status: "gestart", name: app.name, message: `${app.name} is gestart met ${f?.name} (gecontroleerd: het programma draait).` };
+    },
+    async ariaOrganize(name, files, mode, confirmed) {
+      const r = ariaReport(files.length === 0 ? "projectmap" : mode === "copy" ? "kopiëren" : "verplaatsen", "aria_beheer::organize");
+      if (!ariaBeheren(r)) return r;
+      if (mode === "move" && files.length && !confirmed) {
+        r.permission = "bevestigen";
+        r.message = `Ik verplaats ${files.length} bestand(en) naar de projectmap "${name.trim()}". Bevestig dit eerst; je kunt het daarna ongedaan maken.`;
+        return r;
+      }
+      let n: string;
+      try {
+        n = cleanName(name);
+      } catch (e) {
+        Object.assign(r, { state: "mislukt", error: String(e), message: String(e) });
+        return r;
+      }
+      const dir = `~/Documenten/ARNET/Projecten/${n}`;
+      r.folder = dir;
+      if (!files.length) {
+        Object.assign(r, { state: "klaar", verified: true, message: `Projectmap "${n}" gemaakt (gecontroleerd).` });
+      } else {
+        for (const f of files.slice(0, 50)) {
+          const item = { source: f, target: "", state: "mislukt", error: "" };
+          if (!demoPaths.has(f)) item.error = "Dit bestand bestaat niet (meer)";
+          else if (f.startsWith(`${dir}/`)) Object.assign(item, { state: "overgeslagen", error: "Staat al in deze map", target: f });
+          else {
+            item.target = freeTarget(dir, f.split("/").pop()!);
+            demoPaths.add(item.target);
+            if (mode === "move") demoPaths.delete(f);
+            item.state = mode === "copy" ? "gekopieerd" : "verplaatst";
+          }
+          r.items.push(item);
+        }
+        summarize(r, mode === "copy" ? "gekopieerd" : "verplaatst");
+        const ok = r.items.filter((i) => i.state === "gekopieerd" || i.state === "verplaatst").length;
+        r.message = `${ok} van ${r.items.length} bestand(en) ${mode === "copy" ? "gekopieerd" : "verplaatst"} naar "${n}" (gecontroleerd op schijf)${r.error ? `; niet gelukt: ${r.error}` : ""}.`;
+      }
+      append(`ARIA-actie: ${r.action}`, `[${r.task_id}] ${r.state}`);
+      return r;
+    },
+    async ariaUndoMove(items) {
+      const r = ariaReport("ongedaan", "aria_beheer::undo");
+      if (!ariaBeheren(r)) return r;
+      r.items = items.filter((i) => i.state === "verplaatst").map((i) => {
+        const it = { source: i.target, target: i.source, state: "mislukt", error: "" };
+        if (!demoPaths.has(i.target) || !i.target.includes("/ARNET/Projecten/")) it.error = "Dit bestand staat niet meer in de projectmap";
+        else if (demoPaths.has(i.source)) it.error = "Op de oude plek staat nu een ander bestand; niets overschreven";
+        else if (!/^~\/(?:Bureaublad|Documenten|Downloads|Afbeeldingen|Video's|Muziek)\//.test(i.source) || i.source.split("/").pop()!.startsWith(".")) it.error = "De oude plek ligt niet in je bekende mappen; niets verplaatst";
+        else {
+          demoPaths.delete(i.target);
+          demoPaths.add(i.source);
+          it.state = "teruggezet";
+        }
+        return it;
+      });
+      summarize(r, "teruggezet");
+      r.message = `${r.items.filter((i) => i.state === "teruggezet").length} van ${r.items.length} bestand(en) teruggezet op de oude plek${r.error ? `; niet gelukt: ${r.error}` : ""}.`;
+      append(`ARIA-actie: ongedaan`, `[${r.task_id}] ${r.state}`);
+      return r;
+    },
+    async ariaRename(path, newName, confirmed) {
+      const r = ariaReport("hernoemen", "aria_beheer::rename");
+      if (!ariaBeheren(r)) return r;
+      if (!confirmed) {
+        r.permission = "bevestigen";
+        r.message = `Ik hernoem "${path.split("/").pop()}" naar "${newName.trim()}". Bevestig dit eerst.`;
+        return r;
+      }
+      try {
+        if (!demoPaths.has(path)) throw "Dit bestand bestaat niet (meer)";
+        let n = cleanName(newName);
+        const ext = path.includes(".") ? path.split(".").pop()! : "";
+        const has = n.includes(".") ? n.split(".").pop()!.toLowerCase() : null;
+        if (ext && has && has !== ext.toLowerCase()) throw `De soort bestand blijft .${ext}; ARIA verandert de extensie niet`;
+        if (ext && !has) n = `${n}.${ext}`;
+        const target = `${path.slice(0, path.lastIndexOf("/"))}/${n}`;
+        if (demoPaths.has(target)) throw "Er bestaat al een bestand met die naam; niets overschreven";
+        demoPaths.delete(path);
+        demoPaths.add(target);
+        Object.assign(r, { state: "klaar", verified: true, items: [{ source: path, target, state: "hernoemd", error: "" }], message: `Hernoemd naar "${n}" (gecontroleerd).` });
+      } catch (e) {
+        Object.assign(r, { state: "mislukt", error: String(e), message: String(e) });
+      }
+      append(`ARIA-actie: hernoemen`, `[${r.task_id}] ${r.state}`);
+      return r;
+    },
+    async ariaCloseApp(id, confirmed) {
+      await api.ariaCheck("beheren");
+      const app = DEMO_INSTALLED.find((a) => a.id === id);
+      if (!app) throw "Dit programma staat niet (meer) op deze computer";
+      if (!confirmed) return { status: "bevestigen", name: app.name, message: `Ik sluit ${app.name}. Werk dat niet is opgeslagen kan verloren gaan; bevestig dit eerst.` };
+      if (!settings.aria_apps_allowed.includes(id)) return { status: "toestemming", name: app.name, message: `${app.name} staat niet op de lijst van programma's die ARIA mag bedienen.` };
+      if (!demoRunning.has(id)) return { status: "draaide_niet", name: app.name, message: `${app.name} draaide niet; er is niets gesloten.` };
+      demoRunning.delete(id);
+      return { status: "gesloten", name: app.name, message: `${app.name} is gesloten (gecontroleerd: het programma draait niet meer).` };
     },
     async ariaAllowApp(id, allow) {
       const app = DEMO_INSTALLED.find((a) => a.id === id);
