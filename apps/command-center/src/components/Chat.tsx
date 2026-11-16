@@ -241,6 +241,7 @@ export function Chat({
       navigationOn: settings?.aria_navigeren ?? true,
       pageLabel: (p) => label(`nav.${p}`, PAGES[p].label),
       cancelled: () => !!cancelled.current[id],
+      form: ariaCtx.current?.form ?? null,
       onProgress: (partial) => setActs((a) => a.map((x) => (x.id === id ? { ...x, results: [...prior, ...partial] } : x))),
       onStopAll: (s) => {
         // "Stop alles": ook lopende ARIA-reeksen stoppen.
@@ -251,7 +252,7 @@ export function Chat({
     const all = [...prior, ...done];
     setActs((a) => a.map((x) => (x.id === id ? { ...x, results: all, running: false } : x)));
     const next = contextFrom(all);
-    if (next) ariaCtx.current = { files: next.files.length ? next.files : ariaCtx.current?.files ?? [], openWith: next.files.length ? next.openWith : ariaCtx.current?.openWith ?? null, work: next.work ?? ariaCtx.current?.work ?? null };
+    if (next) ariaCtx.current = { files: next.files.length ? next.files : ariaCtx.current?.files ?? [], openWith: next.files.length ? next.openWith : ariaCtx.current?.openWith ?? null, work: next.work ?? ariaCtx.current?.work ?? null, form: next.form ?? ariaCtx.current?.form ?? null };
     return all;
   };
 

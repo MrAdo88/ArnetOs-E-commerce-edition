@@ -244,3 +244,59 @@ pub async fn aria_read_page(url: String) -> Result<arnet_core::aria_web::PageRea
     })
     .await
 }
+
+/// Een script uitvoeren in een tabblad van de ARNET Browser en het antwoord afwachten (max 5 s).
+/// Alleen tabbladen van de ARNET Browser ("web-…", "embed-…"), nooit het ARNET-venster zelf.
+fn tab_eval(app: &tauri::AppHandle, label: &str, js: &str) -> Result<String, String> {
+    use tauri::Manager;
+    if !(label.starts_with("web-") || label.starts_with("embed-")) || label.len() > 40 {
+        return Err("Dit is geen tabblad van de ARNET Browser".into());
+    }
+    let view = app.get_webview(label).ok_or("Dit tabblad is al gesloten")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    view.eval_with_callback(js, move |out| {
+        let _ = tx.send(out);
+    })
+    .map_err(|e| format!("De pagina reageerde niet: {e}"))?;
+    rx.recv_timeout(std::time::Duration::from_secs(5)).map_err(|_| "De pagina gaf geen antwoord (nog aan het laden?)".to_string())
+}
+
+/// Een veld op de open pagina invullen en controleren (B132, v4 fase B). Verstuurt nooit.
+#[tauri::command]
+pub async fn aria_form_fill(app: tauri::AppHandle, label: String, wanted: String, value: String) -> Result<arnet_core::aria_form::FormResult, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "beheren")?;
+        let r = arnet_core::aria_form::fill_with(&|js| tab_eval(&app, &label, js), &wanted, &value)?;
+        let outcome = match r.status.as_str() {
+            "ingevuld" => "gelukt",
+            "geweigerd" => "geblokkeerd",
+            "niet_gecontroleerd" => "onbekend",
+            _ => "mislukt",
+        };
+        // Alleen het veld en de uitkomst in het logboek, niet wat er ingevuld is.
+        let _ = aria_acties::record(&p, "website", &format!("veld invullen: {}", r.field), outcome, &r.status);
+        Ok(r)
+    })
+    .await
+}
+
+/// Een formulier versturen: alleen na Bevestigen; geen formulieren met wachtwoord of betaalgegevens.
+#[tauri::command]
+pub async fn aria_form_submit(app: tauri::AppHandle, label: String, form: i64, confirmed: bool) -> Result<arnet_core::aria_form::FormResult, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "beheren")?;
+        let r = arnet_core::aria_form::submit_with(&|js| tab_eval(&app, &label, js), form, confirmed)?;
+        if confirmed {
+            let outcome = match r.status.as_str() {
+                "verstuurd" => "onbekend",
+                "geweigerd" => "geblokkeerd",
+                _ => "mislukt",
+            };
+            let _ = aria_acties::record(&p, "website", "formulier versturen (na bevestiging)", outcome, &r.status);
+        }
+        Ok(r)
+    })
+    .await
+}

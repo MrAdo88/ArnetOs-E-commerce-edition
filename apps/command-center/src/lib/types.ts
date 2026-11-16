@@ -3132,6 +3132,15 @@ export interface AriaPageRead {
   warnings: string[];
   note: string;
 }
+/** B132: uitkomst van invullen of versturen in de ARNET Browser. */
+export interface AriaFormResult {
+  /** "ingevuld", "niet_gecontroleerd", "geweigerd", "niet_gevonden", "geen_velden", "bevestigen", "verstuurd" of "mislukt". */
+  status: string;
+  field: string;
+  form: number;
+  message: string;
+  fields: string[];
+}
 export interface AriaFoundFile {
   name: string;
   path: string;
