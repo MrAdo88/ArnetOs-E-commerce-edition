@@ -5,7 +5,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
 import { parseFxRatePpm } from "../lib/finopsFx";
-import type { AiConnectOverview, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
+import type { AiConnectOverview, AiModelUsage, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 import { BrandIcon } from "../components/BrandIcon";
 
@@ -241,6 +241,64 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
 }
 
 /** Activiteitencentrum: wat AI-koppelingen, de browser en de AI-modellen recent deden (uit het logboek). */
+/** B148 (AUIC fase 2): verbruik per model uit de eigen boekhouding van ARNET. */
+function ModelUsage() {
+  const { backend } = useApp();
+  const [periode, setPeriode] = useState<"vandaag" | "maand">("maand");
+  const [rows, setRows] = useState<AiModelUsage[] | null>(null);
+  useEffect(() => {
+    backend.aiUsageByModel(periode).then(setRows).catch(() => setRows(null));
+  }, [backend, periode]);
+  const nf = new Intl.NumberFormat("nl-NL");
+  const kosten = (r: AiModelUsage) => (r.kosten_millicents === null ? `onbekend (${r.onbekende_kosten}× zonder prijs)` : r.kosten_millicents === 0 ? "gratis" : formatCents(Math.round(r.kosten_millicents / 1000)));
+  return (
+    <section className="card stack" role="region" aria-label="Verbruik per model">
+      <h2 className="section-title">Verbruik per model</h2>
+      <div className="row wrap">
+        {(["vandaag", "maand"] as const).map((p) => (
+          <button key={p} className={`btn small ${periode === p ? "" : "ghost"}`} aria-pressed={periode === p} onClick={() => setPeriode(p)}>
+            {p === "vandaag" ? "Vandaag" : "Deze maand"}
+          </button>
+        ))}
+      </div>
+      {rows === null ? (
+        <p className="muted">Het verbruik kon niet gelezen worden.</p>
+      ) : rows.length === 0 ? (
+        <p className="muted">Nog geen AI-gebruik in deze periode.</p>
+      ) : (
+        <table className="log-table">
+          <thead>
+            <tr>
+              <th>Model</th>
+              <th>Aanroepen</th>
+              <th>Tokens (in + uit)</th>
+              <th>Gem. per aanroep</th>
+              <th>Agents</th>
+              <th>Kosten</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={`${r.provider}/${r.model}`}>
+                <td>
+                  <strong>{r.model}</strong> <span className="muted">· {r.provider}</span>
+                </td>
+                <td>{nf.format(r.aanroepen)}</td>
+                <td>
+                  {nf.format(r.input_tokens)} + {nf.format(r.output_tokens)}
+                </td>
+                <td>{nf.format(r.gemiddeld_tokens)}</td>
+                <td>{r.agents}</td>
+                <td>{kosten(r)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 function Activity() {
   const { backend } = useApp();
   const [items, setItems] = useState<{ time: string; actor: string; action: string; detail: string }[]>([]);
@@ -907,6 +965,7 @@ export function AiConnect() {
       <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}
       <McpCard />
+      <ModelUsage />
       <Activity />
     </div>
   );

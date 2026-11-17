@@ -40,6 +40,7 @@ import {
   arnetLlmFit,
 } from "./rules";
 import type {
+  AiModelUsage,
   AriaPageState,
   AriaFoundFile,
   AriaActionReport,
@@ -1358,6 +1359,7 @@ export function createMockBackend(
     profile_version: 1,
   }));
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
+  const demoAiUsage: { agent: string; provider: string; model: string; input: number; output: number; cost: number | null }[] = [];
   const workItems: WorkItem[] = [];
   // Planner (demo, B89): rekent in de lokale tijd van de browser; de echte kern gebruikt de tijdzone.
   const automations: Automation[] = [];
@@ -2356,6 +2358,25 @@ export function createMockBackend(
       if (DEMO_FORM_FIELDS.some((f) => f.form === form && f.sensitive)) return { status: "geweigerd", field: "", form, message: "Dit formulier vraagt om een wachtwoord of betaalgegevens. Dat verstuurt ARIA niet; doe dat zelf.", fields: [] };
       demoFormsSent.push(`${label}:${form}`);
       return { status: "verstuurd", field: "", form, message: "Het formulier is verstuurd. Of de website het goed ontving, zie je op de pagina zelf; ARIA kan dat niet controleren.", fields: [] };
+    },
+    async aiUsageByModel(periode) {
+      // Zelfde regels als ai_verbruik.rs (B148): onbekende prijs = null, nooit 0; geen gebruik = lege lijst.
+      if (periode !== "vandaag" && periode !== "maand") throw `Onbekende periode: ${periode} (kies vandaag of maand)`;
+      const groups = new Map<string, AiModelUsage & { agentSet: Set<string>; known: number }>();
+      for (const u of demoAiUsage) {
+        const key = `${u.provider}/${u.model}`;
+        const g = groups.get(key) ?? { provider: u.provider, model: u.model, aanroepen: 0, input_tokens: 0, output_tokens: 0, kosten_millicents: 0, onbekende_kosten: 0, agents: 0, gemiddeld_tokens: 0, agentSet: new Set<string>(), known: 0 };
+        g.aanroepen += 1;
+        g.input_tokens += u.input;
+        g.output_tokens += u.output;
+        if (u.cost === null) g.onbekende_kosten += 1;
+        else g.known += u.cost;
+        g.agentSet.add(u.agent);
+        groups.set(key, g);
+      }
+      return [...groups.values()]
+        .map(({ agentSet, known, ...g }) => ({ ...g, agents: agentSet.size, kosten_millicents: g.onbekende_kosten > 0 ? null : known, gemiddeld_tokens: Math.floor((g.input_tokens + g.output_tokens) / g.aanroepen) }))
+        .sort((a, b) => b.input_tokens + b.output_tokens - (a.input_tokens + a.output_tokens));
     },
     async licenses() {
       // Demo: de echte app toont hier de volledige teksten uit THIRD_PARTY_NOTICES.md, de licentie en de inventaris.
@@ -3485,6 +3506,7 @@ export function createMockBackend(
       st.calls += 1;
       st.tokens += 30;
       const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
+      demoAiUsage.push({ agent: agentId, provider, model: config.model.primary.model || "standaard", input: 20, output: 10, cost: provider === "ollama" ? 0 : null });
       append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
       return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
     },

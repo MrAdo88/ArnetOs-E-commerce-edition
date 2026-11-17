@@ -236,6 +236,7 @@ import type {
   AriaFormResult,
   AriaCapability,
   Licenses,
+  AiModelUsage,
   AriaModelChoice,
   AriaAgentExperience,
   AriaHistoryItem,
@@ -429,6 +430,8 @@ export interface Backend {
   ariaCapabilities(): Promise<AriaCapability[]>;
   /** B144: licenties en vermeldingen van derden (ingebakken teksten). */
   licenses(): Promise<Licenses>;
+  /** B148: AI-verbruik per model voor "vandaag" of "maand". */
+  aiUsageByModel(periode: "vandaag" | "maand"): Promise<AiModelUsage[]>;
   /** B139: welk lokaal model "auto" laatst per agent koos en waarom. */
   ariaModelChoices(): Promise<AriaModelChoice[]>;
   /** B141: werkwijzen die goed werken en waarom taken mislukten, per agent. */
@@ -952,6 +955,7 @@ export const tauriBackend: Backend = {
   ariaFormSubmit: (label, form, confirmed) => invoke("aria_form_submit", { label, form, confirmed }),
   ariaCapabilities: () => invoke("aria_capabilities"),
   licenses: () => invoke("licenses"),
+  aiUsageByModel: (periode) => invoke("ai_usage_by_model", { periode }),
   ariaModelChoices: () => invoke("aria_model_choices"),
   ariaAgentExperience: (agent) => invoke("aria_agent_experience", { agent }),
   ariaHistory: (limit) => invoke("aria_history", { limit }),

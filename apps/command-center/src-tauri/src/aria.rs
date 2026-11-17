@@ -301,6 +301,12 @@ pub async fn aria_form_submit(app: tauri::AppHandle, label: String, form: i64, c
     .await
 }
 
+/// AI-verbruik per model (B148, AUIC fase 2): "vandaag" of "maand".
+#[tauri::command]
+pub async fn ai_usage_by_model(periode: String) -> Result<Vec<arnet_core::ai_verbruik::ModelVerbruik>, String> {
+    crate::blocking_task(move || super::conn().and_then(|c| arnet_core::ai_verbruik::per_model(&c, &periode))).await
+}
+
 /// Licenties en vermeldingen van derden, ingebakken in het programma (B144).
 #[tauri::command]
 pub fn licenses() -> arnet_core::licenties::Licenties {

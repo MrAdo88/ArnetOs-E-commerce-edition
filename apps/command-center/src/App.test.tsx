@@ -440,6 +440,33 @@ describe("Command Center", () => {
     expect(acts.map((a) => a.kind)).toEqual(["instagram_post", "webhook"]);
   });
 
+  it("Verbruik per model (B148): leeg is eerlijk leeg, daarna per model met tokens en kosten", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    let card = within(await screen.findByRole("region", { name: "Verbruik per model" }));
+    expect(await card.findByText("Nog geen AI-gebruik in deze periode.")).toBeTruthy();
+    cleanup();
+    const config = (await backend.agentSettings("marketing")).stored.config;
+    const ollama = { ...config, model: { ...config.model, primary: { ...config.model.primary, provider: "ollama", model: "qwen2.5:7b" } } };
+    await backend.agentSettingsTest("marketing", ollama, "Hallo");
+    await backend.agentSettingsTest("marketing", ollama, "Nog eens");
+    await backend.agentSettingsTest("marketing", { ...config, model: { ...config.model, primary: { ...config.model.primary, provider: "openai", model: "gpt-x" } } }, "Hallo");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    card = within(await screen.findByRole("region", { name: "Verbruik per model" }));
+    const qwen = (await card.findByText("qwen2.5:7b")).closest("tr") as HTMLElement;
+    expect(qwen.textContent).toContain("40 + 20");
+    expect(qwen.textContent).toContain("gratis");
+    const gpt = card.getByText("gpt-x").closest("tr") as HTMLElement;
+    expect(gpt.textContent).toContain("onbekend");
+    expect(gpt.textContent).not.toContain("€ 0");
+    fireEvent.click(card.getByRole("button", { name: "Vandaag" }));
+    expect(await card.findByText("qwen2.5:7b")).toBeTruthy();
+  });
+
   it("AI Connect: AI-koppeling standaard uit, rechten aan en uit, configuratie voor de Claude-app", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
