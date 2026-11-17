@@ -23,7 +23,7 @@ export const SECTIONS: Record<string, { cat: SettingsCat; title: string; keyword
   algemeen: { cat: "algemeen", title: "Demo en eenvoudige modus", keywords: "demo voorbeeld eenvoudig simpel modus wissen" },
   editie: { cat: "algemeen", title: "Editie", keywords: "editie e-commerce business marketing creators developer education" },
   meldingen: { cat: "algemeen", title: "Meldingen", keywords: "melding whatsapp telegram ntfy e-mail stille uren briefing notificatie" },
-  updates: { cat: "algemeen", title: "Updates", keywords: "update nieuwe versie bijwerken installeren" },
+  updates: { cat: "algemeen", title: "Updates", keywords: "update nieuwe versie bijwerken installeren licenties licentie vermeldingen open source over" },
   "ai-aanbieder": { cat: "ai", title: "AI-aanbieder", keywords: "ai model ollama openai claude gemini mistral openrouter groq deepseek grok sleutel api" },
   aria: { cat: "ai", title: "ARIA-acties", keywords: "aria acties openen navigeren mappen websites browser meta ads campagnes spraak opdracht computer" },
   achtergrond: { cat: "ai", title: "Achtergrond", keywords: "achtergrond doorwerken klok tray starten inloggen autostart" },

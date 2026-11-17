@@ -2357,6 +2357,15 @@ export function createMockBackend(
       demoFormsSent.push(`${label}:${form}`);
       return { status: "verstuurd", field: "", form, message: "Het formulier is verstuurd. Of de website het goed ontving, zie je op de pagina zelf; ARIA kan dat niet controleren.", fields: [] };
     },
+    async licenses() {
+      // Demo: de echte app toont hier de volledige teksten uit THIRD_PARTY_NOTICES.md, de licentie en de inventaris.
+      return {
+        notices: "# Vermeldingen van derden (third-party notices)\n\n## OpenJarvis\n\n- Licentie: Apache License 2.0\n- Overgenomen in injectie.rs, modelkeuze.rs en werkwijzen.rs.",
+        openjarvis_license: "Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/",
+        inventaris: "# Licentie-inventaris ARNET Desktop\n\n- Totaal: **577** onderdelen",
+        onderdelen: 577,
+      };
+    },
     async ariaCapabilities() {
       // Zelfde regels als capabilities.rs (B133): verbonden = account + sleutel; alleen sleutel = niet gecontroleerd.
       const has = (n: string) => secrets.has(n as SecretName);

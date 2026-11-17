@@ -1005,6 +1005,21 @@ describe("Command Center", () => {
     expect(document.body.textContent).not.toContain("demo-sleutel");
   });
 
+  it("Licenties en vermeldingen (B144): OpenJarvis-herkomst en Apache-2.0 in Instellingen", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("Algemeen");
+    const card = within(await screen.findByRole("region", { name: "Licenties en vermeldingen" }));
+    expect(card.getByText(/577 in totaal/)).toBeTruthy();
+    expect(card.queryByLabelText("Licentietekst")).toBeNull();
+    fireEvent.click(card.getByRole("button", { name: "Vermeldingen" }));
+    expect(card.getByLabelText("Licentietekst").textContent).toContain("OpenJarvis");
+    fireEvent.click(card.getByRole("button", { name: "Apache-2.0-licentie" }));
+    expect(card.getByLabelText("Licentietekst").textContent).toContain("Apache License");
+    fireEvent.click(card.getByRole("button", { name: "Apache-2.0-licentie" }));
+    expect(card.queryByLabelText("Licentietekst")).toBeNull();
+  });
+
   it("Wat ARIA laatst deed (B136): kaart in Instellingen met uitkomst", async () => {
     const backend = createMockBackend();
     await backend.ariaLog("app", "Blender", "gelukt", "gestart");

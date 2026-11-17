@@ -1,6 +1,6 @@
 # ARNET Unified Intelligence Core: ontwikkelstand (checkpoint)
 
-Branch: `feature/auic` (main erin tot en met #318). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
+Branch: `feature/auic-4` (main erin tot en met #322). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
 Beslissingen: [AUIC-ARCHITECTURE-DECISIONS.md](AUIC-ARCHITECTURE-DECISIONS.md).
 
 Statussen: **COMPLETED** (gebouwd én aangetoond), **IN PROGRESS**, **BLOCKED**, **FAILED**, **NOT STARTED**.
@@ -19,12 +19,12 @@ deels af telt naar rato van de afgeronde eisen.
 | 6 | Beveiliging | IN PROGRESS | Centrale scanner voor sturingspogingen op gereedschap en pagina's (B137) | Taint-tracking (besmette gegevens volgen), SSRF-testgevallen van OpenJarvis naast die van ARNET | 30% |
 | 7 | Prestaties | IN PROGRESS | Meting op dezelfde machine tegen de echte OpenJarvis-code (B143): modelkeuze 704/704 gelijk (na herstel van een gemiste regel), 22 µs (Python) tegen ±1,2 µs (Rust) per vraag; extra kosten scanner 0,33 ms/100 kB en werkwijzen 0,6 ms/200 taken (`tools/bench/`) | Snelheid en geheugen van de AI-modellen zelf met echte Ollama (grote download, alleen met akkoord); meting op Windows/macOS | 50% |
 | 8 | ARIA-integratie | IN PROGRESS | ARIA vertelt welk model "auto" koos en waarom (B139); ARIA delegeert al aan agents (B126) en toont plannen (B134) | Voortgang van gedelegeerde taken live in ARIA, hervatten vanaf checkpoint | 30% |
-| 9 | Commerciële distributie | IN PROGRESS | Herkomst, licentie en wijzigingen van overgenomen OpenJarvis-code (THIRD_PARTY_NOTICES.md); volledige, herhaalbare inventaris van alle afhankelijkheden: 577 onderdelen, 0 sterk copyleft of onbekend (B142) | Vermeldingen meeleveren in de installer en tonen in de app (vraagt een installerbouw om te bewijzen) | 70% |
+| 9 | Commerciële distributie | IN PROGRESS | Herkomst, licentie en wijzigingen van overgenomen OpenJarvis-code (THIRD_PARTY_NOTICES.md); volledige, herhaalbare inventaris: 577 onderdelen, 0 sterk copyleft of onbekend (B142); vermeldingen ingebakken in het programma en zichtbaar in Instellingen (B144) | Controle in een echte installer op Windows/macOS (vraagt een installerbouw; gaat mee met de volgende release) | 90% |
 | 10 | Testen en stabiliseren | IN PROGRESS | Kern-, integratie- en securitytests voor B137/B138; volledige lokale CI | Native Windows/macOS-acceptatie (BLOCKED: geen machines in deze omgeving) | 10% |
 | 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; alle lijsten met sturingszinnen (ARIA-pagina's, ARIA-documenten, Learning Studio) vervangen door één bron `injectie.rs` (B137, B140) | Geen andere bekende dubbelingen uit de fusie; blijven bewaken bij volgende overnames | 60% |
 | 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
 
-**Gewogen voortgang: ±42%** ((100 + 30 + 50 + 40 + 20 + 30 + 50 + 30 + 70 + 10 + 60 + 0) / 12).
+**Gewogen voortgang: ±43%** ((100 + 30 + 50 + 40 + 20 + 30 + 50 + 30 + 90 + 10 + 60 + 0) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
@@ -39,9 +39,8 @@ deels af telt naar rato van de afgeronde eisen.
 
 ## Volgende stap
 
-1. Fase 9: de vermeldingen (THIRD_PARTY_NOTICES, licenties) in de app tonen en meeleveren.
-2. Fase 8: live voortgang van gedelegeerde taken in ARIA.
-3. Fase 3: onafhankelijke alleen-lezen stappen tegelijk uitvoeren.
+1. Fase 8: live voortgang van gedelegeerde taken in ARIA.
+2. Fase 3: onafhankelijke alleen-lezen stappen tegelijk uitvoeren.
 
 ## Hervatten
 

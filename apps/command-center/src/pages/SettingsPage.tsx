@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AriaCapability, AriaHistoryItem, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -518,6 +518,42 @@ function AccountCard() {
       )}
       {status?.message && <Message feedback={{ ok: false, text: status.message }} />}
       <Message feedback={feedback} />
+    </section>
+  );
+}
+
+/** B144: licenties en vermeldingen van derden (Apache-2.0 vraagt dat de licentie en herkomst meegaan). */
+function LicensesCard() {
+  const { backend } = useApp();
+  const [lic, setLic] = useState<Licenses | null>(null);
+  const [open, setOpen] = useState<"" | "notices" | "license" | "inventaris">("");
+  useEffect(() => {
+    backend.licenses().then(setLic).catch(() => setLic(null));
+  }, [backend]);
+  if (!lic) return null;
+  const text = open === "notices" ? lic.notices : open === "license" ? lic.openjarvis_license : open === "inventaris" ? lic.inventaris : "";
+  const btn = (id: typeof open, label: string) => (
+    <button className={`btn ${open === id ? "" : "ghost"}`} aria-pressed={open === id} onClick={() => setOpen(open === id ? "" : id)}>
+      {label}
+    </button>
+  );
+  return (
+    <section className="card stack" aria-label="Licenties en vermeldingen">
+      <h2>Licenties en vermeldingen</h2>
+      <p className="muted">
+        ARNET gebruikt open-source onderdelen{lic.onderdelen ? ` (${lic.onderdelen} in totaal)` : ""}. Delen van OpenJarvis zijn
+        overgenomen onder de Apache-2.0-licentie; hieronder staat wat en wat ARNET heeft aangepast.
+      </p>
+      <div className="row wrap">
+        {btn("notices", "Vermeldingen")}
+        {btn("license", "Apache-2.0-licentie")}
+        {btn("inventaris", "Alle onderdelen")}
+      </div>
+      {text && (
+        <pre className="licenses-text" tabIndex={0} aria-label="Licentietekst" style={{ whiteSpace: "pre-wrap", maxHeight: "24rem", overflow: "auto" }}>
+          {text}
+        </pre>
+      )}
     </section>
   );
 }
@@ -1532,6 +1568,7 @@ export function SettingsPage() {
 
       <Sec id="updates">
         <UpdateCard />
+        <LicensesCard />
       </Sec>
 
       <Sec id="netwerk">

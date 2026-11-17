@@ -70,6 +70,7 @@ pub mod arnet_llm_catalog;
 pub mod assistent;
 pub mod browser;
 pub mod leren;
+pub mod licenties;
 pub mod finance;
 pub mod growth;
 pub mod growth_content;
