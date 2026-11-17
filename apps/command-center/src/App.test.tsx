@@ -1071,6 +1071,33 @@ describe("Command Center", () => {
     expect(JSON.stringify(await backend.readLog(20))).toContain("Koppeling ingetrokken");
   });
 
+  it("Geheugen van je agents (B151): op één plek zien, exporteren en wissen met bevestiging", async () => {
+    const backend = createMockBackend();
+    await backend.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Doelgroep", content: "Ondernemers", source: "" });
+    await backend.memoryAdd({ agent_id: "marketing", kind: "les", project: "", title: "Posts", content: "Kort werkt", source: "" });
+    await backend.memoryAdd({ agent_id: "finance", kind: "feit", project: "", title: "Btw", content: "21%", source: "" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("Privacy & Beveiliging");
+    const card = within(await screen.findByRole("region", { name: "Geheugen van je agents" }));
+    const marketing = (await card.findByText("Marketing")).closest("li") as HTMLElement;
+    expect(marketing.textContent).toContain("2 goedgekeurd");
+    fireEvent.click(within(marketing).getByRole("button", { name: "Exporteren" }));
+    expect(await card.findByText(/2 items opgeslagen in .*arnet-geheugen-marketing/)).toBeTruthy();
+    fireEvent.click(within(marketing).getByRole("button", { name: "Wissen" }));
+    fireEvent.click(within(marketing).getByRole("button", { name: "Annuleren" }));
+    expect((await backend.memoryOverview()).length).toBe(2);
+    fireEvent.click(within(marketing).getByRole("button", { name: "Wissen" }));
+    fireEvent.click(within(marketing).getByRole("button", { name: "Ja, wissen" }));
+    expect(await card.findByText("Marketing: 2 items gewist.")).toBeTruthy();
+    await waitFor(() => expect(card.queryByText("Marketing")).toBeNull());
+    expect((await backend.memoryList("finance")).length).toBe(1);
+    fireEvent.click(card.getByRole("button", { name: "Alles wissen" }));
+    fireEvent.click(card.getByRole("button", { name: "Ja, wissen" }));
+    expect(await card.findByText("Je agents onthouden nog niets.")).toBeTruthy();
+    expect(JSON.stringify(await backend.readLog(30))).toContain("Kennis geëxporteerd");
+  });
+
   it("Wat ARIA laatst deed (B136): kaart in Instellingen met uitkomst", async () => {
     const backend = createMockBackend();
     await backend.ariaLog("app", "Blender", "gelukt", "gestart");

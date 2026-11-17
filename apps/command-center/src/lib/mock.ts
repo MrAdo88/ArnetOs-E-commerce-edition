@@ -2729,6 +2729,33 @@ export function createMockBackend(
       const [m] = memories.splice(i, 1);
       append("Kennis gewist", `${memoryOwner(m)}: ${m.title}`);
     },
+    async memoryOverview() {
+      // Zelfde als geheugen::overzicht (B151): gedeeld eerst, dan per agent.
+      const ids = [...new Set(memories.map((m) => m.agent_id ?? null))].sort((a, b) => (a === null ? -1 : b === null ? 1 : a.localeCompare(b)));
+      return ids.map((id) => ({
+        agent_id: id,
+        naam: id === null ? "Gedeeld (alle agents)" : agents.find((a) => a.id === id)?.name ?? id,
+        goedgekeurd: memories.filter((m) => (m.agent_id ?? null) === id && m.approved).length,
+        voorstellen: memories.filter((m) => (m.agent_id ?? null) === id && !m.approved).length,
+      }));
+    },
+    async memoryExport(agent) {
+      const count = memories.filter((m) => (agent === null ? true : m.agent_id === agent)).length;
+      const path = `Documenten/ARNET/arnet-geheugen-${agent ?? "alle"}-demo.json`;
+      append("Kennis geëxporteerd", `${count} items naar ${path} (demo: geen bestand)`);
+      return { path, count };
+    },
+    async memoryWipe(agent) {
+      let n = 0;
+      for (let i = memories.length - 1; i >= 0; i--) {
+        if (agent === null || memories[i].agent_id === agent) {
+          memories.splice(i, 1);
+          n++;
+        }
+      }
+      append("Kennis gewist", `${agent === null ? "alle agents" : agents.find((a) => a.id === agent)?.name ?? agent}: ${n} items`);
+      return n;
+    },
     async evalOverview(agentId) {
       const runs = evalRuns.filter((r) => r.agent_id === agentId).reverse();
       const done = runs.filter((r) => r.config_label !== "concept");

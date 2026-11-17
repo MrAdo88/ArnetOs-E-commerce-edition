@@ -3142,6 +3142,14 @@ export interface AriaFormResult {
   fields: string[];
 }
 /** B133: wat ARIA met een app kan, met de echte stand. */
+/** B151: hoeveel kennis per agent; agent_id null = gedeeld. */
+export interface MemoryCount {
+  agent_id: string | null;
+  naam: string;
+  goedgekeurd: number;
+  voorstellen: number;
+}
+
 /** B148: AI-verbruik per model; kosten null = onbekende prijs (nooit 0). */
 export interface AiModelUsage {
   provider: string;

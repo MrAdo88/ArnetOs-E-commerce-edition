@@ -609,6 +609,34 @@ fn memory_delete(id: i64) -> Result<(), String> {
     geheugen::delete(&conn()?, &paths()?, id)
 }
 
+/// B151: hoeveel kennis per agent (één scherm).
+#[tauri::command]
+fn memory_overview() -> Result<Vec<geheugen::Telling>, String> {
+    geheugen::overzicht(&conn()?)
+}
+
+#[derive(Serialize)]
+struct MemoryExport {
+    path: String,
+    count: usize,
+}
+
+/// B151: kennis exporteren naar Documenten/ARNET (alles, of van één agent).
+#[tauri::command]
+async fn memory_export(agent: Option<String>) -> Result<MemoryExport, String> {
+    blocking(move || {
+        let (path, count) = geheugen::exporteer(&conn()?, &paths()?, &arnet_core::boekhouding::default_export_dir(), agent.as_deref())?;
+        Ok(MemoryExport { path, count })
+    })
+    .await
+}
+
+/// B151: kennis wissen van één agent of alles.
+#[tauri::command]
+fn memory_wipe(agent: Option<String>) -> Result<usize, String> {
+    geheugen::wis(&conn()?, &paths()?, agent.as_deref())
+}
+
 #[derive(Serialize)]
 struct EvalBundle {
     cases: Vec<evaluatie::EvalCase>,
@@ -2404,6 +2432,9 @@ pub fn run() {
             memory_update,
             memory_approve,
             memory_delete,
+            memory_overview,
+            memory_export,
+            memory_wipe,
             eval_overview,
             eval_add_case,
             eval_delete_case,

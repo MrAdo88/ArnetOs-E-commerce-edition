@@ -237,6 +237,7 @@ import type {
   AriaCapability,
   Licenses,
   AiModelUsage,
+  MemoryCount,
   AriaModelChoice,
   AriaAgentExperience,
   AriaHistoryItem,
@@ -509,6 +510,10 @@ export interface Backend {
   memoryUpdate(id: number, memory: NewMemory): Promise<Memory>;
   memoryApprove(id: number): Promise<Memory>;
   memoryDelete(id: number): Promise<void>;
+  /** B151: kennis per agent, exporteren (Documenten/ARNET) en wissen per agent of alles. */
+  memoryOverview(): Promise<MemoryCount[]>;
+  memoryExport(agent: string | null): Promise<{ path: string; count: number }>;
+  memoryWipe(agent: string | null): Promise<number>;
   evalOverview(agentId: string): Promise<EvalOverview>;
   evalAddCase(agentId: string, name: string, prompt: string, expected: string, method: EvalMethod): Promise<EvalCase>;
   evalDeleteCase(id: number): Promise<void>;
@@ -1019,6 +1024,9 @@ export const tauriBackend: Backend = {
   memoryUpdate: (id, memory) => invoke("memory_update", { id, memory }),
   memoryApprove: (id) => invoke("memory_approve", { id }),
   memoryDelete: (id) => invoke("memory_delete", { id }),
+  memoryOverview: () => invoke("memory_overview"),
+  memoryExport: (agent) => invoke("memory_export", { agent }),
+  memoryWipe: (agent) => invoke("memory_wipe", { agent }),
   evalOverview: (agentId) => invoke("eval_overview", { agentId }),
   evalAddCase: (agentId, name, prompt, expected, method) => invoke("eval_add_case", { agentId, name, prompt, expected, method }),
   evalDeleteCase: (id) => invoke("eval_delete_case", { id }),

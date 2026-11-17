@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -518,6 +518,94 @@ function AccountCard() {
       )}
       {status?.message && <Message feedback={{ ok: false, text: status.message }} />}
       <Message feedback={feedback} />
+    </section>
+  );
+}
+
+/** B151 (AUIC fase 4): het geheugen van alle agents op één plek: zien, exporteren en wissen. */
+function MemoryCard() {
+  const { backend } = useApp();
+  const [rows, setRows] = useState<MemoryCount[] | null>(null);
+  const [sure, setSure] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const load = useCallback(() => backend.memoryOverview().then(setRows).catch(() => setRows(null)), [backend]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const key = (a: string | null) => a ?? "__gedeeld";
+  const act = async (f: () => Promise<string>) => {
+    setSure(null);
+    try {
+      setNote(await f());
+    } catch (e) {
+      setNote(errorText(e));
+    }
+    await load();
+  };
+  const exportNow = (agent: string | null) =>
+    act(async () => {
+      const r = await backend.memoryExport(agent);
+      return `${r.count} items opgeslagen in ${r.path}`;
+    });
+  const wipe = (agent: string | null, naam: string) =>
+    act(async () => `${naam}: ${await backend.memoryWipe(agent)} items gewist.`);
+  const confirm = (id: string, label: string, onYes: () => void) =>
+    sure === id ? (
+      <span className="row wrap">
+        <span className="small">{label}</span>
+        <button className="btn small danger" onClick={onYes}>
+          Ja, wissen
+        </button>
+        <button className="btn small ghost" onClick={() => setSure(null)}>
+          Annuleren
+        </button>
+      </span>
+    ) : (
+      <button className="btn small ghost" onClick={() => setSure(id)}>
+        Wissen
+      </button>
+    );
+  return (
+    <section className="card stack" aria-label="Geheugen van je agents">
+      <h2>Geheugen van je agents</h2>
+      <p className="muted">Wat je agents onthouden (feiten, lessen, voorkeuren). Sleutels en wachtwoorden worden nooit onthouden. Exporteren maakt een bestand in Documenten/ARNET.</p>
+      {rows === null ? (
+        <p className="muted">Het geheugen kon niet gelezen worden.</p>
+      ) : rows.length === 0 ? (
+        <p className="muted">Je agents onthouden nog niets.</p>
+      ) : (
+        <>
+          <ul className="aria-caps">
+            {rows.map((r) => (
+              <li key={key(r.agent_id)}>
+                <b>{r.naam}</b>{" "}
+                <span className="muted small">
+                  {r.goedgekeurd} goedgekeurd{r.voorstellen ? ` · ${r.voorstellen} voorstel(len)` : ""}
+                </span>
+                <div className="row wrap">
+                  <button className="btn small ghost" onClick={() => void exportNow(r.agent_id)}>
+                    Exporteren
+                  </button>
+                  {confirm(key(r.agent_id), `Alles wat ${r.naam} onthoudt wissen?`, () => void wipe(r.agent_id, r.naam))}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="row wrap">
+            <button className="btn small" onClick={() => void exportNow(null)}>
+              Alles exporteren
+            </button>
+            {sure === "__alles" ? (
+              confirm("__alles", "Het geheugen van ALLE agents wissen? Exporteer eerst als je het wilt bewaren.", () => void wipe(null, "Alle agents"))
+            ) : (
+              <button className="btn small ghost" onClick={() => setSure("__alles")}>
+                Alles wissen
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {note && <p className="small" role="status">{note}</p>}
     </section>
   );
 }
@@ -2000,6 +2088,10 @@ export function SettingsPage() {
 
       <Sec id="backup">
         <BackupCard />
+      </Sec>
+
+      <Sec id="geheugen">
+        <MemoryCard />
       </Sec>
 
       <Sec id="algemeen">
