@@ -404,8 +404,18 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
     if let Some(n) = req.max_output_tokens {
         options.insert("num_predict".into(), json!(n));
     }
+    // Contextvenster (B152): passend venster vragen en een te lange opdracht zelf in het midden inkorten,
+    // zodat Ollama niet stilletjes de regels aan het begin wegknipt.
+    use crate::contextvenster::{inkorten, schat, venster_voor, MAX};
+    let reserve = u64::from(req.max_output_tokens.unwrap_or(1024)) + 64;
+    let system_tokens = schat(req.system);
+    let nodig = system_tokens + schat(req.prompt) + reserve;
+    if let Some(n) = venster_voor(nodig) {
+        options.insert("num_ctx".into(), json!(n));
+    }
+    let (prompt, _) = if nodig > MAX { inkorten(req.prompt, MAX.saturating_sub(system_tokens + reserve)) } else { (req.prompt.to_string(), false) };
     let stream = streaming();
-    let mut body = json!({ "model": model, "system": req.system, "prompt": req.prompt, "stream": stream, "options": options });
+    let mut body = json!({ "model": model, "system": req.system, "prompt": prompt, "stream": stream, "options": options });
     if req.json {
         body["format"] = json!("json");
     }
@@ -1007,5 +1017,51 @@ mod verbindingsfouten {
         let dicht_poort = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
         let dicht = openai_with(&format!("http://{dicht_poort}"), "k", &req).unwrap_err();
         assert!(dicht.contains("niet bereikbaar") && dicht.contains("geen verbinding"), "{dicht}");
+    }
+
+    /// B152: passend venster en zelf inkorten in plaats van Ollama het begin laten wegknippen.
+    #[test]
+    fn ollama_krijgt_passend_venster_en_ingekorte_opdracht() {
+        // Kleine Ollama-nabootsing die de hele body van elk verzoek bewaart.
+        use std::io::{BufRead, BufReader, Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().take(3) {
+                let mut stream = stream.unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut len = 0usize;
+                loop {
+                    let mut l = String::new();
+                    reader.read_line(&mut l).unwrap();
+                    if l == "\r\n" || l.is_empty() {
+                        break;
+                    }
+                    if let Some(v) = l.to_lowercase().strip_prefix("content-length:") {
+                        len = v.trim().parse().unwrap();
+                    }
+                }
+                let mut buf = vec![0u8; len];
+                reader.read_exact(&mut buf).unwrap();
+                log.lock().unwrap().push(String::from_utf8(buf).unwrap());
+                let body = json!({"response": "ok", "prompt_eval_count": 1, "eval_count": 1}).to_string();
+                write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            }
+        });
+        let call = |prompt: &str| ollama_with(&url, &Request { provider: "ollama", model: "m", system: "REGELS", prompt, ..Default::default() }).unwrap();
+        call("korte vraag");
+        call(&"feit ".repeat(4000));
+        let lang = format!("BEGIN {}EINDVRAAG", "oud gesprek ".repeat(30000));
+        call(&lang);
+        let bodies: Vec<serde_json::Value> = seen.lock().unwrap().iter().map(|b| serde_json::from_str(b).unwrap()).collect();
+        assert!(bodies[0]["options"].get("num_ctx").is_none(), "kort: standaardvenster");
+        assert_eq!(bodies[1]["options"]["num_ctx"], 8192, "±7.000 tokens: venster 8192");
+        assert_eq!(bodies[2]["options"]["num_ctx"], 16384, "te lang: maximum");
+        let p = bodies[2]["prompt"].as_str().unwrap();
+        assert!(p.starts_with("BEGIN") && p.ends_with("EINDVRAAG") && p.contains("weggelaten"), "midden ingekort");
+        assert!(crate::contextvenster::schat(p) < 16384);
+        assert_eq!(bodies[2]["system"], "REGELS", "de regels gaan altijd volledig mee");
     }
 }
