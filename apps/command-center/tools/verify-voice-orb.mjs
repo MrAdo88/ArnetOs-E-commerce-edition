@@ -1,6 +1,6 @@
 /**
  * ARNET OS Concept B — free LOCAL verification.
- * Run from anywhere: node apps/command-center/tools/verify-voice-orb.mjs [--full]
+ * Run from anywhere: node apps/command-center/tools/verify-voice-orb.mjs [--full] [--native]
  * Does not start a GitHub workflow or install dependencies.
  */
 import { existsSync } from "node:fs";
@@ -9,10 +9,14 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
 const project = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const full = process.argv.includes("--full");
-const unknown = process.argv.slice(2).filter((flag) => flag !== "--full");
+const native = process.argv.includes("--native");
+const full = native || process.argv.includes("--full");
+const unknown = process.argv.slice(2).filter((flag) => flag !== "--full" && flag !== "--native");
 if (unknown.length) {
-  console.error(`Unknown options: ${unknown.join(", ")}. Use --full for all frontend tests.`);
+  console.error(`Unknown options: ${unknown.join(", ")}. Use --full for all frontend tests or --native for a local Windows desktop build.`);
+  process.exitCode = 2;
+} else if (native && process.platform !== "win32") {
+  console.error("--native requires Windows. No native build was started.");
   process.exitCode = 2;
 } else if (!existsSync(resolve(project, "node_modules", "vitest", "package.json")) ||
            !existsSync(resolve(project, "node_modules", "vite", "package.json"))) {
@@ -26,6 +30,8 @@ if (unknown.length) {
     ["TypeScript + production frontend build", ["run", "build"]],
   ];
   if (full) checks.push(["Full Command Center test suite", ["run", "test"]]);
+  // Native compilation only when explicitly asked. --no-bundle skips installers, not Rust/Tauri build.
+  if (native) checks.push(["Native Windows Tauri desktop build", ["run", "tauri", "--", "build", "--no-bundle", "--config", "src-tauri/tauri.desktop.conf.json"]]);
 
   let failed = false;
   for (const [title, args] of checks) {
@@ -49,7 +55,7 @@ if (unknown.length) {
     console.error("\nDo not merge Concept B until the failing check is fixed and rerun locally.");
     process.exitCode = 1;
   } else {
-    console.log("\nLOCAL CODE GATE PASSED. This does NOT prove the real Windows microphone / TTS path.");
+    console.log(native ? "\nLOCAL FRONTEND + NATIVE COMPILATION GATES PASSED. Real mic/TTS still require manual acceptance." : "\nLOCAL CODE GATE PASSED. This does NOT prove the real Windows microphone / TTS path.");
     console.log("Next: run 'npm run tauri dev' on the target Windows computer, then manually verify:");
     console.log("  1. Mic permission + push-to-talk: cyan halo follows voice; no movement in silence.");
     console.log("  2. Release PTT: microphone stops; no stale audio bars remain.");
