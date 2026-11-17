@@ -37,6 +37,7 @@ export const SECTIONS: Record<string, { cat: SettingsCat; title: string; keyword
   marketing: { cat: "apps", title: "Marketing (Meta-advertenties)", keywords: "marketing meta facebook advertentie ads" },
   opslag: { cat: "opslag", title: "Downloads en opslag", keywords: "download model opslag bestanden schijf ruimte spraak whisper" },
   backup: { cat: "privacy", title: "Back-up", keywords: "back-up backup herstellen terugzetten veilig" },
+  geheugen: { cat: "privacy", title: "Geheugen van je agents", keywords: "geheugen kennis onthouden exporteren wissen verwijderen privacy agents" },
   sleutels: { cat: "privacy", title: "Sleutels en toegang", keywords: "sleutel keyring wachtwoord privacy beveiliging toegang ai-koppeling mcp" },
   database: { cat: "geavanceerd", title: "Database (Supabase)", keywords: "supabase database cloud" },
   netwerk: { cat: "geavanceerd", title: "Netwerk (proxy)", keywords: "proxy netwerk bedrijf internet" },

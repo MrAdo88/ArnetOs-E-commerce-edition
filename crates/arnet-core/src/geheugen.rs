@@ -163,6 +163,65 @@ pub fn delete(conn: &Connection, paths: &Paths, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// Hoeveel kennis per agent (AUIC fase 4, B151): goedgekeurd en voorstellen. `agent_id` leeg = gedeeld.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Telling {
+    pub agent_id: Option<String>,
+    pub naam: String,
+    pub goedgekeurd: i64,
+    pub voorstellen: i64,
+}
+
+pub fn overzicht(conn: &Connection) -> Result<Vec<Telling>, String> {
+    let mut stmt = conn
+        .prepare("SELECT agent_id, SUM(approved), SUM(1 - approved) FROM agent_memories GROUP BY agent_id ORDER BY agent_id IS NOT NULL, agent_id")
+        .map_err(err)?;
+    let rows: Vec<(Option<String>, i64, i64)> = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    Ok(rows
+        .into_iter()
+        .map(|(agent_id, goedgekeurd, voorstellen)| {
+            let naam = match &agent_id {
+                None => "Gedeeld (alle agents)".to_string(),
+                Some(a) => agents::get(conn, a).map(|x| x.name).unwrap_or_else(|_| a.clone()),
+            };
+            Telling { agent_id, naam, goedgekeurd, voorstellen }
+        })
+        .collect())
+}
+
+/// Alle kennis (of van één agent) als JSON-bestand in `dir`. Geeft het pad en het aantal terug.
+/// Sleutels staan nooit in het geheugen (`looks_secret` weigert ze bij opslaan), dus ook niet in de export.
+pub fn exporteer(conn: &Connection, paths: &Paths, dir: &std::path::Path, agent_id: Option<&str>) -> Result<(String, usize), String> {
+    let items: Vec<Memory> = match agent_id {
+        Some(a) => list(conn, Some(a))?.into_iter().filter(|m| m.agent_id.as_deref() == Some(a)).collect(),
+        None => {
+            let mut stmt = conn.prepare(&format!("SELECT {COLS} FROM agent_memories ORDER BY id")).map_err(err)?;
+            let rows = stmt.query_map([], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+            rows
+        }
+    };
+    std::fs::create_dir_all(dir).map_err(|e| format!("Map maken lukte niet: {e}"))?;
+    let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
+    let file = dir.join(format!("arnet-geheugen-{}-{stamp}.json", agent_id.unwrap_or("alle")));
+    let body = serde_json::json!({ "arnet_geheugen": 1, "gemaakt": now(), "agent": agent_id, "items": items });
+    std::fs::write(&file, serde_json::to_string_pretty(&body).map_err(|e| e.to_string())?).map_err(|e| format!("Opslaan lukte niet: {e}"))?;
+    let path = file.to_string_lossy().to_string();
+    append_log(paths, "gebruiker", "Kennis geëxporteerd", &format!("{} items naar {path}", items.len()))?;
+    Ok((path, items.len()))
+}
+
+/// Wis de kennis van één agent (`Some`) of alles (`None`, ook de gedeelde kennis). Geeft het aantal terug.
+pub fn wis(conn: &Connection, paths: &Paths, agent_id: Option<&str>) -> Result<usize, String> {
+    let n = match agent_id {
+        Some(a) => conn.execute("DELETE FROM agent_memories WHERE agent_id = ?1", [a]),
+        None => conn.execute("DELETE FROM agent_memories", []),
+    }
+    .map_err(err)?;
+    let wie = agent_id.map(|a| agents::get(conn, a).map(|x| x.name).unwrap_or_else(|_| a.to_string())).unwrap_or_else(|| "alle agents".into());
+    append_log(paths, "gebruiker", "Kennis gewist", &format!("{wie}: {n} items"))?;
+    Ok(n)
+}
+
 fn words(s: &str) -> Vec<String> {
     s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() > 2).map(str::to_string).collect()
 }
@@ -249,5 +308,38 @@ mod tests {
         assert!(add(&conn, &p, &mem(Some("ceo"), "onzin", "x", "y")).is_err());
         assert!(add(&conn, &p, &NewMemory { project: String::new(), ..mem(Some("ceo"), "project", "x", "y") }).unwrap_err().contains("projectnaam"));
         assert!(add(&conn, &p, &mem(Some("bestaat-niet"), "feit", "x", "y")).is_err());
+    }
+
+    #[test]
+    fn overzicht_export_en_wissen_in_een_scherm() {
+        // B151 (AUIC fase 4): tellen per agent, exporteren naar een bestand, wissen per agent of alles.
+        let (d, p, conn) = setup();
+        add(&conn, &p, &mem(Some("marketing"), "feit", "Doelgroep", "Ondernemers in Utrecht")).unwrap();
+        add(&conn, &p, &mem(Some("marketing"), "les", "Posts", "Korte posts werken beter")).unwrap();
+        propose(&conn, &p, &mem(Some("finance"), "les", "Facturen", "Altijd btw tonen"), "finance").unwrap();
+        add(&conn, &p, &mem(None, "voorkeur", "Toon", "Vriendelijk")).unwrap();
+        let o = overzicht(&conn).unwrap();
+        assert_eq!(o[0].agent_id, None, "gedeelde kennis eerst");
+        let m = o.iter().find(|t| t.agent_id.as_deref() == Some("marketing")).unwrap();
+        assert_eq!((m.goedgekeurd, m.voorstellen, m.naam.as_str()), (2, 0, "Marketing"));
+        let f = o.iter().find(|t| t.agent_id.as_deref() == Some("finance")).unwrap();
+        assert_eq!((f.goedgekeurd, f.voorstellen), (0, 1));
+
+        let (pad, n) = exporteer(&conn, &p, &d.path().join("export"), Some("marketing")).unwrap();
+        assert_eq!(n, 2, "alleen de eigen kennis van Marketing, niet de gedeelde");
+        let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&pad).unwrap()).unwrap();
+        assert_eq!(json["arnet_geheugen"], 1);
+        assert_eq!(json["items"].as_array().unwrap().len(), 2);
+        let (_, alle) = exporteer(&conn, &p, &d.path().join("export"), None).unwrap();
+        assert_eq!(alle, 4);
+
+        assert_eq!(wis(&conn, &p, Some("marketing")).unwrap(), 2);
+        assert!(overzicht(&conn).unwrap().iter().all(|t| t.agent_id.as_deref() != Some("marketing")));
+        assert_eq!(list(&conn, Some("finance")).unwrap().len(), 2, "finance en gedeeld blijven staan");
+        assert_eq!(wis(&conn, &p, None).unwrap(), 2);
+        assert!(overzicht(&conn).unwrap().is_empty());
+        let log = read_log(&p, 20).unwrap();
+        assert!(log.iter().any(|e| e.action == "Kennis geëxporteerd"));
+        assert!(log.iter().any(|e| e.action == "Kennis gewist" && e.detail == "alle agents: 2 items"));
     }
 }
