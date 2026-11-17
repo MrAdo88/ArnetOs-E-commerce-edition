@@ -54,3 +54,6 @@ third_party/whisper/build-*/
 third_party/whisper/out/
 apps/command-center/src-tauri/whisper-bundle/
 __pycache__/
+
+# Lokale verificatiebewijzen, nooit committen of uploaden
+apps/command-center/.voice-orb-validation/
