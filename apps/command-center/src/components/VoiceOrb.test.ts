@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { voiceOrbBars, voiceOrbWavePath } from "./VoiceOrb";
+import { voiceOrbBars, voiceOrbMode, voiceOrbWavePath } from "./VoiceOrb";
 
 describe("Concept B audio orb", () => {
   it("stays silent without real audio", () => {
@@ -25,6 +25,25 @@ describe("Concept B audio orb", () => {
     const speaking = voiceOrbWavePath(voiceOrbBars([0.7, 0.5, 0.9]));
     expect(speaking).not.toBe(silence);
     expect(voiceOrbWavePath(voiceOrbBars([0, 0, 0]))).toBe(silence);
+  });
+  it("renders a closed smooth halo instead of a jagged line polygon", () => {
+    const path = voiceOrbWavePath(voiceOrbBars([0.6, 0.4, 0.8]));
+    expect(path.startsWith("M ")).toBe(true);
+    expect(path).toContain(" C ");
+    expect(path.endsWith(" Z")).toBe(true);
+    expect(path).not.toContain("NaN");
+  });
+  it("supports empty or very short halo data", () => {
+    expect(voiceOrbWavePath([])).toBe("");
+    expect(voiceOrbWavePath([0])).toMatch(/^M .* Z$/);
+    expect(voiceOrbWavePath([0, 1])).toContain(" L ");
+  });
+  it("prioritizes speaking when wake listening remains armed", () => {
+    expect(voiceOrbMode("spreekt", true)).toBe("speaking");
+    expect(voiceOrbMode("stil", true)).toBe("listening");
+    expect(voiceOrbMode("luistert", false)).toBe("listening");
+    expect(voiceOrbMode("verwerkt", false)).toBe("processing");
+    expect(voiceOrbMode("geen_microfoon", false)).toBe("idle");
   });
   it("keeps halo geometry finite for invalid input", () => {
     const path = voiceOrbWavePath([Number.NaN, Infinity, -1, 2]);
