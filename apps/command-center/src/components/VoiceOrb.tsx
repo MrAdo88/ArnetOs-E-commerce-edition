@@ -1,5 +1,6 @@
 import { useId } from "react";
 import { Mic } from "lucide-react";
+import type { VoiceState } from "./KittMeter";
 import "./VoiceOrb.css";
 
 export type VoiceOrbMode = "idle" | "listening" | "processing" | "speaking";
@@ -23,6 +24,16 @@ export function voiceOrbBars(levels: AudioLevels, signalActive = true): number[]
 /** Concept B: accessible, responsive, purple/blue sound-reactive halo.
  * Presentation only: never starts the microphone, alters the audio stream or records data.
  */
+/** Keep the handsfree orb in "speaking" while the assistant talks,
+ * even if wake-word listening remains armed.
+ */
+export function voiceOrbMode(state: VoiceState, wake = false): VoiceOrbMode {
+  if (state === "spreekt") return "speaking";
+  if (state === "luistert" || wake) return "listening";
+  if (state === "verwerkt") return "processing";
+  return "idle";
+}
+
 /** A smooth closed Catmull-Rom / Bézier ring driven by real sound levels.
  * Pure calculation: no timer or artificial audio oscillation.
  */
