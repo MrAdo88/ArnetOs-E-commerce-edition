@@ -19,12 +19,12 @@ deels af telt naar rato van de afgeronde eisen.
 | 6 | Beveiliging | IN PROGRESS | Centrale scanner voor sturingspogingen op gereedschap en pagina's (B137) | Taint-tracking (besmette gegevens volgen), SSRF-testgevallen van OpenJarvis naast die van ARNET | 30% |
 | 7 | Prestaties | NOT STARTED | — | Meting origineel ARNET / OpenJarvis-referentie / unified op dezelfde hardware | 0% |
 | 8 | ARIA-integratie | IN PROGRESS | ARIA vertelt welk model "auto" koos en waarom (B139); ARIA delegeert al aan agents (B126) en toont plannen (B134) | Voortgang van gedelegeerde taken live in ARIA, hervatten vanaf checkpoint | 30% |
-| 9 | Commerciële distributie | IN PROGRESS | Licentie, herkomst, upstream-commit en wijzigingen voor overgenomen code (THIRD_PARTY_NOTICES.md) | Volledige inventaris van alle afhankelijkheden van ARNET (cargo/npm), modellicenties | 30% |
+| 9 | Commerciële distributie | IN PROGRESS | Herkomst, licentie en wijzigingen van overgenomen OpenJarvis-code (THIRD_PARTY_NOTICES.md); volledige, herhaalbare inventaris van alle afhankelijkheden: 577 onderdelen, 0 sterk copyleft of onbekend (B142) | Vermeldingen meeleveren in de installer en tonen in de app (vraagt een installerbouw om te bewijzen) | 70% |
 | 10 | Testen en stabiliseren | IN PROGRESS | Kern-, integratie- en securitytests voor B137/B138; volledige lokale CI | Native Windows/macOS-acceptatie (BLOCKED: geen machines in deze omgeving) | 10% |
 | 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; alle lijsten met sturingszinnen (ARIA-pagina's, ARIA-documenten, Learning Studio) vervangen door één bron `injectie.rs` (B137, B140) | Geen andere bekende dubbelingen uit de fusie; blijven bewaken bij volgende overnames | 60% |
 | 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
 
-**Gewogen voortgang: ±34%** ((100 + 30 + 50 + 40 + 20 + 30 + 0 + 30 + 30 + 10 + 60 + 0) / 12).
+**Gewogen voortgang: ±38%** ((100 + 30 + 50 + 40 + 20 + 30 + 0 + 30 + 70 + 10 + 60 + 0) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
@@ -39,7 +39,7 @@ deels af telt naar rato van de afgeronde eisen.
 
 ## Volgende stap
 
-1. Fase 9: volledige inventaris van alle afhankelijkheden (cargo en npm) met licenties.
+1. Fase 9: de vermeldingen (THIRD_PARTY_NOTICES, licenties) in de app tonen en meeleveren.
 2. Fase 8: live voortgang van gedelegeerde taken in ARIA.
 3. Fase 3: onafhankelijke alleen-lezen stappen tegelijk uitvoeren.
 
