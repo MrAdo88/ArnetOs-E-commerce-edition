@@ -130,6 +130,31 @@ fn http_error(provider: &str, e: ureq::Error) -> String {
         ureq::Error::Status(401, _) | ureq::Error::Status(403, _) => format!("{provider} weigert de API-sleutel"),
         ureq::Error::Status(429, _) => format!("{provider}: te veel verzoeken of tegoed op"),
         ureq::Error::Status(code, _) => format!("{provider} gaf foutcode {code}"),
+        ureq::Error::Transport(t) => transport_error(provider, &t),
+    }
+}
+
+/// Eerlijk zeggen wát er misging (B149). Vroeger heette elke verbindingsfout "niet bereikbaar", ook een
+/// antwoord dat te lang duurde; dan zocht de gebruiker het probleem op de verkeerde plek.
+fn transport_error(provider: &str, t: &ureq::Transport) -> String {
+    let text = t.to_string().to_ascii_lowercase();
+    match t.kind() {
+        // Een time-out: de dienst is wél bereikbaar maar het antwoord duurde langer dan de ingestelde wachttijd.
+        // Geen "niet bereikbaar" in de tekst: dan wordt het ook niet automatisch nog eens geprobeerd.
+        _ if text.contains("timed out") || text.contains("timeout") => format!(
+            "{provider} antwoordde niet op tijd (de wachttijd is verstreken). Kies een sneller model of verhoog de wachttijd bij Agents → Instellingen → Intelligentie"
+        ),
+        ureq::ErrorKind::Dns => format!("{provider} is niet bereikbaar: het adres is niet gevonden (geen internet of DNS-probleem)"),
+        ureq::ErrorKind::ProxyConnect | ureq::ErrorKind::ProxyUnauthorized | ureq::ErrorKind::InvalidProxyUrl => {
+            format!("{provider} is niet bereikbaar via de proxy (controleer de proxy bij Instellingen → Netwerk)")
+        }
+        _ if text.contains("certificate") || text.contains("tls") || text.contains("handshake") => format!(
+            "{provider} is niet bereikbaar: de beveiligde verbinding werd geweigerd (certificaat; vaak een virusscanner of bedrijfsnetwerk dat verkeer controleert)"
+        ),
+        ureq::ErrorKind::ConnectionFailed => format!("{provider} is niet bereikbaar: geen verbinding (internet, firewall of proxy)"),
+        _ if text.contains("connection reset") || text.contains("broken pipe") || text.contains("unexpected eof") || text.contains("closed") => {
+            format!("{provider} is niet bereikbaar: de verbinding werd onderweg verbroken")
+        }
         _ => format!("{provider} is niet bereikbaar"),
     }
 }
@@ -957,5 +982,30 @@ pub mod tests {
             assert_eq!(body["model"], "chosen-model");
         }
         assert_eq!(compatible("groq").unwrap().3, "groq_api_key");
+    }
+}
+
+#[cfg(test)]
+mod verbindingsfouten {
+    use super::*;
+
+    /// B149: een trage dienst is iets anders dan een onbereikbare dienst.
+    #[test]
+    fn traag_antwoord_heet_niet_onbereikbaar() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for s in l.incoming().flatten() {
+                std::thread::sleep(std::time::Duration::from_secs(3));
+                drop(s);
+            }
+        });
+        let req = Request { provider: "openai", model: "m", system: "s", prompt: "p", timeout_secs: 1, ..Default::default() };
+        let traag = openai_with(&format!("http://{addr}"), "k", &req).unwrap_err();
+        assert!(traag.contains("antwoordde niet op tijd") && !traag.contains("niet bereikbaar"), "{traag}");
+        // Poort dicht: echt geen verbinding.
+        let dicht_poort = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let dicht = openai_with(&format!("http://{dicht_poort}"), "k", &req).unwrap_err();
+        assert!(dicht.contains("niet bereikbaar") && dicht.contains("geen verbinding"), "{dicht}");
     }
 }
