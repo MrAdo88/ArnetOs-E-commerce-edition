@@ -136,12 +136,31 @@ fn http_error(provider: &str, e: ureq::Error) -> String {
 
 /// Eerlijk zeggen wát er misging (B149). Vroeger heette elke verbindingsfout "niet bereikbaar", ook een
 /// antwoord dat te lang duurde; dan zocht de gebruiker het probleem op de verkeerde plek.
+/// Is dit een time-out? Op Linux zegt de tekst "timed out"; op Windows niet ("os error 10060" of een lange
+/// Engelse zin), dus ook de soort fout van het besturingssysteem bekijken (B149, gevonden door de Windows-bouw).
+fn is_timeout(t: &ureq::Transport) -> bool {
+    let text = t.to_string().to_ascii_lowercase();
+    if text.contains("timed out") || text.contains("timeout") || text.contains("10060") || text.contains("did not properly respond") {
+        return true;
+    }
+    let mut src: Option<&(dyn std::error::Error + 'static)> = std::error::Error::source(t);
+    while let Some(e) = src {
+        if let Some(io) = e.downcast_ref::<std::io::Error>() {
+            if matches!(io.kind(), std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock) {
+                return true;
+            }
+        }
+        src = e.source();
+    }
+    false
+}
+
 fn transport_error(provider: &str, t: &ureq::Transport) -> String {
     let text = t.to_string().to_ascii_lowercase();
     match t.kind() {
         // Een time-out: de dienst is wél bereikbaar maar het antwoord duurde langer dan de ingestelde wachttijd.
         // Geen "niet bereikbaar" in de tekst: dan wordt het ook niet automatisch nog eens geprobeerd.
-        _ if text.contains("timed out") || text.contains("timeout") => format!(
+        _ if is_timeout(t) => format!(
             "{provider} antwoordde niet op tijd (de wachttijd is verstreken). Kies een sneller model of verhoog de wachttijd bij Agents → Instellingen → Intelligentie"
         ),
         ureq::ErrorKind::Dns => format!("{provider} is niet bereikbaar: het adres is niet gevonden (geen internet of DNS-probleem)"),
