@@ -12,7 +12,7 @@ deels af telt naar rato van de afgeronde eisen.
 | # | Fase | Status | Afgerond (met bewijs) | Nog open | Telt |
 |---|---|---|---|---|---|
 | 1 | Bronanalyse | COMPLETED | Beide codebases gelezen; keuzes per onderdeel vastgelegd | — | 100% |
-| 2 | Model Engine | IN PROGRESS | Modelkeuze "auto" voor lokale modellen (B138), getest tegen nagebootste Ollama; AI-verbruik per model in één overzicht (B148) | Gedeeld contextvensterbeheer, gestructureerde uitvoer centraal, test met echte Ollama | 50% |
+| 2 | Model Engine | IN PROGRESS | Modelkeuze "auto" voor lokale modellen (B138); AI-verbruik per model in één overzicht (B148); contextvenster centraal voor Ollama (B152); alles getest tegen nagebootste Ollama | Gestructureerde uitvoer centraal; test met echte Ollama (geheugen en laadtijd bij 8k/16k) | 70% |
 | 3 | Agent-orkestratie | IN PROGRESS | Eén orkestratie (`werk.rs`, keuze A) met controle-fase tegen de criteria, onafhankelijke controle van deeltaken, delegatie met rechtencontrole, herstel, annuleren en noodstop; bewijs: 49 werk-tests, o.a. `plannen_gereedschap_controle_en_klaar`, `klaar_zonder_bewijs_of_met_afgekeurde_controle_telt_niet`, `onafhankelijke_overdrachtcontrole_weigert_lege_of_onbewezen_resultaten`, `noodstop_annuleren_en_herstel_na_onderbreking` ; lees-stappen tegelijk in één AI-ronde, webpagina's echt tegelijk (B146, 3 tests) | Meting van de tijdwinst met een echt model en echte websites; vaste "verificatie-agent" is niet nodig (controle bestaat al) | 80% |
 | 4 | Geheugen en leren | IN PROGRESS | Werkwijzen die eerder werkten als ervaring (B141); faalanalyse per gereedschap; geheugen van alle agents op één plek met exporteren en wissen (B151); bestaand: geheugen met bron (B62), les bij mislukking, verbeterlus met test en akkoord (B63) | Kennis delen tussen agents met rechten per agent bewaken | 70% |
 | 5 | Gereedschap en apps | IN PROGRESS | Uitkomst van elk gereedschap als onbetrouwbaar gemarkeerd (B137); overzicht per app (B133); intrekken per koppeling vanuit één scherm (B150) | Time-outs centraal (eerste stap: eerlijke melding bij time-out, B149) | 60% |
@@ -24,7 +24,7 @@ deels af telt naar rato van de afgeronde eisen.
 | 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; alle lijsten met sturingszinnen (ARIA-pagina's, ARIA-documenten, Learning Studio) vervangen door één bron `injectie.rs` (B137, B140) | Geen andere bekende dubbelingen uit de fusie; blijven bewaken bij volgende overnames | 60% |
 | 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
 
-**Gewogen voortgang: ±66%** ((100 + 50 + 80 + 70 + 60 + 70 + 50 + 70 + 90 + 10 + 60 + 80) / 12).
+**Gewogen voortgang: ±68%** ((100 + 70 + 80 + 70 + 60 + 70 + 50 + 70 + 90 + 10 + 60 + 80) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
