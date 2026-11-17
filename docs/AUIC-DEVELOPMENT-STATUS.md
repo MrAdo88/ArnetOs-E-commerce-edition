@@ -13,7 +13,7 @@ deels af telt naar rato van de afgeronde eisen.
 |---|---|---|---|---|---|
 | 1 | Bronanalyse | COMPLETED | Beide codebases gelezen; keuzes per onderdeel vastgelegd | — | 100% |
 | 2 | Model Engine | IN PROGRESS | Modelkeuze "auto" voor lokale modellen (B138), getest tegen nagebootste Ollama | Gedeelde contextvensterbeheer, gestructureerde uitvoer centraal, meting van tokens per model in één overzicht, test met echte Ollama | 30% |
-| 3 | Agent-orkestratie | NOT STARTED (ARNET-basis bestaat) | Takenmotor `werk.rs` blijft de enige orkestratie (keuze A) | Parallelle onafhankelijke stappen, "verificatie-agent" als vaste stap | 0% |
+| 3 | Agent-orkestratie | IN PROGRESS | Eén orkestratie (`werk.rs`, keuze A) met controle-fase tegen de criteria, onafhankelijke controle van deeltaken, delegatie met rechtencontrole, herstel, annuleren en noodstop; bewijs: 49 werk-tests, o.a. `plannen_gereedschap_controle_en_klaar`, `klaar_zonder_bewijs_of_met_afgekeurde_controle_telt_niet`, `onafhankelijke_overdrachtcontrole_weigert_lege_of_onbewezen_resultaten`, `noodstop_annuleren_en_herstel_na_onderbreking` | Onafhankelijke alleen-lezen stappen tegelijk uitvoeren; vaste "verificatie-agent" is niet nodig (controle bestaat al, zou dubbel zijn) | 50% |
 | 4 | Geheugen en leren | NOT STARTED (ARNET-basis bestaat) | — | Hergebruik van geslaagde werkwijzen, faalanalyse over taken heen | 0% |
 | 5 | Gereedschap en apps | IN PROGRESS | Uitkomst van elk gereedschap als onbetrouwbaar gemarkeerd (B137); overzicht per app (B133, al in main) | Intrekken per koppeling vanuit één scherm, time-outs centraal | 20% |
 | 6 | Beveiliging | IN PROGRESS | Centrale scanner voor sturingspogingen op gereedschap en pagina's (B137) | Taint-tracking (besmette gegevens volgen), SSRF-testgevallen van OpenJarvis naast die van ARNET | 30% |
@@ -21,10 +21,10 @@ deels af telt naar rato van de afgeronde eisen.
 | 8 | ARIA-integratie | IN PROGRESS | ARIA vertelt welk model "auto" koos en waarom (B139); ARIA delegeert al aan agents (B126) en toont plannen (B134) | Voortgang van gedelegeerde taken live in ARIA, hervatten vanaf checkpoint | 30% |
 | 9 | Commerciële distributie | IN PROGRESS | Licentie, herkomst, upstream-commit en wijzigingen voor overgenomen code (THIRD_PARTY_NOTICES.md) | Volledige inventaris van alle afhankelijkheden van ARNET (cargo/npm), modellicenties | 30% |
 | 10 | Testen en stabiliseren | IN PROGRESS | Kern-, integratie- en securitytests voor B137/B138; volledige lokale CI | Native Windows/macOS-acceptatie (BLOCKED: geen machines in deze omgeving) | 10% |
-| 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; de losse zinnenlijst van ARIA (pagina's en documenten) vervangen door `injectie::waarschuwingen` (één bron) | De lijst in `leren.rs` (Learning Studio) samenvoegen met `injectie.rs`; oude adapters na verdere fasen | 20% |
+| 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; alle lijsten met sturingszinnen (ARIA-pagina's, ARIA-documenten, Learning Studio) vervangen door één bron `injectie.rs` (B137, B140) | Geen andere bekende dubbelingen uit de fusie; blijven bewaken bij volgende overnames | 60% |
 | 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
 
-**Gewogen voortgang: ±24%** ((100 + 30 + 0 + 0 + 20 + 30 + 0 + 30 + 30 + 10 + 20 + 0) / 12).
+**Gewogen voortgang: ±31%** ((100 + 30 + 50 + 0 + 20 + 30 + 0 + 30 + 30 + 10 + 60 + 0) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
@@ -39,9 +39,9 @@ deels af telt naar rato van de afgeronde eisen.
 
 ## Volgende stap
 
-1. De zinnenlijst in `leren.rs` samenvoegen met `injectie.rs` (fase 11).
+1. Fase 4: hergebruik van geslaagde werkwijzen en faalanalyse over taken heen, op basis van wat `geheugen.rs`, `evaluatie.rs` en `verbetering.rs` al doen.
 2. Fase 8: live voortgang van gedelegeerde taken in ARIA.
-3. Fase 3: verificatie als vaste laatste stap in de takenmotor beoordelen tegen wat er al is.
+3. Fase 3: onafhankelijke alleen-lezen stappen tegelijk uitvoeren.
 
 ## Hervatten
 
