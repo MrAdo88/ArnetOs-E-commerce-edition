@@ -32,7 +32,7 @@ describe("Concept B voice orb DOM integration", () => {
         <VoiceOrb levels={[0, 0, 0]} label="Tweede" />
       </>,
     );
-    const ids = [...container.querySelectorAll("linearGradient, radialGradient")]
+    const ids = [...container.querySelectorAll("defs [id]")]
       .map((element) => element.id);
     expect(ids).toHaveLength(6);
     expect(new Set(ids).size).toBe(6);
