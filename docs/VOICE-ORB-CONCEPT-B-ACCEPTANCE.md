@@ -15,6 +15,7 @@ git pull --ff-only
 cd apps/command-center
 npm ci
 node tools/verify-voice-orb.mjs --native
+Get-Content .voice-orb-validation/last-run.json
 ```
 
 - Het script doet **geen** `npm ci` of netwerk-downloads en start **geen** CI-runs; de bovenstaande expliciete `npm ci` is alleen nodig als er geen lokale packages zijn.
@@ -22,6 +23,9 @@ node tools/verify-voice-orb.mjs --native
 - `npm run build` controleert TypeScript en de Vite-productiebundel.
 - `--full` voert daarnaast alle bestaande Command Center-frontendtests uit.
 - `--native` omvat automatisch `--full` en bouwt daarna **lokaal op Windows** de Tauri/Rust desktopapp met `npm run tauri -- build --no-bundle --config src-tauri/tauri.desktop.conf.json`. Geen installers of Actions-runs. Op niet-Windows-systemen wordt deze optie geweigerd.
+- De Tauri-build voert de eigen `beforeBuildCommand` uit en bouwt daarmee de frontend zelf: er is **geen dubbele frontend-build** tijdens `--native`. <https://v2.tauri.app/reference/cli/>
+- Elke run schrijft het lokale, genegeerde bestand `apps/command-center/.voice-orb-validation/last-run.json` met platform, branch, exacte commit-SHA, controles, echte exitcodes en status `passed` / `failed` / `blocked`. Het bevat geen audio of persoonlijke spraakopnamen en wordt niet geüpload.
+- Upload of deel pas na inspectie het JSON-rapport en eventuele foutlog; een `passed` rapport betekent code/build-groen, **niet** dat microfoon en TTS op Windows zijn geaccepteerd.
 - Schrijf de werkelijke exitcodes en de exacte HEAD SHA op; een geslaagde losse componentcheck vervangt deze volledige build niet.
 - Als de lokale Rust-toolchain, WebView2, bundler-resources of afhankelijke bestanden ontbreken, registreer de **echte** foutmelding en herstel die; ga niet uit van een geslaagde native build op basis van een HTML-preview. Een `--native` build bewijst nog niet dat een echte microfoon/TTS-reactie correct werkt.
 
