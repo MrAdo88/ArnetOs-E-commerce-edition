@@ -1403,7 +1403,9 @@ mod tests {
         let v: Value = serde_json::from_str(&text_of(&out[1])).unwrap();
         assert_eq!(v["status"], "RUNNING");
         let secs = v["gewacht_seconden"].as_u64().unwrap();
-        assert!((1..5).contains(&secs), "kwam terug zodra de status veranderde ({secs} s)");
+        // Kwam terug zodra de status veranderde, ruim vóór het maximum van 10 s (een drukke CI-machine
+        // had eens precies 5 s nodig; de grens hoeft alleen te bewijzen dat er niet tot het eind gewacht is).
+        assert!((1..9).contains(&secs), "kwam terug zodra de status veranderde ({secs} s)");
     }
 
     #[test]
