@@ -7,8 +7,8 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
 import { fromBase64, MicError, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
-import { VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
-import { VoiceOrb, voiceOrbMode } from "./VoiceOrb";
+import type { VoiceState } from "./KittMeter";
+import { VoiceOrb, voiceOrbMode, voiceOrbStatusText } from "./VoiceOrb";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
 
@@ -341,12 +341,13 @@ export function VoicePanel({
     let self: Recording | null = null;
     try {
       const r = await startRecording((l) => {
-        setLevels(l);
-        // Terwijl ARIA zelf praat niet luisteren (anders hoort ARIA zichzelf).
+        // Background wake-word recording must never overwrite TTS audio meter levels.
+        // It still listens for the next wake utterance after playback has stopped.
         if (play.current) {
           seg.reset();
           return;
         }
+        setLevels(l);
         if (seg.feed(Math.max(l[0], l[1], l[2]), performance.now()) === "end" && self && wakeRec.current === self) {
           const done = self;
           wakeRec.current = null;
@@ -400,6 +401,7 @@ export function VoicePanel({
         : "nog in te stellen";
   const consent = ready && !weergave.voice_mic_ok;
   const active = state === "luistert" || state === "spreekt";
+  const displayVoiceState = voiceOrbStatusText(state, wake);
   const keyDown = (e: React.KeyboardEvent) => {
     if ((e.key === " " || e.key === "Enter") && !e.repeat) {
       e.preventDefault();
@@ -416,15 +418,15 @@ export function VoicePanel({
   return (
     <section className="rail-voice" aria-label="ARNET Voice">
       {agentId === "aria" && <AriaAvatar state={state} levels={levels} />}
-      <VoiceOrb levels={levels} signalActive={active || wake} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} mode={voiceOrbMode(state, wake)} />
+      <VoiceOrb levels={levels} signalActive={active || wake} label={`Stemweergave: ${displayVoiceState}`} mode={voiceOrbMode(state, wake)} />
       <div className="rail-voice-state" aria-live="polite">
         <span>
-          {state === "luistert" ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />} {VOICE_STATE_TEXT[state]}
+          {state === "luistert" || wake ? <Mic size={13} aria-hidden /> : <MicOff size={13} aria-hidden />} {displayVoiceState}
           {state === "luistert" ? ` · praat met ${agentLabel}` : ""}
         </span>
-        {state === "luistert" && (
+        {(state === "luistert" || wake) && (
           <span className="mic-live" role="status">
-            <span className="mic-dot" aria-hidden /> Microfoon aan
+            <span className="mic-dot" aria-hidden /> {wake ? "Hey ARIA ingeschakeld" : "Microfoon aan"}
           </span>
         )}
         {(active || state === "verwerkt") && (
