@@ -3178,6 +3178,12 @@ export interface AriaDocRead {
   truncated: boolean;
   warnings: string[];
 }
+/** B141: wat werkt goed bij een agent en waarom mislukten taken. */
+export interface AriaAgentExperience {
+  agent: string;
+  werkwijzen: { tools: string[]; keer: number; geslaagd: number; voorbeelden: string[] }[];
+  faalredenen: { tool: string; soort: string; keer: number }[];
+}
 export interface AriaFoundFile {
   name: string;
   path: string;

@@ -14,7 +14,7 @@ deels af telt naar rato van de afgeronde eisen.
 | 1 | Bronanalyse | COMPLETED | Beide codebases gelezen; keuzes per onderdeel vastgelegd | — | 100% |
 | 2 | Model Engine | IN PROGRESS | Modelkeuze "auto" voor lokale modellen (B138), getest tegen nagebootste Ollama | Gedeelde contextvensterbeheer, gestructureerde uitvoer centraal, meting van tokens per model in één overzicht, test met echte Ollama | 30% |
 | 3 | Agent-orkestratie | IN PROGRESS | Eén orkestratie (`werk.rs`, keuze A) met controle-fase tegen de criteria, onafhankelijke controle van deeltaken, delegatie met rechtencontrole, herstel, annuleren en noodstop; bewijs: 49 werk-tests, o.a. `plannen_gereedschap_controle_en_klaar`, `klaar_zonder_bewijs_of_met_afgekeurde_controle_telt_niet`, `onafhankelijke_overdrachtcontrole_weigert_lege_of_onbewezen_resultaten`, `noodstop_annuleren_en_herstel_na_onderbreking` | Onafhankelijke alleen-lezen stappen tegelijk uitvoeren; vaste "verificatie-agent" is niet nodig (controle bestaat al, zou dubbel zijn) | 50% |
-| 4 | Geheugen en leren | NOT STARTED (ARNET-basis bestaat) | — | Hergebruik van geslaagde werkwijzen, faalanalyse over taken heen | 0% |
+| 4 | Geheugen en leren | IN PROGRESS | Werkwijzen die eerder werkten worden herkend en als ervaring aan de agent meegegeven; faalanalyse per gereedschap (B141); bestaand: geheugen met bron (B62), les bij mislukking, verbeterlus met test en akkoord (B63) | Kennis delen tussen agents met rechten per agent bewaken; export/verwijderen van geheugen in één scherm | 40% |
 | 5 | Gereedschap en apps | IN PROGRESS | Uitkomst van elk gereedschap als onbetrouwbaar gemarkeerd (B137); overzicht per app (B133, al in main) | Intrekken per koppeling vanuit één scherm, time-outs centraal | 20% |
 | 6 | Beveiliging | IN PROGRESS | Centrale scanner voor sturingspogingen op gereedschap en pagina's (B137) | Taint-tracking (besmette gegevens volgen), SSRF-testgevallen van OpenJarvis naast die van ARNET | 30% |
 | 7 | Prestaties | NOT STARTED | — | Meting origineel ARNET / OpenJarvis-referentie / unified op dezelfde hardware | 0% |
@@ -24,7 +24,7 @@ deels af telt naar rato van de afgeronde eisen.
 | 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; alle lijsten met sturingszinnen (ARIA-pagina's, ARIA-documenten, Learning Studio) vervangen door één bron `injectie.rs` (B137, B140) | Geen andere bekende dubbelingen uit de fusie; blijven bewaken bij volgende overnames | 60% |
 | 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
 
-**Gewogen voortgang: ±31%** ((100 + 30 + 50 + 0 + 20 + 30 + 0 + 30 + 30 + 10 + 60 + 0) / 12).
+**Gewogen voortgang: ±34%** ((100 + 30 + 50 + 40 + 20 + 30 + 0 + 30 + 30 + 10 + 60 + 0) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
@@ -39,7 +39,7 @@ deels af telt naar rato van de afgeronde eisen.
 
 ## Volgende stap
 
-1. Fase 4: hergebruik van geslaagde werkwijzen en faalanalyse over taken heen, op basis van wat `geheugen.rs`, `evaluatie.rs` en `verbetering.rs` al doen.
+1. Fase 9: volledige inventaris van alle afhankelijkheden (cargo en npm) met licenties.
 2. Fase 8: live voortgang van gedelegeerde taken in ARIA.
 3. Fase 3: onafhankelijke alleen-lezen stappen tegelijk uitvoeren.
 

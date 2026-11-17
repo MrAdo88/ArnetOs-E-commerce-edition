@@ -13,6 +13,8 @@ De volledige licentieteksten staan in de map `licenses/`.
 
 | ARNET-bestand | Overgenomen uit OpenJarvis | Wijzigingen door ARNET |
 |---|---|---|
+| `crates/arnet-core/src/werkwijzen.rs` | De methode om terugkerende reeksen gereedschap te vinden uit `rust/crates/openjarvis-learning/src/skill_discovery.rs` (deelreeksen van lengte 2–4, minimale frequentie en slagingskans, rangschikking) en de bijbehorende testgevallen | Bron is de ARNET-takenmotor (per agent, laatste 200 taken); herhaalde stappen tellen als één; kortere reeksen binnen betere langere vallen weg; Nederlandse omschrijving; faalanalyse toegevoegd; gebruikt als ervaring in de opdracht van een agent |
+| `crates/arnet-core/src/modelkeuze.rs` | De moeilijkheidsinschatting uit `src/openjarvis/learning/routing/complexity.py` en de regels van `router.py` | Omgezet naar Rust; Nederlandse signaalwoorden; alleen lokale Ollama-modellen; voorkeur voor een al geladen model |
 | `crates/arnet-core/src/injectie.rs` | De Engelse herkenningspatronen uit `rust/crates/openjarvis-security/src/injection.rs` en de bijbehorende testgevallen | Nederlandse patronen toegevoegd; eigen namen voor ernst en soort; eenvoudiger resultaat zonder posities; `guard` voor uitkomsten van gereedschap; koppeling aan `werk::run_tool` en `browser::ask_about_page` |
 
 Er wordt geen OpenJarvis-code als los programma of Python-pakket meegeleverd. Er zijn geen

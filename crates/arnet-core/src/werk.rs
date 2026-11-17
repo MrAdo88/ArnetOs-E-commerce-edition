@@ -1055,6 +1055,8 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
     };
     let root = if item.root_id != item.id { get(conn, item.root_id).map(|r| format!("Hoofddoel: {}\n", r.title)).unwrap_or_default() } else { String::new() };
     let board = if local_recovery { String::new() } else { teambord::prompt_context(conn, item.root_id)? };
+    // Werkwijzen die eerder werkten bij deze agent (AUIC fase 4, B141): ervaring, geen opdracht.
+    let experience = if local_recovery { String::new() } else { crate::werkwijzen::prompt_context(conn, &item.agent_id)? };
     let history: Vec<String> = steps(conn, item.id)?
         .into_iter()
         .rev()
@@ -1063,7 +1065,7 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
         .map(|s| format!("[{}{}] {}", s.kind, s.tool.map(|t| format!(" {t}")).unwrap_or_default(), shorten(&s.output, 600)))
         .collect();
     Ok(format!(
-        "{root}{board}Opdracht #{}: {}\nOmschrijving (van de gebruiker): {}\nVereiste resultaten: {}\nAcceptatiecriteria: {}\n\nGereedschap:\n{}\n{delegates}\n\nEerdere stappen:\n{}\n{}",
+        "{root}{board}Opdracht #{}: {}\nOmschrijving (van de gebruiker): {}\nVereiste resultaten: {}\nAcceptatiecriteria: {}\n\nGereedschap:\n{}\n{delegates}\n{experience}\nEerdere stappen:\n{}\n{}",
         item.id,
         item.title,
         item.description,

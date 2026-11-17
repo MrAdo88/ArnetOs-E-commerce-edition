@@ -723,6 +723,20 @@ describe("ARIA-acties (B102)", () => {
     expect(blocked.outcome).not.toBe("gelukt");
   });
 
+  it("B141: 'wat werkt goed bij Marketing?' toont werkwijzen en wat misging", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    expect(parseAriaCommand("wat werkt goed bij Marketing?", PAGES_ALL, tg)).toEqual([{ type: "experience", agent: "marketing", agentName: "Marketing" }]);
+    expect(parseAriaCommand("waarom mislukken taken van Marketing", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "experience", agent: "marketing" });
+    expect(parseAriaCommand("what works well for marketing", PAGES_ALL, tg)?.[0]).toMatchObject({ type: "experience" });
+    expect(parseAriaCommand("wat werkt goed bij Pietje", PAGES_ALL, tg)).toBeNull();
+    const [m] = await runAriaSteps([{ type: "experience", agent: "marketing", agentName: "Marketing" }], deps(backend));
+    expect(m.message).toContain("web.lezen → gegevens.vraag (4×, 100% afgerond)");
+    expect(m.message).toContain("mail.versturen: Koppel eerst Gmail of Outlook (2×)");
+    const [f] = await runAriaSteps([{ type: "experience", agent: "finance", agentName: "Finance" }], deps(backend));
+    expect(f.message).toContain("nog geen werkwijze");
+  });
+
   it("B133: 'wat kun je?' geeft de echte stand; nooit 'verbonden' zonder account en sleutel", async () => {
     const backend = createMockBackend();
     const tg = await targets();

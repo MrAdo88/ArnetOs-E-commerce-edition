@@ -339,3 +339,18 @@ pub async fn aria_read_document(path: String) -> Result<aria_acties::DocRead, St
     })
     .await
 }
+
+/// Wat werkt goed bij een agent en waarom mislukken taken (AUIC fase 4, B141). Alleen lezen.
+#[derive(Serialize)]
+pub struct AgentErvaring {
+    agent: String,
+    werkwijzen: Vec<arnet_core::werkwijzen::Werkwijze>,
+    faalredenen: Vec<arnet_core::werkwijzen::Faalreden>,
+}
+
+#[tauri::command]
+pub fn aria_agent_experience(agent: String) -> Result<AgentErvaring, String> {
+    let conn = super::conn()?;
+    let a = arnet_core::agents::get(&conn, &agent)?;
+    Ok(AgentErvaring { agent: a.name, werkwijzen: arnet_core::werkwijzen::ontdek(&conn, &agent)?, faalredenen: arnet_core::werkwijzen::faalredenen(&conn, &agent)? })
+}

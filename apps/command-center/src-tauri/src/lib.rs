@@ -2083,6 +2083,7 @@ pub fn run() {
             aria::aria_form_submit,
             aria::aria_capabilities,
             aria::aria_model_choices,
+            aria::aria_agent_experience,
             aria::aria_history,
             aria::aria_read_document,
             teams::account_options,
