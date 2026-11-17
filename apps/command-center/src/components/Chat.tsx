@@ -8,6 +8,7 @@ import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
+import { WorkProgress } from "./WorkProgress";
 import { AgentAvatar } from "./AgentAvatar";
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
@@ -432,6 +433,7 @@ export function Chat({
                         )}
                         {r.allow && fileNote[r.allow.id] && <span className="aria-file-note" role="status">{fileNote[r.allow.id]}</span>}
                         {r.taskId && <span className="muted small"> {t("aria.task", { id: r.taskId })}</span>}
+                        {r.step.type === "delegate" && r.work && <WorkProgress backend={backend} id={r.work} />}
                         {r.plan && !confirmed[`${a.id}-${i}-plan`] && (
                           <button
                             className="btn small"
