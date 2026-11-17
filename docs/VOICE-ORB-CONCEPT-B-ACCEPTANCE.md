@@ -14,14 +14,16 @@ git switch feature/voice-orb-concept-b-20261116
 git pull --ff-only
 cd apps/command-center
 npm ci
-node tools/verify-voice-orb.mjs --full
+node tools/verify-voice-orb.mjs --native
 ```
 
 - Het script doet **geen** `npm ci` of netwerk-downloads en start **geen** CI-runs; de bovenstaande expliciete `npm ci` is alleen nodig als er geen lokale packages zijn.
 - De gerichte Vitest-tests controleren audio-/silence-clamping, Bézier-ring, stemtoestanden en DOM-toegankelijkheid.
 - `npm run build` controleert TypeScript en de Vite-productiebundel.
 - `--full` voert daarnaast alle bestaande Command Center-frontendtests uit.
+- `--native` omvat automatisch `--full` en bouwt daarna **lokaal op Windows** de Tauri/Rust desktopapp met `npm run tauri -- build --no-bundle --config src-tauri/tauri.desktop.conf.json`. Geen installers of Actions-runs. Op niet-Windows-systemen wordt deze optie geweigerd.
 - Schrijf de werkelijke exitcodes en de exacte HEAD SHA op; een geslaagde losse componentcheck vervangt deze volledige build niet.
+- Als de lokale Rust-toolchain, WebView2, bundler-resources of afhankelijke bestanden ontbreken, registreer de **echte** foutmelding en herstel die; ga niet uit van een geslaagde native build op basis van een HTML-preview. Een `--native` build bewijst nog niet dat een echte microfoon/TTS-reactie correct werkt.
 
 ## B. Echte Windows desktop-acceptatie
 
