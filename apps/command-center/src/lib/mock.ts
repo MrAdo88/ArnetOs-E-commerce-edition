@@ -2395,6 +2395,14 @@ export function createMockBackend(
       if (stop.active) for (const c of caps) if (c.id !== "agents") { c.status = "geblokkeerd"; c.detail = `Noodstop staat aan. ${c.detail}`; c.operations.forEach((o) => (o.allowed = false)); }
       return caps;
     },
+    async ariaAgentExperience(agent) {
+      // Demo: werkwijzen uit de demo-werkstromen zoals werkwijzen.rs ze vindt (minstens 3 taken, 60% afgerond).
+      const a = agents.find((x) => x.id === agent);
+      if (!a) throw "Onbekende agent";
+      return agent === "marketing"
+        ? { agent: a.name, werkwijzen: [{ tools: ["web.lezen", "gegevens.vraag"], keer: 4, geslaagd: 1, voorbeelden: ["Concurrentie bekijken"] }], faalredenen: [{ tool: "mail.versturen", soort: "Koppel eerst Gmail of Outlook", keer: 2 }] }
+        : { agent: a.name, werkwijzen: [], faalredenen: [] };
+    },
     async ariaModelChoices() {
       // Demo: geen echte Ollama; één voorbeeldkeuze zoals modelkeuze.rs die maakt.
       return demoModelChoices.map((c) => ({ ...c }));

@@ -54,6 +54,7 @@ pub mod aria_form;
 pub mod capabilities;
 pub mod injectie;
 pub mod modelkeuze;
+pub mod werkwijzen;
 pub mod mcp_clients;
 pub mod mcp_oauth;
 pub mod tunnel;
