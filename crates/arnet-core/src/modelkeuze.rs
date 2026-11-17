@@ -43,6 +43,10 @@ static CREATIEF: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)\bcreate\b|\bdesign
 static VOLGORDE: LazyLock<[(Regex, Regex); 4]> = LazyLock::new(|| {
     [(re(r"(?i)\bthen\b"), re(r"(?i)\bthen\b")), (re(r"(?i)\bfirst\b"), re(r"(?i)\bnext\b")), (re(r"(?i)\beerst\b"), re(r"(?i)\b(?:daarna|dan|vervolgens)\b")), (re(r"(?i)\bdaarna\b"), re(r"(?i)\bdaarna\b"))]
 });
+/// Woordparen in volgorde, per regel (OpenJarvis `_CREATIVE_PAIRS`; gevonden met de meting van B143).
+static CREATIEF_PAREN: LazyLock<[(Regex, Regex); 2]> = LazyLock::new(|| {
+    [(re(r"(?i)\bwrite\b"), re(r"(?i)\b(?:essay|story|article|report|poem)\b")), (re(r"(?i)\bgenerate\b"), re(r"(?i)\b(?:code|script|program)\b"))]
+});
 static NUMMERS: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\s*\d+[.)]\s"));
 static OPSOMMING: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^\s*[-*]\s"));
 static DENKMODEL: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)qwen3\.5|qwq|deepseek-r1|o1-|o3-|o4-"));
@@ -84,7 +88,7 @@ pub fn moeilijkheid(text: &str) -> Moeilijkheid {
         2..=3 => 0.5,
         _ => 1.0,
     };
-    let creatief = if CREATIEF.is_match(text) { 0.7 } else { 0.0 };
+    let creatief = if CREATIEF.is_match(text) || text.split('\n').any(|r| CREATIEF_PAREN.iter().any(|(a, b)| in_volgorde(r, a, b))) { 0.7 } else { 0.0 };
     let score = (0.20 * lengte + 0.25 * domein + 0.25 * reden + 0.15 * meer + 0.15 * creatief).clamp(0.0, 1.0);
     let (niveau, max_tokens) = if score < 0.15 {
         ("triviaal", 1024)
@@ -221,5 +225,48 @@ mod tests {
         let l = laatste().into_iter().find(|x| x.agent == "test-agent-modelkeuze").unwrap();
         assert_eq!(l.model, "llama3.2:1b");
         assert!(l.reden.contains("kleinste"));
+    }
+
+    #[test]
+    fn creatieve_woordparen_zoals_openjarvis() {
+        // "write ... story" en "generate ... code" tellen als creatief, alleen in die volgorde en op één regel.
+        assert_eq!(moeilijkheid("Write a story about the weather").score, 0.165);
+        assert_eq!(moeilijkheid("Generate some code for me please").score, 0.165);
+        assert_eq!(moeilijkheid("A story to write about the weather").score, 0.06);
+        assert_eq!(moeilijkheid("Write it down\nthe story about the weather").score, 0.06);
+    }
+
+    /// Meting en vergelijking met OpenJarvis (B143). Handmatig, in release-stand:
+    /// `ARNET_BENCH=../../tools/bench cargo test --release --lib meting_ -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn meting_vergelijking_met_openjarvis() {
+        use std::time::Instant;
+        let dir = std::path::PathBuf::from(std::env::var("ARNET_BENCH").expect("ARNET_BENCH=<map met vragen-en.txt>"));
+        let vragen: Vec<String> = std::fs::read_to_string(dir.join("vragen-en.txt")).unwrap().lines().map(str::to_string).collect();
+        // 1. Moeilijkheid: zelfde vragen als het OpenJarvis-script, 20 keer.
+        let start = Instant::now();
+        let mut uit = Vec::new();
+        for _ in 0..20 {
+            uit = vragen.iter().map(|v| moeilijkheid(v)).collect::<Vec<_>>();
+        }
+        let t = start.elapsed();
+        std::fs::write(dir.join("uitkomst-arnet.tsv"), uit.iter().map(|m| format!("{:.3}\t{}\n", m.score, m.niveau)).collect::<String>()).unwrap();
+        println!("ARNET (Rust): {} vragen x 20 = {} keer in {:.1} ms -> {:.2} µs per vraag", vragen.len(), vragen.len() * 20, t.as_secs_f64() * 1000.0, t.as_secs_f64() / (vragen.len() * 20) as f64 * 1e6);
+        // 2. Scanner op een grote uitkomst van gereedschap (±100 kB), 50 keer.
+        let big = "Productinfo en prijzen voor de winkel. ".repeat(2_600);
+        let start = Instant::now();
+        for _ in 0..50 {
+            assert!(crate::injectie::scan(&big).schoon);
+        }
+        println!("Scanner: {} kB tekst in {:.2} ms per keer", big.len() / 1024, start.elapsed().as_secs_f64() * 1000.0 / 50.0);
+        // 3. Werkwijzen zoeken in 200 taken met elk 6 stappen, 50 keer.
+        let tools = ["web.lezen", "gegevens.vraag", "document.maken", "mail.concept", "team.bord_lezen", "agenda.lezen"];
+        let sporen: Vec<(Vec<String>, f64, String)> = (0..200).map(|i| ((0..6).map(|j| tools[(i + j * 7) % tools.len()].to_string()).collect(), if i % 4 == 0 { 0.0 } else { 1.0 }, format!("Taak {i}"))).collect();
+        let start = Instant::now();
+        for _ in 0..50 {
+            let _ = crate::werkwijzen::ontdek_in(&sporen, 3, 0.6);
+        }
+        println!("Werkwijzen: 200 taken in {:.2} ms per keer", start.elapsed().as_secs_f64() * 1000.0 / 50.0);
     }
 }
