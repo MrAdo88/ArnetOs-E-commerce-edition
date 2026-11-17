@@ -484,6 +484,13 @@ jobs:
             kiest ARNET per taak het passende lokale model (altijd gratis); vraag ARIA "welk model gebruik je?". Getest met
             tests; nog niet met een echte Ollama, op Windows of op Mac.
 
+            v0.24.0: agents leren van eerdere taken en ARIA laat live zien hoe ver een opdracht is. Na "laat Marketing drie
+            posts bedenken" verschijnt onder de opdracht een voortgangsblok (stand, stappen, deeltaken, resultaat) met Stoppen
+            en Opnieuw proberen. Agents krijgen werkwijzen mee die eerder slaagden, kunnen 2 tot 4 lees-stappen in één keer
+            doen, en kunnen geen persoonsgegevens of sleutels via een webadres naar buiten sturen (tegengehouden en gelogd).
+            Nieuw bij Instellingen → Algemeen: Licenties en vermeldingen (o.a. OpenJarvis, Apache-2.0). Getest met tests;
+            nog niet met een echte AI-agent, op Windows of op Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
