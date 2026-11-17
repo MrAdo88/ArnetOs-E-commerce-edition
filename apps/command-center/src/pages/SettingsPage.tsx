@@ -562,9 +562,22 @@ function LicensesCard() {
 function AriaCapabilitiesCard() {
   const { backend, settings } = useApp();
   const [caps, setCaps] = useState<AriaCapability[] | null>(null);
+  const [sure, setSure] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const load = useCallback(() => backend.ariaCapabilities().then(setCaps).catch(() => setCaps([])), [backend]);
   useEffect(() => {
-    backend.ariaCapabilities().then(setCaps).catch(() => setCaps([]));
-  }, [backend, settings]);
+    void load();
+  }, [load, settings]);
+  const revoke = async (c: AriaCapability) => {
+    setSure(null);
+    try {
+      await backend.ariaRevoke(c.id);
+      setNote(`${c.name}: ingetrokken. ARNET en ARIA kunnen er niet meer bij.`);
+    } catch (e) {
+      setNote(`${c.name}: ${errorText(e)}`);
+    }
+    await load();
+  };
   const label: Record<string, [string, string]> = {
     lokaal: ["klaar", "ok"],
     verbonden: ["verbonden", "ok"],
@@ -586,9 +599,26 @@ function AriaCapabilitiesCard() {
               {c.operations.map((o) => `${o.allowed ? "✓" : "–"} ${o.name}${o.confirm ? " ✋" : ""}`).join(" · ")}
             </div>
             {c.next && <div className="small">{c.next}</div>}
+            {c.kan_intrekken &&
+              (sure === c.id ? (
+                <div className="row wrap">
+                  <span className="small">Account en sleutels van {c.name} weghalen?</span>
+                  <button className="btn small danger" onClick={() => void revoke(c)}>
+                    Ja, intrekken
+                  </button>
+                  <button className="btn small ghost" onClick={() => setSure(null)}>
+                    Annuleren
+                  </button>
+                </div>
+              ) : (
+                <button className="btn small ghost" onClick={() => setSure(c.id)}>
+                  Intrekken
+                </button>
+              ))}
           </li>
         ))}
       </ul>
+      {note && <p className="small" role="status">{note}</p>}
     </section>
   );
 }

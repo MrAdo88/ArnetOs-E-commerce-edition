@@ -3174,6 +3174,8 @@ export interface AriaCapability {
   limits: string;
   cancel: boolean;
   next: string;
+  /** B150: kan deze koppeling hier worden ingetrokken (account en sleutels weg)? */
+  kan_intrekken: boolean;
 }
 /** B139: welk lokaal model "auto" laatst voor een agent koos, en waarom. */
 export interface AriaModelChoice {

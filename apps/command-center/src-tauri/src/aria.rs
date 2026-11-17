@@ -301,6 +301,17 @@ pub async fn aria_form_submit(app: tauri::AppHandle, label: String, form: i64, c
     .await
 }
 
+/// Een koppeling intrekken vanuit één scherm (B150): account en sleutels weg, met logboekregel.
+#[tauri::command]
+pub async fn aria_revoke(id: String) -> Result<(), String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let conn = super::conn()?;
+        arnet_core::capabilities::intrekken(&conn, &p, &arnet_core::ai::Endpoints::default(), &id)
+    })
+    .await
+}
+
 /// AI-verbruik per model (B148, AUIC fase 2): "vandaag" of "maand".
 #[tauri::command]
 pub async fn ai_usage_by_model(periode: String) -> Result<Vec<arnet_core::ai_verbruik::ModelVerbruik>, String> {

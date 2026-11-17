@@ -43,6 +43,8 @@ pub struct Capability {
     pub cancel: bool,
     /// Wat de gebruiker moet doen om het te gebruiken (leeg als het al kan).
     pub next: String,
+    /// Kan deze koppeling hier worden ingetrokken (account en sleutels weg)? (B150)
+    pub kan_intrekken: bool,
 }
 
 /// Wat het register nodig heeft om de stand te bepalen (los van keyring en database, voor tests).
@@ -104,6 +106,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         ],
         limits: "Gratis. Nooit geforceerd sluiten; geen muis- of toetsenbordnabootsing.".into(),
         cancel: true,
+        kan_intrekken: false,
         next: if !l1 { "Zet ARIA-acties niveau 1 aan.".into() } else if apps_n == 0 { "Zeg \"open <programma>\" en klik op Toestaan.".into() } else { String::new() },
     });
     out.push(Capability {
@@ -119,6 +122,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         ],
         limits: "Gratis. Verwijderen kan ARIA niet; nooit overschrijven.".into(),
         cancel: true,
+        kan_intrekken: false,
         next: if !l1 { "Zet ARIA-acties niveau 1 aan.".into() } else if !l4 { "Voor kopiëren en verplaatsen: zet niveau 4 aan.".into() } else { String::new() },
     });
     out.push(Capability {
@@ -135,6 +139,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         ],
         limits: "Gratis. Geen CAPTCHA's omzeilen, geen aankopen of betalingen.".into(),
         cancel: true,
+        kan_intrekken: false,
         next: if !l1 { "Zet ARIA-acties niveau 1 aan.".into() } else { String::new() },
     });
 
@@ -148,6 +153,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         operations: vec![op("Opdracht geven, stand opvragen, dagoverzicht", true, false, L3, l3)],
         limits: "Kosten alleen als een agent een betaalde AI gebruikt die jij hebt ingesteld.".into(),
         cancel: true,
+        kan_intrekken: false,
         next: if l3 { String::new() } else { "Zet ARIA-acties niveau 3 aan.".into() },
     });
     out.push(Capability {
@@ -159,6 +165,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         operations: vec![op("Teamstatus opvragen, opdrachten geven en stoppen", true, false, "AI-koppeling aan", s.mcp_enabled)],
         limits: "Goedkeuren kan alleen in ARNET zelf.".into(),
         cancel: true,
+        kan_intrekken: false,
         next: if s.mcp_enabled { String::new() } else { "Zet de AI-koppeling aan bij Instellingen → AI-koppelingen.".into() },
     });
 
@@ -177,6 +184,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         ],
         limits: "Bij te veel verzoeken wacht ARNET 60 minuten. Advertenties kosten geld: budget nooit zonder jouw goedkeuring.".into(),
         cancel: true,
+        kan_intrekken: false,
         next: match meta_status {
             "niet_gekoppeld" => "Koppel Meta bij Instellingen → Apps & Accounts.".into(),
             "sleutel_aanwezig" => "Kies je advertentieaccount bij Instellingen → Apps & Accounts (knop Verbinding controleren).".into(),
@@ -197,6 +205,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         ],
         limits: "Wijzigingen in je winkel nooit zonder jouw goedkeuring.".into(),
         cancel: true,
+        kan_intrekken: false,
         next: if shop_status == "verbonden" { String::new() } else { "Vul je winkel en sleutel in bij Instellingen → Apps & Accounts.".into() },
     });
     for (id, name, secret) in [("google", "Google (Gmail, Agenda, Drive)", "google_workspace_refresh_token"), ("microsoft", "Microsoft (Outlook, Agenda, OneDrive)", "microsoft_refresh_token")] {
@@ -214,6 +223,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
             ],
             limits: "Versturen nooit zonder jouw goedkeuring.".into(),
             cancel: true,
+            kan_intrekken: false,
             next: if st == "verbonden" { String::new() } else { "Koppel bij Instellingen → Apps & Accounts.".into() },
         });
     }
@@ -227,6 +237,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         operations: vec![op("Post plannen of plaatsen", true, true, "Jouw goedkeuring per post", posts == "verbonden")],
         limits: "Publiceren nooit zonder jouw goedkeuring.".into(),
         cancel: true,
+        kan_intrekken: false,
         next: if posts == "verbonden" { String::new() } else { "Koppel bij Instellingen → Apps & Accounts.".into() },
     });
     let notion = link_status(acc("notion"), has("notion_token"));
@@ -239,6 +250,7 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         operations: vec![op("Pagina's lezen", false, false, L2, l2 && notion == "verbonden"), op("Pagina maken", true, true, "Jouw goedkeuring", notion == "verbonden")],
         limits: "Gratis (je eigen Notion).".into(),
         cancel: true,
+        kan_intrekken: false,
         next: if notion == "verbonden" { String::new() } else { "Koppel bij Instellingen → Apps & Accounts.".into() },
     });
     let hooks = (1..=5).any(|n| has(&format!("webhook_url_{n}"))) || (has("n8n_base_url") && has("n8n_api_key"));
@@ -252,9 +264,14 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         operations: vec![op("Een automatisering starten", true, true, "Jouw goedkeuring per keer", hooks)],
         limits: "Wat de automatisering daarna doet, bepaal je in n8n/Zapier/Make zelf.".into(),
         cancel: false,
+        kan_intrekken: false,
         next: if hooks { String::new() } else { "Voeg een webhook of n8n toe bij Instellingen → Apps & Accounts.".into() },
     });
 
+    // Intrekken kan ook tijdens de noodstop: het haalt alleen toegang weg (B150).
+    for c in out.iter_mut() {
+        c.kan_intrekken = plan(&c.id).is_some() && (c.status == "verbonden" || c.status == "sleutel_aanwezig");
+    }
     if i.emergency {
         for c in out.iter_mut().filter(|c| c.id != "agents") {
             c.status = "geblokkeerd".into();
@@ -278,6 +295,55 @@ pub fn summary(caps: &[Capability]) -> String {
         _ => "niet gekoppeld",
     };
     caps.iter().map(|c| format!("• {}: {} ({} van {} acties mogen nu)", c.name, label(&c.status), c.operations.iter().filter(|o| o.allowed).count(), c.operations.len())).collect::<Vec<_>>().join("\n")
+}
+
+/// Wat er bij intrekken van een koppeling weg moet (B150, AUIC fase 5). Lokale onderdelen (programma's,
+/// bestanden, browser, agents, AI-koppeling) gaan via hun eigen schakelaar en staan hier niet in.
+pub enum Intrekken {
+    /// Een app met eigen ontkoppelfunctie (account én sleutels; Google trekt ook de toegang bij Google in).
+    App(&'static str),
+    /// Alleen sleutels in de keyring.
+    Sleutels(&'static [&'static str]),
+    /// Een app-account plus deze sleutels.
+    AppEnSleutels(&'static str, &'static [&'static str]),
+}
+
+pub fn plan(id: &str) -> Option<Intrekken> {
+    Some(match id {
+        "google" => Intrekken::App("google"),
+        "microsoft" => Intrekken::App("microsoft"),
+        "meta-posts" => Intrekken::App("meta"),
+        "notion" => Intrekken::App("notion"),
+        "meta-ads" => Intrekken::Sleutels(&["meta_access_token", "meta_manage_token"]),
+        "shopify" => Intrekken::Sleutels(&["shopify_access_token", "shopify_client_secret"]),
+        "automatisering" => Intrekken::AppEnSleutels(
+            "webhook",
+            &["webhook_url_1", "webhook_url_2", "webhook_url_3", "webhook_url_4", "webhook_url_5", "n8n_api_key", "n8n_base_url"],
+        ),
+        _ => return None,
+    })
+}
+
+/// Trek een koppeling in vanuit één scherm. Gebruikt de bestaande ontkoppelfuncties; staat in het logboek.
+pub fn intrekken(conn: &rusqlite::Connection, paths: &crate::store::Paths, endpoints: &crate::ai::Endpoints, id: &str) -> Result<(), String> {
+    match plan(id).ok_or_else(|| format!("{id} kan hier niet worden ingetrokken"))? {
+        Intrekken::App("google") => crate::google_werk::disconnect(conn, paths, endpoints),
+        Intrekken::App("microsoft") => crate::microsoft::disconnect(conn, paths),
+        Intrekken::App("meta") => crate::meta_posts::disconnect(conn, paths),
+        Intrekken::App("notion") => crate::notion::disconnect(conn, paths),
+        Intrekken::App(other) => Err(format!("Onbekende app: {other}")),
+        Intrekken::Sleutels(keys) => sleutels_wissen(paths, id, keys, crate::secrets::delete),
+        Intrekken::AppEnSleutels(app, keys) => crate::apps::disconnect(conn, paths, app, keys),
+    }
+}
+
+fn sleutels_wissen(paths: &crate::store::Paths, id: &str, keys: &[&str], mut delete: impl FnMut(&str) -> Result<(), String>) -> Result<(), String> {
+    let failed = keys.iter().filter(|k| delete(k).is_err()).count();
+    crate::store::append_log(paths, "gebruiker", if failed == 0 { "Koppeling ingetrokken" } else { "Koppeling ingetrokken (keyring onvolledig)" }, id)?;
+    if failed > 0 {
+        return Err(format!("{failed} sleutel(s) konden niet uit de keyring worden gewist"));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -346,5 +412,32 @@ mod tests {
         assert!(txt.contains("geblokkeerd door de noodstop"));
         let off = Settings { aria_navigeren: false, ..Default::default() };
         assert_eq!(get(&caps(&off, &[], &[], false), "browser").status, "uit");
+    }
+
+    #[test]
+    fn intrekken_alleen_voor_koppelingen_met_toegang() {
+        // B150: alleen echte koppelingen met een account of sleutel krijgen een knop; ook tijdens de noodstop.
+        let s = Settings { meta_ad_account_id: "act_1".into(), ..Default::default() };
+        for emergency in [false, true] {
+            let c = caps(&s, &["meta_access_token", "notion_token"], &["notion"], emergency);
+            let get = |id: &str| c.iter().find(|x| x.id == id).unwrap().kan_intrekken;
+            assert!(get("meta-ads") && get("notion"), "gekoppeld: intrekken kan");
+            assert!(!get("shopify") && !get("google"), "niet gekoppeld: geen knop");
+            assert!(!get("programmas") && !get("bestanden") && !get("agents"), "lokaal: eigen schakelaar");
+        }
+    }
+
+    #[test]
+    fn sleutels_wissen_logt_en_meldt_mislukking() {
+        let d = tempfile::tempdir().unwrap();
+        let p = crate::store::Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let mut gewist = Vec::new();
+        sleutels_wissen(&p, "meta-ads", &["a", "b"], |k| { gewist.push(k.to_string()); Ok(()) }).unwrap();
+        assert_eq!(gewist, ["a", "b"]);
+        let err = sleutels_wissen(&p, "shopify", &["a", "b"], |k| if k == "a" { Err("x".into()) } else { Ok(()) }).unwrap_err();
+        assert!(err.contains("1 sleutel"));
+        let log = crate::store::read_log(&p, 10).unwrap();
+        assert!(log.iter().any(|e| e.action == "Koppeling ingetrokken" && e.detail == "meta-ads"));
+        assert!(log.iter().any(|e| e.action == "Koppeling ingetrokken (keyring onvolledig)"));
     }
 }
