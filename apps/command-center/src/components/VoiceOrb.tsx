@@ -23,15 +23,36 @@ export function voiceOrbBars(levels: AudioLevels, signalActive = true): number[]
 /** Concept B: accessible, responsive, purple/blue sound-reactive halo.
  * Presentation only: never starts the microphone, alters the audio stream or records data.
  */
-/** The audio halo follows measured intensity; no fabricated animation. */
+/** A smooth closed Catmull-Rom / Bézier ring driven by real sound levels.
+ * Pure calculation: no timer or artificial audio oscillation.
+ */
 export function voiceOrbWavePath(bars: readonly number[]): string {
   if (bars.length === 0) return "";
   const points = bars.map((value, index) => {
     const angle = (index / bars.length) * Math.PI * 2 - Math.PI / 2;
-    const radius = 82 + Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0)) * 10;
-    return `${(120 + Math.cos(angle) * radius).toFixed(2)} ${(120 + Math.sin(angle) * radius).toFixed(2)}`;
+    const safe = Number.isFinite(value) ? Math.max(0, Math.min(1, value)) : 0;
+    const radius = 82 + safe * 10;
+    return { x: 120 + Math.cos(angle) * radius, y: 120 + Math.sin(angle) * radius };
   });
-  return `M ${points.join(" L ")} Z`;
+  const format = (n: number) => n.toFixed(2);
+  let path = `M ${format(points[0].x)} ${format(points[0].y)}`;
+  if (points.length < 3) {
+    for (const p of points.slice(1)) path += ` L ${format(p.x)} ${format(p.y)}`;
+    return path + " Z";
+  }
+  for (let index = 0; index < points.length; index++) {
+    const p0 = points[(index - 1 + points.length) % points.length];
+    const p1 = points[index];
+    const p2 = points[(index + 1) % points.length];
+    const p3 = points[(index + 2) % points.length];
+    // 1/6 tangent lengths create a continuous, rounded sound halo.
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    path += ` C ${format(c1x)} ${format(c1y)} ${format(c2x)} ${format(c2y)} ${format(p2.x)} ${format(p2.y)}`;
+  }
+  return path + " Z";
 }
 
 export function VoiceOrb({
