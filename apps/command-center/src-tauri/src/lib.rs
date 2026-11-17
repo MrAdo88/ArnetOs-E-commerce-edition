@@ -2084,6 +2084,7 @@ pub fn run() {
             aria::aria_capabilities,
             aria::licenses,
             aria::ai_usage_by_model,
+            aria::aria_revoke,
             aria::aria_model_choices,
             aria::aria_agent_experience,
             aria::aria_history,

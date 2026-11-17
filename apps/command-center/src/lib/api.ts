@@ -428,6 +428,8 @@ export interface Backend {
   ariaFormSubmit(label: string, form: number, confirmed: boolean): Promise<AriaFormResult>;
   /** B133: wat ARIA met welke app kan (echte stand, geen sleutelwaarden). */
   ariaCapabilities(): Promise<AriaCapability[]>;
+  /** B150: een koppeling intrekken (account en sleutels weg), vanuit één scherm. */
+  ariaRevoke(id: string): Promise<void>;
   /** B144: licenties en vermeldingen van derden (ingebakken teksten). */
   licenses(): Promise<Licenses>;
   /** B148: AI-verbruik per model voor "vandaag" of "maand". */
@@ -954,6 +956,7 @@ export const tauriBackend: Backend = {
   ariaFormFill: (label, wanted, value) => invoke("aria_form_fill", { label, wanted, value }),
   ariaFormSubmit: (label, form, confirmed) => invoke("aria_form_submit", { label, form, confirmed }),
   ariaCapabilities: () => invoke("aria_capabilities"),
+  ariaRevoke: (id) => invoke("aria_revoke", { id }),
   licenses: () => invoke("licenses"),
   aiUsageByModel: (periode) => invoke("ai_usage_by_model", { periode }),
   ariaModelChoices: () => invoke("aria_model_choices"),

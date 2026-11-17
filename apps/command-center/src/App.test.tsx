@@ -1047,6 +1047,30 @@ describe("Command Center", () => {
     expect(card.queryByLabelText("Licentietekst")).toBeNull();
   });
 
+  it("Koppeling intrekken vanuit één scherm (B150): met bevestiging, daarna echt weg en in het logboek", async () => {
+    const backend = createMockBackend();
+    await backend.setSecret("meta_access_token", "demo-sleutel");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "Wat ARIA kan per app" }));
+    const meta = (await card.findByText("Meta Ads (Facebook en Instagram advertenties)")).closest("li") as HTMLElement;
+    const notion = card.getByText("Notion").closest("li") as HTMLElement;
+    expect(within(notion).queryByRole("button", { name: "Intrekken" })).toBeNull();
+    const local = card.getByText(/Bestanden en mappen/).closest("li") as HTMLElement;
+    expect(within(local).queryByRole("button", { name: "Intrekken" })).toBeNull();
+    fireEvent.click(within(meta).getByRole("button", { name: "Intrekken" }));
+    // Eerst bevestigen: annuleren laat alles staan.
+    fireEvent.click(within(meta).getByRole("button", { name: "Annuleren" }));
+    expect((await backend.secretStatus()).find((x) => x.name === "meta_access_token")?.stored).toBe(true);
+    fireEvent.click(within(meta).getByRole("button", { name: "Intrekken" }));
+    fireEvent.click(within(meta).getByRole("button", { name: "Ja, intrekken" }));
+    expect(await card.findByText(/ingetrokken\. ARNET en ARIA kunnen er niet meer bij/)).toBeTruthy();
+    await waitFor(() => expect((card.getByText("Meta Ads (Facebook en Instagram advertenties)").closest("li") as HTMLElement).textContent).toContain("niet gekoppeld"));
+    expect((await backend.secretStatus()).find((x) => x.name === "meta_access_token")?.stored).toBe(false);
+    expect(JSON.stringify(await backend.readLog(20))).toContain("Koppeling ingetrokken");
+  });
+
   it("Wat ARIA laatst deed (B136): kaart in Instellingen met uitkomst", async () => {
     const backend = createMockBackend();
     await backend.ariaLog("app", "Blender", "gelukt", "gestart");

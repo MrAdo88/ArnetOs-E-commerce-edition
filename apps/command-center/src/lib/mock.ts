@@ -748,6 +748,17 @@ export function automationIdeas(templates: string[]): AutomationIdea[] {
 
 export const EMPTY_DRAFT: OnboardingDraft = { step: 0, company: "", about: "", aim: "", works: "", time_sinks: "", kinds: [], goals: [], route: "", preset: "", team: [], ai: "", automations: [], key: "", work_mode: "", money_ask: null, notify: "", quiet: null };
 
+/** B150: wat intrekken weghaalt (zelfde als capabilities::plan). */
+const REVOKE: Record<string, { app?: string; keys: string[] }> = {
+  google: { app: "google", keys: ["google_workspace_refresh_token"] },
+  microsoft: { app: "microsoft", keys: ["microsoft_refresh_token"] },
+  "meta-posts": { app: "meta", keys: ["meta_page_token"] },
+  notion: { app: "notion", keys: ["notion_token"] },
+  "meta-ads": { keys: ["meta_access_token", "meta_manage_token"] },
+  shopify: { keys: ["shopify_access_token", "shopify_client_secret"] },
+  automatisering: { app: "webhook", keys: ["webhook_url_1", "webhook_url_2", "webhook_url_3", "webhook_url_4", "webhook_url_5", "n8n_api_key", "n8n_base_url"] },
+};
+
 export function createMockBackend(
   editionId = "e-commerce",
   { newUser = false, authProviders = [], mcpPendingDemo = false }: { newUser?: boolean; authProviders?: AuthOptions["providers"]; mcpPendingDemo?: boolean } = {},
@@ -2409,7 +2420,7 @@ export function createMockBackend(
       const notion = link(acc("notion"), has("notion_token"));
       const hooks = [1, 2, 3, 4, 5].some((n) => has(`webhook_url_${n}`)) || (has("n8n_base_url") && has("n8n_api_key"));
       const auto = link(acc("webhook") || has("n8n_api_key"), hooks);
-      const caps: AriaCapability[] = [
+      const base: Omit<AriaCapability, "kan_intrekken">[] = [
         { id: "programmas", name: "Programma's op je computer (bijv. Blender, VS Code)", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: `${apps} programma('s) toegestaan. ARIA bedient alleen programma's die jij toestaat.`, operations: [op("Starten en een bestand erin openen", false, false, L1, s.aria_navigeren && apps > 0), op("Venster naar voren halen", false, false, L1, s.aria_navigeren && apps > 0), op("Zien welke programma's draaien", false, false, L1, s.aria_navigeren), op("Netjes sluiten", true, true, L4, s.aria_beheren && apps > 0)], limits: "Gratis. Nooit geforceerd sluiten; geen muis- of toetsenbordnabootsing.", cancel: true, next: !s.aria_navigeren ? "Zet ARIA-acties niveau 1 aan." : apps === 0 ? 'Zeg "open <programma>" en klik op Toestaan.' : "" },
         { id: "bestanden", name: "Bestanden en mappen", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: "Alleen je bekende mappen (Documenten, Downloads, …) en de ARNET-map.", operations: [op("Zoeken, nieuwste vinden en openen", false, false, L1, s.aria_navigeren), op("Projectmap maken en kopiëren", true, false, L4, s.aria_beheren), op("Verplaatsen en hernoemen (met Ongedaan maken)", true, true, L4, s.aria_beheren)], limits: "Gratis. Verwijderen kan ARIA niet; nooit overschrijven.", cancel: true, next: !s.aria_navigeren ? "Zet ARIA-acties niveau 1 aan." : !s.aria_beheren ? "Voor kopiëren en verplaatsen: zet niveau 4 aan." : "" },
         { id: "browser", name: "ARNET Browser", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: "Officiële websites openen, pagina's lezen en velden invullen. Tekst van websites is nooit een opdracht.", operations: [op("Website openen en inlogpagina herkennen", false, false, L1, s.aria_navigeren), op("Pagina lezen (openbare versie)", false, false, L1, s.aria_navigeren), op("Velden invullen (nooit wachtwoorden of betaalgegevens)", true, false, L4, s.aria_beheren), op("Formulier versturen", true, true, L4, s.aria_beheren)], limits: "Gratis. Geen CAPTCHA's omzeilen, geen aankopen of betalingen.", cancel: true, next: s.aria_navigeren ? "" : "Zet ARIA-acties niveau 1 aan." },
@@ -2422,8 +2433,20 @@ export function createMockBackend(
         { id: "notion", name: "Notion", kind: "koppeling", status: notion, detail: detail(notion, "Notion"), operations: [op("Pagina's lezen", false, false, L2, s.aria_lezen && notion === "verbonden"), op("Pagina maken", true, true, "Jouw goedkeuring", notion === "verbonden")], limits: "Gratis (je eigen Notion).", cancel: true, next: notion === "verbonden" ? "" : "Koppel bij Instellingen → Apps & Accounts." },
         { id: "automatisering", name: "n8n, Zapier of Make", kind: "koppeling", status: auto, detail: detail(auto, "n8n/Zapier/Make"), operations: [op("Een automatisering starten", true, true, "Jouw goedkeuring per keer", hooks)], limits: "Wat de automatisering daarna doet, bepaal je in n8n/Zapier/Make zelf.", cancel: false, next: hooks ? "" : "Voeg een webhook of n8n toe bij Instellingen → Apps & Accounts." },
       ];
+      // Zelfde regel als capabilities.rs (B150): alleen koppelingen met account of sleutel, ook tijdens de noodstop.
+      const caps: AriaCapability[] = base.map((c) => ({ ...c, kan_intrekken: c.id in REVOKE && (c.status === "verbonden" || c.status === "sleutel_aanwezig") }));
       if (stop.active) for (const c of caps) if (c.id !== "agents") { c.status = "geblokkeerd"; c.detail = `Noodstop staat aan. ${c.detail}`; c.operations.forEach((o) => (o.allowed = false)); }
       return caps;
+    },
+    async ariaRevoke(id) {
+      const plan = REVOKE[id];
+      if (!plan) throw `${id} kan hier niet worden ingetrokken`;
+      if (plan.app) {
+        const i = appAccounts.findIndex((x) => x.app === plan.app);
+        if (i >= 0) appAccounts.splice(i, 1);
+      }
+      for (const k of plan.keys) secrets.delete(k as SecretName);
+      append(plan.app && plan.app !== "webhook" ? "App ontkoppeld" : "Koppeling ingetrokken", id);
     },
     async ariaAgentExperience(agent) {
       // Demo: werkwijzen uit de demo-werkstromen zoals werkwijzen.rs ze vindt (minstens 3 taken, 60% afgerond).
