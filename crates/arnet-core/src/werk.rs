@@ -679,9 +679,13 @@ fn clearly_transient_local_failure(conn: &Connection, child: &WorkItem) -> Resul
         "SELECT output FROM work_steps WHERE item_id = ?1 AND kind = 'fout' ORDER BY id DESC LIMIT 1",
         [child.id], |r| r.get(0),
     ).optional().map_err(err)?;
+    // Hoofdletterongevoelig: de AI-laag schrijft "Ollama", oudere stappen "ollama" (B149). Een time-out
+    // van de lokale AI telt ook (vroeger heette die "niet bereikbaar").
     Ok(last.as_deref().is_some_and(|s| {
-        s == "De AI gaf geen antwoord: ollama is niet bereikbaar"
-            || s.starts_with("De AI gaf geen antwoord: ollama gaf foutcode 5")
+        let s = s.to_lowercase();
+        s.starts_with("de ai gaf geen antwoord: ollama is niet bereikbaar")
+            || s.starts_with("de ai gaf geen antwoord: ollama antwoordde niet op tijd")
+            || s.starts_with("de ai gaf geen antwoord: ollama gaf foutcode 5")
     }))
 }
 
@@ -2679,6 +2683,30 @@ mod tests {
         assert_eq!(get(&conn, child_id).unwrap().state, FAILED);
         assert_eq!(steps(&conn, child_id).unwrap().iter()
             .filter(|st| st.kind == LOCAL_RECOVERY_STEP).count(), 1);
+    }
+
+    #[test]
+    fn herstel_herkent_de_echte_ollama_melding() {
+        // B149: de AI-laag schrijft "Ollama" met hoofdletter en met een uitleg erachter; dat telt ook.
+        for melding in [
+            "De AI gaf geen antwoord: Ollama is niet bereikbaar: geen verbinding (internet, firewall of proxy)",
+            "De AI gaf geen antwoord: Ollama antwoordde niet op tijd (de wachttijd is verstreken). Kies een sneller model",
+        ] {
+            let (_d, p, conn) = setup();
+            give(&conn, &p, "ceo", |c| c.autonomy = 4);
+            let parent = create(&conn, &p, &work("ceo", "Controle", "")).unwrap();
+            let cfg = agentconfig::get(&conn, "ceo").unwrap().config;
+            delegate(&conn, &p, &parent, &cfg, &json!({
+                "agent": "finance", "titel": "Controle cijfers", "omschrijving": "Lees open facturen", "criteria": ""
+            })).unwrap();
+            let child_id = get(&conn, parent.id).unwrap().depends_on[0];
+            add_step(&conn, child_id, "fout", None, None, melding, false).unwrap();
+            conn.execute(
+                "UPDATE work_items SET state = ?1, next_action = ?2, updated_at = '2000-01-01T00:00:00Z' WHERE id = ?3",
+                params![FAILED, "Mislukt na 3 pogingen. Laatste oorzaak: Ollama", child_id],
+            ).unwrap();
+            assert_eq!(recover_local_children(&conn, &p, &Settings::default()).unwrap(), 1, "{melding}");
+        }
     }
 
     #[test]
