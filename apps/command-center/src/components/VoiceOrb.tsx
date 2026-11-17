@@ -1,6 +1,6 @@
 import { useId } from "react";
 import { Mic } from "lucide-react";
-import type { VoiceState } from "./KittMeter";
+import { VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
 import "./VoiceOrb.css";
 
 export type VoiceOrbMode = "idle" | "listening" | "processing" | "speaking";
@@ -29,9 +29,15 @@ export function voiceOrbBars(levels: AudioLevels, signalActive = true): number[]
  */
 export function voiceOrbMode(state: VoiceState, wake = false): VoiceOrbMode {
   if (state === "spreekt") return "speaking";
-  if (state === "luistert" || wake) return "listening";
   if (state === "verwerkt") return "processing";
+  if (state === "luistert" || wake) return "listening";
   return "idle";
+}
+
+/** Do not tell the user the microphone is off while handsfree mode is armed. */
+export function voiceOrbStatusText(state: VoiceState, wake = false): string {
+  if (wake && (state === "stil" || state === "luistert")) return "Luistert · Hey ARIA actief";
+  return VOICE_STATE_TEXT[state];
 }
 
 /** A smooth closed Catmull-Rom / Bézier ring driven by real sound levels.
