@@ -301,6 +301,12 @@ pub async fn aria_form_submit(app: tauri::AppHandle, label: String, form: i64, c
     .await
 }
 
+/// Licenties en vermeldingen van derden, ingebakken in het programma (B144).
+#[tauri::command]
+pub fn licenses() -> arnet_core::licenties::Licenties {
+    arnet_core::licenties::alles()
+}
+
 /// Wat kan ARIA met welke app (B133, v4 fase D): echte stand per koppeling, zonder sleutelwaarden.
 #[tauri::command]
 pub async fn aria_capabilities() -> Result<Vec<arnet_core::capabilities::Capability>, String> {

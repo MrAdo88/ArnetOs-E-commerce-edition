@@ -3142,6 +3142,14 @@ export interface AriaFormResult {
   fields: string[];
 }
 /** B133: wat ARIA met een app kan, met de echte stand. */
+/** B144: licenties en vermeldingen van derden, ingebakken in het programma. */
+export interface Licenses {
+  notices: string;
+  openjarvis_license: string;
+  inventaris: string;
+  onderdelen: number | null;
+}
+
 export interface AriaCapability {
   id: string;
   name: string;

@@ -2082,6 +2082,7 @@ pub fn run() {
             aria::aria_form_fill,
             aria::aria_form_submit,
             aria::aria_capabilities,
+            aria::licenses,
             aria::aria_model_choices,
             aria::aria_agent_experience,
             aria::aria_history,
