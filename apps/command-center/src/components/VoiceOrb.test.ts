@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { voiceOrbBars, voiceOrbMode, voiceOrbWavePath } from "./VoiceOrb";
+import { voiceOrbBars, voiceOrbMode, voiceOrbStatusText, voiceOrbWavePath } from "./VoiceOrb";
 
 describe("Concept B audio orb", () => {
   it("stays silent without real audio", () => {
@@ -40,10 +40,18 @@ describe("Concept B audio orb", () => {
   });
   it("prioritizes speaking when wake listening remains armed", () => {
     expect(voiceOrbMode("spreekt", true)).toBe("speaking");
+    expect(voiceOrbMode("verwerkt", true)).toBe("processing");
     expect(voiceOrbMode("stil", true)).toBe("listening");
     expect(voiceOrbMode("luistert", false)).toBe("listening");
     expect(voiceOrbMode("verwerkt", false)).toBe("processing");
     expect(voiceOrbMode("geen_microfoon", false)).toBe("idle");
+  });
+  it("never reports microphone off when Hey ARIA is armed", () => {
+    expect(voiceOrbStatusText("stil", true)).toContain("Hey ARIA");
+    expect(voiceOrbStatusText("luistert", true)).toContain("Hey ARIA");
+    expect(voiceOrbStatusText("stil", false)).toContain("microfoon uit");
+    expect(voiceOrbStatusText("spreekt", true)).toBe("Spreekt");
+    expect(voiceOrbStatusText("verwerkt", true)).toBe("Verwerkt…");
   });
   it("keeps halo geometry finite for invalid input", () => {
     const path = voiceOrbWavePath([Number.NaN, Infinity, -1, 2]);
