@@ -1,6 +1,6 @@
 # ARNET Unified Intelligence Core: ontwikkelstand (checkpoint)
 
-Branch: `feature/auic-7` (main erin tot en met #325). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
+Branch: `feature/auic-rc` (main erin tot en met #327, release 0.24.0). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
 Beslissingen: [AUIC-ARCHITECTURE-DECISIONS.md](AUIC-ARCHITECTURE-DECISIONS.md).
 
 Statussen: **COMPLETED** (gebouwd én aangetoond), **IN PROGRESS**, **BLOCKED**, **FAILED**, **NOT STARTED**.
@@ -22,9 +22,9 @@ deels af telt naar rato van de afgeronde eisen.
 | 9 | Commerciële distributie | IN PROGRESS | Herkomst, licentie en wijzigingen van overgenomen OpenJarvis-code (THIRD_PARTY_NOTICES.md); volledige, herhaalbare inventaris: 577 onderdelen, 0 sterk copyleft of onbekend (B142); vermeldingen ingebakken in het programma en zichtbaar in Instellingen (B144) | Controle in een echte installer op Windows/macOS (vraagt een installerbouw; gaat mee met de volgende release) | 90% |
 | 10 | Testen en stabiliseren | IN PROGRESS | Kern-, integratie- en securitytests voor B137/B138; volledige lokale CI | Native Windows/macOS-acceptatie (BLOCKED: geen machines in deze omgeving) | 10% |
 | 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; alle lijsten met sturingszinnen (ARIA-pagina's, ARIA-documenten, Learning Studio) vervangen door één bron `injectie.rs` (B137, B140) | Geen andere bekende dubbelingen uit de fusie; blijven bewaken bij volgende overnames | 60% |
-| 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
+| 12 | Release candidate | IN PROGRESS | Overzicht met bewijs per fase (`AUIC-RELEASE-CANDIDATE.md`); release `desktop-v0.24.0` gebouwd voor Windows, macOS en Linux, met geslaagde zelf-update op alle drie in GitHub Actions | Acceptatie door de founder op een echte computer (stappen in het overzicht) | 80% |
 
-**Gewogen voortgang: ±52%** ((100 + 30 + 80 + 40 + 20 + 70 + 50 + 70 + 90 + 10 + 60 + 0) / 12).
+**Gewogen voortgang: ±58%** ((100 + 30 + 80 + 40 + 20 + 70 + 50 + 70 + 90 + 10 + 60 + 80) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
@@ -39,7 +39,9 @@ deels af telt naar rato van de afgeronde eisen.
 
 ## Volgende stap
 
-1. Fase 12: release candidate (concept-PR met bewijs) en een nieuwe versie zodat de founder alles echt kan proberen.
+1. Founder test 0.24.0 (acceptatiestappen in `AUIC-RELEASE-CANDIDATE.md`).
+2. Fase 2: contextvensterbeheer centraal en tokens per model in één overzicht.
+3. Fase 5: intrekken per koppeling in één scherm; fase 4: geheugen exporteren/verwijderen in één scherm.
 
 ## Hervatten
 

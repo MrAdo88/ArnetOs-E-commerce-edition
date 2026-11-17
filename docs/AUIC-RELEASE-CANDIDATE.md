@@ -20,6 +20,16 @@ beslissingen: [AUIC-ARCHITECTURE-DECISIONS.md](AUIC-ARCHITECTURE-DECISIONS.md) e
 | Gevoelige gegevens niet naar buiten; SSRF-tests van OpenJarvis | #326 | B147 | kern-tests `gevoelig` (3), `agent_kan_klantgegevens_niet...`, `ssrf_testgevallen_van_openjarvis` |
 | Versie 0.24.0 | #327 | — | release `desktop-v0.24.0` (zie hieronder) |
 
+## Release `desktop-v0.24.0` (17-11-2026)
+
+- GitHub Actions-run 44128780289 op `446caf4`: alle 12 taken geslaagd. Daaronder vallen de bouw voor Linux (deb, AppImage), Windows (NSIS) en macOS (universal) en de Intel-Mac-controle. Ook de taak **zelf-bijwerken**, waarin een eerdere versie naar 0.24.0 bijwerkt, slaagde op Linux, Windows en macOS.
+- Release: https://github.com/MrAdo88/ArnetOs-E-commerce-edition/releases/tag/desktop-v0.24.0 met 4 installers:
+  - `ARNET.Desktop_0.24.0_x64-setup.exe`
+  - `ARNET.Desktop_0.24.0_universal.dmg`
+  - `ARNET.Desktop_0.24.0_amd64.deb`
+  - `ARNET.Desktop_0.24.0_amd64.AppImage`
+- Updatekanaal `latest.json` meldt versie 0.24.0 voor windows-x86_64, darwin-aarch64, darwin-x86_64 en linux-x86_64.
+
 ## Vaste regels (niet afgezwakt)
 
 - ARNET blijft de enige baas: geen tweede proces, database of planner; OpenJarvis-code is als kleine Rust-modules
