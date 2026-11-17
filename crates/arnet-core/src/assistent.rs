@@ -263,8 +263,8 @@ impl Lang {
     fn failed(self, error: &str) -> String {
         match self {
             Lang::Nl => format!("Het lukte me nu niet om te antwoorden: {error}"),
-            Lang::En => format!("I couldn't answer right now. Cause: {error}"),
-            Lang::Ar => format!("لم أتمكن من الإجابة الآن. السبب: {error}"),
+            Lang::En => format!("I couldn't answer right now. Cause: {}", cause_en(error)),
+            Lang::Ar => format!("لم أتمكن من الإجابة الآن. السبب: {}", cause_ar(error)),
         }
     }
     fn cut_off(self) -> &'static str {
@@ -587,6 +587,49 @@ pub fn ask(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
 
 /// Callback voor tekst die al zichtbaar mag zijn terwijl het model nog schrijft (B90).
 pub type OnText = Box<dyn FnMut(&str)>;
+
+/// De oorzaak van een mislukte AI-aanroep in het Engels (B149), zodat een Engels gesprek geen Nederlandse
+/// foutmelding krijgt. Onbekende oorzaken blijven zoals ze zijn.
+fn cause_en(error: &str) -> String {
+    let service = error.split([' ', ':']).next().unwrap_or("The AI service");
+    if error.contains("antwoordde niet op tijd") {
+        format!("{service} took too long to answer. Choose a faster model or increase the waiting time in Agents → Settings → Intelligence.")
+    } else if error.contains("niet bereikbaar") {
+        let why = if error.contains("geen verbinding") {
+            " (no connection: internet, firewall or proxy)"
+        } else if error.contains("adres is niet gevonden") {
+            " (address not found: no internet or a DNS problem)"
+        } else if error.contains("certificaat") {
+            " (the secure connection was refused, often by a virus scanner or company network)"
+        } else if error.contains("proxy") {
+            " (check the proxy in Settings → Network)"
+        } else if error.contains("verbroken") {
+            " (the connection was interrupted)"
+        } else {
+            ""
+        };
+        format!("{service} could not be reached{why}.")
+    } else if error.contains("weigert de API-sleutel") {
+        format!("{service} refused the API key.")
+    } else if error.contains("te veel verzoeken") {
+        format!("{service}: too many requests or no credit left.")
+    } else {
+        error.to_string()
+    }
+}
+
+fn cause_ar(error: &str) -> String {
+    let service = error.split([' ', ':']).next().unwrap_or("AI");
+    if error.contains("antwoordde niet op tijd") {
+        format!("استغرق {service} وقتًا طويلًا للرد. اختر نموذجًا أسرع أو زد وقت الانتظار.")
+    } else if error.contains("niet bereikbaar") {
+        format!("تعذر الوصول إلى {service}.")
+    } else if error.contains("weigert de API-sleutel") {
+        format!("رفض {service} مفتاح API.")
+    } else {
+        error.to_string()
+    }
+}
 
 /// Zoals `ask_agent`, maar met streaming: `on_text` krijgt steeds de tot nu toe zichtbare tekst,
 /// **alleen hele zinnen die de eerlijkheidscontrole doorstaan** (geen claim of belofte die er later
@@ -1558,5 +1601,15 @@ mod tests {
         assert!(!promises_team("Wil je dat het team dit oppakt?"));
         assert!(!promises_team("Het team kan helpen met advertenties."));
         assert!(stops_early("Here's a product description:") && stops_early("De factuur wordt zo ingevuld: ") && !stops_early("Prijs: €5. Klaar."));
+    }
+
+    #[test]
+    fn oorzaak_in_de_taal_van_het_gesprek() {
+        // B149: een Engels gesprek kreeg "Cause: OpenAI is niet bereikbaar".
+        let en = Lang::En.failed("OpenAI antwoordde niet op tijd (de wachttijd is verstreken). Kies een sneller model");
+        assert!(en.contains("OpenAI took too long to answer") && !en.contains("niet"), "{en}");
+        let en = Lang::En.failed("OpenAI is niet bereikbaar: geen verbinding (internet, firewall of proxy)");
+        assert!(en.contains("OpenAI could not be reached (no connection"), "{en}");
+        assert!(Lang::Nl.failed("OpenAI is niet bereikbaar").contains("OpenAI is niet bereikbaar"));
     }
 }
