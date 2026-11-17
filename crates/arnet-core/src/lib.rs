@@ -54,6 +54,7 @@ pub mod aria_form;
 pub mod capabilities;
 pub mod injectie;
 pub mod gevoelig;
+pub mod ai_verbruik;
 pub mod modelkeuze;
 pub mod werkwijzen;
 pub mod mcp_clients;
