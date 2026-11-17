@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
-import type { AccountStatus, AriaCapability, AriaHistoryItem, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
+import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
 import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
@@ -522,13 +522,150 @@ function AccountCard() {
   );
 }
 
+/** B151 (AUIC fase 4): het geheugen van alle agents op één plek: zien, exporteren en wissen. */
+function MemoryCard() {
+  const { backend } = useApp();
+  const [rows, setRows] = useState<MemoryCount[] | null>(null);
+  const [sure, setSure] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const load = useCallback(() => backend.memoryOverview().then(setRows).catch(() => setRows(null)), [backend]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const key = (a: string | null) => a ?? "__gedeeld";
+  const act = async (f: () => Promise<string>) => {
+    setSure(null);
+    try {
+      setNote(await f());
+    } catch (e) {
+      setNote(errorText(e));
+    }
+    await load();
+  };
+  const exportNow = (agent: string | null) =>
+    act(async () => {
+      const r = await backend.memoryExport(agent);
+      return `${r.count} items opgeslagen in ${r.path}`;
+    });
+  const wipe = (agent: string | null, naam: string) =>
+    act(async () => `${naam}: ${await backend.memoryWipe(agent)} items gewist.`);
+  const confirm = (id: string, label: string, onYes: () => void) =>
+    sure === id ? (
+      <span className="row wrap">
+        <span className="small">{label}</span>
+        <button className="btn small danger" onClick={onYes}>
+          Ja, wissen
+        </button>
+        <button className="btn small ghost" onClick={() => setSure(null)}>
+          Annuleren
+        </button>
+      </span>
+    ) : (
+      <button className="btn small ghost" onClick={() => setSure(id)}>
+        Wissen
+      </button>
+    );
+  return (
+    <section className="card stack" aria-label="Geheugen van je agents">
+      <h2>Geheugen van je agents</h2>
+      <p className="muted">Wat je agents onthouden (feiten, lessen, voorkeuren). Sleutels en wachtwoorden worden nooit onthouden. Exporteren maakt een bestand in Documenten/ARNET.</p>
+      {rows === null ? (
+        <p className="muted">Het geheugen kon niet gelezen worden.</p>
+      ) : rows.length === 0 ? (
+        <p className="muted">Je agents onthouden nog niets.</p>
+      ) : (
+        <>
+          <ul className="aria-caps">
+            {rows.map((r) => (
+              <li key={key(r.agent_id)}>
+                <b>{r.naam}</b>{" "}
+                <span className="muted small">
+                  {r.goedgekeurd} goedgekeurd{r.voorstellen ? ` · ${r.voorstellen} voorstel(len)` : ""}
+                </span>
+                <div className="row wrap">
+                  <button className="btn small ghost" onClick={() => void exportNow(r.agent_id)}>
+                    Exporteren
+                  </button>
+                  {confirm(key(r.agent_id), `Alles wat ${r.naam} onthoudt wissen?`, () => void wipe(r.agent_id, r.naam))}
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="row wrap">
+            <button className="btn small" onClick={() => void exportNow(null)}>
+              Alles exporteren
+            </button>
+            {sure === "__alles" ? (
+              confirm("__alles", "Het geheugen van ALLE agents wissen? Exporteer eerst als je het wilt bewaren.", () => void wipe(null, "Alle agents"))
+            ) : (
+              <button className="btn small ghost" onClick={() => setSure("__alles")}>
+                Alles wissen
+              </button>
+            )}
+          </div>
+        </>
+      )}
+      {note && <p className="small" role="status">{note}</p>}
+    </section>
+  );
+}
+
+/** B144: licenties en vermeldingen van derden (Apache-2.0 vraagt dat de licentie en herkomst meegaan). */
+function LicensesCard() {
+  const { backend } = useApp();
+  const [lic, setLic] = useState<Licenses | null>(null);
+  const [open, setOpen] = useState<"" | "notices" | "license" | "inventaris">("");
+  useEffect(() => {
+    backend.licenses().then(setLic).catch(() => setLic(null));
+  }, [backend]);
+  if (!lic) return null;
+  const text = open === "notices" ? lic.notices : open === "license" ? lic.openjarvis_license : open === "inventaris" ? lic.inventaris : "";
+  const btn = (id: typeof open, label: string) => (
+    <button className={`btn ${open === id ? "" : "ghost"}`} aria-pressed={open === id} onClick={() => setOpen(open === id ? "" : id)}>
+      {label}
+    </button>
+  );
+  return (
+    <section className="card stack" aria-label="Licenties en vermeldingen">
+      <h2>Licenties en vermeldingen</h2>
+      <p className="muted">
+        ARNET gebruikt open-source onderdelen{lic.onderdelen ? ` (${lic.onderdelen} in totaal)` : ""}. Delen van OpenJarvis zijn
+        overgenomen onder de Apache-2.0-licentie; hieronder staat wat en wat ARNET heeft aangepast.
+      </p>
+      <div className="row wrap">
+        {btn("notices", "Vermeldingen")}
+        {btn("license", "Apache-2.0-licentie")}
+        {btn("inventaris", "Alle onderdelen")}
+      </div>
+      {text && (
+        <pre className="licenses-text" tabIndex={0} aria-label="Licentietekst" style={{ whiteSpace: "pre-wrap", maxHeight: "24rem", overflow: "auto" }}>
+          {text}
+        </pre>
+      )}
+    </section>
+  );
+}
+
 /** B133: wat ARIA met welke app kan, met de echte stand (nooit "verbonden" zonder account en sleutel). */
 function AriaCapabilitiesCard() {
   const { backend, settings } = useApp();
   const [caps, setCaps] = useState<AriaCapability[] | null>(null);
+  const [sure, setSure] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const load = useCallback(() => backend.ariaCapabilities().then(setCaps).catch(() => setCaps([])), [backend]);
   useEffect(() => {
-    backend.ariaCapabilities().then(setCaps).catch(() => setCaps([]));
-  }, [backend, settings]);
+    void load();
+  }, [load, settings]);
+  const revoke = async (c: AriaCapability) => {
+    setSure(null);
+    try {
+      await backend.ariaRevoke(c.id);
+      setNote(`${c.name}: ingetrokken. ARNET en ARIA kunnen er niet meer bij.`);
+    } catch (e) {
+      setNote(`${c.name}: ${errorText(e)}`);
+    }
+    await load();
+  };
   const label: Record<string, [string, string]> = {
     lokaal: ["klaar", "ok"],
     verbonden: ["verbonden", "ok"],
@@ -550,9 +687,26 @@ function AriaCapabilitiesCard() {
               {c.operations.map((o) => `${o.allowed ? "✓" : "–"} ${o.name}${o.confirm ? " ✋" : ""}`).join(" · ")}
             </div>
             {c.next && <div className="small">{c.next}</div>}
+            {c.kan_intrekken &&
+              (sure === c.id ? (
+                <div className="row wrap">
+                  <span className="small">Account en sleutels van {c.name} weghalen?</span>
+                  <button className="btn small danger" onClick={() => void revoke(c)}>
+                    Ja, intrekken
+                  </button>
+                  <button className="btn small ghost" onClick={() => setSure(null)}>
+                    Annuleren
+                  </button>
+                </div>
+              ) : (
+                <button className="btn small ghost" onClick={() => setSure(c.id)}>
+                  Intrekken
+                </button>
+              ))}
           </li>
         ))}
       </ul>
+      {note && <p className="small" role="status">{note}</p>}
     </section>
   );
 }
@@ -1532,6 +1686,7 @@ export function SettingsPage() {
 
       <Sec id="updates">
         <UpdateCard />
+        <LicensesCard />
       </Sec>
 
       <Sec id="netwerk">
@@ -1933,6 +2088,10 @@ export function SettingsPage() {
 
       <Sec id="backup">
         <BackupCard />
+      </Sec>
+
+      <Sec id="geheugen">
+        <MemoryCard />
       </Sec>
 
       <Sec id="algemeen">

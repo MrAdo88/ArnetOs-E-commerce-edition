@@ -235,7 +235,11 @@ import type {
   AriaPageRead,
   AriaFormResult,
   AriaCapability,
+  Licenses,
+  AiModelUsage,
+  MemoryCount,
   AriaModelChoice,
+  AriaAgentExperience,
   AriaHistoryItem,
   AriaDocRead,
   AriaPageState,
@@ -425,8 +429,16 @@ export interface Backend {
   ariaFormSubmit(label: string, form: number, confirmed: boolean): Promise<AriaFormResult>;
   /** B133: wat ARIA met welke app kan (echte stand, geen sleutelwaarden). */
   ariaCapabilities(): Promise<AriaCapability[]>;
+  /** B150: een koppeling intrekken (account en sleutels weg), vanuit één scherm. */
+  ariaRevoke(id: string): Promise<void>;
+  /** B144: licenties en vermeldingen van derden (ingebakken teksten). */
+  licenses(): Promise<Licenses>;
+  /** B148: AI-verbruik per model voor "vandaag" of "maand". */
+  aiUsageByModel(periode: "vandaag" | "maand"): Promise<AiModelUsage[]>;
   /** B139: welk lokaal model "auto" laatst per agent koos en waarom. */
   ariaModelChoices(): Promise<AriaModelChoice[]>;
+  /** B141: werkwijzen die goed werken en waarom taken mislukten, per agent. */
+  ariaAgentExperience(agent: string): Promise<AriaAgentExperience>;
   /** B136: wat ARIA laatst deed (uit het actielogboek, nieuwste eerst). */
   ariaHistory(limit: number): Promise<AriaHistoryItem[]>;
   /** B135: een gevonden document lezen (tekst, PDF, Word, Excel, CSV; alleen bekende mappen). */
@@ -498,6 +510,10 @@ export interface Backend {
   memoryUpdate(id: number, memory: NewMemory): Promise<Memory>;
   memoryApprove(id: number): Promise<Memory>;
   memoryDelete(id: number): Promise<void>;
+  /** B151: kennis per agent, exporteren (Documenten/ARNET) en wissen per agent of alles. */
+  memoryOverview(): Promise<MemoryCount[]>;
+  memoryExport(agent: string | null): Promise<{ path: string; count: number }>;
+  memoryWipe(agent: string | null): Promise<number>;
   evalOverview(agentId: string): Promise<EvalOverview>;
   evalAddCase(agentId: string, name: string, prompt: string, expected: string, method: EvalMethod): Promise<EvalCase>;
   evalDeleteCase(id: number): Promise<void>;
@@ -945,7 +961,11 @@ export const tauriBackend: Backend = {
   ariaFormFill: (label, wanted, value) => invoke("aria_form_fill", { label, wanted, value }),
   ariaFormSubmit: (label, form, confirmed) => invoke("aria_form_submit", { label, form, confirmed }),
   ariaCapabilities: () => invoke("aria_capabilities"),
+  ariaRevoke: (id) => invoke("aria_revoke", { id }),
+  licenses: () => invoke("licenses"),
+  aiUsageByModel: (periode) => invoke("ai_usage_by_model", { periode }),
   ariaModelChoices: () => invoke("aria_model_choices"),
+  ariaAgentExperience: (agent) => invoke("aria_agent_experience", { agent }),
   ariaHistory: (limit) => invoke("aria_history", { limit }),
   ariaReadDocument: (path) => invoke("aria_read_document", { path }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
@@ -1004,6 +1024,9 @@ export const tauriBackend: Backend = {
   memoryUpdate: (id, memory) => invoke("memory_update", { id, memory }),
   memoryApprove: (id) => invoke("memory_approve", { id }),
   memoryDelete: (id) => invoke("memory_delete", { id }),
+  memoryOverview: () => invoke("memory_overview"),
+  memoryExport: (agent) => invoke("memory_export", { agent }),
+  memoryWipe: (agent) => invoke("memory_wipe", { agent }),
   evalOverview: (agentId) => invoke("eval_overview", { agentId }),
   evalAddCase: (agentId, name, prompt, expected, method) => invoke("eval_add_case", { agentId, name, prompt, expected, method }),
   evalDeleteCase: (id) => invoke("eval_delete_case", { id }),

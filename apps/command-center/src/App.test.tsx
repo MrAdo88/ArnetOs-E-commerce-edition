@@ -440,6 +440,33 @@ describe("Command Center", () => {
     expect(acts.map((a) => a.kind)).toEqual(["instagram_post", "webhook"]);
   });
 
+  it("Verbruik per model (B148): leeg is eerlijk leeg, daarna per model met tokens en kosten", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    let card = within(await screen.findByRole("region", { name: "Verbruik per model" }));
+    expect(await card.findByText("Nog geen AI-gebruik in deze periode.")).toBeTruthy();
+    cleanup();
+    const config = (await backend.agentSettings("marketing")).stored.config;
+    const ollama = { ...config, model: { ...config.model, primary: { ...config.model.primary, provider: "ollama", model: "qwen2.5:7b" } } };
+    await backend.agentSettingsTest("marketing", ollama, "Hallo");
+    await backend.agentSettingsTest("marketing", ollama, "Nog eens");
+    await backend.agentSettingsTest("marketing", { ...config, model: { ...config.model, primary: { ...config.model.primary, provider: "openai", model: "gpt-x" } } }, "Hallo");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    card = within(await screen.findByRole("region", { name: "Verbruik per model" }));
+    const qwen = (await card.findByText("qwen2.5:7b")).closest("tr") as HTMLElement;
+    expect(qwen.textContent).toContain("40 + 20");
+    expect(qwen.textContent).toContain("gratis");
+    const gpt = card.getByText("gpt-x").closest("tr") as HTMLElement;
+    expect(gpt.textContent).toContain("onbekend");
+    expect(gpt.textContent).not.toContain("€ 0");
+    fireEvent.click(card.getByRole("button", { name: "Vandaag" }));
+    expect(await card.findByText("qwen2.5:7b")).toBeTruthy();
+  });
+
   it("AI Connect: AI-koppeling standaard uit, rechten aan en uit, configuratie voor de Claude-app", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -1003,6 +1030,72 @@ describe("Command Center", () => {
     const notion = card.getByText("Notion").closest("li") as HTMLElement;
     expect(notion.textContent).toContain("niet gekoppeld");
     expect(document.body.textContent).not.toContain("demo-sleutel");
+  });
+
+  it("Licenties en vermeldingen (B144): OpenJarvis-herkomst en Apache-2.0 in Instellingen", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("Algemeen");
+    const card = within(await screen.findByRole("region", { name: "Licenties en vermeldingen" }));
+    expect(card.getByText(/577 in totaal/)).toBeTruthy();
+    expect(card.queryByLabelText("Licentietekst")).toBeNull();
+    fireEvent.click(card.getByRole("button", { name: "Vermeldingen" }));
+    expect(card.getByLabelText("Licentietekst").textContent).toContain("OpenJarvis");
+    fireEvent.click(card.getByRole("button", { name: "Apache-2.0-licentie" }));
+    expect(card.getByLabelText("Licentietekst").textContent).toContain("Apache License");
+    fireEvent.click(card.getByRole("button", { name: "Apache-2.0-licentie" }));
+    expect(card.queryByLabelText("Licentietekst")).toBeNull();
+  });
+
+  it("Koppeling intrekken vanuit één scherm (B150): met bevestiging, daarna echt weg en in het logboek", async () => {
+    const backend = createMockBackend();
+    await backend.setSecret("meta_access_token", "demo-sleutel");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "Wat ARIA kan per app" }));
+    const meta = (await card.findByText("Meta Ads (Facebook en Instagram advertenties)")).closest("li") as HTMLElement;
+    const notion = card.getByText("Notion").closest("li") as HTMLElement;
+    expect(within(notion).queryByRole("button", { name: "Intrekken" })).toBeNull();
+    const local = card.getByText(/Bestanden en mappen/).closest("li") as HTMLElement;
+    expect(within(local).queryByRole("button", { name: "Intrekken" })).toBeNull();
+    fireEvent.click(within(meta).getByRole("button", { name: "Intrekken" }));
+    // Eerst bevestigen: annuleren laat alles staan.
+    fireEvent.click(within(meta).getByRole("button", { name: "Annuleren" }));
+    expect((await backend.secretStatus()).find((x) => x.name === "meta_access_token")?.stored).toBe(true);
+    fireEvent.click(within(meta).getByRole("button", { name: "Intrekken" }));
+    fireEvent.click(within(meta).getByRole("button", { name: "Ja, intrekken" }));
+    expect(await card.findByText(/ingetrokken\. ARNET en ARIA kunnen er niet meer bij/)).toBeTruthy();
+    await waitFor(() => expect((card.getByText("Meta Ads (Facebook en Instagram advertenties)").closest("li") as HTMLElement).textContent).toContain("niet gekoppeld"));
+    expect((await backend.secretStatus()).find((x) => x.name === "meta_access_token")?.stored).toBe(false);
+    expect(JSON.stringify(await backend.readLog(20))).toContain("Koppeling ingetrokken");
+  });
+
+  it("Geheugen van je agents (B151): op één plek zien, exporteren en wissen met bevestiging", async () => {
+    const backend = createMockBackend();
+    await backend.memoryAdd({ agent_id: "marketing", kind: "feit", project: "", title: "Doelgroep", content: "Ondernemers", source: "" });
+    await backend.memoryAdd({ agent_id: "marketing", kind: "les", project: "", title: "Posts", content: "Kort werkt", source: "" });
+    await backend.memoryAdd({ agent_id: "finance", kind: "feit", project: "", title: "Btw", content: "21%", source: "" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("Privacy & Beveiliging");
+    const card = within(await screen.findByRole("region", { name: "Geheugen van je agents" }));
+    const marketing = (await card.findByText("Marketing")).closest("li") as HTMLElement;
+    expect(marketing.textContent).toContain("2 goedgekeurd");
+    fireEvent.click(within(marketing).getByRole("button", { name: "Exporteren" }));
+    expect(await card.findByText(/2 items opgeslagen in .*arnet-geheugen-marketing/)).toBeTruthy();
+    fireEvent.click(within(marketing).getByRole("button", { name: "Wissen" }));
+    fireEvent.click(within(marketing).getByRole("button", { name: "Annuleren" }));
+    expect((await backend.memoryOverview()).length).toBe(2);
+    fireEvent.click(within(marketing).getByRole("button", { name: "Wissen" }));
+    fireEvent.click(within(marketing).getByRole("button", { name: "Ja, wissen" }));
+    expect(await card.findByText("Marketing: 2 items gewist.")).toBeTruthy();
+    await waitFor(() => expect(card.queryByText("Marketing")).toBeNull());
+    expect((await backend.memoryList("finance")).length).toBe(1);
+    fireEvent.click(card.getByRole("button", { name: "Alles wissen" }));
+    fireEvent.click(card.getByRole("button", { name: "Ja, wissen" }));
+    expect(await card.findByText("Je agents onthouden nog niets.")).toBeTruthy();
+    expect(JSON.stringify(await backend.readLog(30))).toContain("Kennis geëxporteerd");
   });
 
   it("Wat ARIA laatst deed (B136): kaart in Instellingen met uitkomst", async () => {

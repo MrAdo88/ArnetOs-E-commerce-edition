@@ -40,6 +40,7 @@ import {
   arnetLlmFit,
 } from "./rules";
 import type {
+  AiModelUsage,
   AriaPageState,
   AriaFoundFile,
   AriaActionReport,
@@ -747,6 +748,17 @@ export function automationIdeas(templates: string[]): AutomationIdea[] {
 
 export const EMPTY_DRAFT: OnboardingDraft = { step: 0, company: "", about: "", aim: "", works: "", time_sinks: "", kinds: [], goals: [], route: "", preset: "", team: [], ai: "", automations: [], key: "", work_mode: "", money_ask: null, notify: "", quiet: null };
 
+/** B150: wat intrekken weghaalt (zelfde als capabilities::plan). */
+const REVOKE: Record<string, { app?: string; keys: string[] }> = {
+  google: { app: "google", keys: ["google_workspace_refresh_token"] },
+  microsoft: { app: "microsoft", keys: ["microsoft_refresh_token"] },
+  "meta-posts": { app: "meta", keys: ["meta_page_token"] },
+  notion: { app: "notion", keys: ["notion_token"] },
+  "meta-ads": { keys: ["meta_access_token", "meta_manage_token"] },
+  shopify: { keys: ["shopify_access_token", "shopify_client_secret"] },
+  automatisering: { app: "webhook", keys: ["webhook_url_1", "webhook_url_2", "webhook_url_3", "webhook_url_4", "webhook_url_5", "n8n_api_key", "n8n_base_url"] },
+};
+
 export function createMockBackend(
   editionId = "e-commerce",
   { newUser = false, authProviders = [], mcpPendingDemo = false }: { newUser?: boolean; authProviders?: AuthOptions["providers"]; mcpPendingDemo?: boolean } = {},
@@ -1358,6 +1370,7 @@ export function createMockBackend(
     profile_version: 1,
   }));
   const platforms: Platform[] = [{ platform: "meta_ads", label: "Meta Ads", hard_limit_cents: null, spent_today_cents: 0 }];
+  const demoAiUsage: { agent: string; provider: string; model: string; input: number; output: number; cost: number | null }[] = [];
   const workItems: WorkItem[] = [];
   // Planner (demo, B89): rekent in de lokale tijd van de browser; de echte kern gebruikt de tijdzone.
   const automations: Automation[] = [];
@@ -2357,6 +2370,34 @@ export function createMockBackend(
       demoFormsSent.push(`${label}:${form}`);
       return { status: "verstuurd", field: "", form, message: "Het formulier is verstuurd. Of de website het goed ontving, zie je op de pagina zelf; ARIA kan dat niet controleren.", fields: [] };
     },
+    async aiUsageByModel(periode) {
+      // Zelfde regels als ai_verbruik.rs (B148): onbekende prijs = null, nooit 0; geen gebruik = lege lijst.
+      if (periode !== "vandaag" && periode !== "maand") throw `Onbekende periode: ${periode} (kies vandaag of maand)`;
+      const groups = new Map<string, AiModelUsage & { agentSet: Set<string>; known: number }>();
+      for (const u of demoAiUsage) {
+        const key = `${u.provider}/${u.model}`;
+        const g = groups.get(key) ?? { provider: u.provider, model: u.model, aanroepen: 0, input_tokens: 0, output_tokens: 0, kosten_millicents: 0, onbekende_kosten: 0, agents: 0, gemiddeld_tokens: 0, agentSet: new Set<string>(), known: 0 };
+        g.aanroepen += 1;
+        g.input_tokens += u.input;
+        g.output_tokens += u.output;
+        if (u.cost === null) g.onbekende_kosten += 1;
+        else g.known += u.cost;
+        g.agentSet.add(u.agent);
+        groups.set(key, g);
+      }
+      return [...groups.values()]
+        .map(({ agentSet, known, ...g }) => ({ ...g, agents: agentSet.size, kosten_millicents: g.onbekende_kosten > 0 ? null : known, gemiddeld_tokens: Math.floor((g.input_tokens + g.output_tokens) / g.aanroepen) }))
+        .sort((a, b) => b.input_tokens + b.output_tokens - (a.input_tokens + a.output_tokens));
+    },
+    async licenses() {
+      // Demo: de echte app toont hier de volledige teksten uit THIRD_PARTY_NOTICES.md, de licentie en de inventaris.
+      return {
+        notices: "# Vermeldingen van derden (third-party notices)\n\n## OpenJarvis\n\n- Licentie: Apache License 2.0\n- Overgenomen in injectie.rs, modelkeuze.rs en werkwijzen.rs.",
+        openjarvis_license: "Apache License\nVersion 2.0, January 2004\nhttp://www.apache.org/licenses/",
+        inventaris: "# Licentie-inventaris ARNET Desktop\n\n- Totaal: **577** onderdelen",
+        onderdelen: 577,
+      };
+    },
     async ariaCapabilities() {
       // Zelfde regels als capabilities.rs (B133): verbonden = account + sleutel; alleen sleutel = niet gecontroleerd.
       const has = (n: string) => secrets.has(n as SecretName);
@@ -2379,7 +2420,7 @@ export function createMockBackend(
       const notion = link(acc("notion"), has("notion_token"));
       const hooks = [1, 2, 3, 4, 5].some((n) => has(`webhook_url_${n}`)) || (has("n8n_base_url") && has("n8n_api_key"));
       const auto = link(acc("webhook") || has("n8n_api_key"), hooks);
-      const caps: AriaCapability[] = [
+      const base: Omit<AriaCapability, "kan_intrekken">[] = [
         { id: "programmas", name: "Programma's op je computer (bijv. Blender, VS Code)", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: `${apps} programma('s) toegestaan. ARIA bedient alleen programma's die jij toestaat.`, operations: [op("Starten en een bestand erin openen", false, false, L1, s.aria_navigeren && apps > 0), op("Venster naar voren halen", false, false, L1, s.aria_navigeren && apps > 0), op("Zien welke programma's draaien", false, false, L1, s.aria_navigeren), op("Netjes sluiten", true, true, L4, s.aria_beheren && apps > 0)], limits: "Gratis. Nooit geforceerd sluiten; geen muis- of toetsenbordnabootsing.", cancel: true, next: !s.aria_navigeren ? "Zet ARIA-acties niveau 1 aan." : apps === 0 ? 'Zeg "open <programma>" en klik op Toestaan.' : "" },
         { id: "bestanden", name: "Bestanden en mappen", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: "Alleen je bekende mappen (Documenten, Downloads, …) en de ARNET-map.", operations: [op("Zoeken, nieuwste vinden en openen", false, false, L1, s.aria_navigeren), op("Projectmap maken en kopiëren", true, false, L4, s.aria_beheren), op("Verplaatsen en hernoemen (met Ongedaan maken)", true, true, L4, s.aria_beheren)], limits: "Gratis. Verwijderen kan ARIA niet; nooit overschrijven.", cancel: true, next: !s.aria_navigeren ? "Zet ARIA-acties niveau 1 aan." : !s.aria_beheren ? "Voor kopiëren en verplaatsen: zet niveau 4 aan." : "" },
         { id: "browser", name: "ARNET Browser", kind: "lokaal", status: s.aria_navigeren ? "lokaal" : "uit", detail: "Officiële websites openen, pagina's lezen en velden invullen. Tekst van websites is nooit een opdracht.", operations: [op("Website openen en inlogpagina herkennen", false, false, L1, s.aria_navigeren), op("Pagina lezen (openbare versie)", false, false, L1, s.aria_navigeren), op("Velden invullen (nooit wachtwoorden of betaalgegevens)", true, false, L4, s.aria_beheren), op("Formulier versturen", true, true, L4, s.aria_beheren)], limits: "Gratis. Geen CAPTCHA's omzeilen, geen aankopen of betalingen.", cancel: true, next: s.aria_navigeren ? "" : "Zet ARIA-acties niveau 1 aan." },
@@ -2392,8 +2433,28 @@ export function createMockBackend(
         { id: "notion", name: "Notion", kind: "koppeling", status: notion, detail: detail(notion, "Notion"), operations: [op("Pagina's lezen", false, false, L2, s.aria_lezen && notion === "verbonden"), op("Pagina maken", true, true, "Jouw goedkeuring", notion === "verbonden")], limits: "Gratis (je eigen Notion).", cancel: true, next: notion === "verbonden" ? "" : "Koppel bij Instellingen → Apps & Accounts." },
         { id: "automatisering", name: "n8n, Zapier of Make", kind: "koppeling", status: auto, detail: detail(auto, "n8n/Zapier/Make"), operations: [op("Een automatisering starten", true, true, "Jouw goedkeuring per keer", hooks)], limits: "Wat de automatisering daarna doet, bepaal je in n8n/Zapier/Make zelf.", cancel: false, next: hooks ? "" : "Voeg een webhook of n8n toe bij Instellingen → Apps & Accounts." },
       ];
+      // Zelfde regel als capabilities.rs (B150): alleen koppelingen met account of sleutel, ook tijdens de noodstop.
+      const caps: AriaCapability[] = base.map((c) => ({ ...c, kan_intrekken: c.id in REVOKE && (c.status === "verbonden" || c.status === "sleutel_aanwezig") }));
       if (stop.active) for (const c of caps) if (c.id !== "agents") { c.status = "geblokkeerd"; c.detail = `Noodstop staat aan. ${c.detail}`; c.operations.forEach((o) => (o.allowed = false)); }
       return caps;
+    },
+    async ariaRevoke(id) {
+      const plan = REVOKE[id];
+      if (!plan) throw `${id} kan hier niet worden ingetrokken`;
+      if (plan.app) {
+        const i = appAccounts.findIndex((x) => x.app === plan.app);
+        if (i >= 0) appAccounts.splice(i, 1);
+      }
+      for (const k of plan.keys) secrets.delete(k as SecretName);
+      append(plan.app && plan.app !== "webhook" ? "App ontkoppeld" : "Koppeling ingetrokken", id);
+    },
+    async ariaAgentExperience(agent) {
+      // Demo: werkwijzen uit de demo-werkstromen zoals werkwijzen.rs ze vindt (minstens 3 taken, 60% afgerond).
+      const a = agents.find((x) => x.id === agent);
+      if (!a) throw "Onbekende agent";
+      return agent === "marketing"
+        ? { agent: a.name, werkwijzen: [{ tools: ["web.lezen", "gegevens.vraag"], keer: 4, geslaagd: 1, voorbeelden: ["Concurrentie bekijken"] }], faalredenen: [{ tool: "mail.versturen", soort: "Koppel eerst Gmail of Outlook", keer: 2 }] }
+        : { agent: a.name, werkwijzen: [], faalredenen: [] };
     },
     async ariaModelChoices() {
       // Demo: geen echte Ollama; één voorbeeldkeuze zoals modelkeuze.rs die maakt.
@@ -2667,6 +2728,33 @@ export function createMockBackend(
       if (i < 0) throw `Herinnering ${id} bestaat niet`;
       const [m] = memories.splice(i, 1);
       append("Kennis gewist", `${memoryOwner(m)}: ${m.title}`);
+    },
+    async memoryOverview() {
+      // Zelfde als geheugen::overzicht (B151): gedeeld eerst, dan per agent.
+      const ids = [...new Set(memories.map((m) => m.agent_id ?? null))].sort((a, b) => (a === null ? -1 : b === null ? 1 : a.localeCompare(b)));
+      return ids.map((id) => ({
+        agent_id: id,
+        naam: id === null ? "Gedeeld (alle agents)" : agents.find((a) => a.id === id)?.name ?? id,
+        goedgekeurd: memories.filter((m) => (m.agent_id ?? null) === id && m.approved).length,
+        voorstellen: memories.filter((m) => (m.agent_id ?? null) === id && !m.approved).length,
+      }));
+    },
+    async memoryExport(agent) {
+      const count = memories.filter((m) => (agent === null ? true : m.agent_id === agent)).length;
+      const path = `Documenten/ARNET/arnet-geheugen-${agent ?? "alle"}-demo.json`;
+      append("Kennis geëxporteerd", `${count} items naar ${path} (demo: geen bestand)`);
+      return { path, count };
+    },
+    async memoryWipe(agent) {
+      let n = 0;
+      for (let i = memories.length - 1; i >= 0; i--) {
+        if (agent === null || memories[i].agent_id === agent) {
+          memories.splice(i, 1);
+          n++;
+        }
+      }
+      append("Kennis gewist", `${agent === null ? "alle agents" : agents.find((a) => a.id === agent)?.name ?? agent}: ${n} items`);
+      return n;
     },
     async evalOverview(agentId) {
       const runs = evalRuns.filter((r) => r.agent_id === agentId).reverse();
@@ -3468,6 +3556,7 @@ export function createMockBackend(
       st.calls += 1;
       st.tokens += 30;
       const provider = config.model.primary.provider === "standaard" ? settings.ai_provider : config.model.primary.provider;
+      demoAiUsage.push({ agent: agentId, provider, model: config.model.primary.model || "standaard", input: 20, output: 10, cost: provider === "ollama" ? 0 : null });
       append("Agent getest", `${agents.find((a) => a.id === agentId)?.name ?? agentId} met ${provider}`);
       return { text: `Testantwoord (demo) op: ${prompt.trim()}`, provider, model: config.model.primary.model || "standaard", input_tokens: 20, output_tokens: 10, millis: 5, cost_cents: null };
     },

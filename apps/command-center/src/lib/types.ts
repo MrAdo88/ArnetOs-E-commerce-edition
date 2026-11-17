@@ -3142,6 +3142,35 @@ export interface AriaFormResult {
   fields: string[];
 }
 /** B133: wat ARIA met een app kan, met de echte stand. */
+/** B151: hoeveel kennis per agent; agent_id null = gedeeld. */
+export interface MemoryCount {
+  agent_id: string | null;
+  naam: string;
+  goedgekeurd: number;
+  voorstellen: number;
+}
+
+/** B148: AI-verbruik per model; kosten null = onbekende prijs (nooit 0). */
+export interface AiModelUsage {
+  provider: string;
+  model: string;
+  aanroepen: number;
+  input_tokens: number;
+  output_tokens: number;
+  kosten_millicents: number | null;
+  onbekende_kosten: number;
+  agents: number;
+  gemiddeld_tokens: number;
+}
+
+/** B144: licenties en vermeldingen van derden, ingebakken in het programma. */
+export interface Licenses {
+  notices: string;
+  openjarvis_license: string;
+  inventaris: string;
+  onderdelen: number | null;
+}
+
 export interface AriaCapability {
   id: string;
   name: string;
@@ -3153,6 +3182,8 @@ export interface AriaCapability {
   limits: string;
   cancel: boolean;
   next: string;
+  /** B150: kan deze koppeling hier worden ingetrokken (account en sleutels weg)? */
+  kan_intrekken: boolean;
 }
 /** B139: welk lokaal model "auto" laatst voor een agent koos, en waarom. */
 export interface AriaModelChoice {
@@ -3177,6 +3208,12 @@ export interface AriaDocRead {
   words: number;
   truncated: boolean;
   warnings: string[];
+}
+/** B141: wat werkt goed bij een agent en waarom mislukten taken. */
+export interface AriaAgentExperience {
+  agent: string;
+  werkwijzen: { tools: string[]; keer: number; geslaagd: number; voorbeelden: string[] }[];
+  faalredenen: { tool: string; soort: string; keer: number }[];
 }
 export interface AriaFoundFile {
   name: string;

@@ -1,6 +1,6 @@
 # ARNET Unified Intelligence Core: ontwikkelstand (checkpoint)
 
-Branch: `feature/auic` (main erin tot en met #318). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
+Branch: `feature/auic-7` (main erin tot en met #325). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
 Beslissingen: [AUIC-ARCHITECTURE-DECISIONS.md](AUIC-ARCHITECTURE-DECISIONS.md).
 
 Statussen: **COMPLETED** (gebouwd én aangetoond), **IN PROGRESS**, **BLOCKED**, **FAILED**, **NOT STARTED**.
@@ -12,36 +12,34 @@ deels af telt naar rato van de afgeronde eisen.
 | # | Fase | Status | Afgerond (met bewijs) | Nog open | Telt |
 |---|---|---|---|---|---|
 | 1 | Bronanalyse | COMPLETED | Beide codebases gelezen; keuzes per onderdeel vastgelegd | — | 100% |
-| 2 | Model Engine | IN PROGRESS | Modelkeuze "auto" voor lokale modellen (B138), getest tegen nagebootste Ollama | Gedeelde contextvensterbeheer, gestructureerde uitvoer centraal, meting van tokens per model in één overzicht, test met echte Ollama | 30% |
-| 3 | Agent-orkestratie | NOT STARTED (ARNET-basis bestaat) | Takenmotor `werk.rs` blijft de enige orkestratie (keuze A) | Parallelle onafhankelijke stappen, "verificatie-agent" als vaste stap | 0% |
-| 4 | Geheugen en leren | NOT STARTED (ARNET-basis bestaat) | — | Hergebruik van geslaagde werkwijzen, faalanalyse over taken heen | 0% |
-| 5 | Gereedschap en apps | IN PROGRESS | Uitkomst van elk gereedschap als onbetrouwbaar gemarkeerd (B137); overzicht per app (B133, al in main) | Intrekken per koppeling vanuit één scherm, time-outs centraal | 20% |
-| 6 | Beveiliging | IN PROGRESS | Centrale scanner voor sturingspogingen op gereedschap en pagina's (B137) | Taint-tracking (besmette gegevens volgen), SSRF-testgevallen van OpenJarvis naast die van ARNET | 30% |
-| 7 | Prestaties | NOT STARTED | — | Meting origineel ARNET / OpenJarvis-referentie / unified op dezelfde hardware | 0% |
-| 8 | ARIA-integratie | IN PROGRESS | ARIA vertelt welk model "auto" koos en waarom (B139); ARIA delegeert al aan agents (B126) en toont plannen (B134) | Voortgang van gedelegeerde taken live in ARIA, hervatten vanaf checkpoint | 30% |
-| 9 | Commerciële distributie | IN PROGRESS | Licentie, herkomst, upstream-commit en wijzigingen voor overgenomen code (THIRD_PARTY_NOTICES.md) | Volledige inventaris van alle afhankelijkheden van ARNET (cargo/npm), modellicenties | 30% |
+| 2 | Model Engine | IN PROGRESS | Modelkeuze "auto" voor lokale modellen (B138); AI-verbruik per model in één overzicht (B148); contextvenster centraal voor Ollama (B152); alles getest tegen nagebootste Ollama | Gestructureerde uitvoer centraal; test met echte Ollama (geheugen en laadtijd bij 8k/16k) | 70% |
+| 3 | Agent-orkestratie | IN PROGRESS | Eén orkestratie (`werk.rs`, keuze A) met controle-fase tegen de criteria, onafhankelijke controle van deeltaken, delegatie met rechtencontrole, herstel, annuleren en noodstop; bewijs: 49 werk-tests, o.a. `plannen_gereedschap_controle_en_klaar`, `klaar_zonder_bewijs_of_met_afgekeurde_controle_telt_niet`, `onafhankelijke_overdrachtcontrole_weigert_lege_of_onbewezen_resultaten`, `noodstop_annuleren_en_herstel_na_onderbreking` ; lees-stappen tegelijk in één AI-ronde, webpagina's echt tegelijk (B146, 3 tests) | Meting van de tijdwinst met een echt model en echte websites; vaste "verificatie-agent" is niet nodig (controle bestaat al) | 80% |
+| 4 | Geheugen en leren | IN PROGRESS | Werkwijzen die eerder werkten als ervaring (B141); faalanalyse per gereedschap; geheugen van alle agents op één plek met exporteren en wissen (B151); bestaand: geheugen met bron (B62), les bij mislukking, verbeterlus met test en akkoord (B63) | Kennis delen tussen agents met rechten per agent bewaken | 70% |
+| 5 | Gereedschap en apps | IN PROGRESS | Uitkomst van elk gereedschap als onbetrouwbaar gemarkeerd (B137); overzicht per app (B133); intrekken per koppeling vanuit één scherm (B150) | Time-outs centraal (eerste stap: eerlijke melding bij time-out, B149) | 60% |
+| 6 | Beveiliging | IN PROGRESS | Centrale scanner voor sturingspogingen (B137); gevoelige gegevens (persoonsgegevens, sleutels) tegengehouden bij uitgaand gereedschap (taint-tracking, B147); alle SSRF-testgevallen van OpenJarvis geweigerd door ARNET, op 7 punten strenger (B147) | Taint ook voor nieuwe uitgaande koppelingen bijhouden zodra die erbij komen; onafhankelijke beveiligingsreview | 70% |
+| 7 | Prestaties | IN PROGRESS | Meting op dezelfde machine tegen de echte OpenJarvis-code (B143): modelkeuze 704/704 gelijk (na herstel van een gemiste regel), 22 µs (Python) tegen ±1,2 µs (Rust) per vraag; extra kosten scanner 0,33 ms/100 kB en werkwijzen 0,6 ms/200 taken (`tools/bench/`) | Snelheid en geheugen van de AI-modellen zelf met echte Ollama (grote download, alleen met akkoord); meting op Windows/macOS | 50% |
+| 8 | ARIA-integratie | IN PROGRESS | ARIA vertelt welk model "auto" koos en waarom (B139); ARIA delegeert aan agents (B126) en toont plannen (B134); live voortgang van doorgegeven opdrachten met stoppen en opnieuw proberen vanaf het checkpoint (B145) | Melding als een doorgegeven opdracht klaar is terwijl het gesprek dicht is; acceptatie in de echte app op Windows/macOS | 70% |
+| 9 | Commerciële distributie | IN PROGRESS | Herkomst, licentie en wijzigingen van overgenomen OpenJarvis-code (THIRD_PARTY_NOTICES.md); volledige, herhaalbare inventaris: 577 onderdelen, 0 sterk copyleft of onbekend (B142); vermeldingen ingebakken in het programma en zichtbaar in Instellingen (B144) | Controle in een echte installer op Windows/macOS (vraagt een installerbouw; gaat mee met de volgende release) | 90% |
 | 10 | Testen en stabiliseren | IN PROGRESS | Kern-, integratie- en securitytests voor B137/B138; volledige lokale CI | Native Windows/macOS-acceptatie (BLOCKED: geen machines in deze omgeving) | 10% |
-| 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; de losse zinnenlijst van ARIA (pagina's en documenten) vervangen door `injectie::waarschuwingen` (één bron) | De lijst in `leren.rs` (Learning Studio) samenvoegen met `injectie.rs`; oude adapters na verdere fasen | 20% |
+| 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; alle lijsten met sturingszinnen (ARIA-pagina's, ARIA-documenten, Learning Studio) vervangen door één bron `injectie.rs` (B137, B140) | Geen andere bekende dubbelingen uit de fusie; blijven bewaken bij volgende overnames | 60% |
 | 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
 
-**Gewogen voortgang: ±24%** ((100 + 30 + 0 + 0 + 20 + 30 + 0 + 30 + 30 + 10 + 20 + 0) / 12).
+**Gewogen voortgang: ±68%** ((100 + 70 + 80 + 70 + 60 + 70 + 50 + 70 + 90 + 10 + 60 + 80) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
-- `cargo test --lib injectie` (3), `modelkeuze` (2), `werk::...sturingspoging...` (1), `agentconfig::...auto_model...` (1): geslaagd.
+- `tools/bench/` (B143): 704/704 gelijk aan OpenJarvis; `cargo test --lib injectie` (3), `modelkeuze` (3), `werk::...sturingspoging...` (1), `agentconfig::...auto_model...` (1): geslaagd.
 - Volledige lokale CI (kern, clippy ×3, src-tauri, runtime, typecheck, vitest, build): zie de laatste PR-beschrijving.
 
 ## Blokkades
 
 - Windows- en macOS-acceptatie: geen machines in deze omgeving; alleen via GitHub Actions (kost geld, alleen met akkoord) of de founder.
 - Echte Ollama met modellen: niet in deze omgeving (geen grote downloads zonder akkoord).
-- OpenJarvis-referentiemeting (fase 7): vraagt het Python-project met modellen te installeren; niet gedaan.
+- OpenJarvis-referentiemeting met modellen (fase 7): de berekening zelf is gemeten (B143); een meting met echte AI-modellen vraagt Ollama en grote downloads; niet gedaan.
 
 ## Volgende stap
 
-1. De zinnenlijst in `leren.rs` samenvoegen met `injectie.rs` (fase 11).
-2. Fase 8: live voortgang van gedelegeerde taken in ARIA.
-3. Fase 3: verificatie als vaste laatste stap in de takenmotor beoordelen tegen wat er al is.
+1. Fase 12: release candidate (concept-PR met bewijs) en een nieuwe versie zodat de founder alles echt kan proberen.
 
 ## Hervatten
 

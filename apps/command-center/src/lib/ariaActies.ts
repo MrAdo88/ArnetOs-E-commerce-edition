@@ -53,6 +53,8 @@ export type AriaStep =
   | { type: "capabilities" }
   /** B139 (AUIC fase 8): welk lokaal model "auto" koos en waarom. */
   | { type: "modelChoice" }
+  /** B141 (AUIC fase 4): wat werkt goed bij een agent en waarom mislukken taken. */
+  | { type: "experience"; agent: string; agentName: string }
   /** B136: wat ARIA laatst deed (uit het actielogboek). */
   | { type: "history" }
   /** B135: een gevonden document voorlezen ("lees het voor", "lees de tweede voor"). */
@@ -255,6 +257,12 @@ const PLAN_AGENTS: [RegExp, string[]][] = [
 const MODEL_CHOICE = /^(?:welk(?:e)?\s+(?:ai[- ]?)?model(?:len)?\s+(?:gebruik(?:t|en)?|kies(?:t)?)\s+(?:je|jij|de\s+agents?|mijn\s+agents?|ze)(?:\s+nu)?|waarom\s+(?:dat|dit|die)\s+model|which\s+model\s+(?:are\s+you|is\s+it|do\s+(?:you|the\s+agents))\s+(?:using|use))$/;
 // B136: "wat heb je (net/vandaag) gedaan?", "toon je geschiedenis", "what did you do?".
 const HISTORY = /^(?:wat\s+heb\s+je\s+(?:net\s+|vandaag\s+|laatst\s+|allemaal\s+)*gedaan|toon\s+(?:je|jouw|de)\s+(?:aria\s+)?geschiedenis|(?:aria\s+)?geschiedenis|what\s+(?:did\s+you\s+(?:just\s+)?do|have\s+you\s+(?:just\s+)?done)|show\s+(?:me\s+)?(?:your\s+)?history)$/;
+// B141: "wat werkt goed bij Marketing?", "waarom mislukken taken van Finance?", "what works well for Marketing?".
+const EXPERIENCE = [
+  /^wat\s+werkt\s+(?:er\s+)?(?:goed|het\s+best)\s+(?:bij|voor)\s+(?:de\s+)?(.+?)(?:\s+agent)?$/,
+  /^waarom\s+(?:mislukken|falen)\s+(?:de\s+)?(?:taken|opdrachten)\s+(?:van|bij)\s+(?:de\s+)?(.+?)(?:\s+agent)?$/,
+  /^(?:what\s+works\s+(?:well|best)\s+for|why\s+do\s+tasks\s+fail\s+for)\s+(?:the\s+)?(.+?)(?:\s+agent)?$/,
+];
 const SUBMIT_FORM = /^(?:verstuur|verzend|submit|send)\s+(?:het\s+|dit\s+|the\s+|this\s+)?(?:formulier|form)$/;
 const RAW_LEAD = /^\s*(?:(?:hey|he|hoi|hallo|ok|oke)\s+)?(?:aria[\s,:]*)?(?:(?:kun je|kan je|wil je|can you|could you|please)\s+)?/i;
 
@@ -323,6 +331,13 @@ function manage(body: string, text: string, targets: AriaTargets, ctx: AriaConte
   if (SUBMIT_FORM.test(body)) return { type: "submitForm" };
   if (CAPABILITIES.test(body)) return { type: "capabilities" };
   if (MODEL_CHOICE.test(body)) return { type: "modelChoice" };
+  for (const re of EXPERIENCE) {
+    const m = body.match(re);
+    if (!m) continue;
+    const who = norm(m[1]);
+    const agent = (targets.agents ?? []).find(([id, name]) => norm(name) === who || norm(id) === who);
+    if (agent) return { type: "experience", agent: agent[0], agentName: agent[1] };
+  }
   if (HISTORY.test(body)) return { type: "history" };
   const plan = body.match(PLAN);
   if (plan) {
@@ -640,6 +655,12 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
           r = { step, outcome: "onbekend", message: `${t("aria.planTitle", { goal: step.goal })}\n${lines.map((l, n) => `${n + 1}. ${l}`).join("\n")}\n${t("aria.planAsk")}`, plan };
         }
         await log("lezen", `plan: ${step.goal.slice(0, 80)}`, r.outcome, files.length ? files[0].name : "geen bestand");
+      } else if (step.type === "experience") {
+        const x = await d.backend.ariaAgentExperience(step.agent);
+        const parts: string[] = [];
+        parts.push(x.werkwijzen.length ? `${t("aria.expWorks", { name: x.agent })}\n${x.werkwijzen.slice(0, 3).map((w) => `• ${w.tools.join(" → ")} (${w.keer}×, ${Math.round(w.geslaagd * 100)}% ${t("aria.expDone")})`).join("\n")}` : t("aria.expNoWorks", { name: x.agent }));
+        if (x.faalredenen.length) parts.push(`${t("aria.expFails")}\n${x.faalredenen.slice(0, 3).map((f) => `• ${f.tool}: ${f.soort} (${f.keer}×)`).join("\n")}`);
+        r = { step, outcome: "gelukt", message: parts.join("\n") };
       } else if (step.type === "modelChoice") {
         const list = await d.backend.ariaModelChoices();
         r = list.length
@@ -1001,6 +1022,7 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.read");
       case "submitForm":
       case "modelChoice":
+      case "experience":
       case "history":
       case "capabilities":
       case "readPage":

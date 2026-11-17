@@ -301,6 +301,29 @@ pub async fn aria_form_submit(app: tauri::AppHandle, label: String, form: i64, c
     .await
 }
 
+/// Een koppeling intrekken vanuit één scherm (B150): account en sleutels weg, met logboekregel.
+#[tauri::command]
+pub async fn aria_revoke(id: String) -> Result<(), String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let conn = super::conn()?;
+        arnet_core::capabilities::intrekken(&conn, &p, &arnet_core::ai::Endpoints::default(), &id)
+    })
+    .await
+}
+
+/// AI-verbruik per model (B148, AUIC fase 2): "vandaag" of "maand".
+#[tauri::command]
+pub async fn ai_usage_by_model(periode: String) -> Result<Vec<arnet_core::ai_verbruik::ModelVerbruik>, String> {
+    crate::blocking_task(move || super::conn().and_then(|c| arnet_core::ai_verbruik::per_model(&c, &periode))).await
+}
+
+/// Licenties en vermeldingen van derden, ingebakken in het programma (B144).
+#[tauri::command]
+pub fn licenses() -> arnet_core::licenties::Licenties {
+    arnet_core::licenties::alles()
+}
+
 /// Wat kan ARIA met welke app (B133, v4 fase D): echte stand per koppeling, zonder sleutelwaarden.
 #[tauri::command]
 pub async fn aria_capabilities() -> Result<Vec<arnet_core::capabilities::Capability>, String> {
@@ -338,4 +361,19 @@ pub async fn aria_read_document(path: String) -> Result<aria_acties::DocRead, St
         r
     })
     .await
+}
+
+/// Wat werkt goed bij een agent en waarom mislukken taken (AUIC fase 4, B141). Alleen lezen.
+#[derive(Serialize)]
+pub struct AgentErvaring {
+    agent: String,
+    werkwijzen: Vec<arnet_core::werkwijzen::Werkwijze>,
+    faalredenen: Vec<arnet_core::werkwijzen::Faalreden>,
+}
+
+#[tauri::command]
+pub fn aria_agent_experience(agent: String) -> Result<AgentErvaring, String> {
+    let conn = super::conn()?;
+    let a = arnet_core::agents::get(&conn, &agent)?;
+    Ok(AgentErvaring { agent: a.name, werkwijzen: arnet_core::werkwijzen::ontdek(&conn, &agent)?, faalredenen: arnet_core::werkwijzen::faalredenen(&conn, &agent)? })
 }
