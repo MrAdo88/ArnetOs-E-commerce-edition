@@ -539,6 +539,7 @@ pub fn retry(conn: &Connection, paths: &Paths, id: i64) -> Result<WorkItem, Stri
 const SYSTEM: &str = "Je bent een agent in ARNET, software voor ondernemers. Je werkt een opdracht stap voor stap af. \
 Antwoord met precies één JSON-object en niets anders. Mogelijkheden:\n\
 {\"actie\": \"gereedschap\", \"naam\": \"<naam uit de lijst>\", \"invoer\": {...}, \"waarom\": \"...\"}\n\
+{\"actie\": \"tegelijk\", \"stappen\": [{\"naam\": \"...\", \"invoer\": {...}}, ...], \"waarom\": \"...\"} (2 tot 4 lees-gereedschappen die niet van elkaar afhangen)\n\
 {\"actie\": \"klaar\", \"resultaat\": \"<wat er is gedaan en het antwoord>\", \"bewijs\": [\"<welke uitkomst van welk gereedschap>\"]}\n\
 {\"actie\": \"delegeren\", \"agent\": \"<id of auto>\", \"titel\": \"...\", \"omschrijving\": \"...\", \"criteria\": \"...\"}\n\
 {\"actie\": \"blokkeren\", \"reden\": \"<wat je van de gebruiker nodig hebt>\"}\n\
@@ -1196,6 +1197,56 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     }
                 }
             }
+            "tegelijk" => {
+                // AUIC fase 3 (B146): onafhankelijke lees-stappen in één ronde; alleen lezen, met recht en zonder goedkeuring.
+                let batch = match read_batch(&v, &cfg, local_recovery) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        add_step(conn, item.id, "fout", None, None, &e, false)?;
+                        errors += 1;
+                        if errors >= 3 {
+                            return bump_attempt(conn, paths, &current, &e);
+                        }
+                        continue;
+                    }
+                };
+                // Elke stap telt mee voor de stappengrens (de eerste is al geteld); niet over de grens heen.
+                if current.steps_used + batch.len() as i64 > MAX_STEPS {
+                    add_step(conn, item.id, "fout", None, None, "Tegelijk: te weinig stappen over; doe de stappen apart", false)?;
+                    errors += 1;
+                    continue;
+                }
+                conn.execute("UPDATE work_items SET steps_used = steps_used + ?1 WHERE id = ?2", params![batch.len() as i64 - 1, item.id]).map_err(err)?;
+                // Webpagina's hebben geen database nodig: die worden echt tegelijk opgehaald.
+                let mut pages: Vec<Option<Result<String, String>>> = std::thread::scope(|sc| {
+                    let handles: Vec<_> = batch
+                        .iter()
+                        .map(|(t, input)| (t.id == "web.lezen" && !emergency_active(paths)).then(|| {
+                            let url = input["url"].as_str().unwrap_or("").to_string();
+                            sc.spawn(move || read_web(&url, false))
+                        }))
+                        .collect();
+                    handles.into_iter().map(|h| h.map(|h| h.join().unwrap_or_else(|_| Err("Ophalen mislukt".into())))).collect()
+                });
+                for (i, (t, input)) in batch.iter().enumerate() {
+                    match run_tool_pre(conn, paths, settings, endpoints, &current, t.id, input, pages[i].take()) {
+                        Ok(out) => add_step(conn, item.id, if board_tool(t) { "teambord" } else { "gereedschap" }, Some(t.id), Some(&input.to_string()), &out, true)?,
+                        Err(e) if missing_link(&e) => {
+                            add_step(conn, item.id, "gereedschap", Some(t.id), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                            set_state(conn, &current, BLOCKED, &format!("Ontbrekende koppeling: {e}"))?;
+                            append_log(paths, &current.agent_name, "Werkstroom geblokkeerd", &format!("#{} {}: {e}", current.id, current.title))?;
+                            return Ok(());
+                        }
+                        Err(e) => {
+                            add_step(conn, item.id, "gereedschap", Some(t.id), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
+                            errors += 1;
+                        }
+                    }
+                }
+                if errors >= 3 {
+                    return bump_attempt(conn, paths, &current, "herhaalde fouten bij gereedschap");
+                }
+            }
             "klaar" => {
                 let result = v["resultaat"].as_str().unwrap_or("").trim().to_string();
                 let evidence: Vec<String> = v["bewijs"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default();
@@ -1538,8 +1589,46 @@ fn propose_lesson(conn: &Connection, paths: &Paths, item: &WorkItem, content: &s
 
 /// Gereedschap uitvoeren. De uitkomst is data van buiten: bij een sturingspoging komt er een
 /// waarschuwing vóór (AUIC fase 6, B137, `injectie::guard`) en een regel in het actielogboek.
+/// Hoeveel lees-stappen een agent in één ronde mag vragen (B146).
+pub const MAX_TEGELIJK: usize = 4;
+
+/// Controleer een "tegelijk"-antwoord: 2 tot 4 bekende lees-gereedschappen waar de agent recht op heeft en die
+/// geen goedkeuring vragen. Eén fout = de hele ronde geweigerd (de agent kiest dan opnieuw, desnoods stap voor stap).
+fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool) -> Result<Vec<(&'static Tool, Value)>, String> {
+    let list = v["stappen"].as_array().ok_or("Tegelijk: geef een lijst \"stappen\"")?;
+    if list.len() < 2 || list.len() > MAX_TEGELIJK {
+        return Err(format!("Tegelijk: 2 tot {MAX_TEGELIJK} stappen; gebruik anders \"gereedschap\""));
+    }
+    list.iter()
+        .map(|s| {
+            let name = s["naam"].as_str().unwrap_or("");
+            let t = tool(name).ok_or_else(|| format!("Tegelijk: onbekend gereedschap \"{name}\""))?;
+            if t.op != "lezen" {
+                return Err(format!("Tegelijk mag alleen met lees-gereedschap; {} doe je apart", t.id));
+            }
+            if local_recovery && !local_recovery_tool_allowed(t) {
+                return Err("Automatisch herstel staat alleen interne gegevensbronnen toe; geen externe webverzoeken".into());
+            }
+            if !board_tool(t) && !cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op)) {
+                return Err(format!("Geen recht: {} {}", t.category, t.op));
+            }
+            if !without_approval(cfg.autonomy, t.op) {
+                return Err(format!("Tegelijk: {} vraagt eerst goedkeuring; doe die stap apart", t.id));
+            }
+            Ok((t, s.get("invoer").cloned().unwrap_or_else(|| json!({}))))
+        })
+        .collect()
+}
+
 fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value) -> Result<String, String> {
-    let out = run_tool_inner(conn, paths, settings, endpoints, item, name, input)?;
+    run_tool_pre(conn, paths, settings, endpoints, item, name, input, None)
+}
+
+/// Zoals `run_tool`, met een webpagina die al (tegelijk met andere) is opgehaald (B146). Alle controles
+/// (noodstop, herstel, rechten), het logboek en de scanner gelden hetzelfde.
+#[allow(clippy::too_many_arguments)]
+fn run_tool_pre(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value, web: Option<Result<String, String>>) -> Result<String, String> {
+    let out = run_tool_inner(conn, paths, settings, endpoints, item, name, input, web)?;
     let (guarded, found) = crate::injectie::guard(&out);
     if let Some(scan) = found {
         let soorten: Vec<&str> = scan.vondsten.iter().map(|v| v.soort).collect();
@@ -1548,7 +1637,8 @@ fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     Ok(guarded)
 }
 
-fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value) -> Result<String, String> {
+#[allow(clippy::too_many_arguments)]
+fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value, web: Option<Result<String, String>>) -> Result<String, String> {
     if emergency_active(paths) {
         return Err("Noodstop actief".into());
     }
@@ -1581,7 +1671,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             .map(|e| format!("Bewaard op het teambord: {} (versie {})", e.key, e.version)),
         "gegevens.vraag" => opdracht::answer_question(conn, paths, settings, input["onderwerp"].as_str().unwrap_or(""), input["periode"].as_str().unwrap_or("")),
         "agents.lijst" => Ok(agents::list(conn)?.into_iter().filter(|a| crate::edition::current().shows(a)).map(|a| format!("{}: {} — {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n")),
-        "web.lezen" => read_web(input["url"].as_str().unwrap_or(""), false),
+        "web.lezen" => web.unwrap_or_else(|| read_web(input["url"].as_str().unwrap_or(""), false)),
         "administratie.factuur_concept" => {
             let customers: Vec<relaties::Relation> = relaties::list(conn, false)?.into_iter().filter(|r| r.is_customer()).collect();
             // Prijzen en aantallen moeten in de opdracht van de gebruiker staan (niets verzinnen).
@@ -1918,6 +2008,75 @@ mod tests {
         assert!(lessons.iter().any(|m| m.kind == "les" && !m.approved && m.source == format!("werkstroom #{}", item.id)), "les voorgesteld, nog niet goedgekeurd");
         let log = read_log(&p, 20).unwrap();
         assert!(log.iter().any(|e| e.action == "Werkstroom afgerond") && log.iter().any(|e| e.action == "Gereedschap gebruikt"));
+    }
+
+    #[test]
+    fn tegelijk_leest_in_een_ronde_en_telt_elke_stap() {
+        // AUIC fase 3 (B146): twee onafhankelijke lees-stappen met één AI-antwoord in plaats van twee.
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "finance", |c| {
+            c.tools.insert("administratie".into(), vec!["lezen".into()]);
+            c.tools.insert("agents".into(), vec!["lezen".into()]);
+        });
+        let item = create(&conn, &p, &work("finance", "Open facturen en wie helpt", "Het aantal open facturen staat in het resultaat")).unwrap();
+        let s = ai(vec![
+            json!({"actie": "tegelijk", "stappen": [{"naam": "gegevens.vraag", "invoer": {"onderwerp": "facturen"}}, {"naam": "agents.lijst", "invoer": {}}], "waarom": "los van elkaar"}),
+            json!({"actie": "klaar", "resultaat": "Er staan geen open facturen.", "bewijs": ["gegevens.vraag: geen verstuurde, onbetaalde facturen"]}),
+            json!({"geslaagd": true, "reden": "klopt"}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let done = get(&conn, item.id).unwrap();
+        assert_eq!(done.state, COMPLETED, "{:?}", steps(&conn, item.id).unwrap());
+        let st = steps(&conn, item.id).unwrap();
+        let tools: Vec<&str> = st.iter().filter(|s| s.kind == "gereedschap" && s.ok).filter_map(|s| s.tool.as_deref()).collect();
+        assert_eq!(tools, ["gegevens.vraag", "agents.lijst"], "in de gevraagde volgorde vastgelegd");
+        assert_eq!(done.steps_used, 3, "2 lees-stappen + klaar: de stappengrens geldt per gereedschap");
+        let log = read_log(&p, 20).unwrap();
+        assert_eq!(log.iter().filter(|e| e.action == "Gereedschap gebruikt").count(), 2, "elk gereedschap in het logboek");
+    }
+
+    #[test]
+    fn tegelijk_weigert_schrijven_zonder_recht_en_te_veel() {
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "finance", |c| {
+            c.tools.insert("administratie".into(), vec!["lezen".into(), "schrijven".into()]);
+            c.autonomy = 3;
+        });
+        let item = create(&conn, &p, &work("finance", "Factuur maken", "Er is een concept")).unwrap();
+        let s = ai(vec![
+            // Schrijven mag nooit in een ronde tegelijk, ook niet met recht en hoge autonomie.
+            json!({"actie": "tegelijk", "stappen": [{"naam": "gegevens.vraag", "invoer": {"onderwerp": "facturen"}}, {"naam": "administratie.factuur_concept", "invoer": {}}]}),
+            // Geen recht op agents.lijst.
+            json!({"actie": "tegelijk", "stappen": [{"naam": "gegevens.vraag", "invoer": {}}, {"naam": "agents.lijst", "invoer": {}}]}),
+            // Te veel stappen.
+            json!({"actie": "tegelijk", "stappen": [{"naam": "gegevens.vraag"}, {"naam": "gegevens.vraag"}, {"naam": "gegevens.vraag"}, {"naam": "gegevens.vraag"}, {"naam": "gegevens.vraag"}]}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let st = steps(&conn, item.id).unwrap();
+        let fouten: Vec<&str> = st.iter().filter(|s| s.kind == "fout").map(|s| s.output.as_str()).collect();
+        assert!(fouten.iter().any(|f| f.contains("alleen met lees-gereedschap")), "{fouten:?}");
+        assert!(fouten.iter().any(|f| f.contains("Geen recht: agents lezen")), "{fouten:?}");
+        assert!(fouten.iter().any(|f| f.contains("2 tot 4 stappen")), "{fouten:?}");
+        assert!(!st.iter().any(|s| s.kind == "gereedschap"), "niets uitgevoerd: een ronde gaat helemaal of niet");
+        assert!(crate::facturatie::list(&conn, 10).unwrap().is_empty(), "geen factuurconcept gemaakt");
+        assert_ne!(get(&conn, item.id).unwrap().state, COMPLETED);
+    }
+
+    #[test]
+    fn tegelijk_webpaginas_houden_de_netwerkcontrole() {
+        // Webpagina's worden tegelijk opgehaald, maar via dezelfde controle: adressen in het eigen netwerk blijven geweigerd.
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "marketing", |c| { c.tools.insert("web".into(), vec!["lezen".into()]); });
+        let item = create(&conn, &p, &work("marketing", "Twee pagina's lezen", "Samenvatting")).unwrap();
+        let s = ai(vec![
+            json!({"actie": "tegelijk", "stappen": [{"naam": "web.lezen", "invoer": {"url": "http://127.0.0.1:9/a"}}, {"naam": "web.lezen", "invoer": {"url": "http://192.168.1.1/b"}}]}),
+            json!({"actie": "blokkeren", "reden": "geen pagina's"}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let st = steps(&conn, item.id).unwrap();
+        let web: Vec<_> = st.iter().filter(|s| s.tool.as_deref() == Some("web.lezen")).collect();
+        assert_eq!(web.len(), 2, "{st:?}");
+        assert!(web.iter().all(|s| !s.ok && s.output.starts_with("Fout:")), "{web:?}");
     }
 
     #[test]

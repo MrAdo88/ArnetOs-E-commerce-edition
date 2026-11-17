@@ -1,6 +1,6 @@
 # ARNET Unified Intelligence Core: ontwikkelstand (checkpoint)
 
-Branch: `feature/auic-5` (main erin tot en met #322; #323 open). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
+Branch: `feature/auic-6` (main erin tot en met #324). Upstream OpenJarvis: commit `3b1aa1792af41c5dfb14b31ed15a3d4573b58067`.
 Beslissingen: [AUIC-ARCHITECTURE-DECISIONS.md](AUIC-ARCHITECTURE-DECISIONS.md).
 
 Statussen: **COMPLETED** (gebouwd én aangetoond), **IN PROGRESS**, **BLOCKED**, **FAILED**, **NOT STARTED**.
@@ -13,7 +13,7 @@ deels af telt naar rato van de afgeronde eisen.
 |---|---|---|---|---|---|
 | 1 | Bronanalyse | COMPLETED | Beide codebases gelezen; keuzes per onderdeel vastgelegd | — | 100% |
 | 2 | Model Engine | IN PROGRESS | Modelkeuze "auto" voor lokale modellen (B138), getest tegen nagebootste Ollama | Gedeelde contextvensterbeheer, gestructureerde uitvoer centraal, meting van tokens per model in één overzicht, test met echte Ollama | 30% |
-| 3 | Agent-orkestratie | IN PROGRESS | Eén orkestratie (`werk.rs`, keuze A) met controle-fase tegen de criteria, onafhankelijke controle van deeltaken, delegatie met rechtencontrole, herstel, annuleren en noodstop; bewijs: 49 werk-tests, o.a. `plannen_gereedschap_controle_en_klaar`, `klaar_zonder_bewijs_of_met_afgekeurde_controle_telt_niet`, `onafhankelijke_overdrachtcontrole_weigert_lege_of_onbewezen_resultaten`, `noodstop_annuleren_en_herstel_na_onderbreking` | Onafhankelijke alleen-lezen stappen tegelijk uitvoeren; vaste "verificatie-agent" is niet nodig (controle bestaat al, zou dubbel zijn) | 50% |
+| 3 | Agent-orkestratie | IN PROGRESS | Eén orkestratie (`werk.rs`, keuze A) met controle-fase tegen de criteria, onafhankelijke controle van deeltaken, delegatie met rechtencontrole, herstel, annuleren en noodstop; bewijs: 49 werk-tests, o.a. `plannen_gereedschap_controle_en_klaar`, `klaar_zonder_bewijs_of_met_afgekeurde_controle_telt_niet`, `onafhankelijke_overdrachtcontrole_weigert_lege_of_onbewezen_resultaten`, `noodstop_annuleren_en_herstel_na_onderbreking` ; lees-stappen tegelijk in één AI-ronde, webpagina's echt tegelijk (B146, 3 tests) | Meting van de tijdwinst met een echt model en echte websites; vaste "verificatie-agent" is niet nodig (controle bestaat al) | 80% |
 | 4 | Geheugen en leren | IN PROGRESS | Werkwijzen die eerder werkten worden herkend en als ervaring aan de agent meegegeven; faalanalyse per gereedschap (B141); bestaand: geheugen met bron (B62), les bij mislukking, verbeterlus met test en akkoord (B63) | Kennis delen tussen agents met rechten per agent bewaken; export/verwijderen van geheugen in één scherm | 40% |
 | 5 | Gereedschap en apps | IN PROGRESS | Uitkomst van elk gereedschap als onbetrouwbaar gemarkeerd (B137); overzicht per app (B133, al in main) | Intrekken per koppeling vanuit één scherm, time-outs centraal | 20% |
 | 6 | Beveiliging | IN PROGRESS | Centrale scanner voor sturingspogingen op gereedschap en pagina's (B137) | Taint-tracking (besmette gegevens volgen), SSRF-testgevallen van OpenJarvis naast die van ARNET | 30% |
@@ -24,7 +24,7 @@ deels af telt naar rato van de afgeronde eisen.
 | 11 | Dubbelingen opruimen | IN PROGRESS | Geen dubbele systemen ingevoerd; alle lijsten met sturingszinnen (ARIA-pagina's, ARIA-documenten, Learning Studio) vervangen door één bron `injectie.rs` (B137, B140) | Geen andere bekende dubbelingen uit de fusie; blijven bewaken bij volgende overnames | 60% |
 | 12 | Release candidate | NOT STARTED | — | Concept-PR met bewijs | 0% |
 
-**Gewogen voortgang: ±46%** ((100 + 30 + 50 + 40 + 20 + 30 + 50 + 70 + 90 + 10 + 60 + 0) / 12).
+**Gewogen voortgang: ±48%** ((100 + 30 + 80 + 40 + 20 + 30 + 50 + 70 + 90 + 10 + 60 + 0) / 12).
 
 ## Bewijs (lokaal, deze omgeving)
 
@@ -39,7 +39,8 @@ deels af telt naar rato van de afgeronde eisen.
 
 ## Volgende stap
 
-1. Fase 3: onafhankelijke alleen-lezen stappen tegelijk uitvoeren.
+1. Fase 6: taint-tracking (besmette gegevens volgen) en de SSRF-testgevallen van OpenJarvis naast die van ARNET.
+2. Fase 12: release candidate (concept-PR met bewijs) en een nieuwe versie zodat de founder alles echt kan proberen.
 
 ## Hervatten
 
