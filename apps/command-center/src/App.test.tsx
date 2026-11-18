@@ -3582,3 +3582,104 @@ describe("Agentportretten (B74)", () => {
   });
 });
 
+
+describe("Softwareregister (B161)", () => {
+  it("Apps → Software-register: echte stand uit de kern, filteren en de drie weergaven", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("Software-register");
+    const page = within(await screen.findByRole("region", { name: "Software-register" }));
+    // Tellers komen uit het register; zolang er niets is, staat er "…" en geen 0.
+    const total = page.getByRole("group", { name: "In het register" });
+    await waitFor(() => expect(total.textContent).toMatch(/\d{3}/));
+    const reg = await backend.softwareRegistry();
+    expect(total.textContent).toContain(String(reg.counts.total));
+    expect(reg.entries.filter((e) => e.route === "webhook")).toHaveLength(290);
+    // Zoeken: een catalogus-app via Zapier/Make/n8n, eerlijk benoemd (demo heeft geen webhook).
+    fireEvent.change(page.getByRole("textbox", { name: "Zoek software" }), { target: { value: "mailchimp" } });
+    const row = (await page.findByText("Mailchimp")).closest("tr") as HTMLElement;
+    expect(row.textContent).toMatch(/Via Zapier, Make of n8n/);
+    expect(row.textContent).toMatch(/Nog geen webhook/);
+    expect(row.textContent).toMatch(/lezen kan niet/);
+    // Koppeling zonder account en sleutel is nooit "Verbonden".
+    fireEvent.change(page.getByRole("textbox", { name: "Zoek software" }), { target: { value: "shopify" } });
+    const shop = (await page.findByText(/^Shopify/)).closest("tr") as HTMLElement;
+    expect(shop.textContent).toMatch(/Niet gekoppeld/);
+    expect(shop.textContent).not.toMatch(/Verbonden/);
+    // Per editie: alle edities als kolom, de webhook-apps samengevat in één regel.
+    fireEvent.click(page.getByRole("tab", { name: "Per editie" }));
+    const ed = within(page.getByRole("table", { name: "Software per editie" }));
+    expect(ed.getAllByRole("columnheader")).toHaveLength(1 + reg.editions.length);
+    expect(ed.getByText("290 apps via Zapier, Make of n8n")).toBeTruthy();
+    // Per agent: één regel per agent, uit hun echte rechten.
+    fireEvent.click(page.getByRole("tab", { name: "Per agent" }));
+    const ag = within(page.getByRole("table", { name: "Rechten per agent" }));
+    expect(ag.getAllByRole("row")).toHaveLength(1 + reg.agents.length);
+    // Alleen kijken: geen installeer- of koppelknoppen, alleen de drie tabbladen.
+    expect(page.queryAllByRole("button")).toHaveLength(0);
+    expect(page.getAllByRole("tab")).toHaveLength(3);
+  }, 20000);
+
+  it("noodstop: koppelingen en webhook-apps staan op geblokkeerd", async () => {
+    const backend = createMockBackend();
+    await backend.setEmergencyStop(true, "test");
+    const reg = await backend.softwareRegistry();
+    expect(reg.entries.filter((e) => e.route === "koppeling").every((e) => e.status === "geblokkeerd")).toBe(true);
+    expect(reg.entries.filter((e) => e.route === "webhook").every((e) => e.status === "geblokkeerd")).toBe(true);
+    expect(reg.counts.connected).toBe(0);
+  });
+});
+
+describe("Task Commander, skills en werkstromen (B164)", () => {
+  it("plan zelf samenstellen en starten: hoofdopdracht met wachtende stap", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("Task Commander");
+    const page = within(await screen.findByRole("region", { name: "Task Commander" }));
+    fireEvent.change(page.getByRole("textbox", { name: "Opdracht in gewone taal" }), { target: { value: "Theepot lanceren" } });
+    // Demo heeft geen AI: eerlijk zeggen, geen verzonnen plan.
+    fireEvent.click(page.getByRole("button", { name: "Plan voorstellen (AI)" }));
+    expect((await page.findByRole("alert")).textContent).toMatch(/geen AI/);
+    fireEvent.click(page.getByRole("button", { name: "Zelf samenstellen" }));
+    fireEvent.change(page.getByRole("combobox", { name: "Agent voor stap 1" }), { target: { value: "shopify" } });
+    fireEvent.change(page.getByRole("textbox", { name: "Titel van stap 1" }), { target: { value: "Productinfo" } });
+    fireEvent.change(page.getByRole("textbox", { name: "Wat moet stap 1 doen" }), { target: { value: "Zet de info klaar" } });
+    fireEvent.click(page.getByRole("button", { name: "Stap toevoegen" }));
+    fireEvent.change(page.getByRole("combobox", { name: "Agent voor stap 2" }), { target: { value: "marketing" } });
+    fireEvent.change(page.getByRole("textbox", { name: "Titel van stap 2" }), { target: { value: "Lanceerplan" } });
+    fireEvent.change(page.getByRole("textbox", { name: "Wat moet stap 2 doen" }), { target: { value: "Drie concepten" } });
+    fireEvent.click(within(page.getByRole("group", { name: "Stap 2 wacht op" })).getByRole("checkbox"));
+    fireEvent.click(page.getByRole("button", { name: "Plan starten" }));
+    expect((await page.findByRole("status")).textContent).toMatch(/hoofdopdracht #\d+ .* met 2 stap/);
+    const work = await backend.workList();
+    const root = work.find((w) => w.title === "Plan: Theepot lanceren")!;
+    const plan = work.find((w) => w.title === "Lanceerplan")!;
+    const info = work.find((w) => w.title === "Productinfo")!;
+    expect(root.state).toBe("BLOCKED");
+    expect(root.depends_on).toEqual([plan.id]);
+    expect(plan.depends_on).toEqual([info.id]);
+    expect(info.state).toBe("QUEUED");
+  }, 20000);
+
+  it("ongeldig plan wordt geweigerd; skill met velden en ingebouwde werkstroom starten", async () => {
+    const backend = createMockBackend();
+    await expect(backend.commanderStart({ goal: "x", coordinator: "ceo", steps: [{ key: "1", agent: "robot", title: "a", description: "b", criteria: "", after: [] }] })).rejects.toMatch(/niet beschikbaar/);
+    await expect(
+      backend.commanderStart({ goal: "x", coordinator: "ceo", steps: [{ key: "1", agent: "shopify", title: "a", description: "b", criteria: "", after: ["2"] }, { key: "2", agent: "marketing", title: "a", description: "b", criteria: "", after: ["1"] }] }),
+    ).rejects.toMatch(/kring/);
+    const s = await backend.skillSave({ id: 0, name: "Beschrijving", agent_id: "marketing", instruction: "Schrijf over [product]", criteria: "", uses: 0, last_used_at: null, fields: [] });
+    expect(s.fields).toEqual(["product"]);
+    await expect(backend.skillRun(s.id, {})).rejects.toMatch(/\[product\]/);
+    const w = await backend.skillRun(s.id, { product: "Theepot" });
+    expect(w.description).toBe("Schrijf over Theepot");
+    const flows = await backend.workflowsList();
+    const launch = flows.find((f) => f.id === "ingebouwd:product-lanceren")!;
+    expect(launch.available).toBe(true);
+    const started = await backend.workflowStart(launch.id, { product: "Theepot" });
+    expect(started.steps).toHaveLength(3);
+    expect(started.steps.every((x) => !x.title.includes("["))).toBe(true);
+    await expect(backend.workflowDelete(launch.id)).rejects.toMatch(/ingebouwde/);
+  });
+});
