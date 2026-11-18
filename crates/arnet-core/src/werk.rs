@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 20] = [
+pub const TOOLS: [Tool; 23] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -120,6 +120,28 @@ pub const TOOLS: [Tool; 20] = [
         op: "schrijven",
         description: "Een voorstel maken om gegevens naar een gekoppelde Zapier-, Make- of n8n-webhook te sturen (verstuurd pas na goedkeuring)",
         input: r#"{"webhook": 1, "bericht": "korte uitleg", "gegevens": {}}"#,
+    },
+    // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
+    Tool {
+        id: "connector.lijst",
+        category: "apps",
+        op: "lezen",
+        description: "Welke tools van gekoppelde software (MCP-connectors) je mag gebruiken, met hun invoer",
+        input: "{}",
+    },
+    Tool {
+        id: "connector.lezen",
+        category: "apps",
+        op: "lezen",
+        description: "Een connector-tool gebruiken die de gebruiker als 'lezen' heeft opengezet",
+        input: r#"{"server": "naam", "tool": "naam", "invoer": {}}"#,
+    },
+    Tool {
+        id: "connector.gebruiken",
+        category: "apps",
+        op: "extern",
+        description: "Een connector-tool gebruiken die iets kan veranderen (vraagt altijd goedkeuring)",
+        input: r#"{"server": "naam", "tool": "naam", "invoer": {}}"#,
     },
     // Engineering-team (B64): projecten in ~/Projecten (zie engineering.rs).
     Tool {
@@ -1758,6 +1780,9 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let lines: Vec<String> = l.items.iter().map(|m| format!("- {} | {} | {}", m.from, m.subject, m.snippet.chars().take(200).collect::<String>())).collect();
             Ok(format!("{} ongelezen mail(s){}:\n{}", lines.len(), if l.warnings.is_empty() { String::new() } else { format!(" (niet meegedaan: {})", l.warnings.join("; ")) }, lines.join("\n")))
         }
+        "connector.lijst" => crate::connector::agent_list(conn),
+        "connector.lezen" => crate::connector::use_tool(conn, text(input, "server"), text(input, "tool"), &input["invoer"], crate::connector::LEZEN),
+        "connector.gebruiken" => crate::connector::use_tool(conn, text(input, "server"), text(input, "tool"), &input["invoer"], crate::connector::AKKOORD),
         "apps.webhook" => {
             let a = crate::apps::propose_webhook(conn, paths, &item.agent_id, input["webhook"].as_i64().unwrap_or(0), text(input, "bericht"), &input["gegevens"])?;
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets verstuurd", a.title, a.approval_id))
@@ -2054,6 +2079,22 @@ mod tests {
         assert!(create_plan(&conn, &p, &root, &[(nodes[1].0.clone(), Some(0))], agentconfig::USER).is_err());
         let after: i64 = conn.query_row("SELECT COUNT(*) FROM work_items", [], |r| r.get(0)).unwrap();
         assert_eq!(before, after);
+    }
+
+    #[test]
+    fn connector_gebruiken_vraagt_altijd_goedkeuring() {
+        // B165: een tool die iets kan veranderen loopt altijd via jouw goedkeuring, ook op hoge autonomie.
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "marketing", |c| {
+            c.autonomy = 4;
+            c.tools.insert("apps".into(), vec!["lezen".into(), "extern".into()]);
+        });
+        let item = create(&conn, &p, &work("marketing", "Document maken", "")).unwrap();
+        let s = ai(vec![json!({"actie": "gereedschap", "naam": "connector.gebruiken", "invoer": {"server": "Docs", "tool": "maak", "invoer": {}}})]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let w = get(&conn, item.id).unwrap();
+        assert_eq!(w.state, APPROVAL_REQUIRED, "{:?}", steps(&conn, item.id).unwrap());
+        assert!(w.approval_id.is_some());
     }
 
     fn work(agent: &str, title: &str, criteria: &str) -> NewWork {
