@@ -504,6 +504,12 @@ jobs:
             spraakinvoer. Agents kunnen kennis van elkaar gebruiken als jij dat per agent aanzet, en lezen AI-antwoorden
             robuuster. Getest met tests en echte weer- en nieuwsbronnen; nog niet in de app op Windows of Mac.
 
+            v0.24.3: ARIA zoekt op internet. "Zoek op internet naar de nieuwste AI-ontwikkelingen" of "wat zegt Wikipedia
+            over Amsterdam?" geeft resultaten met link en bron: zonder sleutel uit Wikipedia (gratis), met je eigen Brave
+            Search-sleutel (Instellingen → AI & Agents → ARIA-acties) van het hele web. Nieuw op het dashboard: een levend
+            neuraal web van ARNET Brain en zijn onderdelen, gekleurd door echte gegevens. Getest met tests en de echte
+            Wikipedia; nog niet in de app op Windows of Mac en nog niet met een echte Brave-sleutel.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
