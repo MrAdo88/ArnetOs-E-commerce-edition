@@ -56,6 +56,8 @@ pub fn helper_config(parent: &AgentConfig) -> AgentConfig {
     cfg.tools = tools;
     // Geen ander (mogelijk betaald) model erbij dan de opdrachtgever zelf als hoofdmodel gebruikt.
     cfg.model.fallback = None;
+    // Een tijdelijke hulpagent leest geen kennis van andere agents mee (B153): alleen wat de taak geeft.
+    cfg.kennis_van.clear();
     cfg
 }
 
