@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Autonome ontwikkelaar fase 9: ontwikkelactiviteit zichtbaar (B167) (18-11)
+
+Rechterbalk → Team → Ontwikkeling: wat agents echt aan code doen (onderzoek, downloads, wijzigingen in kopieën, tests met uitslag, herstelpogingen, wacht op akkoord) en de vaardigheden, met een knop om een vaardigheid uit te zetten. Alleen echte gegevens. ✅ 2 kerntests + 4 Vitest-tests. ⏳ Niet getest in de native app met echte agents.
+
 ## Autonome ontwikkelaar fase 6: zelf vaardigheden bouwen, gecontroleerd (B166) (18-11)
 
 Een agent die iets mist, zoekt eerst of het al bestaat, stelt anders een vaardigheid voor (een reeks bestaand lees-gereedschap), test die echt, en pas na jouw goedkeuring wordt hij actief. Elke stap blijft binnen de rechten van de agent; terugdraaien kan via een eerdere versie. ✅ 3 tests + bouwen/testen/activeren/gebruiken door de takenmotor; database-upgradetest bijgewerkt (V54). ⏳ Nog geen scherm (fase 9); niet getest met een echt AI-model of in de native app.

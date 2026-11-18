@@ -38,12 +38,12 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 6 | Gecontroleerde zelfuitbreiding (vaardigheden) | ✅ code + tests; zie beperkingen | 3 tests `vaardigheden.rs` + TEST 07/08 door de takenmotor; schema V54 |
 | 7 | Samenwerking agents | ⏳ (basis bestaat: takenmotor + teambord) | — |
 | 8 | Computer- en appbediening | ⏳ (deels: ARIA-acties B102, B131) | — |
-| 9 | Dashboard | ⏳ (GitHub-stappen lichten nu op bij "Webonderzoek") | — |
+| 9 | Dashboard | ✅ code + tests; zie beperkingen | 2 kerntests `ontwikkeling.rs` + 4 Vitest-tests; zichtbaar in de rechterbalk (Team) |
 | 10 | Beveiliging en herstel | ⏳ | — |
 | 11 | Eind-tot-eindtests en native tests (Windows/macOS) | ⏳ | — |
 | 12 | Integratie en oplevering | ⏳ | — |
 
-**Totaal: 6 van 13 fasen klaar, fase 2 deels (±48%).** Niet meer beweren dan dit.
+**Totaal: 7 van 13 fasen klaar, fase 2 deels (±55%).** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -192,8 +192,32 @@ na goedkeuring en gebruikt de vaardigheid; een agent zonder "web: lezen" krijgt 
 Beperkingen: nog geen scherm om vaardigheden te bekijken of zelf te activeren (komt met fase 9,
 dashboard); "zoeken" is woordovereenkomst, geen begrip van betekenis.
 
+## Fase 9: ontwikkelactiviteit in het Command Center (`ontwikkeling.rs`, `DevActivity.tsx`)
+
+Rechterbalk → tabblad **Team** → blok **Ontwikkeling** (onder "Wat het team nu doet"), elke 5 s ververst:
+
+- cijfers: lopend ontwikkelwerk, wacht op akkoord, werkkopieën, downloads, actieve vaardigheden;
+- lopend ontwikkelwerk (opdracht, agent, status, laatste gereedschap);
+- de laatste 12 ontwikkelstappen met soort (onderzoek, repository, download, code lezen, wijziging,
+  voorstel, test met **geslaagd/mislukt**, vaardigheid, wacht op akkoord, fout), waar het over gaat
+  (repo, project en pad, zoekwoorden), agent, korte uitkomst, en **herstelpoging** als een stap slaagt
+  na een mislukte poging met hetzelfde gereedschap;
+- downloads met licentie ("geen licentie" eerlijk benoemd) en vaardigheden met status en testuitslag,
+  met een knop **Uitzetten** (logboek: "Vaardigheid uitgezet", door "gebruiker").
+
+Alleen echte gegevens: de stappen die de takenmotor al bewaart, de mappen op schijf en het
+vaardighedenregister. Leeg = "Nog geen ontwikkelwerk". Tekst die op een sleutel lijkt wordt niet getoond.
+Het neurale web (B157) licht voor dezelfde stappen al op ("Webonderzoek" voor github/web, "Computer"
+voor project/kopie/code).
+
+Getest: kern (soorten en omschrijving; overzicht met alleen ontwikkelstappen, herstelpoging, wacht op
+akkoord, werkkopieën en downloads van schijf; leeg = leeg) en Vitest (dezelfde regels in de demo-backend;
+leeg scherm eerlijk; stappen, downloads, vaardigheden en uitzetten). Niet getest: de native app met echte
+agents; het ARIA-avatar reageert nog niet apart op ontwikkelwerk.
+
 ## Volgende stap
 
-Fase 9 (dashboard): een overzicht in het Command Center van de echte ontwikkelactiviteit (huidige
-taak, agent, gereedschap, downloads, werkkopieën, testuitslagen, vaardigheden, wachtende goedkeuringen),
-met een knop om vaardigheden te bekijken en uit te zetten. Daarna fase 7 (samenwerking) en 10 (zandbak).
+Fase 10 (beveiliging en herstel): tests van code van buiten in een afgeschermde omgeving draaien waar
+het besturingssysteem dat toelaat (Linux: zonder netwerk en met tijd- en geheugenlimiet), en een
+controle die alle grenzen van de autonome ontwikkelaar in één test naloopt (TEST 09/10). Daarna fase 7
+(samenwerking) en fase 2 afmaken (bronnen vergelijken met bronvermelding).

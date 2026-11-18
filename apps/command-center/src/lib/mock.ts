@@ -11,6 +11,7 @@ import PUBLIC_PRACTICE from "../../../../crates/arnet-core/data/brain-public-pra
 import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
 import { buildShellLines } from "./liveShell";
 import { buildRegistry } from "./softwareRegister";
+import { buildDevActivity } from "./devActivity";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -3740,6 +3741,13 @@ export function createMockBackend(
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
+    },
+    // Zelfde regels als ontwikkeling::overzicht in de kern (B167). De demo heeft geen werkkopieën, downloads of vaardigheden op schijf.
+    async devActivity() {
+      return buildDevActivity(workItems, workSteps);
+    },
+    async skillDeactivate(naam) {
+      throw `"${naam}" is niet actief`;
     },
     // Zelfde regels als software::build in de kern (B161). Demo: geen echte computer, dus niets "gevonden".
     async softwareRegistry() {
