@@ -53,6 +53,10 @@ pub struct Weergave {
     pub voice_mic_ok: bool,
     /// Eigen stem en tempo per agent (Voice Studio, B83); sleutel = agent-id of "aria".
     pub voice_profiles: BTreeMap<String, VoiceProfile>,
+    /// Voice Library (B178): instellingen per stemprofiel (voice_01..voice_08).
+    pub voice_library: BTreeMap<String, LibraryVoice>,
+    /// Standaard stemprofiel uit de Voice Library; "" = zoals voorheen (de gekozen lokale stem).
+    pub voice_default: String,
     /// Aanpas-studio (B109): eigen uiterlijk bovenop het gekozen personage; sleutel = agent-id of "aria".
     /// Alleen een uiterlijk: geen rol, recht of werkstroom.
     pub avatar_custom: BTreeMap<String, AvatarCustom>,
@@ -74,11 +78,36 @@ pub struct VoiceProfile {
     /// "" = de standaardstem.
     pub voice_id: String,
     pub speed: f32,
+    /// Stemprofiel uit de Voice Library (B178); "" = de standaard.
+    pub library: String,
 }
 
 impl Default for VoiceProfile {
     fn default() -> Self {
-        Self { voice_id: String::new(), speed: 1.0 }
+        Self { voice_id: String::new(), speed: 1.0, library: String::new() }
+    }
+}
+
+/// Instellingen van één stemprofiel in de Voice Library (B178). ElevenLabs-velden doen alleen iets als
+/// ElevenLabs aan staat en bevestigd is; anders spreekt de gratis lokale stem.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LibraryVoice {
+    /// ElevenLabs-stem-ID (zelf ingevuld of via Voice Design gemaakt); "" = geen.
+    pub elevenlabs_voice_id: String,
+    /// ElevenLabs-model; "" = het voorgestelde model van het profiel.
+    pub model: String,
+    pub stability: f32,
+    pub similarity: f32,
+    /// Expressiviteit (ElevenLabs "style"); boven 0 kan het iets vertragen.
+    pub style: f32,
+    /// Eigen lokale stem (Piper/Mac); "" = automatisch per taal.
+    pub local_voice: String,
+}
+
+impl Default for LibraryVoice {
+    fn default() -> Self {
+        Self { elevenlabs_voice_id: String::new(), model: String::new(), stability: 0.5, similarity: 0.75, style: 0.0, local_voice: String::new() }
     }
 }
 
@@ -153,6 +182,8 @@ impl Default for Weergave {
             voice_lang: "auto".into(),
             voice_mic_ok: false,
             voice_profiles: BTreeMap::new(),
+            voice_library: BTreeMap::new(),
+            voice_default: String::new(),
             avatar_custom: BTreeMap::new(),
             ui_language: String::new(),
             chat_language: String::new(),
@@ -233,6 +264,29 @@ impl Weergave {
             }
             if !(0.5..=2.0).contains(&prof.speed) {
                 return Err("Het spreektempo is 0,5 tot 2".into());
+            }
+            if !prof.library.is_empty() && !crate::stembibliotheek::profiles().iter().any(|p| p.id == prof.library) {
+                return Err("Onbekend stemprofiel bij een agent".into());
+            }
+        }
+        if !self.voice_default.is_empty() && !crate::stembibliotheek::profiles().iter().any(|p| p.id == self.voice_default) {
+            return Err("Onbekend standaard stemprofiel".into());
+        }
+        for (id, v) in &self.voice_library {
+            if !crate::stembibliotheek::profiles().iter().any(|p| p.id == id) {
+                return Err("Onbekend stemprofiel in de Voice Library".into());
+            }
+            if !v.elevenlabs_voice_id.is_empty() && !crate::elevenlabs::valid_voice_id(&v.elevenlabs_voice_id) {
+                return Err("Ongeldige ElevenLabs-stem-ID".into());
+            }
+            if !v.model.is_empty() && !crate::elevenlabs::MODELS.contains(&v.model.as_str()) {
+                return Err("Onbekend ElevenLabs-model".into());
+            }
+            if [v.stability, v.similarity, v.style].iter().any(|x| !x.is_finite() || !(0.0..=1.0).contains(x)) {
+                return Err("Stability, similarity en expressiviteit lopen van 0 tot 1".into());
+            }
+            if !v.local_voice.is_empty() && crate::spraak::voice(&v.local_voice).is_err() {
+                return Err("Onbekende lokale stem".into());
             }
         }
         if self.avatar_custom.len() > MAX_AVATAR_CUSTOM {
@@ -377,7 +431,7 @@ mod tests {
             Weergave { avatar_custom: [("aria".to_string(), AvatarCustom { skin: "#12345g".into(), ..AvatarCustom::default() })].into(), ..ok.clone() },
             Weergave { avatar_custom: [("aria".to_string(), AvatarCustom { outfit: 9, ..AvatarCustom::default() })].into(), ..ok.clone() },
             Weergave { avatar_custom: [("aria".to_string(), AvatarCustom { hair_style: "mohawk".into(), ..AvatarCustom::default() })].into(), ..ok.clone() },
-            Weergave { voice_profiles: [("marketing".to_string(), VoiceProfile { voice_id: String::new(), speed: 9.0 })].into(), ..ok.clone() },
+            Weergave { voice_profiles: [("marketing".to_string(), VoiceProfile { voice_id: String::new(), speed: 9.0, library: String::new() })].into(), ..ok.clone() },
         ] {
             assert!(save(&p, &bad).is_err(), "{bad:?}");
         }
@@ -416,5 +470,29 @@ mod tests {
         assert!(old.avatar_custom.is_empty());
         let part: AvatarCustom = serde_json::from_str(r##"{"skin":"#112233"}"##).unwrap();
         assert_eq!((part.outfit, part.glasses, part.hair_variant), (-1, -1, -1), "ontbrekende keuzes = zoals het personage");
+    }
+
+    #[test]
+    fn voice_library_controles_en_oude_instellingen_blijven_geldig() {
+        // B178: een bestaand bestand zonder Voice Library laadt gewoon (migratie zonder verlies).
+        let oud: Weergave = serde_json::from_str(r#"{"voice_id":"nl_NL-pim-medium","voice_speed":1.2,"voice_profiles":{"marketing":{"voice_id":"nl_NL-ronnie-medium","speed":1.1}}}"#).unwrap();
+        assert!(oud.validate().is_ok());
+        assert_eq!(oud.voice_profiles["marketing"].library, "");
+        assert!(oud.voice_library.is_empty() && oud.voice_default.is_empty());
+        let mut w = Weergave::default();
+        w.voice_default = "voice_01".into();
+        w.voice_library.insert("voice_01".into(), LibraryVoice { elevenlabs_voice_id: "21m00Tcm4TlvDq8ikWAM".into(), model: "eleven_v4".into(), ..LibraryVoice::default() });
+        w.voice_profiles.insert("aria".into(), VoiceProfile { library: "voice_05".into(), ..VoiceProfile::default() });
+        assert!(w.validate().is_ok());
+        let bad = |f: fn(&mut Weergave)| {
+            let mut x = w.clone();
+            f(&mut x);
+            x.validate().is_err()
+        };
+        assert!(bad(|x| x.voice_default = "voice_99".into()));
+        assert!(bad(|x| { x.voice_library.insert("voice_02".into(), LibraryVoice { stability: 2.0, ..LibraryVoice::default() }); }));
+        assert!(bad(|x| { x.voice_library.insert("voice_02".into(), LibraryVoice { model: "eleven_turbo_v2".into(), ..LibraryVoice::default() }); }));
+        assert!(bad(|x| { x.voice_library.insert("voice_02".into(), LibraryVoice { elevenlabs_voice_id: "../x".into(), ..LibraryVoice::default() }); }));
+        assert!(bad(|x| { x.voice_profiles.insert("aria".into(), VoiceProfile { library: "voice_9".into(), ..VoiceProfile::default() }); }));
     }
 }
