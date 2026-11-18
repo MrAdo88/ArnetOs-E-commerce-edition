@@ -1,4 +1,4 @@
-# ARNET Server-pakket (B167): getest met echte containers op 18-11-2026. Poort alleen op 127.0.0.1.
+# ARNET Server-pakket (B176): getest met echte containers op 18-11-2026. Poort alleen op 127.0.0.1.
 # Wachtwoorden komen uit de keyring via omgevingsvariabelen; niet in dit bestand.
 services:
   app:

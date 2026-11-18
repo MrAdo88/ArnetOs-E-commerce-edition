@@ -3673,7 +3673,7 @@ describe("Universal Software Connector (B165)", () => {
   }, 20000);
 });
 
-describe("ARNET Server-pakket (B167)", () => {
+describe("ARNET Server-pakket (B176)", () => {
   it("toont alleen geteste programma's; zonder Docker of Podman kan er niets geïnstalleerd worden", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

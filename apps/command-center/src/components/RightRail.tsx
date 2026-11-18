@@ -8,6 +8,7 @@ import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
+import { DevActivity } from "./DevActivity";
 import { AriaFace } from "./Assistant";
 import { Segmented } from "./ProfileMenu";
 import { useAiStatus } from "../pages/Dashboard";
@@ -351,6 +352,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             )}
           </section>
         )}
+        {tab === "team" && <DevActivity backend={backend} />}
 
         {tab === "meldingen" && (
           <section className="rail-team" aria-label="Meldingen">

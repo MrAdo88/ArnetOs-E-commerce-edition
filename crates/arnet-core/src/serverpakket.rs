@@ -1,4 +1,4 @@
-//! ARNET Server-pakket (B167): optionele programma's die je zelf host, in containers (Docker of Podman).
+//! ARNET Server-pakket (B176): optionele programma's die je zelf host, in containers (Docker of Podman).
 //!
 //! Alleen wat met echte containers is getest, zit in het pakket: n8n (automatisering), Metabase
 //! (dashboards) en listmonk (nieuwsbrieven, met een eigen database). De andere programma's uit de

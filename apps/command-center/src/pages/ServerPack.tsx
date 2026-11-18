@@ -4,7 +4,7 @@ import { errorText } from "../lib/api";
 import type { ServerPackStatus } from "../lib/types";
 
 /**
- * ARNET Server-pakket (B167): zelf gehoste programma's in containers. Niets gebeurt vanzelf: installeren
+ * ARNET Server-pakket (B176): zelf gehoste programma's in containers. Niets gebeurt vanzelf: installeren
  * (downloaden), starten, stoppen en verwijderen doe je met een knop. Alleen wat echt getest is, zit erin.
  */
 

@@ -1457,6 +1457,25 @@ CREATE INDEX IF NOT EXISTS team_board_root ON team_board (root_id);
 
 /// V53 (B121): online AI-koppeling met eigen inlog (OAuth 2.1, zie mcp_oauth.rs). Apps die zich
 /// aanmelden, inlogverzoeken die op "Toestaan" in ARNET wachten, en gehashte toegangssleutels.
+/// Autonome ontwikkelaar fase 6 (B171): zelf voorgestelde, geteste vaardigheden (reeksen lees-gereedschap).
+pub const SCHEMA_V56: &str = "
+CREATE TABLE IF NOT EXISTS vaardigheden (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    naam TEXT NOT NULL,
+    versie INTEGER NOT NULL,
+    omschrijving TEXT NOT NULL,
+    parameters TEXT NOT NULL,
+    stappen TEXT NOT NULL,
+    test TEXT NOT NULL,
+    status TEXT NOT NULL,
+    uitslag TEXT NOT NULL DEFAULT '',
+    gemaakt_door TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(naam, versie)
+);
+";
+
 pub const SCHEMA_V53: &str = "
 CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
     id TEXT PRIMARY KEY,
@@ -1546,7 +1565,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 55;
+pub const LATEST: i64 = 56;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1840,6 +1859,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 55 {
         conn.execute_batch(&format!("{SCHEMA_V55} PRAGMA user_version = 55;")).map_err(err)?;
     }
+    if version < 56 {
+        conn.execute_batch(&format!("{SCHEMA_V56} PRAGMA user_version = 56;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2063,6 +2085,11 @@ mod tests {
         // V46 (B92): eigen takenlijst bestaat, leeg.
         let todos: i64 = conn.query_row("SELECT COUNT(*) FROM todos", [], |r| r.get(0)).unwrap();
         assert_eq!(todos, 0);
+        // V56 (B171): vaardighedenregister bestaat, leeg; de versie is de nieuwste.
+        let skills: i64 = conn.query_row("SELECT COUNT(*) FROM vaardigheden", [], |r| r.get(0)).unwrap();
+        assert_eq!(skills, 0);
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert!(v >= 56);
     }
 
     #[test]

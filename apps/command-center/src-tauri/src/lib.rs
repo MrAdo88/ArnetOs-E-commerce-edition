@@ -760,7 +760,7 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
-// --- ARNET Server-pakket (B167): alleen op een knop van de gebruiker ---
+// --- ARNET Server-pakket (B176): alleen op een knop van de gebruiker ---
 
 #[tauri::command]
 async fn serverpakket_status() -> Result<arnet_core::serverpakket::Status, String> {
@@ -937,6 +937,20 @@ fn work_board(root_id: i64) -> Result<Vec<arnet_core::teambord::BoardEntry>, Str
 #[tauri::command]
 fn work_stalled() -> Result<Vec<werk::Stalled>, String> {
     werk::stalled_now(&conn()?)
+}
+
+/// Ontwikkelactiviteit (B167): echte ontwikkelstappen, werkkopieën, downloads en vaardigheden. Alleen lezen.
+#[tauri::command(async)]
+fn dev_activity() -> Result<arnet_core::ontwikkeling::Overzicht, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    arnet_core::ontwikkeling::overzicht(&conn()?, &p, &arnet_core::engineering::projects_dir(&settings))
+}
+
+/// Een vaardigheid uitzetten (B166) door de gebruiker; met logboek.
+#[tauri::command(async)]
+fn skill_deactivate(naam: String) -> Result<String, String> {
+    arnet_core::vaardigheden::deactivate(&conn()?, &paths()?, "gebruiker", &naam)
 }
 
 /// Wat het team vandaag deed (B126), voor ARIA ("wat hebben mijn agents vandaag gedaan?").
@@ -2649,6 +2663,8 @@ pub fn run() {
             improve_dataset,
             work_list,
             work_steps,
+            dev_activity,
+            skill_deactivate,
             live_shell,
             software_registry,
             serverpakket_status,
