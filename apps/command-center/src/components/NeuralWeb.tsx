@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   Bot,
   BookOpen,
@@ -44,7 +44,8 @@ import {
   type NodeView,
 } from "../lib/neural";
 import type { Page } from "../lib/navigatie";
-import type { Agent, Approval, LogEntry, Task, WorkItem, WorkStep } from "../lib/types";
+import type { Agent, Approval, LogEntry, ShellLine, Task, WorkItem, WorkStep } from "../lib/types";
+import { shellTime } from "../lib/liveShell";
 import { useAiStatus } from "../pages/Dashboard";
 import { workProgress, type AgentState } from "./AgentAvatar";
 
@@ -1015,7 +1016,7 @@ const LEGEND: [NodeState, string][] = [
   ["uit", "Niet gekoppeld"],
 ];
 
-function Panel({ src, big, onExpand, onClose, paused = false }: { src: NeuralSources; big: boolean; onExpand?: () => void; onClose?: () => void; paused?: boolean }) {
+function Panel({ src, shell, big, onExpand, onClose, paused = false }: { src: NeuralSources; shell: ShellFeed; big: boolean; onExpand?: () => void; onClose?: () => void; paused?: boolean }) {
   const [tick, setTick] = useState(0);
   // Elke 15 s opnieuw afleiden: "klaar" en "fout" verlopen vanzelf, ook zonder nieuwe gegevens.
   useEffect(() => {
@@ -1083,6 +1084,7 @@ function Panel({ src, big, onExpand, onClose, paused = false }: { src: NeuralSou
       </div>
       <div className="nw-body">
         <Side src={src} agents={agents} big={big} />
+        <LiveShell shell={shell} />
         <div className="nw-center">
           <Stage
             nodes={nodes}
@@ -1117,8 +1119,66 @@ function Panel({ src, big, onExpand, onClose, paused = false }: { src: NeuralSou
   );
 }
 
+/** Live Shell (B158): wat de kern teruggeeft; `error` = laatste ophaalpoging mislukt. */
+interface ShellFeed {
+  lines: ShellLine[] | null;
+  error: string | null;
+}
+
+/** Hoeveel regels de shell ophaalt en vasthoudt (de kern begrenst ook zelf). */
+export const SHELL_LINES = 200;
+
+/**
+ * Live Shell (B158): alleen-lezen uitvoer van ARNET OS, linksonder in het web. Geen knoppen, niets
+ * uit te voeren; alleen scrollen om eerdere regels te lezen. De tekst komt al afgeschermd uit de kern
+ * en wordt als gewone tekst getoond (nooit als HTML). Staat de gebruiker onderaan, dan schuift de
+ * nieuwste regel mee in beeld; scrolt hij omhoog, dan blijft de plek staan.
+ */
+function LiveShell({ shell }: { shell: ShellFeed }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const onScroll = () => {
+    const el = ref.current;
+    if (el) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+  };
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el && atEnd.current) el.scrollTop = el.scrollHeight;
+  }, [shell.lines]);
+  const { lines, error } = shell;
+  const last = lines && lines.length ? lines.length - 1 : -1;
+  return (
+    <div className="nw-shell">
+      <div className="nw-shell-hd" aria-hidden="true">
+        <i className={error ? "off" : undefined} />
+        {error ? "ARNET OS · GEEN VERBINDING" : "ARNET OS · LIVE"}
+      </div>
+      <div className="nw-shell-rows" ref={ref} onScroll={onScroll} role="log" aria-live="polite" aria-label="Live Shell: wat ARNET OS nu doet (alleen lezen)" tabIndex={0}>
+        {lines === null ? (
+          <p className="nw-shell-note">{error ? "Geen verbinding met de kern." : "Laden…"}</p>
+        ) : lines.length === 0 ? (
+          <p className="nw-shell-note">Nog geen activiteit.</p>
+        ) : (
+          lines.map((l, i) => (
+            <div className="nw-shell-l" key={l.key}>
+              <span className="nw-shell-t">{shellTime(l.at)}</span>
+              <span className="nw-shell-x">
+                {l.text}
+                {i === last && <span className="nw-shell-cur" aria-hidden="true" />}
+              </span>
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Het neurale web in het dashboard, met een vergrote weergave. */
 export function NeuralWeb({ src }: { src: NeuralSources }) {
+  const { backend } = useApp();
+  const feed = usePolled(useCallback(() => backend.liveShell(SHELL_LINES), [backend]), 3000);
+  const shell: ShellFeed = { lines: feed.data, error: feed.error };
   const [big, setBig] = useState(false);
   const closeRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1132,10 +1192,10 @@ export function NeuralWeb({ src }: { src: NeuralSources }) {
   }, [big]);
   return (
     <>
-      <Panel src={src} big={false} onExpand={() => setBig(true)} paused={big} />
+      <Panel src={src} shell={shell} big={false} onExpand={() => setBig(true)} paused={big} />
       {big && (
         <div className="nw-overlay" role="dialog" aria-modal="true" aria-label="Neuraal web, vergroot" ref={closeRef} onClick={(e) => e.target === e.currentTarget && setBig(false)}>
-          <Panel src={src} big onClose={() => setBig(false)} />
+          <Panel src={src} shell={shell} big onClose={() => setBig(false)} />
         </div>
       )}
     </>

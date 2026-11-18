@@ -70,3 +70,42 @@ describe("Neuraal web op het dashboard (B157)", () => {
     await waitFor(() => expect(nodeState(web, "aria")).not.toBe("luistert"));
   });
 });
+
+describe("Live Shell in het neurale web (B158)", () => {
+  const shell = () => screen.findByRole("log", { name: /Live Shell/ });
+
+  it("toont alleen echte uitvoer, zonder knoppen; nieuwe gebeurtenissen verschijnen vanzelf", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const log = await shell();
+    // Demo heeft één echte gebeurtenis: een goedkeuring die wacht.
+    await waitFor(() => expect(log.textContent).toMatch(/Akkoord gevraagd door Marketing/));
+    // Alleen-lezen: niets om op te klikken of in te typen.
+    const box = log.closest(".nw-shell") as HTMLElement;
+    expect(within(box).queryAllByRole("button")).toHaveLength(0);
+    expect(within(box).queryAllByRole("textbox")).toHaveLength(0);
+    // Nieuwe echte gebeurtenis (noodstop met een geheim in de reden) verschijnt zonder verversen, afgeschermd.
+    await backend.setEmergencyStop(true, "token: abcdefgh12345678 van klant@winkel.nl");
+    await waitFor(() => expect(log.textContent).toMatch(/Noodstop geactiveerd/), { timeout: 8000 });
+    expect(log.textContent).not.toMatch(/abcdefgh12345678|klant@winkel\.nl/);
+    expect(log.textContent).toMatch(/••••/);
+    await backend.setEmergencyStop(false, "");
+  }, 15000);
+
+  it("werk van een agent komt erin met zijn stand", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const log = await shell();
+    const agents = await backend.listAgents();
+    await backend.workCreate({ agent_id: agents[0].id, title: "Productteksten schrijven", description: "Schrijf drie teksten", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    await waitFor(() => expect(log.textContent).toMatch(/Werk #\d+ .*: in de wachtrij — Productteksten schrijven/), { timeout: 8000 });
+  }, 15000);
+
+  it("geen verbinding met de kern = dat zeggen, geen verzonnen regels", async () => {
+    const backend = createMockBackend();
+    backend.liveShell = () => Promise.reject(new Error("kern weg"));
+    render(<App backend={backend} />);
+    const log = await shell();
+    await waitFor(() => expect(log.textContent).toMatch(/Geen verbinding met de kern/));
+  });
+});
