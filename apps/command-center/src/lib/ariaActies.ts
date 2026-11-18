@@ -325,7 +325,7 @@ function weatherStep(clause: string): AriaStep | null {
   return { type: "weather", place, day };
 }
 
-// B157: "zoek op internet naar …", "zoek online …", "search the web for …", "wat zegt wikipedia over …".
+// B158: "zoek op internet naar …", "zoek online …", "search the web for …", "wat zegt wikipedia over …".
 const WEB_SEARCH = /^(?:zoek|search|look\s+up)\s+(?:(?:op|on)\s+(?:het\s+|the\s+)?(?:internet|web)|online|(?:the\s+)?(?:internet|web))\s+(?:naar\s+|for\s+)?(.{2,200})$|^(?:wat\s+zegt|what\s+does)\s+wikipedia\s+(?:over|say\s+about)\s+(.{2,200}?)\??$/;
 
 function webSearchStep(clause: string): AriaStep | null {

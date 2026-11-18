@@ -23,7 +23,7 @@ Statussen: **GEVERIFIEERD** (gebouwd + geautomatiseerd getest; native acceptatie
 | Pad-ontsnapping, symlinks, onbekende mappen | GEVERIFIEERD | `openable_in` (canonicaliseren binnen roots), tests B124/B135 | — |
 | **Weer** (vandaag/morgen, plaats) met bron en tijd | GEVERIFIEERD (nieuw, B156; Open-Meteo, gratis, geen sleutel) | `live.rs`; tests `live::tests` + handmatige echte test | Echte bron opgehaald vanuit de ontwikkelomgeving; nog niet in de app |
 | **Nieuws** (algemeen, tech) met bron, link, tijd, zonder dubbel | GEVERIFIEERD (nieuw, B156; NOS, Tweakers) | `live.rs`; tests + handmatige echte test | Idem |
-| Zoeken op internet | GEVERIFIEERD (B157): Wikipedia zonder sleutel; het hele web met een eigen Brave Search-sleutel | `zoeken.rs`; tests `zoeken::tests` + handmatig tegen de echte Wikipedia | Brave nog niet met een echte sleutel |
+| Zoeken op internet | GEVERIFIEERD (B158): Wikipedia zonder sleutel; het hele web met een eigen Brave Search-sleutel | `zoeken.rs`; tests `zoeken::tests` + handmatig tegen de echte Wikipedia | Brave nog niet met een echte sleutel |
 | Programma's starten / venster naar voren / netjes sluiten | GEVERIFIEERD (alleen toegestane programma's) | `desktop_apps.rs` (B129/B130) | Deels (Linux) |
 | ARNET-schermen, thema, websites in ARNET Browser | GEVERIFIEERD | `ariaActies.ts` (page, theme, site) | Deels |
 | Formulieren invullen/versturen (nooit wachtwoord/betaling) | GEVERIFIEERD | `aria_form.rs` (B132) | Deels |

@@ -699,7 +699,7 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.message).toContain("projectmap: Gelukt");
   });
 
-  it("B157: zoeken op internet; zonder eigen sleutel Wikipedia, met sleutel Brave; bestanden zoeken blijft bestanden zoeken", async () => {
+  it("B158: zoeken op internet; zonder eigen sleutel Wikipedia, met sleutel Brave; bestanden zoeken blijft bestanden zoeken", async () => {
     const backend = createMockBackend();
     const tg = await targets();
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);

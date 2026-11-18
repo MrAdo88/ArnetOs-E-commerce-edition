@@ -1,4 +1,4 @@
-//! Zoeken op internet voor ARIA (B157, ARIA Universal fase 3).
+//! Zoeken op internet voor ARIA (B158, ARIA Universal fase 3).
 //!
 //! Twee aanbieders achter één functie:
 //! - **Brave Search** (web), alleen als de gebruiker zelf een sleutel heeft opgeslagen (`brave_search_api_key` in de

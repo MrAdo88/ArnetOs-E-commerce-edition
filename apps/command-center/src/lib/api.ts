@@ -453,7 +453,7 @@ export interface Backend {
   ariaWeather(place: string, day: number): Promise<AriaWeather>;
   /** B156: laatste nieuws, topic "algemeen" of "tech". */
   ariaNews(topic: string): Promise<AriaNews>;
-  /** B157: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
+  /** B158: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
   ariaWebSearch(query: string): Promise<AriaWebSearch>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */

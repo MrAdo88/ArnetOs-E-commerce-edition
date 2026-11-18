@@ -825,7 +825,7 @@ function AriaActionsCard() {
       </label>
       <div className="stack">
         <span>
-          <b>Zoeken op internet</b> (B157): zonder sleutel zoekt ARIA in Wikipedia (gratis). Met een eigen Brave Search-sleutel (Brave heeft een gratis
+          <b>Zoeken op internet</b> (B158): zonder sleutel zoekt ARIA in Wikipedia (gratis). Met een eigen Brave Search-sleutel (Brave heeft een gratis
           abonnement) zoekt ARIA op het hele internet. De sleutel staat alleen in de beveiligde sleutelopslag van je computer.
         </span>
         {brave && <SecretField status={brave} onChanged={loadBrave} />}

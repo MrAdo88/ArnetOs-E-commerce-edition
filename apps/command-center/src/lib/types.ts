@@ -3221,7 +3221,7 @@ export interface AriaWeather {
   bron_url: string;
   opgehaald: string;
 }
-/** B157: zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia). */
+/** B158: zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia). */
 export interface AriaWebSearch {
   vraag: string;
   aanbieder: string;

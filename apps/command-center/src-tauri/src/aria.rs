@@ -397,7 +397,7 @@ pub async fn aria_weather(place: String, day: u8) -> Result<arnet_core::live::We
     .await
 }
 
-/// Zoeken op internet (B157): Brave Search met de eigen sleutel van de gebruiker, anders Wikipedia.
+/// Zoeken op internet (B158): Brave Search met de eigen sleutel van de gebruiker, anders Wikipedia.
 #[tauri::command]
 pub async fn aria_web_search(query: String) -> Result<arnet_core::zoeken::Zoekresultaat, String> {
     crate::blocking_task(move || {

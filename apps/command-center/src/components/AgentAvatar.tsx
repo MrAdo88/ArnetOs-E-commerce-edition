@@ -5,39 +5,13 @@ import { avatarFor, avatarMotion, type AgentStatus } from "../lib/avatars";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import { AvatarPortrait } from "./AvatarPortrait";
 import { Avatar3DView } from "./Avatar3DView";
-import type { Agent, Approval, EmergencyStop, Task, WorkItem } from "../lib/types";
+import type { WorkItem } from "../lib/types";
 
 export type AgentState = AgentStatus;
 
-export const STATE_LABEL: Record<AgentState, string> = {
-  bezig: "Bezig",
-  wacht: "Wacht op jou",
-  letop: "Let op",
-  rust: "Rust",
-  gepauzeerd: "Gepauzeerd",
-  voltooid: "Klaar",
-};
-
-/** Hoe lang een agent na afgerond werk "Klaar" toont (daarna rust). */
-export const DONE_WINDOW_MS = 2 * 60 * 1000;
+export { STATE_LABEL, DONE_WINDOW_MS, agentState } from "../lib/agentState";
 
 const ACTIVE: WorkItem["state"][] = ["RUNNING", "VERIFYING", "QUEUED"];
-
-/**
- * De echte toestand van een agent (B73), afgeleid uit zijn werk, taken en goedkeuringen.
- * Nooit verzonnen: zonder werk is een agent in rust; de noodstop gaat voor alles.
- */
-export function agentState(agent: Agent, work: WorkItem[], tasks: Task[], approvals: Approval[], stop: EmergencyStop | null, now = Date.now()): AgentState {
-  if (stop?.active) return "gepauzeerd";
-  const mine = work.filter((w) => w.agent_id === agent.id);
-  if (approvals.some((a) => a.agent_id === agent.id && a.status === "wacht") || mine.some((w) => w.state === "APPROVAL_REQUIRED")) return "wacht";
-  if (mine.some((w) => ACTIVE.includes(w.state)) || tasks.some((t) => t.agent_id === agent.id && t.status === "bezig")) return "bezig";
-  if (agent.signal || mine.some((w) => w.state === "BLOCKED")) return "letop";
-  // Net klaar: het laatste hoofdwerk is afgerond, minder dan twee minuten geleden.
-  const latest = mine.filter((w) => w.parent_id === null).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
-  if (latest?.state === "COMPLETED" && now - Date.parse(latest.updated_at) < DONE_WINDOW_MS) return "voltooid";
-  return "rust";
-}
 
 /**
  * Voortgang van directe deelstappen (geen onafhankelijke acceptatie-audit).

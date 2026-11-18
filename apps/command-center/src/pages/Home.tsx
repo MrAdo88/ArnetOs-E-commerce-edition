@@ -30,6 +30,7 @@ import { usePolled } from "../lib/hooks";
 import type { Page } from "../lib/navigatie";
 import { greeting } from "../lib/rules";
 import { HomeMore } from "./HomeMore";
+import { NeuralWeb, useNeuralSources, type NeuralSources } from "../components/NeuralWeb";
 import type { DashboardKpis, Todo } from "../lib/types";
 
 // Command Workspace-dashboard (B92): het goedgekeurde ontwerp, met alleen echte gegevens.
@@ -155,7 +156,8 @@ function useKpis(days: number) {
   const real = usePolled(useCallback(() => backend.dashboardKpis(days), [backend, days]), 60000);
   const demo = !!settings?.demo_mode && real.data !== null && !real.data.shop_linked;
   const data = demo && real.data ? { ...DEMO, automations_active: real.data.automations_active, automations_total: real.data.automations_total, revenue_series: DEMO.revenue_series.slice(-days) } : real.data;
-  return { data, demo, error: real.error };
+  // Gekoppeld volgens de kern (niet de demo-cijfers).
+  return { data, demo, error: real.error, shopLinked: real.data ? real.data.shop_linked : null };
 }
 
 function Kpi({ icon: Icon, color, label, value, sub, connect }: { icon: LucideIcon; color: string; label: string; value: string | null; sub: string | null; connect?: { label: string; onClick: () => void } }) {
@@ -392,12 +394,13 @@ const STATE_PILL: Record<AgentState, [string, string]> = {
 };
 
 /** Actieve Agents: het echte team; klik = gesprek met die agent rechts. */
-function ActiveAgents() {
-  const { backend, stop, navigate, openRail } = useApp();
-  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
-  const work = usePolled(useCallback(() => backend.workList(), [backend]), 5000);
-  const tasks = usePolled(useCallback(() => backend.listTasks(200), [backend]), 10000);
-  const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 100), [backend]), 5000);
+/** Gebruikt dezelfde gegevens als het neurale web (geen dubbele aanvragen). */
+function ActiveAgents({ src }: { src: NeuralSources }) {
+  const { stop, navigate, openRail } = useApp();
+  const agents = { data: src.agents };
+  const work = { data: src.work };
+  const tasks = { data: src.tasks };
+  const approvals = { data: src.approvals };
   const order: AgentState[] = ["wacht", "letop", "bezig", "voltooid", "rust", "gepauzeerd"];
   const rows = useMemo(
     () =>
@@ -448,9 +451,9 @@ function actionIcon(action: string): [LucideIcon, string] {
 }
 
 /** Recente Activiteit uit het echte actielogboek; klik = details. */
-function RecentActivity() {
-  const { backend, navigate } = useApp();
-  const log = usePolled(useCallback(() => backend.readLog(5), [backend]), 8000);
+function RecentActivity({ src }: { src: NeuralSources }) {
+  const { navigate } = useApp();
+  const log = { data: src.log };
   const [open, setOpen] = useState<number | null>(null);
   return (
     <section className="cw-card" aria-label="Recente Activiteit">
@@ -488,21 +491,23 @@ function RecentActivity() {
 
 export function Home() {
   const [days, setDays] = useState(30);
-  const { data, demo, error } = useKpis(days);
+  const { data, demo, error, shopLinked } = useKpis(days);
+  const src = useNeuralSources(shopLinked);
   return (
     <div className="cw">
       <Hero demo={demo} />
       <div className="cw-body">
         <Tiles />
         {error && <div className="error-banner">{error}</div>}
+        <NeuralWeb src={src} />
         <Kpis k={data} />
         <div className="cw-row">
           <RevenueChart k={data} days={days} setDays={setDays} />
           <MyTasks />
         </div>
         <div className="cw-row">
-          <ActiveAgents />
-          <RecentActivity />
+          <ActiveAgents src={src} />
+          <RecentActivity src={src} />
         </div>
         <HomeMore />
       </div>
