@@ -1681,7 +1681,7 @@ async fn proxy_status() -> Result<arnet_core::http::ProxyStatus, String> {
 }
 
 /// Assistent (B80): een bericht in het gesprek; zo nodig zet de assistent specialisten aan het werk.
-/// Neuraal web (B161): seintje naar het scherm zodra de database wijzigt, ook door `arnet-agentd`.
+/// Neuraal web (B166): seintje naar het scherm zodra de database wijzigt, ook door `arnet-agentd`.
 /// Eén wachter tegelijk: een nieuwe aanroep (bijv. na herladen van het scherm) laat de vorige stoppen.
 static DB_WATCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

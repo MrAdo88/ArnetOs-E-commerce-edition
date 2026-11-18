@@ -1209,7 +1209,7 @@ export function createMockBackend(
   let messageSeq = 0;
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
-  // Seintje bij een wijziging (B161), zoals de databasewachter in de echte app: na elke logregel.
+  // Seintje bij een wijziging (B166), zoals de databasewachter in de echte app: na elke logregel.
   const dataListeners = new Set<() => void>();
   const notifyData = () => queueMicrotask(() => dataListeners.forEach((l) => l()));
   const append = (action: string, detail: string, actor = "gebruiker") => {

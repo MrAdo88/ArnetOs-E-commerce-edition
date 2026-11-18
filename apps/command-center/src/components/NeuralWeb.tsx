@@ -120,11 +120,11 @@ export interface NeuralSources {
   subscribe: (fn: (events: NeuralEvent[]) => void) => () => void;
   /** Kon een bron niet worden gelezen? (verbinding met de kern weg) */
   offline: boolean;
-  /** Komen er echte seintjes van de databasewachter binnen (B161)? Anders alleen peilen. */
+  /** Komen er echte seintjes van de databasewachter binnen (B166)? Anders alleen peilen. */
   direct: boolean;
 }
 
-/** Terugval-peiling: met de databasewachter (B161) werkt het web meteen bij; zonder die om de 15 s. */
+/** Terugval-peiling: met de databasewachter (B166) werkt het web meteen bij; zonder die om de 15 s. */
 const FALLBACK_MS = 15000;
 
 export function useNeuralSources(shopLinked: boolean | null): NeuralSources {
@@ -157,7 +157,7 @@ export function useNeuralSources(shopLinked: boolean | null): NeuralSources {
     return out;
   }, [backend, liveKey]);
   const steps = usePolled(loadSteps, 10000);
-  // Direct bijwerken bij een echte wijziging in de database (B161). Kort samenvoegen (150 ms) en na 1 s
+  // Direct bijwerken bij een echte wijziging in de database (B166). Kort samenvoegen (150 ms) en na 1 s
   // nog één keer, voor een wijziging die binnenkwam terwijl een vorige aanvraag nog liep.
   const reloads = useRef<(() => unknown)[]>([]);
   reloads.current = [agents.reload, work.reload, tasks.reload, approvals.reload, log.reload, memory.reload, creative.reload, steps.reload];

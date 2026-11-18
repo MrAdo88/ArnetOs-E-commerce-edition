@@ -695,7 +695,7 @@ export interface Backend {
   /** `agent`: "aria" (met het team) of één agent (B82). */
   /** `onText` (optioneel, B90): de tot nu toe zichtbare tekst terwijl het model nog schrijft. */
   /**
-   * Seintje zodra de database wijzigt (B161), ook door de agent-runtime in een ander proces.
+   * Seintje zodra de database wijzigt (B166), ook door de agent-runtime in een ander proces.
    * Voor schermen die meteen moeten bijwerken (neuraal web); gewoon peilen blijft de terugval.
    * Geeft een functie terug om af te melden.
    */
@@ -855,7 +855,7 @@ export interface Backend {
   quotePdf(id: number): Promise<SavedPdf>;
 }
 
-// Eén databasewachter voor de hele app (B161); start pas bij de eerste aanmelder.
+// Eén databasewachter voor de hele app (B166); start pas bij de eerste aanmelder.
 const dataListeners = new Set<() => void>();
 let dataWatchStarted = false;
 function onTauriDataChange(fn: () => void): () => void {

@@ -60,7 +60,7 @@ describe("Neuraal web op het dashboard (B157)", () => {
     expect(within(web).getByLabelText("Live verloop").textContent).toMatch(/Klaar/);
   }, 30000);
 
-  it("seintje bij een databasewijziging: het web werkt binnen enkele seconden bij, niet pas na de peiling (B161)", async () => {
+  it("seintje bij een databasewijziging: het web werkt binnen enkele seconden bij, niet pas na de peiling (B166)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     const web = await screen.findByTestId("neural-web");

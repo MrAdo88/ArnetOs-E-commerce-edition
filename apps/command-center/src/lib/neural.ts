@@ -323,7 +323,7 @@ export function deriveNodes(s: NeuralSnapshot, now = Date.now()): NodeView[] {
       count("wacht") && `${count("wacht")} wacht`,
       count("letop") && `${count("letop")} let op`,
       count("voltooid") && `${count("voltooid")} klaar`,
-      // Mislukt blijft zichtbaar in het label, ook als "wacht op akkoord" voorgaat (B161).
+      // Mislukt blijft zichtbaar in het label, ook als "wacht op akkoord" voorgaat (B166).
       failed.length && `${failed.length} mislukt`,
     ].filter(Boolean) as string[];
     agents.agents = agentsList.filter((a) => a.state !== "rust").map((a) => a.name);

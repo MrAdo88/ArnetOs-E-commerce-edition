@@ -1,4 +1,4 @@
-//! Seintje bij een wijziging in de database (B161).
+//! Seintje bij een wijziging in de database (B166).
 //!
 //! Het neurale web op het dashboard moet meteen oplichten als een agent, tool of goedkeuring iets
 //! in de database zet, ook als dat in een ander proces gebeurt (`arnet-agentd` als systemd-dienst).
