@@ -3789,3 +3789,24 @@ describe("ARNET Server-pakket (B176)", () => {
     await expect(backend.serverPackStart("n8n")).rejects.toMatch(/geen Docker/);
   });
 });
+
+describe("Voice Library (B178)", () => {
+  it("Instellingen → AI & Agents: acht stemmen, eerlijke stand, stem per agent; betaald niet zonder ElevenLabs", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    settingsTile("AI & Agents");
+    const lib = within(await screen.findByRole("region", { name: "Voice Library" }));
+    for (const n of ["Documentary Deep NL", "Dutch News", "Jarvis", "Atlas", "Aria", "Sophia", "Cinematic", "Casual"]) expect(await lib.findByRole("listitem", { name: n })).toBeTruthy();
+    // ElevenLabs staat standaard uit; demo heeft geen lokale stemmen: dus "Niet beschikbaar", geen nepvoorbeeld.
+    expect(lib.getByText("ElevenLabs:", { selector: "b" }).parentElement?.textContent).toMatch(/ElevenLabs: uit/);
+    const doc = within(lib.getByRole("listitem", { name: "Documentary Deep NL" }));
+    expect(doc.getAllByText("Niet beschikbaar").length).toBe(3);
+    expect((doc.getByRole("button", { name: "Voorbeeld Documentary Deep NL Nederlands" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((doc.getByRole("button", { name: /Ontwerp met ElevenLabs/ }) as HTMLButtonElement).disabled).toBe(true);
+    // Stem per agent wordt bewaard.
+    fireEvent.change(lib.getByRole("combobox", { name: "Stem voor ARIA" }), { target: { value: "voice_05" } });
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_profiles.aria?.library).toBe("voice_05"));
+    await expect(backend.voiceDesign("voice_01", "", false)).rejects.toMatch(/bevestig/);
+  });
+});

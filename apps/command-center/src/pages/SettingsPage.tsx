@@ -1,3 +1,4 @@
+import { VoiceLibrary } from "../components/VoiceLibrary";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
@@ -2177,6 +2178,9 @@ export function SettingsPage() {
         <WeergaveCard />
       </Sec>
 
+      <Sec id="stemmen">
+        <VoiceLibrary />
+      </Sec>
       <Sec id="aria">
         <AriaActionsCard />
         <AriaCapabilitiesCard />

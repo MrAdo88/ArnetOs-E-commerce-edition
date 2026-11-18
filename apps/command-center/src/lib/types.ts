@@ -2929,6 +2929,9 @@ export interface Weergave {
   voice_mic_ok: boolean;
   /** Eigen stem en tempo per agent (sleutel = agent-id of "aria"). */
   voice_profiles: Record<string, VoiceProfile>;
+  /** Voice Library (B178). */
+  voice_library: Record<string, LibraryVoice>;
+  voice_default: string;
   /** Aanpas-studio (B109): eigen uiterlijk per agent-id of "aria", bovenop het gekozen personage. */
   avatar_custom?: Record<string, AvatarCustom>;
   /** Teams fase C (B100): taal van de interface ("" = nog niet gekozen; dan Nederlands). */
@@ -3051,6 +3054,64 @@ export interface VoiceProfile {
   /** "" = de standaardstem. */
   voice_id: string;
   speed: number;
+  /** Stemprofiel uit de Voice Library (B178); "" = de standaard. */
+  library?: string;
+}
+
+/** Voice Library (B178): instellingen van één stemprofiel. */
+export interface LibraryVoice {
+  elevenlabs_voice_id: string;
+  model: string;
+  stability: number;
+  similarity: number;
+  style: number;
+  local_voice: string;
+}
+/** Stem en instellingen voor één ElevenLabs-zin. */
+export interface VoiceOpts {
+  voice_id: string;
+  model: string;
+  stability: number | null;
+  similarity: number | null;
+  style: number | null;
+}
+export interface VoiceModelInfo {
+  id: string;
+  name: string;
+  realtime: boolean;
+  note: string;
+  languages: string[];
+}
+export interface VoiceLibraryProfile {
+  id: string;
+  name: string;
+  character: string;
+  gender: string;
+  model: string;
+  design_prompt: string;
+}
+export interface VoiceRoute {
+  provider: "elevenlabs" | "lokaal" | "geen";
+  voice: string;
+  model: string;
+  reason: string;
+}
+export interface VoiceLibraryOverview {
+  models: VoiceModelInfo[];
+  profiles: { profile: VoiceLibraryProfile; design_prompt: string; settings: LibraryVoice; routes: [string, VoiceRoute][]; rights: string }[];
+  elevenlabs_blocked: string | null;
+  has_key: boolean;
+  month_chars: number;
+  max_chars: number;
+  default_profile: string;
+  local_engine: string;
+  not_supported: string[];
+}
+export interface DesignPreview {
+  generated_voice_id: string;
+  audio_base64: string;
+  media_type: string;
+  duration_secs: number;
 }
 
 /** Spraak (B83): wat er op deze computer klaarstaat (arnet-core/spraak.rs). */

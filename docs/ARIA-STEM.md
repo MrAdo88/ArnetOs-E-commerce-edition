@@ -136,3 +136,19 @@ met een snelle cloud-AI (eigen sleutel) wordt die stap korter; dat is hier niet 
 - **Lip-sync met visemen:** de mond van de avatar volgt het echte geluidsniveau (bestond al); visemen niet gebouwd.
 - **Windows en macOS:** whisper-server en de blijvende Piper zijn alleen op Linux echt gedraaid. De bouwscripts voor
   Windows/macOS zijn aangepast maar nog niet gebouwd.
+
+## 9. Voice Library (B178)
+
+Instellingen → AI & Agents → **Voice Library**: acht stemprofielen (Documentary Deep NL, Dutch News, Jarvis, Atlas,
+Aria, Sophia, Cinematic, Casual), een standaardstem en per agent een stem. Per profiel en taal toont ARNET wie er echt
+spreekt en waarom (ElevenLabs, gratis lokaal of niet beschikbaar).
+
+- **Gratis lokaal** (zonder iets te doen): Documentary Deep NL en Cinematic → Pim; de andere mannenstemmen → Ronnie;
+  vrouwenstemmen → Nathalie (Vlaams) en in het Engels Cori. Geen lokale Engelse mannenstem en geen Arabische stem.
+- **ElevenLabs** (optioneel, betaald): per profiel een stem-ID (uit je account of via Voice Design), model en de
+  instellingen stability, similarity en expressiviteit. Voorbeelden en Voice Design alleen na een klik met de kosten.
+- **Voice Design**: de ontwerpbeschrijvingen staan in `data/stemmen.json`; ze beschrijven een eigen stem en sluiten
+  imitatie van bestaande personen uit. Niet echt uitgevoerd (betaald, geen akkoord); getest tegen een nagebootste server.
+- **Vertraging**: de Voice Library verandert de lokale keten niet (mediaan 2,55 s, §5). Kies voor gesprekken een
+  realtime-model (Flash v2.5 of v4 Turbo); v4 en multilingual v2 zijn voor voice-overs en trager.
+- **Niet getest**: echte ElevenLabs-stemmen (geen sleutel, betaald), Windows en macOS.
