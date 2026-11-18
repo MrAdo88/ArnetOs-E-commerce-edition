@@ -3245,9 +3245,11 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 @keyframes nw-ok { 0% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.9); } 100% { box-shadow: 0 0 0 18px rgba(74, 222, 128, 0); } }
 @keyframes nw-beat { 50% { transform: scale(1.15); } }
 @keyframes nw-spin { to { transform: rotate(360deg); } }
-.nw-core { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 92px; height: 92px; padding-bottom: 18px; border-radius: 99px; background: transparent; border: 0; color: #fff; font: inherit; cursor: pointer; }
-.nw-core b { font-size: 11px; text-shadow: 0 0 8px rgba(0, 0, 0, 0.9); }
-.nw-core span { font-size: 9px; color: #a5b4fc; text-shadow: 0 0 6px rgba(0, 0, 0, 0.9); }
+.nw-core { padding: 0; border-radius: 99px; background: transparent; border: 0; color: #fff; font: inherit; cursor: pointer; }
+/* Naam en stand onder de kern, zodat ze nooit over het logo vallen. */
+.nw-core b, .nw-core span { position: absolute; left: 50%; transform: translateX(-50%); white-space: nowrap; text-shadow: 0 0 8px rgba(0, 0, 0, 0.95); }
+.nw-core b { top: calc(100% + 8px); font-size: 11px; }
+.nw-core span { top: calc(100% + 23px); font-size: 9.5px; color: #a5b4fc; }
 .nw-core.sel, .nw-core:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .nw-sat { font-size: 9.5px; padding: 2px 7px; border-radius: 99px; background: rgba(8, 10, 24, 0.9); border: 1px solid rgba(var(--c), 0.8); color: #fff; white-space: nowrap; max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
 .nw-detail { position: absolute; right: 10px; top: 10px; width: 260px; max-height: calc(100% - 20px); overflow-y: auto; border-radius: 12px; background: rgba(10, 13, 32, 0.96); border: 1px solid rgba(var(--c, 56, 189, 248), 0.55); box-shadow: 0 0 24px rgba(var(--c, 56, 189, 248), 0.22); padding: 12px; color: #e6ebff; font-size: 11.5px; z-index: 2; }

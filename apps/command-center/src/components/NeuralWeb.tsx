@@ -385,6 +385,7 @@ function Stage({ nodes, agents, intensity, big, selected, onSelect, expanded, su
     return m;
   }, [layout]);
   const shownAgents = expanded ? agents.slice(0, 10) : [];
+  const coreSize = Math.min(layout.rx, layout.ry) * 0.17 * 2;
   const posRef = useRef(positions);
   posRef.current = positions;
 
@@ -740,7 +741,13 @@ function Stage({ nodes, agents, intensity, big, selected, onSelect, expanded, su
       <canvas ref={bgCanvas} aria-hidden />
       <canvas ref={canvas} aria-hidden data-testid="neural-canvas" />
       <div className="nw-layer" style={{ transform: `translate(${cam.x}px, ${cam.y}px) scale(${cam.z})`, ["--inv" as string]: 1 / cam.z }}>
-        <button className={`nw-core${selected === "brain" ? " sel" : ""}`} onClick={() => onSelect("brain")} aria-label={`ARNET Brain: ${summary}`}>
+        <button
+          className={`nw-core${selected === "brain" ? " sel" : ""}`}
+          onClick={() => onSelect("brain")}
+          aria-label={`ARNET Brain: ${summary}`}
+          // Even groot als de getekende kern (die meeschaalt met zoomen); de tekst staat eronder, niet over het logo.
+          style={{ width: coreSize * cam.z, height: coreSize * cam.z }}
+        >
           <b>ARNET Brain</b>
           <span>{summary}</span>
         </button>
