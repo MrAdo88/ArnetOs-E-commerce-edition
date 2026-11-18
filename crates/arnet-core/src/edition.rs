@@ -201,6 +201,16 @@ pub fn load(file: &Path) -> Edition {
         }
     }
     let id = id.filter(|v| !v.is_empty()).unwrap_or_else(|| "e-commerce".into());
+    build(id, name, version)
+}
+
+/// Een editie op id (voor overzichten per editie, B161), met de standaardnaam uit [`CHOICES`].
+pub fn by_id(id: &str) -> Edition {
+    let name = CHOICES.iter().find(|(i, _)| *i == id).map(|(_, n)| n.to_string());
+    build(id.to_string(), name, None)
+}
+
+fn build(id: String, name: Option<String>, version: Option<String>) -> Edition {
     let (pages, agents): (Vec<&'static str>, Vec<&'static str>) = match id.as_str() {
         "creators" => (CREATORS_PAGES.to_vec(), CREATORS_AGENTS.to_vec()),
         "developer" => (DEVELOPER_PAGES.to_vec(), DEVELOPER_AGENTS.to_vec()),

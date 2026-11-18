@@ -37,6 +37,7 @@ pub mod edutools;
 pub mod facturatie;
 pub mod geheugen;
 pub mod snel;
+pub mod software;
 pub mod contentkalender;
 pub mod onderzoek;
 pub mod apps;
