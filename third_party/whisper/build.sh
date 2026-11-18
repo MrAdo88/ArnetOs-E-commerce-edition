@@ -28,7 +28,7 @@ build() {
     cmake -S src -B "build-$name" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
         -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=ON -DWHISPER_SDL2=OFF \
         -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF "$@" > /dev/null
-    # whisper-server (B165): houdt het taalmodel geladen voor gesprekken met ARIA (alleen 127.0.0.1).
+    # whisper-server (B167): houdt het taalmodel geladen voor gesprekken met ARIA (alleen 127.0.0.1).
     cmake --build "build-$name" --target whisper-cli whisper-server -j "$(nproc)" > /dev/null
     cp "build-$name/bin/whisper-cli" "$OUT/whisper-cli-$name"
     cp "build-$name/bin/whisper-server" "$OUT/whisper-server-$name"

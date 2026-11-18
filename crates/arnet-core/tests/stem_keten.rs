@@ -1,4 +1,4 @@
-//! Meting van de hele stemketen met echte onderdelen (B165): opname → whisper.cpp → ARIA (Ollama) →
+//! Meting van de hele stemketen met echte onderdelen (B167): opname → whisper.cpp → ARIA (Ollama) →
 //! Piper. Vergelijkt het oude gedrag (zwaarste model, 30 s-venster, heel antwoord afwachten, heel
 //! antwoord in één keer omzetten) met het nieuwe (STT-plan "snel" via de blijvende whisper-server,
 //! eerste gecontroleerde zin meteen naar de blijvende Piper). Alleen afspelen in de app ontbreekt.

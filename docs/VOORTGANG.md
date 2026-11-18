@@ -16,9 +16,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA-stem sneller (B165) (18-11)
+## ARIA-stem sneller (B167) (18-11)
 
 Zie [`ARIA-STEM.md`](ARIA-STEM.md). Spraakherkenning "snel" (20 s → ±1 s op 4 kernen), whisper-server en Piper blijven geladen, antwoord per zin voorlezen, onderbreken met de knop, meting per stap (dashboard: Stemprestaties), stemprofielen in Voice Studio, ElevenLabs optioneel (betaald, met maandgrens). Stemdownloads werken weer (vaste versie). ✅ Kerntests, Vitest, echte metingen op Linux (whisper.cpp, Piper, Ollama qwen2.5:1.5b). ⏳ Niet getest: echte microfoon en menselijke stem, Windows/macOS-build met whisper-server, echt ElevenLabs (geen sleutel, betaald).
+
+## Universal Software Connector (B165) (18-11)
+
+Apps → Connectors: MCP-servers koppelen (programma op deze computer of https-adres), tools ophalen, per tool uit / lezen / met jouw akkoord. Agents: connector.lijst, connector.lezen, connector.gebruiken (altijd goedkeuring). ✅ Kerntests (invoer, https-handdruk met sessie en event-stream, tools en aanroep, stdio met een nagebootste server en tijdsgrens, rechten per tool en standaard uit, agent die altijd naar goedkeuring gaat, register toont MCP-tools, upgradetest database 55) · Vitest (toevoegen, controle adres, demo kan eerlijk niets ophalen) · gezien in de app met demogegevens. ⏳ Niet getest: een echte MCP-server (hier niet toegestaan om een npm-pakket te starten), native Windows/macOS. ⏳ Niet gebouwd: een browser echt bedienen (vraagt een aparte download en een besluit).
 
 ## Task Commander, Skill Engine en Workflow Library (B164) (18-11)
 
@@ -31,6 +35,10 @@ Apps → Software-register: alle software (koppelingen, apps via Zapier/Make/n8n
 ## Live Shell in het neurale web (B159) (18-11)
 
 Dashboard → Neuraal web → linksonder: "ARNET OS · LIVE", witte tekst, alleen meekijken (niets te klikken; scrollen voor eerdere regels). Regels komen uit het actielogboek, de stappen van agents, de stand van werkstromen en goedkeuringen; afgeschermd en schoongemaakt in de kern (`liveshell.rs`). ✅ Kerntests (samenvoegen op tijd, begrensd, vaste sleutels, afschermen incl. keyring-sleutels, escapes en bidi-tekens weg, goedkeuringen) · Vitest (alleen-lezen, nieuwe regel verschijnt zonder verversen, geheim afgeschermd, werk met stand, geen verbinding) · gezien in de app met demogegevens (noodstop verscheen binnen 3 s). ⏳ Niet getest: native Windows/macOS en een echte agent-run met echte AI.
+
+## Neuraal web direct (B166) (18-11)
+
+Het web licht meteen op als er iets in de database verandert, ook als de agents in een aparte dienst draaien: een kleine wachter in de kern kijkt 3× per seconde naar het wijzigingsnummer van SQLite en seint de app. Gewoon peilen alleen nog om de 15 s als terugval. ✅ Kerntests (3 nieuw), Vitest (seintje-test: bijgewerkt binnen 4 s terwijl de peiling 15 s is), en de **echte app op Linux** (virtueel scherm): taak buiten de app om toegevoegd → binnen 1,9 s zichtbaar; op mislukt gezet → binnen 2,0 s. ⏳ Niet getest op Windows en macOS.
 
 ## Neuraal web op het dashboard (B157) (18-11)
 
@@ -357,7 +365,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ✅ Debian-logo op het inlogscherm en in het startmenu vervangen door het ARNET-logo (getest met E-commerce `build-20261028-66`; de andere edities krijgen het bij hun volgende build)
 - ✅ Software Registry met Edition Software Matrix en AI Agent Capability Matrix (B161: Apps → Software-register; 290 apps via Zapier/Make/n8n tellen mee, eerlijk als "alleen versturen")
 - ✅ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library (B164: Mijn Werk → Task Commander)
-- ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
+- ✅ Universal Software Connector (B165: API → MCP met rechten per tool; browser alleen lezen, echt bedienen nog niet)
 - ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
 - ⏳ Growth Commander: Google Ads (wacht op managersaccount + developer token), Instagram plaatsen, outreach-concepten — 10.1 t/m 10.5 ✅ (echte tests wachten op de sleutels en apps van de founder)
 

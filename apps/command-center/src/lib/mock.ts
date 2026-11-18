@@ -92,6 +92,7 @@ import type {
   EvalRun,
   EvalResult,
   WorkStep,
+  ConnectorServer,
   CommanderSkill,
   CommanderPlan,
   Account,
@@ -177,6 +178,11 @@ const SECRET_LABELS: Record<SecretName, string> = {
   webhook_url_3: "Webhook-adres 3",
   webhook_url_4: "Webhook-adres 4",
   webhook_url_5: "Webhook-adres 5",
+  connector_token_1: "Connector-token 1",
+  connector_token_2: "Connector-token 2",
+  connector_token_3: "Connector-token 3",
+  connector_token_4: "Connector-token 4",
+  connector_token_5: "Connector-token 5",
   mcp_access_token: "Toegangssleutel AI-koppeling (online-variant)",
   brave_search_api_key: "Brave Search API-sleutel (zoeken op internet, optioneel)",
   elevenlabs_api_key: "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)",
@@ -1217,7 +1223,14 @@ export function createMockBackend(
   let messageSeq = 0;
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
-  const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
+  // Seintje bij een wijziging (B166), zoals de databasewachter in de echte app: na elke logregel.
+  const dataListeners = new Set<() => void>();
+  const notifyData = () => queueMicrotask(() => dataListeners.forEach((l) => l()));
+  const append = (action: string, detail: string, actor = "gebruiker") => {
+    const n = log.push({ time: now(), actor, action, detail });
+    notifyData();
+    return n;
+  };
   // Demo: geïnstalleerde programma's en welke er "draaien" (B123).
   const DEMO_INSTALLED = [
     { id: "linux:blender", name: "Blender", aliases: ["blender"], project: ["blend"] },
@@ -1642,6 +1655,7 @@ export function createMockBackend(
   };
   // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
   const agentSettingsStore = new Map<string, { current: StoredAgentConfig; versions: (AgentConfigVersion & { config: AgentConfig })[]; calls: number; tokens: number }>();
+  const mockConnectors: ConnectorServer[] = [];
   // Task Commander (B164): eigen skills en werkstromen, alleen in het geheugen van de demo.
   const mockSkills: CommanderSkill[] = [];
   const mockFlows: { id: number; name: string; description: string; plan: CommanderPlan; uses: number }[] = [];
@@ -1683,6 +1697,12 @@ export function createMockBackend(
 
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
+    onDataChange(fn) {
+      dataListeners.add(fn);
+      return () => {
+        dataListeners.delete(fn);
+      };
+    },
     async weergaveGet() {
       return { ...weergave };
     },
@@ -3760,6 +3780,50 @@ export function createMockBackend(
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
     },
+    // Universal Software Connector (B165): zelfde regels als connector.rs. Demo: er draait geen echte
+    // MCP-server, dus "tools ophalen" faalt eerlijk.
+    async connectorsList() {
+      return mockConnectors.map((c) => ({ ...c, args: [...c.args], tools: c.tools.map((t) => ({ ...t })) }));
+    },
+    async connectorAdd(n) {
+      const name = n.name.trim();
+      if (!name || name.length > 80 || name.includes("/")) throw "Geef de connector een korte naam zonder / (max. 80 tekens)";
+      if (n.kind === "programma" && !n.command.trim()) throw "Vul het programma in dat de MCP-server start (bijv. npx)";
+      const local = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(n.url.trim());
+      if (n.kind === "https" && !(n.url.trim().startsWith("https://") || local)) throw "Gebruik een https-adres (http mag alleen voor localhost)";
+      if (n.token_slot !== null && (n.token_slot < 1 || n.token_slot > 5)) throw "Kies tokenplek 1 tot 5";
+      if (mockConnectors.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw "Er is al een connector met deze naam";
+      const c: ConnectorServer = {
+        id: (mockConnectors.at(-1)?.id ?? 0) + 1, name, kind: n.kind, command: n.kind === "programma" ? n.command.trim() : "", args: n.kind === "programma" ? n.args.filter((a) => a.trim()) : [],
+        url: n.kind === "https" ? n.url.trim() : "", token_slot: n.kind === "https" ? n.token_slot : null, last_checked_at: null, last_error: null, tools: [],
+      };
+      mockConnectors.push(c);
+      append("Connector toegevoegd", `#${c.id} ${c.name}`);
+      return { ...c };
+    },
+    async connectorDelete(id) {
+      const i = mockConnectors.findIndex((c) => c.id === id);
+      if (i < 0) throw "Deze connector bestaat niet (meer)";
+      append("Connector verwijderd", `#${id} ${mockConnectors[i].name}`);
+      mockConnectors.splice(i, 1);
+    },
+    async connectorRefresh(id) {
+      const c = mockConnectors.find((x) => x.id === id);
+      if (!c) throw "Deze connector bestaat niet (meer)";
+      c.last_checked_at = now();
+      c.last_error = "Demo: er draait hier geen echte MCP-server, dus er zijn geen tools opgehaald.";
+      throw c.last_error;
+    },
+    async connectorPermission(id, tool, permission) {
+      const c = mockConnectors.find((x) => x.id === id);
+      const t = c?.tools.find((x) => x.name === tool);
+      if (!c || !t) throw "Deze tool bestaat niet (meer) bij de connector";
+      if (permission === "lezen" && !t.read_only) throw "Deze tool kan iets veranderen; kies 'met jouw akkoord'";
+      if (!["uit", "lezen", "akkoord"].includes(permission)) throw "Kies uit, lezen of met jouw akkoord";
+      t.permission = permission;
+      append("Connectorrecht gewijzigd", `${c.name}/${tool}: ${permission}`);
+      return { ...c, tools: c.tools.map((x) => ({ ...x })) };
+    },
     // Task Commander (B164): zelfde regels als commander.rs. Demo: geen echte AI, dus geen voorstel.
     async commanderPropose(text) {
       if (!text.trim()) throw "Beschrijf wat er moet gebeuren (max. 2.000 tekens)";
@@ -3877,6 +3941,7 @@ export function createMockBackend(
         recommended,
         agents: team.map((a) => ({ id: a.id, name: a.name, tools: agentStore(a.id).current.config.tools })),
         tools: AGENT_TOOLS.map((t) => [t.id, t.label] as [string, string]),
+        connectors: mockConnectors,
       });
     },
     // Zelfde samenvoeging en afscherming als liveshell::feed in de kern (B159).

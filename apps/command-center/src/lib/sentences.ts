@@ -1,4 +1,4 @@
-// Antwoord per zin voorlezen (B165). De kern streamt al alleen hele, gecontroleerde zinnen (B90:
+// Antwoord per zin voorlezen (B167). De kern streamt al alleen hele, gecontroleerde zinnen (B90:
 // beweringen zonder bewijs gaan eruit). Hier: welke zinnen zijn nieuw en mogen nu naar de stem,
 // zonder dubbelingen, en wat er aan het eind nog ontbreekt.
 

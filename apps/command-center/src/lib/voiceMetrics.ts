@@ -1,4 +1,4 @@
-// Stemdiagnose (B165): hoe lang elke stap van een gesproken vraag echt duurt, gemeten met een
+// Stemdiagnose (B167): hoe lang elke stap van een gesproken vraag echt duurt, gemeten met een
 // monotone klok (performance.now). Alleen tijden en motornamen; nooit wat er gezegd is.
 
 export type VoiceStage =

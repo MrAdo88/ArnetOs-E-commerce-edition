@@ -16,6 +16,7 @@ pub mod boekhouding;
 pub mod btwaangifte;
 pub mod ceo;
 pub mod commander;
+pub mod connector;
 pub mod dashboard;
 pub mod db;
 pub mod demo;
@@ -132,6 +133,7 @@ pub mod research_tools;
 pub mod reasoning_quality;
 pub mod aria_acties;
 pub mod onboarding;
+pub mod wijzigingen;
 pub mod youtube;
 
 pub mod brain;

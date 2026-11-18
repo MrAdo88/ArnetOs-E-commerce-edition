@@ -760,6 +760,34 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+// --- Universal Software Connector (B165) ---
+
+#[tauri::command]
+fn connectors_list() -> Result<Vec<arnet_core::connector::Server>, String> {
+    arnet_core::connector::servers(&conn()?)
+}
+
+#[tauri::command]
+fn connector_add(server: arnet_core::connector::NewServer) -> Result<arnet_core::connector::Server, String> {
+    arnet_core::connector::add_server(&conn()?, &paths()?, &server)
+}
+
+#[tauri::command]
+fn connector_delete(id: i64) -> Result<(), String> {
+    arnet_core::connector::delete_server(&conn()?, &paths()?, id)
+}
+
+/// Verbinden en de tools ophalen (kan even duren: een programma start of een server antwoordt).
+#[tauri::command]
+async fn connector_refresh(id: i64) -> Result<arnet_core::connector::Server, String> {
+    blocking(move || arnet_core::connector::refresh(&conn()?, &paths()?, id)).await
+}
+
+#[tauri::command]
+fn connector_permission(id: i64, tool: String, permission: String) -> Result<arnet_core::connector::Server, String> {
+    arnet_core::connector::set_permission(&conn()?, &paths()?, id, &tool, &permission)
+}
+
 // --- Task Commander, Skill Engine en Workflow Library (B164) ---
 
 /// Plan voorstellen met de gekozen AI. Voert niets uit; de gebruiker past het plan aan en start het zelf.
@@ -839,6 +867,7 @@ async fn software_registry() -> Result<arnet_core::software::Registry, String> {
             flatpak: aanbevolen::flatpak_installed(),
             edition: ed.id,
             agents,
+            connectors: arnet_core::connector::servers(&c)?,
         }))
     })
     .await
@@ -1681,6 +1710,38 @@ async fn proxy_status() -> Result<arnet_core::http::ProxyStatus, String> {
 }
 
 /// Assistent (B80): een bericht in het gesprek; zo nodig zet de assistent specialisten aan het werk.
+/// Neuraal web (B166): seintje naar het scherm zodra de database wijzigt, ook door `arnet-agentd`.
+/// Eén wachter tegelijk: een nieuwe aanroep (bijv. na herladen van het scherm) laat de vorige stoppen.
+static DB_WATCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[tauri::command]
+fn db_watch(on_change: tauri::ipc::Channel<u64>) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let mut wachter = arnet_core::wijzigingen::Wachter::open(&paths()?)?;
+    let mine = DB_WATCH_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        let mut n: u64 = 0;
+        while DB_WATCH_GEN.load(Ordering::SeqCst) == mine {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            match wachter.gewijzigd() {
+                Ok(true) => {
+                    n += 1;
+                    if on_change.send(n).is_err() {
+                        break;
+                    }
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    // Het scherm peilt dan gewoon zelf verder (trager); niet stoppen.
+                    eprintln!("{e}");
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
 #[tauri::command]
 async fn assistant_ask(
     agent: Option<String>,
@@ -2567,6 +2628,11 @@ pub fn run() {
             work_steps,
             live_shell,
             software_registry,
+            connectors_list,
+            connector_add,
+            connector_delete,
+            connector_refresh,
+            connector_permission,
             commander_propose,
             commander_start,
             skills_list,
@@ -2650,6 +2716,7 @@ pub fn run() {
             proxy_status,
             command_interpret,
             assistant_ask,
+            db_watch,
             assistant_conversations,
             assistant_view,
             assistant_delete,
@@ -2684,7 +2751,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten")
         .run(|_, event| {
-            // Blijvende spraakherkenning (B165) netjes stoppen; geen los proces achterlaten.
+            // Blijvende spraakherkenning (B167) netjes stoppen; geen los proces achterlaten.
             if let tauri::RunEvent::Exit = event {
                 arnet_core::spraak_server::stop();
                 arnet_core::spraak::piper_worker::stop();

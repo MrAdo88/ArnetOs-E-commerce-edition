@@ -16,7 +16,7 @@ import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_M
 import { translate } from "../i18n";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
-/** Motornamen voor de stemdiagnose (B165). */
+/** Motornamen voor de stemdiagnose (B167). */
 const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-cli": "per vraag gestart", demo: "demo" };
 /** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
 const MAX_SECONDS = 115;
@@ -191,7 +191,7 @@ export function VoicePanel({
   );
 
   const stopAll = () => {
-    // Ook wat nog binnenkomt van dit antwoord niet meer uitspreken (B165).
+    // Ook wat nog binnenkomt van dit antwoord niet meer uitspreken (B167).
     speechInterrupt();
     speakGen.current++;
     sttGen.current++;
@@ -206,7 +206,7 @@ export function VoicePanel({
 
   const begin = async () => {
     if (!ready || rec.current) return;
-    // Onderbreken (B165): een lopend antwoord stopt meteen, ook wat er nog van zou komen; een
+    // Onderbreken (B167): een lopend antwoord stopt meteen, ook wat er nog van zou komen; een
     // transcriptie die nog loopt, vervalt.
     if (play.current || outstanding.current > 0 || state === "verwerkt") {
       const t0 = performance.now();
@@ -266,7 +266,7 @@ export function VoicePanel({
     }
   };
 
-  // Antwoord voorlezen per zin (B165). Chat stuurt elke hele, gecontroleerde zin zodra die binnen is;
+  // Antwoord voorlezen per zin (B167). Chat stuurt elke hele, gecontroleerde zin zodra die binnen is;
   // de stem van zin 2 wordt al gemaakt terwijl zin 1 speelt (één stemmotor tegelijk), afspelen gaat
   // op volgorde. Onderbroken beurten (isLive) worden nooit meer uitgesproken.
   const speakGen = useRef(0);

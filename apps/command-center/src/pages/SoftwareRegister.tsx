@@ -19,6 +19,9 @@ export const STATUS_LABEL: Record<string, [string, string]> = {
   geen_webhook: ["Nog geen webhook", "off"],
   geinstalleerd: ["Geïnstalleerd", "ok"],
   niet_gevonden: ["Niet gevonden", "off"],
+  mcp_uit: ["Uit", "off"],
+  mcp_lezen: ["Open: lezen", "ok"],
+  mcp_akkoord: ["Open: met jouw akkoord", "via"],
 };
 
 export const ROUTE_LABEL: Record<string, string> = {
@@ -27,6 +30,7 @@ export const ROUTE_LABEL: Record<string, string> = {
   iso: "In ARNET OS",
   flathub: "Aanbevolen (Flathub)",
   computer: "Op deze computer",
+  mcp: "MCP-connector",
 };
 
 const MARK: Record<string, [string, string, string]> = {
@@ -172,7 +176,7 @@ function AllSoftware({ reg }: { reg: SoftwareRegistry }) {
 }
 
 function PerEdition({ reg }: { reg: SoftwareRegistry }) {
-  const own = reg.entries.filter((e) => e.route !== "webhook" && e.route !== "computer");
+  const own = reg.entries.filter((e) => e.route !== "webhook" && e.route !== "computer" && e.route !== "mcp");
   const hooks = reg.entries.filter((e) => e.route === "webhook");
   const cell = (e: SoftwareEntry, ed: string) => {
     const m = e.editions.find((x) => x.edition === ed);

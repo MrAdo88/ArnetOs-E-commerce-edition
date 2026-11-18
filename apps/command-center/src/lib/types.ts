@@ -80,11 +80,11 @@ export interface Settings {
   /** Online-variant (HTTP op 127.0.0.1 met toegangssleutel). */
   mcp_http_enabled: boolean;
   mcp_http_port: number;
-  /** Spraakherkenning voor gesprekken (B165): "snel" of "nauwkeurig". */
+  /** Spraakherkenning voor gesprekken (B167): "snel" of "nauwkeurig". */
   voice_stt_mode: "snel" | "nauwkeurig";
   /** Vast taalmodel ("base", "small", "turbo"); leeg = automatisch. */
   voice_stt_model: string;
-  /** Stem voor ARIA (B165): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
+  /** Stem voor ARIA (B167): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
   voice_tts_provider: "lokaal" | "elevenlabs";
   /** Bevestigd dat ElevenLabs geld kost; zonder dit nooit een aanvraag. */
   elevenlabs_ok: boolean;
@@ -143,6 +143,11 @@ export type SecretName =
   | "webhook_url_3"
   | "webhook_url_4"
   | "webhook_url_5"
+  | "connector_token_1"
+  | "connector_token_2"
+  | "connector_token_3"
+  | "connector_token_4"
+  | "connector_token_5"
   | "mcp_access_token"
   | "brave_search_api_key"
   | "supabase_anon_key"
@@ -3196,6 +3201,37 @@ export interface Licenses {
   onderdelen: number | null;
 }
 
+/** Universal Software Connector (B165): een MCP-server die de gebruiker toevoegt. */
+export interface ConnectorTool {
+  name: string;
+  description: string;
+  /** Zegt de server dat deze tool alleen leest (ARNET kan dat niet controleren). */
+  read_only: boolean;
+  /** "uit", "lezen" of "akkoord". */
+  permission: string;
+  input_schema: string;
+}
+export interface ConnectorServer {
+  id: number;
+  name: string;
+  kind: "programma" | "https";
+  command: string;
+  args: string[];
+  url: string;
+  token_slot: number | null;
+  last_checked_at: string | null;
+  last_error: string | null;
+  tools: ConnectorTool[];
+}
+export interface NewConnector {
+  name: string;
+  kind: "programma" | "https";
+  command: string;
+  args: string[];
+  url: string;
+  token_slot: number | null;
+}
+
 /** Task Commander (B164): een plan voor meerdere agents dat de gebruiker zelf goedkeurt en start. */
 export interface CommanderStep {
   key: string;
@@ -3364,7 +3400,7 @@ export interface AnalysisPreview {
   evidence: string;
 }
 
-/** Spraakherkenning met meetgegevens (B165). */
+/** Spraakherkenning met meetgegevens (B167). */
 export interface Transcript {
   text: string;
   /** "base", "small" of "turbo". */
@@ -3375,7 +3411,7 @@ export interface Transcript {
   ms: number;
 }
 
-/** ElevenLabs (B165). */
+/** ElevenLabs (B167). */
 export interface ElevenStats {
   first_chunk_ms: number;
   bytes: number;
