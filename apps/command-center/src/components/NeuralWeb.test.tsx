@@ -71,7 +71,32 @@ describe("Neuraal web op het dashboard (B157)", () => {
   });
 });
 
-describe("Live Shell in het neurale web (B159)", () => {
+describe("Dashboard: neuraal web bovenaan (B163)", () => {
+  it("begroeting, datum en de 8 snelkoppelingen staan in het venster van het web, het web staat vóór de cijfers", async () => {
+    render(<App backend={createMockBackend()} />);
+    const web = await screen.findByTestId("neural-web");
+    expect(within(web).getByRole("heading", { level: 1, name: /^Goede(morgen|middag|navond|nacht)/ })).toBeTruthy();
+    const tiles = within(web).getByRole("navigation", { name: "Apps" });
+    expect(within(tiles).getAllByRole("button")).toHaveLength(8);
+    expect(within(tiles).getByRole("button", { name: "Meer Apps" })).toBeTruthy();
+    const kpis = screen.getByRole("region", { name: "Kerncijfers" });
+    expect(web.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("ARNET Browser staat onder het web en opent een website in een eigen venster", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const web = await screen.findByTestId("neural-web");
+    const bar = screen.getByRole("region", { name: "ARNET Browser (dashboard)" });
+    expect(web.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.change(within(bar).getByLabelText("Adres of zoekwoorden (dashboard)"), { target: { value: "winkel.nl" } });
+    fireEvent.click(within(bar).getByRole("button", { name: "Openen" }));
+    expect(await within(bar).findByRole("status")).toHaveProperty("textContent", expect.stringMatching(/winkel\.nl/));
+    expect((await backend.browserTabs()).some((t) => t.url.includes("winkel.nl"))).toBe(true);
+  });
+});
+
+describe("Live Shell in het neurale web (B159, invoer B163)", () => {
   const shell = () => screen.findByRole("log", { name: /Live Shell/ });
 
   it("toont alleen echte uitvoer, zonder knoppen; nieuwe gebeurtenissen verschijnen vanzelf", async () => {
@@ -80,10 +105,10 @@ describe("Live Shell in het neurale web (B159)", () => {
     const log = await shell();
     // Demo heeft één echte gebeurtenis: een goedkeuring die wacht.
     await waitFor(() => expect(log.textContent).toMatch(/Akkoord gevraagd door Marketing/));
-    // Alleen-lezen: niets om op te klikken of in te typen.
+    // Geen knoppen; sinds B163 precies één invoerregel (naar ARIA, geen terminal).
     const box = log.closest(".nw-shell") as HTMLElement;
     expect(within(box).queryAllByRole("button")).toHaveLength(0);
-    expect(within(box).queryAllByRole("textbox")).toHaveLength(0);
+    expect(within(box).getAllByRole("textbox")).toHaveLength(1);
     // Nieuwe echte gebeurtenis (noodstop met een geheim in de reden) verschijnt zonder verversen, afgeschermd.
     await backend.setEmergencyStop(true, "token: abcdefgh12345678 van klant@winkel.nl");
     await waitFor(() => expect(log.textContent).toMatch(/Noodstop geactiveerd/), { timeout: 8000 });
@@ -100,6 +125,36 @@ describe("Live Shell in het neurale web (B159)", () => {
     await backend.workCreate({ agent_id: agents[0].id, title: "Productteksten schrijven", description: "Schrijf drie teksten", required_outputs: "", acceptance_criteria: "", priority: 2 });
     await waitFor(() => expect(log.textContent).toMatch(/Werk #\d+ .*: in de wachtrij — Productteksten schrijven/), { timeout: 8000 });
   }, 15000);
+
+  it("B163: een opdracht in de shell gaat naar ARIA, met dezelfde regels als de chat", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const log = await shell();
+    const box = log.closest(".nw-shell") as HTMLElement;
+    const input = within(box).getByRole("textbox", { name: /Opdracht aan ARNET/ });
+    // Navigeren: ARIA voert uit, het resultaat staat in het gesprek.
+    fireEvent.change(input, { target: { value: "ga naar Facturen" } });
+    fireEvent.submit(input.closest("form")!);
+    expect((input as HTMLInputElement).value).toBe("");
+    await waitFor(() => expect(log.textContent).toMatch(/› ga naar Facturen\s+\(naar ARIA\)/));
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
+    await waitFor(() => expect(within(card).getByText("Facturen is geopend.")).toBeTruthy());
+    expect(await screen.findByRole("heading", { level: 1, name: "Facturen" })).toBeTruthy();
+  });
+
+  it("B163: via de shell gelden dezelfde toestemmingen (programma start pas na Toestaan)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const box = (await shell()).closest(".nw-shell") as HTMLElement;
+    const input = within(box).getByRole("textbox", { name: /Opdracht aan ARNET/ });
+    fireEvent.change(input, { target: { value: "open Blender" } });
+    fireEvent.submit(input.closest("form")!);
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const card = await within(rail).findByRole("status", { name: "ARIA voert uit" });
+    expect(await within(card).findByRole("button", { name: "Toestaan en Blender openen" })).toBeTruthy();
+    expect(within(card).queryByText(/Blender is gestart/)).toBeNull();
+  });
 
   it("geen verbinding met de kern = dat zeggen, geen verzonnen regels", async () => {
     const backend = createMockBackend();

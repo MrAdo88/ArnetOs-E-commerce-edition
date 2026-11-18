@@ -118,7 +118,8 @@ export function Chat({
   onAnswer,
 }: {
   /** Gesproken vraag (B83): wordt meteen verstuurd; nonce maakt elke vraag uniek. */
-  injected?: { text: string; nonce: number } | null;
+  /** Tekst van buiten het invoervak: gesproken (voice, antwoord wordt voorgelezen) of getypt in de Live Shell. */
+  injected?: { text: string; nonce: number; voice?: boolean } | null;
   /** Het directe antwoord op een gesproken vraag (om voor te lezen). */
   onAnswer?: (text: string) => void;
   compact?: boolean;
@@ -288,13 +289,23 @@ export function Chat({
     }
   };
 
-  // Een gesproken vraag uit de rechterbalk: één keer versturen.
+  // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen. Is ARIA nog bezig,
+  // dan wacht hij tot het vorige klaar is (niet stil laten vallen).
   const lastInjected = useRef(0);
+  const queued = useRef<{ text: string; voice: boolean } | null>(null);
   useEffect(() => {
     if (!injected || injected.nonce === lastInjected.current) return;
     lastInjected.current = injected.nonce;
-    void send(injected.text, true);
+    const voice = injected.voice ?? true;
+    if (pending) queued.current = { text: injected.text, voice };
+    else void send(injected.text, voice);
   }, [injected]);
+  useEffect(() => {
+    if (pending || !queued.current) return;
+    const q = queued.current;
+    queued.current = null;
+    void send(q.text, q.voice);
+  }, [pending]);
 
   const open = async (id: number) => {
     setError(null);

@@ -92,6 +92,11 @@ interface AppState {
   /** Gekozen gesprek in de ARIA-balk ("aria" of een agent-id). */
   railAgent: string;
   setRailAgent: (agentId: string) => void;
+  /** Getypte opdracht voor ARIA van buiten de chat (Live Shell, B163): gaat door dezelfde router als de chat. */
+  askAria: (text: string) => void;
+  /** Laatste opdracht via askAria; de zichtbare rechterbalk neemt hem één keer over (claimAria). */
+  ariaCommand: { text: string; nonce: number } | null;
+  claimAria: (nonce: number) => boolean;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -112,6 +117,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [newVersion, setNewVersion] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [railAgent, setRailAgent] = useState("aria");
+  const [ariaCommand, setAriaCommand] = useState<{ text: string; nonce: number } | null>(null);
+  const claimed = useRef(0);
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [weergave, setW] = useState<Weergave>(DEFAULT_WEERGAVE);
@@ -291,6 +298,20 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     },
     railAgent,
     setRailAgent,
+    askAria: (text: string) => {
+      const t = text.trim();
+      if (!t) return;
+      setRailAgent("aria");
+      if (weergave.rail_collapsed) setWeergave({ rail_collapsed: false });
+      if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 1199px)").matches) setDrawerOpen(true);
+      setAriaCommand({ text: t, nonce: Date.now() });
+    },
+    ariaCommand,
+    claimAria: (nonce: number) => {
+      if (claimed.current === nonce) return false;
+      claimed.current = nonce;
+      return true;
+    },
   };
 
   const info = PAGES[page];
