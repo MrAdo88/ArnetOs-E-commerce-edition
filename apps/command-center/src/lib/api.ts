@@ -39,6 +39,7 @@ import type {
   CommanderSkill,
   CommanderWorkflow,
   ConnectorServer,
+  ServerPackStatus,
   NewConnector,
   WorkTool,
   CreativeAsset,
@@ -505,6 +506,11 @@ export interface Backend {
   softwareRegistry(): Promise<SoftwareRegistry>;
   /** Universal Software Connector (B165): MCP-servers, tools en een recht per tool. */
   connectorsList(): Promise<ConnectorServer[]>;
+  /** ARNET Server-pakket (B176): alleen op een knop van de gebruiker; installeren downloadt. */
+  serverPackStatus(): Promise<ServerPackStatus>;
+  serverPackStart(id: string): Promise<void>;
+  serverPackStop(id: string): Promise<void>;
+  serverPackRemove(id: string, data: boolean): Promise<void>;
   connectorAdd(server: NewConnector): Promise<ConnectorServer>;
   connectorDelete(id: number): Promise<void>;
   connectorRefresh(id: number): Promise<ConnectorServer>;
@@ -744,11 +750,11 @@ export interface Backend {
   voiceRemoveVoice(id: string): Promise<void>;
   /** WAV 16 kHz mono als base64 → tekst. */
   voiceTranscribe(audio: string, lang: string): Promise<string>;
-  /** ElevenLabs (B176): één zin, geluid in stukjes (PCM 16 bit, base64). Alleen na keuze + bevestiging. */
+  /** ElevenLabs (B177): één zin, geluid in stukjes (PCM 16 bit, base64). Alleen na keuze + bevestiging. */
   voiceSpeakStream(text: string, lang: string, speed: number, onAudio: (b64: string) => void): Promise<ElevenStats>;
   voiceSpeakCancel(): Promise<void>;
   elevenlabsUsage(): Promise<ElevenUsage>;
-  /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B176). */
+  /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B177). */
   voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
@@ -1084,6 +1090,10 @@ export const tauriBackend: Backend = {
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
   connectorsList: () => invoke("connectors_list"),
+  serverPackStatus: () => invoke("serverpakket_status"),
+  serverPackStart: (id) => invoke("serverpakket_start", { id }),
+  serverPackStop: (id) => invoke("serverpakket_stop", { id }),
+  serverPackRemove: (id, data) => invoke("serverpakket_remove", { id, data }),
   connectorAdd: (server) => invoke("connector_add", { server }),
   connectorDelete: (id) => invoke("connector_delete", { id }),
   connectorRefresh: (id) => invoke("connector_refresh", { id }),

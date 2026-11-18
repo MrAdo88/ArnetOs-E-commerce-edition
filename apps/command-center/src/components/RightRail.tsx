@@ -399,7 +399,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
           starters={selected === "aria" ? ["Hoe ging de verkoop deze week?", "Welke facturen zijn te laat?", "Wat moet ik vandaag als eerste doen?"] : []}
           injected={spoken}
           onAnswer={(text) => {
-            // Acties van ARIA ("Ik open Blender."): per zin voorlezen in de lopende beurt (B176).
+            // Acties van ARIA ("Ik open Blender."): per zin voorlezen in de lopende beurt (B177).
             const t = currentTurn();
             for (const s of splitSentences(text)) speechSay(t, s);
           }}

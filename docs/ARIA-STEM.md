@@ -1,4 +1,4 @@
-# ARIA-stem: van 10+ seconden naar een gesprek (B176)
+# ARIA-stem: van 10+ seconden naar een gesprek (B177)
 
 Opdracht van de founder (18-11-2026): de stemreactie van ARIA (meer dan 10 seconden) terugbrengen naar 1–2 seconden
 bij eenvoudige gesprekken, zonder de rest van ARNET te breken. Dit document zegt wat er gemeten is, wat de oorzaak was,

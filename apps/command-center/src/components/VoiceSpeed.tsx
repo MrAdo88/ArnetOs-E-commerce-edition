@@ -7,7 +7,7 @@ import type { ElevenUsage, Settings, SpeechStatus } from "../lib/types";
 
 type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars">>;
 
-/** Stemprofielen (B176). "Snel cloud" kan alleen als ElevenLabs al bevestigd, met sleutel en stem. */
+/** Stemprofielen (B177). "Snel cloud" kan alleen als ElevenLabs al bevestigd, met sleutel en stem. */
 const PROFILES: { id: string; label: string; uitleg: string; patch: Patch }[] = [
   { id: "lokaal", label: "Gratis lokaal", uitleg: "Snelst: base + Piper. Alles op deze computer.", patch: { voice_stt_mode: "snel", voice_stt_model: "base", voice_tts_provider: "lokaal" } },
   { id: "gebalanceerd", label: "Gebalanceerd", uitleg: "small (beter Nederlands) + Piper. Gratis, lokaal.", patch: { voice_stt_mode: "snel", voice_stt_model: "", voice_tts_provider: "lokaal" } },
@@ -19,7 +19,7 @@ function profileOf(s: Settings): string {
   return p?.id ?? "eigen";
 }
 
-// Snelheid van gesprekken (B176): snel of nauwkeurig verstaan, en eventueel een vast taalmodel.
+// Snelheid van gesprekken (B177): snel of nauwkeurig verstaan, en eventueel een vast taalmodel.
 // De uitleg noemt alleen wat echt gemeten is (pc met 4 kernen, 10 Nederlandse vragen).
 
 export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChanged: () => void }) {

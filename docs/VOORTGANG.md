@@ -16,10 +16,14 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA-stem sneller (B176) (18-11)
+## ARIA-stem sneller (B177) (18-11)
 
 Zie [`ARIA-STEM.md`](ARIA-STEM.md). Spraakherkenning "snel" (20 s → ±1 s op 4 kernen), whisper-server en Piper blijven geladen, antwoord per zin voorlezen, onderbreken met de knop, meting per stap (dashboard: Stemprestaties), stemprofielen in Voice Studio, ElevenLabs optioneel (betaald, met maandgrens). Stemdownloads werken weer (vaste versie). ✅ Kerntests, Vitest, echte metingen op Linux (whisper.cpp, Piper, Ollama qwen2.5:1.5b). ⏳ Niet getest: echte microfoon en menselijke stem, Windows/macOS-build met whisper-server, echt ElevenLabs (geen sleutel, betaald).
 
+
+## ARNET Server-pakket (B176) (18-11)
+
+Apps → Server-pakket: n8n, Metabase en listmonk installeren, starten, stoppen en verwijderen (Docker of Podman). ✅ Echt getest met containers: alle drie draaiden en antwoordden; listmonk ook via ARNET's eigen code (app + database gestart, gecontroleerd en verwijderd). Kerntests (sjablonen veilig: alleen 127.0.0.1, vaste versies, wachtwoord via variabele; afgeleide geheimen; containers tellen) · Vitest (alleen geteste programma's, zonder Docker niets te installeren). ⏳ Niet getest: Windows/macOS met Docker Desktop; Activepieces, Chatwoot, Postiz, Twenty, Penpot, Kitsu (nog niet in het pakket).
 
 ## Autonome ontwikkelaar: afgerond tot waar het kan (B175) (18-11)
 
@@ -402,7 +406,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ✅ Software Registry met Edition Software Matrix en AI Agent Capability Matrix (B161: Apps → Software-register; 290 apps via Zapier/Make/n8n tellen mee, eerlijk als "alleen versturen")
 - ✅ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library (B164: Mijn Werk → Task Commander)
 - ✅ Universal Software Connector (B165: API → MCP met rechten per tool; browser alleen lezen, echt bedienen nog niet)
-- ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
+- 🔄 "ARNET Server-pakket" (B176): n8n, Metabase en listmonk ✅ (echt getest); Activepieces, Chatwoot, Postiz, Twenty, Maxun, Penpot, Kitsu ⏳ (eerst echt testen)
 - ⏳ Growth Commander: Google Ads (wacht op managersaccount + developer token), Instagram plaatsen, outreach-concepten — 10.1 t/m 10.5 ✅ (echte tests wachten op de sleutels en apps van de founder)
 
 **E-commerce**

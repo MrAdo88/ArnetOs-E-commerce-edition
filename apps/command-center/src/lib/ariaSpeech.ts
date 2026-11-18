@@ -1,4 +1,4 @@
-// Spraakkanaal (B176): Chat stuurt zinnen om voor te lezen, de stembalk leest ze voor. Elke gesproken
+// Spraakkanaal (B177): Chat stuurt zinnen om voor te lezen, de stembalk leest ze voor. Elke gesproken
 // vraag is een "beurt". Onderbreekt de gebruiker, dan wordt alles van die beurt (ook wat nog
 // binnenkomt) niet meer uitgesproken: geen verouderde antwoorden na een onderbreking.
 

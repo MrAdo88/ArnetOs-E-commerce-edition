@@ -80,11 +80,11 @@ export interface Settings {
   /** Online-variant (HTTP op 127.0.0.1 met toegangssleutel). */
   mcp_http_enabled: boolean;
   mcp_http_port: number;
-  /** Spraakherkenning voor gesprekken (B176): "snel" of "nauwkeurig". */
+  /** Spraakherkenning voor gesprekken (B177): "snel" of "nauwkeurig". */
   voice_stt_mode: "snel" | "nauwkeurig";
   /** Vast taalmodel ("base", "small", "turbo"); leeg = automatisch. */
   voice_stt_model: string;
-  /** Stem voor ARIA (B176): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
+  /** Stem voor ARIA (B177): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
   voice_tts_provider: "lokaal" | "elevenlabs";
   /** Bevestigd dat ElevenLabs geld kost; zonder dit nooit een aanvraag. */
   elevenlabs_ok: boolean;
@@ -148,6 +148,7 @@ export type SecretName =
   | "connector_token_3"
   | "connector_token_4"
   | "connector_token_5"
+  | "serverpakket_geheim"
   | "mcp_access_token"
   | "brave_search_api_key"
   | "supabase_anon_key"
@@ -3226,6 +3227,24 @@ export interface Licenses {
   onderdelen: number | null;
 }
 
+/** ARNET Server-pakket (B176): zelf gehoste programma's in containers. */
+export interface ServerService {
+  id: string;
+  name: string;
+  purpose: string;
+  license: string;
+  url: string;
+  download_mb: number;
+  included: boolean;
+  reason: string;
+}
+export interface ServerPackStatus {
+  runtime: string;
+  runtime_note: string;
+  /** state: "niet_geinstalleerd", "gestopt", "start_op", "draait" of "onbekend". */
+  services: { service: ServerService; state: string }[];
+}
+
 /** Universal Software Connector (B165): een MCP-server die de gebruiker toevoegt. */
 export interface ConnectorTool {
   name: string;
@@ -3425,7 +3444,7 @@ export interface AnalysisPreview {
   evidence: string;
 }
 
-/** Spraakherkenning met meetgegevens (B176). */
+/** Spraakherkenning met meetgegevens (B177). */
 export interface Transcript {
   text: string;
   /** "base", "small" of "turbo". */
@@ -3436,7 +3455,7 @@ export interface Transcript {
   ms: number;
 }
 
-/** ElevenLabs (B176). */
+/** ElevenLabs (B177). */
 export interface ElevenStats {
   first_chunk_ms: number;
   bytes: number;

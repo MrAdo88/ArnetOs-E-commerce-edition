@@ -38,7 +38,7 @@ fn service(name: &str) -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 46] = [
+pub const SECRETS: [(&str, &str); 47] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
@@ -82,6 +82,7 @@ pub const SECRETS: [(&str, &str); 46] = [
     ("connector_token_3", "Connector-token 3"),
     ("connector_token_4", "Connector-token 4"),
     ("connector_token_5", "Connector-token 5"),
+    ("serverpakket_geheim", "Server-pakket: hoofdgeheim voor de wachtwoorden (automatisch gemaakt)"),
     ("mcp_access_token", "Toegangssleutel AI-koppeling (online-variant)"),
     ("brave_search_api_key", "Brave Search API-sleutel (zoeken op internet, optioneel)"),
     ("elevenlabs_api_key", "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)"),

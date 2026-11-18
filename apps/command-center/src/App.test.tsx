@@ -1941,7 +1941,7 @@ describe("Command Center", () => {
       await waitFor(() => expect(sources.some((s) => s.started)).toBe(true));
       expect(rail.getByRole("img", { name: /Spreekt/ })).toBeTruthy();
       await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
-      // Per zin voorgelezen (B176): steeds één zin tegelijk, op volgorde; daarna weer stil.
+      // Per zin voorgelezen (B177): steeds één zin tegelijk, op volgorde; daarna weer stil.
       for (let i = 0; i < 20 && !rail.queryByRole("img", { name: /Stil · microfoon uit/ }); i++) {
         await waitFor(() => expect(sources.length).toBeGreaterThan(i));
         await waitFor(() => expect(sources[i].started).toBe(true));
@@ -2064,7 +2064,7 @@ describe("Command Center", () => {
     }
   });
 
-  it("Voice Studio: stemprofielen en ElevenLabs alleen met bevestiging, sleutel en stem (B176)", async () => {
+  it("Voice Studio: stemprofielen en ElevenLabs alleen met bevestiging, sleutel en stem (B177)", async () => {
     const backend = createMockBackend();
     await backend.voiceInstallStt("base");
     render(<App backend={backend} />);
@@ -3709,4 +3709,20 @@ describe("Universal Software Connector (B165)", () => {
     expect((await backend.connectorsList())[0].tools).toHaveLength(0);
     await expect(backend.connectorAdd({ name: "docs", kind: "programma", command: "npx", args: [], url: "", token_slot: null })).rejects.toMatch(/al een connector/);
   }, 20000);
+});
+
+describe("ARNET Server-pakket (B176)", () => {
+  it("toont alleen geteste programma's; zonder Docker of Podman kan er niets geïnstalleerd worden", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("Server-pakket");
+    const page = within(await screen.findByRole("region", { name: "Server-pakket" }));
+    for (const n of ["n8n", "Metabase", "listmonk"]) expect(await page.findByRole("listitem", { name: n })).toBeTruthy();
+    expect(page.getByText(/Nog niet in het pakket/)).toBeTruthy();
+    expect(page.getByText(/Chatwoot/)).toBeTruthy();
+    const install = within(page.getByRole("listitem", { name: "n8n" })).getByRole("button", { name: /Installeren/ });
+    expect((install as HTMLButtonElement).disabled).toBe(true);
+    await expect(backend.serverPackStart("n8n")).rejects.toMatch(/geen Docker/);
+  });
 });

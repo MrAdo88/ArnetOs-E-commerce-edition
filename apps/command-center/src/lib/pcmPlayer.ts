@@ -1,4 +1,4 @@
-// Gestreamd geluid afspelen (B176, ElevenLabs): PCM 16 bit mono in stukjes, naadloos achter elkaar
+// Gestreamd geluid afspelen (B177, ElevenLabs): PCM 16 bit mono in stukjes, naadloos achter elkaar
 // ingepland. Eerste geluid zodra het eerste stukje binnen is; stoppen gaat meteen.
 
 import type { Levels } from "./voice";

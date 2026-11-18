@@ -4,7 +4,7 @@
 #   Linux:   whisper-cli-avx2 en whisper-cli-basis (ARNET kiest zelf), statisch, zonder OpenMP
 #   Windows: whisper-cli-avx2.exe en whisper-cli-basis.exe, met de C-runtime erin (geen extra DLL's)
 #   macOS:   whisper-cli, één universeel programma (Apple Silicon + Intel), zonder Metal
-#   Overal ook whisper-server (B176) in dezelfde varianten: houdt het taalmodel geladen voor gesprekken
+#   Overal ook whisper-server (B177) in dezelfde varianten: houdt het taalmodel geladen voor gesprekken
 #   met ARIA en luistert alleen op 127.0.0.1. Ontbreekt hij, dan gebruikt ARNET whisper-cli.
 # Vereist: git, cmake en een C++-compiler (op GitHub Actions aanwezig).
 set -euo pipefail

@@ -267,7 +267,7 @@ export function Chat({
     return all;
   };
 
-  // Een gesproken vraag terwijl er nog een loopt: niet kwijtraken, maar daarna versturen (B176).
+  // Een gesproken vraag terwijl er nog een loopt: niet kwijtraken, maar daarna versturen (B177).
   const queuedSpoken = useRef<string | null>(null);
   const send = async (raw: string, spoken = false) => {
     const t = raw.trim();
@@ -279,7 +279,7 @@ export function Chat({
     setPending(t);
     setText("");
     setError(null);
-    // Gesproken vraag (B176): elke hele, gecontroleerde zin gaat meteen naar de stem, niet pas als het
+    // Gesproken vraag (B177): elke hele, gecontroleerde zin gaat meteen naar de stem, niet pas als het
     // hele antwoord binnen is. Wat aan het eind nog ontbreekt, volgt daarna; niets dubbel.
     const turn = spoken ? newTurn() : 0;
     const stream = new SentenceStream();
