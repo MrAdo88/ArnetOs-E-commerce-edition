@@ -11,6 +11,7 @@ import PUBLIC_PRACTICE from "../../../../crates/arnet-core/data/brain-public-pra
 import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
 import { buildShellLines } from "./liveShell";
 import { buildRegistry } from "./softwareRegister";
+import { buildDevActivity } from "./devActivity";
 import { builtinWorkflows, checkValues, describeWorkflow, fillPlan, fillText, planFields, planOrder, planTexts, validatePlan } from "./commander";
 import {
   invoiceTotals,
@@ -3780,6 +3781,13 @@ export function createMockBackend(
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
     },
+    // Zelfde regels als ontwikkeling::overzicht in de kern (B167). De demo heeft geen werkkopieën, downloads of vaardigheden op schijf.
+    async devActivity() {
+      return buildDevActivity(workItems, workSteps);
+    },
+    async skillDeactivate(naam) {
+      throw `"${naam}" is niet actief`;
+    },
     // Universal Software Connector (B165): zelfde regels als connector.rs. Demo: er draait geen echte
     // MCP-server, dus "tools ophalen" faalt eerlijk.
     async connectorsList() {
@@ -3956,6 +3964,37 @@ export function createMockBackend(
         { id: "administratie.factuur_concept", category: "administratie", op: "schrijven", description: "Een conceptfactuur maken" },
         { id: "groei.plan", category: "winkel", op: "schrijven", description: "Een groeiplan zonder budget maken" },
         { id: "berichten.klantmail_concept", category: "berichten", op: "schrijven", description: "Een antwoord-concept schrijven" },
+        { id: "github.zoeken", category: "web", op: "lezen", description: "Openbare GitHub-repositories zoeken" },
+        { id: "github.repo", category: "web", op: "lezen", description: "Gegevens van één openbare GitHub-repository" },
+        { id: "github.bestanden", category: "web", op: "lezen", description: "De bestanden van een openbare GitHub-repository" },
+        { id: "github.lezen", category: "web", op: "lezen", description: "Eén tekstbestand uit een openbare GitHub-repository lezen" },
+        { id: "github.commits", category: "web", op: "lezen", description: "De laatste commits van een openbare GitHub-repository" },
+        { id: "github.issues", category: "web", op: "lezen", description: "Open issues en pull requests van een openbare GitHub-repository" },
+        { id: "github.downloaden", category: "bestanden", op: "schrijven", description: "Een openbare GitHub-repository downloaden naar een eigen map gh-... in Projecten (niets uitgevoerd)" },
+        { id: "web.zoeken", category: "web", op: "lezen", description: "Zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia)" },
+        { id: "github.vergelijken", category: "web", op: "lezen", description: "2 tot 5 GitHub-repositories vergelijken (licentie, onderhoud, bronnen)" },
+        { id: "project.werkruimtes", category: "bestanden", op: "lezen", description: "Projecten met git-stand, downloads en werkkopieën" },
+        { id: "app.fouten", category: "bestanden", op: "lezen", description: "Recente fouten in ARNET (zonder sleutels)" },
+        { id: "agents.ontwikkelplan", category: "agents", op: "lezen", description: "Het vaste ontwikkelplan (onderzoek → bouwen → testen → beveiliging)" },
+        { id: "vaardigheid.zoeken", category: "bestanden", op: "lezen", description: "Bestaat er al gereedschap of een vaardigheid voor wat je nodig hebt?" },
+        { id: "vaardigheid.lijst", category: "bestanden", op: "lezen", description: "Alle vaardigheden met versie en status" },
+        { id: "vaardigheid.voorstellen", category: "bestanden", op: "schrijven", description: "Een nieuwe vaardigheid voorstellen (reeks lees-gereedschap)" },
+        { id: "vaardigheid.testen", category: "bestanden", op: "lezen", description: "Het testgeval van een vaardigheid echt uitvoeren" },
+        { id: "vaardigheid.activeren", category: "bestanden", op: "uitvoeren", description: "Een geslaagde vaardigheid activeren (goedkeuring)" },
+        { id: "vaardigheid.uitzetten", category: "bestanden", op: "schrijven", description: "Een vaardigheid uitzetten" },
+        { id: "vaardigheid.gebruiken", category: "bestanden", op: "lezen", description: "Een actieve vaardigheid gebruiken" },
+        { id: "code.zoeken", category: "bestanden", op: "lezen", description: "Waar staat de definitie van een functie of type" },
+        { id: "code.gebruik", category: "bestanden", op: "lezen", description: "Waar wordt een functie of type gebruikt" },
+        { id: "code.bestand", category: "bestanden", op: "lezen", description: "Definities en afhankelijkheden van één bestand" },
+        { id: "code.overzicht", category: "bestanden", op: "lezen", description: "Overzicht van een project en mogelijk dubbel werk" },
+        { id: "kopie.maken", category: "bestanden", op: "schrijven", description: "Een werkkopie van een project maken (origineel blijft ongewijzigd)" },
+        { id: "kopie.lezen", category: "bestanden", op: "lezen", description: "Eén bestand uit de werkkopie lezen" },
+        { id: "kopie.zoeken", category: "bestanden", op: "lezen", description: "Tekst zoeken in de werkkopie" },
+        { id: "kopie.vervangen", category: "bestanden", op: "schrijven", description: "In de werkkopie één stuk tekst vervangen" },
+        { id: "kopie.schrijven", category: "bestanden", op: "schrijven", description: "Een bestand in de werkkopie schrijven" },
+        { id: "kopie.verschil", category: "bestanden", op: "lezen", description: "Wat er in de werkkopie anders is (diff)" },
+        { id: "kopie.voorstel", category: "bestanden", op: "schrijven", description: "Het verschil als voorstel opslaan" },
+        { id: "kopie.testen", category: "bestanden", op: "uitvoeren", description: "De tests van de werkkopie draaien" },
         { id: "project.lijst", category: "bestanden", op: "lezen", description: "Welke softwareprojecten er in de map Projecten staan" },
         { id: "project.bestanden", category: "bestanden", op: "lezen", description: "De bestanden van een project" },
         { id: "project.lezen", category: "bestanden", op: "lezen", description: "Eén tekstbestand uit een project lezen" },

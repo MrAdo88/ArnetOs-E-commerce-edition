@@ -20,7 +20,7 @@ use std::process::{Command, Stdio};
 
 pub const PIPER_RELEASE: &str = "2023.11.14-2";
 const PIPER_URL: &str = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2";
-/// Vaste versie van de stemmen (B167). Op "main" zijn alle vier de stemmen half november 2026 opnieuw
+/// Vaste versie van de stemmen (B176). Op "main" zijn alle vier de stemmen half november 2026 opnieuw
 /// getraind en vervangen; de controlesommen hieronder horen bij deze versie (2 november 2026). Met
 /// "main" mislukte daardoor elke stemdownload op de controlesom.
 const VOICE_REVISION: &str = "e7229f7d33a10e145e109b886d661984201ac3c4";
@@ -314,7 +314,7 @@ pub fn pick_voice(st: &SpeechStatus, chosen: &str, text: &str) -> Option<String>
 
 /// Tekst voorlezen: geeft het geluid terug als WAV. `speed` 0,5–2 (1 = normaal).
 pub fn speak(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
-    // Eerst de blijvende Piper (B167: 132 ms per zin in plaats van 402 ms); lukt dat niet, de oude weg.
+    // Eerst de blijvende Piper (B176: 132 ms per zin in plaats van 402 ms); lukt dat niet, de oude weg.
     let clean = spoken_text_max(text, MAX_SPOKEN_CHARS);
     let st = status(paths);
     if st.tts_ready && !clean.is_empty() {
@@ -334,7 +334,7 @@ pub fn speak_once(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Resu
     speak_max(paths, voice_id, text, speed, MAX_SPOKEN_CHARS)
 }
 
-/// Piper als blijvend proces (B167): de stem wordt één keer geladen; elke regel op stdin wordt een
+/// Piper als blijvend proces (B176): de stem wordt één keer geladen; elke regel op stdin wordt een
 /// WAV-bestand in een eigen tijdelijke map (pad op stdout). Eén zin tegelijk; na 10 minuten zonder
 /// gebruik stopt hij. Andere stem of snelheid = opnieuw starten.
 pub mod piper_worker {
@@ -620,7 +620,7 @@ pub fn clean_transcript(raw: &str) -> String {
         .join(" ")
 }
 
-/// Hoe whisper.cpp een gesproken vraag verwerkt (B167). Gemeten op een pc met 4 kernen (10 Nederlandse
+/// Hoe whisper.cpp een gesproken vraag verwerkt (B176). Gemeten op een pc met 4 kernen (10 Nederlandse
 /// vragen): het zwaarste model (turbo) kostte 20 s per vraag, omdat whisper altijd een venster van 30 s
 /// doorrekent en met 5 kandidaten zoekt. "Snel" kiest small (of base) en zoekt rechtdoor (greedy); bij
 /// small rekent het alleen een venster ter lengte van de opname: 4,3 s → 1,2 s, mét minder fouten.
@@ -636,7 +636,7 @@ pub struct SttPlan {
 }
 
 /// Volgorde per modus: snel = het eerste geïnstalleerde van small, base, turbo; nauwkeurig = turbo,
-/// small, base (het gedrag van vóór B167).
+/// small, base (het gedrag van vóór B176).
 fn order(mode: &str) -> [&'static str; 3] {
     if mode == "nauwkeurig" { ["turbo", "small", "base"] } else { ["small", "base", "turbo"] }
 }
@@ -677,7 +677,7 @@ pub fn stt_plan(paths: &Paths, settings: &Settings, secs: f32) -> Result<SttPlan
     Ok(SttPlan { model, model_id: info.id, greedy: fast, audio_ctx: if window { audio_ctx_for(secs) } else { 0 }, threads: stt_threads() })
 }
 
-/// Het taalmodel voor spraak (B86/B167): zie `stt_plan`.
+/// Het taalmodel voor spraak (B86/B176): zie `stt_plan`.
 pub fn stt_model(paths: &Paths, settings: &Settings) -> Result<PathBuf, String> {
     stt_plan(paths, settings, 0.0).map(|p| p.model)
 }
@@ -700,7 +700,7 @@ pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Resul
     transcribe_with(whisper, &plan, wav, lang)
 }
 
-/// Zoals `transcribe`, met een plan (B167).
+/// Zoals `transcribe`, met een plan (B176).
 pub fn transcribe_with(whisper: &Path, plan: &SttPlan, wav: &[u8], lang: &str) -> Result<String, String> {
     let wav = prepare_recording(wav)?;
     let wav = wav.as_slice();
@@ -721,7 +721,7 @@ pub fn transcribe_with(whisper: &Path, plan: &SttPlan, wav: &[u8], lang: &str) -
     finish_transcript(&std::fs::read_to_string(&txt).map_err(|e| e.to_string())?)
 }
 
-/// Uitkomst van een gesproken vraag, met wat er gebruikt is en hoe lang het duurde (B167).
+/// Uitkomst van een gesproken vraag, met wat er gebruikt is en hoe lang het duurde (B176).
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct Transcript {
     pub text: String,
@@ -883,7 +883,7 @@ mod tests {
     fn speech_uses_the_best_downloaded_model() {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
-        // Nauwkeurig = het gedrag van vóór B167: het zwaarste model.
+        // Nauwkeurig = het gedrag van vóór B176: het zwaarste model.
         let s = Settings { voice_stt_mode: "nauwkeurig".into(), ..Settings::default() };
         assert!(stt_model(&p, &s).is_err());
         let dir = subtitles::models_dir(&p);
@@ -1020,7 +1020,7 @@ mod tests {
         }
     }
 
-    /// Echte test (B167): stemmotor en stem installeren zoals de app (vaste versie, controlesom),
+    /// Echte test (B176): stemmotor en stem installeren zoals de app (vaste versie, controlesom),
     /// daarna drie zinnen via de blijvende Piper. ARNET_REAL_VOICE_DIR = lege map.
     #[test]
     #[ignore]

@@ -1,4 +1,4 @@
-//! whisper-server als blijvend proces voor gesprekken met ARIA (B167).
+//! whisper-server als blijvend proces voor gesprekken met ARIA (B176).
 //!
 //! whisper-cli start voor elke vraag opnieuw en laadt het taalmodel opnieuw (gemeten: 0,2–0,4 s plus
 //! het opstarten). whisper-server (MIT, uit dezelfde whisper.cpp-versie) houdt het model geladen en

@@ -1,4 +1,4 @@
-//! ElevenLabs als optionele, betaalde stem voor ARIA (B167).
+//! ElevenLabs als optionele, betaalde stem voor ARIA (B176).
 //!
 //! Alleen als de gebruiker dat zelf kiest: stem "ElevenLabs" + vinkje "dit kost geld" + eigen sleutel
 //! in de keyring + een maandgrens in tekens die nooit wordt overschreden. Geen enkele stille

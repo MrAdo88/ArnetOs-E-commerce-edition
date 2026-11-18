@@ -38,7 +38,7 @@ export interface Segmenter {
   reset(): void;
 }
 
-/** Zo lang stil = klaar met praten (B167: was 900 ms; een pauze na "Hey ARIA" vangt de 8 s-stand op). */
+/** Zo lang stil = klaar met praten (B176: was 900 ms; een pauze na "Hey ARIA" vangt de 8 s-stand op). */
 export const WAKE_SILENCE_MS = 600;
 
 export function createSegmenter({ threshold = 0.08, silenceMs = WAKE_SILENCE_MS, minSpeechMs = 250, maxMs = 8000 } = {}): Segmenter {

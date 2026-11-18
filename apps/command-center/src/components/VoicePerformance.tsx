@@ -6,7 +6,7 @@ import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
 import { clearVoiceMetrics, onVoiceMetrics, segments, summarize, total, voiceTurns, type VoiceTurn } from "../lib/voiceMetrics";
 
-// Stemprestaties op het dashboard (B167): echte metingen van gesproken vragen aan ARIA. Alleen zichtbaar
+// Stemprestaties op het dashboard (B176): echte metingen van gesproken vragen aan ARIA. Alleen zichtbaar
 // als er minstens één gesproken vraag gemeten is; nooit wat er gezegd is, alleen tijden en motoren.
 
 const sec = (ms: number | null) => (ms === null ? "–" : ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(2).replace(".", ",")} s`);
