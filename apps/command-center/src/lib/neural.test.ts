@@ -107,6 +107,11 @@ describe("neuraal web: toestanden uit echte gegevens", () => {
 
   it("mislukt werk blijft een tijd rood en verdwijnt daarna", () => {
     expect(node(base({ work: [work(1, "FAILED")] }), "agents").state).toBe("fout");
+    // Ook als er tegelijk een akkoord wacht, staat "mislukt" in het label.
+    const ap = { id: 1, task_id: 1, agent_id: "marketing", agent_name: "Marketing", kind: "actie", title: "x", detail: "", amount_cents: null, platform: null, platform_label: null, status: "wacht", reason: null, created_at: iso(0), decided_at: null } as Approval;
+    const both = node(base({ work: [work(1, "FAILED")], approvals: [ap] }), "agents");
+    expect(both.state).toBe("akkoord");
+    expect(both.label).toMatch(/1 wacht.*1 mislukt/);
     expect(node(base({ work: [work(1, "FAILED", ERROR_WINDOW_MS + 1000)] }), "agents").state).toBe("rust");
   });
 
