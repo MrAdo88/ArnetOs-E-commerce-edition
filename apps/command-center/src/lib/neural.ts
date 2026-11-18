@@ -188,6 +188,7 @@ export function nodeForTool(tool: string | null): NodeId {
     case "onderzoek":
     case "research":
     case "browser":
+    case "github":
       return "web";
     case "studio":
     case "creative":
@@ -211,6 +212,8 @@ export function nodeForTool(tool: string | null): NodeId {
     case "memory":
       return "geheugen";
     case "project":
+    case "kopie":
+    case "code":
     case "aria":
     case "bestanden":
     case "desktop":
