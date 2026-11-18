@@ -751,6 +751,14 @@ function AriaHistoryCard() {
 function AriaActionsCard() {
   const { backend, settings, reloadSettings } = useApp();
   const [error, setError] = useState<string | null>(null);
+  const [brave, setBrave] = useState<SecretStatus | null>(null);
+  const loadBrave = useCallback(() => {
+    backend
+      .secretStatus()
+      .then((l) => setBrave(l.find((x) => x.name === "brave_search_api_key") ?? null))
+      .catch(() => setBrave(null));
+  }, [backend]);
+  useEffect(loadBrave, [loadBrave]);
   if (!settings) return null;
   const toggle = async (key: "aria_navigeren" | "aria_lezen" | "aria_opdrachten" | "aria_beheren", value: boolean) => {
     setError(null);
@@ -815,6 +823,13 @@ function AriaActionsCard() {
         />
         <span className="muted small">Voor "wat voor weer is het?". Weer en nieuws komen van Open-Meteo, NOS en Tweakers (gratis, zonder sleutel), altijd met bron.</span>
       </label>
+      <div className="stack">
+        <span>
+          <b>Zoeken op internet</b> (B157): zonder sleutel zoekt ARIA in Wikipedia (gratis). Met een eigen Brave Search-sleutel (Brave heeft een gratis
+          abonnement) zoekt ARIA op het hele internet. De sleutel staat alleen in de beveiligde sleutelopslag van je computer.
+        </span>
+        {brave && <SecretField status={brave} onChanged={loadBrave} />}
+      </div>
       <AriaProgramsList />
       <p className="card-note">Alles wat ARIA doet staat in het actielogboek.</p>
       {error && <Message feedback={{ ok: false, text: error }} />}

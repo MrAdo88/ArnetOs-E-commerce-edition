@@ -133,6 +133,7 @@ export type SecretName =
   | "webhook_url_4"
   | "webhook_url_5"
   | "mcp_access_token"
+  | "brave_search_api_key"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -3218,6 +3219,13 @@ export interface AriaWeather {
   omschrijving: string;
   bron: string;
   bron_url: string;
+  opgehaald: string;
+}
+/** B157: zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia). */
+export interface AriaWebSearch {
+  vraag: string;
+  aanbieder: string;
+  treffers: { titel: string; url: string; fragment: string; tijd: string | null }[];
   opgehaald: string;
 }
 /** B156: laatste nieuws (NOS, Tweakers), per bericht bron, link en tijd. */

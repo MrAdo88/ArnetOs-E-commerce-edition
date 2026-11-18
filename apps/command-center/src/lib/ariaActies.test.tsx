@@ -699,6 +699,26 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.message).toContain("projectmap: Gelukt");
   });
 
+  it("B157: zoeken op internet; zonder eigen sleutel Wikipedia, met sleutel Brave; bestanden zoeken blijft bestanden zoeken", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    expect(p("ARIA, zoek op internet naar de nieuwste AI ontwikkelingen")).toEqual([{ type: "webSearch", query: "de nieuwste ai ontwikkelingen" }]);
+    expect(p("search the web for electric cars")).toEqual([{ type: "webSearch", query: "electric cars" }]);
+    expect(p("zoek online goedkope vliegtickets")).toEqual([{ type: "webSearch", query: "goedkope vliegtickets" }]);
+    expect(p("wat zegt wikipedia over amsterdam?")).toEqual([{ type: "webSearch", query: "amsterdam" }]);
+    expect(p("zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
+    const d = deps(backend);
+    const [wiki] = await runAriaSteps([{ type: "webSearch", query: "amsterdam" }], d);
+    expect(wiki.outcome).toBe("gelukt");
+    expect(wiki.message).toContain("(bron: Wikipedia)");
+    expect(wiki.message).toContain("Brave Search-sleutel");
+    await backend.setSecret("brave_search_api_key", "demo-sleutel");
+    const [web] = await runAriaSteps([{ type: "webSearch", query: "amsterdam" }], d);
+    expect(web.message).toContain("(bron: Brave Search)");
+    expect(web.message).not.toContain("demo-sleutel");
+  });
+
   it("B156: weer en nieuws herkennen en live ophalen met bron; document samenvatten of een vraag erover", async () => {
     const backend = createMockBackend();
     const tg = await targets();

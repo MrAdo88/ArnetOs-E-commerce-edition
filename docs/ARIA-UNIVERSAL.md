@@ -23,7 +23,7 @@ Statussen: **GEVERIFIEERD** (gebouwd + geautomatiseerd getest; native acceptatie
 | Pad-ontsnapping, symlinks, onbekende mappen | GEVERIFIEERD | `openable_in` (canonicaliseren binnen roots), tests B124/B135 | — |
 | **Weer** (vandaag/morgen, plaats) met bron en tijd | GEVERIFIEERD (nieuw, B156; Open-Meteo, gratis, geen sleutel) | `live.rs`; tests `live::tests` + handmatige echte test | Echte bron opgehaald vanuit de ontwikkelomgeving; nog niet in de app |
 | **Nieuws** (algemeen, tech) met bron, link, tijd, zonder dubbel | GEVERIFIEERD (nieuw, B156; NOS, Tweakers) | `live.rs`; tests + handmatige echte test | Idem |
-| Zoeken op internet (algemeen) | DEELS: wetenschappelijke bronnen (`onderzoek.rs`: OpenAlex, Crossref, arXiv), webpagina lezen (`werk::read_web`, `aria_web`); geen algemene zoekmachine-API | `onderzoek.rs`, `aria_web.rs` | — |
+| Zoeken op internet | GEVERIFIEERD (B157): Wikipedia zonder sleutel; het hele web met een eigen Brave Search-sleutel | `zoeken.rs`; tests `zoeken::tests` + handmatig tegen de echte Wikipedia | Brave nog niet met een echte sleutel |
 | Programma's starten / venster naar voren / netjes sluiten | GEVERIFIEERD (alleen toegestane programma's) | `desktop_apps.rs` (B129/B130) | Deels (Linux) |
 | ARNET-schermen, thema, websites in ARNET Browser | GEVERIFIEERD | `ariaActies.ts` (page, theme, site) | Deels |
 | Formulieren invullen/versturen (nooit wachtwoord/betaling) | GEVERIFIEERD | `aria_form.rs` (B132) | Deels |
@@ -50,7 +50,7 @@ ARIA begrijpt nu (NL/EN, getypt of gesproken):
 
 - Native acceptatie op Windows/macOS (vraagt een echte computer; de founder).
 - Echt AI-model voor samenvatten (lokaal Ollama of eigen sleutel van de founder; geen betaalde aanroepen zonder akkoord).
-- Algemene zoekmachine: vraagt een (gratis of eigen) zoek-API met sleutel; niet zonder akkoord ingebouwd.
+- Zoeken op het hele web: werkt pas als de founder een eigen (gratis) Brave Search-sleutel invult; zonder sleutel Wikipedia.
 
 ## Validatie door de founder (na de volgende versie)
 
@@ -58,3 +58,4 @@ ARIA begrijpt nu (NL/EN, getypt of gesproken):
 2. ARIA: "laatste technologie nieuws" → berichten met link; tik een link aan.
 3. ARIA: "zoek de factuur" → "vat het samen".
 4. Met de microfoon: "Hey ARIA, gaat het morgen regenen?"
+5. ARIA: "zoek op internet naar de nieuwste AI ontwikkelingen" → resultaten met link en bron (Wikipedia, of Brave met eigen sleutel).

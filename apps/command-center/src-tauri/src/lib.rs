@@ -2114,6 +2114,7 @@ pub fn run() {
             aria::aria_summarize_document,
             aria::aria_weather,
             aria::aria_news,
+            aria::aria_web_search,
             aria::ai_usage_by_model,
             aria::aria_revoke,
             aria::aria_model_choices,
