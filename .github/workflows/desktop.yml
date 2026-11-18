@@ -531,6 +531,8 @@ jobs:
             Het neurale web werkt nu direct bij zodra er iets gebeurt, in plaats van om de paar seconden.
             Nieuw: ARIA als ontwikkelaar. Agents kunnen openbare code onderzoeken en downloaden, gericht in code zoeken
             en wijzigingen maken in een aparte werkkopie (nooit direct in je eigen bestanden), met tests en een opleverstap.
+            Nieuw onder Apps: het Server-pakket. Installeer met één knop n8n, Metabase of listmonk op je eigen computer
+            (Docker of Podman nodig; alleen bereikbaar op deze computer). Alle drie zijn echt met containers getest.
             Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
