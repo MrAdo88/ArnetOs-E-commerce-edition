@@ -760,6 +760,34 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+/// Softwareregister (B161): alle software die ARNET kent, met de echte stand. Alleen lezen: het
+/// register installeert of koppelt niets. Leest alleen óf een sleutel bestaat, nooit de waarde.
+#[tauri::command]
+async fn software_registry() -> Result<arnet_core::software::Registry, String> {
+    blocking(|| {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        let c = conn()?;
+        let accounts = arnet_core::apps::accounts(&c).map(|l| l.into_iter().map(|a| a.app).collect()).unwrap_or_default();
+        let has = |n: &str| arnet_core::secrets::get(n).ok().flatten().is_some();
+        let capabilities = arnet_core::capabilities::registry(&arnet_core::capabilities::Inputs { settings: &settings, emergency: store::emergency_active(&p), has_secret: &has, accounts });
+        let ed = edition::current();
+        let mut agents = Vec::new();
+        for a in arnet_core::agents::list(&c)?.into_iter().filter(|a| ed.lists(a)) {
+            let tools = arnet_core::agentconfig::get(&c, &a.id)?.config.tools;
+            agents.push((a.id, a.name, tools));
+        }
+        Ok(arnet_core::software::build(&arnet_core::software::Inputs {
+            capabilities,
+            installed: arnet_core::desktop_apps::installed(),
+            flatpak: aanbevolen::flatpak_installed(),
+            edition: ed.id,
+            agents,
+        }))
+    })
+    .await
+}
+
 /// Live Shell (B159): wat ARNET nu doet, alleen-lezen, al afgeschermd en schoongemaakt in de kern.
 /// De echte sleutels uit de keyring (om ook die af te schermen) houden we een minuut vast, zodat de
 /// keyring niet bij elke verversing wordt gelezen.
@@ -2478,6 +2506,7 @@ pub fn run() {
             work_list,
             work_steps,
             live_shell,
+            software_registry,
             work_board,
             work_stalled,
             work_today,
