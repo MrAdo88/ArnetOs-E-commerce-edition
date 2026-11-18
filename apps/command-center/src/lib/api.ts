@@ -33,6 +33,10 @@ import type {
   WorkStep,
   ShellLine,
   SoftwareRegistry,
+  CommanderPlan,
+  CommanderStarted,
+  CommanderSkill,
+  CommanderWorkflow,
   WorkTool,
   CreativeAsset,
   CreativeJob,
@@ -489,6 +493,17 @@ export interface Backend {
   liveShell(limit: number): Promise<ShellLine[]>;
   /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
   softwareRegistry(): Promise<SoftwareRegistry>;
+  /** Task Commander (B164): plan voorstellen (AI, voert niets uit), en een goedgekeurd plan starten. */
+  commanderPropose(text: string): Promise<CommanderPlan>;
+  commanderStart(plan: CommanderPlan): Promise<CommanderStarted>;
+  skillsList(): Promise<CommanderSkill[]>;
+  skillSave(skill: CommanderSkill): Promise<CommanderSkill>;
+  skillDelete(id: number): Promise<void>;
+  skillRun(id: number, values: Record<string, string>): Promise<WorkItem>;
+  workflowsList(): Promise<CommanderWorkflow[]>;
+  workflowSave(name: string, description: string, plan: CommanderPlan): Promise<CommanderWorkflow>;
+  workflowDelete(id: string): Promise<void>;
+  workflowStart(id: string, values: Record<string, string>): Promise<CommanderStarted>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
   workStalled(): Promise<StalledWork[]>;
   /** Wat het team vandaag deed (B126). */
@@ -1016,6 +1031,16 @@ export const tauriBackend: Backend = {
   workSteps: (id) => invoke("work_steps", { id }),
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
+  commanderPropose: (text) => invoke("commander_propose", { text }),
+  commanderStart: (plan) => invoke("commander_start", { plan }),
+  skillsList: () => invoke("skills_list"),
+  skillSave: (skill) => invoke("skill_save", { skill }),
+  skillDelete: (id) => invoke("skill_delete", { id }),
+  skillRun: (id, values) => invoke("skill_run", { id, values }),
+  workflowsList: () => invoke("workflows_list"),
+  workflowSave: (name, description, plan) => invoke("workflow_save", { name, description, plan }),
+  workflowDelete: (id) => invoke("workflow_delete", { id }),
+  workflowStart: (id, values) => invoke("workflow_start", { id, values }),
   workBoard: (rootId) => invoke("work_board", { rootId }),
   workStalled: () => invoke("work_stalled"),
   workToday: () => invoke("work_today"),

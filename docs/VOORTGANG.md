@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Task Commander, Skill Engine en Workflow Library (B164) (18-11)
+
+Mijn Werk → Task Commander: plan voor meerdere agents uit gewone taal (AI stelt voor, jij start), eigen skills met [velden], werkstroombibliotheek (6 ingebouwd + eigen). ✅ Kerntests (planregels, plan wordt boom van werk, robuust AI-antwoord lezen, velden verplicht, skills, bibliotheek; plan loopt in de echte takenlus van deelstap tot hoofdopdracht; upgradetest database 54) · Vitest (zelf samenstellen en starten, geen AI = eerlijke melding, ongeldig plan geweigerd, skill en werkstroom starten) · gezien in de app met demogegevens. ⏳ Niet getest: een plan voorstellen met een echte AI (lokaal of extern) en native Windows/macOS.
+
 ## Softwareregister (B161) (18-11)
 
 Apps → Software-register: alle software (koppelingen, apps via Zapier/Make/n8n, programma's in ARNET OS, aanbevolen apps, programma's op deze computer) met echte stand, per editie en per agent. Alleen kijken. ✅ Kerntests (catalogus geldig, echte stand koppelingen, webhook-apps alleen versturen, alleen "geïnstalleerd" als gevonden, elk ISO-programma echt in een pakketlijst, agentrechten, telling per editie) · Vitest (scherm, zoeken, drie weergaven, geen knoppen, noodstop) · gezien in de app met demogegevens. ⏳ Niet getest: native Windows/macOS (herkenning van geïnstalleerde programma's daar).
@@ -348,7 +352,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ✅ Hybrid Edition na installatie getest, inclusief het thema van de gekozen editie (`build-20261025-65`, keuze Design)
 - ✅ Debian-logo op het inlogscherm en in het startmenu vervangen door het ARNET-logo (getest met E-commerce `build-20261028-66`; de andere edities krijgen het bij hun volgende build)
 - ✅ Software Registry met Edition Software Matrix en AI Agent Capability Matrix (B161: Apps → Software-register; 290 apps via Zapier/Make/n8n tellen mee, eerlijk als "alleen versturen")
-- ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
+- ✅ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library (B164: Mijn Werk → Task Commander)
 - ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
 - ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
 - ⏳ Growth Commander: Google Ads (wacht op managersaccount + developer token), Instagram plaatsen, outreach-concepten — 10.1 t/m 10.5 ✅ (echte tests wachten op de sleutels en apps van de founder)
