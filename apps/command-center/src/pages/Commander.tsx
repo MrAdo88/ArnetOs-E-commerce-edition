@@ -5,7 +5,7 @@ import { planFields } from "../lib/commander";
 import type { Agent, CommanderPlan, CommanderSkill, CommanderStarted, CommanderStep, CommanderWorkflow } from "../lib/types";
 
 /**
- * Task Commander, Skill Engine en Workflow Library (B162). Plannen maak je hier; het werk zelf zie je bij
+ * Task Commander, Skill Engine en Workflow Library (B163). Plannen maak je hier; het werk zelf zie je bij
  * Taken. Niets start vanzelf: de AI stelt alleen voor, jij past aan en klikt op Plan starten.
  */
 

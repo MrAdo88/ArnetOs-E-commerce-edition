@@ -1634,7 +1634,7 @@ export function createMockBackend(
   };
   // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
   const agentSettingsStore = new Map<string, { current: StoredAgentConfig; versions: (AgentConfigVersion & { config: AgentConfig })[]; calls: number; tokens: number }>();
-  // Task Commander (B162): eigen skills en werkstromen, alleen in het geheugen van de demo.
+  // Task Commander (B163): eigen skills en werkstromen, alleen in het geheugen van de demo.
   const mockSkills: CommanderSkill[] = [];
   const mockFlows: { id: number; name: string; description: string; plan: CommanderPlan; uses: number }[] = [];
   const agentStore = (agentId: string) => {
@@ -3747,7 +3747,7 @@ export function createMockBackend(
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
     },
-    // Task Commander (B162): zelfde regels als commander.rs. Demo: geen echte AI, dus geen voorstel.
+    // Task Commander (B163): zelfde regels als commander.rs. Demo: geen echte AI, dus geen voorstel.
     async commanderPropose(text) {
       if (!text.trim()) throw "Beschrijf wat er moet gebeuren (max. 2.000 tekens)";
       throw "Demo: er is geen AI gekoppeld, dus geen voorstel. Stel het plan zelf samen.";

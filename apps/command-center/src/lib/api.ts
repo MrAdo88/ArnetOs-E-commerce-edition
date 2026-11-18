@@ -493,7 +493,7 @@ export interface Backend {
   liveShell(limit: number): Promise<ShellLine[]>;
   /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
   softwareRegistry(): Promise<SoftwareRegistry>;
-  /** Task Commander (B162): plan voorstellen (AI, voert niets uit), en een goedgekeurd plan starten. */
+  /** Task Commander (B163): plan voorstellen (AI, voert niets uit), en een goedgekeurd plan starten. */
   commanderPropose(text: string): Promise<CommanderPlan>;
   commanderStart(plan: CommanderPlan): Promise<CommanderStarted>;
   skillsList(): Promise<CommanderSkill[]>;

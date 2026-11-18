@@ -3184,7 +3184,7 @@ export interface Licenses {
   onderdelen: number | null;
 }
 
-/** Task Commander (B162): een plan voor meerdere agents dat de gebruiker zelf goedkeurt en start. */
+/** Task Commander (B163): een plan voor meerdere agents dat de gebruiker zelf goedkeurt en start. */
 export interface CommanderStep {
   key: string;
   agent: string;
@@ -3203,7 +3203,7 @@ export interface CommanderStarted {
   root: WorkItem;
   steps: WorkItem[];
 }
-/** Skill Engine (B162): herbruikbare opdracht voor één agent met [velden]. */
+/** Skill Engine (B163): herbruikbare opdracht voor één agent met [velden]. */
 export interface CommanderSkill {
   id: number;
   name: string;
@@ -3214,7 +3214,7 @@ export interface CommanderSkill {
   last_used_at: string | null;
   fields: string[];
 }
-/** Workflow Library (B162): ingebouwd ("ingebouwd:<naam>") of eigen (nummer). */
+/** Workflow Library (B163): ingebouwd ("ingebouwd:<naam>") of eigen (nummer). */
 export interface CommanderWorkflow {
   id: string;
   name: string;

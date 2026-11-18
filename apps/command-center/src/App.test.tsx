@@ -3593,7 +3593,7 @@ describe("Softwareregister (B161)", () => {
   });
 });
 
-describe("Task Commander, skills en werkstromen (B162)", () => {
+describe("Task Commander, skills en werkstromen (B163)", () => {
   it("plan zelf samenstellen en starten: hoofdopdracht met wachtende stap", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

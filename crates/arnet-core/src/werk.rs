@@ -489,7 +489,7 @@ pub fn create(conn: &Connection, paths: &Paths, n: &NewWork) -> Result<WorkItem,
     Ok(item)
 }
 
-/// Task Commander (B162): een plan dat de gebruiker zelf heeft goedgekeurd, in één keer als boom van werk.
+/// Task Commander (B163): een plan dat de gebruiker zelf heeft goedgekeurd, in één keer als boom van werk.
 /// `nodes` zijn de stappen met de index van hun bovenliggende stap (`None` = de hoofdopdracht); een
 /// bovenliggende stap staat altijd eerder in de lijst. Een stap met deelstappen wacht (zoals bij
 /// delegatie) tot die klaar zijn en gaat dan verder met hun resultaten. Alles of niets: één transactie.
@@ -2030,7 +2030,7 @@ mod tests {
 
     #[test]
     fn plan_van_task_commander_loopt_van_deelstap_tot_hoofdopdracht() {
-        // B162: deelstap (shopify) → stap (marketing) → hoofdopdracht (ceo), afgewerkt door de echte lus.
+        // B163: deelstap (shopify) → stap (marketing) → hoofdopdracht (ceo), afgewerkt door de echte lus.
         let (_d, p, conn) = setup();
         let root = NewWork { agent_id: "ceo".into(), title: "Plan: lanceren".into(), description: "Voeg samen".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 };
         let nodes = vec![

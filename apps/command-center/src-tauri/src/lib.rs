@@ -760,7 +760,7 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
-// --- Task Commander, Skill Engine en Workflow Library (B162) ---
+// --- Task Commander, Skill Engine en Workflow Library (B163) ---
 
 /// Plan voorstellen met de gekozen AI. Voert niets uit; de gebruiker past het plan aan en start het zelf.
 #[tauri::command]
