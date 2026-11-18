@@ -1,0 +1,126 @@
+{
+  "_uitleg": "Voice Library (B178): stemprofielen en ElevenLabs-modellen. Modellen en talen gecontroleerd op elevenlabs.io/docs/overview/models (18-11-2026). Gedeeld door de kern (stembibliotheek.rs) en de demo-backend. Geen stemklonen of imitatie van bestaande personen.",
+  "models": [
+    {
+      "id": "eleven_flash_v2_5",
+      "name": "Flash v2.5",
+      "realtime": true,
+      "note": "Snelst en goedkoopst per teken (±100 ms). Standaard voor gesprekken.",
+      "languages": [
+        "nl",
+        "en",
+        "ar"
+      ]
+    },
+    {
+      "id": "eleven_v4_turbo",
+      "name": "v4 Turbo",
+      "realtime": true,
+      "note": "Expressiever, ook realtime (±100 ms).",
+      "languages": [
+        "nl",
+        "en",
+        "ar"
+      ]
+    },
+    {
+      "id": "eleven_v4",
+      "name": "v4",
+      "realtime": false,
+      "note": "Meest expressief; voor voice-overs en documentaires (niet voor gesprekken).",
+      "languages": [
+        "nl",
+        "en",
+        "ar"
+      ]
+    },
+    {
+      "id": "eleven_multilingual_v2",
+      "name": "Multilingual v2",
+      "realtime": false,
+      "note": "Stabiel en natuurlijk; duurder per teken dan Flash.",
+      "languages": [
+        "nl",
+        "en",
+        "ar"
+      ]
+    },
+    {
+      "id": "eleven_v3",
+      "name": "v3",
+      "realtime": false,
+      "note": "Expressief, max. 5.000 tekens per keer.",
+      "languages": [
+        "nl",
+        "en",
+        "ar"
+      ]
+    }
+  ],
+  "profiles": [
+    {
+      "id": "voice_01",
+      "name": "Documentary Deep NL",
+      "character": "Diepe Nederlandse documentairestem",
+      "gender": "man",
+      "model": "eleven_v4",
+      "design_prompt": "Create an original mature Dutch male documentary narrator voice with a naturally deep, warm baritone, subtle grain, excellent articulation, measured pacing and calm authority. Neutral Netherlands Dutch accent. The delivery should feel trustworthy, grounded and quietly cinematic, with realistic pauses and understated suspense. Maintain natural conversational warmth, avoiding theatrical exaggeration, artificial bass processing, robotic rhythm or the recognizable vocal identity of any real broadcaster or performer. The voice must also work naturally for everyday AI assistant conversations."
+    },
+    {
+      "id": "voice_02",
+      "name": "Dutch News",
+      "character": "Neutrale, professionele Nederlandse nieuwslezer",
+      "gender": "man",
+      "model": "eleven_flash_v2_5",
+      "design_prompt": "A neutral, professional Dutch male news presenter voice, clear standard Netherlands Dutch, even pacing, calm and trustworthy, no regional accent."
+    },
+    {
+      "id": "voice_03",
+      "name": "Jarvis",
+      "character": "Rustige, futuristische en intelligente mannenstem",
+      "gender": "man",
+      "model": "eleven_flash_v2_5",
+      "design_prompt": "A calm, intelligent, slightly futuristic male AI assistant voice, smooth mid-low tone, precise diction, polite and composed, suitable for English and Dutch."
+    },
+    {
+      "id": "voice_04",
+      "name": "Atlas",
+      "character": "Warme, overtuigende en vriendelijke mannenstem",
+      "gender": "man",
+      "model": "eleven_flash_v2_5",
+      "design_prompt": "A warm, friendly and persuasive male voice, confident but approachable, natural conversational rhythm, Dutch and English."
+    },
+    {
+      "id": "voice_05",
+      "name": "Aria",
+      "character": "Natuurlijke en expressieve vrouwelijke AI-assistent",
+      "gender": "vrouw",
+      "model": "eleven_flash_v2_5",
+      "design_prompt": "A natural, expressive young adult female AI assistant voice, warm and lively, clear articulation, friendly and helpful, Dutch and English."
+    },
+    {
+      "id": "voice_06",
+      "name": "Sophia",
+      "character": "Elegante, rustige en zakelijke vrouwenstem",
+      "gender": "vrouw",
+      "model": "eleven_flash_v2_5",
+      "design_prompt": "An elegant, calm and businesslike female voice, composed and articulate, mid tone, suited for professional briefings in Dutch and English."
+    },
+    {
+      "id": "voice_07",
+      "name": "Cinematic",
+      "character": "Krachtige en dramatische vertelstem",
+      "gender": "man",
+      "model": "eleven_v4",
+      "design_prompt": "A powerful, dramatic cinematic narrator voice, deep and resonant, controlled intensity, suited for trailers and storytelling, without exaggerated movie-trailer clichés."
+    },
+    {
+      "id": "voice_08",
+      "name": "Casual",
+      "character": "Informele, spontane en menselijke stem",
+      "gender": "vrouw",
+      "model": "eleven_flash_v2_5",
+      "design_prompt": "A casual, spontaneous and very human-sounding female voice, relaxed and friendly, natural small hesitations, everyday conversational Dutch and English."
+    }
+  ]
+}

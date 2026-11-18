@@ -273,7 +273,7 @@ impl Weergave {
             return Err("Onbekend standaard stemprofiel".into());
         }
         for (id, v) in &self.voice_library {
-            if !crate::stembibliotheek::profiles().iter().any(|p| p.id == id) {
+            if !crate::stembibliotheek::profiles().iter().any(|p| &p.id == id) {
                 return Err("Onbekend stemprofiel in de Voice Library".into());
             }
             if !v.elevenlabs_voice_id.is_empty() && !crate::elevenlabs::valid_voice_id(&v.elevenlabs_voice_id) {

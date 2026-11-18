@@ -10,71 +10,57 @@
 //! eigen stem en sluiten imitatie uitdrukkelijk uit. Toonhoogte instellen kan bij geen van beide aanbieders.
 
 use crate::spraak;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct ModelInfo {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
     /// Geschikt voor gesprekken (lage vertraging).
     pub realtime: bool,
-    pub note: &'static str,
+    pub note: String,
     /// Talen die ARNET gebruikt en die het model volgens ElevenLabs ondersteunt.
-    pub languages: Vec<&'static str>,
+    pub languages: Vec<String>,
 }
 
-/// Gecontroleerd op elevenlabs.io/docs/overview/models (18-11-2026). Kosten: ElevenLabs rekent per teken
-/// volgens jouw abonnement; Flash is volgens ElevenLabs de helft goedkoper per teken dan Multilingual v2.
-pub fn models() -> Vec<ModelInfo> {
-    let all = vec!["nl", "en", "ar"];
-    vec![
-        ModelInfo { id: "eleven_flash_v2_5", name: "Flash v2.5", realtime: true, note: "Snelst en goedkoopst per teken (±100 ms). Standaard voor gesprekken.", languages: all.clone() },
-        ModelInfo { id: "eleven_v4_turbo", name: "v4 Turbo", realtime: true, note: "Expressiever, ook realtime (±100 ms).", languages: all.clone() },
-        ModelInfo { id: "eleven_v4", name: "v4", realtime: false, note: "Meest expressief; voor voice-overs en documentaires (niet voor gesprekken).", languages: all.clone() },
-        ModelInfo { id: "eleven_multilingual_v2", name: "Multilingual v2", realtime: false, note: "Stabiel en natuurlijk; duurder per teken dan Flash.", languages: all.clone() },
-        ModelInfo { id: "eleven_v3", name: "v3", realtime: false, note: "Expressief, max. 5.000 tekens per keer.", languages: all },
-    ]
-}
-
-#[derive(Clone, Debug, Serialize, PartialEq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Profile {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub character: &'static str,
+    pub id: String,
+    pub name: String,
+    pub character: String,
     /// "man" of "vrouw" (voor de lokale terugval).
-    pub gender: &'static str,
+    pub gender: String,
     /// Voorgesteld ElevenLabs-model.
-    pub model: &'static str,
+    pub model: String,
     /// Beschrijving voor ElevenLabs Voice Design (een eigen stem, geen imitatie).
-    pub design_prompt: &'static str,
+    pub design_prompt: String,
+}
+
+#[derive(Deserialize)]
+struct Data {
+    models: Vec<ModelInfo>,
+    profiles: Vec<Profile>,
+}
+
+/// Profielen en modellen uit `data/stemmen.json` (gedeeld met de demo-backend). Kosten: ElevenLabs rekent
+/// per teken volgens jouw abonnement; Flash is volgens ElevenLabs de helft goedkoper per teken dan Multilingual v2.
+fn data() -> Data {
+    serde_json::from_str(include_str!("../data/stemmen.json")).expect("data/stemmen.json is geldig (test controleert dit)")
+}
+
+pub fn models() -> Vec<ModelInfo> {
+    data().models
+}
+
+pub fn profiles() -> Vec<Profile> {
+    data().profiles
 }
 
 const NO_IMITATION: &str = " Original voice: avoid the recognizable vocal identity of any real broadcaster, actor or public figure.";
 
-pub fn profiles() -> Vec<Profile> {
-    vec![
-        Profile { id: "voice_01", name: "Documentary Deep NL", character: "Diepe Nederlandse documentairestem", gender: "man", model: "eleven_v4",
-            design_prompt: "Create an original mature Dutch male documentary narrator voice with a naturally deep, warm baritone, subtle grain, excellent articulation, measured pacing and calm authority. Neutral Netherlands Dutch accent. The delivery should feel trustworthy, grounded and quietly cinematic, with realistic pauses and understated suspense. Maintain natural conversational warmth, avoiding theatrical exaggeration, artificial bass processing, robotic rhythm or the recognizable vocal identity of any real broadcaster or performer. The voice must also work naturally for everyday AI assistant conversations." },
-        Profile { id: "voice_02", name: "Dutch News", character: "Neutrale, professionele Nederlandse nieuwslezer", gender: "man", model: "eleven_flash_v2_5",
-            design_prompt: "A neutral, professional Dutch male news presenter voice, clear standard Netherlands Dutch, even pacing, calm and trustworthy, no regional accent." },
-        Profile { id: "voice_03", name: "Jarvis", character: "Rustige, futuristische en intelligente mannenstem", gender: "man", model: "eleven_flash_v2_5",
-            design_prompt: "A calm, intelligent, slightly futuristic male AI assistant voice, smooth mid-low tone, precise diction, polite and composed, suitable for English and Dutch." },
-        Profile { id: "voice_04", name: "Atlas", character: "Warme, overtuigende en vriendelijke mannenstem", gender: "man", model: "eleven_flash_v2_5",
-            design_prompt: "A warm, friendly and persuasive male voice, confident but approachable, natural conversational rhythm, Dutch and English." },
-        Profile { id: "voice_05", name: "Aria", character: "Natuurlijke en expressieve vrouwelijke AI-assistent", gender: "vrouw", model: "eleven_flash_v2_5",
-            design_prompt: "A natural, expressive young adult female AI assistant voice, warm and lively, clear articulation, friendly and helpful, Dutch and English." },
-        Profile { id: "voice_06", name: "Sophia", character: "Elegante, rustige en zakelijke vrouwenstem", gender: "vrouw", model: "eleven_flash_v2_5",
-            design_prompt: "An elegant, calm and businesslike female voice, composed and articulate, mid tone, suited for professional briefings in Dutch and English." },
-        Profile { id: "voice_07", name: "Cinematic", character: "Krachtige en dramatische vertelstem", gender: "man", model: "eleven_v4",
-            design_prompt: "A powerful, dramatic cinematic narrator voice, deep and resonant, controlled intensity, suited for trailers and storytelling, without exaggerated movie-trailer clichés." },
-        Profile { id: "voice_08", name: "Casual", character: "Informele, spontane en menselijke stem", gender: "vrouw", model: "eleven_flash_v2_5",
-            design_prompt: "A casual, spontaneous and very human-sounding female voice, relaxed and friendly, natural small hesitations, everyday conversational Dutch and English." },
-    ]
-}
-
 /// Ontwerptekst voor Voice Design, altijd met de regel tegen imitatie.
 pub fn design_prompt(id: &str) -> Option<String> {
-    profiles().into_iter().find(|p| p.id == id).map(|p| if p.design_prompt.contains("recognizable vocal identity") { p.design_prompt.to_string() } else { format!("{}{NO_IMITATION}", p.design_prompt) })
+    profiles().into_iter().find(|p| p.id == id).map(|p| if p.design_prompt.contains("recognizable vocal identity") { p.design_prompt } else { format!("{}{NO_IMITATION}", p.design_prompt) })
 }
 
 /// Testtekst uit de opdracht (Documentary Deep NL); 100–1000 tekens zoals ElevenLabs vraagt.
@@ -83,7 +69,7 @@ pub const DOCUMENTARY_TEST: &str = "Het begon als een doodgewone avond. Niemand 
 /// Beste gratis lokale stem voor dit profiel en deze taal, als die bestaat (geen Arabische lokale stem).
 pub fn local_voice(profile: &Profile, lang: &str) -> Option<&'static str> {
     let pick = |ids: &[&'static str]| ids.iter().copied().find(|id| spraak::voice(id).is_ok());
-    match (lang, profile.gender) {
+    match (lang, profile.gender.as_str()) {
         ("nl", "man") => pick(if profile.id == "voice_01" || profile.id == "voice_07" { &["nl_NL-pim-medium", "nl_NL-ronnie-medium"] } else { &["nl_NL-ronnie-medium", "nl_NL-pim-medium"] }),
         ("nl", _) => pick(&["nl_BE-nathalie-medium"]),
         ("en", "vrouw") => pick(&["en_GB-cori-medium"]),
@@ -106,8 +92,8 @@ pub struct Route {
 /// `el_ready` = ElevenLabs mag nu (aan, bevestigd, sleutel, binnen de grens), `installed` = lokaal
 /// geïnstalleerde stemmen, `local_override` = zelf gekozen lokale stem.
 pub fn route(profile: &Profile, lang: &str, el_voice: &str, model: &str, el_ready: Result<(), String>, installed: &[String], local_override: &str) -> Route {
-    let model = if model.is_empty() { profile.model } else { model };
-    let el_lang = models().iter().any(|m| m.id == model && m.languages.contains(&lang));
+    let model = if model.is_empty() { profile.model.as_str() } else { model };
+    let el_lang = models().iter().any(|m| m.id == model && m.languages.iter().any(|l| l == lang));
     if !el_voice.is_empty() && el_lang {
         if el_ready.is_ok() {
             return Route { provider: "elevenlabs", voice: el_voice.into(), model: model.into(), reason: "ElevenLabs (betaald, door jou ingesteld)".into() };
@@ -119,6 +105,90 @@ pub fn route(profile: &Profile, lang: &str, el_voice: &str, model: &str, el_read
         Some(v) if installed.iter().any(|i| i == v) => Route { provider: "lokaal", voice: v.into(), model: String::new(), reason: format!("Gratis lokale stem ({why_not_el})") },
         Some(v) => Route { provider: "geen", voice: String::new(), model: String::new(), reason: format!("Lokale stem {v} is nog niet geïnstalleerd ({why_not_el})") },
         None => Route { provider: "geen", voice: String::new(), model: String::new(), reason: format!("Geen gratis lokale stem voor deze taal en dit profiel ({why_not_el})") },
+    }
+}
+
+pub const LANGS: [&str; 3] = ["nl", "en", "ar"];
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ProfileView {
+    pub profile: Profile,
+    pub design_prompt: String,
+    pub settings: crate::weergave::LibraryVoice,
+    /// Per taal (nl, en, ar): wie spreekt er nu en waarom.
+    pub routes: Vec<(String, Route)>,
+    pub rights: String,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Overview {
+    pub models: Vec<ModelInfo>,
+    pub profiles: Vec<ProfileView>,
+    /// `None` = ElevenLabs mag nu; anders de reden waarom niet.
+    pub elevenlabs_blocked: Option<String>,
+    pub has_key: bool,
+    pub month_chars: u64,
+    pub max_chars: u64,
+    pub default_profile: String,
+    /// "piper", "macos" of "geen".
+    pub local_engine: String,
+    pub not_supported: Vec<&'static str>,
+}
+
+/// Mag ElevenLabs nu (los van de stem)? Zelfde voorwaarden als `elevenlabs::allowed`, plus de sleutel.
+pub fn elevenlabs_ready(paths: &crate::store::Paths, settings: &crate::store::Settings, has_key: bool) -> Result<(), String> {
+    let probe = crate::store::Settings { elevenlabs_voice_id: "AAAAAAAAAAAAAAAAAAAA".into(), ..settings.clone() };
+    crate::elevenlabs::allowed(paths, &probe, 1)?;
+    if !has_key {
+        return Err("Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels".into());
+    }
+    Ok(())
+}
+
+/// Overzicht voor het scherm. `status` = de echte spraakstand (geïnstalleerde stemmen, motor).
+pub fn overview(paths: &crate::store::Paths, settings: &crate::store::Settings, w: &crate::weergave::Weergave, status: &spraak::SpeechStatus, has_key: bool) -> Overview {
+    let ready = elevenlabs_ready(paths, settings, has_key);
+    let installed: Vec<String> = status.voices.iter().filter(|v| v.installed).map(|v| v.id.clone()).collect();
+    let profiles = profiles()
+        .into_iter()
+        .map(|p| {
+            let cfg = w.voice_library.get(&p.id).cloned().unwrap_or_default();
+            let routes = LANGS
+                .iter()
+                .map(|lang| {
+                    let mut r = route(&p, lang, &cfg.elevenlabs_voice_id, &cfg.model, ready.clone(), &installed, &cfg.local_voice);
+                    // Op de Mac spreken de ingebouwde Mac-stemmen (geen Piper): de eerste in deze taal.
+                    if r.provider != "elevenlabs" && status.tts_engine == "macos" {
+                        if let Some(v) = status.voices.iter().find(|v| v.installed && v.lang == *lang) {
+                            r = Route { provider: "lokaal", voice: v.id.clone(), model: String::new(), reason: format!("Gratis Mac-stem ({})", v.label) };
+                        }
+                    }
+                    (lang.to_string(), r)
+                })
+                .collect();
+            let local_license = local_voice(&p, "nl").and_then(|v| spraak::voice(v).ok()).map(|v| v.license).unwrap_or("–");
+            ProfileView {
+                design_prompt: design_prompt(&p.id).unwrap_or_default(),
+                rights: format!(
+                    "Lokaal: {local_license}, gratis en ook voor klanten bruikbaar. ElevenLabs: een stem in jouw eigen account; commercieel gebruik hangt af van je ElevenLabs-abonnement. Controleer dat vóór je de stem aan klanten levert; ARNET levert geen ElevenLabs-stem mee."
+                ),
+                settings: cfg,
+                routes,
+                profile: p,
+            }
+        })
+        .collect();
+    let usage = crate::elevenlabs::usage(paths);
+    Overview {
+        models: models(),
+        profiles,
+        elevenlabs_blocked: ready.err(),
+        has_key,
+        month_chars: usage.chars,
+        max_chars: settings.elevenlabs_max_chars as u64,
+        default_profile: w.voice_default.clone(),
+        local_engine: status.tts_engine.clone(),
+        not_supported: vec!["Toonhoogte: kan bij Piper, Mac-stemmen en ElevenLabs niet worden ingesteld.", "Arabisch lokaal: er is geen Piper-stem met een vrije licentie; Arabisch kan alleen via ElevenLabs."],
     }
 }
 
@@ -134,11 +204,11 @@ mod tests {
     fn acht_profielen_met_eigen_ontwerp_zonder_imitatie() {
         let all = profiles();
         assert_eq!(all.len(), 8);
-        let ids: Vec<_> = all.iter().map(|x| x.id).collect();
+        let ids: Vec<_> = all.iter().map(|x| x.id.as_str()).collect();
         assert_eq!(ids, ["voice_01", "voice_02", "voice_03", "voice_04", "voice_05", "voice_06", "voice_07", "voice_08"]);
         assert_eq!(p("voice_01").name, "Documentary Deep NL");
         for x in &all {
-            let d = design_prompt(x.id).unwrap();
+            let d = design_prompt(&x.id).unwrap();
             assert!(d.contains("recognizable vocal identity"), "{}: regel tegen imitatie ontbreekt", x.id);
             assert!(!d.to_lowercase().contains("langenberg"), "geen naam van een bestaand persoon");
             assert!(models().iter().any(|m| m.id == x.model), "{}: onbekend model", x.id);
@@ -172,5 +242,28 @@ mod tests {
         assert_eq!(route(&p("voice_05"), "ar", "21m00Tcm4TlvDq8ikWAM", "eleven_flash_v2_5", ok.clone(), &inst, "").provider, "elevenlabs");
         let r = route(&p("voice_05"), "ar", "", "", ok, &inst, "");
         assert!(r.provider == "geen" && r.reason.contains("Geen gratis lokale stem"));
+    }
+
+    #[test]
+    fn overzicht_eerlijk_zonder_elevenlabs_en_met_mac_stemmen() {
+        let d = tempfile::tempdir().unwrap();
+        let paths = crate::store::Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let settings = crate::store::Settings::default();
+        let mut w = crate::weergave::Weergave::default();
+        w.voice_library.insert("voice_01".into(), crate::weergave::LibraryVoice { elevenlabs_voice_id: "21m00Tcm4TlvDq8ikWAM".into(), ..Default::default() });
+        let st = |engine: &str, voices: Vec<spraak::VoiceInfo>| spraak::SpeechStatus { stt_program: true, stt_models: vec![], stt_ready: true, tts_engine: engine.into(), tts_engine_installed: true, tts_engine_size: 0, voices, tts_ready: true };
+        let vi = |id: &str, lang: &str| spraak::VoiceInfo { id: id.into(), label: id.into(), lang: lang.into(), size: 0, license: "x".into(), installed: true };
+        let o = overview(&paths, &settings, &w, &st("piper", vec![vi("nl_NL-pim-medium", "nl")]), false);
+        assert_eq!(o.profiles.len(), 8);
+        assert!(o.elevenlabs_blocked.as_deref().unwrap().contains("staat niet aan"), "standaard nooit betaald");
+        let doc = &o.profiles[0];
+        let nl = &doc.routes.iter().find(|(l, _)| l == "nl").unwrap().1;
+        assert_eq!((nl.provider, nl.voice.as_str()), ("lokaal", "nl_NL-pim-medium"), "ElevenLabs uit → gratis lokaal");
+        assert!(doc.rights.contains("abonnement"));
+        // Mac: de ingebouwde Nederlandse Mac-stem spreekt, niet "niet geïnstalleerd".
+        let o = overview(&paths, &settings, &w, &st("macos", vec![vi("Xander", "nl")]), false);
+        let nl = &o.profiles[1].routes.iter().find(|(l, _)| l == "nl").unwrap().1;
+        assert_eq!((nl.provider, nl.voice.as_str()), ("lokaal", "Xander"));
+        assert_eq!(o.not_supported.len(), 2);
     }
 }
