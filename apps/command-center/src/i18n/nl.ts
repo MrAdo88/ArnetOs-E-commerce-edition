@@ -65,6 +65,7 @@ export const nl = {
   "nav.apps": "Koppelingen",
   "nav.software": "Software-register",
   "nav.connectors": "Connectors",
+  "nav.serverpack": "Server-pakket",
   "nav.commander": "Task Commander",
   "nav.koppeling": "Koppeling instellen",
   "nav.projects": "Projecten",
