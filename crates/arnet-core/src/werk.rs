@@ -1945,16 +1945,12 @@ pub fn private_host(host: &str) -> bool {
     // Sommige URL-/DNS-stacks accepteren verkorte of hexadecimale IPv4-notatie
     // (127.1, 0x7f.0.0.1). Weiger numerieke eindlabels die geen geldig IP zijn.
     // Ook volledig hexadecimale notatie (0x7f.0x0.0x0.0x1) is een IP-adres.
-    if h.contains('%')
+    h.contains('%')
         || h.rsplit('.').next().is_some_and(|last| !last.is_empty() && last.bytes().all(|b| b.is_ascii_digit()))
         || h.split('.').all(|label| {
             label.strip_prefix("0x").is_some_and(|hex| !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()))
                 || (!label.is_empty() && label.bytes().all(|b| b.is_ascii_digit()))
         })
-    {
-        return true;
-    }
-    false
 }
 
 /// Tekst van een openbare webpagina (zonder opmaak, ingekort).
