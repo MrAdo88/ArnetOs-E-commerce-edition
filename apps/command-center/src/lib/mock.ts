@@ -173,6 +173,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   webhook_url_4: "Webhook-adres 4",
   webhook_url_5: "Webhook-adres 5",
   mcp_access_token: "Toegangssleutel AI-koppeling (online-variant)",
+  brave_search_api_key: "Brave Search API-sleutel (zoeken op internet, optioneel)",
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
   groq_api_key: "Groq API-sleutel",
@@ -2490,6 +2491,14 @@ export function createMockBackend(
       if (!plaats) throw 'Noem een plaats ("het weer in Utrecht") of stel je plaats in bij Instellingen → AI & Agents → ARIA-acties';
       append("ARIA: lezen", `weer: ${plaats}`, "ARIA");
       return { plaats: plaats.charAt(0).toUpperCase() + plaats.slice(1), land: "NL", dag: day, datum: day ? "2026-11-19" : "2026-11-18", temp_nu: day ? null : 9.9, temp_min: 8.4, temp_max: 10.6, regenkans: day ? 95 : 20, omschrijving: day ? "lichte regen" : "bewolkt", bron: "Open-Meteo", bron_url: "https://open-meteo.com", opgehaald: now() };
+    },
+    async ariaWebSearch(query) {
+      if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";
+      const q = query.trim();
+      if (q.length < 2) throw "Zoek op 2 tot 200 tekens";
+      append("ARIA: zoeken", `internet: ${q}`, "ARIA");
+      const brave = secrets.has("brave_search_api_key");
+      return { vraag: q, aanbieder: brave ? "Brave Search" : "Wikipedia", treffers: [{ titel: `Demo: ${q}`, url: brave ? "https://example.com/demo" : "https://nl.wikipedia.org/wiki/Demo", fragment: "Demo-resultaat (niets opgehaald).", tijd: now() }], opgehaald: now() };
     },
     async ariaNews(topic) {
       if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";

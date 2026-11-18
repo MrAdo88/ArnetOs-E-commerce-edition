@@ -238,6 +238,7 @@ import type {
   Licenses,
   AriaWeather,
   AriaNews,
+  AriaWebSearch,
   AriaDocSummary,
   AiModelUsage,
   MemoryCount,
@@ -452,6 +453,8 @@ export interface Backend {
   ariaWeather(place: string, day: number): Promise<AriaWeather>;
   /** B156: laatste nieuws, topic "algemeen" of "tech". */
   ariaNews(topic: string): Promise<AriaNews>;
+  /** B158: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
+  ariaWebSearch(query: string): Promise<AriaWebSearch>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -980,6 +983,7 @@ export const tauriBackend: Backend = {
   ariaSummarizeDocument: (path, question) => invoke("aria_summarize_document", { path, question }),
   ariaWeather: (place, day) => invoke("aria_weather", { place, day }),
   ariaNews: (topic) => invoke("aria_news", { topic }),
+  ariaWebSearch: (query) => invoke("aria_web_search", { query }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
