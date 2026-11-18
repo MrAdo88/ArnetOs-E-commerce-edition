@@ -43,6 +43,64 @@ function Status({ message }: { message: Message }) {
 
 const emptyMemory = (agentId: string): NewMemory => ({ agent_id: agentId, kind: "feit", project: "", title: "", content: "", source: "" });
 
+/** B153 (AUIC fase 4): van welke andere agents deze agent de goedgekeurde kennis mag gebruiken. Standaard niemand;
+ * het is per agent en niet wederzijds, en wordt als nieuwe versie van de instellingen bewaard (terug te zetten). */
+function ShareKnowledge({ agent, onSaved }: { agent: Agent; onSaved: () => Promise<void> }) {
+  const { backend } = useApp();
+  const [others, setOthers] = useState<Agent[]>([]);
+  const [config, setConfig] = useState<AgentConfig | null>(null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const load = useCallback(async () => {
+    const [list, s] = await Promise.all([backend.listAgents(), backend.agentSettings(agent.id)]);
+    setOthers(list.filter((a) => a.id !== agent.id));
+    setConfig(s.stored.config);
+    setChosen(s.stored.config.kennis_van ?? []);
+  }, [backend, agent.id]);
+  const { message, setMessage, busy, run } = useRunner(load);
+  useEffect(() => {
+    load().catch((e) => setMessage({ ok: false, text: errorText(e) }));
+  }, [load, setMessage]);
+  if (!config || others.length === 0) return null;
+  const changed = [...chosen].sort().join() !== [...(config.kennis_van ?? [])].sort().join();
+  return (
+    <section className="stack" aria-label="Kennis van andere agents">
+      <h3>Kennis van andere agents gebruiken</h3>
+      <p className="muted">
+        Standaard gebruikt {agent.name} alleen zijn eigen kennis en de gedeelde kennis. Vink agents aan waarvan {agent.name} de goedgekeurde
+        kennis ook mag gebruiken (met de naam van die agent als bron). Dit geldt alleen deze kant op.
+      </p>
+      <div className="row wrap">
+        {others.map((a) => (
+          <label key={a.id} className="toggle">
+            <input
+              type="checkbox"
+              checked={chosen.includes(a.id)}
+              onChange={(e) => setChosen(e.target.checked ? [...chosen, a.id] : chosen.filter((x) => x !== a.id))}
+            />
+            <span>{a.name}</span>
+          </label>
+        ))}
+      </div>
+      <div className="row">
+        <button
+          className="btn"
+          disabled={busy || !changed}
+          onClick={() =>
+            run(async () => {
+              await backend.agentSettingsSave(agent.id, { ...config, kennis_van: chosen }, "kennis delen");
+              await onSaved();
+              return chosen.length ? `${agent.name} gebruikt nu ook kennis van ${others.filter((a) => chosen.includes(a.id)).map((a) => a.name).join(", ")}.` : `${agent.name} gebruikt alleen zijn eigen en de gedeelde kennis.`;
+            })
+          }
+        >
+          Opslaan
+        </button>
+      </div>
+      <Status message={message} />
+    </section>
+  );
+}
+
 /** Geheugen (B62): wat de agent weet. Voorstellen van de agent tellen pas na jouw goedkeuring. */
 export function MemoryTab({ agent }: { agent: Agent }) {
   const { backend } = useApp();
@@ -106,6 +164,8 @@ export function MemoryTab({ agent }: { agent: Agent }) {
       )}
       <h3>Bekende kennis</h3>
       {known.length === 0 ? <p className="muted">Nog niets vastgelegd.</p> : <ul className="stack">{known.map(row)}</ul>}
+
+      <ShareKnowledge agent={agent} onSaved={load} />
 
       <h3>{editing ? "Kennis wijzigen" : "Kennis toevoegen"}</h3>
       <div className="grid three">

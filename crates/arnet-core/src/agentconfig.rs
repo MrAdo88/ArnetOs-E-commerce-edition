@@ -121,6 +121,9 @@ pub struct AgentConfig {
     /// Gereedschap → toegestane handelingen.
     pub tools: BTreeMap<String, Vec<String>>,
     pub budget: Budget,
+    /// Van welke andere agents deze agent de **goedgekeurde** kennis mag gebruiken (B153). Standaard niemand.
+    #[serde(default)]
+    pub kennis_van: Vec<String>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -215,12 +218,24 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
         prompts,
         tools,
         budget: Budget::default(),
+        kennis_van: Vec::new(),
     }
 }
 
 pub fn validate(cfg: &AgentConfig) -> Result<(), String> {
     if cfg.autonomy > 4 {
         return Err("Autonomie is 0 tot en met 4".into());
+    }
+    if cfg.kennis_van.len() > 30 {
+        return Err("Kennis delen: hooguit 30 agents".into());
+    }
+    for (i, a) in cfg.kennis_van.iter().enumerate() {
+        if a.is_empty() || a.len() > 64 || !a.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+            return Err("Kennis delen: ongeldige agent".into());
+        }
+        if cfg.kennis_van[..i].contains(a) {
+            return Err("Kennis delen: een agent staat er dubbel in".into());
+        }
     }
     let m = &cfg.model;
     for c in std::iter::once(&m.primary).chain(m.fallback.iter()) {

@@ -1676,6 +1676,8 @@ export interface AgentConfig {
     price_input_cents_per_mtok: number | null;
     price_output_cents_per_mtok: number | null;
   };
+  /** B153: van welke andere agents deze agent de goedgekeurde kennis mag gebruiken. Standaard niemand. */
+  kennis_van: string[];
 }
 
 export interface StoredAgentConfig {

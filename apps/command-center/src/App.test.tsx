@@ -2291,6 +2291,27 @@ describe("Command Center", () => {
     expect(await base.workStalled()).toEqual([]);
   });
 
+  it("Kennis delen (B153): per agent aanvinken, als nieuwe instellingenversie bewaard, standaard niemand", async () => {
+    const backend = createMockBackend();
+    expect((await backend.agentSettings("marketing")).stored.config.kennis_van).toEqual([]);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    fireEvent.click(await p.findByRole("tab", { name: "Geheugen" }));
+    const share = within(await p.findByRole("region", { name: "Kennis van andere agents" }));
+    expect((share.getByRole("button", { name: "Opslaan" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(share.queryByLabelText("Marketing")).toBeNull();
+    fireEvent.click(share.getByLabelText("Finance"));
+    fireEvent.click(share.getByRole("button", { name: "Opslaan" }));
+    expect(await share.findByText("Marketing gebruikt nu ook kennis van Finance.")).toBeTruthy();
+    const s = await backend.agentSettings("marketing");
+    expect(s.stored.config.kennis_van).toEqual(["finance"]);
+    expect(s.versions[0].note).toBe("kennis delen");
+    expect((await backend.agentSettings("finance")).stored.config.kennis_van).toEqual([]);
+  });
+
   it("Geheugen en evaluaties: les goedkeuren, sleutel geweigerd, testronde met score", async () => {
     const backend = createMockBackend();
     // Een afgeronde werkstroom stelt een les voor die nog niet meetelt
