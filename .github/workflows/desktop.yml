@@ -519,6 +519,13 @@ jobs:
             installeert of koppelt niets. Het neurale web op het Dashboard is opgeruimd: niets wordt meer bedekt of raakt
             elkaar. Getest met tests en in de browser; de herkenning van programma's nog niet op Windows of Mac.
 
+            v0.24.5: Nieuw Dashboard. Het neurale web staat bovenaan, met in hetzelfde venster je begroeting, de aarde op
+            de achtergrond en de snelkoppelingen. Onder het web staat de ARNET Browser (adres of zoekwoorden, je eigen
+            browser, AI Hub). In de Live Shell kun je nu ARNET een opdracht geven: die gaat naar ARIA, met dezelfde regels
+            als de chat (toestemming, noodstop, akkoord, logboek); het is geen terminal. Verder: het gesprek in de
+            rechterbalk is op een laptopscherm weer goed leesbaar, en ARIA vindt Downloads en Documenten ook op Linux
+            zonder ingestelde gebruikersmappen. Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

@@ -56,16 +56,24 @@ const FOLDERS: [(&str, &str, &[&str]); 7] = [
 ];
 
 fn folder_path(id: &str) -> Option<PathBuf> {
+    let home = dirs::home_dir();
+    let fb = |names: &[&str]| home.as_deref().and_then(|h| fallback_in(h, names));
     match id {
-        "bureaublad" => dirs::desktop_dir(),
-        "documenten" => dirs::document_dir(),
-        "downloads" => dirs::download_dir(),
-        "afbeeldingen" => dirs::picture_dir(),
-        "videos" => dirs::video_dir(),
-        "muziek" => dirs::audio_dir(),
+        "bureaublad" => dirs::desktop_dir().or_else(|| fb(&["Desktop", "Bureaublad"])),
+        "documenten" => dirs::document_dir().or_else(|| fb(&["Documents", "Documenten"])),
+        "downloads" => dirs::download_dir().or_else(|| fb(&["Downloads"])),
+        "afbeeldingen" => dirs::picture_dir().or_else(|| fb(&["Pictures", "Afbeeldingen"])),
+        "videos" => dirs::video_dir().or_else(|| fb(&["Videos", "Video's"])),
+        "muziek" => dirs::audio_dir().or_else(|| fb(&["Music", "Muziek"])),
         "arnet" => Some(crate::bestanden::root()),
         _ => None,
     }
+}
+
+/// Terugval als het systeem de map niet doorgeeft (Linux zonder `user-dirs.dirs`, gevonden bij de native test
+/// van fase 9): de gebruikelijke map in de thuismap, alleen als die echt bestaat. Geen symlinks naar elders.
+fn fallback_in(home: &std::path::Path, names: &[&str]) -> Option<PathBuf> {
+    names.iter().map(|n| home.join(n)).find(|p| p.is_dir() && !p.is_symlink())
 }
 
 pub fn folders() -> Vec<Folder> {
@@ -883,5 +891,19 @@ mod tests {
         let buiten = d.path().join("geheim.txt");
         std::fs::write(&buiten, "x").unwrap();
         assert!(summarize_document_in(&conn, &p, &settings, &e, &roots, &buiten.to_string_lossy(), None).is_err(), "alleen bekende mappen");
+    }
+
+    #[test]
+    fn mappen_terugval_als_het_systeem_ze_niet_doorgeeft() {
+        let d = tempfile::tempdir().unwrap();
+        assert_eq!(fallback_in(d.path(), &["Downloads"]), None, "bestaat niet: niets verzinnen");
+        std::fs::create_dir(d.path().join("Documenten")).unwrap();
+        assert_eq!(fallback_in(d.path(), &["Documents", "Documenten"]), Some(d.path().join("Documenten")));
+        #[cfg(unix)]
+        {
+            let elders = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(elders.path(), d.path().join("Downloads")).unwrap();
+            assert_eq!(fallback_in(d.path(), &["Downloads"]), None, "een snelkoppeling naar elders telt niet");
+        }
     }
 }
