@@ -9,6 +9,7 @@ import QUICK_TASKS from "../../../../crates/arnet-core/data/snelle-taken.json";
 import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-knowledge-v62.json";
 import PUBLIC_PRACTICE from "../../../../crates/arnet-core/data/brain-public-practice-v65.json";
 import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
+import { buildShellLines } from "./liveShell";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -3738,6 +3739,10 @@ export function createMockBackend(
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
+    },
+    // Zelfde samenvoeging en afscherming als liveshell::feed in de kern (B159).
+    async liveShell(limit) {
+      return buildShellLines(limit, [...log].reverse(), workItems, workSteps, approvals);
     },
     async workTools() {
       return [

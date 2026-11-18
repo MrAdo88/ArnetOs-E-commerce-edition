@@ -1927,6 +1927,14 @@ export interface BoardEntry {
   updated_at: string;
 }
 
+/** Live Shell (B159): één regel van wat ARNET doet; al afgeschermd en schoongemaakt in de kern. */
+export interface ShellLine {
+  key: string;
+  /** UTC-tijdstip uit de kern. */
+  at: string;
+  text: string;
+}
+
 export interface WorkStep {
   id: number;
   at: string;
@@ -3221,7 +3229,7 @@ export interface AriaWeather {
   bron_url: string;
   opgehaald: string;
 }
-/** B158: zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia). */
+/** B159: zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia). */
 export interface AriaWebSearch {
   vraag: string;
   aanbieder: string;

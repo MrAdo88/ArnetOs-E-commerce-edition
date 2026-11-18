@@ -504,6 +504,14 @@ jobs:
             spraakinvoer. Agents kunnen kennis van elkaar gebruiken als jij dat per agent aanzet, en lezen AI-antwoorden
             robuuster. Getest met tests en echte weer- en nieuwsbronnen; nog niet in de app op Windows of Mac.
 
+            v0.24.3: Het Dashboard heeft een levend neuraal web: ARNET Brain in het midden met ARIA, je agents, tools,
+            koppelingen, geheugen en meer eromheen. Elk lampje is een echte gebeurtenis (taak doorgegeven, tool gestart,
+            klaar, mislukt, akkoord nodig); niet gekoppeld blijft grijs en er komt nooit een verzonnen percentage. Klik voor
+            details, zoom in of vergroot het web. Linksonder in het web laat de Live Shell (alleen meekijken) in gewone regels
+            zien wat ARNET doet; gevoelige gegevens worden afgeschermd. ARIA zoekt ook op internet: zonder sleutel in Wikipedia, met een eigen
+            Brave Search-sleutel het hele web, altijd met bron en link. Getest met tests, in de browser en op Windows
+            (installeren en starten); het web nog niet met echte agents op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

@@ -16,13 +16,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## Autonome ontwikkelaar fase 3: broncode downloaden, en zoeken op internet voor agents (B160) (18-11)
+## Autonome ontwikkelaar fase 3: broncode downloaden, en zoeken op internet voor agents (B162) (18-11)
 
 Agents kunnen een openbare GitHub-repository veilig downloaden naar `Projecten/gh-…` (limieten, padcontrole, niets uitgevoerd, herkomst en licentie vastgelegd) en op internet zoeken (`web.zoeken`). ✅ 5 tests + echt gedownload. ⏳ Niet getest: native app met echt AI-model.
 
-## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B159) (18-11)
+## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B161) (18-11)
 
 Plan en voortgangsmeter: [`docs/AUTONOME-ONTWIKKELAAR.md`](AUTONOME-ONTWIKKELAAR.md) (2 van 13 fasen). Agents met "web: lezen" (o.a. het engineering-team) kunnen nu openbare GitHub-repositories zoeken en bekijken: zoeken, repo-gegevens (licentie, onderhoud), bestandenlijst, één bestand, commits, issues/PR's. Alleen lezen, geen account, niets naar GitHub geschreven. ✅ 7 tests (nagebootste GitHub + takenmotor), echt getest tegen api.github.com. ⏳ Niet getest: native app met echt AI-model; privé-repo's (nog niet gebouwd).
+## Live Shell in het neurale web (B159) (18-11)
+
+Dashboard → Neuraal web → linksonder: "ARNET OS · LIVE", witte tekst, alleen meekijken (niets te klikken; scrollen voor eerdere regels). Regels komen uit het actielogboek, de stappen van agents, de stand van werkstromen en goedkeuringen; afgeschermd en schoongemaakt in de kern (`liveshell.rs`). ✅ Kerntests (samenvoegen op tijd, begrensd, vaste sleutels, afschermen incl. keyring-sleutels, escapes en bidi-tekens weg, goedkeuringen) · Vitest (alleen-lezen, nieuwe regel verschijnt zonder verversen, geheim afgeschermd, werk met stand, geen verbinding) · gezien in de app met demogegevens (noodstop verscheen binnen 3 s). ⏳ Niet getest: native Windows/macOS en een echte agent-run met echte AI.
 
 ## Neuraal web op het dashboard (B157) (18-11)
 

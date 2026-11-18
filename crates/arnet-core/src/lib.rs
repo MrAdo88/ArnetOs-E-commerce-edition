@@ -78,6 +78,7 @@ pub mod assistent;
 pub mod browser;
 pub mod leren;
 pub mod licenties;
+pub mod liveshell;
 pub mod finance;
 pub mod growth;
 pub mod growth_content;
