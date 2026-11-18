@@ -3175,7 +3175,7 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-avatar canvas, .aria-avatar svg { border-radius: 16px; }
 .aria-avatar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
 
-/* ---------- Neuraal web (B155): levend overzicht van ARNET op het dashboard ---------- */
+/* ---------- Neuraal web (B157): levend overzicht van ARNET op het dashboard ---------- */
 .nw {
   container-type: inline-size;
   position: relative;

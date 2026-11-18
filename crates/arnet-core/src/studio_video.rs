@@ -248,7 +248,7 @@ mod tests {
     /// en inkorten via de wachtrij.
     #[test]
     fn echte_montage_met_ffmpeg() {
-        if std::process::Command::new(crate::video::FFMPEG).arg("-version").output().is_err() {
+        if crate::proces::stil(crate::video::FFMPEG).arg("-version").output().is_err() {
             eprintln!("FFmpeg ontbreekt; test overgeslagen");
             return;
         }
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(done.state, "klaar", "{}", done.message);
         let out = &done.outputs[0];
         assert!(out.ends_with(".mp4") && out.contains("zomer"));
-        let probe = std::process::Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).output();
+        let probe = crate::proces::stil("ffprobe").args(["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", out]).output();
         if let Ok(o) = probe {
             let secs: f64 = String::from_utf8_lossy(&o.stdout).trim().parse().unwrap_or(0.0);
             assert!((1.8..2.3).contains(&secs), "twee clips van 1 s ≈ 2 s, kreeg {secs}");

@@ -11,7 +11,7 @@ afterEach(() => {
 
 const nodeState = (web: HTMLElement, id: string) => web.querySelector<HTMLElement>(`[data-node="${id}"]`)?.dataset.state;
 
-describe("Neuraal web op het dashboard (B155)", () => {
+describe("Neuraal web op het dashboard (B157)", () => {
   it("staat in het bestaande dashboard; de rest van het dashboard en de rechterbalk blijven", async () => {
     render(<App backend={createMockBackend()} />);
     const web = await screen.findByTestId("neural-web");

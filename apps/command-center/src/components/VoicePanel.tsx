@@ -282,7 +282,7 @@ export function VoicePanel({
   // ---- "Hey ARIA" handsfree (fase B, B127). Alleen na een klik, nooit vanzelf; niet bewaard. ----
   const [wake, setWake] = useState(false);
   const [wakeNote, setWakeNote] = useState<string | null>(null);
-  // Neuraal web (B155): de echte stemtoestand van ARIA doorgeven (luistert/spreekt + geluidsniveau).
+  // Neuraal web (B157): de echte stemtoestand van ARIA doorgeven (luistert/spreekt + geluidsniveau).
   useEffect(() => {
     if (agentId !== "aria") return;
     const mode = state === "spreekt" ? "spreekt" : state === "luistert" || wake ? "luistert" : state === "verwerkt" ? "verwerkt" : "stil";

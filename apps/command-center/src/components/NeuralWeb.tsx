@@ -48,7 +48,7 @@ import type { Agent, Approval, LogEntry, Task, WorkItem, WorkStep } from "../lib
 import { useAiStatus } from "../pages/Dashboard";
 import { workProgress, type AgentState } from "./AgentAvatar";
 
-// Neuraal web (B155): het levende web op het dashboard. Elke kleur komt uit een echte
+// Neuraal web (B157): het levende web op het dashboard. Elke kleur komt uit een echte
 // toestand in de kern (zie lib/neural.ts); de tekening zelf verzint niets.
 
 const ICONS: Record<NodeId, LucideIcon> = {

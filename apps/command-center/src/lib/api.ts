@@ -236,6 +236,9 @@ import type {
   AriaFormResult,
   AriaCapability,
   Licenses,
+  AriaWeather,
+  AriaNews,
+  AriaDocSummary,
   AiModelUsage,
   MemoryCount,
   AriaModelChoice,
@@ -443,6 +446,12 @@ export interface Backend {
   ariaHistory(limit: number): Promise<AriaHistoryItem[]>;
   /** B135: een gevonden document lezen (tekst, PDF, Word, Excel, CSV; alleen bekende mappen). */
   ariaReadDocument(path: string): Promise<AriaDocRead>;
+  /** B156: document samenvatten (question null) of een vraag erover beantwoorden, met ARIA's eigen model. */
+  ariaSummarizeDocument(path: string, question: string | null): Promise<AriaDocSummary>;
+  /** B156: weer (day 0 = vandaag, 1 = morgen); place leeg = plaats uit de instellingen. */
+  ariaWeather(place: string, day: number): Promise<AriaWeather>;
+  /** B156: laatste nieuws, topic "algemeen" of "tech". */
+  ariaNews(topic: string): Promise<AriaNews>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -968,6 +977,9 @@ export const tauriBackend: Backend = {
   ariaAgentExperience: (agent) => invoke("aria_agent_experience", { agent }),
   ariaHistory: (limit) => invoke("aria_history", { limit }),
   ariaReadDocument: (path) => invoke("aria_read_document", { path }),
+  ariaSummarizeDocument: (path, question) => invoke("aria_summarize_document", { path, question }),
+  ariaWeather: (place, day) => invoke("aria_weather", { place, day }),
+  ariaNews: (topic) => invoke("aria_news", { topic }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),

@@ -794,6 +794,27 @@ function AriaActionsCard() {
           Browser (nooit wachtwoorden of betaalgegevens; versturen alleen na Bevestigen). Verwijderen kan ARIA niet.
         </span>
       </label>
+      <label className="field">
+        <span>Plaats voor het weer</span>
+        <input
+          aria-label="Plaats voor het weer"
+          defaultValue={settings.weer_plaats}
+          placeholder="bijv. Utrecht"
+          maxLength={80}
+          onBlur={async (e) => {
+            const v = e.target.value.trim();
+            if (v === settings.weer_plaats) return;
+            setError(null);
+            try {
+              await backend.patchSettings({ weer_plaats: v, revision: settings.revision ?? "" });
+              await reloadSettings();
+            } catch (err) {
+              setError(errorText(err));
+            }
+          }}
+        />
+        <span className="muted small">Voor "wat voor weer is het?". Weer en nieuws komen van Open-Meteo, NOS en Tweakers (gratis, zonder sleutel), altijd met bron.</span>
+      </label>
       <AriaProgramsList />
       <p className="card-note">Alles wat ARIA doet staat in het actielogboek.</p>
       {error && <Message feedback={{ ok: false, text: error }} />}

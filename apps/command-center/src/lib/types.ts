@@ -107,6 +107,8 @@ export interface Settings {
   aria_opdrachten: boolean;
   /** B129: projectmappen, kopiëren/verplaatsen/hernoemen, programma's sluiten (standaard uit). */
   aria_beheren: boolean;
+  /** B156: plaats voor "wat voor weer is het?" als je er geen noemt. Leeg = ARIA vraagt het. */
+  weer_plaats: string;
 }
 
 export type SecretName =
@@ -3203,6 +3205,35 @@ export interface AriaHistoryItem {
   task_id: string;
 }
 /** B135: wat ARIA uit een document las. */
+/** B156: weer van Open-Meteo, met bron en tijdstip van ophalen. */
+export interface AriaWeather {
+  plaats: string;
+  land: string;
+  dag: number;
+  datum: string;
+  temp_nu: number | null;
+  temp_min: number | null;
+  temp_max: number | null;
+  regenkans: number | null;
+  omschrijving: string;
+  bron: string;
+  bron_url: string;
+  opgehaald: string;
+}
+/** B156: laatste nieuws (NOS, Tweakers), per bericht bron, link en tijd. */
+export interface AriaNews {
+  onderwerp: string;
+  berichten: { titel: string; link: string; bron: string; tijd: string | null }[];
+  mislukt: string[];
+  opgehaald: string;
+}
+/** B156: samenvatting van (of antwoord uit) een document. */
+export interface AriaDocSummary {
+  name: string;
+  text: string;
+  partial: boolean;
+  warnings: string[];
+}
 export interface AriaDocRead {
   name: string;
   kind: string;

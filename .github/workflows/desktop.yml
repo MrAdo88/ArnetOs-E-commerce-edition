@@ -498,6 +498,12 @@ jobs:
             Intrekken; Instellingen → Privacy & Beveiliging → Geheugen van je agents (exporteren en wissen). Getest met tests;
             nog niet met een echte AI, op Windows of op Mac.
 
+            v0.24.2: ARIA weet het weer en het nieuws. "Wat voor weer is het morgen in Utrecht?" geeft het echte weer van
+            Open-Meteo, "laatste technologie nieuws" berichten van NOS en Tweakers met link, altijd met bron en tijd. Na "zoek de
+            factuur": "vat het samen" of "wat staat erin over de betaling?". Op Windows verschijnt geen zwart venster meer bij
+            spraakinvoer. Agents kunnen kennis van elkaar gebruiken als jij dat per agent aanzet, en lezen AI-antwoorden
+            robuuster. Getest met tests en echte weer- en nieuwsbronnen; nog niet in de app op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

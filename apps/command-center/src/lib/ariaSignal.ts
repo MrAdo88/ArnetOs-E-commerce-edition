@@ -1,4 +1,4 @@
-// ARIA-stemsignaal (B155): de stembalk meldt hier of ARIA luistert of spreekt en hoe luid,
+// ARIA-stemsignaal (B157): de stembalk meldt hier of ARIA luistert of spreekt en hoe luid,
 // zodat het neurale web daarop kan reageren zonder de stem of de avatar opnieuw te bouwen.
 // Geen opslag en geen opname: alleen de huidige toestand en het geluidsniveau (0–1).
 

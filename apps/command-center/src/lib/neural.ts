@@ -1,4 +1,4 @@
-// Neuraal web (B155): rekenregels voor het levende web op het dashboard.
+// Neuraal web (B157): rekenregels voor het levende web op het dashboard.
 // Alles komt uit echte gegevens van de kern (agents, werk, werkstappen, goedkeuringen,
 // logboek, geheugen, Studio-opdrachten, koppelingen). Niets verzinnen: onbekend is
 // "onbekend", geen koppeling is "niet gekoppeld", en zonder echte voortgang geen percentage.
