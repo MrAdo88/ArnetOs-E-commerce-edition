@@ -69,6 +69,8 @@ pub struct Endpoints {
     pub notion: String,
     /// Alleen in tests: één adres voor alle OpenAI-compatibele aanbieders.
     pub compatible: Option<String>,
+    /// Alleen in tests: één adres voor weer en nieuws (B156); anders Open-Meteo, NOS en Tweakers.
+    pub live: Option<String>,
 }
 
 impl Default for Endpoints {
@@ -84,6 +86,7 @@ impl Default for Endpoints {
             graph: crate::microsoft::GRAPH_URL.into(),
             notion: crate::notion::API_URL.into(),
             compatible: None,
+            live: None,
         }
     }
 }
