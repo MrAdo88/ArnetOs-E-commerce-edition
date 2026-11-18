@@ -450,6 +450,8 @@ export const DEFAULT_WEERGAVE: Weergave = {
   voice_lang: "auto",
   voice_mic_ok: false,
   voice_profiles: {},
+  voice_library: {},
+  voice_default: "",
   avatar_custom: {},
   ui_language: "",
   chat_language: "",

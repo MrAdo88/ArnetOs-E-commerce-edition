@@ -109,6 +109,7 @@ pub mod shopify;
 pub mod store;
 pub mod stream;
 pub mod spraak;
+pub mod stembibliotheek;
 pub mod spraak_server;
 pub mod elevenlabs;
 pub mod subtitles;
