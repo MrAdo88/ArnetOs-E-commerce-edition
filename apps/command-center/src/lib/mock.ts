@@ -3753,6 +3753,8 @@ export function createMockBackend(
         { id: "github.lezen", category: "web", op: "lezen", description: "Eén tekstbestand uit een openbare GitHub-repository lezen" },
         { id: "github.commits", category: "web", op: "lezen", description: "De laatste commits van een openbare GitHub-repository" },
         { id: "github.issues", category: "web", op: "lezen", description: "Open issues en pull requests van een openbare GitHub-repository" },
+        { id: "github.downloaden", category: "bestanden", op: "schrijven", description: "Een openbare GitHub-repository downloaden naar een eigen map gh-... in Projecten (niets uitgevoerd)" },
+        { id: "web.zoeken", category: "web", op: "lezen", description: "Zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia)" },
         { id: "project.lijst", category: "bestanden", op: "lezen", description: "Welke softwareprojecten er in de map Projecten staan" },
         { id: "project.bestanden", category: "bestanden", op: "lezen", description: "De bestanden van een project" },
         { id: "project.lezen", category: "bestanden", op: "lezen", description: "Eén tekstbestand uit een project lezen" },

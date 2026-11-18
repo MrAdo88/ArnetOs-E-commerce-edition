@@ -31,8 +31,8 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 |---|---|---|---|
 | 0 | Audit en basis | ✅ 100% | tabel hierboven |
 | 1 | GitHub-onderzoek (alleen lezen, openbaar) | ✅ code + tests; zie beperkingen | 6 kerntests + 1 takenmotortest; echte test tegen api.github.com |
-| 2 | Internetonderzoek (zoekmachine-adapter) | ⏳ | — |
-| 3 | Downloadbeheer (broncode-archief, padcontrole, quarantaine) | ⏳ | — |
+| 2 | Internetonderzoek (zoekmachine-adapter) | 🔄 basis: `web.zoeken` voor agents (Brave/Wikipedia uit `zoeken.rs`) + `web.lezen` + `github.zoeken` | takenmotortest; vergelijken met bronvermelding nog niet apart gebouwd |
+| 3 | Downloadbeheer (broncode-archief, padcontrole, quarantaine) | ✅ code + tests; zie beperkingen | 4 tests `broncode.rs` + 1 takenmotortest; echt gedownload |
 | 4 | Code-index (symbolen, afhankelijkheden) | ⏳ | — |
 | 5 | Codeerlus in afgeschermde kopie | ⏳ | — |
 | 6 | Gecontroleerde zelfuitbreiding (vaardigheden) | ⏳ | — |
@@ -43,7 +43,7 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 11 | Eind-tot-eindtests en native tests (Windows/macOS) | ⏳ | — |
 | 12 | Integratie en oplevering | ⏳ | — |
 
-**Totaal: 2 van 13 fasen (±15%).** Niet meer beweren dan dit.
+**Totaal: 3 van 13 fasen klaar, fase 2 deels (±25%).** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -80,8 +80,35 @@ Niet getest / beperkingen:
 - Zonder account: 60 verzoeken per uur en alleen openbare repositories. Inloggen met een GitHub-sleutel
   (keyring) en privé-repo's komen later, en alleen met akkoord van de founder.
 
+## Fase 3: broncode downloaden (`crates/arnet-core/src/broncode.rs`)
+
+Gereedschap `github.downloaden` (bestanden: schrijven; zonder goedkeuring vanaf autonomie 2, want er
+wordt niets uitgevoerd of naar buiten gestuurd). Een openbare repository komt als `tar.gz` (geen
+`git clone`: geen hooks of submodules) in `Projecten/gh-<eigenaar>-<repo>-<commit>`, en is daarna te
+lezen met `project.bestanden/lezen/zoeken`.
+
+- Alleen van de GitHub-API en `codeload.github.com`; elke doorverwijzing vooraf gecontroleerd.
+- Archief max. 50 MB, uitgepakt max. 200 MB / 20.000 bestanden, alle `gh-`-mappen samen max. 1 GB.
+- `..` of absoluut pad in het archief = hele archief geweigerd; links, apparaten en sleutelbestanden
+  overgeslagen; bestanden zonder uitvoerrecht; er wordt nooit iets gestart. Tests draaien in zo'n map
+  voert code van buiten uit en blijft dus altijd achter een goedkeuring (`project.testen`).
+- Alles of niets via een verborgen tijdelijke map; kapot of afgekapt archief laat niets achter.
+- Nooit overschrijven: zelfde inhoud = "al aanwezig"; een eigen map met die naam blijft onaangeroerd.
+- Herkomst in `.arnet/herkomst.json`: bron, versie, tak, licentie (zonder licentie: duidelijke
+  waarschuwing), gearchiveerd, SHA-256, groottes, aantal overgeslagen, tijd.
+
+Getest: 4 tests (veilig uitpakken incl. `..`, absoluut pad, symlink, `.env`, kapot en afgekapt archief;
+download met doorverwijzing, herkomst, dubbel, nooit overschrijven; doorverwijzing naar 192.168.1.1
+geweigerd zonder die te benaderen; te groot) en 1 takenmotortest (zoeken → downloaden → lezen; een
+kwaadaardige `build.rs` wordt niet uitgevoerd). **Echt** (18-11): `MrAdo88/ArnetOs-E-commerce-edition`
+gedownload (954 bestanden, 36 MB, 1 overgeslagen, "GEEN licentie" correct gemeld). Andere repo's
+blokkeerde de proxy van de cloudomgeving.
+
+Beperkingen: alleen de standaardtak; geen pauzeren/hervatten (een download is max. 50 MB en wordt in
+één keer gedaan, met time-out van 2 minuten); bijwerken naar een nieuwere versie = nieuwe map naast de oude.
+
 ## Volgende stap
 
-Fase 3 (eerst, want fase 5 heeft het nodig): een openbare repository als archief downloaden naar een
-afgeschermde werkmap, met grootte-limiet, controle op paden in het archief (geen `..`, geen symlinks
-naar buiten), herkomst en licentie vastgelegd, en nooit iets uitvoeren.
+Fase 5 (codeerlus): een agent past code aan in een **kopie** van een project (nooit het origineel),
+met een diff als uitkomst, gevolgd door de bestaande testopdracht na goedkeuring. Daarna fase 4
+(code-index) voor grotere projecten.

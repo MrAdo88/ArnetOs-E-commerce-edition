@@ -91,7 +91,7 @@ fn enc_path(p: &str) -> String {
 }
 
 /// Een specifieke, eerlijke foutmelding (CLAUDE.md §3; ARIA-herstel: geen algemene "lukt niet").
-fn error(e: ureq::Error) -> String {
+pub(crate) fn error(e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(code @ (403 | 429), r) if r.header("x-ratelimit-remaining") == Some("0") || code == 429 => {
             let reset = r.header("x-ratelimit-reset").and_then(|v| v.parse::<i64>().ok());
