@@ -291,7 +291,8 @@ export function Chat({
 
   // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen. Is ARIA nog bezig,
   // dan wacht hij tot het vorige klaar is (niet stil laten vallen).
-  const lastInjected = useRef(0);
+  // Bij het (opnieuw) openen van het gesprek is een tekst die er al lag oud: niet nog eens versturen.
+  const lastInjected = useRef(injected?.nonce ?? 0);
   const queued = useRef<{ text: string; voice: boolean } | null>(null);
   useEffect(() => {
     if (!injected || injected.nonce === lastInjected.current) return;
