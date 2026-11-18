@@ -760,7 +760,7 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
-/// Live Shell (B158): wat ARNET nu doet, alleen-lezen, al afgeschermd en schoongemaakt in de kern.
+/// Live Shell (B159): wat ARNET nu doet, alleen-lezen, al afgeschermd en schoongemaakt in de kern.
 /// De echte sleutels uit de keyring (om ook die af te schermen) houden we een minuut vast, zodat de
 /// keyring niet bij elke verversing wordt gelezen.
 #[tauri::command(async)]
@@ -2136,6 +2136,7 @@ pub fn run() {
             aria::aria_summarize_document,
             aria::aria_weather,
             aria::aria_news,
+            aria::aria_web_search,
             aria::ai_usage_by_model,
             aria::aria_revoke,
             aria::aria_model_choices,

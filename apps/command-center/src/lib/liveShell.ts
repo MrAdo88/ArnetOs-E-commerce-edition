@@ -1,7 +1,7 @@
 import type { Approval, LogEntry, ShellLine, WorkItem, WorkStep } from "./types";
 
 /**
- * Live Shell (B158): dezelfde regels als `crates/arnet-core/src/liveshell.rs`, voor de demo-backend.
+ * Live Shell (B159): dezelfde regels als `crates/arnet-core/src/liveshell.rs`, voor de demo-backend.
  * In de echte app maakt de kern de regels; de interface toont ze alleen.
  */
 

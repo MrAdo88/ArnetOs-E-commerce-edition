@@ -1,4 +1,4 @@
-//! Live Shell (B158): wat ARNET OS op dit moment doet, als regels tekst in het neurale web.
+//! Live Shell (B159): wat ARNET OS op dit moment doet, als regels tekst in het neurale web.
 //!
 //! Alleen-lezen: de gebruiker kijkt mee, er valt niets te klikken of uit te voeren. Elke regel komt
 //! uit iets wat ARNET al echt vastlegt, nooit uit een animatie of een gok:

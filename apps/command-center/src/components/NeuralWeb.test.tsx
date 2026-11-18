@@ -71,7 +71,7 @@ describe("Neuraal web op het dashboard (B157)", () => {
   });
 });
 
-describe("Live Shell in het neurale web (B158)", () => {
+describe("Live Shell in het neurale web (B159)", () => {
   const shell = () => screen.findByRole("log", { name: /Live Shell/ });
 
   it("toont alleen echte uitvoer, zonder knoppen; nieuwe gebeurtenissen verschijnen vanzelf", async () => {

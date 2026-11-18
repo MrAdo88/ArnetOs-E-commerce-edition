@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildShellLines, cleanShellText, maskShellText, SHELL_MAX_CHARS, shellTime } from "./liveShell";
 
-// Zelfde gevallen als de kerntests in crates/arnet-core/src/liveshell.rs (B158).
+// Zelfde gevallen als de kerntests in crates/arnet-core/src/liveshell.rs (B159).
 describe("Live Shell-regels (demo volgt de kern)", () => {
   it("terminal-escapes en stuurtekens weg, ingekort", () => {
     expect(cleanShellText("\u001b[31mrood\u001b[0m tekst")).toBe("rood tekst");

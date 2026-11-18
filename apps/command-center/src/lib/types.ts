@@ -133,6 +133,7 @@ export type SecretName =
   | "webhook_url_4"
   | "webhook_url_5"
   | "mcp_access_token"
+  | "brave_search_api_key"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -1926,7 +1927,7 @@ export interface BoardEntry {
   updated_at: string;
 }
 
-/** Live Shell (B158): één regel van wat ARNET doet; al afgeschermd en schoongemaakt in de kern. */
+/** Live Shell (B159): één regel van wat ARNET doet; al afgeschermd en schoongemaakt in de kern. */
 export interface ShellLine {
   key: string;
   /** UTC-tijdstip uit de kern. */
@@ -3226,6 +3227,13 @@ export interface AriaWeather {
   omschrijving: string;
   bron: string;
   bron_url: string;
+  opgehaald: string;
+}
+/** B159: zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia). */
+export interface AriaWebSearch {
+  vraag: string;
+  aanbieder: string;
+  treffers: { titel: string; url: string; fragment: string; tijd: string | null }[];
   opgehaald: string;
 }
 /** B156: laatste nieuws (NOS, Tweakers), per bericht bron, link en tijd. */

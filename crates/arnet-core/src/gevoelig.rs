@@ -54,7 +54,7 @@ pub fn scan(text: &str, sleutels: &[String]) -> Labels {
     Labels { persoonsgegevens, geheim }
 }
 
-/// Geheimen en persoonsgegevens in een tekst vervangen door `••••` (voor tonen, B158 Live Shell).
+/// Geheimen en persoonsgegevens in een tekst vervangen door `••••` (voor tonen, B159 Live Shell).
 /// Dezelfde patronen als [`scan`]; `sleutels` zijn echte sleutelwaarden uit de keyring.
 pub fn afschermen(text: &str, sleutels: &[String]) -> String {
     const M: &str = "••••";
