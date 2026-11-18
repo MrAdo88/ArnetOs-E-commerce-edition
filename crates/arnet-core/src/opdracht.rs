@@ -417,11 +417,83 @@ pub(crate) fn pick<'a, T>(items: &'a [T], name: &str, get: impl Fn(&T) -> &Strin
     }
 }
 
-/// Het eerste JSON-object in het antwoord (ook als het model er tekst of ``` omheen zet).
+/// Het eerste geldige JSON-object in het antwoord (ook als het model er tekst of ``` omheen zet).
+///
+/// Centraal voor alle gestructureerde AI-uitvoer (B154). Kleine lokale modellen maken vaak kleine fouten:
+/// tekst met accolades ná het object, twee objecten achter elkaar, of een komma te veel vóór `}`/`]`.
+/// Daarom: per `{` het bijbehorende sluitende `}` zoeken (tekst tussen aanhalingstekens telt niet mee),
+/// eerst exact proberen, dan met verwijderde overbodige komma's. Nooit iets verzinnen of aanvullen.
 pub(crate) fn parse_json(answer: &str) -> Option<Value> {
-    let start = answer.find('{')?;
-    let end = answer.rfind('}')?;
-    serde_json::from_str::<Value>(answer.get(start..=end)?).ok().filter(Value::is_object)
+    let bytes = answer.as_bytes();
+    let mut from = 0;
+    while let Some(off) = answer[from..].find('{') {
+        let start = from + off;
+        if let Some(end) = matching_brace(bytes, start) {
+            let candidate = &answer[start..=end];
+            if let Some(v) = serde_json::from_str::<Value>(candidate).ok().filter(Value::is_object) {
+                return Some(v);
+            }
+            if let Some(v) = serde_json::from_str::<Value>(&without_trailing_commas(candidate)).ok().filter(Value::is_object) {
+                return Some(v);
+            }
+        }
+        from = start + 1;
+    }
+    None
+}
+
+/// Index van de `}` die het object bij `start` sluit, of `None`.
+fn matching_brace(b: &[u8], start: usize) -> Option<usize> {
+    let (mut depth, mut in_str, mut esc) = (0usize, false, false);
+    for (i, &c) in b.iter().enumerate().skip(start) {
+        if in_str {
+            match (esc, c) {
+                (true, _) => esc = false,
+                (false, b'\\') => esc = true,
+                (false, b'"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            b'"' => in_str = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// `{"a": 1,}` → `{"a": 1}` en `[1, 2,]` → `[1, 2]` (alleen buiten tekst tussen aanhalingstekens).
+fn without_trailing_commas(s: &str) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let (mut out, mut in_str, mut esc) = (String::with_capacity(s.len()), false, false);
+    for (i, &c) in chars.iter().enumerate() {
+        if in_str {
+            out.push(c);
+            match (esc, c) {
+                (true, _) => esc = false,
+                (false, '\\') => esc = true,
+                (false, '"') => in_str = false,
+                _ => {}
+            }
+            continue;
+        }
+        if c == '"' {
+            in_str = true;
+        }
+        if c == ',' && chars[i + 1..].iter().find(|x| !x.is_whitespace()).is_some_and(|n| *n == '}' || *n == ']') {
+            continue;
+        }
+        out.push(c);
+    }
+    out
 }
 
 /// Alle bedragen in een tekst, in centen: "75", "€ 75,50", "1.250,00", "12.5" → 7500, 7550, 125000, 1250.
@@ -687,5 +759,28 @@ mod tests {
         assert!(a.summary.contains("growth: Plan gemaakt"), "{}", a.summary);
         let err = interpret(&conn, &p, &ollama(&[json!({"actie": "vraag", "onderwerp": "weer"})]), &Endpoints::default(), "wat voor weer wordt het?").unwrap_err();
         assert!(err.contains("Over dat onderwerp"), "{err}");
+    }
+
+    #[test]
+    fn json_uit_rommelige_antwoorden_van_kleine_modellen() {
+        // B154: gestructureerde uitvoer centraal robuuster, zonder iets te verzinnen.
+        let ok = |t: &str| parse_json(t).unwrap_or_else(|| panic!("niet gelezen: {t}"));
+        assert_eq!(ok(r#"{"actie": "klaar"}"#)["actie"], "klaar");
+        assert_eq!(ok("Hier is het:\n```json\n{\"actie\": \"klaar\"}\n```")["actie"], "klaar");
+        // Tekst met accolades ná het object (vroeger: alles tot de laatste } → ongeldig).
+        assert_eq!(ok(r#"{"actie": "klaar", "resultaat": "ok"} Let op: vul {naam} later in."#)["resultaat"], "ok");
+        // Twee objecten: het eerste geldige telt.
+        assert_eq!(ok(r#"{"actie": "gereedschap", "naam": "a"} {"actie": "klaar"}"#)["actie"], "gereedschap");
+        // Komma te veel.
+        assert_eq!(ok("{\"actie\": \"klaar\", \"bewijs\": [\"x\",],}")["bewijs"][0], "x");
+        // Accolades en komma's binnen tekst blijven ongemoeid.
+        assert_eq!(ok(r#"{"antwoord": "Gebruik {naam}, en dan ,}", "taken": []}"#)["antwoord"], "Gebruik {naam}, en dan ,}");
+        assert_eq!(ok(r#"{"a": "aanhalingsteken \" en } erin"}"#)["a"], "aanhalingsteken \" en } erin");
+        // Eerst een kapot stuk, daarna een geldig object.
+        assert_eq!(ok(r#"{kapot} {"actie": "klaar"}"#)["actie"], "klaar");
+        // Niets bruikbaars: eerlijk None, niets aangevuld.
+        assert!(parse_json("geen json").is_none());
+        assert!(parse_json(r#"{"actie": "klaar""#).is_none(), "onaf object wordt niet aangevuld");
+        assert!(parse_json("[1, 2]").is_none(), "alleen objecten");
     }
 }
