@@ -631,7 +631,7 @@ mod tests {
     /// Controle tegen het officiële XSD van XAF 3.2 (als xmllint er is, zoals in ARNET OS en CI).
     #[test]
     fn valid_against_the_official_xsd() {
-        if std::process::Command::new("xmllint").arg("--version").output().is_err() {
+        if crate::proces::stil("xmllint").arg("--version").output().is_err() {
             eprintln!("xmllint ontbreekt: XSD-controle overgeslagen");
             return;
         }
@@ -639,12 +639,12 @@ mod tests {
         scenario(&conn, &p);
         let file = export(&conn, &p, &s, 2026, d.path()).unwrap();
         let xsd = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/xaf/XmlAuditfileFinancieel3.2.xsd");
-        let out = std::process::Command::new("xmllint").arg("--noout").arg("--schema").arg(&xsd).arg(&file).output().unwrap();
+        let out = crate::proces::stil("xmllint").arg("--noout").arg("--schema").arg(&xsd).arg(&file).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         // Ook een leeg jaar (zonder boekingen) is geldig
         let empty = d.path().join("leeg");
         let file = export(&conn, &p, &s, 2030, &empty).unwrap();
-        let out = std::process::Command::new("xmllint").arg("--noout").arg("--schema").arg(&xsd).arg(&file).output().unwrap();
+        let out = crate::proces::stil("xmllint").arg("--noout").arg("--schema").arg(&xsd).arg(&file).output().unwrap();
         assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
     }
 }

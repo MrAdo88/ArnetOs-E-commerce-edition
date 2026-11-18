@@ -17,7 +17,7 @@ use crate::geheugen::looks_secret;
 use crate::store::Paths;
 use rusqlite::Connection;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 pub const PROJECTS_DIR: &str = "Projecten";
@@ -444,7 +444,7 @@ pub fn run_checks(base: &Path, project: &str) -> Result<String, String> {
     let root = project_root(base, project)?;
     let (prog, args) = check_command(&root).ok_or("Geen bekende testopdracht gevonden (Cargo.toml, package.json met test, go.mod of pytest)")?;
     let shown = format!("{prog} {}", args.join(" "));
-    let mut child = Command::new(&prog)
+    let mut child = crate::proces::stil(&prog)
         .args(&args)
         .current_dir(&root)
         .stdin(Stdio::null())

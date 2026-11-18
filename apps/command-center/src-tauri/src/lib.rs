@@ -1665,7 +1665,7 @@ struct VideoStatus {
 
 #[tauri::command]
 fn video_status() -> VideoStatus {
-    let ffmpeg = std::process::Command::new(video::FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success());
+    let ffmpeg = arnet_core::proces::stil(video::FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success());
     VideoStatus { ffmpeg, folder: video::default_output_dir().to_string_lossy().into() }
 }
 

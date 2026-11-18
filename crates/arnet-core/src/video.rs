@@ -13,7 +13,6 @@ use rusqlite::{Connection, OptionalExtension};
 use serde::Serialize;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 pub const AGENT_ID: &str = "video";
@@ -87,7 +86,7 @@ pub(crate) fn run(ffmpeg: &str, args: &[String]) -> Result<String, String> {
 /// zonder pad worden genoemd. Een volledig pad (zeker `C:\…` op Windows) zou dubbel ontsnapt
 /// moeten worden; zo is dat nergens nodig (B52).
 pub(crate) fn run_in(ffmpeg: &str, args: &[String], dir: Option<&Path>) -> Result<String, String> {
-    let mut cmd = Command::new(ffmpeg);
+    let mut cmd = crate::proces::stil(ffmpeg);
     cmd.args(args);
     if let Some(d) = dir {
         cmd.current_dir(d);
@@ -130,7 +129,7 @@ fn parse_duration(stderr: &str) -> Option<f64> {
 /// Gegevens van een videobestand: (lengte, heeft geluid).
 pub(crate) fn probe(ffmpeg: &str, input: &Path) -> Result<(f64, bool), String> {
     // "ffmpeg -i bestand" zonder uitvoer stopt altijd met een fout; de informatie staat in stderr.
-    let out = Command::new(ffmpeg).arg("-hide_banner").arg("-i").arg(input).output().map_err(|e| format!("FFmpeg kon niet starten: {e}"))?;
+    let out = crate::proces::stil(ffmpeg).arg("-hide_banner").arg("-i").arg(input).output().map_err(|e| format!("FFmpeg kon niet starten: {e}"))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let duration = parse_duration(&stderr).ok_or("Dit bestand kan niet als video gelezen worden")?;
     Ok((duration, stderr.contains("Audio:")))
@@ -509,7 +508,7 @@ mod tests {
     use crate::store::read_log;
 
     fn have_ffmpeg() -> bool {
-        Command::new(FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success())
+        crate::proces::stil(FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success())
     }
 
     fn setup() -> (tempfile::TempDir, Paths, Connection) {
@@ -519,7 +518,7 @@ mod tests {
     }
 
     fn ffmpeg(args: &[&str]) {
-        let ok = Command::new(FFMPEG).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).status().unwrap().success();
+        let ok = crate::proces::stil(FFMPEG).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).status().unwrap().success();
         assert!(ok, "ffmpeg {args:?}");
     }
 
@@ -591,7 +590,7 @@ mod tests {
         let slides = Slides { images: &images, title, price: Some("€24,95".into()), end_line: "Nu in onze webshop", company: "Arnet Test BV" };
         let secs = render_slides(FFMPEG, &slides, work.path(), &out).unwrap();
         assert_eq!(secs, 7.5);
-        let info = String::from_utf8_lossy(&Command::new(FFMPEG).arg("-hide_banner").arg("-i").arg(&out).output().unwrap().stderr).to_string();
+        let info = String::from_utf8_lossy(&crate::proces::stil(FFMPEG).arg("-hide_banner").arg("-i").arg(&out).output().unwrap().stderr).to_string();
         assert!(info.contains("1080x1920"), "{info}");
         assert!(info.contains("Audio: aac"), "{info}");
         let d = parse_duration(&info).unwrap();
@@ -623,7 +622,7 @@ mod tests {
         let shorts = make_shorts(&conn, &p, FFMPEG, &input, &out_dir).unwrap();
         assert_eq!(shorts.len(), 1);
         assert!(shorts[0].path.ends_with("mijn-opname-01.mp4"), "{}", shorts[0].path);
-        let info = String::from_utf8_lossy(&Command::new(FFMPEG).arg("-hide_banner").arg("-i").arg(&shorts[0].path).output().unwrap().stderr).to_string();
+        let info = String::from_utf8_lossy(&crate::proces::stil(FFMPEG).arg("-hide_banner").arg("-i").arg(&shorts[0].path).output().unwrap().stderr).to_string();
         assert!(info.contains("1080x1920"), "{info}");
         assert_eq!(list(&out_dir, 10).len(), 3);
         let t = tasks::list(&conn, 1).unwrap().remove(0);

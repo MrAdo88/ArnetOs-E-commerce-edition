@@ -470,7 +470,7 @@ pub fn pdf_text(bytes: &[u8]) -> Result<String, String> {
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let file = dir.path().join("factuur.pdf");
     std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
-    let out = std::process::Command::new("pdftotext")
+    let out = crate::proces::stil("pdftotext")
         .arg("-layout")
         .arg(&file)
         .arg("-")
@@ -611,7 +611,7 @@ mod tests {
 
     #[test]
     fn reads_a_real_pdf_when_pdftotext_is_there() {
-        if std::process::Command::new("pdftotext").arg("-v").output().is_err() {
+        if crate::proces::stil("pdftotext").arg("-v").output().is_err() {
             return;
         }
         let (conn, _d, _p, rel) = setup();
