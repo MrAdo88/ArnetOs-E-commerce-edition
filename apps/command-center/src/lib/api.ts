@@ -676,6 +676,12 @@ export interface Backend {
   /** Assistent (B80): een bericht in een (nieuw) gesprek; zet zo nodig het team aan het werk. */
   /** `agent`: "aria" (met het team) of één agent (B82). */
   /** `onText` (optioneel, B90): de tot nu toe zichtbare tekst terwijl het model nog schrijft. */
+  /**
+   * Seintje zodra de database wijzigt (B161), ook door de agent-runtime in een ander proces.
+   * Voor schermen die meteen moeten bijwerken (neuraal web); gewoon peilen blijft de terugval.
+   * Geeft een functie terug om af te melden.
+   */
+  onDataChange(fn: () => void): () => void;
   assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void): Promise<AssistantView>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
@@ -831,7 +837,29 @@ export interface Backend {
   quotePdf(id: number): Promise<SavedPdf>;
 }
 
+// Eén databasewachter voor de hele app (B161); start pas bij de eerste aanmelder.
+const dataListeners = new Set<() => void>();
+let dataWatchStarted = false;
+function onTauriDataChange(fn: () => void): () => void {
+  dataListeners.add(fn);
+  if (!dataWatchStarted) {
+    dataWatchStarted = true;
+    const channel = new Channel<number>();
+    channel.onmessage = () => {
+      for (const l of [...dataListeners]) l();
+    };
+    // Lukt het niet (bijv. nog geen database), dan peilen de schermen gewoon zelf verder.
+    invoke("db_watch", { onChange: channel }).catch(() => {
+      dataWatchStarted = false;
+    });
+  }
+  return () => {
+    dataListeners.delete(fn);
+  };
+}
+
 export const tauriBackend: Backend = {
+  onDataChange: onTauriDataChange,
   weergaveGet: () => invoke("weergave_get"),
   weergaveSave: (weergave) => invoke("weergave_save", { weergave }),
   getEdition: () => invoke("get_edition"),
