@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 40] = [
+pub const TOOLS: [Tool; 47] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -213,6 +213,56 @@ pub const TOOLS: [Tool; 40] = [
         op: "schrijven",
         description: "Een openbare GitHub-repository downloaden naar een eigen map gh-... in Projecten (max. 50 MB, veilig uitgepakt, niets uitgevoerd); daarna lezen met project.*",
         input: r#"{"repo": "eigenaar/naam"}"#,
+    },
+    // Gecontroleerde zelfuitbreiding (autonome ontwikkelaar, fase 6): vaardigheden (vaardigheden.rs).
+    Tool {
+        id: "vaardigheid.zoeken",
+        category: "bestanden",
+        op: "lezen",
+        description: "Bestaat er al gereedschap of een vaardigheid voor wat je nodig hebt? Altijd eerst doen voordat je iets nieuws voorstelt",
+        input: r#"{"wens": "wat je nodig hebt, in een paar woorden"}"#,
+    },
+    Tool {
+        id: "vaardigheid.lijst",
+        category: "bestanden",
+        op: "lezen",
+        description: "Alle vaardigheden met versie, status en testuitslag",
+        input: r#"{}"#,
+    },
+    Tool {
+        id: "vaardigheid.voorstellen",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een nieuwe vaardigheid (of nieuwe versie) voorstellen: een reeks bestaand LEES-gereedschap met {{parameters}} en een testgeval",
+        input: r#"{"naam": "repo_vergelijken", "omschrijving": "...", "parameters": ["onderwerp"], "stappen": [{"naam": "github.zoeken", "invoer": {"tekst": "{{onderwerp}}"}}], "test": {"parameters": {"onderwerp": "toml"}, "verwacht": "licentie"}}"#,
+    },
+    Tool {
+        id: "vaardigheid.testen",
+        category: "bestanden",
+        op: "lezen",
+        description: "Het testgeval van de nieuwste versie echt uitvoeren (met jouw rechten); uitslag wordt bewaard",
+        input: r#"{"naam": "repo_vergelijken"}"#,
+    },
+    Tool {
+        id: "vaardigheid.activeren",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een geslaagd geteste versie activeren (zet andere versies uit; eerdere versie activeren = terugdraaien)",
+        input: r#"{"naam": "repo_vergelijken", "versie": 1}"#,
+    },
+    Tool {
+        id: "vaardigheid.uitzetten",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een actieve vaardigheid uitzetten",
+        input: r#"{"naam": "repo_vergelijken"}"#,
+    },
+    Tool {
+        id: "vaardigheid.gebruiken",
+        category: "bestanden",
+        op: "lezen",
+        description: "Een actieve vaardigheid gebruiken; elke stap wordt opnieuw gecontroleerd op jouw rechten",
+        input: r#"{"naam": "repo_vergelijken", "parameters": {"onderwerp": "json"}}"#,
     },
     // Codekaart (autonome ontwikkelaar, fase 4): gericht zoeken in grote projecten (codekaart.rs).
     Tool {
@@ -1194,6 +1244,12 @@ fn prompt(conn: &Connection, item: &WorkItem, cfg: &agentconfig::AgentConfig, fe
             && (board_tool(t) || cfg.tools.get(t.category).is_some_and(|o| o.iter().any(|x| x == t.op))))
         .map(|t| format!("- {}: {} (invoer: {}){}", t.id, t.description, t.input, if without_approval(cfg.autonomy, t.op) { "" } else { " [vraagt goedkeuring]" }))
         .collect();
+    let mut tools = tools;
+    if cfg.tools.get("bestanden").is_some_and(|o| o.iter().any(|x| x == "lezen")) {
+        for v in crate::vaardigheden::active(conn)?.into_iter().take(20) {
+            tools.push(format!("- vaardigheid \"{}\" ({}): {} — via vaardigheid.gebruiken", v.naam, v.parameters.join(", "), v.omschrijving));
+        }
+    }
     let may_delegate = !local_recovery && cfg.autonomy >= 4 && cfg.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren"));
     let delegates = if may_delegate {
         let edition = crate::edition::current();
@@ -1881,6 +1937,20 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
                 )
             }
         }),
+        "vaardigheid.zoeken" => crate::vaardigheden::search(conn, text(input, "wens")),
+        "vaardigheid.lijst" => crate::vaardigheden::list_text(conn),
+        "vaardigheid.voorstellen" => crate::vaardigheden::propose(conn, paths, &item.agent_id, input),
+        "vaardigheid.testen" => {
+            let mut exec = |n: &str, i: &Value| run_tool(conn, paths, settings, endpoints, item, n, i);
+            crate::vaardigheden::test(conn, paths, &item.agent_id, text(input, "naam"), &mut exec)
+        }
+        "vaardigheid.activeren" => crate::vaardigheden::activate(conn, paths, &item.agent_id, text(input, "naam"), input["versie"].as_i64()),
+        "vaardigheid.uitzetten" => crate::vaardigheden::deactivate(conn, paths, &item.agent_id, text(input, "naam")),
+        "vaardigheid.gebruiken" => {
+            let v = crate::vaardigheden::active_one(conn, text(input, "naam"))?;
+            let mut exec = |n: &str, i: &Value| run_tool(conn, paths, settings, endpoints, item, n, i);
+            crate::vaardigheden::run(&v, &input["parameters"], &mut exec).map(|o| format!("Vaardigheid {} v{}:\n{o}", v.naam, v.versie))
+        }
         "code.zoeken" | "code.gebruik" | "code.bestand" | "code.overzicht" => {
             let projects = engineering::projects_dir(settings);
             let copies = crate::werkkopie::base(paths);
@@ -2672,6 +2742,70 @@ mod tests {
         assert!(all[0].contains("src/lib.rs:2 fn korting"), "{all:?}");
         assert!(all[1].contains("src/extra.rs:1 fn btw"), "werkkopie apart in kaart: {all:?}");
         assert!(all[2].contains("src/lib.rs:1 in fn prijs"), "{all:?}");
+    }
+
+    /// TEST 07 (nieuwe vaardigheid) en TEST 08 (rechten blijven gelden): de architect mist een
+    /// vaardigheid, zoekt eerst, stelt een lees-vaardigheid voor, test die echt, activeren vraagt
+    /// goedkeuring; daarna gebruiken. Een agent zonder "web: lezen" kan de stap niet via de vaardigheid doen,
+    /// en een vaardigheid die schrijft wordt geweigerd. (Noodstop per stap: elke stap gaat door run_tool.)
+    #[test]
+    fn agent_bouwt_test_en_gebruikt_een_vaardigheid_binnen_zijn_rechten() {
+        let (_d, p, conn) = setup();
+        let body = json!({"items": [{"full_name": "a/toml", "stargazers_count": 9, "license": {"spdx_id": "MIT"}, "html_url": "https://github.com/a/toml"}]}).to_string();
+        let (url, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], body.clone()), ("200 OK", vec![], body)]);
+        let ep = Endpoints { github: url, ..Default::default() };
+        give(&conn, &p, "eng_architect", |c| c.autonomy = 4);
+        let item = create(&conn, &p, &work("eng_architect", "Bibliotheken vergelijken", "")).unwrap();
+        let skill = json!({
+            "naam": "repo_vergelijken", "omschrijving": "Openbare projecten zoeken met licentie", "parameters": ["onderwerp"],
+            "stappen": [{"naam": "github.zoeken", "invoer": {"tekst": "{{onderwerp}} parser"}}],
+            "test": {"parameters": {"onderwerp": "toml"}, "verwacht": "licentie: MIT"}
+        });
+        // De architect: eerst zoeken, dan voorstellen (een schrijvende vaardigheid wordt geweigerd), echt testen.
+        // Activeren mag hij niet: daarvoor is "bestanden: uitvoeren" nodig.
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "vaardigheid.zoeken", "invoer": {"wens": "projecten vergelijken op licentie"}}),
+            json!({"actie": "gereedschap", "naam": "vaardigheid.voorstellen", "invoer": {"naam": "schrijver", "omschrijving": "x", "stappen": [{"naam": "kopie.schrijven", "invoer": {}}], "test": {"verwacht": "x"}}}),
+            json!({"actie": "gereedschap", "naam": "vaardigheid.voorstellen", "invoer": skill}),
+            json!({"actie": "gereedschap", "naam": "vaardigheid.testen", "invoer": {"naam": "repo_vergelijken"}}),
+            json!({"actie": "gereedschap", "naam": "vaardigheid.activeren", "invoer": {"naam": "repo_vergelijken"}}),
+            json!({"actie": "klaar", "resultaat": "vaardigheid voorgesteld en getest; activeren door QA", "bewijs": ["vaardigheid.testen"]}),
+        ]), &ep).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED);
+        let all = steps(&conn, item.id).unwrap();
+        let out = |t: &str| all.iter().filter(|s| s.tool.as_deref() == Some(t)).map(|s| s.output.clone()).collect::<Vec<_>>().join(" || ");
+        assert!(out("vaardigheid.zoeken").contains("github.zoeken"), "{}", out("vaardigheid.zoeken"));
+        assert!(out("vaardigheid.voorstellen").contains("mag alleen lezen") && out("vaardigheid.voorstellen").contains("versie 1 opgeslagen"));
+        assert!(out("vaardigheid.testen").contains("GESLAAGD"), "{}", out("vaardigheid.testen"));
+        assert!(out("vaardigheid.activeren").contains("Geen recht: bestanden uitvoeren"));
+        assert!(crate::vaardigheden::active(&conn).unwrap().is_empty());
+        // De QA-agent mag activeren, maar altijd met goedkeuring (ook op autonomie 4)
+        give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        let qa = create(&conn, &p, &work("eng_qa", "Vaardigheid in gebruik nemen", "")).unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "vaardigheid.activeren", "invoer": {"naam": "repo_vergelijken"}})]), &ep).unwrap();
+        let w = get(&conn, qa.id).unwrap();
+        assert_eq!(w.state, APPROVAL_REQUIRED);
+        assert!(crate::vaardigheden::active(&conn).unwrap().is_empty(), "nog niets actief zonder goedkeuring");
+        approvals::decide(&conn, &p, w.approval_id.unwrap(), true, "gebruiker").unwrap();
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "vaardigheid.gebruiken", "invoer": {"naam": "repo_vergelijken", "parameters": {"onderwerp": "json"}}}),
+            json!({"actie": "klaar", "resultaat": "vaardigheid actief en gebruikt", "bewijs": ["vaardigheid.gebruiken"]}),
+        ]), &ep).unwrap();
+        assert_eq!(get(&conn, qa.id).unwrap().state, COMPLETED);
+        let qs = steps(&conn, qa.id).unwrap();
+        assert!(qs.iter().any(|s| s.tool.as_deref() == Some("vaardigheid.activeren") && s.output.contains("is actief")));
+        assert!(qs.iter().any(|s| s.tool.as_deref() == Some("vaardigheid.gebruiken") && s.output.contains("Vaardigheid repo_vergelijken v1") && s.output.contains("a/toml")));
+        assert_eq!(seen.lock().unwrap().len(), 2, "test en gebruik gingen echt door github.zoeken");
+        // Een agent zonder "web: lezen" kan de stap niet via de vaardigheid uitvoeren
+        give(&conn, &p, "eng_backend", |c| {
+            c.tools.remove("web");
+        });
+        let be = create(&conn, &p, &work("eng_backend", "Ook vergelijken", "")).unwrap();
+        step(&conn, &p, &ai(vec![
+            json!({"actie": "gereedschap", "naam": "vaardigheid.gebruiken", "invoer": {"naam": "repo_vergelijken", "parameters": {"onderwerp": "json"}}}),
+            json!({"actie": "blokkeren", "reden": "geen recht"}),
+        ]), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, be.id).unwrap().iter().any(|s| s.output.contains("Stap 1 (github.zoeken) mislukt: Geen recht: web lezen")));
     }
 
     #[test]

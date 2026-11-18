@@ -35,7 +35,7 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 3 | Downloadbeheer (broncode-archief, padcontrole, quarantaine) | ✅ code + tests; zie beperkingen | 4 tests `broncode.rs` + 1 takenmotortest; echt gedownload |
 | 4 | Code-index (symbolen, afhankelijkheden) | ✅ code + tests; zie beperkingen | 4 tests `codekaart.rs` (o.a. op de echte ARNET-broncode) + 1 takenmotortest |
 | 5 | Codeerlus in afgeschermde kopie | ✅ code + tests; zie beperkingen | 5 tests `werkkopie.rs` (o.a. echte `cargo test` rood → groen) + TEST 06 door de takenmotor |
-| 6 | Gecontroleerde zelfuitbreiding (vaardigheden) | ⏳ | — |
+| 6 | Gecontroleerde zelfuitbreiding (vaardigheden) | ✅ code + tests; zie beperkingen | 3 tests `vaardigheden.rs` + TEST 07/08 door de takenmotor; schema V54 |
 | 7 | Samenwerking agents | ⏳ (basis bestaat: takenmotor + teambord) | — |
 | 8 | Computer- en appbediening | ⏳ (deels: ARIA-acties B102, B131) | — |
 | 9 | Dashboard | ⏳ (GitHub-stappen lichten nu op bij "Webonderzoek") | — |
@@ -43,7 +43,7 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 11 | Eind-tot-eindtests en native tests (Windows/macOS) | ⏳ | — |
 | 12 | Integratie en oplevering | ⏳ | — |
 
-**Totaal: 5 van 13 fasen klaar, fase 2 deels (±40%).** Niet meer beweren dan dit.
+**Totaal: 6 van 13 fasen klaar, fase 2 deels (±48%).** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -160,9 +160,40 @@ methoden binnen TS-klassen, macro's en Go-imports in blokken worden niet volledi
 semantisch zoeken (betekenis) — wel exact op naam en pad. Vergelijken van twee versies loopt via
 `kopie.verschil` (fase 5) en `github.commits` (fase 1).
 
+## Fase 6: gecontroleerde zelfuitbreiding (`crates/arnet-core/src/vaardigheden.rs`)
+
+Een **vaardigheid** is een benoemde reeks bestaand **lees**-gereedschap met `{{parameters}}` en een
+testgeval (opgeslagen in de database, schema V54, met versies). Gereedschap (categorie bestanden):
+
+| Gereedschap | Handeling | Wat |
+|---|---|---|
+| `vaardigheid.zoeken` | lezen | eerst kijken of er al gereedschap of een vaardigheid voor is |
+| `vaardigheid.lijst` | lezen | alle versies, status en testuitslag |
+| `vaardigheid.voorstellen` | schrijven | nieuwe vaardigheid of nieuwe versie als concept |
+| `vaardigheid.testen` | lezen | testgeval echt uitvoeren met de rechten van de agent |
+| `vaardigheid.activeren` | **uitvoeren** | alleen een geslaagde versie; **altijd goedkeuring**; zet andere versies uit |
+| `vaardigheid.uitzetten` | schrijven | actieve vaardigheid uit |
+| `vaardigheid.gebruiken` | lezen | elke stap opnieuw door de takenmotor: recht van de uitvoerende agent, gevoelige gegevens, noodstop, logboek |
+
+Actieve vaardigheden staan in de opdracht van agents met "bestanden: lezen". Terugdraaien = een eerdere
+geslaagde versie activeren. Alles in het actielogboek (voorgesteld, getest, geactiveerd, uitgezet).
+
+Grenzen (bewust): alleen lees-gereedschap; geen vaardigheid in een vaardigheid; max. 6 stappen; activeren
+alleen door een agent met "bestanden: uitvoeren" én na jouw goedkeuring. Rechten, noodstop, sleutels en
+updater zijn geen gereedschap en dus nooit door deze lus te wijzigen. Een vaardigheid die iets moet
+**wijzigen** wordt geweigerd met de verwijzing naar een codevoorstel in een werkkopie (fase 5).
+
+Getest: 3 tests (alleen lezen, geen lussen, onbekende parameters; levensloop met versies, mislukte
+nieuwe versie laat de oude actief, uitzetten en terugdraaien, logboek; zoeken vindt bestaand gereedschap)
+en **TEST 07/08** door de takenmotor: de architect zoekt, stelt voor (schrijvende variant geweigerd), test
+echt via `github.zoeken` (nagebootste GitHub) en mag niet activeren (geen recht); de QA-agent activeert
+na goedkeuring en gebruikt de vaardigheid; een agent zonder "web: lezen" krijgt "Geen recht" in de stap.
+
+Beperkingen: nog geen scherm om vaardigheden te bekijken of zelf te activeren (komt met fase 9,
+dashboard); "zoeken" is woordovereenkomst, geen begrip van betekenis.
+
 ## Volgende stap
 
-Fase 6 (gecontroleerde zelfuitbreiding): als een agent een vaardigheid mist, eerst kijken of er al
-gereedschap of een werkwijze voor is; zo niet, een ontwikkeltaak maken, in een werkkopie bouwen en
-testen, en pas na goedkeuring vastleggen als vaardigheid — met een weg terug. Grenzen (rechten,
-noodstop, sleutels, updater) kan die lus nooit wijzigen.
+Fase 9 (dashboard): een overzicht in het Command Center van de echte ontwikkelactiviteit (huidige
+taak, agent, gereedschap, downloads, werkkopieën, testuitslagen, vaardigheden, wachtende goedkeuringen),
+met een knop om vaardigheden te bekijken en uit te zetten. Daarna fase 7 (samenwerking) en 10 (zandbak).

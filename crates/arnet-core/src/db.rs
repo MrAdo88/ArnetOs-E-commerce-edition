@@ -1457,6 +1457,25 @@ CREATE INDEX IF NOT EXISTS team_board_root ON team_board (root_id);
 
 /// V53 (B121): online AI-koppeling met eigen inlog (OAuth 2.1, zie mcp_oauth.rs). Apps die zich
 /// aanmelden, inlogverzoeken die op "Toestaan" in ARNET wachten, en gehashte toegangssleutels.
+/// Autonome ontwikkelaar fase 6 (B164): zelf voorgestelde, geteste vaardigheden (reeksen lees-gereedschap).
+pub const SCHEMA_V54: &str = "
+CREATE TABLE IF NOT EXISTS vaardigheden (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    naam TEXT NOT NULL,
+    versie INTEGER NOT NULL,
+    omschrijving TEXT NOT NULL,
+    parameters TEXT NOT NULL,
+    stappen TEXT NOT NULL,
+    test TEXT NOT NULL,
+    status TEXT NOT NULL,
+    uitslag TEXT NOT NULL DEFAULT '',
+    gemaakt_door TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(naam, versie)
+);
+";
+
 pub const SCHEMA_V53: &str = "
 CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
     id TEXT PRIMARY KEY,
@@ -1492,7 +1511,7 @@ CREATE INDEX IF NOT EXISTS mcp_oauth_tokens_client ON mcp_oauth_tokens (client_i
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 53;
+pub const LATEST: i64 = 54;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1780,6 +1799,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 53 {
         conn.execute_batch(&format!("{SCHEMA_V53} PRAGMA user_version = 53;")).map_err(err)?;
     }
+    if version < 54 {
+        conn.execute_batch(&format!("{SCHEMA_V54} PRAGMA user_version = 54;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1996,6 +2018,11 @@ mod tests {
         // V46 (B92): eigen takenlijst bestaat, leeg.
         let todos: i64 = conn.query_row("SELECT COUNT(*) FROM todos", [], |r| r.get(0)).unwrap();
         assert_eq!(todos, 0);
+        // V54 (B164): vaardighedenregister bestaat, leeg; de versie is de nieuwste.
+        let skills: i64 = conn.query_row("SELECT COUNT(*) FROM vaardigheden", [], |r| r.get(0)).unwrap();
+        assert_eq!(skills, 0);
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert!(v >= 54);
     }
 
     #[test]
