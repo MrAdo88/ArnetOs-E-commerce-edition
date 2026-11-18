@@ -238,6 +238,34 @@ pub fn is_engineering(agent: &Agent) -> bool {
     role(&agent.id).is_some()
 }
 
+// ---------------------------------------------------------------- ontwikkelplan (B169)
+
+/// Eén stap van het vaste ontwikkelplan: (agent, titel, wat te doen, gereedschap, criterium).
+pub const PLAN: [(&str, &str, &str, &str, &str); 4] = [
+    ("eng_architect", "Onderzoek en keuze", "Zoek bestaande oplossingen en vergelijk ze (licentie, onderhoud, laatste wijziging). Bekijk bij een bestaand project eerst de codekaart. Zet je keuze met reden en bron-URL's op het teambord (naam: keuze).", "vaardigheid.zoeken, github.zoeken, github.repo, web.zoeken, code.overzicht, team.bord_schrijven", "Keuze met bron-URL's en licentie staat op het teambord"),
+    ("eng_backend", "Bouwen in de werkkopie", "Lees de keuze op het teambord. Maak een werkkopie, pas alleen de kopie aan en sla het verschil op als voorstel. Zet op het teambord wat je veranderde (naam: wijziging).", "team.bord_lezen, kopie.maken, code.zoeken, kopie.lezen, kopie.vervangen, kopie.schrijven, kopie.voorstel", "Voorstel met diff opgeslagen; origineel ongewijzigd"),
+    ("eng_qa", "Testen", "Draai de tests van de werkkopie (vraagt goedkeuring). Mislukt iets: beschrijf de fout op het teambord (naam: testuitslag); verzin geen uitslag.", "team.bord_lezen, kopie.testen, kopie.lezen, team.bord_schrijven", "Echte testuitslag (GESLAAGD of MISLUKT) staat op het teambord"),
+    ("eng_security", "Beveiligingscontrole", "Bekijk het verschil op sleutels, invoercontrole, te ruime rechten en licentie. Meld bevindingen met ernst op het teambord (naam: beveiliging).", "team.bord_lezen, kopie.verschil, code.gebruik", "Bevindingen of 'geen bevindingen' met reden op het teambord"),
+];
+
+/// Het vaste ontwikkelplan voor de engineering-lead: per stap de specialist, het gereedschap, het criterium en
+/// een kant-en-klare delegatie. Deterministisch (geen AI); de lead delegeert stap voor stap en gaat pas verder
+/// als de vorige deeltaak (gecontroleerd) klaar is.
+pub fn plan_text(opdracht: &str, project: &str) -> Result<String, String> {
+    let opdracht = opdracht.trim();
+    if opdracht.is_empty() {
+        return Err("Geef de opdracht in een zin".into());
+    }
+    let p = project.trim();
+    let waar = if p.is_empty() { String::new() } else { format!(" Project: {p} (werkkopie wordt gedeeld door alle deeltaken van deze opdracht).") };
+    let mut out = format!("Ontwikkelplan voor: {opdracht}.{waar}\nVolgorde: delegeer één stap tegelijk; de volgende pas als de vorige klaar en gecontroleerd is. Iedereen deelt bevindingen via het teambord. Een deeltaak die mislukt: niet overslaan, maar herstellen of blokkeren.\n");
+    for (i, (agent, titel, wat, tools, criterium)) in PLAN.iter().enumerate() {
+        let delegatie = serde_json::json!({"actie": "delegeren", "agent": agent, "titel": titel, "omschrijving": format!("{wat} Opdracht: {opdracht}.{waar}"), "criteria": criterium});
+        out.push_str(&format!("{}. {titel} — {agent}\n   Gereedschap: {tools}\n   Klaar als: {criterium}\n   Delegatie: {delegatie}\n", i + 1));
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------- projectgereedschap
 
 /// De ingestelde projectmap, anders `~/Projecten` op elk besturingssysteem
@@ -573,6 +601,20 @@ mod tests {
         std::fs::write(root.join("config.txt"), "wachtwoord: geheim123").unwrap();
         std::fs::write(d.path().join("buiten.txt"), "buiten het project").unwrap();
         (d, base)
+    }
+
+    #[test]
+    fn ontwikkelplan_vaste_volgorde_met_rollen_die_het_mogen() {
+        assert!(plan_text("  ", "").is_err());
+        let t = plan_text("optellen herstellen", "rekenen").unwrap();
+        let pos: Vec<usize> = ["1. Onderzoek", "2. Bouwen", "3. Testen", "4. Beveiliging"].iter().map(|k| t.find(k).unwrap()).collect();
+        assert!(pos.windows(2).all(|w| w[0] < w[1]), "vaste volgorde");
+        assert!(t.contains(r#""actie":"delegeren""#) && t.contains("Project: rekenen"));
+        // Wie test, mag ook echt tests draaien; wie onderzoekt/bouwt hoeft dat niet
+        for (agent, _, _, tools, _) in PLAN {
+            let r = role(agent).unwrap();
+            assert_eq!(tools.contains("kopie.testen"), r.runs_checks && agent == "eng_qa", "{agent}");
+        }
     }
 
     #[test]

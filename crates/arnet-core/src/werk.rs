@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 47] = [
+pub const TOOLS: [Tool; 48] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -213,6 +213,14 @@ pub const TOOLS: [Tool; 47] = [
         op: "schrijven",
         description: "Een openbare GitHub-repository downloaden naar een eigen map gh-... in Projecten (max. 50 MB, veilig uitgepakt, niets uitgevoerd); daarna lezen met project.*",
         input: r#"{"repo": "eigenaar/naam"}"#,
+    },
+    // Samenwerking (autonome ontwikkelaar, fase 7): vast ontwikkelplan voor wie mag delegeren.
+    Tool {
+        id: "agents.ontwikkelplan",
+        category: "agents",
+        op: "lezen",
+        description: "Het vaste ontwikkelplan (onderzoek → bouwen in werkkopie → testen → beveiliging) met per stap de specialist, het criterium en een kant-en-klare delegatie",
+        input: r#"{"opdracht": "wat er moet gebeuren", "project": "optioneel, map in Projecten"}"#,
     },
     // Gecontroleerde zelfuitbreiding (autonome ontwikkelaar, fase 6): vaardigheden (vaardigheden.rs).
     Tool {
@@ -1937,6 +1945,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
                 )
             }
         }),
+        "agents.ontwikkelplan" => engineering::plan_text(text(input, "opdracht"), text(input, "project")),
         "vaardigheid.zoeken" => crate::vaardigheden::search(conn, text(input, "wens")),
         "vaardigheid.lijst" => crate::vaardigheden::list_text(conn),
         "vaardigheid.voorstellen" => crate::vaardigheden::propose(conn, paths, &item.agent_id, input),
@@ -2853,6 +2862,110 @@ mod tests {
         for url in ["http://127.0.0.1:9/x", "http://169.254.169.254/latest/meta-data", "http://192.168.1.1/"] {
             assert!(read_web(url, false).unwrap_err().contains("eigen netwerk"), "{url}");
         }
+    }
+
+    /// Fase 7 (samenwerking): de engineering-lead haalt het vaste ontwikkelplan op en delegeert stap voor stap
+    /// (architect → backend → QA → security). Alle deeltaken werken in dezelfde werkkopie van de hoofdopdracht en
+    /// delen bevindingen via het teambord; elke deeltaak wordt tegen zijn criterium gecontroleerd; de lead rondt pas
+    /// af als alles klaar is. Rechten blijven per agent: de architect kan geen tests draaien.
+    #[test]
+    fn engineering_team_werkt_samen_volgens_het_ontwikkelplan() {
+        let (d, p, conn) = setup();
+        let base = d.path().join("Projecten");
+        let root = base.join("rekenen");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"rekenen\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
+        let buggy = "pub fn som(a: i32, b: i32) -> i32 {\n    a - b\n}\n\n#[test]\nfn optellen() {\n    assert_eq!(som(2, 3), 5);\n}\n";
+        std::fs::write(root.join("src/lib.rs"), buggy).unwrap();
+        let with_dir = |mut s: Settings| {
+            s.projects_dir = base.to_string_lossy().into_owned();
+            s
+        };
+        let gh = json!({"items": [{"full_name": "a/rekenhulp", "stargazers_count": 7, "license": {"spdx_id": "MIT"}, "html_url": "https://github.com/a/rekenhulp"}]}).to_string();
+        let (url, _) = crate::youtube::tests::server(vec![("200 OK", vec![], gh)]);
+        let ep = Endpoints { github: url, ..Default::default() };
+        // Buiten de Developer-editie zet de gebruiker het engineering-team zelf in zijn team (B87). Zelf
+        // toegevoegde agents mogen standaard niets uitvoeren of delegeren: de gebruiker zet dat expliciet aan.
+        conn.execute("UPDATE agents SET personal = 1 WHERE id LIKE 'eng_%'", []).unwrap();
+        assert!(!agentconfig::get(&conn, "eng_lead").unwrap().config.tools.get("agents").is_some_and(|o| o.iter().any(|x| x == "uitvoeren")), "standaard niet delegeren");
+        for a in ["eng_lead", "eng_architect", "eng_backend", "eng_qa", "eng_security"] {
+            give(&conn, &p, a, |c| c.autonomy = 4);
+        }
+        give(&conn, &p, "eng_lead", |c| {
+            c.tools.insert("agents".into(), vec!["lezen".into(), "uitvoeren".into()]);
+        });
+        give(&conn, &p, "eng_qa", |c| {
+            c.tools.insert("bestanden".into(), vec!["lezen".into(), "schrijven".into(), "uitvoeren".into()]);
+        });
+        let lead = create(&conn, &p, &work("eng_lead", "Optellen herstellen in rekenen", "")).unwrap();
+        let goed = |r: &str| json!({"geslaagd": true, "reden": r});
+        let plan = engineering::PLAN;
+        let deleg = |i: usize| json!({"actie": "delegeren", "agent": plan[i].0, "titel": plan[i].1, "omschrijving": format!("{} Opdracht: optellen herstellen. Project: rekenen.", plan[i].2), "criteria": plan[i].4});
+        let run = |answers: Vec<Value>| step(&conn, &p, &with_dir(ai(answers)), &ep).unwrap();
+        let child = |n: usize| get(&conn, get(&conn, lead.id).unwrap().depends_on[n]).unwrap();
+
+        // 1. Lead: plan ophalen en de architect inzetten
+        run(vec![json!({"actie": "gereedschap", "naam": "agents.ontwikkelplan", "invoer": {"opdracht": "optellen herstellen", "project": "rekenen"}}), deleg(0)]);
+        assert_eq!(get(&conn, lead.id).unwrap().state, BLOCKED);
+        assert!(steps(&conn, lead.id).unwrap().iter().any(|s| s.output.contains("1. Onderzoek en keuze — eng_architect") && s.output.contains("4. Beveiligingscontrole — eng_security")));
+        // 2. Architect: onderzoek, keuze op het teambord; tests draaien mag hij niet
+        run(vec![
+            json!({"actie": "gereedschap", "naam": "github.zoeken", "invoer": {"tekst": "rekenhulp"}}),
+            json!({"actie": "gereedschap", "naam": "kopie.testen", "invoer": {"project": "rekenen"}}),
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "keuze", "tekst": "Zelf herstellen; a/rekenhulp (MIT, https://github.com/a/rekenhulp) is niet nodig"}}),
+            json!({"actie": "klaar", "resultaat": "Keuze op het teambord", "bewijs": ["github.zoeken", "team.bord_schrijven"]}),
+            goed("keuze met bron-URL en licentie op het teambord"),
+        ]);
+        let a = child(0);
+        assert_eq!((a.agent_id.as_str(), a.state.as_str()), ("eng_architect", COMPLETED), "{:?}", steps(&conn, a.id).unwrap());
+        assert!(steps(&conn, a.id).unwrap().iter().any(|s| s.output.contains("Geen recht: bestanden uitvoeren")));
+        // 3. Lead wordt wakker en zet de backend in; backend bouwt in de werkkopie
+        run(vec![deleg(1)]);
+        run(vec![
+            json!({"actie": "gereedschap", "naam": "team.bord_lezen", "invoer": {}}),
+            json!({"actie": "gereedschap", "naam": "kopie.maken", "invoer": {"project": "rekenen"}}),
+            json!({"actie": "gereedschap", "naam": "kopie.vervangen", "invoer": {"project": "rekenen", "pad": "src/lib.rs", "oud": "    a - b\n", "nieuw": "    a + b\n"}}),
+            json!({"actie": "gereedschap", "naam": "kopie.voorstel", "invoer": {"project": "rekenen", "titel": "Optellen herstellen", "uitleg": "som trok af"}}),
+            json!({"actie": "klaar", "resultaat": "Voorstel met diff opgeslagen", "bewijs": ["kopie.voorstel"]}),
+            goed("voorstel opgeslagen, origineel ongewijzigd"),
+        ]);
+        let b = child(1);
+        assert_eq!(b.state, COMPLETED, "{:?}", steps(&conn, b.id).unwrap());
+        assert!(steps(&conn, b.id).unwrap().iter().any(|s| s.tool.as_deref() == Some("team.bord_lezen") && s.output.contains("Zelf herstellen")), "bevinding van de architect gedeeld");
+        // 4. Lead zet QA in; QA test dezelfde werkkopie (goedkeuring)
+        run(vec![deleg(2)]);
+        run(vec![json!({"actie": "gereedschap", "naam": "kopie.testen", "invoer": {"project": "rekenen"}})]);
+        let q = child(2);
+        assert_eq!(q.state, APPROVAL_REQUIRED);
+        approvals::decide(&conn, &p, q.approval_id.unwrap(), true, "gebruiker").unwrap();
+        run(vec![
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "testuitslag", "tekst": "cargo test GESLAAGD in de werkkopie"}}),
+            json!({"actie": "klaar", "resultaat": "Tests geslaagd", "bewijs": ["kopie.testen"]}),
+            goed("echte testuitslag GESLAAGD"),
+        ]);
+        let q = child(2);
+        assert_eq!(q.state, COMPLETED, "{:?}", steps(&conn, q.id).unwrap());
+        assert!(steps(&conn, q.id).unwrap().iter().any(|s| s.output.contains("cargo test: GESLAAGD")), "zelfde werkkopie als de backend (reparatie aanwezig)");
+        // 5. Lead zet security in; security bekijkt het verschil
+        run(vec![deleg(3)]);
+        run(vec![
+            json!({"actie": "gereedschap", "naam": "kopie.verschil", "invoer": {"project": "rekenen"}}),
+            json!({"actie": "gereedschap", "naam": "team.bord_schrijven", "invoer": {"naam": "beveiliging", "tekst": "Geen bevindingen: alleen een rekenregel gewijzigd"}}),
+            json!({"actie": "klaar", "resultaat": "Geen bevindingen", "bewijs": ["kopie.verschil"]}),
+            goed("bevindingen met reden op het teambord"),
+        ]);
+        assert_eq!(child(3).state, COMPLETED, "{:?}", steps(&conn, child(3).id).unwrap());
+        // 6. Lead rondt af
+        run(vec![json!({"actie": "klaar", "resultaat": "Hersteld, getest en gecontroleerd; voorstel staat klaar", "bewijs": ["deeltaken"]})]);
+        let done = get(&conn, lead.id).unwrap();
+        assert_eq!(done.state, COMPLETED, "{:?}", steps(&conn, lead.id).unwrap());
+        assert_eq!(done.depends_on.len(), 4);
+        let board = teambord::read(&conn, lead.root_id).unwrap();
+        for key in ["keuze", "testuitslag", "beveiliging"] {
+            assert!(board.iter().any(|e| e.key == key), "{key} op het teambord");
+        }
+        assert_eq!(std::fs::read_to_string(root.join("src/lib.rs")).unwrap(), buggy, "origineel ongewijzigd");
+        assert!(std::fs::read_dir(root.join(".arnet/voorstellen")).unwrap().count() == 1);
     }
 
     #[test]

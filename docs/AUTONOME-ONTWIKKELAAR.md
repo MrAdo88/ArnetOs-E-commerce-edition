@@ -36,14 +36,14 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 4 | Code-index (symbolen, afhankelijkheden) | ✅ code + tests; zie beperkingen | 4 tests `codekaart.rs` (o.a. op de echte ARNET-broncode) + 1 takenmotortest |
 | 5 | Codeerlus in afgeschermde kopie | ✅ code + tests; zie beperkingen | 5 tests `werkkopie.rs` (o.a. echte `cargo test` rood → groen) + TEST 06 door de takenmotor |
 | 6 | Gecontroleerde zelfuitbreiding (vaardigheden) | ✅ code + tests; zie beperkingen | 3 tests `vaardigheden.rs` + TEST 07/08 door de takenmotor; schema V54 |
-| 7 | Samenwerking agents | ⏳ (basis bestaat: takenmotor + teambord) | — |
+| 7 | Samenwerking agents | ✅ code + tests; zie beperkingen | `agents.ontwikkelplan` + samenwerkingstest door de takenmotor (5 agents, echte cargo test) |
 | 8 | Computer- en appbediening | ⏳ (deels: ARIA-acties B102, B131) | — |
 | 9 | Dashboard | ✅ code + tests; zie beperkingen | 2 kerntests `ontwikkeling.rs` + 4 Vitest-tests; zichtbaar in de rechterbalk (Team) |
 | 10 | Beveiliging en herstel | 🔄 Linux klaar (afscherming + TEST 09/10); macOS en Windows nog niet afgeschermd (eerlijk gemeld) | 2 tests `werkkopie.rs` + TEST 09 door de takenmotor |
 | 11 | Eind-tot-eindtests en native tests (Windows/macOS) | ⏳ | — |
 | 12 | Integratie en oplevering | ⏳ | — |
 
-**Totaal: 7 van 13 fasen klaar, fase 2 en 10 deels (±60%).** Niet meer beweren dan dit.
+**Totaal: 8 van 13 fasen klaar, fase 2 en 10 deels (±65%).** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -243,9 +243,35 @@ Nog niet: afscherming op macOS (bijv. `sandbox-exec`) en Windows (AppContainer/J
 testen vanuit deze omgeving; een aparte, onafhankelijke controle van wijzigingen aan
 veiligheidsonderdelen (die zijn via het gereedschap niet te wijzigen, dus nu niet nodig).
 
+## Fase 7: samenwerking (`engineering::PLAN`, gereedschap `agents.ontwikkelplan`)
+
+Hergebruikt wat er al was: delegeren (alleen autonomie 4 + "agents: uitvoeren"; max. 3 niveaus en 5
+deeltaken; geen dubbele deeltaken; idempotent na herstart), de overdrachtcontrole (een deeltaak met
+criterium telt pas na een goedgekeurde controle), het teambord en het wekken van de hoofdtaak.
+
+Nieuw: `agents.ontwikkelplan` (agents: lezen, dus alleen voor wie mag delegeren) geeft een vast plan
+zonder AI: **1. onderzoek en keuze** (architect) → **2. bouwen in de werkkopie** (backend) → **3. testen**
+(QA, goedkeuring) → **4. beveiligingscontrole** (security), elk met gereedschap, criterium en een
+kant-en-klare delegatie. Alle deeltaken van één hoofdopdracht delen **dezelfde werkkopie** (die hoort bij
+de hoofdopdracht) en hun bevindingen via het **teambord**.
+
+Getest (takenmotor, echte `cargo test`): de lead haalt het plan op en delegeert stap voor stap; de
+architect zoekt op GitHub, mag geen tests draaien ("Geen recht") en zet zijn keuze op het teambord; de
+backend leest die, repareert in de werkkopie en maakt een voorstel; QA test **dezelfde** kopie na
+goedkeuring (GESLAAGD); security bekijkt het verschil; elke deeltaak goedgekeurd tegen zijn criterium;
+de lead rondt af na 4 deeltaken; origineel ongewijzigd, één voorstel.
+
+Let op (B87): buiten de Developer-editie moet je het engineering-team zelf aan je team toevoegen; zelf
+toegevoegde agents mogen standaard niets uitvoeren of delegeren — dat zet je zelf aan (lead: "agents:
+uitvoeren", QA: "bestanden: uitvoeren"). De test controleert dat.
+
+Beperkingen: de volgorde wordt door het plan en de wachtlogica bewaakt, niet hard afgedwongen (de lead
+kan in theorie een andere specialist kiezen; elke agent blijft binnen zijn eigen rechten). Niet getest
+met een echt AI-model.
+
 ## Volgende stap
 
-Fase 7 (samenwerking): de engineering-lead verdeelt een ontwikkelopdracht (onderzoek → architectuur →
-bouwen in werkkopie → testen → beveiliging) via de bestaande delegatie en het teambord, met een vaste
-volgorde en controle per deeltaak; daarna fase 2 afmaken (bronnen vergelijken met bronvermelding) en
-TEST 15 (de hele route met echte gereedschappen).
+Fase 2 afmaken (bronnen vergelijken met bronvermelding: `onderzoek.vergelijk` met bevestigd vs. aanname)
+en daarna **TEST 15**: de hele route uit de opdracht in één keer met echte gereedschappen (GitHub zoeken
+→ vergelijken → downloaden → verbeteren in werkkopie → testen → rapport). Daarna fase 8 (computer- en
+appbediening, deels al aanwezig) en fase 11/12 (native tests en oplevering).
