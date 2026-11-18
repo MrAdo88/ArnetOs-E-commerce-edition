@@ -519,6 +519,22 @@ jobs:
             installeert of koppelt niets. Het neurale web op het Dashboard is opgeruimd: niets wordt meer bedekt of raakt
             elkaar. Getest met tests en in de browser; de herkenning van programma's nog niet op Windows of Mac.
 
+            v0.24.5: Nieuw Dashboard. Het neurale web staat bovenaan, met in hetzelfde venster je begroeting, de aarde op
+            de achtergrond en de snelkoppelingen. Onder het web staat de ARNET Browser (adres of zoekwoorden, je eigen
+            browser, AI Hub). In de Live Shell kun je nu ARNET een opdracht geven: die gaat naar ARIA, met dezelfde regels
+            als de chat (toestemming, noodstop, akkoord, logboek); het is geen terminal. Verder: het gesprek in de
+            rechterbalk is op een laptopscherm weer goed leesbaar, en ARIA vindt Downloads en Documenten ook op Linux
+            zonder ingestelde gebruikersmappen. Nieuw onder Mijn Werk: Task Commander. Beschrijf wat er moet gebeuren, de AI
+            stelt een plan met stappen en agents voor, jij past het aan en start het zelf; plus eigen Skills en een
+            bibliotheek met werkstromen. Nieuw onder Apps: Connectors. Koppel software van buiten via MCP (een programma op
+            je computer of een https-adres); elke tool staat eerst uit en alles wat iets verandert vraagt jouw akkoord.
+            Het neurale web werkt nu direct bij zodra er iets gebeurt, in plaats van om de paar seconden.
+            Nieuw: ARIA als ontwikkelaar. Agents kunnen openbare code onderzoeken en downloaden, gericht in code zoeken
+            en wijzigingen maken in een aparte werkkopie (nooit direct in je eigen bestanden), met tests en een opleverstap.
+            Nieuw onder Apps: het Server-pakket. Installeer met één knop n8n, Metabase of listmonk op je eigen computer
+            (Docker of Podman nodig; alleen bereikbaar op deze computer). Alle drie zijn echt met containers getest.
+            Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

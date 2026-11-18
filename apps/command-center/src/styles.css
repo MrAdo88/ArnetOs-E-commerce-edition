@@ -3343,6 +3343,56 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .nw-dcol { width: 290px; flex: none; position: relative; z-index: 3; padding: 10px; border-left: 1px solid rgba(255, 255, 255, 0.06); background: rgba(10, 13, 30, 0.7); overflow-y: auto; }
 .nw-dcol .nw-detail { position: relative; right: auto; top: auto; width: auto; max-height: none; }
 .nw.big .nw-legend { left: auto; right: 10px; }
+/* Dashboard (B163): begroeting, aarde en snelkoppelingen bovenin het venster van het neurale web.
+   De aarde loopt zacht over in het web (masker), de titel blijft vrij van de horizon. */
+.nw.with-top::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 200px; background: url("/brand/earth-horizon.svg") center 30% / 140% auto no-repeat; -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 100%); mask-image: linear-gradient(to bottom, #000 0%, #000 40%, transparent 100%); opacity: 0.9; pointer-events: none; z-index: 0; }
+.nw.with-top > * { position: relative; z-index: 1; }
+.nw.with-top > .nw-body { z-index: 1; }
+.nw-top .cw-hero { min-height: 0; padding: 14px 18px 4px; background: none; }
+.nw-top .cw-earth { display: none; }
+.nw-top .cw-greet { min-width: 0; }
+.nw-top .cw-greet h1 { font-size: 28px; }
+.nw-top .cw-demo-note { font-size: 11.5px; }
+.nw.with-top .nw-head { border-bottom: 0; padding-bottom: 6px; background: none; }
+.nw.with-top .nw-head h3 { white-space: nowrap; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.6); }
+.nw.with-top .nw-head small { display: none; }
+.nw.with-top .nw-btns { margin-left: auto; flex-wrap: nowrap; }
+.nw-widgets { padding: 4px 12px 8px; }
+.nw-widgets .cw-tiles { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.nw-widgets .cw-tile { height: auto; min-height: 58px; padding: 6px 4px; gap: 4px; font-size: 11.5px; white-space: nowrap; text-align: center; background: rgba(10, 16, 40, 0.72); backdrop-filter: blur(6px); border-color: rgba(129, 171, 255, 0.22); }
+.nw-widgets .cw-tile-icon svg { width: 22px; height: 22px; }
+@container (max-width: 700px) { .nw-widgets .cw-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.cw > .nw:first-child { margin: 0 0 12px; }
+/* Live Shell met invoerregel (B163): de opdracht gaat naar ARIA, niet naar een terminal. */
+.nw-shell { height: 222px; }
+.nw-side { padding-bottom: 236px; }
+.nw-shell-in { flex: none; display: flex; align-items: center; gap: 6px; max-width: 214px; border-top: 1px solid rgba(255, 255, 255, 0.14); padding-top: 4px; }
+.nw.big .nw-shell-in { max-width: 264px; }
+.nw-shell-in span { color: #7dd3fc; font-weight: 700; }
+.nw-shell-in input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: #fff; font: inherit; padding: 2px 0; }
+.nw-shell-in input::placeholder { color: rgba(255, 255, 255, 0.45); }
+.nw-shell-in:focus-within { border-top-color: #7dd3fc; }
+.nw-shell-l.mine .nw-shell-x { color: #7dd3fc; }
+@container (max-width: 700px) {
+  .nw-side { padding-bottom: 10px; }
+  .nw-shell { height: 190px; }
+  .nw-shell-in { max-width: none; }
+}
+/* Kolom links: drie vakjes + shell passen zonder overlap. */
+.nw.with-top:not(.big) .nw-body { height: 500px; }
+@container (max-width: 700px) { .nw.with-top:not(.big) .nw-body { height: auto; } }
+/* ARNET Browser onder het neurale web (B163). */
+.cw-browser { margin: 0 0 12px; }
+.cw-browser .section-title { display: flex; align-items: center; gap: 8px; }
+.cw-browser .row input { flex: 1; min-width: 0; }
+.cw-browser-hub { flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cw-browser-hub .btn { padding: 4px 10px; font-size: 12.5px; }
+.nw-top .cw-greet p, .nw-top .cw-demo-note { text-shadow: 0 1px 6px rgba(0, 0, 0, 0.75); }
+@container (max-width: 700px) {
+  .nw-widgets .cw-tile { flex-direction: row; min-height: 40px; padding: 6px 8px; gap: 6px; }
+  .nw-widgets .cw-tile-icon svg { width: 18px; height: 18px; }
+  .nw.with-top .nw-head { padding-top: 0; }
+}
 
 /* Stemprestaties en snelheid (B177) */
 .vp { margin-bottom: var(--gap); }

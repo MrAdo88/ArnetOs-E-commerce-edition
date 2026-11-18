@@ -130,7 +130,7 @@ function LookPopover({ onClose }: { onClose: () => void }) {
  * die agent; "Terug" = weer ARIA, de teamleider.
  */
 export function RightRail({ onClose, drawer = false }: { onClose?: () => void; drawer?: boolean }) {
-  const { backend, stop, weergave, setWeergave, navigate, railAgent: selected, setRailAgent, pendingApprovals } = useApp();
+  const { backend, stop, weergave, setWeergave, navigate, railAgent: selected, setRailAgent, pendingApprovals, ariaCommand, claimAria } = useApp();
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
   const work = usePolled(useCallback(() => backend.workList(), [backend]), 4000);
   const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 200), [backend]), 4000);
@@ -141,7 +141,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   const [pop, setPop] = useState<"modellen" | "uiterlijk" | null>(null);
   const [marks, setMarks] = useState(readMarks);
   // Spraak (B83): herkende tekst gaat naar het open gesprek; het antwoord terug om voor te lezen.
-  const [spoken, setSpoken] = useState<{ text: string; nonce: number } | null>(null);
+  const [spoken, setSpoken] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
   const aria = weergave.assistant_name;
 
   const select = (id: string) => {
@@ -152,6 +152,14 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
     markRead(id);
     setMarks(readMarks());
   };
+  // Getypte opdracht uit de Live Shell (B163): alleen de zichtbare balk (lade op een klein scherm) voert hem uit, één keer.
+  useEffect(() => {
+    if (!ariaCommand) return;
+    const small = typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 1199px)").matches;
+    if (small !== drawer || !claimAria(ariaCommand.nonce)) return;
+    setTab("aria");
+    setSpoken({ text: ariaCommand.text, nonce: ariaCommand.nonce, voice: false });
+  }, [ariaCommand]);
   // Zolang een gesprek openstaat, telt nieuw werk van die agent als gelezen.
   useEffect(() => {
     if (selected === "aria") return;
@@ -256,7 +264,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             <VoicePanel
               agentId={selected}
               agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
-              onSpoken={(text) => setSpoken({ text, nonce: Date.now() })}
+              onSpoken={(text) => setSpoken({ text, nonce: Date.now(), voice: true })}
               quick={
                 <>
                   <button className="qa" onClick={() => document.getElementById("rail-chat-input")?.focus()}>
