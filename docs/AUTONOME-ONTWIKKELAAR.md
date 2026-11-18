@@ -1,4 +1,4 @@
-# ARIA als autonome ontwikkelaar (B163)
+# ARIA als autonome ontwikkelaar (B167)
 
 Doel (opdracht founder, 18-11): ARIA kan zelfstandig onderzoek doen, code lezen en (in een
 afgeschermde werkmap) code verbeteren en testen, en zo veilig nieuwe vaardigheden bijbouwen.
@@ -132,7 +132,7 @@ reparatie GESLAAGD, zonder `*TOKEN*` in de omgeving) en **TEST 06** door de take
 maakt een kopie, test (goedkeuring) → rood, leest, repareert, test (goedkeuring) → groen, slaat een
 voorstel met diff op; origineel ongewijzigd; een agent zonder recht kan niet testen.
 
-Beperkingen (eerlijk): tests van een project draaien **echte code**. Sinds fase 10 (B169) zijn ze op Linux
+Beperkingen (eerlijk): tests van een project draaien **echte code**. Sinds fase 10 (B173) zijn ze op Linux
 afgeschermd (geen netwerk, limieten); op macOS en Windows nog niet (dan staat "NIET afgeschermd" in de
 uitkomst). Altijd: vaste opdrachten, time-out, sleutelvrije omgeving en jouw goedkeuring.
 De AI-kant (een echt model dat zelf de bug vindt) is niet getest; de test gebruikt vaste AI-antwoorden.
@@ -174,6 +174,10 @@ testgeval (opgeslagen in de database, schema V54, met versies). Gereedschap (cat
 | `vaardigheid.activeren` | **uitvoeren** | alleen een geslaagde versie; **altijd goedkeuring**; zet andere versies uit |
 | `vaardigheid.uitzetten` | schrijven | actieve vaardigheid uit |
 | `vaardigheid.gebruiken` | lezen | elke stap opnieuw door de takenmotor: recht van de uitvoerende agent, gevoelige gegevens, noodstop, logboek |
+
+**Niet hetzelfde als "Skills" in de Task Commander (B164):** dat zijn opdracht-sjablonen die de gebruiker zelf maakt
+voor één agent (met [velden]). Vaardigheden hier zijn reeksen lees-gereedschap die agents zelf voorstellen,
+testen en (na goedkeuring) activeren. Beide bestaan naast elkaar; aparte tabellen (`skills` V54, `vaardigheden` V56).
 
 Actieve vaardigheden staan in de opdracht van agents met "bestanden: lezen". Terugdraaien = een eerdere
 geslaagde versie activeren. Alles in het actielogboek (voorgesteld, getest, geactiveerd, uitgezet).
@@ -342,7 +346,7 @@ betalingsachterstand, en Windows/macOS-builds zijn duur). Wat de founder kan doe
 ## Oplevering (fase 12)
 
 Alles staat op de branch `claude/aria-autonomous-developer-pxylh5`, gebouwd op de laatste main; alle stappen
-van `command-center.yml` lokaal groen (SHA's per fase in `docs/BESLISSINGEN.md` B163–B171 en de commits).
+van `command-center.yml` lokaal groen (SHA's per fase in `docs/BESLISSINGEN.md` B167–B175 en de commits).
 
 **Open, niet door Claude op te lossen:**
 1. **Samenvoegen met main** — volgens CLAUDE.md alleen met uitdrukkelijk akkoord van de founder (GitHub Actions draait niet).

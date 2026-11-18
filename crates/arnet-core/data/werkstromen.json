@@ -1,0 +1,163 @@
+{
+  "_uitleg": "Ingebouwde werkstromen van de Workflow Library (B164). [velden] vult de gebruiker in. Gedeeld door de kern (commander.rs) en de demo-backend. Geen verzonnen cijfers of namen.",
+  "workflows": [
+    {
+      "id": "product-lanceren",
+      "name": "Nieuw product lanceren",
+      "description": "Productinfo, beeld en een lanceerplan voor één product.",
+      "plan": {
+        "goal": "[product] lanceren",
+        "coordinator": "ceo",
+        "steps": [
+          {
+            "key": "1",
+            "agent": "shopify",
+            "title": "Productinfo voor [product]",
+            "description": "Zet de productinformatie van [product] op een rij: wat staat er al in de winkel, wat ontbreekt (titel, beschrijving, prijs, voorraad). Wijzig niets in de winkel.",
+            "criteria": "",
+            "after": []
+          },
+          {
+            "key": "2",
+            "agent": "creative",
+            "title": "Beeldidee voor [product]",
+            "description": "Maak twee ideeën voor productbeelden van [product], met een korte beschrijving per beeld.",
+            "criteria": "",
+            "after": []
+          },
+          {
+            "key": "3",
+            "agent": "marketing",
+            "title": "Lanceerplan voor [product]",
+            "description": "Maak een lanceerplan voor [product] met drie conceptberichten voor social media. Niets plaatsen: alleen concepten.",
+            "criteria": "",
+            "after": [
+              "1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "weekrapport",
+      "name": "Weekrapport",
+      "description": "Omzet, bestellingen en een korte samenvatting van de week.",
+      "plan": {
+        "goal": "Weekrapport van deze week",
+        "coordinator": "ceo",
+        "steps": [
+          {
+            "key": "1",
+            "agent": "finance",
+            "title": "Cijfers van deze week",
+            "description": "Zet de omzet en kosten van deze week op een rij uit de gegevens die ARNET heeft. Ontbreken gegevens, zeg dat (geen schattingen).",
+            "criteria": "",
+            "after": []
+          },
+          {
+            "key": "2",
+            "agent": "shopify",
+            "title": "Bestellingen en voorraad",
+            "description": "Vat de bestellingen van deze week samen en noem producten met weinig voorraad.",
+            "criteria": "",
+            "after": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "maandafsluiting",
+      "name": "Maandafsluiting",
+      "description": "Facturen en boekhouding van [maand] nalopen en samenvatten.",
+      "plan": {
+        "goal": "Maandafsluiting [maand]",
+        "coordinator": "finance",
+        "steps": [
+          {
+            "key": "1",
+            "agent": "facturatie",
+            "title": "Openstaande facturen [maand]",
+            "description": "Maak een lijst van facturen uit [maand] die nog niet betaald zijn. Niets versturen.",
+            "criteria": "",
+            "after": []
+          },
+          {
+            "key": "2",
+            "agent": "boekhouding",
+            "title": "Boekhouding [maand] nalopen",
+            "description": "Controleer of alle inkomsten en uitgaven van [maand] geboekt zijn en noem wat ontbreekt.",
+            "criteria": "",
+            "after": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "klantvragen",
+      "name": "Klantvragen beantwoorden",
+      "description": "Antwoorden voorstellen op open klantvragen.",
+      "plan": {
+        "goal": "Open klantvragen beantwoorden",
+        "coordinator": "ceo",
+        "steps": [
+          {
+            "key": "1",
+            "agent": "klantenservice",
+            "title": "Antwoorden voorstellen",
+            "description": "Stel antwoorden voor op de open klantvragen. Alleen concepten: versturen gebeurt pas na goedkeuring.",
+            "criteria": "",
+            "after": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "video-aankondigen",
+      "name": "Video maken en aankondigen",
+      "description": "Een video over [onderwerp] voorbereiden en daarna aankondigen.",
+      "plan": {
+        "goal": "Video over [onderwerp]",
+        "coordinator": "ceo",
+        "steps": [
+          {
+            "key": "1",
+            "agent": "video",
+            "title": "Script voor [onderwerp]",
+            "description": "Schrijf een kort videoscript over [onderwerp], met een titel en een beschrijving.",
+            "criteria": "",
+            "after": []
+          },
+          {
+            "key": "2",
+            "agent": "marketing",
+            "title": "Aankondiging van de video",
+            "description": "Maak op basis van het script drie conceptberichten om de video aan te kondigen. Niets plaatsen.",
+            "criteria": "",
+            "after": [
+              "1"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "onderzoek-advies",
+      "name": "Onderzoek en advies",
+      "description": "Iets uitzoeken over [onderwerp] en een advies geven.",
+      "plan": {
+        "goal": "Advies over [onderwerp]",
+        "coordinator": "ceo",
+        "steps": [
+          {
+            "key": "1",
+            "agent": "growth",
+            "title": "Onderzoek naar [onderwerp]",
+            "description": "Zoek uit wat er over [onderwerp] bekend is, met bronnen. Verzin niets.",
+            "criteria": "",
+            "after": []
+          }
+        ]
+      }
+    }
+  ]
+}

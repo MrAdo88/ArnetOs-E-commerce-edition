@@ -1,4 +1,4 @@
-// Ontwikkelactiviteit (B167): dezelfde regels als arnet-core/src/ontwikkeling.rs, voor de demo-backend.
+// Ontwikkelactiviteit (B172): dezelfde regels als arnet-core/src/ontwikkeling.rs, voor de demo-backend.
 // Alleen echte stappen uit de takenmotor; niets bedacht.
 import type { DevActivity, DevSoort, DevStap, WorkItem, WorkStep } from "./types";
 

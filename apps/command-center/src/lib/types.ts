@@ -132,6 +132,11 @@ export type SecretName =
   | "webhook_url_3"
   | "webhook_url_4"
   | "webhook_url_5"
+  | "connector_token_1"
+  | "connector_token_2"
+  | "connector_token_3"
+  | "connector_token_4"
+  | "connector_token_5"
   | "mcp_access_token"
   | "brave_search_api_key"
   | "supabase_anon_key"
@@ -3207,6 +3212,80 @@ export interface Licenses {
   openjarvis_license: string;
   inventaris: string;
   onderdelen: number | null;
+}
+
+/** Universal Software Connector (B165): een MCP-server die de gebruiker toevoegt. */
+export interface ConnectorTool {
+  name: string;
+  description: string;
+  /** Zegt de server dat deze tool alleen leest (ARNET kan dat niet controleren). */
+  read_only: boolean;
+  /** "uit", "lezen" of "akkoord". */
+  permission: string;
+  input_schema: string;
+}
+export interface ConnectorServer {
+  id: number;
+  name: string;
+  kind: "programma" | "https";
+  command: string;
+  args: string[];
+  url: string;
+  token_slot: number | null;
+  last_checked_at: string | null;
+  last_error: string | null;
+  tools: ConnectorTool[];
+}
+export interface NewConnector {
+  name: string;
+  kind: "programma" | "https";
+  command: string;
+  args: string[];
+  url: string;
+  token_slot: number | null;
+}
+
+/** Task Commander (B164): een plan voor meerdere agents dat de gebruiker zelf goedkeurt en start. */
+export interface CommanderStep {
+  key: string;
+  agent: string;
+  title: string;
+  description: string;
+  criteria: string;
+  /** Stappen die eerst klaar moeten zijn. */
+  after: string[];
+}
+export interface CommanderPlan {
+  goal: string;
+  coordinator: string;
+  steps: CommanderStep[];
+}
+export interface CommanderStarted {
+  root: WorkItem;
+  steps: WorkItem[];
+}
+/** Skill Engine (B164): herbruikbare opdracht voor één agent met [velden]. */
+export interface CommanderSkill {
+  id: number;
+  name: string;
+  agent_id: string;
+  instruction: string;
+  criteria: string;
+  uses: number;
+  last_used_at: string | null;
+  fields: string[];
+}
+/** Workflow Library (B164): ingebouwd ("ingebouwd:<naam>") of eigen (nummer). */
+export interface CommanderWorkflow {
+  id: string;
+  name: string;
+  description: string;
+  plan: CommanderPlan;
+  builtin: boolean;
+  uses: number;
+  fields: string[];
+  available: boolean;
+  missing: string[];
 }
 
 /** Softwareregister (B161): alle software die ARNET kent, met de echte stand (uit de kern). */

@@ -34,6 +34,12 @@ import type {
   DevActivity,
   ShellLine,
   SoftwareRegistry,
+  CommanderPlan,
+  CommanderStarted,
+  CommanderSkill,
+  CommanderWorkflow,
+  ConnectorServer,
+  NewConnector,
   WorkTool,
   CreativeAsset,
   CreativeJob,
@@ -494,6 +500,23 @@ export interface Backend {
   liveShell(limit: number): Promise<ShellLine[]>;
   /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
   softwareRegistry(): Promise<SoftwareRegistry>;
+  /** Universal Software Connector (B165): MCP-servers, tools en een recht per tool. */
+  connectorsList(): Promise<ConnectorServer[]>;
+  connectorAdd(server: NewConnector): Promise<ConnectorServer>;
+  connectorDelete(id: number): Promise<void>;
+  connectorRefresh(id: number): Promise<ConnectorServer>;
+  connectorPermission(id: number, tool: string, permission: string): Promise<ConnectorServer>;
+  /** Task Commander (B164): plan voorstellen (AI, voert niets uit), en een goedgekeurd plan starten. */
+  commanderPropose(text: string): Promise<CommanderPlan>;
+  commanderStart(plan: CommanderPlan): Promise<CommanderStarted>;
+  skillsList(): Promise<CommanderSkill[]>;
+  skillSave(skill: CommanderSkill): Promise<CommanderSkill>;
+  skillDelete(id: number): Promise<void>;
+  skillRun(id: number, values: Record<string, string>): Promise<WorkItem>;
+  workflowsList(): Promise<CommanderWorkflow[]>;
+  workflowSave(name: string, description: string, plan: CommanderPlan): Promise<CommanderWorkflow>;
+  workflowDelete(id: string): Promise<void>;
+  workflowStart(id: string, values: Record<string, string>): Promise<CommanderStarted>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
   workStalled(): Promise<StalledWork[]>;
   /** Wat het team vandaag deed (B126). */
@@ -684,6 +707,12 @@ export interface Backend {
   /** Assistent (B80): een bericht in een (nieuw) gesprek; zet zo nodig het team aan het werk. */
   /** `agent`: "aria" (met het team) of één agent (B82). */
   /** `onText` (optioneel, B90): de tot nu toe zichtbare tekst terwijl het model nog schrijft. */
+  /**
+   * Seintje zodra de database wijzigt (B166), ook door de agent-runtime in een ander proces.
+   * Voor schermen die meteen moeten bijwerken (neuraal web); gewoon peilen blijft de terugval.
+   * Geeft een functie terug om af te melden.
+   */
+  onDataChange(fn: () => void): () => void;
   assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void): Promise<AssistantView>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
@@ -839,7 +868,29 @@ export interface Backend {
   quotePdf(id: number): Promise<SavedPdf>;
 }
 
+// Eén databasewachter voor de hele app (B166); start pas bij de eerste aanmelder.
+const dataListeners = new Set<() => void>();
+let dataWatchStarted = false;
+function onTauriDataChange(fn: () => void): () => void {
+  dataListeners.add(fn);
+  if (!dataWatchStarted) {
+    dataWatchStarted = true;
+    const channel = new Channel<number>();
+    channel.onmessage = () => {
+      for (const l of [...dataListeners]) l();
+    };
+    // Lukt het niet (bijv. nog geen database), dan peilen de schermen gewoon zelf verder.
+    invoke("db_watch", { onChange: channel }).catch(() => {
+      dataWatchStarted = false;
+    });
+  }
+  return () => {
+    dataListeners.delete(fn);
+  };
+}
+
 export const tauriBackend: Backend = {
+  onDataChange: onTauriDataChange,
   weergaveGet: () => invoke("weergave_get"),
   weergaveSave: (weergave) => invoke("weergave_save", { weergave }),
   getEdition: () => invoke("get_edition"),
@@ -1023,6 +1074,21 @@ export const tauriBackend: Backend = {
   skillDeactivate: (naam) => invoke("skill_deactivate", { naam }),
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
+  connectorsList: () => invoke("connectors_list"),
+  connectorAdd: (server) => invoke("connector_add", { server }),
+  connectorDelete: (id) => invoke("connector_delete", { id }),
+  connectorRefresh: (id) => invoke("connector_refresh", { id }),
+  connectorPermission: (id, tool, permission) => invoke("connector_permission", { id, tool, permission }),
+  commanderPropose: (text) => invoke("commander_propose", { text }),
+  commanderStart: (plan) => invoke("commander_start", { plan }),
+  skillsList: () => invoke("skills_list"),
+  skillSave: (skill) => invoke("skill_save", { skill }),
+  skillDelete: (id) => invoke("skill_delete", { id }),
+  skillRun: (id, values) => invoke("skill_run", { id, values }),
+  workflowsList: () => invoke("workflows_list"),
+  workflowSave: (name, description, plan) => invoke("workflow_save", { name, description, plan }),
+  workflowDelete: (id) => invoke("workflow_delete", { id }),
+  workflowStart: (id, values) => invoke("workflow_start", { id, values }),
   workBoard: (rootId) => invoke("work_board", { rootId }),
   workStalled: () => invoke("work_stalled"),
   workToday: () => invoke("work_today"),

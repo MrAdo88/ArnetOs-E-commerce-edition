@@ -341,7 +341,7 @@ pub fn issues_text(api: &str, name: &str) -> Result<String, String> {
     ))
 }
 
-// ---------------------------------------------------------------- vergelijken (fase 2, B171)
+// ---------------------------------------------------------------- vergelijken (fase 2, B175)
 
 /// Soort licentie: (soort, uitleg). Alleen bekende SPDX-codes; de rest is "onbekend".
 pub fn licence_kind(spdx: &str) -> (&'static str, &'static str) {

@@ -16,41 +16,49 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## Autonome ontwikkelaar: afgerond tot waar het kan (B171) (18-11)
+## Autonome ontwikkelaar: afgerond tot waar het kan (B175) (18-11)
 
 Fase 2 (vergelijken met bronnen), 8 (werkruimtes en fouten, plus ARIA-acties), 11 (TEST 15 echt uitgevoerd; echte app op Linux toont de ontwikkelactiviteit) en 12 (acceptatieoverzicht TEST 01–15 in `docs/AUTONOME-ONTWIKKELAAR.md`). ✅ Alle lokale CI-stappen groen. ⏳ Open: samenvoegen met main (akkoord founder), native Windows/macOS, en een run met een echt AI-model.
 
-## Autonome ontwikkelaar fase 7: het engineering-team werkt samen (B170) (18-11)
+## Autonome ontwikkelaar fase 7: het engineering-team werkt samen (B174) (18-11)
 
 De Engineering-lead haalt een vast ontwikkelplan op (onderzoek → bouwen in werkkopie → testen → beveiliging) en delegeert stap voor stap; de specialisten delen één werkkopie en hun bevindingen via het teambord; elke stap wordt gecontroleerd. ✅ Samenwerkingstest met 5 agents en een echte test (rood → hersteld → groen). ⏳ Niet getest met een echt AI-model; buiten de Developer-editie moet je het engineering-team zelf toevoegen en de rechten aanzetten.
 
-## Autonome ontwikkelaar fase 10: afgeschermd testen en grenzen getest (B169) (18-11)
+## Autonome ontwikkelaar fase 10: afgeschermd testen en grenzen getest (B173) (18-11)
 
 Tests van code van buiten (werkkopieën, gedownloade projecten) draaien op Linux zonder netwerk en met limieten op geheugen, rekentijd en bestanden; op macOS/Windows staat eerlijk "NIET afgeschermd". Alle grenzen in één test nagelopen (kwaadaardige instructies, onveilig archief, paden buiten de map, eigen netwerk) en herstel na een mislukte wijziging. ✅ 3 nieuwe tests; afscherming echt gemeten. ⏳ macOS/Windows-afscherming nog niet gebouwd; niet getest op een echte Ubuntu 24.04-desktop.
 
-## Autonome ontwikkelaar fase 9: ontwikkelactiviteit zichtbaar (B168) (18-11)
+## Autonome ontwikkelaar fase 9: ontwikkelactiviteit zichtbaar (B172) (18-11)
 
 Rechterbalk → Team → Ontwikkeling: wat agents echt aan code doen (onderzoek, downloads, wijzigingen in kopieën, tests met uitslag, herstelpogingen, wacht op akkoord) en de vaardigheden, met een knop om een vaardigheid uit te zetten. Alleen echte gegevens. ✅ 2 kerntests + 4 Vitest-tests. ⏳ Niet getest in de native app met echte agents.
 
-## Autonome ontwikkelaar fase 6: zelf vaardigheden bouwen, gecontroleerd (B167) (18-11)
+## Autonome ontwikkelaar fase 6: zelf vaardigheden bouwen, gecontroleerd (B171) (18-11)
 
 Een agent die iets mist, zoekt eerst of het al bestaat, stelt anders een vaardigheid voor (een reeks bestaand lees-gereedschap), test die echt, en pas na jouw goedkeuring wordt hij actief. Elke stap blijft binnen de rechten van de agent; terugdraaien kan via een eerdere versie. ✅ 3 tests + bouwen/testen/activeren/gebruiken door de takenmotor; database-upgradetest bijgewerkt (V54). ⏳ Nog geen scherm (fase 9); niet getest met een echt AI-model of in de native app.
 
-## Autonome ontwikkelaar fase 4: codekaart (B166) (18-11)
+## Autonome ontwikkelaar fase 4: codekaart (B170) (18-11)
 
 Agents kunnen in een project (of hun werkkopie) gericht vragen waar een functie staat, waar die gebruikt wordt, waar een bestand van afhangt en waar mogelijk dubbel werk zit. De kaart wordt bij elke vraag bijgewerkt, alleen voor veranderde bestanden. ✅ 4 tests (o.a. op de echte ARNET-broncode: 144 bestanden in 0,35 s) + takenmotortest. ⏳ Niet getest: native app met echt AI-model.
 
-## Autonome ontwikkelaar fase 5: code wijzigen in een werkkopie (B165) (18-11)
+## Autonome ontwikkelaar fase 5: code wijzigen in een werkkopie (B169) (18-11)
 
 Agents met de juiste rechten (bijv. QA) kunnen een project kopiëren, de kopie lezen en wijzigen, de tests van de kopie draaien (altijd met jouw goedkeuring, zonder sleutels in de omgeving) en het verschil als voorstel opslaan. Het origineel verandert nooit. ✅ 5 tests + bugreparatie van begin tot eind door de takenmotor (echte `cargo test`: eerst rood, na reparatie groen). ⏳ Niet getest: met een echt AI-model en in de native app; geen echte zandbak (fase 10).
 
-## Autonome ontwikkelaar fase 3: broncode downloaden, en zoeken op internet voor agents (B164) (18-11)
+## Autonome ontwikkelaar fase 3: broncode downloaden, en zoeken op internet voor agents (B168) (18-11)
 
 Agents kunnen een openbare GitHub-repository veilig downloaden naar `Projecten/gh-…` (limieten, padcontrole, niets uitgevoerd, herkomst en licentie vastgelegd) en op internet zoeken (`web.zoeken`). ✅ 5 tests + echt gedownload. ⏳ Niet getest: native app met echt AI-model.
 
-## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B163) (18-11)
+## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B167) (18-11)
 
 Plan en voortgangsmeter: [`docs/AUTONOME-ONTWIKKELAAR.md`](AUTONOME-ONTWIKKELAAR.md) (2 van 13 fasen). Agents met "web: lezen" (o.a. het engineering-team) kunnen nu openbare GitHub-repositories zoeken en bekijken: zoeken, repo-gegevens (licentie, onderhoud), bestandenlijst, één bestand, commits, issues/PR's. Alleen lezen, geen account, niets naar GitHub geschreven. ✅ 7 tests (nagebootste GitHub + takenmotor), echt getest tegen api.github.com. ⏳ Niet getest: native app met echt AI-model; privé-repo's (nog niet gebouwd).
+## Universal Software Connector (B165) (18-11)
+
+Apps → Connectors: MCP-servers koppelen (programma op deze computer of https-adres), tools ophalen, per tool uit / lezen / met jouw akkoord. Agents: connector.lijst, connector.lezen, connector.gebruiken (altijd goedkeuring). ✅ Kerntests (invoer, https-handdruk met sessie en event-stream, tools en aanroep, stdio met een nagebootste server en tijdsgrens, rechten per tool en standaard uit, agent die altijd naar goedkeuring gaat, register toont MCP-tools, upgradetest database 55) · Vitest (toevoegen, controle adres, demo kan eerlijk niets ophalen) · gezien in de app met demogegevens. ⏳ Niet getest: een echte MCP-server (hier niet toegestaan om een npm-pakket te starten), native Windows/macOS. ⏳ Niet gebouwd: een browser echt bedienen (vraagt een aparte download en een besluit).
+
+## Task Commander, Skill Engine en Workflow Library (B164) (18-11)
+
+Mijn Werk → Task Commander: plan voor meerdere agents uit gewone taal (AI stelt voor, jij start), eigen skills met [velden], werkstroombibliotheek (6 ingebouwd + eigen). ✅ Kerntests (planregels, plan wordt boom van werk, robuust AI-antwoord lezen, velden verplicht, skills, bibliotheek; plan loopt in de echte takenlus van deelstap tot hoofdopdracht; upgradetest database 54) · Vitest (zelf samenstellen en starten, geen AI = eerlijke melding, ongeldig plan geweigerd, skill en werkstroom starten) · gezien in de app met demogegevens. ⏳ Niet getest: een plan voorstellen met een echte AI (lokaal of extern) en native Windows/macOS.
+
 ## Softwareregister (B161) (18-11)
 
 Apps → Software-register: alle software (koppelingen, apps via Zapier/Make/n8n, programma's in ARNET OS, aanbevolen apps, programma's op deze computer) met echte stand, per editie en per agent. Alleen kijken. ✅ Kerntests (catalogus geldig, echte stand koppelingen, webhook-apps alleen versturen, alleen "geïnstalleerd" als gevonden, elk ISO-programma echt in een pakketlijst, agentrechten, telling per editie) · Vitest (scherm, zoeken, drie weergaven, geen knoppen, noodstop) · gezien in de app met demogegevens. ⏳ Niet getest: native Windows/macOS (herkenning van geïnstalleerde programma's daar).
@@ -58,6 +66,10 @@ Apps → Software-register: alle software (koppelingen, apps via Zapier/Make/n8n
 ## Live Shell in het neurale web (B159) (18-11)
 
 Dashboard → Neuraal web → linksonder: "ARNET OS · LIVE", witte tekst, alleen meekijken (niets te klikken; scrollen voor eerdere regels). Regels komen uit het actielogboek, de stappen van agents, de stand van werkstromen en goedkeuringen; afgeschermd en schoongemaakt in de kern (`liveshell.rs`). ✅ Kerntests (samenvoegen op tijd, begrensd, vaste sleutels, afschermen incl. keyring-sleutels, escapes en bidi-tekens weg, goedkeuringen) · Vitest (alleen-lezen, nieuwe regel verschijnt zonder verversen, geheim afgeschermd, werk met stand, geen verbinding) · gezien in de app met demogegevens (noodstop verscheen binnen 3 s). ⏳ Niet getest: native Windows/macOS en een echte agent-run met echte AI.
+
+## Neuraal web direct (B166) (18-11)
+
+Het web licht meteen op als er iets in de database verandert, ook als de agents in een aparte dienst draaien: een kleine wachter in de kern kijkt 3× per seconde naar het wijzigingsnummer van SQLite en seint de app. Gewoon peilen alleen nog om de 15 s als terugval. ✅ Kerntests (3 nieuw), Vitest (seintje-test: bijgewerkt binnen 4 s terwijl de peiling 15 s is), en de **echte app op Linux** (virtueel scherm): taak buiten de app om toegevoegd → binnen 1,9 s zichtbaar; op mislukt gezet → binnen 2,0 s. ⏳ Niet getest op Windows en macOS.
 
 ## Neuraal web op het dashboard (B157) (18-11)
 
@@ -383,8 +395,8 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ✅ Hybrid Edition na installatie getest, inclusief het thema van de gekozen editie (`build-20261025-65`, keuze Design)
 - ✅ Debian-logo op het inlogscherm en in het startmenu vervangen door het ARNET-logo (getest met E-commerce `build-20261028-66`; de andere edities krijgen het bij hun volgende build)
 - ✅ Software Registry met Edition Software Matrix en AI Agent Capability Matrix (B161: Apps → Software-register; 290 apps via Zapier/Make/n8n tellen mee, eerlijk als "alleen versturen")
-- ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
-- ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
+- ✅ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library (B164: Mijn Werk → Task Commander)
+- ✅ Universal Software Connector (B165: API → MCP met rechten per tool; browser alleen lezen, echt bedienen nog niet)
 - ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
 - ⏳ Growth Commander: Google Ads (wacht op managersaccount + developer token), Instagram plaatsen, outreach-concepten — 10.1 t/m 10.5 ✅ (echte tests wachten op de sleutels en apps van de founder)
 

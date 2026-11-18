@@ -5,7 +5,7 @@ import { usePolled } from "../lib/hooks";
 import { formatDateTime } from "../lib/format";
 import type { DevSoort, DevStap } from "../lib/types";
 
-/** Ontwikkelactiviteit (B167) in de rechterbalk (tabblad Team): alleen echte stappen van de takenmotor,
+/** Ontwikkelactiviteit (B172) in de rechterbalk (tabblad Team): alleen echte stappen van de takenmotor,
  * werkkopieën, downloads en vaardigheden. Een vaardigheid uitzetten staat in het logboek. */
 const SOORT: Record<DevSoort, [string, typeof Search]> = {
   onderzoek: ["Onderzoek", Search],
