@@ -699,6 +699,49 @@ describe("ARIA-acties (B102)", () => {
     expect(hist.message).toContain("projectmap: Gelukt");
   });
 
+  it("B156: weer en nieuws herkennen en live ophalen met bron; document samenvatten of een vraag erover", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    expect(p("ARIA, wat voor weer is het vandaag in Utrecht?")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    expect(p("gaat het morgen regenen?")).toEqual([{ type: "weather", place: "", day: 1 }]);
+    expect(p("what's the weather tomorrow in amsterdam")).toEqual([{ type: "weather", place: "amsterdam", day: 1 }]);
+    expect(p("hoe is het weer in den haag")).toEqual([{ type: "weather", place: "den haag", day: 0 }]);
+    expect(p("geef me het laatste technologie nieuws")).toEqual([{ type: "news", topic: "tech" }]);
+    expect(p("wat gebeurt er in nederland?")).toEqual([{ type: "news", topic: "algemeen" }]);
+    expect(p("summarize today's ai news")?.[0]).toEqual({ type: "news", topic: "tech" });
+    // "open weer Downloads" blijft gewoon een map openen.
+    expect(p("open Downloads")?.[0].type).toBe("folder");
+
+    const d = deps(backend);
+    // Geen plaats en niets ingesteld: eerlijk vragen, niets verzonnen.
+    const [noPlace] = await runAriaSteps([{ type: "weather", place: "", day: 0 }], d);
+    expect(noPlace.outcome).toBe("mislukt");
+    expect(noPlace.message).toContain("Noem een plaats");
+    const [wx] = await runAriaSteps([{ type: "weather", place: "utrecht", day: 1 }], d);
+    expect(wx.outcome).toBe("gelukt");
+    expect(wx.message).toContain("Weer in Utrecht (morgen): lichte regen.");
+    expect(wx.message).toContain("Kans op regen: 95%.");
+    expect(wx.message).toContain("Bron: Open-Meteo (https://open-meteo.com)");
+    const [news] = await runAriaSteps([{ type: "news", topic: "tech" }], d);
+    expect(news.message).toContain("Laatste technieuws:");
+    expect(news.message).toContain("Tweakers");
+    expect(news.message).toContain("https://");
+    // Uitgezet: niets ophalen.
+    await backend.patchSettings({ aria_lezen: false, revision: (await backend.getSettings()).revision ?? "" });
+    const [off] = await runAriaSteps([{ type: "news", topic: "algemeen" }], d);
+    expect(off.outcome).not.toBe("gelukt");
+
+    const [found] = await runAriaSteps(parseAriaCommand("zoek de factuur van Jansen", PAGES_ALL, tg)!, d);
+    const ctx = contextFrom([found])!;
+    expect(parseAriaCommand("vat het samen", PAGES_ALL, tg, ctx)).toEqual([{ type: "summarizeDoc", file: ctx.files[0], question: null }]);
+    expect(parseAriaCommand("summarize it", PAGES_ALL, tg, ctx)).toEqual([{ type: "summarizeDoc", file: ctx.files[0], question: null }]);
+    expect(parseAriaCommand("wat staat er in over de betaling?", PAGES_ALL, tg, ctx)).toEqual([{ type: "summarizeDoc", file: ctx.files[0], question: "de betaling" }]);
+    const [sum] = await runAriaSteps([{ type: "summarizeDoc", file: ctx.files[0], question: null }], d);
+    expect(sum.outcome).toBe("gelukt");
+    expect(sum.message).toMatch(/^Samenvatting van /);
+  });
+
   it("B135: 'zoek de factuur' en daarna 'lees het voor'; tekst uit het document is nooit een opdracht", async () => {
     const backend = createMockBackend();
     const tg = await targets();

@@ -180,6 +180,8 @@ pub struct Settings {
     /// Niveau 4 (B129): ARIA mag projectmappen maken en bestanden kopiëren, verplaatsen (na
     /// bevestiging, met ongedaan maken) en hernoemen, en toegestane programma's sluiten. Standaard uit.
     pub aria_beheren: bool,
+    /// Plaats voor "wat voor weer is het?" als de gebruiker er geen noemt (B156). Leeg = vragen.
+    pub weer_plaats: String,
     /// Growth Commander: OAuth-client-ID (type "Desktop-app") uit het eigen Google Cloud-project.
     /// Het client-secret en de vernieuwingssleutel staan in de keyring.
     pub youtube_client_id: String,
@@ -313,6 +315,7 @@ impl Default for Settings {
             aria_apps_allowed: Vec::new(),
             aria_opdrachten: true,
             aria_beheren: false,
+            weer_plaats: String::new(),
         }
     }
 }
