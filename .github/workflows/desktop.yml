@@ -538,10 +538,17 @@ jobs:
             de eerste gecontroleerde zin klaar is, en "Praat" indrukken onderbreekt haar meteen. Op het Dashboard toont
             Stemprestaties hoe lang elke stap duurde. Stemmen downloaden werkt weer. Optioneel: ElevenLabs als betaalde stem,
             alleen met je eigen sleutel, bevestiging en maandgrens. Gemeten met echte spraakherkenning, AI en stem op Linux;
-            nog niet met een echte microfoon op Windows of Mac. Nieuw onder Instellingen → AI & Agents: de Voice Library, met
-            acht stemprofielen voor ARIA en je agents; per profiel zie je wie er echt spreekt (gratis lokaal of, als je dat
-            zelf aanzet, ElevenLabs) en waarom.
+            nog niet met een echte microfoon op Windows of Mac.
             Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
+
+            v0.24.6: Nieuw onder Instellingen → AI & Agents: de Voice Library, met acht stemprofielen voor ARIA en je
+            agents (Documentary Deep NL, Dutch News, Jarvis, Atlas, Aria, Sophia, Cinematic, Casual). Per profiel en taal
+            zie je wie er echt spreekt: gratis op je eigen computer, of ElevenLabs als je dat zelf aanzet en bevestigt.
+            Kies een standaardstem en per agent een eigen stem, beluister voorbeelden en stel per stem het model,
+            stabiliteit, gelijkenis en expressiviteit in. Met je eigen ElevenLabs-sleutel kun je een eigen stem laten
+            ontwerpen (Voice Design, betaald, alleen na jouw klik). Verder: een voorstel van een agent kan nu als
+            git-branch worden toegepast (altijd met jouw goedkeuring).
+            Getest met tests; nog niet met een echte ElevenLabs-sleutel en nog niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
