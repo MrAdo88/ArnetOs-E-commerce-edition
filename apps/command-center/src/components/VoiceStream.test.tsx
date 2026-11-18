@@ -47,6 +47,11 @@ function fakeAudio() {
       sources.push(s);
       return s;
     }
+    currentTime = 0;
+    createBuffer(_c: number, n: number) {
+      const data = new Float32Array(n);
+      return { getChannelData: () => data };
+    }
     async decodeAudioData() {
       return {};
     }
@@ -60,9 +65,10 @@ function fakeAudio() {
   return { procs, sources };
 }
 
-async function setup() {
+async function setup(prepare?: (b: ReturnType<typeof createMockBackend>) => Promise<void>) {
   const audio = fakeAudio();
   const backend = createMockBackend();
+  if (prepare) await prepare(backend);
   await backend.voiceInstallStt("base");
   await backend.voiceInstallEngine();
   const st = await backend.voiceStatus();
@@ -70,6 +76,12 @@ async function setup() {
   await backend.weergaveSave({ ...(await backend.weergaveGet()), voice_mic_ok: true, voice_reply: true });
   // Antwoord dat in stukken binnenkomt; het tweede stuk pas als de test dat toelaat.
   const spoken: string[] = [];
+  const streamed: string[] = [];
+  const stream = backend.voiceSpeakStream.bind(backend);
+  backend.voiceSpeakStream = async (text, lang, speed, onAudio) => {
+    streamed.push(text);
+    return stream(text, lang, speed, onAudio);
+  };
   const speak = backend.voiceSpeak.bind(backend);
   backend.voiceSpeak = async (text, voice, speed) => {
     spoken.push(text);
@@ -98,7 +110,7 @@ async function setup() {
     audio.procs.at(-1)!.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
     fireEvent.pointerUp(ptt);
   };
-  return { ...audio, backend, rail, ptt, talk, spoken, release: () => release(), isFinished: () => finished };
+  return { ...audio, backend, rail, ptt, talk, spoken, streamed, release: () => release(), isFinished: () => finished };
 }
 
 describe("ARIA spreekt per zin (B162)", () => {
@@ -141,4 +153,33 @@ describe("ARIA spreekt per zin (B162)", () => {
     expect(t.spoken).toEqual(["Eerste zin."]);
     expect(t.sources.filter((s) => s.started)).toHaveLength(1);
   });
+});
+
+describe("ElevenLabs en stemprofielen (B162)", () => {
+  const eleven = async (b: ReturnType<typeof createMockBackend>, limit = 10000) => {
+    await b.setSecret("elevenlabs_api_key", "test-sleutel");
+    const st = await b.getSettings();
+    await b.patchSettings({ revision: st.revision ?? "", voice_tts_provider: "elevenlabs", elevenlabs_ok: true, elevenlabs_voice_id: "21m00Tcm4TlvDq8ikWAM", elevenlabs_max_chars: limit });
+  };
+
+  it("met ElevenLabs gekozen wordt per zin gestreamd en direct afgespeeld", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => eleven(b));
+    await t.talk();
+    await waitFor(() => expect(t.streamed).toEqual(["Eerste zin."]));
+    expect(t.spoken).toEqual([]);
+    await waitFor(() => expect(t.sources.some((s) => s.started)).toBe(true));
+    expect(metrics.voiceTurns().at(-1)?.tts).toBe("ElevenLabs Flash v2.5");
+    t.release();
+  });
+
+  it("boven de maandgrens leest Piper voor (gratis), met de reden in de diagnose; nooit stil betalen", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup((b) => eleven(b, 3));
+    await t.talk();
+    await waitFor(() => expect(t.spoken).toEqual(["Eerste zin."]));
+    expect(metrics.voiceTurns().at(-1)?.tts).toMatch(/^Piper \(ElevenLabs: De maandgrens/);
+    t.release();
+  });
+
 });

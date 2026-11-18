@@ -255,6 +255,8 @@ import type {
   MetaTokenCheck,
   WorkToday,
   Transcript,
+  ElevenStats,
+  ElevenUsage,
 } from "./types";
 
 export * from "./rules";
@@ -705,6 +707,10 @@ export interface Backend {
   voiceRemoveVoice(id: string): Promise<void>;
   /** WAV 16 kHz mono als base64 → tekst. */
   voiceTranscribe(audio: string, lang: string): Promise<string>;
+  /** ElevenLabs (B162): één zin, geluid in stukjes (PCM 16 bit, base64). Alleen na keuze + bevestiging. */
+  voiceSpeakStream(text: string, lang: string, speed: number, onAudio: (b64: string) => void): Promise<ElevenStats>;
+  voiceSpeakCancel(): Promise<void>;
+  elevenlabsUsage(): Promise<ElevenUsage>;
   /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B162). */
   voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
   /** Tekst → WAV als base64. */
@@ -1299,6 +1305,13 @@ export const tauriBackend: Backend = {
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
   voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),
+  voiceSpeakStream: (text, lang, speed, onAudio) => {
+    const channel = new Channel<string>();
+    channel.onmessage = onAudio;
+    return invoke("voice_speak_stream", { text, lang, speed, onAudio: channel });
+  },
+  voiceSpeakCancel: () => invoke("voice_speak_cancel"),
+  elevenlabsUsage: () => invoke("elevenlabs_usage"),
   voiceSpeak: (text, voice, speed) => invoke("voice_speak", { text, voice, speed }),
   voiceSave: (text, voice, speed) => invoke("voice_save", { text, voice, speed }),
   subtitlesStatus: () => invoke("subtitles_status"),

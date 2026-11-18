@@ -79,3 +79,34 @@ pub async fn voice_save(text: String, voice: String, speed: f32) -> Result<Strin
     let p = paths()?;
     blocking(move || spraak::save_voiceover(&p, &arnet_core::video::default_output_dir(), &voice, &text, speed).map(|path| path.to_string_lossy().into_owned())).await
 }
+
+/// ElevenLabs-stream (B162): telt op bij elke nieuwe zin of onderbreking; een lopende stream stopt
+/// zodra het getal verandert (geen betaalde tekst die doorloopt na onderbreken).
+static EL_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Eén zin via ElevenLabs (alleen als de gebruiker dat koos en bevestigde); geluid in stukjes
+/// (PCM 16 bit mono, base64) via het kanaal.
+#[tauri::command]
+pub async fn voice_speak_stream(text: String, lang: String, speed: f32, on_audio: tauri::ipc::Channel<String>) -> Result<arnet_core::elevenlabs::StreamStats, String> {
+    use std::sync::atomic::Ordering;
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    let gen = EL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    blocking(move || {
+        let mut send = |chunk: &[u8]| EL_GEN.load(Ordering::SeqCst) == gen && on_audio.send(b64().encode(chunk)).is_ok();
+        arnet_core::elevenlabs::speak_stream(&p, &settings, arnet_core::elevenlabs::API, &text, speed, &lang, &mut send)
+    })
+    .await
+}
+
+/// Lopende ElevenLabs-stream meteen stoppen (onderbreken).
+#[tauri::command]
+pub fn voice_speak_cancel() {
+    EL_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Verbruik van ElevenLabs deze maand (tekens).
+#[tauri::command]
+pub fn elevenlabs_usage() -> Result<arnet_core::elevenlabs::Usage, String> {
+    Ok(arnet_core::elevenlabs::usage(&paths()?))
+}

@@ -84,6 +84,13 @@ export interface Settings {
   voice_stt_mode: "snel" | "nauwkeurig";
   /** Vast taalmodel ("base", "small", "turbo"); leeg = automatisch. */
   voice_stt_model: string;
+  /** Stem voor ARIA (B162): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
+  voice_tts_provider: "lokaal" | "elevenlabs";
+  /** Bevestigd dat ElevenLabs geld kost; zonder dit nooit een aanvraag. */
+  elevenlabs_ok: boolean;
+  elevenlabs_voice_id: string;
+  /** Harde maandgrens in tekens. */
+  elevenlabs_max_chars: number;
   /** Publiek https-adres van de online koppeling (B121); leeg = alleen op deze computer. */
   mcp_public_url: string;
   /** Zoekmachine van ARNET Browser. */
@@ -153,7 +160,8 @@ export type SecretName =
   | "tiktok_refresh_token"
   | "pinterest_app_secret"
   | "pinterest_refresh_token"
-  | "supabase_refresh_token";
+  | "supabase_refresh_token"
+  | "elevenlabs_api_key";
 
 /** ARNET-account (Supabase, zelfde accounts en organisaties als Business OS). */
 export interface Account {
@@ -3297,4 +3305,17 @@ export interface Transcript {
   engine: string;
   /** Rekentijd in de kern (ms). */
   ms: number;
+}
+
+/** ElevenLabs (B162). */
+export interface ElevenStats {
+  first_chunk_ms: number;
+  bytes: number;
+  chars: number;
+  sample_rate: number;
+  month_chars: number;
+}
+export interface ElevenUsage {
+  month: string;
+  chars: number;
 }

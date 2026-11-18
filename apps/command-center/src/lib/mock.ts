@@ -175,6 +175,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   webhook_url_5: "Webhook-adres 5",
   mcp_access_token: "Toegangssleutel AI-koppeling (online-variant)",
   brave_search_api_key: "Brave Search API-sleutel (zoeken op internet, optioneel)",
+  elevenlabs_api_key: "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)",
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
   groq_api_key: "Groq API-sleutel",
@@ -946,6 +947,10 @@ export function createMockBackend(
     mcp_http_port: 8765,
     voice_stt_mode: "snel",
     voice_stt_model: "",
+    voice_tts_provider: "lokaal",
+    elevenlabs_ok: false,
+    elevenlabs_voice_id: "",
+    elevenlabs_max_chars: 10000,
     mcp_public_url: "",
     browser_engine: "duckduckgo",
     marketing_ai: false,
@@ -968,6 +973,7 @@ export function createMockBackend(
     weer_plaats: "",
   };
   const installedModels = new Set<string>();
+  let elevenChars = 0;
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
   let piperInstalled = false;
   const installedVoices = new Set<string>();
@@ -1789,6 +1795,11 @@ export function createMockBackend(
       if (next.mcp_scopes.some((x) => !["lezen", "taken", "voorstellen"].includes(x))) throw "Onbekend recht voor de AI-koppeling";
       if (!["duckduckgo", "google", "bing", "startpage", "ecosia"].includes(next.browser_engine)) throw "Onbekende zoekmachine";
       if (next.mcp_http_port < 1024) throw "Kies voor de AI-koppeling een poort van 1024 of hoger";
+      if (!["snel", "nauwkeurig"].includes(next.voice_stt_mode)) throw "Spraakherkenning: kies snel of nauwkeurig";
+      if (next.voice_stt_model && !["base", "small", "turbo"].includes(next.voice_stt_model)) throw "Onbekend taalmodel voor spraak";
+      if (!["lokaal", "elevenlabs"].includes(next.voice_tts_provider)) throw "Stem: kies lokaal of ElevenLabs";
+      if (next.elevenlabs_voice_id && !/^[A-Za-z0-9]{10,40}$/.test(next.elevenlabs_voice_id)) throw "Ongeldige ElevenLabs-stem-ID (alleen letters en cijfers)";
+      if (next.elevenlabs_max_chars > 1_000_000) throw "Maandgrens ElevenLabs: maximaal 1.000.000 tekens";
       if (next.mcp_public_url && !/^https:\/\/[A-Za-z0-9][A-Za-z0-9.:-]{0,252}$/.test(next.mcp_public_url)) throw "Het online adres moet https://<naam> zijn, zonder pad (bijv. https://pc.voorbeeld.ts.net)";
       if (next.mcp_http_enabled !== settings.mcp_http_enabled) changes.push(`AI-koppeling online-variant: ${onoff(settings.mcp_http_enabled)} → ${onoff(next.mcp_http_enabled)}`);
       if (next.mcp_enabled !== settings.mcp_enabled) changes.push(`AI-koppeling (MCP): ${onoff(settings.mcp_enabled)} → ${onoff(next.mcp_enabled)}`);
@@ -4508,6 +4519,25 @@ export function createMockBackend(
       if (bytes.length < 44 + 8000) throw "De opname is te kort. Houd de knop ingedrukt terwijl je praat";
       // Demo: er draait geen echte spraakherkenning; altijd dezelfde zin.
       return "Hoe ging de verkoop deze week?";
+    },
+    async voiceSpeakStream(text, _lang, _speed, onAudio) {
+      // Zelfde regels als elevenlabs.rs: nooit zonder keuze, bevestiging, stem, sleutel en binnen de grens.
+      if (settings.voice_tts_provider !== "elevenlabs") throw "ElevenLabs staat niet aan (Voice Studio → Stem)";
+      if (!settings.elevenlabs_ok) throw "Bevestig eerst in Voice Studio dat ElevenLabs geld kost";
+      if (!/^[A-Za-z0-9]{10,40}$/.test(settings.elevenlabs_voice_id)) throw "Kies eerst een ElevenLabs-stem (stem-ID) in Voice Studio";
+      if (!secrets.has("elevenlabs_api_key")) throw "Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels";
+      const chars = text.trim().length;
+      if (elevenChars + chars > settings.elevenlabs_max_chars) throw `De maandgrens voor ElevenLabs is bereikt (${elevenChars} van ${settings.elevenlabs_max_chars} tekens); ARNET gebruikt Piper`;
+      // Demo: er wordt niets verstuurd; twee stukjes stilte als "geluid".
+      const chunk = btoa(String.fromCharCode(...new Uint8Array(2205 * 2)));
+      onAudio(chunk);
+      onAudio(chunk);
+      elevenChars += chars;
+      return { first_chunk_ms: 0, bytes: 2205 * 4, chars, sample_rate: 22050, month_chars: elevenChars };
+    },
+    async voiceSpeakCancel() {},
+    async elevenlabsUsage() {
+      return { month: new Date().toISOString().slice(0, 7), chars: elevenChars };
     },
     async voiceTranscribeTimed(audio, lang) {
       const text = await api.voiceTranscribe(audio, lang);

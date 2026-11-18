@@ -24,7 +24,7 @@ const PIPER_URL: &str = "https://github.com/rhasspy/piper/releases/download/2023
 /// getraind en vervangen; de controlesommen hieronder horen bij deze versie (2 november 2026). Met
 /// "main" mislukte daardoor elke stemdownload op de controlesom.
 const VOICE_REVISION: &str = "e7229f7d33a10e145e109b886d661984201ac3c4";
-const VOICE_URL: &str = concat!("https://huggingface.co/rhasspy/piper-voices/resolve/", "e7229f7d33a10e145e109b886d661984201ac3c4");
+const VOICE_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve";
 /// Langste opname die ARNET omzet: 2 minuten, 16 kHz, mono, 16 bit (+ kop).
 pub const MAX_RECORDING_BYTES: usize = 16_000 * 2 * 120 + 1024;
 /// Langste tekst die in één keer wordt voorgelezen.
@@ -251,8 +251,8 @@ pub fn install_voice(paths: &Paths, id: &str) -> Result<(), String> {
     }
     append_log(paths, "gebruiker", "Stem downloaden", &format!("{} ({} MB, licentie {})", v.label, v.onnx_size / 1_000_000, v.license))?;
     let dir = voices_dir(paths);
-    subtitles::download_checked(&format!("{VOICE_URL}/{}.onnx.json", v.path), &dir.join(format!("{}.onnx.json", v.id)), v.json_size, v.json_sha256)?;
-    subtitles::download_checked(&format!("{VOICE_URL}/{}.onnx", v.path), &dir.join(format!("{}.onnx", v.id)), v.onnx_size, v.onnx_sha256)?;
+    subtitles::download_checked(&format!("{VOICE_BASE}/{VOICE_REVISION}/{}.onnx.json", v.path), &dir.join(format!("{}.onnx.json", v.id)), v.json_size, v.json_sha256)?;
+    subtitles::download_checked(&format!("{VOICE_BASE}/{VOICE_REVISION}/{}.onnx", v.path), &dir.join(format!("{}.onnx", v.id)), v.onnx_size, v.onnx_sha256)?;
     append_log(paths, "gebruiker", "Stem geïnstalleerd", &format!("{} (controlesom klopt)", v.label))
 }
 
@@ -314,7 +314,139 @@ pub fn pick_voice(st: &SpeechStatus, chosen: &str, text: &str) -> Option<String>
 
 /// Tekst voorlezen: geeft het geluid terug als WAV. `speed` 0,5–2 (1 = normaal).
 pub fn speak(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
+    // Eerst de blijvende Piper (B162: 132 ms per zin in plaats van 402 ms); lukt dat niet, de oude weg.
+    let clean = spoken_text_max(text, MAX_SPOKEN_CHARS);
+    let st = status(paths);
+    if st.tts_ready && !clean.is_empty() {
+        if let Some(id) = pick_voice(&st, voice_id, &clean).filter(|id| !id.starts_with("mac:")) {
+            let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
+            match piper_worker::speak(paths, &id, &clean, speed) {
+                Ok(wav) => return Ok(wav),
+                Err(e) => eprintln!("blijvende Piper: {e}; terug naar los starten"),
+            }
+        }
+    }
     speak_max(paths, voice_id, text, speed, MAX_SPOKEN_CHARS)
+}
+
+/// De oude weg: Piper (of de Mac-stem) los gestart voor deze ene tekst. Voor metingen en als terugval.
+pub fn speak_once(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
+    speak_max(paths, voice_id, text, speed, MAX_SPOKEN_CHARS)
+}
+
+/// Piper als blijvend proces (B162): de stem wordt één keer geladen; elke regel op stdin wordt een
+/// WAV-bestand in een eigen tijdelijke map (pad op stdout). Eén zin tegelijk; na 10 minuten zonder
+/// gebruik stopt hij. Andere stem of snelheid = opnieuw starten.
+pub mod piper_worker {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, ChildStdin, ChildStdout};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    struct Worker {
+        child: Child,
+        stdin: ChildStdin,
+        stdout: BufReader<ChildStdout>,
+        dir: tempfile::TempDir,
+        voice: String,
+        speed_milli: i32,
+        last_used: Instant,
+    }
+
+    static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
+    static REAPER: std::sync::Once = std::sync::Once::new();
+    const IDLE: Duration = Duration::from_secs(10 * 60);
+
+    fn start(paths: &Paths, voice_id: &str, speed: f32) -> Result<Worker, String> {
+        let v = voice(voice_id)?;
+        let exe = piper_exe(paths);
+        let exe_dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let mut cmd = crate::proces::stil(&exe);
+        cmd.arg("--model")
+            .arg(voices_dir(paths).join(format!("{}.onnx", v.id)))
+            .arg("--output_dir")
+            .arg(dir.path())
+            .args(["--length_scale", &format!("{:.2}", 1.0 / speed)])
+            .current_dir(&exe_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if cfg!(target_os = "linux") {
+            cmd.env("LD_LIBRARY_PATH", &exe_dir);
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("De stemmotor kon niet starten: {e}"))?;
+        let stdin = child.stdin.take().ok_or("Geen invoer")?;
+        let stdout = BufReader::new(child.stdout.take().ok_or("Geen uitvoer")?);
+        REAPER.call_once(|| {
+            std::thread::spawn(|| loop {
+                std::thread::sleep(Duration::from_secs(30));
+                if let Ok(mut g) = WORKER.try_lock() {
+                    if g.as_ref().is_some_and(|w| w.last_used.elapsed() >= IDLE) {
+                        if let Some(mut w) = g.take() {
+                            let _ = w.child.kill();
+                            let _ = w.child.wait();
+                        }
+                    }
+                }
+            });
+        });
+        Ok(Worker { child, stdin, stdout, dir, voice: voice_id.to_string(), speed_milli: (speed * 1000.0).round() as i32, last_used: Instant::now() })
+    }
+
+    /// Eén zin (of kort antwoord) uitspreken met de blijvende Piper. `text` is al opgeschoond.
+    pub fn speak(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
+        let line = text.replace(['\n', '\r'], " ");
+        let mut guard = WORKER.lock().map_err(|_| "interne fout".to_string())?;
+        let speed_milli = (speed * 1000.0).round() as i32;
+        let reuse = guard.as_mut().is_some_and(|w| w.voice == voice_id && w.speed_milli == speed_milli && matches!(w.child.try_wait(), Ok(None)));
+        if !reuse {
+            if let Some(mut old) = guard.take() {
+                let _ = old.child.kill();
+                let _ = old.child.wait();
+            }
+            *guard = Some(start(paths, voice_id, speed)?);
+        }
+        let w = guard.as_mut().expect("net gestart");
+        let result = (|| {
+            writeln!(w.stdin, "{line}").map_err(|e| e.to_string())?;
+            w.stdin.flush().map_err(|e| e.to_string())?;
+            let mut path = String::new();
+            if w.stdout.read_line(&mut path).map_err(|e| e.to_string())? == 0 {
+                return Err("de stemmotor stopte".to_string());
+            }
+            let path = PathBuf::from(path.trim());
+            // Alleen bestanden uit de eigen map lezen.
+            if path.parent() != Some(w.dir.path()) {
+                return Err("onverwachte uitvoer van de stemmotor".to_string());
+            }
+            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(&path);
+            if bytes.len() < 100 {
+                return Err("de stemmotor maakte geen geluid".to_string());
+            }
+            Ok(bytes)
+        })();
+        w.last_used = Instant::now();
+        if result.is_err() {
+            if let Some(mut old) = guard.take() {
+                let _ = old.child.kill();
+                let _ = old.child.wait();
+            }
+        }
+        result
+    }
+
+    /// Stoppen (bij afsluiten van de app).
+    pub fn stop() {
+        if let Ok(mut g) = WORKER.lock() {
+            if let Some(mut w) = g.take() {
+                let _ = w.child.kill();
+                let _ = w.child.wait();
+            }
+        }
+    }
 }
 
 /// Voice-over (Voice Studio): tekst inspreken en als WAV bewaren in `out_dir`. Geeft het pad terug.
@@ -725,8 +857,8 @@ mod tests {
 
     #[test]
     fn stemmen_komen_uit_een_vaste_versie() {
-        assert!(VOICE_URL.ends_with(VOICE_REVISION));
-        assert!(!VOICE_URL.contains("/main"));
+        assert_eq!(VOICE_REVISION.len(), 40);
+        assert!(VOICE_REVISION.chars().all(|c| c.is_ascii_hexdigit()));
     }
 
     #[test]
@@ -886,6 +1018,28 @@ mod tests {
         if let Ok(out) = std::env::var("ARNET_PIPER_OUT") {
             std::fs::write(out, &wav).unwrap();
         }
+    }
+
+    /// Echte test (B162): stemmotor en stem installeren zoals de app (vaste versie, controlesom),
+    /// daarna drie zinnen via de blijvende Piper. ARNET_REAL_VOICE_DIR = lege map.
+    #[test]
+    #[ignore]
+    fn real_install_then_worker_speaks_fast() {
+        let data = std::env::var("ARNET_REAL_VOICE_DIR").expect("ARNET_REAL_VOICE_DIR");
+        let p = Paths { config_dir: PathBuf::from(&data).join("config"), data_dir: PathBuf::from(&data) };
+        install_engine(&p).unwrap();
+        install_voice(&p, "nl_NL-ronnie-medium").unwrap();
+        assert!(status(&p).tts_ready);
+        let mut times = Vec::new();
+        for z in ["De omzet steeg deze week.", "Er zijn zeven bestellingen binnen.", "Wil je de details zien?"] {
+            let t = std::time::Instant::now();
+            let wav = speak(&p, "nl_NL-ronnie-medium", z, 1.0).unwrap();
+            times.push(t.elapsed().as_millis());
+            assert_eq!(&wav[0..4], b"RIFF");
+        }
+        println!("blijvende Piper, ms per zin: {times:?}");
+        assert!(times[2] < times[0], "na het laden is een zin sneller: {times:?}");
+        piper_worker::stop();
     }
 
     /// Echte test: Piper spreekt, whisper.cpp verstaat het weer (ARNET_WHISPER_DIR en

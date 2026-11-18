@@ -224,6 +224,14 @@ pub struct Settings {
     pub voice_stt_mode: String,
     /// Vast taalmodel voor spraak ("base", "small", "turbo"); leeg = ARNET kiest bij de modus.
     pub voice_stt_model: String,
+    /// Stem voor ARIA (B162): "lokaal" (Piper of Mac-stem, gratis) of "elevenlabs" (betaald, optioneel).
+    pub voice_tts_provider: String,
+    /// ElevenLabs: de gebruiker heeft bevestigd dat dit geld kost. Zonder dit vinkje nooit een aanvraag.
+    pub elevenlabs_ok: bool,
+    /// ElevenLabs-stem (stem-ID uit je ElevenLabs-account).
+    pub elevenlabs_voice_id: String,
+    /// Harde maandgrens in tekens; daarboven gebruikt ARNET Piper.
+    pub elevenlabs_max_chars: u32,
     /// Online-variant van de AI-koppeling (HTTP op 127.0.0.1, met toegangssleutel). Standaard uit.
     pub mcp_http_enabled: bool,
     pub mcp_http_port: u16,
@@ -297,6 +305,10 @@ impl Default for Settings {
             simple_view: false,
             voice_stt_mode: "snel".into(),
             voice_stt_model: String::new(),
+            voice_tts_provider: "lokaal".into(),
+            elevenlabs_ok: false,
+            elevenlabs_voice_id: String::new(),
+            elevenlabs_max_chars: 10_000,
             mcp_enabled: false,
             mcp_scopes: vec!["lezen".to_string()],
             mcp_http_enabled: false,
@@ -399,6 +411,15 @@ impl Settings {
         }
         if !self.voice_stt_model.is_empty() && crate::subtitles::model(&self.voice_stt_model).is_err() {
             return Err("Onbekend taalmodel voor spraak".into());
+        }
+        if !["lokaal", "elevenlabs"].contains(&self.voice_tts_provider.as_str()) {
+            return Err("Stem: kies lokaal of ElevenLabs".into());
+        }
+        if !self.elevenlabs_voice_id.is_empty() && !crate::elevenlabs::valid_voice_id(&self.elevenlabs_voice_id) {
+            return Err("Ongeldige ElevenLabs-stem-ID (alleen letters en cijfers)".into());
+        }
+        if self.elevenlabs_max_chars > 1_000_000 {
+            return Err("Maandgrens ElevenLabs: maximaal 1.000.000 tekens".into());
         }
         if !(1..=90).contains(&self.invoice_payment_days) {
             return Err("Betaaltermijn moet tussen 1 en 90 dagen liggen".into());
@@ -585,6 +606,10 @@ impl Settings {
         cmp("Welkomstwizard afgerond", onoff(self.welcome_done), onoff(new.welcome_done));
         cmp("Eenvoudige weergave", onoff(self.simple_view), onoff(new.simple_view));
         cmp("Spraakherkenning", self.voice_stt_mode.clone(), new.voice_stt_mode.clone());
+        cmp("Stem voor ARIA", self.voice_tts_provider.clone(), new.voice_tts_provider.clone());
+        cmp("ElevenLabs bevestigd (kost geld)", onoff(self.elevenlabs_ok), onoff(new.elevenlabs_ok));
+        cmp("ElevenLabs-stem", self.elevenlabs_voice_id.clone(), new.elevenlabs_voice_id.clone());
+        cmp("ElevenLabs-maandgrens (tekens)", self.elevenlabs_max_chars.to_string(), new.elevenlabs_max_chars.to_string());
         cmp("Taalmodel voor spraak", if self.voice_stt_model.is_empty() { "automatisch".into() } else { self.voice_stt_model.clone() }, if new.voice_stt_model.is_empty() { "automatisch".into() } else { new.voice_stt_model.clone() });
         cmp("AI-koppeling (MCP)", onoff(self.mcp_enabled), onoff(new.mcp_enabled));
         cmp("AI-koppeling: rechten", self.mcp_scopes.join(", "), new.mcp_scopes.join(", "));

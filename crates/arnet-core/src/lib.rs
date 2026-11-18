@@ -105,6 +105,7 @@ pub mod store;
 pub mod stream;
 pub mod spraak;
 pub mod spraak_server;
+pub mod elevenlabs;
 pub mod subtitles;
 pub mod systeemproxy;
 pub mod tasks;

@@ -2064,6 +2064,37 @@ describe("Command Center", () => {
     }
   });
 
+  it("Voice Studio: stemprofielen en ElevenLabs alleen met bevestiging, sleutel en stem (B162)", async () => {
+    const backend = createMockBackend();
+    await backend.voiceInstallStt("base");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    // Standaard: snel verstaan, lokale stem = profiel Gebalanceerd.
+    expect(box.getByRole("button", { name: "Gebalanceerd" }).getAttribute("aria-pressed")).toBe("true");
+    const cloud = box.getByRole("button", { name: "Snel cloud" }) as HTMLButtonElement;
+    expect(cloud.disabled).toBe(true);
+    // Gratis lokaal zet echt base vast.
+    fireEvent.click(box.getByRole("button", { name: "Gratis lokaal" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_model).toBe("base"));
+    // ElevenLabs: stem-ID, bevestigen en sleutel; pas dan kan Snel cloud.
+    fireEvent.change(box.getByLabelText("ElevenLabs stem-ID"), { target: { value: "21m00Tcm4TlvDq8ikWAM" } });
+    fireEvent.click(box.getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.getSettings()).elevenlabs_voice_id).toBe("21m00Tcm4TlvDq8ikWAM"));
+    fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
+    await waitFor(async () => expect((await backend.getSettings()).elevenlabs_ok).toBe(true));
+    expect(cloud.disabled).toBe(true);
+    await backend.setSecret("elevenlabs_api_key", "sleutel");
+    fireEvent.click(box.getByRole("radio", { name: /Lokaal/ }));
+    await waitFor(() => expect((box.getByRole("button", { name: "Snel cloud" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(box.getByRole("button", { name: "Snel cloud" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("elevenlabs"));
+    // Bevestiging intrekken = meteen terug naar lokaal.
+    fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("lokaal"));
+  });
+
   it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
