@@ -39,6 +39,7 @@ pub mod edutools;
 pub mod facturatie;
 pub mod geheugen;
 pub mod github;
+pub mod gitwerk;
 pub mod snel;
 pub mod software;
 pub mod contentkalender;

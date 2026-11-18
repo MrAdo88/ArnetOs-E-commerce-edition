@@ -110,12 +110,37 @@ pub(crate) fn error(e: ureq::Error) -> String {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_TOKEN: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// De GitHub-sleutel van de gebruiker (keyring, `github_token`), als die er is. Optioneel: zonder sleutel alleen
+/// openbare repositories en 60 verzoeken per uur.
+pub fn token() -> Option<String> {
+    #[cfg(test)]
+    {
+        TEST_TOKEN.with(|t| t.borrow().clone())
+    }
+    #[cfg(not(test))]
+    {
+        crate::secrets::get("github_token").ok().flatten().filter(|t| !t.trim().is_empty())
+    }
+}
+
+/// Een verzoek aan de GitHub-API, met de sleutel alleen als die er is (en alleen naar dit API-adres).
+pub(crate) fn request(method: &str, api: &str, path: &str) -> ureq::Request {
+    let url = format!("{}{path}", api.trim_end_matches('/'));
+    let req = if method == "POST" { agent().post(&url) } else { agent().get(&url) };
+    let req = req.set("Accept", "application/vnd.github+json").set("X-GitHub-Api-Version", "2022-11-28").set("User-Agent", "ARNET-Desktop");
+    match token() {
+        Some(t) => req.set("Authorization", &format!("Bearer {}", t.trim())),
+        None => req,
+    }
+}
+
 fn get_json(api: &str, path: &str, query: &[(&str, &str)]) -> Result<Value, String> {
-    let mut req = agent()
-        .get(&format!("{}{path}", api.trim_end_matches('/')))
-        .set("Accept", "application/vnd.github+json")
-        .set("X-GitHub-Api-Version", "2022-11-28")
-        .set("User-Agent", "ARNET-Desktop");
+    let mut req = request("GET", api, path);
     for (k, v) in query {
         req = req.query(k, v);
     }

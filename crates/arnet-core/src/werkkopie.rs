@@ -259,13 +259,14 @@ pub fn propose(projects: &Path, copies: &Path, project: &str, root_id: i64, titl
 }
 
 /// Git uitvoeren zonder hooks van de repository (die zouden code kunnen starten) en zonder ondertekenen.
-fn git(dir: &Path, hooks: &Path, args: &[&str]) -> Result<String, String> {
+pub(crate) fn git(dir: &Path, hooks: &Path, args: &[&str]) -> Result<String, String> {
     let out = crate::proces::stil("git")
         .arg("-c")
         .arg(format!("core.hooksPath={}", hooks.display()))
         .args(["-c", "commit.gpgsign=false", "-c", "user.name=ARNET", "-c", "user.email=arnet@localhost"])
         .args(args)
         .current_dir(dir)
+        .env("GIT_TERMINAL_PROMPT", "0")
         .stdin(std::process::Stdio::null())
         .output()
         .map_err(|e| format!("git kon niet starten (is git geïnstalleerd?): {e}"))?;
