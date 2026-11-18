@@ -16,6 +16,7 @@ pub mod boekhouding;
 pub mod btwaangifte;
 pub mod ceo;
 pub mod commander;
+pub mod connector;
 pub mod dashboard;
 pub mod db;
 pub mod demo;
