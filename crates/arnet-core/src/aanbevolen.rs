@@ -95,6 +95,28 @@ fn build(edition: &str, installed: &[String]) -> Vec<RecommendedApp> {
         .collect()
 }
 
+/// Alle aanbevolen apps met de edities waarvoor ze aanbevolen zijn (voor het softwareregister, B161).
+/// (Flathub-id, naam, waarvoor, licentie, edities)
+pub type CatalogApp = (&'static str, &'static str, &'static str, &'static str, Vec<&'static str>);
+
+pub fn catalog() -> Vec<CatalogApp> {
+    let mut out: Vec<CatalogApp> = Vec::new();
+    for (ed, _) in crate::edition::CHOICES {
+        for (id, name, purpose, license) in list(ed) {
+            match out.iter_mut().find(|a| a.0 == id) {
+                Some(a) => a.4.push(ed),
+                None => out.push((id, name, purpose, license, vec![ed])),
+            }
+        }
+    }
+    out
+}
+
+/// Geïnstalleerde Flatpak-apps, of `None` als Flatpak hier niet bestaat (Windows, macOS).
+pub fn flatpak_installed() -> Option<Vec<String>> {
+    if cfg!(target_os = "linux") { Some(installed_ids()) } else { None }
+}
+
 /// Aanbevolen apps komen van Flathub en worden via Ontdekken geïnstalleerd: dat bestaat alleen op
 /// Linux. Op Windows en macOS is de lijst leeg, zodat de app geen knop toont die niets doet (B52).
 pub fn overview(edition: &str) -> Vec<RecommendedApp> {
