@@ -605,7 +605,8 @@ describe("Command Center", () => {
     nav("Dashboard");
     nav("AI Connect");
     expect(await screen.findByText(/Kostenmodus: Gemengd/)).toBeTruthy();
-    expect(screen.getByText(/Marketing: Claude \(Anthropic\) \(reservemodel\)/)).toBeTruthy();
+    const billing = screen.getByRole("region", { name: "Kostenmodus" });
+    expect(billing.textContent).toMatch(/Claude \(Anthropic\) \(reservemodel\): Marketing/);
     expect(await within(screen.getByRole("region", { name: "Activiteit" })).findByText("AI-model gedownload")).toBeTruthy();
   });
 
@@ -2213,6 +2214,24 @@ describe("Command Center", () => {
     expect(screen.getByText("vet").tagName).toBe("STRONG");
     expect(screen.getAllByRole("listitem").length).toBe(4);
     expect(screen.getByText("<b>geen html</b>")).toBeTruthy();
+  });
+
+  it("model per agent (B180): kiezen uit de gevonden lijst, zonder typen, en pas bewaard na Opslaan", async () => {
+    const backend = createMockBackend();
+    backend.checkAi = async () => ({ ok: true, message: "ok", models: ["gpt-4o-mini", "gpt-4o"] });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    await p.findByText(/standaard \(nog niet gewijzigd\)/);
+    fireEvent.change(p.getByLabelText("AI-aanbieder"), { target: { value: "openai" } });
+    fireEvent.click(p.getByRole("button", { name: "Modellen zoeken" }));
+    fireEvent.click(await p.findByRole("radio", { name: /gpt-4o-mini/ }));
+    const agent = (await backend.listAgents()).find((a) => a.name === "Marketing")!;
+    expect((await backend.agentSettings(agent.id)).stored.config.model.primary.model).not.toBe("gpt-4o-mini");
+    fireEvent.click(p.getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.agentSettings(agent.id)).stored.config.model.primary).toEqual({ provider: "openai", model: "gpt-4o-mini" }));
   });
 
   it("Intelligentie: eerst gratis lokaal, betaalde AI neemt alleen over met vinkje (B78)", async () => {
