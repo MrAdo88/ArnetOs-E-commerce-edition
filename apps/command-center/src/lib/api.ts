@@ -39,6 +39,7 @@ import type {
   CommanderSkill,
   CommanderWorkflow,
   ConnectorServer,
+  ServerPackStatus,
   NewConnector,
   WorkTool,
   CreativeAsset,
@@ -502,6 +503,11 @@ export interface Backend {
   softwareRegistry(): Promise<SoftwareRegistry>;
   /** Universal Software Connector (B165): MCP-servers, tools en een recht per tool. */
   connectorsList(): Promise<ConnectorServer[]>;
+  /** ARNET Server-pakket (B176): alleen op een knop van de gebruiker; installeren downloadt. */
+  serverPackStatus(): Promise<ServerPackStatus>;
+  serverPackStart(id: string): Promise<void>;
+  serverPackStop(id: string): Promise<void>;
+  serverPackRemove(id: string, data: boolean): Promise<void>;
   connectorAdd(server: NewConnector): Promise<ConnectorServer>;
   connectorDelete(id: number): Promise<void>;
   connectorRefresh(id: number): Promise<ConnectorServer>;
@@ -1075,6 +1081,10 @@ export const tauriBackend: Backend = {
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
   connectorsList: () => invoke("connectors_list"),
+  serverPackStatus: () => invoke("serverpakket_status"),
+  serverPackStart: (id) => invoke("serverpakket_start", { id }),
+  serverPackStop: (id) => invoke("serverpakket_stop", { id }),
+  serverPackRemove: (id, data) => invoke("serverpakket_remove", { id, data }),
   connectorAdd: (server) => invoke("connector_add", { server }),
   connectorDelete: (id) => invoke("connector_delete", { id }),
   connectorRefresh: (id) => invoke("connector_refresh", { id }),

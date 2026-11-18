@@ -94,6 +94,7 @@ import type {
   EvalResult,
   WorkStep,
   ConnectorServer,
+  ServerService,
   CommanderSkill,
   CommanderPlan,
   Account,
@@ -184,6 +185,7 @@ const SECRET_LABELS: Record<SecretName, string> = {
   connector_token_3: "Connector-token 3",
   connector_token_4: "Connector-token 4",
   connector_token_5: "Connector-token 5",
+  serverpakket_geheim: "Server-pakket: hoofdgeheim voor de wachtwoorden (automatisch gemaakt)",
   mcp_access_token: "Toegangssleutel AI-koppeling (online-variant)",
   brave_search_api_key: "Brave Search API-sleutel (zoeken op internet, optioneel)",
   mistral_api_key: "Mistral API-sleutel",
@@ -284,6 +286,19 @@ export function mockEdition(id = "e-commerce"): Edition {
   return { id, name: "E-commerce Edition", version: "1.0", pages: ALL_PAGES, agents: ALL_AGENTS };
 }
 /** Voorbeeldgegevens voor de aanbevolen apps (zelfde lijst als crates/arnet-core/src/aanbevolen.rs). */
+/** Zelfde lijst als serverpakket.rs (B176). */
+const SERVER_SERVICES: ServerService[] = [
+  { id: "n8n", name: "n8n", purpose: "Automatiseringen bouwen (zoals Zapier), op je eigen computer", license: "Sustainable Use License (gratis voor eigen gebruik, geen open source)", url: "http://127.0.0.1:5678", download_mb: 600, included: true, reason: "" },
+  { id: "metabase", name: "Metabase", purpose: "Dashboards en rapporten over je gegevens", license: "AGPL-3.0", url: "http://127.0.0.1:3000", download_mb: 600, included: true, reason: "" },
+  { id: "listmonk", name: "listmonk", purpose: "Nieuwsbrieven naar je eigen (opt-in) lijsten", license: "AGPL-3.0", url: "http://127.0.0.1:9000", download_mb: 160, included: true, reason: "" },
+  { id: "activepieces", name: "Activepieces", purpose: "Automatiseringen (open source, MIT)", license: "MIT", url: "", download_mb: 0, included: false, reason: "Nog niet: getest, maar het startte niet in een omgeving zonder IPv6. Eerst testen op een gewone computer." },
+  { id: "chatwoot", name: "Chatwoot", purpose: "Klantgesprekken op één plek", license: "MIT", url: "", download_mb: 0, included: false, reason: "Nog niet: meerdere onderdelen (database, Redis, achtergrondtaken) en groot; eerst echt testen." },
+  { id: "postiz", name: "Postiz", purpose: "Social-mediaberichten inplannen", license: "AGPL-3.0", url: "", download_mb: 0, included: false, reason: "Nog niet: meerdere onderdelen; eerst echt testen." },
+  { id: "twenty", name: "Twenty", purpose: "CRM (klanten en verkoopkansen)", license: "AGPL-3.0", url: "", download_mb: 0, included: false, reason: "Nog niet: meerdere onderdelen (server, werker, database, Redis); eerst echt testen." },
+  { id: "penpot", name: "Penpot", purpose: "Ontwerpen (zoals Figma)", license: "MPL-2.0", url: "", download_mb: 0, included: false, reason: "Nog niet: zes onderdelen en enkele GB; eerst echt testen." },
+  { id: "kitsu", name: "Kitsu", purpose: "Video-productie plannen en reviewen", license: "AGPL-3.0", url: "", download_mb: 0, included: false, reason: "Nog niet: groot en nog niet getest." },
+];
+
 const MOCK_APPS: Record<string, { name: string; purpose: string; license: string }> = {
   "no.mifi.losslesscut": { name: "LosslessCut", purpose: "Video's snel knippen zonder kwaliteitsverlies", license: "GPL-2.0" },
   "org.upscayl.Upscayl": { name: "Upscayl", purpose: "Afbeeldingen scherper en groter maken met AI (lokaal)", license: "AGPL-3.0" },
@@ -3767,6 +3782,23 @@ export function createMockBackend(
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
+    },
+    // ARNET Server-pakket (B176): de demo heeft geen Docker of Podman, dus niets is te installeren.
+    async serverPackStatus() {
+      return {
+        runtime: "",
+        runtime_note: "Demo: geen Docker of Podman. In de echte app installeer je Docker Desktop of Podman Desktop (gratis).",
+        services: SERVER_SERVICES.map((service) => ({ service: { ...service }, state: service.included ? "onbekend" : "niet_geinstalleerd" })),
+      };
+    },
+    async serverPackStart() {
+      throw "Demo: geen Docker of Podman, dus er wordt niets gedownload of gestart.";
+    },
+    async serverPackStop() {
+      throw "Demo: geen Docker of Podman.";
+    },
+    async serverPackRemove() {
+      throw "Demo: geen Docker of Podman.";
     },
     // Zelfde regels als ontwikkeling::overzicht in de kern (B167). De demo heeft geen werkkopieën, downloads of vaardigheden op schijf.
     async devActivity() {

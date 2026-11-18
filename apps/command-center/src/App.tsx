@@ -35,6 +35,7 @@ import { Apps } from "./pages/Apps";
 import { SoftwareRegister } from "./pages/SoftwareRegister";
 import { Commander } from "./pages/Commander";
 import { Connectors } from "./pages/Connectors";
+import { ServerPack } from "./pages/ServerPack";
 import { AiConnect } from "./pages/AiConnect";
 import { Browser } from "./pages/Browser";
 import { Marketing } from "./pages/Marketing";
@@ -377,6 +378,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "software" && <SoftwareRegister />}
             {page === "commander" && <Commander />}
             {page === "connectors" && <Connectors />}
+            {page === "serverpack" && <ServerPack />}
             {page === "aiconnect" && <AiConnect />}
             {page === "browser" && <Browser />}
             {page === "stream" && <Stream />}

@@ -1,0 +1,16 @@
+# ARNET Server-pakket (B176): getest met echte containers op 18-11-2026. Poort alleen op 127.0.0.1.
+# Wachtwoorden komen uit de keyring via omgevingsvariabelen; niet in dit bestand.
+services:
+  n8n:
+    image: ${ARNET_IMAGE_N8N:-docker.n8n.io/n8nio/n8n:2.48.5}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ARNET_PORT:-5678}:5678"
+    environment:
+      N8N_LISTEN_ADDRESS: 0.0.0.0
+      N8N_SECURE_COOKIE: "false"
+      GENERIC_TIMEZONE: Europe/Amsterdam
+    volumes:
+      - data:/home/node/.n8n
+volumes:
+  data:
