@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { classifyModels, modelsFor } from "./modelCatalog";
 
-describe("modelkiezer: indeling van echte modelnamen (B180)", () => {
+describe("modelkiezer: indeling van echte modelnamen (B181)", () => {
   it("Ollama: lokaal en gratis, aanbevolen volgens voorkeur, nooit een verzonnen model", () => {
     const m = classifyModels("ollama", ["llama3.2:3b", "qwen2.5:7b", "nomic-embed-text"]);
     expect(m.map((x) => x.id)).toEqual(["llama3.2:3b", "qwen2.5:7b", "nomic-embed-text"]);

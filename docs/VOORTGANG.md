@@ -29,6 +29,10 @@ Zie [`ARIA-STEM.md`](ARIA-STEM.md). Spraakherkenning "snel" (20 s → ±1 s op 4
 
 Apps → Server-pakket: n8n, Metabase en listmonk installeren, starten, stoppen en verwijderen (Docker of Podman). ✅ Echt getest met containers: alle drie draaiden en antwoordden; listmonk ook via ARNET's eigen code (app + database gestart, gecontroleerd en verwijderd). Kerntests (sjablonen veilig: alleen 127.0.0.1, vaste versies, wachtwoord via variabele; afgeleide geheimen; containers tellen) · Vitest (alleen geteste programma's, zonder Docker niets te installeren). ⏳ Niet getest: Windows/macOS met Docker Desktop; Activepieces, Chatwoot, Postiz, Twenty, Penpot, Kitsu (nog niet in het pakket).
 
+## AI-codeerhulp met één klik (B180) (19-11)
+
+Dashboard → Jouw werkplek → **AI-codeerhulp**: Aider, Continue, Cline, Roo Code en OpenHands met hun echte stand (geïnstalleerd, of wat er nodig is). Installeren alleen na klik + "Ja, installeren", met de vaste opdracht zichtbaar; daarna controleert ARNET of het er echt is; staat in het logboek. OpenHands alleen als handleiding (Docker, grote download). ✅ 2 kerntests (nagebootst systeem) + 3 Vitest-tests; echte controle (alleen lezen) op Linux: Aider kan via uv, extensies vragen VSCodium/VS Code. ⏳ Een echte installatie is niet getest: de testomgeving van Claude stond dat niet toe — test dit zelf met de knop.
+
 ## Voorstel toepassen als git-branch (B179) (19-11)
 
 Nieuw gereedschap `kopie.toepassen` (altijd met goedkeuring): het verschil uit de werkkopie wordt een nieuwe branch `arnet/<opdracht>-<titel>` met één commit in het echte git-project. Via een tijdelijke worktree: je werkmap en huidige branch blijven gelijk, hooks van het project draaien niet, er wordt niets gepusht; weigert bij geen git, bestaande branch of niet-vastgelegde wijzigingen in dezelfde bestanden. ✅ Test met echte git (incl. kwaadaardige hook die niet draait). ⏳ Niet getest op Windows/macOS.
@@ -434,7 +438,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 
 **Developer**
 - ✅ Engineering-team van 13 agents (B64): lezen, voorstellen en tests draaien (met goedkeuring) in ~/Projecten
-- ⏳ "AI-codeerhulp installeren" met één klik (Aider, Continue, Cline, Roo Code, OpenHands)
+- ✅ AI-codeerhulp met één klik (B180): Dashboard → Jouw werkplek → AI-codeerhulp. Aider (pipx/uv), Continue, Cline en Roo Code (extensie voor VSCodium/VS Code) met bevestiging en controle achteraf; OpenHands als handleiding (Docker, grote download). ⏳ Echte installatie nog niet getest (testomgeving stond dat niet toe; geen editor aanwezig)
 - ✅ Voorstellen als codewijziging toepassen: agents wijzigen in een werkkopie (B169); na jouw akkoord wordt het verschil een git-branch `arnet/…` met één commit in het echte project, zonder je werkmap of huidige branch te raken en zonder pushen (B179). Overnemen (merge) doe je zelf
 - 🔄 Afgeschermd testen: op Linux zonder netwerk en met limieten via `unshare`/`prlimit` (B173), zonder Podman; ⏳ Windows en macOS nog niet (de uitkomst zegt dan eerlijk "NIET afgeschermd")
 - 🔄 DevOps met goedkeuring: lokale branch + commit ✅ (B179); ⏳ pushen, pull request maken, CI en uitrollen (schrijven naar GitHub/servers: aparte koppeling en akkoord per actie)

@@ -285,6 +285,25 @@ async fn dev_overview() -> Result<DevOverview, String> {
     blocking(|| Ok(devtools::overview())).await
 }
 
+/// AI-codeerhulp (B180): wat er is en wat nodig is (alleen controleren, niets installeren).
+#[tauri::command]
+async fn codeerhulp_overzicht() -> Result<Vec<arnet_core::codeerhulp::Status>, String> {
+    blocking(|| Ok(arnet_core::codeerhulp::overzicht(&arnet_core::codeerhulp::real_run))).await
+}
+
+/// Eén codeerhulp installeren met de vaste opdracht, alleen na een klik en bevestiging van de gebruiker; met logboek.
+#[tauri::command]
+async fn codeerhulp_installeren(id: String) -> Result<String, String> {
+    blocking(move || {
+        let p = paths()?;
+        store::append_log(&p, "gebruiker", "Codeerhulp installeren gestart", &id)?;
+        let r = arnet_core::codeerhulp::installeren(&arnet_core::codeerhulp::real_run, &id);
+        let _ = store::append_log(&p, "gebruiker", if r.is_ok() { "Codeerhulp geïnstalleerd" } else { "Codeerhulp installeren mislukt" }, &format!("{id}: {}", r.as_ref().map_or_else(|e| e.as_str(), |o| o.as_str())));
+        r
+    })
+    .await
+}
+
 /// Design Edition: ontwerpprogramma's en recente ontwerpen in ~/Ontwerpen (alleen lezen).
 #[tauri::command]
 async fn studio_overview() -> Result<StudioOverview, String> {
@@ -2671,6 +2690,8 @@ pub fn run() {
             work_list,
             work_steps,
             dev_activity,
+            codeerhulp_overzicht,
+            codeerhulp_installeren,
             skill_deactivate,
             live_shell,
             software_registry,

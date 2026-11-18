@@ -33,7 +33,7 @@ const numOrNull = (v: string): number | null => {
 /** Instellingen van één agent (B60): model, instructies, autonomie, rechten, budget en versies. */
 export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () => void }) {
   const { backend, settings } = useApp();
-  // Modelkiezer per agent (B180): gevonden lijsten per aanbieder, alleen na een klik op "Modellen zoeken".
+  // Modelkiezer per agent (B182): gevonden lijsten per aanbieder, alleen na een klik op "Modellen zoeken".
   const [found, setFound] = useState<Record<string, { r: CheckResult; at: Date }>>({});
   const [finding, setFinding] = useState(false);
   const discover = async (provider: string) => {

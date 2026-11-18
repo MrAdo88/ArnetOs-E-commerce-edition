@@ -1179,7 +1179,7 @@ describe("Command Center", () => {
     expect(screen.getByText(/automatisch configuratiebestand \(http:\/\/wpad\/wpad.dat\); dat kan ARNET niet lezen/)).toBeTruthy();
   });
 
-  it("modelkiezer (B180): model kiezen met één tik, zonder typen; lijst komt uit de echte ontdekking", async () => {
+  it("modelkiezer (B181): model kiezen met één tik, zonder typen; lijst komt uit de echte ontdekking", async () => {
     const backend = createMockBackend();
     await backend.setSecret("openai_api_key", "sk-test");
     await backend.patchSettings({ ai_provider: "openai", revision: (await backend.getSettings()).revision ?? "" });
@@ -1208,7 +1208,7 @@ describe("Command Center", () => {
     expect(screen.getByText("Geavanceerd: modelnaam zelf invullen")).toBeTruthy();
   });
 
-  it("modelkiezer (B180): geen sleutel = niets opgehaald, eerlijk wat er nodig is; oud model buiten de lijst wordt gemeld", async () => {
+  it("modelkiezer (B181): geen sleutel = niets opgehaald, eerlijk wat er nodig is; oud model buiten de lijst wordt gemeld", async () => {
     const backend = createMockBackend();
     await backend.patchSettings({ ai_provider: "gemini", ai_model: "gemini-oud", revision: (await backend.getSettings()).revision ?? "" });
     let calls = 0;
@@ -1227,7 +1227,7 @@ describe("Command Center", () => {
     expect(await picker.findByText(/staat niet in de lijst van Google Gemini/)).toBeTruthy();
   });
 
-  it("live statusbalk (B180): echte AI-stand en akkoorden, klikbaar naar de juiste plek", async () => {
+  it("live statusbalk (B181): echte AI-stand en akkoorden, klikbaar naar de juiste plek", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
@@ -2216,7 +2216,7 @@ describe("Command Center", () => {
     expect(screen.getByText("<b>geen html</b>")).toBeTruthy();
   });
 
-  it("model per agent (B180): kiezen uit de gevonden lijst, zonder typen, en pas bewaard na Opslaan", async () => {
+  it("model per agent (B182): kiezen uit de gevonden lijst, zonder typen, en pas bewaard na Opslaan", async () => {
     const backend = createMockBackend();
     backend.checkAi = async () => ({ ok: true, message: "ok", models: ["gpt-4o-mini", "gpt-4o"] });
     render(<App backend={backend} />);

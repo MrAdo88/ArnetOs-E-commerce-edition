@@ -1963,6 +1963,20 @@ export interface WorkStep {
   ok: boolean;
 }
 
+/** AI-codeerhulp (B180, arnet-core/codeerhulp.rs). */
+export interface CodeerHulp {
+  id: string;
+  naam: string;
+  wat: string;
+  licentie: string;
+  soort: "terminal" | "extensie" | "handleiding";
+  geinstalleerd: boolean;
+  detail: string;
+  kan_installeren: boolean;
+  nodig: string;
+  opdracht: string;
+}
+
 /** Ontwikkelactiviteit (B167, arnet-core/ontwikkeling.rs): alleen echte gegevens. */
 export type DevSoort = "onderzoek" | "repository" | "download" | "analyse" | "wijziging" | "voorstel" | "test" | "vaardigheid" | "akkoord" | "fout";
 

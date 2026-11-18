@@ -3815,6 +3815,17 @@ export function createMockBackend(
       throw "Demo: geen Docker of Podman.";
     },
     // Zelfde regels als ontwikkeling::overzicht in de kern (B167). De demo heeft geen werkkopieën, downloads of vaardigheden op schijf.
+    // AI-codeerhulp (B180): de demo heeft geen echte computer; niets geïnstalleerd en niets te installeren.
+    async codeerhulpOverzicht() {
+      return [
+        { id: "aider", naam: "Aider", wat: "AI-pair-programmer in de terminal; werkt met git", licentie: "Apache-2.0", soort: "terminal" as const, geinstalleerd: false, detail: "", kan_installeren: false, nodig: "pipx of uv (demo: geen echte computer)", opdracht: "" },
+        { id: "continue", naam: "Continue", wat: "AI-assistent in de editor (chat, aanvullen, bewerken)", licentie: "Apache-2.0", soort: "extensie" as const, geinstalleerd: false, detail: "", kan_installeren: false, nodig: "VSCodium of VS Code", opdracht: "" },
+        { id: "openhands", naam: "OpenHands", wat: "Zelfstandige AI-ontwikkelaar in Docker (grote download)", licentie: "MIT", soort: "handleiding" as const, geinstalleerd: false, detail: "", kan_installeren: false, nodig: "Docker en een grote download; volg de officiële installatie", opdracht: "https://docs.all-hands.dev/" },
+      ];
+    },
+    async codeerhulpInstalleren() {
+      throw "In de demo wordt niets geïnstalleerd";
+    },
     async devActivity() {
       return buildDevActivity(workItems, workSteps);
     },
