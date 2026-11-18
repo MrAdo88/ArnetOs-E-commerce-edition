@@ -363,6 +363,53 @@ pub async fn aria_read_document(path: String) -> Result<aria_acties::DocRead, St
     .await
 }
 
+/// Een document samenvatten of een vraag erover beantwoorden (B156), met ARIA's eigen model.
+#[tauri::command]
+pub async fn aria_summarize_document(path: String, question: Option<String>) -> Result<aria_acties::DocSummary, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let conn = super::conn()?;
+        let r = aria_acties::summarize_document(&conn, &p, &settings, &arnet_core::ai::Endpoints::default(), &path, question.as_deref());
+        let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let _ = aria_acties::record(&p, "bestand", &format!("samenvatten: {name}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// Het weer (B156): Open-Meteo, met bron en tijdstip. `place` leeg = de plaats uit de instellingen.
+#[tauri::command]
+pub async fn aria_weather(place: String, day: u8) -> Result<arnet_core::live::Weer, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "lezen")?;
+        let place = if place.trim().is_empty() { settings.weer_plaats.clone() } else { place };
+        if place.trim().is_empty() {
+            return Err("Noem een plaats (\"het weer in Utrecht\") of stel je plaats in bij Instellingen → AI & Agents → ARIA-acties".into());
+        }
+        let r = arnet_core::live::weer(&arnet_core::ai::Endpoints::default(), &place, day);
+        let _ = aria_acties::record(&p, "lezen", &format!("weer: {place}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// Laatste nieuws (B156): NOS en Tweakers, met bron, link en tijd. `topic`: "algemeen" of "tech".
+#[tauri::command]
+pub async fn aria_news(topic: String) -> Result<arnet_core::live::Nieuws, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let r = arnet_core::live::nieuws(&arnet_core::ai::Endpoints::default(), &topic, 6);
+        let _ = aria_acties::record(&p, "lezen", &format!("nieuws: {topic}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
 /// Wat werkt goed bij een agent en waarom mislukken taken (AUIC fase 4, B141). Alleen lezen.
 #[derive(Serialize)]
 pub struct AgentErvaring {

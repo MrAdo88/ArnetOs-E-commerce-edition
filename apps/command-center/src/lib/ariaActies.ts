@@ -59,6 +59,9 @@ export type AriaStep =
   | { type: "history" }
   /** B135: een gevonden document voorlezen ("lees het voor", "lees de tweede voor"). */
   | { type: "readDoc"; file: AriaFoundFile }
+  | { type: "summarizeDoc"; file: AriaFoundFile; question: string | null }
+  | { type: "weather"; place: string; day: 0 | 1 }
+  | { type: "news"; topic: "algemeen" | "tech" }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
@@ -302,8 +305,40 @@ const FOLLOW = /^(?:open(?:en)?|start|laad|load)\s+(.+)$/;
 const READ_DOC = /^(?:lees|read)\s+(.+?)(?:\s+(?:voor|hardop|aloud|out\s+loud|to\s+me))?$/;
 const READ_DOC_WHAT = /^(?:wat\s+staat\s+er\s+in(?:\s+(?:het|dat|dit)\s+(?:bestand|document))?|what\s+does\s+it\s+say)$/;
 
+// B156: "vat het samen", "vat de tweede samen", "summarize it", "wat staat erin over de betaling?".
+const SUMMARIZE = /^(?:vat\s+(.+?)\s+samen|maak\s+een\s+samenvatting(?:\s+van\s+(.+))?|summari[sz]e\s+(.+)|give\s+me\s+a\s+summary(?:\s+of\s+(.+))?)$/;
+const ASK_DOC = /^(?:wat\s+(?:staat|zegt)\s+(?:er\s+)?(?:in\s+)?(?:het|dat|dit)?\s*(?:document|bestand)?\s*over\s+(.+?)|what\s+does\s+it\s+say\s+about\s+(.+?))\??$/;
+// B156: weer en nieuws. Na "in"/"voor"/"for" volgt de plaats (anders de plaats uit de instellingen).
+const WEATHER = /(?:\bweer(?:bericht)?\b.*\b(?:vandaag|morgen|nu|wordt|is)\b|\b(?:wat\s+voor|hoe\s+is\s+het|hoe\s+wordt\s+het)\s+weer\b|\bweerbericht\b|\b(?:gaat|zal)\s+het\s+(?:morgen\s+|vandaag\s+)?regenen\b|\bregent\s+het\b|\bweather\b|\bwill\s+it\s+rain\b|\bis\s+it\s+raining\b)/;
+const WEATHER_PLACE = /\b(?:in|for|te)\s+([a-z][a-z' -]{1,40})/g;
+const NEWS = /\b(?:nieuws|news|headlines|wat\s+(?:er\s+)?(?:gebeurt|speelt)\s+(?:er\s+)?in\s+nederland|what'?s\s+happening)\b/;
+const TECH = /\b(?:tech(?:nologie|nology)?|ai|kunstmatige\s+intelligentie|computers?|gadgets?|it)\b/;
+
+function weatherStep(clause: string): AriaStep | null {
+  if (!WEATHER.test(clause)) return null;
+  const day: 0 | 1 = /\b(?:morgen|tomorrow)\b/.test(clause) ? 1 : 0;
+  // De laatste "in <plaats>" telt ("wat voor weer is het morgen in Den Haag").
+  const all = [...clause.matchAll(WEATHER_PLACE)];
+  const raw = all.length ? all[all.length - 1][1].replace(/\b(?:vandaag|morgen|today|tomorrow|nu|now)\b/g, "").replace(/\?/g, "").trim() : "";
+  const place = raw && !/^(?:de|het|een|the|a)$/.test(raw) ? raw : "";
+  return { type: "weather", place, day };
+}
+
+function newsStep(clause: string): AriaStep | null {
+  if (!NEWS.test(clause)) return null;
+  return { type: "news", topic: TECH.test(clause) ? "tech" : "algemeen" };
+}
+
 function followUp(clause: string, ctx: AriaContext | null | undefined): AriaStep | null {
   if (!ctx?.files.length) return null;
+  const sum = clause.match(SUMMARIZE);
+  if (sum) {
+    const which = (sum[1] ?? sum[2] ?? sum[3] ?? sum[4] ?? "het").replace(/\s+(?:document|bestand|file)$/, "").trim();
+    const hit = ORDINAL.find(([re]) => re.test(which));
+    if (hit && hit[1] < ctx.files.length) return { type: "summarizeDoc", file: ctx.files[hit[1]], question: null };
+  }
+  const ask = clause.match(ASK_DOC);
+  if (ask) return { type: "summarizeDoc", file: ctx.files[0], question: (ask[1] ?? ask[2]).trim() };
   if (READ_DOC_WHAT.test(clause)) return { type: "readDoc", file: ctx.files[0] };
   const rd = clause.match(READ_DOC);
   if (rd) {
@@ -403,6 +438,12 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
     // "laat zien wat er loopt" na Meta Ads: lopende campagnes lezen.
     if (RUNNING.test(clause) && (lastSite?.id === "meta-ads" || /campagn|campaign|meta|advertent|ads\b/.test(clause))) {
       steps.push({ type: "campaigns" });
+      continue;
+    }
+    // B156: weer en nieuws (live, met bron).
+    const live = weatherStep(clause) ?? newsStep(clause);
+    if (live) {
+      steps.push(live);
       continue;
     }
     // Fase F (B126): dagoverzicht, opdracht aan een agent, en de stand daarvan.
@@ -560,7 +601,7 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
   const log = (kind: Parameters<Backend["ariaLog"]>[0], target: string, outcome: AriaOutcome, detail = "") =>
     d.backend.ariaLog(kind, target, outcome === "gestopt" ? "geblokkeerd" : outcome, detail).catch(() => undefined);
   const kindOf = (s: AriaStep): Parameters<Backend["ariaLog"]>[0] =>
-    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
+    s.type === "folder" ? "map" : s.type === "site" ? "website" : s.type === "theme" ? "weergave" : s.type === "page" ? "scherm" : s.type === "app" || s.type === "program" || s.type === "openLatest" ? "app" : s.type === "latest" ? "zoeken" : s.type === "openFound" || s.type === "readDoc" || s.type === "summarizeDoc" ? "bestand" : s.type === "delegate" || s.type === "workStatus" || s.type === "today" ? "lezen" : s.type === "search" ? "zoeken" : s.type === "project" || s.type === "rename" ? "bestand" : s.type === "close" || s.type === "focus" ? "app" : s.type === "fill" || s.type === "submitForm" ? "website" : "lezen";
 
   // Welke pagina: die ARIA in deze opdracht opende, anders het laatst geopende tabblad.
   const activeTab = async () => {
@@ -675,6 +716,27 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         r = items.length
           ? { step, outcome: "gelukt", message: `${t("aria.histTitle", { n: items.length })}\n${items.map((h) => `• ${when(h.time)} · ${h.action}: ${t(`aria.state.${h.outcome}` as Parameters<typeof translate>[1])}${h.detail ? ` — ${h.detail.slice(0, 120)}` : ""}${h.task_id ? ` (${h.task_id})` : ""}`).join("\n")}` }
           : { step, outcome: "gelukt", message: t("aria.histNone") };
+      } else if (step.type === "summarizeDoc") {
+        const sum = await d.backend.ariaSummarizeDocument(step.file.path, step.question);
+        const head = step.question ? t("aria.sum.answer", { name: sum.name }) : t("aria.sum.title", { name: sum.name });
+        const parts = [head, sum.text, ...(sum.partial ? [t("aria.sum.partial")] : []), ...sum.warnings.map((w) => `⚠ ${w}`)];
+        r = { step, outcome: "gelukt", message: parts.join("\n") };
+      } else if (step.type === "weather") {
+        const w = await d.backend.ariaWeather(step.place, step.day);
+        const nr = (n: number) => n.toLocaleString(d.lang === "en" ? "en-GB" : "nl-NL", { maximumFractionDigits: 1 });
+        const lines = [t("aria.wx.line", { place: w.plaats, when: t(w.dag ? "aria.wx.tomorrow" : "aria.wx.today"), desc: w.omschrijving })];
+        if (w.temp_nu !== null) lines.push(t("aria.wx.now", { t: nr(w.temp_nu) }));
+        if (w.temp_min !== null && w.temp_max !== null) lines.push(t("aria.wx.range", { min: nr(w.temp_min), max: nr(w.temp_max) }));
+        if (w.regenkans !== null) lines.push(t("aria.wx.rain", { p: w.regenkans }));
+        lines.push(t("aria.src", { src: `${w.bron} (${w.bron_url})`, time: new Date(w.opgehaald).toLocaleTimeString(d.lang === "en" ? "en-GB" : "nl-NL", { hour: "2-digit", minute: "2-digit" }) }));
+        r = { step, outcome: "gelukt", message: lines.join(" ") };
+      } else if (step.type === "news") {
+        const n = await d.backend.ariaNews(step.topic);
+        const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString(d.lang === "en" ? "en-GB" : "nl-NL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+        const lines = [t(n.onderwerp === "tech" ? "aria.news.tech" : "aria.news.general"), ...n.berichten.map((b) => `• ${b.titel} — ${b.bron}${b.tijd ? `, ${when(b.tijd)}` : ""}\n  ${b.link}`)];
+        if (!n.berichten.length) lines.push(t("aria.news.none"));
+        if (n.mislukt.length) lines.push(`⚠ ${n.mislukt.join("; ")}`);
+        r = { step, outcome: "gelukt", message: lines.join("\n") };
       } else if (step.type === "readDoc") {
         const doc = await d.backend.ariaReadDocument(step.file.path);
         const parts = [t("aria.docTitle", { name: doc.name, words: doc.words }), doc.truncated ? `${doc.text}…` : doc.text, ...doc.warnings.map((w) => `⚠ ${w}`)];
@@ -1020,6 +1082,12 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.plan");
       case "readDoc":
         return t("aria.say.read");
+      case "summarizeDoc":
+        return t("aria.say.summary");
+      case "weather":
+        return t("aria.say.weather");
+      case "news":
+        return t("aria.say.news");
       case "submitForm":
       case "modelChoice":
       case "experience":

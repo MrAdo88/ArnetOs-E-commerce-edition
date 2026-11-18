@@ -961,6 +961,7 @@ export function createMockBackend(
     aria_apps_allowed: [],
     aria_opdrachten: true,
     aria_beheren: false,
+    weer_plaats: "",
   };
   const installedModels = new Set<string>();
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
@@ -2476,6 +2477,25 @@ export function createMockBackend(
           const outcome = !t ? "mislukt" : t[3] !== "toegestaan" ? "geblokkeerd" : t[2] === "klaar" ? "gelukt" : t[2] === "deels" ? "onbekend" : t[2] === "niet_uitgevoerd" ? "geblokkeerd" : "mislukt";
           return { time: e.time, action: rest, outcome, detail: t?.[4] ?? e.detail, task_id: t?.[1] ?? "" };
         });
+    },
+    async ariaSummarizeDocument(path, question) {
+      // Demo (B156): de echte app vat samen met het model van de CEO-agent; hier een vaste tekst.
+      const doc = await api.ariaReadDocument(path);
+      append("ARIA: bestand", `samenvatten: ${doc.name}`, "ARIA");
+      return { name: doc.name, text: question ? `Demo: antwoord op "${question}" uit ${doc.name}.` : `- Demo-samenvatting van ${doc.name} (${doc.words} woorden)`, partial: doc.truncated, warnings: doc.warnings };
+    },
+    async ariaWeather(place, day) {
+      if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";
+      const plaats = place.trim() || settings.weer_plaats;
+      if (!plaats) throw 'Noem een plaats ("het weer in Utrecht") of stel je plaats in bij Instellingen → AI & Agents → ARIA-acties';
+      append("ARIA: lezen", `weer: ${plaats}`, "ARIA");
+      return { plaats: plaats.charAt(0).toUpperCase() + plaats.slice(1), land: "NL", dag: day, datum: day ? "2026-11-19" : "2026-11-18", temp_nu: day ? null : 9.9, temp_min: 8.4, temp_max: 10.6, regenkans: day ? 95 : 20, omschrijving: day ? "lichte regen" : "bewolkt", bron: "Open-Meteo", bron_url: "https://open-meteo.com", opgehaald: now() };
+    },
+    async ariaNews(topic) {
+      if (!settings.aria_lezen) throw "Dit staat uit bij Instellingen → AI & Agents → ARIA-acties (lezen)";
+      append("ARIA: lezen", `nieuws: ${topic}`, "ARIA");
+      const bron = topic === "tech" ? "Tweakers" : "NOS";
+      return { onderwerp: topic === "tech" ? "tech" : "algemeen", berichten: [{ titel: `Demo-bericht (${bron})`, link: "https://nos.nl", bron, tijd: now() }], mislukt: [], opgehaald: now() };
     },
     async ariaReadDocument(path) {
       await api.ariaCheck("navigeren");
