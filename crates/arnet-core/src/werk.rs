@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 20] = [
+pub const TOOLS: [Tool; 23] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -120,6 +120,28 @@ pub const TOOLS: [Tool; 20] = [
         op: "schrijven",
         description: "Een voorstel maken om gegevens naar een gekoppelde Zapier-, Make- of n8n-webhook te sturen (verstuurd pas na goedkeuring)",
         input: r#"{"webhook": 1, "bericht": "korte uitleg", "gegevens": {}}"#,
+    },
+    // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
+    Tool {
+        id: "connector.lijst",
+        category: "apps",
+        op: "lezen",
+        description: "Welke tools van gekoppelde software (MCP-connectors) je mag gebruiken, met hun invoer",
+        input: "{}",
+    },
+    Tool {
+        id: "connector.lezen",
+        category: "apps",
+        op: "lezen",
+        description: "Een connector-tool gebruiken die de gebruiker als 'lezen' heeft opengezet",
+        input: r#"{"server": "naam", "tool": "naam", "invoer": {}}"#,
+    },
+    Tool {
+        id: "connector.gebruiken",
+        category: "apps",
+        op: "extern",
+        description: "Een connector-tool gebruiken die iets kan veranderen (vraagt altijd goedkeuring)",
+        input: r#"{"server": "naam", "tool": "naam", "invoer": {}}"#,
     },
     // Engineering-team (B64): projecten in ~/Projecten (zie engineering.rs).
     Tool {
@@ -487,6 +509,49 @@ pub fn create(conn: &Connection, paths: &Paths, n: &NewWork) -> Result<WorkItem,
     let item = insert(conn, n, None, agentconfig::USER)?;
     append_log(paths, agentconfig::USER, "Werkstroom gestart", &format!("#{} {} → {}", item.id, item.agent_name, item.title))?;
     Ok(item)
+}
+
+/// Task Commander (B164): een plan dat de gebruiker zelf heeft goedgekeurd, in één keer als boom van werk.
+/// `nodes` zijn de stappen met de index van hun bovenliggende stap (`None` = de hoofdopdracht); een
+/// bovenliggende stap staat altijd eerder in de lijst. Een stap met deelstappen wacht (zoals bij
+/// delegatie) tot die klaar zijn en gaat dan verder met hun resultaten. Alles of niets: één transactie.
+/// Elke agent werkt met zijn eigen rechten; dit geeft niemand extra bevoegdheden.
+pub fn create_plan(conn: &Connection, paths: &Paths, root: &NewWork, nodes: &[(NewWork, Option<usize>)], by: &str) -> Result<(WorkItem, Vec<WorkItem>), String> {
+    for (i, (_, parent)) in nodes.iter().enumerate() {
+        if parent.is_some_and(|p| p >= i) {
+            return Err("Een stap kan alleen onder een eerdere stap hangen".into());
+        }
+    }
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    let top = insert(conn, root, None, by)?;
+    let mut made: Vec<WorkItem> = Vec::with_capacity(nodes.len());
+    for (n, parent) in nodes {
+        let p = match parent {
+            Some(i) => made[*i].clone(),
+            None => top.clone(),
+        };
+        made.push(insert(conn, n, Some(&p), by)?);
+    }
+    let mut waiting: Vec<(i64, Vec<i64>)> = vec![(top.id, made.iter().zip(nodes).filter(|(_, (_, p))| p.is_none()).map(|(w, _)| w.id).collect())];
+    for (i, w) in made.iter().enumerate() {
+        let kids: Vec<i64> = made.iter().zip(nodes).filter(|(_, (_, p))| *p == Some(i)).map(|(c, _)| c.id).collect();
+        if !kids.is_empty() {
+            waiting.push((w.id, kids));
+        }
+    }
+    for (id, kids) in &waiting {
+        if kids.is_empty() {
+            continue;
+        }
+        conn.execute("UPDATE work_items SET depends_on = ?1 WHERE id = ?2", params![serde_json::to_string(kids).unwrap_or_default(), id]).map_err(err)?;
+        let list = kids.iter().map(|k| format!("#{k}")).collect::<Vec<_>>().join(", ");
+        set_state(conn, &get(conn, *id)?, BLOCKED, &format!("{WAITING}{list}"))?;
+    }
+    tx.commit().map_err(err)?;
+    append_log(paths, by, "Plan gestart (Task Commander)", &format!("#{} {} → {} stap(pen)", top.id, top.title, made.len()))?;
+    let top = get(conn, top.id)?;
+    let made = made.iter().map(|w| get(conn, w.id)).collect::<Result<Vec<_>, _>>()?;
+    Ok((top, made))
 }
 
 /// Zoals `create`, maar namens iemand anders dan de gebruiker (bijv. de AI-koppeling, B72).
@@ -1715,6 +1780,9 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let lines: Vec<String> = l.items.iter().map(|m| format!("- {} | {} | {}", m.from, m.subject, m.snippet.chars().take(200).collect::<String>())).collect();
             Ok(format!("{} ongelezen mail(s){}:\n{}", lines.len(), if l.warnings.is_empty() { String::new() } else { format!(" (niet meegedaan: {})", l.warnings.join("; ")) }, lines.join("\n")))
         }
+        "connector.lijst" => crate::connector::agent_list(conn),
+        "connector.lezen" => crate::connector::use_tool(conn, text(input, "server"), text(input, "tool"), &input["invoer"], crate::connector::LEZEN),
+        "connector.gebruiken" => crate::connector::use_tool(conn, text(input, "server"), text(input, "tool"), &input["invoer"], crate::connector::AKKOORD),
         "apps.webhook" => {
             let a = crate::apps::propose_webhook(conn, paths, &item.agent_id, input["webhook"].as_i64().unwrap_or(0), text(input, "bericht"), &input["gegevens"])?;
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets verstuurd", a.title, a.approval_id))
@@ -1983,6 +2051,50 @@ mod tests {
         // Gewone uitkomst blijft precies gelijk.
         let clean = create(&conn, &p, &work("marketing", "Leeg bord", "")).unwrap();
         assert_eq!(run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &clean, "team.bord_lezen", &json!({})).unwrap(), "Het teambord is nog leeg");
+    }
+
+    #[test]
+    fn plan_van_task_commander_loopt_van_deelstap_tot_hoofdopdracht() {
+        // B164: deelstap (shopify) → stap (marketing) → hoofdopdracht (ceo), afgewerkt door de echte lus.
+        let (_d, p, conn) = setup();
+        let root = NewWork { agent_id: "ceo".into(), title: "Plan: lanceren".into(), description: "Voeg samen".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 };
+        let nodes = vec![
+            (NewWork { agent_id: "marketing".into(), title: "Lanceerplan".into(), description: "Maak een plan".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }, None),
+            (NewWork { agent_id: "shopify".into(), title: "Productinfo".into(), description: "Zet info klaar".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }, Some(0)),
+        ];
+        let (top, made) = create_plan(&conn, &p, &root, &nodes, agentconfig::USER).unwrap();
+        assert_eq!((top.state.as_str(), made[0].state.as_str(), made[1].state.as_str()), (BLOCKED, BLOCKED, QUEUED));
+        let s = ai((0..3).map(|i| json!({"actie": "klaar", "resultaat": format!("Resultaat {i}"), "bewijs": []})).collect());
+        for _ in 0..12 {
+            if get(&conn, top.id).unwrap().state == COMPLETED {
+                break;
+            }
+            step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        }
+        assert_eq!(get(&conn, made[1].id).unwrap().state, COMPLETED, "deelstap eerst");
+        assert_eq!(get(&conn, made[0].id).unwrap().state, COMPLETED, "dan de stap die erop wachtte");
+        assert_eq!(get(&conn, top.id).unwrap().state, COMPLETED, "{:?}", steps(&conn, top.id).unwrap());
+        // Een ongeldige volgorde wordt geweigerd en laat niets half achter.
+        let before: i64 = conn.query_row("SELECT COUNT(*) FROM work_items", [], |r| r.get(0)).unwrap();
+        assert!(create_plan(&conn, &p, &root, &[(nodes[1].0.clone(), Some(0))], agentconfig::USER).is_err());
+        let after: i64 = conn.query_row("SELECT COUNT(*) FROM work_items", [], |r| r.get(0)).unwrap();
+        assert_eq!(before, after);
+    }
+
+    #[test]
+    fn connector_gebruiken_vraagt_altijd_goedkeuring() {
+        // B165: een tool die iets kan veranderen loopt altijd via jouw goedkeuring, ook op hoge autonomie.
+        let (_d, p, conn) = setup();
+        give(&conn, &p, "marketing", |c| {
+            c.autonomy = 4;
+            c.tools.insert("apps".into(), vec!["lezen".into(), "extern".into()]);
+        });
+        let item = create(&conn, &p, &work("marketing", "Document maken", "")).unwrap();
+        let s = ai(vec![json!({"actie": "gereedschap", "naam": "connector.gebruiken", "invoer": {"server": "Docs", "tool": "maak", "invoer": {}}})]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let w = get(&conn, item.id).unwrap();
+        assert_eq!(w.state, APPROVAL_REQUIRED, "{:?}", steps(&conn, item.id).unwrap());
+        assert!(w.approval_id.is_some());
     }
 
     fn work(agent: &str, title: &str, criteria: &str) -> NewWork {

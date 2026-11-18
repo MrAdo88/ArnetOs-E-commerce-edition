@@ -524,7 +524,11 @@ jobs:
             browser, AI Hub). In de Live Shell kun je nu ARNET een opdracht geven: die gaat naar ARIA, met dezelfde regels
             als de chat (toestemming, noodstop, akkoord, logboek); het is geen terminal. Verder: het gesprek in de
             rechterbalk is op een laptopscherm weer goed leesbaar, en ARIA vindt Downloads en Documenten ook op Linux
-            zonder ingestelde gebruikersmappen. Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
+            zonder ingestelde gebruikersmappen. Nieuw onder Mijn Werk: Task Commander. Beschrijf wat er moet gebeuren, de AI
+            stelt een plan met stappen en agents voor, jij past het aan en start het zelf; plus eigen Skills en een
+            bibliotheek met werkstromen. Nieuw onder Apps: Connectors. Koppel software van buiten via MCP (een programma op
+            je computer of een https-adres); elke tool staat eerst uit en alles wat iets verandert vraagt jouw akkoord.
+            Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

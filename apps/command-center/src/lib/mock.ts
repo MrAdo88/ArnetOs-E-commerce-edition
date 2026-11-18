@@ -11,6 +11,7 @@ import PUBLIC_PRACTICE from "../../../../crates/arnet-core/data/brain-public-pra
 import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
 import { buildShellLines } from "./liveShell";
 import { buildRegistry } from "./softwareRegister";
+import { builtinWorkflows, checkValues, describeWorkflow, fillPlan, fillText, planFields, planOrder, planTexts, validatePlan } from "./commander";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -91,6 +92,9 @@ import type {
   EvalRun,
   EvalResult,
   WorkStep,
+  ConnectorServer,
+  CommanderSkill,
+  CommanderPlan,
   Account,
   AccountOrganization,
   Agent,
@@ -174,6 +178,11 @@ const SECRET_LABELS: Record<SecretName, string> = {
   webhook_url_3: "Webhook-adres 3",
   webhook_url_4: "Webhook-adres 4",
   webhook_url_5: "Webhook-adres 5",
+  connector_token_1: "Connector-token 1",
+  connector_token_2: "Connector-token 2",
+  connector_token_3: "Connector-token 3",
+  connector_token_4: "Connector-token 4",
+  connector_token_5: "Connector-token 5",
   mcp_access_token: "Toegangssleutel AI-koppeling (online-variant)",
   brave_search_api_key: "Brave Search API-sleutel (zoeken op internet, optioneel)",
   mistral_api_key: "Mistral API-sleutel",
@@ -1631,6 +1640,10 @@ export function createMockBackend(
   };
   // Instellingen per agent (B60), zelfde standaarden als agentconfig.rs
   const agentSettingsStore = new Map<string, { current: StoredAgentConfig; versions: (AgentConfigVersion & { config: AgentConfig })[]; calls: number; tokens: number }>();
+  const mockConnectors: ConnectorServer[] = [];
+  // Task Commander (B164): eigen skills en werkstromen, alleen in het geheugen van de demo.
+  const mockSkills: CommanderSkill[] = [];
+  const mockFlows: { id: number; name: string; description: string; plan: CommanderPlan; uses: number }[] = [];
   const agentStore = (agentId: string) => {
     const agent = agents.find((a) => a.id === agentId);
     if (!agent) throw `Onbekende agent: ${agentId}`;
@@ -3741,6 +3754,154 @@ export function createMockBackend(
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
     },
+    // Universal Software Connector (B165): zelfde regels als connector.rs. Demo: er draait geen echte
+    // MCP-server, dus "tools ophalen" faalt eerlijk.
+    async connectorsList() {
+      return mockConnectors.map((c) => ({ ...c, args: [...c.args], tools: c.tools.map((t) => ({ ...t })) }));
+    },
+    async connectorAdd(n) {
+      const name = n.name.trim();
+      if (!name || name.length > 80 || name.includes("/")) throw "Geef de connector een korte naam zonder / (max. 80 tekens)";
+      if (n.kind === "programma" && !n.command.trim()) throw "Vul het programma in dat de MCP-server start (bijv. npx)";
+      const local = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])([:/]|$)/.test(n.url.trim());
+      if (n.kind === "https" && !(n.url.trim().startsWith("https://") || local)) throw "Gebruik een https-adres (http mag alleen voor localhost)";
+      if (n.token_slot !== null && (n.token_slot < 1 || n.token_slot > 5)) throw "Kies tokenplek 1 tot 5";
+      if (mockConnectors.some((c) => c.name.toLowerCase() === name.toLowerCase())) throw "Er is al een connector met deze naam";
+      const c: ConnectorServer = {
+        id: (mockConnectors.at(-1)?.id ?? 0) + 1, name, kind: n.kind, command: n.kind === "programma" ? n.command.trim() : "", args: n.kind === "programma" ? n.args.filter((a) => a.trim()) : [],
+        url: n.kind === "https" ? n.url.trim() : "", token_slot: n.kind === "https" ? n.token_slot : null, last_checked_at: null, last_error: null, tools: [],
+      };
+      mockConnectors.push(c);
+      append("Connector toegevoegd", `#${c.id} ${c.name}`);
+      return { ...c };
+    },
+    async connectorDelete(id) {
+      const i = mockConnectors.findIndex((c) => c.id === id);
+      if (i < 0) throw "Deze connector bestaat niet (meer)";
+      append("Connector verwijderd", `#${id} ${mockConnectors[i].name}`);
+      mockConnectors.splice(i, 1);
+    },
+    async connectorRefresh(id) {
+      const c = mockConnectors.find((x) => x.id === id);
+      if (!c) throw "Deze connector bestaat niet (meer)";
+      c.last_checked_at = now();
+      c.last_error = "Demo: er draait hier geen echte MCP-server, dus er zijn geen tools opgehaald.";
+      throw c.last_error;
+    },
+    async connectorPermission(id, tool, permission) {
+      const c = mockConnectors.find((x) => x.id === id);
+      const t = c?.tools.find((x) => x.name === tool);
+      if (!c || !t) throw "Deze tool bestaat niet (meer) bij de connector";
+      if (permission === "lezen" && !t.read_only) throw "Deze tool kan iets veranderen; kies 'met jouw akkoord'";
+      if (!["uit", "lezen", "akkoord"].includes(permission)) throw "Kies uit, lezen of met jouw akkoord";
+      t.permission = permission;
+      append("Connectorrecht gewijzigd", `${c.name}/${tool}: ${permission}`);
+      return { ...c, tools: c.tools.map((x) => ({ ...x })) };
+    },
+    // Task Commander (B164): zelfde regels als commander.rs. Demo: geen echte AI, dus geen voorstel.
+    async commanderPropose(text) {
+      if (!text.trim()) throw "Beschrijf wat er moet gebeuren (max. 2.000 tekens)";
+      throw "Demo: er is geen AI gekoppeld, dus geen voorstel. Stel het plan zelf samen.";
+    },
+    async commanderStart(plan) {
+      const team = await api.listAgents();
+      const p = validatePlan(plan, team.map((a) => a.id));
+      const names = Object.fromEntries(team.map((a) => [a.id, a.name]));
+      const t = planTexts(p, names);
+      const make = (agentId: string, title: string, description: string, criteria: string, parent: WorkItem | null): WorkItem => {
+        const agent = agents.find((a) => a.id === agentId)!;
+        const id = workItems.length + 1;
+        const item: WorkItem = {
+          id, parent_id: parent?.id ?? null, root_id: parent?.root_id ?? id, agent_id: agent.id, agent_name: agent.name, task_id: null, title, description,
+          required_outputs: "", acceptance_criteria: criteria, priority: 2, state: "QUEUED", depends_on: [], permissions: agentStore(agent.id).current.config.tools,
+          attempts: 0, max_attempts: 3, steps_used: 0, result: null, evidence: [], next_action: "", approval_id: null, created_by: "gebruiker", created_at: now(), updated_at: now(),
+        };
+        workItems.push(item);
+        workSteps.set(id, []);
+        return item;
+      };
+      const root = make(p.coordinator, t.rootTitle, t.rootDescription, "", null);
+      const order = planOrder(p.steps);
+      const made: WorkItem[] = [];
+      for (const [i, parent] of order) {
+        const s = p.steps[i];
+        made.push(make(s.agent, s.title, t.stepDescription(s), s.criteria, parent === null ? root : made[parent]));
+      }
+      const wait = (item: WorkItem, kids: WorkItem[]) => {
+        if (!kids.length) return;
+        item.depends_on = kids.map((k) => k.id);
+        item.state = "BLOCKED";
+        item.next_action = `wacht op ${kids.map((k) => `#${k.id}`).join(", ")}`;
+      };
+      wait(root, made.filter((_, j) => order[j][1] === null));
+      made.forEach((m, j) => wait(m, made.filter((_, k) => order[k][1] === j)));
+      append("Plan gestart (Task Commander)", `#${root.id} ${root.title} → ${made.length} stap(pen)`);
+      return { root: { ...root }, steps: made.map((m) => ({ ...m })) };
+    },
+    async skillsList() {
+      return [...mockSkills].sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id).map((x) => ({ ...x, fields: planFields(x.instruction) }));
+    },
+    async skillSave(skill) {
+      const name = skill.name.trim();
+      const instruction = skill.instruction.trim();
+      if (!name || name.length > 100) throw "Geef de skill een korte naam (max. 100 tekens)";
+      if (!instruction || instruction.length > 2000 || skill.criteria.length > 2000) throw "Beschrijf wat de agent moet doen (max. 2.000 tekens)";
+      if (!(await api.listAgents()).some((a) => a.id === skill.agent_id)) throw "Deze agent is niet beschikbaar in jouw editie of team";
+      let s = mockSkills.find((x) => x.id === skill.id && skill.id !== 0);
+      if (skill.id !== 0 && !s) throw "Deze skill bestaat niet (meer)";
+      if (!s) {
+        s = { id: (mockSkills.at(-1)?.id ?? 0) + 1, name, agent_id: skill.agent_id, instruction, criteria: skill.criteria.trim(), uses: 0, last_used_at: null, fields: [] };
+        mockSkills.push(s);
+      } else Object.assign(s, { name, agent_id: skill.agent_id, instruction, criteria: skill.criteria.trim() });
+      append("Skill opgeslagen", `#${s.id} ${name}`);
+      return { ...s, fields: planFields(s.instruction) };
+    },
+    async skillDelete(id) {
+      const i = mockSkills.findIndex((x) => x.id === id);
+      if (i < 0) throw "Deze skill bestaat niet (meer)";
+      append("Skill verwijderd", `#${id} ${mockSkills[i].name}`);
+      mockSkills.splice(i, 1);
+    },
+    async skillRun(id, values) {
+      const s = mockSkills.find((x) => x.id === id);
+      if (!s) throw "Deze skill bestaat niet (meer)";
+      const f = planFields(s.instruction);
+      checkValues(f, values);
+      const first = f.length ? `: ${values[f[0]].trim()}` : "";
+      const item = await api.workCreate({ agent_id: s.agent_id, title: `${s.name}${first}`.slice(0, 200), description: fillText(s.instruction, values), required_outputs: "", acceptance_criteria: s.criteria, priority: 2 });
+      s.uses += 1;
+      s.last_used_at = now();
+      return item;
+    },
+    async workflowsList() {
+      const avail = (await api.listAgents()).map((a) => a.id);
+      return [...builtinWorkflows(avail), ...mockFlows.map((f) => describeWorkflow(String(f.id), f.name, f.description, f.plan, false, f.uses, avail))];
+    },
+    async workflowSave(name, description, plan) {
+      if (!name.trim() || name.length > 100 || description.length > 500) throw "Geef de werkstroom een korte naam (max. 100 tekens) en een korte uitleg (max. 500)";
+      const p = validatePlan(plan, (await api.listAgents()).map((a) => a.id));
+      const f = { id: (mockFlows.at(-1)?.id ?? 0) + 1, name: name.trim(), description: description.trim(), plan: p, uses: 0 };
+      mockFlows.push(f);
+      append("Werkstroom opgeslagen", `#${f.id} ${f.name}`);
+      return (await api.workflowsList()).find((w) => w.id === String(f.id))!;
+    },
+    async workflowDelete(id) {
+      const i = mockFlows.findIndex((f) => String(f.id) === id);
+      if (id.startsWith("ingebouwd:")) throw "Een ingebouwde werkstroom kun je niet verwijderen";
+      if (i < 0) throw "Deze werkstroom bestaat niet (meer)";
+      mockFlows.splice(i, 1);
+      append("Werkstroom verwijderd", `#${id}`);
+    },
+    async workflowStart(id, values) {
+      const w = (await api.workflowsList()).find((x) => x.id === id);
+      if (!w) throw "Deze werkstroom bestaat niet (meer)";
+      if (!w.available) throw `Deze werkstroom heeft agents nodig die niet in jouw editie of team zitten: ${w.missing.join(", ")}`;
+      checkValues(w.fields, values);
+      const started = await api.commanderStart(fillPlan(w.plan, values));
+      const own = mockFlows.find((f) => String(f.id) === id);
+      if (own) own.uses += 1;
+      return started;
+    },
     // Zelfde regels als software::build in de kern (B161). Demo: geen echte computer, dus niets "gevonden".
     async softwareRegistry() {
       const team = await api.listAgents();
@@ -3754,6 +3915,7 @@ export function createMockBackend(
         recommended,
         agents: team.map((a) => ({ id: a.id, name: a.name, tools: agentStore(a.id).current.config.tools })),
         tools: AGENT_TOOLS.map((t) => [t.id, t.label] as [string, string]),
+        connectors: mockConnectors,
       });
     },
     // Zelfde samenvoeging en afscherming als liveshell::feed in de kern (B159).

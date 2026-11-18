@@ -96,6 +96,8 @@ pub struct Inputs {
     pub edition: String,
     /// Agents van deze editie met hun rechten (gereedschap → handelingen).
     pub agents: Vec<(String, String, BTreeMap<String, Vec<String>>)>,
+    /// MCP-connectors die de gebruiker heeft toegevoegd (B165).
+    pub connectors: Vec<crate::connector::Server>,
 }
 
 // --- Programma's in ARNET OS (ISO) ---
@@ -320,7 +322,30 @@ pub fn build(i: &Inputs) -> Registry {
         });
     }
 
-    // 5. Overige programma's die op deze computer gevonden zijn.
+    // 5. Tools van MCP-connectors (B165): de stand is het recht dat de gebruiker zette.
+    for c in &i.connectors {
+        for t in &c.tools {
+            let (status, ai) = match t.permission.as_str() {
+                "lezen" => ("mcp_lezen", "Gebruiken zonder goedkeuring (de server zegt: alleen lezen)"),
+                "akkoord" => ("mcp_akkoord", "Gebruiken, elke keer met jouw akkoord"),
+                _ => ("mcp_uit", "Niets (staat uit)"),
+            };
+            entries.push(SoftwareEntry {
+                id: format!("mcp:{}/{}", c.name, t.name),
+                name: format!("{} ({})", t.name, c.name),
+                category: "MCP-tool".into(),
+                route: "mcp".into(),
+                status: status.into(),
+                detail: if c.last_error.is_some() { format!("Laatste verbinding mislukt: {}", c.last_error.clone().unwrap_or_default()) } else { t.description.clone() },
+                editions: Vec::new(),
+                tool: "apps".into(),
+                agents: if t.permission == "uit" { Vec::new() } else { agents_for("apps") },
+                ai: ai.into(),
+            });
+        }
+    }
+
+    // 6. Overige programma's die op deze computer gevonden zijn.
     for a in i.installed.iter().filter(|a| !matched.contains(&a.id)) {
         if entries.iter().any(|e| e.route == "computer" && e.name.eq_ignore_ascii_case(&a.name)) {
             continue;
@@ -397,6 +422,7 @@ mod tests {
             flatpak: None,
             edition: "e-commerce".into(),
             agents: vec![("shopify".into(), "Webshop".into(), tools)],
+            connectors: Vec::new(),
         }
     }
 
@@ -484,6 +510,21 @@ mod tests {
         assert_eq!(a.tools.get("apps").map(String::as_str), Some("schrijven"));
         assert!(!a.tools.contains_key("web"), "geen handelingen = geen toegang");
         assert_eq!(r.tools.len(), crate::agentconfig::TOOLS.len());
+    }
+
+    #[test]
+    fn mcp_tools_met_het_recht_als_stand() {
+        let mut i = inputs();
+        let tool = |name: &str, permission: &str| crate::connector::ToolInfo { name: name.into(), description: "x".into(), read_only: true, permission: permission.into(), input_schema: "{}".into() };
+        i.connectors = vec![crate::connector::Server {
+            id: 1, name: "Docs".into(), kind: "https".into(), command: String::new(), args: vec![], url: "https://a.b/c".into(), token_slot: None,
+            last_checked_at: None, last_error: None, tools: vec![tool("zoek", "lezen"), tool("wis", "uit")],
+        }];
+        let r = build(&i);
+        assert_eq!(get(&r, "mcp:Docs/zoek").status, "mcp_lezen");
+        assert_eq!(get(&r, "mcp:Docs/zoek").agents[0].access, "schrijven", "agentrecht 'apps' van de agent");
+        assert_eq!(get(&r, "mcp:Docs/wis").status, "mcp_uit");
+        assert!(get(&r, "mcp:Docs/wis").agents.is_empty(), "uit = geen agent");
     }
 
     #[test]

@@ -1,4 +1,4 @@
-import type { AriaCapability, SoftwareEntry, SoftwareRegistry } from "./types";
+import type { AriaCapability, ConnectorServer, SoftwareEntry, SoftwareRegistry } from "./types";
 import CATALOG from "../../../../crates/arnet-core/data/appcatalogus.json";
 import PROGRAMS from "../../../../crates/arnet-core/data/programmas.json";
 import BASE_DESKTOP from "../../../../iso/config/package-lists/20-desktop.list.chroot?raw";
@@ -76,6 +76,8 @@ export interface RegistryInputs {
   recommended: { id: string; name: string; purpose: string; editions: string[] }[];
   agents: { id: string; name: string; tools: Record<string, string[]> }[];
   tools: [string, string][];
+  /** MCP-connectors (B165). */
+  connectors?: ConnectorServer[];
 }
 
 export function buildRegistry(i: RegistryInputs): SoftwareRegistry {
@@ -128,6 +130,15 @@ export function buildRegistry(i: RegistryInputs): SoftwareRegistry {
       editions: marks(r.editions, "aanbevolen"), tool: "", agents: [], ai: OPEN,
     });
   }
+
+  for (const c of i.connectors ?? [])
+    for (const t of c.tools) {
+      const [status, ai] = t.permission === "lezen" ? ["mcp_lezen", "Gebruiken zonder goedkeuring (de server zegt: alleen lezen)"] : t.permission === "akkoord" ? ["mcp_akkoord", "Gebruiken, elke keer met jouw akkoord"] : ["mcp_uit", "Niets (staat uit)"];
+      entries.push({
+        id: `mcp:${c.name}/${t.name}`, name: `${t.name} (${c.name})`, category: "MCP-tool", route: "mcp", status,
+        detail: c.last_error ? `Laatste verbinding mislukt: ${c.last_error}` : t.description, editions: [], tool: "apps", agents: t.permission === "uit" ? [] : agentsFor("apps"), ai,
+      });
+    }
 
   for (const a of i.installed.filter((a) => !matched.includes(a.id))) {
     if (entries.some((e) => e.route === "computer" && e.name.toLowerCase() === a.name.toLowerCase())) continue;
