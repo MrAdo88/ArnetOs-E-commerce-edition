@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 54] = [
+pub const TOOLS: [Tool; 55] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -394,6 +394,13 @@ pub const TOOLS: [Tool; 54] = [
         op: "schrijven",
         description: "Het verschil van de werkkopie als voorstel opslaan in .arnet/voorstellen van het originele project (de code zelf blijft gelijk)",
         input: r#"{"project": "naam", "titel": "korte titel", "uitleg": "wat en waarom"}"#,
+    },
+    Tool {
+        id: "kopie.toepassen",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Het verschil van de werkkopie (na goedkeuring) als nieuwe git-branch arnet/... met één commit in het echte project; werkmap en huidige branch blijven gelijk, nooit pushen",
+        input: r#"{"project": "naam", "titel": "korte commit-titel"}"#,
     },
     Tool {
         id: "kopie.testen",
@@ -2076,6 +2083,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "kopie.schrijven" => crate::werkkopie::write(&crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "pad"), text(input, "inhoud")),
         "kopie.verschil" => crate::werkkopie::diff(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id),
         "kopie.voorstel" => crate::werkkopie::propose(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel"), text(input, "uitleg")),
+        "kopie.toepassen" => crate::werkkopie::apply_branch(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel")),
         "kopie.testen" => crate::werkkopie::test(&crate::werkkopie::base(paths), text(input, "project"), item.root_id),
         "project.lijst" => engineering::list_projects(&engineering::projects_dir(settings)),
         "project.bestanden" => engineering::list_files(&engineering::projects_dir(settings), text(input, "project"), text(input, "map")),
