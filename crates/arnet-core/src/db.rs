@@ -1457,7 +1457,7 @@ CREATE INDEX IF NOT EXISTS team_board_root ON team_board (root_id);
 
 /// V53 (B121): online AI-koppeling met eigen inlog (OAuth 2.1, zie mcp_oauth.rs). Apps die zich
 /// aanmelden, inlogverzoeken die op "Toestaan" in ARNET wachten, en gehashte toegangssleutels.
-/// Autonome ontwikkelaar fase 6 (B166): zelf voorgestelde, geteste vaardigheden (reeksen lees-gereedschap).
+/// Autonome ontwikkelaar fase 6 (B167): zelf voorgestelde, geteste vaardigheden (reeksen lees-gereedschap).
 pub const SCHEMA_V54: &str = "
 CREATE TABLE IF NOT EXISTS vaardigheden (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -2018,7 +2018,7 @@ mod tests {
         // V46 (B92): eigen takenlijst bestaat, leeg.
         let todos: i64 = conn.query_row("SELECT COUNT(*) FROM todos", [], |r| r.get(0)).unwrap();
         assert_eq!(todos, 0);
-        // V54 (B166): vaardighedenregister bestaat, leeg; de versie is de nieuwste.
+        // V54 (B167): vaardighedenregister bestaat, leeg; de versie is de nieuwste.
         let skills: i64 = conn.query_row("SELECT COUNT(*) FROM vaardigheden", [], |r| r.get(0)).unwrap();
         assert_eq!(skills, 0);
         let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();

@@ -16,35 +16,35 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## Autonome ontwikkelaar fase 7: het engineering-team werkt samen (B169) (18-11)
+## Autonome ontwikkelaar fase 7: het engineering-team werkt samen (B170) (18-11)
 
 De Engineering-lead haalt een vast ontwikkelplan op (onderzoek → bouwen in werkkopie → testen → beveiliging) en delegeert stap voor stap; de specialisten delen één werkkopie en hun bevindingen via het teambord; elke stap wordt gecontroleerd. ✅ Samenwerkingstest met 5 agents en een echte test (rood → hersteld → groen). ⏳ Niet getest met een echt AI-model; buiten de Developer-editie moet je het engineering-team zelf toevoegen en de rechten aanzetten.
 
-## Autonome ontwikkelaar fase 10: afgeschermd testen en grenzen getest (B168) (18-11)
+## Autonome ontwikkelaar fase 10: afgeschermd testen en grenzen getest (B169) (18-11)
 
 Tests van code van buiten (werkkopieën, gedownloade projecten) draaien op Linux zonder netwerk en met limieten op geheugen, rekentijd en bestanden; op macOS/Windows staat eerlijk "NIET afgeschermd". Alle grenzen in één test nagelopen (kwaadaardige instructies, onveilig archief, paden buiten de map, eigen netwerk) en herstel na een mislukte wijziging. ✅ 3 nieuwe tests; afscherming echt gemeten. ⏳ macOS/Windows-afscherming nog niet gebouwd; niet getest op een echte Ubuntu 24.04-desktop.
 
-## Autonome ontwikkelaar fase 9: ontwikkelactiviteit zichtbaar (B167) (18-11)
+## Autonome ontwikkelaar fase 9: ontwikkelactiviteit zichtbaar (B168) (18-11)
 
 Rechterbalk → Team → Ontwikkeling: wat agents echt aan code doen (onderzoek, downloads, wijzigingen in kopieën, tests met uitslag, herstelpogingen, wacht op akkoord) en de vaardigheden, met een knop om een vaardigheid uit te zetten. Alleen echte gegevens. ✅ 2 kerntests + 4 Vitest-tests. ⏳ Niet getest in de native app met echte agents.
 
-## Autonome ontwikkelaar fase 6: zelf vaardigheden bouwen, gecontroleerd (B166) (18-11)
+## Autonome ontwikkelaar fase 6: zelf vaardigheden bouwen, gecontroleerd (B167) (18-11)
 
 Een agent die iets mist, zoekt eerst of het al bestaat, stelt anders een vaardigheid voor (een reeks bestaand lees-gereedschap), test die echt, en pas na jouw goedkeuring wordt hij actief. Elke stap blijft binnen de rechten van de agent; terugdraaien kan via een eerdere versie. ✅ 3 tests + bouwen/testen/activeren/gebruiken door de takenmotor; database-upgradetest bijgewerkt (V54). ⏳ Nog geen scherm (fase 9); niet getest met een echt AI-model of in de native app.
 
-## Autonome ontwikkelaar fase 4: codekaart (B165) (18-11)
+## Autonome ontwikkelaar fase 4: codekaart (B166) (18-11)
 
 Agents kunnen in een project (of hun werkkopie) gericht vragen waar een functie staat, waar die gebruikt wordt, waar een bestand van afhangt en waar mogelijk dubbel werk zit. De kaart wordt bij elke vraag bijgewerkt, alleen voor veranderde bestanden. ✅ 4 tests (o.a. op de echte ARNET-broncode: 144 bestanden in 0,35 s) + takenmotortest. ⏳ Niet getest: native app met echt AI-model.
 
-## Autonome ontwikkelaar fase 5: code wijzigen in een werkkopie (B164) (18-11)
+## Autonome ontwikkelaar fase 5: code wijzigen in een werkkopie (B165) (18-11)
 
 Agents met de juiste rechten (bijv. QA) kunnen een project kopiëren, de kopie lezen en wijzigen, de tests van de kopie draaien (altijd met jouw goedkeuring, zonder sleutels in de omgeving) en het verschil als voorstel opslaan. Het origineel verandert nooit. ✅ 5 tests + bugreparatie van begin tot eind door de takenmotor (echte `cargo test`: eerst rood, na reparatie groen). ⏳ Niet getest: met een echt AI-model en in de native app; geen echte zandbak (fase 10).
 
-## Autonome ontwikkelaar fase 3: broncode downloaden, en zoeken op internet voor agents (B163) (18-11)
+## Autonome ontwikkelaar fase 3: broncode downloaden, en zoeken op internet voor agents (B164) (18-11)
 
 Agents kunnen een openbare GitHub-repository veilig downloaden naar `Projecten/gh-…` (limieten, padcontrole, niets uitgevoerd, herkomst en licentie vastgelegd) en op internet zoeken (`web.zoeken`). ✅ 5 tests + echt gedownload. ⏳ Niet getest: native app met echt AI-model.
 
-## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B162) (18-11)
+## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B163) (18-11)
 
 Plan en voortgangsmeter: [`docs/AUTONOME-ONTWIKKELAAR.md`](AUTONOME-ONTWIKKELAAR.md) (2 van 13 fasen). Agents met "web: lezen" (o.a. het engineering-team) kunnen nu openbare GitHub-repositories zoeken en bekijken: zoeken, repo-gegevens (licentie, onderhoud), bestandenlijst, één bestand, commits, issues/PR's. Alleen lezen, geen account, niets naar GitHub geschreven. ✅ 7 tests (nagebootste GitHub + takenmotor), echt getest tegen api.github.com. ⏳ Niet getest: native app met echt AI-model; privé-repo's (nog niet gebouwd).
 ## Softwareregister (B161) (18-11)

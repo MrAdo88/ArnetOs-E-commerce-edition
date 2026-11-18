@@ -1,4 +1,4 @@
-# ARIA als autonome ontwikkelaar (B162)
+# ARIA als autonome ontwikkelaar (B163)
 
 Doel (opdracht founder, 18-11): ARIA kan zelfstandig onderzoek doen, code lezen en (in een
 afgeschermde werkmap) code verbeteren en testen, en zo veilig nieuwe vaardigheden bijbouwen.
@@ -132,7 +132,7 @@ reparatie GESLAAGD, zonder `*TOKEN*` in de omgeving) en **TEST 06** door de take
 maakt een kopie, test (goedkeuring) → rood, leest, repareert, test (goedkeuring) → groen, slaat een
 voorstel met diff op; origineel ongewijzigd; een agent zonder recht kan niet testen.
 
-Beperkingen (eerlijk): tests van een project draaien **echte code**. Sinds fase 10 (B168) zijn ze op Linux
+Beperkingen (eerlijk): tests van een project draaien **echte code**. Sinds fase 10 (B169) zijn ze op Linux
 afgeschermd (geen netwerk, limieten); op macOS en Windows nog niet (dan staat "NIET afgeschermd" in de
 uitkomst). Altijd: vaste opdrachten, time-out, sleutelvrije omgeving en jouw goedkeuring.
 De AI-kant (een echt model dat zelf de bug vindt) is niet getest; de test gebruikt vaste AI-antwoorden.

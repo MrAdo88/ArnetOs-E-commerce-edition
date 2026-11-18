@@ -238,7 +238,7 @@ pub fn is_engineering(agent: &Agent) -> bool {
     role(&agent.id).is_some()
 }
 
-// ---------------------------------------------------------------- ontwikkelplan (B169)
+// ---------------------------------------------------------------- ontwikkelplan (B170)
 
 /// Eén stap van het vaste ontwikkelplan: (agent, titel, wat te doen, gereedschap, criterium).
 pub const PLAN: [(&str, &str, &str, &str, &str); 4] = [
@@ -486,7 +486,7 @@ pub fn secret_env(name: &str) -> bool {
 /// Wat de afscherming doet (voor de uitkomst en de documentatie).
 pub const SANDBOX_TEXT: &str = "geen netwerk (eigen, leeg netwerk), max. 8 GB geheugen, 15 min. rekentijd, bestanden max. 1 GB, max. 4096 processen";
 
-/// Afscherming voor code van buiten (B168): de opdracht die vóór de testopdracht komt, of waarom het niet kan.
+/// Afscherming voor code van buiten (B169): de opdracht die vóór de testopdracht komt, of waarom het niet kan.
 /// Linux: `unshare -rn` (eigen gebruikers- en netwerkruimte: alleen een eigen loopback, geen internet en
 /// geen diensten op deze computer) met `prlimit` (geheugen, rekentijd, bestandsgrootte, processen). Eén keer
 /// per run gecontroleerd of het werkt (sommige systemen zetten gebruikersruimtes uit).
@@ -515,7 +515,7 @@ pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, Strin
     let root = root.to_path_buf();
     let (prog, args) = check_command(&root).ok_or("Geen bekende testopdracht gevonden (Cargo.toml, package.json met test, go.mod of pytest)")?;
     let shown = format!("{prog} {}", args.join(" "));
-    // Code van buiten / werkkopieën (B168): afgeschermd waar het systeem dat kan, anders eerlijk gemeld.
+    // Code van buiten / werkkopieën (B169): afgeschermd waar het systeem dat kan, anders eerlijk gemeld.
     let (mut cmd, afscherming) = if zonder_sleutels {
         match sandbox_prefix() {
             Ok(prefix) => {
