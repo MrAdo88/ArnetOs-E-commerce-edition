@@ -258,6 +258,117 @@ pub fn propose(projects: &Path, copies: &Path, project: &str, root_id: i64, titl
     engineering::write_proposal(projects, project, root_id, title, &format!("{}\n\n{d}", explanation.trim()))
 }
 
+/// Git uitvoeren zonder hooks van de repository (die zouden code kunnen starten) en zonder ondertekenen.
+fn git(dir: &Path, hooks: &Path, args: &[&str]) -> Result<String, String> {
+    let out = crate::proces::stil("git")
+        .arg("-c")
+        .arg(format!("core.hooksPath={}", hooks.display()))
+        .args(["-c", "commit.gpgsign=false", "-c", "user.name=ARNET", "-c", "user.email=arnet@localhost"])
+        .args(args)
+        .current_dir(dir)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("git kon niet starten (is git geïnstalleerd?): {e}"))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr);
+        Err(format!("git {} mislukt: {}", args.first().unwrap_or(&""), err.lines().find(|l| !l.trim().is_empty()).unwrap_or("onbekende fout").trim()))
+    }
+}
+
+fn branch_slug(s: &str) -> String {
+    let s: String = s.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let s = s.split('-').filter(|p| !p.is_empty()).collect::<Vec<_>>().join("-");
+    if s.is_empty() { "voorstel".into() } else { s.chars().take(40).collect() }
+}
+
+/// Het verschil van de werkkopie, na goedkeuring, als **nieuwe git-branch met één commit** in het echte project
+/// (B177). Via een tijdelijke `git worktree`: de werkmap en de huidige branch van de gebruiker worden niet
+/// aangeraakt; geen hooks; nooit pushen of samenvoegen. Weigert als het geen git-project is, als de branch al
+/// bestaat, of als een gewijzigd bestand in het echte project nog niet-vastgelegde wijzigingen heeft.
+pub fn apply_branch(projects: &Path, copies: &Path, project: &str, root_id: i64, title: &str) -> Result<String, String> {
+    let orig = project_root(projects, project)?;
+    let copy = copies.join(copy_root(copies, project, root_id)?);
+    if !orig.join(".git").exists() {
+        return Err(format!("\"{}\" is geen git-project; neem het voorstel zelf over (.arnet/voorstellen)", project.trim()));
+    }
+    let title = title.trim();
+    if title.is_empty() || looks_secret(title) {
+        return Err("Geef een korte titel voor de commit".into());
+    }
+    let (fa, fb) = (files_of(&orig), files_of(&copy));
+    let mut all: Vec<&String> = fa.iter().chain(fb.iter()).collect();
+    all.sort();
+    all.dedup();
+    let mut changed: Vec<(String, Option<Vec<u8>>)> = Vec::new();
+    for rel in all {
+        let a = std::fs::read(orig.join(rel)).ok();
+        let b = std::fs::read(copy.join(rel)).ok();
+        if a != b {
+            if b.as_ref().is_some_and(|x| looks_secret(&String::from_utf8_lossy(x))) {
+                return Err(format!("{rel} lijkt een sleutel te bevatten; niet toegepast"));
+            }
+            changed.push((rel.clone(), b));
+        }
+    }
+    if changed.is_empty() {
+        return Err("De werkkopie is gelijk aan het origineel; er is niets toe te passen".into());
+    }
+    let hooks = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let branch = format!("arnet/{root_id}-{}", branch_slug(title));
+    git(&orig, hooks.path(), &["check-ref-format", "--branch", &branch])?;
+    if git(&orig, hooks.path(), &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok() {
+        return Err(format!("Branch {branch} bestaat al; niets veranderd"));
+    }
+    let paths: Vec<&str> = changed.iter().map(|(p, _)| p.as_str()).collect();
+    let mut status_args = vec!["status", "--porcelain", "--"];
+    status_args.extend(paths.iter().copied());
+    let dirty = git(&orig, hooks.path(), &status_args)?;
+    let dirty: Vec<&str> = dirty.lines().filter(|l| !l.starts_with("??")).collect();
+    if !dirty.is_empty() {
+        return Err(format!("Deze bestanden hebben in het project nog niet-vastgelegde wijzigingen; leg die eerst vast of zet ze opzij: {}", dirty.join(", ")));
+    }
+    let wt_parent = tempfile::tempdir().map_err(|e| e.to_string())?;
+    let wt = wt_parent.path().join("arnet-branch");
+    let wt_str = wt.to_string_lossy().into_owned();
+    git(&orig, hooks.path(), &["worktree", "add", "--quiet", "-b", &branch, &wt_str, "HEAD"])?;
+    let result = (|| {
+        for (rel, content) in &changed {
+            let target = wt.join(rel);
+            match content {
+                Some(bytes) => {
+                    if let Some(parent) = target.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+                    }
+                    std::fs::write(&target, bytes).map_err(|e| format!("Schrijven mislukt: {e}"))?;
+                }
+                None => {
+                    let _ = std::fs::remove_file(&target);
+                }
+            }
+        }
+        let mut add = vec!["add", "-A", "--"];
+        add.extend(paths.iter().copied());
+        git(&wt, hooks.path(), &add)?;
+        let msg = format!("{title}\n\nVoorstel van ARNET (opdracht #{root_id}), door de gebruiker goedgekeurd. Niet gepusht.");
+        git(&wt, hooks.path(), &["commit", "--quiet", "--no-verify", "-m", &msg])?;
+        git(&wt, hooks.path(), &["rev-parse", "--short", "HEAD"])
+    })();
+    let _ = git(&orig, hooks.path(), &["worktree", "remove", "--force", &wt_str]);
+    let _ = git(&orig, hooks.path(), &["worktree", "prune"]);
+    match result {
+        Ok(sha) => Ok(format!(
+            "Branch {branch} gemaakt met 1 commit ({sha}, {} bestand(en)). Je werkmap en je huidige branch zijn niet veranderd en er is niets gepusht. Bekijken: git log -p {branch}; overnemen: git merge {branch}",
+            changed.len()
+        )),
+        Err(e) => {
+            let _ = git(&orig, hooks.path(), &["branch", "-D", &branch]);
+            Err(format!("Niet toegepast (branch weer verwijderd): {e}"))
+        }
+    }
+}
+
 /// Tests van de kopie draaien (vaste opdracht; geen sleutels in de omgeving). Altijd na goedkeuring (werk.rs).
 pub fn test(copies: &Path, project: &str, root_id: i64) -> Result<String, String> {
     let name = copy_root(copies, project, root_id)?;
@@ -408,5 +519,52 @@ mod tests {
         assert!(make(&projects, &copies, "rekenen", 5).unwrap().contains("gemaakt"));
         assert!(!copies.join(".bezig-rekenen-w5").exists() && !copies.join("rekenen-w5/src/half.rs").exists());
         assert!(read(&copies, "rekenen", 5, "src/lib.rs").unwrap().contains("a - b"), "verse kopie van het origineel");
+    }
+
+    /// B177: toepassen als branch, zonder de werkmap van de gebruiker te raken en zonder hooks.
+    #[test]
+    fn voorstel_als_git_branch_zonder_werkmap_of_hooks_te_raken() {
+        let (d, projects, copies) = setup();
+        let root = projects.join("rekenen");
+        let hooks = tempfile::tempdir().unwrap();
+        // .env niet vastleggen (staat ook niet in de kopie)
+        std::fs::write(root.join(".gitignore"), ".env\ntarget/\n").unwrap();
+        let g = |args: &[&str]| git(&root, hooks.path(), args).unwrap();
+        g(&["init", "--quiet", "-b", "main"]);
+        g(&["add", "-A"]);
+        g(&["commit", "--quiet", "-m", "start"]);
+        // Een kwaadaardige hook in het project: mag nooit draaien
+        let marker = d.path().join("hook-gedraaid");
+        std::fs::write(root.join(".git/hooks/post-checkout"), format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(root.join(".git/hooks/post-checkout"), std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        // Eigen, niet-vastgelegde wijziging van de gebruiker in een ander bestand blijft staan
+        std::fs::write(root.join("NOTITIE.md"), "mijn eigen werk\n").unwrap();
+        make(&projects, &copies, "rekenen", 7).unwrap();
+        assert!(apply_branch(&projects, &copies, "rekenen", 7, "Optellen").unwrap_err().contains("niets toe te passen"));
+        replace(&copies, "rekenen", 7, "src/lib.rs", "a - b", "a + b").unwrap();
+        let out = apply_branch(&projects, &copies, "rekenen", 7, "Optellen herstellen").unwrap();
+        assert!(out.contains("Branch arnet/7-optellen-herstellen gemaakt met 1 commit") && out.contains("niets gepusht"), "{out}");
+        assert_eq!(g(&["rev-parse", "--abbrev-ref", "HEAD"]), "main", "huidige branch ongewijzigd");
+        assert!(std::fs::read_to_string(root.join("src/lib.rs")).unwrap().contains("a - b"), "werkmap ongewijzigd");
+        assert_eq!(std::fs::read_to_string(root.join("NOTITIE.md")).unwrap(), "mijn eigen werk\n");
+        assert!(g(&["show", "arnet/7-optellen-herstellen:src/lib.rs"]).contains("a + b"));
+        assert_eq!(g(&["log", "--format=%an", "-1", "arnet/7-optellen-herstellen"]), "ARNET");
+        assert!(!marker.exists(), "hook van het project niet uitgevoerd");
+        assert!(g(&["worktree", "list"]).lines().count() == 1, "tijdelijke worktree opgeruimd");
+        // Nog een keer: branch bestaat al
+        assert!(apply_branch(&projects, &copies, "rekenen", 7, "Optellen herstellen").unwrap_err().contains("bestaat al"));
+        // Niet-vastgelegde wijziging in een gewijzigd bestand: weigeren
+        std::fs::write(root.join("src/lib.rs"), "// eigen wijziging\n").unwrap();
+        assert!(apply_branch(&projects, &copies, "rekenen", 7, "Nog eens").unwrap_err().contains("niet-vastgelegde wijzigingen"));
+        // Geen git-project
+        std::fs::create_dir_all(projects.join("los/src")).unwrap();
+        std::fs::write(projects.join("los/src/a.rs"), "x").unwrap();
+        make(&projects, &copies, "los", 7).unwrap();
+        write(&copies, "los", 7, "src/a.rs", "y").unwrap();
+        assert!(apply_branch(&projects, &copies, "los", 7, "x").unwrap_err().contains("geen git-project"));
     }
 }

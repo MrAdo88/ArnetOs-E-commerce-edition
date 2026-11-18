@@ -4013,6 +4013,7 @@ export function createMockBackend(
         { id: "kopie.schrijven", category: "bestanden", op: "schrijven", description: "Een bestand in de werkkopie schrijven" },
         { id: "kopie.verschil", category: "bestanden", op: "lezen", description: "Wat er in de werkkopie anders is (diff)" },
         { id: "kopie.voorstel", category: "bestanden", op: "schrijven", description: "Het verschil als voorstel opslaan" },
+        { id: "kopie.toepassen", category: "bestanden", op: "uitvoeren", description: "Verschil van de werkkopie als git-branch arnet/... (goedkeuring, nooit pushen)" },
         { id: "kopie.testen", category: "bestanden", op: "uitvoeren", description: "De tests van de werkkopie draaien" },
         { id: "project.lijst", category: "bestanden", op: "lezen", description: "Welke softwareprojecten er in de map Projecten staan" },
         { id: "project.bestanden", category: "bestanden", op: "lezen", description: "De bestanden van een project" },
