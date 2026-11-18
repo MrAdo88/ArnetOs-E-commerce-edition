@@ -3741,7 +3741,7 @@ export function createMockBackend(
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
     },
-    // Zelfde regels als software::build in de kern (B160). Demo: geen echte computer, dus niets "gevonden".
+    // Zelfde regels als software::build in de kern (B161). Demo: geen echte computer, dus niets "gevonden".
     async softwareRegistry() {
       const team = await api.listAgents();
       const recommended = Object.keys(MOCK_APPS).map((id) => ({ id, ...MOCK_APPS[id], editions: Object.entries(MOCK_RECOMMENDED).filter(([, ids]) => ids.includes(id)).map(([ed]) => ed) }));

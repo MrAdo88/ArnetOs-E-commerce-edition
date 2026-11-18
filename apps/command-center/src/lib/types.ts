@@ -3184,7 +3184,7 @@ export interface Licenses {
   onderdelen: number | null;
 }
 
-/** Softwareregister (B160): alle software die ARNET kent, met de echte stand (uit de kern). */
+/** Softwareregister (B161): alle software die ARNET kent, met de echte stand (uit de kern). */
 export interface SoftwareEntry {
   id: string;
   name: string;

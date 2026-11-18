@@ -13,7 +13,7 @@ import L_EDUCATION from "../../../../iso/edities/education/pakketten.list.chroot
 import L_MEDIA from "../../../../iso/edities/media/pakketten.list.chroot?raw";
 
 /**
- * Softwareregister (B160): dezelfde regels als `crates/arnet-core/src/software.rs`, voor de demo-backend.
+ * Softwareregister (B161): dezelfde regels als `crates/arnet-core/src/software.rs`, voor de demo-backend.
  * In de echte app bouwt de kern het register; de interface toont het alleen. Programma's en de
  * app-catalogus komen uit dezelfde databestanden als in de kern.
  */

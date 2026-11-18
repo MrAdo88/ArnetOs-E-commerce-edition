@@ -3545,7 +3545,7 @@ describe("Agentportretten (B74)", () => {
 });
 
 
-describe("Softwareregister (B160)", () => {
+describe("Softwareregister (B161)", () => {
   it("Apps → Software-register: echte stand uit de kern, filteren en de drie weergaven", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

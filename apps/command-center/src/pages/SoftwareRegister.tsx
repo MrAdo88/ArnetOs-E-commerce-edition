@@ -4,7 +4,7 @@ import { errorText } from "../lib/api";
 import type { SoftwareEntry, SoftwareRegistry } from "../lib/types";
 
 /**
- * Softwareregister (B160): alle software die ARNET kent, met de echte stand uit de kern. Alleen
+ * Softwareregister (B161): alle software die ARNET kent, met de echte stand uit de kern. Alleen
  * kijken: het register installeert of koppelt niets (dat gaat via Koppelingen en Ontdekken).
  */
 

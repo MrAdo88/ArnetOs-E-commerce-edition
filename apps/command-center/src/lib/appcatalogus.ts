@@ -1,5 +1,5 @@
 import type { IntegrationManifest } from "./integraties";
-// De lijst zelf staat in de kern, zodat het softwareregister (B160) dezelfde apps telt.
+// De lijst zelf staat in de kern, zodat het softwareregister (B161) dezelfde apps telt.
 import DATA from "../../../../crates/arnet-core/data/appcatalogus.json";
 
 /**

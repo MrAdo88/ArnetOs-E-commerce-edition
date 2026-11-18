@@ -1,5 +1,5 @@
 {
-  "_uitleg": "Bekende programma's met een venster in ARNET OS (softwareregister, B160). Rij: [id, naam, soort, Debian-pakketten, namen om hem op de computer te herkennen (kleine letters)]. Gedeeld door de kern en de demo-backend.",
+  "_uitleg": "Bekende programma's met een venster in ARNET OS (softwareregister, B161). Rij: [id, naam, soort, Debian-pakketten, namen om hem op de computer te herkennen (kleine letters)]. Gedeeld door de kern en de demo-backend.",
   "programs": [
     ["libreoffice", "LibreOffice", "Kantoor", ["libreoffice-writer", "libreoffice-calc", "libreoffice-impress"], ["libreoffice", "libreoffice writer", "libreoffice calc"]],
     ["thunderbird", "Thunderbird", "E-mail", ["thunderbird"], ["thunderbird", "mozilla thunderbird"]],

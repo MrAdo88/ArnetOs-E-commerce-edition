@@ -487,7 +487,7 @@ export interface Backend {
   workSteps(id: number): Promise<WorkStep[]>;
   /** Live Shell (B159): de laatste regels van wat ARNET doet, oudste eerst. */
   liveShell(limit: number): Promise<ShellLine[]>;
-  /** Softwareregister (B160): alles wat ARNET kent, met de echte stand. Alleen lezen. */
+  /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
   softwareRegistry(): Promise<SoftwareRegistry>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
   workStalled(): Promise<StalledWork[]>;

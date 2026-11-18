@@ -1,4 +1,4 @@
-//! Softwareregister (B160): alle software die ARNET kent, op één plek.
+//! Softwareregister (B161): alle software die ARNET kent, op één plek.
 //!
 //! Voegt samen wat al bestaat, zonder iets te installeren of te koppelen:
 //! - **koppelingen** met hun echte stand (`capabilities::registry`, B133);

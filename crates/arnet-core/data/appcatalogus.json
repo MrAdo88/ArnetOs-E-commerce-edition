@@ -1,5 +1,5 @@
 {
-  "_uitleg": "App-catalogus (B101): apps die je via je eigen Zapier, Make of n8n met ARNET verbindt. Gedeeld door de kern (softwareregister, B160) en de interface (lib/appcatalogus.ts). Rij: [id, naam, soort, logo of null].",
+  "_uitleg": "App-catalogus (B101): apps die je via je eigen Zapier, Make of n8n met ARNET verbindt. Gedeeld door de kern (softwareregister, B161) en de interface (lib/appcatalogus.ts). Rij: [id, naam, soort, logo of null].",
   "categories": {
     "crm": "CRM en verkoop",
     "marketing": "E-mailmarketing en leads",

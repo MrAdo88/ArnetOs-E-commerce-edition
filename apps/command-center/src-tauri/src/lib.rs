@@ -760,7 +760,7 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
-/// Softwareregister (B160): alle software die ARNET kent, met de echte stand. Alleen lezen: het
+/// Softwareregister (B161): alle software die ARNET kent, met de echte stand. Alleen lezen: het
 /// register installeert of koppelt niets. Leest alleen óf een sleutel bestaat, nooit de waarde.
 #[tauri::command]
 async fn software_registry() -> Result<arnet_core::software::Registry, String> {

@@ -95,7 +95,7 @@ fn build(edition: &str, installed: &[String]) -> Vec<RecommendedApp> {
         .collect()
 }
 
-/// Alle aanbevolen apps met de edities waarvoor ze aanbevolen zijn (voor het softwareregister, B160).
+/// Alle aanbevolen apps met de edities waarvoor ze aanbevolen zijn (voor het softwareregister, B161).
 /// (Flathub-id, naam, waarvoor, licentie, edities)
 pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, &'static str, Vec<&'static str>)> {
     let mut out: Vec<(&'static str, &'static str, &'static str, &'static str, Vec<&'static str>)> = Vec::new();

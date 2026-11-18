@@ -204,7 +204,7 @@ pub fn load(file: &Path) -> Edition {
     build(id, name, version)
 }
 
-/// Een editie op id (voor overzichten per editie, B160), met de standaardnaam uit [`CHOICES`].
+/// Een editie op id (voor overzichten per editie, B161), met de standaardnaam uit [`CHOICES`].
 pub fn by_id(id: &str) -> Edition {
     let name = CHOICES.iter().find(|(i, _)| *i == id).map(|(_, n)| n.to_string());
     build(id.to_string(), name, None)
