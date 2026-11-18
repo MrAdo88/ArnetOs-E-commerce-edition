@@ -31,6 +31,7 @@ import type {
   NewAutomation,
   WorkItem,
   WorkStep,
+  DevActivity,
   ShellLine,
   SoftwareRegistry,
   CommanderPlan,
@@ -491,6 +492,10 @@ export interface Backend {
   listPlatforms(): Promise<Platform[]>;
   workList(): Promise<WorkItem[]>;
   workSteps(id: number): Promise<WorkStep[]>;
+  /** Ontwikkelactiviteit (B167): echte stappen, werkkopieën, downloads en vaardigheden. */
+  devActivity(): Promise<DevActivity>;
+  /** Een vaardigheid uitzetten (B166); staat in het logboek. */
+  skillDeactivate(naam: string): Promise<string>;
   /** Live Shell (B159): de laatste regels van wat ARNET doet, oudste eerst. */
   liveShell(limit: number): Promise<ShellLine[]>;
   /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
@@ -1065,6 +1070,8 @@ export const tauriBackend: Backend = {
   listPlatforms: () => invoke("list_platforms"),
   workList: () => invoke("work_list"),
   workSteps: (id) => invoke("work_steps", { id }),
+  devActivity: () => invoke("dev_activity"),
+  skillDeactivate: (naam) => invoke("skill_deactivate", { naam }),
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
   connectorsList: () => invoke("connectors_list"),

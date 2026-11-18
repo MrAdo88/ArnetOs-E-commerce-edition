@@ -144,6 +144,9 @@ describe("neuraal web: toestanden uit echte gegevens", () => {
 
   it("tools horen bij het juiste onderdeel", () => {
     expect(nodeForTool("web.lezen")).toBe("web");
+    expect(nodeForTool("github.zoeken")).toBe("web");
+    expect(nodeForTool("kopie.testen")).toBe("computer");
+    expect(nodeForTool("code.zoeken")).toBe("computer");
     expect(nodeForTool("studio.beeld")).toBe("studio");
     expect(nodeForTool("apps.mail")).toBe("integraties");
     expect(nodeForTool("groei.plan")).toBe("ecommerce");

@@ -21,12 +21,12 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 pub const PROJECTS_DIR: &str = "Projecten";
-const MAX_FILE: u64 = 64 * 1024;
+pub(crate) const MAX_FILE: u64 = 64 * 1024;
 const MAX_LIST: usize = 300;
 const MAX_HITS: usize = 50;
 const MAX_PROPOSAL: usize = 100_000;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(600);
-const SKIP_DIRS: [&str; 10] = [".git", "node_modules", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next", ".arnet"];
+pub(crate) const SKIP_DIRS: [&str; 10] = [".git", "node_modules", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next", ".arnet"];
 
 /// Een rol in het engineering-team.
 pub struct Role {
@@ -238,6 +238,34 @@ pub fn is_engineering(agent: &Agent) -> bool {
     role(&agent.id).is_some()
 }
 
+// ---------------------------------------------------------------- ontwikkelplan (B174)
+
+/// Eén stap van het vaste ontwikkelplan: (agent, titel, wat te doen, gereedschap, criterium).
+pub const PLAN: [(&str, &str, &str, &str, &str); 4] = [
+    ("eng_architect", "Onderzoek en keuze", "Zoek bestaande oplossingen en vergelijk ze (licentie, onderhoud, laatste wijziging). Bekijk bij een bestaand project eerst de codekaart. Zet je keuze met reden en bron-URL's op het teambord (naam: keuze).", "vaardigheid.zoeken, github.zoeken, github.repo, web.zoeken, code.overzicht, team.bord_schrijven", "Keuze met bron-URL's en licentie staat op het teambord"),
+    ("eng_backend", "Bouwen in de werkkopie", "Lees de keuze op het teambord. Maak een werkkopie, pas alleen de kopie aan en sla het verschil op als voorstel. Zet op het teambord wat je veranderde (naam: wijziging).", "team.bord_lezen, kopie.maken, code.zoeken, kopie.lezen, kopie.vervangen, kopie.schrijven, kopie.voorstel", "Voorstel met diff opgeslagen; origineel ongewijzigd"),
+    ("eng_qa", "Testen", "Draai de tests van de werkkopie (vraagt goedkeuring). Mislukt iets: beschrijf de fout op het teambord (naam: testuitslag); verzin geen uitslag.", "team.bord_lezen, kopie.testen, kopie.lezen, team.bord_schrijven", "Echte testuitslag (GESLAAGD of MISLUKT) staat op het teambord"),
+    ("eng_security", "Beveiligingscontrole", "Bekijk het verschil op sleutels, invoercontrole, te ruime rechten en licentie. Meld bevindingen met ernst op het teambord (naam: beveiliging).", "team.bord_lezen, kopie.verschil, code.gebruik", "Bevindingen of 'geen bevindingen' met reden op het teambord"),
+];
+
+/// Het vaste ontwikkelplan voor de engineering-lead: per stap de specialist, het gereedschap, het criterium en
+/// een kant-en-klare delegatie. Deterministisch (geen AI); de lead delegeert stap voor stap en gaat pas verder
+/// als de vorige deeltaak (gecontroleerd) klaar is.
+pub fn plan_text(opdracht: &str, project: &str) -> Result<String, String> {
+    let opdracht = opdracht.trim();
+    if opdracht.is_empty() {
+        return Err("Geef de opdracht in een zin".into());
+    }
+    let p = project.trim();
+    let waar = if p.is_empty() { String::new() } else { format!(" Project: {p} (werkkopie wordt gedeeld door alle deeltaken van deze opdracht).") };
+    let mut out = format!("Ontwikkelplan voor: {opdracht}.{waar}\nVolgorde: delegeer één stap tegelijk; de volgende pas als de vorige klaar en gecontroleerd is. Iedereen deelt bevindingen via het teambord. Een deeltaak die mislukt: niet overslaan, maar herstellen of blokkeren.\n");
+    for (i, (agent, titel, wat, tools, criterium)) in PLAN.iter().enumerate() {
+        let delegatie = serde_json::json!({"actie": "delegeren", "agent": agent, "titel": titel, "omschrijving": format!("{wat} Opdracht: {opdracht}.{waar}"), "criteria": criterium});
+        out.push_str(&format!("{}. {titel} — {agent}\n   Gereedschap: {tools}\n   Klaar als: {criterium}\n   Delegatie: {delegatie}\n", i + 1));
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------- projectgereedschap
 
 /// De ingestelde projectmap, anders `~/Projecten` op elk besturingssysteem
@@ -264,7 +292,7 @@ pub fn is_secret_file(rel: &Path) -> bool {
     })
 }
 
-fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
     let p = project.trim();
     if p.is_empty() || p.starts_with('.') || p.contains(['/', '\\']) || p.contains("..") {
         return Err("Geef de naam van een project in de map Projecten".into());
@@ -277,7 +305,7 @@ fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
 }
 
 /// Een pad binnen het project; nooit erbuiten (ook niet via symlinks) en nooit een sleutelbestand.
-fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), String> {
     let root = project_root(base, project)?;
     let relp = Path::new(rel.trim());
     if relp.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
@@ -289,7 +317,7 @@ fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), S
     Ok((root.clone(), root.join(relp)))
 }
 
-fn check_within(root: &Path, path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn check_within(root: &Path, path: &Path) -> Result<PathBuf, String> {
     let real = path.canonicalize().map_err(|_| "Bestand of map bestaat niet".to_string())?;
     if !real.starts_with(root) {
         return Err("Dit pad wijst buiten het project".into());
@@ -441,10 +469,75 @@ pub fn check_command(root: &Path) -> Option<(String, Vec<String>)> {
 /// De eigen tests van het project draaien (altijd na goedkeuring; zie werk.rs). Uitslag eerlijk:
 /// geslaagd, mislukt, of niet te draaien.
 pub fn run_checks(base: &Path, project: &str) -> Result<String, String> {
-    let root = project_root(base, project)?;
+    // Gedownloade code van buiten (`gh-…`, broncode.rs) krijgt nooit de sleutels uit de omgeving.
+    let from_outside = project.trim().starts_with(crate::broncode::PREFIX);
+    run_checks_at(&project_root(base, project)?, from_outside)
+}
+
+/// Lijkt deze omgevingsvariabele op een sleutel? (Wordt niet doorgegeven aan code van buiten.)
+pub fn secret_env(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE", "SESSION"].iter().any(|w| n.contains(w))
+        || n.starts_with("AWS_")
+        || n.starts_with("GH_")
+        || n.starts_with("GITHUB_")
+}
+
+/// Wat de afscherming doet (voor de uitkomst en de documentatie).
+pub const SANDBOX_TEXT: &str = "geen netwerk (eigen, leeg netwerk), max. 8 GB geheugen, 15 min. rekentijd, bestanden max. 1 GB, max. 4096 processen";
+
+/// Afscherming voor code van buiten (B173): de opdracht die vóór de testopdracht komt, of waarom het niet kan.
+/// Linux: `unshare -rn` (eigen gebruikers- en netwerkruimte: alleen een eigen loopback, geen internet en
+/// geen diensten op deze computer) met `prlimit` (geheugen, rekentijd, bestandsgrootte, processen). Eén keer
+/// per run gecontroleerd of het werkt (sommige systemen zetten gebruikersruimtes uit).
+/// macOS en Windows: nog niet; dan wordt dat eerlijk gemeld.
+pub fn sandbox_prefix() -> Result<Vec<String>, String> {
+    static PROBE: std::sync::OnceLock<Result<Vec<String>, String>> = std::sync::OnceLock::new();
+    PROBE
+        .get_or_init(|| {
+            if !cfg!(target_os = "linux") {
+                return Err("afscherming is op dit besturingssysteem nog niet beschikbaar".into());
+            }
+            let prefix: Vec<String> = ["unshare", "-rn", "--", "prlimit", "--data=8589934592", "--cpu=900", "--fsize=1073741824", "--nproc=4096", "--"].iter().map(|s| s.to_string()).collect();
+            let ok = crate::proces::stil(&prefix[0]).args(&prefix[1..]).arg("true").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+            if ok {
+                Ok(prefix)
+            } else {
+                Err("unshare/prlimit niet beschikbaar of gebruikersruimtes staan uit op dit systeem".into())
+            }
+        })
+        .clone()
+}
+
+/// Tests draaien in een map. `zonder_sleutels`: omgevingsvariabelen die op een sleutel lijken worden
+/// niet doorgegeven (voor werkkopieën en code van buiten).
+pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, String> {
+    let root = root.to_path_buf();
     let (prog, args) = check_command(&root).ok_or("Geen bekende testopdracht gevonden (Cargo.toml, package.json met test, go.mod of pytest)")?;
     let shown = format!("{prog} {}", args.join(" "));
-    let mut child = crate::proces::stil(&prog)
+    // Code van buiten / werkkopieën (B173): afgeschermd waar het systeem dat kan, anders eerlijk gemeld.
+    let (mut cmd, afscherming) = if zonder_sleutels {
+        match sandbox_prefix() {
+            Ok(prefix) => {
+                let mut c = crate::proces::stil(&prefix[0]);
+                c.args(&prefix[1..]).arg(&prog);
+                // Zonder netwerk kan cargo geen pakketten ophalen; dan liever meteen een duidelijke fout.
+                c.env("CARGO_NET_OFFLINE", "true");
+                (c, format!("\nAfgeschermd: {SANDBOX_TEXT}"))
+            }
+            Err(why) => (crate::proces::stil(&prog), format!("\nNIET afgeschermd ({why}); wel zonder sleutels in de omgeving")),
+        }
+    } else {
+        (crate::proces::stil(&prog), String::new())
+    };
+    if zonder_sleutels {
+        for (k, _) in std::env::vars_os() {
+            if secret_env(&k.to_string_lossy()) {
+                cmd.env_remove(&k);
+            }
+        }
+    }
+    let mut child = cmd
         .args(&args)
         .current_dir(&root)
         .stdin(Stdio::null())
@@ -484,9 +577,9 @@ pub fn run_checks(base: &Path, project: &str) -> Result<String, String> {
     };
     let tail = if looks_secret(&tail) { "(uitvoer weggelaten: bevatte iets dat op een sleutel lijkt)".to_string() } else { tail };
     Ok(match status {
-        None => format!("{shown}: afgebroken na {} minuten (te lang)\n{tail}", CHECK_TIMEOUT.as_secs() / 60),
-        Some(s) if s.success() => format!("{shown}: GESLAAGD ({:.0} s)\n{tail}", start.elapsed().as_secs_f64()),
-        Some(s) => format!("{shown}: MISLUKT (code {})\n{tail}", s.code().map(|c| c.to_string()).unwrap_or_else(|| "onbekend".into())),
+        None => format!("{shown}: afgebroken na {} minuten (te lang){afscherming}\n{tail}", CHECK_TIMEOUT.as_secs() / 60),
+        Some(s) if s.success() => format!("{shown}: GESLAAGD ({:.0} s){afscherming}\n{tail}", start.elapsed().as_secs_f64()),
+        Some(s) => format!("{shown}: MISLUKT (code {}){afscherming}\n{tail}", s.code().map(|c| c.to_string()).unwrap_or_else(|| "onbekend".into())),
     })
 }
 
@@ -508,6 +601,20 @@ mod tests {
         std::fs::write(root.join("config.txt"), "wachtwoord: geheim123").unwrap();
         std::fs::write(d.path().join("buiten.txt"), "buiten het project").unwrap();
         (d, base)
+    }
+
+    #[test]
+    fn ontwikkelplan_vaste_volgorde_met_rollen_die_het_mogen() {
+        assert!(plan_text("  ", "").is_err());
+        let t = plan_text("optellen herstellen", "rekenen").unwrap();
+        let pos: Vec<usize> = ["1. Onderzoek", "2. Bouwen", "3. Testen", "4. Beveiliging"].iter().map(|k| t.find(k).unwrap()).collect();
+        assert!(pos.windows(2).all(|w| w[0] < w[1]), "vaste volgorde");
+        assert!(t.contains(r#""actie":"delegeren""#) && t.contains("Project: rekenen"));
+        // Wie test, mag ook echt tests draaien; wie onderzoekt/bouwt hoeft dat niet
+        for (agent, _, _, tools, _) in PLAN {
+            let r = role(agent).unwrap();
+            assert_eq!(tools.contains("kopie.testen"), r.runs_checks && agent == "eng_qa", "{agent}");
+        }
     }
 
     #[test]

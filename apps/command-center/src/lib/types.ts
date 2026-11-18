@@ -1950,6 +1950,31 @@ export interface WorkStep {
   ok: boolean;
 }
 
+/** Ontwikkelactiviteit (B167, arnet-core/ontwikkeling.rs): alleen echte gegevens. */
+export type DevSoort = "onderzoek" | "repository" | "download" | "analyse" | "wijziging" | "voorstel" | "test" | "vaardigheid" | "akkoord" | "fout";
+
+export interface DevStap {
+  item_id: number;
+  titel: string;
+  agent: string;
+  tool: string;
+  soort: DevSoort;
+  wat: string;
+  ok: boolean;
+  herstel: boolean;
+  uitkomst: string;
+  at: string;
+}
+
+export interface DevActivity {
+  stappen: DevStap[];
+  actief: { id: number; titel: string; agent: string; state: string; laatste: string }[];
+  werkkopieen: string[];
+  downloads: { project: string; repo: string; licentie: string; opgehaald: string }[];
+  vaardigheden: { naam: string; versie: number; status: string; uitslag: string }[];
+  wacht_op_akkoord: number;
+}
+
 /** Command Workspace (B92): echte dashboardcijfers; null = niet gekoppeld of geen vergelijking. */
 export interface DashboardKpis {
   shop_linked: boolean;
