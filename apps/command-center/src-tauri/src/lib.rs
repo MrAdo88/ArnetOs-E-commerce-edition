@@ -760,6 +760,28 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+/// Live Shell (B159): wat ARNET nu doet, alleen-lezen, al afgeschermd en schoongemaakt in de kern.
+/// De echte sleutels uit de keyring (om ook die af te schermen) houden we een minuut vast, zodat de
+/// keyring niet bij elke verversing wordt gelezen.
+#[tauri::command(async)]
+fn live_shell(limit: usize) -> Result<Vec<arnet_core::liveshell::ShellLine>, String> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static SLEUTELS: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+    let sleutels = {
+        let mut cache = SLEUTELS.lock().unwrap_or_else(|e| e.into_inner());
+        match cache.as_ref() {
+            Some((t, v)) if t.elapsed() < Duration::from_secs(60) => v.clone(),
+            _ => {
+                let v = arnet_core::gevoelig::sleutels();
+                *cache = Some((Instant::now(), v.clone()));
+                v
+            }
+        }
+    };
+    arnet_core::liveshell::feed(&conn()?, &paths()?, limit, &sleutels)
+}
+
 #[tauri::command]
 fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
     werk::steps(&conn()?, id)
@@ -2455,6 +2477,7 @@ pub fn run() {
             improve_dataset,
             work_list,
             work_steps,
+            live_shell,
             work_board,
             work_stalled,
             work_today,

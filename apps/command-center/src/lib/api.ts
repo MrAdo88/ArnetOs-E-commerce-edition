@@ -31,6 +31,7 @@ import type {
   NewAutomation,
   WorkItem,
   WorkStep,
+  ShellLine,
   WorkTool,
   CreativeAsset,
   CreativeJob,
@@ -453,7 +454,7 @@ export interface Backend {
   ariaWeather(place: string, day: number): Promise<AriaWeather>;
   /** B156: laatste nieuws, topic "algemeen" of "tech". */
   ariaNews(topic: string): Promise<AriaNews>;
-  /** B158: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
+  /** B159: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
   ariaWebSearch(query: string): Promise<AriaWebSearch>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
@@ -483,6 +484,8 @@ export interface Backend {
   listPlatforms(): Promise<Platform[]>;
   workList(): Promise<WorkItem[]>;
   workSteps(id: number): Promise<WorkStep[]>;
+  /** Live Shell (B159): de laatste regels van wat ARNET doet, oudste eerst. */
+  liveShell(limit: number): Promise<ShellLine[]>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
   workStalled(): Promise<StalledWork[]>;
   /** Wat het team vandaag deed (B126). */
@@ -1008,6 +1011,7 @@ export const tauriBackend: Backend = {
   listPlatforms: () => invoke("list_platforms"),
   workList: () => invoke("work_list"),
   workSteps: (id) => invoke("work_steps", { id }),
+  liveShell: (limit) => invoke("live_shell", { limit }),
   workBoard: (rootId) => invoke("work_board", { rootId }),
   workStalled: () => invoke("work_stalled"),
   workToday: () => invoke("work_today"),
