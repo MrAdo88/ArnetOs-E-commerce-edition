@@ -2839,7 +2839,10 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .rail-work small { color: var(--muted); font-size: 12px; }
 .rail-work .rail-progress { width: 56px; flex: none; }
 .rail-notes li { display: flex; flex-direction: column; gap: 2px; padding: 6px 4px; border-bottom: 1px solid var(--border); font-size: 13px; }
-.shell.with-rail > .rail .rail-chat, .rail.drawer .rail-chat { flex: 0 1 auto; max-height: 46%; min-height: 120px; display: flex; flex-direction: column; padding: 8px 12px 12px; border-top: 1px solid var(--border); }
+/* Gesprek altijd leesbaar (fase 9, native test op 1280×800: het gespreksvak was ±40 px hoog). Het gesprek krijgt
+   minstens 420 px (of 70% van het scherm) en tweederde van de balk; het deel erboven (avatar, stem, knoppen) krimpt en scrolt dan zelf. */
+.shell.with-rail > .rail .rail-chat, .rail.drawer .rail-chat { flex: 2 1 0; max-height: none; min-height: min(420px, 70vh); display: flex; flex-direction: column; padding: 8px 12px 12px; border-top: 1px solid var(--border); }
+.shell.with-rail > .rail .rail-scroll, .rail.drawer .rail-scroll { flex: 1 1 0; }
 .rail-chat h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; }
 .rail-chat .chat-input textarea { border-radius: 999px; background: rgba(255, 255, 255, 0.05); border-color: var(--border); padding: 10px 16px; resize: none; }
 
