@@ -127,7 +127,7 @@ describe("Command Center", () => {
     expect(await screen.findByText("E-commerce Edition")).toBeTruthy();
     expect(screen.getByText(/Bedrijf vandaag/)).toBeTruthy();
     expect(menuLabels().has("Webshop")).toBe(true);
-  });
+  }, 20_000); // Meerdere complete mount- en navigatiecycli: meer dan 5 s op tragere Windows-runners.
 
   it("toont de werkplek van de Developer Edition", async () => {
     render(<App backend={createMockBackend("developer")} />);
@@ -1808,12 +1808,11 @@ describe("Command Center", () => {
     const aria = within(await rail.findByRole("region", { name: /Gesprek met ARIA/ }));
     expect((await aria.findByLabelText("Jij")).textContent).toBe("Hoe ging de verkoop?");
     expect(aria.queryByText("Schrijf drie slogans")).toBeNull();
-    // ARNET Voice: drie liggende balken (10 blokjes per helft, B92), niets brandt zonder geluid, eerlijk label
+    // ARNET Voice Concept B: 64 radiale segmenten; rust blijft stil, de status is toegankelijk.
     const meter = await rail.findByRole("img", { name: /Spraak nog niet beschikbaar/ });
-    // Gespiegeld (B84): drie even hoge kolommen, elk een boven- en onderhelft van 10 blokjes
-    expect(Array.from(meter.querySelectorAll(".kitt-half.left")).map((c) => c.children.length)).toEqual([10, 10, 10]);
-    expect(Array.from(meter.querySelectorAll(".kitt-half.right")).map((c) => c.children.length)).toEqual([10, 10, 10]);
-    expect(meter.querySelectorAll(".kitt-seg.lit").length).toBe(0);
+    expect(meter.querySelectorAll(".voice-orb-art line")).toHaveLength(64);
+    expect(meter.querySelector(".voice-orb-halo")?.getAttribute("d")).toContain(" C ");
+    expect(meter.getAttribute("data-audio-active")).toBe("false");
     // Nog niets gedownload: geen praatknop, wel "Spraak instellen" (B83)
     expect(rail.queryByRole("button", { name: /Houd in om te praten/ })).toBeNull();
     expect(rail.getByRole("button", { name: /Spraak instellen/ })).toBeTruthy();
@@ -1921,16 +1920,13 @@ describe("Command Center", () => {
       fireEvent.click(await rail.findByRole("button", { name: /Begrepen, microfoon gebruiken/ }));
       const ptt = await rail.findByRole("button", { name: /Houd in om te praten/ });
       const meter = () => rail.getByRole("img", { name: /Stemweergave/ });
-      expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0);
-      // Indrukken: microfoon aan, meter op het geluid
+      expect(meter().getAttribute("data-audio-active")).toBe("false");
+      // Indrukken: microfoon aan, de 64 radiale segmenten volgen gemeten geluid.
       fireEvent.pointerDown(ptt);
       expect(await rail.findByText("Microfoon aan")).toBeTruthy();
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
-      // Spiegeling (B84): boven en onder even ver; buitenste kolommen gelijk, middelste het langst
-      expect(meter().querySelectorAll(".kitt-half.left .kitt-seg.lit").length).toBe(meter().querySelectorAll(".kitt-half.right .kitt-seg.lit").length);
-      const litPer = Array.from(meter().querySelectorAll(".kitt-col")).map((c) => c.querySelectorAll(".kitt-seg.lit").length);
-      expect(litPer[0]).toBe(litPer[2]);
-      expect(litPer[1]).toBeGreaterThan(litPer[0]);
+      await waitFor(() => expect(meter().getAttribute("data-audio-active")).toBe("true"));
+      expect(meter().querySelectorAll(".voice-orb-art line")).toHaveLength(64);
+      expect(meter().querySelector(".voice-orb-halo")?.getAttribute("d")).toContain(" C ");
       procs[0].onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
       // Loslaten: microfoon uit, omzetten, naar het gesprek met ARIA
       fireEvent.pointerUp(ptt);
@@ -1940,9 +1936,9 @@ describe("Command Center", () => {
       // Het antwoord wordt voorgelezen: "Spreekt", meter op de stem, daarna weer stil
       await waitFor(() => expect(sources.some((s) => s.started)).toBe(true));
       expect(rail.getByRole("img", { name: /Spreekt/ })).toBeTruthy();
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
+      await waitFor(() => expect(meter().getAttribute("data-audio-active")).toBe("true"));
       sources[0].onended?.();
-      await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0));
+      await waitFor(() => expect(meter().getAttribute("data-audio-active")).toBe("false"));
       expect(rail.getByRole("img", { name: /Stil · microfoon uit/ })).toBeTruthy();
       // Voorlezen uitzetten wordt bewaard
       fireEvent.click(rail.getByRole("button", { name: "Voorlezen staat aan" }));
