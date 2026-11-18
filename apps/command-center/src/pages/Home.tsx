@@ -32,6 +32,7 @@ import { greeting } from "../lib/rules";
 import { HomeMore } from "./HomeMore";
 import { BrowserQuick } from "./Browser";
 import { NeuralWeb, useNeuralSources, type NeuralSources } from "../components/NeuralWeb";
+import { VoicePerformance } from "../components/VoicePerformance";
 import type { DashboardKpis, Todo } from "../lib/types";
 
 // Command Workspace-dashboard (B92): het goedgekeurde ontwerp, met alleen echte gegevens.
@@ -502,6 +503,7 @@ export function Home() {
       <BrowserQuick />
       <div className="cw-body">
         {error && <div className="error-banner">{error}</div>}
+        <VoicePerformance />
         <Kpis k={data} />
         <div className="cw-row">
           <RevenueChart k={data} days={days} setDays={setDays} />

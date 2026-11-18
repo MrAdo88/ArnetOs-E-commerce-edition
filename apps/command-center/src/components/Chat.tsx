@@ -10,6 +10,9 @@ import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
 import { WorkProgress } from "./WorkProgress";
 import { AgentAvatar } from "./AgentAvatar";
+import { SentenceStream } from "../lib/sentences";
+import * as metrics from "../lib/voiceMetrics";
+import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
 const STATE_TEXT: Record<string, string> = {
@@ -265,29 +268,58 @@ export function Chat({
     return all;
   };
 
+  // Een gesproken vraag terwijl er nog een loopt: niet kwijtraken, maar daarna versturen (B177).
+  const queuedSpoken = useRef<string | null>(null);
   const send = async (raw: string, spoken = false) => {
     const t = raw.trim();
-    if (!t || pending) return;
+    if (!t) return;
+    if (pending) {
+      if (spoken) queuedSpoken.current = t;
+      return;
+    }
     setPending(t);
     setText("");
     setError(null);
+    // Gesproken vraag (B177): elke hele, gecontroleerde zin gaat meteen naar de stem, niet pas als het
+    // hele antwoord binnen is. Wat aan het eind nog ontbreekt, volgt daarna; niets dubbel.
+    const turn = spoken ? newTurn() : 0;
+    const stream = new SentenceStream();
+    const speak = (sentences: string[]) => {
+      if (!spoken || sentences.length === 0) return;
+      metrics.mark("eersteZin");
+      for (const s of sentences) speechSay(turn, s);
+    };
+    const onText = (visible: string) => {
+      setStreamed(visible);
+      if (!spoken) return;
+      metrics.mark("eersteTekst");
+      speak(stream.push(visible));
+    };
+    if (spoken) metrics.mark("vraagStart");
     try {
       if (!/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
-      const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, setStreamed);
+      const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, onText);
       setView(v);
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
-        if (answer) onAnswer?.(answer.content);
+        if (answer) speak(stream.finish(answer.content));
       }
       await refreshList();
     } catch (e) {
       setError(errorText(e));
+      if (spoken) metrics.fail(errorText(e));
       setText(t);
     } finally {
+      if (spoken) speechDone(turn);
       setPending(null);
       setStreamed("");
+      const next = queuedSpoken.current;
+      queuedSpoken.current = null;
+      if (next) setTimeout(() => void sendRef.current(next, true), 0);
     }
   };
+  const sendRef = useRef(send);
+  sendRef.current = send;
 
   // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen. Is ARIA nog bezig,
   // dan wacht hij tot het vorige klaar is (niet stil laten vallen).
