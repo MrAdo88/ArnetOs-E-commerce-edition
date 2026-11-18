@@ -760,6 +760,62 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+// --- Task Commander, Skill Engine en Workflow Library (B162) ---
+
+/// Plan voorstellen met de gekozen AI. Voert niets uit; de gebruiker past het plan aan en start het zelf.
+#[tauri::command]
+async fn commander_propose(text: String) -> Result<arnet_core::commander::Plan, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::commander::propose(&db::open(&p)?, &settings, &Endpoints::default(), &text)).await
+}
+
+/// Een door de gebruiker goedgekeurd plan starten als werk (hoofdopdracht met deelstappen).
+#[tauri::command]
+fn commander_start(plan: arnet_core::commander::Plan) -> Result<arnet_core::commander::Started, String> {
+    arnet_core::commander::start(&conn()?, &paths()?, &plan)
+}
+
+#[tauri::command]
+fn skills_list() -> Result<Vec<arnet_core::commander::Skill>, String> {
+    arnet_core::commander::skills(&conn()?)
+}
+
+#[tauri::command]
+fn skill_save(skill: arnet_core::commander::Skill) -> Result<arnet_core::commander::Skill, String> {
+    arnet_core::commander::save_skill(&conn()?, &paths()?, &skill)
+}
+
+#[tauri::command]
+fn skill_delete(id: i64) -> Result<(), String> {
+    arnet_core::commander::delete_skill(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn skill_run(id: i64, values: std::collections::BTreeMap<String, String>) -> Result<werk::WorkItem, String> {
+    arnet_core::commander::run_skill(&conn()?, &paths()?, id, &values)
+}
+
+#[tauri::command]
+fn workflows_list() -> Result<Vec<arnet_core::commander::Workflow>, String> {
+    arnet_core::commander::workflows(&conn()?)
+}
+
+#[tauri::command]
+fn workflow_save(name: String, description: String, plan: arnet_core::commander::Plan) -> Result<arnet_core::commander::Workflow, String> {
+    arnet_core::commander::save_workflow(&conn()?, &paths()?, &name, &description, &plan)
+}
+
+#[tauri::command]
+fn workflow_delete(id: String) -> Result<(), String> {
+    arnet_core::commander::delete_workflow(&conn()?, &paths()?, &id)
+}
+
+#[tauri::command]
+fn workflow_start(id: String, values: std::collections::BTreeMap<String, String>) -> Result<arnet_core::commander::Started, String> {
+    arnet_core::commander::start_workflow(&conn()?, &paths()?, &id, &values)
+}
+
 /// Softwareregister (B161): alle software die ARNET kent, met de echte stand. Alleen lezen: het
 /// register installeert of koppelt niets. Leest alleen óf een sleutel bestaat, nooit de waarde.
 #[tauri::command]
@@ -2507,6 +2563,16 @@ pub fn run() {
             work_steps,
             live_shell,
             software_registry,
+            commander_propose,
+            commander_start,
+            skills_list,
+            skill_save,
+            skill_delete,
+            skill_run,
+            workflows_list,
+            workflow_save,
+            workflow_delete,
+            workflow_start,
             work_board,
             work_stalled,
             work_today,

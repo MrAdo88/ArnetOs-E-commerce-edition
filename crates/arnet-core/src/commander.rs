@@ -378,87 +378,33 @@ pub struct Workflow {
     pub missing: Vec<String>,
 }
 
+#[cfg(test)]
 fn st(key: &str, agent: &str, title: &str, description: &str, after: &[&str]) -> PlanStep {
     PlanStep { key: key.into(), agent: agent.into(), title: title.into(), description: description.into(), criteria: String::new(), after: after.iter().map(|a| a.to_string()).collect() }
 }
 
-/// Ingebouwde werkstromen. Teksten zonder verzonnen cijfers; [velden] vult de gebruiker in.
-pub fn builtin() -> Vec<(&'static str, &'static str, &'static str, Plan)> {
-    vec![
-        (
-            "product-lanceren",
-            "Nieuw product lanceren",
-            "Productinfo, beeld en een lanceerplan voor één product.",
-            Plan {
-                goal: "[product] lanceren".into(),
-                coordinator: "ceo".into(),
-                steps: vec![
-                    st("1", "shopify", "Productinfo voor [product]", "Zet de productinformatie van [product] op een rij: wat staat er al in de winkel, wat ontbreekt (titel, beschrijving, prijs, voorraad). Wijzig niets in de winkel.", &[]),
-                    st("2", "creative", "Beeldidee voor [product]", "Maak twee ideeën voor productbeelden van [product], met een korte beschrijving per beeld.", &[]),
-                    st("3", "marketing", "Lanceerplan voor [product]", "Maak een lanceerplan voor [product] met drie conceptberichten voor social media. Niets plaatsen: alleen concepten.", &["1"]),
-                ],
-            },
-        ),
-        (
-            "weekrapport",
-            "Weekrapport",
-            "Omzet, bestellingen en een korte samenvatting van de week.",
-            Plan {
-                goal: "Weekrapport van deze week".into(),
-                coordinator: "ceo".into(),
-                steps: vec![
-                    st("1", "finance", "Cijfers van deze week", "Zet de omzet en kosten van deze week op een rij uit de gegevens die ARNET heeft. Ontbreken gegevens, zeg dat (geen schattingen).", &[]),
-                    st("2", "shopify", "Bestellingen en voorraad", "Vat de bestellingen van deze week samen en noem producten met weinig voorraad.", &[]),
-                ],
-            },
-        ),
-        (
-            "maandafsluiting",
-            "Maandafsluiting",
-            "Facturen en boekhouding van [maand] nalopen en samenvatten.",
-            Plan {
-                goal: "Maandafsluiting [maand]".into(),
-                coordinator: "finance".into(),
-                steps: vec![
-                    st("1", "facturatie", "Openstaande facturen [maand]", "Maak een lijst van facturen uit [maand] die nog niet betaald zijn. Niets versturen.", &[]),
-                    st("2", "boekhouding", "Boekhouding [maand] nalopen", "Controleer of alle inkomsten en uitgaven van [maand] geboekt zijn en noem wat ontbreekt.", &[]),
-                ],
-            },
-        ),
-        (
-            "klantvragen",
-            "Klantvragen beantwoorden",
-            "Antwoorden voorstellen op open klantvragen.",
-            Plan {
-                goal: "Open klantvragen beantwoorden".into(),
-                coordinator: "ceo".into(),
-                steps: vec![st("1", "klantenservice", "Antwoorden voorstellen", "Stel antwoorden voor op de open klantvragen. Alleen concepten: versturen gebeurt pas na goedkeuring.", &[])],
-            },
-        ),
-        (
-            "video-aankondigen",
-            "Video maken en aankondigen",
-            "Een video over [onderwerp] voorbereiden en daarna aankondigen.",
-            Plan {
-                goal: "Video over [onderwerp]".into(),
-                coordinator: "ceo".into(),
-                steps: vec![
-                    st("1", "video", "Script voor [onderwerp]", "Schrijf een kort videoscript over [onderwerp], met een titel en een beschrijving.", &[]),
-                    st("2", "marketing", "Aankondiging van de video", "Maak op basis van het script drie conceptberichten om de video aan te kondigen. Niets plaatsen.", &["1"]),
-                ],
-            },
-        ),
-        (
-            "onderzoek-advies",
-            "Onderzoek en advies",
-            "Iets uitzoeken over [onderwerp] en een advies geven.",
-            Plan {
-                goal: "Advies over [onderwerp]".into(),
-                coordinator: "ceo".into(),
-                steps: vec![st("1", "growth", "Onderzoek naar [onderwerp]", "Zoek uit wat er over [onderwerp] bekend is, met bronnen. Verzin niets.", &[])],
-            },
-        ),
-    ]
+/// Ingebouwde werkstromen (`data/werkstromen.json`, gedeeld met de demo-backend). Teksten zonder
+/// verzonnen cijfers; [velden] vult de gebruiker in.
+#[derive(Deserialize)]
+struct BuiltinFile {
+    workflows: Vec<BuiltinFlow>,
+}
+
+#[derive(Deserialize)]
+struct BuiltinFlow {
+    id: String,
+    name: String,
+    description: String,
+    plan: Plan,
+}
+
+pub fn builtin() -> Vec<(String, String, String, Plan)> {
+    serde_json::from_str::<BuiltinFile>(include_str!("../data/werkstromen.json"))
+        .expect("data/werkstromen.json is geldig (test controleert dit)")
+        .workflows
+        .into_iter()
+        .map(|f| (f.id, f.name, f.description, f.plan))
+        .collect()
 }
 
 fn plan_fields(p: &Plan) -> Vec<String> {
@@ -490,7 +436,7 @@ fn describe(id: String, name: &str, description: &str, plan: Plan, builtin: bool
 
 pub fn workflows(conn: &Connection) -> Result<Vec<Workflow>, String> {
     let avail: Vec<String> = available_agents(conn)?.into_iter().map(|a| a.id).collect();
-    let mut out: Vec<Workflow> = builtin().into_iter().map(|(id, name, d, p)| describe(format!("ingebouwd:{id}"), name, d, p, true, 0, &avail)).collect();
+    let mut out: Vec<Workflow> = builtin().into_iter().map(|(id, name, d, p)| describe(format!("ingebouwd:{id}"), &name, &d, p, true, 0, &avail)).collect();
     let mut stmt = conn.prepare("SELECT id, name, description, plan, uses FROM workflows ORDER BY name COLLATE NOCASE, id").map_err(err)?;
     let rows = stmt
         .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, i64>(4)?)))
