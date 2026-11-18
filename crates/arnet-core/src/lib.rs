@@ -58,6 +58,7 @@ pub mod gevoelig;
 pub mod ai_verbruik;
 pub mod contextvenster;
 pub mod live;
+pub mod zoeken;
 pub mod proces;
 pub mod modelkeuze;
 pub mod werkwijzen;

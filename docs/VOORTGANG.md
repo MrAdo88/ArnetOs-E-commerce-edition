@@ -16,7 +16,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B158) (18-11)
+## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B159) (18-11)
 
 Plan en voortgangsmeter: [`docs/AUTONOME-ONTWIKKELAAR.md`](AUTONOME-ONTWIKKELAAR.md) (2 van 13 fasen). Agents met "web: lezen" (o.a. het engineering-team) kunnen nu openbare GitHub-repositories zoeken en bekijken: zoeken, repo-gegevens (licentie, onderhoud), bestandenlijst, één bestand, commits, issues/PR's. Alleen lezen, geen account, niets naar GitHub geschreven. ✅ 7 tests (nagebootste GitHub + takenmotor), echt getest tegen api.github.com. ⏳ Niet getest: native app met echt AI-model; privé-repo's (nog niet gebouwd).
 

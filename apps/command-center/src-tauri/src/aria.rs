@@ -397,6 +397,19 @@ pub async fn aria_weather(place: String, day: u8) -> Result<arnet_core::live::We
     .await
 }
 
+/// Zoeken op internet (B158): Brave Search met de eigen sleutel van de gebruiker, anders Wikipedia.
+#[tauri::command]
+pub async fn aria_web_search(query: String) -> Result<arnet_core::zoeken::Zoekresultaat, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let r = arnet_core::zoeken::zoek(&arnet_core::ai::Endpoints::default(), &query);
+        let _ = aria_acties::record(&p, "zoeken", &format!("internet: {}", query.chars().take(80).collect::<String>()), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
 /// Laatste nieuws (B156): NOS en Tweakers, met bron, link en tijd. `topic`: "algemeen" of "tech".
 #[tauri::command]
 pub async fn aria_news(topic: String) -> Result<arnet_core::live::Nieuws, String> {

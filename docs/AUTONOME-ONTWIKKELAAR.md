@@ -1,4 +1,4 @@
-# ARIA als autonome ontwikkelaar (B158)
+# ARIA als autonome ontwikkelaar (B159)
 
 Doel (opdracht founder, 18-11): ARIA kan zelfstandig onderzoek doen, code lezen en (in een
 afgeschermde werkmap) code verbeteren en testen, en zo veilig nieuwe vaardigheden bijbouwen.
