@@ -54,6 +54,23 @@ pub fn scan(text: &str, sleutels: &[String]) -> Labels {
     Labels { persoonsgegevens, geheim }
 }
 
+/// Geheimen en persoonsgegevens in een tekst vervangen door `••••` (voor tonen, B159 Live Shell).
+/// Dezelfde patronen als [`scan`]; `sleutels` zijn echte sleutelwaarden uit de keyring.
+pub fn afschermen(text: &str, sleutels: &[String]) -> String {
+    const M: &str = "••••";
+    let mut out = text.to_string();
+    for s in sleutels.iter().filter(|s| s.len() >= 8) {
+        out = out.replace(s.as_str(), M);
+    }
+    out = GEHEIM.replace_all(&out, M).into_owned();
+    out = EMAIL.replace_all(&out, M).into_owned();
+    out = IBAN
+        .replace_all(&out, |c: &regex::Captures| if c[0].chars().filter(|c| c.is_ascii_digit()).count() >= 9 { M.to_string() } else { c[0].to_string() })
+        .into_owned();
+    out = KAART.replace_all(&out, |c: &regex::Captures| if luhn(&c[0]) { M.to_string() } else { c[0].to_string() }).into_owned();
+    TELEFOON.replace_all(&out, M).into_owned()
+}
+
 /// Wat mag niet naar dit gereedschap (OpenJarvis `SINK_POLICY`, ARNET-gereedschap)? `None` = geen uitgaand gereedschap.
 fn verboden(tool: &str) -> Option<Labels> {
     match tool {
