@@ -4,7 +4,7 @@ import { App } from "../App";
 import { createMockBackend } from "../lib/api";
 import * as metrics from "../lib/voiceMetrics";
 
-// Spraak per zin en onderbreken (B162), met een nagebootste geluidskaart en microfoon.
+// Spraak per zin en onderbreken (B165), met een nagebootste geluidskaart en microfoon.
 
 afterEach(() => {
   cleanup();
@@ -113,7 +113,7 @@ async function setup(prepare?: (b: ReturnType<typeof createMockBackend>) => Prom
   return { ...audio, backend, rail, ptt, talk, spoken, streamed, release: () => release(), isFinished: () => finished };
 }
 
-describe("ARIA spreekt per zin (B162)", () => {
+describe("ARIA spreekt per zin (B165)", () => {
   it("de eerste zin klinkt al voordat het hele antwoord binnen is; de rest volgt op volgorde, zonder dubbelingen", async () => {
     metrics.clearVoiceMetrics();
     const t = await setup();
@@ -155,7 +155,7 @@ describe("ARIA spreekt per zin (B162)", () => {
   });
 });
 
-describe("ElevenLabs en stemprofielen (B162)", () => {
+describe("ElevenLabs en stemprofielen (B165)", () => {
   const eleven = async (b: ReturnType<typeof createMockBackend>, limit = 10000) => {
     await b.setSecret("elevenlabs_api_key", "test-sleutel");
     const st = await b.getSettings();

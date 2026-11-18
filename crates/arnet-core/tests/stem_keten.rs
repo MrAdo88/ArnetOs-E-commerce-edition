@@ -1,4 +1,4 @@
-//! Meting van de hele stemketen met echte onderdelen (B162): opname → whisper.cpp → ARIA (Ollama) →
+//! Meting van de hele stemketen met echte onderdelen (B165): opname → whisper.cpp → ARIA (Ollama) →
 //! Piper. Vergelijkt het oude gedrag (zwaarste model, 30 s-venster, heel antwoord afwachten, heel
 //! antwoord in één keer omzetten) met het nieuwe (STT-plan "snel" via de blijvende whisper-server,
 //! eerste gecontroleerde zin meteen naar de blijvende Piper). Alleen afspelen in de app ontbreekt.
@@ -72,7 +72,7 @@ fn stemketen_oud_tegen_nieuw() {
     // Opwarmen: Ollama laadt het model, servers starten (telt niet mee; in de app gebeurt dit één keer).
     let w0 = std::fs::read(wavs.join("v1.wav")).unwrap();
     let _ = spraak::transcribe_auto(&paths, &nieuw, &w0, "nl").unwrap();
-    let _ = assistent::ask_agent(&conn, &paths, &base, &Endpoints::default(), assistent::ARIA, None, "Hallo").unwrap();
+    let _ = assistent::ask_agent_streaming(&conn, &paths, &base, &Endpoints::default(), assistent::ARIA, None, "Hallo", Box::new(|_: &str| {})).unwrap();
     let _ = spraak::speak(&paths, stem, "Hallo.", 1.0).unwrap();
 
     let (mut o_stt, mut o_ai, mut o_tts, mut o_tot) = (vec![], vec![], vec![], vec![]);
@@ -86,12 +86,12 @@ fn stemketen_oud_tegen_nieuw() {
         let tekst = spraak::transcribe_with(&cli, &plan, &wav, "nl").unwrap();
         let stt = t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = Instant::now();
-        let v = assistent::ask_agent(&conn, &paths, &oud, &Endpoints::default(), assistent::ARIA, None, &tekst).unwrap();
+        // Zoals de app het deed: dezelfde streaming-route, maar wachten tot het hele antwoord binnen is.
+        let v = assistent::ask_agent_streaming(&conn, &paths, &oud, &Endpoints::default(), assistent::ARIA, None, &tekst, Box::new(|_: &str| {})).unwrap();
         let ai = t1.elapsed().as_secs_f64() * 1000.0;
         let antwoord = v.messages.iter().rev().find(|m| m.role == "assistent").map(|m| m.content.clone()).unwrap_or_default();
         let t2 = Instant::now();
-        // Oude weg: Piper los gestart voor het hele antwoord.
-        spraak::piper_worker::stop();
+        // Oude weg: Piper los gestart voor het hele antwoord (raakt de blijvende Piper niet).
         let _ = spraak::speak_once(&paths, stem, &antwoord, 1.0);
         let tts = t2.elapsed().as_secs_f64() * 1000.0;
         o_stt.push(stt);

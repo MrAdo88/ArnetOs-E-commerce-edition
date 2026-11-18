@@ -2684,7 +2684,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("ARNET Command Center kon niet starten")
         .run(|_, event| {
-            // Blijvende spraakherkenning (B162) netjes stoppen; geen los proces achterlaten.
+            // Blijvende spraakherkenning (B165) netjes stoppen; geen los proces achterlaten.
             if let tauri::RunEvent::Exit = event {
                 arnet_core::spraak_server::stop();
                 arnet_core::spraak::piper_worker::stop();

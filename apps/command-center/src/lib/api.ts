@@ -725,11 +725,11 @@ export interface Backend {
   voiceRemoveVoice(id: string): Promise<void>;
   /** WAV 16 kHz mono als base64 → tekst. */
   voiceTranscribe(audio: string, lang: string): Promise<string>;
-  /** ElevenLabs (B162): één zin, geluid in stukjes (PCM 16 bit, base64). Alleen na keuze + bevestiging. */
+  /** ElevenLabs (B165): één zin, geluid in stukjes (PCM 16 bit, base64). Alleen na keuze + bevestiging. */
   voiceSpeakStream(text: string, lang: string, speed: number, onAudio: (b64: string) => void): Promise<ElevenStats>;
   voiceSpeakCancel(): Promise<void>;
   elevenlabsUsage(): Promise<ElevenUsage>;
-  /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B162). */
+  /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B165). */
   voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;

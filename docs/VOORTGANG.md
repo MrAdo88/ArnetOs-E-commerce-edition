@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## ARIA-stem sneller (B165) (18-11)
+
+Zie [`ARIA-STEM.md`](ARIA-STEM.md). Spraakherkenning "snel" (20 s → ±1 s op 4 kernen), whisper-server en Piper blijven geladen, antwoord per zin voorlezen, onderbreken met de knop, meting per stap (dashboard: Stemprestaties), stemprofielen in Voice Studio, ElevenLabs optioneel (betaald, met maandgrens). Stemdownloads werken weer (vaste versie). ✅ Kerntests, Vitest, echte metingen op Linux (whisper.cpp, Piper, Ollama qwen2.5:1.5b). ⏳ Niet getest: echte microfoon en menselijke stem, Windows/macOS-build met whisper-server, echt ElevenLabs (geen sleutel, betaald).
+
 ## Task Commander, Skill Engine en Workflow Library (B164) (18-11)
 
 Mijn Werk → Task Commander: plan voor meerdere agents uit gewone taal (AI stelt voor, jij start), eigen skills met [velden], werkstroombibliotheek (6 ingebouwd + eigen). ✅ Kerntests (planregels, plan wordt boom van werk, robuust AI-antwoord lezen, velden verplicht, skills, bibliotheek; plan loopt in de echte takenlus van deelstap tot hoofdopdracht; upgradetest database 54) · Vitest (zelf samenstellen en starten, geen AI = eerlijke melding, ongeldig plan geweigerd, skill en werkstroom starten) · gezien in de app met demogegevens. ⏳ Niet getest: een plan voorstellen met een echte AI (lokaal of extern) en native Windows/macOS.

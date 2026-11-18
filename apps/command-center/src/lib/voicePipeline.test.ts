@@ -3,7 +3,7 @@ import { SentenceStream, splitSentences } from "./sentences";
 import * as metrics from "./voiceMetrics";
 import { currentTurn, done, interrupt, isLive, newTurn, onSpeech, say, type SpeechEvent } from "./ariaSpeech";
 
-describe("zinnen voor de stem (B162)", () => {
+describe("zinnen voor de stem (B165)", () => {
   it("knipt op zinseinde, niet op afkortingen of getallen", () => {
     expect(splitSentences("Hallo. Dit kost 3.5 euro, bijv. bij bol.com! Klaar?")).toEqual(["Hallo.", "Dit kost 3.5 euro, bijv. bij bol.com!", "Klaar?"]);
     expect(splitSentences("- punt een\n- punt twee")).toEqual(["- punt een", "- punt twee"]);
@@ -21,7 +21,7 @@ describe("zinnen voor de stem (B162)", () => {
   });
 });
 
-describe("spraakkanaal met beurten (B162)", () => {
+describe("spraakkanaal met beurten (B165)", () => {
   it("na onderbreken wordt niets meer van die beurt uitgesproken, een nieuwe beurt wel", () => {
     const seen: SpeechEvent[] = [];
     const off = onSpeech((e) => seen.push(e));
@@ -40,7 +40,7 @@ describe("spraakkanaal met beurten (B162)", () => {
   });
 });
 
-describe("stemdiagnose (B162)", () => {
+describe("stemdiagnose (B165)", () => {
   it("meet elke stap één keer, rekent totaal en p50/p95, en telt onderbreken en fouten", () => {
     metrics.clearVoiceMetrics();
     for (const [i, ms] of [1200, 1500, 900, 4000].entries()) {

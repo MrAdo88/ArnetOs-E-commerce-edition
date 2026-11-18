@@ -1941,7 +1941,7 @@ describe("Command Center", () => {
       await waitFor(() => expect(sources.some((s) => s.started)).toBe(true));
       expect(rail.getByRole("img", { name: /Spreekt/ })).toBeTruthy();
       await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
-      // Per zin voorgelezen (B162): steeds één zin tegelijk, op volgorde; daarna weer stil.
+      // Per zin voorgelezen (B165): steeds één zin tegelijk, op volgorde; daarna weer stil.
       for (let i = 0; i < 20 && !rail.queryByRole("img", { name: /Stil · microfoon uit/ }); i++) {
         await waitFor(() => expect(sources.length).toBeGreaterThan(i));
         await waitFor(() => expect(sources[i].started).toBe(true));
@@ -2064,7 +2064,7 @@ describe("Command Center", () => {
     }
   });
 
-  it("Voice Studio: stemprofielen en ElevenLabs alleen met bevestiging, sleutel en stem (B162)", async () => {
+  it("Voice Studio: stemprofielen en ElevenLabs alleen met bevestiging, sleutel en stem (B165)", async () => {
     const backend = createMockBackend();
     await backend.voiceInstallStt("base");
     render(<App backend={backend} />);

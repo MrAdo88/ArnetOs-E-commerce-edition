@@ -80,11 +80,11 @@ export interface Settings {
   /** Online-variant (HTTP op 127.0.0.1 met toegangssleutel). */
   mcp_http_enabled: boolean;
   mcp_http_port: number;
-  /** Spraakherkenning voor gesprekken (B162): "snel" of "nauwkeurig". */
+  /** Spraakherkenning voor gesprekken (B165): "snel" of "nauwkeurig". */
   voice_stt_mode: "snel" | "nauwkeurig";
   /** Vast taalmodel ("base", "small", "turbo"); leeg = automatisch. */
   voice_stt_model: string;
-  /** Stem voor ARIA (B162): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
+  /** Stem voor ARIA (B165): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
   voice_tts_provider: "lokaal" | "elevenlabs";
   /** Bevestigd dat ElevenLabs geld kost; zonder dit nooit een aanvraag. */
   elevenlabs_ok: boolean;
@@ -3364,7 +3364,7 @@ export interface AnalysisPreview {
   evidence: string;
 }
 
-/** Spraakherkenning met meetgegevens (B162). */
+/** Spraakherkenning met meetgegevens (B165). */
 export interface Transcript {
   text: string;
   /** "base", "small" of "turbo". */
@@ -3375,7 +3375,7 @@ export interface Transcript {
   ms: number;
 }
 
-/** ElevenLabs (B162). */
+/** ElevenLabs (B165). */
 export interface ElevenStats {
   first_chunk_ms: number;
   bytes: number;

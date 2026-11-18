@@ -53,7 +53,7 @@ pub async fn voice_transcribe(audio: String, lang: String) -> Result<String, Str
     blocking(move || spraak::transcribe_auto(&p, &settings, &wav, &lang).map(|t| t.text)).await
 }
 
-/// Zoals `voice_transcribe`, met model, motor en rekentijd voor de stemdiagnose (B162).
+/// Zoals `voice_transcribe`, met model, motor en rekentijd voor de stemdiagnose (B165).
 #[tauri::command]
 pub async fn voice_transcribe_timed(audio: String, lang: String) -> Result<spraak::Transcript, String> {
     if audio.len() > spraak::MAX_RECORDING_BYTES * 4 / 3 + 8 {
@@ -80,7 +80,7 @@ pub async fn voice_save(text: String, voice: String, speed: f32) -> Result<Strin
     blocking(move || spraak::save_voiceover(&p, &arnet_core::video::default_output_dir(), &voice, &text, speed).map(|path| path.to_string_lossy().into_owned())).await
 }
 
-/// ElevenLabs-stream (B162): telt op bij elke nieuwe zin of onderbreking; een lopende stream stopt
+/// ElevenLabs-stream (B165): telt op bij elke nieuwe zin of onderbreking; een lopende stream stopt
 /// zodra het getal verandert (geen betaalde tekst die doorloopt na onderbreken).
 static EL_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

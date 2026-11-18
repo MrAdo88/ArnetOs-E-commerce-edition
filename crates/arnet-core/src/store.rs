@@ -219,12 +219,12 @@ pub struct Settings {
     pub mcp_enabled: bool,
     /// Rechten van de AI-koppeling: "lezen", "taken", "voorstellen" (zie `mcp::SCOPES`).
     pub mcp_scopes: Vec<String>,
-    /// Spraakherkenning voor gesprekken met ARIA (B162): "snel" (standaard; vlot genoeg voor een gesprek)
-    /// of "nauwkeurig" (het zwaarste geïnstalleerde model, zoals vóór B162).
+    /// Spraakherkenning voor gesprekken met ARIA (B165): "snel" (standaard; vlot genoeg voor een gesprek)
+    /// of "nauwkeurig" (het zwaarste geïnstalleerde model, zoals vóór B165).
     pub voice_stt_mode: String,
     /// Vast taalmodel voor spraak ("base", "small", "turbo"); leeg = ARNET kiest bij de modus.
     pub voice_stt_model: String,
-    /// Stem voor ARIA (B162): "lokaal" (Piper of Mac-stem, gratis) of "elevenlabs" (betaald, optioneel).
+    /// Stem voor ARIA (B165): "lokaal" (Piper of Mac-stem, gratis) of "elevenlabs" (betaald, optioneel).
     pub voice_tts_provider: String,
     /// ElevenLabs: de gebruiker heeft bevestigd dat dit geld kost. Zonder dit vinkje nooit een aanvraag.
     pub elevenlabs_ok: bool,
