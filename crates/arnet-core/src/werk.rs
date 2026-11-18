@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 55] = [
+pub const TOOLS: [Tool; 58] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -401,6 +401,28 @@ pub const TOOLS: [Tool; 55] = [
         op: "uitvoeren",
         description: "Het verschil van de werkkopie (na goedkeuring) als nieuwe git-branch arnet/... met één commit in het echte project; werkmap en huidige branch blijven gelijk, nooit pushen",
         input: r#"{"project": "naam", "titel": "korte commit-titel"}"#,
+    },
+    // Git en GitHub schrijven (B181): alleen arnet/-branches, nooit samenvoegen of forceren (gitwerk.rs).
+    Tool {
+        id: "git.conflicten",
+        category: "bestanden",
+        op: "lezen",
+        description: "Controleren of een arnet/-branch zonder conflicten in een andere branch kan (alleen lezen, niets samengevoegd)",
+        input: r#"{"project": "naam", "branch": "arnet/12-titel", "doel": "optioneel, bijv. main"}"#,
+    },
+    Tool {
+        id: "git.pushen",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een arnet/-branch naar origin pushen (goedkeuring; nooit main, nooit geforceerd, met de git-inlog van de gebruiker)",
+        input: r#"{"project": "naam", "branch": "arnet/12-titel"}"#,
+    },
+    Tool {
+        id: "github.pr_maken",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "Een pull request als CONCEPT maken voor een gepushte arnet/-branch (goedkeuring; met GitHub-sleutel, anders een link); nooit samenvoegen",
+        input: r#"{"project": "naam", "branch": "arnet/12-titel", "titel": "korte titel", "tekst": "wat en waarom", "basis": "optioneel, bijv. main"}"#,
     },
     Tool {
         id: "kopie.testen",
@@ -2083,6 +2105,9 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "kopie.schrijven" => crate::werkkopie::write(&crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "pad"), text(input, "inhoud")),
         "kopie.verschil" => crate::werkkopie::diff(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id),
         "kopie.voorstel" => crate::werkkopie::propose(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel"), text(input, "uitleg")),
+        "git.conflicten" => crate::gitwerk::conflicts(&engineering::projects_dir(settings), text(input, "project"), text(input, "branch"), text(input, "doel")),
+        "git.pushen" => crate::gitwerk::push(&engineering::projects_dir(settings), text(input, "project"), text(input, "branch")),
+        "github.pr_maken" => crate::gitwerk::pull_request(&endpoints.github, &engineering::projects_dir(settings), text(input, "project"), text(input, "branch"), text(input, "titel"), text(input, "tekst"), text(input, "basis")),
         "kopie.toepassen" => crate::werkkopie::apply_branch(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel")),
         "kopie.testen" => crate::werkkopie::test(&crate::werkkopie::base(paths), text(input, "project"), item.root_id),
         "project.lijst" => engineering::list_projects(&engineering::projects_dir(settings)),

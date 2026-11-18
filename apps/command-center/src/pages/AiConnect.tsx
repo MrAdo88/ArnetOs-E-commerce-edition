@@ -38,7 +38,7 @@ function Billing({ o }: { o: AiConnectOverview }) {
       </h2>
       <p>{b.explanation}</p>
       {b.paid.length > 0 && (
-        // Gegroepeerd per aanbieder en rol (B182): één regel in plaats van twintig bijna gelijke.
+        // Gegroepeerd per aanbieder en rol (B191): één regel in plaats van twintig bijna gelijke.
         <ul>
           {groupPaid(b.paid).map(([key, label, agents]) => (
             <li key={key}>

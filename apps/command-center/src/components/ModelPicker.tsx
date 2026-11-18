@@ -3,7 +3,7 @@ import { Check, RefreshCw } from "lucide-react";
 import { classifyModels, MODEL_TABS, modelsFor, type ModelCategory } from "../lib/modelCatalog";
 
 /**
- * Modelkiezer (B181): modellen als kaarten in plaats van een modelnaam intypen.
+ * Modelkiezer (B190): modellen als kaarten in plaats van een modelnaam intypen.
  * De lijst komt uit echte ontdekking (zie modelCatalog.ts); zonder lijst toont hij eerlijk waarom en een knop
  * om te zoeken. Zelf een naam invullen kan nog onder "Geavanceerd" (children).
  */

@@ -1,5 +1,5 @@
 /**
- * Modelkiezer (B181): de lijst komt ALTIJD uit echte ontdekking (Ollama /api/tags of /models bij de aanbieder,
+ * Modelkiezer (B190): de lijst komt ALTIJD uit echte ontdekking (Ollama /api/tags of /models bij de aanbieder,
  * met de sleutel van de gebruiker, dus alleen modellen waar die toegang toe heeft). Hier staan alleen de
  * ARNET-regels om die echte namen in te delen. Categorieën zijn een schatting op de modelnaam; dat staat ook
  * zo in het scherm. Er wordt hier nooit een model verzonnen of een prijs genoemd.

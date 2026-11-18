@@ -77,7 +77,14 @@ fn fetch(api: &str, path: &str) -> Result<Vec<u8>, String> {
         if !allowed(&url, api) {
             return Err("GitHub verwees naar een adres buiten GitHub; download geweigerd".into());
         }
-        let resp = client.get(&url).set("User-Agent", "ARNET-Desktop").set("Accept", "application/vnd.github+json").call().map_err(crate::github::error)?;
+        let mut req = client.get(&url).set("User-Agent", "ARNET-Desktop").set("Accept", "application/vnd.github+json");
+        // De sleutel (voor privé-repo's) alleen naar de API zelf; de downloadserver krijgt een eigen tijdelijke link.
+        if crate::http::host_of(&url) == crate::http::host_of(api) {
+            if let Some(t) = crate::github::token() {
+                req = req.set("Authorization", &format!("Bearer {}", t.trim()));
+            }
+        }
+        let resp = req.call().map_err(crate::github::error)?;
         if (300..400).contains(&resp.status()) {
             let loc = resp.header("location").ok_or("GitHub gaf een doorverwijzing zonder adres")?;
             url = if loc.starts_with('/') {
