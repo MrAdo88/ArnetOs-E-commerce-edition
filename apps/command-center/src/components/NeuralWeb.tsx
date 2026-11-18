@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   Bot,
   BookOpen,
@@ -1061,7 +1061,7 @@ const LEGEND: [NodeState, string][] = [
   ["uit", "Niet gekoppeld"],
 ];
 
-function Panel({ src, shell, big, onExpand, onClose, paused = false }: { src: NeuralSources; shell: ShellFeed; big: boolean; onExpand?: () => void; onClose?: () => void; paused?: boolean }) {
+function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, top }: { src: NeuralSources; shell: ShellFeed; big: boolean; onExpand?: () => void; onClose?: () => void; paused?: boolean; widgets?: ReactNode; top?: ReactNode }) {
   const [tick, setTick] = useState(0);
   // Elke 15 s opnieuw afleiden: "klaar" en "fout" verlopen vanzelf, ook zonder nieuwe gegevens.
   useEffect(() => {
@@ -1093,7 +1093,8 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false }: { src: Ne
   const detail = selected ? <Detail id={selected} nodes={nodes} agents={agents} events={src.events} expanded={expanded} setExpanded={setExpanded} onClose={() => setSelected(null)} summary={summary} /> : null;
 
   return (
-    <section className={`nw${big ? " big" : ""}`} aria-label="ARNET Brain · Neuraal web" data-testid={big ? "neural-web-big" : "neural-web"}>
+    <section className={`nw${big ? " big" : ""}${top && !big ? " with-top" : ""}`} aria-label="ARNET Brain · Neuraal web" data-testid={big ? "neural-web-big" : "neural-web"}>
+      {top && !big && <div className="nw-top">{top}</div>}
       <div className="nw-head">
         <div>
           <h3>ARNET Brain · Neuraal web</h3>
@@ -1132,6 +1133,7 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false }: { src: Ne
           )}
         </div>
       </div>
+      {widgets && !big && <div className="nw-widgets">{widgets}</div>}
       <div className="nw-body">
         <Side src={src} agents={agents} big={big} />
         <LiveShell shell={shell} />
@@ -1186,7 +1188,24 @@ export const SHELL_LINES = 200;
  * en wordt als gewone tekst getoond (nooit als HTML). Staat de gebruiker onderaan, dan schuift de
  * nieuwste regel mee in beeld; scrolt hij omhoog, dan blijft de plek staan.
  */
+/** Max. aantal eigen opdrachten dat de shell als echo onthoudt (alleen in dit scherm, niet bewaard). */
+const SHELL_MINE = 5;
+
 function LiveShell({ shell }: { shell: ShellFeed }) {
+  const { askAria } = useApp();
+  const [draft, setDraft] = useState("");
+  // Eigen opdrachten direct tonen; wat ARIA daarna echt doet, komt via de kern in de regels (actielogboek).
+  const [mine, setMine] = useState<{ key: string; at: string; text: string }[]>([]);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const t = draft.trim();
+    if (!t) return;
+    askAria(t);
+    setDraft("");
+    atEnd.current = true;
+    const at = new Date().toISOString();
+    setMine((m) => [...m, { key: `mine-${at}-${m.length}`, at, text: `› ${t}  (naar ARIA)` }].slice(-SHELL_MINE));
+  };
   const ref = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
   const onScroll = () => {
@@ -1196,23 +1215,31 @@ function LiveShell({ shell }: { shell: ShellFeed }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (el && atEnd.current) el.scrollTop = el.scrollHeight;
-  }, [shell.lines]);
+  }, [shell.lines, mine]);
   const { lines, error } = shell;
-  const last = lines && lines.length ? lines.length - 1 : -1;
+  // Eigen opdrachten op tijd tussen de echte regels (stabiel: bij gelijke tijd blijft de volgorde).
+  const rows =
+    lines === null
+      ? null
+      : [...lines.map((l) => ({ ...l, mine: false })), ...mine.map((m) => ({ ...m, mine: true }))]
+          .map((r, i) => ({ r, i, t: Date.parse(r.at) || 0 }))
+          .sort((a, b) => a.t - b.t || a.i - b.i)
+          .map((x) => x.r);
+  const last = rows && rows.length ? rows.length - 1 : -1;
   return (
     <div className="nw-shell">
       <div className="nw-shell-hd" aria-hidden="true">
         <i className={error ? "off" : undefined} />
         {error ? "ARNET OS · GEEN VERBINDING" : "ARNET OS · LIVE"}
       </div>
-      <div className="nw-shell-rows" ref={ref} onScroll={onScroll} role="log" aria-live="polite" aria-label="Live Shell: wat ARNET OS nu doet (alleen lezen)" tabIndex={0}>
+      <div className="nw-shell-rows" ref={ref} onScroll={onScroll} role="log" aria-live="polite" aria-label="Live Shell: wat ARNET OS nu doet" tabIndex={0}>
         {lines === null ? (
           <p className="nw-shell-note">{error ? "Geen verbinding met de kern." : "Laden…"}</p>
-        ) : lines.length === 0 ? (
+        ) : rows === null || rows.length === 0 ? (
           <p className="nw-shell-note">Nog geen activiteit.</p>
         ) : (
-          lines.map((l, i) => (
-            <div className="nw-shell-l" key={l.key}>
+          rows.map((l, i) => (
+            <div className={`nw-shell-l${l.mine ? " mine" : ""}`} key={l.key}>
               <span className="nw-shell-t">{shellTime(l.at)}</span>
               <span className="nw-shell-x">
                 {l.text}
@@ -1222,12 +1249,22 @@ function LiveShell({ shell }: { shell: ShellFeed }) {
           ))
         )}
       </div>
+      <form className="nw-shell-in" onSubmit={submit}>
+        <span aria-hidden="true">›</span>
+        <input
+          aria-label="Opdracht aan ARNET (gaat naar ARIA)"
+          placeholder="Geef ARNET een opdracht…"
+          value={draft}
+          maxLength={500}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+      </form>
     </div>
   );
 }
 
 /** Het neurale web in het dashboard, met een vergrote weergave. */
-export function NeuralWeb({ src }: { src: NeuralSources }) {
+export function NeuralWeb({ src, children, top }: { src: NeuralSources; children?: ReactNode; top?: ReactNode }) {
   const { backend } = useApp();
   const feed = usePolled(useCallback(() => backend.liveShell(SHELL_LINES), [backend]), 3000);
   const shell: ShellFeed = { lines: feed.data, error: feed.error };
@@ -1244,7 +1281,7 @@ export function NeuralWeb({ src }: { src: NeuralSources }) {
   }, [big]);
   return (
     <>
-      <Panel src={src} shell={shell} big={false} onExpand={() => setBig(true)} paused={big} />
+      <Panel src={src} shell={shell} big={false} onExpand={() => setBig(true)} paused={big} widgets={children} top={top} />
       {big && (
         <div className="nw-overlay" role="dialog" aria-modal="true" aria-label="Neuraal web, vergroot" ref={closeRef} onClick={(e) => e.target === e.currentTarget && setBig(false)}>
           <Panel src={src} shell={shell} big onClose={() => setBig(false)} />

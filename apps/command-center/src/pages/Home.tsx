@@ -30,6 +30,7 @@ import { usePolled } from "../lib/hooks";
 import type { Page } from "../lib/navigatie";
 import { greeting } from "../lib/rules";
 import { HomeMore } from "./HomeMore";
+import { BrowserQuick } from "./Browser";
 import { NeuralWeb, useNeuralSources, type NeuralSources } from "../components/NeuralWeb";
 import { VoicePerformance } from "../components/VoicePerformance";
 import type { DashboardKpis, Todo } from "../lib/types";
@@ -496,11 +497,12 @@ export function Home() {
   const src = useNeuralSources(shopLinked);
   return (
     <div className="cw">
-      <Hero demo={demo} />
-      <div className="cw-body">
+      <NeuralWeb src={src} top={<Hero demo={demo} />}>
         <Tiles />
+      </NeuralWeb>
+      <BrowserQuick />
+      <div className="cw-body">
         {error && <div className="error-banner">{error}</div>}
-        <NeuralWeb src={src} />
         <VoicePerformance />
         <Kpis k={data} />
         <div className="cw-row">
