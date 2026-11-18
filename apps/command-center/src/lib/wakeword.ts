@@ -38,7 +38,10 @@ export interface Segmenter {
   reset(): void;
 }
 
-export function createSegmenter({ threshold = 0.08, silenceMs = 900, minSpeechMs = 250, maxMs = 8000 } = {}): Segmenter {
+/** Zo lang stil = klaar met praten (B162: was 900 ms; een pauze na "Hey ARIA" vangt de 8 s-stand op). */
+export const WAKE_SILENCE_MS = 600;
+
+export function createSegmenter({ threshold = 0.08, silenceMs = WAKE_SILENCE_MS, minSpeechMs = 250, maxMs = 8000 } = {}): Segmenter {
   let speaking = false;
   let startedAt = 0;
   let lastLoud = 0;

@@ -2228,6 +2228,7 @@ pub fn run() {
             spraak::voice_install_voice,
             spraak::voice_remove_voice,
             spraak::voice_transcribe,
+            spraak::voice_transcribe_timed,
             spraak::voice_speak,
             spraak::voice_save,
             leren::learn_overview,
@@ -2582,7 +2583,13 @@ pub fn run() {
             backup_create,
             backup_restore,
         ])
-        .run(tauri::generate_context!())
-        .expect("ARNET Command Center kon niet starten");
+        .build(tauri::generate_context!())
+        .expect("ARNET Command Center kon niet starten")
+        .run(|_, event| {
+            // Blijvende spraakherkenning (B162) netjes stoppen; geen los proces achterlaten.
+            if let tauri::RunEvent::Exit = event {
+                arnet_core::spraak_server::stop();
+            }
+        });
 }
 

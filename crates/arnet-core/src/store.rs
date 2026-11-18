@@ -219,6 +219,11 @@ pub struct Settings {
     pub mcp_enabled: bool,
     /// Rechten van de AI-koppeling: "lezen", "taken", "voorstellen" (zie `mcp::SCOPES`).
     pub mcp_scopes: Vec<String>,
+    /// Spraakherkenning voor gesprekken met ARIA (B162): "snel" (standaard; vlot genoeg voor een gesprek)
+    /// of "nauwkeurig" (het zwaarste geïnstalleerde model, zoals vóór B162).
+    pub voice_stt_mode: String,
+    /// Vast taalmodel voor spraak ("base", "small", "turbo"); leeg = ARNET kiest bij de modus.
+    pub voice_stt_model: String,
     /// Online-variant van de AI-koppeling (HTTP op 127.0.0.1, met toegangssleutel). Standaard uit.
     pub mcp_http_enabled: bool,
     pub mcp_http_port: u16,
@@ -290,6 +295,8 @@ impl Default for Settings {
             meta_page_id: String::new(),
             welcome_done: false,
             simple_view: false,
+            voice_stt_mode: "snel".into(),
+            voice_stt_model: String::new(),
             mcp_enabled: false,
             mcp_scopes: vec!["lezen".to_string()],
             mcp_http_enabled: false,
@@ -386,6 +393,12 @@ impl Settings {
         }
         if !self.company_iban.is_empty() && normalize_iban(&self.company_iban).is_none() {
             return Err("Ongeldig IBAN (controleer de cijfers)".into());
+        }
+        if !["snel", "nauwkeurig"].contains(&self.voice_stt_mode.as_str()) {
+            return Err("Spraakherkenning: kies snel of nauwkeurig".into());
+        }
+        if !self.voice_stt_model.is_empty() && crate::subtitles::model(&self.voice_stt_model).is_err() {
+            return Err("Onbekend taalmodel voor spraak".into());
         }
         if !(1..=90).contains(&self.invoice_payment_days) {
             return Err("Betaaltermijn moet tussen 1 en 90 dagen liggen".into());
@@ -571,6 +584,8 @@ impl Settings {
         cmp("Facebook-pagina-ID", self.meta_page_id.clone(), new.meta_page_id.clone());
         cmp("Welkomstwizard afgerond", onoff(self.welcome_done), onoff(new.welcome_done));
         cmp("Eenvoudige weergave", onoff(self.simple_view), onoff(new.simple_view));
+        cmp("Spraakherkenning", self.voice_stt_mode.clone(), new.voice_stt_mode.clone());
+        cmp("Taalmodel voor spraak", if self.voice_stt_model.is_empty() { "automatisch".into() } else { self.voice_stt_model.clone() }, if new.voice_stt_model.is_empty() { "automatisch".into() } else { new.voice_stt_model.clone() });
         cmp("AI-koppeling (MCP)", onoff(self.mcp_enabled), onoff(new.mcp_enabled));
         cmp("AI-koppeling: rechten", self.mcp_scopes.join(", "), new.mcp_scopes.join(", "));
         cmp("AI-koppeling online-variant", onoff(self.mcp_http_enabled), onoff(new.mcp_http_enabled));

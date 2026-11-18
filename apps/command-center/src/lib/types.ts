@@ -80,6 +80,10 @@ export interface Settings {
   /** Online-variant (HTTP op 127.0.0.1 met toegangssleutel). */
   mcp_http_enabled: boolean;
   mcp_http_port: number;
+  /** Spraakherkenning voor gesprekken (B162): "snel" of "nauwkeurig". */
+  voice_stt_mode: "snel" | "nauwkeurig";
+  /** Vast taalmodel ("base", "small", "turbo"); leeg = automatisch. */
+  voice_stt_model: string;
   /** Publiek https-adres van de online koppeling (B121); leeg = alleen op deze computer. */
   mcp_public_url: string;
   /** Zoekmachine van ARNET Browser. */
@@ -3282,4 +3286,15 @@ export interface AnalysisPreview {
   endpoint: string;
   title: string;
   evidence: string;
+}
+
+/** Spraakherkenning met meetgegevens (B162). */
+export interface Transcript {
+  text: string;
+  /** "base", "small" of "turbo". */
+  model: string;
+  /** "whisper-server" (model blijft geladen) of "whisper-cli". */
+  engine: string;
+  /** Rekentijd in de kern (ms). */
+  ms: number;
 }

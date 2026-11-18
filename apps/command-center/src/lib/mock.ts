@@ -944,6 +944,8 @@ export function createMockBackend(
     mcp_scopes: ["lezen"],
     mcp_http_enabled: false,
     mcp_http_port: 8765,
+    voice_stt_mode: "snel",
+    voice_stt_model: "",
     mcp_public_url: "",
     browser_engine: "duckduckgo",
     marketing_ai: false,
@@ -4506,6 +4508,11 @@ export function createMockBackend(
       if (bytes.length < 44 + 8000) throw "De opname is te kort. Houd de knop ingedrukt terwijl je praat";
       // Demo: er draait geen echte spraakherkenning; altijd dezelfde zin.
       return "Hoe ging de verkoop deze week?";
+    },
+    async voiceTranscribeTimed(audio, lang) {
+      const text = await api.voiceTranscribe(audio, lang);
+      // Demo: geen echte meting; eerlijk 0 ms en motor "demo".
+      return { text, model: [...installedModels][0] ?? "base", engine: "demo", ms: 0 };
     },
     async voiceSpeak(text, voice, speed) {
       if (!piperInstalled || !installedVoices.size) throw "Voorlezen is nog niet ingesteld: download eerst de stemmotor en een stem";

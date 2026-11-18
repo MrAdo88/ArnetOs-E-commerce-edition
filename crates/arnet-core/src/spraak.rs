@@ -20,7 +20,11 @@ use std::process::{Command, Stdio};
 
 pub const PIPER_RELEASE: &str = "2023.11.14-2";
 const PIPER_URL: &str = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2";
-const VOICE_URL: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main";
+/// Vaste versie van de stemmen (B162). Op "main" zijn alle vier de stemmen half november 2026 opnieuw
+/// getraind en vervangen; de controlesommen hieronder horen bij deze versie (2 november 2026). Met
+/// "main" mislukte daardoor elke stemdownload op de controlesom.
+const VOICE_REVISION: &str = "e7229f7d33a10e145e109b886d661984201ac3c4";
+const VOICE_URL: &str = concat!("https://huggingface.co/rhasspy/piper-voices/resolve/", "e7229f7d33a10e145e109b886d661984201ac3c4");
 /// Langste opname die ARNET omzet: 2 minuten, 16 kHz, mono, 16 bit (+ kop).
 pub const MAX_RECORDING_BYTES: usize = 16_000 * 2 * 120 + 1024;
 /// Langste tekst die in één keer wordt voorgelezen.
@@ -484,20 +488,88 @@ pub fn clean_transcript(raw: &str) -> String {
         .join(" ")
 }
 
-/// Het taalmodel voor spraak (B86): het beste dat gedownload is (turbo > small > base). Voor een
-/// korte vraag weegt verstaan zwaarder dan een paar seconden extra.
-pub fn stt_model(paths: &Paths, _settings: &Settings) -> Result<PathBuf, String> {
-    subtitles::MODELS
-        .iter()
-        .rev()
-        .map(|m| (m, subtitles::models_dir(paths).join(m.file)))
-        .find(|(m, p)| std::fs::metadata(p).is_ok_and(|f| f.len() == m.size))
-        .map(|(_, p)| p)
-        .ok_or_else(|| "Download eerst het taalmodel voor spraakherkenning".to_string())
+/// Hoe whisper.cpp een gesproken vraag verwerkt (B162). Gemeten op een pc met 4 kernen (10 Nederlandse
+/// vragen): het zwaarste model (turbo) kostte 20 s per vraag, omdat whisper altijd een venster van 30 s
+/// doorrekent en met 5 kandidaten zoekt. "Snel" kiest small (of base) en zoekt rechtdoor (greedy); bij
+/// small rekent het alleen een venster ter lengte van de opname: 4,3 s → 1,2 s, mét minder fouten.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SttPlan {
+    pub model: PathBuf,
+    pub model_id: &'static str,
+    /// Rechtdoor zoeken (beam 1) in plaats van 5 kandidaten.
+    pub greedy: bool,
+    /// Encodervenster in whisper-frames (50 per seconde, max. 1500 = 30 s); 0 = volledig.
+    pub audio_ctx: u32,
+    pub threads: usize,
+}
+
+/// Volgorde per modus: snel = het eerste geïnstalleerde van small, base, turbo; nauwkeurig = turbo,
+/// small, base (het gedrag van vóór B162).
+fn order(mode: &str) -> [&'static str; 3] {
+    if mode == "nauwkeurig" { ["turbo", "small", "base"] } else { ["small", "base", "turbo"] }
+}
+
+fn installed(paths: &Paths, id: &str) -> Option<(&'static subtitles::ModelInfo, PathBuf)> {
+    let m = subtitles::model(id).ok()?;
+    let p = subtitles::models_dir(paths).join(m.file);
+    std::fs::metadata(&p).is_ok_and(|f| f.len() == m.size).then_some((m, p))
+}
+
+/// Encodervenster voor een opname van `secs` seconden: lengte + marge (2,5 s), minimaal 256 frames.
+pub fn audio_ctx_for(secs: f32) -> u32 {
+    let frames = (secs.max(0.0) * 50.0).ceil() as u32 + 128;
+    frames.clamp(256, 1500)
+}
+
+/// Rekenkernen voor whisper: alle beschikbare, met een plafond van 8 (daarboven nauwelijks winst).
+pub fn stt_threads() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8)
+}
+
+/// Lengte van een opname (16 kHz mono PCM, 44 bytes kop) in seconden.
+pub fn wav_seconds(wav: &[u8]) -> f32 {
+    wav.len().saturating_sub(44) as f32 / 32_000.0
+}
+
+/// Welk model en welke instellingen voor deze opname. Een vast gekozen model gaat voor, mits het
+/// volledig gedownload is; anders kiest de modus.
+pub fn stt_plan(paths: &Paths, settings: &Settings, secs: f32) -> Result<SttPlan, String> {
+    let fast = settings.voice_stt_mode != "nauwkeurig";
+    let fixed = (!settings.voice_stt_model.is_empty()).then(|| installed(paths, &settings.voice_stt_model)).flatten();
+    let (info, model) = fixed
+        .or_else(|| order(&settings.voice_stt_mode).iter().find_map(|id| installed(paths, id)))
+        .ok_or_else(|| "Download eerst het taalmodel voor spraakherkenning".to_string())?;
+    // Venster op maat alleen voor small: gemeten veilig (minder fouten). Bij base en turbo ging whisper
+    // daarmee soms tekst verzinnen (herhalingen), dus die rekenen het volle venster.
+    let window = fast && info.id == "small";
+    Ok(SttPlan { model, model_id: info.id, greedy: fast, audio_ctx: if window { audio_ctx_for(secs) } else { 0 }, threads: stt_threads() })
+}
+
+/// Het taalmodel voor spraak (B86/B162): zie `stt_plan`.
+pub fn stt_model(paths: &Paths, settings: &Settings) -> Result<PathBuf, String> {
+    stt_plan(paths, settings, 0.0).map(|p| p.model)
+}
+
+/// De opties voor whisper-cli bij dit plan.
+pub fn plan_args(plan: &SttPlan) -> Vec<String> {
+    let mut a = vec!["-t".to_string(), plan.threads.to_string()];
+    if plan.greedy {
+        a.extend(["-bs", "1", "-bo", "1"].map(String::from));
+    }
+    if plan.audio_ctx > 0 {
+        a.extend(["-ac".to_string(), plan.audio_ctx.to_string()]);
+    }
+    a
 }
 
 /// Opname omzetten naar tekst met whisper.cpp. `lang`: "nl", "en", "ar" of "auto".
 pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Result<String, String> {
+    let plan = SttPlan { model: model.to_path_buf(), model_id: "", greedy: false, audio_ctx: 0, threads: stt_threads() };
+    transcribe_with(whisper, &plan, wav, lang)
+}
+
+/// Zoals `transcribe`, met een plan (B162).
+pub fn transcribe_with(whisper: &Path, plan: &SttPlan, wav: &[u8], lang: &str) -> Result<String, String> {
     let wav = prepare_recording(wav)?;
     let wav = wav.as_slice();
     let lang = if ["nl", "en", "ar", "auto"].contains(&lang) { lang } else { "auto" };
@@ -506,14 +578,54 @@ pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Resul
     std::fs::write(&input, wav).map_err(|e| e.to_string())?;
     let base = work.path().join("tekst");
     let out = crate::proces::stil(whisper)
-        .args(["-m", &model.to_string_lossy(), "-f", &input.to_string_lossy(), "-l", lang, "-nt", "-np", "-sns", "-otxt", "-of", &base.to_string_lossy()])
+        .args(["-m", &plan.model.to_string_lossy(), "-f", &input.to_string_lossy(), "-l", lang, "-nt", "-np", "-sns", "-otxt", "-of", &base.to_string_lossy()])
+        .args(plan_args(plan))
         .output()
         .map_err(|e| format!("Spraakherkenning kon niet starten: {e}"))?;
     let txt = base.with_extension("txt");
     if !out.status.success() || !txt.is_file() {
         return Err("Spraakherkenning is mislukt".into());
     }
-    let text = clean_transcript(&std::fs::read_to_string(&txt).map_err(|e| e.to_string())?);
+    finish_transcript(&std::fs::read_to_string(&txt).map_err(|e| e.to_string())?)
+}
+
+/// Uitkomst van een gesproken vraag, met wat er gebruikt is en hoe lang het duurde (B162).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Transcript {
+    pub text: String,
+    /// "base", "small" of "turbo".
+    pub model: String,
+    /// "whisper-server" (model blijft geladen) of "whisper-cli" (per vraag gestart).
+    pub engine: String,
+    /// Rekentijd van de spraakherkenning in milliseconden (gemeten in de kern).
+    pub ms: u64,
+}
+
+/// Spraak naar tekst voor een gesprek: plan uit de instellingen, eerst de blijvende server (als die
+/// meegeleverd is), anders whisper-cli.
+pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &str) -> Result<Transcript, String> {
+    let prepared = prepare_recording(wav)?;
+    let plan = stt_plan(paths, settings, wav_seconds(&prepared))?;
+    let dir = subtitles::whisper_dir();
+    let start = std::time::Instant::now();
+    if let Some(server) = crate::spraak_server::server_bin(&dir) {
+        match crate::spraak_server::transcribe(&server, &plan, &prepared, lang) {
+            Ok(raw) => {
+                let text = finish_transcript(&raw)?;
+                return Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-server".into(), ms: start.elapsed().as_millis() as u64 });
+            }
+            // Server kapot of niet te starten: gewoon whisper-cli, en dat eerlijk melden in de diagnose.
+            Err(e) => eprintln!("whisper-server: {e}; terug naar whisper-cli"),
+        }
+    }
+    let cli = subtitles::whisper_bin(&dir)?;
+    let start = std::time::Instant::now();
+    let text = transcribe_with(&cli, &plan, &prepared, lang)?;
+    Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64 })
+}
+
+fn finish_transcript(raw: &str) -> Result<String, String> {
+    let text = clean_transcript(raw);
     if text.is_empty() || is_hallucination(&text) {
         return Err("Ik heb niets verstaan. Houd de knop ingedrukt terwijl je praat, en praat iets dichter bij de microfoon".into());
     }
@@ -577,10 +689,70 @@ mod tests {
     }
 
     #[test]
+    fn snel_kiest_small_dan_base_en_rekent_een_venster_op_maat() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let dir = subtitles::models_dir(&p);
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |id: &str| {
+            let m = subtitles::model(id).unwrap();
+            std::fs::File::create(dir.join(m.file)).unwrap().set_len(m.size).unwrap();
+        };
+        let snel = Settings::default();
+        assert_eq!(snel.voice_stt_mode, "snel");
+        put("turbo");
+        // Alleen turbo: dan toch turbo (nooit stilletjes zonder model), greedy maar met het volle venster:
+        // een venster op maat liet turbo tekst verzinnen.
+        let plan = stt_plan(&p, &snel, 3.0).unwrap();
+        assert_eq!((plan.model_id, plan.greedy, plan.audio_ctx), ("turbo", true, 0));
+        put("base");
+        let plan = stt_plan(&p, &snel, 3.0).unwrap();
+        assert_eq!((plan.model_id, plan.audio_ctx), ("base", 0));
+        put("small");
+        let plan = stt_plan(&p, &snel, 3.0).unwrap();
+        assert_eq!((plan.model_id, plan.greedy, plan.audio_ctx), ("small", true, 278));
+        // Nauwkeurig: zwaarste model, volledig venster, 5 kandidaten.
+        let nauw = Settings { voice_stt_mode: "nauwkeurig".into(), ..Settings::default() };
+        let plan = stt_plan(&p, &nauw, 3.0).unwrap();
+        assert_eq!((plan.model_id, plan.greedy, plan.audio_ctx), ("turbo", false, 0));
+        assert!(!plan_args(&plan).contains(&"-ac".to_string()));
+        // Vast gekozen model gaat voor, maar alleen als het er helemaal is.
+        let vast = Settings { voice_stt_model: "base".into(), ..Settings::default() };
+        assert_eq!(stt_plan(&p, &vast, 3.0).unwrap().model_id, "base");
+        std::fs::remove_file(dir.join(subtitles::model("base").unwrap().file)).unwrap();
+        assert_eq!(stt_plan(&p, &vast, 3.0).unwrap().model_id, "small");
+    }
+
+    #[test]
+    fn stemmen_komen_uit_een_vaste_versie() {
+        assert!(VOICE_URL.ends_with(VOICE_REVISION));
+        assert!(!VOICE_URL.contains("/main"));
+    }
+
+    #[test]
+    fn venster_en_opties_kloppen() {
+        assert_eq!(audio_ctx_for(0.5), 256);
+        assert_eq!(audio_ctx_for(3.0), 278);
+        assert_eq!(audio_ctx_for(60.0), 1500);
+        assert_eq!(wav_seconds(&vec![0u8; 44 + 32_000 * 2]), 2.0);
+        let plan = SttPlan { model: PathBuf::from("m"), model_id: "small", greedy: true, audio_ctx: 300, threads: 4 };
+        assert_eq!(plan_args(&plan), ["-t", "4", "-bs", "1", "-bo", "1", "-ac", "300"]);
+        assert!((1..=8).contains(&stt_threads()));
+    }
+
+    #[test]
+    fn instellingen_voor_spraak_worden_gecontroleerd() {
+        assert!(Settings { voice_stt_mode: "turbo".into(), ..Settings::default() }.validate().is_err());
+        assert!(Settings { voice_stt_model: "groot".into(), ..Settings::default() }.validate().is_err());
+        assert!(Settings { voice_stt_model: "small".into(), ..Settings::default() }.validate().is_ok());
+    }
+
+    #[test]
     fn speech_uses_the_best_downloaded_model() {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
-        let s = Settings::default();
+        // Nauwkeurig = het gedrag van vóór B162: het zwaarste model.
+        let s = Settings { voice_stt_mode: "nauwkeurig".into(), ..Settings::default() };
         assert!(stt_model(&p, &s).is_err());
         let dir = subtitles::models_dir(&p);
         std::fs::create_dir_all(&dir).unwrap();

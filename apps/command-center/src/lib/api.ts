@@ -254,6 +254,7 @@ import type {
   AdAccountChoice,
   MetaTokenCheck,
   WorkToday,
+  Transcript,
 } from "./types";
 
 export * from "./rules";
@@ -704,6 +705,8 @@ export interface Backend {
   voiceRemoveVoice(id: string): Promise<void>;
   /** WAV 16 kHz mono als base64 → tekst. */
   voiceTranscribe(audio: string, lang: string): Promise<string>;
+  /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B162). */
+  voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
   /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
@@ -1295,6 +1298,7 @@ export const tauriBackend: Backend = {
   voiceInstallVoice: (id) => invoke("voice_install_voice", { id }),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
+  voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),
   voiceSpeak: (text, voice, speed) => invoke("voice_speak", { text, voice, speed }),
   voiceSave: (text, voice, speed) => invoke("voice_save", { text, voice, speed }),
   subtitlesStatus: () => invoke("subtitles_status"),

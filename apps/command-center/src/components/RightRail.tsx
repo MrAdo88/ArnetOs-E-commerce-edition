@@ -8,6 +8,8 @@ import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
+import { currentTurn, say as speechSay } from "../lib/ariaSpeech";
+import { splitSentences } from "../lib/sentences";
 import { AriaFace } from "./Assistant";
 import { Segmented } from "./ProfileMenu";
 import { useAiStatus } from "../pages/Dashboard";
@@ -139,7 +141,6 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   const [marks, setMarks] = useState(readMarks);
   // Spraak (B83): herkende tekst gaat naar het open gesprek; het antwoord terug om voor te lezen.
   const [spoken, setSpoken] = useState<{ text: string; nonce: number } | null>(null);
-  const [answer, setAnswer] = useState<{ text: string; nonce: number } | null>(null);
   const aria = weergave.assistant_name;
 
   const select = (id: string) => {
@@ -255,7 +256,6 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
               agentId={selected}
               agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
               onSpoken={(text) => setSpoken({ text, nonce: Date.now() })}
-              answer={answer}
               quick={
                 <>
                   <button className="qa" onClick={() => document.getElementById("rail-chat-input")?.focus()}>
@@ -396,7 +396,11 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
           agentName={chosen?.name}
           starters={selected === "aria" ? ["Hoe ging de verkoop deze week?", "Welke facturen zijn te laat?", "Wat moet ik vandaag als eerste doen?"] : []}
           injected={spoken}
-          onAnswer={(text) => setAnswer({ text, nonce: Date.now() })}
+          onAnswer={(text) => {
+            // Acties van ARIA ("Ik open Blender."): per zin voorlezen in de lopende beurt (B162).
+            const t = currentTurn();
+            for (const s of splitSentences(text)) speechSay(t, s);
+          }}
         />
       </section>
     </aside>

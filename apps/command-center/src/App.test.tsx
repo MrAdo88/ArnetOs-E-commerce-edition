@@ -1941,7 +1941,14 @@ describe("Command Center", () => {
       await waitFor(() => expect(sources.some((s) => s.started)).toBe(true));
       expect(rail.getByRole("img", { name: /Spreekt/ })).toBeTruthy();
       await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
-      sources[0].onended?.();
+      // Per zin voorgelezen (B162): steeds één zin tegelijk, op volgorde; daarna weer stil.
+      for (let i = 0; i < 20 && !rail.queryByRole("img", { name: /Stil · microfoon uit/ }); i++) {
+        await waitFor(() => expect(sources.length).toBeGreaterThan(i));
+        await waitFor(() => expect(sources[i].started).toBe(true));
+        expect(sources.slice(i + 1).some((x) => x.started)).toBe(false);
+        sources[i].onended?.();
+        await new Promise((r) => setTimeout(r, 20));
+      }
       await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0));
       expect(rail.getByRole("img", { name: /Stil · microfoon uit/ })).toBeTruthy();
       // Voorlezen uitzetten wordt bewaard
