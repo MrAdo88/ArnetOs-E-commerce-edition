@@ -142,7 +142,6 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   const [marks, setMarks] = useState(readMarks);
   // Spraak (B83): herkende tekst gaat naar het open gesprek; het antwoord terug om voor te lezen.
   const [spoken, setSpoken] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
-  const [answer, setAnswer] = useState<{ text: string; nonce: number } | null>(null);
   const aria = weergave.assistant_name;
 
   const select = (id: string) => {
@@ -266,7 +265,6 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
               agentId={selected}
               agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
               onSpoken={(text) => setSpoken({ text, nonce: Date.now(), voice: true })}
-              answer={answer}
               quick={
                 <>
                   <button className="qa" onClick={() => document.getElementById("rail-chat-input")?.focus()}>
