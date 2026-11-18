@@ -1027,7 +1027,7 @@ mod tests {
         let (_d, p, conn) = setup();
         let work = tempfile::tempdir().unwrap();
         let rec = work.path().join("2026-10-21 20-00-00.mkv");
-        let ok = std::process::Command::new("ffmpeg")
+        let ok = crate::proces::stil("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25:duration=50", "-f", "lavfi", "-i", "sine=d=50"])
             .args(["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-shortest"])
             .arg(&rec)

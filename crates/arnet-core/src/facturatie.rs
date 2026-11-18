@@ -1176,7 +1176,7 @@ pub mod tests {
         assert_eq!(c.totals.vat, vec![("verlegd".to_string(), 80_000, 0)]);
 
         // PDF: btw-nummer van de klant en de verplichte vermelding
-        if std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
+        if crate::proces::stil("pdftotext").arg("-v").output().is_ok() {
             let bytes = pdf(&company(), &c, "2026-0001", "2026-10-21", "2026-11-04").unwrap();
             let text = crate::inkoop::pdf_text(&bytes).unwrap();
             assert!(text.contains("Btw-nr. DE123456789"), "{text}");
@@ -1216,7 +1216,7 @@ pub mod tests {
         assert_eq!((c.totals.net_cents, c.totals.total_cents), (268_000, 269_620));
         assert!(c.totals.vat.contains(&("geen".to_string(), 250_000, 0)));
 
-        if std::process::Command::new("pdftotext").arg("-v").output().is_ok() {
+        if crate::proces::stil("pdftotext").arg("-v").output().is_ok() {
             let bytes = pdf(&company(), &c, "2026-0002", "2026-10-21", "2026-11-04").unwrap();
             let text = crate::inkoop::pdf_text(&bytes).unwrap();
             assert!(text.contains(EXEMPT_TEXT), "{text}");

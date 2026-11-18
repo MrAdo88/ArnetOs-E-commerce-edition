@@ -56,6 +56,7 @@ pub mod injectie;
 pub mod gevoelig;
 pub mod ai_verbruik;
 pub mod contextvenster;
+pub mod proces;
 pub mod modelkeuze;
 pub mod werkwijzen;
 pub mod mcp_clients;

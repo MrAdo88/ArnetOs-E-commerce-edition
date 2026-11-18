@@ -4,7 +4,7 @@
 
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 /// Map met projecten (staat in de persoonlijke map van elke nieuwe gebruiker).
@@ -71,7 +71,7 @@ pub struct DevOverview {
 /// Draait een programma met een tijdslimiet; geeft stdout+stderr terug, of None als het niet bestaat,
 /// mislukt of te lang duurt.
 pub(crate) fn run(program: &str, args: &[&str], dir: Option<&Path>, timeout: Duration) -> Option<String> {
-    let mut cmd = Command::new(program);
+    let mut cmd = crate::proces::stil(program);
     cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     if let Some(d) = dir {
         cmd.current_dir(d);
@@ -230,7 +230,7 @@ mod tests {
         let repo = dir.path().join("webshop-api");
         std::fs::create_dir(&repo).unwrap();
         let git = |args: &[&str]| {
-            let ok = Command::new("git").args(args).current_dir(&repo).output().unwrap().status.success();
+            let ok = crate::proces::stil("git").args(args).current_dir(&repo).output().unwrap().status.success();
             assert!(ok, "git {args:?}");
         };
         git(&["init", "-q", "-b", "hoofd"]);

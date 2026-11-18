@@ -11,7 +11,6 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 pub const AGENT_ID: &str = video::AGENT_ID;
@@ -245,7 +244,7 @@ pub fn make(conn: &Connection, paths: &Paths, ffmpeg: &str, whisper: &Path, mode
     )?;
     let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4).to_string();
     let base = work.path().join("ondertitels");
-    let out = Command::new(whisper)
+    let out = crate::proces::stil(whisper)
         // Korte stukjes (hooguit 42 tekens, afgebroken op hele woorden) lezen prettiger op een telefoon.
         .args(["-m", &model_path.to_string_lossy(), "-f", &wav.to_string_lossy(), "-l", language, "-t", &threads, "-ml", "42", "-sow", "-osrt", "-np", "-of", &base.to_string_lossy()])
         .output()
@@ -300,7 +299,7 @@ pub fn make(conn: &Connection, paths: &Paths, ffmpeg: &str, whisper: &Path, mode
 
 /// Staand beeld (hoger dan breed)? Gelezen uit de informatie die FFmpeg over de video geeft.
 fn is_portrait(ffmpeg: &str, input: &Path) -> bool {
-    let out = Command::new(ffmpeg).arg("-hide_banner").arg("-i").arg(input).output();
+    let out = crate::proces::stil(ffmpeg).arg("-hide_banner").arg("-i").arg(input).output();
     let info = out.map(|o| String::from_utf8_lossy(&o.stderr).to_string()).unwrap_or_default();
     info.lines()
         .filter(|l| l.contains("Video:"))
@@ -384,7 +383,7 @@ mod tests {
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         let conn = crate::db::open_in_memory().unwrap();
         let input = d.path().join("Mijn praatje.mp4");
-        let ok = Command::new("ffmpeg")
+        let ok = crate::proces::stil("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=navy:s=640x360:r=25", "-i", &speech, "-shortest"])
             .args(["-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac"])
             .arg(&input)
