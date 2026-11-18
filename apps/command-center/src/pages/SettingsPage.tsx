@@ -5,6 +5,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
+import { ModelPicker } from "../components/ModelPicker";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
 import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
@@ -1364,6 +1365,7 @@ export function SettingsPage() {
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [aiCheck, setAiCheck] = useState<CheckResult | null>(null);
   const [pendingProvider, setPendingProvider] = useState<AiProvider | null>(null);
+  const [discovered, setDiscovered] = useState<{ provider: string; ok: boolean; count: number; at: Date } | null>(null);
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
@@ -1405,6 +1407,27 @@ export function SettingsPage() {
   useEffect(() => {
     loadSecrets();
   }, [backend]);
+  // Modelkiezer (B179): de lijst van de ingestelde aanbieder één keer vanzelf ophalen (kost niets: alleen de
+  // modellijst, geen tekst). Zonder sleutel of adres niet: dan staat er wat er nog nodig is.
+  const autoDiscovered = useRef(false);
+  useEffect(() => {
+    if (autoDiscovered.current || !settings) return;
+    const p = aiProvider(settings.ai_provider);
+    if (!p) return;
+    const hasKey = !p.secret || !p.keyRequired || secrets.some((s) => s.name === p.secret && s.stored);
+    if (settings.ai_provider === "compatibel" && !settings.ai_compat_url.trim()) return;
+    if (!hasKey) return;
+    if (p.secret && p.keyRequired && secrets.length === 0) return;
+    autoDiscovered.current = true;
+    const provider = settings.ai_provider;
+    void (provider === "ollama" ? backend.checkOllama() : backend.checkAi(provider))
+      .then((r) => {
+        if (provider === "ollama") setOllama(r);
+        else setAiCheck(r);
+        setDiscovered({ provider, ok: r.ok, count: r.models.length, at: new Date() });
+      })
+      .catch(() => {});
+  }, [settings, secrets, backend]);
 
   if (!form) return <p className="muted">Laden…</p>;
 
@@ -1460,7 +1483,8 @@ export function SettingsPage() {
         const next = { ...form, ...patch };
         await backend.patchSettings({ ...changedSettings(settings ?? next, next), revision: next.revision ?? "" });
         const fresh = await backend.getSettings();
-        setForm((draft) => mergeSettingsDraft(next, draft, fresh));
+        // De meegestuurde wijziging (bijv. een andere aanbieder) hoort bij het concept, anders toont het scherm de oude waarde.
+        setForm((draft) => mergeSettingsDraft(next, draft ? { ...draft, ...patch } : draft, fresh));
         lastServerSettings.current = fresh;
         await reloadSettings();
       } catch (e) {
@@ -1539,6 +1563,35 @@ export function SettingsPage() {
   const shownProvider = pendingProvider ?? form.ai_provider;
   const info = aiProvider(shownProvider);
   const providerKey: SecretName | null = info?.secret ?? null;
+  // Modelkiezer (B179): laatst gevonden lijst per aanbieder; "Verbonden" alleen na een echte, geslaagde controle.
+  const shownCheck = shownProvider === "ollama" ? ollama : discovered?.provider === shownProvider ? aiCheck : null;
+  const remember = (provider: string, r: CheckResult) => {
+    if (provider === "ollama") setOllama(r);
+    else setAiCheck(r);
+    setDiscovered({ provider, ok: r.ok, count: r.models.length, at: new Date() });
+  };
+  const discover = async (provider: AiProvider) => {
+    setBusy(true);
+    try {
+      remember(provider, await (provider === "ollama" ? backend.checkOllama() : backend.checkAi(provider)));
+    } catch (e) {
+      remember(provider, { ok: false, message: errorText(e), models: [] });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const providerState = (id: string): { text: string; tone: "ok" | "key" | "no" } => {
+    const p = aiProvider(id);
+    const used = id === form.ai_provider ? " · in gebruik" : "";
+    if (discovered?.provider === id) {
+      if (discovered.ok) return { text: `● Verbonden · ${discovered.count} model(len)${used}`, tone: "ok" };
+      return { text: `● Niet bereikbaar${used}`, tone: "key" };
+    }
+    if (id === "ollama") return { text: `○ Op deze computer${used}`, tone: used ? "ok" : "no" };
+    if (id === "compatibel") return form.ai_compat_url.trim() ? { text: `○ Adres ingesteld${used}`, tone: "no" } : { text: "○ Adres nodig", tone: "no" };
+    const stored = p?.secret ? secret(p.secret)?.stored : false;
+    return stored ? { text: `○ Sleutel ingesteld${used}`, tone: "no" } : { text: `● Sleutel nodig${used}`, tone: "key" };
+  };
 
   const resetView = () => {
     setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name, assistant_name: weergave.assistant_name, voice_profiles: weergave.voice_profiles, voice_mic_ok: weergave.voice_mic_ok, ...keepLanguage(weergave) });
@@ -1589,40 +1642,65 @@ export function SettingsPage() {
       <Sec id="ai-aanbieder">
       <section className="card">
         <h2>AI-aanbieder</h2>
-        <p className="muted">Kies welke AI de agents gebruiken. Je kunt later altijd wisselen.</p>
-        <div className="choices" role="radiogroup" aria-label="AI-aanbieder">
-          {AI_PROVIDERS.map((p) => (
-            <label key={p.id} className={`choice${shownProvider === p.id ? " selected" : ""}`}>
-              <input
-                type="radio"
-                name="provider"
-                checked={shownProvider === p.id}
-                onChange={() => {
-                  setAiCheck(null);
-                  // Eigen adres zonder adres: eerst het veld laten invullen; opslaan bij "Verbinding testen".
-                  if (p.id === "compatibel" && !form.ai_compat_url.trim()) setPendingProvider("compatibel");
-                  else {
-                    setPendingProvider(null);
-                    choose("ai_provider", p.id);
-                  }
-                }}
-              />
-              <span>
-                <strong>{p.label}</strong>
-                <span className="muted block">{p.note}</span>
-              </span>
-            </label>
-          ))}
+        <p className="muted">Kies welke AI de agents gebruiken en tik daarna een model aan. Je kunt later altijd wisselen.</p>
+        <div className="choices prov-grid" role="radiogroup" aria-label="AI-aanbieder">
+          {AI_PROVIDERS.map((p) => {
+            const st = providerState(p.id);
+            return (
+              <label key={p.id} className={`choice prov${shownProvider === p.id ? " selected" : ""}`}>
+                <input
+                  type="radio"
+                  name="provider"
+                  checked={shownProvider === p.id}
+                  onChange={() => {
+                    setAiCheck(null);
+                    // Eigen adres zonder adres: eerst het veld laten invullen; opslaan bij "Verbinding testen".
+                    if (p.id === "compatibel" && !form.ai_compat_url.trim()) setPendingProvider("compatibel");
+                    else {
+                      setPendingProvider(null);
+                      choose("ai_provider", p.id);
+                    }
+                  }}
+                />
+                <span>
+                  <strong>{p.label}</strong>
+                  <span className="muted block">{p.note}</span>
+                  <span className={`prov-st ${st.tone}`}>{st.text}</span>
+                </span>
+              </label>
+            );
+          })}
         </div>
 
-        <label className="field">
-          <span>Model</span>
-          <input
-            placeholder={info?.modelHint}
-            value={form.ai_model}
-            onChange={(e) => update("ai_model", e.target.value.trim())}
-          />
-        </label>
+        <ModelPicker
+          provider={shownProvider}
+          providerLabel={info?.label ?? shownProvider}
+          models={shownCheck ? shownCheck.models : null}
+          message={shownCheck?.message ?? null}
+          ok={shownCheck ? shownCheck.ok : null}
+          checkedAt={discovered?.provider === shownProvider ? discovered.at : null}
+          value={shownProvider === form.ai_provider ? form.ai_model : ""}
+          busy={busy}
+          onPick={(id) => {
+            if (shownProvider !== form.ai_provider) {
+              setPendingProvider(null);
+              void save({ ...form, ai_provider: shownProvider, ai_model: id });
+            } else choose("ai_model", id);
+          }}
+          onDiscover={() => void discover(shownProvider)}
+        >
+          <label className="field">
+            <span>Model</span>
+            <input
+              placeholder={info?.modelHint}
+              value={form.ai_model}
+              onChange={(e) => update("ai_model", e.target.value.trim())}
+            />
+          </label>
+          <button className="btn ghost" disabled={busy} onClick={() => void save()}>
+            <Save size={16} aria-hidden /> Modelnaam opslaan
+          </button>
+        </ModelPicker>
 
         <label className="toggle">
           <input type="checkbox" checked={form.autonomous_reasoning_local}
@@ -1631,23 +1709,15 @@ export function SettingsPage() {
             <span className="muted block">Bekijk bij Taken het CEO-model en de gegevens. Je geeft per onderzoek toestemming voor maximaal twee modeloproepen. De CEO heeft autonomieniveau 3 of hoger nodig.</span>
           </span>
         </label>
-        {form.ai_provider === "ollama" ? (
+        {form.ai_provider === "ollama" && shownProvider === "ollama" ? (
           <>
             <label className="field">
               <span>Ollama-adres</span>
               <input value={form.ollama_url} onChange={(e) => update("ollama_url", e.target.value)} />
             </label>
-            <button className="btn ghost" disabled={busy} onClick={() => test(backend.checkOllama, setOllama)}>
+            <button className="btn primary" disabled={busy} onClick={() => void test(backend.checkOllama, (r) => remember("ollama", r))}>
               <PlugZap size={16} aria-hidden /> Verbinding testen
             </button>
-            {ollama && (
-              <Message
-                feedback={{
-                  ok: ollama.ok,
-                  text: ollama.models.length ? `${ollama.message}: ${ollama.models.join(", ")}` : ollama.message,
-                }}
-              />
-            )}
           </>
         ) : (
           <>
@@ -1669,19 +1739,14 @@ export function SettingsPage() {
             )}
             {providerKey && secret(providerKey) && <SecretField status={secret(providerKey)!} onChanged={loadSecrets} />}
             <button
-              className="btn ghost"
+              className="btn primary"
               disabled={busy}
               onClick={() =>
-                void test(() => backend.checkAi(shownProvider), setAiCheck, { ai_provider: shownProvider }).then((ok) => ok && setPendingProvider(null))
+                void test(() => backend.checkAi(shownProvider), (r) => remember(shownProvider, r), { ai_provider: shownProvider }).then((ok) => ok && setPendingProvider(null))
               }
             >
               <PlugZap size={16} aria-hidden /> Verbinding testen
             </button>
-            {aiCheck && (
-              <Message
-                feedback={{ ok: aiCheck.ok, text: aiCheck.models.length ? `${aiCheck.message}. Bijvoorbeeld: ${aiCheck.models.slice(0, 12).join(", ")}` : aiCheck.message }}
-              />
-            )}
           </>
         )}
       </section>
