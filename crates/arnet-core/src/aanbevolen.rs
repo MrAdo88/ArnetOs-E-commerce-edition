@@ -97,8 +97,10 @@ fn build(edition: &str, installed: &[String]) -> Vec<RecommendedApp> {
 
 /// Alle aanbevolen apps met de edities waarvoor ze aanbevolen zijn (voor het softwareregister, B161).
 /// (Flathub-id, naam, waarvoor, licentie, edities)
-pub fn catalog() -> Vec<(&'static str, &'static str, &'static str, &'static str, Vec<&'static str>)> {
-    let mut out: Vec<(&'static str, &'static str, &'static str, &'static str, Vec<&'static str>)> = Vec::new();
+pub type CatalogApp = (&'static str, &'static str, &'static str, &'static str, Vec<&'static str>);
+
+pub fn catalog() -> Vec<CatalogApp> {
+    let mut out: Vec<CatalogApp> = Vec::new();
     for (ed, _) in crate::edition::CHOICES {
         for (id, name, purpose, license) in list(ed) {
             match out.iter_mut().find(|a| a.0 == id) {

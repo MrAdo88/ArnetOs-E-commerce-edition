@@ -1,6 +1,5 @@
 import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
-import { fileURLToPath } from "node:url";
 
 // Tauri verwacht een vaste poort tijdens ontwikkelen.
 export default defineConfig({
@@ -8,7 +7,7 @@ export default defineConfig({
   clearScreen: false,
   // De repo-map mag gelezen worden: de demo-backend leest dezelfde databestanden als de kern
   // (crates/arnet-core/data) en de pakketlijsten van de ISO's (softwareregister, B161).
-  server: { port: 1420, strictPort: true, fs: { allow: [fileURLToPath(new URL("../..", import.meta.url))] } },
+  server: { port: 1420, strictPort: true, fs: { allow: ["../.."] } },
   build: { target: "es2022" },
   test: {
     environment: "jsdom",

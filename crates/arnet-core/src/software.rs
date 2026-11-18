@@ -115,12 +115,15 @@ const EDITION_LISTS: [(&str, &str); 8] = [
 
 /// Bekende programma's met een venster (`data/programmas.json`, gedeeld met de demo-backend).
 /// Hulpprogramma's zonder venster (git, ffmpeg, lettertypen) staan er niet in.
+/// (id, naam, soort, Debian-pakketten, herkenningsnamen)
+type Program = (String, String, String, Vec<String>, Vec<String>);
+
 #[derive(Deserialize)]
 struct ProgramData {
-    programs: Vec<(String, String, String, Vec<String>, Vec<String>)>,
+    programs: Vec<Program>,
 }
 
-fn programs() -> Vec<(String, String, String, Vec<String>, Vec<String>)> {
+fn programs() -> Vec<Program> {
     serde_json::from_str::<ProgramData>(include_str!("../data/programmas.json")).expect("data/programmas.json is geldig (test controleert dit)").programs
 }
 
