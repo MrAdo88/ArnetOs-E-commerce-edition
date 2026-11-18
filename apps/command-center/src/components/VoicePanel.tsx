@@ -1,3 +1,5 @@
+import { localFor, voiceOptsFor } from "../lib/voiceLibrary";
+import type { VoiceOpts } from "../lib/types";
 import { AriaAvatar } from "./AriaAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
@@ -159,7 +161,10 @@ export function VoicePanel({
   const [micHint, setMicHint] = useState(false);
   const rec = useRef<Recording | null>(null);
   const own = weergave.voice_profiles?.[agentId];
-  const profile = { voice_id: own?.voice_id || weergave.voice_id, speed: own?.speed ?? weergave.voice_speed };
+  // Voice Library (B178): een zelf gekozen lokale stem gaat voor; anders die van het stemprofiel (per taal).
+  const replyLang = weergave.voice_lang === "en" || weergave.voice_lang === "ar" ? weergave.voice_lang : "nl";
+  const profile = { voice_id: own?.voice_id || localFor(weergave, agentId, replyLang) || weergave.voice_id, speed: own?.speed ?? weergave.voice_speed };
+  const libraryVoice = voiceOptsFor(weergave, agentId);
   const play = useRef<Playback | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -275,13 +280,14 @@ export function VoicePanel({
   const doneTurn = useRef(0);
   const synthChain = useRef<Promise<unknown>>(Promise.resolve());
   const playChain = useRef<Promise<void>>(Promise.resolve());
-  const latest = useRef({ reply: false, ttsReady: false, voice: profile.voice_id, speed: profile.speed, eleven: false, lang: "nl" });
+  const latest = useRef<{ reply: boolean; ttsReady: boolean; voice: string; speed: number; eleven: boolean; lang: string; libraryVoice: VoiceOpts | null }>({ reply: false, ttsReady: false, voice: profile.voice_id, speed: profile.speed, eleven: false, lang: "nl", libraryVoice: null });
   latest.current = {
     reply: weergave.voice_reply,
     ttsReady: !!status?.tts_ready,
     voice: profile.voice_id,
     speed: profile.speed,
     eleven: settings?.voice_tts_provider === "elevenlabs",
+    libraryVoice,
     lang: weergave.voice_lang === "en" || weergave.voice_lang === "ar" ? weergave.voice_lang : "nl",
   };
   const stream = useRef<PcmPlayer | null>(null);
@@ -307,7 +313,7 @@ export function VoicePanel({
     };
     /** ElevenLabs: streamen en meteen afspelen. Fout = Piper neemt deze zin over (gratis). */
     const streamEleven = async (text: string, gen: number, turn: number, L: typeof latest.current) => {
-      metrics.note({ tts: "ElevenLabs Flash v2.5" });
+      metrics.note({ tts: `ElevenLabs ${L.libraryVoice?.model ?? "eleven_flash_v2_5"}` });
       const player = createPcmPlayer(22050, setLevels);
       stream.current = player;
       let first = true;
@@ -323,7 +329,7 @@ export function VoicePanel({
             setState("spreekt");
           }
           player.push(fromBase64(b64));
-        });
+        }, L.libraryVoice);
         player.end();
         await player.done;
       } catch (err) {
