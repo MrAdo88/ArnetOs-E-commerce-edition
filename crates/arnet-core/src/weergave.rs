@@ -51,6 +51,9 @@ pub struct Weergave {
     pub voice_lang: String,
     /// De gebruiker heeft uitgelegd gekregen en bevestigd wanneer de microfoon aan staat.
     pub voice_mic_ok: bool,
+    /// Onderbreken met je stem (B181): de microfoon (met echo-onderdrukking) luistert ook terwijl ARIA
+    /// spreekt; praat je erdoorheen, dan stopt ARIA en wordt wat je zegt de nieuwe vraag. Standaard uit.
+    pub voice_barge_in: bool,
     /// Eigen stem en tempo per agent (Voice Studio, B83); sleutel = agent-id of "aria".
     pub voice_profiles: BTreeMap<String, VoiceProfile>,
     /// Voice Library (B178): instellingen per stemprofiel (voice_01..voice_08).
@@ -181,6 +184,7 @@ impl Default for Weergave {
             voice_speed: 1.0,
             voice_lang: "auto".into(),
             voice_mic_ok: false,
+            voice_barge_in: false,
             voice_profiles: BTreeMap::new(),
             voice_library: BTreeMap::new(),
             voice_default: String::new(),

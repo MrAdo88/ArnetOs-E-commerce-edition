@@ -128,6 +128,31 @@ export interface Recording {
   peak(): number;
   /** Naam van de microfoon die echt wordt gebruikt (leeg als het systeem die niet geeft). */
   label(): string;
+  /** Alleen de laatste `keepSeconds` bewaren (B181: tijdens meeluisteren niets onnodig vasthouden). */
+  trim(keepSeconds: number): void;
+  /** Stuk van de opname (seconden vanaf het begin) als WAV, zonder te stoppen (B181). */
+  slice(fromSec: number, toSec?: number): Uint8Array;
+}
+
+export interface RecordOptions {
+  /**
+   * Echo-onderdrukking van het systeem (B181). Nodig als er tegelijk iets afspeelt (onderbreken met je
+   * stem); bij de knop staat hij uit, omdat hij sommige Windows-microfoons bijna stil maakt.
+   */
+  echoCancellation?: boolean;
+}
+
+/** Stuk uit opgenomen blokken (samples vanaf het begin). */
+export function sliceChunks(chunks: Float32Array[], from: number, to: number): Float32Array[] {
+  const out: Float32Array[] = [];
+  let pos = 0;
+  for (const c of chunks) {
+    const end = pos + c.length;
+    if (end > from && pos < to) out.push(c.subarray(Math.max(0, from - pos), Math.min(c.length, to - pos)));
+    pos = end;
+    if (pos >= to) break;
+  }
+  return out;
 }
 
 /** Onder deze piek (zelfde grens als de kern, spraak.rs SILENT_PEAK = 400 van 32767) is er niets gezegd. */
@@ -178,14 +203,14 @@ export function micHelp(): string {
 }
 
 /** Microfoon aan en opnemen. Geeft een duidelijke fout als er geen toestemming of microfoon is. */
-export async function startRecording(onLevels: (l: Levels) => void, deviceId: string = micChoice()): Promise<Recording> {
+export async function startRecording(onLevels: (l: Levels) => void, deviceId: string = micChoice(), opts: RecordOptions = {}): Promise<Recording> {
   if (!navigator.mediaDevices?.getUserMedia) throw new MicError("geen_microfoon", "Geen microfoon gevonden");
   // Spraak met de knop ingedrukt: er speelt dan niets af, dus geen echo-onderdrukking (die maakt
   // sommige Windows-microfoons bijna stil). Automatische versterking helpt een zachte microfoon.
   const audio = (id?: string): MediaTrackConstraints => ({
     ...(id ? { deviceId: { exact: id } } : {}),
     channelCount: 1,
-    echoCancellation: false,
+    echoCancellation: !!opts.echoCancellation,
     noiseSuppression: true,
     autoGainControl: true,
   });
@@ -222,7 +247,9 @@ export async function startRecording(onLevels: (l: Levels) => void, deviceId: st
     analyser.fftSize = 512;
     analyser.smoothingTimeConstant = 0.5;
     source.connect(analyser);
-    const chunks: Float32Array[] = [];
+    let chunks: Float32Array[] = [];
+    // Weggeknipt begin (samples), zodat tijden in slice() vanaf het echte begin blijven tellen.
+    let dropped = 0;
     // ScriptProcessor werkt in alle drie de webweergaven (WebView2, WebKit, WebKitGTK).
     const proc = ctx.createScriptProcessor(4096, 1, 1);
     let peak = 0;
@@ -253,9 +280,26 @@ export async function startRecording(onLevels: (l: Levels) => void, deviceId: st
         return encodeWav16k(chunks, rate);
       },
       cancel: close,
-      seconds: () => chunks.reduce((n, c) => n + c.length, 0) / rate,
+      seconds: () => (dropped + chunks.reduce((n, c) => n + c.length, 0)) / rate,
       peak: () => peak,
       label: () => stream.getAudioTracks?.()[0]?.label ?? "",
+      trim(keepSeconds) {
+        const keep = Math.max(0, Math.round(keepSeconds * rate));
+        let total = chunks.reduce((n, c) => n + c.length, 0);
+        while (chunks.length > 1 && total - chunks[0].length >= keep) {
+          total -= chunks[0].length;
+          dropped += chunks[0].length;
+          chunks = chunks.slice(1);
+        }
+        // Na het knippen telt alleen nog de piek van wat er over is (echo van ARIA telt niet mee).
+        peak = 0;
+        for (const c of chunks) for (let i = 0; i < c.length; i++) peak = Math.max(peak, Math.abs(c[i]));
+      },
+      slice(fromSec, toSec) {
+        const from = Math.max(0, Math.round(fromSec * rate) - dropped);
+        const to = toSec === undefined ? Number.MAX_SAFE_INTEGER : Math.max(from, Math.round(toSec * rate) - dropped);
+        return encodeWav16k(sliceChunks(chunks, from, to), rate);
+      },
     };
   } catch (e) {
     // Fout tijdens het opbouwen van de audiografiek: geef de microfoon altijd vrij.
