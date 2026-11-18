@@ -528,6 +528,7 @@ jobs:
             stelt een plan met stappen en agents voor, jij past het aan en start het zelf; plus eigen Skills en een
             bibliotheek met werkstromen. Nieuw onder Apps: Connectors. Koppel software van buiten via MCP (een programma op
             je computer of een https-adres); elke tool staat eerst uit en alles wat iets verandert vraagt jouw akkoord.
+            Het neurale web werkt nu direct bij zodra er iets gebeurt, in plaats van om de paar seconden.
             Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
