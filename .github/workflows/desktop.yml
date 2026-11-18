@@ -533,6 +533,14 @@ jobs:
             en wijzigingen maken in een aparte werkkopie (nooit direct in je eigen bestanden), met tests en een opleverstap.
             Nieuw onder Apps: het Server-pakket. Installeer met één knop n8n, Metabase of listmonk op je eigen computer
             (Docker of Podman nodig; alleen bereikbaar op deze computer). Alle drie zijn echt met containers getest.
+            ARIA praat veel sneller terug: op een gewone pc van ruim 23 naar ongeveer 2,5 seconden tot het eerste woord.
+            Spraakherkenning kiest nu een snel model (Voice Studio → Snelheid van gesprekken), ARIA begint te praten zodra
+            de eerste gecontroleerde zin klaar is, en "Praat" indrukken onderbreekt haar meteen. Op het Dashboard toont
+            Stemprestaties hoe lang elke stap duurde. Stemmen downloaden werkt weer. Optioneel: ElevenLabs als betaalde stem,
+            alleen met je eigen sleutel, bevestiging en maandgrens. Gemeten met echte spraakherkenning, AI en stem op Linux;
+            nog niet met een echte microfoon op Windows of Mac. Nieuw onder Instellingen → AI & Agents: de Voice Library, met
+            acht stemprofielen voor ARIA en je agents; per profiel zie je wie er echt spreekt (gratis lokaal of, als je dat
+            zelf aanzet, ElevenLabs) en waarom.
             Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
