@@ -65,7 +65,24 @@ trager model.
 
 ## 5. Hele keten tot het eerste geluid
 
-_Zie §5a; ingevuld na de schone herhaling._
+Echte keten in de kern (`tests/stem_keten.rs`), 10 vragen, zonder ander werk op de computer. "Oud" = zoals de app het
+deed (zwaarste model, whisper-cli, wachten op het hele antwoord via dezelfde streaming-route, Piper los gestart voor
+het hele antwoord). "Nieuw" = STT-plan "snel" via de blijvende whisper-server, eerste gecontroleerde zin meteen naar de
+blijvende Piper. Afspelen in de app (enkele ms) zit er niet in.
+
+| Stap | Oud p50 | Oud p95 | Nieuw p50 | Nieuw p95 |
+|---|---|---|---|---|
+| Spraakherkenning | 19 554 ms | 20 006 | **819 ms** | 1 024 |
+| AI (oud: heel antwoord, nieuw: eerste gecontroleerde zin) | 3 379 ms | 18 565 | **1 390 ms** | 2 069 |
+| Stem (oud: heel antwoord, nieuw: eerste zin) | 714 ms | 2 823 | **279 ms** | 369 |
+| **Totaal tot het eerste geluid** | **23 396 ms** | **41 216** | **2 554 ms** | **3 292** |
+
+Snelste nieuwe vraag: 1 797 ms; traagste: 3 596 ms. Ter vergelijking: het hele AI-antwoord duurde in de nieuwe meting
+p50 4,9 s; daar wacht ARIA nu niet meer op.
+
+**Doel 1–2 s:** op deze computer (4 kernen, geen videokaart, AI lokaal op de processor) niet gehaald: mediaan 2,55 s.
+Wat er nog overblijft is vooral de AI zelf (1,4 s tot de eerste zin). Op een snellere computer, met een videokaart of
+met een snelle cloud-AI (eigen sleutel) wordt die stap korter; dat is hier niet gemeten.
 
 ## 6. Wat er veranderd is
 
