@@ -60,6 +60,21 @@ describe("Neuraal web op het dashboard (B157)", () => {
     expect(within(web).getByLabelText("Live verloop").textContent).toMatch(/Klaar/);
   }, 30000);
 
+  it("seintje bij een databasewijziging: het web werkt binnen enkele seconden bij, niet pas na de peiling (B166)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const web = await screen.findByTestId("neural-web");
+    await waitFor(() => expect(nodeState(web, "planning")).toBe("rust"));
+    expect(web.querySelector(".nw-live")?.getAttribute("data-direct")).toBe("nee");
+    const agents = await backend.listAgents();
+    const t0 = Date.now();
+    await backend.workCreate({ agent_id: agents[0].id, title: "Snel zichtbaar", description: "Test", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    // De terugval-peiling is 15 s; binnen 4 s kan dus alleen het seintje het hebben gedaan.
+    await waitFor(() => expect(nodeState(web, "planning")).toBe("wacht"), { timeout: 4000 });
+    expect(Date.now() - t0).toBeLessThan(4000);
+    expect(web.querySelector(".nw-live")?.getAttribute("data-direct")).toBe("ja");
+  });
+
   it("ARIA-node volgt de echte stemtoestand", async () => {
     render(<App backend={createMockBackend()} />);
     const web = await screen.findByTestId("neural-web");

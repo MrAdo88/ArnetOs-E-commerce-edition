@@ -120,17 +120,22 @@ export interface NeuralSources {
   subscribe: (fn: (events: NeuralEvent[]) => void) => () => void;
   /** Kon een bron niet worden gelezen? (verbinding met de kern weg) */
   offline: boolean;
+  /** Komen er echte seintjes van de databasewachter binnen (B166)? Anders alleen peilen. */
+  direct: boolean;
 }
+
+/** Terugval-peiling: met de databasewachter (B166) werkt het web meteen bij; zonder die om de 15 s. */
+const FALLBACK_MS = 15000;
 
 export function useNeuralSources(shopLinked: boolean | null): NeuralSources {
   const { backend, stop } = useApp();
-  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
-  const work = usePolled(useCallback(() => backend.workList(), [backend]), 5000);
-  const tasks = usePolled(useCallback(() => backend.listTasks(200), [backend]), 10000);
-  const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 100), [backend]), 5000);
-  const log = usePolled(useCallback(() => backend.readLog(20), [backend]), 8000);
+  const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), FALLBACK_MS);
+  const work = usePolled(useCallback(() => backend.workList(), [backend]), FALLBACK_MS);
+  const tasks = usePolled(useCallback(() => backend.listTasks(200), [backend]), FALLBACK_MS);
+  const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 100), [backend]), FALLBACK_MS);
+  const log = usePolled(useCallback(() => backend.readLog(20), [backend]), FALLBACK_MS);
   const memory = usePolled(useCallback(() => backend.memoryOverview(), [backend]), 30000);
-  const creative = usePolled(useCallback(() => backend.creativeJobs(20), [backend]), 10000);
+  const creative = usePolled(useCallback(() => backend.creativeJobs(20), [backend]), FALLBACK_MS);
   const apps = usePolled(useCallback(() => backend.appsOverview(), [backend]), 60000);
   const secrets = usePolled(useCallback(() => backend.secretStatus(), [backend]), 60000);
   const tools = usePolled(useCallback(() => backend.workTools(), [backend]), 300000);
@@ -151,7 +156,34 @@ export function useNeuralSources(shopLinked: boolean | null): NeuralSources {
     for (const id of ids) out[id] = await backend.workSteps(id);
     return out;
   }, [backend, liveKey]);
-  const steps = usePolled(loadSteps, 4000);
+  const steps = usePolled(loadSteps, 10000);
+  // Direct bijwerken bij een echte wijziging in de database (B166). Kort samenvoegen (150 ms) en na 1 s
+  // nog één keer, voor een wijziging die binnenkwam terwijl een vorige aanvraag nog liep.
+  const reloads = useRef<(() => unknown)[]>([]);
+  reloads.current = [agents.reload, work.reload, tasks.reload, approvals.reload, log.reload, memory.reload, creative.reload, steps.reload];
+  const [direct, setDirect] = useState(false);
+  useEffect(() => {
+    let first: ReturnType<typeof setTimeout> | undefined;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const run = () => {
+      for (const r of reloads.current) void r();
+    };
+    const off = backend.onDataChange(() => {
+      setDirect(true);
+      if (first) return;
+      first = setTimeout(() => {
+        first = undefined;
+        run();
+        if (again) clearTimeout(again);
+        again = setTimeout(run, 1000);
+      }, 150);
+    });
+    return () => {
+      off();
+      if (first) clearTimeout(first);
+      if (again) clearTimeout(again);
+    };
+  }, [backend]);
   const [voice, setVoice] = useState<AriaSignal>(ariaSignal());
   const mode = voice.mode;
   useEffect(() => onAria((s) => setVoice((prev) => (prev.mode === s.mode ? prev : s))), []);
@@ -196,7 +228,7 @@ export function useNeuralSources(shopLinked: boolean | null): NeuralSources {
   }, []);
 
   const offline = !!(agents.error && work.error);
-  return { snapshot, agents: agents.data, work: work.data, tasks: tasks.data, approvals: approvals.data, log: log.data, events, subscribe, offline };
+  return { snapshot, agents: agents.data, work: work.data, tasks: tasks.data, approvals: approvals.data, log: log.data, events, subscribe, offline, direct };
 }
 
 // ---------------------------------------------------------------------------
@@ -1068,7 +1100,11 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
           <h3>ARNET Brain · Neuraal web</h3>
           <small>Wat ARNET nu echt doet: elk lampje is een echte gebeurtenis</small>
         </div>
-        <span className={`nw-live${src.offline ? " off" : ""}`}>
+        <span
+          className={`nw-live${src.offline ? " off" : ""}`}
+          data-direct={src.direct ? "ja" : "nee"}
+          title={src.direct ? "Direct: ARNET seint elke wijziging meteen" : "Ververst om de 15 seconden tot het eerste seintje binnenkomt"}
+        >
           <i />
           {src.offline ? "Geen verbinding" : "Live"}
         </span>

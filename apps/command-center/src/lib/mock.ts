@@ -1215,7 +1215,14 @@ export function createMockBackend(
   let messageSeq = 0;
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
-  const append = (action: string, detail: string, actor = "gebruiker") => log.push({ time: now(), actor, action, detail });
+  // Seintje bij een wijziging (B166), zoals de databasewachter in de echte app: na elke logregel.
+  const dataListeners = new Set<() => void>();
+  const notifyData = () => queueMicrotask(() => dataListeners.forEach((l) => l()));
+  const append = (action: string, detail: string, actor = "gebruiker") => {
+    const n = log.push({ time: now(), actor, action, detail });
+    notifyData();
+    return n;
+  };
   // Demo: geïnstalleerde programma's en welke er "draaien" (B123).
   const DEMO_INSTALLED = [
     { id: "linux:blender", name: "Blender", aliases: ["blender"], project: ["blend"] },
@@ -1682,6 +1689,12 @@ export function createMockBackend(
 
   let weergave: Weergave = { ...DEFAULT_WEERGAVE };
   const api: Backend = {
+    onDataChange(fn) {
+      dataListeners.add(fn);
+      return () => {
+        dataListeners.delete(fn);
+      };
+    },
     async weergaveGet() {
       return { ...weergave };
     },
