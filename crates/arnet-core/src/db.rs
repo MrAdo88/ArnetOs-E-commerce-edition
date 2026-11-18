@@ -1491,7 +1491,7 @@ CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
 CREATE INDEX IF NOT EXISTS mcp_oauth_tokens_client ON mcp_oauth_tokens (client_id);
 ";
 
-/// Task Commander (B163): eigen skills (herbruikbare opdracht voor één agent, met [velden]) en de
+/// Task Commander (B164): eigen skills (herbruikbare opdracht voor één agent, met [velden]) en de
 /// werkstroombibliotheek (opgeslagen plannen voor meerdere agents).
 pub const SCHEMA_V54: &str = "
 CREATE TABLE IF NOT EXISTS skills (
@@ -2002,7 +2002,7 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
-        // B163: nieuwe tabellen voor skills en werkstromen, leeg na de upgrade.
+        // B164: nieuwe tabellen voor skills en werkstromen, leeg na de upgrade.
         let skills: i64 = conn.query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0)).unwrap();
         let flows: i64 = conn.query_row("SELECT COUNT(*) FROM workflows", [], |r| r.get(0)).unwrap();
         assert_eq!((skills, flows), (0, 0));

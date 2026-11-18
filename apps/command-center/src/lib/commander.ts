@@ -2,7 +2,7 @@ import type { CommanderPlan, CommanderStep, CommanderWorkflow } from "./types";
 import FLOWS from "../../../../crates/arnet-core/data/werkstromen.json";
 
 /**
- * Task Commander (B163): dezelfde regels als `crates/arnet-core/src/commander.rs`, voor de demo-backend
+ * Task Commander (B164): dezelfde regels als `crates/arnet-core/src/commander.rs`, voor de demo-backend
  * en het scherm (velden tonen). In de echte app controleert en start de kern het plan.
  */
 
