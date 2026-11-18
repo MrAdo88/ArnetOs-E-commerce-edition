@@ -10,6 +10,7 @@ import { budgetPercent, formatCents, formatDateTime, formatEuro, formatMoney } f
 import { usePolled, withLoadDeadline } from "../lib/hooks";
 import type { CheckResult, DesignFile, LessonFile, MediaFile, RuntimeInfo, SecretStatus, ShopSummary } from "../lib/types";
 import { PLATFORMS } from "./Stream";
+import { CodeerHulp } from "../components/CodeerHulp";
 
 const DAYS = ["ma", "di", "wo", "do", "vr", "za", "zo"];
 const WEEKDAY = ["zo", "ma", "di", "wo", "do", "vr", "za"];
@@ -724,6 +725,7 @@ function DevWorkplace() {
           <div className="card-note">Databases staan standaard uit, zodat ze geen geheugen gebruiken als je ze niet nodig hebt.</div>
         </div>
       </div>
+      <CodeerHulp backend={backend} />
     </section>
   );
 }

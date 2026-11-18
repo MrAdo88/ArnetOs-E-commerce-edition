@@ -1,0 +1,91 @@
+import { useCallback, useState } from "react";
+import { Bot, CheckCircle2, ExternalLink } from "lucide-react";
+import type { Backend } from "../lib/api";
+import { errorText } from "../lib/api";
+import { usePolled } from "../lib/hooks";
+
+/** AI-codeerhulp met één klik (B180): Aider, Continue, Cline, Roo Code, OpenHands. Installeren alleen na een
+ * klik en een bevestiging; de vaste opdracht staat erbij. Daarna controleert ARNET of het er echt is. */
+export function CodeerHulp({ backend }: { backend: Backend }) {
+  const list = usePolled(useCallback(() => backend.codeerhulpOverzicht(), [backend]), 60000);
+  const [confirm, setConfirm] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const install = async (id: string) => {
+    setConfirm(null);
+    setBusy(id);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await backend.codeerhulpInstalleren(id) });
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(null);
+      await list.reload();
+    }
+  };
+
+  return (
+    <section className="card" aria-label="AI-codeerhulp">
+      <div className="card-label">
+        <Bot size={14} aria-hidden /> AI-codeerhulp
+      </div>
+      {!list.data ? (
+        <p className="muted">{list.error ? `Niet te laden: ${list.error}` : "Controleren…"}</p>
+      ) : (
+        <table className="log-table">
+          <tbody>
+            {list.data.map((h) => (
+              <tr key={h.id}>
+                <td>
+                  <b>{h.naam}</b>
+                  <div className="card-note">
+                    {h.wat} · {h.licentie}
+                  </div>
+                </td>
+                <td>
+                  {h.geinstalleerd ? (
+                    <span className="badge ok">
+                      <CheckCircle2 size={12} aria-hidden /> {h.detail || "geïnstalleerd"}
+                    </span>
+                  ) : h.soort === "handleiding" ? (
+                    <a className="btn ghost small" href={h.opdracht} target="_blank" rel="noreferrer">
+                      Handleiding <ExternalLink size={12} aria-hidden />
+                    </a>
+                  ) : h.kan_installeren ? (
+                    confirm === h.id ? (
+                      <span>
+                        <button className="btn primary small" onClick={() => void install(h.id)}>
+                          Ja, installeren
+                        </button>{" "}
+                        <button className="btn ghost small" onClick={() => setConfirm(null)}>
+                          Annuleren
+                        </button>
+                        <div className="card-note">
+                          Voert uit: <code>{h.opdracht}</code> (download van internet)
+                        </div>
+                      </span>
+                    ) : (
+                      <button className="btn small" disabled={busy !== null} onClick={() => setConfirm(h.id)} aria-label={`${h.naam} installeren`}>
+                        {busy === h.id ? "Bezig…" : "Installeren"}
+                      </button>
+                    )
+                  ) : (
+                    <span className="muted small-text">Nodig: {h.nodig}</span>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {note && (
+        <p className={note.ok ? "small-text" : "error-banner"} role="status">
+          {note.text}
+        </p>
+      )}
+      <div className="card-note">Sleutels voor de AI-dienst van een hulp stel je in die hulp zelf in; ARNET geeft ze niet door.</div>
+    </section>
+  );
+}
