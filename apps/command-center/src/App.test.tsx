@@ -3544,3 +3544,51 @@ describe("Agentportretten (B74)", () => {
   });
 });
 
+
+describe("Softwareregister (B161)", () => {
+  it("Apps → Software-register: echte stand uit de kern, filteren en de drie weergaven", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("Software-register");
+    const page = within(await screen.findByRole("region", { name: "Software-register" }));
+    // Tellers komen uit het register; zolang er niets is, staat er "…" en geen 0.
+    const total = page.getByRole("group", { name: "In het register" });
+    await waitFor(() => expect(total.textContent).toMatch(/\d{3}/));
+    const reg = await backend.softwareRegistry();
+    expect(total.textContent).toContain(String(reg.counts.total));
+    expect(reg.entries.filter((e) => e.route === "webhook")).toHaveLength(290);
+    // Zoeken: een catalogus-app via Zapier/Make/n8n, eerlijk benoemd (demo heeft geen webhook).
+    fireEvent.change(page.getByRole("textbox", { name: "Zoek software" }), { target: { value: "mailchimp" } });
+    const row = (await page.findByText("Mailchimp")).closest("tr") as HTMLElement;
+    expect(row.textContent).toMatch(/Via Zapier, Make of n8n/);
+    expect(row.textContent).toMatch(/Nog geen webhook/);
+    expect(row.textContent).toMatch(/lezen kan niet/);
+    // Koppeling zonder account en sleutel is nooit "Verbonden".
+    fireEvent.change(page.getByRole("textbox", { name: "Zoek software" }), { target: { value: "shopify" } });
+    const shop = (await page.findByText(/^Shopify/)).closest("tr") as HTMLElement;
+    expect(shop.textContent).toMatch(/Niet gekoppeld/);
+    expect(shop.textContent).not.toMatch(/Verbonden/);
+    // Per editie: alle edities als kolom, de webhook-apps samengevat in één regel.
+    fireEvent.click(page.getByRole("tab", { name: "Per editie" }));
+    const ed = within(page.getByRole("table", { name: "Software per editie" }));
+    expect(ed.getAllByRole("columnheader")).toHaveLength(1 + reg.editions.length);
+    expect(ed.getByText("290 apps via Zapier, Make of n8n")).toBeTruthy();
+    // Per agent: één regel per agent, uit hun echte rechten.
+    fireEvent.click(page.getByRole("tab", { name: "Per agent" }));
+    const ag = within(page.getByRole("table", { name: "Rechten per agent" }));
+    expect(ag.getAllByRole("row")).toHaveLength(1 + reg.agents.length);
+    // Alleen kijken: geen installeer- of koppelknoppen, alleen de drie tabbladen.
+    expect(page.queryAllByRole("button")).toHaveLength(0);
+    expect(page.getAllByRole("tab")).toHaveLength(3);
+  }, 20000);
+
+  it("noodstop: koppelingen en webhook-apps staan op geblokkeerd", async () => {
+    const backend = createMockBackend();
+    await backend.setEmergencyStop(true, "test");
+    const reg = await backend.softwareRegistry();
+    expect(reg.entries.filter((e) => e.route === "koppeling").every((e) => e.status === "geblokkeerd")).toBe(true);
+    expect(reg.entries.filter((e) => e.route === "webhook").every((e) => e.status === "geblokkeerd")).toBe(true);
+    expect(reg.counts.connected).toBe(0);
+  });
+});

@@ -215,8 +215,14 @@ function layoutFor(w: number, h: number): Layout {
   return { w, h, rx, ry };
 }
 
+/** Hoe sterk de onderdelen boven- en onderaan uit elkaar gaan (het web is breder dan hoog). */
+const SPREAD = 0.14;
+
 function nodePos(i: number, n: number, l: Layout): [number, number] {
-  const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+  const u = (i / n) * Math.PI * 2 - Math.PI / 2;
+  // Boven- en onderaan liggen de labels naast elkaar en raken ze elkaar snel; aan de zijkanten liggen ze
+  // onder elkaar en is er ruimte. Daarom daar iets meer hoek, hier iets minder (ARIA blijft bovenaan).
+  const a = u - SPREAD * Math.sin(2 * u);
   return [Math.cos(a) * l.rx * 0.9, Math.sin(a) * l.ry * 0.9];
 }
 
@@ -1052,6 +1058,7 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false }: { src: Ne
               ? "Wacht op jou"
               : "Rustig";
   const select = useCallback((id: NodeId | "brain" | null) => setSelected(id), []);
+  const detail = selected ? <Detail id={selected} nodes={nodes} agents={agents} events={src.events} expanded={expanded} setExpanded={setExpanded} onClose={() => setSelected(null)} summary={summary} /> : null;
 
   return (
     <section className={`nw${big ? " big" : ""}`} aria-label="ARNET Brain · Neuraal web" data-testid={big ? "neural-web-big" : "neural-web"}>
@@ -1118,8 +1125,10 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false }: { src: Ne
               ))}
             </div>
           )}
-          {selected && <Detail id={selected} nodes={nodes} agents={agents} events={src.events} expanded={expanded} setExpanded={setExpanded} onClose={() => setSelected(null)} summary={summary} />}
+          {selected && !big && detail}
         </div>
+        {/* Vergroot: details in een eigen kolom, zodat ze geen onderdelen van het web bedekken. */}
+        {selected && big && <div className="nw-dcol">{detail}</div>}
       </div>
       <Timeline src={src} />
     </section>

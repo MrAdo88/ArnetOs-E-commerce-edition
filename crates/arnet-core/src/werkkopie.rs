@@ -1,4 +1,4 @@
-//! Werkkopieën (ARIA Autonome ontwikkelaar, fase 5, B162): een agent wijzigt code **alleen in een
+//! Werkkopieën (ARIA Autonome ontwikkelaar, fase 5, B164): een agent wijzigt code **alleen in een
 //! kopie** van een project, nooit in het origineel.
 //!
 //! Verloop: `kopie.maken` (kopie van `Projecten/<project>` naar de ARNET-gegevensmap) → lezen en

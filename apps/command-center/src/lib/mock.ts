@@ -10,6 +10,7 @@ import PUBLIC_KNOWLEDGE from "../../../../crates/arnet-core/data/brain-public-kn
 import PUBLIC_PRACTICE from "../../../../crates/arnet-core/data/brain-public-practice-v65.json";
 import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
 import { buildShellLines } from "./liveShell";
+import { buildRegistry } from "./softwareRegister";
 import {
   invoiceTotals,
   checkReverseCharge,
@@ -3739,6 +3740,21 @@ export function createMockBackend(
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
+    },
+    // Zelfde regels als software::build in de kern (B161). Demo: geen echte computer, dus niets "gevonden".
+    async softwareRegistry() {
+      const team = await api.listAgents();
+      const recommended = Object.keys(MOCK_APPS).map((id) => ({ id, ...MOCK_APPS[id], editions: Object.entries(MOCK_RECOMMENDED).filter(([, ids]) => ids.includes(id)).map(([ed]) => ed) }));
+      return buildRegistry({
+        capabilities: await api.ariaCapabilities(),
+        installed: [],
+        flatpak: [...mockInstalled],
+        edition: edition.id,
+        pagesOf: (id) => mockEdition(id).pages,
+        recommended,
+        agents: team.map((a) => ({ id: a.id, name: a.name, tools: agentStore(a.id).current.config.tools })),
+        tools: AGENT_TOOLS.map((t) => [t.id, t.label] as [string, string]),
+      });
     },
     // Zelfde samenvoeging en afscherming als liveshell::feed in de kern (B159).
     async liveShell(limit) {

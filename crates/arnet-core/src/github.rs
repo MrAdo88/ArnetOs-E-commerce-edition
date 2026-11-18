@@ -90,7 +90,7 @@ fn enc_path(p: &str) -> String {
     p.split('/').map(enc).collect::<Vec<_>>().join("/")
 }
 
-/// Een specifieke, eerlijke foutmelding (CLAUDE.md §3; ARIA-herstel: geen algemene "lukt niet").
+/// Een specifieke, eerlijke foutmelding (CLAUDE.md 3; ARIA-herstel: geen algemene "lukt niet").
 pub(crate) fn error(e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(code @ (403 | 429), r) if r.header("x-ratelimit-remaining") == Some("0") || code == 429 => {

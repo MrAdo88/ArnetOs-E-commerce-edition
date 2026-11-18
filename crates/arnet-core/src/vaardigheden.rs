@@ -1,4 +1,4 @@
-//! Gecontroleerde zelfuitbreiding (ARIA Autonome ontwikkelaar, fase 6, B164).
+//! Gecontroleerde zelfuitbreiding (ARIA Autonome ontwikkelaar, fase 6, B166).
 //!
 //! Mist een agent een vaardigheid, dan:
 //! 1. `vaardigheid.zoeken`: bestaat er al gereedschap of een (actieve) vaardigheid voor? Dan die gebruiken.
