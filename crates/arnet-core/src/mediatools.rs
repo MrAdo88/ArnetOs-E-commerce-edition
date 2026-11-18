@@ -279,7 +279,6 @@ pub fn podcast_ready(paths: &Paths, base: &Path, file: &str) -> Result<Podcast, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
 
     fn setup() -> (tempfile::TempDir, PathBuf, Paths) {
         let d = tempfile::tempdir().unwrap();
@@ -290,17 +289,17 @@ mod tests {
     }
 
     fn have_ffmpeg() -> bool {
-        Command::new(video::FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success())
+        crate::proces::stil(video::FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success())
     }
 
     fn ffmpeg(args: &[&str]) {
-        let ok = Command::new(video::FFMPEG).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).status().unwrap().success();
+        let ok = crate::proces::stil(video::FFMPEG).args(["-hide_banner", "-loglevel", "error", "-y"]).args(args).status().unwrap().success();
         assert!(ok, "ffmpeg {args:?}");
     }
 
     /// Luidheid van een bestand volgens FFmpeg (ebur128-meting).
     fn measure(path: &Path) -> f64 {
-        let out = Command::new(video::FFMPEG).args(["-hide_banner", "-nostdin", "-i"]).arg(path).args(["-af", "ebur128", "-f", "null", "-"]).output().unwrap();
+        let out = crate::proces::stil(video::FFMPEG).args(["-hide_banner", "-nostdin", "-i"]).arg(path).args(["-af", "ebur128", "-f", "null", "-"]).output().unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
         let summary = err.rsplit("Summary:").next().unwrap();
         summary.split("I:").nth(1).unwrap().split("LUFS").next().unwrap().trim().parse().unwrap()
@@ -389,7 +388,7 @@ mod tests {
         let vid = show.join("interview.mp4");
         ffmpeg(&["-f", "lavfi", "-i", "color=c=black:s=320x240:d=5", "-f", "lavfi", "-i", "sine=f=330:d=5", "-shortest", "-c:v", "libx264", "-c:a", "aac", vid.to_str().unwrap()]);
         let v = podcast_ready(&p, &base, vid.to_str().unwrap()).unwrap();
-        let info = String::from_utf8_lossy(&Command::new(video::FFMPEG).args(["-hide_banner", "-i", &v.path]).output().unwrap().stderr).to_string();
+        let info = String::from_utf8_lossy(&crate::proces::stil(video::FFMPEG).args(["-hide_banner", "-i", &v.path]).output().unwrap().stderr).to_string();
         assert!(info.contains("Audio: mp3") && !info.contains("Video:"), "{info}");
         // Stilte geeft een duidelijke melding
         let silent = show.join("stil.wav");

@@ -11,7 +11,7 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Default)]
@@ -61,7 +61,7 @@ pub fn find() -> Option<PathBuf> {
 
 /// Een opdracht met tijdslimiet; geeft (gelukt, uitvoer+fouten).
 fn run(exe: &std::path::Path, args: &[&str], timeout: Duration) -> Result<(bool, String), String> {
-    let mut child = Command::new(exe).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Tailscale starten lukte niet: {e}"))?;
+    let mut child = crate::proces::stil(exe).args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Tailscale starten lukte niet: {e}"))?;
     let mut out = child.stdout.take();
     let mut errp = child.stderr.take();
     let (tx, rx) = std::sync::mpsc::channel();

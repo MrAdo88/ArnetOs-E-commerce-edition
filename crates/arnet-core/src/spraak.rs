@@ -364,7 +364,7 @@ fn speak_max(paths: &Paths, voice_id: &str, text: &str, speed: f32, max: usize) 
         let v = voice(&id)?;
         let exe = piper_exe(paths);
         let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut cmd = Command::new(&exe);
+        let mut cmd = crate::proces::stil(&exe);
         cmd.arg("--model")
             .arg(voices_dir(paths).join(format!("{}.onnx", v.id)))
             .arg("--output_file")
@@ -505,7 +505,7 @@ pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Resul
     let input = work.path().join("opname.wav");
     std::fs::write(&input, wav).map_err(|e| e.to_string())?;
     let base = work.path().join("tekst");
-    let out = Command::new(whisper)
+    let out = crate::proces::stil(whisper)
         .args(["-m", &model.to_string_lossy(), "-f", &input.to_string_lossy(), "-l", lang, "-nt", "-np", "-sns", "-otxt", "-of", &base.to_string_lossy()])
         .output()
         .map_err(|e| format!("Spraakherkenning kon niet starten: {e}"))?;
