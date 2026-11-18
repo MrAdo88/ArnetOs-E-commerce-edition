@@ -468,6 +468,7 @@ function mockAgentConfig(agent: Agent): AgentConfig {
       },
       tools,
       budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, cents_per_request: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
+      kennis_van: [],
     };
   }
   return {
@@ -476,6 +477,7 @@ function mockAgentConfig(agent: Agent): AgentConfig {
     prompts: { system: "", role: agent.role, goals: "", style: "", escalation: "", prohibited: [] },
     tools,
     budget: { tokens_per_day: null, tokens_per_month: null, cents_per_day: null, cents_per_month: null, cents_per_request: null, price_input_cents_per_mtok: null, price_output_cents_per_mtok: null },
+    kennis_van: [],
   };
 }
 
