@@ -21,12 +21,12 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 pub const PROJECTS_DIR: &str = "Projecten";
-const MAX_FILE: u64 = 64 * 1024;
+pub(crate) const MAX_FILE: u64 = 64 * 1024;
 const MAX_LIST: usize = 300;
 const MAX_HITS: usize = 50;
 const MAX_PROPOSAL: usize = 100_000;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(600);
-const SKIP_DIRS: [&str; 10] = [".git", "node_modules", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next", ".arnet"];
+pub(crate) const SKIP_DIRS: [&str; 10] = [".git", "node_modules", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next", ".arnet"];
 
 /// Een rol in het engineering-team.
 pub struct Role {
@@ -264,7 +264,7 @@ pub fn is_secret_file(rel: &Path) -> bool {
     })
 }
 
-fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
     let p = project.trim();
     if p.is_empty() || p.starts_with('.') || p.contains(['/', '\\']) || p.contains("..") {
         return Err("Geef de naam van een project in de map Projecten".into());
@@ -277,7 +277,7 @@ fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
 }
 
 /// Een pad binnen het project; nooit erbuiten (ook niet via symlinks) en nooit een sleutelbestand.
-fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), String> {
     let root = project_root(base, project)?;
     let relp = Path::new(rel.trim());
     if relp.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
@@ -289,7 +289,7 @@ fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), S
     Ok((root.clone(), root.join(relp)))
 }
 
-fn check_within(root: &Path, path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn check_within(root: &Path, path: &Path) -> Result<PathBuf, String> {
     let real = path.canonicalize().map_err(|_| "Bestand of map bestaat niet".to_string())?;
     if !real.starts_with(root) {
         return Err("Dit pad wijst buiten het project".into());
@@ -441,10 +441,35 @@ pub fn check_command(root: &Path) -> Option<(String, Vec<String>)> {
 /// De eigen tests van het project draaien (altijd na goedkeuring; zie werk.rs). Uitslag eerlijk:
 /// geslaagd, mislukt, of niet te draaien.
 pub fn run_checks(base: &Path, project: &str) -> Result<String, String> {
-    let root = project_root(base, project)?;
+    // Gedownloade code van buiten (`gh-…`, broncode.rs) krijgt nooit de sleutels uit de omgeving.
+    let from_outside = project.trim().starts_with(crate::broncode::PREFIX);
+    run_checks_at(&project_root(base, project)?, from_outside)
+}
+
+/// Lijkt deze omgevingsvariabele op een sleutel? (Wordt niet doorgegeven aan code van buiten.)
+pub fn secret_env(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE", "SESSION"].iter().any(|w| n.contains(w))
+        || n.starts_with("AWS_")
+        || n.starts_with("GH_")
+        || n.starts_with("GITHUB_")
+}
+
+/// Tests draaien in een map. `zonder_sleutels`: omgevingsvariabelen die op een sleutel lijken worden
+/// niet doorgegeven (voor werkkopieën en code van buiten).
+pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, String> {
+    let root = root.to_path_buf();
     let (prog, args) = check_command(&root).ok_or("Geen bekende testopdracht gevonden (Cargo.toml, package.json met test, go.mod of pytest)")?;
     let shown = format!("{prog} {}", args.join(" "));
-    let mut child = crate::proces::stil(&prog)
+    let mut cmd = crate::proces::stil(&prog);
+    if zonder_sleutels {
+        for (k, _) in std::env::vars_os() {
+            if secret_env(&k.to_string_lossy()) {
+                cmd.env_remove(&k);
+            }
+        }
+    }
+    let mut child = cmd
         .args(&args)
         .current_dir(&root)
         .stdin(Stdio::null())

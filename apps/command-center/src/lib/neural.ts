@@ -212,6 +212,7 @@ export function nodeForTool(tool: string | null): NodeId {
     case "memory":
       return "geheugen";
     case "project":
+    case "kopie":
     case "aria":
     case "bestanden":
     case "desktop":

@@ -34,7 +34,7 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 2 | Internetonderzoek (zoekmachine-adapter) | 🔄 basis: `web.zoeken` voor agents (Brave/Wikipedia uit `zoeken.rs`) + `web.lezen` + `github.zoeken` | takenmotortest; vergelijken met bronvermelding nog niet apart gebouwd |
 | 3 | Downloadbeheer (broncode-archief, padcontrole, quarantaine) | ✅ code + tests; zie beperkingen | 4 tests `broncode.rs` + 1 takenmotortest; echt gedownload |
 | 4 | Code-index (symbolen, afhankelijkheden) | ⏳ | — |
-| 5 | Codeerlus in afgeschermde kopie | ⏳ | — |
+| 5 | Codeerlus in afgeschermde kopie | ✅ code + tests; zie beperkingen | 5 tests `werkkopie.rs` (o.a. echte `cargo test` rood → groen) + TEST 06 door de takenmotor |
 | 6 | Gecontroleerde zelfuitbreiding (vaardigheden) | ⏳ | — |
 | 7 | Samenwerking agents | ⏳ (basis bestaat: takenmotor + teambord) | — |
 | 8 | Computer- en appbediening | ⏳ (deels: ARIA-acties B102, B131) | — |
@@ -43,7 +43,7 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 11 | Eind-tot-eindtests en native tests (Windows/macOS) | ⏳ | — |
 | 12 | Integratie en oplevering | ⏳ | — |
 
-**Totaal: 3 van 13 fasen klaar, fase 2 deels (±25%).** Niet meer beweren dan dit.
+**Totaal: 4 van 13 fasen klaar, fase 2 deels (±33%).** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -107,8 +107,38 @@ blokkeerde de proxy van de cloudomgeving.
 Beperkingen: alleen de standaardtak; geen pauzeren/hervatten (een download is max. 50 MB en wordt in
 één keer gedaan, met time-out van 2 minuten); bijwerken naar een nieuwere versie = nieuwe map naast de oude.
 
+## Fase 5: codeerlus in een werkkopie (`crates/arnet-core/src/werkkopie.rs`)
+
+Acht gereedschappen (categorie bestanden): `kopie.maken`, `kopie.lezen`, `kopie.zoeken` (lezen),
+`kopie.vervangen`, `kopie.schrijven`, `kopie.voorstel` (schrijven), `kopie.verschil` (lezen) en
+`kopie.testen` (uitvoeren = **altijd goedkeuring**).
+
+- De kopie staat in de ARNET-gegevensmap (`werkkopieen/<project>-w<opdracht>`), niet in Projecten.
+  Het origineel en de draaiende app worden nooit gewijzigd; terugdraaien = kopie weggooien.
+- Eén kopie per project per hoofdopdracht: na een herstart gaat de agent verder met dezelfde kopie
+  ("bestaat al"), er wordt niets dubbel gemaakt (TEST 13, deels).
+- Zonder `.git`, `node_modules`, `target` e.d., sleutelbestanden en symlinks; max. 200 MB / 20.000 bestanden.
+- Schrijven: alleen binnen de kopie (ook niet via een symlink een map erbuiten maken), geen sleutels,
+  max. 256 KB per bestand. `kopie.vervangen` vervangt precies één unieke plek (anders een duidelijke melding).
+- `kopie.verschil` geeft een diff; `kopie.voorstel` zet die als voorstel in `<project>/.arnet/voorstellen/`
+  zodat de ontwikkelaar beslist (bestaande flow van B64).
+- `kopie.testen`: vaste testopdracht per projectsoort (geen vrije commando's), time-out 10 minuten,
+  **omgevingsvariabelen die op een sleutel lijken worden niet doorgegeven** (`*KEY*`, `*TOKEN*`,
+  `*SECRET*`, `GITHUB_*`, `AWS_*` …).
+
+Getest: 5 tests (kopie zonder sleutels, herstart, aparte kopieën per opdracht; schrijven binnen de kopie
+incl. symlink-aanval; regelverschil; verschil/voorstel/weggooien; echte `cargo test` eerst MISLUKT, na
+reparatie GESLAAGD, zonder `*TOKEN*` in de omgeving) en **TEST 06** door de takenmotor: de QA-agent
+maakt een kopie, test (goedkeuring) → rood, leest, repareert, test (goedkeuring) → groen, slaat een
+voorstel met diff op; origineel ongewijzigd; een agent zonder recht kan niet testen.
+
+Beperkingen (eerlijk): tests van een project draaien **echte code** met de rechten van de gebruiker. Er
+is geen container, geen netwerkafsluiting en geen geheugenlimiet: alleen vaste opdrachten, time-out,
+sleutelvrije omgeving en altijd jouw goedkeuring. Een echte zandbak per besturingssysteem is fase 10.
+De AI-kant (een echt model dat zelf de bug vindt) is niet getest; de test gebruikt vaste AI-antwoorden.
+
 ## Volgende stap
 
-Fase 5 (codeerlus): een agent past code aan in een **kopie** van een project (nooit het origineel),
-met een diff als uitkomst, gevolgd door de bestaande testopdracht na goedkeuring. Daarna fase 4
-(code-index) voor grotere projecten.
+Fase 4 (code-index): functies, typen en wie wat gebruikt, per project, bijgewerkt na wijzigingen,
+zodat een agent in een groot project gericht zoekt in plaats van alles te lezen. Daarna fase 6
+(zelf vaardigheden bouwen in een werkkopie en registreren).

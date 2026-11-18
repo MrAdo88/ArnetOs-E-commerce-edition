@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 28] = [
+pub const TOOLS: [Tool; 36] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -213,6 +213,63 @@ pub const TOOLS: [Tool; 28] = [
         op: "schrijven",
         description: "Een openbare GitHub-repository downloaden naar een eigen map gh-... in Projecten (max. 50 MB, veilig uitgepakt, niets uitgevoerd); daarna lezen met project.*",
         input: r#"{"repo": "eigenaar/naam"}"#,
+    },
+    // Codeerlus (autonome ontwikkelaar, fase 5): wijzigen alleen in een werkkopie (werkkopie.rs).
+    Tool {
+        id: "kopie.maken",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een werkkopie van een project maken om in te wijzigen (het origineel blijft altijd ongewijzigd; één kopie per opdracht)",
+        input: r#"{"project": "naam"}"#,
+    },
+    Tool {
+        id: "kopie.lezen",
+        category: "bestanden",
+        op: "lezen",
+        description: "Eén bestand uit de werkkopie lezen",
+        input: r#"{"project": "naam", "pad": "src/lib.rs"}"#,
+    },
+    Tool {
+        id: "kopie.zoeken",
+        category: "bestanden",
+        op: "lezen",
+        description: "Tekst zoeken in de werkkopie",
+        input: r#"{"project": "naam", "tekst": "zoekwoord"}"#,
+    },
+    Tool {
+        id: "kopie.vervangen",
+        category: "bestanden",
+        op: "schrijven",
+        description: "In de werkkopie precies één stuk tekst vervangen (neem genoeg regels mee zodat het uniek is)",
+        input: r#"{"project": "naam", "pad": "src/lib.rs", "oud": "bestaande tekst", "nieuw": "nieuwe tekst"}"#,
+    },
+    Tool {
+        id: "kopie.schrijven",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Een bestand in de werkkopie (over)schrijven of nieuw maken (max. 256 KB)",
+        input: r#"{"project": "naam", "pad": "tests/nieuw.rs", "inhoud": "volledige inhoud"}"#,
+    },
+    Tool {
+        id: "kopie.verschil",
+        category: "bestanden",
+        op: "lezen",
+        description: "Wat er in de werkkopie anders is dan in het origineel (als diff)",
+        input: r#"{"project": "naam"}"#,
+    },
+    Tool {
+        id: "kopie.voorstel",
+        category: "bestanden",
+        op: "schrijven",
+        description: "Het verschil van de werkkopie als voorstel opslaan in .arnet/voorstellen van het originele project (de code zelf blijft gelijk)",
+        input: r#"{"project": "naam", "titel": "korte titel", "uitleg": "wat en waarom"}"#,
+    },
+    Tool {
+        id: "kopie.testen",
+        category: "bestanden",
+        op: "uitvoeren",
+        description: "De tests van de werkkopie draaien (vaste opdracht; zonder sleutels in de omgeving)",
+        input: r#"{"project": "naam"}"#,
     },
     // Internetonderzoek (fase 2): de zoekfunctie van ARIA (zoeken.rs, B158) ook voor agents.
     Tool {
@@ -1795,6 +1852,14 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
                 )
             }
         }),
+        "kopie.maken" => crate::werkkopie::make(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id),
+        "kopie.lezen" => crate::werkkopie::read(&crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "pad")),
+        "kopie.zoeken" => crate::werkkopie::search(&crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "tekst")),
+        "kopie.vervangen" => crate::werkkopie::replace(&crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "pad"), text(input, "oud"), text(input, "nieuw")),
+        "kopie.schrijven" => crate::werkkopie::write(&crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "pad"), text(input, "inhoud")),
+        "kopie.verschil" => crate::werkkopie::diff(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id),
+        "kopie.voorstel" => crate::werkkopie::propose(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "titel"), text(input, "uitleg")),
+        "kopie.testen" => crate::werkkopie::test(&crate::werkkopie::base(paths), text(input, "project"), item.root_id),
         "project.lijst" => engineering::list_projects(&engineering::projects_dir(settings)),
         "project.bestanden" => engineering::list_files(&engineering::projects_dir(settings), text(input, "project"), text(input, "map")),
         "project.lezen" => engineering::read_file(&engineering::projects_dir(settings), text(input, "project"), text(input, "pad")),
@@ -2490,6 +2555,58 @@ mod tests {
         assert!(out("github.downloaden").starts_with("Gedownload: a/rekenen") && out("github.downloaden").contains("niets uitgevoerd"));
         assert!(out("project.lezen").contains("[package]"));
         assert!(base.join("gh-a-rekenen-abc1234/build.rs").is_file() && !std::path::Path::new("/tmp/arnet-gehackt").exists(), "build.rs niet uitgevoerd");
+    }
+
+    /// TEST 06 (autonome bugreparatie): een echte bug in een klein Rust-project. De QA-agent maakt een
+    /// werkkopie, draait de tests (goedkeuring), ziet ze falen, repareert in de kopie, draait opnieuw
+    /// (goedkeuring), ziet ze slagen en levert een voorstel met diff. Het origineel blijft ongewijzigd.
+    #[test]
+    fn qa_agent_repareert_een_bug_in_een_werkkopie_met_goedkeuring_voor_tests() {
+        let (d, p, conn) = setup();
+        let base = d.path().join("Projecten");
+        let root = base.join("rekenen");
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("Cargo.toml"), "[package]\nname = \"rekenen\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
+        let buggy = "pub fn som(a: i32, b: i32) -> i32 {\n    a - b\n}\n\n#[test]\nfn optellen() {\n    assert_eq!(som(2, 3), 5);\n}\n";
+        std::fs::write(root.join("src/lib.rs"), buggy).unwrap();
+        let with_dir = |mut s: Settings| {
+            s.projects_dir = base.to_string_lossy().into_owned();
+            s
+        };
+        give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        let item = create(&conn, &p, &work("eng_qa", "Optellen klopt niet: som(2,3) geeft -1", "")).unwrap();
+        let test_call = json!({"actie": "gereedschap", "naam": "kopie.testen", "invoer": {"project": "rekenen"}});
+        // Ronde 1: kopie maken (mag direct), tests draaien → wacht op goedkeuring
+        step(&conn, &p, &with_dir(ai(vec![json!({"actie": "gereedschap", "naam": "kopie.maken", "invoer": {"project": "rekenen"}}), test_call.clone()])), &Endpoints::default()).unwrap();
+        let w = get(&conn, item.id).unwrap();
+        assert_eq!(w.state, APPROVAL_REQUIRED);
+        approvals::decide(&conn, &p, w.approval_id.unwrap(), true, "gebruiker").unwrap();
+        // Ronde 2: tests draaien (mislukt), lezen, repareren, opnieuw testen → goedkeuring
+        step(&conn, &p, &with_dir(ai(vec![
+            json!({"actie": "gereedschap", "naam": "kopie.lezen", "invoer": {"project": "rekenen", "pad": "src/lib.rs"}}),
+            json!({"actie": "gereedschap", "naam": "kopie.vervangen", "invoer": {"project": "rekenen", "pad": "src/lib.rs", "oud": "    a - b\n", "nieuw": "    a + b\n"}}),
+            test_call.clone(),
+        ])), &Endpoints::default()).unwrap();
+        let w = get(&conn, item.id).unwrap();
+        assert_eq!(w.state, APPROVAL_REQUIRED);
+        approvals::decide(&conn, &p, w.approval_id.unwrap(), true, "gebruiker").unwrap();
+        // Ronde 3: tests slagen, verschil als voorstel, klaar
+        step(&conn, &p, &with_dir(ai(vec![
+            json!({"actie": "gereedschap", "naam": "kopie.voorstel", "invoer": {"project": "rekenen", "titel": "Optellen herstellen", "uitleg": "som trok af in plaats van op te tellen"}}),
+            json!({"actie": "klaar", "resultaat": "Bug gevonden en hersteld in de werkkopie; tests groen; voorstel opgeslagen", "bewijs": ["kopie.testen", "kopie.voorstel"]}),
+        ])), &Endpoints::default()).unwrap();
+        let all = steps(&conn, item.id).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED);
+        let tests: Vec<&str> = all.iter().filter(|s| s.tool.as_deref() == Some("kopie.testen")).map(|s| s.output.as_str()).collect();
+        assert!(tests.iter().any(|o| o.contains("cargo test: MISLUKT")), "eerst rood: {tests:?}");
+        assert!(tests.iter().any(|o| o.contains("cargo test: GESLAAGD")), "daarna groen: {tests:?}");
+        let proposal = std::fs::read_to_string(root.join(format!(".arnet/voorstellen/{}-optellen-herstellen.md", item.id))).unwrap();
+        assert!(proposal.contains("-    a - b\n+    a + b"), "{proposal}");
+        assert_eq!(std::fs::read_to_string(root.join("src/lib.rs")).unwrap(), buggy, "origineel ongewijzigd");
+        // Zonder het recht "bestanden: uitvoeren" kan een agent de kopie niet testen, ook niet na delegeren
+        let be = create(&conn, &p, &work("eng_backend", "Tests", "")).unwrap();
+        step(&conn, &p, &with_dir(ai(vec![test_call, json!({"actie": "blokkeren", "reden": "geen recht"})])), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, be.id).unwrap().iter().any(|s| s.output.contains("Geen recht: bestanden uitvoeren")));
     }
 
     #[test]
