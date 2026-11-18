@@ -33,6 +33,9 @@ import type {
   WorkStep,
   DevActivity,
   ShellLine,
+  VoiceOpts,
+  VoiceLibraryOverview,
+  DesignPreview,
   SoftwareRegistry,
   CommanderPlan,
   CommanderStarted,
@@ -751,7 +754,11 @@ export interface Backend {
   /** WAV 16 kHz mono als base64 → tekst. */
   voiceTranscribe(audio: string, lang: string): Promise<string>;
   /** ElevenLabs (B177): één zin, geluid in stukjes (PCM 16 bit, base64). Alleen na keuze + bevestiging. */
-  voiceSpeakStream(text: string, lang: string, speed: number, onAudio: (b64: string) => void): Promise<ElevenStats>;
+  voiceSpeakStream(text: string, lang: string, speed: number, onAudio: (b64: string) => void, voice?: VoiceOpts | null): Promise<ElevenStats>;
+  /** Voice Library (B178). Voice Design kost tegoed: alleen met confirm = true na de kostenmelding. */
+  voiceLibrary(): Promise<VoiceLibraryOverview>;
+  voiceDesign(profile: string, text: string, confirm: boolean): Promise<DesignPreview[]>;
+  voiceDesignSave(profile: string, generatedVoiceId: string): Promise<string>;
   voiceSpeakCancel(): Promise<void>;
   elevenlabsUsage(): Promise<ElevenUsage>;
   /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B177). */
@@ -1392,11 +1399,14 @@ export const tauriBackend: Backend = {
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
   voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),
-  voiceSpeakStream: (text, lang, speed, onAudio) => {
+  voiceSpeakStream: (text, lang, speed, onAudio, voice) => {
     const channel = new Channel<string>();
     channel.onmessage = onAudio;
-    return invoke("voice_speak_stream", { text, lang, speed, onAudio: channel });
+    return invoke("voice_speak_stream", { text, lang, speed, voice: voice ?? null, onAudio: channel });
   },
+  voiceLibrary: () => invoke("voice_library"),
+  voiceDesign: (profile, text, confirm) => invoke("voice_design", { profile, text, confirm }),
+  voiceDesignSave: (profile, generatedVoiceId) => invoke("voice_design_save", { profile, generatedVoiceId }),
   voiceSpeakCancel: () => invoke("voice_speak_cancel"),
   elevenlabsUsage: () => invoke("elevenlabs_usage"),
   voiceSpeak: (text, voice, speed) => invoke("voice_speak", { text, voice, speed }),

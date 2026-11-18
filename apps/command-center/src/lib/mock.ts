@@ -11,6 +11,7 @@ import PUBLIC_PRACTICE from "../../../../crates/arnet-core/data/brain-public-pra
 import { rankLocalKnowledge, selectOfflineKnowledgeAnswer } from "./brain-search";
 import { buildShellLines } from "./liveShell";
 import { buildRegistry } from "./softwareRegister";
+import { buildOverview } from "./voiceLibrary";
 import { buildDevActivity } from "./devActivity";
 import { builtinWorkflows, checkValues, describeWorkflow, fillPlan, fillText, planFields, planOrder, planTexts, validatePlan } from "./commander";
 import {
@@ -4783,11 +4784,11 @@ export function createMockBackend(
       // Demo: er draait geen echte spraakherkenning; altijd dezelfde zin.
       return "Hoe ging de verkoop deze week?";
     },
-    async voiceSpeakStream(text, _lang, _speed, onAudio) {
+    async voiceSpeakStream(text, _lang, _speed, onAudio, voice) {
       // Zelfde regels als elevenlabs.rs: nooit zonder keuze, bevestiging, stem, sleutel en binnen de grens.
       if (settings.voice_tts_provider !== "elevenlabs") throw "ElevenLabs staat niet aan (Voice Studio → Stem)";
       if (!settings.elevenlabs_ok) throw "Bevestig eerst in Voice Studio dat ElevenLabs geld kost";
-      if (!/^[A-Za-z0-9]{10,40}$/.test(settings.elevenlabs_voice_id)) throw "Kies eerst een ElevenLabs-stem (stem-ID) in Voice Studio";
+      if (!/^[A-Za-z0-9]{10,40}$/.test(voice?.voice_id ?? settings.elevenlabs_voice_id)) throw "Kies eerst een ElevenLabs-stem (stem-ID) in Voice Studio";
       if (!secrets.has("elevenlabs_api_key")) throw "Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels";
       const chars = text.trim().length;
       if (elevenChars + chars > settings.elevenlabs_max_chars) throw `De maandgrens voor ElevenLabs is bereikt (${elevenChars} van ${settings.elevenlabs_max_chars} tekens); ARNET gebruikt Piper`;
@@ -4799,6 +4800,22 @@ export function createMockBackend(
       return { first_chunk_ms: 0, bytes: 2205 * 4, chars, sample_rate: 22050, month_chars: elevenChars };
     },
     async voiceSpeakCancel() {},
+    // Voice Library (B178): zelfde regels als stembibliotheek::overview. Demo: geen echte stemmen.
+    async voiceLibrary() {
+      let elReady: string | null = null;
+      if (settings.voice_tts_provider !== "elevenlabs") elReady = "ElevenLabs staat niet aan (Voice Studio → Stem)";
+      else if (!settings.elevenlabs_ok) elReady = "Bevestig eerst in Voice Studio dat ElevenLabs geld kost";
+      else if (elevenChars + 1 > settings.elevenlabs_max_chars) elReady = "De maandgrens voor ElevenLabs is bereikt";
+      else if (!secrets.has("elevenlabs_api_key")) elReady = "Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels";
+      return buildOverview(weergave, elReady, secrets.has("elevenlabs_api_key"), piperInstalled ? [...installedVoices] : [], elevenChars, settings.elevenlabs_max_chars, piperInstalled ? "piper" : "geen");
+    },
+    async voiceDesign(_profile, _text, confirm) {
+      if (!confirm) throw "Voice Design kost tegoed bij ElevenLabs; bevestig eerst";
+      throw "Demo: er wordt niets naar ElevenLabs gestuurd en niets betaald.";
+    },
+    async voiceDesignSave() {
+      throw "Demo: er wordt niets naar ElevenLabs gestuurd.";
+    },
     async elevenlabsUsage() {
       return { month: new Date().toISOString().slice(0, 7), chars: elevenChars };
     },
