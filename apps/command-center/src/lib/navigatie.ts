@@ -61,6 +61,8 @@ export type Page =
   | "learning"
   | "voice"
   | "apps"
+  | "software"
+  | "commander"
   | "aiconnect"
   | "browser"
   | "growth"
@@ -131,8 +133,10 @@ export const PAGES: Record<Page, PageInfo> = {
   stream: { label: "Livestream", icon: Radio, group: "apps", hint: "Streams plannen, OBS, clips", keywords: "twitch obs stream clips", color: "#9333ea" },
   creative: { label: "Creative Studio", icon: Sparkles, group: "studio", hint: "Afbeeldingen en video's maken met AI", keywords: "afbeelding beeld ai video storyboard", color: "#a855f7" },
   browser: { label: "Browser", icon: Globe, group: "browser", hint: "Websites en AI-diensten openen", keywords: "internet web ai hub", color: "#0ea5e9" },
+  commander: { label: "Task Commander", icon: ListChecks, group: "werk", hint: "Gewone taal → plan voor meerdere agents; skills en werkstromen", keywords: "plan opdracht plannen skill skills werkstroom werkstromen workflow bibliotheek commander" },
   tasks: { label: "Taken", icon: ListChecks, group: "werk", hint: "Werkstromen en taken van agents", keywords: "werkstroom workflow taak" },
   koppeling: { label: "Koppeling instellen", icon: Plug, group: "apps", hint: "Eén koppeling instellen en beheren", keywords: "koppeling integratie verbinden" },
+  software: { label: "Software-register", icon: LayoutGrid, group: "apps", hint: "Alle software: op je computer, gekoppeld, en wat agents mogen", keywords: "software register programma's tools edities matrix rechten geïnstalleerd" },
   apps: { label: "Koppelingen", icon: Plug, group: "apps", hint: "Gmail, Outlook, agenda, Notion, Zapier", keywords: "apps gmail outlook agenda notion zapier make n8n webhook drive onedrive instagram facebook" },
   projects: { label: "Projecten", icon: FolderOpen, group: "projects", hint: "Je projecten op één plek", keywords: "project map storyboard" },
   approvals: { label: "Goedkeuringen", icon: CheckCircle2, group: "werk", hint: "Wat op jouw akkoord wacht", keywords: "akkoord goedkeuren" },
@@ -151,13 +155,13 @@ export interface Group {
 
 export const GROUPS: Group[] = [
   { id: "home", label: "Dashboard", icon: House, pages: ["dashboard"] },
-  { id: "werk", label: "Mijn Werk", icon: SquareCheckBig, pages: ["tasks", "approvals", "notifications", "log"] },
+  { id: "werk", label: "Mijn Werk", icon: SquareCheckBig, pages: ["tasks", "commander", "approvals", "notifications", "log"] },
   { id: "ai", label: "Agents", icon: Bot, pages: ["workspace", "team", "agents", "learning", "aiconnect"] },
   {
     id: "apps",
     label: "Apps",
     icon: LayoutGrid,
-    pages: ["launcher", "apps", "webshop", "dropshipping", "support", "relations", "finance", "invoices", "quotes", "purchases", "bookkeeping", "bank", "ledger", "hours", "stream"],
+    pages: ["launcher", "apps", "software", "webshop", "dropshipping", "support", "relations", "finance", "invoices", "quotes", "purchases", "bookkeeping", "bank", "ledger", "hours", "stream"],
   },
   { id: "browser", label: "Browser", icon: Globe, pages: ["browser"] },
   { id: "projects", label: "Projecten", icon: FolderOpen, pages: ["projects"] },
@@ -172,10 +176,10 @@ export const GROUPS: Group[] = [
 ];
 
 /** Pagina's die in elke editie staan (kern van ARNET). */
-const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "workspace", "launcher", "projects", "learning", "voice", "apps", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
+const CORE: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "workspace", "launcher", "projects", "learning", "voice", "apps", "software", "commander", "aiconnect", "browser", "agents", "tasks", "approvals", "notifications", "log", "settings"];
 
 /** Pagina's in de eenvoudige modus (B69): de rest blijft bereikbaar via Applicaties en zoeken. */
-export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "browser", "creative", "growth", "workspace", "launcher", "projects", "apps", "agents", "tasks", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
+export const SIMPLE_PAGES: Page[] = ["koppeling", "dashboard", "team", "welkom", "automations", "files", "downloads", "browser", "creative", "growth", "workspace", "launcher", "projects", "apps", "software", "agents", "tasks", "commander", "approvals", "webshop", "invoices", "marketing", "notifications", "log", "settings"];
 
 export function allowedPages(editionPages: string[] | null): Page[] {
   const all = Object.keys(PAGES) as Page[];

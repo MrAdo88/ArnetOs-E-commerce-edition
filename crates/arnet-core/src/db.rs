@@ -1491,8 +1491,34 @@ CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
 CREATE INDEX IF NOT EXISTS mcp_oauth_tokens_client ON mcp_oauth_tokens (client_id);
 ";
 
+/// Task Commander (B164): eigen skills (herbruikbare opdracht voor één agent, met [velden]) en de
+/// werkstroombibliotheek (opgeslagen plannen voor meerdere agents).
+pub const SCHEMA_V54: &str = "
+CREATE TABLE IF NOT EXISTS skills (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    agent_id     TEXT NOT NULL,
+    instruction  TEXT NOT NULL,
+    criteria     TEXT NOT NULL DEFAULT '',
+    uses         INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflows (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    description  TEXT NOT NULL DEFAULT '',
+    plan         TEXT NOT NULL,
+    uses         INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 53;
+pub const LATEST: i64 = 54;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1780,6 +1806,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 53 {
         conn.execute_batch(&format!("{SCHEMA_V53} PRAGMA user_version = 53;")).map_err(err)?;
     }
+    if version < 54 {
+        conn.execute_batch(&format!("{SCHEMA_V54} PRAGMA user_version = 54;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1973,6 +2002,10 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // B164: nieuwe tabellen voor skills en werkstromen, leeg na de upgrade.
+        let skills: i64 = conn.query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0)).unwrap();
+        let flows: i64 = conn.query_row("SELECT COUNT(*) FROM workflows", [], |r| r.get(0)).unwrap();
+        assert_eq!((skills, flows), (0, 0));
         let oauth: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('mcp_oauth_clients', 'mcp_oauth_requests', 'mcp_oauth_tokens')", [], |r| r.get(0)).unwrap();
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();

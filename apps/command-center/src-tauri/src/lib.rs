@@ -760,6 +760,90 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+// --- Task Commander, Skill Engine en Workflow Library (B164) ---
+
+/// Plan voorstellen met de gekozen AI. Voert niets uit; de gebruiker past het plan aan en start het zelf.
+#[tauri::command]
+async fn commander_propose(text: String) -> Result<arnet_core::commander::Plan, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::commander::propose(&db::open(&p)?, &settings, &Endpoints::default(), &text)).await
+}
+
+/// Een door de gebruiker goedgekeurd plan starten als werk (hoofdopdracht met deelstappen).
+#[tauri::command]
+fn commander_start(plan: arnet_core::commander::Plan) -> Result<arnet_core::commander::Started, String> {
+    arnet_core::commander::start(&conn()?, &paths()?, &plan)
+}
+
+#[tauri::command]
+fn skills_list() -> Result<Vec<arnet_core::commander::Skill>, String> {
+    arnet_core::commander::skills(&conn()?)
+}
+
+#[tauri::command]
+fn skill_save(skill: arnet_core::commander::Skill) -> Result<arnet_core::commander::Skill, String> {
+    arnet_core::commander::save_skill(&conn()?, &paths()?, &skill)
+}
+
+#[tauri::command]
+fn skill_delete(id: i64) -> Result<(), String> {
+    arnet_core::commander::delete_skill(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn skill_run(id: i64, values: std::collections::BTreeMap<String, String>) -> Result<werk::WorkItem, String> {
+    arnet_core::commander::run_skill(&conn()?, &paths()?, id, &values)
+}
+
+#[tauri::command]
+fn workflows_list() -> Result<Vec<arnet_core::commander::Workflow>, String> {
+    arnet_core::commander::workflows(&conn()?)
+}
+
+#[tauri::command]
+fn workflow_save(name: String, description: String, plan: arnet_core::commander::Plan) -> Result<arnet_core::commander::Workflow, String> {
+    arnet_core::commander::save_workflow(&conn()?, &paths()?, &name, &description, &plan)
+}
+
+#[tauri::command]
+fn workflow_delete(id: String) -> Result<(), String> {
+    arnet_core::commander::delete_workflow(&conn()?, &paths()?, &id)
+}
+
+#[tauri::command]
+fn workflow_start(id: String, values: std::collections::BTreeMap<String, String>) -> Result<arnet_core::commander::Started, String> {
+    arnet_core::commander::start_workflow(&conn()?, &paths()?, &id, &values)
+}
+
+/// Softwareregister (B161): alle software die ARNET kent, met de echte stand. Alleen lezen: het
+/// register installeert of koppelt niets. Leest alleen óf een sleutel bestaat, nooit de waarde.
+#[tauri::command]
+async fn software_registry() -> Result<arnet_core::software::Registry, String> {
+    blocking(|| {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        let c = conn()?;
+        let accounts = arnet_core::apps::accounts(&c).map(|l| l.into_iter().map(|a| a.app).collect()).unwrap_or_default();
+        let has = |n: &str| arnet_core::secrets::get(n).ok().flatten().is_some();
+        let capabilities = arnet_core::capabilities::registry(&arnet_core::capabilities::Inputs { settings: &settings, emergency: store::emergency_active(&p), has_secret: &has, accounts });
+        let ed = edition::current();
+        let mut agents = Vec::new();
+        for a in arnet_core::agents::list(&c)?.into_iter().filter(|a| ed.lists(a)) {
+            let tools = arnet_core::agentconfig::get(&c, &a.id)?.config.tools;
+            agents.push((a.id, a.name, tools));
+        }
+        Ok(arnet_core::software::build(&arnet_core::software::Inputs {
+            capabilities,
+            installed: arnet_core::desktop_apps::installed(),
+            flatpak: aanbevolen::flatpak_installed(),
+            edition: ed.id,
+            agents,
+        }))
+    })
+    .await
+}
+
 /// Live Shell (B159): wat ARNET nu doet, alleen-lezen, al afgeschermd en schoongemaakt in de kern.
 /// De echte sleutels uit de keyring (om ook die af te schermen) houden we een minuut vast, zodat de
 /// keyring niet bij elke verversing wordt gelezen.
@@ -2510,6 +2594,17 @@ pub fn run() {
             work_list,
             work_steps,
             live_shell,
+            software_registry,
+            commander_propose,
+            commander_start,
+            skills_list,
+            skill_save,
+            skill_delete,
+            skill_run,
+            workflows_list,
+            workflow_save,
+            workflow_delete,
+            workflow_start,
             work_board,
             work_stalled,
             work_today,

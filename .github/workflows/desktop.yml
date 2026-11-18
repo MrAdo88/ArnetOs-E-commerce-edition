@@ -512,6 +512,13 @@ jobs:
             Brave Search-sleutel het hele web, altijd met bron en link. Getest met tests, in de browser en op Windows
             (installeren en starten); het web nog niet met echte agents op Windows of Mac.
 
+            v0.24.4: Nieuw onder Apps: het Software-register. Eén overzicht van alle software die ARNET kent: je
+            koppelingen met hun echte stand, 290 apps via je eigen Zapier, Make of n8n (alleen versturen, met jouw
+            akkoord), de programma's van ARNET OS per editie, aanbevolen apps en de programma's die echt op je computer
+            staan. Bekijk het per editie of per agent (wat mag elke agent lezen of doen). Alleen kijken: het register
+            installeert of koppelt niets. Het neurale web op het Dashboard is opgeruimd: niets wordt meer bedekt of raakt
+            elkaar. Getest met tests en in de browser; de herkenning van programma's nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

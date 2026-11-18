@@ -3184,6 +3184,74 @@ export interface Licenses {
   onderdelen: number | null;
 }
 
+/** Task Commander (B164): een plan voor meerdere agents dat de gebruiker zelf goedkeurt en start. */
+export interface CommanderStep {
+  key: string;
+  agent: string;
+  title: string;
+  description: string;
+  criteria: string;
+  /** Stappen die eerst klaar moeten zijn. */
+  after: string[];
+}
+export interface CommanderPlan {
+  goal: string;
+  coordinator: string;
+  steps: CommanderStep[];
+}
+export interface CommanderStarted {
+  root: WorkItem;
+  steps: WorkItem[];
+}
+/** Skill Engine (B164): herbruikbare opdracht voor één agent met [velden]. */
+export interface CommanderSkill {
+  id: number;
+  name: string;
+  agent_id: string;
+  instruction: string;
+  criteria: string;
+  uses: number;
+  last_used_at: string | null;
+  fields: string[];
+}
+/** Workflow Library (B164): ingebouwd ("ingebouwd:<naam>") of eigen (nummer). */
+export interface CommanderWorkflow {
+  id: string;
+  name: string;
+  description: string;
+  plan: CommanderPlan;
+  builtin: boolean;
+  uses: number;
+  fields: string[];
+  available: boolean;
+  missing: string[];
+}
+
+/** Softwareregister (B161): alle software die ARNET kent, met de echte stand (uit de kern). */
+export interface SoftwareEntry {
+  id: string;
+  name: string;
+  category: string;
+  /** "koppeling", "webhook", "iso", "flathub" of "computer". */
+  route: string;
+  /** "verbonden", "sleutel_aanwezig", "niet_gekoppeld", "geblokkeerd", "uit", "webhook_klaar", "geen_webhook", "geinstalleerd" of "niet_gevonden". */
+  status: string;
+  detail: string;
+  /** mark: "iso", "aanbevolen", "koppeling" of "webhook". */
+  editions: { edition: string; mark: string }[];
+  tool: string;
+  agents: { agent: string; name: string; access: "lezen" | "schrijven" }[];
+  ai: string;
+}
+export interface SoftwareRegistry {
+  edition: string;
+  counts: { total: number; installed: number; connected: number; key_only: number; for_edition: number };
+  entries: SoftwareEntry[];
+  editions: [string, string][];
+  tools: [string, string][];
+  agents: { id: string; name: string; tools: Record<string, "lezen" | "schrijven"> }[];
+}
+
 export interface AriaCapability {
   id: string;
   name: string;
