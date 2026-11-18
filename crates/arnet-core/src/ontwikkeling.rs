@@ -198,6 +198,74 @@ pub fn overzicht(conn: &Connection, paths: &Paths, projects: &Path) -> Result<Ov
     Ok(Overzicht { stappen, actief, werkkopieen, downloads, vaardigheden, wacht_op_akkoord })
 }
 
+// ---------------------------------------------------------------- computer- en appbediening voor ontwikkelaars (fase 8)
+
+/// Projectwerkruimtes (gereedschap `project.werkruimtes`): projecten met git-stand, gedownloade projecten met
+/// licentie, werkkopieën en (optioneel) de aanwezige ontwikkeltools met versie. Alleen lezen.
+pub fn werkruimtes_text(paths: &Paths, projects: &Path, met_tools: bool) -> String {
+    let list = crate::devtools::projects(projects);
+    let mut out = format!("Projecten in {} ({}):\n", projects.display(), list.len());
+    if list.is_empty() {
+        out.push_str("(geen)\n");
+    }
+    for p in &list {
+        let herkomst = crate::broncode::herkomst(Path::new(&p.path)).map(|h| format!(" | gedownload van {} (licentie {})", h.repo, if h.licentie.is_empty() { "geen" } else { &h.licentie })).unwrap_or_default();
+        let git = match (&p.branch, p.changes) {
+            (Some(b), Some(c)) => format!(" | git: {b}, {c} gewijzigde bestand(en)"),
+            (None, Some(c)) => format!(" | git: {c} gewijzigde bestand(en)"),
+            _ => String::new(),
+        };
+        out.push_str(&format!("- {}{git}{herkomst}\n", p.name));
+    }
+    let copies: Vec<String> = std::fs::read_dir(crate::werkkopie::base(paths))
+        .map(|rd| rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect())
+        .unwrap_or_default();
+    out.push_str(&format!("Werkkopieën: {}\n", if copies.is_empty() { "(geen)".into() } else { copies.join(", ") }));
+    if met_tools {
+        let tools: Vec<String> = crate::devtools::tools().into_iter().map(|t| format!("{} {}", t.name, t.version.unwrap_or_else(|| "niet gevonden".into()))).collect();
+        out.push_str(&format!("Ontwikkeltools: {}\n", tools.join("; ")));
+    }
+    out
+}
+
+/// Recente fouten (gereedschap `app.fouten`): mislukte stappen van de takenmotor en foutregels uit het
+/// actielogboek, ingekort; tekst die op een sleutel lijkt wordt niet getoond.
+pub fn fouten_text(conn: &Connection, paths: &Paths) -> Result<String, String> {
+    let mut st = conn
+        .prepare(
+            "SELECT s.item_id, w.title, COALESCE(a.name, w.agent_id), COALESCE(s.tool, ''), s.output, s.at
+             FROM work_steps s JOIN work_items w ON w.id = s.item_id LEFT JOIN agents a ON a.id = w.agent_id
+             WHERE s.ok = 0 ORDER BY s.id DESC LIMIT 15",
+        )
+        .map_err(crate::db::err)?;
+    let rows: Vec<(i64, String, String, String, String, String)> = st
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
+        .map_err(crate::db::err)?
+        .collect::<Result<_, _>>()
+        .map_err(crate::db::err)?;
+    let mut out = String::from("Mislukte stappen (nieuwste eerst):\n");
+    if rows.is_empty() {
+        out.push_str("(geen)\n");
+    }
+    for (id, titel, agent, tool, output, at) in rows {
+        out.push_str(&format!("- {at} #{id} {} ({agent}){}: {}\n", clip(&titel, 60), if tool.is_empty() { String::new() } else { format!(" {tool}") }, uitkomst(&output)));
+    }
+    let woorden = ["mislukt", "fout", "geweigerd", "tegengehouden", "niet bereikbaar", "afgebroken"];
+    let log: Vec<String> = crate::store::read_log(paths, 300)?
+        .into_iter()
+        .rev()
+        .filter(|e| {
+            let t = format!("{} {}", e.action, e.detail).to_lowercase();
+            woorden.iter().any(|w| t.contains(w))
+        })
+        .take(10)
+        .map(|e| format!("- {} {}: {} — {}", e.time, e.actor, e.action, if looks_secret(&e.detail) { "(niet getoond)".into() } else { clip(&e.detail, 160) }))
+        .collect();
+    out.push_str("Foutregels in het actielogboek (nieuwste eerst):\n");
+    out.push_str(&if log.is_empty() { "(geen)".to_string() } else { log.join("\n") });
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,5 +338,30 @@ mod tests {
         assert_eq!(o.werkkopieen, vec!["rekenen-w1".to_string()]);
         assert_eq!(o.downloads.len(), 1);
         assert_eq!((o.downloads[0].repo.as_str(), o.downloads[0].licentie.as_str()), ("a/b", "MIT"));
+    }
+
+    #[test]
+    fn werkruimtes_en_fouten_alleen_echt_en_zonder_sleutels() {
+        let conn = open_in_memory().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let projects = d.path().join("Projecten");
+        assert!(werkruimtes_text(&p, &projects, false).contains("(geen)"));
+        std::fs::create_dir_all(projects.join("winkel")).unwrap();
+        std::fs::create_dir_all(crate::werkkopie::base(&p).join("winkel-w3")).unwrap();
+        let w = werkruimtes_text(&p, &projects, false);
+        assert!(w.contains("- winkel") && w.contains("Werkkopieën: winkel-w3"), "{w}");
+        let f = fouten_text(&conn, &p).unwrap();
+        assert!(f.contains("Mislukte stappen") && f.contains("(geen)"));
+        let a = item(&conn, "eng_qa", "Bouwen", "FAILED");
+        step(&conn, a, "fout", "kopie.testen", "{}", "cargo test: MISLUKT (code 101)\nerror[E0425]", false);
+        step(&conn, a, "fout", "web.lezen", "{}", "token = ghp_abcdefghijklmnopqrstuvwxyz0123456789", false);
+        step(&conn, a, "gereedschap", "kopie.lezen", "{}", "ok", true);
+        crate::store::append_log(&p, "eng_qa", "Werkstroom mislukt", "#1 Bouwen: tests rood").unwrap();
+        crate::store::append_log(&p, "gebruiker", "Instellingen gewijzigd", "thema").unwrap();
+        let f = fouten_text(&conn, &p).unwrap();
+        assert!(f.contains("kopie.testen: cargo test: MISLUKT (code 101)") && f.contains("(niet getoond)"), "{f}");
+        assert!(!f.contains("ghp_") && !f.contains("kopie.lezen"));
+        assert!(f.contains("Werkstroom mislukt") && !f.contains("Instellingen gewijzigd"), "{f}");
     }
 }

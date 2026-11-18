@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 48] = [
+pub const TOOLS: [Tool; 51] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -208,6 +208,13 @@ pub const TOOLS: [Tool; 48] = [
         input: r#"{"repo": "eigenaar/naam"}"#,
     },
     Tool {
+        id: "github.vergelijken",
+        category: "web",
+        op: "lezen",
+        description: "2 tot 5 openbare GitHub-repositories vergelijken op licentie, onderhoud en populariteit, met bron-URL's, een vaste voorkeursregel en wat NIET is nagegaan",
+        input: r#"{"repos": ["eigenaar/naam", "eigenaar/naam"]}"#,
+    },
+    Tool {
         id: "github.downloaden",
         category: "bestanden",
         op: "schrijven",
@@ -271,6 +278,21 @@ pub const TOOLS: [Tool; 48] = [
         op: "lezen",
         description: "Een actieve vaardigheid gebruiken; elke stap wordt opnieuw gecontroleerd op jouw rechten",
         input: r#"{"naam": "repo_vergelijken", "parameters": {"onderwerp": "json"}}"#,
+    },
+    // Computer- en appbediening voor ontwikkelaars (fase 8): alleen lezen (ontwikkeling.rs).
+    Tool {
+        id: "project.werkruimtes",
+        category: "bestanden",
+        op: "lezen",
+        description: "Projectwerkruimtes: projecten met git-tak en wijzigingen, gedownloade projecten met licentie, werkkopieën en (met tools: true) de ontwikkeltools met versie",
+        input: r#"{"tools": false}"#,
+    },
+    Tool {
+        id: "app.fouten",
+        category: "bestanden",
+        op: "lezen",
+        description: "Recente fouten in ARNET: mislukte stappen van agents en foutregels uit het actielogboek (ingekort, zonder sleutels)",
+        input: "{}",
     },
     // Codekaart (autonome ontwikkelaar, fase 4): gericht zoeken in grote projecten (codekaart.rs).
     Tool {
@@ -1933,6 +1955,10 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "github.lezen" => crate::github::file_text(&endpoints.github, text(input, "repo"), text(input, "pad")),
         "github.commits" => crate::github::commits_text(&endpoints.github, text(input, "repo"), input["aantal"].as_i64().unwrap_or(10)),
         "github.issues" => crate::github::issues_text(&endpoints.github, text(input, "repo")),
+        "github.vergelijken" => {
+            let names: Vec<String> = input["repos"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            crate::github::compare_text(&endpoints.github, &names, chrono::Utc::now())
+        }
         "github.downloaden" => crate::broncode::download_text(&endpoints.github, &engineering::projects_dir(settings), text(input, "repo")),
         "web.zoeken" => crate::zoeken::zoek(endpoints, text(input, "tekst")).map(|r| {
             if r.treffers.is_empty() {
@@ -1960,6 +1986,8 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let mut exec = |n: &str, i: &Value| run_tool(conn, paths, settings, endpoints, item, n, i);
             crate::vaardigheden::run(&v, &input["parameters"], &mut exec).map(|o| format!("Vaardigheid {} v{}:\n{o}", v.naam, v.versie))
         }
+        "project.werkruimtes" => Ok(crate::ontwikkeling::werkruimtes_text(paths, &engineering::projects_dir(settings), input["tools"].as_bool().unwrap_or(false))),
+        "app.fouten" => crate::ontwikkeling::fouten_text(conn, paths),
         "code.zoeken" | "code.gebruik" | "code.bestand" | "code.overzicht" => {
             let projects = engineering::projects_dir(settings);
             let copies = crate::werkkopie::base(paths);
@@ -2966,6 +2994,78 @@ mod tests {
         }
         assert_eq!(std::fs::read_to_string(root.join("src/lib.rs")).unwrap(), buggy, "origineel ongewijzigd");
         assert!(std::fs::read_dir(root.join(".arnet/voorstellen")).unwrap().count() == 1);
+    }
+
+    /// TEST 15 (echte route, niet in CI): "zoek op GitHub een geschikte open-source bibliotheek, vergelijk
+    /// alternatieven, download de gekozen repository, maak een kleine verbetering in een geïsoleerd project,
+    /// draai de tests en rapporteer". Alle gereedschap is echt (api.github.com, download, werkkopie, afgeschermde
+    /// cargo test); alleen de keuzes van de AI zijn vastgelegd (hier draait geen taalmodel). Draaien met
+    /// `cargo test --lib echte_route_test15 -- --ignored --nocapture`. Opties: `ARNET_ECHT_DOWNLOAD=eigenaar/naam`
+    /// (als het netwerk alleen bepaalde repo's toestaat) en `ARNET_ECHT_DATA=1` (in de echte ARNET-gegevensmap,
+    /// zodat de app het laat zien).
+    #[test]
+    #[ignore]
+    fn echte_route_test15() {
+        let real_data = std::env::var("ARNET_ECHT_DATA").is_ok_and(|v| v == "1");
+        let tmp = tempfile::tempdir().unwrap();
+        let p = if real_data { Paths::for_user().unwrap() } else { Paths { config_dir: tmp.path().join("c"), data_dir: tmp.path().join("d") } };
+        let conn = crate::db::open(&p).unwrap();
+        let base = if real_data { dirs::home_dir().unwrap().join(engineering::PROJECTS_DIR) } else { tmp.path().join("Projecten") };
+        // Het geïsoleerde project: een kleine semver-hulp waar een functie ontbreekt (test faalt eerst).
+        let proj = base.join("semver-hulp");
+        std::fs::create_dir_all(proj.join("src")).unwrap();
+        std::fs::write(proj.join("Cargo.toml"), "[package]\nname = \"semver-hulp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
+        let orig = "/// Is dit een voorlopige versie (bijv. 1.0.0-beta)?\npub fn is_prerelease(v: &str) -> bool {\n    let _ = v;\n    false\n}\n\n#[test]\nfn voorlopig() {\n    assert!(is_prerelease(\"1.0.0-beta.1\"));\n    assert!(!is_prerelease(\"1.0.0\"));\n}\n";
+        std::fs::write(proj.join("src/lib.rs"), orig).unwrap();
+        // Wat de AI zou kiezen: de beste drie zoekresultaten, en daarna de voorkeur uit de vergelijking.
+        let api = crate::github::API_URL;
+        let top: Vec<String> = crate::github::search(api, "semver", "Rust").unwrap().into_iter().take(3).map(|r| r.full_name).collect();
+        assert!(top.len() >= 2, "{top:?}");
+        let cmp = crate::github::compare_text(api, &top, chrono::Utc::now()).unwrap();
+        let chosen = cmp.split("populariteit): ").nth(1).and_then(|r| r.split(" — ").next()).unwrap_or(&top[0]).to_string();
+        let download = std::env::var("ARNET_ECHT_DOWNLOAD").unwrap_or_else(|_| chosen.clone());
+        give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        let settings_for = |answers: Vec<Value>| {
+            let mut s = ai(answers);
+            s.projects_dir = base.to_string_lossy().into_owned();
+            s
+        };
+        let item = create(&conn, &p, &work("eng_qa", "TEST 15: bibliotheek kiezen en verbetering testen", "")).unwrap();
+        step(&conn, &p, &settings_for(vec![
+            json!({"actie": "gereedschap", "naam": "github.zoeken", "invoer": {"tekst": "semver", "taal": "Rust"}}),
+            json!({"actie": "gereedschap", "naam": "github.vergelijken", "invoer": {"repos": top}}),
+            json!({"actie": "gereedschap", "naam": "github.downloaden", "invoer": {"repo": download}}),
+            json!({"actie": "gereedschap", "naam": "kopie.maken", "invoer": {"project": "semver-hulp"}}),
+            json!({"actie": "gereedschap", "naam": "kopie.lezen", "invoer": {"project": "semver-hulp", "pad": "src/lib.rs"}}),
+            json!({"actie": "gereedschap", "naam": "kopie.vervangen", "invoer": {"project": "semver-hulp", "pad": "src/lib.rs", "oud": "    let _ = v;\n    false\n", "nieuw": "    v.split_once('+').map_or(v, |(a, _)| a).contains('-')\n"}}),
+        ]), &Endpoints::default()).unwrap();
+        step(&conn, &p, &settings_for(vec![json!({"actie": "gereedschap", "naam": "kopie.testen", "invoer": {"project": "semver-hulp"}})]), &Endpoints::default()).unwrap();
+        let w = get(&conn, item.id).unwrap();
+        assert_eq!(w.state, APPROVAL_REQUIRED, "{:?}", steps(&conn, item.id).unwrap());
+        approvals::decide(&conn, &p, w.approval_id.unwrap(), true, "gebruiker").unwrap();
+        step(&conn, &p, &settings_for(vec![
+            json!({"actie": "gereedschap", "naam": "kopie.voorstel", "invoer": {"project": "semver-hulp", "titel": "is_prerelease afmaken", "uitleg": format!("Gekozen bibliotheek na vergelijking: {chosen}. Kleine verbetering in eigen project: is_prerelease herkent nu voorlopige versies (ook met +build).")}}),
+            json!({"actie": "klaar", "resultaat": format!("Gekozen: {chosen}; gedownload: {download}; verbetering getest en als voorstel opgeslagen"), "bewijs": ["github.vergelijken", "github.downloaden", "kopie.testen", "kopie.voorstel"]}),
+        ]), &Endpoints::default()).unwrap();
+        let all = steps(&conn, item.id).unwrap();
+        println!("=== TEST 15 rapport (opdracht #{}) ===", item.id);
+        for st in &all {
+            println!("[{}] {} {:?}: {}", if st.ok { "ok" } else { "FOUT" }, st.kind, st.tool, st.output.lines().find(|l| !l.trim().is_empty() && !l.starts_with('[')).unwrap_or("").chars().take(170).collect::<String>());
+        }
+        for line in all.iter().filter(|s| s.tool.as_deref() == Some("github.vergelijken")).flat_map(|s| s.output.lines().skip(1).take(8)) {
+            println!("    {line}");
+        }
+        for line in all.iter().filter(|s| s.tool.as_deref() == Some("kopie.testen") && s.kind == "gereedschap").flat_map(|s| s.output.lines().take(2)) {
+            println!("    {line}");
+        }
+        let o = crate::ontwikkeling::overzicht(&conn, &p, &base).unwrap();
+        println!("Ontwikkeling: {} stappen, {} werkkopie(ën), {} download(s): {:?}", o.stappen.len(), o.werkkopieen.len(), o.downloads.len(), o.downloads.iter().map(|d| (&d.repo, &d.licentie)).collect::<Vec<_>>());
+        assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED);
+        let out = |t: &str| all.iter().filter(|s| s.tool.as_deref() == Some(t) && s.kind == "gereedschap").map(|s| s.output.clone()).collect::<Vec<_>>().join(" || ");
+        assert!(out("github.vergelijken").contains("Bevestigd (GitHub API"));
+        assert!(out("github.downloaden").contains("Gedownload:") || out("github.downloaden").contains("Al aanwezig:"), "{}", out("github.downloaden"));
+        assert!(out("kopie.testen").contains("cargo test: GESLAAGD"), "{}", out("kopie.testen"));
+        assert_eq!(std::fs::read_to_string(proj.join("src/lib.rs")).unwrap(), orig, "origineel ongewijzigd");
     }
 
     #[test]

@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Autonome ontwikkelaar: afgerond tot waar het kan (B171) (18-11)
+
+Fase 2 (vergelijken met bronnen), 8 (werkruimtes en fouten, plus ARIA-acties), 11 (TEST 15 echt uitgevoerd; echte app op Linux toont de ontwikkelactiviteit) en 12 (acceptatieoverzicht TEST 01–15 in `docs/AUTONOME-ONTWIKKELAAR.md`). ✅ Alle lokale CI-stappen groen. ⏳ Open: samenvoegen met main (akkoord founder), native Windows/macOS, en een run met een echt AI-model.
+
 ## Autonome ontwikkelaar fase 7: het engineering-team werkt samen (B170) (18-11)
 
 De Engineering-lead haalt een vast ontwikkelplan op (onderzoek → bouwen in werkkopie → testen → beveiliging) en delegeert stap voor stap; de specialisten delen één werkkopie en hun bevindingen via het teambord; elke stap wordt gecontroleerd. ✅ Samenwerkingstest met 5 agents en een echte test (rood → hersteld → groen). ⏳ Niet getest met een echt AI-model; buiten de Developer-editie moet je het engineering-team zelf toevoegen en de rechten aanzetten.

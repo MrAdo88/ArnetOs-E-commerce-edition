@@ -31,19 +31,19 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 |---|---|---|---|
 | 0 | Audit en basis | ✅ 100% | tabel hierboven |
 | 1 | GitHub-onderzoek (alleen lezen, openbaar) | ✅ code + tests; zie beperkingen | 6 kerntests + 1 takenmotortest; echte test tegen api.github.com |
-| 2 | Internetonderzoek (zoekmachine-adapter) | 🔄 basis: `web.zoeken` voor agents (Brave/Wikipedia uit `zoeken.rs`) + `web.lezen` + `github.zoeken` | takenmotortest; vergelijken met bronvermelding nog niet apart gebouwd |
+| 2 | Internetonderzoek (zoekmachine-adapter) | ✅ code + tests; zie beperkingen | `web.zoeken` (Brave/Wikipedia), `github.zoeken`, `github.vergelijken` (bevestigd vs. niet gecontroleerd); echt in TEST 15 |
 | 3 | Downloadbeheer (broncode-archief, padcontrole, quarantaine) | ✅ code + tests; zie beperkingen | 4 tests `broncode.rs` + 1 takenmotortest; echt gedownload |
 | 4 | Code-index (symbolen, afhankelijkheden) | ✅ code + tests; zie beperkingen | 4 tests `codekaart.rs` (o.a. op de echte ARNET-broncode) + 1 takenmotortest |
 | 5 | Codeerlus in afgeschermde kopie | ✅ code + tests; zie beperkingen | 5 tests `werkkopie.rs` (o.a. echte `cargo test` rood → groen) + TEST 06 door de takenmotor |
 | 6 | Gecontroleerde zelfuitbreiding (vaardigheden) | ✅ code + tests; zie beperkingen | 3 tests `vaardigheden.rs` + TEST 07/08 door de takenmotor; schema V54 |
 | 7 | Samenwerking agents | ✅ code + tests; zie beperkingen | `agents.ontwikkelplan` + samenwerkingstest door de takenmotor (5 agents, echte cargo test) |
-| 8 | Computer- en appbediening | ⏳ (deels: ARIA-acties B102, B131) | — |
+| 8 | Computer- en appbediening | ✅ hergebruik ARIA-acties (B124–B162) + `project.werkruimtes`, `app.fouten` | 1 kerntest; ARIA-acties native Linux bewezen in B162 |
 | 9 | Dashboard | ✅ code + tests; zie beperkingen | 2 kerntests `ontwikkeling.rs` + 4 Vitest-tests; zichtbaar in de rechterbalk (Team) |
 | 10 | Beveiliging en herstel | 🔄 Linux klaar (afscherming + TEST 09/10); macOS en Windows nog niet afgeschermd (eerlijk gemeld) | 2 tests `werkkopie.rs` + TEST 09 door de takenmotor |
-| 11 | Eind-tot-eindtests en native tests (Windows/macOS) | ⏳ | — |
-| 12 | Integratie en oplevering | ⏳ | — |
+| 11 | Eind-tot-eindtests en native tests | 🔄 TEST 15 echt uitgevoerd; native **Linux** bewezen (echte app, virtueel scherm); native Windows/macOS **niet** (geen machines, GitHub Actions staat stil) | `echte_route_test15` + schermafbeeldingen echte app |
+| 12 | Integratie en oplevering | ✅ alles op de branch, alle lokale CI-stappen groen, documentatie en acceptatieoverzicht; **samenvoegen met main wacht op akkoord founder** | dit document |
 
-**Totaal: 8 van 13 fasen klaar, fase 2 en 10 deels (±65%).** Niet meer beweren dan dit.
+**Totaal: alle 13 fasen gebouwd en getest; 2 onderdelen niet af door externe blokkades: native Windows/macOS (fase 10 afscherming en fase 11) en samenvoegen met main (akkoord founder). Zie het acceptatieoverzicht.** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -269,9 +269,82 @@ Beperkingen: de volgorde wordt door het plan en de wachtlogica bewaakt, niet har
 kan in theorie een andere specialist kiezen; elke agent blijft binnen zijn eigen rechten). Niet getest
 met een echt AI-model.
 
-## Volgende stap
+## Fase 2 (afgemaakt): vergelijken met bronnen (`github::compare_text`, gereedschap `github.vergelijken`)
 
-Fase 2 afmaken (bronnen vergelijken met bronvermelding: `onderzoek.vergelijk` met bevestigd vs. aanname)
-en daarna **TEST 15**: de hele route uit de opdracht in één keer met echte gereedschappen (GitHub zoeken
-→ vergelijken → downloaden → verbeteren in werkkopie → testen → rapport). Daarna fase 8 (computer- en
-appbediening, deels al aanwezig) en fase 11/12 (native tests en oplevering).
+Vergelijkt 2–5 openbare repositories in **één** zoekverzoek (`repo:a/b repo:c/d`, spaart de limiet van 60
+per uur): sterren, licentie met soort (ruim / beperkt copyleft / streng copyleft / geen / onbekend), dagen
+sinds de laatste wijziging, gearchiveerd, open issues en de **bron-URL**. Een vaste, uitlegbare regel (geen
+AI) kiest: gearchiveerd of zonder licentie valt af; daarna licentie > onderhoud > populariteit. De uitkomst
+scheidt **"Bevestigd (GitHub API, tijd)"** van **"Niet gecontroleerd (aanname)"**: codekwaliteit, beveiliging,
+of het past, en of de licentie samengaat met jouw licentie. Samen met `web.zoeken` (Brave met eigen sleutel,
+anders Wikipedia; meerdere aanbieders achter één functie, B158) en `web.lezen` (veilig, B147) is dit het
+onderzoeksdeel. Echt uitgevoerd in TEST 15 (zie onder).
+
+## Fase 8: computer- en appbediening (hergebruik + `ontwikkeling.rs`)
+
+Bestaat al en is native op Linux bediend (ARIA Universal, `docs/ARIA-UNIVERSAL.md`, B124–B162): bestanden
+zoeken, openen, lezen en samenvatten; programma's starten/sluiten (alleen toegestane); ARNET-schermen en
+de ARNET Browser; formulieren (nooit wachtwoord of betaling); alles via één router met rechten en logboek.
+Nieuw voor ontwikkelwerk, beide alleen lezen:
+
+- `project.werkruimtes`: projecten met git-tak en aantal wijzigingen, gedownloade projecten met licentie,
+  werkkopieën, en met `"tools": true` de ontwikkeltools met versie (`devtools.rs`);
+- `app.fouten`: de laatste mislukte stappen van agents en foutregels uit het actielogboek (ingekort,
+  zonder sleutels), om fouten in ARNET zelf te onderzoeken.
+
+Een desktopactie telt nooit als gelukt zonder uitkomst van het echte gereedschap (zelfde regel als ARIA).
+
+## Fase 11: eind-tot-eind en native acceptatie
+
+**TEST 15 (echte route)** — `werk::tests::echte_route_test15` (niet in CI; draaien met
+`cargo test --lib echte_route_test15 -- --ignored --nocapture`). Alle gereedschap echt, alleen de keuzes van de
+AI vastgelegd (er draait geen taalmodel in deze omgeving). Uitkomst 18-11 (Linux-container van Claude):
+
+| Stap | Uitkomst |
+|---|---|
+| `github.zoeken` "semver" (Rust) op api.github.com | 10 echte resultaten |
+| `github.vergelijken` beste 3 | obi1kenobi/cargo-semver-checks (Apache-2.0, 2 dagen) **voorkeur**; dtolnay/semver (Apache-2.0, 147 dagen); rust-lang/rust-semverver **afgevallen: gearchiveerd**; met bron-URL's, "bevestigd" en "niet gecontroleerd" |
+| `github.downloaden` | gelukt (962 bestanden, 36 MB, licentie "GEEN" eerlijk gemeld) — **let op:** het netwerk van deze omgeving staat alleen de eigen repository toe, dus is via `ARNET_ECHT_DOWNLOAD` MrAdo88/ArnetOs-E-commerce-edition gedownload in plaats van de gekozen bibliotheek |
+| werkkopie van het eigen project `semver-hulp`, lezen, verbeteren (`is_prerelease`) | gelukt; origineel ongewijzigd |
+| `kopie.testen` (goedkeuring) | `cargo test: GESLAAGD`, **Afgeschermd: geen netwerk, limieten** |
+| `kopie.voorstel` + klaar | voorstel met diff opgeslagen; opdracht COMPLETED |
+
+**Native Linux (echte app):** `npx tauri build --debug --no-bundle`, gestart op een virtueel scherm (Xvfb,
+1600×1000) met de echte kern en de gegevens van TEST 15 (`ARNET_ECHT_DATA=1`), bediend met de muis
+(xdotool): rechterbalk → **Team** → blok **Ontwikkeling** toont de echte stand (1 werkkopie, 1 download,
+laatste stap "Voorstel … QA- en testspecialist") en na scrollen alle stappen (wijziging, code lezen, …).
+Aandachtspunt: op 1000 px hoogte is het bovenste deel van de balk klein omdat het gesprek bewust minstens
+420 px krijgt (B162); scrollen werkt.
+
+**Niet gedaan:** native Windows en macOS (geen machines bereikbaar; GitHub Actions draait niet wegens de
+betalingsachterstand, en Windows/macOS-builds zijn duur). Wat de founder kan doen: zie "Zo test je het".
+
+## Acceptatieoverzicht (TEST 01–15)
+
+| Test | Stand | Bewijs |
+|---|---|---|
+| 01 Repository zoeken | ✅ echt | `github::tests::zoeken_…`, `echt_openbare_repository_onderzoeken`, TEST 15 |
+| 02 Repository analyseren | ✅ | `github` bestandenlijst/bestand lezen; `codekaart::eigen_broncode_van_arnet` (echte code) |
+| 03 Klonen in afgeschermde map | ✅ echt (eigen repo) | `broncode::tests::download_…`, `echt_downloaden`, TEST 15 |
+| 04 Internetonderzoek + vergelijking | ✅ echt | `github::vergelijken_…`, `web.zoeken`-takenmotortest, TEST 15 |
+| 05 Download controleren, kapot archief weigeren | ✅ | `broncode::uitpakken_weigert_…`, `eigen_map_…_kapot_archief_…` |
+| 06 Bug zelf repareren | ✅ (echte cargo) | `werk::qa_agent_repareert_een_bug_in_een_werkkopie_…` |
+| 07 Nieuwe vaardigheid | ✅ | `werk::agent_bouwt_test_en_gebruikt_een_vaardigheid_…`, `vaardigheden::tests` |
+| 08 Rechten blijven gelden (ook via delegatie/vaardigheid) | ✅ | idem + `engineering_team_werkt_samen_…` (architect: Geen recht), bestaande delegatietests |
+| 09 Veiligheid (instructies, archieven, paden, netwerk) | ✅ (Linux afgeschermd) | `werk::grenzen_van_de_autonome_ontwikkelaar`, `werkkopie::code_van_buiten_kan_geen_netwerk_…` |
+| 10 Herstel en terugdraaien | ✅ | `werkkopie::mislukte_wijziging_…`, vaardigheden-versies, downloads alles-of-niets |
+| 11 AI-dienst valt uit | ✅ (bestaand) | `agentconfig::local_first_is_free_and_paid_takeover_needs_explicit_permission`, `missing_provider_usage_is_unknown_cost_not_free`, `werk::herstel_herkent_de_echte_ollama_melding` |
+| 12 Dashboard toont echte stand | ✅ native Linux | `ontwikkeling::tests`, `DevActivity.test.tsx`, schermafbeeldingen echte app |
+| 13 Hervatten na onderbreking zonder dubbel werk | ✅ | `werk::noodstop_annuleren_en_herstel_na_onderbreking`, werkkopie "bestaat al", idempotente delegatie |
+| 14 Windows/macOS/Linux | 🔄 alleen Linux native | Windows/macOS: code zonder vaste Linux-paden; afscherming eerlijk "NIET afgeschermd"; niet native getest |
+| 15 Echte geïntegreerde route | ✅ echt (download: eigen repo, zie boven) | `werk::echte_route_test15` |
+
+## Oplevering (fase 12)
+
+Alles staat op de branch `claude/aria-autonomous-developer-pxylh5`, gebouwd op de laatste main; alle stappen
+van `command-center.yml` lokaal groen (SHA's per fase in `docs/BESLISSINGEN.md` B163–B171 en de commits).
+
+**Open, niet door Claude op te lossen:**
+1. **Samenvoegen met main** — volgens CLAUDE.md alleen met uitdrukkelijk akkoord van de founder (GitHub Actions draait niet).
+2. **Native Windows en macOS** — testen op echte computers; afscherming voor die systemen bouwen kan pas als er getest kan worden.
+3. Met een **echt AI-model** de route laten lopen (hier geen Ollama/sleutel): de gereedschappen en grenzen zijn echt getest, de keuzes van de AI niet.
