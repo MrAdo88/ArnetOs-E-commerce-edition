@@ -5,7 +5,7 @@ import { aiProvider } from "../lib/rules";
 import { useAiStatus } from "../pages/Dashboard";
 
 /**
- * Live statusbalk bovenaan (B179, ontwerp B). Alleen echte gegevens: de gekozen AI en of die klaar is,
+ * Live statusbalk bovenaan (B180, ontwerp B). Alleen echte gegevens: de gekozen AI en of die klaar is,
  * lopend werk van agents en wat op jouw akkoord wacht. Onbekend = "…", nooit een verzonnen 0.
  * Elk onderdeel is een knop naar de plek waar je er iets aan doet.
  */

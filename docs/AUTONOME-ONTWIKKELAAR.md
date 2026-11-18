@@ -132,6 +132,10 @@ reparatie GESLAAGD, zonder `*TOKEN*` in de omgeving) en **TEST 06** door de take
 maakt een kopie, test (goedkeuring) → rood, leest, repareert, test (goedkeuring) → groen, slaat een
 voorstel met diff op; origineel ongewijzigd; een agent zonder recht kan niet testen.
 
+**Toepassen (B179):** `kopie.toepassen` (goedkeuring) zet het verschil als branch `arnet/<opdracht>-<titel>` met één
+commit in het echte git-project, via een tijdelijke worktree (werkmap en huidige branch onaangeroerd, geen hooks,
+nooit pushen). Overnemen doet de ontwikkelaar zelf (`git merge arnet/...`).
+
 Beperkingen (eerlijk): tests van een project draaien **echte code**. Sinds fase 10 (B173) zijn ze op Linux
 afgeschermd (geen netwerk, limieten); op macOS en Windows nog niet (dan staat "NIET afgeschermd" in de
 uitkomst). Altijd: vaste opdrachten, time-out, sleutelvrije omgeving en jouw goedkeuring.

@@ -143,7 +143,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   // Spraak (B83): herkende tekst gaat naar het open gesprek; het antwoord terug om voor te lezen.
   const [spoken, setSpoken] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
   const aria = weergave.assistant_name;
-  // Modelchip (B179): de echte instelling, met een eerlijke "gratis" alleen voor Ollama.
+  // Modelchip (B180): de echte instelling, met een eerlijke "gratis" alleen voor Ollama.
   const { settings } = useApp();
   const modelLabel = `${settings?.ai_model?.trim() || "standaardmodel"} · ${settings?.ai_provider === "ollama" ? "lokaal, gratis" : aiProvider(settings?.ai_provider ?? "")?.label ?? "AI"}`;
 

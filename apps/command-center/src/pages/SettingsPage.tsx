@@ -1408,7 +1408,7 @@ export function SettingsPage() {
   useEffect(() => {
     loadSecrets();
   }, [backend]);
-  // Modelkiezer (B179): de lijst van de ingestelde aanbieder één keer vanzelf ophalen (kost niets: alleen de
+  // Modelkiezer (B180): de lijst van de ingestelde aanbieder één keer vanzelf ophalen (kost niets: alleen de
   // modellijst, geen tekst). Zonder sleutel of adres niet: dan staat er wat er nog nodig is.
   const autoDiscovered = useRef(false);
   useEffect(() => {
@@ -1564,7 +1564,7 @@ export function SettingsPage() {
   const shownProvider = pendingProvider ?? form.ai_provider;
   const info = aiProvider(shownProvider);
   const providerKey: SecretName | null = info?.secret ?? null;
-  // Modelkiezer (B179): laatst gevonden lijst per aanbieder; "Verbonden" alleen na een echte, geslaagde controle.
+  // Modelkiezer (B180): laatst gevonden lijst per aanbieder; "Verbonden" alleen na een echte, geslaagde controle.
   const shownCheck = shownProvider === "ollama" ? ollama : discovered?.provider === shownProvider ? aiCheck : null;
   const remember = (provider: string, r: CheckResult) => {
     if (provider === "ollama") setOllama(r);
