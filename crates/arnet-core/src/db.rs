@@ -1517,8 +1517,36 @@ CREATE TABLE IF NOT EXISTS workflows (
 );
 ";
 
+/// Universal Software Connector (B165): MCP-servers die de gebruiker toevoegt, en een recht per tool
+/// ("uit", "lezen" of "akkoord"; standaard uit). Tokens staan alleen in de keyring.
+pub const SCHEMA_V55: &str = "
+CREATE TABLE IF NOT EXISTS connector_servers (
+    id              INTEGER PRIMARY KEY,
+    name            TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    kind            TEXT NOT NULL CHECK (kind IN ('programma', 'https')),
+    command         TEXT NOT NULL DEFAULT '',
+    args            TEXT NOT NULL DEFAULT '[]',
+    url             TEXT NOT NULL DEFAULT '',
+    token_slot      INTEGER,
+    last_checked_at TEXT,
+    last_error      TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connector_tools (
+    server_id    INTEGER NOT NULL REFERENCES connector_servers (id),
+    name         TEXT NOT NULL,
+    description  TEXT NOT NULL DEFAULT '',
+    read_only    INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)),
+    permission   TEXT NOT NULL DEFAULT 'uit' CHECK (permission IN ('uit', 'lezen', 'akkoord')),
+    input_schema TEXT NOT NULL DEFAULT '{}',
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (server_id, name)
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 54;
+pub const LATEST: i64 = 55;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1809,6 +1837,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 54 {
         conn.execute_batch(&format!("{SCHEMA_V54} PRAGMA user_version = 54;")).map_err(err)?;
     }
+    if version < 55 {
+        conn.execute_batch(&format!("{SCHEMA_V55} PRAGMA user_version = 55;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2006,6 +2037,9 @@ mod tests {
         let skills: i64 = conn.query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0)).unwrap();
         let flows: i64 = conn.query_row("SELECT COUNT(*) FROM workflows", [], |r| r.get(0)).unwrap();
         assert_eq!((skills, flows), (0, 0));
+        // B165: connector-tabellen, leeg na de upgrade.
+        let servers: i64 = conn.query_row("SELECT COUNT(*) FROM connector_servers", [], |r| r.get(0)).unwrap();
+        assert_eq!(servers, 0);
         let oauth: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('mcp_oauth_clients', 'mcp_oauth_requests', 'mcp_oauth_tokens')", [], |r| r.get(0)).unwrap();
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();

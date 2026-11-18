@@ -3393,3 +3393,7 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .cm-ok { margin: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(var(--teal-rgb), 0.45); background: rgba(var(--teal-rgb), 0.08); color: var(--text); }
 .cm-form { border: 1px dashed var(--border); border-radius: var(--radius); padding: 10px 12px; }
 .linklike { border: 0; background: none; padding: 0; color: var(--link); cursor: pointer; font: inherit; text-decoration: underline; }
+
+/* Universal Software Connector (B165) */
+.cn-routes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.cn-err { color: var(--danger-text); }

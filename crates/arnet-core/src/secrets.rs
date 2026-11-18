@@ -38,7 +38,7 @@ fn service(name: &str) -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 40] = [
+pub const SECRETS: [(&str, &str); 45] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
@@ -77,6 +77,11 @@ pub const SECRETS: [(&str, &str); 40] = [
     ("webhook_url_3", "Webhook-adres 3"),
     ("webhook_url_4", "Webhook-adres 4"),
     ("webhook_url_5", "Webhook-adres 5"),
+    ("connector_token_1", "Connector-token 1"),
+    ("connector_token_2", "Connector-token 2"),
+    ("connector_token_3", "Connector-token 3"),
+    ("connector_token_4", "Connector-token 4"),
+    ("connector_token_5", "Connector-token 5"),
     ("mcp_access_token", "Toegangssleutel AI-koppeling (online-variant)"),
     ("brave_search_api_key", "Brave Search API-sleutel (zoeken op internet, optioneel)"),
 ];
