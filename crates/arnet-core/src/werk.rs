@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 36] = [
+pub const TOOLS: [Tool; 40] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -213,6 +213,35 @@ pub const TOOLS: [Tool; 36] = [
         op: "schrijven",
         description: "Een openbare GitHub-repository downloaden naar een eigen map gh-... in Projecten (max. 50 MB, veilig uitgepakt, niets uitgevoerd); daarna lezen met project.*",
         input: r#"{"repo": "eigenaar/naam"}"#,
+    },
+    // Codekaart (autonome ontwikkelaar, fase 4): gericht zoeken in grote projecten (codekaart.rs).
+    Tool {
+        id: "code.zoeken",
+        category: "bestanden",
+        op: "lezen",
+        description: "Waar staat de definitie van een functie, type of klasse (codekaart; Rust, TS/JS, Python, Go)",
+        input: r#"{"project": "naam", "naam": "bereken", "kopie": false}"#,
+    },
+    Tool {
+        id: "code.gebruik",
+        category: "bestanden",
+        op: "lezen",
+        description: "Waar wordt een functie of type gebruikt, en binnen welke functie (woordzoektocht)",
+        input: r#"{"project": "naam", "naam": "bereken", "kopie": false}"#,
+    },
+    Tool {
+        id: "code.bestand",
+        category: "bestanden",
+        op: "lezen",
+        description: "De definities van één bestand, waar het van afhangt en welke bestanden het gebruiken",
+        input: r#"{"project": "naam", "pad": "src/lib.rs", "kopie": false}"#,
+    },
+    Tool {
+        id: "code.overzicht",
+        category: "bestanden",
+        op: "lezen",
+        description: "Overzicht van een project: talen, grootste bestanden en zelfde functienamen in meerdere bestanden (mogelijk dubbel werk)",
+        input: r#"{"project": "naam", "kopie": false}"#,
     },
     // Codeerlus (autonome ontwikkelaar, fase 5): wijzigen alleen in een werkkopie (werkkopie.rs).
     Tool {
@@ -1852,6 +1881,19 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
                 )
             }
         }),
+        "code.zoeken" | "code.gebruik" | "code.bestand" | "code.overzicht" => {
+            let projects = engineering::projects_dir(settings);
+            let copies = crate::werkkopie::base(paths);
+            let cache_dir = paths.data_dir.join("codekaart");
+            let b = crate::codekaart::Bron { projects: &projects, copies: &copies, cache_dir: &cache_dir, root_id: item.root_id };
+            let (project, kopie) = (text(input, "project"), input["kopie"].as_bool().unwrap_or(false));
+            match name {
+                "code.zoeken" => b.find_text(project, kopie, text(input, "naam")),
+                "code.gebruik" => b.usages_text(project, kopie, text(input, "naam")),
+                "code.bestand" => b.file_text(project, kopie, text(input, "pad")),
+                _ => b.overview_text(project, kopie),
+            }
+        }
         "kopie.maken" => crate::werkkopie::make(&engineering::projects_dir(settings), &crate::werkkopie::base(paths), text(input, "project"), item.root_id),
         "kopie.lezen" => crate::werkkopie::read(&crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "pad")),
         "kopie.zoeken" => crate::werkkopie::search(&crate::werkkopie::base(paths), text(input, "project"), item.root_id, text(input, "tekst")),
@@ -2603,6 +2645,33 @@ mod tests {
         let be = create(&conn, &p, &work("eng_backend", "Tests", "")).unwrap();
         step(&conn, &p, &with_dir(ai(vec![test_call, json!({"actie": "blokkeren", "reden": "geen recht"})])), &Endpoints::default()).unwrap();
         assert!(steps(&conn, be.id).unwrap().iter().any(|s| s.output.contains("Geen recht: bestanden uitvoeren")));
+    }
+
+    #[test]
+    fn agent_zoekt_gericht_met_de_codekaart_ook_in_de_werkkopie() {
+        let (d, p, conn) = setup();
+        let base = d.path().join("Projecten");
+        std::fs::create_dir_all(base.join("winkel/src")).unwrap();
+        std::fs::write(base.join("winkel/src/lib.rs"), "pub fn prijs() -> u32 { korting() }\nfn korting() -> u32 { 5 }\n").unwrap();
+        let with_dir = |mut s: Settings| {
+            s.projects_dir = base.to_string_lossy().into_owned();
+            s
+        };
+        give(&conn, &p, "eng_backend", |c| c.autonomy = 2);
+        let item = create(&conn, &p, &work("eng_backend", "Korting", "")).unwrap();
+        step(&conn, &p, &with_dir(ai(vec![
+            json!({"actie": "gereedschap", "naam": "code.zoeken", "invoer": {"project": "winkel", "naam": "korting"}}),
+            json!({"actie": "gereedschap", "naam": "kopie.maken", "invoer": {"project": "winkel"}}),
+            json!({"actie": "gereedschap", "naam": "kopie.schrijven", "invoer": {"project": "winkel", "pad": "src/extra.rs", "inhoud": "pub fn btw() {}\n"}}),
+            json!({"actie": "gereedschap", "naam": "code.zoeken", "invoer": {"project": "winkel", "naam": "btw", "kopie": true}}),
+            json!({"actie": "gereedschap", "naam": "code.gebruik", "invoer": {"project": "winkel", "naam": "korting"}}),
+            json!({"actie": "klaar", "resultaat": "gevonden", "bewijs": ["code.zoeken"]}),
+        ])), &Endpoints::default()).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED, "lezen vraagt geen goedkeuring");
+        let all: Vec<String> = steps(&conn, item.id).unwrap().into_iter().filter(|s| s.tool.as_deref().is_some_and(|t| t.starts_with("code."))).map(|s| s.output).collect();
+        assert!(all[0].contains("src/lib.rs:2 fn korting"), "{all:?}");
+        assert!(all[1].contains("src/extra.rs:1 fn btw"), "werkkopie apart in kaart: {all:?}");
+        assert!(all[2].contains("src/lib.rs:1 in fn prijs"), "{all:?}");
     }
 
     #[test]

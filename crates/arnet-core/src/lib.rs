@@ -137,4 +137,5 @@ pub mod brain_practice;
 mod brain_shared;
 pub mod brain_sync;
 pub mod broncode;
+pub mod codekaart;
 pub mod brain_checkpoint;

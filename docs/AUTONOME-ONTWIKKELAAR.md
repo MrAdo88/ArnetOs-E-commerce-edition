@@ -33,7 +33,7 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 1 | GitHub-onderzoek (alleen lezen, openbaar) | ✅ code + tests; zie beperkingen | 6 kerntests + 1 takenmotortest; echte test tegen api.github.com |
 | 2 | Internetonderzoek (zoekmachine-adapter) | 🔄 basis: `web.zoeken` voor agents (Brave/Wikipedia uit `zoeken.rs`) + `web.lezen` + `github.zoeken` | takenmotortest; vergelijken met bronvermelding nog niet apart gebouwd |
 | 3 | Downloadbeheer (broncode-archief, padcontrole, quarantaine) | ✅ code + tests; zie beperkingen | 4 tests `broncode.rs` + 1 takenmotortest; echt gedownload |
-| 4 | Code-index (symbolen, afhankelijkheden) | ⏳ | — |
+| 4 | Code-index (symbolen, afhankelijkheden) | ✅ code + tests; zie beperkingen | 4 tests `codekaart.rs` (o.a. op de echte ARNET-broncode) + 1 takenmotortest |
 | 5 | Codeerlus in afgeschermde kopie | ✅ code + tests; zie beperkingen | 5 tests `werkkopie.rs` (o.a. echte `cargo test` rood → groen) + TEST 06 door de takenmotor |
 | 6 | Gecontroleerde zelfuitbreiding (vaardigheden) | ⏳ | — |
 | 7 | Samenwerking agents | ⏳ (basis bestaat: takenmotor + teambord) | — |
@@ -43,7 +43,7 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 11 | Eind-tot-eindtests en native tests (Windows/macOS) | ⏳ | — |
 | 12 | Integratie en oplevering | ⏳ | — |
 
-**Totaal: 4 van 13 fasen klaar, fase 2 deels (±33%).** Niet meer beweren dan dit.
+**Totaal: 5 van 13 fasen klaar, fase 2 deels (±40%).** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -137,8 +137,32 @@ is geen container, geen netwerkafsluiting en geen geheugenlimiet: alleen vaste o
 sleutelvrije omgeving en altijd jouw goedkeuring. Een echte zandbak per besturingssysteem is fase 10.
 De AI-kant (een echt model dat zelf de bug vindt) is niet getest; de test gebruikt vaste AI-antwoorden.
 
+## Fase 4: codekaart (`crates/arnet-core/src/codekaart.rs`)
+
+Vier gereedschappen (bestanden: lezen, dus zonder goedkeuring): `code.zoeken` (waar staat de
+definitie), `code.gebruik` (waar en binnen welke functie wordt iets gebruikt), `code.bestand`
+(definities, "hangt af van" en "gebruikt door") en `code.overzicht` (talen, grootste bestanden en
+dezelfde functienaam in meerdere bestanden = mogelijk dubbel werk). Met `"kopie": true` werkt het op de
+werkkopie van de opdracht (eigen kaart).
+
+- Rust, TypeScript/JavaScript, Python en Go, via regelpatronen: geen compiler of extra programma nodig.
+- **Bijgewerkt bij elke vraag, alleen wat veranderde** (grootte + wijzigtijd per bestand); de kaart staat
+  in `<gegevensmap>/codekaart/`. Uitkomst noemt altijd hoeveel nieuw/gewijzigd/verwijderd/ongewijzigd.
+- Begrensd: max. 50 treffers, bestanden tot 512 KB, max. 20.000 bestanden; nooit sleutelbestanden,
+  `node_modules`/`target`, symlinks; regels die op een sleutel lijken worden niet getoond.
+
+Gemeten (18-11, op de echte broncode van de ARNET-kern): 144 bestanden, 5.272 definities; eerste keer
+0,35 s, bijwerken zonder wijzigingen 0,014 s. Gevonden: `run_checks_at` in `engineering.rs`, gebruikt in
+`werkkopie.rs` binnen `fn test`, en `werkkopie.rs` hangt af van `engineering.rs`.
+
+Beperkingen: geen echte aanroepanalyse ("gebruik" = woordzoektocht met de omliggende functie);
+methoden binnen TS-klassen, macro's en Go-imports in blokken worden niet volledig herkend; geen
+semantisch zoeken (betekenis) — wel exact op naam en pad. Vergelijken van twee versies loopt via
+`kopie.verschil` (fase 5) en `github.commits` (fase 1).
+
 ## Volgende stap
 
-Fase 4 (code-index): functies, typen en wie wat gebruikt, per project, bijgewerkt na wijzigingen,
-zodat een agent in een groot project gericht zoekt in plaats van alles te lezen. Daarna fase 6
-(zelf vaardigheden bouwen in een werkkopie en registreren).
+Fase 6 (gecontroleerde zelfuitbreiding): als een agent een vaardigheid mist, eerst kijken of er al
+gereedschap of een werkwijze voor is; zo niet, een ontwikkeltaak maken, in een werkkopie bouwen en
+testen, en pas na goedkeuring vastleggen als vaardigheid — met een weg terug. Grenzen (rechten,
+noodstop, sleutels, updater) kan die lus nooit wijzigen.
