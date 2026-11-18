@@ -3645,3 +3645,30 @@ describe("Task Commander, skills en werkstromen (B164)", () => {
     await expect(backend.workflowDelete(launch.id)).rejects.toMatch(/ingebouwde/);
   });
 });
+
+describe("Universal Software Connector (B165)", () => {
+  it("connector toevoegen: invoer gecontroleerd, demo kan eerlijk geen tools ophalen", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("Connectors");
+    const page = within(await screen.findByRole("region", { name: "Connectors" }));
+    const form = within(page.getByRole("group", { name: "Connector toevoegen" }));
+    fireEvent.change(form.getByRole("combobox", { name: "Soort connector" }), { target: { value: "https" } });
+    fireEvent.change(form.getByRole("textbox", { name: "Naam van de connector" }), { target: { value: "Docs" } });
+    fireEvent.change(form.getByRole("textbox", { name: "Adres van de server" }), { target: { value: "http://example.com/mcp" } });
+    fireEvent.click(form.getByRole("button", { name: "Toevoegen" }));
+    expect((await page.findByRole("alert")).textContent).toMatch(/https-adres/);
+    fireEvent.change(form.getByRole("textbox", { name: "Adres van de server" }), { target: { value: "https://mcp.example.com/mcp" } });
+    fireEvent.change(form.getByRole("combobox", { name: "Token" }), { target: { value: "1" } });
+    fireEvent.click(form.getByRole("button", { name: "Toevoegen" }));
+    expect((await page.findByRole("status")).textContent).toMatch(/Docs toegevoegd/);
+    const item = within(await page.findByRole("listitem", { name: "Connector Docs" }));
+    expect(item.getByText(/token 1/)).toBeTruthy();
+    fireEvent.click(item.getByRole("button", { name: "Verbinden en tools ophalen" }));
+    expect((await page.findByRole("alert")).textContent).toMatch(/geen echte MCP-server/);
+    // Geen verzonnen tools; standaard staat niets open.
+    expect((await backend.connectorsList())[0].tools).toHaveLength(0);
+    await expect(backend.connectorAdd({ name: "docs", kind: "programma", command: "npx", args: [], url: "", token_slot: null })).rejects.toMatch(/al een connector/);
+  }, 20000);
+});

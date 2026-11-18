@@ -37,6 +37,8 @@ import type {
   CommanderStarted,
   CommanderSkill,
   CommanderWorkflow,
+  ConnectorServer,
+  NewConnector,
   WorkTool,
   CreativeAsset,
   CreativeJob,
@@ -493,6 +495,12 @@ export interface Backend {
   liveShell(limit: number): Promise<ShellLine[]>;
   /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
   softwareRegistry(): Promise<SoftwareRegistry>;
+  /** Universal Software Connector (B165): MCP-servers, tools en een recht per tool. */
+  connectorsList(): Promise<ConnectorServer[]>;
+  connectorAdd(server: NewConnector): Promise<ConnectorServer>;
+  connectorDelete(id: number): Promise<void>;
+  connectorRefresh(id: number): Promise<ConnectorServer>;
+  connectorPermission(id: number, tool: string, permission: string): Promise<ConnectorServer>;
   /** Task Commander (B164): plan voorstellen (AI, voert niets uit), en een goedgekeurd plan starten. */
   commanderPropose(text: string): Promise<CommanderPlan>;
   commanderStart(plan: CommanderPlan): Promise<CommanderStarted>;
@@ -1031,6 +1039,11 @@ export const tauriBackend: Backend = {
   workSteps: (id) => invoke("work_steps", { id }),
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),
+  connectorsList: () => invoke("connectors_list"),
+  connectorAdd: (server) => invoke("connector_add", { server }),
+  connectorDelete: (id) => invoke("connector_delete", { id }),
+  connectorRefresh: (id) => invoke("connector_refresh", { id }),
+  connectorPermission: (id, tool, permission) => invoke("connector_permission", { id, tool, permission }),
   commanderPropose: (text) => invoke("commander_propose", { text }),
   commanderStart: (plan) => invoke("commander_start", { plan }),
   skillsList: () => invoke("skills_list"),

@@ -760,6 +760,34 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+// --- Universal Software Connector (B165) ---
+
+#[tauri::command]
+fn connectors_list() -> Result<Vec<arnet_core::connector::Server>, String> {
+    arnet_core::connector::servers(&conn()?)
+}
+
+#[tauri::command]
+fn connector_add(server: arnet_core::connector::NewServer) -> Result<arnet_core::connector::Server, String> {
+    arnet_core::connector::add_server(&conn()?, &paths()?, &server)
+}
+
+#[tauri::command]
+fn connector_delete(id: i64) -> Result<(), String> {
+    arnet_core::connector::delete_server(&conn()?, &paths()?, id)
+}
+
+/// Verbinden en de tools ophalen (kan even duren: een programma start of een server antwoordt).
+#[tauri::command]
+async fn connector_refresh(id: i64) -> Result<arnet_core::connector::Server, String> {
+    blocking(move || arnet_core::connector::refresh(&conn()?, &paths()?, id)).await
+}
+
+#[tauri::command]
+fn connector_permission(id: i64, tool: String, permission: String) -> Result<arnet_core::connector::Server, String> {
+    arnet_core::connector::set_permission(&conn()?, &paths()?, id, &tool, &permission)
+}
+
 // --- Task Commander, Skill Engine en Workflow Library (B164) ---
 
 /// Plan voorstellen met de gekozen AI. Voert niets uit; de gebruiker past het plan aan en start het zelf.
@@ -839,6 +867,7 @@ async fn software_registry() -> Result<arnet_core::software::Registry, String> {
             flatpak: aanbevolen::flatpak_installed(),
             edition: ed.id,
             agents,
+            connectors: arnet_core::connector::servers(&c)?,
         }))
     })
     .await
@@ -2563,6 +2592,11 @@ pub fn run() {
             work_steps,
             live_shell,
             software_registry,
+            connectors_list,
+            connector_add,
+            connector_delete,
+            connector_refresh,
+            connector_permission,
             commander_propose,
             commander_start,
             skills_list,
