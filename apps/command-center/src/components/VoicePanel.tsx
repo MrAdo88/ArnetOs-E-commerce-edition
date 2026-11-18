@@ -1,4 +1,4 @@
-import { localFor, voiceOptsFor } from "../lib/voiceLibrary";
+import { LIB_MODELS, localFor, voiceOptsFor } from "../lib/voiceLibrary";
 import type { VoiceOpts } from "../lib/types";
 import { AriaAvatar } from "./AriaAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -313,7 +313,8 @@ export function VoicePanel({
     };
     /** ElevenLabs: streamen en meteen afspelen. Fout = Piper neemt deze zin over (gratis). */
     const streamEleven = async (text: string, gen: number, turn: number, L: typeof latest.current) => {
-      metrics.note({ tts: `ElevenLabs ${L.libraryVoice?.model ?? "eleven_flash_v2_5"}` });
+      const modelId = L.libraryVoice?.model ?? "eleven_flash_v2_5";
+      metrics.note({ tts: `ElevenLabs ${LIB_MODELS.find((m) => m.id === modelId)?.name ?? modelId}` });
       const player = createPcmPlayer(22050, setLevels);
       stream.current = player;
       let first = true;

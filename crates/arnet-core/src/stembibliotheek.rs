@@ -94,10 +94,8 @@ pub struct Route {
 pub fn route(profile: &Profile, lang: &str, el_voice: &str, model: &str, el_ready: Result<(), String>, installed: &[String], local_override: &str) -> Route {
     let model = if model.is_empty() { profile.model.as_str() } else { model };
     let el_lang = models().iter().any(|m| m.id == model && m.languages.iter().any(|l| l == lang));
-    if !el_voice.is_empty() && el_lang {
-        if el_ready.is_ok() {
-            return Route { provider: "elevenlabs", voice: el_voice.into(), model: model.into(), reason: "ElevenLabs (betaald, door jou ingesteld)".into() };
-        }
+    if !el_voice.is_empty() && el_lang && el_ready.is_ok() {
+        return Route { provider: "elevenlabs", voice: el_voice.into(), model: model.into(), reason: "ElevenLabs (betaald, door jou ingesteld)".into() };
     }
     let why_not_el = if el_voice.is_empty() { "geen ElevenLabs-stem ingesteld".to_string() } else { el_ready.err().unwrap_or_else(|| "taal niet ondersteund door dit model".into()) };
     let local = if !local_override.is_empty() && spraak::voice(local_override).is_ok_and(|v| v.lang == lang) { Some(local_override) } else { local_voice(profile, lang) };

@@ -479,8 +479,7 @@ mod tests {
         assert!(oud.validate().is_ok());
         assert_eq!(oud.voice_profiles["marketing"].library, "");
         assert!(oud.voice_library.is_empty() && oud.voice_default.is_empty());
-        let mut w = Weergave::default();
-        w.voice_default = "voice_01".into();
+        let mut w = Weergave { voice_default: "voice_01".into(), ..Weergave::default() };
         w.voice_library.insert("voice_01".into(), LibraryVoice { elevenlabs_voice_id: "21m00Tcm4TlvDq8ikWAM".into(), model: "eleven_v4".into(), ..LibraryVoice::default() });
         w.voice_profiles.insert("aria".into(), VoiceProfile { library: "voice_05".into(), ..VoiceProfile::default() });
         assert!(w.validate().is_ok());

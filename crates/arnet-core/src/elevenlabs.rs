@@ -162,6 +162,8 @@ pub fn request_body(text: &str, speed: f32, lang: &str, opts: Option<&VoiceOpts>
 /// Eén zin laten uitspreken en het geluid in stukjes doorgeven. `on_chunk` geeft `false` terug om te
 /// stoppen (onderbreken): dan wordt de verbinding meteen gesloten. Stukjes zijn altijd een even aantal
 /// bytes (hele 16-bit samples).
+// Elk argument is een losse, gecontroleerde invoer van één aanvraag; bundelen maakt de tests minder leesbaar.
+#[allow(clippy::too_many_arguments)]
 pub fn stream(base: &str, key: &str, voice_id: &str, text: &str, speed: f32, lang: &str, opts: Option<&VoiceOpts>, on_chunk: &mut dyn FnMut(&[u8]) -> bool) -> Result<(u64, usize), String> {
     if !valid_voice_id(voice_id) {
         return Err("Ongeldige ElevenLabs-stem".into());
@@ -212,6 +214,7 @@ pub fn stream(base: &str, key: &str, voice_id: &str, text: &str, speed: f32, lan
 }
 
 /// Volledige weg met alle controles: aan, bevestigd, sleutel in de keyring, binnen de maandgrens.
+#[allow(clippy::too_many_arguments)]
 pub fn speak_stream(paths: &Paths, settings: &Settings, base: &str, text: &str, speed: f32, lang: &str, opts: Option<&VoiceOpts>, on_chunk: &mut dyn FnMut(&[u8]) -> bool) -> Result<StreamStats, String> {
     let text = crate::spraak::spoken_text(text);
     if text.is_empty() {
