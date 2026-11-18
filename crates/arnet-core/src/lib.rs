@@ -148,4 +148,5 @@ mod brain_shared;
 pub mod brain_sync;
 pub mod broncode;
 pub mod codekaart;
+pub mod codeerhulp;
 pub mod brain_checkpoint;
