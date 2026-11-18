@@ -32,6 +32,7 @@ import { Onboarding } from "./pages/Onboarding";
 import { MyTeam } from "./pages/MyTeam";
 import { I18nProvider, dirOf, translate, hasKey } from "./i18n";
 import { Apps } from "./pages/Apps";
+import { SoftwareRegister } from "./pages/SoftwareRegister";
 import { AiConnect } from "./pages/AiConnect";
 import { Browser } from "./pages/Browser";
 import { Marketing } from "./pages/Marketing";
@@ -371,6 +372,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "learning" && <Learning />}
             {page === "voice" && <VoiceStudio />}
             {page === "apps" && <Apps />}
+            {page === "software" && <SoftwareRegister />}
             {page === "aiconnect" && <AiConnect />}
             {page === "browser" && <Browser />}
             {page === "stream" && <Stream />}

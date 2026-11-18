@@ -32,6 +32,7 @@ import type {
   WorkItem,
   WorkStep,
   ShellLine,
+  SoftwareRegistry,
   WorkTool,
   CreativeAsset,
   CreativeJob,
@@ -486,6 +487,8 @@ export interface Backend {
   workSteps(id: number): Promise<WorkStep[]>;
   /** Live Shell (B159): de laatste regels van wat ARNET doet, oudste eerst. */
   liveShell(limit: number): Promise<ShellLine[]>;
+  /** Softwareregister (B160): alles wat ARNET kent, met de echte stand. Alleen lezen. */
+  softwareRegistry(): Promise<SoftwareRegistry>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
   workStalled(): Promise<StalledWork[]>;
   /** Wat het team vandaag deed (B126). */
@@ -1012,6 +1015,7 @@ export const tauriBackend: Backend = {
   workList: () => invoke("work_list"),
   workSteps: (id) => invoke("work_steps", { id }),
   liveShell: (limit) => invoke("live_shell", { limit }),
+  softwareRegistry: () => invoke("software_registry"),
   workBoard: (rootId) => invoke("work_board", { rootId }),
   workStalled: () => invoke("work_stalled"),
   workToday: () => invoke("work_today"),

@@ -113,54 +113,24 @@ const EDITION_LISTS: [(&str, &str); 8] = [
     ("media", include_str!("../../../iso/edities/media/pakketten.list.chroot")),
 ];
 
-/// Bekende programma's met een venster: (id, naam, soort, Debian-pakketten, namen om hem op de computer te herkennen).
+/// Bekende programma's met een venster (`data/programmas.json`, gedeeld met de demo-backend).
 /// Hulpprogramma's zonder venster (git, ffmpeg, lettertypen) staan er niet in.
-const PROGRAMS: [(&str, &str, &str, &[&str], &[&str]); 36] = [
-    ("libreoffice", "LibreOffice", "Kantoor", &["libreoffice-writer", "libreoffice-calc", "libreoffice-impress"], &["libreoffice", "libreoffice writer", "libreoffice calc"]),
-    ("thunderbird", "Thunderbird", "E-mail", &["thunderbird"], &["thunderbird", "mozilla thunderbird"]),
-    ("firefox", "Firefox", "Browser", &["firefox-esr"], &["firefox", "firefox esr", "mozilla firefox"]),
-    ("okular", "Okular", "Documenten lezen", &["okular"], &["okular"]),
-    ("keepassxc", "KeePassXC", "Wachtwoorden", &["keepassxc"], &["keepassxc"]),
-    ("gimp", "GIMP", "Afbeeldingen", &["gimp"], &["gimp", "gnu image manipulation program"]),
-    ("inkscape", "Inkscape", "Vectorontwerp", &["inkscape"], &["inkscape"]),
-    ("krita", "Krita", "Tekenen en schilderen", &["krita"], &["krita"]),
-    ("mypaint", "MyPaint", "Tekenen en schilderen", &["mypaint"], &["mypaint"]),
-    ("darktable", "darktable", "Foto's bewerken", &["darktable"], &["darktable"]),
-    ("digikam", "digiKam", "Foto's beheren", &["digikam"], &["digikam"]),
-    ("scribus", "Scribus", "Opmaak en drukwerk", &["scribus"], &["scribus"]),
-    ("fontforge", "FontForge", "Lettertypen maken", &["fontforge"], &["fontforge"]),
-    ("gpick", "Gpick", "Kleuren kiezen", &["gpick"], &["gpick"]),
-    ("blender", "Blender", "3D en animatie", &["blender"], &["blender"]),
-    ("kdenlive", "Kdenlive", "Video bewerken", &["kdenlive"], &["kdenlive"]),
-    ("shotcut", "Shotcut", "Video bewerken", &["shotcut"], &["shotcut"]),
-    ("handbrake", "HandBrake", "Video omzetten", &["handbrake"], &["handbrake"]),
-    ("obs", "OBS Studio", "Opnemen en livestream", &["obs-studio"], &["obs studio", "obs"]),
-    ("vlc", "VLC", "Afspelen", &["vlc"], &["vlc", "vlc media player"]),
-    ("subtitleeditor", "Subtitle Editor", "Ondertitels", &["subtitleeditor"], &["subtitle editor", "subtitleeditor"]),
-    ("mkvtoolnix", "MKVToolNix", "Video omzetten", &["mkvtoolnix-gui"], &["mkvtoolnix gui", "mkvtoolnix"]),
-    ("audacity", "Audacity", "Audio bewerken", &["audacity"], &["audacity"]),
-    ("ardour", "Ardour", "Muziek opnemen", &["ardour"], &["ardour"]),
-    ("soundconverter", "Sound Converter", "Audio omzetten", &["soundconverter"], &["sound converter", "soundconverter"]),
-    ("kid3", "Kid3", "Muziektags", &["kid3-qt"], &["kid3"]),
-    ("calibre", "calibre", "E-boeken", &["calibre"], &["calibre", "calibre e-book viewer"]),
-    ("xournalpp", "Xournal++", "Notities en pdf's", &["xournalpp"], &["xournal++", "xournalpp"]),
-    ("texstudio", "TeXstudio", "LaTeX schrijven", &["texstudio"], &["texstudio"]),
-    ("ghostwriter", "ghostwriter", "Schrijven in Markdown", &["ghostwriter"], &["ghostwriter"]),
-    ("jupyterlab", "JupyterLab", "Data en notebooks", &["jupyterlab"], &["jupyterlab", "jupyter lab"]),
-    ("kate", "Kate", "Code en tekst bewerken", &["kate"], &["kate"]),
-    ("meld", "Meld", "Bestanden vergelijken", &["meld"], &["meld"]),
-    ("sqlitebrowser", "DB Browser for SQLite", "Databases", &["sqlitebrowser"], &["db browser for sqlite", "sqlitebrowser"]),
-    ("pdfarranger", "PDF Arranger", "Pdf's samenvoegen", &["pdfarranger"], &["pdf arranger", "pdfarranger"]),
-    ("flameshot", "Flameshot", "Schermafbeeldingen", &["flameshot"], &["flameshot"]),
-];
+#[derive(Deserialize)]
+struct ProgramData {
+    programs: Vec<(String, String, String, Vec<String>, Vec<String>)>,
+}
+
+fn programs() -> Vec<(String, String, String, Vec<String>, Vec<String>)> {
+    serde_json::from_str::<ProgramData>(include_str!("../data/programmas.json")).expect("data/programmas.json is geldig (test controleert dit)").programs
+}
 
 fn packages(list: &str) -> Vec<&str> {
     list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect()
 }
 
 /// In welke edities zit dit programma op de ISO? (Basislijst = alle edities.)
-fn iso_editions(pkgs: &[&str]) -> Vec<&'static str> {
-    let in_list = |list: &str| packages(list).iter().any(|p| pkgs.contains(p));
+fn iso_editions(pkgs: &[String]) -> Vec<&'static str> {
+    let in_list = |list: &str| packages(list).iter().any(|p| pkgs.iter().any(|x| x == p));
     if BASE_LISTS.iter().any(|l| in_list(l)) {
         return edition::CHOICES.iter().map(|(id, _)| *id).collect();
     }
@@ -299,19 +269,20 @@ pub fn build(i: &Inputs) -> Registry {
     }
 
     // 3. Programma's in ARNET OS (ISO).
-    for (id, name, category, pkgs, names) in PROGRAMS {
-        let found = installed_match(&i.installed, names);
+    for (id, name, category, pkgs, names) in programs() {
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let found = installed_match(&i.installed, &names);
         if let Some(a) = found {
             matched.push(a.id.clone());
         }
         entries.push(SoftwareEntry {
             id: format!("iso:{id}"),
-            name: name.into(),
-            category: category.into(),
+            name,
+            category,
             route: "iso".into(),
             status: if found.is_some() { "geinstalleerd" } else { "niet_gevonden" }.into(),
             detail: if found.is_some() { "Op deze computer gevonden.".into() } else { "Niet op deze computer gevonden.".into() },
-            editions: marks(&iso_editions(pkgs), "iso"),
+            editions: marks(&iso_editions(&pkgs), "iso"),
             tool: String::new(),
             agents: Vec::new(),
             ai: "Openen (ARIA, als jij het programma toestaat)".into(),
@@ -494,8 +465,11 @@ mod tests {
 
     #[test]
     fn elke_iso_programma_staat_echt_in_een_pakketlijst() {
-        for (id, _, _, pkgs, _) in PROGRAMS {
-            assert!(!iso_editions(pkgs).is_empty(), "{id} staat in geen enkele pakketlijst");
+        let all = programs();
+        assert_eq!(all.len(), 36);
+        for (id, _, _, pkgs, names) in all {
+            assert!(!iso_editions(&pkgs).is_empty(), "{id} staat in geen enkele pakketlijst");
+            assert!(names.iter().all(|n| *n == n.to_lowercase()), "{id}: herkenningsnamen in kleine letters");
         }
     }
 

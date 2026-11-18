@@ -3184,6 +3184,31 @@ export interface Licenses {
   onderdelen: number | null;
 }
 
+/** Softwareregister (B160): alle software die ARNET kent, met de echte stand (uit de kern). */
+export interface SoftwareEntry {
+  id: string;
+  name: string;
+  category: string;
+  /** "koppeling", "webhook", "iso", "flathub" of "computer". */
+  route: string;
+  /** "verbonden", "sleutel_aanwezig", "niet_gekoppeld", "geblokkeerd", "uit", "webhook_klaar", "geen_webhook", "geinstalleerd" of "niet_gevonden". */
+  status: string;
+  detail: string;
+  /** mark: "iso", "aanbevolen", "koppeling" of "webhook". */
+  editions: { edition: string; mark: string }[];
+  tool: string;
+  agents: { agent: string; name: string; access: "lezen" | "schrijven" }[];
+  ai: string;
+}
+export interface SoftwareRegistry {
+  edition: string;
+  counts: { total: number; installed: number; connected: number; key_only: number; for_edition: number };
+  entries: SoftwareEntry[];
+  editions: [string, string][];
+  tools: [string, string][];
+  agents: { id: string; name: string; tools: Record<string, "lezen" | "schrijven"> }[];
+}
+
 export interface AriaCapability {
   id: string;
   name: string;
