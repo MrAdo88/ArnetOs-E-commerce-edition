@@ -23,7 +23,7 @@ function profileOf(s: Settings): string {
 // De uitleg noemt alleen wat echt gemeten is (pc met 4 kernen, 10 Nederlandse vragen).
 
 export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChanged: () => void }) {
-  const { backend, settings, onChange } = useApp();
+  const { backend, settings, reloadSettings } = useApp();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
@@ -39,7 +39,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
       .elevenlabsUsage()
       .then(setUsage)
       .catch(() => setUsage(null));
-  }, [backend, settings?.voice_tts_provider]);
+  }, [backend, settings?.revision]);
   if (!settings) return null;
   const installed = status.stt_models.filter((m) => m.installed);
   const small = status.stt_models.find((m) => m.id === "small");
@@ -47,8 +47,10 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
     setBusy("instelling");
     setError(null);
     try {
-      await backend.patchSettings({ revision: settings.revision ?? "", ...patch });
-      onChange();
+      // Alleen deze velden wijzigen; met het actuele versienummer, zodat snel na elkaar klikken werkt.
+      const fresh = await backend.getSettings();
+      await backend.patchSettings({ revision: fresh.revision ?? "", ...patch });
+      await reloadSettings();
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -62,7 +64,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
     <div className="voice-speed" role="group" aria-label="Snelheid van gesprekken">
       <fieldset>
         <legend>Stemprofiel</legend>
-        <div className="voice-profiles">
+        <div className="stem-profielen">
           {PROFILES.map((p) => (
             <button
               key={p.id}

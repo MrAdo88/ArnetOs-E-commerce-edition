@@ -3361,8 +3361,8 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .voice-speed legend { font-weight: 600; margin-bottom: 4px; }
 .voice-speed label small { display: block; color: var(--muted); margin-left: 22px; }
 .voice-speed-model { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
-.voice-profiles { display: flex; flex-wrap: wrap; gap: 6px; }
-.voice-profiles .on { outline: 1px solid var(--violet); }
+.stem-profielen { display: flex; flex-wrap: wrap; gap: 6px; }
+.stem-profielen .on { outline: 1px solid var(--violet); }
 .voice-eleven { display: grid; gap: 6px; margin: 4px 0 0 22px; }
 .voice-eleven label { display: flex; gap: 8px; align-items: center; font-size: 12.5px; }
 .voice-eleven input:not([type="checkbox"]) { max-width: 260px; }
@@ -3421,3 +3421,4 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 /* Universal Software Connector (B165) */
 .cn-routes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .cn-err { color: var(--danger-text); }
+.stem-profielen .btn, .voice-eleven .btn { width: auto; flex: none; justify-self: start; }

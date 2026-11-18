@@ -2082,11 +2082,11 @@ describe("Command Center", () => {
     fireEvent.change(box.getByLabelText("ElevenLabs stem-ID"), { target: { value: "21m00Tcm4TlvDq8ikWAM" } });
     fireEvent.click(box.getByRole("button", { name: "Opslaan" }));
     await waitFor(async () => expect((await backend.getSettings()).elevenlabs_voice_id).toBe("21m00Tcm4TlvDq8ikWAM"));
-    fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
-    await waitFor(async () => expect((await backend.getSettings()).elevenlabs_ok).toBe(true));
+    // Zonder sleutel blijft Snel cloud dicht, ook na bevestigen.
     expect(cloud.disabled).toBe(true);
     await backend.setSecret("elevenlabs_api_key", "sleutel");
-    fireEvent.click(box.getByRole("radio", { name: /Lokaal/ }));
+    fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
+    await waitFor(async () => expect((await backend.getSettings()).elevenlabs_ok).toBe(true));
     await waitFor(() => expect((box.getByRole("button", { name: "Snel cloud" }) as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(box.getByRole("button", { name: "Snel cloud" }));
     await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("elevenlabs"));
