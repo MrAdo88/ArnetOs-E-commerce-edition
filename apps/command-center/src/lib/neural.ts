@@ -188,6 +188,7 @@ export function nodeForTool(tool: string | null): NodeId {
     case "onderzoek":
     case "research":
     case "browser":
+    case "github":
       return "web";
     case "studio":
     case "creative":

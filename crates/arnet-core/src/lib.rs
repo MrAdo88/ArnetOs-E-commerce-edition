@@ -36,6 +36,7 @@ pub mod verbetering;
 pub mod edutools;
 pub mod facturatie;
 pub mod geheugen;
+pub mod github;
 pub mod snel;
 pub mod contentkalender;
 pub mod onderzoek;

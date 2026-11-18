@@ -59,6 +59,8 @@ fn verboden(tool: &str) -> Option<Labels> {
     match tool {
         // Een webadres is een uitgaande verbinding: niets gevoeligs erin.
         "web.lezen" => Some(Labels { persoonsgegevens: true, geheim: true }),
+        // Zoekwoorden en namen gaan naar GitHub: ook daar niets gevoeligs in.
+        t if t.starts_with("github.") => Some(Labels { persoonsgegevens: true, geheim: true }),
         // Een webhook gaat pas na goedkeuring naar buiten en mag klantgegevens dragen (die ziet de gebruiker),
         // maar nooit een sleutel.
         "apps.webhook" => Some(Labels { persoonsgegevens: false, geheim: true }),

@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 20] = [
+pub const TOOLS: [Tool; 26] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -163,6 +163,49 @@ pub const TOOLS: [Tool; 20] = [
         op: "uitvoeren",
         description: "De eigen tests van een project draaien (vaste opdracht: cargo test, npm test, go test of pytest)",
         input: r#"{"project": "naam"}"#,
+    },
+    // GitHub-onderzoek (autonome ontwikkelaar, fase 1): openbare repositories, alleen lezen (github.rs).
+    Tool {
+        id: "github.zoeken",
+        category: "web",
+        op: "lezen",
+        description: "Openbare GitHub-repositories zoeken (met sterren, licentie, laatste wijziging en of hij gearchiveerd is)",
+        input: r#"{"tekst": "zoekwoorden", "taal": "optioneel, bijv. Rust"}"#,
+    },
+    Tool {
+        id: "github.repo",
+        category: "web",
+        op: "lezen",
+        description: "Gegevens van één openbare GitHub-repository: licentie, onderhoud, forks, open issues",
+        input: r#"{"repo": "eigenaar/naam"}"#,
+    },
+    Tool {
+        id: "github.bestanden",
+        category: "web",
+        op: "lezen",
+        description: "De bestanden van een openbare GitHub-repository (zonder sleutelbestanden en node_modules)",
+        input: r#"{"repo": "eigenaar/naam", "map": "optioneel, bijv. src"}"#,
+    },
+    Tool {
+        id: "github.lezen",
+        category: "web",
+        op: "lezen",
+        description: "Eén tekstbestand uit een openbare GitHub-repository lezen (max. 64 KB)",
+        input: r#"{"repo": "eigenaar/naam", "pad": "src/lib.rs"}"#,
+    },
+    Tool {
+        id: "github.commits",
+        category: "web",
+        op: "lezen",
+        description: "De laatste commits van een openbare GitHub-repository (max. 20)",
+        input: r#"{"repo": "eigenaar/naam", "aantal": 10}"#,
+    },
+    Tool {
+        id: "github.issues",
+        category: "web",
+        op: "lezen",
+        description: "Open issues en pull requests van een openbare GitHub-repository",
+        input: r#"{"repo": "eigenaar/naam"}"#,
     },
     // Creative Studio (B65): lokaal maken; altijd eerst goedkeuring (uitvoeren).
     Tool {
@@ -1719,6 +1762,12 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let a = crate::apps::propose_webhook(conn, paths, &item.agent_id, input["webhook"].as_i64().unwrap_or(0), text(input, "bericht"), &input["gegevens"])?;
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets verstuurd", a.title, a.approval_id))
         }
+        "github.zoeken" => crate::github::search_text(&endpoints.github, text(input, "tekst"), text(input, "taal")),
+        "github.repo" => crate::github::repo_text(&endpoints.github, text(input, "repo")),
+        "github.bestanden" => crate::github::tree_text(&endpoints.github, text(input, "repo"), text(input, "map")),
+        "github.lezen" => crate::github::file_text(&endpoints.github, text(input, "repo"), text(input, "pad")),
+        "github.commits" => crate::github::commits_text(&endpoints.github, text(input, "repo"), input["aantal"].as_i64().unwrap_or(10)),
+        "github.issues" => crate::github::issues_text(&endpoints.github, text(input, "repo")),
         "project.lijst" => engineering::list_projects(&engineering::projects_dir(settings)),
         "project.bestanden" => engineering::list_files(&engineering::projects_dir(settings), text(input, "project"), text(input, "map")),
         "project.lezen" => engineering::read_file(&engineering::projects_dir(settings), text(input, "project"), text(input, "pad")),
@@ -2346,6 +2395,36 @@ mod tests {
         let be = create(&conn, &p, &work("eng_backend", "Tests", "")).unwrap();
         step(&conn, &p, &with_dir(ai(vec![json!({"actie": "gereedschap", "naam": "project.testen", "invoer": {"project": "winkel"}}), json!({"actie": "blokkeren", "reden": "geen recht"})])), &Endpoints::default()).unwrap();
         assert!(steps(&conn, be.id).unwrap().iter().any(|s| s.output.contains("Geen recht: bestanden uitvoeren")));
+    }
+
+    #[test]
+    fn engineering_agent_onderzoekt_github_zonder_goedkeuring_en_zonder_lek() {
+        let (_d, p, conn) = setup();
+        let body = json!({"items": [{"full_name": "a/parser", "stargazers_count": 900, "license": {"spdx_id": "MIT"}, "pushed_at": "2026-11-01T00:00:00Z", "html_url": "https://github.com/a/parser"}]});
+        let (url, seen) = crate::youtube::tests::server(vec![("200 OK", vec![], body.to_string())]);
+        let ep = Endpoints { github: url, ..Default::default() };
+        let item = create(&conn, &p, &work("eng_architect", "Bibliotheek kiezen", "")).unwrap();
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "github.zoeken", "invoer": {"tekst": "json parser", "taal": "Rust"}}),
+            // Een zoekopdracht met een e-mailadres gaat niet naar GitHub (gevoelige gegevens)
+            json!({"actie": "gereedschap", "naam": "github.zoeken", "invoer": {"tekst": "klant@bakkerij.nl"}}),
+            // Ongeldige repositorynaam: geweigerd vóór er iets het internet op gaat
+            json!({"actie": "gereedschap", "naam": "github.repo", "invoer": {"repo": "../../etc"}}),
+            json!({"actie": "klaar", "resultaat": "a/parser gekozen (MIT)", "bewijs": ["github.zoeken"]}),
+        ]);
+        step(&conn, &p, &s, &ep).unwrap();
+        assert_eq!(get(&conn, item.id).unwrap().state, COMPLETED, "lezen vraagt geen goedkeuring");
+        let all = steps(&conn, item.id).unwrap();
+        assert!(all.iter().any(|s| s.output.contains("a/parser ★900") && s.output.contains("licentie: MIT")));
+        assert!(all.iter().any(|s| s.tool.as_deref() == Some("github.repo") && s.output.contains("Ongeldige repositorynaam")));
+        assert_eq!(seen.lock().unwrap().len(), 1, "alleen de geldige zoekopdracht ging naar GitHub");
+        // Zonder het recht web: lezen kan een agent GitHub niet gebruiken
+        give(&conn, &p, "eng_architect", |c| {
+            c.tools.remove("web");
+        });
+        let item2 = create(&conn, &p, &work("eng_architect", "Nog eens", "")).unwrap();
+        step(&conn, &p, &ai(vec![json!({"actie": "gereedschap", "naam": "github.zoeken", "invoer": {"tekst": "json"}}), json!({"actie": "blokkeren", "reden": "geen recht"})]), &Endpoints::default()).unwrap();
+        assert!(steps(&conn, item2.id).unwrap().iter().any(|s| s.output.contains("Geen recht: web lezen")));
     }
 
     #[test]
