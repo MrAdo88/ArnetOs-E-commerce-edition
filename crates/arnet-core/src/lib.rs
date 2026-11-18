@@ -103,6 +103,7 @@ pub mod opdracht;
 pub mod relaties;
 pub mod runtime;
 pub mod secrets;
+pub mod serverpakket;
 pub mod shopify;
 pub mod store;
 pub mod stream;

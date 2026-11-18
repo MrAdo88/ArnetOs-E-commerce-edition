@@ -64,6 +64,7 @@ export const ar: Record<Key, string> = {
   "nav.apps": "الربط بالخدمات",
   "nav.software": "سجل البرامج",
   "nav.connectors": "الموصلات",
+  "nav.serverpack": "حزمة الخادم",
   "nav.commander": "قائد المهام",
   "nav.koppeling": "إعداد ربط",
   "nav.projects": "المشاريع",

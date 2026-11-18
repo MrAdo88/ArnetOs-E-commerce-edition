@@ -137,6 +137,7 @@ export type SecretName =
   | "connector_token_3"
   | "connector_token_4"
   | "connector_token_5"
+  | "serverpakket_geheim"
   | "mcp_access_token"
   | "brave_search_api_key"
   | "supabase_anon_key"
@@ -3187,6 +3188,24 @@ export interface Licenses {
   openjarvis_license: string;
   inventaris: string;
   onderdelen: number | null;
+}
+
+/** ARNET Server-pakket (B167): zelf gehoste programma's in containers. */
+export interface ServerService {
+  id: string;
+  name: string;
+  purpose: string;
+  license: string;
+  url: string;
+  download_mb: number;
+  included: boolean;
+  reason: string;
+}
+export interface ServerPackStatus {
+  runtime: string;
+  runtime_note: string;
+  /** state: "niet_geinstalleerd", "gestopt", "start_op", "draait" of "onbekend". */
+  services: { service: ServerService; state: string }[];
 }
 
 /** Universal Software Connector (B165): een MCP-server die de gebruiker toevoegt. */

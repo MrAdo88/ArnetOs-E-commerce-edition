@@ -760,6 +760,33 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+// --- ARNET Server-pakket (B167): alleen op een knop van de gebruiker ---
+
+#[tauri::command]
+async fn serverpakket_status() -> Result<arnet_core::serverpakket::Status, String> {
+    let p = paths()?;
+    blocking(move || Ok(arnet_core::serverpakket::status(&p))).await
+}
+
+/// Installeren of starten; de eerste keer wordt er gedownload (kan minuten duren).
+#[tauri::command]
+async fn serverpakket_start(id: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::serverpakket::start(&p, &id)).await
+}
+
+#[tauri::command]
+async fn serverpakket_stop(id: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::serverpakket::stop(&p, &id)).await
+}
+
+#[tauri::command]
+async fn serverpakket_remove(id: String, data: bool) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::serverpakket::remove(&p, &id, data)).await
+}
+
 // --- Universal Software Connector (B165) ---
 
 #[tauri::command]
@@ -2624,6 +2651,10 @@ pub fn run() {
             work_steps,
             live_shell,
             software_registry,
+            serverpakket_status,
+            serverpakket_start,
+            serverpakket_stop,
+            serverpakket_remove,
             connectors_list,
             connector_add,
             connector_delete,

@@ -3672,3 +3672,19 @@ describe("Universal Software Connector (B165)", () => {
     await expect(backend.connectorAdd({ name: "docs", kind: "programma", command: "npx", args: [], url: "", token_slot: null })).rejects.toMatch(/al een connector/);
   }, 20000);
 });
+
+describe("ARNET Server-pakket (B167)", () => {
+  it("toont alleen geteste programma's; zonder Docker of Podman kan er niets geïnstalleerd worden", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByRole("navigation", { name: "Hoofdmenu" });
+    nav("Server-pakket");
+    const page = within(await screen.findByRole("region", { name: "Server-pakket" }));
+    for (const n of ["n8n", "Metabase", "listmonk"]) expect(await page.findByRole("listitem", { name: n })).toBeTruthy();
+    expect(page.getByText(/Nog niet in het pakket/)).toBeTruthy();
+    expect(page.getByText(/Chatwoot/)).toBeTruthy();
+    const install = within(page.getByRole("listitem", { name: "n8n" })).getByRole("button", { name: /Installeren/ });
+    expect((install as HTMLButtonElement).disabled).toBe(true);
+    await expect(backend.serverPackStart("n8n")).rejects.toMatch(/geen Docker/);
+  });
+});
