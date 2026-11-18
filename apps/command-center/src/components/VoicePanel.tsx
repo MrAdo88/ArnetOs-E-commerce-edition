@@ -7,6 +7,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
 import { fromBase64, MicError, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
+import { publishAria } from "../lib/ariaSignal";
 import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
@@ -281,6 +282,13 @@ export function VoicePanel({
   // ---- "Hey ARIA" handsfree (fase B, B127). Alleen na een klik, nooit vanzelf; niet bewaard. ----
   const [wake, setWake] = useState(false);
   const [wakeNote, setWakeNote] = useState<string | null>(null);
+  // Neuraal web (B155): de echte stemtoestand van ARIA doorgeven (luistert/spreekt + geluidsniveau).
+  useEffect(() => {
+    if (agentId !== "aria") return;
+    const mode = state === "spreekt" ? "spreekt" : state === "luistert" || wake ? "luistert" : state === "verwerkt" ? "verwerkt" : "stil";
+    publishAria({ mode, level: mode === "stil" ? 0 : Math.min(1, Math.max(levels[0], levels[1], levels[2])) });
+  }, [agentId, state, wake, levels]);
+  useEffect(() => () => publishAria({ mode: "stil", level: 0 }), []);
   const wakeRec = useRef<Recording | null>(null);
   const wakeOn = useRef(false);
   const armedUntil = useRef(0);

@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { App } from "../App";
+import { createMockBackend } from "../lib/api";
+import { publishAria } from "../lib/ariaSignal";
+
+afterEach(() => {
+  cleanup();
+  publishAria({ mode: "stil", level: 0 });
+});
+
+const nodeState = (web: HTMLElement, id: string) => web.querySelector<HTMLElement>(`[data-node="${id}"]`)?.dataset.state;
+
+describe("Neuraal web op het dashboard (B155)", () => {
+  it("staat in het bestaande dashboard; de rest van het dashboard en de rechterbalk blijven", async () => {
+    render(<App backend={createMockBackend()} />);
+    const web = await screen.findByTestId("neural-web");
+    expect(web.querySelectorAll("[data-node]")).toHaveLength(13);
+    // Bestaande onderdelen blijven staan.
+    for (const name of ["Kerncijfers", "Omzetontwikkeling", "Mijn Taken", "Actieve Agents", "Recente Activiteit"]) expect(screen.getByRole("region", { name })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "Agents, stem en gesprek" })).toBeTruthy();
+    // Niet gekoppeld = niet gekoppeld (demo heeft geen n8n-sleutel).
+    await waitFor(() => expect(nodeState(web, "n8n")).toBe("uit"));
+    // Geen werk = geen verzonnen activiteit.
+    expect(within(web).getByText("Nog geen taak uitgevoerd.")).toBeTruthy();
+    expect(within(web).queryByText(/%/)).toBeNull();
+  });
+
+  it("klikken toont details en opent het bestaande scherm; vergroten en Escape werken", async () => {
+    render(<App backend={createMockBackend()} />);
+    const web = await screen.findByTestId("neural-web");
+    fireEvent.click(await within(web).findByRole("button", { name: /^Agents:/ }));
+    const detail = within(web).getByRole("dialog", { name: "Agents" });
+    expect(detail.textContent).toMatch(/Recente gebeurtenissen/);
+    fireEvent.click(within(detail).getByRole("button", { name: "Agents uitklappen" }));
+    await waitFor(() => expect(web.querySelectorAll("[data-agent]").length).toBeGreaterThan(0));
+    // Vergroten en weer sluiten met Escape.
+    fireEvent.click(within(web).getByRole("button", { name: /Vergroten/ }));
+    expect(await screen.findByTestId("neural-web-big")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByTestId("neural-web-big")).toBeNull());
+    // Doorklikken gebruikt de bestaande navigatie.
+    fireEvent.click(within(detail).getByRole("button", { name: "Agents openen" }));
+    expect(await screen.findByRole("heading", { level: 1, name: /Agents/ })).toBeTruthy();
+  });
+
+  it("echt werk: wachtrij → afgerond, met het verloop eronder", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    const web = await screen.findByTestId("neural-web");
+    await waitFor(() => expect(nodeState(web, "planning")).toBe("rust"));
+    const agents = await backend.listAgents();
+    await backend.workCreate({ agent_id: agents[0].id, title: "Productteksten schrijven", description: "Schrijf drie teksten", required_outputs: "", acceptance_criteria: "", priority: 2 });
+    await waitFor(() => expect(nodeState(web, "planning")).toBe("wacht"), { timeout: 12000 });
+    const tl = within(web).getByLabelText("Live verloop");
+    expect(tl.textContent).toMatch(/Resultaat \(nog niet\)/);
+    expect(within(web).getByRole("progressbar", { name: "Productteksten schrijven" }).getAttribute("aria-valuenow")).toBeNull();
+    await backend.workRunNow();
+    await waitFor(() => expect(nodeState(web, "planning")).toBe("klaar"), { timeout: 12000 });
+    expect(within(web).getByLabelText("Live verloop").textContent).toMatch(/Klaar/);
+  }, 30000);
+
+  it("ARIA-node volgt de echte stemtoestand", async () => {
+    render(<App backend={createMockBackend()} />);
+    const web = await screen.findByTestId("neural-web");
+    await waitFor(() => expect(web.querySelector("[data-node='aria']")).toBeTruthy());
+    publishAria({ mode: "luistert", level: 0.4 });
+    await waitFor(() => expect(nodeState(web, "aria")).toBe("luistert"));
+    publishAria({ mode: "stil", level: 0 });
+    await waitFor(() => expect(nodeState(web, "aria")).not.toBe("luistert"));
+  });
+});
