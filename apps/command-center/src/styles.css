@@ -3335,3 +3335,8 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .nw-stage.compact .nw-ic { width: 20px; height: 20px; }
 .nw-stage.compact .nw-t > span { white-space: nowrap; display: block; overflow: hidden; text-overflow: ellipsis; }
 .nw-stage.compact .nw-t > span i { display: inline-block; margin-right: 3px; vertical-align: middle; }
+
+/* Vergroot (B157): details als eigen kolom rechts; legenda rechtsonder (linksonder ligt de Live Shell). */
+.nw-dcol { width: 290px; flex: none; position: relative; z-index: 3; padding: 10px; border-left: 1px solid rgba(255, 255, 255, 0.06); background: rgba(10, 13, 30, 0.7); overflow-y: auto; }
+.nw-dcol .nw-detail { position: relative; right: auto; top: auto; width: auto; max-height: none; }
+.nw.big .nw-legend { left: auto; right: 10px; }
