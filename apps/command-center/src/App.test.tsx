@@ -1941,7 +1941,14 @@ describe("Command Center", () => {
       await waitFor(() => expect(sources.some((s) => s.started)).toBe(true));
       expect(rail.getByRole("img", { name: /Spreekt/ })).toBeTruthy();
       await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBeGreaterThan(0));
-      sources[0].onended?.();
+      // Per zin voorgelezen (B177): steeds één zin tegelijk, op volgorde; daarna weer stil.
+      for (let i = 0; i < 20 && !rail.queryByRole("img", { name: /Stil · microfoon uit/ }); i++) {
+        await waitFor(() => expect(sources.length).toBeGreaterThan(i));
+        await waitFor(() => expect(sources[i].started).toBe(true));
+        expect(sources.slice(i + 1).some((x) => x.started)).toBe(false);
+        sources[i].onended?.();
+        await new Promise((r) => setTimeout(r, 20));
+      }
       await waitFor(() => expect(meter().querySelectorAll(".kitt-seg.lit").length).toBe(0));
       expect(rail.getByRole("img", { name: /Stil · microfoon uit/ })).toBeTruthy();
       // Voorlezen uitzetten wordt bewaard
@@ -2055,6 +2062,37 @@ describe("Command Center", () => {
       localStorage.removeItem("arnet.microfoon");
       Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: undefined });
     }
+  });
+
+  it("Voice Studio: stemprofielen en ElevenLabs alleen met bevestiging, sleutel en stem (B177)", async () => {
+    const backend = createMockBackend();
+    await backend.voiceInstallStt("base");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    // Standaard: snel verstaan, lokale stem = profiel Gebalanceerd.
+    expect(box.getByRole("button", { name: "Gebalanceerd" }).getAttribute("aria-pressed")).toBe("true");
+    const cloud = box.getByRole("button", { name: "Snel cloud" }) as HTMLButtonElement;
+    expect(cloud.disabled).toBe(true);
+    // Gratis lokaal zet echt base vast.
+    fireEvent.click(box.getByRole("button", { name: "Gratis lokaal" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_model).toBe("base"));
+    // ElevenLabs: stem-ID, bevestigen en sleutel; pas dan kan Snel cloud.
+    fireEvent.change(box.getByLabelText("ElevenLabs stem-ID"), { target: { value: "21m00Tcm4TlvDq8ikWAM" } });
+    fireEvent.click(box.getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.getSettings()).elevenlabs_voice_id).toBe("21m00Tcm4TlvDq8ikWAM"));
+    // Zonder sleutel blijft Snel cloud dicht, ook na bevestigen.
+    expect(cloud.disabled).toBe(true);
+    await backend.setSecret("elevenlabs_api_key", "sleutel");
+    fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
+    await waitFor(async () => expect((await backend.getSettings()).elevenlabs_ok).toBe(true));
+    await waitFor(() => expect((box.getByRole("button", { name: "Snel cloud" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(box.getByRole("button", { name: "Snel cloud" }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("elevenlabs"));
+    // Bevestiging intrekken = meteen terug naar lokaal.
+    fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
+    await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("lokaal"));
   });
 
   it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {

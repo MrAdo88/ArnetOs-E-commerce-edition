@@ -14,7 +14,7 @@ COMMIT=d1be6fd
 
 cd "$(dirname "$0")"
 OUT="$PWD/out"
-if [ -x "$OUT/whisper-cli-avx2" ] && [ -x "$OUT/whisper-cli-basis" ] && [ "$(cat "$OUT/VERSION" 2>/dev/null)" = "$VERSION" ]; then
+if [ -x "$OUT/whisper-cli-avx2" ] && [ -x "$OUT/whisper-cli-basis" ] && [ -x "$OUT/whisper-server-avx2" ] && [ -x "$OUT/whisper-server-basis" ] && [ "$(cat "$OUT/VERSION" 2>/dev/null)" = "$VERSION" ]; then
     echo "whisper.cpp $VERSION staat al klaar in $OUT"
     exit 0
 fi
@@ -26,11 +26,13 @@ git clone --quiet --depth 1 --branch "$VERSION" https://github.com/ggml-org/whis
 build() {
     name=$1; shift
     cmake -S src -B "build-$name" -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
-        -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF -DWHISPER_SDL2=OFF \
+        -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=ON -DWHISPER_SDL2=OFF \
         -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF "$@" > /dev/null
-    cmake --build "build-$name" --target whisper-cli -j "$(nproc)" > /dev/null
+    # whisper-server (B177): houdt het taalmodel geladen voor gesprekken met ARIA (alleen 127.0.0.1).
+    cmake --build "build-$name" --target whisper-cli whisper-server -j "$(nproc)" > /dev/null
     cp "build-$name/bin/whisper-cli" "$OUT/whisper-cli-$name"
-    strip "$OUT/whisper-cli-$name"
+    cp "build-$name/bin/whisper-server" "$OUT/whisper-server-$name"
+    strip "$OUT/whisper-cli-$name" "$OUT/whisper-server-$name"
 }
 
 mkdir -p "$OUT"

@@ -8,11 +8,16 @@ import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
 import { fromBase64, MicError, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
 import { publishAria } from "../lib/ariaSignal";
+import * as metrics from "../lib/voiceMetrics";
+import { createPcmPlayer, type PcmPlayer } from "../lib/pcmPlayer";
+import { done as speechDone, interrupt as speechInterrupt, isLive, newTurn, onSpeech, say as speechSay } from "../lib/ariaSpeech";
 import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
-import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS } from "../lib/wakeword";
+import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
+/** Motornamen voor de stemdiagnose (B177). */
+const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-cli": "per vraag gestart", demo: "demo" };
 /** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
 const MAX_SECONDS = 115;
 
@@ -134,7 +139,6 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
  */
 export function VoicePanel({
   onSpoken,
-  answer,
   agentLabel,
   agentId,
   quick,
@@ -144,8 +148,6 @@ export function VoicePanel({
   /** "aria" of het id van de agent met wie je praat (voor het stemprofiel). */
   agentId: string;
   onSpoken: (text: string) => void;
-  /** Antwoord op de laatste gesproken vraag; nonce maakt het uniek. */
-  answer: { text: string; nonce: number } | null;
   agentLabel: string;
 }) {
   const { backend, settings, weergave, setWeergave, navigate } = useApp();
@@ -189,7 +191,10 @@ export function VoicePanel({
   );
 
   const stopAll = () => {
+    // Ook wat nog binnenkomt van dit antwoord niet meer uitspreken (B177).
+    speechInterrupt();
     speakGen.current++;
+    sttGen.current++;
     rec.current?.cancel();
     rec.current = null;
     play.current?.stop();
@@ -200,9 +205,15 @@ export function VoicePanel({
   };
 
   const begin = async () => {
-    if (!ready || rec.current || state === "verwerkt") return;
-    play.current?.stop();
-    play.current = null;
+    if (!ready || rec.current) return;
+    // Onderbreken (B177): een lopend antwoord stopt meteen, ook wat er nog van zou komen; een
+    // transcriptie die nog loopt, vervalt.
+    if (play.current || outstanding.current > 0 || state === "verwerkt") {
+      const t0 = performance.now();
+      speechInterrupt();
+      metrics.interrupted(performance.now() - t0);
+    }
+    sttGen.current++;
     setError(null);
     try {
       rec.current = await startRecording(setLevels);
@@ -225,6 +236,7 @@ export function VoicePanel({
     rec.current = null;
     if (!r) return;
     const wav = r.stop();
+    const ended = performance.now();
     // Bijna niets binnengekomen (verkeerde of gedempte microfoon): meteen zeggen welke microfoon het
     // was en wat je kunt doen, in plaats van een stille opname te versturen.
     if (r.seconds() >= 0.5 && r.peak() < QUIET_PEAK) {
@@ -236,48 +248,160 @@ export function VoicePanel({
     }
     setMicHint(false);
     setState("verwerkt");
+    const gen = ++sttGen.current;
+    metrics.beginTurn({ ai: `${settings?.ai_provider ?? "?"}${settings?.ai_model ? ` · ${settings.ai_model}` : ""}` }, ended);
+    metrics.mark("sttStart");
     try {
-      const text = await backend.voiceTranscribe(toBase64(wav), weergave.voice_lang);
-      setState("stil");
-      onSpoken(text);
+      const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
+      if (gen !== sttGen.current) return; // intussen opnieuw ingedrukt of gestopt: verouderd
+      metrics.note({ stt: `${t.model} · ${ENGINE[t.engine] ?? t.engine}`, sttMs: t.ms });
+      metrics.mark("sttKlaar");
+      // Blijft "verwerkt" (ARIA denkt) tot het eerste geluid of tot het antwoord klaar is.
+      onSpoken(t.text);
     } catch (e) {
+      if (gen !== sttGen.current) return;
       setError(errorText(e));
+      metrics.fail(errorText(e));
       setState("stil");
     }
   };
 
-  // Antwoord voorlezen (alleen na een gesproken vraag, en alleen als voorlezen aan staat en kan).
-  // Fase B (B127): na elkaar (eerst "Ik open Blender.", dan het echte resultaat), nooit door elkaar.
-  const lastAnswer = useRef(0);
-  const speakQueue = useRef<Promise<void>>(Promise.resolve());
+  // Antwoord voorlezen per zin (B177). Chat stuurt elke hele, gecontroleerde zin zodra die binnen is;
+  // de stem van zin 2 wordt al gemaakt terwijl zin 1 speelt (één stemmotor tegelijk), afspelen gaat
+  // op volgorde. Onderbroken beurten (isLive) worden nooit meer uitgesproken.
   const speakGen = useRef(0);
-  const say = useCallback(
-    (text: string) => {
-      if (!text || !weergave.voice_reply || !status?.tts_ready) return;
-      const gen = speakGen.current;
-      speakQueue.current = speakQueue.current.then(async () => {
-        if (gen !== speakGen.current) return;
-        try {
-          const b64 = await backend.voiceSpeak(text, profile.voice_id, profile.speed);
-          if (gen !== speakGen.current || rec.current) return;
-          setState("spreekt");
-          play.current = await playWav(fromBase64(b64), setLevels);
-          await play.current.done;
-        } catch (e) {
-          if (gen === speakGen.current) setError(errorText(e));
-        } finally {
-          play.current = null;
-          setState((s) => (s === "spreekt" ? "stil" : s));
-        }
-      });
-    },
-    [backend, status?.tts_ready, weergave.voice_reply, profile.voice_id, profile.speed],
-  );
+  const sttGen = useRef(0);
+  const outstanding = useRef(0);
+  const doneTurn = useRef(0);
+  const synthChain = useRef<Promise<unknown>>(Promise.resolve());
+  const playChain = useRef<Promise<void>>(Promise.resolve());
+  const latest = useRef({ reply: false, ttsReady: false, voice: profile.voice_id, speed: profile.speed, eleven: false, lang: "nl" });
+  latest.current = {
+    reply: weergave.voice_reply,
+    ttsReady: !!status?.tts_ready,
+    voice: profile.voice_id,
+    speed: profile.speed,
+    eleven: settings?.voice_tts_provider === "elevenlabs",
+    lang: weergave.voice_lang === "en" || weergave.voice_lang === "ar" ? weergave.voice_lang : "nl",
+  };
+  const stream = useRef<PcmPlayer | null>(null);
+  const settle = useCallback((turn: number) => {
+    if (outstanding.current > 0 || play.current) return;
+    // Klaar met spreken: stil als het antwoord af is, anders "denkt" tot de volgende zin.
+    setState((s) => (s === "spreekt" || s === "verwerkt" ? (doneTurn.current >= turn ? "stil" : "verwerkt") : s));
+  }, []);
   useEffect(() => {
-    if (!answer || answer.nonce === lastAnswer.current) return;
-    lastAnswer.current = answer.nonce;
-    say(answer.text);
-  }, [answer, say]);
+    /** WAV (Piper of Mac-stem) afspelen; `true` als het gespeeld is. */
+    const playWavFor = async (b64: string, gen: number, turn: number) => {
+      if (gen !== speakGen.current || !isLive(turn) || rec.current) return;
+      setState("spreekt");
+      const p = await playWav(fromBase64(b64), setLevels);
+      if (gen !== speakGen.current) {
+        p.stop();
+        return;
+      }
+      play.current = p;
+      metrics.mark("eersteGeluid");
+      await p.done;
+      if (play.current === p) play.current = null;
+    };
+    /** ElevenLabs: streamen en meteen afspelen. Fout = Piper neemt deze zin over (gratis). */
+    const streamEleven = async (text: string, gen: number, turn: number, L: typeof latest.current) => {
+      metrics.note({ tts: "ElevenLabs Flash v2.5" });
+      const player = createPcmPlayer(22050, setLevels);
+      stream.current = player;
+      let first = true;
+      void player.started.then(() => {
+        if (gen === speakGen.current && !first) metrics.mark("eersteGeluid");
+      });
+      try {
+        await backend.voiceSpeakStream(text, L.lang, L.speed, (b64) => {
+          if (gen !== speakGen.current) return;
+          if (first) {
+            first = false;
+            metrics.mark("ttsKlaar");
+            setState("spreekt");
+          }
+          player.push(fromBase64(b64));
+        });
+        player.end();
+        await player.done;
+      } catch (err) {
+        player.stop();
+        if (gen !== speakGen.current || !isLive(turn)) return;
+        metrics.note({ tts: `Piper (ElevenLabs: ${errorText(err).slice(0, 80)})` });
+        const b64 = await backend.voiceSpeak(text, L.voice, L.speed);
+        metrics.mark("ttsKlaar");
+        await playWavFor(b64, gen, turn);
+      } finally {
+        if (stream.current === player) stream.current = null;
+      }
+    };
+    return onSpeech((e) => {
+      if (e.kind === "stop") {
+        speakGen.current++;
+        outstanding.current = 0;
+        play.current?.stop();
+        play.current = null;
+        stream.current?.stop();
+        stream.current = null;
+        if (latest.current.eleven) void backend.voiceSpeakCancel().catch(() => undefined);
+        setLevels(SILENT);
+        setState((s) => (s === "spreekt" || s === "verwerkt" ? "stil" : s));
+        return;
+      }
+      if (e.kind === "klaar") {
+        doneTurn.current = Math.max(doneTurn.current, e.turn);
+        settle(e.turn);
+        return;
+      }
+      const L = latest.current;
+      if (!L.reply || (!L.ttsReady && !L.eleven) || rec.current) return;
+      const gen = speakGen.current;
+      outstanding.current++;
+      metrics.mark("ttsStart");
+      // Lokaal: de stem van deze zin wordt al gemaakt terwijl de vorige nog speelt (één tegelijk).
+      const job = L.eleven
+        ? null
+        : synthChain.current.then(async () => {
+            if (gen !== speakGen.current || !isLive(e.turn)) return null;
+            metrics.note({ tts: "Piper (lokaal)" });
+            const b64 = await backend.voiceSpeak(e.text, L.voice, L.speed);
+            metrics.mark("ttsKlaar");
+            return b64;
+          });
+      if (job) synthChain.current = job.catch(() => null);
+      playChain.current = playChain.current
+        .then(async () => {
+          if (gen !== speakGen.current || !isLive(e.turn) || rec.current) return;
+          if (!job) return streamEleven(e.text, gen, e.turn, L);
+          let b64: string | null;
+          try {
+            b64 = await job;
+          } catch (err) {
+            if (gen === speakGen.current) {
+              setError(errorText(err));
+              metrics.fail(errorText(err));
+            }
+            return;
+          }
+          if (b64) await playWavFor(b64, gen, e.turn);
+        })
+        .catch((err) => {
+          if (gen === speakGen.current) setError(errorText(err));
+        })
+        .then(() => {
+          if (gen === speakGen.current) outstanding.current = Math.max(0, outstanding.current - 1);
+          settle(e.turn);
+        });
+    });
+  }, [backend, settle]);
+  /** Losse zin uitspreken buiten een gesprek om (bijv. "Ja?" na Hey ARIA). */
+  const say = useCallback((text: string) => {
+    const t = newTurn();
+    speechSay(t, text);
+    speechDone(t);
+  }, []);
 
   // ---- "Hey ARIA" handsfree (fase B, B127). Alleen na een klik, nooit vanzelf; niet bewaard. ----
   const [wake, setWake] = useState(false);
@@ -316,17 +440,35 @@ export function VoicePanel({
     async (r: Recording) => {
       const wav = r.stop();
       if (r.seconds() < 0.4 || r.peak() < QUIET_PEAK) return;
+      // De spreker was al WAKE_SILENCE_MS stil toen de stilte werd vastgesteld: dat telt mee.
+      const ended = performance.now() - WAKE_SILENCE_MS;
       let text = "";
+      let sttInfo = "";
+      let sttMs = 0;
       try {
-        text = await backend.voiceTranscribe(toBase64(wav), weergave.voice_lang);
+        const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
+        text = t.text;
+        sttInfo = `${t.model} · ${ENGINE[t.engine] ?? t.engine}`;
+        sttMs = t.ms;
       } catch {
         return;
       }
+      const heard = performance.now();
+      // Alleen een echte vraag telt als meting (niet elk stukje dat op "Hey ARIA" gecontroleerd wordt).
+      const measure = () => {
+        metrics.beginTurn({ ai: `${settings?.ai_provider ?? "?"}${settings?.ai_model ? ` · ${settings.ai_model}` : ""}`, stt: sttInfo, sttMs }, ended);
+        metrics.mark("sttStart", ended + WAKE_SILENCE_MS);
+        metrics.mark("sttKlaar", heard);
+        setState("verwerkt");
+      };
       if (!wakeOn.current) return;
       const w = parseWake(text);
       if (w) {
         resetIdle();
-        if (w.rest) onSpoken(w.rest);
+        if (w.rest) {
+          measure();
+          onSpoken(w.rest);
+        }
         else {
           armedUntil.current = Date.now() + WAKE_ARMED_MS;
           say(translate(lang, "aria.wakeAck"));
@@ -334,11 +476,12 @@ export function VoicePanel({
       } else if (armedUntil.current > Date.now() && text.trim()) {
         armedUntil.current = 0;
         resetIdle();
+        measure();
         onSpoken(text.trim());
       }
       // Alles wat niet met "Hey ARIA" begint, wordt genegeerd en niet bewaard.
     },
-    [backend, weergave.voice_lang, onSpoken, resetIdle, say, lang],
+    [backend, weergave.voice_lang, onSpoken, resetIdle, say, lang, settings?.ai_provider, settings?.ai_model],
   );
 
   const listenNext = useCallback(async () => {
@@ -474,7 +617,7 @@ export function VoicePanel({
         {ready && !consent ? (
           <button
             className={`qa ptt${state === "luistert" ? " on" : ""}`}
-            disabled={wake || state === "verwerkt" || state === "geen_toestemming" || state === "geen_microfoon"}
+            disabled={wake || state === "geen_toestemming" || state === "geen_microfoon"}
             onPointerDown={(e) => {
               e.currentTarget.setPointerCapture?.(e.pointerId);
               void begin();

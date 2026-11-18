@@ -3344,6 +3344,30 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .nw-dcol .nw-detail { position: relative; right: auto; top: auto; width: auto; max-height: none; }
 .nw.big .nw-legend { left: auto; right: 10px; }
 
+/* Stemprestaties en snelheid (B177) */
+.vp { margin-bottom: var(--gap); }
+.vp-engines { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0 0 10px; font-size: 12.5px; }
+.vp-engines dt { color: var(--muted); }
+.vp-engines dd { margin: 0; }
+.vp-last b { display: block; font-size: 13px; margin-bottom: 6px; }
+.vp-last ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.vp-last li { display: grid; grid-template-columns: 170px 1fr 70px; align-items: center; gap: 8px; font-size: 12px; }
+.vp-last li i { display: block; height: 6px; border-radius: 4px; background: linear-gradient(90deg, #38bdf8, #a855f7); }
+.vp-last li em { font-style: normal; text-align: right; color: var(--muted); }
+.vp-sum { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
+.vp-errors { margin: 8px 0 0; padding-left: 16px; font-size: 12px; color: var(--danger-text); }
+.vp-errors time { color: var(--muted); margin-right: 4px; }
+.voice-speed fieldset { border: 0; padding: 0; margin: 0 0 10px; display: grid; gap: 8px; }
+.voice-speed legend { font-weight: 600; margin-bottom: 4px; }
+.voice-speed label small { display: block; color: var(--muted); margin-left: 22px; }
+.voice-speed-model { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.stem-profielen { display: flex; flex-wrap: wrap; gap: 6px; }
+.stem-profielen .on { outline: 1px solid var(--violet); }
+.voice-eleven { display: grid; gap: 6px; margin: 4px 0 0 22px; }
+.voice-eleven label { display: flex; gap: 8px; align-items: center; font-size: 12.5px; }
+.voice-eleven input:not([type="checkbox"]) { max-width: 260px; }
+.voice-eleven small { color: var(--muted); }
+
 /* Softwareregister (B161) */
 .sw-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; }
 .sw-k { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 12px; }
@@ -3397,3 +3421,4 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 /* Universal Software Connector (B165) */
 .cn-routes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .cn-err { color: var(--danger-text); }
+.stem-profielen .btn, .voice-eleven .btn { width: auto; flex: none; justify-self: start; }

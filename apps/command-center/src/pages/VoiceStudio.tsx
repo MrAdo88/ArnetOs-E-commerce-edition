@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { VoiceSpeed } from "../components/VoiceSpeed";
 import { trackDownload } from "../lib/downloads";
 import { Download, FolderOpen, Play, Save, ShieldCheck, Square, Trash2 } from "lucide-react";
 import { useApp } from "../App";
@@ -300,6 +301,13 @@ export function VoiceStudio() {
           </>
         )}
       </section>
+
+      {status && (
+        <section className="card panel" aria-labelledby="vs-snelheid">
+          <h2 id="vs-snelheid">Snelheid van gesprekken</h2>
+          <VoiceSpeed status={status} onChanged={refresh} />
+        </section>
+      )}
 
       <section className="card panel" aria-labelledby="vs-profielen">
         <h2 id="vs-profielen">Stem per agent</h2>
