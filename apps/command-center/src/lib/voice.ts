@@ -3,6 +3,8 @@
  * KITT-meter krijgt alleen de echte geluidssterkte (microfoon of stem) via een AnalyserNode; zonder
  * geluid staat hij op nul. Alles blijft in het geheugen; er wordt niets bewaard.
  */
+import { setViseme, visemeFromSpectrum } from "./viseme";
+
 export type Levels = [number, number, number];
 export const SILENT: Levels = [0, 0, 0];
 
@@ -101,19 +103,22 @@ function audioContext(): AudioContext {
 }
 
 /** Meter laten meelopen met een AnalyserNode zolang `active()` waar is; stopt vanzelf als het venster verborgen is (requestAnimationFrame). */
-function meter(analyser: AnalyserNode, rate: number, onLevels: (l: Levels) => void) {
+function meter(analyser: AnalyserNode, rate: number, onLevels: (l: Levels) => void, speech = false) {
   const data = new Uint8Array(analyser.frequencyBinCount);
   let cur: Levels = SILENT;
   let raf = 0;
   const tick = () => {
     analyser.getByteFrequencyData(data);
     cur = smooth(cur, bandLevels(data, rate, analyser.fftSize));
+    // Afspelen van de stem: ook de mondvorm voor de avatar (B181).
+    if (speech) setViseme(visemeFromSpectrum(data, rate, analyser.fftSize, analyser.minDecibels ?? -100, analyser.maxDecibels ?? -30));
     onLevels(cur);
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
   return () => {
     cancelAnimationFrame(raf);
+    if (speech) setViseme(null);
     onLevels(SILENT);
   };
 }
@@ -334,7 +339,7 @@ export async function playWav(bytes: Uint8Array, onLevels: (l: Levels) => void):
   analyser.smoothingTimeConstant = 0.5;
   src.connect(analyser);
   analyser.connect(ctx.destination);
-  const stopMeter = meter(analyser, ctx.sampleRate, onLevels);
+  const stopMeter = meter(analyser, ctx.sampleRate, onLevels, true);
   let finish: () => void = () => undefined;
   const done = new Promise<void>((r) => (finish = r));
   let closed = false;
