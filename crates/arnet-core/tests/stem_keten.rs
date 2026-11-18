@@ -9,6 +9,9 @@
 //!   ARNET_EVAL_OLLAMA_URL=http://127.0.0.1:11434 ARNET_EVAL_MODEL=qwen2.5:1.5b \
 //!   cargo test --test stem_keten -- --ignored --nocapture
 
+// Handmatige meting met echte programma's; gebruikt een symlink naar de modellen (Linux/macOS).
+#![cfg(unix)]
+
 use arnet_core::ai::Endpoints;
 use arnet_core::store::{Paths, Settings};
 use arnet_core::{assistent, db, spraak, subtitles};
