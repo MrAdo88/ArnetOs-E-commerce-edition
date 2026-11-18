@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Autonome ontwikkelaar fase 10: afgeschermd testen en grenzen getest (B168) (18-11)
+
+Tests van code van buiten (werkkopieën, gedownloade projecten) draaien op Linux zonder netwerk en met limieten op geheugen, rekentijd en bestanden; op macOS/Windows staat eerlijk "NIET afgeschermd". Alle grenzen in één test nagelopen (kwaadaardige instructies, onveilig archief, paden buiten de map, eigen netwerk) en herstel na een mislukte wijziging. ✅ 3 nieuwe tests; afscherming echt gemeten. ⏳ macOS/Windows-afscherming nog niet gebouwd; niet getest op een echte Ubuntu 24.04-desktop.
+
 ## Autonome ontwikkelaar fase 9: ontwikkelactiviteit zichtbaar (B167) (18-11)
 
 Rechterbalk → Team → Ontwikkeling: wat agents echt aan code doen (onderzoek, downloads, wijzigingen in kopieën, tests met uitslag, herstelpogingen, wacht op akkoord) en de vaardigheden, met een knop om een vaardigheid uit te zetten. Alleen echte gegevens. ✅ 2 kerntests + 4 Vitest-tests. ⏳ Niet getest in de native app met echte agents.

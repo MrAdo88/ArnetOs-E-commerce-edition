@@ -368,4 +368,45 @@ mod tests {
         assert!(ok.starts_with("cargo test: GESLAAGD"), "{ok}");
         assert!(engineering::secret_env("GITHUB_TOKEN") && engineering::secret_env("openai_api_key") && !engineering::secret_env("PATH"));
     }
+
+    /// TEST 09 (afscherming): een test in de werkkopie probeert een dienst op deze computer te bereiken.
+    /// Afgeschermd (Linux met gebruikersruimtes) lukt dat niet; anders zegt de uitkomst eerlijk "NIET afgeschermd".
+    #[test]
+    fn code_van_buiten_kan_geen_netwerk_gebruiken_als_afscherming_beschikbaar_is() {
+        let (_d, projects, copies) = setup();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        make(&projects, &copies, "rekenen", 9).unwrap();
+        replace(&copies, "rekenen", 9, "src/lib.rs", "a - b", "a + b").unwrap();
+        write(&copies, "rekenen", 9, "tests/netwerk.rs", &format!("#[test]\nfn geen_netwerk() {{ assert!(std::net::TcpStream::connect((\"127.0.0.1\", {port})).is_err(), \"dienst op deze computer bereikbaar\"); }}\n")).unwrap();
+        let out = test(&copies, "rekenen", 9).unwrap();
+        match engineering::sandbox_prefix() {
+            Ok(_) => {
+                assert!(out.starts_with("cargo test: GESLAAGD") && out.contains("Afgeschermd: geen netwerk"), "{out}");
+            }
+            Err(why) => {
+                assert!(out.contains("NIET afgeschermd") && out.contains(&why), "{out}");
+            }
+        }
+        drop(listener);
+    }
+
+    /// TEST 10 (herstel): een wijziging die niet compileert beschadigt het origineel niet; de kopie kan weg
+    /// en opnieuw worden gemaakt; een halve kopie (onderbroken) wordt bij de volgende keer opgeruimd.
+    #[test]
+    fn mislukte_wijziging_raakt_origineel_niet_en_is_terug_te_draaien() {
+        let (_d, projects, copies) = setup();
+        let orig = std::fs::read_to_string(projects.join("rekenen/src/lib.rs")).unwrap();
+        make(&projects, &copies, "rekenen", 5).unwrap();
+        replace(&copies, "rekenen", 5, "src/lib.rs", "a - b", "a +* b").unwrap();
+        assert!(test(&copies, "rekenen", 5).unwrap().starts_with("cargo test: MISLUKT"));
+        assert_eq!(std::fs::read_to_string(projects.join("rekenen/src/lib.rs")).unwrap(), orig);
+        discard(&copies, "rekenen", 5).unwrap();
+        // Onderbroken kopie (bijv. stroom uit): de halve map wordt opgeruimd en de kopie opnieuw gemaakt
+        std::fs::create_dir_all(copies.join(".bezig-rekenen-w5/src")).unwrap();
+        std::fs::write(copies.join(".bezig-rekenen-w5/src/half.rs"), "x").unwrap();
+        assert!(make(&projects, &copies, "rekenen", 5).unwrap().contains("gemaakt"));
+        assert!(!copies.join(".bezig-rekenen-w5").exists() && !copies.join("rekenen-w5/src/half.rs").exists());
+        assert!(read(&copies, "rekenen", 5, "src/lib.rs").unwrap().contains("a - b"), "verse kopie van het origineel");
+    }
 }

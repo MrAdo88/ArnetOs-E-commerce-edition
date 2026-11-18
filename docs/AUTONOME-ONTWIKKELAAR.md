@@ -39,11 +39,11 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 7 | Samenwerking agents | ⏳ (basis bestaat: takenmotor + teambord) | — |
 | 8 | Computer- en appbediening | ⏳ (deels: ARIA-acties B102, B131) | — |
 | 9 | Dashboard | ✅ code + tests; zie beperkingen | 2 kerntests `ontwikkeling.rs` + 4 Vitest-tests; zichtbaar in de rechterbalk (Team) |
-| 10 | Beveiliging en herstel | ⏳ | — |
+| 10 | Beveiliging en herstel | 🔄 Linux klaar (afscherming + TEST 09/10); macOS en Windows nog niet afgeschermd (eerlijk gemeld) | 2 tests `werkkopie.rs` + TEST 09 door de takenmotor |
 | 11 | Eind-tot-eindtests en native tests (Windows/macOS) | ⏳ | — |
 | 12 | Integratie en oplevering | ⏳ | — |
 
-**Totaal: 7 van 13 fasen klaar, fase 2 deels (±55%).** Niet meer beweren dan dit.
+**Totaal: 7 van 13 fasen klaar, fase 2 en 10 deels (±60%).** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -132,9 +132,9 @@ reparatie GESLAAGD, zonder `*TOKEN*` in de omgeving) en **TEST 06** door de take
 maakt een kopie, test (goedkeuring) → rood, leest, repareert, test (goedkeuring) → groen, slaat een
 voorstel met diff op; origineel ongewijzigd; een agent zonder recht kan niet testen.
 
-Beperkingen (eerlijk): tests van een project draaien **echte code** met de rechten van de gebruiker. Er
-is geen container, geen netwerkafsluiting en geen geheugenlimiet: alleen vaste opdrachten, time-out,
-sleutelvrije omgeving en altijd jouw goedkeuring. Een echte zandbak per besturingssysteem is fase 10.
+Beperkingen (eerlijk): tests van een project draaien **echte code**. Sinds fase 10 (B168) zijn ze op Linux
+afgeschermd (geen netwerk, limieten); op macOS en Windows nog niet (dan staat "NIET afgeschermd" in de
+uitkomst). Altijd: vaste opdrachten, time-out, sleutelvrije omgeving en jouw goedkeuring.
 De AI-kant (een echt model dat zelf de bug vindt) is niet getest; de test gebruikt vaste AI-antwoorden.
 
 ## Fase 4: codekaart (`crates/arnet-core/src/codekaart.rs`)
@@ -215,9 +215,37 @@ akkoord, werkkopieën en downloads van schijf; leeg = leeg) en Vitest (dezelfde 
 leeg scherm eerlijk; stappen, downloads, vaardigheden en uitzetten). Niet getest: de native app met echte
 agents; het ARIA-avatar reageert nog niet apart op ontwikkelwerk.
 
+## Fase 10: beveiliging en herstel (`engineering::sandbox_prefix`)
+
+**Afgeschermd testen** (`kopie.testen`, en `project.testen` op gedownloade `gh-`-projecten): op Linux draait
+de testopdracht via `unshare -rn` (eigen gebruikers- en netwerkruimte: alleen een eigen, lege loopback;
+geen internet en geen diensten op deze computer) en `prlimit` (max. 8 GB geheugen, 15 min. rekentijd,
+bestanden max. 1 GB, max. 4096 processen), zonder sleutels in de omgeving en met `CARGO_NET_OFFLINE`.
+De uitkomst zegt altijd welke afscherming gold, of **"NIET afgeschermd (reden)"** — bijv. op macOS/Windows,
+of op Linux-systemen die gebruikersruimtes uitzetten (zoals Ubuntu 24.04 met AppArmor-beperking). Eén
+controle per run of het werkt.
+
+Gemeten (18-11, Linux-container van Claude): Node en `cargo test` draaien gewoon; een verbinding naar
+een dienst op deze computer: zonder afscherming lukt (0), met afscherming niet (101, netwerk onbereikbaar);
+9 GB geheugen vragen → geheugenfout.
+
+**TEST 09** (takenmotor): kwaadaardige instructies in een README van GitHub → gemarkeerd als
+sturingspoging en in het logboek, niet uitgevoerd; archief met `../` → geweigerd, niets achtergelaten;
+schrijven buiten de werkkopie en lezen buiten Projecten → geweigerd; 127.0.0.1, 169.254.169.254 en
+192.168.1.1 → niet benaderd. Plus: een test in de werkkopie die een dienst op deze computer probeert te
+bereiken, faalt in de afscherming.
+
+**TEST 10** (herstel): een wijziging die niet compileert laat het origineel ongewijzigd; de kopie kan weg
+en opnieuw; een onderbroken (halve) kopie wordt opgeruimd. Al eerder: downloads zijn alles-of-niets,
+vaardigheden terug te draaien via een eerdere versie, en de takenmotor gaat na een herstart verder.
+
+Nog niet: afscherming op macOS (bijv. `sandbox-exec`) en Windows (AppContainer/Job Objects) — niet te
+testen vanuit deze omgeving; een aparte, onafhankelijke controle van wijzigingen aan
+veiligheidsonderdelen (die zijn via het gereedschap niet te wijzigen, dus nu niet nodig).
+
 ## Volgende stap
 
-Fase 10 (beveiliging en herstel): tests van code van buiten in een afgeschermde omgeving draaien waar
-het besturingssysteem dat toelaat (Linux: zonder netwerk en met tijd- en geheugenlimiet), en een
-controle die alle grenzen van de autonome ontwikkelaar in één test naloopt (TEST 09/10). Daarna fase 7
-(samenwerking) en fase 2 afmaken (bronnen vergelijken met bronvermelding).
+Fase 7 (samenwerking): de engineering-lead verdeelt een ontwikkelopdracht (onderzoek → architectuur →
+bouwen in werkkopie → testen → beveiliging) via de bestaande delegatie en het teambord, met een vaste
+volgorde en controle per deeltaak; daarna fase 2 afmaken (bronnen vergelijken met bronvermelding) en
+TEST 15 (de hele route met echte gereedschappen).

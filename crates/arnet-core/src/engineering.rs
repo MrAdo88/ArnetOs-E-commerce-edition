@@ -455,13 +455,53 @@ pub fn secret_env(name: &str) -> bool {
         || n.starts_with("GITHUB_")
 }
 
+/// Wat de afscherming doet (voor de uitkomst en de documentatie).
+pub const SANDBOX_TEXT: &str = "geen netwerk (eigen, leeg netwerk), max. 8 GB geheugen, 15 min. rekentijd, bestanden max. 1 GB, max. 4096 processen";
+
+/// Afscherming voor code van buiten (B168): de opdracht die vóór de testopdracht komt, of waarom het niet kan.
+/// Linux: `unshare -rn` (eigen gebruikers- en netwerkruimte: alleen een eigen loopback, geen internet en
+/// geen diensten op deze computer) met `prlimit` (geheugen, rekentijd, bestandsgrootte, processen). Eén keer
+/// per run gecontroleerd of het werkt (sommige systemen zetten gebruikersruimtes uit).
+/// macOS en Windows: nog niet; dan wordt dat eerlijk gemeld.
+pub fn sandbox_prefix() -> Result<Vec<String>, String> {
+    static PROBE: std::sync::OnceLock<Result<Vec<String>, String>> = std::sync::OnceLock::new();
+    PROBE
+        .get_or_init(|| {
+            if !cfg!(target_os = "linux") {
+                return Err("afscherming is op dit besturingssysteem nog niet beschikbaar".into());
+            }
+            let prefix: Vec<String> = ["unshare", "-rn", "--", "prlimit", "--data=8589934592", "--cpu=900", "--fsize=1073741824", "--nproc=4096", "--"].iter().map(|s| s.to_string()).collect();
+            let ok = crate::proces::stil(&prefix[0]).args(&prefix[1..]).arg("true").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+            if ok {
+                Ok(prefix)
+            } else {
+                Err("unshare/prlimit niet beschikbaar of gebruikersruimtes staan uit op dit systeem".into())
+            }
+        })
+        .clone()
+}
+
 /// Tests draaien in een map. `zonder_sleutels`: omgevingsvariabelen die op een sleutel lijken worden
 /// niet doorgegeven (voor werkkopieën en code van buiten).
 pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, String> {
     let root = root.to_path_buf();
     let (prog, args) = check_command(&root).ok_or("Geen bekende testopdracht gevonden (Cargo.toml, package.json met test, go.mod of pytest)")?;
     let shown = format!("{prog} {}", args.join(" "));
-    let mut cmd = crate::proces::stil(&prog);
+    // Code van buiten / werkkopieën (B168): afgeschermd waar het systeem dat kan, anders eerlijk gemeld.
+    let (mut cmd, afscherming) = if zonder_sleutels {
+        match sandbox_prefix() {
+            Ok(prefix) => {
+                let mut c = crate::proces::stil(&prefix[0]);
+                c.args(&prefix[1..]).arg(&prog);
+                // Zonder netwerk kan cargo geen pakketten ophalen; dan liever meteen een duidelijke fout.
+                c.env("CARGO_NET_OFFLINE", "true");
+                (c, format!("\nAfgeschermd: {SANDBOX_TEXT}"))
+            }
+            Err(why) => (crate::proces::stil(&prog), format!("\nNIET afgeschermd ({why}); wel zonder sleutels in de omgeving")),
+        }
+    } else {
+        (crate::proces::stil(&prog), String::new())
+    };
     if zonder_sleutels {
         for (k, _) in std::env::vars_os() {
             if secret_env(&k.to_string_lossy()) {
@@ -509,9 +549,9 @@ pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, Strin
     };
     let tail = if looks_secret(&tail) { "(uitvoer weggelaten: bevatte iets dat op een sleutel lijkt)".to_string() } else { tail };
     Ok(match status {
-        None => format!("{shown}: afgebroken na {} minuten (te lang)\n{tail}", CHECK_TIMEOUT.as_secs() / 60),
-        Some(s) if s.success() => format!("{shown}: GESLAAGD ({:.0} s)\n{tail}", start.elapsed().as_secs_f64()),
-        Some(s) => format!("{shown}: MISLUKT (code {})\n{tail}", s.code().map(|c| c.to_string()).unwrap_or_else(|| "onbekend".into())),
+        None => format!("{shown}: afgebroken na {} minuten (te lang){afscherming}\n{tail}", CHECK_TIMEOUT.as_secs() / 60),
+        Some(s) if s.success() => format!("{shown}: GESLAAGD ({:.0} s){afscherming}\n{tail}", start.elapsed().as_secs_f64()),
+        Some(s) => format!("{shown}: MISLUKT (code {}){afscherming}\n{tail}", s.code().map(|c| c.to_string()).unwrap_or_else(|| "onbekend".into())),
     })
 }
 
