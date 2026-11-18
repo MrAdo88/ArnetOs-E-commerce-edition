@@ -16,11 +16,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## ARIA-stem sneller (B177) (18-11)
+
+Zie [`ARIA-STEM.md`](ARIA-STEM.md). Spraakherkenning "snel" (20 s → ±1 s op 4 kernen), whisper-server en Piper blijven geladen, antwoord per zin voorlezen, onderbreken met de knop, meting per stap (dashboard: Stemprestaties), stemprofielen in Voice Studio, ElevenLabs optioneel (betaald, met maandgrens). Stemdownloads werken weer (vaste versie). ✅ Kerntests, Vitest, echte metingen op Linux (whisper.cpp, Piper, Ollama qwen2.5:1.5b). ⏳ Niet getest: echte microfoon en menselijke stem, Windows/macOS-build met whisper-server, echt ElevenLabs (geen sleutel, betaald).
+
+
 ## ARNET Server-pakket (B176) (18-11)
 
 Apps → Server-pakket: n8n, Metabase en listmonk installeren, starten, stoppen en verwijderen (Docker of Podman). ✅ Echt getest met containers: alle drie draaiden en antwoordden; listmonk ook via ARNET's eigen code (app + database gestart, gecontroleerd en verwijderd). Kerntests (sjablonen veilig: alleen 127.0.0.1, vaste versies, wachtwoord via variabele; afgeleide geheimen; containers tellen) · Vitest (alleen geteste programma's, zonder Docker niets te installeren). ⏳ Niet getest: Windows/macOS met Docker Desktop; Activepieces, Chatwoot, Postiz, Twenty, Penpot, Kitsu (nog niet in het pakket).
 
-## Voorstel toepassen als git-branch (B177) (19-11)
+## Voorstel toepassen als git-branch (B178) (19-11)
 
 Nieuw gereedschap `kopie.toepassen` (altijd met goedkeuring): het verschil uit de werkkopie wordt een nieuwe branch `arnet/<opdracht>-<titel>` met één commit in het echte git-project. Via een tijdelijke worktree: je werkmap en huidige branch blijven gelijk, hooks van het project draaien niet, er wordt niets gepusht; weigert bij geen git, bestaande branch of niet-vastgelegde wijzigingen in dezelfde bestanden. ✅ Test met echte git (incl. kwaadaardige hook die niet draait). ⏳ Niet getest op Windows/macOS.
 
@@ -426,9 +431,9 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 **Developer**
 - ✅ Engineering-team van 13 agents (B64): lezen, voorstellen en tests draaien (met goedkeuring) in ~/Projecten
 - ⏳ "AI-codeerhulp installeren" met één klik (Aider, Continue, Cline, Roo Code, OpenHands)
-- ✅ Voorstellen als codewijziging toepassen: agents wijzigen in een werkkopie (B169); na jouw akkoord wordt het verschil een git-branch `arnet/…` met één commit in het echte project, zonder je werkmap of huidige branch te raken en zonder pushen (B177). Overnemen (merge) doe je zelf
+- ✅ Voorstellen als codewijziging toepassen: agents wijzigen in een werkkopie (B169); na jouw akkoord wordt het verschil een git-branch `arnet/…` met één commit in het echte project, zonder je werkmap of huidige branch te raken en zonder pushen (B178). Overnemen (merge) doe je zelf
 - 🔄 Afgeschermd testen: op Linux zonder netwerk en met limieten via `unshare`/`prlimit` (B173), zonder Podman; ⏳ Windows en macOS nog niet (de uitkomst zegt dan eerlijk "NIET afgeschermd")
-- 🔄 DevOps met goedkeuring: lokale branch + commit ✅ (B177); ⏳ pushen, pull request maken, CI en uitrollen (schrijven naar GitHub/servers: aparte koppeling en akkoord per actie)
+- 🔄 DevOps met goedkeuring: lokale branch + commit ✅ (B178); ⏳ pushen, pull request maken, CI en uitrollen (schrijven naar GitHub/servers: aparte koppeling en akkoord per actie)
 
 **Design**
 - ⏳ Knop "Achtergrond weg" (rembg) en vectoriseren (vtracer)

@@ -284,7 +284,7 @@ fn branch_slug(s: &str) -> String {
 }
 
 /// Het verschil van de werkkopie, na goedkeuring, als **nieuwe git-branch met één commit** in het echte project
-/// (B177). Via een tijdelijke `git worktree`: de werkmap en de huidige branch van de gebruiker worden niet
+/// (B178). Via een tijdelijke `git worktree`: de werkmap en de huidige branch van de gebruiker worden niet
 /// aangeraakt; geen hooks; nooit pushen of samenvoegen. Weigert als het geen git-project is, als de branch al
 /// bestaat, of als een gewijzigd bestand in het echte project nog niet-vastgelegde wijzigingen heeft.
 pub fn apply_branch(projects: &Path, copies: &Path, project: &str, root_id: i64, title: &str) -> Result<String, String> {
@@ -521,7 +521,7 @@ mod tests {
         assert!(read(&copies, "rekenen", 5, "src/lib.rs").unwrap().contains("a - b"), "verse kopie van het origineel");
     }
 
-    /// B177: toepassen als branch, zonder de werkmap van de gebruiker te raken en zonder hooks.
+    /// B178: toepassen als branch, zonder de werkmap van de gebruiker te raken en zonder hooks.
     #[test]
     fn voorstel_als_git_branch_zonder_werkmap_of_hooks_te_raken() {
         let (d, projects, copies) = setup();
