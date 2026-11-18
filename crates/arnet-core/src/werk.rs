@@ -489,6 +489,49 @@ pub fn create(conn: &Connection, paths: &Paths, n: &NewWork) -> Result<WorkItem,
     Ok(item)
 }
 
+/// Task Commander (B162): een plan dat de gebruiker zelf heeft goedgekeurd, in één keer als boom van werk.
+/// `nodes` zijn de stappen met de index van hun bovenliggende stap (`None` = de hoofdopdracht); een
+/// bovenliggende stap staat altijd eerder in de lijst. Een stap met deelstappen wacht (zoals bij
+/// delegatie) tot die klaar zijn en gaat dan verder met hun resultaten. Alles of niets: één transactie.
+/// Elke agent werkt met zijn eigen rechten; dit geeft niemand extra bevoegdheden.
+pub fn create_plan(conn: &Connection, paths: &Paths, root: &NewWork, nodes: &[(NewWork, Option<usize>)], by: &str) -> Result<(WorkItem, Vec<WorkItem>), String> {
+    for (i, (_, parent)) in nodes.iter().enumerate() {
+        if parent.is_some_and(|p| p >= i) {
+            return Err("Een stap kan alleen onder een eerdere stap hangen".into());
+        }
+    }
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    let top = insert(conn, root, None, by)?;
+    let mut made: Vec<WorkItem> = Vec::with_capacity(nodes.len());
+    for (n, parent) in nodes {
+        let p = match parent {
+            Some(i) => made[*i].clone(),
+            None => top.clone(),
+        };
+        made.push(insert(conn, n, Some(&p), by)?);
+    }
+    let mut waiting: Vec<(i64, Vec<i64>)> = vec![(top.id, made.iter().zip(nodes).filter(|(_, (_, p))| p.is_none()).map(|(w, _)| w.id).collect())];
+    for (i, w) in made.iter().enumerate() {
+        let kids: Vec<i64> = made.iter().zip(nodes).filter(|(_, (_, p))| *p == Some(i)).map(|(c, _)| c.id).collect();
+        if !kids.is_empty() {
+            waiting.push((w.id, kids));
+        }
+    }
+    for (id, kids) in &waiting {
+        if kids.is_empty() {
+            continue;
+        }
+        conn.execute("UPDATE work_items SET depends_on = ?1 WHERE id = ?2", params![serde_json::to_string(kids).unwrap_or_default(), id]).map_err(err)?;
+        let list = kids.iter().map(|k| format!("#{k}")).collect::<Vec<_>>().join(", ");
+        set_state(conn, &get(conn, *id)?, BLOCKED, &format!("{WAITING}{list}"))?;
+    }
+    tx.commit().map_err(err)?;
+    append_log(paths, by, "Plan gestart (Task Commander)", &format!("#{} {} → {} stap(pen)", top.id, top.title, made.len()))?;
+    let top = get(conn, top.id)?;
+    let made = made.iter().map(|w| get(conn, w.id)).collect::<Result<Vec<_>, _>>()?;
+    Ok((top, made))
+}
+
 /// Zoals `create`, maar namens iemand anders dan de gebruiker (bijv. de AI-koppeling, B72).
 pub fn create_by(conn: &Connection, paths: &Paths, n: &NewWork, by: &str) -> Result<WorkItem, String> {
     let item = insert(conn, n, None, by)?;
@@ -1983,6 +2026,34 @@ mod tests {
         // Gewone uitkomst blijft precies gelijk.
         let clean = create(&conn, &p, &work("marketing", "Leeg bord", "")).unwrap();
         assert_eq!(run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &clean, "team.bord_lezen", &json!({})).unwrap(), "Het teambord is nog leeg");
+    }
+
+    #[test]
+    fn plan_van_task_commander_loopt_van_deelstap_tot_hoofdopdracht() {
+        // B162: deelstap (shopify) → stap (marketing) → hoofdopdracht (ceo), afgewerkt door de echte lus.
+        let (_d, p, conn) = setup();
+        let root = NewWork { agent_id: "ceo".into(), title: "Plan: lanceren".into(), description: "Voeg samen".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 };
+        let nodes = vec![
+            (NewWork { agent_id: "marketing".into(), title: "Lanceerplan".into(), description: "Maak een plan".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }, None),
+            (NewWork { agent_id: "shopify".into(), title: "Productinfo".into(), description: "Zet info klaar".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }, Some(0)),
+        ];
+        let (top, made) = create_plan(&conn, &p, &root, &nodes, agentconfig::USER).unwrap();
+        assert_eq!((top.state.as_str(), made[0].state.as_str(), made[1].state.as_str()), (BLOCKED, BLOCKED, QUEUED));
+        let s = ai((0..3).map(|i| json!({"actie": "klaar", "resultaat": format!("Resultaat {i}"), "bewijs": []})).collect());
+        for _ in 0..12 {
+            if get(&conn, top.id).unwrap().state == COMPLETED {
+                break;
+            }
+            step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        }
+        assert_eq!(get(&conn, made[1].id).unwrap().state, COMPLETED, "deelstap eerst");
+        assert_eq!(get(&conn, made[0].id).unwrap().state, COMPLETED, "dan de stap die erop wachtte");
+        assert_eq!(get(&conn, top.id).unwrap().state, COMPLETED, "{:?}", steps(&conn, top.id).unwrap());
+        // Een ongeldige volgorde wordt geweigerd en laat niets half achter.
+        let before: i64 = conn.query_row("SELECT COUNT(*) FROM work_items", [], |r| r.get(0)).unwrap();
+        assert!(create_plan(&conn, &p, &root, &[(nodes[1].0.clone(), Some(0))], agentconfig::USER).is_err());
+        let after: i64 = conn.query_row("SELECT COUNT(*) FROM work_items", [], |r| r.get(0)).unwrap();
+        assert_eq!(before, after);
     }
 
     fn work(agent: &str, title: &str, criteria: &str) -> NewWork {
