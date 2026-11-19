@@ -1,7 +1,8 @@
 // Gestreamd geluid afspelen (B177, ElevenLabs): PCM 16 bit mono in stukjes, naadloos achter elkaar
 // ingepland. Eerste geluid zodra het eerste stukje binnen is; stoppen gaat meteen.
 
-import type { Levels } from "./voice";
+import { bandLevels, smooth, SILENT, type Levels } from "./voice";
+import { setViseme, visemeFromSpectrum } from "./viseme";
 
 export interface PcmPlayer {
   /** Stukje PCM 16 bit little-endian (even aantal bytes). */
@@ -39,18 +40,21 @@ export function createPcmPlayer(sampleRate: number, onLevels: (l: Levels) => voi
   const done = new Promise<void>((r) => (resolveDone = r));
   let raf = 0;
   const data = new Uint8Array(analyser.frequencyBinCount || 256);
+  let cur: Levels = SILENT;
   const tick = () => {
     if (stopped) return;
     analyser.getByteFrequencyData?.(data);
-    const avg = data.length ? data.reduce((a, b) => a + b, 0) / data.length / 255 : 0;
-    const v = Math.min(1, Math.max(0, (avg - 0.05) * 2));
-    onLevels([v * 0.8, v, v * 0.8]);
+    // Echte banden (laag/midden/hoog), net als bij Piper: de meter en de mondvorm volgen de klank.
+    cur = smooth(cur, bandLevels(data, ctx.sampleRate || sampleRate, analyser.fftSize || 512));
+    setViseme(visemeFromSpectrum(data, ctx.sampleRate || sampleRate, analyser.fftSize || 512, analyser.minDecibels ?? -100, analyser.maxDecibels ?? -30));
+    onLevels(cur);
     raf = requestAnimationFrame(tick);
   };
   const finish = () => {
     if (stopped) return;
     stopped = true;
     cancelAnimationFrame(raf);
+    setViseme(null);
     onLevels([0, 0, 0]);
     void ctx.close().catch(() => undefined);
     resolveStarted();

@@ -5,7 +5,7 @@ import { errorText } from "../lib/api";
 import { trackDownload } from "../lib/downloads";
 import type { ElevenUsage, Settings, SpeechStatus } from "../lib/types";
 
-type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars">>;
+type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars" | "voice_stt_gpu">>;
 
 /** Stemprofielen (B177). "Snel cloud" kan alleen als ElevenLabs al bevestigd, met sleutel en stem. */
 const PROFILES: { id: string; label: string; uitleg: string; patch: Patch }[] = [
@@ -104,6 +104,13 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
             </option>
           ))}
         </select>
+      </label>
+      <label className="voice-speed-gpu">
+        <input type="checkbox" checked={!!settings.voice_stt_gpu} disabled={!!busy} onChange={(e) => void save({ voice_stt_gpu: e.target.checked })} /> Videokaart gebruiken voor verstaan
+        <small>
+          Op een Mac met Apple-chip (Metal) en op Windows/Linux met een Vulkan-stuurprogramma. Is er geen videokaart, of start het niet, dan rekent de processor zoals nu. Nog
+          niet op een echte videokaart getest; bij Stemprestaties zie je of de videokaart echt meedeed.
+        </small>
       </label>
       {mode === "snel" && small && !small.installed && status.stt_program && (
         <p className="small-text">

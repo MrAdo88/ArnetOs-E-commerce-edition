@@ -633,6 +633,8 @@ pub struct SttPlan {
     /// Encodervenster in whisper-frames (50 per seconde, max. 1500 = 30 s); 0 = volledig.
     pub audio_ctx: u32,
     pub threads: usize,
+    /// Videokaart gebruiken als die er is (B183, instelling `voice_stt_gpu`); anders `-ng`.
+    pub gpu: bool,
 }
 
 /// Volgorde per modus: snel = het eerste geïnstalleerde van small, base, turbo; nauwkeurig = turbo,
@@ -674,7 +676,7 @@ pub fn stt_plan(paths: &Paths, settings: &Settings, secs: f32) -> Result<SttPlan
     // Venster op maat alleen voor small: gemeten veilig (minder fouten). Bij base en turbo ging whisper
     // daarmee soms tekst verzinnen (herhalingen), dus die rekenen het volle venster.
     let window = fast && info.id == "small";
-    Ok(SttPlan { model, model_id: info.id, greedy: fast, audio_ctx: if window { audio_ctx_for(secs) } else { 0 }, threads: stt_threads() })
+    Ok(SttPlan { model, model_id: info.id, greedy: fast, audio_ctx: if window { audio_ctx_for(secs) } else { 0 }, threads: stt_threads(), gpu: settings.voice_stt_gpu })
 }
 
 /// Het taalmodel voor spraak (B86/B177): zie `stt_plan`.
@@ -691,12 +693,15 @@ pub fn plan_args(plan: &SttPlan) -> Vec<String> {
     if plan.audio_ctx > 0 {
         a.extend(["-ac".to_string(), plan.audio_ctx.to_string()]);
     }
+    if !plan.gpu {
+        a.push("-ng".into());
+    }
     a
 }
 
 /// Opname omzetten naar tekst met whisper.cpp. `lang`: "nl", "en", "ar" of "auto".
 pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Result<String, String> {
-    let plan = SttPlan { model: model.to_path_buf(), model_id: "", greedy: false, audio_ctx: 0, threads: stt_threads() };
+    let plan = SttPlan { model: model.to_path_buf(), model_id: "", greedy: false, audio_ctx: 0, threads: stt_threads(), gpu: false };
     transcribe_with(whisper, &plan, wav, lang)
 }
 
@@ -740,11 +745,12 @@ pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &st
     let plan = stt_plan(paths, settings, wav_seconds(&prepared))?;
     let dir = subtitles::whisper_dir();
     let start = std::time::Instant::now();
-    if let Some(server) = crate::spraak_server::server_bin(&dir) {
-        match crate::spraak_server::transcribe(&server, &plan, &prepared, lang) {
-            Ok(raw) => {
+    if crate::spraak_server::server_bin(&dir, false).is_some() {
+        match crate::spraak_server::transcribe_in(&dir, &plan, &prepared, lang) {
+            Ok((raw, on_gpu)) => {
                 let text = finish_transcript(&raw)?;
-                return Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-server".into(), ms: start.elapsed().as_millis() as u64 });
+                let engine = if on_gpu { "whisper-server-gpu" } else { "whisper-server" };
+                return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64 });
             }
             // Server kapot of niet te starten: gewoon whisper-cli, en dat eerlijk melden in de diagnose.
             Err(e) => eprintln!("whisper-server: {e}; terug naar whisper-cli"),
@@ -867,8 +873,9 @@ mod tests {
         assert_eq!(audio_ctx_for(3.0), 278);
         assert_eq!(audio_ctx_for(60.0), 1500);
         assert_eq!(wav_seconds(&vec![0u8; 44 + 32_000 * 2]), 2.0);
-        let plan = SttPlan { model: PathBuf::from("m"), model_id: "small", greedy: true, audio_ctx: 300, threads: 4 };
-        assert_eq!(plan_args(&plan), ["-t", "4", "-bs", "1", "-bo", "1", "-ac", "300"]);
+        let plan = SttPlan { model: PathBuf::from("m"), model_id: "small", greedy: true, audio_ctx: 300, threads: 4, gpu: false };
+        assert_eq!(plan_args(&plan), ["-t", "4", "-bs", "1", "-bo", "1", "-ac", "300", "-ng"]);
+        assert!(!plan_args(&SttPlan { gpu: true, ..plan }).contains(&"-ng".to_string()));
         assert!((1..=8).contains(&stt_threads()));
     }
 
