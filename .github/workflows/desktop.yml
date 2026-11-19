@@ -89,8 +89,13 @@ jobs:
           & $exe --root "C:\VulkanSDK\$v" --accept-licenses --default-answer --confirm-command install
           if (Test-Path "C:\VulkanSDK\$v\Bin\glslc.exe") {
             "VULKAN_SDK=C:\VulkanSDK\$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-            # Ook SPIRV-Headers (cmake-pakket) uit de SDK laten vinden; zonder dit faalde de bouw in 0.24.9.
-            "CMAKE_PREFIX_PATH=C:\VulkanSDK\$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            # SPIRV-Headers (cmake-pakket) zit niet in de Windows-SDK (0.24.9/0.24.10 faalden daarop): zelfde versie
+            # als de SDK van Khronos halen en installeren, en beide aan cmake geven.
+            $sh = Join-Path $env:RUNNER_TEMP "spirv-headers"
+            git clone -q --depth 1 --branch "vulkan-sdk-$v" https://github.com/KhronosGroup/SPIRV-Headers "$sh\src"
+            cmake -S "$sh\src" -B "$sh\b" -DCMAKE_INSTALL_PREFIX="$sh\inst" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+            cmake --install "$sh\b"
+            "CMAKE_PREFIX_PATH=C:\VulkanSDK\$v;$sh\inst" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             "C:\VulkanSDK\$v\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           } else { Write-Host "Vulkan SDK niet geïnstalleerd; whisper zonder videokaartvariant" }
 
