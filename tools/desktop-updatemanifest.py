@@ -7,6 +7,9 @@ Gebruik: desktop-updatemanifest.py <map met installers en .sig-bestanden> <uitvo
   (gemaakt door `tauri build` met TAURI_SIGNING_PRIVATE_KEY).
 - Spaties in bestandsnamen worden '-' (veilige adressen).
 - Zonder handtekening wordt een bestand niet opgenomen: de app installeert alleen ondertekende updates.
+- Groter dan MAX_BYTES (GitHub weigert bestanden boven 100 MiB op de tak `bestanden`): niet opgenomen,
+  met een waarschuwing. De andere systemen krijgen de update gewoon; dat systeem houdt de vorige versie
+  en de installer staat nog in de GitHub-release (B203, 0.24.8: AppImage 104,5 MiB).
 """
 import datetime
 import json
@@ -22,6 +25,9 @@ PLATFORMS = [
     ("darwin-aarch64", ".app.tar.gz"),
     ("linux-x86_64", ".AppImage"),
 ]
+
+# GitHub weigert bestanden boven 100 MiB; een kleine marge voorkomt een mislukte push.
+MAX_BYTES = 100 * 1024 * 1024 - 512 * 1024
 
 
 def checked_update_url(base_url: str) -> str:
@@ -61,7 +67,8 @@ def publish_installer(source: Path, target: Path) -> None:
 
 
 
-def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_out: Path | None = None) -> dict:
+def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_out: Path | None = None,
+         max_bytes: int = MAX_BYTES) -> dict:
     """`files_out`: installers daar neerzetten in plaats van naast latest.json (dan blijft de
     Pages-site klein; `base_url` wijst dan naar waar die map online staat)."""
     update_url = checked_update_url(base_url)
@@ -78,6 +85,11 @@ def main(src: Path, out: Path, version: str, base_url: str, notes: str, files_ou
         # CI artifacts are expected to be regular files, never links to runner files.
         if f.is_symlink() or sig.is_symlink():
             raise ValueError(f"Symbolische link in update-artifact: {f.name}")
+        size = f.stat().st_size
+        if size > max_bytes:
+            print(f"::warning::{f.name} is {size / 1048576:.1f} MiB, groter dan de grens van GitHub: niet in het "
+                  f"updatekanaal ({key} houdt de vorige versie; de installer staat wel in de release)", file=sys.stderr)
+            continue
         if not sig.is_file():
             print(f"Geen handtekening voor {f.name}: niet opgenomen", file=sys.stderr)
             continue
