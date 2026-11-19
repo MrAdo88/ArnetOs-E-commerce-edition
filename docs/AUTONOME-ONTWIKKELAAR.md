@@ -328,6 +328,8 @@ Een desktopactie telt nooit als gelukt zonder uitkomst van het echte gereedschap
 | 1 | ✅ | ✅ (NIET afgeschermd, zoals bedoeld) | ✅ tests en **afscherming bevestigd** ("geen netwerk (macOS-sandbox)", cargo test GESLAAGD); ❌ download: gedeelde limiet 60 GitHub-verzoeken/uur (eerlijk gemeld) | ❌ Qwen2.5 1,5B: stap zonder naam, daarna klaar zonder bewijs → ARNET markeerde "niet nagekeken"; 1 rekenkern |
 | 2 | ✅ | ✅ | ✅ ook TEST 15 met download (alleen-lezen workflowsleutel in de test) | ❌ Qwen2.5 1,5B verzon de actie "werkruimte" en meldde klaar zonder bewijs; ARNET keurde 3× af (criterium), origineel ongewijzigd |
 | 3 | ✅ | ✅ | ✅ (alles opnieuw groen, ook TEST 15) | ❌ Phi-3 mini 3,8B: maar 1,2 woorddeeltjes per seconde op de gratis machine (4 rekenkernen, geen videokaart); het gesprek liep na 3 rondes over de grens van 4096 tekens-eenheden en het model gaf daarna onzintekst. ARNET weigerde elk onbruikbaar antwoord ("Geen bruikbaar antwoord van de AI"), **origineel ongewijzigd**, niets als geslaagd gemeld |
+| 4 | – | ❌ nieuwe test verwachtte een foutcode; Windows geeft 0 bij het sluiten van een taakobject (procesboom stopte wel binnen 10 s) | – | – |
+| 5 (B187, alleen Windows) | – | ✅ 58 tests incl. `windows_taakobject_stopt_de_hele_procesboom` (ping van 60 s gestopt); TEST 15 met echte download (obi1kenobi/cargo-semver-checks, Apache-2.0), `cargo test: GESLAAGD`, uitkomst: "NIET afgeschermd (…); wel zonder sleutels …; begrensd met een Windows-taakobject …" | – | – |
 
 **Conclusie echte AI (eerlijk):** de echte AI-route is op GitHub-machines **niet** gelukt. De oorzaak is het model,
 niet ARNET: kleine modellen die zonder videokaart draaien zijn te zwak of te traag voor het meerstappige
