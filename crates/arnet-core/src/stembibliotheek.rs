@@ -138,7 +138,7 @@ pub fn elevenlabs_ready(paths: &crate::store::Paths, settings: &crate::store::Se
     let probe = crate::store::Settings { elevenlabs_voice_id: "AAAAAAAAAAAAAAAAAAAA".into(), ..settings.clone() };
     crate::elevenlabs::allowed(paths, &probe, 1)?;
     if !has_key {
-        return Err("Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels".into());
+        return Err("Zet eerst je ElevenLabs-sleutel in Voice Studio → Snelheid van gesprekken → ElevenLabs".into());
     }
     Ok(())
 }

@@ -2144,11 +2144,18 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).voice_stt_model).toBe("base"));
     // ElevenLabs: stem-ID, bevestigen en sleutel; pas dan kan Snel cloud.
     fireEvent.change(box.getByLabelText("ElevenLabs stem-ID"), { target: { value: "21m00Tcm4TlvDq8ikWAM" } });
-    fireEvent.click(box.getByRole("button", { name: "Opslaan" }));
+    fireEvent.click(box.getByRole("button", { name: "Stem-ID en grens opslaan" }));
     await waitFor(async () => expect((await backend.getSettings()).elevenlabs_voice_id).toBe("21m00Tcm4TlvDq8ikWAM"));
     // Zonder sleutel blijft Snel cloud dicht, ook na bevestigen.
     expect(cloud.disabled).toBe(true);
-    await backend.setSecret("elevenlabs_api_key", "sleutel");
+    // Sleutel invullen in Voice Studio zelf (B183): gaat naar de keyring, het veld wordt weer leeg.
+    const keyField = (await box.findByLabelText(/ElevenLabs API-sleutel/)) as HTMLInputElement;
+    expect(keyField.type).toBe("password");
+    fireEvent.change(keyField, { target: { value: "sleutel" } });
+    fireEvent.click(within(keyField.closest(".secret-field") as HTMLElement).getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.secretStatus()).find((x) => x.name === "elevenlabs_api_key")?.stored).toBe(true));
+    await box.findByText(/staat in de keyring/);
+    expect(keyField.value).toBe("");
     fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
     await waitFor(async () => expect((await backend.getSettings()).elevenlabs_ok).toBe(true));
     await waitFor(() => expect((box.getByRole("button", { name: "Snel cloud" }) as HTMLButtonElement).disabled).toBe(false));

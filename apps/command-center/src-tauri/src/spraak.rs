@@ -140,7 +140,7 @@ pub async fn voice_design(profile: String, text: String, confirm: bool) -> Resul
         return Err("Bevestig eerst in Voice Studio dat ElevenLabs geld kost".into());
     }
     let prompt = arnet_core::stembibliotheek::design_prompt(&profile).ok_or("Onbekend stemprofiel")?;
-    let key = arnet_core::secrets::get(arnet_core::elevenlabs::SECRET)?.ok_or("Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels")?;
+    let key = arnet_core::secrets::get(arnet_core::elevenlabs::SECRET)?.ok_or("Zet eerst je ElevenLabs-sleutel in Voice Studio → Snelheid van gesprekken → ElevenLabs")?;
     let text = if text.trim().is_empty() { arnet_core::stembibliotheek::DOCUMENTARY_TEST.to_string() } else { text };
     let out = blocking(move || arnet_core::elevenlabs::design(arnet_core::elevenlabs::API, &key, &prompt, &text)).await?;
     store::append_log(&p, "gebruiker", "ElevenLabs Voice Design gebruikt (betaald)", &profile)?;
@@ -153,7 +153,7 @@ pub async fn voice_design_save(profile: String, generated_voice_id: String) -> R
     let p = paths()?;
     let prof = arnet_core::stembibliotheek::profiles().into_iter().find(|x| x.id == profile).ok_or("Onbekend stemprofiel")?;
     let prompt = arnet_core::stembibliotheek::design_prompt(&profile).unwrap_or_default();
-    let key = arnet_core::secrets::get(arnet_core::elevenlabs::SECRET)?.ok_or("Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels")?;
+    let key = arnet_core::secrets::get(arnet_core::elevenlabs::SECRET)?.ok_or("Zet eerst je ElevenLabs-sleutel in Voice Studio → Snelheid van gesprekken → ElevenLabs")?;
     let name = format!("ARNET {}", prof.name);
     let id = blocking(move || arnet_core::elevenlabs::save_design(arnet_core::elevenlabs::API, &key, &name, &prompt.chars().take(1000).collect::<String>(), &generated_voice_id)).await?;
     let mut w = arnet_core::weergave::load(&p);

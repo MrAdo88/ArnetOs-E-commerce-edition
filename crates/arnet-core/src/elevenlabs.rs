@@ -94,7 +94,7 @@ pub fn allowed(paths: &Paths, settings: &Settings, chars: u64) -> Result<(), Str
 
 fn status_text(code: u16) -> String {
     match code {
-        401 | 403 => "ElevenLabs weigert de sleutel (controleer hem in Instellingen → Sleutels)".into(),
+        401 | 403 => "ElevenLabs weigert de sleutel (controleer hem in Voice Studio → Snelheid van gesprekken → ElevenLabs)".into(),
         402 => "ElevenLabs: tegoed op of abonnement verlopen".into(),
         422 => "ElevenLabs begreep de aanvraag niet (stem-ID of tekst)".into(),
         429 => "ElevenLabs: te veel aanvragen of limiet bereikt; probeer het zo opnieuw".into(),
@@ -227,7 +227,7 @@ pub fn speak_stream(paths: &Paths, settings: &Settings, base: &str, text: &str, 
         None => settings.clone(),
     };
     allowed(paths, &effective, chars)?;
-    let key = crate::secrets::get(SECRET)?.ok_or("Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels")?;
+    let key = crate::secrets::get(SECRET)?.ok_or("Zet eerst je ElevenLabs-sleutel in Voice Studio → Snelheid van gesprekken → ElevenLabs")?;
     let (first_chunk_ms, bytes) = stream(base, &key, &effective.elevenlabs_voice_id, &text, speed, lang, opts, on_chunk)?;
     // ElevenLabs rekent de tekens zodra de aanvraag is aangenomen, ook bij onderbreken.
     let month_chars = add_usage(paths, chars)?;
