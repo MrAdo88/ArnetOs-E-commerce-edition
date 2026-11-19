@@ -1496,7 +1496,8 @@ describe("Command Center", () => {
     expect(await screen.findByText("Actief · alleen lezen")).toBeTruthy();
 
     nav("Webshop");
-    expect(await screen.findByText(/leest alleen/)).toBeTruthy();
+    // B204: veranderen alleen na goedkeuring of routine die je zelf aanzet.
+    expect(await screen.findByText(/alleen na jouw goedkeuring/)).toBeTruthy();
     expect(screen.getByText("Nog geen producten gelezen.")).toBeTruthy();
     nav("Nu ophalen");
     expect(await screen.findByText("Bamboe telefoonhoes")).toBeTruthy();
@@ -3774,7 +3775,8 @@ describe("Softwareregister (B161)", () => {
     expect(row.textContent).toMatch(/lezen kan niet/);
     // Koppeling zonder account en sleutel is nooit "Verbonden".
     fireEvent.change(page.getByRole("textbox", { name: "Zoek software" }), { target: { value: "shopify" } });
-    const shop = (await page.findByText(/^Shopify/)).closest("tr") as HTMLElement;
+    // B204: naast de koppeling staat ook het schrijfrecht van de Shopify-agent ("Shopify (schrijven)").
+    const shop = (await page.findByText(/^Shopify \(webwinkel\)/)).closest("tr") as HTMLElement;
     expect(shop.textContent).toMatch(/Niet gekoppeld/);
     expect(shop.textContent).not.toMatch(/Verbonden/);
     // Per editie: alle edities als kolom, de webhook-apps samengevat in één regel.
