@@ -77,5 +77,6 @@ export function buildDevActivity(items: WorkItem[], steps: Map<number, WorkStep[
     downloads: extra.downloads ?? [],
     vaardigheden: extra.vaardigheden ?? [],
     wacht_op_akkoord: actief.filter((t) => t.state === "APPROVAL_REQUIRED").length,
+    downloads_bezig: [],
   };
 }

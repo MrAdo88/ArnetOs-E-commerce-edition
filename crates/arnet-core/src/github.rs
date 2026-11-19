@@ -371,7 +371,7 @@ pub fn issues_text(api: &str, name: &str) -> Result<String, String> {
 /// Soort licentie: (soort, uitleg). Alleen bekende SPDX-codes; de rest is "onbekend".
 pub fn licence_kind(spdx: &str) -> (&'static str, &'static str) {
     match spdx {
-        "MIT" | "Apache-2.0" | "BSD-2-Clause" | "BSD-3-Clause" | "ISC" | "Zlib" | "0BSD" | "Unlicense" | "BSL-1.0" => ("ruim", "hergebruik mag, ook in gesloten software (met naamsvermelding)"),
+        "MIT" | "Apache-2.0" | "BSD-2-Clause" | "BSD-3-Clause" | "ISC" | "Zlib" | "0BSD" | "Unlicense" | "BSL-1.0" | "CDLA-Permissive-2.0" | "Unicode-3.0" => ("ruim", "hergebruik mag, ook in gesloten software (met naamsvermelding)"),
         "MPL-2.0" | "LGPL-2.1" | "LGPL-3.0" | "EPL-2.0" => ("beperkt copyleft", "gewijzigde bestanden van de bibliotheek zelf moeten open blijven"),
         "GPL-2.0" | "GPL-3.0" | "AGPL-3.0" => ("streng copyleft", "je eigen software moet dan ook onder deze licentie; AGPL ook bij gebruik via internet"),
         "" => ("geen", "zonder licentie mag je de code niet hergebruiken"),

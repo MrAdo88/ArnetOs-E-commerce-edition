@@ -145,6 +145,12 @@ afgeschermd (geen netwerk, limieten); op macOS en Windows nog niet (dan staat "N
 uitkomst). Altijd: vaste opdrachten, time-out, sleutelvrije omgeving en jouw goedkeuring.
 De AI-kant (een echt model dat zelf de bug vindt) is niet getest; de test gebruikt vaste AI-antwoorden.
 
+## Aanvulling B182: downloads annuleren, afhankelijkheden en licenties
+
+- Download van broncode: voortgang zichtbaar (rechterbalk), annuleren via de noodstop of door de werkstroom te
+  stoppen (elke MB gecontroleerd, niets blijft achter). Pauzeren bewust niet (max. 50 MB).
+- `code.afhankelijkheden` (lezen) en `code.licenties` (web: lezen, crates.io/npm/PyPI, max. 25) met waarschuwingen.
+
 ## Fase 4: codekaart (`crates/arnet-core/src/codekaart.rs`)
 
 Vier gereedschappen (bestanden: lezen, dus zonder goedkeuring): `code.zoeken` (waar staat de

@@ -75,7 +75,7 @@ pub fn afschermen(text: &str, sleutels: &[String]) -> String {
 fn verboden(tool: &str) -> Option<Labels> {
     match tool {
         // Een webadres is een uitgaande verbinding: niets gevoeligs erin.
-        "web.lezen" | "web.zoeken" => Some(Labels { persoonsgegevens: true, geheim: true }),
+        "web.lezen" | "web.zoeken" | "code.licenties" => Some(Labels { persoonsgegevens: true, geheim: true }),
         // Zoekwoorden en namen gaan naar GitHub: ook daar niets gevoeligs in.
         t if t.starts_with("github.") => Some(Labels { persoonsgegevens: true, geheim: true }),
         // Een webhook gaat pas na goedkeuring naar buiten en mag klantgegevens dragen (die ziet de gebruiker),
