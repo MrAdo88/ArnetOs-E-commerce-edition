@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 60] = [
+pub const TOOLS: [Tool; 61] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -120,6 +120,14 @@ pub const TOOLS: [Tool; 60] = [
         op: "schrijven",
         description: "Een voorstel maken om gegevens naar een gekoppelde Zapier-, Make- of n8n-webhook te sturen (verstuurd pas na goedkeuring)",
         input: r#"{"webhook": 1, "bericht": "korte uitleg", "gegevens": {}}"#,
+    },
+    // B202: product als concept in Shopify (alleen na goedkeuring; niet zichtbaar voor klanten).
+    Tool {
+        id: "shopify.product_concept",
+        category: "apps",
+        op: "schrijven",
+        description: "Een voorstel maken om een product als CONCEPT in de Shopify-winkel te zetten (pas na goedkeuring; klanten zien het niet tot de gebruiker het zelf publiceert)",
+        input: r#"{"titel": "Zomershirt", "beschrijving": "korte productbeschrijving", "prijs": "19,95", "fotos": ["https://..."], "labels": ["zomer"]}"#,
     },
     // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
     Tool {
@@ -2060,6 +2068,12 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "apps.webhook" => {
             let a = crate::apps::propose_webhook(conn, paths, &item.agent_id, input["webhook"].as_i64().unwrap_or(0), text(input, "bericht"), &input["gegevens"])?;
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets verstuurd", a.title, a.approval_id))
+        }
+        "shopify.product_concept" => {
+            let list = |k: &str| input[k].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>()).unwrap_or_default();
+            let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
+            let a = crate::shopify_schrijven::propose_product(conn, paths, settings, &item.agent_id, text(input, "titel"), text(input, "beschrijving"), &price, &list("fotos"), &list("labels"))?;
+            Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan", a.title, a.approval_id))
         }
         "github.zoeken" => crate::github::search_text(&endpoints.github, text(input, "tekst"), text(input, "taal")),
         "github.repo" => crate::github::repo_text(&endpoints.github, text(input, "repo")),

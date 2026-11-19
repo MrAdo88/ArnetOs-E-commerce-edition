@@ -23,6 +23,9 @@ pub const APPS: [(&str, &str); 5] = [("google", "Google (Gmail, Agenda, Drive)")
 pub const WEBHOOK_SLOTS: i64 = 5;
 
 pub fn app_name(app: &str) -> &'static str {
+    if app == crate::shopify_schrijven::APP {
+        return "Shopify";
+    }
     APPS.iter().find(|(id, _)| *id == app).map(|(_, n)| *n).unwrap_or("onbekende app")
 }
 

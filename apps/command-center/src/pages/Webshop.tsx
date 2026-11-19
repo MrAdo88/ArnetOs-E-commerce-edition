@@ -102,6 +102,8 @@ export function Webshop() {
         </div>
       </div>
 
+      <NewProduct />
+
       <section>
         <h2 className="section-title">Producten</h2>
         {products.data?.length ? (
@@ -163,5 +165,82 @@ export function Webshop() {
         )}
       </section>
     </div>
+  );
+}
+
+/**
+ * B202: nieuw product als CONCEPT in Shopify. Er gebeurt niets tot jij het voorstel goedkeurt; daarna komt het
+ * product als concept in Shopify (niet zichtbaar voor klanten). Publiceren doe je zelf in Shopify.
+ */
+function NewProduct() {
+  const { backend, navigate, onChange } = useApp();
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [price, setPrice] = useState("");
+  const [images, setImages] = useState("");
+  const [tags, setTags] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const submit = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      await backend.shopifyProductPropose(title, description, price, images.split(/\n+/), tags.split(","));
+      setNote({ ok: true, text: "Voorgelegd. Er is nog niets naar Shopify gegaan: keur het voorstel goed bij Goedkeuringen." });
+      setTitle("");
+      setDescription("");
+      setPrice("");
+      setImages("");
+      setTags("");
+      onChange();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Nieuw product in Shopify">
+      <h2 className="section-title">Nieuw product (als concept in Shopify)</h2>
+      <p className="muted">
+        Na jouw goedkeuring zet ARNET het product als <strong>concept</strong> in Shopify: klanten zien het nog niet. Publiceren doe je zelf
+        in Shopify. Hiervoor heeft je Shopify-app het recht <code>write_products</code> nodig.
+      </p>
+      <label className="field">
+        <span>Productnaam</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="bijv. Zomershirt katoen" />
+      </label>
+      <label className="field">
+        <span>Beschrijving</span>
+        <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </label>
+      <div className="row">
+        <label className="field">
+          <span>Prijs (€)</span>
+          <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="19,95" />
+        </label>
+        <label className="field">
+          <span>Labels (met komma's)</span>
+          <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="zomer, katoen" />
+        </label>
+      </div>
+      <label className="field">
+        <span>Foto's (één https-adres per regel)</span>
+        <textarea rows={2} value={images} onChange={(e) => setImages(e.target.value)} placeholder="https://..." />
+      </label>
+      <div className="row">
+        <button className="btn primary" disabled={busy || !title.trim()} onClick={() => void submit()}>
+          Ter goedkeuring voorleggen
+        </button>
+        <button className="btn ghost" onClick={() => navigate("approvals")}>
+          Naar Goedkeuringen
+        </button>
+      </div>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+    </section>
   );
 }

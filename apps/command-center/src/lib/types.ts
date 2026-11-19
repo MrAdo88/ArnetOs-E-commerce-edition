@@ -2680,7 +2680,7 @@ export interface McpSelfTest {
 }
 
 // ---- App-koppelingen (B71) ----
-export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook";
+export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify";
 export interface AppAccount {
   app: AppId;
   account: string;
