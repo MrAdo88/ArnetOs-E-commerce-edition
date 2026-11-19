@@ -605,7 +605,8 @@ describe("Command Center", () => {
     nav("Dashboard");
     nav("AI Connect");
     expect(await screen.findByText(/Kostenmodus: Gemengd/)).toBeTruthy();
-    expect(screen.getByText(/Marketing: Claude \(Anthropic\) \(reservemodel\)/)).toBeTruthy();
+    const billing = screen.getByRole("region", { name: "Kostenmodus" });
+    expect(billing.textContent).toMatch(/Claude \(Anthropic\) \(reservemodel\): Marketing/);
     expect(await within(screen.getByRole("region", { name: "Activiteit" })).findByText("AI-model gedownload")).toBeTruthy();
   });
 
@@ -1176,6 +1177,69 @@ describe("Command Center", () => {
     settingsTile("Geavanceerd");
     expect(await screen.findByText(/Nu in gebruik: http:\/\/proxy.bedrijf.nl:3128 \(de instelling van deze computer\)/)).toBeTruthy();
     expect(screen.getByText(/automatisch configuratiebestand \(http:\/\/wpad\/wpad.dat\); dat kan ARNET niet lezen/)).toBeTruthy();
+  });
+
+  it("modelkiezer (B190): model kiezen met één tik, zonder typen; lijst komt uit de echte ontdekking", async () => {
+    const backend = createMockBackend();
+    await backend.setSecret("openai_api_key", "sk-test");
+    await backend.patchSettings({ ai_provider: "openai", revision: (await backend.getSettings()).revision ?? "" });
+    let calls = 0;
+    backend.checkAi = async (p) => {
+      calls += 1;
+      return { ok: true, message: `Verbonden met ${p}`, models: ["gpt-4o-mini", "gpt-4o", "text-embedding-3-small"] };
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    // De ingestelde aanbieder wordt vanzelf één keer bevraagd (alleen de modellijst).
+    const picker = within(await screen.findByRole("group", { name: "Model kiezen" }));
+    const card = await picker.findByRole("radio", { name: /gpt-4o-mini/ });
+    expect(calls).toBe(1);
+    expect(picker.getByText("Aanbevolen voor ARIA")).toBeTruthy();
+    expect(screen.getByText(/Verbonden · 3 model\(len\)/)).toBeTruthy();
+    fireEvent.click(card);
+    await waitFor(async () => expect((await backend.getSettings()).ai_model).toBe("gpt-4o-mini"));
+    expect(card.getAttribute("aria-checked")).toBe("true");
+    // Niet-chatmodel staat alleen onder "Alle", met een eerlijke waarschuwing.
+    expect(picker.queryByRole("radio", { name: /text-embedding/ })).toBeNull();
+    fireEvent.click(picker.getByRole("button", { name: /^Alle/ }));
+    expect(within(picker.getByRole("radio", { name: /text-embedding/ })).getByText("Niet om mee te chatten")).toBeTruthy();
+    // Zelf intypen kan nog, maar zit onder Geavanceerd.
+    expect(screen.getByText("Geavanceerd: modelnaam zelf invullen")).toBeTruthy();
+  });
+
+  it("modelkiezer (B190): geen sleutel = niets opgehaald, eerlijk wat er nodig is; oud model buiten de lijst wordt gemeld", async () => {
+    const backend = createMockBackend();
+    await backend.patchSettings({ ai_provider: "gemini", ai_model: "gemini-oud", revision: (await backend.getSettings()).revision ?? "" });
+    let calls = 0;
+    backend.checkAi = async () => {
+      calls += 1;
+      return { ok: true, message: "ok", models: ["gemini-2.5-flash"] };
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const picker = within(await screen.findByRole("group", { name: "Model kiezen" }));
+    expect(picker.getByText(/Nog niet gezocht/)).toBeTruthy();
+    expect(screen.getByText(/Sleutel nodig · in gebruik/)).toBeTruthy();
+    expect(calls).toBe(0);
+    fireEvent.click(picker.getByRole("button", { name: "Modellen zoeken" }));
+    expect(await picker.findByText(/staat niet in de lijst van Google Gemini/)).toBeTruthy();
+  });
+
+  it("live statusbalk (B190): echte AI-stand en akkoorden, klikbaar naar de juiste plek", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const strip = within(screen.getByRole("region", { name: "Live status" }));
+    expect(strip.getByRole("button", { name: /AI: Ollama \(lokaal\) · standaardmodel/ })).toBeTruthy();
+    const waiting = (await backend.listApprovals("wacht", 100)).length;
+    expect(await strip.findByRole("button", { name: new RegExp(`${waiting} wacht\\(en\\) op jouw akkoord`) })).toBeTruthy();
+    fireEvent.click(strip.getByRole("button", { name: /AI:/ }));
+    expect(await screen.findByRole("group", { name: "Model kiezen" })).toBeTruthy();
+    // Modelchip in het gesprek leidt ook naar de kiezer.
+    fireEvent.click(screen.getByRole("button", { name: /^Model: standaardmodel · lokaal, gratis/ }));
+    expect(await screen.findByRole("radiogroup", { name: "AI-aanbieder" })).toBeTruthy();
   });
 
   it("slaat een gekozen AI-aanbieder meteen op en logt dat", async () => {
@@ -2150,6 +2214,24 @@ describe("Command Center", () => {
     expect(screen.getByText("vet").tagName).toBe("STRONG");
     expect(screen.getAllByRole("listitem").length).toBe(4);
     expect(screen.getByText("<b>geen html</b>")).toBeTruthy();
+  });
+
+  it("model per agent (B191): kiezen uit de gevonden lijst, zonder typen, en pas bewaard na Opslaan", async () => {
+    const backend = createMockBackend();
+    backend.checkAi = async () => ({ ok: true, message: "ok", models: ["gpt-4o-mini", "gpt-4o"] });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Agents");
+    fireEvent.click(await screen.findByRole("button", { name: "Instellingen Marketing" }));
+    const p = within(await screen.findByRole("region", { name: "Instellingen Marketing" }));
+    await p.findByText(/standaard \(nog niet gewijzigd\)/);
+    fireEvent.change(p.getByLabelText("AI-aanbieder"), { target: { value: "openai" } });
+    fireEvent.click(p.getByRole("button", { name: "Modellen zoeken" }));
+    fireEvent.click(await p.findByRole("radio", { name: /gpt-4o-mini/ }));
+    const agent = (await backend.listAgents()).find((a) => a.name === "Marketing")!;
+    expect((await backend.agentSettings(agent.id)).stored.config.model.primary.model).not.toBe("gpt-4o-mini");
+    fireEvent.click(p.getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.agentSettings(agent.id)).stored.config.model.primary).toEqual({ provider: "openai", model: "gpt-4o-mini" }));
   });
 
   it("Intelligentie: eerst gratis lokaal, betaalde AI neemt alleen over met vinkje (B78)", async () => {

@@ -18,6 +18,17 @@ const gb = (mb: number) => `${(mb / 1024).toFixed(1).replace(".", ",")} GB`;
 const FIT: Record<string, string> = { aanrader: "Aanrader voor deze computer", past: "Past", zwaar: "Zwaar (traag)", te_groot: "Te groot voor deze computer" };
 const MODE: Record<string, string> = { gratis: "Gratis (op deze computer)", gemengd: "Gemengd: deels betaald", betaald: "Betaald (per gebruik)" };
 
+function groupPaid(paid: { agent: string; provider: string; role: string }[]): [string, string, string[]][] {
+  const groups = new Map<string, [string, string, string[]]>();
+  for (const p of paid) {
+    const key = `${p.provider}|${p.role}`;
+    const label = `${AI_PROVIDERS.find((x) => x.id === p.provider)?.label ?? p.provider} (${p.role})`;
+    if (!groups.has(key)) groups.set(key, [key, label, []]);
+    groups.get(key)![2].push(p.agent);
+  }
+  return [...groups.values()];
+}
+
 function Billing({ o }: { o: AiConnectOverview }) {
   const b = o.billing;
   return (
@@ -27,10 +38,12 @@ function Billing({ o }: { o: AiConnectOverview }) {
       </h2>
       <p>{b.explanation}</p>
       {b.paid.length > 0 && (
+        // Gegroepeerd per aanbieder en rol (B191): één regel in plaats van twintig bijna gelijke.
         <ul>
-          {b.paid.map((p, i) => (
-            <li key={i}>
-              {p.agent}: {AI_PROVIDERS.find((x) => x.id === p.provider)?.label ?? p.provider} ({p.role})
+          {groupPaid(b.paid).map(([key, label, agents]) => (
+            <li key={key}>
+              <strong>{label}</strong>
+              {agents.length > 1 ? ` · ${agents.length} agents` : ""}: {agents.join(", ")}
             </li>
           ))}
         </ul>
