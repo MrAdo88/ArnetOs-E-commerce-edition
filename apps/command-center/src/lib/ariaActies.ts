@@ -310,7 +310,7 @@ const READ_DOC_WHAT = /^(?:wat\s+staat\s+er\s+in(?:\s+(?:het|dat|dit)\s+(?:besta
 const SUMMARIZE = /^(?:vat\s+(.+?)\s+samen|maak\s+een\s+samenvatting(?:\s+van\s+(.+))?|summari[sz]e\s+(.+)|give\s+me\s+a\s+summary(?:\s+of\s+(.+))?)$/;
 const ASK_DOC = /^(?:wat\s+(?:staat|zegt)\s+(?:er\s+)?(?:in\s+)?(?:het|dat|dit)?\s*(?:document|bestand)?\s*over\s+(.+?)|what\s+does\s+it\s+say\s+about\s+(.+?))\??$/;
 // B156: weer en nieuws. Na "in"/"voor"/"for" volgt de plaats (anders de plaats uit de instellingen).
-// B192: ook "wat is het weer in Amsterdam", "het weer", "weer in Utrecht", "hoe warm wordt het", "temperatuur",
+// B200: ook "wat is het weer in Amsterdam", "het weer", "weer in Utrecht", "hoe warm wordt het", "temperatuur",
 // "weersverwachting", "forecast". Niet bij "doe het weer" (weer = opnieuw): alleen na een vraag- of toonwoord.
 const WEATHER = /(?:\b(?:wat\s+is|hoe\s+is|geef|toon|vertel)\b[^.?!]*\bhet\s+weer\b|^(?:en\s+)?(?:het\s+)?weer(?:\s+(?:in|voor|te|van)\s+[a-z][^?]*)?\??$|\bweersverwachting\b|\btemperatuur\b|\bhoe\s+(?:warm|koud)\b|\bforecast\b|\btemperature\b|\bweer(?:bericht)?\b.*\b(?:vandaag|morgen|nu|wordt|is)\b|\b(?:wat\s+voor|hoe\s+is\s+het|hoe\s+wordt\s+het)\s+weer\b|\bweerbericht\b|\b(?:gaat|zal)\s+het\s+(?:morgen\s+|vandaag\s+)?regenen\b|\bregent\s+het\b|\bweather\b|\bwill\s+it\s+rain\b|\bis\s+it\s+raining\b)/;
 const WEATHER_PLACE = /\b(?:in|for|te)\s+([a-z][a-z' -]{1,40})/g;

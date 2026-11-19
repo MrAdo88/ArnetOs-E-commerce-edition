@@ -719,7 +719,7 @@ describe("ARIA-acties (B102)", () => {
     expect(web.message).not.toContain("demo-sleutel");
   });
 
-  it("B192: gewone weer- en nieuwsvragen worden herkend; 'weer' als 'opnieuw' niet", async () => {
+  it("B200: gewone weer- en nieuwsvragen worden herkend; 'weer' als 'opnieuw' niet", async () => {
     const tg = await targets();
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
     expect(p("Wat is het weer in Amsterdam?")).toEqual([{ type: "weather", place: "amsterdam", day: 0 }]);
@@ -739,7 +739,7 @@ describe("ARIA-acties (B102)", () => {
     expect(p("doe het weer")?.some((s) => s.type === "weather") ?? false).toBe(false);
   });
 
-  it("B192: lukt de lijst met mappen/programma's niet, dan werken weer en nieuws toch (niet stil naar het taalmodel)", async () => {
+  it("B200: lukt de lijst met mappen/programma's niet, dan werken weer en nieuws toch (niet stil naar het taalmodel)", async () => {
     const backend = createMockBackend();
     backend.ariaTargets = () => Promise.reject(new Error("scannen mislukt"));
     let asked = false;

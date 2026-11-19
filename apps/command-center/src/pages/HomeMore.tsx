@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronRight, Eye, EyeOff, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useApp } from "../App";
-import { DashboardBrowser, EditionSection, SystemSection, useAiStatus } from "./Dashboard";
+import { EditionSection, SystemSection, useAiStatus } from "./Dashboard";
 import type { Page } from "../lib/navigatie";
 import { HOME_BLOCKS, homeSuggestions, type HomeSuggestion } from "../lib/rules";
 import { usePolled } from "../lib/hooks";
@@ -135,7 +135,7 @@ export function HomeMore() {
           case "systeem":
             return <SystemSection key={b} />;
           case "browser":
-            return <DashboardBrowser key={b} />;
+            return null; // staat sinds 19-11 vast onder het neurale web (Home.tsx)
           default:
             return null;
         }

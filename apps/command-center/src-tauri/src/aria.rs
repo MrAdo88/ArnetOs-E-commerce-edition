@@ -21,7 +21,7 @@ pub struct Targets {
     agents: Vec<(String, String)>,
 }
 
-/// B192: buiten de hoofdthread (op Windows kan het zoeken naar geïnstalleerde programma's even duren;
+/// B200: buiten de hoofdthread (op Windows kan het zoeken naar geïnstalleerde programma's even duren;
 /// zo blijft de app reageren).
 #[tauri::command]
 pub async fn aria_targets() -> Result<Targets, String> {

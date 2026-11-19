@@ -570,15 +570,21 @@ jobs:
             git-branch worden toegepast (altijd met jouw goedkeuring).
             Getest met tests; nog niet met een echte ElevenLabs-sleutel en nog niet op Windows of Mac.
 
-            v0.24.7: Nieuw ontwerp, met minder typen. Bij Instellingen → AI & Agents kies je een model met één tik uit
-            kaarten (Aanbevolen, Snel, Slim, Gratis, Premium, Code, Spraak); de lijst komt van je eigen computer of je eigen
-            account, dus alleen modellen die je echt mag gebruiken. Zelf typen kan nog onder Geavanceerd. Ook per agent kies
-            je zo een model. Bovenaan staat een live statusbalk (AI en model, werk dat bezig is, wat op jouw akkoord wacht);
-            in het gesprek met ARIA zie je welk model ze gebruikt. Hoofdknoppen zijn groen, uitgeschakelde knoppen grijs
-            gestreept. ARIA geeft weer en nieuws nu ook bij gewone vragen ("wat is het weer in Amsterdam?") en ook als
-            het opzoeken van je programma's op Windows niet lukt. Vraag je ARIA wat ze kan ("kun je bestanden openen?"),
-            dan zegt ze ja en hoe je het vraagt, in plaats van dat ze het ontkent. Getest met tests en in de app op Linux; nog niet op
-            Windows of Mac.
+            v0.24.7: De Praat-knop (microfoon) staat weer altijd in beeld, ook op een laptopscherm: de foto van ARIA
+            en de knoppen ernaast zijn daarvoor kleiner op lage schermen. Onder het neurale web staat nu de volledige
+            ARNET Browser met tabbladen, adresbalk, snelknoppen (ChatGPT, Claude, Shopify, Gemini, Perplexity) en de
+            AI-assistent. Nieuw ontwerp "Intelligent Futuristic": een modelkiezer zonder typen (ook per agent), een
+            live statusbalk en een overzichtelijke kostenmodus. Agents kunnen met jouw goedkeuring naar een eigen
+            git-branch pushen, en downloads zijn te annuleren met voortgang. ARIA-stem: lange vragen worden sneller
+            herkend (meeschrijvende herkenning), haar mond beweegt mee met de klank, en je kunt optioneel ARIA met je
+            stem onderbreken en spraakherkenning op de videokaart laten draaien (beide standaard uit).
+            Getest met tests en in de demo op laptopformaat (1366×768); nog niet op een echte Windows- of Mac-laptop.
+
+            v0.24.8: ARIA geeft weer en nieuws nu ook bij gewone vragen ("wat is het weer momenteel in Roosendaal?") en ook
+            als het opzoeken van je programma's op Windows niet lukt. Vraag je ARIA wat ze kan ("kun je bestanden openen?"),
+            dan zegt ze ja en hoe je het vraagt, in plaats van dat ze het ontkent; over Shopify zegt ze eerlijk dat ARNET
+            je winkel leest maar nog geen producten plaatst. De modelkiezer deelt nieuwere modellen (zoals gpt-6-luna) goed
+            in. Getest met tests; nog niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

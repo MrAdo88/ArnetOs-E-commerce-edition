@@ -218,7 +218,7 @@ export function Chat({
       if (spoken) onAnswer?.(message);
       return true;
     }
-    // B192: lukt het ophalen van mappen/programma's niet (bijv. traag of mislukt op Windows), dan nog steeds
+    // B200: lukt het ophalen van mappen/programma's niet (bijv. traag of mislukt op Windows), dan nog steeds
     // weer, nieuws, zoeken en schermen; niet stil alles naar het taalmodel sturen. Mislukking niet onthouden.
     if (!targets.current) targets.current = await backend.ariaTargets().catch(() => null);
     const tg: AriaTargets = targets.current ?? { folders: [], destinations: [], apps: [] };

@@ -443,7 +443,7 @@ fn describe(a: &agents::Agent) -> String {
     out
 }
 
-/// Wat ARIA in ARNET zelf kan (B193). Zonder dit antwoordt het taalmodel op "kun je bestanden openen?"
+/// Wat ARIA in ARNET zelf kan (B201). Zonder dit antwoordt het taalmodel op "kun je bestanden openen?"
 /// of "wat is het weer?" dat het dat niet kan, terwijl ARNET het wel doet als de gebruiker het zo vraagt.
 const ARIA_KAN: &str = "Wat ARNET voor jou uitvoert als de gebruiker het in de chat vraagt (dat doet ARNET zelf, niet jij in \
 tekst): schermen openen (\'open Facturen\'), bekende mappen openen (\'open Downloads\'), bestanden zoeken, openen, voorlezen \
@@ -1176,7 +1176,7 @@ mod tests {
         let prompt = system("ARIA", &team);
         assert!(prompt.contains(&format!("{}: Mila", mila.id)) && prompt.contains("specialisme: TikTok-video's") && prompt.contains("drie korte video-ideeën"), "{prompt}");
         assert!(system_agent(me).contains("TikTok"));
-        // B193: ARIA weet wat ARNET voor haar uitvoert en ontkent dat niet ("kan je bestanden openen?").
+        // B201: ARIA weet wat ARNET voor haar uitvoert en ontkent dat niet ("kan je bestanden openen?").
         assert!(prompt.contains("'open Downloads'") && prompt.contains("'wat is het weer in Utrecht?'") && prompt.contains("zeg dan nooit dat je het niet kunt") && prompt.contains("gekoppeld om te LEZEN"), "{prompt}");
         // Gepauzeerd: ARIA zet deze agent niet meer in.
         crate::team::set_status(&conn, &p, &mila.id, "gepauzeerd", None).unwrap();
