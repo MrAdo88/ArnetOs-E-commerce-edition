@@ -1,6 +1,8 @@
 [package]
 name = "arnet-command-center"
 version = "1.0.0"
+license-file = "../../../LICENSE"
+publish = false
 description = "ARNET Command Center"
 authors = ["ARNET OS"]
 edition = "2021"

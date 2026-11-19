@@ -1,6 +1,8 @@
 [package]
 name = "arnet-agentd"
 version = "1.0.0"
+license-file = "../LICENSE"
+publish = false
 description = "ARNET OS agent-runtime: draait de agents op de achtergrond"
 edition = "2021"
 rust-version = "1.85"
