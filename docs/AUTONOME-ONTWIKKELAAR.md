@@ -324,7 +324,14 @@ Een desktopactie telt nooit als gelukt zonder uitkomst van het echte gereedschap
 |---|---|---|---|---|
 | 1 | ✅ | ✅ (NIET afgeschermd, zoals bedoeld) | ✅ tests en **afscherming bevestigd** ("geen netwerk (macOS-sandbox)", cargo test GESLAAGD); ❌ download: gedeelde limiet 60 GitHub-verzoeken/uur (eerlijk gemeld) | ❌ Qwen2.5 1,5B: stap zonder naam, daarna klaar zonder bewijs → ARNET markeerde "niet nagekeken"; 1 rekenkern |
 | 2 | ✅ | ✅ | ✅ ook TEST 15 met download (alleen-lezen workflowsleutel in de test) | ❌ Qwen2.5 1,5B verzon de actie "werkruimte" en meldde klaar zonder bewijs; ARNET keurde 3× af (criterium), origineel ongewijzigd |
-| 3 | zie onder | | | Phi-3 mini 3,8B: zie onder |
+| 3 | ✅ | ✅ | ✅ (alles opnieuw groen, ook TEST 15) | ❌ Phi-3 mini 3,8B: maar 1,2 woorddeeltjes per seconde op de gratis machine (4 rekenkernen, geen videokaart); het gesprek liep na 3 rondes over de grens van 4096 tekens-eenheden en het model gaf daarna onzintekst. ARNET weigerde elk onbruikbaar antwoord ("Geen bruikbaar antwoord van de AI"), **origineel ongewijzigd**, niets als geslaagd gemeld |
+
+**Conclusie echte AI (eerlijk):** de echte AI-route is op GitHub-machines **niet** gelukt. De oorzaak is het model,
+niet ARNET: kleine modellen die zonder videokaart draaien zijn te zwak of te traag voor het meerstappige
+repareerwerk. Wat wél bewezen is met een echt model: ARNET stuurt de echte AI aan via de echte takenmotor,
+weigert verzonnen acties, onzin en "klaar" zonder bewijs, en laat het origineel altijd ongemoeid. Het bewijs
+dat een échte AI een fout echt repareert, moet nog komen met een sterker model: op de computer van de founder
+(Ollama, bijv. qwen2.5-coder 14B) of met een eigen AI-sleutel. Dat staat open bij "Taken buiten Claude".
 
 Conclusie platformen: de testselectie (58 tests) en TEST 15 (echte GitHub-zoektocht, vergelijking, download van de
 gekozen bibliotheek, werkkopie, test, voorstel) slagen op alle drie de systemen.

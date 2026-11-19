@@ -16,6 +16,10 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Autonome ontwikkelaar: native op Windows, macOS en Linux + licentie (B185, B186) (19-11)
+
+Workflow `autonome-ontwikkelaar-native.yml` (alleen handmatig of bij wijziging van het bestand): 3 runs. ✅ De tests van de autonome ontwikkelaar en TEST 15 (echte GitHub-zoektocht, vergelijking, download, werkkopie, test, voorstel) slagen op **Ubuntu 24.04, Windows 2025 en macOS 15**; op macOS is de afscherming zonder netwerk echt bevestigd, op Windows meldt ARNET eerlijk "NIET afgeschermd". ❌ De echte AI-route (een lokaal model repareert zelf een fout) is **niet gelukt**: kleine modellen zonder videokaart waren te zwak (Qwen2.5 1,5B) of te traag met te weinig geheugen voor het gesprek (Phi-3 mini). ARNET weigerde elk onbruikbaar antwoord en liet het origineel ongemoeid. Licentie: "alle rechten voorbehouden" (`LICENSE`, B186). ⏳ Open: echt bewijs met een sterker AI-model, echte GitHub-sleutel, echte installatie van een codeerhulp, afscherming op Windows.
+
 ## ARIA-stem afgerond (B183) (19-11)
 
 Zie [`ARIA-STEM.md`](ARIA-STEM.md) §10. Onderbreken met je stem (Voice Studio, standaard uit), meeschrijvende herkenning (lange vraag na loslaten 2,3 → 0,9 s gemeten), mondvorm van de avatar uit de klankkleur, en spraakherkenning op de videokaart (Voice Studio, standaard uit; Vulkan op Windows/Linux, Metal op de Mac, met terugval). ✅ Kerntests (o.a. kapotte videokaartvariant valt echt terug), Vitest (detector, knippen, mondvorm op echte Piper-spectra, schermtests), echte meting met whisper-server, Vulkan-variant gebouwd en gedraaid op Linux zonder videokaart. ⏳ Niet getest: echte microfoon en luidsprekers, een echte videokaart, de Windows-bouw met Vulkan en de Mac-bouw met Metal (pas bij de volgende Desktop-build), ElevenLabs (betaald). Niet gebouwd: aparte wekwoord-detector, cloud-spraakherkenning.
@@ -415,6 +419,8 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 - [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
 - [x] GitHub Actions-budget aangepast door de founder (29-10); blijf het verbruik af en toe controleren (Settings → Billing)
 - [x] Desktop-updatesleutel laten maken in GitHub ([`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md)) en het tijdelijke token + `ARNET_SETUP_TOKEN` weer verwijderd (29-10)
+- [ ] Autonome ontwikkelaar echt laten repareren met een sterker AI-model: op je pc Ollama met bijv. `qwen2.5-coder:14b` (±9 GB download), of een eigen AI-sleutel in ARNET (de echte AI-route op GitHub-machines lukte niet met kleine modellen, B185)
+- [ ] Optioneel: GitHub-sleutel (fine-grained, alleen jouw repositories) invullen in Dashboard → Jouw werkplek → AI-codeerhulp, en daar één codeerhulp (bijv. Aider) laten installeren
 - [ ] ARNET Desktop v0.4 (of nieuwer) op de eigen pc installeren en proberen: YouTube koppelen, opdrachtbalk met Ollama, factuur-PDF, inloggen, automatische update
 
 
