@@ -132,7 +132,7 @@ export function targetPose(activity: AvatarActivity, t: number, audio: number | 
       break;
     case "spreekt": {
       const level = audio === null || !Number.isFinite(audio) ? 0 : Math.max(0, Math.min(1, audio));
-      // Mondvorm (B182): uit de klankkleur van het echte geluid als die er is; anders alleen open/dicht
+      // Mondvorm (B183): uit de klankkleur van het echte geluid als die er is; anders alleen open/dicht
       // op de sterkte. Zonder geluid geen beweging.
       const v = viseme && level > 0 ? viseme : null;
       p.mouthOpen = Math.min(1, level * 1.7 * (v ? v.open : 1));

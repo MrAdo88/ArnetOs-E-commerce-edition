@@ -6,7 +6,7 @@
 //! 10 minuten zonder gebruik stopt hij weer (geheugen vrij). Lukt iets niet, dan valt de kern terug op
 //! whisper-cli; geluid gaat nooit naar internet.
 //!
-//! Videokaart (B182): staat `voice_stt_gpu` aan, dan gebruikt de kern de Vulkan-variant
+//! Videokaart (B183): staat `voice_stt_gpu` aan, dan gebruikt de kern de Vulkan-variant
 //! (`whisper-server-vulkan`, Windows en Linux) of Metal (in het Mac-programma voor Apple-chips).
 //! Zonder videokaart rekent whisper.cpp vanzelf op de processor; start de Vulkan-variant niet (bijv.
 //! geen Vulkan-stuurprogramma), dan neemt de gewone variant het over en probeert de kern het deze

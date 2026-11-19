@@ -2095,7 +2095,7 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("lokaal"));
   });
 
-  it("Voice Studio: videokaart en onderbreken met je stem staan uit tot je ze aanzet (B182)", async () => {
+  it("Voice Studio: videokaart en onderbreken met je stem staan uit tot je ze aanzet (B183)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");

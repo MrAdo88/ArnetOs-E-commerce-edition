@@ -74,11 +74,11 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
             librsvg2-dev libdbus-1-dev libayatana-appindicator3-dev patchelf libfuse2 xvfb imagemagick
-          # Spraak op de videokaart (B182): Vulkan-variant van whisper-server. Mag ontbreken.
+          # Spraak op de videokaart (B183): Vulkan-variant van whisper-server. Mag ontbreken.
           sudo apt-get install -y -q --no-install-recommends libvulkan-dev glslc spirv-headers \
             || echo "Vulkan-pakketten niet beschikbaar; whisper zonder videokaartvariant"
 
-      - name: Vulkan SDK voor spraak op de videokaart (Windows, B182)
+      - name: Vulkan SDK voor spraak op de videokaart (Windows, B183)
         if: matrix.name == 'windows'
         continue-on-error: true
         timeout-minutes: 10

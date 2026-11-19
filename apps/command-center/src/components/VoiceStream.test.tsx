@@ -162,7 +162,7 @@ describe("ARIA spreekt per zin (B177)", () => {
   });
 });
 
-describe("Onderbreken met je stem (B182)", () => {
+describe("Onderbreken met je stem (B183)", () => {
   it("uit (standaard): de microfoon luistert niet mee terwijl ARIA spreekt", async () => {
     const t = await setup();
     await t.talk();
@@ -201,7 +201,7 @@ describe("Onderbreken met je stem (B182)", () => {
    }, 20000);
 });
 
-describe("Meeschrijvende herkenning (B182)", () => {
+describe("Meeschrijvende herkenning (B183)", () => {
   it("bij een pauze wordt het eerste stuk al herkend terwijl je praat; daarna alleen het laatste stukje", async () => {
     metrics.clearVoiceMetrics();
     const t = await setup();

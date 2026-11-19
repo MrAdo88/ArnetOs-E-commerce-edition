@@ -6,7 +6,7 @@
 # basisversie voor oudere processors. ARNET kiest bij gebruik zelf de juiste.
 # Zonder OpenMP en statisch gelinkt, zodat er geen extra bibliotheken nodig zijn.
 #
-# Met ARNET_WHISPER_VULKAN=1 (Desktop-bouw, B182) ook whisper-server-vulkan: spraakherkenning op de
+# Met ARNET_WHISPER_VULKAN=1 (Desktop-bouw, B183) ook whisper-server-vulkan: spraakherkenning op de
 # videokaart. Vereist dan ook de Vulkan-ontwikkelbestanden en glslc; ontbreken die of mislukt het
 # bouwen, dan gaat de rest gewoon door zonder die variant (ARNET valt dan terug op de processor).
 #

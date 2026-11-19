@@ -1,4 +1,4 @@
-// Meeschrijvende spraakherkenning (B182). Whisper herkent pas als het hele stuk geluid er is. Om
+// Meeschrijvende spraakherkenning (B183). Whisper herkent pas als het hele stuk geluid er is. Om
 // niet na het loslaten alles in één keer te hoeven herkennen, knippen we de opname bij een
 // natuurlijke pauze (adem, komma) en laten we dat stuk al herkennen terwijl je doorpraat. Na het
 // loslaten hoeft alleen het laatste stukje nog. Lukt een stuk niet, dan valt alles terug op de

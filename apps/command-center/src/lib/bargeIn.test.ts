@@ -8,7 +8,7 @@ function run(det: ReturnType<typeof createBargeIn>, from: number, ms: number, mi
   return null;
 }
 
-describe("Onderbreken met je stem: echo-detector (B182)", () => {
+describe("Onderbreken met je stem: echo-detector (B183)", () => {
   it("echo van ARIA zelf (zelfs vrij luid) onderbreekt niet", () => {
     const det = createBargeIn();
     expect(run(det, 0, 3000, 0.6, 0.7)).toBeNull();
@@ -49,7 +49,7 @@ describe("Onderbreken met je stem: echo-detector (B182)", () => {
   });
 });
 
-describe("Stuk uit een opname (B182)", () => {
+describe("Stuk uit een opname (B183)", () => {
   it("knipt over blokgrenzen heen", () => {
     const chunks = [new Float32Array([0, 1, 2]), new Float32Array([3, 4, 5]), new Float32Array([6, 7])];
     const out = sliceChunks(chunks, 2, 7).flatMap((c) => [...c]);

@@ -1,4 +1,4 @@
-// Onderbreken met je stem (B182). Terwijl ARIA spreekt luistert de microfoon mee (met de
+// Onderbreken met je stem (B183). Terwijl ARIA spreekt luistert de microfoon mee (met de
 // echo-onderdrukking van het systeem aan). Wat de microfoon dan hoort is meestal ARIA zelf (echo uit
 // de luidsprekers). Deze detector leert hoeveel van ARIA's eigen geluid in de microfoon terugkomt
 // ("koppeling") en onderbreekt pas als de microfoon duidelijk méér hoort dan die echo, een tijdje

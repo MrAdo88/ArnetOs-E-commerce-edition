@@ -633,7 +633,7 @@ pub struct SttPlan {
     /// Encodervenster in whisper-frames (50 per seconde, max. 1500 = 30 s); 0 = volledig.
     pub audio_ctx: u32,
     pub threads: usize,
-    /// Videokaart gebruiken als die er is (B182, instelling `voice_stt_gpu`); anders `-ng`.
+    /// Videokaart gebruiken als die er is (B183, instelling `voice_stt_gpu`); anders `-ng`.
     pub gpu: bool,
 }
 

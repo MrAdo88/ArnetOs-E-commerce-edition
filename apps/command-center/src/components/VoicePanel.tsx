@@ -162,7 +162,7 @@ export function VoicePanel({
   const [setup, setSetup] = useState(false);
   const [micHint, setMicHint] = useState(false);
   const rec = useRef<Recording | null>(null);
-  // Meeschrijvende herkenning (B182): stukken bij pauzes al herkennen terwijl je praat.
+  // Meeschrijvende herkenning (B183): stukken bij pauzes al herkennen terwijl je praat.
   const live = useRef<{ tr: LiveTranscriber; cutter: PauseCutter; anchor: number; info: { model: string; engine: string } | null } | null>(null);
   const [liveText, setLiveText] = useState("");
   const own = weergave.voice_profiles?.[agentId];
@@ -359,7 +359,7 @@ export function VoicePanel({
     setState((s) => (s === "spreekt" || s === "verwerkt" ? (doneTurn.current >= turn ? "stil" : "verwerkt") : s));
   }, []);
   useEffect(() => {
-    // Afspeelniveau apart bijhouden: de echo-detector (B182) vergelijkt de microfoon hiermee.
+    // Afspeelniveau apart bijhouden: de echo-detector (B183) vergelijkt de microfoon hiermee.
     const onPlay = (l: Levels) => {
       playLvl.current = Math.max(l[0], l[1], l[2]);
       setLevels(l);
@@ -488,7 +488,7 @@ export function VoicePanel({
   }, [agentId, state, wake, levels]);
   useEffect(() => () => publishAria({ mode: "stil", level: 0 }), []);
 
-  // ---- Onderbreken met je stem (B182). Alleen als de gebruiker het aanzette (Voice Studio). ----
+  // ---- Onderbreken met je stem (B183). Alleen als de gebruiker het aanzette (Voice Studio). ----
   // Terwijl ARIA antwoordt luistert de microfoon mee, met de echo-onderdrukking van het systeem aan.
   // Hoort de detector duidelijk meer dan ARIA's eigen echo, dan stopt ARIA meteen en wordt wat je
   // zegt de nieuwe vraag (klaar na een korte stilte, zonder knop). Niets wordt bewaard: van het
@@ -644,7 +644,7 @@ export function VoicePanel({
         (l) => {
         setLevels(l);
         // Terwijl ARIA zelf praat niet luisteren (anders hoort ARIA zichzelf), behalve als
-        // onderbreken met je stem aan staat (B182): dan beslist de echo-detector.
+        // onderbreken met je stem aan staat (B183): dan beslist de echo-detector.
         if (play.current || stream.current) {
           if (bargeRef.current && self && det.feed(Math.max(l[0], l[1], l[2]), playLvl.current, performance.now())) {
             speechInterrupt();

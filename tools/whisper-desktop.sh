@@ -6,7 +6,7 @@
 #   macOS:   whisper-cli, één universeel programma (Apple Silicon + Intel), zonder Metal
 #   Overal ook whisper-server (B177) in dezelfde varianten: houdt het taalmodel geladen voor gesprekken
 #   met ARIA en luistert alleen op 127.0.0.1. Ontbreekt hij, dan gebruikt ARNET whisper-cli.
-#   Videokaart (B182), alleen gebruikt als de gebruiker het aanzet:
+#   Videokaart (B183), alleen gebruikt als de gebruiker het aanzet:
 #   - Linux/Windows: met ARNET_WHISPER_VULKAN=1 ook whisper-server-vulkan (Vulkan; op Windows alleen als
 #     de Vulkan SDK er is, VULKAN_SDK). Mislukt dat, dan zonder die variant (geen bouwfout).
 #   - macOS: het Apple-chipdeel met Metal (shaders ingebouwd); mislukt dat, dan zonder Metal.
@@ -68,7 +68,7 @@ case "$(uname -s)" in
         -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 "$@" \
         && cmake --build "$WORK/build-$arch" --target whisper-cli whisper-server -j "$(sysctl -n hw.ncpu)"
     }
-    # Apple-chip met Metal (B182; alleen gebruikt als de gebruiker de videokaart aanzet, anders -ng).
+    # Apple-chip met Metal (B183; alleen gebruikt als de gebruiker de videokaart aanzet, anders -ng).
     if ! build_mac arm64 -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON; then
       echo "Let op: Metal-bouw mislukt; Apple-chipdeel zonder Metal." >&2
       rm -rf "$WORK/build-arm64"

@@ -20,7 +20,7 @@ export interface Avatar3DViewProps {
    * beweegt de mond; zonder geluid blijft hij dicht.
    */
   audioLevel?: () => number | null;
-  /** Mondvorm uit de klankkleur van de stem (B182); null = alleen open/dicht op de sterkte. */
+  /** Mondvorm uit de klankkleur van de stem (B183); null = alleen open/dicht op de sterkte. */
   audioViseme?: () => Viseme | null;
   /** Eigen keuzes uit de aanpas-studio, bovenop het personage. */
   custom?: AvatarCustom | null;

@@ -224,7 +224,7 @@ pub struct Settings {
     pub voice_stt_mode: String,
     /// Vast taalmodel voor spraak ("base", "small", "turbo"); leeg = ARNET kiest bij de modus.
     pub voice_stt_model: String,
-    /// Spraakherkenning op de videokaart (B182): Metal op een Mac met Apple-chip, Vulkan op Windows en
+    /// Spraakherkenning op de videokaart (B183): Metal op een Mac met Apple-chip, Vulkan op Windows en
     /// Linux. Standaard uit (nog niet op een echte videokaart getest); werkt hij niet, dan de processor.
     pub voice_stt_gpu: bool,
     /// Stem voor ARIA (B177): "lokaal" (Piper of Mac-stem, gratis) of "elevenlabs" (betaald, optioneel).

@@ -11,7 +11,7 @@ function feed(c: ReturnType<typeof createPauseCutter>, from: number, ms: number,
   return cuts;
 }
 
-describe("Meeschrijvende herkenning: knippen bij een pauze (B182)", () => {
+describe("Meeschrijvende herkenning: knippen bij een pauze (B183)", () => {
   it("knipt midden in een pauze na genoeg spraak; korte stukken en korte stiltes niet", () => {
     const c = createPauseCutter();
     expect(feed(c, 0, 1000, 0.5)).toEqual([]);
@@ -30,7 +30,7 @@ describe("Meeschrijvende herkenning: knippen bij een pauze (B182)", () => {
   });
 });
 
-describe("Meeschrijvende herkenning: stukken samenvoegen (B182)", () => {
+describe("Meeschrijvende herkenning: stukken samenvoegen (B183)", () => {
   const wav = (v: number, n = 16000) => encodeWav16k([new Float32Array(n).fill(v)], 16000);
 
   it("stukken + laatste stukje = de hele zin, in de goede volgorde", async () => {

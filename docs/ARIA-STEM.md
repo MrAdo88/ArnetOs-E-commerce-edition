@@ -126,11 +126,11 @@ met een snelle cloud-AI (eigen sleutel) wordt die stap korter; dat is hier niet 
 - **Doel 1–2 s:** op deze 4-kerncomputer zonder videokaart niet gehaald voor de hele keten (zie §5). De grootste
   resterende stap is de AI zelf (eerste zin van een lokaal model op de processor).
 - **Cloud-spraakherkenning:** niet gebouwd. Er is geen aanbieder gekozen of sleutel beschikbaar, en cloud-spraak mag
-  alleen na uitdrukkelijke toestemming. Meeschrijvende herkenning op de eigen computer: wel (B182, §10).
+  alleen na uitdrukkelijke toestemming. Meeschrijvende herkenning op de eigen computer: wel (B183, §10).
 - **Aparte wake-word-detector** (zonder whisper): niet gebouwd; "Hey ARIA" gebruikt whisper op korte stukjes. Een
   echte detector vraagt een apart model (bijv. openWakeWord) en een eigen motor; dat is een grote download en niet
   te testen zonder echte stem.
-- **Videokaart:** gebouwd (B182, §10), maar niet op een echte videokaart getest (die is er hier niet).
+- **Videokaart:** gebouwd (B183, §10), maar niet op een echte videokaart getest (die is er hier niet).
 - **Echte microfoon:** onderbreken met je stem en meeschrijven zijn getest met nagebootste geluidsniveaus en echte
   opnames, niet met een echte microfoon en luidsprekers in een kamer.
 - **Windows en macOS:** whisper-server en de blijvende Piper zijn alleen op Linux echt gedraaid; de Desktop-builds voor
@@ -152,7 +152,7 @@ spreekt en waarom (ElevenLabs, gratis lokaal of niet beschikbaar).
   realtime-model (Flash v2.5 of v4 Turbo); v4 en multilingual v2 zijn voor voice-overs en trager.
 - **Niet getest**: echte ElevenLabs-stemmen (geen sleutel, betaald), Windows en macOS.
 
-## 10. Laatste bouwstappen (B182)
+## 10. Laatste bouwstappen (B183)
 
 ### Onderbreken met je stem (instelling, standaard uit)
 Voice Studio → Praten → "Onderbreken met je stem". Terwijl ARIA antwoordt staat de microfoon aan **met** de

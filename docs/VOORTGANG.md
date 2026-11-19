@@ -16,7 +16,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA-stem afgerond (B182) (19-11)
+## ARIA-stem afgerond (B183) (19-11)
 
 Zie [`ARIA-STEM.md`](ARIA-STEM.md) §10. Onderbreken met je stem (Voice Studio, standaard uit), meeschrijvende herkenning (lange vraag na loslaten 2,3 → 0,9 s gemeten), mondvorm van de avatar uit de klankkleur, en spraakherkenning op de videokaart (Voice Studio, standaard uit; Vulkan op Windows/Linux, Metal op de Mac, met terugval). ✅ Kerntests (o.a. kapotte videokaartvariant valt echt terug), Vitest (detector, knippen, mondvorm op echte Piper-spectra, schermtests), echte meting met whisper-server, Vulkan-variant gebouwd en gedraaid op Linux zonder videokaart. ⏳ Niet getest: echte microfoon en luidsprekers, een echte videokaart, de Windows-bouw met Vulkan en de Mac-bouw met Metal (pas bij de volgende Desktop-build), ElevenLabs (betaald). Niet gebouwd: aparte wekwoord-detector, cloud-spraakherkenning.
 
@@ -32,6 +32,10 @@ Zie [`ARIA-STEM.md`](ARIA-STEM.md). Spraakherkenning "snel" (20 s → ±1 s op 4
 ## ARNET Server-pakket (B176) (18-11)
 
 Apps → Server-pakket: n8n, Metabase en listmonk installeren, starten, stoppen en verwijderen (Docker of Podman). ✅ Echt getest met containers: alle drie draaiden en antwoordden; listmonk ook via ARNET's eigen code (app + database gestart, gecontroleerd en verwijderd). Kerntests (sjablonen veilig: alleen 127.0.0.1, vaste versies, wachtwoord via variabele; afgeleide geheimen; containers tellen) · Vitest (alleen geteste programma's, zonder Docker niets te installeren). ⏳ Niet getest: Windows/macOS met Docker Desktop; Activepieces, Chatwoot, Postiz, Twenty, Penpot, Kitsu (nog niet in het pakket).
+
+## Downloads annuleren en afhankelijkheden/licenties controleren (B182) (19-11)
+
+Een download van broncode laat zijn voortgang zien in Rechterbalk → Team → Ontwikkeling en stopt direct (zonder resten) bij de noodstop of als je de werkstroom stopt; pauzeren bewust niet (max. 50 MB). Agents kunnen de afhankelijkheden van een project bekijken (`code.afhankelijkheden`) en hun licenties opzoeken (`code.licenties`, crates.io/npm/PyPI) met een waarschuwing bij streng copyleft of een onbekende licentie. ✅ 4 kerntests + Vitest; echt getest op de ARNET-kern (25 licenties via crates.io, 1 "zelf nagaan"). **Let op:** de ARNET-kern geeft zelf geen licentie op — kies een licentie (of "alle rechten voorbehouden"), dan zet ik die erin. ⏳ Niet op Windows/macOS getest.
 
 ## Git en GitHub schrijven met goedkeuring (B181) (19-11)
 

@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { targetPose } from "./avatarAnimator";
 import { CLOSED, visemeFromFeatures, visemeFromSpectrum, type VisemeKind } from "./viseme";
 // Echte spectra (zoals AnalyserNode ze geeft, 48 kHz, 512 punten, tot 8,4 kHz) van Piper-stem Ronnie
-// die "ie", "oe", "aa" en "sss" zegt (B182; zie docs/ARIA-STEM.md §10).
+// die "ie", "oe", "aa" en "sss" zegt (B183; zie docs/ARIA-STEM.md §10).
 import ronnie from "./testdata/viseme-ronnie.json";
 
-describe("Mondvorm uit de klankkleur (B182)", () => {
+describe("Mondvorm uit de klankkleur (B183)", () => {
   it("kenmerken → vorm", () => {
     expect(visemeFromFeatures(650, 0.03).kind).toBe("O");
     expect(visemeFromFeatures(1000, 0.01).kind).toBe("A");
