@@ -452,7 +452,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ✅ Engineering-team van 13 agents (B64): lezen, voorstellen en tests draaien (met goedkeuring) in ~/Projecten
 - ✅ AI-codeerhulp met één klik (B180): Dashboard → Jouw werkplek → AI-codeerhulp. Aider (pipx/uv), Continue, Cline en Roo Code (extensie voor VSCodium/VS Code) met bevestiging en controle achteraf; OpenHands als handleiding (Docker, grote download). ⏳ Echte installatie nog niet getest (testomgeving stond dat niet toe; geen editor aanwezig)
 - ✅ Voorstellen als codewijziging toepassen: agents wijzigen in een werkkopie (B169); na jouw akkoord wordt het verschil een git-branch `arnet/…` met één commit in het echte project, zonder je werkmap of huidige branch te raken en zonder pushen (B179). Overnemen (merge) doe je zelf
-- 🔄 Afgeschermd testen: op Linux zonder netwerk en met limieten via `unshare`/`prlimit` (B173), zonder Podman; ⏳ Windows en macOS nog niet (de uitkomst zegt dan eerlijk "NIET afgeschermd")
+- 🔄 Afgeschermd testen: Linux ✅ (`unshare`/`prlimit`, B173); macOS gebouwd met `sandbox-exec`, geen netwerk (B184) — ⏳ nog te bevestigen op een echte Mac; Windows ⏳ (netwerk dichtzetten vraagt beheerdersrechten of AppContainer; de uitkomst zegt eerlijk "NIET afgeschermd")
 - 🔄 DevOps met goedkeuring: lokale branch + commit ✅ (B179); pushen van `arnet/`-branches, conflicten vooraf melden en concept-pull request ✅ (B181); ⏳ CI starten en uitrollen (bewust nog niet: GitHub Actions en servers)
 
 **Design**

@@ -235,6 +235,10 @@ agents; het ARIA-avatar reageert nog niet apart op ontwikkelwerk.
 
 ## Fase 10: beveiliging en herstel (`engineering::sandbox_prefix`)
 
+**Aanvulling B184:** ook macOS heeft nu een plan: `sandbox-exec` met een profiel dat alle netwerk weigert
+(geen geheugenlimiet). Ongetest op een echte Mac; werkt het daar niet, dan blijft de uitkomst eerlijk
+"NIET afgeschermd". Windows: nog geen plan.
+
 **Afgeschermd testen** (`kopie.testen`, en `project.testen` op gedownloade `gh-`-projecten): op Linux draait
 de testopdracht via `unshare -rn` (eigen gebruikers- en netwerkruimte: alleen een eigen, lege loopback;
 geen internet en geen diensten op deze computer) en `prlimit` (max. 8 GB geheugen, 15 min. rekentijd,
