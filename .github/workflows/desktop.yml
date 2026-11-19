@@ -599,6 +599,14 @@ jobs:
             het in gewone taal vraagt. Geef je Shopify-app daarvoor de rechten write_products en write_inventory.
             Getest met tests en tegen een nagebootste Shopify; nog niet op Windows of Mac.
 
+            v0.24.10: Nieuw onder Dashboard → Jouw werkplek → AI-codeerhulp: "AI-proef starten". ARNET zet een klein
+            proefproject met één fout klaar (map arnet-proef in je projectmap; je eigen projecten blijven ongemoeid) en laat
+            de QA-agent die repareren in een kopie. Voordat de test draait, vraagt ARNET jouw goedkeuring; de taak telt pas als
+            geslaagd met een echte testuitslag. Nodig: Node.js (LTS) en een AI, bijv. Ollama met qwen2.5-coder. Verder: tests
+            van code van buiten worden op Windows begrensd (geheugen, rekentijd, aantal programma's; netwerk blijft open) en
+            een onleesbaar antwoord van een eigen AI-adres toont nu wat er terugkwam. Getest met tests; de knop nog niet in
+            de app op Windows of Mac en nog niet met een echt AI-model.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
