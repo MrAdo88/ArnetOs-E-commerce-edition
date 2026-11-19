@@ -1,14 +1,20 @@
-# Autonome ontwikkelaar (B185; run 3: Phi-3 mini voor de echte AI-route): echte platformtests (Linux, Windows, macOS) en een route met een ECHT taalmodel.
+# Autonome ontwikkelaar (B185; run 3: Phi-3 mini voor de echte AI-route; B187: alleen handmatig, met keuze van systemen): echte platformtests (Linux, Windows, macOS) en een route met een ECHT taalmodel.
 # Niet bij gewone PR's (kosten: Windows ±2×, macOS ±10× Linux): alleen handmatig of bij een wijziging van dit
 # bestand op de ontwikkelbranch. Er wordt niets gepubliceerd; geen sleutels.
 name: Autonome ontwikkelaar — native en echte AI
 
 on:
   workflow_dispatch:
-  push:
-    branches: [claude/aria-autonomous-developer-pxylh5]
-    paths:
-      - .github/workflows/autonome-ontwikkelaar-native.yml
+    inputs:
+      systemen:
+        description: "Welke systemen (windows = alleen Windows, het goedkoopst na Linux)"
+        type: choice
+        options: [alle, windows, linux]
+        default: alle
+      echte_ai:
+        description: "Ook de echte AI-route (Linux, tot 90 min.)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: ${{ fromJSON(inputs.systemen == 'windows' && '["windows-2025"]' || inputs.systemen == 'linux' && '["ubuntu-24.04"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     defaults:
@@ -50,6 +56,7 @@ jobs:
 
   echte-ai:
     name: Echte AI (llama.cpp + Phi-3 mini) repareert een fout
+    if: inputs.echte_ai
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
