@@ -81,6 +81,8 @@ fn verboden(tool: &str) -> Option<Labels> {
         // Een webhook gaat pas na goedkeuring naar buiten en mag klantgegevens dragen (die ziet de gebruiker),
         // maar nooit een sleutel.
         "apps.webhook" => Some(Labels { persoonsgegevens: false, geheim: true }),
+        // B202: een productpagina is openbaar zodra hij gepubliceerd wordt: geen persoonsgegevens, geen sleutels.
+        "shopify.product_concept" => Some(Labels { persoonsgegevens: true, geheim: true }),
         _ => None,
     }
 }

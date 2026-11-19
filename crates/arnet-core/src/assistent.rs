@@ -451,9 +451,10 @@ en samenvatten (\'zoek de factuur\', \'open het\', \'lees het voor\', \'vat het 
 geïnstalleerde programma\'s starten na Toestaan (\'open Blender\'), het weer (\'wat is het weer in Utrecht?\'), het laatste \
 nieuws (\'wat is het laatste nieuws?\') en zoeken op internet (\'zoek op internet naar ...\'). Vraagt de gebruiker OF je dat \
 kunt, of kwam zo\'n verzoek toch bij jou terecht, zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt. \
-Verzin zelf nooit weer, nieuws of inhoud van bestanden. Shopify: ARNET is gekoppeld om te LEZEN (verkoop, bestellingen, \
-producten, voorraad); producten plaatsen of wijzigen kan ARNET nog niet. Zeg dat zo, en bied aan de productvermelding als \
-tekst voor te bereiden.";
+Verzin zelf nooit weer, nieuws of inhoud van bestanden. Shopify: ARNET leest verkoop, bestellingen, producten en \
+voorraad, en kan een NIEUW product als concept in Shopify zetten: alleen na goedkeuring van de gebruiker, en klanten zien het pas \
+als de gebruiker het zelf in Shopify publiceert (zeg: \'open Webshop\' → Nieuw product, of laat de Shopify-agent het voorstellen; de \
+Shopify-app heeft daarvoor het recht write_products nodig). Bestaande producten wijzigen of verwijderen kan ARNET niet.";
 
 fn system(name: &str, team: &[agents::Agent]) -> String {
     let members = team.iter().map(|a| format!("- {}: {} — {}", a.id, a.name, describe(a))).collect::<Vec<_>>().join("\n");
@@ -1177,7 +1178,7 @@ mod tests {
         assert!(prompt.contains(&format!("{}: Mila", mila.id)) && prompt.contains("specialisme: TikTok-video's") && prompt.contains("drie korte video-ideeën"), "{prompt}");
         assert!(system_agent(me).contains("TikTok"));
         // B201: ARIA weet wat ARNET voor haar uitvoert en ontkent dat niet ("kan je bestanden openen?").
-        assert!(prompt.contains("'open Downloads'") && prompt.contains("'wat is het weer in Utrecht?'") && prompt.contains("zeg dan nooit dat je het niet kunt") && prompt.contains("gekoppeld om te LEZEN"), "{prompt}");
+        assert!(prompt.contains("'open Downloads'") && prompt.contains("'wat is het weer in Utrecht?'") && prompt.contains("zeg dan nooit dat je het niet kunt") && prompt.contains("als concept in Shopify"), "{prompt}");
         // Gepauzeerd: ARIA zet deze agent niet meer in.
         crate::team::set_status(&conn, &p, &mila.id, "gepauzeerd", None).unwrap();
         assert!(!specialists(&conn).unwrap().iter().any(|a| a.id == mila.id));

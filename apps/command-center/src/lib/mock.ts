@@ -3050,6 +3050,22 @@ export function createMockBackend(
       if (!text.trim()) throw "Tekst: 1 tot 100.000 tekens";
       return appPropose("assistent", "notion", "notion_pagina", `Notion-pagina maken: ${t}`, `Onder "${parentTitle}": ${t}`, { parent, title: t, text }, null);
     },
+    // B202: zelfde regels als shopify_schrijven.rs (concept, pas na goedkeuring).
+    async shopifyProductPropose(title, description, price, images, tags) {
+      if (!settings.shopify_shop.trim()) throw "Koppel eerst je Shopify-winkel bij Instellingen → Webshop";
+      const t = appLine(title, "Titel", 255);
+      if (description.length > 20000) throw "Beschrijving: hooguit 20.000 tekens";
+      const p = price.trim().replace(/^€/, "").trim().replace(/\s/g, "").replace(",", ".");
+      if (p && !/^\d{1,7}(\.\d{1,2})?$/.test(p)) throw "Prijs: bijvoorbeeld 12,95";
+      const priceText = p ? Number(p).toFixed(2) : null;
+      const imgs = images.map((u) => u.trim()).filter(Boolean);
+      if (imgs.length > 10) throw "Hooguit 10 foto's per product";
+      const bad = imgs.find((u) => !u.startsWith("https://") || /\s/.test(u));
+      if (bad) throw `Foto's: alleen volledige https-adressen (${bad})`;
+      const tg = tags.map((x) => x.trim()).filter(Boolean).slice(0, 20);
+      const detail = `Als CONCEPT in Shopify (niet zichtbaar voor klanten): ${t} · prijs ${priceText ? `€ ${priceText.replace(".", ",")}` : "nog niet ingevuld"} · ${imgs.length} foto('s)${tg.length ? ` · labels: ${tg.join(", ")}` : ""}`;
+      return appPropose("shopify", "shopify", "product_concept", `Product als concept in Shopify: ${t}`, detail, { title: t, description: description.trim(), price: priceText, images: imgs, tags: tg }, null);
+    },
     async appsMetaPropose(network, text, imageFile, imageUrl, when) {
       const acc = appRequire("meta");
       const tx = text.trim();

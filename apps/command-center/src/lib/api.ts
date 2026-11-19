@@ -823,6 +823,8 @@ export interface Backend {
   appsNotionSearch(query: string): Promise<NotionPage[]>;
   appsNotionImport(id: string, scope: string, agents: string[]): Promise<LearnSource>;
   appsNotionPropose(parent: string, parentTitle: string, title: string, text: string): Promise<AppAction>;
+  /** B202: product als concept in Shopify voorstellen (pas na goedkeuring, niet zichtbaar voor klanten). */
+  shopifyProductPropose(title: string, description: string, price: string, images: string[], tags: string[]): Promise<AppAction>;
   appsMetaPropose(network: string, text: string, imageFile: string, imageUrl: string, when: string): Promise<AppAction>;
   appsWebhookSet(slot: number, name: string, url: string): Promise<AppWebhook>;
   appsWebhookDelete(slot: number): Promise<void>;
@@ -1342,6 +1344,7 @@ export const tauriBackend: Backend = {
   appsNotionSearch: (query) => invoke("apps_notion_search", { query }),
   appsNotionImport: (id, scope, agents) => invoke("apps_notion_import", { id, scope, agents }),
   appsNotionPropose: (parent, parentTitle, title, text) => invoke("apps_notion_propose", { parent, parentTitle, title, text }),
+  shopifyProductPropose: (title, description, price, images, tags) => invoke("shopify_product_propose", { title, description, price, images, tags }),
   appsMetaPropose: (network, text, imageFile, imageUrl, when) => invoke("apps_meta_propose", { network, text, imageFile, imageUrl, when }),
   appsWebhookSet: (slot, name, url) => invoke("apps_webhook_set", { slot, name, url }),
   appsWebhookDelete: (slot) => invoke("apps_webhook_delete", { slot }),

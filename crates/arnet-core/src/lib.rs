@@ -108,6 +108,7 @@ pub mod runtime;
 pub mod secrets;
 pub mod serverpakket;
 pub mod shopify;
+pub mod shopify_schrijven;
 pub mod store;
 pub mod stream;
 pub mod spraak;

@@ -240,6 +240,8 @@ pub fn performer(settings: &Settings, endpoints: &Endpoints, app: &str) -> Resul
         "meta" => Box::new(meta_posts::client(settings, endpoints)?),
         "notion" => Box::new(notion::NotionClient { api: endpoints.notion.clone(), token: notion::token()? }),
         "webhook" => Box::new(apps::webhook_client()),
+        // B202: alleen "product als concept" (vaste mutatie), na goedkeuring.
+        "shopify" => Box::new(crate::shopify_schrijven::writer(settings)?),
         other => return Err(format!("Onbekende app: {other}")),
     })
 }

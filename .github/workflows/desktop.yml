@@ -584,7 +584,10 @@ jobs:
             als het opzoeken van je programma's op Windows niet lukt. Vraag je ARIA wat ze kan ("kun je bestanden openen?"),
             dan zegt ze ja en hoe je het vraagt, in plaats van dat ze het ontkent; over Shopify zegt ze eerlijk dat ARNET
             je winkel leest maar nog geen producten plaatst. De modelkiezer deelt nieuwere modellen (zoals gpt-6-luna) goed
-            in. Getest met tests; nog niet op Windows of Mac.
+            in. Nieuw onder Webshop: zet een nieuw product als concept in Shopify (naam, beschrijving, prijs, foto's).
+            Er gaat pas iets naar Shopify als jij het voorstel goedkeurt, en klanten zien het product pas als jij het zelf
+            in Shopify publiceert. Geef je Shopify-app daarvoor eenmalig het recht write_products. Getest met tests en
+            tegen een nagebootste Shopify; nog niet op Windows of Mac en nog niet met je echte winkel.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

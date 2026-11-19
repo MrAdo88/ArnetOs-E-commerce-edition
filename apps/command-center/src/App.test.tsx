@@ -2801,6 +2801,29 @@ describe("Command Center", () => {
     expect(screen.getByText("Plan zonder budget gemaakt")).toBeTruthy();
   });
 
+  it("B202: product als concept in Shopify alleen via een goedkeuring; foute invoer wordt geweigerd", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const form = within(await screen.findByRole("region", { name: "Nieuw product in Shopify" }));
+    const before = (await backend.listApprovals("wacht", 100)).length;
+    fireEvent.change(form.getByLabelText("Productnaam"), { target: { value: "Zomershirt" } });
+    fireEvent.change(form.getByLabelText("Prijs (€)"), { target: { value: "19,95" } });
+    fireEvent.change(form.getByLabelText(/Foto's/), { target: { value: "http://onveilig.nl/a.jpg" } });
+    fireEvent.click(form.getByRole("button", { name: "Ter goedkeuring voorleggen" }));
+    expect(await form.findByText(/alleen volledige https-adressen/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).length).toBe(before);
+    fireEvent.change(form.getByLabelText(/Foto's/), { target: { value: "https://cdn.winkel.nl/shirt.jpg" } });
+    fireEvent.click(form.getByRole("button", { name: "Ter goedkeuring voorleggen" }));
+    expect(await form.findByText(/Er is nog niets naar Shopify gegaan/)).toBeTruthy();
+    const waiting = await backend.listApprovals("wacht", 100);
+    const ap = waiting.find((x) => x.title === "Product als concept in Shopify: Zomershirt")!;
+    expect(ap.detail).toContain("CONCEPT");
+    expect(ap.detail).toContain("€ 19,95");
+  });
+
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
     const backend = createMockBackend("e-commerce");
     expect(await backend.growthImportShopify()).toBe(0);
