@@ -570,6 +570,16 @@ jobs:
             git-branch worden toegepast (altijd met jouw goedkeuring).
             Getest met tests; nog niet met een echte ElevenLabs-sleutel en nog niet op Windows of Mac.
 
+            v0.24.7: De Praat-knop (microfoon) staat weer altijd in beeld, ook op een laptopscherm: de foto van ARIA
+            en de knoppen ernaast zijn daarvoor kleiner op lage schermen. Onder het neurale web staat nu de volledige
+            ARNET Browser met tabbladen, adresbalk, snelknoppen (ChatGPT, Claude, Shopify, Gemini, Perplexity) en de
+            AI-assistent. Nieuw ontwerp "Intelligent Futuristic": een modelkiezer zonder typen (ook per agent), een
+            live statusbalk en een overzichtelijke kostenmodus. Agents kunnen met jouw goedkeuring naar een eigen
+            git-branch pushen, en downloads zijn te annuleren met voortgang. ARIA-stem: lange vragen worden sneller
+            herkend (meeschrijvende herkenning), haar mond beweegt mee met de klank, en je kunt optioneel ARIA met je
+            stem onderbreken en spraakherkenning op de videokaart laten draaien (beide standaard uit).
+            Getest met tests en in de demo op laptopformaat (1366×768); nog niet op een echte Windows- of Mac-laptop.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

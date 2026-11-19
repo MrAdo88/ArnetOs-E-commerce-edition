@@ -98,16 +98,20 @@ describe("Dashboard: neuraal web bovenaan (B163)", () => {
     expect(web.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("ARNET Browser staat onder het web en opent een website in een eigen venster", async () => {
+  it("volledige ARNET Browser staat direct onder het web (geen compacte balk meer)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
     const web = await screen.findByTestId("neural-web");
-    const bar = screen.getByRole("region", { name: "ARNET Browser (dashboard)" });
-    expect(web.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.change(within(bar).getByLabelText("Adres of zoekwoorden (dashboard)"), { target: { value: "winkel.nl" } });
-    fireEvent.click(within(bar).getByRole("button", { name: "Openen" }));
-    expect(await within(bar).findByRole("status")).toHaveProperty("textContent", expect.stringMatching(/winkel\.nl/));
-    expect((await backend.browserTabs()).some((t) => t.url.includes("winkel.nl"))).toBe(true);
+    const region = screen.getByRole("region", { name: "ARNET Browser" });
+    expect(web.compareDocumentPosition(region) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const kpis = screen.getByRole("region", { name: "Kerncijfers" });
+    expect(region.compareDocumentPosition(kpis) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "ARNET Browser (dashboard)" })).toBeNull();
+    expect(screen.getAllByRole("region", { name: "ARNET Browser" })).toHaveLength(1);
+    const block = within(region);
+    expect(block.getByRole("region", { name: "AI-assistent" })).toBeTruthy();
+    fireEvent.click(block.getByRole("button", { name: "ChatGPT" }));
+    expect(await block.findByRole("tab", { name: /chatgpt\.com/ })).toBeTruthy();
   });
 });
 
