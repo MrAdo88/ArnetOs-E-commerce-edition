@@ -4807,7 +4807,7 @@ export function createMockBackend(
       if (settings.voice_tts_provider !== "elevenlabs") throw "ElevenLabs staat niet aan (Voice Studio → Stem)";
       if (!settings.elevenlabs_ok) throw "Bevestig eerst in Voice Studio dat ElevenLabs geld kost";
       if (!/^[A-Za-z0-9]{10,40}$/.test(voice?.voice_id ?? settings.elevenlabs_voice_id)) throw "Kies eerst een ElevenLabs-stem (stem-ID) in Voice Studio";
-      if (!secrets.has("elevenlabs_api_key")) throw "Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels";
+      if (!secrets.has("elevenlabs_api_key")) throw "Zet eerst je ElevenLabs-sleutel in Voice Studio → Snelheid van gesprekken → ElevenLabs";
       const chars = text.trim().length;
       if (elevenChars + chars > settings.elevenlabs_max_chars) throw `De maandgrens voor ElevenLabs is bereikt (${elevenChars} van ${settings.elevenlabs_max_chars} tekens); ARNET gebruikt Piper`;
       // Demo: er wordt niets verstuurd; twee stukjes stilte als "geluid".
@@ -4824,7 +4824,7 @@ export function createMockBackend(
       if (settings.voice_tts_provider !== "elevenlabs") elReady = "ElevenLabs staat niet aan (Voice Studio → Stem)";
       else if (!settings.elevenlabs_ok) elReady = "Bevestig eerst in Voice Studio dat ElevenLabs geld kost";
       else if (elevenChars + 1 > settings.elevenlabs_max_chars) elReady = "De maandgrens voor ElevenLabs is bereikt";
-      else if (!secrets.has("elevenlabs_api_key")) elReady = "Zet eerst je ElevenLabs-sleutel in Instellingen → Sleutels";
+      else if (!secrets.has("elevenlabs_api_key")) elReady = "Zet eerst je ElevenLabs-sleutel in Voice Studio → Snelheid van gesprekken → ElevenLabs";
       return buildOverview(weergave, elReady, secrets.has("elevenlabs_api_key"), piperInstalled ? [...installedVoices] : [], elevenChars, settings.elevenlabs_max_chars, piperInstalled ? "piper" : "geen");
     },
     async voiceDesign(_profile, _text, confirm) {
