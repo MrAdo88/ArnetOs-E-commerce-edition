@@ -483,30 +483,48 @@ pub fn secret_env(name: &str) -> bool {
         || n.starts_with("GITHUB_")
 }
 
-/// Wat de afscherming doet (voor de uitkomst en de documentatie).
+/// Wat de afscherming op Linux doet (voor de uitkomst en de documentatie).
 pub const SANDBOX_TEXT: &str = "geen netwerk (eigen, leeg netwerk), max. 8 GB geheugen, 15 min. rekentijd, bestanden max. 1 GB, max. 4096 processen";
+/// Wat de afscherming op macOS doet (B184).
+pub const SANDBOX_TEXT_MAC: &str = "geen netwerk (macOS-sandbox), tijdslimiet 10 min.; geen geheugenlimiet";
+/// macOS-sandboxprofiel: alles zoals normaal, behalve netwerk (ook niet naar diensten op deze computer).
+pub const MAC_PROFILE: &str = "(version 1)(allow default)(deny network*)";
 
-/// Afscherming voor code van buiten (B173): de opdracht die vóór de testopdracht komt, of waarom het niet kan.
-/// Linux: `unshare -rn` (eigen gebruikers- en netwerkruimte: alleen een eigen loopback, geen internet en
-/// geen diensten op deze computer) met `prlimit` (geheugen, rekentijd, bestandsgrootte, processen). Eén keer
-/// per run gecontroleerd of het werkt (sommige systemen zetten gebruikersruimtes uit).
-/// macOS en Windows: nog niet; dan wordt dat eerlijk gemeld.
-pub fn sandbox_prefix() -> Result<Vec<String>, String> {
-    static PROBE: std::sync::OnceLock<Result<Vec<String>, String>> = std::sync::OnceLock::new();
+/// Het afschermingsplan per besturingssysteem: (opdracht vóór de testopdracht, omschrijving), of `None`.
+/// - Linux: `unshare -rn` (eigen gebruikers- en netwerkruimte) met `prlimit` (geheugen, rekentijd, bestanden, processen).
+/// - macOS: `sandbox-exec` met een profiel dat alle netwerk weigert (B184; ingebouwd in macOS, wel "verouderd" volgens
+///   Apple maar nog aanwezig). Geen geheugenlimiet.
+/// - Windows: geen plan; echte netwerkafsluiting vraagt daar beheerdersrechten (firewall) of een AppContainer.
+pub fn sandbox_plan(os: &str) -> Option<(Vec<String>, &'static str)> {
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    match os {
+        "linux" => Some((v(&["unshare", "-rn", "--", "prlimit", "--data=8589934592", "--cpu=900", "--fsize=1073741824", "--nproc=4096", "--"]), SANDBOX_TEXT)),
+        "macos" => Some((v(&["sandbox-exec", "-p", MAC_PROFILE]), SANDBOX_TEXT_MAC)),
+        _ => None,
+    }
+}
+
+/// Afscherming voor code van buiten (B173/B184): de opdracht die vóór de testopdracht komt en wat die doet, of
+/// waarom het niet kan. Eén keer per run gecontroleerd of het plan op deze computer echt werkt (sommige
+/// Linux-systemen zetten gebruikersruimtes uit); werkt het niet, dan zegt de uitkomst "NIET afgeschermd".
+pub fn sandbox() -> Result<(Vec<String>, &'static str), String> {
+    static PROBE: std::sync::OnceLock<Result<(Vec<String>, &'static str), String>> = std::sync::OnceLock::new();
     PROBE
         .get_or_init(|| {
-            if !cfg!(target_os = "linux") {
-                return Err("afscherming is op dit besturingssysteem nog niet beschikbaar".into());
-            }
-            let prefix: Vec<String> = ["unshare", "-rn", "--", "prlimit", "--data=8589934592", "--cpu=900", "--fsize=1073741824", "--nproc=4096", "--"].iter().map(|s| s.to_string()).collect();
+            let (prefix, text) = sandbox_plan(std::env::consts::OS).ok_or("afscherming is op dit besturingssysteem nog niet beschikbaar")?;
             let ok = crate::proces::stil(&prefix[0]).args(&prefix[1..]).arg("true").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
             if ok {
-                Ok(prefix)
+                Ok((prefix, text))
             } else {
-                Err("unshare/prlimit niet beschikbaar of gebruikersruimtes staan uit op dit systeem".into())
+                Err(format!("{} werkt niet op dit systeem", prefix[0]))
             }
         })
         .clone()
+}
+
+/// Alleen de opdracht (voor bestaande aanroepen en tests).
+pub fn sandbox_prefix() -> Result<Vec<String>, String> {
+    sandbox().map(|(p, _)| p)
 }
 
 /// Tests draaien in een map. `zonder_sleutels`: omgevingsvariabelen die op een sleutel lijken worden
@@ -517,13 +535,13 @@ pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, Strin
     let shown = format!("{prog} {}", args.join(" "));
     // Code van buiten / werkkopieën (B173): afgeschermd waar het systeem dat kan, anders eerlijk gemeld.
     let (mut cmd, afscherming) = if zonder_sleutels {
-        match sandbox_prefix() {
-            Ok(prefix) => {
+        match sandbox() {
+            Ok((prefix, text)) => {
                 let mut c = crate::proces::stil(&prefix[0]);
                 c.args(&prefix[1..]).arg(&prog);
                 // Zonder netwerk kan cargo geen pakketten ophalen; dan liever meteen een duidelijke fout.
                 c.env("CARGO_NET_OFFLINE", "true");
-                (c, format!("\nAfgeschermd: {SANDBOX_TEXT}"))
+                (c, format!("\nAfgeschermd: {text}"))
             }
             Err(why) => (crate::proces::stil(&prog), format!("\nNIET afgeschermd ({why}); wel zonder sleutels in de omgeving")),
         }
@@ -601,6 +619,22 @@ mod tests {
         std::fs::write(root.join("config.txt"), "wachtwoord: geheim123").unwrap();
         std::fs::write(d.path().join("buiten.txt"), "buiten het project").unwrap();
         (d, base)
+    }
+
+    #[test]
+    fn afschermingsplan_per_besturingssysteem() {
+        let (l, lt) = sandbox_plan("linux").unwrap();
+        assert_eq!(&l[..3], ["unshare", "-rn", "--"]);
+        assert!(lt.starts_with("geen netwerk"));
+        let (m, mt) = sandbox_plan("macos").unwrap();
+        assert_eq!(m, vec!["sandbox-exec".to_string(), "-p".into(), MAC_PROFILE.into()]);
+        assert!(mt.starts_with("geen netwerk") && MAC_PROFILE.contains("(deny network*)"));
+        assert!(sandbox_plan("windows").is_none());
+        // Op deze computer: of afgeschermd met het eigen plan, of een eerlijke reden.
+        match sandbox() {
+            Ok((p, _)) => assert_eq!(Some(p), sandbox_plan(std::env::consts::OS).map(|x| x.0)),
+            Err(why) => assert!(!why.is_empty()),
+        }
     }
 
     #[test]

@@ -3,7 +3,8 @@ import { Download } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { trackDownload } from "../lib/downloads";
-import type { ElevenUsage, Settings, SpeechStatus } from "../lib/types";
+import type { ElevenUsage, SecretStatus, Settings, SpeechStatus } from "../lib/types";
+import { SecretField } from "../pages/SettingsPage";
 
 type Patch = Partial<Pick<Settings, "voice_stt_mode" | "voice_stt_model" | "voice_tts_provider" | "elevenlabs_ok" | "elevenlabs_voice_id" | "elevenlabs_max_chars" | "voice_stt_gpu">>;
 
@@ -27,19 +28,25 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasKey, setHasKey] = useState<boolean | null>(null);
+  const [keySlot, setKeySlot] = useState<SecretStatus | null>(null);
+  const [keyRev, setKeyRev] = useState(0);
   const [usage, setUsage] = useState<ElevenUsage | null>(null);
   const [voiceId, setVoiceId] = useState(settings?.elevenlabs_voice_id ?? "");
   const [limit, setLimit] = useState(String(settings?.elevenlabs_max_chars ?? 10000));
   useEffect(() => {
     backend
       .secretStatus()
-      .then((all) => setHasKey(all.some((x) => x.name === "elevenlabs_api_key" && x.stored)))
+      .then((all) => {
+        const slot = all.find((x) => x.name === "elevenlabs_api_key") ?? null;
+        setKeySlot(slot);
+        setHasKey(!!slot?.stored);
+      })
       .catch(() => setHasKey(null));
     backend
       .elevenlabsUsage()
       .then(setUsage)
       .catch(() => setUsage(null));
-  }, [backend, settings?.revision]);
+  }, [backend, settings?.revision, keyRev]);
   if (!settings) return null;
   const installed = status.stt_models.filter((m) => m.installed);
   const small = status.stt_models.find((m) => m.id === "small");
@@ -162,10 +169,12 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
             Ik begrijp dat ElevenLabs per teken geld kost. ARNET stopt bij de maandgrens en gebruikt dan Piper.
           </label>
           <button className="btn small" disabled={!!busy} onClick={() => void save({ elevenlabs_voice_id: voiceId, elevenlabs_max_chars: Math.max(0, Math.min(1_000_000, Number(limit) || 0)) })}>
-            Opslaan
+            Stem-ID en grens opslaan
           </button>
+          {/* Sleutel (B183): hier invullen; gaat alleen naar de keyring van deze computer, nooit in een bestand of het logboek. */}
+          {keySlot && <SecretField status={keySlot} onChanged={() => setKeyRev((n) => n + 1)} />}
           <small>
-            Sleutel: {hasKey === null ? "onbekend" : hasKey ? "staat in de keyring" : "nog niet ingesteld (Instellingen → Sleutels)"}
+            Sleutel: {hasKey === null ? "onbekend" : hasKey ? "staat in de keyring" : "nog niet ingesteld (hierboven invullen)"}
             {usage && ` · deze maand ${usage.chars.toLocaleString("nl-NL")} van ${settings.elevenlabs_max_chars.toLocaleString("nl-NL")} tekens`}
           </small>
         </div>
