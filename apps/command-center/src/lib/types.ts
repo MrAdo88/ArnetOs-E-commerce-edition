@@ -2001,6 +2001,8 @@ export interface DevActivity {
   downloads: { project: string; repo: string; licentie: string; opgehaald: string }[];
   vaardigheden: { naam: string; versie: number; status: string; uitslag: string }[];
   wacht_op_akkoord: number;
+  /** Lopende downloads met voortgang (B182); totaal 0 = onbekend. */
+  downloads_bezig: { repo: string; ontvangen: number; totaal: number; sinds: string }[];
 }
 
 /** Command Workspace (B92): echte dashboardcijfers; null = niet gekoppeld of geen vergelijking. */

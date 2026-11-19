@@ -4018,6 +4018,8 @@ export function createMockBackend(
         { id: "github.downloaden", category: "bestanden", op: "schrijven", description: "Een openbare GitHub-repository downloaden naar een eigen map gh-... in Projecten (niets uitgevoerd)" },
         { id: "web.zoeken", category: "web", op: "lezen", description: "Zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia)" },
         { id: "github.vergelijken", category: "web", op: "lezen", description: "2 tot 5 GitHub-repositories vergelijken (licentie, onderhoud, bronnen)" },
+        { id: "code.afhankelijkheden", category: "bestanden", op: "lezen", description: "Afhankelijkheden, lockbestanden en licentie van een project" },
+        { id: "code.licenties", category: "web", op: "lezen", description: "Licenties van afhankelijkheden opzoeken (crates.io, npm, PyPI)" },
         { id: "project.werkruimtes", category: "bestanden", op: "lezen", description: "Projecten met git-stand, downloads en werkkopieën" },
         { id: "app.fouten", category: "bestanden", op: "lezen", description: "Recente fouten in ARNET (zonder sleutels)" },
         { id: "agents.ontwikkelplan", category: "agents", op: "lezen", description: "Het vaste ontwikkelplan (onderzoek → bouwen → testen → beveiliging)" },

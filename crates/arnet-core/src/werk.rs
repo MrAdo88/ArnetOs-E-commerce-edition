@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 58] = [
+pub const TOOLS: [Tool; 60] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -300,6 +300,21 @@ pub const TOOLS: [Tool; 58] = [
         op: "lezen",
         description: "Een actieve vaardigheid gebruiken; elke stap wordt opnieuw gecontroleerd op jouw rechten",
         input: r#"{"naam": "repo_vergelijken", "parameters": {"onderwerp": "json"}}"#,
+    },
+    // Afhankelijkheden en licenties (B182): lokaal lezen, licenties opzoeken bij crates.io/npm/PyPI.
+    Tool {
+        id: "code.afhankelijkheden",
+        category: "bestanden",
+        op: "lezen",
+        description: "Afhankelijkheden van een project (Cargo, npm, Python, Go) met versie en soort, lockbestanden en de licentie van het project zelf",
+        input: r#"{"project": "naam", "kopie": false}"#,
+    },
+    Tool {
+        id: "code.licenties",
+        category: "web",
+        op: "lezen",
+        description: "Licenties van de afhankelijkheden opzoeken (crates.io, npm, PyPI; max. 25) met waarschuwing bij streng copyleft of onbekende licentie",
+        input: r#"{"project": "naam", "kopie": false}"#,
     },
     // Computer- en appbediening voor ontwikkelaars (fase 8): alleen lezen (ontwikkeling.rs).
     Tool {
@@ -2056,7 +2071,12 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let names: Vec<String> = input["repos"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
             crate::github::compare_text(&endpoints.github, &names, chrono::Utc::now())
         }
-        "github.downloaden" => crate::broncode::download_text(&endpoints.github, &engineering::projects_dir(settings), text(input, "repo")),
+        "github.downloaden" => {
+            // Voortgang zichtbaar in de rechterbalk; stopt bij de noodstop of als de gebruiker de werkstroom stopt (B182).
+            let annuleren = || emergency_active(paths) || get(conn, item.id).map(|w| w.state == CANCELLED).unwrap_or(false);
+            let v = crate::broncode::Voortgang { bestand: Some(crate::ontwikkeling::bezig_dir(paths).join(format!("{}.json", item.id))), annuleren: &annuleren };
+            crate::broncode::download_text_met(&endpoints.github, &engineering::projects_dir(settings), text(input, "repo"), &v)
+        }
         "web.zoeken" => crate::zoeken::zoek(endpoints, text(input, "tekst")).map(|r| {
             if r.treffers.is_empty() {
                 format!("{}: niets gevonden", r.aanbieder)
@@ -2082,6 +2102,23 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let v = crate::vaardigheden::active_one(conn, text(input, "naam"))?;
             let mut exec = |n: &str, i: &Value| run_tool(conn, paths, settings, endpoints, item, n, i);
             crate::vaardigheden::run(&v, &input["parameters"], &mut exec).map(|o| format!("Vaardigheid {} v{}:\n{o}", v.naam, v.versie))
+        }
+        "code.afhankelijkheden" | "code.licenties" => {
+            let project = text(input, "project");
+            let root = if input["kopie"].as_bool().unwrap_or(false) {
+                engineering::project_root(&crate::werkkopie::base(paths), &crate::werkkopie::copy_name(project, item.root_id)).map_err(|_| format!("Er is nog geen werkkopie van \"{}\"", project.trim()))?
+            } else {
+                engineering::project_root(&engineering::projects_dir(settings), project)?
+            };
+            if name == "code.afhankelijkheden" {
+                Ok(crate::afhankelijkheden::lijst_text(&root))
+            } else {
+                let reg = match &endpoints.pakketregisters {
+                    Some(b) => crate::afhankelijkheden::Registers { crates: format!("{b}/crates"), npm: format!("{b}/npm"), pypi: format!("{b}/pypi") },
+                    None => crate::afhankelijkheden::Registers::echt(),
+                };
+                crate::afhankelijkheden::licenties_text(&reg, &root)
+            }
         }
         "project.werkruimtes" => Ok(crate::ontwikkeling::werkruimtes_text(paths, &engineering::projects_dir(settings), input["tools"].as_bool().unwrap_or(false))),
         "app.fouten" => crate::ontwikkeling::fouten_text(conn, paths),
