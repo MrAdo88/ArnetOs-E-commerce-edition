@@ -522,7 +522,11 @@ mod tests {
         let second = a.exclusive(&AtomicBool::new(false));
         assert!(second.as_ref().is_err_and(|e| e.contains("bezet")), "lock conflict should be classified as busy, got: {second:?}");
         drop(first);
-        assert!(a.exclusive(&AtomicBool::new(false)).is_ok());
+        // Na het vrijgeven de gewone wachttijd: op een drukke CI-machine kan een gelijktijdig gestart
+        // testproces de geërfde vergrendeling heel even vasthouden (CI 19-11, Linux).
+        a.max_wait = Duration::from_secs(3);
+        let again = a.exclusive(&AtomicBool::new(false));
+        assert!(again.is_ok(), "lock should be free after release, got: {:?}", again.err());
     }
 
     #[test]
