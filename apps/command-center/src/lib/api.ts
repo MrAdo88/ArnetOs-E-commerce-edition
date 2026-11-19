@@ -270,6 +270,10 @@ import type {
   Transcript,
   ElevenStats,
   ElevenUsage,
+  BusinessOverview,
+  BusinessProposed,
+  BusinessRule,
+  ShopVariant,
 } from "./types";
 
 export * from "./rules";
@@ -673,6 +677,13 @@ export interface Backend {
   shopifySummary(): Promise<ShopSummary>;
   shopifyProducts(): Promise<ShopProduct[]>;
   shopifyOrders(limit: number): Promise<ShopOrder[]>;
+  /** Business Action Orchestrator (B204). */
+  businessOverview(): Promise<BusinessOverview>;
+  businessRuleSet(rule: BusinessRule): Promise<BusinessRule>;
+  businessPause(paused: boolean): Promise<void>;
+  shopifyVariants(): Promise<ShopVariant[]>;
+  /** kind: prijs | voorraad | status (value: "26,95" | "8" | "ACTIVE"/"DRAFT"). */
+  shopifyChange(kind: "prijs" | "voorraad" | "status", variant: string, value: string): Promise<BusinessProposed>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
   financeOverview(): Promise<FinanceOverview>;
@@ -1247,6 +1258,11 @@ export const tauriBackend: Backend = {
   shopifySummary: () => invoke("shopify_summary"),
   shopifyProducts: () => invoke("shopify_products"),
   shopifyOrders: (limit) => invoke("shopify_orders", { limit }),
+  businessOverview: () => invoke("business_overview"),
+  businessRuleSet: (rule) => invoke("business_rule_set", { rule }),
+  businessPause: (paused) => invoke("business_pause", { paused }),
+  shopifyVariants: () => invoke("shopify_variants"),
+  shopifyChange: (kind, variant, value) => invoke("shopify_change", { kind, variant, value }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
   financeOverview: () => invoke("finance_overview"),

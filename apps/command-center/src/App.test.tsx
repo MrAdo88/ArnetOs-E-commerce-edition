@@ -2831,6 +2831,48 @@ describe("Command Center", () => {
     expect(ap.detail).toContain("€ 19,95");
   });
 
+  it("B204: winkelacties wachten op jou, tenzij jij routine aanzet; nooit dubbel; pauze stopt routine", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Winkelacties" }));
+    await waitFor(() => expect((box.getByLabelText("Product om aan te passen") as HTMLSelectElement).value).toBe("v1"));
+    // Standaard: wacht op goedkeuring, er gaat niets naar Shopify.
+    fireEvent.change(box.getByLabelText("Nieuwe prijs"), { target: { value: "26,95" } });
+    fireEvent.click(box.getByRole("button", { name: "Prijs aanpassen" }));
+    expect(await box.findByText(/wacht op jouw goedkeuring \(geen routine: autonomie van/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "Prijs Bamboe telefoonhoes: € 24,95 → € 26,95")).toBe(true);
+    // Dezelfde wijziging nog eens: geweigerd.
+    fireEvent.click(box.getByRole("button", { name: "Prijs aanpassen" }));
+    expect(await box.findByText(/er gebeurt niets dubbel/)).toBeTruthy();
+    // Routine aanzetten: autonomie 3 + regel voor voorraad.
+    const cfg = await backend.agentSettings("shopify");
+    await backend.agentSettingsSave("shopify", { ...cfg.stored.config, autonomy: 3 }, "test");
+    const rule = within(box.getByRole("listitem", { name: /Routineregel Voorraad/ }));
+    fireEvent.click(rule.getByRole("checkbox"));
+    fireEvent.click(rule.getByRole("button", { name: "Opslaan" }));
+    expect(await box.findByText("Routineregel opgeslagen: aan")).toBeTruthy();
+    fireEvent.change(box.getByLabelText("Nieuwe voorraad"), { target: { value: "8" } });
+    fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
+    expect(await box.findByText(/valt binnen jouw routineregels/)).toBeTruthy();
+    const recent = within(box.getByRole("list", { name: "Laatste winkelacties" }));
+    expect(await recent.findByText("Voorraad Bamboe telefoonhoes: 3 → 8")).toBeTruthy();
+    expect(recent.getAllByText("routine")).toHaveLength(1);
+    // Te grote sprong: buiten de grens → wacht op jou.
+    fireEvent.change(box.getByLabelText("Nieuwe voorraad"), { target: { value: "500" } });
+    fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
+    expect(await box.findByText(/meer dan jouw grens van 20/)).toBeTruthy();
+    // Pauze: alles wacht weer.
+    fireEvent.click(box.getByLabelText("Routinewerk gepauzeerd"));
+    expect(await box.findByText(/Routinewerk gepauzeerd/)).toBeTruthy();
+    fireEvent.change(box.getByLabelText("Nieuwe voorraad"), { target: { value: "9" } });
+    fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
+    expect(await box.findByText(/geen routine: routinewerk staat op pauze/)).toBeTruthy();
+  });
+
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
     const backend = createMockBackend("e-commerce");
     expect(await backend.growthImportShopify()).toBe(0);

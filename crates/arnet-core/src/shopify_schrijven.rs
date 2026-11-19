@@ -30,6 +30,21 @@ userErrors { field message } } }";
 const PRICE: &str = "mutation ArnetProductPrice($productId: ID!, $variants: [ProductVariantsBulkInput!]!) { \
 productVariantsBulkUpdate(productId: $productId, variants: $variants) { userErrors { field message } } }";
 
+// B204: bestaande producten aanpassen (prijs, voorraad, publiceren), altijd met controle vooraf
+// (klopt de oude waarde nog?) en achteraf (heeft Shopify de nieuwe waarde echt?).
+pub const KIND_PRIJS: &str = "prijs";
+pub const KIND_VOORRAAD: &str = "voorraad";
+pub const KIND_STATUS: &str = "status";
+
+const READ_VARIANT: &str = "query ArnetVariant($id: ID!) { productVariant(id: $id) { id price product { id } } }";
+const READ_STOCK: &str = "query ArnetStock($id: ID!) { inventoryItem(id: $id) { id tracked inventoryLevels(first: 10) { nodes { location { id name } quantities(names: [\"available\"]) { name quantity } } } } }";
+// Vanaf API-versie 2026-04 verplicht: @idempotent (zelfde sleutel = niet twee keer) en changeFromQuantity
+// (alleen als de voorraad nog het verwachte oude aantal is).
+const SET_STOCK: &str = "mutation ArnetSetStock($input: InventorySetQuantitiesInput!, $key: String!) { \
+inventorySetQuantities(input: $input) @idempotent(key: $key) { inventoryAdjustmentGroup { id } userErrors { field message code } } }";
+const READ_STATUS: &str = "query ArnetStatus($id: ID!) { product(id: $id) { id status } }";
+const SET_STATUS: &str = "mutation ArnetStatus($product: ProductUpdateInput!) { productUpdate(product: $product) { product { id status } userErrors { field message } } }";
+
 /// "12,95", "12.95", "€ 12,95" of "12" → centen. Leeg = geen prijs (Shopify zet dan 0,00; de gebruiker
 /// past het in het concept aan). Negatief of onzin = fout.
 pub fn parse_price(input: &str) -> Result<Option<Cents>, String> {
@@ -89,6 +104,136 @@ pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, ag
     apps::propose(conn, paths, agent_id, APP, KIND, &format!("Product als concept in Shopify: {title}"), &detail, &payload, None)
 }
 
+fn euro(c: Cents) -> String {
+    format!("€ {},{:02}", c / 100, c % 100)
+}
+
+fn money(c: Cents) -> String {
+    format!("{}.{:02}", c / 100, c % 100)
+}
+
+/// Een variant zoals bij de laatste synchronisatie gelezen.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct Variant {
+    pub id: String,
+    pub product_id: String,
+    pub product_title: String,
+    pub product_status: String,
+    pub title: String,
+    pub sku: Option<String>,
+    pub price_cents: Option<Cents>,
+    pub inventory: Option<i64>,
+    pub inventory_item_id: Option<String>,
+}
+
+impl Variant {
+    pub fn name(&self) -> String {
+        if self.title.is_empty() || self.title == "Default Title" { self.product_title.clone() } else { format!("{} – {}", self.product_title, self.title) }
+    }
+}
+
+pub fn variants(conn: &Connection) -> Result<Vec<Variant>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT v.id, v.product_id, COALESCE(p.title, ''), COALESCE(p.status, ''), v.title, v.sku, v.price_cents, v.inventory, v.inventory_item_id
+             FROM shopify_variants v LEFT JOIN shopify_products p ON p.id = v.product_id ORDER BY p.title, v.title",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(Variant {
+                id: r.get(0)?,
+                product_id: r.get(1)?,
+                product_title: r.get(2)?,
+                product_status: r.get(3)?,
+                title: r.get(4)?,
+                sku: r.get(5)?,
+                price_cents: r.get(6)?,
+                inventory: r.get(7)?,
+                inventory_item_id: r.get(8)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Variant op ID, SKU of (deel van de) naam; precies één, anders een duidelijke fout.
+pub fn find_variant(conn: &Connection, what: &str) -> Result<Variant, String> {
+    let w = what.trim();
+    if w.is_empty() {
+        return Err("Welk product? Geef de naam, SKU of variant-ID".into());
+    }
+    let all = variants(conn)?;
+    if all.is_empty() {
+        return Err("Nog geen producten met varianten gelezen; synchroniseer eerst de webshop (Webshop → Nu bijwerken)".into());
+    }
+    if let Some(v) = all.iter().find(|v| v.id == w || v.sku.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(w))) {
+        return Ok(v.clone());
+    }
+    let low = w.to_lowercase();
+    let hits: Vec<&Variant> = all.iter().filter(|v| v.name().to_lowercase().contains(&low)).collect();
+    match hits.as_slice() {
+        [one] => Ok((*one).clone()),
+        [] => Err(format!("Geen product gevonden voor \"{w}\"")),
+        many => Err(format!("Meerdere producten passen bij \"{w}\": {}. Geef de SKU of de volledige naam", many.iter().take(5).map(|v| v.name()).collect::<Vec<_>>().join(", "))),
+    }
+}
+
+fn need_shop(settings: &Settings) -> Result<(), String> {
+    if shopify::is_configured(settings) { Ok(()) } else { Err("Koppel eerst je Shopify-winkel bij Instellingen → Webshop".into()) }
+}
+
+/// Prijs van een variant aanpassen (routine binnen de regels, anders goedkeuring).
+pub fn propose_price(conn: &Connection, paths: &Paths, settings: &Settings, agent_id: &str, variant: &str, price: &str) -> Result<crate::bedrijfsacties::Proposed, String> {
+    need_shop(settings)?;
+    let v = find_variant(conn, variant)?;
+    let new = parse_price(price)?.filter(|c| *c > 0).ok_or("Nieuwe prijs: bijvoorbeeld 12,95 (meer dan 0)")?;
+    if v.price_cents == Some(new) {
+        return Err(format!("{} kost al {}", v.name(), euro(new)));
+    }
+    let old = v.price_cents;
+    let title = format!("Prijs {}: {} → {}", v.name(), old.map(euro).unwrap_or_else(|| "onbekend".into()), euro(new));
+    let payload = json!({ "variant_id": v.id, "product_id": v.product_id, "name": v.name(), "old_price": old.map(money), "new_price": money(new) });
+    let key = format!("{}:{}:{}", crate::bedrijfsacties::PRIJS, v.id, new);
+    crate::bedrijfsacties::propose(conn, paths, agent_id, crate::bedrijfsacties::PRIJS, APP, KIND_PRIJS, &title, &format!("In Shopify, zichtbaar voor klanten. {title}"), &payload, crate::bedrijfsacties::Change::Price { old, new }, &key)
+}
+
+/// Voorraad (beschikbaar) van een variant op een nieuw aantal zetten.
+pub fn propose_stock(conn: &Connection, paths: &Paths, settings: &Settings, agent_id: &str, variant: &str, quantity: i64) -> Result<crate::bedrijfsacties::Proposed, String> {
+    need_shop(settings)?;
+    let v = find_variant(conn, variant)?;
+    if !(0..=1_000_000).contains(&quantity) {
+        return Err("Voorraad: een aantal van 0 tot 1.000.000".into());
+    }
+    let item = v.inventory_item_id.clone().ok_or_else(|| format!("Shopify gaf geen voorraadgegevens voor {}", v.name()))?;
+    let old = v.inventory.ok_or_else(|| format!("Huidige voorraad van {} onbekend; synchroniseer eerst", v.name()))?;
+    if old == quantity {
+        return Err(format!("{} heeft al {quantity} op voorraad", v.name()));
+    }
+    let title = format!("Voorraad {}: {old} → {quantity}", v.name());
+    let key = format!("{}:{}:{}:{}", crate::bedrijfsacties::VOORRAAD, item, old, quantity);
+    let payload = json!({ "inventory_item_id": item, "name": v.name(), "old": old, "new": quantity, "key": key });
+    crate::bedrijfsacties::propose(conn, paths, agent_id, crate::bedrijfsacties::VOORRAAD, APP, KIND_VOORRAAD, &title, &format!("In Shopify (beschikbare voorraad). {title}"), &payload, crate::bedrijfsacties::Change::Stock { old, new: quantity }, &key)
+}
+
+/// Product publiceren (ACTIVE) of terugzetten naar concept (DRAFT).
+pub fn propose_status(conn: &Connection, paths: &Paths, settings: &Settings, agent_id: &str, product: &str, publish: bool) -> Result<crate::bedrijfsacties::Proposed, String> {
+    need_shop(settings)?;
+    let v = find_variant(conn, product)?;
+    let target = if publish { "ACTIVE" } else { "DRAFT" };
+    if v.product_status == target {
+        return Err(format!("{} is al {}", v.product_title, if publish { "gepubliceerd" } else { "een concept" }));
+    }
+    if v.product_status == "ARCHIVED" {
+        return Err(format!("{} is gearchiveerd; haal het eerst zelf uit het archief in Shopify", v.product_title));
+    }
+    let title = format!("{} {}", if publish { "Publiceren:" } else { "Terug naar concept:" }, v.product_title);
+    let payload = json!({ "product_id": v.product_id, "name": v.product_title, "old": v.product_status, "new": target });
+    let key = format!("{}:{}:{}", crate::bedrijfsacties::STATUS, v.product_id, target);
+    let detail = if publish { "Het product wordt zichtbaar voor klanten in je winkel." } else { "Het product is daarna niet meer zichtbaar voor klanten." };
+    crate::bedrijfsacties::propose(conn, paths, agent_id, crate::bedrijfsacties::STATUS, APP, KIND_STATUS, &title, detail, &payload, crate::bedrijfsacties::Change::Status, &key)
+}
+
 pub struct ShopifyWriter {
     pub base: String,
     pub token: String,
@@ -112,8 +257,11 @@ impl ShopifyWriter {
             .map_err(|_| "Shopify gaf een onverwacht antwoord")?;
         if let Some(errors) = resp["errors"].as_array().filter(|e| !e.is_empty()) {
             let msg = errors[0]["message"].as_str().unwrap_or("onbekende fout");
+            if msg.contains("write_inventory") || (msg.contains("Access denied") && msg.to_lowercase().contains("inventory")) {
+                return Err("Shopify: geen toegang om voorraad aan te passen. Geef de Shopify-app ook de rechten read_inventory en write_inventory (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw; er is niets aangepast".into());
+            }
             if msg.contains("Access denied") || msg.contains("write_products") {
-                return Err("Shopify: geen toegang om producten te maken. Geef de Shopify-app ook het recht write_products (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw".into());
+                return Err("Shopify: geen toegang om producten te maken of aan te passen. Geef de Shopify-app ook het recht write_products (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw".into());
             }
             return Err(format!("Shopify: {msg}"));
         }
@@ -148,10 +296,133 @@ impl ShopifyWriter {
     }
 }
 
+impl ShopifyWriter {
+    fn user_errors(r: &Value) -> Result<(), String> {
+        match r["userErrors"].as_array().and_then(|e| e.first()) {
+            Some(e) => Err(format!("Shopify weigerde de wijziging: {}", e["message"].as_str().unwrap_or("onbekende reden"))),
+            None => Ok(()),
+        }
+    }
+
+    fn variant_price(&self, id: &str) -> Result<Option<Cents>, String> {
+        let d = self.post(READ_VARIANT, json!({ "id": id }))?;
+        if d["productVariant"].is_null() {
+            return Err("Deze variant bestaat niet meer in Shopify; niets aangepast".into());
+        }
+        Ok(d["productVariant"]["price"].as_str().and_then(shopify::parse_money))
+    }
+
+    fn price(&self, p: &Value) -> Result<String, String> {
+        let id = p["variant_id"].as_str().ok_or("Variant ontbreekt")?;
+        let new = p["new_price"].as_str().and_then(shopify::parse_money).ok_or("Nieuwe prijs ontbreekt")?;
+        let expected = p["old_price"].as_str().and_then(shopify::parse_money);
+        let now_price = self.variant_price(id)?;
+        if now_price == Some(new) {
+            return Ok(format!("{} kostte al {} in Shopify; niets veranderd", p["name"].as_str().unwrap_or(""), euro(new)));
+        }
+        if now_price != expected {
+            return Err(format!(
+                "De prijs is intussen in Shopify veranderd (nu {}, verwacht {}); ARNET heeft niets aangepast",
+                now_price.map(euro).unwrap_or_else(|| "onbekend".into()),
+                expected.map(euro).unwrap_or_else(|| "onbekend".into())
+            ));
+        }
+        let product = p["product_id"].as_str().ok_or("Product ontbreekt")?;
+        let d = self.post(PRICE, json!({ "productId": product, "variants": [{ "id": id, "price": money(new) }] }))?;
+        Self::user_errors(&d["productVariantsBulkUpdate"])?;
+        match self.variant_price(id) {
+            Ok(Some(c)) if c == new => Ok(format!("Prijs {} aangepast en gecontroleerd in Shopify: {} → {}", p["name"].as_str().unwrap_or(""), expected.map(euro).unwrap_or_default(), euro(new))),
+            Ok(other) => Err(format!("{}Shopify meldde geen fout, maar de prijs is nu {}; kijk in Shopify", apps::ONZEKER, other.map(euro).unwrap_or_else(|| "onbekend".into()))),
+            Err(e) => Err(format!("{}de wijziging is verstuurd maar niet te controleren ({e}); kijk in Shopify", apps::ONZEKER)),
+        }
+    }
+
+    /// (locatie-ID, locatienaam, beschikbaar) per locatie.
+    fn levels(&self, item: &str) -> Result<Vec<(String, String, i64)>, String> {
+        let d = self.post(READ_STOCK, json!({ "id": item }))?;
+        let it = &d["inventoryItem"];
+        if it.is_null() {
+            return Err("Dit voorraaditem bestaat niet meer in Shopify; niets aangepast".into());
+        }
+        if it["tracked"].as_bool() == Some(false) {
+            return Err("Shopify houdt voor dit product geen voorraad bij (zet \"Voorraad bijhouden\" aan in Shopify); niets aangepast".into());
+        }
+        Ok(it["inventoryLevels"]["nodes"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|l| {
+                let q = l["quantities"].as_array().into_iter().flatten().find(|q| q["name"] == "available").and_then(|q| q["quantity"].as_i64()).unwrap_or(0);
+                (l["location"]["id"].as_str().unwrap_or("").to_string(), l["location"]["name"].as_str().unwrap_or("").to_string(), q)
+            })
+            .collect())
+    }
+
+    fn stock(&self, p: &Value) -> Result<String, String> {
+        let item = p["inventory_item_id"].as_str().ok_or("Voorraaditem ontbreekt")?;
+        let (old, new) = (p["old"].as_i64().ok_or("Oud aantal ontbreekt")?, p["new"].as_i64().ok_or("Nieuw aantal ontbreekt")?);
+        let name = p["name"].as_str().unwrap_or("");
+        let levels = self.levels(item)?;
+        let (loc, loc_name, now_qty) = match levels.as_slice() {
+            [one] => one.clone(),
+            [] => return Err("Dit product heeft geen voorraadlocatie in Shopify; niets aangepast".into()),
+            _ => return Err(format!("{name} ligt op {} locaties; ARNET past voorraad nu alleen aan bij één locatie. Niets aangepast", levels.len())),
+        };
+        if now_qty == new {
+            return Ok(format!("{name} had al {new} op voorraad in Shopify; niets veranderd"));
+        }
+        if now_qty != old {
+            return Err(format!("De voorraad is intussen veranderd (nu {now_qty}, verwacht {old}); ARNET heeft niets aangepast"));
+        }
+        let key = p["key"].as_str().unwrap_or(item);
+        let input = json!({
+            "name": "available",
+            "reason": "correction",
+            "referenceDocumentUri": format!("arnet://bedrijfsactie/{}", key.replace(['/', ':'], "-")),
+            "quantities": [{ "inventoryItemId": item, "locationId": loc, "quantity": new, "changeFromQuantity": old }],
+        });
+        let d = self.post(SET_STOCK, json!({ "input": input, "key": key }))?;
+        Self::user_errors(&d["inventorySetQuantities"])?;
+        match self.levels(item) {
+            Ok(l) if l.iter().any(|(id, _, q)| *id == loc && *q == new) => Ok(format!("Voorraad {name} aangepast en gecontroleerd in Shopify ({loc_name}): {old} → {new}")),
+            Ok(l) => Err(format!("{}Shopify meldde geen fout, maar de voorraad is nu {}; kijk in Shopify", apps::ONZEKER, l.iter().find(|(id, _, _)| *id == loc).map(|x| x.2.to_string()).unwrap_or_else(|| "onbekend".into()))),
+            Err(e) => Err(format!("{}de wijziging is verstuurd maar niet te controleren ({e}); kijk in Shopify", apps::ONZEKER)),
+        }
+    }
+
+    fn product_status(&self, id: &str) -> Result<String, String> {
+        let d = self.post(READ_STATUS, json!({ "id": id }))?;
+        d["product"]["status"].as_str().map(str::to_string).ok_or_else(|| "Dit product bestaat niet meer in Shopify; niets aangepast".into())
+    }
+
+    fn status(&self, p: &Value) -> Result<String, String> {
+        let id = p["product_id"].as_str().ok_or("Product ontbreekt")?;
+        let target = p["new"].as_str().filter(|t| *t == "ACTIVE" || *t == "DRAFT").ok_or("Alleen publiceren of concept")?;
+        let name = p["name"].as_str().unwrap_or("");
+        let now_status = self.product_status(id)?;
+        if now_status == target {
+            return Ok(format!("{name} had in Shopify al de status {target}; niets veranderd"));
+        }
+        if now_status == "ARCHIVED" {
+            return Err(format!("{name} is intussen gearchiveerd in Shopify; niets aangepast"));
+        }
+        let d = self.post(SET_STATUS, json!({ "product": { "id": id, "status": target } }))?;
+        Self::user_errors(&d["productUpdate"])?;
+        match self.product_status(id) {
+            Ok(s) if s == target => Ok(format!("{name} {} en gecontroleerd in Shopify", if target == "ACTIVE" { "gepubliceerd" } else { "teruggezet naar concept" })),
+            Ok(s) => Err(format!("{}Shopify meldde geen fout, maar de status is nu {s}; kijk in Shopify", apps::ONZEKER)),
+            Err(e) => Err(format!("{}de wijziging is verstuurd maar niet te controleren ({e}); kijk in Shopify", apps::ONZEKER)),
+        }
+    }
+}
+
 impl Performer for ShopifyWriter {
     fn perform(&self, kind: &str, payload: &Value) -> Result<String, String> {
         match kind {
             KIND => self.create(payload),
+            KIND_PRIJS => self.price(payload),
+            KIND_VOORRAAD => self.stock(payload),
+            KIND_STATUS => self.status(payload),
             other => Err(format!("Onbekende Shopify-actie: {other}")),
         }
     }
@@ -271,5 +542,153 @@ mod tests {
         let e = w.perform(KIND, &json!({ "title": "X", "description": "", "price": null, "images": [], "tags": [] })).unwrap_err();
         assert!(e.contains("write_products") && e.contains("Dev Dashboard"), "{e}");
         assert!(w.perform("product_verwijderen", &json!({})).is_err(), "alleen de vaste actie");
+    }
+
+    // --- B204: prijs, voorraad, publiceren ---
+
+    fn variant(price: &str) -> String {
+        format!(r#"{{"data":{{"productVariant":{{"id":"gid://shopify/ProductVariant/11","price":"{price}","product":{{"id":"gid://shopify/Product/1"}}}}}}}}"#)
+    }
+    fn levels(qs: &[(&str, i64)]) -> String {
+        let nodes: Vec<String> = qs.iter().map(|(loc, q)| format!(r#"{{"location":{{"id":"gid://shopify/Location/{loc}","name":"Magazijn {loc}"}},"quantities":[{{"name":"available","quantity":{q}}}]}}"#)).collect();
+        format!(r#"{{"data":{{"inventoryItem":{{"id":"gid://shopify/InventoryItem/111","tracked":true,"inventoryLevels":{{"nodes":[{}]}}}}}}}}"#, nodes.join(","))
+    }
+    const OK_BULK: &str = r#"{"data":{"productVariantsBulkUpdate":{"userErrors":[]}}}"#;
+    const OK_SET: &str = r#"{"data":{"inventorySetQuantities":{"inventoryAdjustmentGroup":{"id":"gid://shopify/InventoryAdjustmentGroup/1"},"userErrors":[]}}}"#;
+
+    fn price_payload() -> Value {
+        json!({ "variant_id": "gid://shopify/ProductVariant/11", "product_id": "gid://shopify/Product/1", "name": "Bamboe telefoonhoes", "old_price": "24.95", "new_price": "26.95" })
+    }
+    fn stock_payload() -> Value {
+        json!({ "inventory_item_id": "gid://shopify/InventoryItem/111", "name": "Bamboe telefoonhoes", "old": 3, "new": 8, "key": "shopify.voorraad:111:3:8" })
+    }
+
+    #[test]
+    fn prijs_wordt_gecontroleerd_voor_en_na() {
+        let (base, seen) = server(vec![variant("24.95"), OK_BULK.into(), variant("26.95")]);
+        let w = ShopifyWriter { base, token: "t".into() };
+        let out = w.perform(KIND_PRIJS, &price_payload()).unwrap();
+        assert!(out.contains("gecontroleerd") && out.contains("€ 24,95 → € 26,95"), "{out}");
+        let reqs = seen.lock().unwrap();
+        assert_eq!(reqs.len(), 3);
+        assert!(reqs[1].contains("productVariantsBulkUpdate") && reqs[1].contains("26.95"));
+    }
+
+    #[test]
+    fn prijs_intussen_veranderd_dan_niets_aanpassen() {
+        let (base, seen) = server(vec![variant("22.00")]);
+        let w = ShopifyWriter { base, token: "t".into() };
+        let e = w.perform(KIND_PRIJS, &price_payload()).unwrap_err();
+        assert!(e.contains("intussen") && e.contains("niets aangepast"), "{e}");
+        assert_eq!(seen.lock().unwrap().len(), 1, "geen schrijfverzoek");
+    }
+
+    #[test]
+    fn controle_achteraf_klopt_niet_dan_onzeker() {
+        let (base, _seen) = server(vec![variant("24.95"), OK_BULK.into(), variant("24.95")]);
+        let w = ShopifyWriter { base, token: "t".into() };
+        let e = w.perform(KIND_PRIJS, &price_payload()).unwrap_err();
+        assert!(e.starts_with(apps::ONZEKER), "{e}");
+    }
+
+    #[test]
+    fn voorraad_met_idempotentiesleutel_en_oud_aantal() {
+        let (base, seen) = server(vec![levels(&[("1", 3)]), OK_SET.into(), levels(&[("1", 8)])]);
+        let w = ShopifyWriter { base, token: "t".into() };
+        let out = w.perform(KIND_VOORRAAD, &stock_payload()).unwrap();
+        assert!(out.contains("3 → 8") && out.contains("gecontroleerd"), "{out}");
+        let reqs = seen.lock().unwrap();
+        let set = &reqs[1];
+        assert!(set.contains("@idempotent(key: $key)") && set.contains("\"changeFromQuantity\":3") && set.contains("\"quantity\":8") && set.contains("shopify.voorraad:111:3:8"), "{set}");
+    }
+
+    #[test]
+    fn voorraad_weigert_bij_twijfel() {
+        // Meerdere locaties.
+        let (base, seen) = server(vec![levels(&[("1", 3), ("2", 4)])]);
+        let e = ShopifyWriter { base, token: "t".into() }.perform(KIND_VOORRAAD, &stock_payload()).unwrap_err();
+        assert!(e.contains("2 locaties") && e.contains("Niets aangepast"), "{e}");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // Intussen verkocht.
+        let (base, _) = server(vec![levels(&[("1", 2)])]);
+        assert!(ShopifyWriter { base, token: "t".into() }.perform(KIND_VOORRAAD, &stock_payload()).unwrap_err().contains("nu 2, verwacht 3"));
+        // Geen voorraad bijgehouden.
+        let (base, _) = server(vec![r#"{"data":{"inventoryItem":{"id":"x","tracked":false,"inventoryLevels":{"nodes":[]}}}}"#.into()]);
+        assert!(ShopifyWriter { base, token: "t".into() }.perform(KIND_VOORRAAD, &stock_payload()).unwrap_err().contains("geen voorraad bij"));
+        // Geen schrijfrecht op voorraad.
+        let (base, _) = server(vec![levels(&[("1", 3)]), r#"{"errors":[{"message":"Access denied for inventorySetQuantities field. Required access: `write_inventory` access scope."}]}"#.into()]);
+        let e = ShopifyWriter { base, token: "t".into() }.perform(KIND_VOORRAAD, &stock_payload()).unwrap_err();
+        assert!(e.contains("write_inventory") && e.contains("niets aangepast"), "{e}");
+    }
+
+    #[test]
+    fn publiceren_en_terug() {
+        let st = |s: &str| format!(r#"{{"data":{{"product":{{"id":"gid://shopify/Product/1","status":"{s}"}}}}}}"#);
+        let upd = r#"{"data":{"productUpdate":{"product":{"id":"gid://shopify/Product/1","status":"ACTIVE"},"userErrors":[]}}}"#;
+        let (base, seen) = server(vec![st("DRAFT"), upd.into(), st("ACTIVE")]);
+        let out = ShopifyWriter { base, token: "t".into() }.perform(KIND_STATUS, &json!({ "product_id": "gid://shopify/Product/1", "name": "Hoes", "old": "DRAFT", "new": "ACTIVE" })).unwrap();
+        assert!(out.contains("gepubliceerd en gecontroleerd"), "{out}");
+        assert!(seen.lock().unwrap()[1].contains("\"status\":\"ACTIVE\""));
+        let (base, _) = server(vec![st("ARCHIVED")]);
+        assert!(ShopifyWriter { base, token: "t".into() }.perform(KIND_STATUS, &json!({ "product_id": "p", "name": "Hoes", "new": "ACTIVE" })).unwrap_err().contains("gearchiveerd"));
+        assert!(ShopifyWriter { base: "http://127.0.0.1:9".into(), token: "t".into() }.perform(KIND_STATUS, &json!({ "product_id": "p", "new": "ARCHIVED" })).is_err());
+    }
+
+    fn seed_variant(conn: &Connection) {
+        conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe telefoonhoes', 'DRAFT', 3, 1, 2495)", []).unwrap();
+        conn.execute(
+            "INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 3, 'gid://shopify/InventoryItem/111')",
+            [],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn product_zoeken_op_sku_of_naam() {
+        let (_d, _p, conn) = setup();
+        assert!(find_variant(&conn, "hoes").unwrap_err().contains("synchroniseer"));
+        seed_variant(&conn);
+        assert_eq!(find_variant(&conn, "hoes-1").unwrap().name(), "Bamboe telefoonhoes");
+        assert_eq!(find_variant(&conn, "telefoon").unwrap().id, "gid://shopify/ProductVariant/11");
+        assert!(find_variant(&conn, "fiets").unwrap_err().contains("Geen product"));
+    }
+
+    #[test]
+    fn zonder_routine_wacht_het_en_er_gaat_niets_naar_shopify() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        seed_variant(&conn);
+        let r = propose_price(&conn, &p, &s, AGENT_ID, "HOES-1", "26,95").unwrap();
+        assert!(r.waits_because.unwrap().contains("autonomie"));
+        assert_eq!(crate::approvals::get(&conn, r.action.approval_id).unwrap().status, crate::approvals::WACHT);
+        assert!(crate::approvals::to_execute(&conn).unwrap().is_empty(), "niets uit te voeren zonder jouw akkoord");
+        assert!(propose_price(&conn, &p, &s, AGENT_ID, "HOES-1", "24,95").unwrap_err().contains("kost al"));
+        assert!(propose_stock(&conn, &p, &s, AGENT_ID, "HOES-1", 3).unwrap_err().contains("al 3"));
+        assert!(propose_status(&conn, &p, &s, AGENT_ID, "HOES-1", false).unwrap_err().contains("al een concept"));
+    }
+
+    #[test]
+    fn routine_voorraad_gaat_zelf_door_gecontroleerd_en_maar_een_keer() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        seed_variant(&conn);
+        crate::bedrijfsacties::tests::grant(&conn, &p, AGENT_ID, 3);
+        crate::bedrijfsacties::tests::enable(&conn, &p, AGENT_ID, crate::bedrijfsacties::VOORRAAD);
+        let r = propose_stock(&conn, &p, &s, AGENT_ID, "HOES-1", 8).unwrap();
+        assert!(r.waits_because.is_none());
+        let (base, seen) = server(vec![levels(&[("1", 3)]), OK_SET.into(), levels(&[("1", 8)])]);
+        let make = |_: &str| -> Result<Box<dyn Performer>, String> { Ok(Box::new(ShopifyWriter { base: base.clone(), token: "t".into() })) };
+        let todo = crate::approvals::to_execute(&conn).unwrap();
+        assert_eq!(todo.len(), 1, "routine: zonder kaart klaar om uit te voeren");
+        assert!(apps::execute(&conn, &p, &todo[0], &make).unwrap());
+        let done = apps::get_action(&conn, r.action.id).unwrap();
+        assert_eq!(done.status, "gedaan", "{:?}", done.error);
+        assert!(done.result.unwrap().contains("gecontroleerd"));
+        assert_eq!(seen.lock().unwrap().len(), 3);
+        // Nog een ronde: niets opnieuw; dezelfde wijziging kan niet nog eens worden klaargezet.
+        assert!(crate::approvals::to_execute(&conn).unwrap().is_empty());
+        assert!(propose_stock(&conn, &p, &s, AGENT_ID, "HOES-1", 8).unwrap_err().contains("niets dubbel"));
+        // Te grote sprong: wacht op de gebruiker.
+        assert!(propose_stock(&conn, &p, &s, AGENT_ID, "HOES-1", 500).unwrap().waits_because.unwrap().contains("grens"));
     }
 }

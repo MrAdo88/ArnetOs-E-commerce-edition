@@ -467,7 +467,7 @@ export const nl = {
   "agent.ceo.name": "CEO",
   "agent.ceo.role": "Verdeelt taken, stelt prioriteiten en bewaakt de prestaties van alle agents",
   "agent.shopify.name": "Shopify",
-  "agent.shopify.role": "Producten, voorraad, bestellingen en prijzen (eerst alleen lezen)",
+  "agent.shopify.role": "Producten, voorraad, bestellingen en prijzen (aanpassen met jouw goedkeuring of routineregel)",
   "agent.assistent.name": "Executive Assistant",
   "agent.assistent.role": "Briefings en meldingen bij budgetten, dalingen en goedkeuringen",
   "agent.marketing.name": "Marketing",

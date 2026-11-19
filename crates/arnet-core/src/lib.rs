@@ -5,6 +5,7 @@ pub mod afhankelijkheden;
 pub mod achtergrond;
 pub mod account;
 pub mod ad_actions;
+pub mod bedrijfsacties;
 pub mod agentconfig;
 pub mod agents;
 pub mod ai;

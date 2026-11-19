@@ -168,7 +168,10 @@ pub fn default_for(agent: &Agent) -> AgentConfig {
     let template = if agent.template_id.is_empty() { agent.id.as_str() } else { agent.template_id.as_str() };
     let extra: &[(&str, &[&str])] = match template {
         "ceo" => &[("agents", &["lezen", "uitvoeren"]), ("administratie", &["lezen"]), ("winkel", &["lezen"]), ("apps", &["lezen"])],
-        "shopify" | "finance" => &[("winkel", &["lezen"]), ("administratie", &["lezen"])],
+        // B204: de Shopify-agent mag wijzigingen klaarzetten; uitvoeren gebeurt pas na goedkeuring of
+        // als routine die de gebruiker zelf heeft aangezet (autonomie 3 + routineregel).
+        "shopify" => &[("winkel", &["lezen", "schrijven"]), ("administratie", &["lezen"])],
+        "finance" => &[("winkel", &["lezen"]), ("administratie", &["lezen"])],
         "assistent" => &[("berichten", &["extern"]), ("administratie", &["lezen"]), ("apps", &["lezen", "schrijven"])],
         "marketing" => &[("winkel", &["lezen"]), ("web", &["lezen"]), ("berichten", &["schrijven"])],
         "facturatie" | "boekhouding" => &[("administratie", &["lezen", "schrijven"]), ("berichten", &["schrijven", "extern"])],

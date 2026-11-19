@@ -462,7 +462,7 @@ export const ar: Record<Key, string> = {
   "agent.ceo.name": "المدير التنفيذي",
   "agent.ceo.role": "يوزّع المهام ويحدد الأولويات ويتابع أداء جميع الوكلاء",
   "agent.shopify.name": "Shopify",
-  "agent.shopify.role": "المنتجات والمخزون والطلبات والأسعار (قراءة فقط في البداية)",
+  "agent.shopify.role": "المنتجات والمخزون والطلبات والأسعار (التعديل بموافقتك أو وفق قاعدة روتينية)",
   "agent.assistent.name": "المساعد التنفيذي",
   "agent.assistent.role": "ملخصات وتنبيهات حول الميزانيات والانخفاضات والموافقات",
   "agent.marketing.name": "التسويق",

@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
+import type { BusinessOverview, BusinessRule, ShopVariant } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { BrandIcon } from "../components/BrandIcon";
@@ -66,9 +67,9 @@ export function Webshop() {
       <div className="row between">
         <BrandIcon name="shopify" size={28} />
         <p className="lead">
-          <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Shopify-agent <strong>leest alleen</strong>: hij
-          kan niets in je winkel veranderen. Elk kwartier haalt hij producten, voorraad en de bestellingen van de laatste
-          30 dagen op.
+          <ShieldCheck size={16} aria-hidden className="inline-icon" /> Elk kwartier haalt de Shopify-agent producten,
+          voorraad en de bestellingen van de laatste 30 dagen op. Iets <strong>veranderen</strong> in je winkel gebeurt
+          alleen na jouw goedkeuring, of als routine die jij hieronder zelf aanzet.
         </p>
         <button className="btn ghost" disabled={busy} onClick={syncNow}>
           <RefreshCw size={16} aria-hidden /> Nu ophalen
@@ -101,6 +102,8 @@ export function Webshop() {
           <div className="card-note">van {s?.product_count ?? 0} producten</div>
         </div>
       </div>
+
+      <StoreActions />
 
       <NewProduct />
 
@@ -165,6 +168,205 @@ export function Webshop() {
         )}
       </section>
     </div>
+  );
+}
+
+const OP_STATUS: Record<string, [string, string]> = {
+  wacht_op_goedkeuring: ["Wacht op jou", "via"],
+  bezig: ["Bezig…", "via"],
+  gedaan: ["Gedaan", "ok"],
+  onzeker: ["Onzeker: kijk in Shopify", "off"],
+  mislukt: ["Mislukt", "off"],
+  afgewezen: ["Afgewezen", "off"],
+};
+
+const euro = (c: number | null) => (c === null ? "?" : `€ ${(c / 100).toFixed(2).replace(".", ",")}`);
+
+/**
+ * B204: Business Action Orchestrator op de Webshop-pagina. Prijs, voorraad en publiceren aanpassen gaat via de
+ * Shopify-agent: met jouw goedkeuring, of zelfstandig als routine binnen de grenzen die je hier instelt. Elke actie
+ * wordt vooraf (klopt de oude waarde nog?) en achteraf (staat de nieuwe waarde echt in Shopify?) gecontroleerd.
+ */
+function StoreActions() {
+  const { backend, navigate, onChange } = useApp();
+  const [ov, setOv] = useState<BusinessOverview | null>(null);
+  const [variants, setVariants] = useState<ShopVariant[]>([]);
+  const [variant, setVariant] = useState("");
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const reload = useCallback(async () => {
+    const [o, v] = await Promise.all([backend.businessOverview(), backend.shopifyVariants()]);
+    setOv(o);
+    setVariants(v);
+    setVariant((cur) => cur || v[0]?.id || "");
+  }, [backend]);
+  useEffect(() => {
+    void reload().catch((e) => setNote({ ok: false, text: errorText(e) }));
+    const t = setInterval(() => void reload().catch(() => undefined), 5000);
+    return () => clearInterval(t);
+  }, [reload]);
+  const chosen = variants.find((v) => v.id === variant) ?? null;
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = (kind: "prijs" | "voorraad" | "status", value: string) =>
+    run(async () => {
+      const r = await backend.shopifyChange(kind, variant, value);
+      return r.waits_because
+        ? `"${r.action.title}" wacht op jouw goedkeuring (geen routine: ${r.waits_because}). Er is nog niets in Shopify veranderd.`
+        : `"${r.action.title}" valt binnen jouw routineregels en wordt uitgevoerd en gecontroleerd.`;
+    });
+  const ruleFor = (action: string): BusinessRule =>
+    ov?.rules.find((r) => r.agent_id === "shopify" && r.action === action) ?? { agent_id: "shopify", action, enabled: false, max_change_pct: 10, max_qty_delta: 20, max_per_day: 20, updated_at: "" };
+  const saveRule = (r: BusinessRule) => run(async () => {
+    const saved = await backend.businessRuleSet(r);
+    return `Routineregel opgeslagen: ${saved.enabled ? "aan" : "uit"}`;
+  });
+  return (
+    <section className="card stack" role="region" aria-label="Winkelacties">
+      <h2 className="section-title">Winkelacties (prijs, voorraad, publiceren)</h2>
+      <p className="muted">
+        De Shopify-agent zet de wijziging klaar. Standaard <strong>wacht elke wijziging op jouw goedkeuring</strong>. Wil je dat hij routinewerk zelf doet, zet
+        dan hieronder een regel aan en geef de Shopify-agent autonomie 3 (Agents → Shopify → Instellingen). ARNET controleert vooraf of de oude waarde nog
+        klopt en leest achteraf terug of Shopify de nieuwe waarde echt heeft. Je Shopify-app heeft hiervoor <code>write_products</code> en, voor voorraad,{" "}
+        <code>write_inventory</code> nodig.
+      </p>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {variants.length === 0 ? (
+        <p className="muted">Nog geen producten gelezen. Klik bovenaan op "Nu ophalen".</p>
+      ) : (
+        <div className="stack">
+          <label className="field">
+            <span>Product</span>
+            <select aria-label="Product om aan te passen" value={variant} onChange={(e) => setVariant(e.target.value)}>
+              {variants.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.title && v.title !== "Default Title" ? `${v.product_title} – ${v.title}` : v.product_title} · {euro(v.price_cents)} · voorraad {v.inventory ?? "?"}
+                  {v.sku ? ` · ${v.sku}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row">
+            <input aria-label="Nieuwe prijs" inputMode="decimal" placeholder="Nieuwe prijs, bijv. 26,95" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <button className="btn" disabled={busy || !price.trim()} onClick={() => void change("prijs", price)}>
+              Prijs aanpassen
+            </button>
+            <input aria-label="Nieuwe voorraad" inputMode="numeric" placeholder="Nieuwe voorraad, bijv. 8" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <button className="btn" disabled={busy || !qty.trim()} onClick={() => void change("voorraad", qty)}>
+              Voorraad aanpassen
+            </button>
+            {chosen && chosen.product_status !== "ARCHIVED" && (
+              <button className="btn ghost" disabled={busy} onClick={() => void change("status", chosen.product_status === "ACTIVE" ? "DRAFT" : "ACTIVE")}>
+                {chosen.product_status === "ACTIVE" ? "Terug naar concept" : "Publiceren"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <h3>Routinewerk (zonder te vragen, binnen jouw grenzen)</h3>
+      <label className="row">
+        <input
+          type="checkbox"
+          aria-label="Routinewerk gepauzeerd"
+          checked={ov?.paused ?? false}
+          disabled={busy || !ov}
+          onChange={(e) => {
+            const pause = e.target.checked;
+            void run(async () => {
+              await backend.businessPause(pause);
+              return pause ? "Routinewerk gepauzeerd: alles wacht weer op jou." : "Routinewerk weer toegestaan.";
+            });
+          }}
+        />
+        <span>
+          <strong>Pauze</strong>: alle automatische winkelacties stoppen (voorstellen blijven mogelijk)
+        </span>
+      </label>
+      <ul className="cm-list">
+        {(ov?.actions ?? []).map(([id, label]) => {
+          const r = ruleFor(id);
+          // Nieuwe sleutel na opslaan: dan begint de rij opnieuw met de opgeslagen waarden.
+          return <RuleRow key={`${id}-${r.updated_at}`} label={label} rule={r} busy={busy} onSave={saveRule} />;
+        })}
+      </ul>
+
+      <h3>Laatste winkelacties</h3>
+      {ov && ov.recent.length === 0 ? (
+        <p className="muted">Nog geen winkelacties.</p>
+      ) : (
+        <ul className="cm-list" aria-label="Laatste winkelacties">
+          {(ov?.recent ?? []).map((o) => {
+            const [label, cls] = OP_STATUS[o.status] ?? [o.status, "off"];
+            return (
+              <li key={o.op_key} className="cm-item">
+                <div className="cm-item-head">
+                  <b>{o.title}</b>
+                  <span className={`sw-st ${cls}`}>{label}</span>
+                  {o.routine && <span className="sw-st via">routine</span>}
+                </div>
+                {(o.result || o.error) && <p className="small">{o.error ?? o.result}</p>}
+                <p className="muted small">{formatDateTime(o.created_at)}</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <button className="btn ghost small" onClick={() => navigate("approvals")}>
+        Naar Goedkeuringen
+      </button>
+    </section>
+  );
+}
+
+function RuleRow({ label, rule, busy, onSave }: { label: string; rule: BusinessRule; busy: boolean; onSave: (r: BusinessRule) => void }) {
+  const [r, setR] = useState(rule);
+  const num = (k: "max_change_pct" | "max_qty_delta" | "max_per_day", v: string) => setR({ ...r, [k]: Number(v) || 0 });
+  return (
+    <li className="cm-item" aria-label={`Routineregel ${label}`}>
+      <label className="row">
+        <input type="checkbox" aria-label={`Routine: ${label}`} checked={r.enabled} onChange={(e) => setR({ ...r, enabled: e.target.checked })} />
+        <b>{label}</b>
+      </label>
+      <div className="row small">
+        {r.action.endsWith("prijs") && (
+          <label className="field">
+            <span>Hooguit ± % per keer</span>
+            <input aria-label={`Prijsgrens ${label}`} inputMode="numeric" value={r.max_change_pct} onChange={(e) => num("max_change_pct", e.target.value)} />
+          </label>
+        )}
+        {r.action.endsWith("voorraad") && (
+          <label className="field">
+            <span>Hooguit ± stuks per keer</span>
+            <input aria-label={`Voorraadgrens ${label}`} inputMode="numeric" value={r.max_qty_delta} onChange={(e) => num("max_qty_delta", e.target.value)} />
+          </label>
+        )}
+        <label className="field">
+          <span>Hooguit per dag</span>
+          <input aria-label={`Daggrens ${label}`} inputMode="numeric" value={r.max_per_day} onChange={(e) => num("max_per_day", e.target.value)} />
+        </label>
+        <button className="btn small" disabled={busy} onClick={() => onSave(r)}>
+          Opslaan
+        </button>
+      </div>
+    </li>
   );
 }
 
