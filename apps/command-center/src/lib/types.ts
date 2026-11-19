@@ -352,6 +352,55 @@ export interface ShopProduct {
   price_cents: number | null;
 }
 
+/** B204: variant zoals bij de laatste synchronisatie gelezen. */
+export interface ShopVariant {
+  id: string;
+  product_id: string;
+  product_title: string;
+  product_status: string;
+  title: string;
+  sku: string | null;
+  price_cents: number | null;
+  inventory: number | null;
+  inventory_item_id: string | null;
+}
+
+/** B204: routineregel (autonomie 3: binnen deze grenzen zonder te vragen). */
+export interface BusinessRule {
+  agent_id: string;
+  action: string;
+  enabled: boolean;
+  max_change_pct: number;
+  max_qty_delta: number;
+  max_per_day: number;
+  updated_at: string;
+}
+
+export interface BusinessOpRow {
+  op_key: string;
+  agent_id: string;
+  action: string;
+  routine: boolean;
+  created_at: string;
+  title: string;
+  status: AppAction["status"];
+  result: string | null;
+  error: string | null;
+}
+
+export interface BusinessOverview {
+  paused: boolean;
+  actions: [string, string][];
+  rules: BusinessRule[];
+  recent: BusinessOpRow[];
+}
+
+export interface BusinessProposed {
+  action: AppAction;
+  /** Waarom het geen routine is (wacht op jou); null = routine. */
+  waits_because: string | null;
+}
+
 export interface ShopOrder {
   id: string;
   name: string;

@@ -115,7 +115,7 @@ type AgentSeed = (&'static str, &'static str, &'static str, i64, Cents, Option<C
 
 const AGENTS: [AgentSeed; 11] = [
     ("ceo", "CEO", "Verdeelt taken, stelt prioriteiten en bewaakt de prestaties van alle agents", 3, 0, Some(0)),
-    ("shopify", "Shopify", "Producten, voorraad, bestellingen en prijzen (eerst alleen lezen)", 4, 0, Some(0)),
+    ("shopify", "Shopify", "Producten, voorraad, bestellingen en prijzen (aanpassen met jouw goedkeuring of routineregel)", 4, 0, Some(0)),
     ("assistent", "Executive Assistant", "Briefings en WhatsApp-meldingen bij budgetten, dalingen en goedkeuringen", 5, 0, Some(0)),
     ("marketing", "Marketing", "Advertenties, social media, e-mailcampagnes en SEO", 6, 0, Some(10_000)),
     ("video", "Video-editing", "Knippen, ondertitels en shorts/reels uit lange video's", 6, 0, Some(0)),
@@ -1455,6 +1455,45 @@ CREATE TABLE IF NOT EXISTS team_board (
 CREATE INDEX IF NOT EXISTS team_board_root ON team_board (root_id);
 ";
 
+/// V57 (B204): Business Action Orchestrator. Varianten uit Shopify (prijs/voorraad per variant), regels
+/// voor routinewerk per agent (autonomie 3: binnen jouw grenzen zonder te vragen), één pauzeknop voor
+/// alle automatische schrijfacties, en een sleutel per bedrijfsactie zodat niets twee keer gebeurt.
+pub const SCHEMA_V57: &str = "
+CREATE TABLE IF NOT EXISTS shopify_variants (
+    id                TEXT PRIMARY KEY,
+    product_id        TEXT NOT NULL,
+    title             TEXT NOT NULL,
+    sku               TEXT,
+    price_cents       INTEGER,
+    inventory         INTEGER,
+    inventory_item_id TEXT
+);
+CREATE INDEX IF NOT EXISTS shopify_variants_product ON shopify_variants (product_id);
+CREATE TABLE IF NOT EXISTS routine_rules (
+    agent_id       TEXT NOT NULL,
+    action         TEXT NOT NULL,
+    enabled        INTEGER NOT NULL DEFAULT 0,
+    max_change_pct INTEGER NOT NULL DEFAULT 10,
+    max_qty_delta  INTEGER NOT NULL DEFAULT 20,
+    max_per_day    INTEGER NOT NULL DEFAULT 20,
+    updated_at     TEXT NOT NULL,
+    PRIMARY KEY (agent_id, action)
+);
+CREATE TABLE IF NOT EXISTS routine_state (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    paused     INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS business_ops (
+    op_key     TEXT PRIMARY KEY,
+    action_id  INTEGER NOT NULL,
+    agent_id   TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    routine    INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+";
+
 /// V53 (B121): online AI-koppeling met eigen inlog (OAuth 2.1, zie mcp_oauth.rs). Apps die zich
 /// aanmelden, inlogverzoeken die op "Toestaan" in ARNET wachten, en gehashte toegangssleutels.
 /// Autonome ontwikkelaar fase 6 (B171): zelf voorgestelde, geteste vaardigheden (reeksen lees-gereedschap).
@@ -1565,7 +1604,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 56;
+pub const LATEST: i64 = 57;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1861,6 +1900,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 56 {
         conn.execute_batch(&format!("{SCHEMA_V56} PRAGMA user_version = 56;")).map_err(err)?;
+    }
+    if version < 57 {
+        conn.execute_batch(&format!("{SCHEMA_V57} PRAGMA user_version = 57;")).map_err(err)?;
     }
     Ok(())
 }

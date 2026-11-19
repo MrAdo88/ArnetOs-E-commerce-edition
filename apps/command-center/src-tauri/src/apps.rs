@@ -156,6 +156,56 @@ pub async fn shopify_product_propose(title: String, description: String, price: 
     .await
 }
 
+// --- Business Action Orchestrator (B204) ---
+
+use arnet_core::bedrijfsacties::{self, Overview as BusinessOverview, Proposed, Rule};
+use arnet_core::shopify_schrijven::Variant;
+
+#[tauri::command]
+pub async fn business_overview() -> Result<BusinessOverview, String> {
+    let p = paths()?;
+    blocking(move || bedrijfsacties::overview(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn business_rule_set(rule: Rule) -> Result<Rule, String> {
+    let p = paths()?;
+    blocking(move || bedrijfsacties::set_rule(&db::open(&p)?, &p, &rule)).await
+}
+
+#[tauri::command]
+pub async fn business_pause(paused: bool) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || bedrijfsacties::set_paused(&db::open(&p)?, &p, paused)).await
+}
+
+#[tauri::command]
+pub async fn shopify_variants() -> Result<Vec<Variant>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::shopify_schrijven::variants(&db::open(&p)?)).await
+}
+
+/// De gebruiker zet zelf een wijziging klaar (via de Shopify-agent, dus dezelfde regels en controles).
+#[tauri::command]
+pub async fn shopify_change(kind: String, variant: String, value: String) -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = arnet_core::store::load_settings(&p)?;
+        let conn = db::open(&p)?;
+        let agent = arnet_core::shopify_schrijven::AGENT_ID;
+        match kind.as_str() {
+            "prijs" => arnet_core::shopify_schrijven::propose_price(&conn, &p, &settings, agent, &variant, &value),
+            "voorraad" => {
+                let n: i64 = value.trim().parse().map_err(|_| "Voorraad: een heel getal, bijvoorbeeld 8".to_string())?;
+                arnet_core::shopify_schrijven::propose_stock(&conn, &p, &settings, agent, &variant, n)
+            }
+            "status" => arnet_core::shopify_schrijven::propose_status(&conn, &p, &settings, agent, &variant, value == "ACTIVE"),
+            other => Err(format!("Onbekende wijziging: {other}")),
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn apps_meta_propose(network: String, text: String, image_file: String, image_url: String, when: String) -> Result<Action, String> {
     let p = paths()?;

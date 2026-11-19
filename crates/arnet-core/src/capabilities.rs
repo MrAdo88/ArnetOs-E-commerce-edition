@@ -201,9 +201,10 @@ pub fn registry(i: &Inputs) -> Vec<Capability> {
         detail: detail_for(shop_status, "Shopify"),
         operations: vec![
             op("Bestellingen en producten lezen", false, false, L2, l2 && shop_status != "niet_gekoppeld"),
-            op("Prijzen of producten wijzigen", true, true, "Altijd jouw goedkeuring", false),
+            op("Prijs, voorraad en publiceren aanpassen (gecontroleerd)", true, true, "Jouw goedkeuring, of routine die jij aanzet (Webshop → Winkelacties); Shopify-recht write_products/write_inventory", shop_status == "verbonden"),
+            op("Nieuw product als concept", true, true, "Jouw goedkeuring; Shopify-recht write_products", shop_status == "verbonden"),
         ],
-        limits: "Wijzigingen in je winkel nooit zonder jouw goedkeuring.".into(),
+        limits: "Wijzigingen in je winkel alleen met jouw goedkeuring, of als routine binnen grenzen die jij instelt (autonomie 3, regel aan, pauzeknop). Geld, terugbetalen en verwijderen nooit als routine.".into(),
         cancel: true,
         kan_intrekken: false,
         next: if shop_status == "verbonden" { String::new() } else { "Vul je winkel en sleutel in bij Instellingen → Apps & Accounts.".into() },

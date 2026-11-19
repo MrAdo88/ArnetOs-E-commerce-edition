@@ -1496,7 +1496,8 @@ describe("Command Center", () => {
     expect(await screen.findByText("Actief · alleen lezen")).toBeTruthy();
 
     nav("Webshop");
-    expect(await screen.findByText(/leest alleen/)).toBeTruthy();
+    // B204: veranderen alleen na goedkeuring of routine die je zelf aanzet.
+    expect(await screen.findByText(/alleen na jouw goedkeuring/)).toBeTruthy();
     expect(screen.getByText("Nog geen producten gelezen.")).toBeTruthy();
     nav("Nu ophalen");
     expect(await screen.findByText("Bamboe telefoonhoes")).toBeTruthy();
@@ -2831,6 +2832,48 @@ describe("Command Center", () => {
     expect(ap.detail).toContain("€ 19,95");
   });
 
+  it("B204: winkelacties wachten op jou, tenzij jij routine aanzet; nooit dubbel; pauze stopt routine", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Winkelacties" }));
+    await waitFor(() => expect((box.getByLabelText("Product om aan te passen") as HTMLSelectElement).value).toBe("v1"));
+    // Standaard: wacht op goedkeuring, er gaat niets naar Shopify.
+    fireEvent.change(box.getByLabelText("Nieuwe prijs"), { target: { value: "26,95" } });
+    fireEvent.click(box.getByRole("button", { name: "Prijs aanpassen" }));
+    expect(await box.findByText(/wacht op jouw goedkeuring \(geen routine: autonomie van/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "Prijs Bamboe telefoonhoes: € 24,95 → € 26,95")).toBe(true);
+    // Dezelfde wijziging nog eens: geweigerd.
+    fireEvent.click(box.getByRole("button", { name: "Prijs aanpassen" }));
+    expect(await box.findByText(/er gebeurt niets dubbel/)).toBeTruthy();
+    // Routine aanzetten: autonomie 3 + regel voor voorraad.
+    const cfg = await backend.agentSettings("shopify");
+    await backend.agentSettingsSave("shopify", { ...cfg.stored.config, autonomy: 3 }, "test");
+    const rule = within(box.getByRole("listitem", { name: /Routineregel Voorraad/ }));
+    fireEvent.click(rule.getByRole("checkbox"));
+    fireEvent.click(rule.getByRole("button", { name: "Opslaan" }));
+    expect(await box.findByText("Routineregel opgeslagen: aan")).toBeTruthy();
+    fireEvent.change(box.getByLabelText("Nieuwe voorraad"), { target: { value: "8" } });
+    fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
+    expect(await box.findByText(/valt binnen jouw routineregels/)).toBeTruthy();
+    const recent = within(box.getByRole("list", { name: "Laatste winkelacties" }));
+    expect(await recent.findByText("Voorraad Bamboe telefoonhoes: 3 → 8")).toBeTruthy();
+    expect(recent.getAllByText("routine")).toHaveLength(1);
+    // Te grote sprong: buiten de grens → wacht op jou.
+    fireEvent.change(box.getByLabelText("Nieuwe voorraad"), { target: { value: "500" } });
+    fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
+    expect(await box.findByText(/meer dan jouw grens van 20/)).toBeTruthy();
+    // Pauze: alles wacht weer.
+    fireEvent.click(box.getByLabelText("Routinewerk gepauzeerd"));
+    expect(await box.findByText(/Routinewerk gepauzeerd/)).toBeTruthy();
+    fireEvent.change(box.getByLabelText("Nieuwe voorraad"), { target: { value: "9" } });
+    fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
+    expect(await box.findByText(/geen routine: routinewerk staat op pauze/)).toBeTruthy();
+  });
+
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
     const backend = createMockBackend("e-commerce");
     expect(await backend.growthImportShopify()).toBe(0);
@@ -3732,7 +3775,8 @@ describe("Softwareregister (B161)", () => {
     expect(row.textContent).toMatch(/lezen kan niet/);
     // Koppeling zonder account en sleutel is nooit "Verbonden".
     fireEvent.change(page.getByRole("textbox", { name: "Zoek software" }), { target: { value: "shopify" } });
-    const shop = (await page.findByText(/^Shopify/)).closest("tr") as HTMLElement;
+    // B204: naast de koppeling staat ook het schrijfrecht van de Shopify-agent ("Shopify (schrijven)").
+    const shop = (await page.findByText(/^Shopify \(webwinkel\)/)).closest("tr") as HTMLElement;
     expect(shop.textContent).toMatch(/Niet gekoppeld/);
     expect(shop.textContent).not.toMatch(/Verbonden/);
     // Per editie: alle edities als kolom, de webhook-apps samengevat in één regel.

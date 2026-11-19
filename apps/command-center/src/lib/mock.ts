@@ -164,6 +164,9 @@ import type {
   ShopSummary,
   Task,
   Weergave,
+  BusinessOpRow,
+  BusinessRule,
+  ShopVariant,
 } from "./types";
 
 const SECRET_LABELS: Record<SecretName, string> = {
@@ -472,6 +475,8 @@ const ENGINEERING: [string, string, string, boolean][] = [
 function mockAgentConfig(agent: Agent): AgentConfig {
   const tools: Record<string, string[]> = { ai: ["uitvoeren"] };
   if (agent.hard_limit_cents !== 0) tools.geld = ["betalen"];
+  // B204: de Shopify-agent mag wijzigingen klaarzetten (uitvoeren: goedkeuring of jouw routineregel).
+  if (agent.id === "shopify") tools.winkel = ["lezen", "schrijven"];
   if (agent.id === "creative") {
     tools.web = ["lezen"];
     tools.bestanden = ["lezen", "schrijven", "uitvoeren"];
@@ -1569,6 +1574,80 @@ export function createMockBackend(
     append("Voorstel (wacht op goedkeuring)", `${appName[app]}: ${title}`, agent?.name ?? agentId);
     return { ...act };
   };
+  // Business Action Orchestrator (B204): dezelfde regels als bedrijfsacties.rs. Demo: niets gaat naar Shopify.
+  const BUSINESS_ACTIONS: [string, string][] = [
+    ["shopify.prijs", "Prijs van een variant aanpassen (Shopify)"],
+    ["shopify.voorraad", "Voorraad van een variant aanpassen (Shopify)"],
+    ["shopify.status", "Product publiceren of terug naar concept (Shopify)"],
+  ];
+  const businessRules: BusinessRule[] = [];
+  let businessPaused = false;
+  const businessOps: (Omit<BusinessOpRow, "title" | "status" | "result" | "error"> & { action_id: number })[] = [];
+  const euroText = (c: number) => `€ ${Math.trunc(c / 100)},${String(c % 100).padStart(2, "0")}`;
+  const bizLabel = (a: string) => BUSINESS_ACTIONS.find(([id]) => id === a)?.[1] ?? "Onbekende actie";
+  const shopVariants = (): ShopVariant[] =>
+    shopSynced
+      ? shopProducts.map((p) => ({ id: `v${p.id}`, product_id: p.id, product_title: p.title, product_status: p.status, title: "Default Title", sku: `SKU-${p.id}`, price_cents: p.price_cents, inventory: p.inventory, inventory_item_id: `i${p.id}` }))
+      : [];
+  const findVariant = (what: string): ShopVariant => {
+    const w = what.trim();
+    if (!w) throw "Welk product? Geef de naam, SKU of variant-ID";
+    const all = shopVariants();
+    if (!all.length) throw "Nog geen producten met varianten gelezen; synchroniseer eerst de webshop (Webshop → Nu bijwerken)";
+    const exact = all.find((v) => v.id === w || v.sku?.toLowerCase() === w.toLowerCase());
+    if (exact) return exact;
+    const hits = all.filter((v) => v.product_title.toLowerCase().includes(w.toLowerCase()));
+    if (hits.length === 1) return hits[0];
+    if (!hits.length) throw `Geen product gevonden voor "${w}"`;
+    throw `Meerdere producten passen bij "${w}": ${hits.slice(0, 5).map((v) => v.product_title).join(", ")}. Geef de SKU of de volledige naam`;
+  };
+  type Change = { kind: "prijs"; old: number | null; next: number } | { kind: "voorraad"; old: number; next: number } | { kind: "status" };
+  const routineReason = (agentId: string, action: string, ch: Change): { ok: true; why: string } | { ok: false; why: string } => {
+    if (stop.active) return { ok: false, why: "noodstop actief" };
+    if (businessPaused) return { ok: false, why: "routinewerk staat op pauze" };
+    const st = agentStore(agentId);
+    const name = agents.find((a) => a.id === agentId)?.name ?? agentId;
+    if (st.current.config.autonomy < 3) return { ok: false, why: `autonomie van ${name} is ${st.current.config.autonomy}; routinewerk kan vanaf 3 (Zelfstandig)` };
+    if (!st.current.config.tools.winkel?.includes("schrijven")) return { ok: false, why: `${name} heeft geen recht "winkel: schrijven"` };
+    const r = businessRules.find((x) => x.agent_id === agentId && x.action === action && x.enabled);
+    if (!r) return { ok: false, why: `geen routineregel aan voor "${bizLabel(action)}"` };
+    const today = businessOps.filter((o) => o.agent_id === agentId && o.action === action && o.routine && o.created_at.slice(0, 10) === now().slice(0, 10)).length;
+    if (today >= r.max_per_day) return { ok: false, why: `daggrens van ${r.max_per_day} routineacties bereikt` };
+    if (ch.kind === "prijs") {
+      if (ch.old === null) return { ok: false, why: "huidige prijs onbekend" };
+      if (ch.old <= 0 || ch.next <= 0) return { ok: false, why: "prijs van 0 is nooit routine" };
+      const pct = Math.ceil((Math.abs(ch.next - ch.old) * 100) / ch.old);
+      if (pct > r.max_change_pct) return { ok: false, why: `prijswijziging van ${pct}% is meer dan jouw grens van ${r.max_change_pct}%` };
+      return { ok: true, why: `prijs ±${pct}% (grens ${r.max_change_pct}%)` };
+    }
+    if (ch.kind === "voorraad") {
+      const d = Math.abs(ch.next - ch.old);
+      if (d > r.max_qty_delta) return { ok: false, why: `voorraadwijziging van ${d} stuks is meer dan jouw grens van ${r.max_qty_delta}` };
+      return { ok: true, why: `voorraad ±${d} (grens ${r.max_qty_delta})` };
+    }
+    return { ok: true, why: "publiceren/concept is aangezet als routine" };
+  };
+  const bizPropose = (action: string, kind: string, title: string, detail: string, payload: Record<string, unknown>, ch: Change, key: string) => {
+    const prev = businessOps.find((o) => o.op_key === key);
+    if (prev) {
+      const a = appActions.find((x) => x.id === prev.action_id);
+      if (a && a.status !== "mislukt" && a.status !== "afgewezen") throw `Deze wijziging staat al klaar of is al gedaan (actie #${a.id}, ${a.status}); er gebeurt niets dubbel`;
+      businessOps.splice(businessOps.indexOf(prev), 1);
+    }
+    const r = routineReason("shopify", action, ch);
+    const act = appPropose("shopify", "shopify", kind, title, detail, payload, null);
+    if (r.ok) {
+      const ap = approvals.find((x) => x.id === act.approval_id)!;
+      Object.assign(ap, { status: "automatisch", reason: `Routine binnen jouw regels: ${r.why}`, decided_at: now(), decided_by: "systeem" });
+      // Demo: de echte app voert dit uit in de volgende runtime-ronde en controleert het in Shopify.
+      const real = appActions.find((x) => x.id === act.id)!;
+      Object.assign(real, { status: "gedaan", result: "demo: niets naar Shopify gestuurd (in de echte app: uitgevoerd en gecontroleerd)", updated_at: now() });
+      append("Routineactie (binnen jouw regels)", `Shopify: ${title}`, "Shopify");
+    }
+    businessOps.unshift({ op_key: key, action_id: act.id, agent_id: "shopify", action, routine: r.ok, created_at: now() });
+    return { action: { ...appActions.find((x) => x.id === act.id)! }, waits_because: r.ok ? null : r.why };
+  };
+
   const appEmail = (s: string) => {
     const t = s.trim();
     if (!/^[^\s<>,;"@]+@[^\s<>,;"@]+\.[^\s<>,;"@]+$/.test(t)) throw `"${t}" is geen geldig e-mailadres`;
@@ -2491,7 +2570,7 @@ export function createMockBackend(
         { id: "agents", name: "Je ARNET-agents", kind: "intern", status: s.aria_opdrachten ? "lokaal" : "uit", detail: "ARIA geeft opdrachten aan je agents; die werken met hun eigen rechten, budget en goedkeuringen.", operations: [op("Opdracht geven, stand opvragen, dagoverzicht", true, false, L3, s.aria_opdrachten)], limits: "Kosten alleen als een agent een betaalde AI gebruikt die jij hebt ingesteld.", cancel: true, next: s.aria_opdrachten ? "" : "Zet ARIA-acties niveau 3 aan." },
         { id: "ai-koppeling", name: "AI-koppeling (ChatGPT, Claude, Claude Code, Codex, VS Code, Cursor)", kind: "intern", status: s.mcp_enabled ? "lokaal" : "uit", detail: s.mcp_enabled ? "Andere AI-apps kunnen je team bevragen en opdrachten geven (na jouw Toestaan per app)." : "Staat uit.", operations: [op("Teamstatus opvragen, opdrachten geven en stoppen", true, false, "AI-koppeling aan", s.mcp_enabled)], limits: "Goedkeuren kan alleen in ARNET zelf.", cancel: true, next: s.mcp_enabled ? "" : "Zet de AI-koppeling aan bij Instellingen → AI-koppelingen." },
         { id: "meta-ads", name: "Meta Ads (Facebook en Instagram advertenties)", kind: "koppeling", status: meta, detail: detail(meta, "Meta Ads"), operations: [op("Lopende campagnes en cijfers lezen", false, false, L2, s.aria_lezen && meta !== "niet_gekoppeld"), op("Campagne pauzeren", true, true, "Meta-sleutel om te pauzeren + goedkeuring", has("meta_manage_token")), op("Budget wijzigen", true, true, "Altijd jouw goedkeuring (geld)", false)], limits: "Bij te veel verzoeken wacht ARNET 60 minuten. Advertenties kosten geld: budget nooit zonder jouw goedkeuring.", cancel: true, next: meta === "niet_gekoppeld" ? "Koppel Meta bij Instellingen → Apps & Accounts." : meta === "sleutel_aanwezig" ? "Kies je advertentieaccount bij Instellingen → Apps & Accounts (knop Verbinding controleren)." : "" },
-        { id: "shopify", name: "Shopify (webwinkel)", kind: "koppeling", status: shop, detail: detail(shop, "Shopify"), operations: [op("Bestellingen en producten lezen", false, false, L2, s.aria_lezen && shop !== "niet_gekoppeld"), op("Prijzen of producten wijzigen", true, true, "Altijd jouw goedkeuring", false)], limits: "Wijzigingen in je winkel nooit zonder jouw goedkeuring.", cancel: true, next: shop === "verbonden" ? "" : "Vul je winkel en sleutel in bij Instellingen → Apps & Accounts." },
+        { id: "shopify", name: "Shopify (webwinkel)", kind: "koppeling", status: shop, detail: detail(shop, "Shopify"), operations: [op("Bestellingen en producten lezen", false, false, L2, s.aria_lezen && shop !== "niet_gekoppeld"), op("Prijs, voorraad en publiceren aanpassen (gecontroleerd)", true, true, "Jouw goedkeuring, of routine die jij aanzet (Webshop → Winkelacties); Shopify-recht write_products/write_inventory", shop === "verbonden"), op("Nieuw product als concept", true, true, "Jouw goedkeuring; Shopify-recht write_products", shop === "verbonden")], limits: "Wijzigingen in je winkel alleen met jouw goedkeuring, of als routine binnen grenzen die jij instelt (autonomie 3, regel aan, pauzeknop). Geld, terugbetalen en verwijderen nooit als routine.", cancel: true, next: shop === "verbonden" ? "" : "Vul je winkel en sleutel in bij Instellingen → Apps & Accounts." },
         ...([["google", "Google (Gmail, Agenda, Drive)", g], ["microsoft", "Microsoft (Outlook, Agenda, OneDrive)", ms]] as const).map(([id, name, st]) => ({ id, name, kind: "koppeling", status: st, detail: detail(st, name), operations: [op("Mail, agenda en bestanden lezen", false, false, L2, s.aria_lezen && st === "verbonden"), op("Concept-mail maken", true, false, "", st === "verbonden"), op("Mail versturen of afspraak maken", true, true, "Jouw goedkeuring per keer", st === "verbonden")], limits: "Versturen nooit zonder jouw goedkeuring.", cancel: true, next: st === "verbonden" ? "" : "Koppel bij Instellingen → Apps & Accounts." })),
         { id: "meta-posts", name: "Instagram en Facebook (posts)", kind: "koppeling", status: posts, detail: detail(posts, "Instagram en Facebook"), operations: [op("Post plannen of plaatsen", true, true, "Jouw goedkeuring per post", posts === "verbonden")], limits: "Publiceren nooit zonder jouw goedkeuring.", cancel: true, next: posts === "verbonden" ? "" : "Koppel bij Instellingen → Apps & Accounts." },
         { id: "notion", name: "Notion", kind: "koppeling", status: notion, detail: detail(notion, "Notion"), operations: [op("Pagina's lezen", false, false, L2, s.aria_lezen && notion === "verbonden"), op("Pagina maken", true, true, "Jouw goedkeuring", notion === "verbonden")], limits: "Gratis (je eigen Notion).", cancel: true, next: notion === "verbonden" ? "" : "Koppel bij Instellingen → Apps & Accounts." },
@@ -4229,6 +4308,60 @@ export function createMockBackend(
     },
     async shopifyProducts() {
       return shopSynced ? shopProducts.map((p) => ({ ...p })) : [];
+    },
+    async businessOverview() {
+      const recent = businessOps.slice(0, 30).map((o) => {
+        const a = appActions.find((x) => x.id === o.action_id)!;
+        return { op_key: o.op_key, agent_id: o.agent_id, action: o.action, routine: o.routine, created_at: o.created_at, title: a.title, status: a.status, result: a.result, error: a.error };
+      });
+      return { paused: businessPaused, actions: BUSINESS_ACTIONS.map((x) => [...x] as [string, string]), rules: businessRules.map((r) => ({ ...r })), recent };
+    },
+    async businessRuleSet(rule) {
+      if (!BUSINESS_ACTIONS.some(([id]) => id === rule.action)) throw `Onbekende bedrijfsactie: ${rule.action}`;
+      if (!agents.some((a) => a.id === rule.agent_id)) throw `Onbekende agent: ${rule.agent_id}`;
+      if (rule.max_change_pct < 1 || rule.max_change_pct > 50) throw "Prijsgrens: tussen 1 en 50 procent";
+      if (rule.max_qty_delta < 1 || rule.max_qty_delta > 1000) throw "Voorraadgrens: tussen 1 en 1000 stuks per keer";
+      if (rule.max_per_day < 1 || rule.max_per_day > 200) throw "Hooguit 1 tot 200 routineacties per dag";
+      const saved = { ...rule, updated_at: now() };
+      const i = businessRules.findIndex((r) => r.agent_id === rule.agent_id && r.action === rule.action);
+      if (i >= 0) businessRules[i] = saved;
+      else businessRules.push(saved);
+      append("Routineregel gewijzigd", `${bizLabel(rule.action)}: ${rule.enabled ? "aan" : "uit"}`, "Gebruiker");
+      return { ...saved };
+    },
+    async businessPause(paused) {
+      businessPaused = paused;
+      append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
+    },
+    async shopifyVariants() {
+      return shopVariants();
+    },
+    async shopifyChange(kind, variant, value) {
+      if (!settings.shopify_shop.trim()) throw "Koppel eerst je Shopify-winkel bij Instellingen → Webshop";
+      const v = findVariant(variant);
+      const name = v.product_title;
+      if (kind === "prijs") {
+        const p = value.trim().replace(/^€/, "").trim().replace(/\s/g, "").replace(",", ".");
+        if (!/^\d{1,7}(\.\d{1,2})?$/.test(p) || Number(p) <= 0) throw "Nieuwe prijs: bijvoorbeeld 12,95 (meer dan 0)";
+        const next = Math.round(Number(p) * 100);
+        if (v.price_cents === next) throw `${name} kost al ${euroText(next)}`;
+        const title = `Prijs ${name}: ${v.price_cents === null ? "onbekend" : euroText(v.price_cents)} → ${euroText(next)}`;
+        return bizPropose("shopify.prijs", "prijs", title, `In Shopify, zichtbaar voor klanten. ${title}`, { variant_id: v.id, new_price: (next / 100).toFixed(2) }, { kind: "prijs", old: v.price_cents, next }, `shopify.prijs:${v.id}:${next}`);
+      }
+      if (kind === "voorraad") {
+        const n = Number(value.trim());
+        if (!Number.isInteger(n)) throw "Voorraad: een heel getal, bijvoorbeeld 8";
+        if (n < 0 || n > 1_000_000) throw "Voorraad: een aantal van 0 tot 1.000.000";
+        if (v.inventory === null) throw `Huidige voorraad van ${name} onbekend; synchroniseer eerst`;
+        if (v.inventory === n) throw `${name} heeft al ${n} op voorraad`;
+        const title = `Voorraad ${name}: ${v.inventory} → ${n}`;
+        return bizPropose("shopify.voorraad", "voorraad", title, `In Shopify (beschikbare voorraad). ${title}`, { inventory_item_id: v.inventory_item_id, old: v.inventory, new: n }, { kind: "voorraad", old: v.inventory, next: n }, `shopify.voorraad:${v.inventory_item_id}:${v.inventory}:${n}`);
+      }
+      const target = value === "ACTIVE" ? "ACTIVE" : "DRAFT";
+      if (v.product_status === target) throw `${name} is al ${target === "ACTIVE" ? "gepubliceerd" : "een concept"}`;
+      if (v.product_status === "ARCHIVED") throw `${name} is gearchiveerd; haal het eerst zelf uit het archief in Shopify`;
+      const title = `${target === "ACTIVE" ? "Publiceren:" : "Terug naar concept:"} ${name}`;
+      return bizPropose("shopify.status", "status", title, target === "ACTIVE" ? "Het product wordt zichtbaar voor klanten in je winkel." : "Het product is daarna niet meer zichtbaar voor klanten.", { product_id: v.product_id, new: target }, { kind: "status" }, `shopify.status:${v.product_id}:${target}`);
     },
     async listNotifications(limit) {
       return notifications.slice(-limit).reverse();
