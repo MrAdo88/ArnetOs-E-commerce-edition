@@ -719,14 +719,12 @@ mod tests {
         assert!(child.try_wait().unwrap().is_none(), "loopt nog");
         let start = Instant::now();
         drop(taak);
-        let status = loop {
-            if let Some(s) = child.try_wait().unwrap() {
-                break s;
-            }
+        // Gestopt binnen 10 s in plaats van na 60 s. (Windows geeft bij het sluiten van een taakobject
+        // exitcode 0; ARNET leest de uitslag daarom nooit af na het sluiten, alleen bij een eigen einde.)
+        while child.try_wait().unwrap().is_none() {
             assert!(start.elapsed() < Duration::from_secs(10), "procesboom niet gestopt");
             std::thread::sleep(Duration::from_millis(100));
-        };
-        assert!(!status.success());
+        }
     }
 
     #[test]
