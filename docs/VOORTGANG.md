@@ -16,6 +16,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Business Action Orchestrator: echte winkelwijzigingen (B204) (19-11)
+
+✅ De Shopify-agent kan prijs, voorraad en publiceren aanpassen. Het gaat via jouw goedkeuring, of als routine
+binnen grenzen die je zelf instelt bij Webshop → Winkelacties (autonomie 3 + regel aan + pauzeknop). Elke wijziging
+wordt vooraf en achteraf gecontroleerd en kan niet dubbel gebeuren. Getest met tests en tegen een nagebootste
+Shopify-server. ⏳ Open:
+- één echte testwijziging in je winkel (jouw akkoord + het Shopify-recht `write_inventory`);
+- bol.com, WooCommerce en Amazon;
+- voorraad gelijk houden over platforms heen;
+- werkstromen die vanzelf starten na een gebeurtenis.
+
+Zie [`BEDRIJFSOPERATIES.md`](BEDRIJFSOPERATIES.md).
+
 ## Autonome ontwikkelaar: native op Windows, macOS en Linux + licentie (B185, B186) (19-11)
 
 Workflow `autonome-ontwikkelaar-native.yml` (alleen handmatig of bij wijziging van het bestand): 3 runs. ✅ De tests van de autonome ontwikkelaar en TEST 15 (echte GitHub-zoektocht, vergelijking, download, werkkopie, test, voorstel) slagen op **Ubuntu 24.04, Windows 2025 en macOS 15**; op macOS is de afscherming zonder netwerk echt bevestigd, op Windows meldt ARNET eerlijk "NIET afgeschermd". ❌ De echte AI-route (een lokaal model repareert zelf een fout) is **niet gelukt**: kleine modellen zonder videokaart waren te zwak (Qwen2.5 1,5B) of te traag met te weinig geheugen voor het gesprek (Phi-3 mini). ARNET weigerde elk onbruikbaar antwoord en liet het origineel ongemoeid. Licentie: "alle rechten voorbehouden" (`LICENSE`, B186). ⏳ Open: echt bewijs met een sterker AI-model, echte GitHub-sleutel, echte installatie van een codeerhulp, afscherming op Windows.

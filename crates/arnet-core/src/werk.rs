@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 61] = [
+pub const TOOLS: [Tool; 64] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -128,6 +128,29 @@ pub const TOOLS: [Tool; 61] = [
         op: "schrijven",
         description: "Een voorstel maken om een product als CONCEPT in de Shopify-winkel te zetten (pas na goedkeuring; klanten zien het niet tot de gebruiker het zelf publiceert)",
         input: r#"{"titel": "Zomershirt", "beschrijving": "korte productbeschrijving", "prijs": "19,95", "fotos": ["https://..."], "labels": ["zomer"]}"#,
+    },
+    // B204: bestaande producten aanpassen via de Business Action Orchestrator. Gecontroleerd vooraf en
+    // achteraf; zonder routineregel van de gebruiker wacht het op goedkeuring.
+    Tool {
+        id: "winkel.prijs",
+        category: "winkel",
+        op: "schrijven",
+        description: "De prijs van een product (variant) in Shopify aanpassen. Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID",
+        input: r#"{"product": "HOES-1", "prijs": "26,95"}"#,
+    },
+    Tool {
+        id: "winkel.voorraad",
+        category: "winkel",
+        op: "schrijven",
+        description: "De beschikbare voorraad van een product (variant) in Shopify op een nieuw aantal zetten. Routine binnen de grenzen van de gebruiker, anders goedkeuring",
+        input: r#"{"product": "HOES-1", "aantal": 8}"#,
+    },
+    Tool {
+        id: "winkel.publiceren",
+        category: "winkel",
+        op: "schrijven",
+        description: "Een product in Shopify publiceren (zichtbaar voor klanten) of terugzetten naar concept",
+        input: r#"{"product": "Bamboe telefoonhoes", "publiceren": true}"#,
     },
     // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
     Tool {
@@ -2075,6 +2098,24 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let a = crate::shopify_schrijven::propose_product(conn, paths, settings, &item.agent_id, text(input, "titel"), text(input, "beschrijving"), &price, &list("fotos"), &list("labels"))?;
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan", a.title, a.approval_id))
         }
+        "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
+            let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
+            let r = match name {
+                "winkel.prijs" => {
+                    let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
+                    crate::shopify_schrijven::propose_price(conn, paths, settings, &item.agent_id, &product, &price)?
+                }
+                "winkel.voorraad" => {
+                    let n = input["aantal"].as_i64().or_else(|| input["aantal"].as_str().and_then(|t| t.trim().parse().ok())).ok_or("Aantal ontbreekt")?;
+                    crate::shopify_schrijven::propose_stock(conn, paths, settings, &item.agent_id, &product, n)?
+                }
+                _ => crate::shopify_schrijven::propose_status(conn, paths, settings, &item.agent_id, &product, input["publiceren"].as_bool().unwrap_or(true))?,
+            };
+            Ok(match r.waits_because {
+                None => format!("\"{}\" valt binnen de routineregels van de gebruiker en wordt nu uitgevoerd en gecontroleerd (actie #{}); de uitkomst staat straks bij Goedkeuringen/Logboek", r.action.title, r.action.id),
+                Some(why) => format!("\"{}\" wacht op goedkeuring (goedkeuring #{}; geen routine omdat: {why}); er is nog niets in Shopify veranderd", r.action.title, r.action.approval_id),
+            })
+        }
         "github.zoeken" => crate::github::search_text(&endpoints.github, text(input, "tekst"), text(input, "taal")),
         "github.repo" => crate::github::repo_text(&endpoints.github, text(input, "repo")),
         "github.bestanden" => crate::github::tree_text(&endpoints.github, text(input, "repo"), text(input, "map")),
@@ -3417,6 +3458,21 @@ mod tests {
         step(&conn, &p, &s2, &Endpoints::default()).unwrap();
         assert!(steps(&conn, f.id).unwrap().iter().any(|s| s.output.contains("staat niet in je opdracht")));
         assert!(crate::facturatie::list(&conn, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn shopify_agent_zet_prijs_klaar_andere_agent_mag_niet() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe telefoonhoes', 'ACTIVE', 3, 1, 2495)", []).unwrap();
+        conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 3, 'gid://shopify/InventoryItem/111')", []).unwrap();
+        let item = create(&conn, &p, &work("shopify", "Prijs aanpassen", "Zet de hoes op 26,95")).unwrap();
+        let out = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.prijs", &json!({"product": "HOES-1", "prijs": "26,95"})).unwrap();
+        assert!(out.contains("wacht op goedkeuring") && out.contains("nog niets in Shopify veranderd"), "{out}");
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 1);
+        // De video-agent heeft geen recht om de winkel te wijzigen.
+        let other = create(&conn, &p, &work("video", "Prijs", "")).unwrap();
+        assert!(run_tool(&conn, &p, &s, &Endpoints::default(), &other, "winkel.voorraad", &json!({"product": "HOES-1", "aantal": 9})).unwrap_err().contains("Geen recht: winkel schrijven"));
     }
 
     #[test]

@@ -461,7 +461,7 @@ export const en: Record<Key, string> = {
   "agent.ceo.name": "CEO",
   "agent.ceo.role": "Divides tasks, sets priorities and monitors the performance of all agents",
   "agent.shopify.name": "Shopify",
-  "agent.shopify.role": "Products, stock, orders and prices (read only at first)",
+  "agent.shopify.role": "Products, stock, orders and prices (changes with your approval or a routine rule)",
   "agent.assistent.name": "Executive Assistant",
   "agent.assistent.role": "Briefings and alerts about budgets, drops and approvals",
   "agent.marketing.name": "Marketing",

@@ -190,6 +190,19 @@ fn amount_text(a: Option<Cents>) -> String {
 
 /// Een agent vraagt toestemming. Bepaalt meteen: wachten, automatisch of geblokkeerd.
 pub fn request(conn: &Connection, paths: &Paths, req: Request) -> Result<Approval, String> {
+    request_with(conn, paths, req, None)
+}
+
+/// Routinewerk (B204): een actie die de gebruiker vooraf heeft toegestaan via een routineregel
+/// (`bedrijfsacties::routine_reason` heeft dat al gecontroleerd). Alleen voor ACTIE, nooit voor geld.
+pub fn request_routine(conn: &Connection, paths: &Paths, req: Request, reason: &str) -> Result<Approval, String> {
+    if req.kind != ACTIE {
+        return Err("Routinewerk geldt alleen voor acties, nooit voor uitgaven".into());
+    }
+    request_with(conn, paths, req, Some(reason))
+}
+
+fn request_with(conn: &Connection, paths: &Paths, req: Request, routine: Option<&str>) -> Result<Approval, String> {
     if emergency_active(paths) {
         return Err("Noodstop actief: agents mogen niets aanvragen".into());
     }
@@ -216,6 +229,8 @@ pub fn request(conn: &Connection, paths: &Paths, req: Request) -> Result<Approva
         } else {
             (WACHT, None)
         }
+    } else if let Some(why) = routine {
+        (AUTOMATISCH, Some(format!("Routine binnen jouw regels: {why}")))
     } else {
         (WACHT, None)
     };
@@ -246,6 +261,7 @@ pub fn request(conn: &Connection, paths: &Paths, req: Request) -> Result<Approva
 
     let (task_status, action) = match status {
         GEBLOKKEERD => (tasks::GEBLOKKEERD, "Uitgave geblokkeerd door harde limiet"),
+        AUTOMATISCH if routine.is_some() => (tasks::BEZIG, "Automatisch uitgevoerd als routine"),
         AUTOMATISCH => (tasks::BEZIG, "Automatisch goedgekeurd binnen limiet"),
         _ => (tasks::WACHT, "Goedkeuring gevraagd"),
     };
