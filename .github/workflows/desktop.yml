@@ -103,7 +103,7 @@ jobs:
           $v = "1.4.304.1"
           $exe = Join-Path $env:RUNNER_TEMP "vulkan-sdk.exe"
           curl.exe -fsSL --retry 3 -o $exe "https://sdk.lunarg.com/sdk/download/$v/windows/VulkanSDK-$v-Installer.exe"
-          & $exe --root "C:\VulkanSDK\$v" --accept-licenses --default-answer --confirm-messages install
+          & $exe --root "C:\VulkanSDK\$v" --accept-licenses --default-answer --confirm-command install
           if (Test-Path "C:\VulkanSDK\$v\Bin\glslc.exe") {
             "VULKAN_SDK=C:\VulkanSDK\$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             "C:\VulkanSDK\$v\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
