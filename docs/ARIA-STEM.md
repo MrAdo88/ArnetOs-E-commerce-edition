@@ -221,3 +221,7 @@ AppImage groter dan 100 MiB en slaat het updatekanaal hem over (B203): wie de Ap
 **Keuze founder (19-11, B205):** geen Vulkan-variant meer op Linux, zodat de AppImage weer onder 100 MiB blijft en via het
 updatekanaal bijwerkt. Op Linux rekent spraakherkenning dus op de processor (de instelling "Videokaart" doet daar niets;
 ARNET valt zoals altijd terug). Videokaart blijft: Mac (Metal) en Windows (Vulkan, na de volgende build).
+
+Windows in 0.24.9 en 0.24.10 nog zonder Vulkan-variant: de SDK installeerde wel, maar cmake vond `SPIRV-Headers` niet
+(zit niet in de Windows-SDK, ook niet met CMAKE_PREFIX_PATH). Nu haalt de bouw SPIRV-Headers van Khronos op (tag
+`vulkan-sdk-1.4.304.1`, zelfde versie; installatie hier gecontroleerd). Te bevestigen bij de volgende build.
