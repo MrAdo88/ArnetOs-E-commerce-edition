@@ -39,11 +39,11 @@ Dit document is de voortgangsmeter. Een fase telt pas als klaar met echte code, 
 | 7 | Samenwerking agents | ✅ code + tests; zie beperkingen | `agents.ontwikkelplan` + samenwerkingstest door de takenmotor (5 agents, echte cargo test) |
 | 8 | Computer- en appbediening | ✅ hergebruik ARIA-acties (B124–B162) + `project.werkruimtes`, `app.fouten` | 1 kerntest; ARIA-acties native Linux bewezen in B162 |
 | 9 | Dashboard | ✅ code + tests; zie beperkingen | 2 kerntests `ontwikkeling.rs` + 4 Vitest-tests; zichtbaar in de rechterbalk (Team) |
-| 10 | Beveiliging en herstel | 🔄 Linux klaar (afscherming + TEST 09/10); macOS en Windows nog niet afgeschermd (eerlijk gemeld) | 2 tests `werkkopie.rs` + TEST 09 door de takenmotor |
-| 11 | Eind-tot-eindtests en native tests | 🔄 TEST 15 echt uitgevoerd; native **Linux** bewezen (echte app, virtueel scherm); native Windows/macOS **niet** (geen machines, GitHub Actions staat stil) | `echte_route_test15` + schermafbeeldingen echte app |
-| 12 | Integratie en oplevering | ✅ alles op de branch, alle lokale CI-stappen groen, documentatie en acceptatieoverzicht; **samenvoegen met main wacht op akkoord founder** | dit document |
+| 10 | Beveiliging en herstel | ✅ Linux en macOS afgeschermd zonder netwerk (macOS bevestigd op een GitHub-Mac, B185); Windows begrensd met een taakobject maar **netwerk open** (eerlijk gemeld, B187) | 2 tests `werkkopie.rs` + TEST 09 door de takenmotor |
+| 11 | Eind-tot-eindtests en native tests | ✅ TEST 15 echt uitgevoerd op Linux, Windows en macOS (GitHub-machines, B185); ❌ echte AI-route met kleine CPU-modellen niet gelukt | `echte_route_test15` + schermafbeeldingen echte app |
+| 12 | Integratie en oplevering | ✅ samengevoegd met main (o.a. PR #377), CI groen, documentatie en acceptatieoverzicht | dit document |
 
-**Totaal: alle 13 fasen gebouwd en getest; 2 onderdelen niet af door externe blokkades: native Windows/macOS (fase 10 afscherming en fase 11) en samenvoegen met main (akkoord founder). Zie het acceptatieoverzicht.** Niet meer beweren dan dit.
+**Totaal (19-11): alle 13 fasen gebouwd, getest en samengevoegd. Nog open: bewijs met een echt (sterker) AI-model, GitHub met een echte sleutel, echte installatie van een codeerhulp, en netwerkafsluiting op Windows. Zie "Oplevering".** Niet meer beweren dan dit.
 
 ## Fase 1: GitHub-onderzoek (`crates/arnet-core/src/github.rs`)
 
@@ -236,8 +236,12 @@ agents; het ARIA-avatar reageert nog niet apart op ontwikkelwerk.
 ## Fase 10: beveiliging en herstel (`engineering::sandbox_prefix`)
 
 **Aanvulling B184:** ook macOS heeft nu een plan: `sandbox-exec` met een profiel dat alle netwerk weigert
-(geen geheugenlimiet). Ongetest op een echte Mac; werkt het daar niet, dan blijft de uitkomst eerlijk
-"NIET afgeschermd". Windows: nog geen plan.
+(geen geheugenlimiet). Bevestigd op macOS 15 (GitHub-Mac, B185).
+
+**Aanvulling B187 (Windows):** een taakobject (job object) om het testproces: max. 8 GB geheugen, 15 min.
+rekentijd per proces, max. 1024 processen; bij afbreken of na afloop stopt de hele procesboom. **Geen**
+netwerkafsluiting (vraagt beheerdersrechten of een AppContainer); de uitkomst zegt daarom "NIET afgeschermd
+(…); wel zonder sleutels …; begrensd met een Windows-taakobject …".
 
 **Afgeschermd testen** (`kopie.testen`, en `project.testen` op gedownloade `gh-`-projecten): op Linux draait
 de testopdracht via `unshare -rn` (eigen gebruikers- en netwerkruimte: alleen een eigen, lege loopback;
@@ -261,8 +265,7 @@ bereiken, faalt in de afscherming.
 en opnieuw; een onderbroken (halve) kopie wordt opgeruimd. Al eerder: downloads zijn alles-of-niets,
 vaardigheden terug te draaien via een eerdere versie, en de takenmotor gaat na een herstart verder.
 
-Nog niet: afscherming op macOS (bijv. `sandbox-exec`) en Windows (AppContainer/Job Objects) — niet te
-testen vanuit deze omgeving; een aparte, onafhankelijke controle van wijzigingen aan
+Nog niet: netwerkafsluiting op Windows (AppContainer of firewall); een aparte, onafhankelijke controle van wijzigingen aan
 veiligheidsonderdelen (die zijn via het gereedschap niet te wijzigen, dus nu niet nodig).
 
 ## Fase 7: samenwerking (`engineering::PLAN`, gereedschap `agents.ontwikkelplan`)
@@ -356,8 +359,7 @@ laatste stap "Voorstel … QA- en testspecialist") en na scrollen alle stappen (
 Aandachtspunt: op 1000 px hoogte is het bovenste deel van de balk klein omdat het gesprek bewust minstens
 420 px krijgt (B162); scrollen werkt.
 
-**Niet gedaan:** native Windows en macOS (geen machines bereikbaar; GitHub Actions draait niet wegens de
-betalingsachterstand, en Windows/macOS-builds zijn duur). Wat de founder kan doen: zie "Zo test je het".
+**Later gedaan (19-11, B185):** native Windows en macOS op GitHub-machines, zie "Fase 11" hieronder.
 
 ## Acceptatieoverzicht (TEST 01–15)
 
@@ -385,6 +387,8 @@ Alles staat op de branch `claude/aria-autonomous-developer-pxylh5`, gebouwd op d
 van `command-center.yml` lokaal groen (SHA's per fase in `docs/BESLISSINGEN.md` B167–B175 en de commits).
 
 **Open, niet door Claude op te lossen:**
-1. **Samenvoegen met main** — volgens CLAUDE.md alleen met uitdrukkelijk akkoord van de founder (GitHub Actions draait niet).
-2. **Native Windows en macOS** — testen op echte computers; afscherming voor die systemen bouwen kan pas als er getest kan worden.
-3. Met een **echt AI-model** de route laten lopen (hier geen Ollama/sleutel): de gereedschappen en grenzen zijn echt getest, de keuzes van de AI niet.
+1. ~~Samenvoegen met main~~ — gedaan (PR #377 en eerder).
+2. ~~Native Windows en macOS~~ — gedaan op GitHub-machines (B185); Windows begrensd maar niet netwerkvrij (B187).
+3. Met een **echt, sterker AI-model** de route laten lopen: op GitHub-machines lukte het niet met kleine modellen
+   (B185). Nodig: Ollama met bijv. qwen2.5-coder 14B op de computer van de founder, of een eigen AI-sleutel.
+4. GitHub met een **echte sleutel** (privé-repo's, echte concept-PR) en een **echte installatie** van een codeerhulp: op de computer van de founder.
