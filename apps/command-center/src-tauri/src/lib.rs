@@ -304,6 +304,17 @@ async fn codeerhulp_installeren(id: String) -> Result<String, String> {
     .await
 }
 
+/// AI-proef (B189): proefproject met één fout klaarzetten en de QA-agent de reparatie laten doen in een werkkopie.
+#[tauri::command]
+async fn ai_proef_starten() -> Result<werk::WorkItem, String> {
+    blocking(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        arnet_core::ontwikkeling::proef_starten(&conn()?, &p, &settings)
+    })
+    .await
+}
+
 /// Design Edition: ontwerpprogramma's en recente ontwerpen in ~/Ontwerpen (alleen lezen).
 #[tauri::command]
 async fn studio_overview() -> Result<StudioOverview, String> {
@@ -2702,6 +2713,7 @@ pub fn run() {
             dev_activity,
             codeerhulp_overzicht,
             codeerhulp_installeren,
+            ai_proef_starten,
             skill_deactivate,
             live_shell,
             software_registry,

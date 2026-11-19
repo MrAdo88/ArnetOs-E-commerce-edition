@@ -49,4 +49,16 @@ describe("AI-codeerhulp (B180)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ja, installeren" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("mislukt"));
   });
+
+  it("AI-proef (B189): demo zegt eerlijk dat Node.js ontbreekt; met Node start een taak voor de QA-agent", async () => {
+    const { unmount } = render(<CodeerHulp backend={{ ...createMockBackend(), secretStatus: async () => [] }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "AI-proef starten" }));
+    await waitFor(() => expect(screen.getByRole("status", { name: "Uitslag AI-proef" }).textContent).toContain("Node.js ontbreekt"));
+    unmount();
+    const mock = createMockBackend();
+    render(<CodeerHulp backend={{ ...mock, secretStatus: async () => [], aiProefStarten: async () => ({ ...(await mock.workCreate({ agent_id: "finance", title: "AI-proef", description: "Repareer som in arnet-proef", required_outputs: "", acceptance_criteria: "", priority: 2 })), id: 42, agent_name: "QA-specialist" }) }} />);
+    fireEvent.click(await screen.findByRole("button", { name: "AI-proef starten" }));
+    await waitFor(() => expect(screen.getByRole("status", { name: "Uitslag AI-proef" }).textContent).toContain("taak #42 voor QA-specialist"));
+    expect(screen.getByRole("status", { name: "Uitslag AI-proef" }).textContent).toContain("goedkeuring");
+  });
 });
