@@ -206,6 +206,58 @@ pub async fn shopify_change(kind: String, variant: String, value: String) -> Res
     .await
 }
 
+// --- bol.com (B206) ---
+
+#[tauri::command]
+pub async fn bol_status() -> Result<arnet_core::bol::Status, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::bol::status(&db::open(&p)?)).await
+}
+
+/// Inloggen bij bol.com en alle aanbiedingen lezen (schrijft niets naar bol.com).
+#[tauri::command]
+pub async fn bol_sync_now() -> Result<arnet_core::bol::Status, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        match arnet_core::bol::client().and_then(|b| arnet_core::bol::sync(&conn, &b)) {
+            Ok(n) => {
+                store::append_log(&p, "Shopify", "bol.com-aanbiedingen gelezen", &format!("{n} aanbieding(en)"))?;
+                arnet_core::bol::status(&conn)
+            }
+            Err(e) => {
+                arnet_core::bol::record_error(&conn, &e)?;
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn bol_offers() -> Result<Vec<arnet_core::bol::Offer>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::bol::offers(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn bol_change(kind: String, offer: String, value: String) -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        let agent = arnet_core::shopify_schrijven::AGENT_ID;
+        match kind.as_str() {
+            "prijs" => arnet_core::bol::propose_price(&conn, &p, agent, &offer, &value),
+            "voorraad" => {
+                let n: i64 = value.trim().parse().map_err(|_| "Voorraad: een heel getal, bijvoorbeeld 8".to_string())?;
+                arnet_core::bol::propose_stock(&conn, &p, agent, &offer, n)
+            }
+            other => Err(format!("Onbekende wijziging: {other}")),
+        }
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn apps_meta_propose(network: String, text: String, image_file: String, image_url: String, when: String) -> Result<Action, String> {
     let p = paths()?;

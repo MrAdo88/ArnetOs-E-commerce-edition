@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { BusinessOverview, BusinessRule, ShopVariant } from "../lib/types";
+import type { BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { BrandIcon } from "../components/BrandIcon";
@@ -38,6 +38,7 @@ export function Webshop() {
             </button>
           </p>
         </div>
+        <BolActions />
       </div>
     );
   }
@@ -104,6 +105,8 @@ export function Webshop() {
       </div>
 
       <StoreActions />
+
+      <BolActions />
 
       <NewProduct />
 
@@ -367,6 +370,107 @@ function RuleRow({ label, rule, busy, onSave }: { label: string; rule: BusinessR
         </button>
       </div>
     </li>
+  );
+}
+
+/** B206: bol.com-aanbiedingen lezen en prijs/voorraad aanpassen (zelfde regels als Shopify). */
+function BolActions() {
+  const { backend, navigate, onChange } = useApp();
+  const [st, setSt] = useState<BolStatus | null>(null);
+  const [offers, setOffers] = useState<BolOffer[]>([]);
+  const [offer, setOffer] = useState("");
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const reload = useCallback(async () => {
+    const [s, o] = await Promise.all([backend.bolStatus(), backend.bolOffers()]);
+    setSt(s);
+    setOffers(o);
+    setOffer((cur) => cur || o[0]?.offer_id || "");
+  }, [backend]);
+  useEffect(() => {
+    void reload().catch(() => undefined);
+  }, [reload]);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = (kind: "prijs" | "voorraad", value: string) =>
+    run(async () => {
+      const r = await backend.bolChange(kind, offer, value);
+      return r.waits_because
+        ? `"${r.action.title}" wacht op jouw goedkeuring (geen routine: ${r.waits_because}). Er is nog niets op bol.com veranderd.`
+        : `"${r.action.title}" valt binnen jouw routineregels en wordt uitgevoerd en gecontroleerd.`;
+    });
+  if (!st) return null;
+  if (!st.configured)
+    return (
+      <section className="card stack" role="region" aria-label="bol.com">
+        <h2 className="section-title">bol.com</h2>
+        <p className="muted">
+          Verkoop je ook op bol.com?{" "}
+          <button className="link" onClick={() => navigate("settings", "webshop")}>
+            Vul je bol.com API-sleutel in bij Instellingen → Webshop
+          </button>
+          .
+        </p>
+      </section>
+    );
+  const chosen = offers.find((o) => o.offer_id === offer) ?? null;
+  return (
+    <section className="card stack" role="region" aria-label="bol.com">
+      <div className="row between">
+        <h2 className="section-title">bol.com</h2>
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => `${(await backend.bolSyncNow()).offers} aanbieding(en) gelezen`)}>
+          <RefreshCw size={16} aria-hidden /> Nu ophalen
+        </button>
+      </div>
+      <p className="muted">
+        {st.last_sync ? `Bijgewerkt ${formatDateTime(st.last_sync)} · ${st.offers} aanbieding(en)` : "Nog niet gelezen"}. Prijs en voorraad aanpassen gaat via de
+        Shopify-agent met dezelfde regels: jouw goedkeuring, of routine binnen je grenzen. Staffelprijzen past ARNET niet aan.
+      </p>
+      {st.last_error && <div className="card warning">Laatste poging mislukt: {st.last_error}</div>}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {offers.length > 0 && (
+        <div className="stack">
+          <label className="field">
+            <span>Aanbieding</span>
+            <select aria-label="bol.com-aanbieding om aan te passen" value={offer} onChange={(e) => setOffer(e.target.value)}>
+              {offers.map((o) => (
+                <option key={o.offer_id} value={o.offer_id}>
+                  {o.reference || "zonder referentie"} · EAN {o.ean} · {euro(o.price_cents)}
+                  {o.tiered ? " (staffel)" : ""} · voorraad {o.stock ?? "?"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row">
+            <input aria-label="Nieuwe bol.com-prijs" inputMode="decimal" placeholder="Nieuwe prijs, bijv. 26,95" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <button className="btn" disabled={busy || !price.trim() || !!chosen?.tiered} onClick={() => void change("prijs", price)}>
+              Prijs aanpassen
+            </button>
+            <input aria-label="Nieuwe bol.com-voorraad" inputMode="numeric" placeholder="Nieuwe voorraad, bijv. 8" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <button className="btn" disabled={busy || !qty.trim()} onClick={() => void change("voorraad", qty)}>
+              Voorraad aanpassen
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
   );
 }
 

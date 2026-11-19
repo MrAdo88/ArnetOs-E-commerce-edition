@@ -1369,6 +1369,7 @@ export function SettingsPage() {
   const [discovered, setDiscovered] = useState<{ provider: string; ok: boolean; count: number; at: Date } | null>(null);
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
+  const [bolNote, setBolNote] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
   const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
@@ -1832,9 +1833,11 @@ export function SettingsPage() {
       <section className="card">
         <h2>Webshop (Shopify)</h2>
         <p className="muted">
-          De Shopify-agent leest alleen: producten, voorraad en bestellingen. Hij kan niets in je winkel veranderen. Maak
-          in het Shopify Dev Dashboard een app met de rechten <code>read_products</code> en <code>read_orders</code>,
-          installeer die op je winkel en vul hieronder de Client-ID en het Client-secret in.
+          De Shopify-agent leest producten, voorraad en bestellingen. Iets veranderen (prijs, voorraad, publiceren, nieuw
+          concept) gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet (Webshop → Winkelacties). Maak in
+          het Shopify Dev Dashboard een app met de rechten <code>read_products</code> en <code>read_orders</code> (en voor
+          wijzigen <code>write_products</code>, <code>read_inventory</code> en <code>write_inventory</code>), installeer die
+          op je winkel en vul hieronder de Client-ID en het Client-secret in.
         </p>
         <label className="field">
           <span>Winkelnaam</span>
@@ -1865,6 +1868,35 @@ export function SettingsPage() {
           <PlugZap size={16} aria-hidden /> Verbinding testen
         </button>
         <Message feedback={shop} />
+      </section>
+      <section className="card" role="region" aria-label="bol.com koppelen">
+        <h2>bol.com (Retailer API)</h2>
+        <p className="muted">
+          Maak in het bol.com Seller Dashboard (Instellingen → API-instellingen) een sleutel voor de Retailer API en vul hieronder de Client ID en het
+          Client secret in. Ze worden alleen in de beveiligde sleutelopslag van je computer bewaard. ARNET leest je aanbiedingen; prijs of voorraad aanpassen
+          gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet.
+        </p>
+        {secret("bol_client_id") && <SecretField status={secret("bol_client_id")!} onChanged={loadSecrets} />}
+        {secret("bol_client_secret") && <SecretField status={secret("bol_client_secret")!} onChanged={loadSecrets} />}
+        <button
+          className="btn ghost"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setBolNote(null);
+            try {
+              const st = await backend.bolSyncNow();
+              setBolNote({ ok: true, text: `Verbonden met bol.com: ${st.offers} aanbieding(en) gelezen` });
+            } catch (e) {
+              setBolNote({ ok: false, text: errorText(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <PlugZap size={16} aria-hidden /> Verbinding testen
+        </button>
+        <Message feedback={bolNote} />
       </section>
       </Sec>
 

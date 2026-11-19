@@ -165,6 +165,7 @@ import type {
   Task,
   Weergave,
   BusinessOpRow,
+  BolOffer,
   BusinessRule,
   ShopVariant,
 } from "./types";
@@ -193,6 +194,8 @@ const SECRET_LABELS: Record<SecretName, string> = {
   mcp_access_token: "Toegangssleutel AI-koppeling (online-variant)",
   brave_search_api_key: "Brave Search API-sleutel (zoeken op internet, optioneel)",
   github_token: "GitHub-sleutel (fine-grained, alleen jouw repositories; optioneel)",
+  bol_client_id: "bol.com Client ID (Retailer API)",
+  bol_client_secret: "bol.com Client secret (Retailer API)",
   elevenlabs_api_key: "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)",
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
@@ -1559,7 +1562,7 @@ export function createMockBackend(
   const appAccounts: AppAccount[] = [];
   const appActions: AppAction[] = [];
   const appWebhooks: AppWebhook[] = [];
-  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n" };
+  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n", shopify: "Shopify", bol: "bol.com" };
   const appRequire = (app: string) => {
     const a = appAccounts.find((x) => x.app === app);
     if (!a) throw `Koppel eerst ${appName[app] ?? app} (pagina Apps)`;
@@ -1579,6 +1582,14 @@ export function createMockBackend(
     ["shopify.prijs", "Prijs van een variant aanpassen (Shopify)"],
     ["shopify.voorraad", "Voorraad van een variant aanpassen (Shopify)"],
     ["shopify.status", "Product publiceren of terug naar concept (Shopify)"],
+    ["bol.prijs", "Prijs van een aanbieding aanpassen (bol.com)"],
+    ["bol.voorraad", "Voorraad van een aanbieding aanpassen (bol.com)"],
+  ];
+  // bol.com (B206): demo-aanbiedingen na "Nu ophalen"; er gaat niets naar bol.com.
+  let bolSynced: string | null = null;
+  const bolOffers: BolOffer[] = [
+    { offer_id: "6ff736b5-demo", ean: "8712345678906", reference: "HOES-1", price_cents: 2495, tiered: false, stock: 3, corrected_stock: 3, on_hold: false },
+    { offer_id: "b2-demo", ean: "8712345678913", reference: "MAT-1", price_cents: 3900, tiered: true, stock: 12, corrected_stock: 12, on_hold: false },
   ];
   const businessRules: BusinessRule[] = [];
   let businessPaused = false;
@@ -1627,7 +1638,7 @@ export function createMockBackend(
     }
     return { ok: true, why: "publiceren/concept is aangezet als routine" };
   };
-  const bizPropose = (action: string, kind: string, title: string, detail: string, payload: Record<string, unknown>, ch: Change, key: string) => {
+  const bizPropose = (action: string, kind: string, title: string, detail: string, payload: Record<string, unknown>, ch: Change, key: string, app: AppAction["app"] = "shopify") => {
     const prev = businessOps.find((o) => o.op_key === key);
     if (prev) {
       const a = appActions.find((x) => x.id === prev.action_id);
@@ -1635,14 +1646,14 @@ export function createMockBackend(
       businessOps.splice(businessOps.indexOf(prev), 1);
     }
     const r = routineReason("shopify", action, ch);
-    const act = appPropose("shopify", "shopify", kind, title, detail, payload, null);
+    const act = appPropose("shopify", app, kind, title, detail, payload, null);
     if (r.ok) {
       const ap = approvals.find((x) => x.id === act.approval_id)!;
       Object.assign(ap, { status: "automatisch", reason: `Routine binnen jouw regels: ${r.why}`, decided_at: now(), decided_by: "systeem" });
       // Demo: de echte app voert dit uit in de volgende runtime-ronde en controleert het in Shopify.
       const real = appActions.find((x) => x.id === act.id)!;
       Object.assign(real, { status: "gedaan", result: "demo: niets naar Shopify gestuurd (in de echte app: uitgevoerd en gecontroleerd)", updated_at: now() });
-      append("Routineactie (binnen jouw regels)", `Shopify: ${title}`, "Shopify");
+      append("Routineactie (binnen jouw regels)", `${app === "bol" ? "bol.com" : "Shopify"}: ${title}`, "Shopify");
     }
     businessOps.unshift({ op_key: key, action_id: act.id, agent_id: "shopify", action, routine: r.ok, created_at: now() });
     return { action: { ...appActions.find((x) => x.id === act.id)! }, waits_because: r.ok ? null : r.why };
@@ -4332,6 +4343,45 @@ export function createMockBackend(
     async businessPause(paused) {
       businessPaused = paused;
       append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
+    },
+    async bolStatus() {
+      return { configured: secrets.has("bol_client_id") && secrets.has("bol_client_secret"), last_sync: bolSynced, last_error: null, offers: bolSynced ? bolOffers.length : 0 };
+    },
+    async bolSyncNow() {
+      if (!secrets.has("bol_client_id")) throw "Vul eerst je bol.com Client ID in (Instellingen → Webshop → bol.com)";
+      if (!secrets.has("bol_client_secret")) throw "Vul eerst je bol.com Client secret in (Instellingen → Webshop → bol.com)";
+      bolSynced = now();
+      append("bol.com-aanbiedingen gelezen", `${bolOffers.length} aanbieding(en) (demo)`, "Shopify");
+      return api.bolStatus();
+    },
+    async bolOffers() {
+      return bolSynced ? bolOffers.map((o) => ({ ...o })) : [];
+    },
+    async bolChange(kind, offer, value) {
+      const w = offer.trim();
+      if (!w) throw "Welke aanbieding? Geef het EAN, je referentie of het aanbiedings-ID";
+      if (!bolSynced) throw "Nog geen bol.com-aanbiedingen gelezen; klik eerst op bol.com → Nu ophalen";
+      const hits = bolOffers.filter((o) => o.offer_id === w || o.ean === w || (o.reference && o.reference.toLowerCase() === w.toLowerCase()));
+      if (!hits.length) throw `Geen bol.com-aanbieding gevonden voor "${w}" (gebruik EAN, referentie of aanbiedings-ID)`;
+      const o = hits[0];
+      const name = o.reference ? `${o.reference} (EAN ${o.ean})` : `EAN ${o.ean}`;
+      if (kind === "prijs") {
+        if (o.tiered) throw `${name} heeft staffelprijzen; die past ARNET niet aan (pas ze zelf aan in het Seller Dashboard)`;
+        const p = value.trim().replace(/^€/, "").trim().replace(/\s/g, "").replace(",", ".");
+        if (!/^\d{1,7}(\.\d{1,2})?$/.test(p)) throw "Prijs: bijvoorbeeld 12,95";
+        const next = Math.round(Number(p) * 100);
+        if (next < 100 || next > 999_900) throw "bol.com accepteert een prijs van € 1 tot € 9.999";
+        if (o.price_cents === next) throw `${name} kost al ${euroText(next)}`;
+        const title = `bol.com prijs ${name}: ${o.price_cents === null ? "onbekend" : euroText(o.price_cents)} → ${euroText(next)}`;
+        return bizPropose("bol.prijs", "prijs", title, `Op bol.com, zichtbaar voor klanten. ${title}`, { offer_id: o.offer_id, new_cents: next }, { kind: "prijs", old: o.price_cents, next }, `bol.prijs:${o.offer_id}:${next}`, "bol");
+      }
+      const n = Number(value.trim());
+      if (!Number.isInteger(n)) throw "Voorraad: een heel getal, bijvoorbeeld 8";
+      if (n < 0 || n > 999) throw "bol.com-voorraad: een aantal van 0 tot 999";
+      if (o.stock === null) throw `Huidige voorraad van ${name} onbekend; haal eerst de aanbiedingen op`;
+      if (o.stock === n) throw `${name} heeft al ${n} op voorraad bij bol.com`;
+      const title = `bol.com voorraad ${name}: ${o.stock} → ${n}`;
+      return bizPropose("bol.voorraad", "voorraad", title, `Op bol.com. ${title}`, { offer_id: o.offer_id, old: o.stock, new: n }, { kind: "voorraad", old: o.stock, next: n }, `bol.voorraad:${o.offer_id}:${o.stock}:${n}`, "bol");
     },
     async shopifyVariants() {
       return shopVariants();
