@@ -9,6 +9,7 @@ import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
 import { RightRail } from "./components/RightRail";
+import { LiveStrip } from "./components/LiveStrip";
 import { Dashboard } from "./pages/Dashboard";
 import { Agents } from "./pages/Agents";
 import { Tasks } from "./pages/Tasks";
@@ -332,6 +333,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         <Sidebar editionPages={editionPages} />
 
         <main className={`main${page === "dashboard" ? " is-dashboard" : ""}${page === "koppeling" ? " is-skinned" : ""}`} ref={mainRef}>
+          <LiveStrip />
           {stop?.active && (
             <div className="stop-banner" role="alert">
               <strong>Noodstop actief</strong> sinds {stop.since ? formatDateTime(stop.since) : "onbekend"} — alle

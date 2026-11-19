@@ -143,6 +143,9 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   // Spraak (B83): herkende tekst gaat naar het open gesprek; het antwoord terug om voor te lezen.
   const [spoken, setSpoken] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
   const aria = weergave.assistant_name;
+  // Modelchip (B190): de echte instelling, met een eerlijke "gratis" alleen voor Ollama.
+  const { settings } = useApp();
+  const modelLabel = `${settings?.ai_model?.trim() || "standaardmodel"} · ${settings?.ai_provider === "ollama" ? "lokaal, gratis" : aiProvider(settings?.ai_provider ?? "")?.label ?? "AI"}`;
 
   const select = (id: string) => {
     // Een eerdere gesproken vraag hoort bij het vorige gesprek, niet opnieuw versturen.
@@ -393,6 +396,17 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
           {selected === "aria" ? <AriaFace size={22} /> : <AgentAvatar agentId={selected} size={22} />}
           {selected === "aria" ? aria : chosen?.name ?? selected}
           <small className="muted">{selected === "aria" ? "alle agents" : chosen?.role}</small>
+          {selected === "aria" && (
+            <button
+              type="button"
+              className="model-chip"
+              onClick={() => navigate("settings", "ai-aanbieder")}
+              title="Model kiezen"
+              aria-label={`Model: ${modelLabel}. Klik om een ander model te kiezen`}
+            >
+              <i aria-hidden /> {modelLabel}
+            </button>
+          )}
           {selected !== "aria" && (
             <button className="btn ghost small push" onClick={() => select("aria")}>
               Terug naar {aria}

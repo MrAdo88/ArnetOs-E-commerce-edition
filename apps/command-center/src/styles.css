@@ -3472,3 +3472,91 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .cn-routes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 .cn-err { color: var(--danger-text); }
 .stem-profielen .btn, .voice-eleven .btn { width: auto; flex: none; justify-self: start; }
+
+/* ===== Ontwerp B "Intelligent Futuristic" (B190) =====
+   Groen actiesysteem: groen = actie of gekozen (nooit "verbonden" zonder echte controle), neutraal = bijzaak,
+   rood = gevaar, amber = waarschuwing. Hoofdknop: groen vlak met donkere tekst (contrast > 7:1);
+   in het lichte midden donkergroen met witte tekst (contrast 5,5:1). Uit = grijs gestreept, nooit groen. */
+:root { --act: #2ee59d; --act-rgb: 46, 229, 157; --act-ink: #03170d; --act-2: #22d3ee; }
+html[data-kleur="licht"] .main-light { --act: #047857; --act-rgb: 4, 120, 87; --act-ink: #ffffff; }
+.btn.primary { background: var(--act); color: var(--act-ink); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.06); box-shadow: 0 0 0 3px rgba(var(--act-rgb), 0.22); }
+.btn.ghost { border-color: rgba(var(--act-rgb), 0.38); }
+.btn.ghost:hover:not(:disabled) { border-color: var(--act); background: rgba(var(--act-rgb), 0.08); }
+.btn:disabled { opacity: 0.5; filter: grayscale(1); border-style: dashed; border-color: var(--border); }
+.btn.primary:disabled { background: var(--surface-3); color: var(--muted); }
+.btn:focus-visible, .mk-card:focus-visible, .mk-tab:focus-visible, .ls-item:focus-visible, .model-chip:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+.nav-item.active { background: linear-gradient(90deg, rgba(var(--act-rgb), 0.28), rgba(34, 211, 238, 0.08)); box-shadow: inset 3px 0 0 var(--act); }
+/* Neuraal web: groene rand en zachte gloed */
+.nw { border-color: rgba(var(--act-rgb), 0.38); box-shadow: 0 0 0 1px rgba(var(--act-rgb), 0.18), 0 0 40px rgba(var(--act-rgb), 0.1), 0 20px 50px rgba(0, 0, 0, 0.45); }
+.nw-widgets .cw-tile:hover { box-shadow: 0 0 0 2px var(--act), 0 0 18px rgba(var(--act-rgb), 0.35); }
+/* Chat: eigen berichten groen, voorbeeldvragen niet meer afgekapt */
+.chat-msg.user .chat-bubble { background: var(--act); color: var(--act-ink); }
+.chat.in-rail .quick-asks { flex-wrap: wrap; overflow: visible; }
+.chat.in-rail .quick-asks .btn { white-space: normal; flex: 0 1 auto; text-align: left; }
+.aria-act button.btn:not(:disabled):not(.ghost) { background: var(--act); color: var(--act-ink); }
+/* Popover "Modellen"/"Uiterlijk" in de rechterbalk: niet meer afgekapt, zelf scrollen */
+.rail-pop { max-height: calc(100% - 24px); overflow-y: auto; border-color: rgba(var(--act-rgb), 0.5); }
+/* Modelchip in het gesprek */
+.model-chip { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; max-width: 58%; font-size: 11.5px; font-weight: 600; color: var(--text); border: 1px solid rgba(var(--act-rgb), 0.5); background: rgba(var(--act-rgb), 0.12); padding: 3px 9px; border-radius: 999px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.model-chip i { width: 7px; height: 7px; flex: none; border-radius: 9px; background: var(--act); }
+.model-chip:hover { background: rgba(var(--act-rgb), 0.22); }
+/* Live statusbalk bovenaan */
+.live-strip { position: sticky; top: 0; z-index: 20; flex: none; display: flex; align-items: center; gap: 6px; margin: 10px 14px 0; padding: 4px 6px; border-radius: 10px; background: linear-gradient(90deg, rgba(var(--act-rgb), 0.14), rgba(34, 211, 238, 0.06)), var(--surface); border: 1px solid rgba(var(--act-rgb), 0.32); overflow-x: auto; scrollbar-width: none; }
+.ls-item { display: inline-flex; align-items: center; gap: 7px; flex: none; border: 0; background: none; color: var(--text); font: 600 12px/1.2 "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace; padding: 5px 8px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.ls-item:hover { background: rgba(var(--act-rgb), 0.12); }
+.ls-item i { width: 7px; height: 7px; border-radius: 9px; background: var(--muted); }
+.ls-item.ok i { background: var(--act); box-shadow: 0 0 8px var(--act); }
+.ls-item.warn i { background: var(--warn); box-shadow: 0 0 8px var(--warn); }
+.ls-item.wait i { background: var(--muted); }
+.ls-item .ls-note { color: var(--muted); font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .ls-item i, .model-chip i { box-shadow: none; } }
+/* Aanbieders als kaarten met echte status */
+.choices.prov-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
+.choice.prov { align-items: flex-start; padding: 10px 12px; }
+.choice.prov.selected { border-color: var(--act); box-shadow: 0 0 0 3px rgba(var(--act-rgb), 0.18); }
+.prov-st { display: block; margin-top: 4px; font-size: 11.5px; font-weight: 700; color: var(--muted); }
+.prov-st.ok { color: var(--act); }
+.prov-st.key { color: var(--warn); }
+/* Modelkiezer */
+.mk { display: grid; gap: 10px; margin: 12px 0; }
+.mk-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mk-head h3 { margin: 0; font-size: 15px; }
+.mk-now { color: var(--muted); font-size: 13px; }
+.mk-now b { color: var(--text); }
+.mk-head .btn { margin-left: auto; }
+.mk-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.mk-tab { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; min-height: 32px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.mk-tab.on { background: var(--act); color: var(--act-ink); border-color: transparent; }
+.mk-tab:disabled { opacity: 0.45; cursor: not-allowed; }
+.mk-count { font-size: 11px; opacity: 0.75; }
+.mk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.mk-card { position: relative; display: grid; gap: 6px; align-content: start; text-align: left; padding: 12px 13px; min-height: 76px; border-radius: 14px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); cursor: pointer; }
+.mk-card:hover:not(:disabled) { border-color: rgba(var(--act-rgb), 0.6); }
+.mk-card.sel { border: 2px solid var(--act); box-shadow: 0 0 0 4px rgba(var(--act-rgb), 0.16); }
+.mk-card.nochat { opacity: 0.7; }
+.mk-card:disabled { cursor: progress; }
+.mk-name { font-weight: 700; font-size: 14px; overflow-wrap: anywhere; padding-right: 74px; }
+.mk-badges { display: flex; gap: 5px; flex-wrap: wrap; }
+.mk-b { font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: var(--surface-3); color: var(--text); }
+.mk-b.free, .mk-b.rec { background: rgba(var(--act-rgb), 0.16); color: var(--act); }
+.mk-b.paid { background: rgba(245, 158, 11, 0.15); color: var(--warn); }
+.mk-b.warn { background: rgba(251, 113, 133, 0.14); color: var(--danger-text); }
+.mk-sel { position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 700; color: var(--act-ink); background: var(--act); border-radius: 999px; padding: 3px 8px; }
+.mk-src { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 12px; color: var(--muted); }
+.mk-src i { width: 8px; height: 8px; flex: none; border-radius: 9px; background: var(--act); }
+.mk-empty { margin: 0; padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--border); color: var(--muted); }
+.mk-empty.bad { border-color: rgba(245, 158, 11, 0.5); color: var(--text); }
+.mk-missing { margin: 0; padding: 8px 12px; border-radius: 10px; background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); font-size: 13px; }
+.mk-adv { border-top: 1px dashed var(--border); padding-top: 8px; }
+.mk-adv summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.mk-adv[open] { display: grid; gap: 8px; }
+/* Zijbalk (ontwerp B): actieve groep groen→cyaan met donkere tekst */
+.sidebar .nav-item.group.active { background: linear-gradient(90deg, var(--act), var(--act-2)); box-shadow: 0 0 18px rgba(var(--act-rgb), 0.35); color: var(--act-ink); }
+.sidebar .nav-item.group.active svg { color: var(--act-ink); }
+.sidebar .nav-item.sub.active { background: rgba(var(--act-rgb), 0.16); box-shadow: inset 3px 0 0 var(--act); }
+.choice.prov .muted.block { font-size: 12.5px; line-height: 1.35; }
+/* Dock (ontwerp B): actieve knop en "Snelle Opdrachten" in de actiekleur */
+.dk.on { background: linear-gradient(180deg, var(--act), var(--act-2)); color: var(--act-ink); box-shadow: 0 0 18px rgba(var(--act-rgb), 0.35); }
+.dk.on svg { color: var(--act-ink); }
+.snel { background: linear-gradient(90deg, var(--act), var(--act-2)); color: var(--act-ink); box-shadow: 0 0 18px rgba(var(--act-rgb), 0.3); }
