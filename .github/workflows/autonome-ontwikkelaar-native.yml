@@ -142,6 +142,11 @@ jobs:
             -d '{"model":"openai/gpt-4.1-mini","messages":[{"role":"user","content":"Zeg alleen: ok"}],"max_tokens":5}')
           echo "HTTP $code"; head -c 400 "$RUNNER_TEMP/models.json"; echo
           test "$code" = 200
+          # Zelfde soort verzoek als ARNET (met json_schema), om verschillen te zien.
+          code2=$(curl -s -o "$RUNNER_TEMP/models2.json" -w '%{http_code}' -H "Authorization: Bearer $GH_MODELS_TOKEN" \
+            -H "Content-Type: application/json" https://models.github.ai/inference/chat/completions \
+            -d '{"model":"openai/gpt-4.1-mini","messages":[{"role":"system","content":"Antwoord in JSON."},{"role":"user","content":"Geef {\"ok\":true}"}],"response_format":{"type":"json_schema","json_schema":{"name":"business_analysis","schema":{"type":"object"}}}}')
+          echo "met json_schema: HTTP $code2"; head -c 400 "$RUNNER_TEMP/models2.json"; echo
       - name: Echte AI-route (QA-agent repareert in een werkkopie, echte cargo test)
         working-directory: crates/arnet-core
         env:

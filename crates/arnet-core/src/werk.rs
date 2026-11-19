@@ -3325,6 +3325,7 @@ mod tests {
         // de test: in de app staan sleutels in de keyring (in tests is dat een opslag in het geheugen).
         if let Ok(key) = std::env::var("ARNET_ECHT_AI_KEY") {
             crate::secrets::set("compatibel_api_key", &key).unwrap();
+            println!("Sleutel voor het AI-adres terug te lezen: {:?}", crate::secrets::get("compatibel_api_key").map(|k| k.is_some()));
         }
         // Optionele pauze tussen rondes tegen de limiet van verzoeken per minuut (GitHub Models).
         let pauze = std::env::var("ARNET_ECHT_AI_PAUZE_S").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
