@@ -575,7 +575,9 @@ jobs:
             account, dus alleen modellen die je echt mag gebruiken. Zelf typen kan nog onder Geavanceerd. Ook per agent kies
             je zo een model. Bovenaan staat een live statusbalk (AI en model, werk dat bezig is, wat op jouw akkoord wacht);
             in het gesprek met ARIA zie je welk model ze gebruikt. Hoofdknoppen zijn groen, uitgeschakelde knoppen grijs
-            gestreept. Getest met tests en in de app op Linux; nog niet op Windows of Mac.
+            gestreept. ARIA geeft weer en nieuws nu ook bij gewone vragen ("wat is het weer in Amsterdam?") en ook als
+            het opzoeken van je programma's op Windows niet lukt. Getest met tests en in de app op Linux; nog niet op
+            Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
