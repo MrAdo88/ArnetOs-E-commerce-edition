@@ -719,6 +719,40 @@ describe("ARIA-acties (B102)", () => {
     expect(web.message).not.toContain("demo-sleutel");
   });
 
+  it("B192: gewone weer- en nieuwsvragen worden herkend; 'weer' als 'opnieuw' niet", async () => {
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    expect(p("Wat is het weer in Amsterdam?")).toEqual([{ type: "weather", place: "amsterdam", day: 0 }]);
+    expect(p("weer in Utrecht")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    expect(p("het weer")).toEqual([{ type: "weather", place: "", day: 0 }]);
+    expect(p("Geef me het weer van morgen in Rotterdam")).toEqual([{ type: "weather", place: "rotterdam", day: 1 }]);
+    expect(p("Hoe warm wordt het morgen?")).toEqual([{ type: "weather", place: "", day: 1 }]);
+    expect(p("wat is de temperatuur in Eindhoven")).toEqual([{ type: "weather", place: "eindhoven", day: 0 }]);
+    expect(p("weersverwachting")).toEqual([{ type: "weather", place: "", day: 0 }]);
+    expect(p("What's the forecast for London?")).toEqual([{ type: "weather", place: "london", day: 0 }]);
+    expect(p("Wat is het laatste nieuws?")).toEqual([{ type: "news", topic: "algemeen" }]);
+    expect(p("nieuws")).toEqual([{ type: "news", topic: "algemeen" }]);
+    // "weer" = opnieuw: geen weerbericht.
+    expect(p("open weer Downloads")?.[0].type).toBe("folder");
+    expect(p("doe het weer")?.some((s) => s.type === "weather") ?? false).toBe(false);
+  });
+
+  it("B192: lukt de lijst met mappen/programma's niet, dan werken weer en nieuws toch (niet stil naar het taalmodel)", async () => {
+    const backend = createMockBackend();
+    backend.ariaTargets = () => Promise.reject(new Error("scannen mislukt"));
+    let asked = false;
+    const ask = backend.assistantAsk.bind(backend);
+    backend.assistantAsk = (...a: Parameters<typeof ask>) => ((asked = true), ask(...a));
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "Wat is het laatste nieuws?" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(await within(rail).findByRole("status", { name: "ARIA voert uit" })).toBeTruthy();
+    expect(asked).toBe(false);
+  });
+
   it("B156: weer en nieuws herkennen en live ophalen met bron; document samenvatten of een vraag erover", async () => {
     const backend = createMockBackend();
     const tg = await targets();
