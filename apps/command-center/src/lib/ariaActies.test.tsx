@@ -723,6 +723,8 @@ describe("ARIA-acties (B102)", () => {
     const tg = await targets();
     const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
     expect(p("Wat is het weer in Amsterdam?")).toEqual([{ type: "weather", place: "amsterdam", day: 0 }]);
+    // Precies de zin van de founder (foto, 0.24.6 gaf "geen actuele weergegevens").
+    expect(p("wat is het weer momenteel in roosendaal")).toEqual([{ type: "weather", place: "roosendaal", day: 0 }]);
     expect(p("weer in Utrecht")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
     expect(p("het weer")).toEqual([{ type: "weather", place: "", day: 0 }]);
     expect(p("Geef me het weer van morgen in Rotterdam")).toEqual([{ type: "weather", place: "rotterdam", day: 1 }]);
