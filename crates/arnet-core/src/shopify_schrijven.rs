@@ -179,6 +179,20 @@ pub fn find_variant(conn: &Connection, what: &str) -> Result<Variant, String> {
     }
 }
 
+/// Product (voor publiceren): zoals `find_variant`, maar meerdere varianten van hetzelfde product tellen als één.
+pub fn find_product(conn: &Connection, what: &str) -> Result<Variant, String> {
+    match find_variant(conn, what) {
+        Ok(v) => Ok(v),
+        Err(e) if e.starts_with("Meerdere") => {
+            let low = what.trim().to_lowercase();
+            let hits: Vec<Variant> = variants(conn)?.into_iter().filter(|v| v.product_title.to_lowercase().contains(&low)).collect();
+            let first = hits.first().cloned().ok_or(e.clone())?;
+            if hits.iter().all(|v| v.product_id == first.product_id) { Ok(first) } else { Err(e) }
+        }
+        Err(e) => Err(e),
+    }
+}
+
 fn need_shop(settings: &Settings) -> Result<(), String> {
     if shopify::is_configured(settings) { Ok(()) } else { Err("Koppel eerst je Shopify-winkel bij Instellingen → Webshop".into()) }
 }
@@ -219,7 +233,7 @@ pub fn propose_stock(conn: &Connection, paths: &Paths, settings: &Settings, agen
 /// Product publiceren (ACTIVE) of terugzetten naar concept (DRAFT).
 pub fn propose_status(conn: &Connection, paths: &Paths, settings: &Settings, agent_id: &str, product: &str, publish: bool) -> Result<crate::bedrijfsacties::Proposed, String> {
     need_shop(settings)?;
-    let v = find_variant(conn, product)?;
+    let v = find_product(conn, product)?;
     let target = if publish { "ACTIVE" } else { "DRAFT" };
     if v.product_status == target {
         return Err(format!("{} is al {}", v.product_title, if publish { "gepubliceerd" } else { "een concept" }));
@@ -320,7 +334,9 @@ impl ShopifyWriter {
         if now_price == Some(new) {
             return Ok(format!("{} kostte al {} in Shopify; niets veranderd", p["name"].as_str().unwrap_or(""), euro(new)));
         }
-        if now_price != expected {
+        // Was de oude prijs onbekend bij het klaarzetten (dan is het nooit routine en heeft de gebruiker
+        // de huidige prijs niet gezien), dan alleen vergelijken als hij wél bekend was.
+        if expected.is_some() && now_price != expected {
             return Err(format!(
                 "De prijs is intussen in Shopify veranderd (nu {}, verwacht {}); ARNET heeft niets aangepast",
                 now_price.map(euro).unwrap_or_else(|| "onbekend".into()),
@@ -641,6 +657,25 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+
+    #[test]
+    fn product_met_meerdere_varianten_publiceren_op_naam() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        seed_variant(&conn);
+        conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/12', 'gid://shopify/Product/1', 'Groen', 'HOES-2', 2495, 1, 'gid://shopify/InventoryItem/112')", []).unwrap();
+        assert!(find_variant(&conn, "telefoonhoes").unwrap_err().starts_with("Meerdere"), "prijs/voorraad: kies de variant");
+        let r = propose_status(&conn, &p, &s, AGENT_ID, "telefoonhoes", true).unwrap();
+        assert_eq!(r.action.payload["product_id"], "gid://shopify/Product/1");
+    }
+
+    #[test]
+    fn onbekende_oude_prijs_wordt_niet_als_veranderd_geweigerd() {
+        let (base, _) = server(vec![variant("24.95"), OK_BULK.into(), variant("26.95")]);
+        let mut pl = price_payload();
+        pl["old_price"] = Value::Null;
+        assert!(ShopifyWriter { base, token: "t".into() }.perform(KIND_PRIJS, &pl).unwrap().contains("gecontroleerd"));
     }
 
     #[test]
