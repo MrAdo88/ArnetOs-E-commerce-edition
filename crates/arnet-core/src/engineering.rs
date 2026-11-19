@@ -621,6 +621,18 @@ mod tests {
         (d, base)
     }
 
+    /// Echt (niet in CI van elke PR): welke afscherming geldt op dit systeem, en werkt netwerk afsluiten echt?
+    /// Draaien met `cargo test --lib echt_afscherming -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn echt_afscherming_tonen() {
+        println!("Systeem: {}", std::env::consts::OS);
+        match sandbox() {
+            Ok((p, text)) => println!("Afgeschermd met {}: {text}", p[0]),
+            Err(why) => println!("NIET afgeschermd: {why}"),
+        }
+    }
+
     #[test]
     fn afschermingsplan_per_besturingssysteem() {
         let (l, lt) = sandbox_plan("linux").unwrap();

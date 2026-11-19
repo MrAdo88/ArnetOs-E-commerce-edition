@@ -3250,6 +3250,70 @@ mod tests {
         assert_eq!(std::fs::read_to_string(proj.join("src/lib.rs")).unwrap(), orig, "origineel ongewijzigd");
     }
 
+    /// Echte AI (niet in CI van elke PR): een QA-agent met een ECHT taalmodel (OpenAI-compatibel adres, bijv.
+    /// llama.cpp met Qwen) repareert zelf een fout in een werkkopie. Goedkeuringen worden in de test gegeven
+    /// (zoals de gebruiker zou doen). Draaien met `ARNET_ECHT_AI_URL=http://127.0.0.1:8080/v1 cargo test --lib
+    /// echte_ai_route -- --ignored --nocapture`. Uitkomst eerlijk: de stappen worden altijd getoond.
+    #[test]
+    #[ignore]
+    fn echte_ai_route() {
+        let url = std::env::var("ARNET_ECHT_AI_URL").expect("zet ARNET_ECHT_AI_URL");
+        let (d, p, conn) = setup();
+        let base = d.path().join("Projecten");
+        let proj = base.join("rekenen");
+        std::fs::create_dir_all(proj.join("src")).unwrap();
+        std::fs::write(proj.join("Cargo.toml"), "[package]\nname = \"rekenen\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n").unwrap();
+        let buggy = "pub fn som(a: i32, b: i32) -> i32 {\n    a - b\n}\n\n#[test]\nfn optellen() {\n    assert_eq!(som(2, 3), 5);\n}\n";
+        std::fs::write(proj.join("src/lib.rs"), buggy).unwrap();
+        let settings = Settings {
+            ai_provider: "compatibel".into(),
+            ai_compat_url: url,
+            ai_model: std::env::var("ARNET_ECHT_AI_MODEL").unwrap_or_else(|_| "qwen".into()),
+            projects_dir: base.to_string_lossy().into_owned(),
+            ..Settings::default()
+        };
+        give(&conn, &p, "eng_qa", |c| {
+            c.autonomy = 4;
+            // Een klein model op een processor zonder videokaart is traag: ruime tijdslimiet (max. 900 s).
+            c.model.timeout_secs = 900;
+        });
+        let item = create(&conn, &p, &work("eng_qa", "Repareer de functie som in project rekenen", "")).unwrap();
+        conn.execute(
+            "UPDATE work_items SET description = ?1 WHERE id = ?2",
+            params![
+                "In project \"rekenen\" (map Projecten) faalt de test: som(2, 3) geeft -1 in plaats van 5. Werk zo: 1) kopie.maken met project rekenen; 2) kopie.lezen van src/lib.rs; 3) kopie.vervangen met oud \"a - b\" en nieuw \"a + b\"; 4) kopie.testen; 5) kopie.voorstel met een korte titel; 6) klaar.",
+                item.id
+            ],
+        )
+        .unwrap();
+        let mut rounds = 0;
+        loop {
+            rounds += 1;
+            let _ = step(&conn, &p, &settings, &Endpoints::default());
+            let w = get(&conn, item.id).unwrap();
+            if w.state == APPROVAL_REQUIRED {
+                approvals::decide(&conn, &p, w.approval_id.unwrap(), true, "gebruiker").unwrap();
+                continue;
+            }
+            if [COMPLETED, FAILED, CANCELLED].contains(&w.state.as_str()) || rounds >= 15 {
+                break;
+            }
+            if w.state == BLOCKED {
+                let _ = retry(&conn, &p, item.id);
+            }
+        }
+        let w = get(&conn, item.id).unwrap();
+        let all = steps(&conn, item.id).unwrap();
+        println!("=== Echte AI-route: {} na {rounds} ronde(s) ===", w.state);
+        for st in &all {
+            println!("[{}] {} {:?}: {}", if st.ok { "ok" } else { "FOUT" }, st.kind, st.tool, st.output.lines().next().unwrap_or("").chars().take(160).collect::<String>());
+        }
+        let geslaagd = all.iter().any(|s| s.tool.as_deref() == Some("kopie.testen") && s.output.contains("cargo test: GESLAAGD"));
+        println!("Tests in de werkkopie geslaagd: {geslaagd}; origineel ongewijzigd: {}", std::fs::read_to_string(proj.join("src/lib.rs")).unwrap() == buggy);
+        assert_eq!(std::fs::read_to_string(proj.join("src/lib.rs")).unwrap(), buggy, "origineel blijft altijd ongewijzigd");
+        assert!(geslaagd, "het echte model kreeg de reparatie niet getest-groen (zie de stappen hierboven)");
+    }
+
     #[test]
     fn creative_director_maakt_storyboard_en_vraagt_goedkeuring_voor_beelden() {
         let (_d, p, conn) = setup();
