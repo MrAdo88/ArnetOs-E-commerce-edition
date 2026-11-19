@@ -224,6 +224,9 @@ pub struct Settings {
     pub voice_stt_mode: String,
     /// Vast taalmodel voor spraak ("base", "small", "turbo"); leeg = ARNET kiest bij de modus.
     pub voice_stt_model: String,
+    /// Spraakherkenning op de videokaart (B182): Metal op een Mac met Apple-chip, Vulkan op Windows en
+    /// Linux. Standaard uit (nog niet op een echte videokaart getest); werkt hij niet, dan de processor.
+    pub voice_stt_gpu: bool,
     /// Stem voor ARIA (B177): "lokaal" (Piper of Mac-stem, gratis) of "elevenlabs" (betaald, optioneel).
     pub voice_tts_provider: String,
     /// ElevenLabs: de gebruiker heeft bevestigd dat dit geld kost. Zonder dit vinkje nooit een aanvraag.
@@ -305,6 +308,7 @@ impl Default for Settings {
             simple_view: false,
             voice_stt_mode: "snel".into(),
             voice_stt_model: String::new(),
+            voice_stt_gpu: false,
             voice_tts_provider: "lokaal".into(),
             elevenlabs_ok: false,
             elevenlabs_voice_id: String::new(),
@@ -610,6 +614,7 @@ impl Settings {
         cmp("ElevenLabs bevestigd (kost geld)", onoff(self.elevenlabs_ok), onoff(new.elevenlabs_ok));
         cmp("ElevenLabs-stem", self.elevenlabs_voice_id.clone(), new.elevenlabs_voice_id.clone());
         cmp("ElevenLabs-maandgrens (tekens)", self.elevenlabs_max_chars.to_string(), new.elevenlabs_max_chars.to_string());
+        cmp("Spraakherkenning op de videokaart", onoff(self.voice_stt_gpu), onoff(new.voice_stt_gpu));
         cmp("Taalmodel voor spraak", if self.voice_stt_model.is_empty() { "automatisch".into() } else { self.voice_stt_model.clone() }, if new.voice_stt_model.is_empty() { "automatisch".into() } else { new.voice_stt_model.clone() });
         cmp("AI-koppeling (MCP)", onoff(self.mcp_enabled), onoff(new.mcp_enabled));
         cmp("AI-koppeling: rechten", self.mcp_scopes.join(", "), new.mcp_scopes.join(", "));

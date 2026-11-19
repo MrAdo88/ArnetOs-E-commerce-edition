@@ -974,6 +974,7 @@ export function createMockBackend(
     mcp_http_port: 8765,
     voice_stt_mode: "snel",
     voice_stt_model: "",
+    voice_stt_gpu: false,
     voice_tts_provider: "lokaal",
     elevenlabs_ok: false,
     elevenlabs_voice_id: "",

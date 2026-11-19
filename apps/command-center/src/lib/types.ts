@@ -84,6 +84,8 @@ export interface Settings {
   voice_stt_mode: "snel" | "nauwkeurig";
   /** Vast taalmodel ("base", "small", "turbo"); leeg = automatisch. */
   voice_stt_model: string;
+  /** Spraakherkenning op de videokaart (B182); standaard uit. */
+  voice_stt_gpu?: boolean;
   /** Stem voor ARIA (B177): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
   voice_tts_provider: "lokaal" | "elevenlabs";
   /** Bevestigd dat ElevenLabs geld kost; zonder dit nooit een aanvraag. */
@@ -2941,7 +2943,7 @@ export interface Weergave {
   voice_lang: "auto" | "nl" | "en" | "ar";
   /** Uitleg over de microfoon gezien en bevestigd. */
   voice_mic_ok: boolean;
-  /** Onderbreken met je stem (B181): microfoon luistert ook terwijl ARIA spreekt. Standaard uit. */
+  /** Onderbreken met je stem (B182): microfoon luistert ook terwijl ARIA spreekt. Standaard uit. */
   voice_barge_in?: boolean;
   /** Eigen stem en tempo per agent (sleutel = agent-id of "aria"). */
   voice_profiles: Record<string, VoiceProfile>;

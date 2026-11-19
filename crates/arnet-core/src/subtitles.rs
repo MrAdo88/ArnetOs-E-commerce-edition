@@ -246,7 +246,7 @@ pub fn make(conn: &Connection, paths: &Paths, ffmpeg: &str, whisper: &Path, mode
     let base = work.path().join("ondertitels");
     let out = crate::proces::stil(whisper)
         // Korte stukjes (hooguit 42 tekens, afgebroken op hele woorden) lezen prettiger op een telefoon.
-        .args(["-m", &model_path.to_string_lossy(), "-f", &wav.to_string_lossy(), "-l", language, "-t", &threads, "-ml", "42", "-sow", "-osrt", "-np", "-of", &base.to_string_lossy()])
+        .args(["-m", &model_path.to_string_lossy(), "-f", &wav.to_string_lossy(), "-l", language, "-t", &threads, "-ml", "42", "-sow", "-osrt", "-np", "-ng", "-of", &base.to_string_lossy()])
         .output()
         .map_err(|e| format!("Het ondertitelprogramma kon niet starten: {e}"))?;
     let srt_tmp = base.with_extension("srt");

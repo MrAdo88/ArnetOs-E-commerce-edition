@@ -110,7 +110,7 @@ function meter(analyser: AnalyserNode, rate: number, onLevels: (l: Levels) => vo
   const tick = () => {
     analyser.getByteFrequencyData(data);
     cur = smooth(cur, bandLevels(data, rate, analyser.fftSize));
-    // Afspelen van de stem: ook de mondvorm voor de avatar (B181).
+    // Afspelen van de stem: ook de mondvorm voor de avatar (B182).
     if (speech) setViseme(visemeFromSpectrum(data, rate, analyser.fftSize, analyser.minDecibels ?? -100, analyser.maxDecibels ?? -30));
     onLevels(cur);
     raf = requestAnimationFrame(tick);
@@ -133,15 +133,15 @@ export interface Recording {
   peak(): number;
   /** Naam van de microfoon die echt wordt gebruikt (leeg als het systeem die niet geeft). */
   label(): string;
-  /** Alleen de laatste `keepSeconds` bewaren (B181: tijdens meeluisteren niets onnodig vasthouden). */
+  /** Alleen de laatste `keepSeconds` bewaren (B182: tijdens meeluisteren niets onnodig vasthouden). */
   trim(keepSeconds: number): void;
-  /** Stuk van de opname (seconden vanaf het begin) als WAV, zonder te stoppen (B181). */
+  /** Stuk van de opname (seconden vanaf het begin) als WAV, zonder te stoppen (B182). */
   slice(fromSec: number, toSec?: number): Uint8Array;
 }
 
 export interface RecordOptions {
   /**
-   * Echo-onderdrukking van het systeem (B181). Nodig als er tegelijk iets afspeelt (onderbreken met je
+   * Echo-onderdrukking van het systeem (B182). Nodig als er tegelijk iets afspeelt (onderbreken met je
    * stem); bij de knop staat hij uit, omdat hij sommige Windows-microfoons bijna stil maakt.
    */
   echoCancellation?: boolean;

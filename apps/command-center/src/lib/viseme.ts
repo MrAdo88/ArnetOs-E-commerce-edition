@@ -1,4 +1,4 @@
-// Mondvorm uit het echte geluid (B181). De voorgelezen stem gaat door een frequentie-analyse
+// Mondvorm uit het echte geluid (B182). De voorgelezen stem gaat door een frequentie-analyse
 // (dezelfde AnalyserNode als de KITT-meter). Twee kenmerken bepalen de vorm:
 // - het zwaartepunt van 200–3500 Hz: laag bij ronde klinkers ("oe", "oo"), hoger bij "aa", "ie";
 // - de sisverhouding (4–8 kHz tegenover 200–3500 Hz): hoog bij "s", "f", "z", wat hoger bij "ie".

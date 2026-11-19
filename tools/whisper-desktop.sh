@@ -6,6 +6,10 @@
 #   macOS:   whisper-cli, één universeel programma (Apple Silicon + Intel), zonder Metal
 #   Overal ook whisper-server (B177) in dezelfde varianten: houdt het taalmodel geladen voor gesprekken
 #   met ARIA en luistert alleen op 127.0.0.1. Ontbreekt hij, dan gebruikt ARNET whisper-cli.
+#   Videokaart (B182), alleen gebruikt als de gebruiker het aanzet:
+#   - Linux/Windows: met ARNET_WHISPER_VULKAN=1 ook whisper-server-vulkan (Vulkan; op Windows alleen als
+#     de Vulkan SDK er is, VULKAN_SDK). Mislukt dat, dan zonder die variant (geen bouwfout).
+#   - macOS: het Apple-chipdeel met Metal (shaders ingebouwd); mislukt dat, dan zonder Metal.
 # Vereist: git, cmake en een C++-compiler (op GitHub Actions aanwezig).
 set -euo pipefail
 
@@ -23,6 +27,7 @@ case "$(uname -s)" in
     sh "$ROOT/third_party/whisper/build.sh"
     cp "$ROOT/third_party/whisper/out/whisper-cli-avx2" "$ROOT/third_party/whisper/out/whisper-cli-basis" \
        "$ROOT/third_party/whisper/out/whisper-server-avx2" "$ROOT/third_party/whisper/out/whisper-server-basis" "$OUT/"
+    if [ -x "$ROOT/third_party/whisper/out/whisper-server-vulkan" ]; then cp "$ROOT/third_party/whisper/out/whisper-server-vulkan" "$OUT/"; fi
     cp "$ROOT/third_party/whisper/out/LICENSE" "$OUT/LICENSE-whisper.cpp.txt"
     ls -l "$OUT"
     exit 0
@@ -46,16 +51,30 @@ case "$(uname -s)" in
     }
     build_win avx2 -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
     build_win basis -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF
+    if [ "${ARNET_WHISPER_VULKAN:-0}" = 1 ] && [ -n "${VULKAN_SDK:-}" ]; then
+      if cmake -S "$WORK/src" -B "$WORK/build-vulkan" -A x64 "${COMMON[@]}" -DCMAKE_POLICY_DEFAULT_CMP0091=NEW \
+           -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_VULKAN=ON \
+         && cmake --build "$WORK/build-vulkan" --config Release --target whisper-server -j 4; then
+        cp "$WORK/build-vulkan/bin/Release/whisper-server.exe" "$OUT/whisper-server-vulkan.exe"
+      else
+        echo "Let op: Vulkan-variant niet gebouwd; spraak blijft op de processor." >&2
+      fi
+    fi
     ;;
   Darwin)
     build_mac() {
       arch=$1; shift
-      cmake -S "$WORK/src" -B "$WORK/build-$arch" "${COMMON[@]}" -DGGML_METAL=OFF \
-        -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 "$@"
-      cmake --build "$WORK/build-$arch" --target whisper-cli whisper-server -j "$(sysctl -n hw.ncpu)"
+      cmake -S "$WORK/src" -B "$WORK/build-$arch" "${COMMON[@]}" \
+        -DCMAKE_OSX_ARCHITECTURES="$arch" -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0 "$@" \
+        && cmake --build "$WORK/build-$arch" --target whisper-cli whisper-server -j "$(sysctl -n hw.ncpu)"
     }
-    build_mac arm64
-    build_mac x86_64 -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
+    # Apple-chip met Metal (B182; alleen gebruikt als de gebruiker de videokaart aanzet, anders -ng).
+    if ! build_mac arm64 -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON; then
+      echo "Let op: Metal-bouw mislukt; Apple-chipdeel zonder Metal." >&2
+      rm -rf "$WORK/build-arm64"
+      build_mac arm64 -DGGML_METAL=OFF
+    fi
+    build_mac x86_64 -DGGML_METAL=OFF -DCMAKE_SYSTEM_PROCESSOR=x86_64 -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
     lipo -create "$WORK/build-arm64/bin/whisper-cli" "$WORK/build-x86_64/bin/whisper-cli" -output "$OUT/whisper-cli"
     lipo -create "$WORK/build-arm64/bin/whisper-server" "$WORK/build-x86_64/bin/whisper-server" -output "$OUT/whisper-server"
     strip "$OUT/whisper-cli" "$OUT/whisper-server" || true

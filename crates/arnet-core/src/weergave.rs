@@ -51,7 +51,7 @@ pub struct Weergave {
     pub voice_lang: String,
     /// De gebruiker heeft uitgelegd gekregen en bevestigd wanneer de microfoon aan staat.
     pub voice_mic_ok: bool,
-    /// Onderbreken met je stem (B181): de microfoon (met echo-onderdrukking) luistert ook terwijl ARIA
+    /// Onderbreken met je stem (B182): de microfoon (met echo-onderdrukking) luistert ook terwijl ARIA
     /// spreekt; praat je erdoorheen, dan stopt ARIA en wordt wat je zegt de nieuwe vraag. Standaard uit.
     pub voice_barge_in: bool,
     /// Eigen stem en tempo per agent (Voice Studio, B83); sleutel = agent-id of "aria".
