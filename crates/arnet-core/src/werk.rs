@@ -3321,6 +3321,13 @@ mod tests {
     fn echte_ai_route() {
         let url = std::env::var("ARNET_ECHT_AI_URL").expect("zet ARNET_ECHT_AI_URL");
         let (d, p, conn) = setup();
+        // Optioneel een sleutel voor het AI-adres (B188: GitHub Models met de tijdelijke workflowsleutel). Alleen in
+        // de test: in de app staan sleutels in de keyring (in tests is dat een opslag in het geheugen).
+        if let Ok(key) = std::env::var("ARNET_ECHT_AI_KEY") {
+            crate::secrets::set("compatibel_api_key", &key).unwrap();
+        }
+        // Optionele pauze tussen rondes tegen de limiet van verzoeken per minuut (GitHub Models).
+        let pauze = std::env::var("ARNET_ECHT_AI_PAUZE_S").ok().and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
         let base = d.path().join("Projecten");
         let proj = base.join("rekenen");
         std::fs::create_dir_all(proj.join("src")).unwrap();
@@ -3354,13 +3361,14 @@ mod tests {
         let mut rounds = 0;
         loop {
             rounds += 1;
+            std::thread::sleep(std::time::Duration::from_secs(pauze));
             let _ = step(&conn, &p, &settings, &Endpoints::default());
             let w = get(&conn, item.id).unwrap();
             if w.state == APPROVAL_REQUIRED {
                 approvals::decide(&conn, &p, w.approval_id.unwrap(), true, "gebruiker").unwrap();
                 continue;
             }
-            if [COMPLETED, FAILED, CANCELLED].contains(&w.state.as_str()) || rounds >= 20 {
+            if [COMPLETED, FAILED, CANCELLED].contains(&w.state.as_str()) || rounds >= 30 {
                 break;
             }
             if w.state == BLOCKED {
