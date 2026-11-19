@@ -89,6 +89,8 @@ jobs:
           & $exe --root "C:\VulkanSDK\$v" --accept-licenses --default-answer --confirm-command install
           if (Test-Path "C:\VulkanSDK\$v\Bin\glslc.exe") {
             "VULKAN_SDK=C:\VulkanSDK\$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            # Ook SPIRV-Headers (cmake-pakket) uit de SDK laten vinden; zonder dit faalde de bouw in 0.24.9.
+            "CMAKE_PREFIX_PATH=C:\VulkanSDK\$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             "C:\VulkanSDK\$v\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           } else { Write-Host "Vulkan SDK niet geïnstalleerd; whisper zonder videokaartvariant" }
 
@@ -599,13 +601,14 @@ jobs:
             het in gewone taal vraagt. Geef je Shopify-app daarvoor de rechten write_products en write_inventory.
             Getest met tests en tegen een nagebootste Shopify; nog niet op Windows of Mac.
 
-            v0.24.10: Nieuw onder Dashboard → Jouw werkplek → AI-codeerhulp: "AI-proef starten". ARNET zet een klein
-            proefproject met één fout klaar (map arnet-proef in je projectmap; je eigen projecten blijven ongemoeid) en laat
-            de QA-agent die repareren in een kopie. Voordat de test draait, vraagt ARNET jouw goedkeuring; de taak telt pas als
-            geslaagd met een echte testuitslag. Nodig: Node.js (LTS) en een AI, bijv. Ollama met qwen2.5-coder. Verder: tests
-            van code van buiten worden op Windows begrensd (geheugen, rekentijd, aantal programma's; netwerk blijft open) en
-            een onleesbaar antwoord van een eigen AI-adres toont nu wat er terugkwam. Getest met tests; de knop nog niet in
-            de app op Windows of Mac en nog niet met een echt AI-model.
+            v0.24.10: Nieuw onder Webshop: bol.com. Lees je aanbiedingen en pas prijs of voorraad aan, op dezelfde
+            manier als bij Shopify (eerst jouw goedkeuring, vooraf en achteraf gecontroleerd). Je Client ID en secret van
+            bol.com staan alleen in de beveiligde opslag van je computer. Nieuw onder Dashboard → Jouw werkplek →
+            AI-codeerhulp: "AI-proef starten" laat de QA-agent een klein proefproject met één fout repareren (Node.js en
+            een AI nodig). Spraak: op Windows kan spraakherkenning nu op de videokaart rekenen (Voice Studio, standaard
+            uit; zonder videokaart rekent de processor). Op Linux is dat weggelaten, zodat de AppImage weer vanzelf
+            bijwerkt. Getest met tests, bol.com tegen een nagebootste server; nog niet met je echte bol.com-account en
+            nog niet op een echte videokaart.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
