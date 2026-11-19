@@ -1,8 +1,10 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Bot, CheckCircle2, ExternalLink } from "lucide-react";
 import type { Backend } from "../lib/api";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
+import type { SecretStatus } from "../lib/types";
+import { SecretField } from "../pages/SettingsPage";
 
 /** AI-codeerhulp met één klik (B180): Aider, Continue, Cline, Roo Code, OpenHands. Installeren alleen na een
  * klik en een bevestiging; de vaste opdracht staat erbij. Daarna controleert ARNET of het er echt is. */
@@ -11,6 +13,14 @@ export function CodeerHulp({ backend }: { backend: Backend }) {
   const [confirm, setConfirm] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [github, setGithub] = useState<SecretStatus | null>(null);
+  const loadGithub = useCallback(() => {
+    backend
+      .secretStatus()
+      .then((l) => setGithub(l.find((x) => x.name === "github_token") ?? null))
+      .catch(() => setGithub(null));
+  }, [backend]);
+  useEffect(loadGithub, [loadGithub]);
 
   const install = async (id: string) => {
     setConfirm(null);
@@ -86,6 +96,12 @@ export function CodeerHulp({ backend }: { backend: Backend }) {
         </p>
       )}
       <div className="card-note">Sleutels voor de AI-dienst van een hulp stel je in die hulp zelf in; ARNET geeft ze niet door.</div>
+      <div className="card-label spaced">GitHub-sleutel (optioneel)</div>
+      <div className="card-note">
+        Voor privé-repositories en om agents (na jouw goedkeuring) een concept-pull request te laten maken. Gebruik een fine-grained sleutel met alleen jouw repositories en
+        de rechten "Contents: lezen" en "Pull requests: lezen en schrijven". Zonder sleutel: alleen openbare repositories, en een link om de pull request zelf te maken.
+      </div>
+      {github && <SecretField status={github} onChanged={loadGithub} />}
     </section>
   );
 }

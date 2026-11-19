@@ -153,6 +153,7 @@ export type SecretName =
   | "serverpakket_geheim"
   | "mcp_access_token"
   | "brave_search_api_key"
+  | "github_token"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"

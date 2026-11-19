@@ -132,6 +132,10 @@ reparatie GESLAAGD, zonder `*TOKEN*` in de omgeving) en **TEST 06** door de take
 maakt een kopie, test (goedkeuring) → rood, leest, repareert, test (goedkeuring) → groen, slaat een
 voorstel met diff op; origineel ongewijzigd; een agent zonder recht kan niet testen.
 
+**Pushen, conflicten en pull request (B181):** `git.pushen` (goedkeuring; alleen `arnet/…`, nooit geforceerd, eigen git-inlog),
+`git.conflicten` (alleen lezen) en `github.pr_maken` (goedkeuring; altijd concept; zonder sleutel een link). Met `github_token`
+in de keyring ook privé-repositories lezen en downloaden. Nooit samenvoegen, nooit Actions.
+
 **Toepassen (B179):** `kopie.toepassen` (goedkeuring) zet het verschil als branch `arnet/<opdracht>-<titel>` met één
 commit in het echte git-project, via een tijdelijke worktree (werkmap en huidige branch onaangeroerd, geen hooks,
 nooit pushen). Overnemen doet de ontwikkelaar zelf (`git merge arnet/...`).

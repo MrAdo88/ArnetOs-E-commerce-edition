@@ -10,7 +10,7 @@ const hulp = (over: Partial<Hulp>): Hulp => ({ id: "cline", naam: "Cline", wat: 
 
 describe("AI-codeerhulp (B180)", () => {
   it("demo: eerlijk wat nodig is, niets te installeren", async () => {
-    render(<CodeerHulp backend={createMockBackend()} />);
+    render(<CodeerHulp backend={{ ...createMockBackend(), secretStatus: async () => [] }} />);
     expect(await screen.findByText(/Nodig: VSCodium of VS Code/)).toBeTruthy();
     expect(screen.getByRole("link", { name: /Handleiding/ }).getAttribute("href")).toBe("https://docs.all-hands.dev/");
     expect(screen.queryByRole("button", { name: /installeren/ })).toBeNull();
@@ -21,6 +21,7 @@ describe("AI-codeerhulp (B180)", () => {
     const calls: string[] = [];
     const backend = {
       ...createMockBackend(),
+      secretStatus: async () => [],
       codeerhulpOverzicht: async () => [hulp(installed ? { geinstalleerd: true, detail: "aanwezig in codium", kan_installeren: false } : {})],
       codeerhulpInstalleren: async (id: string) => {
         calls.push(id);
@@ -42,7 +43,7 @@ describe("AI-codeerhulp (B180)", () => {
   });
 
   it("een mislukte installatie wordt eerlijk gemeld", async () => {
-    const backend = { ...createMockBackend(), codeerhulpOverzicht: async () => [hulp({})], codeerhulpInstalleren: async () => { throw "Cline installeren mislukt (geen internet)"; } };
+    const backend = { ...createMockBackend(), secretStatus: async () => [], codeerhulpOverzicht: async () => [hulp({})], codeerhulpInstalleren: async () => { throw "Cline installeren mislukt (geen internet)"; } };
     render(<CodeerHulp backend={backend} />);
     fireEvent.click(await screen.findByRole("button", { name: "Cline installeren" }));
     fireEvent.click(screen.getByRole("button", { name: "Ja, installeren" }));
