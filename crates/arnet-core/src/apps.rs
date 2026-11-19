@@ -26,6 +26,9 @@ pub fn app_name(app: &str) -> &'static str {
     if app == crate::shopify_schrijven::APP {
         return "Shopify";
     }
+    if app == crate::bol::APP {
+        return "bol.com";
+    }
     APPS.iter().find(|(id, _)| *id == app).map(|(_, n)| *n).unwrap_or("onbekende app")
 }
 

@@ -32,7 +32,7 @@ in een gekoppelde winkel. Dat gebeurt altijd met jouw goedkeuring, of als routin
 | 4 | Rechten van het platform gekoppeld aan agents | ✅ Recht "winkel: schrijven" per agent, autonomie, routineregels (B204). |
 | 5 | Business Action Orchestrator | ✅ `bedrijfsacties.rs` (B204). |
 | 6 | Shopify-schrijfacties | ✅ Code: prijs, voorraad, publiceren/concept, nieuw product als concept. **Getest tegen een nagebootste Shopify-server, nog niet tegen je echte winkel.** |
-| 7 | bol.com Retailer API | ⏳ Wacht op je bol.com API-sleutels (Client ID en Secret; Retailer API). |
+| 7 | bol.com Retailer API | ✅ Code (B206): aanbiedingen lezen, prijs en voorraad aanpassen (Offer API v11), met dezelfde regels en controles als Shopify. **Getest tegen een nagebootste bol.com-server; echt bewijs wacht op je bol.com API-sleutels.** Automatisch elk kwartier ophalen volgt. |
 | 8 | Amazon Seller (SP-API) | ⏳ Vraagt een geregistreerde Amazon-ontwikkelaarsapp (LWA). Dat is een aparte, langere aanvraag bij Amazon. |
 | 9 | WooCommerce | ⏳ Volgt. Vraagt een REST-sleutel van je WooCommerce-winkel. |
 | 10 | Over platforms heen (voorraad gelijk houden) | ⏳ Kan pas met twee gekoppelde winkels. |

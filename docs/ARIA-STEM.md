@@ -217,3 +217,7 @@ Uitkomst release 0.24.8: **Linux** met Vulkan-variant (gelukt; .deb 23 → 37 MB
 AppImage groter dan 100 MiB en slaat het updatekanaal hem over (B203): wie de AppImage gebruikt, werkt met de hand bij.
 **Windows** nog zonder: het installatieprogramma kende de optie `--confirm-messages` niet en vroeg om invoer (stopte na
 12 s, terugval werkte). Hersteld met `--confirm-command` (zoals llama.cpp); te bevestigen bij de volgende build.
+
+**Keuze founder (19-11, B205):** geen Vulkan-variant meer op Linux, zodat de AppImage weer onder 100 MiB blijft en via het
+updatekanaal bijwerkt. Op Linux rekent spraakherkenning dus op de processor (de instelling "Videokaart" doet daar niets;
+ARNET valt zoals altijd terug). Videokaart blijft: Mac (Metal) en Windows (Vulkan, na de volgende build).

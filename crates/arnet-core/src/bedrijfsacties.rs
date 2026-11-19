@@ -26,12 +26,16 @@ fn err(e: rusqlite::Error) -> String {
 pub const PRIJS: &str = "shopify.prijs";
 pub const VOORRAAD: &str = "shopify.voorraad";
 pub const STATUS: &str = "shopify.status";
+pub const BOL_PRIJS: &str = "bol.prijs";
+pub const BOL_VOORRAAD: &str = "bol.voorraad";
 
 /// Bedrijfsacties die routinewerk kunnen zijn (id, omschrijving).
-pub const ACTIONS: [(&str, &str); 3] = [
+pub const ACTIONS: [(&str, &str); 5] = [
     (PRIJS, "Prijs van een variant aanpassen (Shopify)"),
     (VOORRAAD, "Voorraad van een variant aanpassen (Shopify)"),
     (STATUS, "Product publiceren of terug naar concept (Shopify)"),
+    (BOL_PRIJS, "Prijs van een aanbieding aanpassen (bol.com)"),
+    (BOL_VOORRAAD, "Voorraad van een aanbieding aanpassen (bol.com)"),
 ];
 
 pub fn label(action: &str) -> &'static str {

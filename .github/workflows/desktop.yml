@@ -75,23 +75,6 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
             librsvg2-dev libdbus-1-dev libayatana-appindicator3-dev patchelf libfuse2 xvfb imagemagick
 
-      - name: Vulkan SDK voor spraak op de videokaart (Linux, B183)
-        # Ubuntu 22.04 heeft geen glslc-pakket: daarom de officiële SDK (vaste versie, glibc 2.29).
-        if: matrix.name == 'linux'
-        continue-on-error: true
-        timeout-minutes: 10
-        run: |
-          v=1.4.304.1
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/vulkan-sdk.tar.xz" "https://sdk.lunarg.com/sdk/download/$v/linux/vulkansdk-linux-x86_64-$v.tar.xz"
-          tar -xf "$RUNNER_TEMP/vulkan-sdk.tar.xz" -C "$RUNNER_TEMP"
-          sdk="$RUNNER_TEMP/$v/x86_64"
-          if [ -x "$sdk/bin/glslc" ]; then
-            { echo "VULKAN_SDK=$sdk"; echo "CMAKE_PREFIX_PATH=$sdk"; } >> "$GITHUB_ENV"
-            echo "$sdk/bin" >> "$GITHUB_PATH"
-          else
-            echo "Vulkan SDK niet gevonden; whisper zonder videokaartvariant"
-          fi
-
       - name: Vulkan SDK voor spraak op de videokaart (Windows, B183)
         if: matrix.name == 'windows'
         continue-on-error: true
@@ -112,7 +95,9 @@ jobs:
       - name: Spraak naar tekst meeleveren (whisper.cpp, B83)
         timeout-minutes: 30
         env:
-          ARNET_WHISPER_VULKAN: "1"
+          # Vulkan-variant alleen op Windows (B183). Op Linux niet: daarmee werd de AppImage groter dan
+          # 100 MiB en viel hij uit het updatekanaal (keuze founder, 19-11).
+          ARNET_WHISPER_VULKAN: ${{ matrix.name == 'windows' && '1' || '0' }}
         run: bash tools/whisper-desktop.sh
 
       - name: App bouwen (${{ matrix.bundles }})
@@ -604,6 +589,15 @@ jobs:
             Er gaat pas iets naar Shopify als jij het voorstel goedkeurt, en klanten zien het product pas als jij het zelf
             in Shopify publiceert. Geef je Shopify-app daarvoor eenmalig het recht write_products. Getest met tests en
             tegen een nagebootste Shopify; nog niet op Windows of Mac en nog niet met je echte winkel.
+
+            v0.24.9: Nieuw onder Webshop → Winkelacties: pas de prijs of de voorraad van een product aan, of publiceer het
+            (of zet het terug naar concept). Standaard wacht elke wijziging op jouw goedkeuring. Wil je dat de Shopify-agent
+            klein routinewerk zelf doet, zet dan per soort actie een regel aan met jouw grenzen (bijv. prijs hooguit 10%
+            anders, voorraad hooguit 20 stuks, hooguit 20 keer per dag) en geef de agent autonomie 3; één pauzeknop zet
+            alles weer stil. ARNET controleert vooraf of de oude waarde nog klopt en leest achteraf terug of Shopify de
+            nieuwe waarde echt heeft; dezelfde wijziging gebeurt nooit twee keer. ARIA en de agents kunnen dit ook als je
+            het in gewone taal vraagt. Geef je Shopify-app daarvoor de rechten write_products en write_inventory.
+            Getest met tests en tegen een nagebootste Shopify; nog niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

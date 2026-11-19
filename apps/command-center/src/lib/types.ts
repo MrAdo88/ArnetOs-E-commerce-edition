@@ -154,6 +154,8 @@ export type SecretName =
   | "mcp_access_token"
   | "brave_search_api_key"
   | "github_token"
+  | "bol_client_id"
+  | "bol_client_secret"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -399,6 +401,26 @@ export interface BusinessProposed {
   action: AppAction;
   /** Waarom het geen routine is (wacht op jou); null = routine. */
   waits_because: string | null;
+}
+
+/** B206: bol.com-aanbieding (momentopname). */
+export interface BolOffer {
+  offer_id: string;
+  ean: string;
+  reference: string;
+  price_cents: number | null;
+  /** Staffelprijzen: ARNET past de prijs dan niet aan. */
+  tiered: boolean;
+  stock: number | null;
+  corrected_stock: number | null;
+  on_hold: boolean;
+}
+
+export interface BolStatus {
+  configured: boolean;
+  last_sync: string | null;
+  last_error: string | null;
+  offers: number;
 }
 
 export interface ShopOrder {
@@ -2729,7 +2751,7 @@ export interface McpSelfTest {
 }
 
 // ---- App-koppelingen (B71) ----
-export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify";
+export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify" | "bol";
 export interface AppAccount {
   app: AppId;
   account: string;

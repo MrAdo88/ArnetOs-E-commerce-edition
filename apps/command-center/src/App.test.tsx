@@ -2852,7 +2852,7 @@ describe("Command Center", () => {
     // Routine aanzetten: autonomie 3 + regel voor voorraad.
     const cfg = await backend.agentSettings("shopify");
     await backend.agentSettingsSave("shopify", { ...cfg.stored.config, autonomy: 3 }, "test");
-    const rule = within(box.getByRole("listitem", { name: /Routineregel Voorraad/ }));
+    const rule = within(box.getByRole("listitem", { name: /Routineregel Voorraad van een variant aanpassen \(Shopify\)/ }));
     fireEvent.click(rule.getByRole("checkbox"));
     fireEvent.click(rule.getByRole("button", { name: "Opslaan" }));
     expect(await box.findByText("Routineregel opgeslagen: aan")).toBeTruthy();
@@ -2872,6 +2872,41 @@ describe("Command Center", () => {
     fireEvent.change(box.getByLabelText("Nieuwe voorraad"), { target: { value: "9" } });
     fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
     expect(await box.findByText(/geen routine: routinewerk staat op pauze/)).toBeTruthy();
+  });
+
+  it("B206: bol.com koppelen, aanbiedingen ophalen, prijs/voorraad via dezelfde regels; staffels niet", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    // Nog niet gekoppeld: verwijzing naar de instellingen.
+    const empty = within(await screen.findByRole("region", { name: "bol.com" }));
+    expect(await empty.findByText(/Vul je bol.com API-sleutel in/)).toBeTruthy();
+    await backend.setSecret("bol_client_id", "demo-id");
+    await expect(backend.bolSyncNow()).rejects.toMatch(/Client secret/);
+    await backend.setSecret("bol_client_secret", "demo-geheim");
+    nav("Dashboard");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "bol.com" }));
+    fireEvent.click(await box.findByRole("button", { name: "Nu ophalen" }));
+    expect(await box.findByText("2 aanbieding(en) gelezen")).toBeTruthy();
+    await waitFor(() => expect((box.getByLabelText("bol.com-aanbieding om aan te passen") as HTMLSelectElement).value).toBe("6ff736b5-demo"));
+    fireEvent.change(box.getByLabelText("Nieuwe bol.com-prijs"), { target: { value: "0,50" } });
+    fireEvent.click(box.getByRole("button", { name: "Prijs aanpassen" }));
+    expect(await box.findByText(/€ 1 tot € 9.999/)).toBeTruthy();
+    fireEvent.change(box.getByLabelText("Nieuwe bol.com-voorraad"), { target: { value: "8" } });
+    fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
+    expect(await box.findByText(/wacht op jouw goedkeuring .* Er is nog niets op bol.com veranderd/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "bol.com voorraad HOES-1 (EAN 8712345678906): 3 → 8")).toBe(true);
+    // Staffelprijs: prijsknop uit, en de kern weigert het ook.
+    fireEvent.change(box.getByLabelText("bol.com-aanbieding om aan te passen"), { target: { value: "b2-demo" } });
+    fireEvent.change(box.getByLabelText("Nieuwe bol.com-prijs"), { target: { value: "35" } });
+    expect((box.getByRole("button", { name: "Prijs aanpassen" }) as HTMLButtonElement).disabled).toBe(true);
+    await expect(backend.bolChange("prijs", "MAT-1", "35")).rejects.toMatch(/staffelprijzen/);
+    // De routineregels voor bol.com staan bij Winkelacties.
+    const rules = within(screen.getByRole("region", { name: "Winkelacties" }));
+    expect(rules.getByRole("listitem", { name: /Routineregel Voorraad van een aanbieding aanpassen \(bol.com\)/ })).toBeTruthy();
   });
 
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {

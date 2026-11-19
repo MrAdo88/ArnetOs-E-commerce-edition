@@ -135,15 +135,15 @@ pub const TOOLS: [Tool; 64] = [
         id: "winkel.prijs",
         category: "winkel",
         op: "schrijven",
-        description: "De prijs van een product (variant) in Shopify aanpassen. Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID",
-        input: r#"{"product": "HOES-1", "prijs": "26,95"}"#,
+        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com)",
+        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol"}"#,
     },
     Tool {
         id: "winkel.voorraad",
         category: "winkel",
         op: "schrijven",
-        description: "De beschikbare voorraad van een product (variant) in Shopify op een nieuw aantal zetten. Routine binnen de grenzen van de gebruiker, anders goedkeuring",
-        input: r#"{"product": "HOES-1", "aantal": 8}"#,
+        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\"). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
+        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol"}"#,
     },
     Tool {
         id: "winkel.publiceren",
@@ -2100,7 +2100,17 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         }
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
+            let bol = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("bol"));
             let r = match name {
+                "winkel.prijs" if bol => {
+                    let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
+                    crate::bol::propose_price(conn, paths, &item.agent_id, &product, &price)?
+                }
+                "winkel.voorraad" if bol => {
+                    let n = input["aantal"].as_i64().or_else(|| input["aantal"].as_str().and_then(|t| t.trim().parse().ok())).ok_or("Aantal ontbreekt")?;
+                    crate::bol::propose_stock(conn, paths, &item.agent_id, &product, n)?
+                }
+                "winkel.publiceren" if bol => return Err("Publiceren op bol.com kan ARNET nog niet; alleen prijs en voorraad".into()),
                 "winkel.prijs" => {
                     let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
                     crate::shopify_schrijven::propose_price(conn, paths, settings, &item.agent_id, &product, &price)?
@@ -2113,7 +2123,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             };
             Ok(match r.waits_because {
                 None => format!("\"{}\" valt binnen de routineregels van de gebruiker en wordt nu uitgevoerd en gecontroleerd (actie #{}); de uitkomst staat straks bij Goedkeuringen/Logboek", r.action.title, r.action.id),
-                Some(why) => format!("\"{}\" wacht op goedkeuring (goedkeuring #{}; geen routine omdat: {why}); er is nog niets in Shopify veranderd", r.action.title, r.action.approval_id),
+                Some(why) => format!("\"{}\" wacht op goedkeuring (goedkeuring #{}; geen routine omdat: {why}); er is nog niets in de winkel veranderd", r.action.title, r.action.approval_id),
             })
         }
         "github.zoeken" => crate::github::search_text(&endpoints.github, text(input, "tekst"), text(input, "taal")),
@@ -3477,7 +3487,7 @@ mod tests {
         conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 3, 'gid://shopify/InventoryItem/111')", []).unwrap();
         let item = create(&conn, &p, &work("shopify", "Prijs aanpassen", "Zet de hoes op 26,95")).unwrap();
         let out = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.prijs", &json!({"product": "HOES-1", "prijs": "26,95"})).unwrap();
-        assert!(out.contains("wacht op goedkeuring") && out.contains("nog niets in Shopify veranderd"), "{out}");
+        assert!(out.contains("wacht op goedkeuring") && out.contains("nog niets in de winkel veranderd"), "{out}");
         assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 1);
         // De video-agent heeft geen recht om de winkel te wijzigen.
         let other = create(&conn, &p, &work("video", "Prijs", "")).unwrap();

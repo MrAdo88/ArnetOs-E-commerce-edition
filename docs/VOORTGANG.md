@@ -16,6 +16,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## bol.com: aanbiedingen, prijs en voorraad (B206) (19-11)
+
+✅ Vul je bol.com Client ID en secret in bij Instellingen → Webshop → bol.com. ARNET haalt dan je aanbiedingen op en
+kan prijs en voorraad aanpassen, met dezelfde regels als Shopify: eerst jouw goedkeuring, of routine binnen je
+grenzen. Elke wijziging wordt vooraf en achteraf gecontroleerd. Getest tegen een nagebootste bol.com-server.
+⏳ Open:
+- echte test met je bol.com-sleutels;
+- automatisch elk kwartier ophalen.
+
 ## Business Action Orchestrator: echte winkelwijzigingen (B204) (19-11)
 
 ✅ De Shopify-agent kan prijs, voorraad en publiceren aanpassen. Het gaat via jouw goedkeuring, of als routine
