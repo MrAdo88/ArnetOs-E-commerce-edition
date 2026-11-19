@@ -550,6 +550,13 @@ jobs:
             git-branch worden toegepast (altijd met jouw goedkeuring).
             Getest met tests; nog niet met een echte ElevenLabs-sleutel en nog niet op Windows of Mac.
 
+            v0.24.7: Nieuw ontwerp, met minder typen. Bij Instellingen → AI & Agents kies je een model met één tik uit
+            kaarten (Aanbevolen, Snel, Slim, Gratis, Premium, Code, Spraak); de lijst komt van je eigen computer of je eigen
+            account, dus alleen modellen die je echt mag gebruiken. Zelf typen kan nog onder Geavanceerd. Ook per agent kies
+            je zo een model. Bovenaan staat een live statusbalk (AI en model, werk dat bezig is, wat op jouw akkoord wacht);
+            in het gesprek met ARIA zie je welk model ze gebruikt. Hoofdknoppen zijn groen, uitgeschakelde knoppen grijs
+            gestreept. Getest met tests en in de app op Linux; nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
