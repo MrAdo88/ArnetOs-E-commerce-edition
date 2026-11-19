@@ -1,4 +1,4 @@
-# Autonome ontwikkelaar (B185): echte platformtests (Linux, Windows, macOS) en een route met een ECHT taalmodel.
+# Autonome ontwikkelaar (B185; run 2: workflowsleutel tegen de limiet, alle rekenkernen, criterium): echte platformtests (Linux, Windows, macOS) en een route met een ECHT taalmodel.
 # Niet bij gewone PR's (kosten: Windows ±2×, macOS ±10× Linux): alleen handmatig of bij een wijziging van dit
 # bestand op de ontwikkelbranch. Er wordt niets gepubliceerd; geen sleutels.
 name: Autonome ontwikkelaar — native en echte AI
@@ -43,12 +43,15 @@ jobs:
       - name: Welke afscherming geldt hier
         run: cargo test --lib echt_afscherming_tonen -- --ignored --nocapture
       - name: TEST 15 (echte GitHub, echte download van de gekozen bibliotheek, werkkopie, afgeschermde test)
+        env:
+          # Alleen-lezen workflowsleutel tegen de gedeelde limiet van 60 verzoeken per uur (run 1: macOS liep hierop vast).
+          ARNET_ECHT_GITHUB_TOKEN: ${{ github.token }}
         run: cargo test --lib echte_route_test15 -- --ignored --nocapture
 
   echte-ai:
     name: Echte AI (llama.cpp + Qwen2.5 1,5B) repareert een fout
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: bash
@@ -80,7 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           export LD_LIBRARY_PATH="$LLAMA_DIR:${LD_LIBRARY_PATH:-}"
-          nohup "$LLAMA_DIR/llama-server" -m "$RUNNER_TEMP/model.gguf" --host 127.0.0.1 --port 8080 -c 16384 --jinja > "$RUNNER_TEMP/llama.log" 2>&1 &
+          nohup "$LLAMA_DIR/llama-server" -m "$RUNNER_TEMP/model.gguf" --host 127.0.0.1 --port 8080 -c 16384 --jinja -t "$(nproc)" -np 1 > "$RUNNER_TEMP/llama.log" 2>&1 &
           for i in $(seq 1 120); do
             if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then echo "server klaar"; exit 0; fi
             sleep 2

@@ -3207,6 +3207,13 @@ mod tests {
         let chosen = cmp.split("populariteit): ").nth(1).and_then(|r| r.split(" — ").next()).unwrap_or(&top[0]).to_string();
         let download = std::env::var("ARNET_ECHT_DOWNLOAD").unwrap_or_else(|_| chosen.clone());
         give(&conn, &p, "eng_qa", |c| c.autonomy = 4);
+        // Op gedeelde CI-machines raakt de limiet van 60 verzoeken per uur snel op: dan de alleen-lezen
+        // workflowsleutel gebruiken (alleen in deze test; de app leest sleutels alleen uit de keyring).
+        if let Ok(t) = std::env::var("ARNET_ECHT_GITHUB_TOKEN") {
+            if !t.trim().is_empty() {
+                crate::github::TEST_TOKEN.with(|x| *x.borrow_mut() = Some(t));
+            }
+        }
         let settings_for = |answers: Vec<Value>| {
             let mut s = ai(answers);
             s.projects_dir = base.to_string_lossy().into_owned();
@@ -3276,8 +3283,11 @@ mod tests {
             c.autonomy = 4;
             // Een klein model op een processor zonder videokaart is traag: ruime tijdslimiet (max. 900 s).
             c.model.timeout_secs = 900;
+            // Kortere gereedschapslijst voor een klein model: geen web nodig voor deze opdracht.
+            c.tools.remove("web");
         });
-        let item = create(&conn, &p, &work("eng_qa", "Repareer de functie som in project rekenen", "")).unwrap();
+        // Met een criterium telt "klaar" pas na een geslaagde controle met echte uitkomsten (geen klaar zonder bewijs).
+        let item = create(&conn, &p, &work("eng_qa", "Repareer de functie som in project rekenen", "kopie.testen geeft cargo test: GESLAAGD in de werkkopie")).unwrap();
         conn.execute(
             "UPDATE work_items SET description = ?1 WHERE id = ?2",
             params![
@@ -3295,7 +3305,7 @@ mod tests {
                 approvals::decide(&conn, &p, w.approval_id.unwrap(), true, "gebruiker").unwrap();
                 continue;
             }
-            if [COMPLETED, FAILED, CANCELLED].contains(&w.state.as_str()) || rounds >= 15 {
+            if [COMPLETED, FAILED, CANCELLED].contains(&w.state.as_str()) || rounds >= 20 {
                 break;
             }
             if w.state == BLOCKED {
