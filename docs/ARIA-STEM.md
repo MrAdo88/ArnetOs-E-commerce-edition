@@ -125,17 +125,16 @@ met een snelle cloud-AI (eigen sleutel) wordt die stap korter; dat is hier niet 
 
 - **Doel 1–2 s:** op deze 4-kerncomputer zonder videokaart niet gehaald voor de hele keten (zie §5). De grootste
   resterende stap is de AI zelf (eerste zin van een lokaal model op de processor).
-- **Streaming spraakherkenning (tekst al tijdens het praten) en cloud-spraakherkenning:** niet gebouwd. Er is geen
-  aanbieder gekozen of sleutel beschikbaar, en cloud-spraak mag alleen na uitdrukkelijke toestemming.
-- **Onderbreken met je stem** (zonder knop) terwijl ARIA praat: niet gebouwd. Daarvoor is echo-onderdrukking nodig;
-  de microfoon staat nu met opzet zonder echo-onderdrukking (betere spraakherkenning). Onderbreken met de knop werkt
-  (gemeten < 200 ms in de schermtest).
-- **Aparte wake-word-detector** (zonder whisper): niet gebouwd; "Hey ARIA" gebruikt whisper op korte stukjes.
-- **Videokaart (Metal/CUDA/Vulkan) voor whisper:** niet ingeschakeld; vooral op een Mac met Apple-chip zou turbo dan veel
-  sneller kunnen. Niet te testen zonder zo'n computer.
-- **Lip-sync met visemen:** de mond van de avatar volgt het echte geluidsniveau (bestond al); visemen niet gebouwd.
-- **Windows en macOS:** whisper-server en de blijvende Piper zijn alleen op Linux echt gedraaid. De bouwscripts voor
-  Windows/macOS zijn aangepast maar nog niet gebouwd.
+- **Cloud-spraakherkenning:** niet gebouwd. Er is geen aanbieder gekozen of sleutel beschikbaar, en cloud-spraak mag
+  alleen na uitdrukkelijke toestemming. Meeschrijvende herkenning op de eigen computer: wel (B183, §10).
+- **Aparte wake-word-detector** (zonder whisper): niet gebouwd; "Hey ARIA" gebruikt whisper op korte stukjes. Een
+  echte detector vraagt een apart model (bijv. openWakeWord) en een eigen motor; dat is een grote download en niet
+  te testen zonder echte stem.
+- **Videokaart:** gebouwd (B183, §10), maar niet op een echte videokaart getest (die is er hier niet).
+- **Echte microfoon:** onderbreken met je stem en meeschrijven zijn getest met nagebootste geluidsniveaus en echte
+  opnames, niet met een echte microfoon en luidsprekers in een kamer.
+- **Windows en macOS:** whisper-server en de blijvende Piper zijn alleen op Linux echt gedraaid; de Desktop-builds voor
+  Windows/macOS zijn groen (0.24.5), maar spraak is daar niet met een microfoon geprobeerd.
 
 ## 9. Voice Library (B178)
 
@@ -152,3 +151,57 @@ spreekt en waarom (ElevenLabs, gratis lokaal of niet beschikbaar).
 - **Vertraging**: de Voice Library verandert de lokale keten niet (mediaan 2,55 s, §5). Kies voor gesprekken een
   realtime-model (Flash v2.5 of v4 Turbo); v4 en multilingual v2 zijn voor voice-overs en trager.
 - **Niet getest**: echte ElevenLabs-stemmen (geen sleutel, betaald), Windows en macOS.
+
+## 10. Laatste bouwstappen (B183)
+
+### Onderbreken met je stem (instelling, standaard uit)
+Voice Studio → Praten → "Onderbreken met je stem". Terwijl ARIA antwoordt staat de microfoon aan **met** de
+echo-onderdrukking van het systeem (bij de knop staat die uit, zie B83). `lib/bargeIn.ts` leert in de eerste 0,4 s
+hoeveel van ARIA's eigen stem de microfoon terughoort ("koppeling") en onderbreekt pas als de microfoon minstens
+1,8× harder is dan die verwachte echo, 0,22 s achter elkaar (tikken en klappen tellen niet). Dan: ARIA stopt meteen
+(zelfde weg als de knop), wat je zegt wordt de nieuwe vraag en gaat vanzelf weg na 0,6 s stilte. Ook in "Hey ARIA"-stand.
+In de rechterbalk staat dan "Microfoon luistert mee". Van het meeluisteren blijft alleen de laatste 1,5 s in het geheugen.
+Getest: 6 detectortests, 2 schermtests (echo onderbreekt niet; doorheen praten stopt ARIA, oude zinnen klinken niet
+meer, de nieuwe vraag gaat weg). Niet getest: echte microfoon en luidsprekers (met een koptelefoon werkt het het best).
+
+### Meeschrijvende herkenning
+Tijdens het praten knipt de app de opname bij een pauze (≥ 0,35 s, na ≥ 1,5 s spraak) en laat dat stuk al herkennen
+(`lib/liveStt.ts`); in de rechterbalk staat "Voorlopig: …". Na het loslaten hoeft alleen het laatste stukje nog.
+Mislukt een stuk, dan wordt de hele opname gewoon herkend (er valt niets weg). Niet in de stand "nauwkeurig".
+
+Gemeten (echte whisper-server, small, 4 kernen, 4 lange vragen van 3 zinnen van 10,8–15,3 s, 2 rondes):
+
+| Na het loslaten | p50 | p95 |
+|---|---|---|
+| Hele opname herkennen (zoals voorheen) | 2.292 ms | 3.173 ms |
+| Alleen het laatste stukje (meeschrijvend) | 860 ms | 977 ms |
+
+De tekst was in beide gevallen ongeveer even goed (soms het ene beter, soms het andere). Korte vragen (zonder pauze
+na 1,5 s) blijven precies zoals voorheen.
+
+### Mondvorm van de avatar (visemen)
+De mond wisselde breed/rond op een vaste golf; nu volgt de vorm (A, E, O, S, dicht) de klankkleur van de echte stem
+(`lib/viseme.ts`: zwaartepunt 200–3500 Hz en sisverhouding 4–8 kHz uit dezelfde frequentie-analyse als de meter).
+Geen echte klankherkenning. Gemeten op echte Piper-spraak ("ie", "oe", "aa", "sss"), juiste vorm per beeldje:
+
+| Stem | ie → E | oe → O | aa → A | sss → S |
+|---|---|---|---|---|
+| Ronnie (standaard Nederlands) | 64% | 88% | 92% | 62% |
+| MLS | ±toeval | ±toeval | ±toeval | ±toeval |
+
+Met de stem MLS overlappen de klanken te sterk voor vaste grenzen; de mond beweegt dan nog wel op het echte geluid,
+maar de vorm is niet betrouwbaar. ElevenLabs-stemmen niet gemeten (betaald). De meter bij ElevenLabs gebruikt nu ook
+de echte drie banden (voorheen één getal).
+
+### Videokaart voor spraakherkenning (instelling, standaard uit)
+Voice Studio → Snelheid van gesprekken → "Videokaart gebruiken voor verstaan".
+- **Mac (Apple-chip):** het Apple-chipdeel van whisper is nu met Metal gebouwd. Uit = `-ng` (zoals voorheen).
+- **Windows/Linux:** extra programma `whisper-server-vulkan` (Vulkan). Linux: gebouwd en hier gedraaid (zonder
+  videokaart rekent hij vanzelf op de processor: "no GPU found"). Windows: alleen als de Vulkan SDK in GitHub Actions
+  te installeren is; anders zonder deze variant (geen bouwfout).
+- Start de Vulkan-variant niet (bijv. geen Vulkan-stuurprogramma), dan neemt de gewone variant het over en probeert ARNET
+  het die sessie niet opnieuw (echte test met een kapot programma). Of de videokaart echt meerekent, leest ARNET uit
+  whisper's eigen melding; Stemprestaties toont dan "videokaart".
+- Ondertitels en Learning Studio gebruiken bewust de processor (`-ng`), zoals voorheen.
+- Grootte: de Vulkan-variant voegt ±12 MB toe aan de Windows- en Linux-installer.
+Niet getest: een echte videokaart (er is er hier geen), Windows-bouw met Vulkan, Mac-bouw met Metal.

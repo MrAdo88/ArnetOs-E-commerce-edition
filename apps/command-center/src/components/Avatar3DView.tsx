@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Viseme } from "../lib/viseme";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import { buildAvatarMeshes, type Avatar3DMotion } from "../lib/avatar3dScene";
 import type { AvatarCustom } from "../lib/types";
@@ -19,6 +20,8 @@ export interface Avatar3DViewProps {
    * beweegt de mond; zonder geluid blijft hij dicht.
    */
   audioLevel?: () => number | null;
+  /** Mondvorm uit de klankkleur van de stem (B183); null = alleen open/dicht op de sterkte. */
+  audioViseme?: () => Viseme | null;
   /** Eigen keuzes uit de aanpas-studio, bovenop het personage. */
   custom?: AvatarCustom | null;
 }
@@ -34,13 +37,13 @@ const LABEL: Record<string, string> = {
  * Volgorde: (1) de levende avatar (knipperen, kijken, uitdrukkingen, mond); (2) is de computer
  * daar te traag voor, dan de eenvoudige 3D-buste; (3) zonder WebGL2 het getekende plaatje.
  */
-export function Avatar3DView({ avatarId, size = 200, status = "rust", animated = true, audioLevel, custom }: Avatar3DViewProps) {
+export function Avatar3DView({ avatarId, size = 200, status = "rust", animated = true, audioLevel, audioViseme, custom }: Avatar3DViewProps) {
   // Als tekst, zodat een nieuw object met dezelfde keuzes de tekenroutine niet opnieuw opbouwt.
   const customKey = custom ? JSON.stringify(custom) : "";
   const canvas = useRef<HTMLCanvasElement>(null);
   const [mode, setMode] = useState<Mode>("levend");
-  const state = useRef({ status, animated, audioLevel });
-  state.current = { status, animated, audioLevel };
+  const state = useRef({ status, animated, audioLevel, audioViseme });
+  state.current = { status, animated, audioLevel, audioViseme };
   const preset = getAvatarPreset(avatarId);
 
   useEffect(() => {
@@ -96,7 +99,7 @@ export function Avatar3DView({ avatarId, size = 200, status = "rust", animated =
       const animator = createAnimator(seedFor(avatarId));
       draw = (seconds, moving) => {
         const level = state.current.audioLevel?.() ?? null;
-        living.render(animator.step(activityFromMotion(state.current.status), seconds, level, moving));
+        living.render(animator.step(activityFromMotion(state.current.status), seconds, level, moving, state.current.audioViseme?.() ?? null));
       };
       cleanup.push(() => living.dispose());
     } else {

@@ -4,6 +4,8 @@
 // (luistert, denkt, spreekt, bezig, klaar, fout, wacht op jou); er wordt geen activiteit verzonnen.
 // Elke waarde schuift vloeiend naar zijn doel (geen sprongen) en is altijd eindig en begrensd.
 
+import type { Viseme } from "./viseme";
+
 export type AvatarActivity = "rust" | "luistert" | "denkt" | "spreekt" | "bezig" | "voltooid" | "fout" | "wacht" | "gepauzeerd" | "neutraal";
 
 export interface AvatarPose {
@@ -93,7 +95,7 @@ export function blinkCurve(age: number): number {
  * `audio` = echte geluidssterkte 0–1 van de stem, of null als er geen geluid gemeten wordt:
  * zonder geluid blijft de mond dicht (geen nep-lipsync).
  */
-export function targetPose(activity: AvatarActivity, t: number, audio: number | null, phase = 0): AvatarPose {
+export function targetPose(activity: AvatarActivity, t: number, audio: number | null, phase = 0, viseme: Viseme | null = null): AvatarPose {
   const time = Number.isFinite(t) ? t : 0;
   const s = (f: number, o = 0) => Math.sin(time * f + phase + o);
   const p: AvatarPose = { ...REST_POSE };
@@ -130,9 +132,11 @@ export function targetPose(activity: AvatarActivity, t: number, audio: number | 
       break;
     case "spreekt": {
       const level = audio === null || !Number.isFinite(audio) ? 0 : Math.max(0, Math.min(1, audio));
-      p.mouthOpen = Math.min(1, level * 1.7);
-      // Klinkers wisselen breed/rond af op het ritme van het geluid; zonder geluid geen beweging.
-      p.mouthWide = 1 + 0.28 * s(8.3) * Math.min(1, level * 3);
+      // Mondvorm (B183): uit de klankkleur van het echte geluid als die er is; anders alleen open/dicht
+      // op de sterkte. Zonder geluid geen beweging.
+      const v = viseme && level > 0 ? viseme : null;
+      p.mouthOpen = Math.min(1, level * 1.7 * (v ? v.open : 1));
+      p.mouthWide = v ? v.wide : 1;
       p.headYaw = 0.05 * s(0.9);
       p.headPitch = 0.02 * s(1.7) + 0.05 * level;
       p.headRoll = 0.025 * s(0.6, 1.0);
@@ -180,7 +184,7 @@ export function targetPose(activity: AvatarActivity, t: number, audio: number | 
 
 export interface AvatarAnimator {
   /** Volgende pose. `now` in seconden (oplopend); `moving` false = rustpose zonder beweging. */
-  step: (activity: AvatarActivity, now: number, audio: number | null, moving?: boolean) => AvatarPose;
+  step: (activity: AvatarActivity, now: number, audio: number | null, moving?: boolean, viseme?: Viseme | null) => AvatarPose;
   /** Meteen terug naar de rustpose (bijv. bij "minder beweging"). */
   reset: () => void;
 }
@@ -200,7 +204,7 @@ export function createAnimator(seed: number): AvatarAnimator {
       pose = { ...REST_POSE };
       last = null;
     },
-    step(activity, now, audio, moving = true) {
+    step(activity, now, audio, moving = true, viseme = null) {
       const t = Number.isFinite(now) ? now : 0;
       if (!moving || activity === "gepauzeerd" || activity === "neutraal") {
         pose = { ...REST_POSE };
@@ -210,7 +214,7 @@ export function createAnimator(seed: number): AvatarAnimator {
       // dt begrensd: na een pauze (tabblad verborgen) geen sprong, maar rustig bijtrekken.
       const dt = last === null ? 1 / 30 : Math.max(0, Math.min(0.1, t - last));
       last = t;
-      const target = targetPose(activity, t, audio, phase);
+      const target = targetPose(activity, t, audio, phase, viseme);
 
       if (t >= saccadeAt) {
         lookX = (rnd() - 0.5) * 0.5;

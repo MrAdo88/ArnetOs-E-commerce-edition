@@ -8,18 +8,20 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
-import { fromBase64, MicError, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
+import { fromBase64, MicError, micChoice, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
 import { publishAria } from "../lib/ariaSignal";
 import * as metrics from "../lib/voiceMetrics";
 import { createPcmPlayer, type PcmPlayer } from "../lib/pcmPlayer";
 import { done as speechDone, interrupt as speechInterrupt, isLive, newTurn, onSpeech, say as speechSay } from "../lib/ariaSpeech";
 import { KittMeter, VOICE_STATE_TEXT, type VoiceState } from "./KittMeter";
+import { createBargeIn } from "../lib/bargeIn";
+import { createLiveTranscriber, createPauseCutter, type LiveTranscriber, type PauseCutter } from "../lib/liveStt";
 import { createSegmenter, parseWake, WAKE_ARMED_MS, WAKE_IDLE_MS, WAKE_SILENCE_MS } from "../lib/wakeword";
 import { translate } from "../i18n";
 
 const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 /** Motornamen voor de stemdiagnose (B177). */
-const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-cli": "per vraag gestart", demo: "demo" };
+const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", demo: "demo" };
 /** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
 const MAX_SECONDS = 115;
 
@@ -160,6 +162,9 @@ export function VoicePanel({
   const [setup, setSetup] = useState(false);
   const [micHint, setMicHint] = useState(false);
   const rec = useRef<Recording | null>(null);
+  // Meeschrijvende herkenning (B183): stukken bij pauzes al herkennen terwijl je praat.
+  const live = useRef<{ tr: LiveTranscriber; cutter: PauseCutter; anchor: number; info: { model: string; engine: string } | null } | null>(null);
+  const [liveText, setLiveText] = useState("");
   const own = weergave.voice_profiles?.[agentId];
   // Voice Library (B178): een zelf gekozen lokale stem gaat voor; anders die van het stemprofiel (per taal).
   const replyLang = weergave.voice_lang === "en" || weergave.voice_lang === "ar" ? weergave.voice_lang : "nl";
@@ -202,11 +207,43 @@ export function VoicePanel({
     sttGen.current++;
     rec.current?.cancel();
     rec.current = null;
+    live.current = null;
+    setLiveText("");
     play.current?.stop();
     play.current = null;
     if (timer.current) clearTimeout(timer.current);
     setLevels(SILENT);
     setState(ready ? "stil" : "niet_ingesteld");
+  };
+
+  /** Meeschrijven starten voor deze opname (niet in de stand "nauwkeurig": dan één keer het geheel). */
+  const startLive = (r: Recording) => {
+    if (settings?.voice_stt_mode === "nauwkeurig") return;
+    const gen = sttGen.current;
+    const slot = {
+      cutter: createPauseCutter(),
+      anchor: performance.now() - r.seconds() * 1000,
+      info: null as { model: string; engine: string } | null,
+      tr: null as unknown as LiveTranscriber,
+    };
+    slot.tr = createLiveTranscriber(
+      (wav) =>
+        backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang).then((t) => {
+          slot.info = { model: t.model, engine: t.engine };
+          return t.text;
+        }),
+      (from, to) => r.slice(from, to),
+      (sofar) => {
+        if (gen === sttGen.current && live.current === slot) setLiveText(sofar);
+      },
+    );
+    live.current = slot;
+  };
+  const feedLive = (l: Levels) => {
+    const slot = live.current;
+    if (!slot) return;
+    const at = slot.cutter.feed(Math.max(l[0], l[1], l[2]), performance.now() - slot.anchor);
+    if (at !== null) slot.tr.cut(at / 1000);
   };
 
   const begin = async () => {
@@ -220,8 +257,14 @@ export function VoicePanel({
     }
     sttGen.current++;
     setError(null);
+    setLiveText("");
+    live.current = null;
     try {
-      rec.current = await startRecording(setLevels);
+      rec.current = await startRecording((l) => {
+        setLevels(l);
+        feedLive(l);
+      });
+      startLive(rec.current);
       setState("luistert");
       timer.current = setTimeout(() => void finish(), MAX_SECONDS * 1000);
     } catch (e) {
@@ -240,6 +283,8 @@ export function VoicePanel({
     const r = rec.current;
     rec.current = null;
     if (!r) return;
+    const lv = live.current;
+    live.current = null;
     const wav = r.stop();
     const ended = performance.now();
     // Bijna niets binnengekomen (verkeerde of gedempte microfoon): meteen zeggen welke microfoon het
@@ -257,12 +302,25 @@ export function VoicePanel({
     metrics.beginTurn({ ai: `${settings?.ai_provider ?? "?"}${settings?.ai_model ? ` · ${settings.ai_model}` : ""}` }, ended);
     metrics.mark("sttStart");
     try {
-      const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
-      if (gen !== sttGen.current) return; // intussen opnieuw ingedrukt of gestopt: verouderd
-      metrics.note({ stt: `${t.model} · ${ENGINE[t.engine] ?? t.engine}`, sttMs: t.ms });
+      // Meeschrijvend: de stukken zijn (meestal) al herkend; alleen het laatste stukje nog.
+      let text: string | null = null;
+      if (lv && lv.tr.parts() > 0) {
+        const t0 = performance.now();
+        const n = lv.tr.parts() + 1;
+        text = await lv.tr.finish();
+        if (gen !== sttGen.current) return;
+        if (text && lv.info) metrics.note({ stt: `${lv.info.model} · ${ENGINE[lv.info.engine] ?? lv.info.engine} · meeschrijvend (${n} stukken)`, sttMs: Math.round(performance.now() - t0) });
+      }
+      if (!text) {
+        const t = await backend.voiceTranscribeTimed(toBase64(wav), weergave.voice_lang);
+        if (gen !== sttGen.current) return; // intussen opnieuw ingedrukt of gestopt: verouderd
+        metrics.note({ stt: `${t.model} · ${ENGINE[t.engine] ?? t.engine}`, sttMs: t.ms });
+        text = t.text;
+      }
+      setLiveText("");
       metrics.mark("sttKlaar");
       // Blijft "verwerkt" (ARIA denkt) tot het eerste geluid of tot het antwoord klaar is.
-      onSpoken(t.text);
+      onSpoken(text);
     } catch (e) {
       if (gen !== sttGen.current) return;
       setError(errorText(e));
@@ -270,6 +328,9 @@ export function VoicePanel({
       setState("stil");
     }
   };
+
+  const finishRef = useRef(finish);
+  finishRef.current = finish;
 
   // Antwoord voorlezen per zin (B177). Chat stuurt elke hele, gecontroleerde zin zodra die binnen is;
   // de stem van zin 2 wordt al gemaakt terwijl zin 1 speelt (één stemmotor tegelijk), afspelen gaat
@@ -291,17 +352,23 @@ export function VoicePanel({
     lang: weergave.voice_lang === "en" || weergave.voice_lang === "ar" ? weergave.voice_lang : "nl",
   };
   const stream = useRef<PcmPlayer | null>(null);
+  const playLvl = useRef(0);
   const settle = useCallback((turn: number) => {
     if (outstanding.current > 0 || play.current) return;
     // Klaar met spreken: stil als het antwoord af is, anders "denkt" tot de volgende zin.
     setState((s) => (s === "spreekt" || s === "verwerkt" ? (doneTurn.current >= turn ? "stil" : "verwerkt") : s));
   }, []);
   useEffect(() => {
+    // Afspeelniveau apart bijhouden: de echo-detector (B183) vergelijkt de microfoon hiermee.
+    const onPlay = (l: Levels) => {
+      playLvl.current = Math.max(l[0], l[1], l[2]);
+      setLevels(l);
+    };
     /** WAV (Piper of Mac-stem) afspelen; `true` als het gespeeld is. */
     const playWavFor = async (b64: string, gen: number, turn: number) => {
       if (gen !== speakGen.current || !isLive(turn) || rec.current) return;
       setState("spreekt");
-      const p = await playWav(fromBase64(b64), setLevels);
+      const p = await playWav(fromBase64(b64), onPlay);
       if (gen !== speakGen.current) {
         p.stop();
         return;
@@ -315,7 +382,7 @@ export function VoicePanel({
     const streamEleven = async (text: string, gen: number, turn: number, L: typeof latest.current) => {
       const modelId = L.libraryVoice?.model ?? "eleven_flash_v2_5";
       metrics.note({ tts: `ElevenLabs ${LIB_MODELS.find((m) => m.id === modelId)?.name ?? modelId}` });
-      const player = createPcmPlayer(22050, setLevels);
+      const player = createPcmPlayer(22050, onPlay);
       stream.current = player;
       let first = true;
       void player.started.then(() => {
@@ -420,6 +487,81 @@ export function VoicePanel({
     publishAria({ mode, level: mode === "stil" ? 0 : Math.min(1, Math.max(levels[0], levels[1], levels[2])) });
   }, [agentId, state, wake, levels]);
   useEffect(() => () => publishAria({ mode: "stil", level: 0 }), []);
+
+  // ---- Onderbreken met je stem (B183). Alleen als de gebruiker het aanzette (Voice Studio). ----
+  // Terwijl ARIA antwoordt luistert de microfoon mee, met de echo-onderdrukking van het systeem aan.
+  // Hoort de detector duidelijk meer dan ARIA's eigen echo, dan stopt ARIA meteen en wordt wat je
+  // zegt de nieuwe vraag (klaar na een korte stilte, zonder knop). Niets wordt bewaard: van het
+  // meeluisteren blijft alleen de laatste anderhalve seconde in het geheugen.
+  const bargeOn = !!weergave.voice_barge_in && weergave.voice_mic_ok && ready && !wake;
+  const bargeRef = useRef(false);
+  bargeRef.current = !!weergave.voice_barge_in && weergave.voice_mic_ok;
+  const [bargeLive, setBargeLive] = useState(false);
+  const bargeLiveRef = useRef(false);
+  bargeLiveRef.current = bargeLive;
+  const wantMonitor = bargeOn && (state === "spreekt" || (state === "verwerkt" && bargeLiveRef.current));
+  useEffect(() => {
+    if (!wantMonitor) return;
+    let cancelled = false;
+    let mine: Recording | null = null;
+    let seg: ReturnType<typeof createSegmenter> | null = null;
+    const det = createBargeIn();
+    let trimmed = performance.now();
+    void startRecording(
+      (l) => {
+        const mic = Math.max(l[0], l[1], l[2]);
+        const now = performance.now();
+        if (seg) {
+          // Na het onderbreken: dit is gewoon een opname; klaar na een korte stilte.
+          if (rec.current !== mine) return;
+          setLevels(l);
+          feedLive(l);
+          if (seg.feed(mic, now) === "end") void finishRef.current();
+          return;
+        }
+        if (!mine || cancelled) return;
+        if (now - trimmed > 1000) {
+          mine.trim(1.5);
+          trimmed = now;
+        }
+        if (!det.feed(mic, playLvl.current, now) || rec.current) return;
+        const t0 = performance.now();
+        speechInterrupt();
+        metrics.interrupted(performance.now() - t0);
+        sttGen.current++;
+        // Het begin van wat je zei (de detector wacht ±0,2 s) hoort bij de vraag; de echo daarvoor niet.
+        mine.trim(0.6);
+        seg = createSegmenter({ maxMs: MAX_SECONDS * 1000 });
+        // Je praatte al minstens de wachttijd van de detector: dat telt als begonnen spraak.
+        seg.feed(1, now - 300);
+        seg.feed(1, now);
+        rec.current = mine;
+        setLiveText("");
+        startLive(mine);
+        setError(null);
+        setState("luistert");
+        setLevels(l);
+        if (timer.current) clearTimeout(timer.current);
+        timer.current = setTimeout(() => void finishRef.current(), MAX_SECONDS * 1000);
+      },
+      micChoice(),
+      { echoCancellation: true },
+    )
+      .then((r) => {
+        if (cancelled) r.cancel();
+        else {
+          mine = r;
+          setBargeLive(true);
+        }
+      })
+      // Geen microfoon of toestemming: onderbreken met de knop blijft gewoon werken.
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+      if (mine && rec.current !== mine) mine.cancel();
+      setBargeLive(false);
+    };
+  }, [wantMonitor]);
   const wakeRec = useRef<Recording | null>(null);
   const wakeOn = useRef(false);
   const armedUntil = useRef(0);
@@ -494,15 +636,26 @@ export function VoicePanel({
   const listenNext = useCallback(async () => {
     if (!wakeOn.current) return;
     const seg = createSegmenter();
+    const det = createBargeIn();
     // Het geluidsniveau kan al binnenkomen voordat startRecording klaar is: daarom een losse verwijzing.
     let self: Recording | null = null;
     try {
-      const r = await startRecording((l) => {
+      const r = await startRecording(
+        (l) => {
         setLevels(l);
-        // Terwijl ARIA zelf praat niet luisteren (anders hoort ARIA zichzelf).
-        if (play.current) {
-          seg.reset();
-          return;
+        // Terwijl ARIA zelf praat niet luisteren (anders hoort ARIA zichzelf), behalve als
+        // onderbreken met je stem aan staat (B183): dan beslist de echo-detector.
+        if (play.current || stream.current) {
+          if (bargeRef.current && self && det.feed(Math.max(l[0], l[1], l[2]), playLvl.current, performance.now())) {
+            speechInterrupt();
+            det.reset();
+            self.trim(0.6);
+            // Wat je nu zegt is de opdracht, ook zonder "Hey ARIA" ervoor.
+            armedUntil.current = Date.now() + WAKE_ARMED_MS;
+          } else {
+            seg.reset();
+            return;
+          }
         }
         if (seg.feed(Math.max(l[0], l[1], l[2]), performance.now()) === "end" && self && wakeRec.current === self) {
           const done = self;
@@ -510,7 +663,10 @@ export function VoicePanel({
           void listenNext();
           void handleSegment(done);
         }
-      });
+        },
+        micChoice(),
+        { echoCancellation: bargeRef.current },
+      );
       if (!wakeOn.current) {
         r.cancel();
         return;
@@ -584,6 +740,11 @@ export function VoicePanel({
             <span className="mic-dot" aria-hidden /> Microfoon aan
           </span>
         )}
+        {bargeLive && state !== "luistert" && (
+          <span className="mic-live" role="status" title="Praat erdoorheen om ARIA te onderbreken">
+            <span className="mic-dot" aria-hidden /> Microfoon luistert mee
+          </span>
+        )}
         {(active || state === "verwerkt") && (
           <button className="btn ghost small" onClick={stopAll} aria-label="Stoppen">
             <Square size={13} aria-hidden /> Stop
@@ -599,6 +760,11 @@ export function VoicePanel({
           {weergave.voice_reply ? <Volume2 size={15} aria-hidden /> : <VolumeX size={15} aria-hidden />}
         </button>
       </div>
+      {state === "luistert" && liveText && (
+        <p className="muted small-text voice-live-text" aria-live="polite" aria-label="Voorlopig verstaan">
+          Voorlopig: {liveText}…
+        </p>
+      )}
       {error && (
         <p className="error-text small-text" role="alert">
           {error}
