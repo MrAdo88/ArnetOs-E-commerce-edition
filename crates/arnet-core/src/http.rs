@@ -248,6 +248,11 @@ impl Http {
     pub fn delete(&self, url: &str) -> ureq::Request {
         self.for_url(url).delete(url)
     }
+
+    /// Andere methode, bijv. PATCH (bol.com Offer API v11).
+    pub fn request(&self, method: &str, url: &str) -> ureq::Request {
+        self.for_url(url).request(method, url)
+    }
 }
 
 /// Publieke agent-webreads mogen niet via een proxy lopen: die zou DNS zelf

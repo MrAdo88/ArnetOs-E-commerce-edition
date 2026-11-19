@@ -271,6 +271,8 @@ import type {
   ElevenStats,
   ElevenUsage,
   BusinessOverview,
+  BolOffer,
+  BolStatus,
   BusinessProposed,
   BusinessRule,
   ShopVariant,
@@ -684,6 +686,11 @@ export interface Backend {
   shopifyVariants(): Promise<ShopVariant[]>;
   /** kind: prijs | voorraad | status (value: "26,95" | "8" | "ACTIVE"/"DRAFT"). */
   shopifyChange(kind: "prijs" | "voorraad" | "status", variant: string, value: string): Promise<BusinessProposed>;
+  /** bol.com (B206). */
+  bolStatus(): Promise<BolStatus>;
+  bolSyncNow(): Promise<BolStatus>;
+  bolOffers(): Promise<BolOffer[]>;
+  bolChange(kind: "prijs" | "voorraad", offer: string, value: string): Promise<BusinessProposed>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
   financeOverview(): Promise<FinanceOverview>;
@@ -1263,6 +1270,10 @@ export const tauriBackend: Backend = {
   businessPause: (paused) => invoke("business_pause", { paused }),
   shopifyVariants: () => invoke("shopify_variants"),
   shopifyChange: (kind, variant, value) => invoke("shopify_change", { kind, variant, value }),
+  bolStatus: () => invoke("bol_status"),
+  bolSyncNow: () => invoke("bol_sync_now"),
+  bolOffers: () => invoke("bol_offers"),
+  bolChange: (kind, offer, value) => invoke("bol_change", { kind, offer, value }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
   financeOverview: () => invoke("finance_overview"),

@@ -1494,6 +1494,25 @@ CREATE TABLE IF NOT EXISTS business_ops (
 );
 ";
 
+/// V58 (B206): bol.com-aanbiedingen (momentopname) en de stand van het ophalen.
+pub const SCHEMA_V58: &str = "
+CREATE TABLE IF NOT EXISTS bol_offers (
+    offer_id        TEXT PRIMARY KEY,
+    ean             TEXT NOT NULL,
+    reference       TEXT NOT NULL DEFAULT '',
+    price_cents     INTEGER,
+    tiered          INTEGER NOT NULL DEFAULT 0,
+    stock           INTEGER,
+    corrected_stock INTEGER,
+    on_hold         INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS bol_sync (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    last_sync  TEXT,
+    last_error TEXT
+);
+";
+
 /// V53 (B121): online AI-koppeling met eigen inlog (OAuth 2.1, zie mcp_oauth.rs). Apps die zich
 /// aanmelden, inlogverzoeken die op "Toestaan" in ARNET wachten, en gehashte toegangssleutels.
 /// Autonome ontwikkelaar fase 6 (B171): zelf voorgestelde, geteste vaardigheden (reeksen lees-gereedschap).
@@ -1604,7 +1623,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 57;
+pub const LATEST: i64 = 58;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1903,6 +1922,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 57 {
         conn.execute_batch(&format!("{SCHEMA_V57} PRAGMA user_version = 57;")).map_err(err)?;
+    }
+    if version < 58 {
+        conn.execute_batch(&format!("{SCHEMA_V58} PRAGMA user_version = 58;")).map_err(err)?;
     }
     Ok(())
 }

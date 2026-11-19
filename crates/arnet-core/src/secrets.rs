@@ -38,7 +38,7 @@ fn service(name: &str) -> String {
 }
 
 /// Toegestane sleutels met hun naam voor het actielogboek.
-pub const SECRETS: [(&str, &str); 48] = [
+pub const SECRETS: [(&str, &str); 50] = [
     ("openai_api_key", "OpenAI API-sleutel"),
     ("openai_admin_api_key", "OpenAI organisatiekosten — aparte admin-API-sleutel"),
     ("anthropic_api_key", "Claude (Anthropic) API-sleutel"),
@@ -87,6 +87,8 @@ pub const SECRETS: [(&str, &str); 48] = [
     ("brave_search_api_key", "Brave Search API-sleutel (zoeken op internet, optioneel)"),
     ("elevenlabs_api_key", "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)"),
     ("github_token", "GitHub-sleutel (fine-grained, alleen jouw repositories; optioneel)"),
+    ("bol_client_id", "bol.com Client ID (Retailer API)"),
+    ("bol_client_secret", "bol.com Client secret (Retailer API)"),
 ];
 
 pub fn label(name: &str) -> Result<&'static str, String> {
