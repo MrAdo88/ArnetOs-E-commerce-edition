@@ -74,9 +74,29 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
             librsvg2-dev libdbus-1-dev libayatana-appindicator3-dev patchelf libfuse2 xvfb imagemagick
+          # Spraak op de videokaart (B183): Vulkan-variant van whisper-server. Mag ontbreken.
+          sudo apt-get install -y -q --no-install-recommends libvulkan-dev glslc spirv-headers \
+            || echo "Vulkan-pakketten niet beschikbaar; whisper zonder videokaartvariant"
+
+      - name: Vulkan SDK voor spraak op de videokaart (Windows, B183)
+        if: matrix.name == 'windows'
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $v = "1.4.304.1"
+          $exe = Join-Path $env:RUNNER_TEMP "vulkan-sdk.exe"
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$v/windows/VulkanSDK-$v-Installer.exe" -OutFile $exe
+          Start-Process -Wait -FilePath $exe -ArgumentList "--root","C:\VulkanSDK\$v","--accept-licenses","--default-answer","--confirm-messages","install"
+          if (Test-Path "C:\VulkanSDK\$v\Bin\glslc.exe") {
+            "VULKAN_SDK=C:\VulkanSDK\$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "C:\VulkanSDK\$v\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          } else { Write-Host "Vulkan SDK niet geïnstalleerd; whisper zonder videokaartvariant" }
 
       - name: Spraak naar tekst meeleveren (whisper.cpp, B83)
-        timeout-minutes: 20
+        timeout-minutes: 30
+        env:
+          ARNET_WHISPER_VULKAN: "1"
         run: bash tools/whisper-desktop.sh
 
       - name: App bouwen (${{ matrix.bundles }})

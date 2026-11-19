@@ -2159,6 +2159,22 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("lokaal"));
   });
 
+  it("Voice Studio: videokaart en onderbreken met je stem staan uit tot je ze aanzet (B183)", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const box = within(await screen.findByRole("group", { name: "Snelheid van gesprekken" }));
+    const gpu = box.getByRole("checkbox", { name: /Videokaart gebruiken/ }) as HTMLInputElement;
+    expect(gpu.checked).toBe(false);
+    fireEvent.click(gpu);
+    await waitFor(async () => expect((await backend.getSettings()).voice_stt_gpu).toBe(true));
+    const barge = (await screen.findByRole("checkbox", { name: /Onderbreken met je stem/ })) as HTMLInputElement;
+    expect(barge.checked).toBe(false);
+    fireEvent.click(barge);
+    await waitFor(async () => expect((await backend.weergaveGet()).voice_barge_in).toBe(true));
+  });
+
   it("Voice Studio: modellen, stem per agent en voice-over opslaan (B83)", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

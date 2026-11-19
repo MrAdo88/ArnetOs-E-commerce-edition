@@ -7,6 +7,7 @@ import { useApp } from "../App";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import type { AvatarActivity } from "../lib/avatarAnimator";
 import { Avatar3DView } from "./Avatar3DView";
+import { currentViseme } from "../lib/viseme";
 import type { VoiceState } from "./KittMeter";
 
 /** Van de echte stemtoestand naar wat de avatar doet. Onbekend of niet ingesteld = rust. */
@@ -48,6 +49,7 @@ export function AriaAvatar({ state, levels, size = 168 }: { state: VoiceState; l
         status={ariaActivity(state)}
         animated={weergave.avatar_motion && weergave.motion}
         audioLevel={() => mouthLevel(live.current.state, live.current.levels)}
+        audioViseme={() => (live.current.state === "spreekt" ? currentViseme() : null)}
       />
     </div>
   );

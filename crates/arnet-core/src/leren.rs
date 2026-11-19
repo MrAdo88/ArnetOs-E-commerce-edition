@@ -319,7 +319,7 @@ fn transcribe(paths: &Paths, path: &Path) -> Result<String, String> {
     crate::video::run(crate::video::FFMPEG, &["-hide_banner", "-y", "-i", &path.to_string_lossy(), "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", &wav.to_string_lossy()].map(String::from))?;
     let base = work.path().join("transcript");
     let out = crate::proces::stil(whisper)
-        .args(["-m", &model.to_string_lossy(), "-f", &wav.to_string_lossy(), "-l", "auto", "-otxt", "-np", "-of", &base.to_string_lossy()])
+        .args(["-m", &model.to_string_lossy(), "-f", &wav.to_string_lossy(), "-l", "auto", "-otxt", "-np", "-ng", "-of", &base.to_string_lossy()])
         .output()
         .map_err(|e| format!("Whisper kon niet starten: {e}"))?;
     let txt = base.with_extension("txt");

@@ -15,15 +15,20 @@ afterEach(() => {
 function fakeAudio() {
   const procs: { onaudioprocess: ((e: unknown) => void) | null }[] = [];
   const sources: { onended: (() => void) | null; started: boolean; stopped: boolean }[] = [];
+  // Niveau dat de nagebootste microfoon hoort (0–255); afspelen staat altijd op 120.
+  const mic = { level: 120 };
   class FakeCtx {
+    isMic = false;
     sampleRate = 48000;
     destination = {};
     state = "running";
     createMediaStreamSource() {
+      this.isMic = true;
       return { connect() {} };
     }
     createAnalyser() {
-      return { fftSize: 512, frequencyBinCount: 256, smoothingTimeConstant: 0, connect() {}, getByteFrequencyData: (a: Uint8Array) => a.fill(120) };
+      const isMic = this.isMic;
+      return { fftSize: 512, frequencyBinCount: 256, smoothingTimeConstant: 0, connect() {}, getByteFrequencyData: (a: Uint8Array) => a.fill(isMic ? mic.level : 120) };
     }
     createScriptProcessor() {
       const p = { onaudioprocess: null as ((e: unknown) => void) | null, connect() {} };
@@ -62,10 +67,10 @@ function fakeAudio() {
   vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => setTimeout(() => f(0), 5) as unknown as number);
   vi.stubGlobal("cancelAnimationFrame", (id: number) => clearTimeout(id));
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) } });
-  return { procs, sources };
+  return { procs, sources, mic };
 }
 
-async function setup(prepare?: (b: ReturnType<typeof createMockBackend>) => Promise<void>) {
+async function setup(prepare?: (b: ReturnType<typeof createMockBackend>) => Promise<void>, extra: { voice_barge_in?: boolean } = {}) {
   const audio = fakeAudio();
   const backend = createMockBackend();
   if (prepare) await prepare(backend);
@@ -73,7 +78,7 @@ async function setup(prepare?: (b: ReturnType<typeof createMockBackend>) => Prom
   await backend.voiceInstallEngine();
   const st = await backend.voiceStatus();
   await backend.voiceInstallVoice(st.voices.find((v) => v.lang === "nl")!.id);
-  await backend.weergaveSave({ ...(await backend.weergaveGet()), voice_mic_ok: true, voice_reply: true });
+  await backend.weergaveSave({ ...(await backend.weergaveGet()), voice_mic_ok: true, voice_reply: true, ...extra });
   // Antwoord dat in stukken binnenkomt; het tweede stuk pas als de test dat toelaat.
   const spoken: string[] = [];
   const streamed: string[] = [];
@@ -90,7 +95,9 @@ async function setup(prepare?: (b: ReturnType<typeof createMockBackend>) => Prom
   let release: () => void = () => undefined;
   const ask = backend.assistantAsk.bind(backend);
   let finished = false;
+  const asked: string[] = [];
   backend.assistantAsk = async (agent, conv, text, onText) => {
+    asked.push(text);
     onText?.("Eerste zin.");
     await new Promise<void>((r) => (release = r));
     onText?.("Eerste zin. Tweede zin.");
@@ -110,7 +117,7 @@ async function setup(prepare?: (b: ReturnType<typeof createMockBackend>) => Prom
     audio.procs.at(-1)!.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
     fireEvent.pointerUp(ptt);
   };
-  return { ...audio, backend, rail, ptt, talk, spoken, streamed, release: () => release(), isFinished: () => finished };
+  return { ...audio, backend, rail, ptt, talk, spoken, streamed, asked, release: () => release(), isFinished: () => finished };
 }
 
 describe("ARIA spreekt per zin (B177)", () => {
@@ -153,6 +160,104 @@ describe("ARIA spreekt per zin (B177)", () => {
     expect(t.spoken).toEqual(["Eerste zin."]);
     expect(t.sources.filter((s) => s.started)).toHaveLength(1);
   });
+});
+
+describe("Onderbreken met je stem (B183)", () => {
+  it("uit (standaard): de microfoon luistert niet mee terwijl ARIA spreekt", async () => {
+    const t = await setup();
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(t.rail.queryByText("Microfoon luistert mee")).toBeNull();
+    t.release();
+  });
+
+  it("aan: echo van ARIA onderbreekt niet; doorheen praten stopt ARIA en wordt de nieuwe vraag", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup(undefined, { voice_barge_in: true });
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    await t.rail.findByText("Microfoon luistert mee");
+    // Alleen echo (zachter dan het afspelen): leren, niet onderbreken.
+    t.mic.level = 40;
+    await new Promise((r) => setTimeout(r, 700));
+    expect(t.sources[0].stopped).toBe(false);
+    // De gebruiker praat erdoorheen.
+    t.mic.level = 255;
+    await waitFor(() => expect(t.sources[0].stopped).toBe(true));
+    expect(metrics.voiceTurns().at(-1)?.interrupted).toBe(true);
+    await t.rail.findByText("Microfoon aan");
+    t.mic.level = 255;
+    t.procs.at(-1)!.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
+    // Stilte: de vraag gaat vanzelf weg (geen knop nodig).
+    t.mic.level = 0;
+    await waitFor(() => expect(t.rail.queryByText("Microfoon aan")).toBeNull(), { timeout: 4000 });
+    // Het oude antwoord komt nu pas helemaal binnen; daarna gaat de nieuwe vraag (in de wachtrij) weg.
+    t.release();
+    await waitFor(() => expect(t.asked).toHaveLength(2), { timeout: 4000 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(t.spoken[0]).toBe("Eerste zin.");
+    expect(t.spoken.filter((x) => x === "Tweede zin.")).toHaveLength(0);
+   }, 20000);
+});
+
+describe("Meeschrijvende herkenning (B183)", () => {
+  it("bij een pauze wordt het eerste stuk al herkend terwijl je praat; daarna alleen het laatste stukje", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup();
+    const calls: number[] = [];
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l) => {
+      calls.push(performance.now());
+      return orig(a, l);
+    };
+    fireEvent.pointerDown(t.ptt);
+    await t.rail.findByText("Microfoon aan");
+    const proc = t.procs.at(-1)!;
+    const chunk = () => proc.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(4800).fill(0.2) } });
+    // 1,8 s praten, 0,5 s pauze, weer praten.
+    t.mic.level = 255;
+    for (let i = 0; i < 18; i++) chunk();
+    await new Promise((r) => setTimeout(r, 1800));
+    t.mic.level = 0;
+    for (let i = 0; i < 5; i++) chunk();
+    await new Promise((r) => setTimeout(r, 600));
+    // Het eerste stuk is al herkend, nog vóór het loslaten.
+    await waitFor(() => expect(calls.length).toBe(1));
+    expect(await t.rail.findByLabelText("Voorlopig verstaan")).toHaveProperty("textContent", expect.stringMatching(/Voorlopig: Hoe ging de verkoop/));
+    t.mic.level = 255;
+    for (let i = 0; i < 10; i++) chunk();
+    fireEvent.pointerUp(t.ptt);
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(calls.length).toBe(2);
+    expect(t.asked[0]).toBe("Hoe ging de verkoop deze week? Hoe ging de verkoop deze week?");
+    expect(metrics.voiceTurns().at(-1)?.stt).toMatch(/meeschrijvend \(2 stukken\)/);
+    t.release();
+  }, 20000);
+
+  it("stand \"nauwkeurig\": geen stukken, één keer de hele opname", async () => {
+    const t = await setup(async (b) => {
+      const st = await b.getSettings();
+      await b.patchSettings({ revision: st.revision ?? "", voice_stt_mode: "nauwkeurig" });
+    });
+    let n = 0;
+    const orig = t.backend.voiceTranscribeTimed.bind(t.backend);
+    t.backend.voiceTranscribeTimed = async (a, l) => {
+      n++;
+      return orig(a, l);
+    };
+    fireEvent.pointerDown(t.ptt);
+    await t.rail.findByText("Microfoon aan");
+    t.mic.level = 255;
+    await new Promise((r) => setTimeout(r, 1700));
+    t.mic.level = 0;
+    await new Promise((r) => setTimeout(r, 500));
+    t.procs.at(-1)!.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
+    fireEvent.pointerUp(t.ptt);
+    await waitFor(() => expect(t.asked).toHaveLength(1));
+    expect(n).toBe(1);
+    t.release();
+  }, 20000);
 });
 
 describe("ElevenLabs en stemprofielen (B177)", () => {

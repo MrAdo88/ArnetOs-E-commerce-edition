@@ -214,10 +214,16 @@ export function VoiceStudio() {
             <input type="checkbox" checked={weergave.voice_reply} onChange={(e) => setWeergave({ voice_reply: e.target.checked })} />
             <span>Antwoorden voorlezen na een gesproken vraag</span>
           </label>
+          <label className="toggle">
+            <input type="checkbox" checked={!!weergave.voice_barge_in} onChange={(e) => setWeergave({ voice_barge_in: e.target.checked })} />
+            <span>Onderbreken met je stem: praat door ARIA heen en ze stopt meteen</span>
+          </label>
         </div>
         <p className="muted small-text">
-          Handsfree (luisteren zonder knop) zit er bewust nog niet in: de microfoon staat alleen aan zolang je de knop ingedrukt houdt. Arabisch verstaan kan; een Arabische stem
-          met een duidelijke vrije licentie is er nog niet, dus Arabische antwoorden worden niet voorgelezen.
+          De microfoon staat aan zolang je de knop ingedrukt houdt, of als je "Hey ARIA" aanzet. Zet je onderbreken met je stem aan, dan luistert de microfoon ook mee terwijl ARIA
+          antwoordt (je ziet dan "Microfoon luistert mee"). De echo-onderdrukking van je computer staat dan aan, en ARIA leert hoeveel van haar eigen stem de microfoon terug
+          hoort; pas als jij duidelijk harder praat dan die echo, stopt ze. Met een koptelefoon werkt dit het best. Er wordt niets bewaard. Arabisch verstaan kan; een
+          Arabische stem met een duidelijke vrije licentie is er nog niet, dus Arabische antwoorden worden niet voorgelezen.
         </p>
         <button className="btn small" onClick={() => setWeergave({ rail_collapsed: false })}>
           Rechterbalk openen
