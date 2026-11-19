@@ -45,16 +45,17 @@ mkdir -p "$OUT"
 build avx2 -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON
 build basis -DGGML_AVX=OFF -DGGML_AVX2=OFF -DGGML_FMA=OFF -DGGML_F16C=OFF
 if [ "$VULKAN" = 1 ]; then
+    mkdir -p build-vulkan
     # Alleen de server (gesprekken met ARIA); AVX2 voor wat er op de processor blijft.
     if cmake -S src -B build-vulkan -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF \
             -DWHISPER_BUILD_SERVER=ON -DWHISPER_SDL2=OFF -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
-            -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_VULKAN=ON > build-vulkan.log 2>&1 \
-       && cmake --build build-vulkan --target whisper-server -j "$(nproc)" >> build-vulkan.log 2>&1; then
+            -DGGML_AVX=ON -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_VULKAN=ON > build-vulkan/bouw.log 2>&1 \
+       && cmake --build build-vulkan --target whisper-server -j "$(nproc)" >> build-vulkan/bouw.log 2>&1; then
         cp build-vulkan/bin/whisper-server "$OUT/whisper-server-vulkan"
         strip "$OUT/whisper-server-vulkan"
     else
-        echo "Let op: Vulkan-variant niet gebouwd (zie build-vulkan.log); spraak blijft op de processor." >&2
-        tail -20 build-vulkan.log >&2 || true
+        echo "Let op: Vulkan-variant niet gebouwd (zie build-vulkan/bouw.log); spraak blijft op de processor." >&2
+        tail -20 build-vulkan/bouw.log >&2 || true
     fi
 fi
 cp src/LICENSE "$OUT/LICENSE"
