@@ -32,7 +32,7 @@ export interface ModelInfo {
 
 const NOT_CHAT = /(embed|moderation|dall-e|gpt-image|imagen|tts-|whisper|search-|davinci|babbage|rerank|guard|similarity|text-embedding)/i;
 const FAST = /(mini|flash|haiku|small|nano|lite|instant|turbo|:?[0-3](\.\d)?b\b|[-:]7b|8b\b|1\.5b)/i;
-const SMART = /(opus|sonnet|gpt-4o(?!-mini)|gpt-4\.1(?!-mini|-nano)|gpt-5(?!-mini|-nano)|\bo[134](-|$)|-pro\b|pro-|large|70b|72b|405b|reason|-r1|r1:|qwq|grok-[34](?!-mini))/i;
+const SMART = /(opus|sonnet|gpt-4o(?!-mini)|gpt-4\.1(?!-mini|-nano)|gpt-(?:[5-9]|\d{2})(?:\.\d+)?(?![\w.]*-(?:mini|nano))|\bo[134](-|$)|-pro\b|pro-|large|70b|72b|405b|reason|-r1|r1:|qwq|grok-[34](?!-mini))/i;
 const CODE = /(code|coder|codestral|devstral|starcoder)/i;
 const VOICE = /(whisper|tts|audio|voice|realtime|speech)/i;
 
