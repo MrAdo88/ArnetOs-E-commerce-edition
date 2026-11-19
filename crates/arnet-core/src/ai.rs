@@ -69,6 +69,8 @@ pub struct Endpoints {
     pub notion: String,
     /// GitHub REST API (alleen lezen, openbare repositories).
     pub github: String,
+    /// Alleen in tests: één adres voor crates.io, npm en PyPI (/crates, /npm, /pypi); anders de echte registers.
+    pub pakketregisters: Option<String>,
     /// Alleen in tests: één adres voor alle OpenAI-compatibele aanbieders.
     pub compatible: Option<String>,
     /// Alleen in tests: één adres voor weer en nieuws (B156); anders Open-Meteo, NOS en Tweakers.
@@ -88,6 +90,7 @@ impl Default for Endpoints {
             graph: crate::microsoft::GRAPH_URL.into(),
             notion: crate::notion::API_URL.into(),
             github: crate::github::API_URL.into(),
+            pakketregisters: None,
             compatible: None,
             live: None,
         }

@@ -34,7 +34,7 @@ describe("Ontwikkelactiviteit (B167): regels gelijk aan de kern", () => {
     expect(d.stappen[1].herstel).toBe(true);
     expect(d.actief).toHaveLength(1);
     expect(d.wacht_op_akkoord).toBe(1);
-    expect(buildDevActivity([], new Map())).toEqual({ stappen: [], actief: [], werkkopieen: [], downloads: [], vaardigheden: [], wacht_op_akkoord: 0 });
+    expect(buildDevActivity([], new Map())).toEqual({ stappen: [], actief: [], werkkopieen: [], downloads: [], vaardigheden: [], wacht_op_akkoord: 0, downloads_bezig: [] });
   });
 });
 
@@ -55,6 +55,7 @@ describe("Ontwikkelactiviteit in de rechterbalk", () => {
       downloads: [{ project: "gh-a-b-abc1234", repo: "a/b", licentie: "", opgehaald: "2026-11-18T10:00:00Z" }],
       vaardigheden: [{ naam: "repo_vergelijken", versie: 1, status: "actief", uitslag: "GESLAAGD" }],
       wacht_op_akkoord: 1,
+      downloads_bezig: [{ repo: "c/groot", ontvangen: 10485760, totaal: 41943040, sinds: "2026-11-19T10:00:00Z" }],
     };
     const calls: string[] = [];
     const backend = {
@@ -73,6 +74,7 @@ describe("Ontwikkelactiviteit in de rechterbalk", () => {
     expect(box.textContent).toContain("herstelpoging");
     expect(box.textContent).toContain("rekenen: src/lib.rs");
     expect(box.textContent).toContain("geen licentie");
+    expect(box.textContent).toContain("c/groot: 10.0 MB van 40.0 MB (25%)");
     fireEvent.click(screen.getByRole("button", { name: "Vaardigheid repo_vergelijken uitzetten" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toContain("staat uit"));
     expect(calls).toEqual(["repo_vergelijken"]);

@@ -34,7 +34,7 @@ export function DevActivity({ backend, interval = 5000 }: { backend: Backend; in
   if (data.error && !d) return <p className="muted small-text rail-empty">Ontwikkelactiviteit niet te laden: {data.error}</p>;
   if (!d) return null;
   const actief = d.vaardigheden.filter((v) => v.status === "actief");
-  const leeg = d.stappen.length === 0 && d.werkkopieen.length === 0 && d.downloads.length === 0 && d.vaardigheden.length === 0;
+  const leeg = d.stappen.length === 0 && d.werkkopieen.length === 0 && d.downloads.length === 0 && d.vaardigheden.length === 0 && d.downloads_bezig.length === 0;
 
   const uitzetten = async (naam: string) => {
     try {
@@ -91,6 +91,18 @@ export function DevActivity({ backend, interval = 5000 }: { backend: Backend; in
               );
             })}
           </ul>
+          {d.downloads_bezig.length > 0 && (
+            <ul className="rail-notes" aria-label="Downloads bezig">
+              {d.downloads_bezig.map((x) => (
+                <li key={x.repo + x.sinds}>
+                  <span>
+                    <Download size={13} aria-hidden /> {x.repo}: {(x.ontvangen / 1048576).toFixed(1)} MB
+                    {x.totaal > 0 ? ` van ${(x.totaal / 1048576).toFixed(1)} MB (${Math.round((100 * x.ontvangen) / x.totaal)}%)` : " (grootte onbekend)"} — stoppen kan via de werkstroom of de noodstop
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           {d.downloads.length > 0 && (
             <ul className="rail-notes" aria-label="Downloads">
               {d.downloads.slice(0, 5).map((x) => (

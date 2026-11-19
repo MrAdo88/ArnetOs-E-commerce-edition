@@ -69,8 +69,49 @@ fn allowed(url: &str, api: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://")) && (host == crate::http::host_of(api) || host == CODELOAD)
 }
 
+/// Voortgang en annuleren van een download (B182). `bestand`: hier komt de voortgang (JSON) zolang de download
+/// loopt, zodat ook een ander proces (de app naast de agent-dienst) hem kan tonen. `annuleren`: wordt elke MB
+/// gevraagd (noodstop, gestopte werkstroom); `true` = direct stoppen, niets bewaren.
+pub struct Voortgang<'a> {
+    pub bestand: Option<PathBuf>,
+    pub annuleren: &'a dyn Fn() -> bool,
+}
+
+impl Voortgang<'_> {
+    pub fn geen() -> Voortgang<'static> {
+        Voortgang { bestand: None, annuleren: &|| false }
+    }
+}
+
+/// Een lopende download (uit het voortgangsbestand).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Bezig {
+    pub repo: String,
+    pub ontvangen: u64,
+    /// 0 = onbekend (GitHub gaf geen grootte).
+    pub totaal: u64,
+    pub sinds: String,
+}
+
+/// De downloads die nu lopen (voortgangsbestanden in `dir`); oude resten (> 10 min. niet bijgewerkt) tellen niet.
+pub fn bezig(dir: &Path) -> Vec<Bezig> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
+    rd.flatten()
+        .filter(|e| e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age < Duration::from_secs(600)))
+        .filter_map(|e| serde_json::from_str(&std::fs::read_to_string(e.path()).ok()?).ok())
+        .collect()
+}
+
 /// Het archief ophalen (max. `MAX_ARCHIVE`), doorverwijzingen zelf volgen en vooraf controleren.
-fn fetch(api: &str, path: &str) -> Result<Vec<u8>, String> {
+fn fetch(api: &str, path: &str, repo_name: &str, v: &Voortgang) -> Result<Vec<u8>, String> {
+    let result = fetch_inner(api, path, repo_name, v);
+    if let Some(f) = &v.bestand {
+        let _ = std::fs::remove_file(f);
+    }
+    result
+}
+
+fn fetch_inner(api: &str, path: &str, repo_name: &str, v: &Voortgang) -> Result<Vec<u8>, String> {
     let client = crate::http::agent_with(|b| b.timeout(Duration::from_secs(120)).redirects(0));
     let mut url = format!("{}{path}", api.trim_end_matches('/'));
     for _ in 0..4 {
@@ -98,10 +139,40 @@ fn fetch(api: &str, path: &str) -> Result<Vec<u8>, String> {
         if resp.header("content-length").and_then(|v| v.parse::<u64>().ok()).is_some_and(|n| n > MAX_ARCHIVE) {
             return Err(format!("Archief is groter dan {} MB; niet gedownload", MAX_ARCHIVE / 1024 / 1024));
         }
+        let totaal = resp.header("content-length").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+        let sinds = crate::store::now();
+        let schrijf = |ontvangen: u64| {
+            if let Some(f) = &v.bestand {
+                if let Some(dir) = f.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                let _ = std::fs::write(f, serde_json::to_string(&Bezig { repo: repo_name.into(), ontvangen, totaal, sinds: sinds.clone() }).unwrap_or_default());
+            }
+        };
+        schrijf(0);
+        let mut reader = resp.into_reader().take(MAX_ARCHIVE + 1);
         let mut buf = Vec::new();
-        resp.into_reader().take(MAX_ARCHIVE + 1).read_to_end(&mut buf).map_err(|_| "Download afgebroken (verbinding verbroken)".to_string())?;
-        if buf.len() as u64 > MAX_ARCHIVE {
-            return Err(format!("Archief is groter dan {} MB; niet gedownload", MAX_ARCHIVE / 1024 / 1024));
+        let mut chunk = vec![0u8; 64 * 1024];
+        let mut next_check = 0u64;
+        loop {
+            let n = reader.read(&mut chunk).map_err(|_| "Download afgebroken (verbinding verbroken)".to_string())?;
+            if n == 0 {
+                break;
+            }
+            buf.extend_from_slice(&chunk[..n]);
+            if buf.len() as u64 > MAX_ARCHIVE {
+                return Err(format!("Archief is groter dan {} MB; niet gedownload", MAX_ARCHIVE / 1024 / 1024));
+            }
+            if buf.len() as u64 >= next_check {
+                if (v.annuleren)() {
+                    return Err("Download geannuleerd (gestopt of noodstop); er is niets bewaard".into());
+                }
+                schrijf(buf.len() as u64);
+                next_check = buf.len() as u64 + 1024 * 1024;
+            }
+        }
+        if (v.annuleren)() {
+            return Err("Download geannuleerd (gestopt of noodstop); er is niets bewaard".into());
         }
         return Ok(buf);
     }
@@ -210,10 +281,15 @@ pub fn herkomst(dir: &Path) -> Option<Herkomst> {
 
 /// Een openbare repository downloaden naar `<base>/gh-<versie>`. Voert niets uit.
 pub fn download(api: &str, base: &Path, name: &str) -> Result<Uitkomst, String> {
+    download_met(api, base, name, &Voortgang::geen())
+}
+
+/// Zoals `download`, met voortgang en annuleren.
+pub fn download_met(api: &str, base: &Path, name: &str, v: &Voortgang) -> Result<Uitkomst, String> {
     let (o, r) = check_repo(name)?;
     let info = repo(api, name)?;
     let branch = if info.default_branch.is_empty() { "HEAD".to_string() } else { info.default_branch.clone() };
-    let archive = fetch(api, &format!("/repos/{o}/{r}/tarball/{branch}"))?;
+    let archive = fetch(api, &format!("/repos/{o}/{r}/tarball/{branch}"), &format!("{o}/{r}"), v)?;
     let sha256 = Sha256::digest(&archive).iter().map(|b| format!("{b:02x}")).collect::<String>();
     std::fs::create_dir_all(base).map_err(|e| format!("Map Projecten niet te maken: {e}"))?;
     if used(base) + archive.len() as u64 > QUOTA {
@@ -258,7 +334,11 @@ pub fn download(api: &str, base: &Path, name: &str) -> Result<Uitkomst, String> 
 
 /// Uitkomst als tekst voor de agents (werk.rs).
 pub fn download_text(api: &str, base: &Path, name: &str) -> Result<String, String> {
-    let u = download(api, base, name)?;
+    download_text_met(api, base, name, &Voortgang::geen())
+}
+
+pub fn download_text_met(api: &str, base: &Path, name: &str, v: &Voortgang) -> Result<String, String> {
+    let u = download_met(api, base, name, v)?;
     let h = &u.herkomst;
     let licence = if h.licentie.is_empty() {
         "GEEN licentie gevonden: de code mag je niet zomaar hergebruiken".to_string()
@@ -444,8 +524,8 @@ pub mod tests {
             ("302 Found", vec![("Location", "http://192.168.1.1/router".into())], Vec::new()),
             ("200 OK", vec![("Content-Length", (MAX_ARCHIVE + 1).to_string())], Vec::new()),
         ]);
-        assert!(fetch(&url, "/repos/a/rekenen/tarball/main").unwrap_err().contains("buiten GitHub"));
-        assert!(fetch(&url, "/repos/a/rekenen/tarball/main").unwrap_err().contains("groter dan 50 MB"));
+        assert!(fetch(&url, "/repos/a/rekenen/tarball/main", "a/rekenen", &Voortgang::geen()).unwrap_err().contains("buiten GitHub"));
+        assert!(fetch(&url, "/repos/a/rekenen/tarball/main", "a/rekenen", &Voortgang::geen()).unwrap_err().contains("groter dan 50 MB"));
         assert_eq!(seen.lock().unwrap().len(), 2, "router nooit benaderd");
         assert_eq!(short_name("Owner-Repo-6c256e7449724f4be5fba56de5577c479de3f9c6"), "owner-repo-6c256e7");
         assert_eq!(short_name("a-rekenen-abc1234"), "a-rekenen-abc1234");
@@ -467,5 +547,33 @@ pub mod tests {
         let out = download_text(crate::github::API_URL, d.path(), &name).unwrap();
         println!("{out}");
         assert!(out.starts_with("Gedownload:"));
+    }
+
+    /// B182: annuleren tijdens de download laat niets achter; de voortgang staat in een bestand zolang hij loopt.
+    #[test]
+    fn annuleren_en_voortgang() {
+        let d = tempfile::tempdir().unwrap();
+        let base = d.path().join("Projecten");
+        let big: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+        let (url, _) = server(vec![("200 OK", vec![], repo_json()), ("200 OK", vec![], big.clone())]);
+        let progress = d.path().join("bezig/7.json");
+        let seen = std::cell::RefCell::new(Vec::new());
+        let calls = std::cell::Cell::new(0);
+        let annuleren = || {
+            calls.set(calls.get() + 1);
+            if let Some(b) = bezig(&d.path().join("bezig")).first() {
+                seen.borrow_mut().push(b.ontvangen);
+            }
+            calls.get() >= 2
+        };
+        let v = Voortgang { bestand: Some(progress.clone()), annuleren: &annuleren };
+        let e = download_met(&url, &base, "a/rekenen", &v).unwrap_err();
+        assert!(e.contains("geannuleerd") && e.contains("niets bewaard"), "{e}");
+        assert!(!progress.exists(), "voortgangsbestand opgeruimd");
+        assert!(!base.exists() || std::fs::read_dir(&base).unwrap().count() == 0, "niets bewaard");
+        assert!(seen.borrow().iter().any(|n| *n > 0), "voortgang zichtbaar tijdens de download: {:?}", seen.borrow());
+        let b = Bezig { repo: "a/b".into(), ontvangen: 5, totaal: 10, sinds: "x".into() };
+        std::fs::write(d.path().join("bezig/9.json"), serde_json::to_string(&b).unwrap()).unwrap();
+        assert_eq!(bezig(&d.path().join("bezig")), vec![b]);
     }
 }

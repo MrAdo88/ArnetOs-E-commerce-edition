@@ -65,6 +65,13 @@ pub struct Overzicht {
     pub downloads: Vec<Download>,
     pub vaardigheden: Vec<VaardigheidKort>,
     pub wacht_op_akkoord: usize,
+    /// Downloads die nu lopen, met voortgang (B182).
+    pub downloads_bezig: Vec<crate::broncode::Bezig>,
+}
+
+/// Map met de voortgangsbestanden van lopende downloads.
+pub fn bezig_dir(paths: &Paths) -> std::path::PathBuf {
+    paths.data_dir.join("downloads-bezig")
 }
 
 /// Is dit ontwikkelgereedschap?
@@ -195,7 +202,7 @@ pub fn overzicht(conn: &Connection, paths: &Paths, projects: &Path) -> Result<Ov
         .into_iter()
         .map(|v| VaardigheidKort { naam: v.naam, versie: v.versie, status: v.status, uitslag: v.uitslag })
         .collect();
-    Ok(Overzicht { stappen, actief, werkkopieen, downloads, vaardigheden, wacht_op_akkoord })
+    Ok(Overzicht { stappen, actief, werkkopieen, downloads, vaardigheden, wacht_op_akkoord, downloads_bezig: crate::broncode::bezig(&bezig_dir(paths)) })
 }
 
 // ---------------------------------------------------------------- computer- en appbediening voor ontwikkelaars (fase 8)
