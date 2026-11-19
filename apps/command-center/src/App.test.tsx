@@ -2852,7 +2852,7 @@ describe("Command Center", () => {
     // Routine aanzetten: autonomie 3 + regel voor voorraad.
     const cfg = await backend.agentSettings("shopify");
     await backend.agentSettingsSave("shopify", { ...cfg.stored.config, autonomy: 3 }, "test");
-    const rule = within(box.getByRole("listitem", { name: /Routineregel Voorraad/ }));
+    const rule = within(box.getByRole("listitem", { name: /Routineregel Voorraad van een variant aanpassen \(Shopify\)/ }));
     fireEvent.click(rule.getByRole("checkbox"));
     fireEvent.click(rule.getByRole("button", { name: "Opslaan" }));
     expect(await box.findByText("Routineregel opgeslagen: aan")).toBeTruthy();

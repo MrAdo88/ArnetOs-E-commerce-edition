@@ -3478,7 +3478,7 @@ mod tests {
         conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 3, 'gid://shopify/InventoryItem/111')", []).unwrap();
         let item = create(&conn, &p, &work("shopify", "Prijs aanpassen", "Zet de hoes op 26,95")).unwrap();
         let out = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.prijs", &json!({"product": "HOES-1", "prijs": "26,95"})).unwrap();
-        assert!(out.contains("wacht op goedkeuring") && out.contains("nog niets in Shopify veranderd"), "{out}");
+        assert!(out.contains("wacht op goedkeuring") && out.contains("nog niets in de winkel veranderd"), "{out}");
         assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 1);
         // De video-agent heeft geen recht om de winkel te wijzigen.
         let other = create(&conn, &p, &work("video", "Prijs", "")).unwrap();
