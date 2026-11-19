@@ -441,7 +441,7 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 - [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
 - [x] GitHub Actions-budget aangepast door de founder (29-10); blijf het verbruik af en toe controleren (Settings → Billing)
 - [x] Desktop-updatesleutel laten maken in GitHub ([`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md)) en het tijdelijke token + `ARNET_SETUP_TOKEN` weer verwijderd (29-10)
-- [ ] Autonome ontwikkelaar echt laten repareren met een sterker AI-model: op je pc Ollama met bijv. `qwen2.5-coder:14b` (±9 GB download), of een eigen AI-sleutel in ARNET (de echte AI-route op GitHub-machines lukte niet met kleine modellen, B185)
+- [ ] Autonome ontwikkelaar echt laten repareren met een sterker AI-model: op je pc Ollama met bijv. `qwen2.5-coder:14b` (±9 GB download), of een eigen AI-sleutel in ARNET (de echte AI-route op GitHub-machines lukte niet met kleine modellen, B185). Alternatief zonder pc: GitHub Models aanzetten voor je account of repository (bij GitHub gaf Models op 19-11 alleen "OK" terug, B188); dan kan Claude de proef gratis herhalen
 - [ ] Optioneel: GitHub-sleutel (fine-grained, alleen jouw repositories) invullen in Dashboard → Jouw werkplek → AI-codeerhulp, en daar één codeerhulp (bijv. Aider) laten installeren
 - [ ] ARNET Desktop v0.4 (of nieuwer) op de eigen pc installeren en proberen: YouTube koppelen, opdrachtbalk met Ollama, factuur-PDF, inloggen, automatische update
 

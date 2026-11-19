@@ -349,7 +349,8 @@ fn compatible_with_format(label: &str, base: &str, key: Option<&str>, req: &Requ
     if let Some(k) = key {
         call = call.set("Authorization", &format!("Bearer {k}"));
     }
-    let resp: Value = call.send_json(body).map_err(|e| http_error(label, e))?.into_json().map_err(|_| format!("{label} gaf een onverwacht antwoord"))?;
+    let raw = call.send_json(body).map_err(|e| http_error(label, e))?.into_string().map_err(|_| format!("{label} gaf een onverwacht antwoord (niet te lezen)"))?;
+    let resp: Value = serde_json::from_str(&raw).map_err(|_| format!("{label} gaf een onverwacht antwoord: {}", answer_excerpt(&raw)))?;
     Ok(Completion {
         text: non_empty(resp["choices"][0]["message"]["content"].as_str())?,
         model: resp["model"].as_str().unwrap_or(req.model).to_string(),
@@ -357,6 +358,23 @@ fn compatible_with_format(label: &str, base: &str, key: Option<&str>, req: &Requ
         output_tokens: tokens(&resp["usage"]["completion_tokens"]),
         provider_request_id: valid_provider_request_id(&resp),
     })
+}
+
+/// Het begin van een onleesbaar antwoord, zodat de gebruiker ziet wat er misging (bijv. een HTML-foutpagina van een
+/// proxy). Ingekort, op één regel, en nooit als het op een sleutel lijkt.
+fn answer_excerpt(raw: &str) -> String {
+    let one: String = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if one.is_empty() {
+        return "(leeg)".into();
+    }
+    if crate::geheugen::looks_secret(&one) {
+        return "(niet getoond)".into();
+    }
+    let mut t: String = one.chars().take(200).collect();
+    if one.chars().count() > 200 {
+        t.push('…');
+    }
+    t
 }
 
 /// Verbinding met een betaalde of eigen AI testen zonder tekst te laten schrijven (kost niets):
@@ -902,6 +920,15 @@ pub mod tests {
         // Zonder model: duidelijke melding, geen verzoek.
         let e = compatible_with("Groq", &url, Some("x"), &Request { model: "", ..req.clone() }).unwrap_err();
         assert!(e.contains("Kies eerst een Groq-model"), "{e}");
+    }
+
+    #[test]
+    fn onleesbaar_antwoord_toont_ingekort_begin_zonder_sleutels() {
+        assert_eq!(answer_excerpt("  "), "(leeg)");
+        assert_eq!(answer_excerpt("<html>\n<body>Bad gateway</body>"), "<html> <body>Bad gateway</body>");
+        assert_eq!(answer_excerpt("token sk-abcdefghijklmnopqrstuvwxyz123456"), "(niet getoond)");
+        let long = "x".repeat(500);
+        assert_eq!(answer_excerpt(&long).chars().count(), 201);
     }
 
     #[test]

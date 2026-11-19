@@ -12,9 +12,14 @@ on:
         options: [alle, windows, linux]
         default: alle
       echte_ai:
-        description: "Ook de echte AI-route (Linux, tot 90 min.)"
+        description: "Ook de echte AI-route (Linux)"
         type: boolean
         default: false
+      ai_bron:
+        description: "Welke echte AI (github-models = gratis binnen de limieten, met de tijdelijke workflowsleutel; llama = klein lokaal model, tot 90 min.)"
+        type: choice
+        options: [github-models, llama]
+        default: github-models
 
 permissions:
   contents: read
@@ -56,7 +61,7 @@ jobs:
 
   echte-ai:
     name: Echte AI (llama.cpp + Phi-3 mini) repareert een fout
-    if: inputs.echte_ai
+    if: inputs.echte_ai && inputs.ai_bron == 'llama'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -106,3 +111,55 @@ jobs:
       - name: Log van de AI-server
         if: always()
         run: tail -30 "$RUNNER_TEMP/llama.log" || true
+
+  # B188: echte AI via GitHub Models (OpenAI-compatibel). Geen eigen sleutel en geen kosten: de tijdelijke
+  # workflowsleutel met alleen "models: read"; gratis gebruik binnen de limieten van GitHub (betaald gebruik staat
+  # niet aan). Alleen het kleine testproject "rekenen" gaat naar het model.
+  echte-ai-github-models:
+    name: Echte AI (GitHub Models) repareert een fout
+    if: inputs.echte_ai && inputs.ai_bron == 'github-models'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      models: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      # Tests lezen sleutels uit een echte keyring (eigen naamruimte); op de machine een tijdelijke gnome-keyring.
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libdbus-1-dev pkg-config gnome-keyring dbus-x11
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Bereikbaarheid van GitHub Models (zonder sleutel in de uitvoer)
+        env:
+          GH_MODELS_TOKEN: ${{ github.token }}
+        run: |
+          code=$(curl -s -o "$RUNNER_TEMP/models.json" -w '%{http_code}' -H "Authorization: Bearer $GH_MODELS_TOKEN" \
+            -H "Content-Type: application/json" https://models.github.ai/inference/chat/completions \
+            -d '{"model":"openai/gpt-4.1-mini","messages":[{"role":"user","content":"Zeg alleen: ok"}],"max_tokens":5}')
+          echo "HTTP $code"; head -c 400 "$RUNNER_TEMP/models.json"; echo
+          test "$code" = 200
+          # Zelfde soort verzoek als ARNET (met json_schema), om verschillen te zien.
+          code2=$(curl -s -o "$RUNNER_TEMP/models2.json" -w '%{http_code}' -H "Authorization: Bearer $GH_MODELS_TOKEN" \
+            -H "Content-Type: application/json" https://models.github.ai/inference/chat/completions \
+            -d '{"model":"openai/gpt-4.1-mini","messages":[{"role":"system","content":"Antwoord in JSON."},{"role":"user","content":"Geef {\"ok\":true}"}],"response_format":{"type":"json_schema","json_schema":{"name":"business_analysis","schema":{"type":"object"}}}}')
+          echo "met json_schema: HTTP $code2"; head -c 400 "$RUNNER_TEMP/models2.json"; echo
+          # Run 6–9 (19-11): GitHub gaf "OK" in plaats van een AI-antwoord (Models niet beschikbaar voor deze
+          # repository/dit account). Dan meteen stoppen in plaats van de test te laten mislukken op iets anders.
+          if ! grep -q '"choices"' "$RUNNER_TEMP/models.json"; then
+            echo "::error::GitHub Models gaf geen AI-antwoord (alleen: $(head -c 80 "$RUNNER_TEMP/models.json")). Zet GitHub Models aan voor dit account/deze organisatie, of gebruik ai_bron=llama."
+            exit 1
+          fi
+      - name: Echte AI-route (QA-agent repareert in een werkkopie, echte cargo test)
+        working-directory: crates/arnet-core
+        env:
+          ARNET_ECHT_AI_URL: https://models.github.ai/inference
+          ARNET_ECHT_AI_MODEL: openai/gpt-4.1-mini
+          ARNET_ECHT_AI_KEY: ${{ github.token }}
+          ARNET_ECHT_AI_PAUZE_S: "5"
+        run: |
+          cargo test --lib --no-run
+          dbus-run-session -- sh -c 'echo arnet-test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && cargo test --lib echte_ai_route -- --ignored --nocapture'
