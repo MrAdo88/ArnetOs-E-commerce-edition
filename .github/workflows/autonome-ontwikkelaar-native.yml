@@ -128,7 +128,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v5
-      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libdbus-1-dev pkg-config
+      # Tests lezen sleutels uit een echte keyring (eigen naamruimte); op de machine een tijdelijke gnome-keyring.
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libdbus-1-dev pkg-config gnome-keyring dbus-x11
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/arnet-core -> target
@@ -148,4 +149,6 @@ jobs:
           ARNET_ECHT_AI_MODEL: openai/gpt-4.1-mini
           ARNET_ECHT_AI_KEY: ${{ github.token }}
           ARNET_ECHT_AI_PAUZE_S: "5"
-        run: cargo test --lib echte_ai_route -- --ignored --nocapture
+        run: |
+          cargo test --lib --no-run
+          dbus-run-session -- sh -c 'echo arnet-test | gnome-keyring-daemon --unlock --components=secrets >/dev/null && cargo test --lib echte_ai_route -- --ignored --nocapture'
