@@ -16,10 +16,10 @@ on:
         type: boolean
         default: false
       ai_bron:
-        description: "Welke echte AI (github-models = gratis binnen de limieten, met de tijdelijke workflowsleutel; llama = klein lokaal model, tot 90 min.)"
+        description: "Welke echte AI (llama = klein lokaal model, tot 90 min.; github-models is sinds 30-07-2026 door GitHub stopgezet)"
         type: choice
-        options: [github-models, llama]
-        default: github-models
+        options: [llama, github-models]
+        default: llama
 
 permissions:
   contents: read
@@ -150,7 +150,7 @@ jobs:
           # Run 6–9 (19-11): GitHub gaf "OK" in plaats van een AI-antwoord (Models niet beschikbaar voor deze
           # repository/dit account). Dan meteen stoppen in plaats van de test te laten mislukken op iets anders.
           if ! grep -q '"choices"' "$RUNNER_TEMP/models.json"; then
-            echo "::error::GitHub Models gaf geen AI-antwoord (alleen: $(head -c 80 "$RUNNER_TEMP/models.json")). Zet GitHub Models aan voor dit account/deze organisatie, of gebruik ai_bron=llama."
+            echo "::error::GitHub Models gaf geen AI-antwoord (alleen: $(head -c 80 "$RUNNER_TEMP/models.json")). GitHub Models is sinds 30-07-2026 door GitHub stopgezet; gebruik ai_bron=llama."
             exit 1
           fi
       - name: Echte AI-route (QA-agent repareert in een werkkopie, echte cargo test)
