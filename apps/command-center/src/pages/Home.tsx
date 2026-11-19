@@ -30,7 +30,7 @@ import { usePolled } from "../lib/hooks";
 import type { Page } from "../lib/navigatie";
 import { greeting } from "../lib/rules";
 import { HomeMore } from "./HomeMore";
-import { BrowserQuick } from "./Browser";
+import { DashboardBrowser } from "./DashboardBrowser";
 import { NeuralWeb, useNeuralSources, type NeuralSources } from "../components/NeuralWeb";
 import { VoicePerformance } from "../components/VoicePerformance";
 import type { DashboardKpis, Todo } from "../lib/types";
@@ -495,12 +495,14 @@ export function Home() {
   const [days, setDays] = useState(30);
   const { data, demo, error, shopLinked } = useKpis(days);
   const src = useNeuralSources(shopLinked);
+  const { weergave } = useApp();
   return (
     <div className="cw">
       <NeuralWeb src={src} top={<Hero demo={demo} />}>
         <Tiles />
       </NeuralWeb>
-      <BrowserQuick />
+      {/* Volledige ARNET Browser direct onder het neurale web (founder, 19-11); verbergen kan via Home aanpassen. */}
+      {!weergave.hidden_blocks.includes("browser") && <DashboardBrowser />}
       <div className="cw-body">
         {error && <div className="error-banner">{error}</div>}
         <VoicePerformance />
