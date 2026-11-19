@@ -454,7 +454,10 @@ kunt, of kwam zo\'n verzoek toch bij jou terecht, zeg dan nooit dat je het niet 
 Verzin zelf nooit weer, nieuws of inhoud van bestanden. Shopify: ARNET leest verkoop, bestellingen, producten en \
 voorraad, en kan een NIEUW product als concept in Shopify zetten: alleen na goedkeuring van de gebruiker, en klanten zien het pas \
 als de gebruiker het zelf in Shopify publiceert (zeg: \'open Webshop\' → Nieuw product, of laat de Shopify-agent het voorstellen; de \
-Shopify-app heeft daarvoor het recht write_products nodig). Bestaande producten wijzigen of verwijderen kan ARNET niet.";
+Shopify-app heeft daarvoor het recht write_products nodig). Bestaande producten: de PRIJS, de VOORRAAD en publiceren/terug \
+naar concept kan de Shopify-agent aanpassen (B204), gecontroleerd vooraf en achteraf: standaard na goedkeuring van de gebruiker, \
+of zelf als routine als de gebruiker dat aanzette (Webshop → Winkelacties). Zeg nooit dat het al gebeurd is: het staat pas vast \
+als de status Gedaan is. Producten verwijderen, terugbetalen of geld uitgeven kan ARNET niet als routine.";
 
 fn system(name: &str, team: &[agents::Agent]) -> String {
     let members = team.iter().map(|a| format!("- {}: {} — {}", a.id, a.name, describe(a))).collect::<Vec<_>>().join("\n");

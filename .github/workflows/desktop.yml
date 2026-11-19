@@ -605,6 +605,15 @@ jobs:
             in Shopify publiceert. Geef je Shopify-app daarvoor eenmalig het recht write_products. Getest met tests en
             tegen een nagebootste Shopify; nog niet op Windows of Mac en nog niet met je echte winkel.
 
+            v0.24.9: Nieuw onder Webshop → Winkelacties: pas de prijs of de voorraad van een product aan, of publiceer het
+            (of zet het terug naar concept). Standaard wacht elke wijziging op jouw goedkeuring. Wil je dat de Shopify-agent
+            klein routinewerk zelf doet, zet dan per soort actie een regel aan met jouw grenzen (bijv. prijs hooguit 10%
+            anders, voorraad hooguit 20 stuks, hooguit 20 keer per dag) en geef de agent autonomie 3; één pauzeknop zet
+            alles weer stil. ARNET controleert vooraf of de oude waarde nog klopt en leest achteraf terug of Shopify de
+            nieuwe waarde echt heeft; dezelfde wijziging gebeurt nooit twee keer. ARIA en de agents kunnen dit ook als je
+            het in gewone taal vraagt. Geef je Shopify-app daarvoor de rechten write_products en write_inventory.
+            Getest met tests en tegen een nagebootste Shopify; nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
