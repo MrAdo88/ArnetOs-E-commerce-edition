@@ -147,6 +147,12 @@ jobs:
             -H "Content-Type: application/json" https://models.github.ai/inference/chat/completions \
             -d '{"model":"openai/gpt-4.1-mini","messages":[{"role":"system","content":"Antwoord in JSON."},{"role":"user","content":"Geef {\"ok\":true}"}],"response_format":{"type":"json_schema","json_schema":{"name":"business_analysis","schema":{"type":"object"}}}}')
           echo "met json_schema: HTTP $code2"; head -c 400 "$RUNNER_TEMP/models2.json"; echo
+          # Run 6–9 (19-11): GitHub gaf "OK" in plaats van een AI-antwoord (Models niet beschikbaar voor deze
+          # repository/dit account). Dan meteen stoppen in plaats van de test te laten mislukken op iets anders.
+          if ! grep -q '"choices"' "$RUNNER_TEMP/models.json"; then
+            echo "::error::GitHub Models gaf geen AI-antwoord (alleen: $(head -c 80 "$RUNNER_TEMP/models.json")). Zet GitHub Models aan voor dit account/deze organisatie, of gebruik ai_bron=llama."
+            exit 1
+          fi
       - name: Echte AI-route (QA-agent repareert in een werkkopie, echte cargo test)
         working-directory: crates/arnet-core
         env:
