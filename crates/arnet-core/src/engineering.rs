@@ -487,6 +487,9 @@ pub fn secret_env(name: &str) -> bool {
 pub const SANDBOX_TEXT: &str = "geen netwerk (eigen, leeg netwerk), max. 8 GB geheugen, 15 min. rekentijd, bestanden max. 1 GB, max. 4096 processen";
 /// Wat de afscherming op macOS doet (B184).
 pub const SANDBOX_TEXT_MAC: &str = "geen netwerk (macOS-sandbox), tijdslimiet 10 min.; geen geheugenlimiet";
+/// Wat de begrenzing op Windows doet (B187). Geen netwerkafsluiting: daarvoor zijn beheerdersrechten
+/// (firewall) of een AppContainer nodig.
+pub const BEGRENZING_TEXT_WIN: &str = "begrensd met een Windows-taakobject: max. 8 GB geheugen, 15 min. rekentijd per proces, max. 1024 processen; bij afbreken stopt de hele procesboom";
 /// macOS-sandboxprofiel: alles zoals normaal, behalve netwerk (ook niet naar diensten op deze computer).
 pub const MAC_PROFILE: &str = "(version 1)(allow default)(deny network*)";
 
@@ -494,7 +497,7 @@ pub const MAC_PROFILE: &str = "(version 1)(allow default)(deny network*)";
 /// - Linux: `unshare -rn` (eigen gebruikers- en netwerkruimte) met `prlimit` (geheugen, rekentijd, bestanden, processen).
 /// - macOS: `sandbox-exec` met een profiel dat alle netwerk weigert (B184; ingebouwd in macOS, wel "verouderd" volgens
 ///   Apple maar nog aanwezig). Geen geheugenlimiet.
-/// - Windows: geen plan; echte netwerkafsluiting vraagt daar beheerdersrechten (firewall) of een AppContainer.
+/// - Windows: geen netwerkplan (vraagt beheerdersrechten of een AppContainer); wel begrenzing met een taakobject (B187).
 pub fn sandbox_plan(os: &str) -> Option<(Vec<String>, &'static str)> {
     let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
     match os {
@@ -520,6 +523,60 @@ pub fn sandbox() -> Result<(Vec<String>, &'static str), String> {
             }
         })
         .clone()
+}
+
+/// Windows-begrenzing (B187): een taakobject (job object) om het testproces en alles wat het start. Grenzen
+/// voor geheugen, rekentijd per proces en aantal processen; sluiten van het taakobject stopt de hele
+/// procesboom (ook rustc/node die cargo/npm starten), dus bij afbreken of na afloop blijft niets hangen.
+/// Kleine kanttekening: processen die het testprogramma start vóór het toewijzen (enkele milliseconden na
+/// het starten) vallen er niet onder.
+#[cfg(windows)]
+pub(crate) mod begrenzing {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+        JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_TIME,
+    };
+
+    pub struct Taak(HANDLE);
+    // Het handvat wordt alleen door de eigenaar gesloten.
+    unsafe impl Send for Taak {}
+
+    impl Taak {
+        pub fn om(child: &std::process::Child) -> Result<Taak, String> {
+            // SAFETY: gewone Win32-aanroepen met geldige argumenten; het handvat wordt in Drop gesloten.
+            unsafe {
+                let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if h.is_null() {
+                    return Err("taakobject kon niet worden gemaakt".into());
+                }
+                let taak = Taak(h);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_TIME;
+                info.BasicLimitInformation.ActiveProcessLimit = 1024;
+                info.BasicLimitInformation.PerProcessUserTimeLimit = 900 * 10_000_000; // eenheden van 100 ns
+                info.JobMemoryLimit = 8usize << 30;
+                let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+                if SetInformationJobObject(taak.0, JobObjectExtendedLimitInformation, &info as *const _ as *const core::ffi::c_void, size) == 0 {
+                    return Err("grenzen van het taakobject konden niet worden ingesteld".into());
+                }
+                if AssignProcessToJobObject(taak.0, child.as_raw_handle() as HANDLE) == 0 {
+                    return Err("testproces kon niet in het taakobject".into());
+                }
+                Ok(taak)
+            }
+        }
+    }
+
+    impl Drop for Taak {
+        fn drop(&mut self) {
+            // SAFETY: het handvat is van ons en wordt één keer gesloten; dit stopt de hele procesboom.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
 }
 
 /// Alleen de opdracht (voor bestaande aanroepen en tests).
@@ -563,6 +620,16 @@ pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, Strin
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("{shown} kon niet starten (is het geïnstalleerd?): {e}"))?;
+    // Windows (B187): geen netwerkafsluiting, wel begrenzing en de hele procesboom stoppen bij afbreken.
+    #[cfg(windows)]
+    let (mut taak, afscherming) = if zonder_sleutels && sandbox().is_err() {
+        match begrenzing::Taak::om(&child) {
+            Ok(t) => (Some(t), format!("{afscherming}; {BEGRENZING_TEXT_WIN}")),
+            Err(why) => (None, format!("{afscherming}; niet begrensd ({why})")),
+        }
+    } else {
+        (None, afscherming)
+    };
     let out_pipe = child.stdout.take();
     let err_pipe = child.stderr.take();
     let read = |p: Option<Box<dyn std::io::Read + Send>>| {
@@ -582,12 +649,17 @@ pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, Strin
             break Some(s);
         }
         if start.elapsed() > CHECK_TIMEOUT {
+            #[cfg(windows)]
+            drop(taak.take());
             let _ = child.kill();
             let _ = child.wait();
             break None;
         }
         std::thread::sleep(Duration::from_millis(200));
     };
+    // Windows: achtergebleven processen (die de uitvoer nog openhouden) stoppen vóór het uitlezen.
+    #[cfg(windows)]
+    drop(taak.take());
     let output = format!("{}{}", t_out.join().unwrap_or_default(), t_err.join().unwrap_or_default());
     let tail: String = {
         let chars: Vec<char> = output.chars().collect();
@@ -631,6 +703,30 @@ mod tests {
             Ok((p, text)) => println!("Afgeschermd met {}: {text}", p[0]),
             Err(why) => println!("NIET afgeschermd: {why}"),
         }
+        if cfg!(windows) {
+            println!("Wel op Windows: {BEGRENZING_TEXT_WIN}");
+        }
+    }
+
+    /// Windows (B187): het taakobject stopt de hele procesboom, ook een kleinkind dat blijft hangen.
+    #[cfg(windows)]
+    #[test]
+    fn windows_taakobject_stopt_de_hele_procesboom() {
+        // cmd start ping (kleinkind) dat 60 s zou lopen
+        let mut child = crate::proces::stil("cmd").args(["/C", "ping -n 60 127.0.0.1 > NUL"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let taak = begrenzing::Taak::om(&child).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(child.try_wait().unwrap().is_none(), "loopt nog");
+        let start = Instant::now();
+        drop(taak);
+        let status = loop {
+            if let Some(s) = child.try_wait().unwrap() {
+                break s;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "procesboom niet gestopt");
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(!status.success());
     }
 
     #[test]

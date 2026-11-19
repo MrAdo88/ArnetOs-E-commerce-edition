@@ -498,6 +498,10 @@ mod tests {
             }
             Err(why) => {
                 assert!(out.contains("NIET afgeschermd") && out.contains(&why), "{out}");
+                // Windows (B187): geen netwerkafsluiting, wel begrensd met een taakobject
+                if cfg!(windows) {
+                    assert!(out.contains(engineering::BEGRENZING_TEXT_WIN), "{out}");
+                }
             }
         }
         drop(listener);
