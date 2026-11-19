@@ -1,0 +1,101 @@
+# Autonome ontwikkelaar (B185; run 3: Phi-3 mini voor de echte AI-route): echte platformtests (Linux, Windows, macOS) en een route met een ECHT taalmodel.
+# Niet bij gewone PR's (kosten: Windows ±2×, macOS ±10× Linux): alleen handmatig of bij een wijziging van dit
+# bestand op de ontwikkelbranch. Er wordt niets gepubliceerd; geen sleutels.
+name: Autonome ontwikkelaar — native en echte AI
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/aria-autonomous-developer-pxylh5]
+    paths:
+      - .github/workflows/autonome-ontwikkelaar-native.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: autonome-ontwikkelaar-native-${{ github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: ${{ matrix.os }} — tests, afscherming en TEST 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: crates/arnet-core
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - name: Linux-bibliotheken
+        if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libdbus-1-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: Tests van de autonome ontwikkelaar
+        run: cargo test --lib -- werkkopie engineering broncode github gitwerk codekaart vaardigheden ontwikkeling afhankelijkheden codeerhulp agent_bouwt qa_agent grenzen engineering_team agent_zoekt engineering_agent
+      - name: Welke afscherming geldt hier
+        run: cargo test --lib echt_afscherming_tonen -- --ignored --nocapture
+      - name: TEST 15 (echte GitHub, echte download van de gekozen bibliotheek, werkkopie, afgeschermde test)
+        env:
+          # Alleen-lezen workflowsleutel tegen de gedeelde limiet van 60 verzoeken per uur (run 1: macOS liep hierop vast).
+          ARNET_ECHT_GITHUB_TOKEN: ${{ github.token }}
+        run: cargo test --lib echte_route_test15 -- --ignored --nocapture
+
+  echte-ai:
+    name: Echte AI (llama.cpp + Phi-3 mini) repareert een fout
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends libdbus-1-dev pkg-config
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crates/arnet-core -> target
+      - name: llama.cpp (vaste versie, controlecode)
+        run: |
+          set -euo pipefail
+          url="https://github.com/ggml-org/llama.cpp/releases/download/b12038/llama-b12038-bin-ubuntu-x64.tar.gz"
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 240 "$url" -o "$RUNNER_TEMP/llama.tar.gz"
+          echo "46b89b9a84c7a0fa46e89911034c4f6d3024150cb5d477e1426b921f81f4ddab  $RUNNER_TEMP/llama.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/llama"
+          tar -xzf "$RUNNER_TEMP/llama.tar.gz" -C "$RUNNER_TEMP/llama"
+          server=$(find "$RUNNER_TEMP/llama" -type f -name llama-server -print -quit)
+          test -n "$server"
+          echo "LLAMA_DIR=$(dirname "$server")" >> "$GITHUB_ENV"
+      # Run 1 en 2 met Qwen2.5 1,5B: te klein om het takenprotocol te volgen (verzon acties). Run 3: Phi-3 mini (3,8B).
+      - name: Phi-3 mini 4K Instruct (vaste versie, controlecode; MIT)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --connect-timeout 30 --max-time 900 \
+            "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf/resolve/a64113399c2f6b8ad3e11c394733a2ddadaa7f33/Phi-3-mini-4k-instruct-q4.gguf" \
+            -o "$RUNNER_TEMP/model.gguf"
+          echo "8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef  $RUNNER_TEMP/model.gguf" | sha256sum -c -
+      - name: Lokale AI-server starten
+        run: |
+          set -euo pipefail
+          export LD_LIBRARY_PATH="$LLAMA_DIR:${LD_LIBRARY_PATH:-}"
+          nohup "$LLAMA_DIR/llama-server" -m "$RUNNER_TEMP/model.gguf" --host 127.0.0.1 --port 8080 -c 8192 --jinja -t "$(nproc)" -np 1 > "$RUNNER_TEMP/llama.log" 2>&1 &
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1; then echo "server klaar"; exit 0; fi
+            sleep 2
+          done
+          tail -50 "$RUNNER_TEMP/llama.log"; exit 1
+      - name: Echte AI-route (QA-agent repareert in een werkkopie, echte cargo test)
+        working-directory: crates/arnet-core
+        env:
+          ARNET_ECHT_AI_URL: http://127.0.0.1:8080/v1
+          ARNET_ECHT_AI_MODEL: phi-3-mini
+        run: cargo test --lib echte_ai_route -- --ignored --nocapture
+      - name: Log van de AI-server
+        if: always()
+        run: tail -30 "$RUNNER_TEMP/llama.log" || true

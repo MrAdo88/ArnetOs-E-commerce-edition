@@ -1,0 +1,26 @@
+ARNET OS — Alle rechten voorbehouden / All rights reserved
+
+Copyright (c) 2026 de eigenaar van ARNET OS (GitHub: MrAdo88). Alle rechten voorbehouden.
+
+NEDERLANDS
+De broncode, ontwerpen, teksten en andere onderdelen van ARNET OS in deze repository zijn eigendom van de
+eigenaar van ARNET OS. Zonder voorafgaande schriftelijke toestemming van de eigenaar is het niet toegestaan
+deze te kopiëren, te wijzigen, te verspreiden, in sublicentie te geven, te verkopen of er afgeleide werken
+van te maken, behalve voor zover de wet dat dwingend toestaat. Een geldige licentie voor het gebruik van
+ARNET OS (bijvoorbeeld bij aankoop van een editie) geeft alleen de rechten die in die licentie staan.
+
+Onderdelen van derden vallen NIET onder deze licentie maar onder hun eigen licentie, bijvoorbeeld:
+- code die (deels) is overgenomen uit open-source projecten: zie THIRD_PARTY_NOTICES.md en de map licenses/;
+- de pakketten en programma's van Debian en andere projecten in de ISO-images (iso/): elk onder de licentie
+  van dat pakket;
+- bibliotheken die bij het bouwen worden gebruikt (Rust-crates, npm-pakketten): elk onder hun eigen licentie.
+
+ENGLISH
+The source code, designs, texts and other parts of ARNET OS in this repository are the property of the owner
+of ARNET OS. Copying, modifying, distributing, sublicensing, selling or creating derivative works without the
+owner's prior written permission is not permitted, except where mandatory law allows it. Third-party
+components are not covered by this licence and remain under their own licences (see THIRD_PARTY_NOTICES.md,
+licenses/, the Debian packages in the ISO images, and the Rust crates and npm packages used to build ARNET OS).
+
+DE SOFTWARE WORDT GELEVERD "ZOALS ZE IS", ZONDER ENIGE GARANTIE, VOOR ZOVER DE WET DAT TOESTAAT.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, TO THE EXTENT PERMITTED BY LAW.

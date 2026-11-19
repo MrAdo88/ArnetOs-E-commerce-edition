@@ -77,3 +77,7 @@ Uitleg per onderdeel: [`docs/ARCHITECTUUR.md`](docs/ARCHITECTUUR.md).
 
 API-sleutels, wachtwoorden en tokens komen **nooit** in deze repository.
 Ze worden lokaal versleuteld opgeslagen in de systeem-keyring.
+
+## Licentie
+
+ARNET OS: alle rechten voorbehouden (zie [`LICENSE`](LICENSE)). Onderdelen van derden houden hun eigen licentie; zie [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) en de map `licenses/`.

@@ -192,20 +192,30 @@ pub fn lijst(root: &Path) -> Vec<Dep> {
 
 /// Licentie van het project zelf: uit Cargo.toml/package.json, anders uit LICENSE/COPYING herkend.
 pub fn project_licentie(root: &Path) -> String {
+    let mut files: Vec<PathBuf> = ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "LICENCE"].iter().map(|n| root.join(n)).collect();
     if let Ok(t) = std::fs::read_to_string(root.join("Cargo.toml")) {
         if let Some(l) = t.lines().find_map(|l| l.trim().strip_prefix("license").and_then(|r| r.trim_start().strip_prefix('=')).map(unquote)) {
             return l;
         }
-    }
-    if let Ok(v) = serde_json::from_str::<Value>(&std::fs::read_to_string(root.join("package.json")).unwrap_or_default()) {
-        if let Some(l) = v["license"].as_str() {
-            return l.into();
+        // `license-file = "…"`: dat bestand eerst bekijken.
+        if let Some(f) = t.lines().find_map(|l| l.trim().strip_prefix("license-file").and_then(|r| r.trim_start().strip_prefix('=')).map(unquote)) {
+            files.insert(0, root.join(f));
         }
     }
-    for name in ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "LICENCE"] {
-        let Ok(t) = std::fs::read_to_string(root.join(name)) else { continue };
+    if let Ok(v) = serde_json::from_str::<Value>(&std::fs::read_to_string(root.join("package.json")).unwrap_or_default()) {
+        match v["license"].as_str() {
+            Some("UNLICENSED") => return "eigen licentie (alle rechten voorbehouden)".into(),
+            Some(l) => return l.into(),
+            None => {}
+        }
+    }
+    for path in files {
+        let Ok(t) = std::fs::read_to_string(&path) else { continue };
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let t = t.to_lowercase();
-        return if t.contains("gnu affero") {
+        return if t.contains("alle rechten voorbehouden") || (t.contains("all rights reserved") && !t.contains("permission is hereby granted")) {
+            "eigen licentie (alle rechten voorbehouden)".into()
+        } else if t.contains("gnu affero") {
             "AGPL-3.0".into()
         } else if t.contains("gnu lesser") {
             "LGPL".into()
@@ -425,6 +435,12 @@ mod tests {
         assert_eq!(project_licentie(d.path()), "AGPL-3.0");
         std::fs::write(d.path().join("LICENSE"), "Permission is hereby granted, free of charge, to any person").unwrap();
         assert_eq!(project_licentie(d.path()), "MIT");
+        // Eigen licentie via license-file (zoals ARNET zelf)
+        std::fs::write(d.path().join("EIGEN.txt"), "Alle rechten voorbehouden.").unwrap();
+        std::fs::write(d.path().join("Cargo.toml"), "[package]\nlicense-file = \"EIGEN.txt\"\n").unwrap();
+        assert_eq!(project_licentie(d.path()), "eigen licentie (alle rechten voorbehouden)");
+        // De echte ARNET-kern
+        assert_eq!(project_licentie(Path::new(env!("CARGO_MANIFEST_DIR"))), "eigen licentie (alle rechten voorbehouden)");
         assert_eq!(kind("MIT OR Apache-2.0"), "ruim");
         assert_eq!(kind("GPL-3.0-only"), "streng copyleft");
         assert_eq!(kind("Apache Software License"), "ruim");

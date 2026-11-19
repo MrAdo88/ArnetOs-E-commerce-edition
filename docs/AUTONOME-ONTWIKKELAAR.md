@@ -318,6 +318,24 @@ Een desktopactie telt nooit als gelukt zonder uitkomst van het echte gereedschap
 
 ## Fase 11: eind-tot-eind en native acceptatie
 
+**Native op GitHub-machines (B185, 19-11)** — workflow `autonome-ontwikkelaar-native.yml`:
+
+| Run | Ubuntu 24.04 | Windows 2025 | macOS 15 | Echte AI (Linux, llama.cpp b12038) |
+|---|---|---|---|---|
+| 1 | ✅ | ✅ (NIET afgeschermd, zoals bedoeld) | ✅ tests en **afscherming bevestigd** ("geen netwerk (macOS-sandbox)", cargo test GESLAAGD); ❌ download: gedeelde limiet 60 GitHub-verzoeken/uur (eerlijk gemeld) | ❌ Qwen2.5 1,5B: stap zonder naam, daarna klaar zonder bewijs → ARNET markeerde "niet nagekeken"; 1 rekenkern |
+| 2 | ✅ | ✅ | ✅ ook TEST 15 met download (alleen-lezen workflowsleutel in de test) | ❌ Qwen2.5 1,5B verzon de actie "werkruimte" en meldde klaar zonder bewijs; ARNET keurde 3× af (criterium), origineel ongewijzigd |
+| 3 | ✅ | ✅ | ✅ (alles opnieuw groen, ook TEST 15) | ❌ Phi-3 mini 3,8B: maar 1,2 woorddeeltjes per seconde op de gratis machine (4 rekenkernen, geen videokaart); het gesprek liep na 3 rondes over de grens van 4096 tekens-eenheden en het model gaf daarna onzintekst. ARNET weigerde elk onbruikbaar antwoord ("Geen bruikbaar antwoord van de AI"), **origineel ongewijzigd**, niets als geslaagd gemeld |
+
+**Conclusie echte AI (eerlijk):** de echte AI-route is op GitHub-machines **niet** gelukt. De oorzaak is het model,
+niet ARNET: kleine modellen die zonder videokaart draaien zijn te zwak of te traag voor het meerstappige
+repareerwerk. Wat wél bewezen is met een echt model: ARNET stuurt de echte AI aan via de echte takenmotor,
+weigert verzonnen acties, onzin en "klaar" zonder bewijs, en laat het origineel altijd ongemoeid. Het bewijs
+dat een échte AI een fout echt repareert, moet nog komen met een sterker model: op de computer van de founder
+(Ollama, bijv. qwen2.5-coder 14B) of met een eigen AI-sleutel. Dat staat open bij "Taken buiten Claude".
+
+Conclusie platformen: de testselectie (58 tests) en TEST 15 (echte GitHub-zoektocht, vergelijking, download van de
+gekozen bibliotheek, werkkopie, test, voorstel) slagen op alle drie de systemen.
+
 **TEST 15 (echte route)** — `werk::tests::echte_route_test15` (niet in CI; draaien met
 `cargo test --lib echte_route_test15 -- --ignored --nocapture`). Alle gereedschap echt, alleen de keuzes van de
 AI vastgelegd (er draait geen taalmodel in deze omgeving). Uitkomst 18-11 (Linux-container van Claude):
@@ -358,7 +376,7 @@ betalingsachterstand, en Windows/macOS-builds zijn duur). Wat de founder kan doe
 | 11 AI-dienst valt uit | ✅ (bestaand) | `agentconfig::local_first_is_free_and_paid_takeover_needs_explicit_permission`, `missing_provider_usage_is_unknown_cost_not_free`, `werk::herstel_herkent_de_echte_ollama_melding` |
 | 12 Dashboard toont echte stand | ✅ native Linux | `ontwikkeling::tests`, `DevActivity.test.tsx`, schermafbeeldingen echte app |
 | 13 Hervatten na onderbreking zonder dubbel werk | ✅ | `werk::noodstop_annuleren_en_herstel_na_onderbreking`, werkkopie "bestaat al", idempotente delegatie |
-| 14 Windows/macOS/Linux | 🔄 alleen Linux native | Windows/macOS: code zonder vaste Linux-paden; afscherming eerlijk "NIET afgeschermd"; niet native getest |
+| 14 Windows/macOS/Linux | ✅ native (GitHub-machines) | Workflow `autonome-ontwikkelaar-native.yml` run 2: Ubuntu 24.04, Windows 2025 en macOS 15 groen (testselectie + TEST 15); macOS-afscherming bevestigd, Windows eerlijk "NIET afgeschermd" (B185) |
 | 15 Echte geïntegreerde route | ✅ echt (download: eigen repo, zie boven) | `werk::echte_route_test15` |
 
 ## Oplevering (fase 12)
