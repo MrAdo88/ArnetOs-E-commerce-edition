@@ -273,6 +273,62 @@ pub fn fouten_text(conn: &Connection, paths: &Paths) -> Result<String, String> {
     Ok(out)
 }
 
+// ---------------------------------------------------------------- AI-proef (B189)
+
+/// Naam van het proefproject in de projectmap.
+pub const PROEF_PROJECT: &str = "arnet-proef";
+const PROEF_MERK: &str = ".arnet-proef";
+const PROEF_BUG: &str = "function som(a, b) {\n  return a - b;\n}\n\nmodule.exports = { som };\n";
+
+/// Of Node.js op deze computer staat (nodig om de tests van het proefproject te draaien).
+pub fn node_versie() -> Option<String> {
+    let out = crate::proces::stil("node").arg("--version").stdin(std::process::Stdio::null()).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// Het proefproject (opnieuw) klaarzetten: een klein JavaScript-project met één fout (som geeft a - b) en een test
+/// die dat ziet. Alleen een eigen proefmap (met merkbestand) wordt overschreven, nooit een project van de gebruiker.
+pub fn proef_project(base: &Path) -> Result<std::path::PathBuf, String> {
+    let root = base.join(PROEF_PROJECT);
+    if root.exists() && !root.join(PROEF_MERK).is_file() {
+        return Err(format!("Er staat al een eigen map \"{PROEF_PROJECT}\" in je projectmap; die laat ARNET ongemoeid. Hernoem die map om de proef te doen."));
+    }
+    std::fs::create_dir_all(&root).map_err(|e| format!("Proefproject maken mislukt: {e}"))?;
+    let files: [(&str, &str); 4] = [
+        (PROEF_MERK, "Proefproject van ARNET (AI-proef, B189). Mag weg.\n"),
+        ("package.json", "{\n  \"name\": \"arnet-proef\",\n  \"private\": true,\n  \"scripts\": { \"test\": \"node --test\" }\n}\n"),
+        ("som.js", PROEF_BUG),
+        ("som.test.js", "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { som } = require(\"./som\");\n\ntest(\"optellen\", () => {\n  assert.strictEqual(som(2, 3), 5);\n});\n"),
+    ];
+    for (name, text) in files {
+        std::fs::write(root.join(name), text).map_err(|e| format!("Proefproject maken mislukt ({name}): {e}"))?;
+    }
+    Ok(root)
+}
+
+/// AI-proef (B189): zet het proefproject klaar en geeft de QA-agent de opdracht de fout te repareren in een
+/// werkkopie. Tests draaien vraagt (zoals altijd) jouw goedkeuring; het origineel blijft ongewijzigd. Of de echte
+/// AI het kan, zie je in de werkstroom; ARNET meldt niets als geslaagd zonder echte testuitslag (criterium).
+pub fn proef_starten(conn: &Connection, paths: &Paths, settings: &crate::store::Settings) -> Result<crate::werk::WorkItem, String> {
+    if node_versie().is_none() {
+        return Err("Node.js ontbreekt op deze computer. Installeer de LTS-versie van nodejs.org en start ARNET opnieuw; daarna kan de proef.".into());
+    }
+    proef_project(&crate::engineering::projects_dir(settings))?;
+    let n = crate::werk::NewWork {
+        agent_id: "eng_qa".into(),
+        title: "AI-proef: repareer de functie som in project arnet-proef".into(),
+        description: format!(
+            "In project \"{PROEF_PROJECT}\" (projectmap) faalt de test: som(2, 3) geeft -1 in plaats van 5. Werk zo: 1) kopie.maken met project {PROEF_PROJECT}; 2) kopie.lezen van som.js; 3) kopie.vervangen met oud \"a - b\" en nieuw \"a + b\"; 4) kopie.testen; 5) kopie.voorstel met een korte titel; 6) klaar. Pas nooit het origineel aan."
+        ),
+        required_outputs: String::new(),
+        acceptance_criteria: "kopie.testen geeft GESLAAGD in de werkkopie".into(),
+        priority: 2,
+    };
+    let item = crate::werk::create(conn, paths, &n)?;
+    crate::store::append_log(paths, crate::agentconfig::USER, "AI-proef gestart", &format!("#{} QA-agent repareert {PROEF_PROJECT}", item.id))?;
+    Ok(item)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -371,4 +427,44 @@ mod tests {
         assert!(!f.contains("ghp_") && !f.contains("kopie.lezen"));
         assert!(f.contains("Werkstroom mislukt") && !f.contains("Instellingen gewijzigd"), "{f}");
     }
+
+    #[test]
+    fn ai_proef_project_alleen_eigen_map_en_echte_test() {
+        let d = tempfile::tempdir().unwrap();
+        let root = proef_project(d.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("som.js")).unwrap(), PROEF_BUG);
+        // Opnieuw klaarzetten zet de fout terug (eigen proefmap)
+        std::fs::write(root.join("som.js"), "gerepareerd").unwrap();
+        proef_project(d.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(root.join("som.js")).unwrap(), PROEF_BUG);
+        // Een eigen map met dezelfde naam blijft ongemoeid
+        let e = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(e.path().join(PROEF_PROJECT)).unwrap();
+        std::fs::write(e.path().join(PROEF_PROJECT).join("som.js"), "van mij").unwrap();
+        assert!(proef_project(e.path()).unwrap_err().contains("ongemoeid"));
+        assert_eq!(std::fs::read_to_string(e.path().join(PROEF_PROJECT).join("som.js")).unwrap(), "van mij");
+        // Met Node.js: de test van het proefproject faalt echt (fout erin), en slaagt na de reparatie
+        if node_versie().is_some() {
+            assert_eq!(crate::engineering::check_command(&root).map(|c| c.1), Some(vec!["test".to_string()]));
+            assert!(crate::engineering::run_checks_at(&root, true).unwrap().contains("MISLUKT"));
+            std::fs::write(root.join("som.js"), PROEF_BUG.replace("a - b", "a + b")).unwrap();
+            assert!(crate::engineering::run_checks_at(&root, true).unwrap().contains("GESLAAGD"));
+        }
+    }
+
+    #[test]
+    fn ai_proef_start_een_taak_voor_de_qa_agent() {
+        if node_versie().is_none() {
+            return;
+        }
+        let conn = crate::db::open_in_memory().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let settings = crate::store::Settings { projects_dir: d.path().join("Projecten").to_string_lossy().into_owned(), ..Default::default() };
+        let item = proef_starten(&conn, &p, &settings).unwrap();
+        assert_eq!(item.agent_id, "eng_qa");
+        assert!(item.title.contains("AI-proef") && item.acceptance_criteria.contains("GESLAAGD"));
+        assert!(d.path().join("Projecten").join(PROEF_PROJECT).join("som.test.js").is_file());
+    }
+
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bot, CheckCircle2, ExternalLink } from "lucide-react";
+import { Bot, CheckCircle2, ExternalLink, FlaskConical } from "lucide-react";
 import type { Backend } from "../lib/api";
 import { errorText } from "../lib/api";
 import { usePolled } from "../lib/hooks";
@@ -21,6 +21,21 @@ export function CodeerHulp({ backend }: { backend: Backend }) {
       .catch(() => setGithub(null));
   }, [backend]);
   useEffect(loadGithub, [loadGithub]);
+
+  const [proef, setProef] = useState<{ ok: boolean; text: string } | null>(null);
+  const [proefBusy, setProefBusy] = useState(false);
+  const startProef = async () => {
+    setProefBusy(true);
+    setProef(null);
+    try {
+      const w = await backend.aiProefStarten();
+      setProef({ ok: true, text: `Gestart: taak #${w.id} voor ${w.agent_name}. Volg het in Werkstroom; als de AI de test wil draaien, vraagt ARNET jouw goedkeuring.` });
+    } catch (e) {
+      setProef({ ok: false, text: errorText(e) });
+    } finally {
+      setProefBusy(false);
+    }
+  };
 
   const install = async (id: string) => {
     setConfirm(null);
@@ -96,6 +111,21 @@ export function CodeerHulp({ backend }: { backend: Backend }) {
         </p>
       )}
       <div className="card-note">Sleutels voor de AI-dienst van een hulp stel je in die hulp zelf in; ARNET geeft ze niet door.</div>
+      <div className="card-label spaced">
+        <FlaskConical size={14} aria-hidden /> AI-proef: laat de AI een fout repareren
+      </div>
+      <div className="card-note">
+        ARNET zet een klein proefproject klaar met één fout (in je projectmap, map <code>arnet-proef</code>) en geeft de QA-agent de opdracht die te repareren in een kopie.
+        Je eigen projecten worden niet aangeraakt. Nodig: Node.js (LTS) en een AI die ARNET kan gebruiken, bijvoorbeeld Ollama met een sterk model.
+      </div>
+      <button className="btn small" disabled={proefBusy} onClick={() => void startProef()}>
+        {proefBusy ? "Bezig…" : "AI-proef starten"}
+      </button>
+      {proef && (
+        <p className={proef.ok ? "small-text" : "error-banner"} role="status" aria-label="Uitslag AI-proef">
+          {proef.text}
+        </p>
+      )}
       <div className="card-label spaced">GitHub-sleutel (optioneel)</div>
       <div className="card-note">
         Voor privé-repositories en om agents (na jouw goedkeuring) een concept-pull request te laten maken. Gebruik een fine-grained sleutel met alleen jouw repositories en

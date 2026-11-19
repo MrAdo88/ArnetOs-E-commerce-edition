@@ -511,6 +511,8 @@ export interface Backend {
   /** AI-codeerhulp (B180): overzicht en installeren (alleen na klik + bevestiging van de gebruiker). */
   codeerhulpOverzicht(): Promise<CodeerHulp[]>;
   codeerhulpInstalleren(id: string): Promise<string>;
+  /** AI-proef (B189): proefproject met één fout en een opdracht voor de QA-agent. */
+  aiProefStarten(): Promise<WorkItem>;
   /** Een vaardigheid uitzetten (B166); staat in het logboek. */
   skillDeactivate(naam: string): Promise<string>;
   /** Live Shell (B159): de laatste regels van wat ARNET doet, oudste eerst. */
@@ -1119,6 +1121,7 @@ export const tauriBackend: Backend = {
   devActivity: () => invoke("dev_activity"),
   codeerhulpOverzicht: () => invoke("codeerhulp_overzicht"),
   codeerhulpInstalleren: (id) => invoke("codeerhulp_installeren", { id }),
+  aiProefStarten: () => invoke("ai_proef_starten"),
   skillDeactivate: (naam) => invoke("skill_deactivate", { naam }),
   liveShell: (limit) => invoke("live_shell", { limit }),
   softwareRegistry: () => invoke("software_registry"),

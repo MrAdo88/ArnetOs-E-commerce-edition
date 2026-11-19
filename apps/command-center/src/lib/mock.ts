@@ -3934,6 +3934,10 @@ export function createMockBackend(
     async codeerhulpInstalleren() {
       throw "In de demo wordt niets geïnstalleerd";
     },
+    // AI-proef (B189): zelfde regel als ontwikkeling::proef_starten; de demo heeft geen Node.js.
+    async aiProefStarten() {
+      throw "Node.js ontbreekt op deze computer. Installeer de LTS-versie van nodejs.org en start ARNET opnieuw; daarna kan de proef.";
+    },
     async devActivity() {
       return buildDevActivity(workItems, workSteps);
     },
