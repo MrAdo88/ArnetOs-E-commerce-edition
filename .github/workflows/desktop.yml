@@ -74,20 +74,36 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
             librsvg2-dev libdbus-1-dev libayatana-appindicator3-dev patchelf libfuse2 xvfb imagemagick
-          # Spraak op de videokaart (B183): Vulkan-variant van whisper-server. Mag ontbreken.
-          sudo apt-get install -y -q --no-install-recommends libvulkan-dev glslc spirv-headers \
-            || echo "Vulkan-pakketten niet beschikbaar; whisper zonder videokaartvariant"
+
+      - name: Vulkan SDK voor spraak op de videokaart (Linux, B183)
+        # Ubuntu 22.04 heeft geen glslc-pakket: daarom de officiële SDK (vaste versie, glibc 2.29).
+        if: matrix.name == 'linux'
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          v=1.4.304.1
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/vulkan-sdk.tar.xz" "https://sdk.lunarg.com/sdk/download/$v/linux/vulkansdk-linux-x86_64-$v.tar.xz"
+          tar -xf "$RUNNER_TEMP/vulkan-sdk.tar.xz" -C "$RUNNER_TEMP"
+          sdk="$RUNNER_TEMP/$v/x86_64"
+          if [ -x "$sdk/bin/glslc" ]; then
+            { echo "VULKAN_SDK=$sdk"; echo "CMAKE_PREFIX_PATH=$sdk"; } >> "$GITHUB_ENV"
+            echo "$sdk/bin" >> "$GITHUB_PATH"
+          else
+            echo "Vulkan SDK niet gevonden; whisper zonder videokaartvariant"
+          fi
 
       - name: Vulkan SDK voor spraak op de videokaart (Windows, B183)
         if: matrix.name == 'windows'
         continue-on-error: true
-        timeout-minutes: 10
+        timeout-minutes: 12
         shell: pwsh
         run: |
+          # curl.exe in plaats van Invoke-WebRequest (dat was met 197 MB te traag: 0.24.7 liep tegen de 10 minuten aan),
+          # en het installatieprogramma direct starten (zoals llama.cpp het in GitHub Actions doet).
           $v = "1.4.304.1"
           $exe = Join-Path $env:RUNNER_TEMP "vulkan-sdk.exe"
-          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$v/windows/VulkanSDK-$v-Installer.exe" -OutFile $exe
-          Start-Process -Wait -FilePath $exe -ArgumentList "--root","C:\VulkanSDK\$v","--accept-licenses","--default-answer","--confirm-messages","install"
+          curl.exe -fsSL --retry 3 -o $exe "https://sdk.lunarg.com/sdk/download/$v/windows/VulkanSDK-$v-Installer.exe"
+          & $exe --root "C:\VulkanSDK\$v" --accept-licenses --default-answer --confirm-messages install
           if (Test-Path "C:\VulkanSDK\$v\Bin\glslc.exe") {
             "VULKAN_SDK=C:\VulkanSDK\$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
             "C:\VulkanSDK\$v\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
@@ -579,6 +595,15 @@ jobs:
             herkend (meeschrijvende herkenning), haar mond beweegt mee met de klank, en je kunt optioneel ARIA met je
             stem onderbreken en spraakherkenning op de videokaart laten draaien (beide standaard uit).
             Getest met tests en in de demo op laptopformaat (1366×768); nog niet op een echte Windows- of Mac-laptop.
+
+            v0.24.8: ARIA geeft weer en nieuws nu ook bij gewone vragen ("wat is het weer momenteel in Roosendaal?") en ook
+            als het opzoeken van je programma's op Windows niet lukt. Vraag je ARIA wat ze kan ("kun je bestanden openen?"),
+            dan zegt ze ja en hoe je het vraagt, in plaats van dat ze het ontkent; over Shopify zegt ze eerlijk dat ARNET
+            je winkel leest maar nog geen producten plaatst. De modelkiezer deelt nieuwere modellen (zoals gpt-6-luna) goed
+            in. Nieuw onder Webshop: zet een nieuw product als concept in Shopify (naam, beschrijving, prijs, foto's).
+            Er gaat pas iets naar Shopify als jij het voorstel goedkeurt, en klanten zien het product pas als jij het zelf
+            in Shopify publiceert. Geef je Shopify-app daarvoor eenmalig het recht write_products. Getest met tests en
+            tegen een nagebootste Shopify; nog niet op Windows of Mac en nog niet met je echte winkel.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

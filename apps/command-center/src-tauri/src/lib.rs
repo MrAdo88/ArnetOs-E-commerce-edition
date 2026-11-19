@@ -2417,6 +2417,7 @@ pub fn run() {
             apps::apps_notion_search,
             apps::apps_notion_import,
             apps::apps_notion_propose,
+            apps::shopify_product_propose,
             apps::apps_meta_propose,
             apps::apps_webhook_set,
             apps::apps_webhook_delete,

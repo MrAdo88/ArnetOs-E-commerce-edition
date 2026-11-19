@@ -21,9 +21,14 @@ pub struct Targets {
     agents: Vec<(String, String)>,
 }
 
+/// B200: buiten de hoofdthread (op Windows kan het zoeken naar geïnstalleerde programma's even duren;
+/// zo blijft de app reageren).
 #[tauri::command]
-pub fn aria_targets() -> Targets {
-    Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps(), installed: desktop_apps::installed(), file_kinds: aria_acties::FILE_KINDS.iter().map(|(k, e)| (k.to_string(), e.iter().map(|x| x.to_string()).collect())).collect(), agents: team() }
+pub async fn aria_targets() -> Result<Targets, String> {
+    crate::blocking_task(|| {
+        Ok(Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps(), installed: desktop_apps::installed(), file_kinds: aria_acties::FILE_KINDS.iter().map(|(k, e)| (k.to_string(), e.iter().map(|x| x.to_string()).collect())).collect(), agents: team() })
+    })
+    .await
 }
 
 /// Een bekende map openen in het bestandsbeheer van het systeem.

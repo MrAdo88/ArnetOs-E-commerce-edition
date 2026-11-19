@@ -218,9 +218,11 @@ export function Chat({
       if (spoken) onAnswer?.(message);
       return true;
     }
+    // B200: lukt het ophalen van mappen/programma's niet (bijv. traag of mislukt op Windows), dan nog steeds
+    // weer, nieuws, zoeken en schermen; niet stil alles naar het taalmodel sturen. Mislukking niet onthouden.
     if (!targets.current) targets.current = await backend.ariaTargets().catch(() => null);
-    if (!targets.current) return false;
-    const steps = parseAriaCommand(raw, allPages, targets.current, ariaCtx.current);
+    const tg: AriaTargets = targets.current ?? { folders: [], destinations: [], apps: [] };
+    const steps = parseAriaCommand(raw, allPages, tg, ariaCtx.current);
     if (!steps) return false;
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { id, text: raw, results: null, steps, running: true }]);

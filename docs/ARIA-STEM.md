@@ -204,4 +204,11 @@ Voice Studio → Snelheid van gesprekken → "Videokaart gebruiken voor verstaan
   whisper's eigen melding; Stemprestaties toont dan "videokaart".
 - Ondertitels en Learning Studio gebruiken bewust de processor (`-ng`), zoals voorheen.
 - Grootte: de Vulkan-variant voegt ±12 MB toe aan de Windows- en Linux-installer.
-Niet getest: een echte videokaart (er is er hier geen), Windows-bouw met Vulkan, Mac-bouw met Metal.
+Niet getest: een echte videokaart (er is er hier geen).
+
+Uitkomst release 0.24.7 (GitHub Actions): **Mac** met Metal gebouwd (installer +2 MB, installeren en starten op
+Apple-chip en Intel geslaagd). **Linux** zonder Vulkan-variant: Ubuntu 22.04 heeft geen `glslc`-pakket (terugval werkte,
+bouw groen). **Windows** zonder Vulkan-variant: het downloaden van de SDK met Invoke-WebRequest liep tegen de 10
+minuten aan (terugval werkte, bouw groen, maar 10 Windows-minuten verspild). Hersteld daarna: Linux gebruikt de
+officiële SDK (hier gecontroleerd: cmake vindt glslc, Vulkan en SPIRV-Headers uit de SDK, glibc 2.29), Windows
+downloadt met curl.exe en start het installatieprogramma direct. Nog te bevestigen bij de volgende Desktop-build.

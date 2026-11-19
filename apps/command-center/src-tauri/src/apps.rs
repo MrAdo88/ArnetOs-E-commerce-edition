@@ -145,6 +145,17 @@ pub async fn apps_notion_propose(parent: String, parent_title: String, title: St
     blocking(move || notion::propose_page(&db::open(&p)?, &p, gebruik::AGENT_ID, &parent, &parent_title, &title, &text)).await
 }
 
+/// B202: product als concept in Shopify voorstellen (pas na goedkeuring).
+#[tauri::command]
+pub async fn shopify_product_propose(title: String, description: String, price: String, images: Vec<String>, tags: Vec<String>) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = arnet_core::store::load_settings(&p)?;
+        arnet_core::shopify_schrijven::propose_product(&db::open(&p)?, &p, &settings, arnet_core::shopify_schrijven::AGENT_ID, &title, &description, &price, &images, &tags)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn apps_meta_propose(network: String, text: String, image_file: String, image_url: String, when: String) -> Result<Action, String> {
     let p = paths()?;

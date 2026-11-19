@@ -24,6 +24,14 @@ describe("modelkiezer: indeling van echte modelnamen (B190)", () => {
     expect(modelsFor("spraak", m).map((x) => x.id)).toEqual(["whisper-1"]);
   });
 
+  it("nieuwere OpenAI-modellen (gpt-5, gpt-6-luna) tellen als slim/premium, mini/nano als snel", () => {
+    const m = classifyModels("openai", ["gpt-6-luna", "gpt-6-mini", "gpt-5.1"]);
+    expect(m.find((x) => x.id === "gpt-6-luna")!.tags).toEqual(expect.arrayContaining(["slim", "premium"]));
+    expect(m.find((x) => x.id === "gpt-6-mini")!.tags).toEqual(expect.arrayContaining(["snel"]));
+    expect(m.find((x) => x.id === "gpt-6-mini")!.tags).not.toContain("premium");
+    expect(m.find((x) => x.id === "gpt-5.1")!.tags).toContain("slim");
+  });
+
   it("geen treffer in de voorkeurslijst = niets aanbevolen (behalve lokaal: het eerste chatmodel)", () => {
     expect(classifyModels("mistral", ["open-mixtral-8x22b"]).some((x) => x.recommended)).toBe(false);
     expect(classifyModels("compatibel", ["mijn-model"])[0].cost).toBe("eigen-server");
