@@ -211,4 +211,9 @@ Apple-chip en Intel geslaagd). **Linux** zonder Vulkan-variant: Ubuntu 22.04 hee
 bouw groen). **Windows** zonder Vulkan-variant: het downloaden van de SDK met Invoke-WebRequest liep tegen de 10
 minuten aan (terugval werkte, bouw groen, maar 10 Windows-minuten verspild). Hersteld daarna: Linux gebruikt de
 officiële SDK (hier gecontroleerd: cmake vindt glslc, Vulkan en SPIRV-Headers uit de SDK, glibc 2.29), Windows
-downloadt met curl.exe en start het installatieprogramma direct. Nog te bevestigen bij de volgende Desktop-build.
+downloadt met curl.exe en start het installatieprogramma direct.
+
+Uitkomst release 0.24.8: **Linux** met Vulkan-variant (gelukt; .deb 23 → 37 MB, AppImage 100 → 110 MB). Daardoor is de
+AppImage groter dan 100 MiB en slaat het updatekanaal hem over (B203): wie de AppImage gebruikt, werkt met de hand bij.
+**Windows** nog zonder: het installatieprogramma kende de optie `--confirm-messages` niet en vroeg om invoer (stopte na
+12 s, terugval werkte). Hersteld met `--confirm-command` (zoals llama.cpp); te bevestigen bij de volgende build.
