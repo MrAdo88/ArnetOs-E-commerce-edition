@@ -226,6 +226,27 @@ class UpdateManifestSafetyTests(unittest.TestCase):
         self.assertTrue((self.out / "latest.json").is_file())
         self.assertEqual(result["platforms"]["windows-x86_64"]["url"], "https://raw.example.test/desktop/ARNET-Desktop-setup.exe")
 
+    def test_too_large_installer_is_skipped_other_platforms_still_published_b203(self):
+        # B203: GitHub weigert bestanden boven 100 MiB; 0.24.8 liep daarop vast (AppImage 104,5 MiB).
+        big = self.src / "ARNET Desktop_1.2.3_amd64.AppImage"
+        big.write_bytes(b"x" * 200)
+        (self.src / (big.name + ".sig")).write_text("linux-signature")
+        files = self.root / "bestanden"
+        result = manifest_builder.main(self.src, self.out, "1.2.3", "https://raw.example.test/desktop/", "", files, max_bytes=100)
+        self.assertIn("windows-x86_64", result["platforms"])
+        self.assertNotIn("linux-x86_64", result["platforms"])
+        self.assertFalse((files / "ARNET-Desktop_1.2.3_amd64.AppImage").exists())
+        self.assertTrue((files / "ARNET-Desktop-setup.exe").is_file())
+
+    def test_only_too_large_installers_publishes_nothing_b203(self):
+        with self.assertRaises(SystemExit):
+            manifest_builder.main(self.src, self.out, "1.2.3", "https://updates.example.test/desktop/", "", max_bytes=1)
+        self.assertFalse((self.out / "latest.json").exists())
+
+    def test_github_limit_is_below_100_mib(self):
+        self.assertLess(manifest_builder.MAX_BYTES, 100 * 1024 * 1024)
+        self.assertGreater(manifest_builder.MAX_BYTES, 99 * 1024 * 1024)
+
 
 if __name__ == "__main__":
     unittest.main()

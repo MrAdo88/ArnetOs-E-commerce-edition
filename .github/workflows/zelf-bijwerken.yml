@@ -120,6 +120,12 @@ jobs:
       - name: Bijwerken op Linux (AppImage)
         if: matrix.name == 'linux'
         run: |
+          # B203: een AppImage boven de 100 MiB van GitHub staat niet in het kanaal; dan is er niets te testen.
+          if ! curl -fsS "$ARNET_UPDATE_TEST_ENDPOINT?nc=$RANDOM" | jq -e '.platforms["linux-x86_64"]' >/dev/null; then
+            echo "::warning::Linux (AppImage) staat niet in het updatekanaal (te groot voor GitHub); zelf bijwerken overgeslagen"
+            echo "### Linux (AppImage): overgeslagen, $NAAR staat niet in het updatekanaal (bestand te groot)" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends libfuse2 xvfb libwebkit2gtk-4.1-0
           cp "$(ls uit/*.AppImage | head -1)" "$HOME/ARNET.AppImage"

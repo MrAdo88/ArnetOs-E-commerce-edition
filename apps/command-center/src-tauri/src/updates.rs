@@ -62,6 +62,10 @@ fn error_text(e: tauri_plugin_updater::Error) -> String {
         tauri_plugin_updater::Error::Minisign(_) | tauri_plugin_updater::Error::SignatureUtf8(_) => {
             "De update heeft geen geldige handtekening en is niet geïnstalleerd.".into()
         }
+        // B203: een installer boven de 100 MiB van GitHub staat niet in het kanaal; dit systeem houdt de vorige versie.
+        tauri_plugin_updater::Error::TargetNotFound(_) | tauri_plugin_updater::Error::TargetsNotFound(_) => {
+            format!("Er is een nieuwe versie, maar nog niet als automatische update voor dit systeem. Download hem met de hand: {DOWNLOAD_URL}")
+        }
         other => format!("Bijwerken lukte niet: {other}"),
     }
 }
@@ -159,6 +163,12 @@ mod tests {
         let mut c: Config = serde_json::from_value(serde_json::json!({ "identifier": "os.arnet.test" })).unwrap();
         c.plugins = serde_json::from_value(plugins).unwrap();
         c
+    }
+
+    #[test]
+    fn ontbrekend_systeem_in_het_kanaal_geeft_uitleg_b203() {
+        let t = error_text(tauri_plugin_updater::Error::TargetsNotFound(vec!["linux-x86_64".into()]));
+        assert!(t.contains("met de hand") && t.contains(DOWNLOAD_URL), "{t}");
     }
 
     #[test]
