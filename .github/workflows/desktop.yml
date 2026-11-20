@@ -688,6 +688,11 @@ jobs:
             ARIA begrijpt nu "open die andere", "de laatste" en "de volgende" na het zoeken naar bestanden, en "lees het
             voor" leest het bestand dat je net opende. Een werkkopie meldt een mislukte codewijziging niet meer per
             ongeluk als geslaagd. Getest met tests en in de demo; nog niet op Windows of Mac.
+            v0.24.21: Je ziet nu welke AI het werk deed. Neemt een andere AI een taak van een agent over (omdat de eigen AI
+            van die agent niet gekoppeld is of niet werkt), dan staat bij Agents → Alle agents "Laatste taak via …" met de
+            reden. Werkt de eigen AI weer, dan verdwijnt die melding. "Zoals iedereen" heet nu overal "Aanbevolen
+            (automatisch)". Getest met tests en nagebootste AI-diensten; nog niet met echte AI-diensten en nog niet op
+            Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

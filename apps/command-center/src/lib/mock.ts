@@ -3851,6 +3851,8 @@ export function createMockBackend(
             id: a.id, name: a.name, role: a.role, avatar: a.avatar, status: a.status, autonomy: cfg.autonomy,
             provider: cfg.model.primary.provider, model: cfg.model.primary.model,
             uses_default_model: cfg.model.primary.provider === "standaard",
+            // De demo voert geen echte AI-taken uit, dus er is nooit een overname.
+            takeover: null,
             preset: mockPresets(a, cfg.tools).current, tools: structuredClone(cfg.tools),
           };
         });

@@ -4086,6 +4086,25 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     expect((await backend.agentSettings("marketing")).versions.some((v) => v.note.includes("één model"))).toBe(true);
   });
 
+  it("toont bij de agent welke AI de laatste taak overnam (B226)", async () => {
+    const base = createMockBackend();
+    const backend = {
+      ...base,
+      agentsOverview: async () =>
+        (await base.agentsOverview()).map((l) =>
+          l.id === "marketing" ? { ...l, takeover: { from_label: "Google Gemini", to_label: "Ollama", reason: "Geen Google Gemini API-sleutel ingesteld", at: "2026-11-20T12:00:00Z" } } : l,
+        ),
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const list = await center();
+    const pill = await list.findByText("Laatste taak via Ollama");
+    expect(pill.getAttribute("title")).toBe("Google Gemini werkte niet: Geen Google Gemini API-sleutel ingesteld");
+    // Agents zonder overname tonen niets, en wie Instellingen volgt heet "Aanbevolen (automatisch)".
+    expect(list.getAllByText("Laatste taak via Ollama")).toHaveLength(1);
+    expect(list.getAllByText("Aanbevolen (automatisch)").length).toBeGreaterThan(1);
+  });
+
   it("AI die niet gekoppeld is: eerst het voorstel, omzetten alleen naar een gekoppelde AI (B213)", async () => {
     const backend = createMockBackend();
     await backend.agentSetModel("marketing", "gemini", "gemini-2.5-flash");

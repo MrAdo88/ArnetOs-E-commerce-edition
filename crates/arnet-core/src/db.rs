@@ -1694,8 +1694,21 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 );
 ";
 
+/// V63 (B226): de laatste keer dat een andere AI het werk van een agent overnam (modelregister), zodat de
+/// app eerlijk kan tonen welke AI nu echt voor die agent werkt. Eén regel per agent; de regel verdwijnt
+/// zodra de eigen keuze van de agent weer werkt.
+pub const SCHEMA_V63: &str = "
+CREATE TABLE IF NOT EXISTS ai_takeovers (
+    agent_id   TEXT PRIMARY KEY,
+    from_label TEXT NOT NULL,
+    to_label   TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    at         TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 62;
+pub const LATEST: i64 = 63;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2010,6 +2023,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 62 {
         conn.execute_batch(&format!("{SCHEMA_V62} PRAGMA user_version = 62;")).map_err(err)?;
     }
+    if version < 63 {
+        conn.execute_batch(&format!("{SCHEMA_V63} PRAGMA user_version = 63;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2220,6 +2236,8 @@ mod tests {
         // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
         let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
         assert_eq!(providers, 0, "V61: modelregister");
+        let takeovers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_takeovers", [], |r| r.get(0)).unwrap();
+        assert_eq!(takeovers, 0, "V63: overnames door een andere AI");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

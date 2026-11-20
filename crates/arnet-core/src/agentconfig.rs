@@ -856,10 +856,18 @@ pub(crate) fn run_metered_format(
     schema: Option<&serde_json::Value>,
 ) -> Result<(String, Completion), String> {
     let first = run_metered_once(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema);
-    let Err(error) = &first else { return first };
+    let Err(error) = &first else {
+        // De eigen keuze werkt (weer): een eerdere overname is voorbij.
+        crate::modelregister::clear_takeover(conn, agent_id);
+        return first;
+    };
     let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
-    run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
-        .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))
+    let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
+        .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))?;
+    // Eerlijk tonen welke AI het werk deed (B226): de app laat dit bij de agent zien.
+    let own = crate::modelregister::label(resolve(settings, &cfg.model.primary).0);
+    crate::modelregister::note_takeover(conn, agent_id, &own, &label, error);
+    Ok(done)
 }
 
 #[allow(clippy::too_many_arguments)]
