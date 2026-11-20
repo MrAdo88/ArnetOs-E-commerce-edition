@@ -9,6 +9,8 @@ import type { AriaExpression } from "../lib/aria2d5/facialExpressions";
 import { activeRenderLoops } from "../lib/aria2d5/performanceMonitor";
 import type { QualityLevel } from "../lib/aria2d5/qualityManager";
 import { createAriaStage, type AriaStage } from "../lib/aria2d5/stage";
+import { ariaAssetUrl, loadAriaImages } from "../lib/aria2d5/assetLoader";
+import { RIG_H, RIG_W } from "../lib/aria2d5/rigData";
 
 export interface Aria2D5ViewProps {
   /** De echte toestand van ARIA. */
@@ -17,17 +19,15 @@ export interface Aria2D5ViewProps {
   /** Echte geluidssterkte van de voorgelezen stem (0–1) of null; alleen hiermee beweegt de mond. */
   audioLevel?: () => number | null;
   audioViseme?: () => Viseme | null;
-  /** Breedte in beeldpunten; de hoogte is altijd driekwart daarvan. Past zich aan als er minder ruimte is. */
+  /** Breedte in beeldpunten; de hoogte volgt de verhouding van de masterafbeelding. Past zich aan als er minder ruimte is. */
   width?: number;
   /** Alleen voor het voorbeeld bij Instellingen. */
   gesture?: AriaGesture | null;
   expression?: AriaExpression | null;
   /** Toon de gemeten beelden per seconde in de hoek. */
   meter?: boolean;
-  /** Eén keer zwaaien bij het verschijnen. */
-  greet?: boolean;
   name?: string;
-  /** Wat er komt te staan als de browser niet kan tekenen. */
+  /** Wat er komt te staan als de browser niet kan tekenen; standaard het stilstaande beeld van ARIA. */
   fallback?: ReactNode;
   /** Vaste kwaliteit (voor tests). */
   quality?: QualityLevel;
@@ -38,7 +38,10 @@ const LABEL: Record<string, string> = {
 };
 const QUALITY_TEXT: Record<QualityLevel, string> = { hoog: "hoge kwaliteit", midden: "gewone kwaliteit", laag: "zuinige stand" };
 
-export function Aria2D5View({ status, animated = true, audioLevel, audioViseme, width = 296, gesture = null, expression = null, meter = false, greet = false, name = "ARIA", fallback = null, quality }: Aria2D5ViewProps) {
+/** Verhouding breedte : hoogte van de masterafbeelding. */
+export const ARIA_2D5_RATIO = RIG_W / RIG_H;
+
+export function Aria2D5View({ status, animated = true, audioLevel, audioViseme, width = 296, gesture = null, expression = null, meter = false, name = "ARIA", fallback, quality }: Aria2D5ViewProps) {
   const host = useRef<HTMLDivElement>(null);
   const background = useRef<HTMLCanvasElement>(null);
   const foreground = useRef<HTMLCanvasElement>(null);
@@ -51,9 +54,12 @@ export function Aria2D5View({ status, animated = true, audioLevel, audioViseme, 
   useEffect(() => {
     const el = host.current, bg = background.current, fg = foreground.current;
     if (!el || !bg || !fg) return;
-    const made = createAriaStage(el, bg, fg, {
-      greet,
+    let cancelled = false, made: AriaStage | null = null;
+    void loadAriaImages().then((images) => {
+      if (cancelled) return;
+      made = createAriaStage(el, bg, fg, images, {
       quality,
+      onFail: () => setFailed(true),
       input: () => {
         const now = live.current;
         return { activity: now.status, moving: now.animated, audio: now.audioLevel?.() ?? null, viseme: now.audioViseme?.() ?? null, gesture: now.gesture, expression: now.expression };
@@ -74,27 +80,38 @@ export function Aria2D5View({ status, animated = true, audioLevel, audioViseme, 
         }
       },
     });
-    if (!made) {
-      setFailed(true);
-      return;
-    }
-    stage.current = made;
-    el.dataset.staticDraws = String(made.staticDraws());
+      if (!made) {
+        setFailed(true);
+        return;
+      }
+      stage.current = made;
+      el.dataset.staticDraws = String(made.staticDraws());
+      el.dataset.uploads = String(made.uploads());
+    }, () => {
+      if (!cancelled) setFailed(true);
+    });
     return () => {
-      made.dispose();
+      cancelled = true;
+      made?.dispose();
       stage.current = null;
     };
-  }, [greet, quality]);
+  }, [quality]);
 
   // Een andere toestand of beweging aan/uit: het podium beslist zelf of de lus moet lopen.
   useEffect(() => {
     stage.current?.wake();
-    if (host.current && stage.current) host.current.dataset.staticDraws = String(stage.current.staticDraws());
+    if (host.current && stage.current) {
+      host.current.dataset.staticDraws = String(stage.current.staticDraws());
+      host.current.dataset.uploads = String(stage.current.uploads());
+    }
   }, [status, animated, gesture, expression]);
 
-  if (failed) return <>{fallback}</>;
+  const label = `${name}, ${LABEL[status] ?? "voorbeeld"}`;
+  if (failed) {
+    return <>{fallback !== undefined ? fallback : <img className="aria-2d5 aria-2d5-still" style={{ width, maxWidth: "100%" }} src={ariaAssetUrl("stil")} alt={label} draggable={false} />}</>;
+  }
   return (
-    <div ref={host} className="aria-2d5" style={{ width, maxWidth: "100%" }} role="img" aria-label={`${name}, ${LABEL[status] ?? "voorbeeld"}`} data-status={status}>
+    <div ref={host} className="aria-2d5" style={{ width, maxWidth: "100%" }} role="img" aria-label={label} data-status={status}>
       <canvas ref={background} className="aria-2d5-layer" data-layer="vast" aria-hidden />
       <canvas ref={foreground} className="aria-2d5-layer" data-layer="levend" aria-hidden />
       {meter && <span ref={readout} className="aria-2d5-meter" aria-live="off">Meten…</span>}

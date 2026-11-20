@@ -67,18 +67,11 @@ export function mouthLevel(state: VoiceState, levels: readonly number[]): number
 /** De plek in de kop van de rechterbalk waar het 2.5D-personage het vaste portret vervangt. */
 export const ARIA_STAGE_SLOT = "rail-aria-stage";
 
-// Zwaaien bij het verschijnen: één keer per keer dat de app gestart wordt, niet bij elke terugkeer.
-let greeted = false;
-
 export function AriaAvatar({ state, levels, size = 168, work = null }: { state: VoiceState; levels: readonly number[]; size?: number; work?: AgentState | null }) {
   const { weergave } = useApp();
   const live = useRef({ state, levels });
   live.current = { state, levels };
-  const greet = useRef(!greeted).current;
   const mode = ariaPresentatie(weergave);
-  useEffect(() => {
-    if (mode === "2.5d") greeted = true;
-  }, [mode]);
   // 2.5D staat in de kop van de rechterbalk, op de plaats van het vaste portret (zo blijven de stemmeter
   // en de knoppen eronder op hun plek). Bestaat die plek niet, dan staat het personage gewoon hier.
   const [slot, setSlot] = useState<HTMLElement | null | undefined>(undefined);
@@ -98,7 +91,7 @@ export function AriaAvatar({ state, levels, size = 168, work = null }: { state: 
     if (slot === undefined) return null; // de plek wordt nog opgezocht
     const view = (
       <div className="aria-avatar" data-activity={activity} data-presentatie={mode}>
-        <Aria2D5View status={activity} animated={moving} audioLevel={audioLevel} audioViseme={audioViseme} width={slot ? 280 : 296} greet={greet} name={weergave.assistant_name || "ARIA"} fallback={slot ? null : three} />
+        <Aria2D5View status={activity} animated={moving} audioLevel={audioLevel} audioViseme={audioViseme} width={slot ? 140 : 220} name={weergave.assistant_name || "ARIA"} />
       </div>
     );
     return slot ? createPortal(view, slot) : view;

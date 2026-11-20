@@ -93,7 +93,7 @@ describe("avatar van ARIA (B108)", () => {
     await waitFor(async () => expect((await backend.weergaveGet()).aria_weergave).toBe("2.5d"));
     // Het voorbeeld met alle toestanden staat erbij; "Spreekt" is geen gewone voorbeeldknop (alleen met echt geluid).
     const preview = await screen.findByLabelText("Voorbeeld van ARIA in 2.5D");
-    for (const name of ["Rust", "Luistert", "Denkt na", "Voert taak uit (wijst)", "Klaar", "Wacht op jou", "Let op", "Begroet"]) expect(within(preview).getByRole("button", { name })).toBeTruthy();
+    for (const name of ["Rust", "Luistert", "Denkt na", "Voert taak uit", "Klaar", "Wacht op jou", "Let op", "Blij", "Verward"]) expect(within(preview).getByRole("button", { name })).toBeTruthy();
     const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
     await waitFor(() => expect(rail.querySelector('.aria-avatar[data-presentatie="2.5d"]')).not.toBeNull());
     // 3D zonder gekozen personage: eerst een personage kiezen; de keuze verandert nog niet.

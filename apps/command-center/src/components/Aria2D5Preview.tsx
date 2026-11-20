@@ -20,11 +20,11 @@ const DEMOS: Demo[] = [
   { id: "rust", label: "Rust", status: "rust" },
   { id: "luistert", label: "Luistert", status: "luistert" },
   { id: "denkt", label: "Denkt na", status: "denkt" },
-  { id: "bezig", label: "Voert taak uit (wijst)", status: "bezig" },
+  { id: "bezig", label: "Voert taak uit", status: "bezig" },
   { id: "voltooid", label: "Klaar", status: "voltooid" },
   { id: "wacht", label: "Wacht op jou", status: "wacht" },
   { id: "fout", label: "Let op", status: "fout" },
-  { id: "zwaai", label: "Begroet", status: "rust", gesture: "zwaai" },
+  { id: "blij", label: "Blij", status: "rust", expression: "blij" },
   { id: "verward", label: "Verward", status: "rust", expression: "verward" },
 ];
 
@@ -151,14 +151,14 @@ export function Aria2D5Preview({ name = "ARIA", animated = true }: { name?: stri
         animated={animated}
         audioLevel={() => voice.current?.level() ?? null}
         audioViseme={() => voice.current?.viseme() ?? null}
-        width={380}
+        width={300}
         meter
         name={name}
       />
       <div className="aria-2d5-preview-side">
         <b>{name} · 2.5D-voorbeeld</b>
         <p className="small-text muted">
-          De kamer staat vast; alleen {name} beweegt. De knoppen laten zien hoe {name} reageert. In de rechterbalk volgt {name} alleen wat er echt gebeurt.
+          De achtergrond staat vast; alleen {name} beweegt. De knoppen laten zien hoe {name} reageert. In de rechterbalk volgt {name} alleen wat er echt gebeurt.
         </p>
         <div className="aria-2d5-preview-btns" role="group" aria-label={`Bekijk hoe ${name} reageert`}>
           {DEMOS.map((d) => (

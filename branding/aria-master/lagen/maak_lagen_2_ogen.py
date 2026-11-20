@@ -58,6 +58,7 @@ for name, e in EYES.items():
     base[..., 2] *= 1.02
     white = Image.fromarray(np.clip(base, 0, 255).astype(np.uint8)).convert("RGBA")
     eyeball.paste(white, (x0, y0))
+    white.convert("RGB").save(f"{out}/oogwit_{name}.png")
     r = e["r"]; ir = iris_sprite(r); gl = glans_sprite(r)
     ir.save(f"{out}/iris_{name}.png")
     eyeball.alpha_composite(ir, (e["iris"][0] - ir.width // 2, e["iris"][1] - ir.height // 2))

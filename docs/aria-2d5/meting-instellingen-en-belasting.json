@@ -1,0 +1,187 @@
+{
+ "voorbeeld": {
+  "Rust": {
+   "fps": "51.1",
+   "p95": "33.40",
+   "teken_ms": "0.78",
+   "kwaliteit": "midden"
+  },
+  "Luistert": {
+   "fps": "",
+   "p95": "",
+   "teken_ms": "",
+   "kwaliteit": "laag"
+  },
+  "Denkt na": {
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.56",
+   "kwaliteit": "laag"
+  },
+  "Voert taak uit": {
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.59",
+   "kwaliteit": "laag"
+  },
+  "Klaar": {
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.57",
+   "kwaliteit": "laag"
+  },
+  "Wacht op jou": {
+   "fps": "48.8",
+   "p95": "33.40",
+   "teken_ms": "1.07",
+   "kwaliteit": "midden"
+  },
+  "Let op": {
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.58",
+   "kwaliteit": "laag"
+  },
+  "Blij": {
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.59",
+   "kwaliteit": "laag"
+  },
+  "Verward": {
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.64",
+   "kwaliteit": "laag"
+  }
+ },
+ "lipsync": {
+  "mondholte_pixels_in_stilte": [
+   129,
+   132,
+   132,
+   132,
+   133,
+   131
+  ],
+  "tijdens_proefgeluid": "1857 380 167 210 169 234 184 135 259 369 165 398 234 163 228 240 357 132",
+  "na_afloop": [
+   130,
+   130,
+   128,
+   130,
+   132
+  ]
+ },
+ "achtergrond": {
+  "identiek_na_alle_bewegingen": true,
+  "keer_getekend": "6",
+  "afbeeldingen_naar_grafische_kaart": "1",
+  "lussen_instellingen": "2"
+ },
+ "dashboard": [
+  {
+   "s": 10,
+   "fps": "29.9",
+   "p95": "33.40",
+   "teken_ms": "0.50",
+   "haperingen": "2",
+   "mb": "61.0",
+   "kwaliteit": "laag",
+   "lussen": "1",
+   "uploads": "1"
+  },
+  {
+   "s": 20,
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.54",
+   "haperingen": "2",
+   "mb": "61.0",
+   "kwaliteit": "laag",
+   "lussen": "1",
+   "uploads": "1"
+  },
+  {
+   "s": 30,
+   "fps": "29.9",
+   "p95": "33.40",
+   "teken_ms": "0.56",
+   "haperingen": "3",
+   "mb": "61.0",
+   "kwaliteit": "laag",
+   "lussen": "1",
+   "uploads": "1"
+  },
+  {
+   "s": 40,
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.54",
+   "haperingen": "3",
+   "mb": "61.0",
+   "kwaliteit": "laag",
+   "lussen": "1",
+   "uploads": "1"
+  },
+  {
+   "s": 50,
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.53",
+   "haperingen": "3",
+   "mb": "61.0",
+   "kwaliteit": "laag",
+   "lussen": "1",
+   "uploads": "1"
+  },
+  {
+   "s": 60,
+   "fps": "30.0",
+   "p95": "33.40",
+   "teken_ms": "0.57",
+   "haperingen": "3",
+   "mb": "61.0",
+   "kwaliteit": "laag",
+   "lussen": "1",
+   "uploads": "1"
+  }
+ ],
+ "dashboard_achtergrond_identiek": true,
+ "buiten_beeld": {
+  "loopt": "nee",
+  "lussen": "0"
+ },
+ "weer_in_beeld": {
+  "loopt": "ja",
+  "lussen": "1",
+  "fps": "30.0"
+ },
+ "minder_beweging_loopt": "nee",
+ "tekenvlak_kwijt": {
+  "nagebootst": true,
+  "loopt": "ja"
+ },
+ "tekenvlak_terug": {
+  "loopt": "ja",
+  "fps": "30.0",
+  "uploads": "1"
+ },
+ "trage_computer": [
+  {
+   "vertraging": "6x",
+   "fps": "26.9",
+   "kwaliteit": "laag"
+  },
+  {
+   "vertraging": "20x",
+   "fps": "15.4",
+   "kwaliteit": "laag"
+  }
+ ],
+ "na_vertraging_40s": {
+  "fps": "30.0",
+  "kwaliteit": "laag"
+ },
+ "fouten": []
+}

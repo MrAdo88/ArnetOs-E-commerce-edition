@@ -5,8 +5,9 @@ import { applyExpression, EXPRESSIONS } from "./facialExpressions";
 import { REST_POSE } from "../avatarAnimator";
 import { createPerformanceMonitor } from "./performanceMonitor";
 import { createQualityManager, tooSlow } from "./qualityManager";
-import { drawCharacter, SHOULDER_RIGHT, solveElbow } from "./rig";
-import { drawDynamicEnvironment, drawStaticEnvironment, SCENE_GRAPH } from "./scene";
+import { blinkShift, buildGrid, characterPoint, deformGrid, depthAt, headPoint, headWeight, irisCenter, JAW_DROP, lidsOf, yOnLine } from "./deform";
+import { EYES, MOUTH, NOSE, RIG_H, RIG_W } from "./rigData";
+import { QUALITY } from "./qualityManager";
 import type { PerfStats } from "./performanceMonitor";
 
 const input = (over: Partial<ControllerInput> = {}): ControllerInput => ({ activity: "rust", audio: null, viseme: null, moving: true, ...over });
@@ -223,81 +224,145 @@ describe("ARIA 2.5D: meting en automatische kwaliteit", () => {
     expect(tooSlow("laag", stats(29, 20))).toBe(false);
     expect(tooSlow("hoog", { ...stats(40, 20), samples: 3 })).toBe(false);
     const q = createQualityManager();
+    // Het laden van de pagina telt niet: de eerste drie vensters worden overgeslagen.
+    for (let i = 0; i < 3; i++) expect(q.observe(stats(10, 80))).toBeNull();
     expect(q.observe(stats(40, 22))).toBeNull(); // één traag venster is nog geen reden
     expect(q.observe(stats(40, 22))).toBe("midden");
     q.observe(stats(35, 25));
     expect(q.observe(stats(35, 25))).toBe("laag");
     for (let i = 0; i < 5; i++) expect(q.observe(stats(15, 60))).toBeNull(); // lager dan "laag" bestaat niet
     expect(q.level()).toBe("laag");
-    let ups = 0;
-    for (let i = 0; i < 80; i++) if (q.observe(stats(60, 1))) ups++;
-    expect(ups).toBe(2);
+    // Herstel na de drukte: na twee stappen omlaag duurt de eerste poging omhoog 48 ruime vensters.
+    const until = () => { let n = 0; while (!q.observe(stats(60, 1))) if (++n > 1000) throw new Error("geen herstel"); return n + 1; };
+    expect(until()).toBe(48);
+    expect(q.level()).toBe("midden");
+    expect(until()).toBe(48);
     expect(q.level()).toBe("hoog");
+    // Haalt de computer het echt niet, dan wordt elke volgende poging later: niet eindeloos heen en weer.
+    q.observe(stats(30, 30));
+    expect(q.observe(stats(30, 30))).toBe("midden");
+    expect(until()).toBe(96);
     q.observe(stats(30, 30));
     q.observe(stats(30, 30));
-    for (let i = 0; i < 80; i++) q.observe(stats(60, 1));
-    expect(q.level()).toBe("midden"); // niet eindeloos heen en weer
+    expect(until()).toBe(192);
+    q.observe(stats(30, 30));
+    q.observe(stats(30, 30));
+    expect(until()).toBe(240); // hoogstens vier minuten
+    // Veel rekentijd per beeld is geen reden om omhoog te gaan.
+    const busy = createQualityManager("laag");
+    for (let i = 0; i < 300; i++) expect(busy.observe(stats(30, 20))).toBeNull();
   });
 });
 
-/** Een nagebootst tekenvlak dat elke aanroep controleert: alle getallen moeten eindig zijn. */
-function recorder() {
-  const calls: string[] = [];
-  const gradient = { addColorStop() {} };
-  const ctx = new Proxy({} as Record<string, unknown>, {
-    get(target, key: string) {
-      if (key === "calls") return calls;
-      if (key in target) return target[key];
-      if (key.startsWith("create")) return () => gradient;
-      return (...args: unknown[]) => {
-        for (const a of args) if (typeof a === "number" && !Number.isFinite(a)) throw new Error(`${key} kreeg ${a}`);
-        calls.push(key);
-      };
-    },
-    set(target, key: string, value) {
-      target[key] = value;
-      return true;
-    },
-  });
-  return ctx as unknown as CanvasRenderingContext2D & { calls: string[] };
-}
+const face = (over: Partial<typeof REST_POSE> = {}) => ({ ...REST_POSE, ...over });
+const at = (x: number, y: number, over: Partial<typeof REST_POSE> = {}, lower = false, hairLag = 0): [number, number] => {
+  const out: [number, number] = [0, 0];
+  characterPoint(x, y, { face: face(over), hairLag }, lower, out);
+  return out;
+};
 
-describe("ARIA 2.5D: tafereel en rig", () => {
-  it("de kamer is een vaste laag; alleen bladeren, hologramregel, ARIA en gloed zijn levend", () => {
-    const vast = SCENE_GRAPH.filter((l) => l.kind === "vast").flatMap((l) => l.parts);
-    const levend = SCENE_GRAPH.filter((l) => l.kind === "levend").flatMap((l) => l.parts);
-    for (const part of ["skyline", "raamkozijn", "muur", "bureau", "stoel", "hologram", "lucht"]) expect(vast).toContain(part);
-    for (const part of ["plantenbladeren", "achterhaar", "hand-links", "hand-rechts", "oogleden", "mond", "wenkbrauwen", "voorhaar"]) expect(levend).toContain(part);
-    expect(vast.some((p) => levend.includes(p))).toBe(false);
-    // De vaste kamer heeft geen invoer: geen pose, geen tijd. Hij kan dus niet meebewegen met ARIA.
-    expect(drawStaticEnvironment.length).toBe(2);
+describe("ARIA 2.5D: de rig vervormt de goedgekeurde afbeelding", () => {
+  it("in rust blijft elk punt precies op zijn plek (het beeld is dan de master zelf)", () => {
+    const grid = buildGrid(...QUALITY.hoog.grid);
+    const target = new Float32Array(grid.rest.length);
+    deformGrid(grid, { face: face(), hairLag: 0 }, false, target);
+    let worst = 0;
+    for (let i = 0; i < target.length; i++) worst = Math.max(worst, Math.abs(target[i] - grid.rest[i]));
+    expect(worst).toBeLessThan(1e-3);
+    const p: [number, number] = [0, 0];
+    headPoint(517, 978, face(), p);
+    expect(p).toEqual([517, 978]);
   });
 
-  it("de elleboog houdt de armlengtes vast en wijst naar beneden of naar buiten", () => {
-    for (const [wx, wy] of [[346, 232], [342, 190], [308, 338], [334, 240], [300, 226], [500, 500]]) {
-      const [ex, ey] = solveElbow(SHOULDER_RIGHT.x, SHOULDER_RIGHT.y, wx, wy, 1);
-      expect(Math.hypot(ex - SHOULDER_RIGHT.x, ey - SHOULDER_RIGHT.y)).toBeCloseTo(60, 3);
-      expect(ey).toBeGreaterThanOrEqual(SHOULDER_RIGHT.y - 30);
-      expect(Number.isFinite(ex) && Number.isFinite(ey)).toBe(true);
+  it("diepte: bij draaien schuift de neus het verst, de rand van het hoofd de andere kant op; het lichaam blijft staan", () => {
+    expect(depthAt(NOSE[0], NOSE[1])).toBeGreaterThan(depthAt(400, 1100));
+    expect(headWeight(900)).toBe(1);
+    expect(headWeight(1800)).toBe(0);
+    const yaw = { headYaw: 0.12 };
+    const nose = at(NOSE[0], NOSE[1], yaw)[0] - NOSE[0];
+    const cheek = at(420, 1150, yaw)[0] - 420;
+    const backHair = at(250, 700, yaw)[0] - 250;
+    expect(nose).toBeGreaterThan(15);
+    expect(cheek).toBeGreaterThan(0);
+    expect(cheek).toBeLessThan(nose);
+    expect(backHair).toBeLessThan(0);
+    // Hoodie en schouders: geen verplaatsing door het hoofd.
+    expect(at(300, 1850, { headYaw: 0.3, headPitch: 0.2, headRoll: 0.2 })).toEqual([300, 1850]);
+    // Knikken: omhoog kijken schuift de neus omhoog.
+    expect(at(NOSE[0], NOSE[1], { headPitch: 0.1 })[1]).toBeLessThan(NOSE[1] - 8);
+    // Ademen tilt de schouders iets op; de onderrand van het beeld blijft dicht.
+    expect(at(600, 1500, { breath: 1 })[1]).toBeCloseTo(1495, 3);
+    expect(at(600, RIG_H, { breath: 1 })[1]).toBe(RIG_H);
+  });
+
+  it("knipperen: de wimperrand zakt tot op het onderooglid; de wenkbrauw en de rest van het gezicht blijven staan", () => {
+    for (const eye of [EYES.links, EYES.rechts]) {
+      const lids = lidsOf(eye);
+      expect(lids.upper[0]).toEqual(lids.lower[0]);
+      expect(lids.upper.at(-1)).toEqual(lids.lower.at(-1));
+      const x = (lids.x0 + lids.x1) / 2, up = yOnLine(lids.upper, x), low = yOnLine(lids.lower, x);
+      expect(low - up).toBeGreaterThan(50);
+      expect(low - at(x, up, { blink: 1 })[1]).toBeLessThan(2); // dicht (op minder dan een schermpunt na)
+      expect(low - at(x, up, { blink: 1 })[1]).toBeGreaterThan(0);
+      expect(at(x, up, { blink: 0.5 })[1]).toBeCloseTo((up + low) / 2, -1);
+      expect(at(x, up - 14, { blink: 1 })[1]).toBeCloseTo(low - 14, -1); // de wimperrand gaat als geheel mee
+      expect(at(x, up - 130, { blink: 1 })[1]).toBe(up - 130); // de wenkbrauw niet
+      expect(at(x, low + 5, { blink: 1 })[1]).toBe(low + 5);
+      expect(blinkShift(lids.x0 - 5, up, 1, lids)).toBe(0);
+      expect(blinkShift(x, up, 0, lids)).toBe(0);
     }
+    expect(at(NOSE[0], NOSE[1], { blink: 1 })).toEqual([NOSE[0], NOSE[1]]);
   });
 
-  it("tekent elke toestand zonder ongeldige getallen (geen vervormde of verdwenen onderdelen)", () => {
-    const c = recorder();
-    drawStaticEnvironment(c, true);
-    const background = c.calls.length;
-    expect(background).toBeGreaterThan(200);
-    const controller = createAriaController(9);
-    controller.greet();
-    let t = 0;
+  it("mond: alleen het deel onder de liplijn zakt, en alleen bij echt geluid (mouthOpen); de bovenlip blijft", () => {
+    const x = 745, lip = yOnLine(MOUTH.liplijn, x);
+    expect(at(x, lip + 2, { mouthOpen: 1 }, true)[1] - (lip + 2)).toBeGreaterThan(JAW_DROP * 0.8);
+    expect(at(x, lip + 2, { mouthOpen: 0.5 }, true)[1] - (lip + 2)).toBeGreaterThan(JAW_DROP * 0.4);
+    expect(at(x, lip - 2, { mouthOpen: 1 }, false)[1]).toBeCloseTo(lip - 2, 1); // bovenlip
+    expect(at(x, lip + 2, { mouthOpen: 0 }, true)).toEqual([x, lip + 2]); // zonder geluid: dicht
+    // Bij de mondhoeken en aan de onderrand loopt de beweging naar nul: geen scheur in de wang of de kin.
+    expect(at(MOUTH.liplijn[0][0] + 1, MOUTH.liplijn[0][1] + 2, { mouthOpen: 1 }, true)[1] - (MOUTH.liplijn[0][1] + 2)).toBeLessThan(2.5);
+    const low = yOnLine([...MOUTH.onder].reverse(), x);
+    expect(Math.abs(at(x, low, { mouthOpen: 1 }, true)[1] - at(x, low, { mouthOpen: 1 }, false)[1])).toBeLessThan(0.01);
+  });
+
+  it("blik, wenkbrauwen en haar bewegen apart", () => {
+    expect(irisCenter(EYES.links, face({ gazeX: 1 }))[0]).toBe(EYES.links.iris[0] + 15);
+    expect(irisCenter(EYES.links, face({ gazeY: 1 }))[1]).toBe(EYES.links.iris[1] - 9);
+    expect(irisCenter(EYES.rechts, face({ gazeX: 9 }))[0]).toBe(EYES.rechts.iris[0] + 15); // begrensd
+    expect(at(470, 800, { browL: 1 })[1]).toBeLessThan(800 - 12);
+    expect(Math.abs(at(945, 772, { browL: 1 })[1] - 772)).toBeLessThan(0.5); // de andere wenkbrauw niet
+    // Bezorgd (schuin): de binnenkant van de wenkbrauwen gaat omhoog.
+    expect(at(585, 812, { browTilt: -0.75 })[1]).toBeLessThan(812 - 8);
+    // Haar: de punt van de losse krul zwaait, de haarwortel en het gezicht niet.
+    expect(Math.abs(at(200, 1450, {}, false, 6)[0] - 200)).toBeGreaterThan(5);
+    expect(at(200, 900, {}, false, 6)).toEqual([200, 900]);
+    expect(at(690, 1450, {}, false, 6)).toEqual([690, 1450]);
+  });
+
+  it("geen vervormde gezichten: bij elke houding binnen de grenzen blijft het net heel (geen omgeklapte driehoeken, alles eindig)", () => {
+    const grid = buildGrid(...QUALITY.hoog.grid);
+    const target = new Float32Array(grid.rest.length);
+    const controller = createAriaController(13);
+    let t = 0, frames = 0;
     for (const activity of ["rust", "luistert", "denkt", "spreekt", "bezig", "voltooid", "wacht", "fout"] as const) {
-      for (const pose of run(controller, t, 1, 30, (now) => input({ activity, audio: activity === "spreekt" ? 0.5 + 0.5 * Math.sin(now * 30) : null }))) {
-        drawDynamicEnvironment(c, pose.leaf, pose.highlight, t);
-        drawCharacter(c, pose, true);
-        drawCharacter(c, pose, false);
+      for (const pose of run(controller, t, 2, 15, (now) => input({ activity, audio: activity === "spreekt" ? 0.5 + 0.5 * Math.sin(now * 30) : null }))) {
+        for (const lower of [false, true]) {
+          deformGrid(grid, pose, lower, target);
+          for (let i = 0; i < grid.indices.length; i += 3) {
+            const a = grid.indices[i] * 2, b = grid.indices[i + 1] * 2, c = grid.indices[i + 2] * 2;
+            const area = (target[b] - target[a]) * (target[c + 1] - target[a + 1]) - (target[c] - target[a]) * (target[b + 1] - target[a + 1]);
+            if (!(area >= 0)) throw new Error(`omgeklapte of ongeldige driehoek bij ${activity} (oppervlak ${area}) op ${Math.round(grid.rest[a])},${Math.round(grid.rest[a + 1])} blink ${pose.face.blink.toFixed(2)}`);
+          }
+        }
+        frames++;
       }
-      t += 1;
+      t += 2;
     }
-    expect(c.calls.length).toBeGreaterThan(background + 10000);
+    expect(frames).toBe(240);
+    // Uiterste standen tegelijk (meer dan de animator ooit geeft).
+    deformGrid(grid, { face: face({ headYaw: 0.45, headPitch: -0.3, headRoll: 0.25, blink: 1, mouthOpen: 1, smile: 1, browL: 1, browR: -1, browTilt: -1 }), hairLag: 9 }, true, target);
+    expect(target.every((v) => Number.isFinite(v))).toBe(true);
+    expect(grid.rest[grid.rest.length - 2]).toBe(RIG_W);
   });
 });
