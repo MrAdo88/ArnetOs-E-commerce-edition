@@ -620,6 +620,13 @@ jobs:
             Zonder videokaart of zonder Vulkan-stuurprogramma rekent de processor zoals voorheen. Bij Stemprestaties zie je
             of de videokaart echt meedeed. Nog niet getest op een pc met een echte videokaart.
 
+            v0.24.12: Nieuw onder Webshop: WooCommerce. Vul bij Instellingen → Webshop het adres van je winkel en een
+            WooCommerce REST-sleutel (Lezen/Schrijven) in; ARNET leest dan je producten en varianten en kan de prijs, de
+            voorraad en publiceren aanpassen. Net als bij Shopify en bol.com wacht elke wijziging op jouw goedkeuring, of
+            gaat als routine binnen grenzen die jij instelt; ARNET controleert vooraf of de oude waarde nog klopt en leest
+            achteraf terug. Een product met een aanbiedingsprijs krijgt geen nieuwe gewone prijs. Getest met tests en
+            tegen een nagebootste WooCommerce-winkel; nog niet met een echte winkel en nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

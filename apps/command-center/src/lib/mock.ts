@@ -166,6 +166,7 @@ import type {
   Weergave,
   BusinessOpRow,
   BolOffer,
+  WooItem,
   BusinessRule,
   ShopVariant,
 } from "./types";
@@ -196,6 +197,9 @@ const SECRET_LABELS: Record<SecretName, string> = {
   github_token: "GitHub-sleutel (fine-grained, alleen jouw repositories; optioneel)",
   bol_client_id: "bol.com Client ID (Retailer API)",
   bol_client_secret: "bol.com Client secret (Retailer API)",
+  woo_url: "WooCommerce winkeladres",
+  woo_consumer_key: "WooCommerce Consumer key",
+  woo_consumer_secret: "WooCommerce Consumer secret",
   elevenlabs_api_key: "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)",
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
@@ -1562,7 +1566,7 @@ export function createMockBackend(
   const appAccounts: AppAccount[] = [];
   const appActions: AppAction[] = [];
   const appWebhooks: AppWebhook[] = [];
-  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n", shopify: "Shopify", bol: "bol.com" };
+  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n", shopify: "Shopify", bol: "bol.com", woo: "WooCommerce" };
   const appRequire = (app: string) => {
     const a = appAccounts.find((x) => x.app === app);
     if (!a) throw `Koppel eerst ${appName[app] ?? app} (pagina Apps)`;
@@ -1584,6 +1588,16 @@ export function createMockBackend(
     ["shopify.status", "Product publiceren of terug naar concept (Shopify)"],
     ["bol.prijs", "Prijs van een aanbieding aanpassen (bol.com)"],
     ["bol.voorraad", "Voorraad van een aanbieding aanpassen (bol.com)"],
+    ["woo.prijs", "Prijs van een product aanpassen (WooCommerce)"],
+    ["woo.voorraad", "Voorraad van een product aanpassen (WooCommerce)"],
+    ["woo.status", "Product publiceren of terug naar concept (WooCommerce)"],
+  ];
+  // WooCommerce (B207): demo-producten na "Nu ophalen"; er gaat niets naar een winkel.
+  let wooSynced: string | null = null;
+  const wooItems: WooItem[] = [
+    { id: "p:12", product_id: 12, variation_id: null, name: "Bamboe hoes", sku: "HOES-1", status: "publish", regular_price_cents: 2495, on_sale: false, manage_stock: true, stock: 3 },
+    { id: "p:13", product_id: 13, variation_id: null, name: "Yogamat", sku: "MAT-1", status: "publish", regular_price_cents: 3900, on_sale: true, manage_stock: false, stock: null },
+    { id: "v:20:21", product_id: 20, variation_id: 21, name: "Shirt – S", sku: "SHIRT-S", status: "draft", regular_price_cents: 1995, on_sale: false, manage_stock: true, stock: 5 },
   ];
   // bol.com (B206): demo-aanbiedingen na "Nu ophalen"; er gaat niets naar bol.com.
   let bolSynced: string | null = null;
@@ -1653,7 +1667,7 @@ export function createMockBackend(
       // Demo: de echte app voert dit uit in de volgende runtime-ronde en controleert het in Shopify.
       const real = appActions.find((x) => x.id === act.id)!;
       Object.assign(real, { status: "gedaan", result: "demo: niets naar Shopify gestuurd (in de echte app: uitgevoerd en gecontroleerd)", updated_at: now() });
-      append("Routineactie (binnen jouw regels)", `${app === "bol" ? "bol.com" : "Shopify"}: ${title}`, "Shopify");
+      append("Routineactie (binnen jouw regels)", `${appName[app] ?? app}: ${title}`, "Shopify");
     }
     businessOps.unshift({ op_key: key, action_id: act.id, agent_id: "shopify", action, routine: r.ok, created_at: now() });
     return { action: { ...appActions.find((x) => x.id === act.id)! }, waits_because: r.ok ? null : r.why };
@@ -4347,6 +4361,51 @@ export function createMockBackend(
     async businessPause(paused) {
       businessPaused = paused;
       append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
+    },
+    async wooStatus() {
+      return { configured: ["woo_url", "woo_consumer_key", "woo_consumer_secret"].every((n) => secrets.has(n as SecretName)), last_sync: wooSynced, last_error: null, items: wooSynced ? wooItems.length : 0 };
+    },
+    async wooSyncNow() {
+      if (!secrets.has("woo_url")) throw "Vul eerst je WooCommerce winkeladres in (Instellingen → Webshop → WooCommerce)";
+      if (!secrets.has("woo_consumer_key")) throw "Vul eerst je WooCommerce Consumer key in (Instellingen → Webshop → WooCommerce)";
+      if (!secrets.has("woo_consumer_secret")) throw "Vul eerst je WooCommerce Consumer secret in (Instellingen → Webshop → WooCommerce)";
+      wooSynced = now();
+      append("WooCommerce-producten gelezen", `${wooItems.length} product(en) en variant(en) (demo)`, "Shopify");
+      return api.wooStatus();
+    },
+    async wooItems() {
+      return wooSynced ? wooItems.map((i) => ({ ...i })) : [];
+    },
+    async wooChange(kind, item, value) {
+      const w = item.trim();
+      if (!w) throw "Welk product? Geef de naam, SKU of het ID";
+      if (!wooSynced) throw "Nog geen WooCommerce-producten gelezen; klik eerst op WooCommerce → Nu ophalen";
+      const i = wooItems.find((x) => x.id === w || (x.sku && x.sku.toLowerCase() === w.toLowerCase())) ?? wooItems.find((x) => x.name.toLowerCase().includes(w.toLowerCase()));
+      if (!i) throw `Geen WooCommerce-product gevonden voor "${w}"`;
+      if (kind === "prijs") {
+        if (i.on_sale) throw `${i.name} heeft een actieve aanbiedingsprijs; klanten zien de gewone prijs dan niet. Pas dit zelf aan in WooCommerce`;
+        const p = value.trim().replace(/^€/, "").trim().replace(/\s/g, "").replace(",", ".");
+        if (!/^\d{1,7}(\.\d{1,2})?$/.test(p) || Number(p) <= 0) throw "Nieuwe prijs: bijvoorbeeld 12,95 (meer dan 0)";
+        const next = Math.round(Number(p) * 100);
+        if (i.regular_price_cents === next) throw `${i.name} kost al ${euroText(next)}`;
+        const title = `WooCommerce prijs ${i.name}: ${i.regular_price_cents === null ? "onbekend" : euroText(i.regular_price_cents)} → ${euroText(next)}`;
+        return bizPropose("woo.prijs", "prijs", title, `In je WooCommerce-winkel, zichtbaar voor klanten. ${title}`, { product_id: i.product_id, variation_id: i.variation_id, new_cents: next }, { kind: "prijs", old: i.regular_price_cents, next }, `woo.prijs:${i.id}:${next}`, "woo");
+      }
+      if (kind === "voorraad") {
+        if (!i.manage_stock) throw `WooCommerce houdt voor ${i.name} geen voorraad bij (zet "Voorraad beheren" aan in het product)`;
+        const n = Number(value.trim());
+        if (!Number.isInteger(n)) throw "Voorraad: een heel getal, bijvoorbeeld 8";
+        if (n < 0 || n > 1_000_000) throw "Voorraad: een aantal van 0 tot 1.000.000";
+        if (i.stock === null) throw `Huidige voorraad van ${i.name} onbekend; haal eerst de producten op`;
+        if (i.stock === n) throw `${i.name} heeft al ${n} op voorraad`;
+        const title = `WooCommerce voorraad ${i.name}: ${i.stock} → ${n}`;
+        return bizPropose("woo.voorraad", "voorraad", title, `In je WooCommerce-winkel. ${title}`, { product_id: i.product_id, variation_id: i.variation_id, old: i.stock, new: n }, { kind: "voorraad", old: i.stock, next: n }, `woo.voorraad:${i.id}:${i.stock}:${n}`, "woo");
+      }
+      const target = value === "publish" ? "publish" : "draft";
+      if (i.status === target) throw `${i.name} is al ${target === "publish" ? "gepubliceerd" : "een concept"}`;
+      const name = i.name.split(" – ")[0];
+      const title = `WooCommerce ${target === "publish" ? "publiceren:" : "terug naar concept:"} ${name}`;
+      return bizPropose("woo.status", "status", title, target === "publish" ? "Het product wordt zichtbaar voor klanten in je winkel." : "Het product is daarna niet meer zichtbaar voor klanten.", { product_id: i.product_id, new: target }, { kind: "status" }, `woo.status:${i.product_id}:${target}`, "woo");
     },
     async bolStatus() {
       return { configured: secrets.has("bol_client_id") && secrets.has("bol_client_secret"), last_sync: bolSynced, last_error: null, offers: bolSynced ? bolOffers.length : 0 };

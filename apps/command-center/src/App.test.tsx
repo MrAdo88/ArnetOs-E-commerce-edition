@@ -2912,6 +2912,40 @@ describe("Command Center", () => {
     expect(rules.getByRole("listitem", { name: /Routineregel Voorraad van een aanbieding aanpassen \(bol.com\)/ })).toBeTruthy();
   });
 
+  it("B207: WooCommerce koppelen, producten ophalen, prijs/voorraad/publiceren via dezelfde regels", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    // Ook zonder Shopify: WooCommerce is bereikbaar vanaf de Webshop-pagina.
+    expect(await within(await screen.findByRole("region", { name: "WooCommerce" })).findByText(/Vul je WooCommerce-sleutel in/)).toBeTruthy();
+    await backend.setSecret("woo_url", "https://winkel.nl");
+    await backend.setSecret("woo_consumer_key", "ck_demo");
+    await expect(backend.wooSyncNow()).rejects.toMatch(/Consumer secret/);
+    await backend.setSecret("woo_consumer_secret", "cs_demo");
+    nav("Dashboard");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "WooCommerce" }));
+    fireEvent.click(await box.findByRole("button", { name: "Nu ophalen" }));
+    expect(await box.findByText("3 product(en) en variant(en) gelezen")).toBeTruthy();
+    await waitFor(() => expect((box.getByLabelText("WooCommerce-product om aan te passen") as HTMLSelectElement).value).toBe("p:12"));
+    fireEvent.change(box.getByLabelText("Nieuwe WooCommerce-prijs"), { target: { value: "26,95" } });
+    fireEvent.click(box.getByRole("button", { name: "Prijs aanpassen" }));
+    expect(await box.findByText(/wacht op jouw goedkeuring .* Er is nog niets in je winkel veranderd/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "WooCommerce prijs Bamboe hoes: € 24,95 → € 26,95")).toBe(true);
+    // Aanbiedingsprijs en geen voorraadbeheer: knoppen uit, en de regels weigeren het ook.
+    fireEvent.change(box.getByLabelText("WooCommerce-product om aan te passen"), { target: { value: "p:13" } });
+    fireEvent.change(box.getByLabelText("Nieuwe WooCommerce-prijs"), { target: { value: "35" } });
+    fireEvent.change(box.getByLabelText("Nieuwe WooCommerce-voorraad"), { target: { value: "4" } });
+    expect((box.getByRole("button", { name: "Prijs aanpassen" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((box.getByRole("button", { name: "Voorraad aanpassen" }) as HTMLButtonElement).disabled).toBe(true);
+    await expect(backend.wooChange("prijs", "MAT-1", "35")).rejects.toMatch(/aanbiedingsprijs/);
+    // Concept publiceren: wacht op jou.
+    fireEvent.change(box.getByLabelText("WooCommerce-product om aan te passen"), { target: { value: "v:20:21" } });
+    fireEvent.click(box.getByRole("button", { name: "Publiceren" }));
+    expect(await box.findByText(/"WooCommerce publiceren: Shirt" wacht op jouw goedkeuring/)).toBeTruthy();
+  });
+
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
     const backend = createMockBackend("e-commerce");
     expect(await backend.growthImportShopify()).toBe(0);
