@@ -3673,3 +3673,9 @@ html[data-beweging="uit"] .fold-chev { transition: none; }
 .main { padding-bottom: 150px; }
 /* Een ingeklapt blok is alleen zijn kop hoog (panel had een minimumhoogte). */
 .card:has(> details.fold:not([open])) { min-height: 0; }
+.tab-more { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tab-more[open] { flex-basis: 100%; }
+.tab-more > summary { list-style: none; cursor: pointer; }
+.tab-more > summary::-webkit-details-marker { display: none; }
+.tab-more > summary::after { content: " ▾"; }
+.tab-more[open] > summary::after { content: " ▴"; }

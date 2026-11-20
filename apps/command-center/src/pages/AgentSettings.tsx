@@ -134,12 +134,23 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         agent kan zijn eigen rechten of budget nooit verhogen. Geld vraagt altijd jouw goedkeuring, behalve binnen de automatische
         limiet die je zelf instelt.
       </p>
+      {/* B220: de vijf tabbladen die je het vaakst nodig hebt; geheugen, evaluaties, verbeteren en versies onder "Meer". */}
       <div className="row" role="tablist">
-        {TABS.map(([id, label]) => (
+        {TABS.slice(0, 5).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`btn ${tab === id ? "primary" : "ghost"}`} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
+        <details className="tab-more" open={TABS.slice(5).some(([id]) => id === tab) || undefined}>
+          <summary className="btn ghost">Meer</summary>
+          <span className="row">
+            {TABS.slice(5).map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={tab === id} className={`btn ${tab === id ? "primary" : "ghost"}`} onClick={() => setTab(id)}>
+                {label}
+              </button>
+            ))}
+          </span>
+        </details>
       </div>
 
       {tab === "intelligentie" && (
@@ -197,6 +208,9 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               Bewaar eerst je keuze; de agent gebruikt dan uitsluitend dit lokale model voor teksttaken.
             </p>
           )}
+          {/* B220: technische instellingen ingeklapt; de keuze van het model staat erboven. */}
+          <details className="mk-adv">
+            <summary>Technische instellingen (reservemodel, kosten besparen, creativiteit, wachttijd)</summary>
           {draft.model.primary.provider !== "arnet_llm" && <label className="field">
             <span>Reservemodel (bij een fout)</span>
             <input
@@ -271,6 +285,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
             <span>Opnieuw proberen bij een tijdelijke fout (0–3)</span>
             <input value={draft.model.max_retries} onChange={(e) => set((c) => (c.model.max_retries = numOrNull(e.target.value) ?? 0))} />
           </label>}
+          </details>
           <p className="card-note">Instellingen die deze aanbieder niet gebruikt, worden niet getoond.</p>
         </div>
       )}
