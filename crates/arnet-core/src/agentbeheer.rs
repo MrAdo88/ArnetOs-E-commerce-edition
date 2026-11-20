@@ -46,7 +46,7 @@ pub struct AgentLine {
     pub uses_default_model: bool,
     pub preset: String,
     pub tools: BTreeMap<String, Vec<String>>,
-    /// Nam een andere AI de laatste taak over? (B225) `None` = de agent werkt met zijn eigen keuze.
+    /// Nam een andere AI de laatste taak over? (B226) `None` = de agent werkt met zijn eigen keuze.
     pub takeover: Option<modelregister::Takeover>,
 }
 

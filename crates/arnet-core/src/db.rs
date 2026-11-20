@@ -1694,7 +1694,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 );
 ";
 
-/// V63 (B225): de laatste keer dat een andere AI het werk van een agent overnam (modelregister), zodat de
+/// V63 (B226): de laatste keer dat een andere AI het werk van een agent overnam (modelregister), zodat de
 /// app eerlijk kan tonen welke AI nu echt voor die agent werkt. Eén regel per agent; de regel verdwijnt
 /// zodra de eigen keuze van de agent weer werkt.
 pub const SCHEMA_V63: &str = "

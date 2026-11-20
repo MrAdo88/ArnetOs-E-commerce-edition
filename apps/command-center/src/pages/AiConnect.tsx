@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
+import { Fold } from "../components/Fold";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
@@ -1071,16 +1072,24 @@ export function AiConnect() {
       </p>
       {error && <p className="error-text">{error}</p>}
       {o && <Billing o={o} />}
-      <FinopsControls />
-      <FinopsReconciliation />
-      <FinopsAccountCostAudit />
-      <FinopsIntegrityAudit />
-      <Providers />
-      <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}
-      <McpCard />
-      <ModelUsage />
-      <Activity />
+      <Providers />
+      <Fold title="ARNET LLM: eigen modelbestanden" hint="Gratis modellen downloaden of een GGUF-bestand importeren, zonder Ollama">
+        <ArnetLlmLibrary />
+      </Fold>
+      <Fold title="AI-apps en assistenten koppelen" hint="Claude-app, ChatGPT en andere assistenten laten werken met ARNET">
+        <McpCard />
+      </Fold>
+      <Fold title="Verbruik en activiteit" hint="Wat elk model gebruikte en wat AI-koppelingen deden">
+        <ModelUsage />
+        <Activity />
+      </Fold>
+      <Fold title="Kostenbeveiliging en controles (gevorderd)" hint="Limieten, reserveringen, afstemming en integriteitscontrole van AI-kosten">
+        <FinopsControls />
+        <FinopsReconciliation />
+        <FinopsAccountCostAudit />
+        <FinopsIntegrityAudit />
+      </Fold>
     </div>
   );
 }

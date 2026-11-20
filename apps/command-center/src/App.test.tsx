@@ -440,6 +440,23 @@ describe("Command Center", () => {
     expect(acts.map((a) => a.kind)).toEqual(["instagram_post", "webhook"]);
   });
 
+  it("B225: AI Connect, Groei en Dashboard tonen eerst het belangrijkste; de rest is ingeklapt maar blijft werken", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const isOpen = (name: string) => (screen.getByRole("region", { name }).querySelector("details") as HTMLDetailsElement).open;
+    // Dashboard: status en editieblok ingeklapt
+    expect(isOpen("Status van ARNET")).toBe(false);
+    expect(isOpen("Bedrijf en apps voor jouw editie")).toBe(false);
+    nav("AI Connect");
+    await screen.findByRole("region", { name: "Kostenbeveiliging en controles (gevorderd)" });
+    expect(isOpen("Kostenbeveiliging en controles (gevorderd)")).toBe(false);
+    expect(isOpen("ARNET LLM: eigen modelbestanden")).toBe(false);
+    // Ollama en de aanbieders staan open (niet in een ingeklapte groep)
+    expect((await screen.findByText("Computercheck")).closest("details:not([open])")).toBeNull();
+    // ingeklapt werkt nog: verbruik per model staat er gewoon in
+    expect(screen.getByRole("region", { name: "Verbruik per model" }).closest("details")).toBeTruthy();
+  });
+
   it("Verbruik per model (B148): leeg is eerlijk leeg, daarna per model met tokens en kosten", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -4069,7 +4086,7 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     expect((await backend.agentSettings("marketing")).versions.some((v) => v.note.includes("één model"))).toBe(true);
   });
 
-  it("toont bij de agent welke AI de laatste taak overnam (B225)", async () => {
+  it("toont bij de agent welke AI de laatste taak overnam (B226)", async () => {
     const base = createMockBackend();
     const backend = {
       ...base,

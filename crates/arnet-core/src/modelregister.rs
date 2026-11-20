@@ -420,7 +420,7 @@ pub fn replacement(conn: &Connection, settings: &Settings, allow: impl Fn(&Repla
     candidates.into_iter().find(|c| allow(c) && ready(conn, settings, &c.provider, &c.model))
 }
 
-/// De laatste overname voor een agent: welke AI nu echt voor hem werkt, en waarom (B225).
+/// De laatste overname voor een agent: welke AI nu echt voor hem werkt, en waarom (B226).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Takeover {
     /// De AI die de agent zelf heeft (en die niet werkte).
@@ -749,7 +749,7 @@ pub(crate) mod tests {
         let s = Settings { ollama_url: ollama, ..Settings::default() };
         assert_eq!(generate(&conn, &s, &Endpoints::default(), "marketing", "x", "y").unwrap(), "Lokaal antwoord");
         assert_eq!(seen.lock().unwrap().len(), 5);
-        // B225: de app kan eerlijk tonen welke AI het werk deed, en waarom.
+        // B226: de app kan eerlijk tonen welke AI het werk deed, en waarom.
         let t = last_takeover(&conn, "marketing").unwrap().unwrap();
         assert!(t.to_label == "Ollama" && t.reason.contains("niet ingevuld"), "{t:?}");
         let line = crate::agentbeheer::overview(&conn).unwrap().into_iter().find(|l| l.id == "marketing").unwrap();

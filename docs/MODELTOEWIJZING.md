@@ -84,7 +84,7 @@ is: niemand wordt op een AI gezet die niet werkt.
 het doorschakelen van punt 1. Zo is er één plek waar de keuze staat. Het scherm (fase 3) noemt die keuze
 "Aanbevolen (automatisch)".
 
-De knoppen in het scherm kwamen in fase 3; zichtbaar maken wélke AI een taak overnam kwam in de afwerking (B225).
+De knoppen in het scherm kwamen in fase 3; zichtbaar maken wélke AI een taak overnam kwam in de afwerking (B226).
 
 ## Hoe fase 3 werkt (B214)
 
@@ -118,7 +118,7 @@ De knoppen in het scherm kwamen in fase 3; zichtbaar maken wélke AI een taak ov
   geen budget vast en wijzigt geen instellingen. De dienst wordt daardoor niet uitgesloten; dezelfde taak lukt zodra
   het weer kan. Het opnieuw oppakken van de taak zelf doet de bestaande agent-runtime; daar is niets aan veranderd.
 
-## Afwerking (B225)
+## Afwerking (B226)
 
 - **Zichtbaar welke AI het werk deed.** Neemt een andere AI een taak over, dan legt de kern dat vast (tabel
   `ai_takeovers`, schema V63: per agent de laatste overname met de reden). Agents → Alle agents toont bij die agent

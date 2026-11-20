@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { confirmAction, contextFrom, openFoundFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
+import { confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -384,6 +384,30 @@ describe("ARIA-acties (B102)", () => {
     const [opened] = await runAriaSteps(parseAriaCommand("open het", PAGES_ALL, tg, ctx)!, deps(backend));
     expect(opened.outcome).toBe("onbekend");
     expect(opened.message).toContain("avatar_malik_v3.glb");
+  });
+
+  it("B225: 'die andere', 'de laatste', 'de volgende' en 'het' na een zoekresultaat", async () => {
+    const tg = await targets();
+    const f = (name: string) => ({ name, path: `/x/${name}`, folder: "/x", modified: null });
+    const two = { files: [f("offerte.pdf"), f("factuur.pdf")], openWith: null };
+    // zonder voorgeschiedenis: "die andere" van twee = de tweede
+    expect(pickFile("die andere", two)).toBe(1);
+    // na "open de tweede" is "die andere" de eerste, en "het" de tweede
+    const after = mergeContext(two, contextFrom([{ step: { type: "openFound", file: two.files[1], app: null }, outcome: "gelukt", message: "" }]))!;
+    expect(after.last).toBe(1);
+    expect(parseAriaCommand("open die andere", PAGES_ALL, tg, after)).toEqual([{ type: "openFound", file: two.files[0], app: null }]);
+    expect(parseAriaCommand("open the other one", PAGES_ALL, tg, after)?.[0]).toMatchObject({ file: two.files[0] });
+    expect(parseAriaCommand("lees het voor", PAGES_ALL, tg, after)).toEqual([{ type: "readDoc", file: two.files[1] }]);
+    expect(parseAriaCommand("vat de andere samen", PAGES_ALL, tg, after)).toEqual([{ type: "summarizeDoc", file: two.files[0], question: null }]);
+    // drie bestanden: "die andere" is niet eenduidig, ARIA gokt niet
+    const three = { files: [f("a.pdf"), f("b.pdf"), f("c.pdf")], openWith: null, last: 0 };
+    expect(parseAriaCommand("open die andere", PAGES_ALL, tg, three)).toBeNull();
+    expect(parseAriaCommand("open de laatste", PAGES_ALL, tg, three)?.[0]).toMatchObject({ file: three.files[2] });
+    expect(parseAriaCommand("open de volgende", PAGES_ALL, tg, three)?.[0]).toMatchObject({ file: three.files[1] });
+    expect(parseAriaCommand("open de volgende", PAGES_ALL, tg, { ...three, last: 2 })).toBeNull();
+    // een nieuwe zoekopdracht begint opnieuw
+    const fresh = mergeContext(after, { files: [f("nieuw.pdf")], openWith: null })!;
+    expect(fresh.last).toBeNull();
   });
 
   it("in het gesprek: 'zoek de nieuwste glb' en daarna 'open het'", async () => {

@@ -3716,7 +3716,7 @@ export interface AgentLine {
   provider: string;
   model: string;
   uses_default_model: boolean;
-  /** Nam een andere AI de laatste taak over? null = de agent werkt met zijn eigen keuze (B225). */
+  /** Nam een andere AI de laatste taak over? null = de agent werkt met zijn eigen keuze (B226). */
   takeover: { from_label: string; to_label: string; reason: string; at: string } | null;
   preset: PermissionPreset;
   tools: Record<string, string[]>;

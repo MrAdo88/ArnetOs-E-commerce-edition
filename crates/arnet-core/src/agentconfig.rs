@@ -864,7 +864,7 @@ pub(crate) fn run_metered_format(
     let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
     let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
         .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))?;
-    // Eerlijk tonen welke AI het werk deed (B225): de app laat dit bij de agent zien.
+    // Eerlijk tonen welke AI het werk deed (B226): de app laat dit bij de agent zien.
     let own = crate::modelregister::label(resolve(settings, &cfg.model.primary).0);
     crate::modelregister::note_takeover(conn, agent_id, &own, &label, error);
     Ok(done)
