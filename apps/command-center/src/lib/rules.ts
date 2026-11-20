@@ -442,6 +442,7 @@ export const DEFAULT_WEERGAVE: Weergave = {
   avatar_motion: true,
   aria_avatar: "",
   aria_weergave: "",
+  visual_kwaliteit: "auto",
   hidden_blocks: [],
   block_order: [...HOME_BLOCKS],
   display_name: "",

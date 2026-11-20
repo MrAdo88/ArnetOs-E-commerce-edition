@@ -3252,6 +3252,23 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .nw-bar.unknown b { width: 35%; background: linear-gradient(90deg, transparent, #38bdf8, transparent); animation: nw-indet 1.6s ease-in-out infinite; }
 @keyframes nw-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 .nw-center { position: relative; flex: 1; min-width: 0; }
+.nw-3d, .nw-3d .v3d { position: absolute; inset: 0; }
+.v3d canvas { display: block; touch-action: none; cursor: grab; }
+.v3d canvas:active { cursor: grabbing; }
+.nw-3d-note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 3; margin: 0; padding: 6px 12px; border-radius: 10px; background: rgba(8, 14, 34, 0.85); border: 1px solid var(--border); font-size: 12.5px; color: var(--muted); max-width: 80%; text-align: center; }
+.v3d { position: relative; }
+.v3d-meter { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(4, 8, 20, 0.72); color: #dbeafe; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.v3d-choice { margin: 10px 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.v3d-test { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; width: 100%; }
+.v3d-test .v3d { width: 300px; max-width: 100%; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: radial-gradient(70% 70% at 50% 40%, #1b2f6e, #0a1024); }
+.v3d-test .v3d canvas { width: 100% !important; height: 100% !important; }
+.v3d-test-info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12.5px; flex: 1 1 220px; }
+.v3d-test-info dt { color: var(--muted); }
+.v3d-test-info dd { margin: 0; }
+.nw-view { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.nw-view button { border: 0 !important; border-radius: 0 !important; }
+.nw-view button[aria-pressed="true"] { background: linear-gradient(90deg, #4338ca, #7c3aed); color: #fff; }
+.nw-view button:disabled { opacity: 0.45; cursor: not-allowed; }
 .nw-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
 .nw-stage:active { cursor: grabbing; }
 .nw-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

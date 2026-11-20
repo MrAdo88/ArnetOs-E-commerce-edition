@@ -1,6 +1,6 @@
 import { VoiceLibrary } from "../components/VoiceLibrary";
 import { OllamaSetup } from "./AiConnect";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
 import { useApp } from "../App";
@@ -18,6 +18,11 @@ import { AvatarPortrait } from "../components/AvatarPortrait";
 import { getAvatarPreset } from "../lib/avatarCatalog";
 import { ariaPresentatie, type AriaPresentatie } from "../components/AriaAvatar";
 import { Aria2D5Preview } from "../components/Aria2D5Preview";
+import { detectGpu } from "../lib/visual3d/capability";
+import { QUALITY_LABEL, resolveQuality, type VisualQualityChoice } from "../lib/visual3d/quality";
+
+// De 3D-proef (B229) wordt pas geladen als iemand haar opent: Three.js zit niet in de opstart.
+const Engine3DTest = lazy(() => import("../components/visual3d/Engine3DTest"));
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -1241,6 +1246,39 @@ function AriaAvatarChoice() {
   );
 }
 
+/** 3D-kwaliteit en een proef van de 3D-engine op deze computer (B229). */
+function Visual3DChoice() {
+  const { weergave, setWeergave } = useApp();
+  const [test, setTest] = useState(false);
+  const gpu = useMemo(() => detectGpu(), []);
+  const choice: VisualQualityChoice = weergave.visual_kwaliteit ?? "auto";
+  const quality = resolveQuality(choice, gpu);
+  const gpuText = gpu.webgl2 ? `${gpu.renderer ?? "naam onbekend"}${gpu.software ? " · geen grafische kaart gevonden: de processor tekent" : ""}` : gpu.reason ?? "";
+  return (
+    <div className="v3d-choice">
+      <div className="form-grid">
+        <Segmented<VisualQualityChoice>
+          label="3D-kwaliteit"
+          value={choice}
+          options={[["auto", "Automatisch"], ["eco", "Eco"], ["balanced", "Balanced"], ["ultra", "Ultra"]]}
+          onChange={(v) => setWeergave({ visual_kwaliteit: v })}
+        />
+      </div>
+      <p className="small-text muted">
+        Geldt voor de 3D-weergaven, zoals het 3D-web (Dashboard → Vergroten → 3D). {quality ? `Nu: ${QUALITY_LABEL[quality]}${choice === "auto" ? ", past zich aan op de gemeten snelheid" : ""}.` : gpu.reason}
+      </p>
+      <button className="btn" disabled={!quality} onClick={() => setTest(!test)}>
+        {test ? "3D-proef sluiten" : "3D testen op deze computer"}
+      </button>
+      {test && quality && (
+        <Suspense fallback={<p className="small-text muted">3D laden…</p>}>
+          <Engine3DTest quality={quality} adaptive={choice === "auto"} motion={weergave.motion && weergave.avatar_motion} gpuText={gpuText} />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
 function WeergaveCard() {
   const { weergave, setWeergave, focus } = useApp();
   const ref = useRef<HTMLElement>(null);
@@ -1280,6 +1318,7 @@ function WeergaveCard() {
         <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />
       </div>
       <AriaAvatarChoice />
+      <Visual3DChoice />
       <LanguageFields />
       <p className="card-note">
         Avataranimaties: de portretten van de agents bewegen rustig mee met wat ze doen; uit = stilstaande portretten. Vraagt je computer om minder beweging, of staat Beweging uit, dan staat alles stil. Vastgepinde apps kies je bij Applicaties; de blokken op Home via "Home
