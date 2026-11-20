@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { nativeZoomFactor } from "../App";
 import { ArrowLeft, ArrowRight, Bot, ExternalLink, Globe, Lock, Plus, RotateCw, X } from "lucide-react";
-import { useApp } from "../App";
+import { nativeZoomFactor, useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { Agent, BrowserTab, EmbedBounds, PageAnswer } from "../lib/types";
 
