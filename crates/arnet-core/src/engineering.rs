@@ -930,6 +930,26 @@ mod tests {
         assert_eq!(na, Some(0), "na weghalen werkt internet weer");
     }
 
+    /// Echt (Windows, B227): via de gewone testroute (zoals kopie.testen) krijgt een test geen internet, en de
+    /// uitkomst zegt dat. Het testproject controleert zelf dat internet geblokkeerd is.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn echt_windows_firewall_in_de_testroute() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("package.json"), r#"{"name":"proef","private":true,"scripts":{"test":"node --test"}}"#).unwrap();
+        std::fs::write(
+            d.path().join("net.test.js"),
+            "const test=require('node:test');const assert=require('node:assert');const https=require('https');\ntest('geen internet',async()=>{const ok=await new Promise(r=>{https.get('https://github.com',()=>r(true)).on('error',()=>r(false)).setTimeout(8000,()=>r(false));});assert.strictEqual(ok,false);});\n",
+        )
+        .unwrap();
+        set_windows_firewall(true);
+        let out = run_checks_at(d.path(), true).unwrap();
+        set_windows_firewall(false);
+        println!("{out}");
+        assert!(out.contains("GESLAAGD") && out.contains("geen internet voor de tests"), "{out}");
+    }
+
     #[test]
     fn afschermingsplan_per_besturingssysteem() {
         let (l, lt) = sandbox_plan("linux").unwrap();

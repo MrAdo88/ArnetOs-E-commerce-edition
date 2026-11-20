@@ -56,7 +56,9 @@ jobs:
       # B227: tijdelijke Windows-firewallregel blokkeert node.exe echt naar internet en wordt weer weggehaald.
       - name: Windows-firewall tijdens tests (echt)
         if: runner.os == 'Windows'
-        run: cargo test --lib echt_windows_firewall -- --ignored --nocapture
+        run: |
+          cargo test --lib echt_windows_firewall -- --ignored --nocapture --exact engineering::tests::echt_windows_firewall
+          cargo test --lib echt_windows_firewall_in_de_testroute -- --ignored --nocapture
       - name: TEST 15 (echte GitHub, echte download van de gekozen bibliotheek, werkkopie, afgeschermde test)
         env:
           # Alleen-lezen workflowsleutel tegen de gedeelde limiet van 60 verzoeken per uur (run 1: macOS liep hierop vast).
