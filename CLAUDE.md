@@ -86,6 +86,12 @@ Principes:
   internetverbindingen via `http::agent` (proxy en systeemcertificaten), nooit een eigen `ureq::AgentBuilder`.
 - Tijden in de database zijn UTC (`store::now()`); vergelijk nooit lokale tijd met UTC-tekst.
   "Vandaag" tegen een tijdstempel: `created_at >= db::local_day_start()`, niet `today()`.
+- **Eén brein (B208, verplichte architectuurregel):** ARNET Brain is de ene gedeelde kern voor denken en
+  uitvoeren; ARIA is de assistent waarmee de gebruiker praat en draait op ARNET Brain. Alle agents gebruiken
+  dezelfde gedeelde onderdelen voor geheugen, plannen, modelkeuze (`modelregister.rs`, `modelkeuze.rs`),
+  gereedschap, rechten en aansturing. Bekijk vóór je bouwt wat er al is en voeg overlap samen. Bouw **nooit**
+  een tweede brein, een tweede geheugen, een tweede orchestrator of een tweede beheer van AI-aanbieders.
+  Agents mogen zelfstandig werken als de gebruiker dat toestaat; ARIA blijft het aanspreekpunt.
 - Externe API's krijgen een eigen module met tests tegen de testserver `youtube::tests::server`.
 - Nieuwe beslissing → regel in `docs/BESLISSINGEN.md`; nieuwe stand → `docs/VOORTGANG.md`.
 

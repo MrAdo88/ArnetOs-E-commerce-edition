@@ -1494,6 +1494,19 @@ CREATE TABLE IF NOT EXISTS business_ops (
 );
 ";
 
+/// V60 (B208): modelregister — per AI-aanbieder de laatst bekende toestand en de modellen waar het account
+/// toegang toe heeft. Gedeeld door de app en de agent-runtime (`modelregister.rs`).
+pub const SCHEMA_V60: &str = "
+CREATE TABLE IF NOT EXISTS ai_provider_status (
+    provider   TEXT PRIMARY KEY,
+    status     TEXT NOT NULL,
+    message    TEXT NOT NULL DEFAULT '',
+    endpoint   TEXT NOT NULL DEFAULT '',
+    models     TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT NOT NULL
+);
+";
+
 /// V59 (B207): WooCommerce-producten en -varianten (momentopname) en de stand van het ophalen.
 pub const SCHEMA_V59: &str = "
 CREATE TABLE IF NOT EXISTS woo_items (
@@ -1644,7 +1657,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 59;
+pub const LATEST: i64 = 60;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1949,6 +1962,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 59 {
         conn.execute_batch(&format!("{SCHEMA_V59} PRAGMA user_version = 59;")).map_err(err)?;
+    }
+    if version < 60 {
+        conn.execute_batch(&format!("{SCHEMA_V60} PRAGMA user_version = 60;")).map_err(err)?;
     }
     Ok(())
 }

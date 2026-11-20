@@ -16,6 +16,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Modelregister: alleen gekoppelde AI krijgt een taak (B208) (20-11)
+
+🔄 Fase 1 van 4 klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
+gekoppeld (bijvoorbeeld Gemini zonder sleutel), roept die AI niet meer aan. Je krijgt een duidelijke melding met
+wat wél gekoppeld is. Een geweigerde sleutel of een tegoed dat op is, wordt niet telkens opnieuw geprobeerd.
+Getest met tests en tegen nagebootste AI-diensten; niet tegen de echte Gemini of OpenAI. ⏳ Open:
+- fase 2: automatisch een passend gekoppeld model toewijzen (wacht op jouw keuze over betaalde AI);
+- fase 3: scherm Instellingen → AI-modellen en de eenvoudige keuze bij Agents → Instellingen;
+- fase 4: automatisch herberekenen bij koppelen/ontkoppelen, controle op gereedschap (tool calling), rest van de tests.
+
 ## WooCommerce: producten, prijs, voorraad en publiceren (B207) (20-11)
 
 ✅ Vul je winkeladres en je WooCommerce REST-sleutel (Lezen/Schrijven) in bij Instellingen → Webshop → WooCommerce.
