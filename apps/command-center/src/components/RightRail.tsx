@@ -1,3 +1,4 @@
+import { usePortraitMode } from "../lib/aria25d/preference";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, AudioLines, Bell, Bot, ClipboardCheck, Image, Layers, MessageCircle, Mic, Palette, PanelRightClose, Settings, Users, Video, X } from "lucide-react";
 import { useApp } from "../App";
@@ -131,6 +132,9 @@ function LookPopover({ onClose }: { onClose: () => void }) {
  */
 export function RightRail({ onClose, drawer = false }: { onClose?: () => void; drawer?: boolean }) {
   const { backend, stop, weergave, setWeergave, navigate, railAgent: selected, setRailAgent, pendingApprovals, ariaCommand, claimAria } = useApp();
+  const mode = usePortraitMode();
+  const inProfile = selected === "aria" && (mode === "2d" || mode === "2.5d");
+  const [portraitHost, setPortraitHost] = useState<HTMLDivElement | null>(null);
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
   const work = usePolled(useCallback(() => backend.workList(), [backend]), 4000);
   const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 200), [backend]), 4000);
@@ -186,6 +190,12 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   const unreadNotes = (notes.data ?? []).filter((n) => n.status === "wacht").length + (pendingApprovals ?? 0);
   const running = w.filter((x) => x.parent_id === null && ["QUEUED", "RUNNING", "VERIFYING", "APPROVAL_REQUIRED", "BLOCKED"].includes(x.state));
 
+  const ariaWork = currentWork("aria", w);
+  const recentAriaWork = ariaWork && Date.now()-Date.parse(ariaWork.updated_at)<12_000;
+  const taskActivity = ariaWork?.state === "APPROVAL_REQUIRED" ? "wacht"
+    : ariaWork?.state === "BLOCKED" || (recentAriaWork && ariaWork?.state === "FAILED") ? "fout"
+    : recentAriaWork && ariaWork?.state === "COMPLETED" ? "voltooid"
+    : ariaWork && ACTIVE.includes(ariaWork.state) ? "bezig" : "rust";
   const row = ({ a, state, cur, progress, unread }: (typeof all)[number]) => (
     <li key={a.id}>
       <button className={`rail-agent${selected === a.id ? " on" : ""}`} onClick={() => select(a.id)} aria-pressed={selected === a.id} aria-label={`Gesprek met ${a.name}${unread ? `, ${unread} nieuw` : ""}`}>
@@ -238,7 +248,8 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
         {tab === "aria" && (
           <>
             <section className="rail-profile" aria-label={`${aria}, jouw AI Teamleider`}>
-              <img className="rail-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />
+              {inProfile ? <div className="rail-portrait rail-premium" ref={setPortraitHost} /> :
+<img className="rail-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />}
               <div className="rail-id">
                 <b>{aria}</b>
                 <small>Jouw AI Teamleider</small>
@@ -265,6 +276,8 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             </section>
 
             <VoicePanel
+              portraitHost={inProfile ? portraitHost : undefined}
+              taskActivity={taskActivity}
               agentId={selected}
               agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
               onSpoken={(text) => setSpoken({ text, nonce: Date.now(), voice: true })}
@@ -282,7 +295,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
                     <Video size={24} aria-hidden />
                     <span>Video</span>
                   </button>
-                  <button className="qa" onClick={() => navigate("tasks")}>
+                  <button data-aria-target="taken" className="qa" onClick={() => navigate("tasks")}>
                     <ClipboardCheck size={24} aria-hidden />
                     <span>Taken</span>
                   </button>
@@ -430,3 +443,4 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
     </aside>
   );
 }
+

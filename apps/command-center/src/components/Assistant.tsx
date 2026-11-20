@@ -1,3 +1,4 @@
+import { usePortraitMode } from "../lib/aria25d/preference";
 import { useState } from "react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -121,5 +122,7 @@ export function AssistantFigure({ size = 220, state = "rust" }: { size?: number;
 
 /** Klein rond gezicht van ARIA (rechterbalk, gesprek). */
 export function AriaFace({ size = 30 }: { size?: number }) {
-  return <img className="aria-face" src={`${import.meta.env.BASE_URL}brand/aria-gezicht.webp`} alt="" width={size} height={size} draggable={false} aria-hidden />;
+  const mode=usePortraitMode();
+  const image=(mode==="2d" || mode==="2.5d")?"aria25d/portrait.webp":"brand/aria-gezicht.webp";
+  return <img className="aria-face" src={`${import.meta.env.BASE_URL}${image}`} alt="" width={size} height={size} draggable={false} aria-hidden />;
 }

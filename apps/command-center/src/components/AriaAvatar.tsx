@@ -1,7 +1,10 @@
+import { editionAvatars } from "../lib/avatarEditions";
 // De avatar van ARIA (B108): een personage uit de Avatar Collection dat meebeweegt met de ECHTE
 // toestand van de stem: luistert (microfoon aan), denkt (bezig met herkennen/antwoorden) en spreekt
 // (het antwoord wordt voorgelezen). De mond volgt de gemeten geluidssterkte van de voorgelezen stem;
 // zonder geluid blijft hij dicht.
+import { AriaPremiumPortrait } from "./AriaPremiumPortrait";
+import { usePortraitMode } from "../lib/aria25d/preference";
 import { useRef } from "react";
 import { useApp } from "../App";
 import { getAvatarPreset } from "../lib/avatarCatalog";
@@ -34,11 +37,18 @@ export function mouthLevel(state: VoiceState, levels: readonly number[]): number
   return Math.min(1, v);
 }
 
-export function AriaAvatar({ state, levels, size = 168 }: { state: VoiceState; levels: readonly number[]; size?: number }) {
-  const { weergave } = useApp();
+export function AriaAvatar({ state, levels, size = 168, taskActivity="rust", target }: { state: VoiceState; levels: readonly number[]; size?: number; taskActivity?:AvatarActivity; target?:()=>Element|null }) {
+  const { weergave, edition } = useApp();
   const live = useRef({ state, levels });
   live.current = { state, levels };
-  const preset = getAvatarPreset(weergave.aria_avatar);
+  const mode=usePortraitMode();
+  const preset = getAvatarPreset(weergave.aria_avatar || (mode==="3d" ? editionAvatars(edition?.id).vrouw : ""));
+  if (mode==="2d" || mode==="2.5d") return <AriaPremiumPortrait size={size} still={mode==="2d"} input={()=>{
+    const voice=ariaActivity(live.current.state);
+    return {activity:voice==="rust"?taskActivity:voice, level:mouthLevel(live.current.state,live.current.levels),
+      viseme:voice==="spreekt"?currentViseme():null, animated:weergave.motion && weergave.avatar_motion,
+      target:(taskActivity==="bezig" || taskActivity==="wacht") ? target?.() ?? null : null};
+  }}/>;
   if (!preset) return null;
   return (
     <div className="aria-avatar" data-activity={ariaActivity(state)}>
@@ -54,3 +64,4 @@ export function AriaAvatar({ state, levels, size = 168 }: { state: VoiceState; l
     </div>
   );
 }
+

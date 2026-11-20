@@ -1,3 +1,5 @@
+import { createPortal } from "react-dom";
+import type { AvatarActivity } from "../lib/avatarAnimator";
 import { LIB_MODELS, localFor, voiceOptsFor } from "../lib/voiceLibrary";
 import type { VoiceOpts } from "../lib/types";
 import { AriaAvatar } from "./AriaAvatar";
@@ -147,8 +149,10 @@ export function VoicePanel({
   onSpoken,
   agentLabel,
   agentId,
-  quick,
+  quick, taskActivity, portraitHost,
 }: {
+  taskActivity?: AvatarActivity;
+  portraitHost?: HTMLDivElement | null;
   /** Snelknoppen naast "Praat" (Chat, Afbeelding, Video, Taken; B92). */
   quick?: React.ReactNode;
   /** "aria" of het id van de agent met wie je praat (voor het stemprofiel). */
@@ -163,6 +167,7 @@ export function VoicePanel({
   const [error, setError] = useState<string | null>(null);
   const [setup, setSetup] = useState(false);
   const [micHint, setMicHint] = useState(false);
+  const taskTarget=useRef<HTMLDivElement>(null);
   const rec = useRef<Recording | null>(null);
   // Meeschrijvende herkenning (B183): stukken bij pauzes al herkennen terwijl je praat.
   const live = useRef<{ tr: LiveTranscriber; cutter: PauseCutter; anchor: number; info: { model: string; engine: string } | null } | null>(null);
@@ -728,9 +733,10 @@ export function VoicePanel({
     }
   };
 
+  const avatar = <AriaAvatar state={state} levels={levels} size={portraitHost ? 210 : 168} taskActivity={taskActivity} target={()=>taskTarget.current?.querySelector("[data-aria-target]") ?? null} />;
   return (
     <section className="rail-voice" aria-label="ARNET Voice">
-      {agentId === "aria" && <AriaAvatar state={state} levels={levels} />}
+      {agentId === "aria" && (portraitHost === undefined ? avatar : portraitHost && createPortal(avatar, portraitHost))}
       <KittMeter levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
       <div className="rail-voice-state" aria-live="polite">
         <span>
@@ -788,7 +794,7 @@ export function VoicePanel({
           </button>
         </div>
       )}
-      <div className="quick-actions">
+      <div className="quick-actions" ref={taskTarget}>
         {ready && !consent ? (
           <button
             className={`qa ptt${state === "luistert" ? " on" : ""}`}
@@ -861,3 +867,4 @@ export function VoicePanel({
     </section>
   );
 }
+

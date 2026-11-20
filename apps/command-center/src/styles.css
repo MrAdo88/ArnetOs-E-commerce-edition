@@ -2800,6 +2800,8 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .rail-voice-info[hidden] { display: none !important; }
 .rail-profile { position: relative; height: 210px; background: radial-gradient(70% 90% at 60% 40%, #1b3a8f, #0b1638); overflow: hidden; }
 .rail-portrait { position: absolute; right: 118px; bottom: 0; height: 210px; -webkit-mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); }
+.rail-premium { aspect-ratio: 1; pointer-events: none; }
+.rail-premium > span { max-height: 100%; }
 .rail-id { position: absolute; left: 16px; top: 22px; z-index: 1; display: flex; flex-direction: column; gap: 2px; }
 .rail-id b { font-size: 26px; }
 .rail-id small { color: #c6d4ff; }

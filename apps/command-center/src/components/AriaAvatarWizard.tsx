@@ -1,3 +1,4 @@
+import { setPortraitMode } from "../lib/aria25d/preference";
 // Avatar kiezen bij het eerste gebruik (B110): man of vrouw, de personages (de aanbevolen avatar
 // van je editie voorop), een bewegend voorbeeld en de aanpas-studio. Kiezen bewaart meteen in de
 // weergave-instellingen; later wijzigen kan bij Instellingen → Weergave.
@@ -24,6 +25,7 @@ export function AriaAvatarWizard() {
     const all = { ...(weergave.avatar_custom ?? {}) };
     if (id !== weergave.aria_avatar) delete all.aria;
     setWeergave({ aria_avatar: id, avatar_custom: all });
+    setPortraitMode(id ? "3d" : null);
   };
 
   return (
@@ -78,3 +80,4 @@ export function AriaAvatarWizard() {
     </section>
   );
 }
+

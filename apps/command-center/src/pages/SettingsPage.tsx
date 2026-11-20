@@ -1,3 +1,4 @@
+import { setPortraitMode, usePortraitMode } from "../lib/aria25d/preference";
 import { VoiceLibrary } from "../components/VoiceLibrary";
 import { OllamaSetup } from "./AiConnect";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -1173,6 +1174,8 @@ function LanguageFields() {
 /** Weergave (B73): naam, assistent, thema, ruimte, beweging en Home. Wordt meteen bewaard. */
 /** Avatar van ARIA kiezen (B108): een personage uit de collectie, of terug naar het vaste portret. */
 function AriaAvatarChoice() {
+  const mode=usePortraitMode();
+  const premium=mode==="2d" || mode==="2.5d";
   const { weergave, setWeergave } = useApp();
   const [open, setOpen] = useState(false);
   const [studio, setStudio] = useState(false);
@@ -1181,14 +1184,21 @@ function AriaAvatarChoice() {
   const name = weergave.assistant_name || "ARIA";
   return (
     <div className="aria-avatar-row">
-      {preset ? <AvatarPortrait avatarId={preset.id} size={48} custom={custom} /> : null}
+      <div role="group" aria-label="ARIA-weergave">
+        {(["2d","2.5d","3d"] as const).map(value=><button type="button" key={value}
+          className={"btn "+((mode ?? (preset?"3d":null))===value?"primary":"ghost")}
+          aria-pressed={(mode ?? (preset?"3d":null))===value} onClick={()=>setPortraitMode(value)}>
+          {value==="2d"?"2D · statisch":value==="2.5d"?"2.5D · aanbevolen":"3D · collectie"}
+        </button>)}
+      </div>
+      {premium ? <img src="./aria25d/portrait.webp" alt="" width={48} height={48}/> : preset ? <AvatarPortrait avatarId={preset.id} size={48} custom={custom} /> : null}
       <span>
-        Avatar van {name}: <b>{preset ? preset.name : "vast portret"}</b>
+        Avatar van {name}: <b>{premium ? "ARIA" : preset ? preset.name : "vast portret"}</b>
       </span>
       <button className="btn" onClick={() => setOpen(true)}>
         Avatar van {name} kiezen
       </button>
-      {preset && (
+      {!premium && preset && (
         <button className="btn" onClick={() => setStudio(true)}>
           Uiterlijk aanpassen
         </button>
@@ -1214,6 +1224,7 @@ function AriaAvatarChoice() {
           onCancel={() => setOpen(false)}
           onChoose={(id) => {
             setWeergave({ aria_avatar: id });
+            setPortraitMode(id ? "3d" : null);
             setOpen(false);
           }}
         />
@@ -2367,4 +2378,5 @@ export function SettingsPage() {
     </SettingsNav.Provider>
   );
 }
+
 
