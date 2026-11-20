@@ -19,7 +19,7 @@ export function AriaPremiumPortrait({size, input, still=false}: {
   },[animate]);
   const layer={position:"absolute",inset:0,width:"100%",height:"100%"} as const;
   return <span role="img" aria-label="ARIA" style={{position:"relative",display:"block",width:size,maxWidth:"100%",aspectRatio:"1",borderRadius:12,overflow:"hidden",pointerEvents:"none"}}>
-    <img alt="" src={portraitBase+"portrait.webp"} style={layer}/>
+    <img alt="" src={portraitBase+(ready && animate ? "room.webp" : "portrait.webp")} style={layer}/>
     {animate && <>
       <canvas ref={canvas} aria-hidden style={{...layer,opacity:ready?1:0}}/>
       <img ref={hand} alt="" src={portraitBase+"arm.webp"} style={{position:"absolute",width:"46%",right:"-3%",bottom:"0%",transformOrigin:"100% 32%",opacity:0}}/>

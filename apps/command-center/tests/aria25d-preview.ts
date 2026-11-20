@@ -38,6 +38,10 @@ document.querySelector("input")!.onchange=e=>{const f=(e.target as HTMLInputElem
 function input():PortraitInput {
   return {activity,level:activity==="spreekt"?level:null,viseme:activity==="spreekt"?currentViseme():null,animated:true,target:activity==="bezig"||activity==="wacht"?node("task"):null};
 }
-const stage=mountPortrait(canvas,node("arm"),base,input,value=>{canvas.style.opacity=value?"1":"0";});
+const stage=mountPortrait(canvas,node("arm"),base,input,value=>{
+  // The static room stays in the DOM; canvas renders only animated transparent layers.
+  node<HTMLImageElement>("poster").src=base+(value?"room.webp":"portrait.webp");
+  canvas.style.opacity=value?"1":"0";
+});
 select("rust");
 window.addEventListener("pagehide",()=>{stage.dispose();stop();},{once:true});

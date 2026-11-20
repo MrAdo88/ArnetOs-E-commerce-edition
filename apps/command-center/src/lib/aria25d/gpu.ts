@@ -17,10 +17,11 @@ function loadImage(url: string) {
 }
 
 export async function preparePortrait(canvas: HTMLCanvasElement, base: string, signal?: AbortSignal) {
-  const names = ["room", "character", "features"] as const;
-  const artwork = await Promise.all(names.map(name => loadImage(base + name + ".webp")));
+  // Load the room before signalling ready, but keep it as a static DOM image.
+  const artworkNames = ["room", "character", "features"] as const;
+  const artwork = await Promise.all(artworkNames.map(name => loadImage(base + name + ".webp")));
   if (signal?.aborted) throw new DOMException("Unmounted","AbortError");
-  const gl = canvas.getContext("webgl", {alpha:false, antialias:false, depth:false, stencil:false});
+  const gl = canvas.getContext("webgl", {alpha:true, premultipliedAlpha:false, antialias:false, depth:false, stencil:false});
   if (!gl) throw new Error("WebGL unavailable");
   const cleanup: (() => void)[] = [];
   const dispose = () => { while (cleanup.length) cleanup.pop()!(); };
@@ -48,7 +49,8 @@ export async function preparePortrait(canvas: HTMLCanvasElement, base: string, s
     const corner = gl.getAttribLocation(program,"corner");
     gl.enableVertexAttribArray(corner);
     gl.vertexAttribPointer(corner,2,gl.FLOAT,false,0,0);
-    names.forEach((name, i) => {
+    // Only animated artwork occupies GPU textures; the camera and room do not move.
+    (["character", "features"] as const).forEach((name, i) => {
       const texture=gl.createTexture();
       if (!texture) throw new Error("Texture allocation failed");
       cleanup.push(() => gl.deleteTexture(texture));
@@ -56,7 +58,7 @@ export async function preparePortrait(canvas: HTMLCanvasElement, base: string, s
       gl.bindTexture(gl.TEXTURE_2D,texture);
       for (const axis of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D,axis,gl.CLAMP_TO_EDGE);
       for (const filter of [gl.TEXTURE_MAG_FILTER,gl.TEXTURE_MIN_FILTER]) gl.texParameteri(gl.TEXTURE_2D,filter,gl.LINEAR);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,artwork[i]);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,artwork[i + 1]);
       gl.uniform1i(gl.getUniformLocation(program,name),i);
     });
     const loc=(name:string) => gl.getUniformLocation(program,name);

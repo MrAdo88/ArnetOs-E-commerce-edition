@@ -8,7 +8,7 @@ De goedgekeurde master is een vierkante export van 2048 pixels. SHA-256 `4a6d744
 
 | Onderdeel | Implementatie |
 | --- | --- |
-| Kamer | Een aparte texture met vaste UV-coördinaten. Verborgen randen zijn aangevuld voor de kleine bewegingsuitslag. |
+| Kamer | Een vaste afbeelding in de DOM onder het transparante WebGL-canvas. Verborgen randen zijn aangevuld voor de kleine bewegingsuitslag; de kamer wordt niet per avatarframe opnieuw door de shader getekend. |
 | Gezicht en haar | Het fragmentprogramma vervormt de karakteratlas rond nek, hoofd, schouders, ogen, wenkbrauwen en mond. Haar volgt met tijdgebaseerde vertraging. |
 | Ogen en lippen | Het programma vervormt de zichtbare oogopening en projecteert de gereconstrueerde oogleden en binnenmond in dezelfde coördinaten. De goedgekeurde master levert de neutrale expressie. |
 | Gebaar | Een afzonderlijke onderarm en hand wijzen naar de zichtbare Taken-knop. De rotatie is begrensd rond de mouw. Andere opdrachten kunnen via de target-callback een ander element doorgeven. |
@@ -22,7 +22,7 @@ De rechterbalk gebruikt een React-portal om de bestaande VoicePanel-status te ko
 
 | Techniek | Kwaliteit, gezicht en onderhoud | Prestaties en distributie |
 | --- | --- | --- |
-| Eigen WebGL en bestaande animator | Directe controle over de goedgekeurde textures, oogleden, binnenmond en vervormingsvelden. ARNET onderhoudt de shader en de vaste rig. | Eén quad en drie textures voor het geanimeerde portret. Geen extra render-SDK in het product. WebGL-beschikbaarheid in de desktopwebview bepaalt de grafische route. |
+| Eigen WebGL en bestaande animator | Directe controle over de goedgekeurde textures, oogleden, binnenmond en vervormingsvelden. ARNET onderhoudt de shader en de vaste rig. | Eén quad en twee GPU-textures (karakter en features); de kamer is een statische DOM-afbeelding. Geen extra render-SDK in het product. WebGL-beschikbaarheid in de desktopwebview bepaalt de grafische route. |
 | PixiJS | Meshes en aangepaste shaders passen bij dezelfde atlas. De gezichtsrig en assetregistratie blijven eigen werk. | GPU-renderer met MIT-licentie. Een extra afhankelijkheid voor een scène die deze versie in één drawcall tekent. Geen vergelijkende FPS-meting uitgevoerd. |
 | Live2D Cubism | Editor met gespecialiseerde vervormers voor gezichtsanimatie. Vereist een ander auteurs- en exportproces. | Commerciële publicatie valt onder de SDK Release License, met voorwaarden die afhangen van de toepassing. Geen Cubism-runtime of -assets opgenomen. Geen vergelijkende FPS-meting uitgevoerd. |
 
@@ -57,6 +57,12 @@ Linux, headless Chromium 153, ANGLE/SwiftShader software-rendering. Meetpunten z
 | Volledig dashboard uit de productiebuild, drie reeksen van zes seconden | 641 | 35,7 | 27,98 ms | 63,20 ms |
 | Volledig dashboard met Vite en parallel lokaal testwerk | 145 | 22,3 | 44,83 ms | 114,12 ms |
 
-De productiebouw en 484 frontendtests slaagden. In 30.805 vergeleken achtergrondpixels tussen rust en denken werd geen verandering gemeten. De browsercontrole verifieerde afspelen van een echte WAV, de smalle dashboardlade, 2D/2.5D/3D, reduced motion, pauzeren buiten beeld, terugval na contextverlies en opruimen van drie textures en één vertexbuffer bij het uitschakelen van de renderer. De drie modusknoppen zijn ook via de interface van de productiebuild gebruikt en de keuze bleef na herladen behouden.
+De productiebouw en 484 frontendtests slaagden. In 30.805 vergeleken achtergrondpixels tussen rust en denken werd geen verandering gemeten. De browsercontrole verifieerde afspelen van een echte WAV, de smalle dashboardlade, 2D/2.5D/3D, reduced motion, pauzeren buiten beeld, terugval na contextverlies en opruimen van GPU-textures en één vertexbuffer bij het uitschakelen van de renderer. De drie modusknoppen zijn ook via de interface van de productiebuild gebruikt en de keuze bleef na herladen behouden.
 
 Open voor platformacceptatie: Windows/WebView2, macOS/WKWebView en Linux/Tauri met hardwareversnelling, een langdurige geheugentest en een volledig live microfoon→provider→TTS-gesprek. Het geluidsfragment voor de preview is lokaal gesynthetiseerde testspraak.
+
+## Renderoptimalisatie na de eerste meting
+
+De vaste kamer wordt voortaan één keer als DOM-afbeelding getoond; WebGL rendert uitsluitend de transparante, bewegende karakterlagen. De oorspronkelijke poster blijft als fallback bij uitgeschakelde beweging en contextverlies. De previewcontrole verifieert dat de kamer onder het alpha-canvas staat. Dit vermindert de GPU-texturecount van drie naar twee en voorkomt het opnieuw samplen en mengen van de kamer in iedere fragmentpass.
+
+**Deze wijziging is nog niet opnieuw met de volledige browseracceptatie en native GPU's gemeten.** De bovenstaande FPS-cijfers horen bij de eerdere implementatie en mogen niet als prestatieresultaten van deze optimalisatie worden gepresenteerd. Herhaal productiebuild, browsercontrole, achtergrondvergelijking en dashboardbenchmarks voordat de PR uit Draft mag.

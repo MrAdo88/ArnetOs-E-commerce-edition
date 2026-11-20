@@ -1,5 +1,5 @@
 /** Inverse deformation in the artist's 1254px portrait coordinate system.
- * The room uses the original UV. Only the character uses bone/feature warps.
+ * The room is a static DOM image. Only the transparent character uses bone/feature warps.
  */
 export const vertexSource = `
 attribute vec2 corner;
@@ -12,7 +12,7 @@ void main() {
 export const fragmentSource = `
 precision highp float;
 varying vec2 uv;
-uniform sampler2D room, character, features;
+uniform sampler2D character, features;
 uniform vec4 head, eyes, lips, body;
 uniform vec2 brows;
 
@@ -72,6 +72,6 @@ void main() {
   }
   fg=eyelid(fg,p,vec2(509.,623.),.12);
   fg=eyelid(fg,p,vec2(778.,595.),-.20);
-  vec3 bg=texture2D(room,uv).rgb;
-  gl_FragColor=vec4(mix(bg,fg.rgb,fg.a),1.);
+  // The browser composites the transparent moving character over the static room.
+  gl_FragColor=fg;
 }`;

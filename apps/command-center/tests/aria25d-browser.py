@@ -30,6 +30,8 @@ with sync_playwright() as pw:
  pg=b.new_page(viewport={'width':1440,'height':1000})
  pg.set_default_timeout(10000);pg.add_init_script(init);errors=[];pg.on('pageerror',lambda e:errors.append(str(e)))
  pg.goto(url+'/tests/aria25d-preview.html');pg.wait_for_function("document.querySelector('canvas').style.opacity==='1'");pg.wait_for_timeout(400)
+ assert pg.locator('#poster').get_attribute('src') == '/aria25d/room.webp', 'animated mode must render a fixed room behind a transparent canvas'
+ assert pg.locator('canvas').evaluate("c=>c.getContext('webgl').getContextAttributes().alpha") is True, 'WebGL foreground must retain transparency'
  fig=pg.locator('figure')
  fig.screenshot(path=str(out/'idle.png'))
  pg.get_by_text('Denken',exact=True).click();pg.wait_for_timeout(650);fig.screenshot(path=str(out/'thinking.png'))
