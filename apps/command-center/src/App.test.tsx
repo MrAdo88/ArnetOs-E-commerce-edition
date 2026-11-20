@@ -4050,6 +4050,56 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     expect((await backend.agentSettings("marketing")).versions.some((v) => v.note.includes("één model"))).toBe(true);
   });
 
+  it("AI die niet gekoppeld is: eerst het voorstel, omzetten alleen naar een gekoppelde AI (B213)", async () => {
+    const backend = createMockBackend();
+    await backend.agentSetModel("marketing", "gemini", "gemini-2.5-flash");
+    // Niets gekoppeld: het voorstel zegt eerlijk dat er niets is, en omzetten kan niet.
+    const none = await backend.agentsInvalidModels();
+    expect(none.map((l) => [l.agent_id, l.to])).toEqual([["marketing", null]]);
+    expect(none[0].skipped).toContain("geen andere AI gekoppeld");
+    // Eén model voor iedereen weigert als de AI uit Instellingen zelf niet gekoppeld is.
+    await backend.saveSettings({ ...(await backend.getSettings()), ai_provider: "openai", ai_model: "gpt-6-luna" });
+    await expect(backend.agentsUseDefaultModel(true)).rejects.toMatch(/niet gekoppeld/);
+    await backend.setSecret("openai_api_key", "demo-sleutel");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    await center();
+    const box = within(screen.getByRole("region", { name: "AI-model voor je agents" }));
+    fireEvent.click(await box.findByRole("button", { name: /1 met een AI die niet gekoppeld is/ }));
+    const ask = within(box.getByRole("dialog", { name: "AI van agents omzetten?" }));
+    expect(ask.getByText(/Google Gemini is niet gekoppeld/)).toBeTruthy();
+    expect(ask.getByText(/betaald: kost geld per gebruik/)).toBeTruthy();
+    // Het voorstel verandert niets.
+    expect((await backend.agentSettings("marketing")).stored.config.model.primary.provider).toBe("gemini");
+    fireEvent.click(ask.getByRole("button", { name: "Ja, omzetten" }));
+    await waitFor(async () => expect((await backend.agentSettings("marketing")).stored.config.model.primary.provider).toBe("standaard"));
+    expect((await backend.agentSettings("marketing")).versions.some((v) => v.note.includes("omgezet naar"))).toBe(true);
+    expect(await screen.findByText(/Omgezet: Marketing → OpenAI/)).toBeTruthy();
+    expect(await backend.agentsInvalidModels()).toEqual([]);
+  });
+
+  it("Instellingen → AI-modellen: gekoppeld is nog geen 'werkt', controleren is eerlijk (B208)", async () => {
+    const backend = createMockBackend();
+    await backend.setSecret("gemini_api_key", "demo-sleutel");
+    const all = await backend.aiRegisterOverview();
+    expect(all.find((e) => e.provider === "gemini")?.status).toBe("UNVERIFIED");
+    expect(all.find((e) => e.provider === "openai")?.status).toBe("UNCONFIGURED");
+    expect(all.some((e) => e.status === "AVAILABLE")).toBe(false);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "AI-modellen" }));
+    const rows = within(card.getByRole("list", { name: "AI-aanbieders" }));
+    const gemini = within(rows.getByText("Google Gemini").closest("li") as HTMLElement);
+    expect(gemini.getByText("Gekoppeld, nog niet gecontroleerd")).toBeTruthy();
+    const openai = within(rows.getByText("OpenAI").closest("li") as HTMLElement);
+    expect(openai.getByText("Niet gekoppeld")).toBeTruthy();
+    expect((openai.getByRole("button", { name: "OpenAI controleren" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(gemini.getByRole("button", { name: "Google Gemini controleren" }));
+    expect(await card.findByText(/Voorbeeldweergave: geen echte verbinding met Google Gemini/)).toBeTruthy();
+    expect(card.queryByText("Werkt")).toBeNull();
+  });
+
   it("aanbevolen rechten: eerst zien wat verandert, dan toepassen; snel instellen per agent", async () => {
     const backend = createMockBackend();
     await backend.agentApplyPreset("shopify", "beperkt");
