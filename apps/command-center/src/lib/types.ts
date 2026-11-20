@@ -2103,6 +2103,14 @@ export interface ShellLine {
   text: string;
 }
 
+/** B230: echte duur per gereedschap (laatste 200 keer), in milliseconden. */
+export interface ToolLatency {
+  tool: string;
+  count: number;
+  p50_ms: number;
+  p95_ms: number;
+  failed: number;
+}
 export interface WorkStep {
   id: number;
   at: string;

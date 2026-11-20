@@ -4126,6 +4126,10 @@ export function createMockBackend(
       // De demo heeft geen echte agents die samenwerken: het bord blijft leeg (zie arnet-core/teambord.rs).
       return (workBoards.get(rootId) ?? []).map((x) => ({ ...x }));
     },
+    async toolLatency() {
+      // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
+      return [];
+    },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));
     },

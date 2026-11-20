@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
 import { parseFxRatePpm } from "../lib/finopsFx";
-import type { AiConnectOverview, AiModelUsage, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport } from "../lib/types";
+import type { AiConnectOverview, AiModelUsage, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport, ToolLatency } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 import { BrandIcon } from "../components/BrandIcon";
 
@@ -357,6 +357,49 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
 
 /** Activiteitencentrum: wat AI-koppelingen, de browser en de AI-modellen recent deden (uit het logboek). */
 /** B148 (AUIC fase 2): verbruik per model uit de eigen boekhouding van ARNET. */
+/** B230: hoe snel elk gereedschap echt is (gemeten bij elke uitvoering). */
+export function ToolSpeed() {
+  const { backend } = useApp();
+  const [rows, setRows] = useState<ToolLatency[] | null>(null);
+  useEffect(() => {
+    backend.toolLatency().then(setRows).catch(() => setRows(null));
+  }, [backend]);
+  const sec = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toLocaleString("nl-NL", { maximumFractionDigits: 1 })} s`);
+  return (
+    <section className="card stack" role="region" aria-label="Snelheid van gereedschap">
+      <h2 className="section-title">Snelheid van gereedschap</h2>
+      {rows === null ? (
+        <p className="muted">De metingen konden niet gelezen worden.</p>
+      ) : rows.length === 0 ? (
+        <p className="muted">Nog niets gemeten. Zodra agents gereedschap gebruiken, zie je hier hoe snel dat echt is.</p>
+      ) : (
+        <table className="log-table">
+          <thead>
+            <tr>
+              <th>Gereedschap</th>
+              <th>Keer</th>
+              <th>Meestal (P50)</th>
+              <th>Traag (P95)</th>
+              <th>Mislukt</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.tool}>
+                <td>{r.tool}</td>
+                <td>{r.count}</td>
+                <td>{sec(r.p50_ms)}</td>
+                <td>{sec(r.p95_ms)}</td>
+                <td>{r.failed}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 function ModelUsage() {
   const { backend } = useApp();
   const [periode, setPeriode] = useState<"vandaag" | "maand">("maand");
@@ -1082,6 +1125,7 @@ export function AiConnect() {
       </Fold>
       <Fold title="Verbruik en activiteit" hint="Wat elk model gebruikte en wat AI-koppelingen deden">
         <ModelUsage />
+        <ToolSpeed />
         <Activity />
       </Fold>
       <Fold title="Kostenbeveiliging en controles (gevorderd)" hint="Limieten, reserveringen, afstemming en integriteitscontrole van AI-kosten">

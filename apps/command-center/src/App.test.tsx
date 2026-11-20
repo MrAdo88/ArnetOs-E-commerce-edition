@@ -1050,6 +1050,22 @@ describe("Command Center", () => {
     expect(document.body.textContent).not.toContain("demo-sleutel");
   });
 
+  it("Snelheid van gereedschap (B230): echte metingen met P50/P95, leeg is eerlijk leeg", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    expect(await within(await screen.findByRole("region", { name: "Snelheid van gereedschap" })).findByText(/Nog niets gemeten/)).toBeTruthy();
+    cleanup();
+    const base = createMockBackend();
+    const backend = { ...base, toolLatency: async () => [{ tool: "web.lezen", count: 12, p50_ms: 850, p95_ms: 3200, failed: 1 }] };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const row = (await within(await screen.findByRole("region", { name: "Snelheid van gereedschap" })).findByText("web.lezen")).closest("tr") as HTMLElement;
+    expect(row.textContent).toContain("850 ms");
+    expect(row.textContent).toContain("3,2 s");
+  });
+
   it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

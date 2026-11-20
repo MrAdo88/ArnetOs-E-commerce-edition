@@ -1598,6 +1598,39 @@ fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) ->
     Ok(())
 }
 
+/// B230: hoe snel een gereedschap echt is (laatste 200 keer): mediaan (P50) en P95, in milliseconden.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ToolLatency {
+    pub tool: String,
+    pub count: usize,
+    pub p50_ms: i64,
+    pub p95_ms: i64,
+    pub failed: usize,
+}
+
+pub fn tool_latency(conn: &Connection) -> Result<Vec<ToolLatency>, String> {
+    let mut stmt = conn.prepare("SELECT DISTINCT tool FROM tool_timings ORDER BY tool").map_err(err)?;
+    let tools: Vec<String> = stmt.query_map([], |r| r.get(0)).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    let mut out = Vec::new();
+    for t in tools {
+        let mut q = conn.prepare("SELECT ms, ok FROM tool_timings WHERE tool = ?1 ORDER BY id DESC LIMIT 200").map_err(err)?;
+        let rows: Vec<(i64, bool)> = q.query_map([&t], |r| Ok((r.get(0)?, r.get(1)?))).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+        let mut ms: Vec<i64> = rows.iter().map(|r| r.0).collect();
+        ms.sort_unstable();
+        out.push(ToolLatency { count: ms.len(), p50_ms: percentile(&ms, 50), p95_ms: percentile(&ms, 95), failed: rows.iter().filter(|r| !r.1).count(), tool: t });
+    }
+    Ok(out)
+}
+
+/// Percentiel volgens de "nearest rank"-methode op een gesorteerde lijst; leeg = 0.
+fn percentile(sorted: &[i64], p: usize) -> i64 {
+    if sorted.is_empty() {
+        return 0;
+    }
+    let rank = (p * sorted.len()).div_ceil(100).max(1);
+    sorted[rank - 1]
+}
+
 /// B230: wachttijd vóór poging `attempts + 1` (in seconden): 30 · 2^(attempts − 1), hooguit 600.
 pub fn backoff_secs(attempts: i64) -> i64 {
     let n = attempts.clamp(1, 6) - 1;
@@ -2196,7 +2229,14 @@ fn uncertain_write(error: &str) -> bool {
 /// (noodstop, herstel, rechten), het logboek en de scanner gelden hetzelfde.
 #[allow(clippy::too_many_arguments)]
 fn run_tool_pre(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value, web: Option<Result<String, String>>) -> Result<String, String> {
-    let out = run_tool_inner(conn, paths, settings, endpoints, item, name, input, web)?;
+    // B230: echte duur per gereedschap (ook bij een fout), voor P50/P95 in het overzicht.
+    let started = std::time::Instant::now();
+    let out = run_tool_inner(conn, paths, settings, endpoints, item, name, input, web);
+    if tool(name).is_some() {
+        let ms = i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX);
+        let _ = conn.execute("INSERT INTO tool_timings (tool, ms, ok, at) VALUES (?1, ?2, ?3, ?4)", params![name, ms, out.is_ok(), now()]);
+    }
+    let out = out?;
     let (guarded, found) = crate::injectie::guard(&out);
     if let Some(scan) = found {
         let soorten: Vec<&str> = scan.vondsten.iter().map(|v| v.soort).collect();
@@ -3742,6 +3782,27 @@ mod tests {
         // De fout staat eerlijk bij de kapotte werkstroom en in het logboek.
         assert!(steps(&conn, broken.id).unwrap().iter().any(|st| st.kind == "fout" && st.output.contains("Onverwachte fout (opgevangen)") && st.output.contains("bestaat niet")));
         assert!(crate::store::read_log(&p, 50).unwrap().iter().any(|e| e.action == "Werkstroom: onverwachte fout opgevangen"));
+    }
+
+    #[test]
+    fn b230_duur_per_gereedschap_p50_en_p95() {
+        assert_eq!(percentile(&[], 50), 0);
+        let v: Vec<i64> = (1..=100).collect();
+        assert_eq!((percentile(&v, 50), percentile(&v, 95)), (50, 95));
+        assert_eq!((percentile(&[7], 50), percentile(&[7], 95)), (7, 7));
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("ceo", "Teambord", "")).unwrap();
+        // Echte uitvoering wordt gemeten, ook een fout (geen recht).
+        run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "team.bord_lezen", &json!({})).unwrap();
+        let _ = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "administratie.factuur_concept", &json!({}));
+        let l = tool_latency(&conn).unwrap();
+        let board = l.iter().find(|x| x.tool == "team.bord_lezen").unwrap();
+        assert_eq!((board.count, board.failed), (1, 0));
+        assert!(board.p95_ms >= board.p50_ms && board.p50_ms >= 0);
+        assert_eq!(l.iter().find(|x| x.tool == "administratie.factuur_concept").unwrap().failed, 1);
+        // Onbekend gereedschap telt niet mee (geen vervuiling met verzonnen namen).
+        let _ = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "bestaat.niet", &json!({}));
+        assert!(!tool_latency(&conn).unwrap().iter().any(|x| x.tool == "bestaat.niet"));
     }
 
     #[test]

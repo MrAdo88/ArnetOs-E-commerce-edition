@@ -1053,6 +1053,12 @@ fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
     werk::steps(&conn()?, id)
 }
 
+/// B230: echte duur per gereedschap (P50/P95, laatste 200 keer).
+#[tauri::command]
+fn tool_latency() -> Result<Vec<werk::ToolLatency>, String> {
+    werk::tool_latency(&conn()?)
+}
+
 /// Teambord (B111) van een hoofdopdracht; de gebruiker mag alle borden zien.
 #[tauri::command]
 fn work_board(root_id: i64) -> Result<Vec<arnet_core::teambord::BoardEntry>, String> {
@@ -2820,6 +2826,7 @@ pub fn run() {
             improve_dataset,
             work_list,
             work_steps,
+            tool_latency,
             dev_activity,
             codeerhulp_overzicht,
             codeerhulp_installeren,

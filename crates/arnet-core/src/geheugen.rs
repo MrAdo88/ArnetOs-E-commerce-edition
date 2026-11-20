@@ -289,6 +289,19 @@ mod tests {
     }
 
     #[test]
+    fn b230_t11_projectgeheugen_blijft_na_een_herstart() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        {
+            let conn = crate::db::open(&p).unwrap();
+            add(&conn, &p, &mem(Some("marketing"), "project", "Zomeractie", "De zomeractie loopt tot 31 augustus met 15% korting")).unwrap();
+        } // app dicht: verbinding weg
+        let conn = crate::db::open(&p).unwrap(); // app weer open
+        let ctx = context(&conn, "marketing", "Hoe lang loopt de zomeractie?").unwrap();
+        assert!(ctx.contains("31 augustus") && ctx.contains("(bron: gebruiker)"), "{ctx}");
+    }
+
+    #[test]
     fn toevoegen_zoeken_wijzigen_wissen() {
         let (_d, p, conn) = setup();
         let a = add(&conn, &p, &mem(Some("marketing"), "voorkeur", "Toon", "Schrijf informeel, met je en jij")).unwrap();
