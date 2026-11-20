@@ -10,16 +10,16 @@ founder of een native test het bevestigt (zie `BLOCKERS.md`).
 | Onderdeel | Gewicht | Criteria getest | Score | Status |
 |---|---|---|---|---|
 | Context & Intent | 10% | 3/5: ja/nee in context ✔, toestemming per actie ✔, verwijzingen ✔; ✗ contextbudget voor alle aanbieders, ✗ één ingang voor intentie | 6,0 | IN PROGRESS |
-| Tool & Capability Engine | 15% | 3/7: register met rechten ✔, risico/kosten/controle per tool ✔ (B230), lezen/web/weer/nieuws/bestanden ✔; ✗ centrale time-outs, ✗ gezondheid per tool, ✗ één register voor werk/MCP/connectors, ✗ tools selecteren per taak | 6,4 | IN PROGRESS |
-| Model Router | 10% | 4/6: nooit ongekoppeld model ✔, geen stille betaalde vervanger ✔, één model voor alle ✔, reden van keuze bewaard en zichtbaar ✔ (B230, V64); ✗ globale modus alleen-lokaal/gratis, ✗ latency/kosten per model in de keuze | 6,7 | IN PROGRESS |
+| Tool & Capability Engine | 15% | 4/7: register met rechten ✔, risico/kosten/controle per tool ✔ (B230), lezen/web/weer/nieuws/bestanden ✔, gemeten duur en mislukkingen per tool ✔ (B230, V65); ✗ centrale time-outs, ✗ één register voor werk/MCP/connectors, ✗ tools selecteren per taak | 8,6 | IN PROGRESS |
+| Model Router | 10% | 5/6: nooit ongekoppeld model ✔, geen stille betaalde vervanger ✔, één model voor alle ✔, reden van keuze bewaard en zichtbaar ✔ (B230, V64), stand "alleen gratis AI op deze computer" ✔ (B230); ✗ latency/kosten per model in de keuze | 8,3 | IN PROGRESS |
 | Task Execution | 15% | 6/7: statussen bewaard ✔, ongeldige overgangen geweigerd ✔ (B230), externe write idempotent ✔ (B230), stoppen ✔, pauzeren/hervatten ✔, pogingenteller ✔; ✗ kosten en tijd per opdracht | 12,9 | TESTED |
 | Verification & Recovery | 15% | 7/7: geen klaar zonder controle ✔ (B230), controle per soort actie ✔, aangevraagd/gestart/geslaagd/gecontroleerd apart ✔, vervanger binnen budget ✔, foutsoorten herkend ✔, herstel na herstart ✔, oplopende wachttijd tussen pogingen ✔ (B230) | 15,0 | TESTED |
 | Persistent Memory | 10% | 5/6: bronnen ✔, goedkeuren/wijzigen/wissen ✔, geheimen geweigerd ✔, werk hervat na herstart ✔, reden modelkeuze bewaard ✔ (B230); ✗ veroudering/conflicten | 8,3 | IN PROGRESS |
 | Multi-Agent | 10% | 5/6: delegeren met grenzen ✔, rechten ontvanger ✔, niet dubbel ✔, gecontroleerde overdracht ✔, belasting ✔; ✗ ARIA legt uit wie wat doet (niet getest) | 8,3 | TESTED |
 | Security & Permissions | 5% | 5/6: noodstop ✔, goedkeuring/limieten ✔, keyring ✔, injectie ✔, SSRF ✔; ✗ profielen Recommended/Advanced/Developer (nu Aanbevolen/Beperkt/Aangepast) | 4,2 | IN PROGRESS |
-| UI, Monitoring & Latency | 5% | 3/5: live venster ✔, echte dashboardcijfers ✔, kosten zichtbaar ✔; ✗ één spoor per opdracht, ✗ latency P50/P95 per stap | 3,0 | IN PROGRESS |
-| End-to-End Acceptance | 5% | 18/20 getest (`ACCEPTANCE.md`) | 4,5 | IN PROGRESS |
-| **Totaal** | 100% | | **±75% getest** | |
+| UI, Monitoring & Latency | 5% | 4/5: live venster ✔, echte dashboardcijfers ✔, kosten zichtbaar ✔, P50/P95 per gereedschap ✔ (B230); ✗ één spoor per opdracht (en latency van de spraakketen in de kern) | 4,0 | IN PROGRESS |
+| End-to-End Acceptance | 5% | 20/20 getest tegen nagebootste diensten (`ACCEPTANCE.md`) | 5,0 | TESTED |
+| **Totaal** | 100% | | **±82% getest** | |
 
 **Geverifieerd in de echte app: nog niet gemeten (0%).** De founder meldde eerder echte problemen
 (ARIA-lus, Marketing-agent faalde op een niet-gekoppelde AI); die zijn opgelost in B208–B211, maar
@@ -30,13 +30,16 @@ alleen met tests bewezen.
 - B230: statusovergangen, profiel per gereedschap, externe schrijfactie hooguit één keer.
 - B230: reden van de modelkeuze bewaard (tabel `ai_model_choices`, V64) en zichtbaar in het agentoverzicht.
 - B230: oplopende wachttijd tussen pogingen (30 s, 60 s, … max. 10 min); de ronde slaat wachtend werk over.
+- B230 (fase 2): fout of paniek in één werkstroom stopt de ronde niet (T16); stand "alleen gratis AI op deze
+  computer" (afgedwongen in de laatste AI-poort en de voorcontrole); duur per gereedschap gemeten (V65) met
+  P50/P95 in AI Connect; T11 getest (geheugen na herstart).
 
 ## Eerstvolgende taken (in deze volgorde)
-1. Centrale time-outs per gereedschap (in `ToolProfile`, echt afgedwongen).
-2. Globale modus "alleen lokaal" / "alleen gratis" in de modelrouter.
-3. T16: test dat een fout in één werkstroom de lus niet stopt.
-4. T11: test "projectgeheugen na herstart".
-5. Eén spoor per opdracht (intentie → model → gereedschap → controle) in het live venster.
+1. Eén spoor per opdracht (intentie → model → gereedschap → controle) in het live venster.
+2. Centrale time-outs per gereedschap (echt afgedwongen; nu hebben netwerk- en testgereedschap eigen grenzen).
+3. Contextbudget voor alle aanbieders (nu alleen Ollama, `contextvenster.rs`).
+4. Veroudering en conflicten in het geheugen (`geheugen.rs`).
+5. Eén register voor werk-, MCP- en connectorgereedschap (dubbel werk opheffen).
 
 ## Hervatten in een nieuwe sessie
 1. Lees dit bestand, `ACCEPTANCE.md` en `BLOCKERS.md`.
