@@ -1,0 +1,55 @@
+# One-time, branch-scoped Windows verification for Concept B.
+# Intentionally excludes installer packaging, Vulkan downloads and cloud AI.
+name: Concept B — Windows acceptance
+on:
+  push:
+    branches:
+      - feature/voice-orb-concept-b-20261116
+    paths:
+      - .github/workflows/voice-orb-concept-b-windows.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: concept-b-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Frontend tests + native Tauri build (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/command-center
+        shell: pwsh
+    steps:
+      - name: Checkout feature commit
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: apps/command-center/package-lock.json
+      - name: Cache Rust build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            apps/command-center/src-tauri -> target
+            crates/arnet-core -> target
+      - name: Install locked frontend dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Verify 14 orb checks, full frontend suite and native Windows compilation
+        run: node tools/verify-voice-orb.mjs --native
+      - name: Preserve local validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: concept-b-windows-verification
+          path: apps/command-center/.voice-orb-validation/last-run.json
+          if-no-files-found: warn
+          retention-days: 3
