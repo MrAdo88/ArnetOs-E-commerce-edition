@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 64] = [
+pub const TOOLS: [Tool; 65] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -151,6 +151,14 @@ pub const TOOLS: [Tool; 64] = [
         op: "schrijven",
         description: "Een product publiceren (zichtbaar voor klanten) of terugzetten naar concept, in Shopify (standaard) of WooCommerce (\"winkel\": \"woo\")",
         input: r#"{"product": "Bamboe telefoonhoes", "publiceren": true, "winkel": "shopify|woo"}"#,
+    },
+    // B222: aanvulvoorstel bij lage voorraad (rekent alleen; ARNET bestelt nooit).
+    Tool {
+        id: "winkel.aanvullen",
+        category: "winkel",
+        op: "lezen",
+        description: "Aanvulvoorstel: welke Shopify-producten binnenkort op raken en hoeveel je ongeveer moet bijbestellen (op basis van de verkoop van 30 dagen en de levertijd). Alleen advies; ARNET bestelt en betaalt niets",
+        input: r#"{}"#,
     },
     // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
     Tool {
@@ -2111,6 +2119,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let a = crate::shopify_schrijven::propose_product(conn, paths, settings, &item.agent_id, text(input, "titel"), text(input, "beschrijving"), &price, &list("fotos"), &list("labels"))?;
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan", a.title, a.approval_id))
         }
+        "winkel.aanvullen" => crate::aanvullen::text(conn),
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
             let bol = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("bol"));

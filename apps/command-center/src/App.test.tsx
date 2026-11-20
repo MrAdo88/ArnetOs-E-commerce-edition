@@ -2976,6 +2976,25 @@ describe("Command Center", () => {
     await expect(backend.stockSyncSet(true, "amazon")).rejects.toMatch(/Onbekende winkel/);
   });
 
+  it("B222: aanvulvoorstel (alleen advies) en winkelacties live in de Live Shell", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Aanvullen" }));
+    expect(box.getByText(/ARNET bestelt en betaalt niets/)).toBeTruthy();
+    // Hoes: 3 op voorraad, 30 verkocht in 30 dagen → 1 per dag × 28 dagen = 28 − 3 = 25.
+    expect(await box.findByText("Bestel ± 25")).toBeTruthy();
+    expect(box.getByText(/levertijd 14 dagen \(aanname/)).toBeTruthy();
+    expect(box.queryByText(/Yogamat/)).toBeNull();
+    // Een winkelactie verschijnt met haar echte stap in de Live Shell.
+    await backend.shopifyChange("prijs", "v1", "26,95");
+    const lines = (await backend.liveShell(100)).map((l) => l.text);
+    expect(lines).toContain("Winkel: Prijs Bamboe telefoonhoes: € 24,95 → € 26,95 — KLAARGEZET → WACHT OP JOU");
+  });
+
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
     const backend = createMockBackend("e-commerce");
     expect(await backend.growthImportShopify()).toBe(0);

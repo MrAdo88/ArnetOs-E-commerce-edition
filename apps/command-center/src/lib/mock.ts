@@ -173,6 +173,7 @@ import type {
   BolOffer,
   WooItem,
   StockSyncConfig,
+  RestockSuggestion,
   StockSyncDiff,
   BusinessRule,
   ShopVariant,
@@ -1632,6 +1633,8 @@ export function createMockBackend(
     ["woo.voorraad", "Voorraad van een product aanpassen (WooCommerce)"],
     ["woo.status", "Product publiceren of terug naar concept (WooCommerce)"],
   ];
+  // Aanvulvoorstel (B222): demo-verkoop van 30 dagen per product.
+  const demoSold30: Record<string, number> = { "1": 30, "2": 6 };
   // Voorraad gelijk houden (B212): zelfde regels als voorraadsync.rs (koppelen op SKU; bol.com hooguit 999).
   const stockSync: StockSyncConfig = { enabled: false, master: "shopify", last_run: null, last_note: null };
   const stockPlan = (master: string) => {
@@ -4309,7 +4312,11 @@ export function createMockBackend(
     },
     // Zelfde samenvoeging en afscherming als liveshell::feed in de kern (B159).
     async liveShell(limit) {
-      return buildShellLines(limit, [...log].reverse(), workItems, workSteps, approvals);
+      const business = businessOps.map((o) => {
+        const a = appActions.find((x) => x.id === o.action_id)!;
+        return { op_key: o.op_key, created_at: o.created_at, routine: o.routine, title: a.title, status: a.status, updated_at: a.updated_at };
+      });
+      return buildShellLines(limit, [...log].reverse(), workItems, workSteps, approvals, business);
     },
     async workTools() {
       return [
@@ -4546,6 +4553,25 @@ export function createMockBackend(
     async businessPause(paused) {
       businessPaused = paused;
       append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
+    },
+    async restockSuggestions() {
+      // Zelfde regels als aanvullen.rs: 30 dagen verkoop, levertijd (aanname 14), genoeg voor levertijd + 14 dagen.
+      const out: RestockSuggestion[] = [];
+      for (const v of shopVariants()) {
+        if (v.product_status !== "ACTIVE" || v.inventory === null) continue;
+        const sold = demoSold30[v.product_id] ?? 0;
+        const lead = 14;
+        const daysLeft = sold > 0 ? Math.floor((Math.max(v.inventory, 0) * 30) / sold) : null;
+        if (!(v.inventory <= 5 || (daysLeft !== null && daysLeft <= lead + 7))) continue;
+        const need = Math.ceil((sold * (lead + 14)) / 30);
+        out.push({
+          variant_id: v.id, name: v.product_title, sku: v.sku, stock: v.inventory, sold_30d: sold, per_day_x100: Math.floor((sold * 100) / 30), days_left: daysLeft,
+          lead_days: lead, lead_assumed: true, supplier: null, supplier_url: null,
+          order_qty: sold === 0 ? 0 : Math.max(need - Math.max(v.inventory, 0), 0),
+          reason: sold === 0 ? "Geen verkoop in 30 dagen: niet aanvullen tot er weer verkocht wordt" : `${sold} verkocht in 30 dagen; nog ${daysLeft} dag(en) voorraad; levertijd ${lead} dagen (aanname: vul de leverancier in bij Dropshipping); genoeg voor levertijd + 14 dagen`,
+        });
+      }
+      return out.sort((a, b) => (a.days_left ?? Infinity) - (b.days_left ?? Infinity) || b.order_qty - a.order_qty);
     },
     async stockSyncGet() {
       return { ...stockSync };

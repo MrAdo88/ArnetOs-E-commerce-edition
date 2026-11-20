@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
+import type { RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { BrandIcon } from "../components/BrandIcon";
@@ -107,6 +107,8 @@ export function Webshop() {
           <div className="card-note">van {s?.product_count ?? 0} producten</div>
         </div>
       </div>
+
+      <Restock />
 
       <StoreActions />
 
@@ -721,6 +723,50 @@ function StockSync() {
       )}
       {plan && plan.skipped.length > 0 && <p className="muted small">Overgeslagen: {plan.skipped.join("; ")}</p>}
       </details>
+    </section>
+  );
+}
+
+/** B222: aanvulvoorstel. Alleen advies: ARNET bestelt en betaalt niets. */
+function Restock() {
+  const { backend, navigate } = useApp();
+  const [list, setList] = useState<RestockSuggestion[] | null>(null);
+  useEffect(() => {
+    void backend.restockSuggestions().then(setList).catch(() => setList([]));
+  }, [backend]);
+  if (!list) return null;
+  return (
+    <section className="card stack" role="region" aria-label="Aanvullen">
+      <h2 className="section-title">Aanvullen (voorstel)</h2>
+      <p className="muted">
+        Producten die binnenkort op raken, met hoeveel je ongeveer moet bijbestellen: genoeg voor de levertijd plus 14 dagen, op basis van de verkoop in
+        Shopify van de laatste 30 dagen. <strong>ARNET bestelt en betaalt niets</strong>; dat doe je zelf bij je leverancier.
+      </p>
+      {list.length === 0 ? (
+        <p className="muted">Niets dat binnenkort op raakt.</p>
+      ) : (
+        <ul className="cm-list" aria-label="Aanvulvoorstellen">
+          {list.map((s) => (
+            <li key={s.variant_id} className="cm-item">
+              <div className="cm-item-head">
+                <b>{s.name}</b>
+                <span className={`sw-st ${s.order_qty > 0 ? "via" : "off"}`}>{s.order_qty > 0 ? `Bestel ± ${s.order_qty}` : "Niet aanvullen"}</span>
+              </div>
+              <p className="small">
+                Voorraad {s.stock}
+                {s.days_left !== null ? ` · nog ± ${s.days_left} dag(en)` : ""}
+                {s.supplier ? ` · leverancier ${s.supplier}` : ""}
+              </p>
+              <p className="muted small">{s.reason}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.some((s) => s.lead_assumed) && (
+        <button className="btn ghost small" onClick={() => navigate("dropshipping")}>
+          Levertijden invullen bij Dropshipping
+        </button>
+      )}
     </section>
   );
 }

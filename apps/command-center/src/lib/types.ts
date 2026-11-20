@@ -442,6 +442,23 @@ export interface WooStatus {
   items: number;
 }
 
+/** B222: aanvulvoorstel (alleen advies; ARNET bestelt niets). */
+export interface RestockSuggestion {
+  variant_id: string;
+  name: string;
+  sku: string | null;
+  stock: number;
+  sold_30d: number;
+  per_day_x100: number;
+  days_left: number | null;
+  lead_days: number;
+  lead_assumed: boolean;
+  supplier: string | null;
+  supplier_url: string | null;
+  order_qty: number;
+  reason: string;
+}
+
 /** B212: voorraad gelijk houden tussen winkels. */
 export interface StockSyncConfig {
   enabled: boolean;
