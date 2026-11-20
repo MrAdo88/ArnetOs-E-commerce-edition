@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-// --- B226 (Harness 2.0): vaste statusovergangen en een profiel per gereedschap ---
+// --- B228 (Harness 2.0): vaste statusovergangen en een profiel per gereedschap ---
 
 /// Welke statusovergangen een werkstroom mag maken. Klaar of geannuleerd is definitief, en COMPLETED kan
 /// alleen na VERIFYING: "klaar" zonder controle bestaat niet. Dezelfde status opnieuw zetten (andere
@@ -820,7 +820,7 @@ fn shorten(s: &str, max: usize) -> String {
 
 /// Status van de werkstroom én van de bijbehorende taak (pagina Taken, cijfers per agent).
 fn set_state(conn: &Connection, item: &WorkItem, state: &str, next_action: &str) -> Result<(), String> {
-    // B226: de echte huidige status (niet die van een mogelijk verouderde kopie) bepaalt of het mag.
+    // B228: de echte huidige status (niet die van een mogelijk verouderde kopie) bepaalt of het mag.
     let current: String = conn.query_row("SELECT state FROM work_items WHERE id = ?1", [item.id], |r| r.get(0)).map_err(err)?;
     if !transition_allowed(&current, state) {
         return Err(format!("Ongeldige statusovergang voor werkstroom #{}: {current} → {state}", item.id));
@@ -1074,7 +1074,7 @@ fn resolve_approvals(conn: &Connection, paths: &Paths, settings: &Settings, endp
                     let name = p["naam"].as_str().unwrap_or_default().to_string();
                     let (ok, out) = match run_tool(conn, paths, settings, endpoints, &item, &name, &p["invoer"]) {
                         Ok(o) => (true, o),
-                        // B226: onderbroken schrijfactie: niet als mislukte stap boeken (dan zou een volgende
+                        // B228: onderbroken schrijfactie: niet als mislukte stap boeken (dan zou een volgende
                         // poging hem opnieuw uitvoeren), maar geblokkeerd tot de gebruiker heeft nagekeken.
                         Err(e) if uncertain_write(&e) => {
                             add_step(conn, item.id, "controle", Some(&name), None, &e, false)?;
@@ -2104,7 +2104,7 @@ fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool) -
 }
 
 fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value) -> Result<String, String> {
-    // B226: een schrijfactie naar buiten (winkel, webhook, GitHub) gebeurt per werkstroom hooguit één keer,
+    // B228: een schrijfactie naar buiten (winkel, webhook, GitHub) gebeurt per werkstroom hooguit één keer,
     // ook na een nieuwe poging of een herstart midden in de actie.
     if tool(name).is_some_and(|t| profile(t).external_write) {
         let key = input.to_string();
@@ -4362,7 +4362,7 @@ mod tests {
         // Opruimen zodra het werk klaar is; daarna is er weer ruimte.
         assert_eq!(crate::hulpagent::cleanup(&conn, &p).unwrap(), 0, "er loopt nog werk");
         conn.execute("UPDATE work_items SET result = 'klaar' WHERE id = ?1", params![child.id]).unwrap();
-        // B226: klaar alleen via uitvoeren en controleren.
+        // B228: klaar alleen via uitvoeren en controleren.
         for s in [RUNNING, VERIFYING, COMPLETED] {
             set_state(&conn, &get(&conn, child.id).unwrap(), s, "").unwrap();
         }
@@ -4475,7 +4475,7 @@ mod tests {
         assert!(steps(&conn, parent.id).unwrap().iter().any(|s|
             s.kind == "overdrachtcontrole" && s.ok));
 
-        // Afronden gebeurt alleen tijdens het uitvoeren (B226: QUEUED → VERIFYING mag niet).
+        // Afronden gebeurt alleen tijdens het uitvoeren (B228: QUEUED → VERIFYING mag niet).
         set_state(&conn, &get(&conn, parent.id).unwrap(), RUNNING, "").unwrap();
         let parent_now = get(&conn, parent.id).unwrap();
         finish(&conn, &p, &settings, &Endpoints::default(), &parent_now,
