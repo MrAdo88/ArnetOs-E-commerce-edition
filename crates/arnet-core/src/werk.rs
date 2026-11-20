@@ -732,6 +732,13 @@ fn add_step(conn: &Connection, id: i64, kind: &str, tool: Option<&str>, input: O
     Ok(())
 }
 
+/// De laatste mislukte stap van een opdracht (fout van de AI, gereedschap of rechten), voor een eerlijke melding.
+fn last_problem(conn: &Connection, id: i64) -> Result<Option<String>, String> {
+    conn.query_row("SELECT output FROM work_steps WHERE item_id = ?1 AND ok = 0 ORDER BY id DESC LIMIT 1", [id], |r| r.get::<_, String>(0))
+        .optional()
+        .map_err(err)
+}
+
 fn shorten(s: &str, max: usize) -> String {
     if s.chars().count() <= max { s.to_string() } else { format!("{}…", s.chars().take(max).collect::<String>()) }
 }
@@ -1487,7 +1494,13 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             return Ok(());
         }
         if current.steps_used >= MAX_STEPS {
-            set_state(conn, &current, FAILED, &format!("Gestopt na {MAX_STEPS} stappen zonder resultaat"))?;
+            // B210: zeg ook wat er het laatst misging; "zonder resultaat" alleen liet de gebruiker raden.
+            let last = last_problem(conn, item.id)?;
+            let why = match last {
+                Some(p) => format!("Gestopt na {MAX_STEPS} stappen zonder resultaat. Laatste probleem: {}", shorten(&p, 300)),
+                None => format!("Gestopt na {MAX_STEPS} stappen zonder resultaat"),
+            };
+            set_state(conn, &current, FAILED, &why)?;
             return Ok(());
         }
         conn.execute("UPDATE work_items SET steps_used = steps_used + 1 WHERE id = ?1", [item.id]).map_err(err)?;
@@ -2555,6 +2568,21 @@ mod tests {
         assert!(lessons.iter().any(|m| m.kind == "les" && !m.approved && m.source == format!("werkstroom #{}", item.id)), "les voorgesteld, nog niet goedgekeurd");
         let log = read_log(&p, 20).unwrap();
         assert!(log.iter().any(|e| e.action == "Werkstroom afgerond") && log.iter().any(|e| e.action == "Gereedschap gebruikt"));
+    }
+
+    #[test]
+    fn gestopt_na_max_stappen_noemt_het_laatste_probleem_b210() {
+        // Founder (0.24.10): "Marketing: Gestopt na 30 stappen zonder resultaat" zonder te zeggen waarom.
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("finance", "Marketingplan", "")).unwrap();
+        add_step(&conn, item.id, "fout", None, None, "De AI gaf geen antwoord: Google Gemini gaf foutcode 429", false).unwrap();
+        add_step(&conn, item.id, "gereedschap", Some("gegevens.vraag"), None, "ok", true).unwrap();
+        conn.execute("UPDATE work_items SET steps_used = ?1 WHERE id = ?2", params![MAX_STEPS, item.id]).unwrap();
+        let s = ai(vec![]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let failed = get(&conn, item.id).unwrap();
+        assert_eq!(failed.state, FAILED);
+        assert!(failed.next_action.contains("Laatste probleem: De AI gaf geen antwoord: Google Gemini gaf foutcode 429"), "{}", failed.next_action);
     }
 
     #[test]
