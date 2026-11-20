@@ -3196,7 +3196,8 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-2d5-still { display: block; object-fit: cover; }
 .aria-2d5-layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* In de kop van de rechterbalk: op de plaats van het vaste portret, even hoog als de kop (210) */
-.rail-aria-slot { position: absolute; right: 118px; top: 0; bottom: 0; }
+/* ARIA zo ver naar het midden als kan zonder de naam en de statusregel links te bedekken; op een smalle balk schuift ze daarvoor iets onder de knoppen rechts */
+.rail-aria-slot { position: absolute; right: max(118px, calc(100% - 320px)); top: 0; bottom: 0; }
 .rail-aria-slot:empty { display: none; }
 .rail-aria-slot .aria-avatar { margin: 0; height: 100%; }
 .rail-aria-slot .aria-2d5 { height: 100%; width: auto !important; max-width: none !important; border-radius: 0; background: transparent; -webkit-mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); }
