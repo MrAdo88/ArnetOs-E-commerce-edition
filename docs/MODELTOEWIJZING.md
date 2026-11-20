@@ -23,7 +23,7 @@ Wat ontbrak: één plek die bijhoudt welke AI **nu** bruikbaar is, en een contro
 | 1 | Modelregister + voorcontrole vóór elke taak + leren van echte fouten | ✅ |
 | 2 | Automatisch toewijzen: ongeldige keuze vervangen door het best passende gekoppelde model; "Aanbevolen (automatisch)" en "één model voor alle agents"; bestaande foute toewijzingen omzetten | ✅ in de kern (B213); knoppen in het scherm = fase 3 |
 | 3 | Schermen: Instellingen → AI-modellen (koppelingen, gezondheid, modellen) en de eenvoudige keuze bij Agents → Instellingen |✅ (B214) |
-| 4 | Automatisch herberekenen bij koppelen/ontkoppelen en bij opstarten; controle op wat een model kan (gereedschap/tool calling, beeld); herstel van lopende taken; rest van de tests | ⏳ |
+| 4 | Automatisch herberekenen bij koppelen/ontkoppelen en bij opstarten; controle op wat een model kan (gereedschap/tool calling, beeld); herstel van lopende taken; rest van de tests |✅ (B221) |
 
 ## Hoe fase 1 werkt
 
@@ -101,6 +101,25 @@ alleen terug te zien in het verbruik per aanbieder).
   doorschakelen en de geldregel.
 - De demo-versie voor de tests (`mock.ts`) volgt dezelfde regels als de kern.
 
+## Hoe fase 4 werkt (B221)
+
+- **Vanzelf opnieuw controleren.** Bij het opstarten van de app controleert ARNET op de achtergrond één keer alles
+  wat gekoppeld is (gratis: alleen de lijst met modellen). Sla je een sleutel op of verwijder je er een, dan wordt
+  die dienst meteen opnieuw gecontroleerd. Wat niet gekoppeld is, wordt niet benaderd.
+- **Toewijzingen worden niet stilletjes gewijzigd.** Na koppelen of ontkoppelen ziet het scherm bij Agents meteen
+  welke agents een AI hebben die niet werkt; omzetten blijft jouw klik (fase 2 en 3). Intussen werken die agents door
+  via het doorschakelen.
+- **Wat een model moet kunnen.** ARNET-agents gebruiken geen "tool calling" van de AI-dienst: ze sturen gereedschap aan
+  met tekst en JSON die de kern zelf controleert. Wat een model daarvoor moet kunnen is tekst schrijven. Een model dat
+  alleen zoekt (embedding), spraak maakt of verstaat, of beelden maakt, krijgt daarom nooit een agenttaak
+  (`modelregister::unfit`) en wordt nooit als vervanger gekozen. Dit is de vertaling van test 6 naar hoe ARNET werkt.
+  Een controle op "kan beelden lezen" is niet gebouwd: geen agent stuurt nu beelden naar een taalmodel.
+- **Verlopen toegang (test 4).** De AI-diensten werken met sleutels, niet met een OAuth-inlog. Het gelijke geval is
+  getest: een geweigerde sleutel wordt na 10 minuten één keer opnieuw geprobeerd.
+- **Verbinding valt weg (test 15).** Een taak die mislukt doordat de verbinding wegvalt, telt geen verbruik, houdt
+  geen budget vast en wijzigt geen instellingen. De dienst wordt daardoor niet uitgesloten; dezelfde taak lukt zodra
+  het weer kan. Het opnieuw oppakken van de taak zelf doet de bestaande agent-runtime; daar is niets aan veranderd.
+
 ## De 15 verplichte tests
 
 | # | Test | Stand |
@@ -108,9 +127,9 @@ alleen terug te zien in het verbruik per aanbieder).
 | 1 | Gemini zonder koppeling wordt nooit aangeroepen | ✅ `t01` |
 | 2 | Een beschikbaar ander model kan het overnemen | ✅ `t02` (reservemodel met toestemming), `t02b_t11` (gratis Ollama vanzelf) |
 | 3 | Ongeldige sleutel → uitgesloten | ✅ `t03`, `t03b` |
-| 4 | Verlopen OAuth-inlog → opnieuw controleren | ⏳ fase 4 (AI-diensten werken nu met sleutels, niet met OAuth) |
+| 4 | Verlopen OAuth-inlog → opnieuw controleren | ✅ `t04` (sleutels in plaats van OAuth: geweigerde sleutel na de wachttijd opnieuw) |
 | 5 | Ollama die uit staat krijgt geen taak | ✅ `t05` |
-| 6 | Model zonder tool calling niet voor agents die gereedschap nodig hebben | ⏳ fase 4 |
+| 6 | Model zonder tool calling niet voor agents die gereedschap nodig hebben | ✅ `t06` (vertaald: een model dat geen tekst kan schrijven krijgt geen agenttaak) |
 | 7 | Nieuw gekoppelde modellen tellen vanzelf mee | ✅ `t07_t08`, `t02b_t11` |
 | 8 | Ontkoppelde modellen krijgen geen taken meer | ✅ `t07_t08` |
 | 9 | Bestaande foute toewijzingen worden omgezet | ✅ `agentbeheer::t09` |
@@ -119,7 +138,7 @@ alleen terug te zien in het verbruik per aanbieder).
 | 12 | Geen betaalde overname zonder toestemming | ✅ `t12`, `t12b` (AI uit Instellingen wel, nooit bij een geldbudget), `t12c` (andere betaalde dienst alleen met vinkje) |
 | 13 | Tegoed op → veilig herstel | ✅ `t13`, `t13b` (doorschakelen naar gratis Ollama) |
 | 14 | Geen eindeloze herhalingen bij een AI die niet werkt | ✅ `t03` |
-| 15 | Verbinding valt weg tijdens een taak zonder de taak te beschadigen | ⏳ fase 4 |
+| 15 | Verbinding valt weg tijdens een taak zonder de taak te beschadigen | ✅ `t15` |
 
 Alle tests draaien tegen nagebootste diensten (`youtube::tests::server`). Er is niet getest tegen de echte
 Gemini, OpenAI of Claude.

@@ -18,7 +18,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Modelregister: alleen gekoppelde AI krijgt een taak (B208) (20-11)
 
-🔄 Fase 1, 2 en 3 van 4 klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
+✅ Alle 4 fasen klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
 gekoppeld (bijvoorbeeld Gemini zonder sleutel), roept die AI niet meer aan. Een geweigerde sleutel of een tegoed
 dat op is, wordt niet telkens opnieuw geprobeerd. **Nieuw (fase 2, B213):** kan geen enkele keuze van een agent
 werken, dan neemt een gekoppelde AI die wél werkt de taak over: gratis Ollama en de AI uit Instellingen altijd, een andere betaalde AI alleen met
@@ -28,7 +28,7 @@ voor alle agents" weigert als dat model niet gekoppeld is. Getest met tests en t
 tegen de echte Gemini, OpenAI of Ollama, en niet in de app op een scherm. ⏳ Open:
 - ✅ geldregel (B215, jouw keuze): de AI uit Instellingen mag ook zonder vinkje overnemen; een andere betaalde AI alleen met vinkje; nooit bij een geldbudget;
 - ✅ fase 3 (B214): scherm Instellingen → AI-modellen (wat werkt nu, gratis controleren), de knop "Bekijken en omzetten" bij Agents en de keuze "Aanbevolen (automatisch)". Getest met schermtests en bekeken in een browser met de demo-versie; niet in de echte Desktop-app en niet tegen echte AI-diensten;
-- fase 4: automatisch herberekenen bij koppelen/ontkoppelen, controle op gereedschap (tool calling), rest van de tests.
+- ✅ fase 4 (B221): bij opstarten en na het koppelen of ontkoppelen van een sleutel wordt alles wat gekoppeld is vanzelf gratis gecontroleerd; een model dat geen tekst kan schrijven (zoek-, spraak- of beeldmodel) krijgt geen agenttaak; alle 15 verplichte tests zijn gedekt (4 en 6 vertaald naar hoe ARNET werkt, zie het plan). Getest met tests tegen nagebootste diensten; het controleren bij opstarten is niet in de echte app bekeken.
 ## Voorraad gelijk houden tussen winkels (B212) (20-11)
 
 ✅ Webshop → Voorraad gelijk houden: kies je leidende winkel. ARNET vergelijkt op SKU en zet verschillen klaar als

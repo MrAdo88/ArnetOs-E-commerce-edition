@@ -3881,7 +3881,10 @@ export function createMockBackend(
         const cfg = agentStore(a.id).current.config;
         const primary = cfg.model.primary;
         const provider = primary.provider === "standaard" ? def : primary.provider;
-        const reason = mockUnlinked(provider);
+        // Zelfde regel als modelregister::unfit: een model dat geen tekst kan schrijven krijgt geen agenttaak.
+        const name = (primary.model || (provider === def ? settings.ai_model : "")).toLowerCase();
+        const unfit = /embed|bge-|minilm|rerank/.test(name) ? "is een zoekmodel (embedding)" : /whisper|transcribe|^tts|-tts/.test(name) ? "is een spraakmodel" : /dall-e|imagen|gpt-image|stable-diffusion|^flux/.test(name) ? "maakt alleen beelden" : null;
+        const reason = mockUnlinked(provider) ?? (unfit ? `Het model "${name}" ${unfit} en kan geen taken voor een agent uitvoeren` : null);
         if (!reason) continue;
         const line: ModelReassignment = { agent_id: a.id, name: a.name, from_provider: provider, from_model: primary.model || (provider === def ? settings.ai_model : ""), reason, to: null, to_label: "", paid: false, skipped: "" };
         const b = cfg.budget;

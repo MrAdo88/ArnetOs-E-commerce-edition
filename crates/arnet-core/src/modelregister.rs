@@ -251,10 +251,34 @@ fn listed(models: &[String], model: &str) -> bool {
     })
 }
 
+/// Kan dit model wel tekst schrijven voor een agent? (Fase 4, verplichte test 6.) ARNET-agents
+/// gebruiken geen "tool calling" van de AI-dienst: ze sturen gereedschap aan met tekst en JSON die de
+/// kern zelf controleert. Wat een model daarvoor moet kunnen is dus: tekst schrijven. Een model dat
+/// alleen zoekt (embedding), spraak maakt of verstaat, of beelden maakt, kan dat niet en krijgt nooit
+/// een agenttaak. Alleen namen die daar onmiskenbaar op wijzen; bij twijfel mag het model.
+pub fn unfit(model: &str) -> Option<String> {
+    let m = model.to_lowercase();
+    let kind = if crate::modelkeuze::is_embedding(&m) || m.contains("rerank") {
+        "is een zoekmodel (embedding)"
+    } else if m.contains("whisper") || m.contains("transcribe") || m.starts_with("tts") || m.contains("-tts") {
+        "is een spraakmodel"
+    } else if m.contains("dall-e") || m.contains("imagen") || m.contains("gpt-image") || m.contains("stable-diffusion") || m.starts_with("flux") {
+        "maakt alleen beelden"
+    } else if m.contains("moderation") {
+        "controleert alleen tekst"
+    } else {
+        return None;
+    };
+    Some(format!("Het model \"{model}\" {kind} en kan geen taken voor een agent uitvoeren. Kies een taalmodel bij Agents → Instellingen → Intelligentie"))
+}
+
 /// Mag deze aanbieder met dit model nu een taak krijgen? `None` = ja; anders de reden.
 fn blocked(conn: &Connection, settings: &Settings, provider: &str, model: &str) -> Option<String> {
     if !PROVIDERS.contains(&provider) {
         return None;
+    }
+    if let Some(reason) = unfit(model) {
+        return Some(reason);
     }
     if let Some(reason) = unconfigured(settings, provider) {
         let _ = record(conn, settings, provider, Status::Unconfigured, &reason, None);
@@ -331,6 +355,9 @@ pub fn durable_problem(conn: &Connection, settings: &Settings, provider: &str, m
         return None;
     }
     if let Some(reason) = unconfigured(settings, provider) {
+        return Some(reason);
+    }
+    if let Some(reason) = unfit(model) {
         return Some(reason);
     }
     let row = stored(conn, settings, provider).ok().flatten()?;
@@ -444,6 +471,19 @@ pub fn verify(conn: &Connection, settings: &Settings, endpoints: &Endpoints, pro
         }
     }
     overview(conn, settings).into_iter().find(|e| e.provider == provider).ok_or_else(|| "Aanbieder niet gevonden".into())
+}
+
+/// Alles wat gekoppeld is opnieuw controleren (fase 4): bij het opstarten en na het koppelen of
+/// ontkoppelen van een AI. Gratis (alleen de lijst met modellen). Wat niet gekoppeld is, wordt niet
+/// benaderd. Een dienst die korter dan `max_age_minutes` geleden is gecontroleerd, wordt overgeslagen.
+pub fn refresh(conn: &Connection, settings: &Settings, endpoints: &Endpoints, max_age_minutes: i64) -> Vec<Entry> {
+    for e in overview(conn, settings) {
+        if e.status == Status::Unconfigured || e.status == Status::Disabled || (!e.checked_at.is_empty() && fresh(&e.checked_at, max_age_minutes)) {
+            continue;
+        }
+        let _ = verify(conn, settings, endpoints, &e.provider);
+    }
+    overview(conn, settings)
 }
 
 #[cfg(test)]
@@ -743,6 +783,106 @@ pub(crate) mod tests {
         // Claude heeft een vast standaardmodel en mag dus wel, als betaald is toegestaan.
         let r = replacement(&conn, &s, |_| true).unwrap();
         assert_eq!((r.provider.as_str(), r.paid, r.is_default), ("anthropic", true, false));
+    }
+
+    #[test]
+    fn t04_verlopen_toegang_wordt_na_de_wachttijd_opnieuw_gecontroleerd() {
+        // De AI-diensten in ARNET werken met sleutels, niet met een OAuth-inlog. Het gelijke geval: een
+        // sleutel die is geweigerd (verlopen of ingetrokken) wordt na de wachttijd één keer opnieuw
+        // geprobeerd; wordt hij weer geweigerd, dan is de dienst opnieuw uitgesloten.
+        let (_d, p, conn) = setup();
+        let _keys = Keys::set(&[]);
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.model.primary = choice("compatibel", "gpt-4o-mini");
+        cfg.model.max_retries = 0;
+        save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
+        let (url, seen) = json_server(vec![
+            ("401 Unauthorized", json!({})),
+            ("401 Unauthorized", json!({})),
+            ("200 OK", json!({"choices": [{"message": {"content": "Weer toegang"}}]})),
+        ]);
+        let s = Settings { ai_compat_url: url.clone(), ollama_url: DEAD.into(), ..Settings::default() };
+        let ep = Endpoints { compatible: Some(url), ..Endpoints::default() };
+        let expire = |minutes: i64| conn.execute("UPDATE ai_provider_status SET checked_at = ?1 WHERE provider = 'compatibel'", [store::minutes_ago(minutes)]).unwrap();
+        assert!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap_err().contains("weigert de API-sleutel"));
+        assert!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap_err().contains("niet opnieuw geprobeerd"));
+        assert_eq!(seen.lock().unwrap().len(), 1);
+        // Wachttijd voorbij: één nieuwe poging, weer geweigerd, dus weer uitgesloten.
+        expire(AUTH_BLOCK_MINUTES + 1);
+        assert!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap_err().contains("weigert de API-sleutel"));
+        assert!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap_err().contains("niet opnieuw geprobeerd"));
+        assert_eq!(seen.lock().unwrap().len(), 2);
+        // Toegang hersteld bij de dienst: na de wachttijd werkt het vanzelf weer.
+        expire(AUTH_BLOCK_MINUTES + 1);
+        assert_eq!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap(), "Weer toegang");
+        assert_eq!(overview(&conn, &s).into_iter().find(|x| x.provider == "compatibel").unwrap().status, Status::Available);
+    }
+
+    #[test]
+    fn t06_model_dat_geen_tekst_kan_schrijven_krijgt_geen_agenttaak() {
+        let (_d, p, conn) = setup();
+        let _keys = Keys::set(&[]);
+        for (model, word) in [("text-embedding-3-small", "zoekmodel"), ("nomic-embed-text", "zoekmodel"), ("whisper-1", "spraakmodel"), ("tts-1", "spraakmodel"), ("dall-e-3", "beelden")] {
+            assert!(unfit(model).unwrap().contains(word), "{model}");
+        }
+        for model in ["gpt-4o-mini", "claude-opus-5-5", "gemini-2.5-flash", "llama3.2", "auto", "", "mistral-large-latest", "qwen2.5-coder:7b"] {
+            assert!(unfit(model).is_none(), "{model}");
+        }
+        // De dienst zelf is gekoppeld en zou antwoorden, maar met dit model krijgt hij geen verzoek.
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.model.primary = choice("compatibel", "text-embedding-3-small");
+        save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
+        let (url, seen) = json_server(vec![("200 OK", json!({"choices": [{"message": {"content": "mag niet"}}]}))]);
+        let s = Settings { ai_compat_url: url.clone(), ollama_url: DEAD.into(), ..Settings::default() };
+        let e = generate(&conn, &s, &Endpoints { compatible: Some(url), ..Endpoints::default() }, "marketing", "x", "y").unwrap_err();
+        assert!(e.contains("zoekmodel") && e.contains("Kies een taalmodel"), "{e}");
+        assert_eq!(seen.lock().unwrap().len(), 0);
+        // Het staat ook in het voorstel om om te zetten (blijvend probleem), en het model zelf wordt nooit de vervanger.
+        assert!(durable_problem(&conn, &s, "compatibel", "text-embedding-3-small").is_some());
+        let s2 = Settings { ai_provider: "compatibel".into(), ai_model: "text-embedding-3-small".into(), ..s };
+        assert!(replacement(&conn, &s2, |_| true).is_none());
+    }
+
+    #[test]
+    fn t15_verbinding_valt_weg_tijdens_een_taak_zonder_schade() {
+        let (_d, p, conn) = setup();
+        let _keys = Keys::set(&[]);
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.model.primary = choice("compatibel", "gpt-4o-mini");
+        cfg.model.max_retries = 0;
+        save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
+        let count = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        let usage_before = agentconfig::usage(&conn, "marketing").unwrap();
+        // De dienst is gekoppeld, maar de verbinding valt weg (niets luistert op het adres).
+        let gone = Settings { ai_compat_url: format!("{DEAD}/v1"), ollama_url: DEAD.into(), ..Settings::default() };
+        let e = generate(&conn, &gone, &Endpoints { compatible: Some(format!("{DEAD}/v1")), ..Endpoints::default() }, "marketing", "x", "y").unwrap_err();
+        assert!(e.contains("niet bereikbaar"), "{e}");
+        // Niets beschadigd: geen verbruik geteld, geen budget vastgehouden, instellingen ongewijzigd.
+        assert_eq!(agentconfig::usage(&conn, "marketing").unwrap(), usage_before);
+        assert_eq!(count("SELECT COUNT(*) FROM agent_configs WHERE agent_id = 'marketing'"), 1);
+        assert_eq!(get(&conn, "marketing").unwrap().config.model.primary, choice("compatibel", "gpt-4o-mini"));
+        assert!(agentconfig::finops_outstanding(&conn).unwrap().is_empty());
+        // Een weggevallen internetverbinding sluit de dienst niet uit: dezelfde taak lukt zodra het weer kan.
+        let (url, seen) = json_server(vec![("200 OK", json!({"choices": [{"message": {"content": "Verbinding terug"}}]}))]);
+        let back = Settings { ai_compat_url: url.clone(), ..gone };
+        assert_eq!(generate(&conn, &back, &Endpoints { compatible: Some(url), ..Endpoints::default() }, "marketing", "x", "y").unwrap(), "Verbinding terug");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn opnieuw_controleren_raakt_alleen_gekoppelde_diensten_en_niet_te_vaak() {
+        let (_d, _p, conn) = setup();
+        let _keys = Keys::set(&[]);
+        // Alleen het eigen AI-adres is gekoppeld; Ollama staat uit. Eén antwoord: elke extra aanroep zou falen.
+        let (url, seen) = json_server(vec![("200 OK", json!({"data": [{"id": "gpt-4o-mini"}]}))]);
+        let s = Settings { ai_compat_url: url.clone(), ollama_url: DEAD.into(), ..Settings::default() };
+        let ep = Endpoints { compatible: Some(url), ..Endpoints::default() };
+        let all = refresh(&conn, &s, &ep, 30);
+        let status = |list: &[Entry], p: &str| list.iter().find(|e| e.provider == p).unwrap().status;
+        assert_eq!((status(&all, "compatibel"), status(&all, "ollama"), status(&all, "gemini")), (Status::Available, Status::Offline, Status::Unconfigured));
+        // Kort daarna nog eens: niets wordt opnieuw benaderd.
+        refresh(&conn, &s, &ep, 30);
+        assert_eq!(seen.lock().unwrap().len(), 1);
     }
 
     #[test]

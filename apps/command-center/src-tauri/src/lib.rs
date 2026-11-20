@@ -123,10 +123,31 @@ async fn secret_status() -> Result<Vec<secrets::SecretStatus>, String> {
 /// Na het wijzigen van een AI-sleutel (B208): vergeten wat het modelregister over die aanbieder wist
 /// (bijvoorbeeld "sleutel geweigerd"), zodat de nieuwe sleutel meteen een eerlijke kans krijgt. Lukt dit
 /// niet, dan blijft het opslaan van de sleutel gewoon geslaagd; de oude toestand verloopt vanzelf.
+///
+/// Fase 4: daarna wordt die aanbieder meteen gratis opnieuw gecontroleerd (alleen de lijst met modellen),
+/// zodat het scherm en de agents direct weten of de koppeling werkt. Is de sleutel verwijderd, dan wordt
+/// de dienst niet benaderd en staat hij als "niet gekoppeld".
 async fn forget_ai_status(secret: String) {
     if let Some(provider) = arnet_core::modelregister::provider_for_secret(&secret) {
-        let _ = blocking(move || arnet_core::modelregister::forget(&db::open(&paths()?)?, provider)).await;
+        let _ = blocking(move || {
+            let conn = db::open(&paths()?)?;
+            arnet_core::modelregister::forget(&conn, provider)?;
+            arnet_core::modelregister::verify(&conn, &store::load_settings(&paths()?)?, &Endpoints::default(), provider).map(|_| ())
+        })
+        .await;
     }
+}
+
+/// Bij het opstarten (fase 4): alles wat gekoppeld is één keer gratis controleren, op de achtergrond.
+/// Mislukt het (geen internet), dan start de app gewoon; de toestand staat dan eerlijk in het register.
+fn refresh_ai_register() {
+    std::thread::spawn(|| {
+        let _ = (|| -> Result<(), String> {
+            let p = paths()?;
+            arnet_core::modelregister::refresh(&db::open(&p)?, &store::load_settings(&p)?, &Endpoints::default(), 30);
+            Ok(())
+        })();
+    });
 }
 
 #[tauri::command]
@@ -2390,6 +2411,7 @@ pub fn run() {
             main_window(app)?;
             achtergrond::setup(app)?;
             updates::setup(app)?;
+            refresh_ai_register();
             // `--browser <adres>`: dat adres meteen in ARNET Browser openen (bijv. vanaf een snelkoppeling).
             let args: Vec<String> = std::env::args().collect();
             if let Some(url) = args.iter().position(|a| a == "--browser").and_then(|i| args.get(i + 1)) {
