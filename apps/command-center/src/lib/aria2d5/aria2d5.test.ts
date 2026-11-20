@@ -367,7 +367,7 @@ describe("ARIA 2.5D: de rig vervormt de goedgekeurde afbeelding", () => {
   });
 });
 
-describe("ARIA 2.5D: splitsen bij de liplijn (PixiJS, B230)", () => {
+describe("ARIA 2.5D: splitsen bij de liplijn (PixiJS, B231)", () => {
   it("boven houdt alles behalve het gat (groen), onder alleen het deel onder de liplijn (rood); samen weer heel", async () => {
     const { applyMouthMask } = await import("./mouthSplit");
     // Vier pixels: buiten de mond, rand (rood half, groen niets), binnen (beide vol), alleen rood vol.

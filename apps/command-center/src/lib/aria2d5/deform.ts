@@ -1,4 +1,4 @@
-// ARIA 2.5D — de vervorming (B228; getekend met PixiJS sinds B230). Hier wordt niets getekend: deze functies zeggen alleen waar elk
+// ARIA 2.5D — de vervorming (B228; getekend met PixiJS sinds B231). Hier wordt niets getekend: deze functies zeggen alleen waar elk
 // punt van de goedgekeurde afbeelding terechtkomt bij een houding. De afbeelding zelf blijft dezelfde.
 //
 // Diepte: het hoofd wordt behandeld als een bol. Bij draaien of knikken schuift de neus het verst, de

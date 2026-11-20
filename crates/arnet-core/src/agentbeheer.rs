@@ -48,6 +48,8 @@ pub struct AgentLine {
     pub tools: BTreeMap<String, Vec<String>>,
     /// Nam een andere AI de laatste taak over? (B226) `None` = de agent werkt met zijn eigen keuze.
     pub takeover: Option<modelregister::Takeover>,
+    /// B230: welk model de laatste taak deed en waarom (bewaard, ook na een herstart).
+    pub last_choice: Option<modelregister::ModelChoiceNote>,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -125,6 +127,7 @@ pub fn overview(conn: &Connection) -> Result<Vec<AgentLine>, String> {
             let uses_default = cfg.model.primary.provider == "standaard";
             Ok(AgentLine {
                 takeover: modelregister::last_takeover(conn, &a.id)?,
+                last_choice: modelregister::last_choice(conn, &a.id)?,
                 preset: preset_of(&a, &cfg.tools),
                 id: a.id,
                 name: a.name,

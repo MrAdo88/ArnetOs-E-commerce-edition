@@ -44,7 +44,7 @@ export async function createAriaStage(host: HTMLElement, background: HTMLCanvasE
   } catch {
     return null;
   }
-  // PixiJS pas laden als ARIA 2.5D echt getoond wordt (B230).
+  // PixiJS pas laden als ARIA 2.5D echt getoond wordt (B231).
   const { createRenderer } = await import("./pixiRenderer");
   let renderer: AriaRenderer | null = await createRenderer(foreground, images);
   if (!bg || !renderer) return null;

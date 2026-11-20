@@ -17,6 +17,14 @@ staat op main (zie [Stabilisatieplan](docs/STABILISATIE.md)). Wat blijft gelden 
 
 ---
 
+## Harness 2.0 (B230): hervatten
+
+Bij werk aan de harness (orchestratie, gereedschap, modelrouter, verificatie): lees eerst
+`docs/harness/PROGRESS.md` (stand, eerstvolgende taak, hervatprocedure), `ACCEPTANCE.md` en `BLOCKERS.md`.
+Harness 2.0 bouwt op `werk.rs` en de bestaande modules (B208): nooit een tweede platform.
+
+---
+
 ## 1. Wie en hoe
 
 - **Hoofdproduct (sinds 28-10, B52): ARNET Desktop** — één installeerbare app voor Windows, macOS

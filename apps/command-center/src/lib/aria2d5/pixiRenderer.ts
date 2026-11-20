@@ -1,4 +1,4 @@
-// ARIA 2.5D — tekent de rig met PixiJS (B230). De afbeelding van ARIA ligt als een vervormbaar net
+// ARIA 2.5D — tekent de rig met PixiJS (B231). De afbeelding van ARIA ligt als een vervormbaar net
 // (MeshSimple) op het scherm; per beeld krijgen alleen de hoekpunten een nieuwe plek uit deform.ts.
 // De afbeeldingen gaan één keer naar de grafische kaart (opnieuw alleen bij een veel andere grootte).
 //

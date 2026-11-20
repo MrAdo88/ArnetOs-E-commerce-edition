@@ -1707,8 +1707,19 @@ CREATE TABLE IF NOT EXISTS ai_takeovers (
 );
 ";
 
+/// B230 (Harness 2.0): welk model een agent het laatst gebruikte en waarom (blijft na een herstart).
+pub const SCHEMA_V64: &str = "
+CREATE TABLE IF NOT EXISTS ai_model_choices (
+    agent_id TEXT PRIMARY KEY,
+    provider TEXT NOT NULL,
+    model    TEXT NOT NULL,
+    reason   TEXT NOT NULL,
+    at       TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 63;
+pub const LATEST: i64 = 64;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -2026,6 +2037,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 63 {
         conn.execute_batch(&format!("{SCHEMA_V63} PRAGMA user_version = 63;")).map_err(err)?;
     }
+    if version < 64 {
+        conn.execute_batch(&format!("{SCHEMA_V64} PRAGMA user_version = 64;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2238,6 +2252,8 @@ mod tests {
         assert_eq!(providers, 0, "V61: modelregister");
         let takeovers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_takeovers", [], |r| r.get(0)).unwrap();
         assert_eq!(takeovers, 0, "V63: overnames door een andere AI");
+        let choices: i64 = conn.query_row("SELECT COUNT(*) FROM ai_model_choices", [], |r| r.get(0)).unwrap();
+        assert_eq!(choices, 0, "V64 (B230): reden van de modelkeuze");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

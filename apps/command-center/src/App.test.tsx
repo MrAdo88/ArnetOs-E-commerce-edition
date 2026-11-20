@@ -4105,6 +4105,23 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     expect(list.getAllByText("Aanbevolen (automatisch)").length).toBeGreaterThan(1);
   });
 
+  it("toont welk model de laatste taak deed en waarom (B230)", async () => {
+    const base = createMockBackend();
+    const backend = {
+      ...base,
+      agentsOverview: async () =>
+        (await base.agentsOverview()).map((l) =>
+          l.id === "marketing" ? { ...l, last_choice: { provider: "ollama", model: "qwen3:8b", reason: "Automatisch gekozen lokaal model (gratis): schrijftaak", at: "2026-11-20T12:00:00Z" } } : l,
+        ),
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const list = await center();
+    const note = await list.findByText("Laatste taak: qwen3:8b");
+    expect(note.getAttribute("title")).toContain("Automatisch gekozen lokaal model");
+    expect(list.getAllByText(/^Laatste taak: /)).toHaveLength(1);
+  });
+
   it("AI die niet gekoppeld is: eerst het voorstel, omzetten alleen naar een gekoppelde AI (B213)", async () => {
     const backend = createMockBackend();
     await backend.agentSetModel("marketing", "gemini", "gemini-2.5-flash");

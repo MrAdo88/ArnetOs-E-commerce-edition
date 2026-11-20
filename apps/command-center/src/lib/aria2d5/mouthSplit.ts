@@ -1,4 +1,4 @@
-// ARIA 2.5D — de afbeelding van ARIA splitsen bij de liplijn (B230). Eén keer bij het laden, niet per beeld.
+// ARIA 2.5D — de afbeelding van ARIA splitsen bij de liplijn (B231). Eén keer bij het laden, niet per beeld.
 //
 // Het kaakmasker (public/aria2d5/kaakmasker.png, zelfde grootte als het mondvak) heeft twee kanalen:
 // - rood  = het hele deel onder de liplijn (de onderlip en kin; zakt mee als de mond opengaat);

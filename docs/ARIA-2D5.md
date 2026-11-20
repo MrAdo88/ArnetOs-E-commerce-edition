@@ -32,7 +32,7 @@ master vraagt daarnaast Real-ESRGAN).
 - `lib/aria2d5/deform.ts`: de rig. De afbeelding ligt als een net van driehoeken op het scherm; per beeld
   krijgen alleen de hoekpunten een nieuwe plek. Het hoofd wordt als een bol behandeld: bij draaien schuift
   de neus het verst en het achterhaar de andere kant op (de 2.5D-diepte).
-- `lib/aria2d5/pixiRenderer.ts` (sinds B230): tekent met **PixiJS** 8.23 (MIT), als vervormbaar net
+- `lib/aria2d5/pixiRenderer.ts` (sinds B231): tekent met **PixiJS** 8.23 (MIT), als vervormbaar net
   (`MeshSimple`). Volgorde: oogwit → iris → glans → mondbinnenkant → ARIA (met een gat bij de mond) → onderlip
   en kin. Bij het laden wordt de afbeelding één keer gesplitst bij de liplijn (`mouthSplit.ts`); in rust vallen
   de delen precies over elkaar. PixiJS wordt pas geladen als ARIA 2.5D getoond wordt, en werkt zonder `eval`
