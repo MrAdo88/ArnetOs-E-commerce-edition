@@ -671,6 +671,11 @@ jobs:
             stappen die echt gebeurden: klaargezet, wacht op jou of routine, uitvoeren, gecontroleerd. Getest met tests en
             in de demo; nog niet met je echte winkel en nog niet op Windows of Mac.
 
+            v0.24.18: Het aanvulvoorstel (Webshop → Aanvullen) telt nu ook je verkoop op bol.com en WooCommerce mee, op
+            dezelfde productcode (SKU; bij bol.com je referentie). bol.com laat bestellingen maar 48 uur zien; ARNET bewaart ze
+            elk kwartier, dus bol.com telt mee vanaf het koppelen. Bij elk voorstel staat waar de verkoop vandaan komt.
+            Getest met tests en nagebootste winkels; nog niet met je echte accounts en nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
