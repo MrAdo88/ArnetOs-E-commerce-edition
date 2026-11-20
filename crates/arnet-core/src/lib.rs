@@ -8,6 +8,7 @@ pub mod ad_actions;
 pub mod bedrijfsacties;
 pub mod bol;
 pub mod agentbeheer;
+pub mod woo;
 pub mod agentconfig;
 pub mod agents;
 pub mod ai;

@@ -244,6 +244,8 @@ pub fn performer(settings: &Settings, endpoints: &Endpoints, app: &str) -> Resul
         "shopify" => Box::new(crate::shopify_schrijven::writer(settings)?),
         // B206: prijs en voorraad op bol.com (Offer API v11), na goedkeuring of als routine.
         "bol" => Box::new(crate::bol::client()?),
+        // B207: prijs, voorraad en publiceren in WooCommerce (REST API v3), na goedkeuring of als routine.
+        "woo" => Box::new(crate::woo::client()?),
         other => return Err(format!("Onbekende app: {other}")),
     })
 }

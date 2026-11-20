@@ -1371,6 +1371,7 @@ export function SettingsPage() {
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
   const [bolNote, setBolNote] = useState<Feedback>(null);
+  const [wooNote, setWooNote] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
   const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
@@ -1898,6 +1899,36 @@ export function SettingsPage() {
           <PlugZap size={16} aria-hidden /> Verbinding testen
         </button>
         <Message feedback={bolNote} />
+      </section>
+      <section className="card" role="region" aria-label="WooCommerce koppelen">
+        <h2>WooCommerce</h2>
+        <p className="muted">
+          Maak in WordPress bij WooCommerce → Instellingen → Geavanceerd → REST API een sleutel met de rechten <strong>Lezen/Schrijven</strong>, en vul
+          hieronder het adres van je winkel (met https://), de Consumer key en het Consumer secret in. Alles wordt alleen in de beveiligde sleutelopslag van
+          je computer bewaard. Aanpassen gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet.
+        </p>
+        {secret("woo_url") && <SecretField status={secret("woo_url")!} onChanged={loadSecrets} />}
+        {secret("woo_consumer_key") && <SecretField status={secret("woo_consumer_key")!} onChanged={loadSecrets} />}
+        {secret("woo_consumer_secret") && <SecretField status={secret("woo_consumer_secret")!} onChanged={loadSecrets} />}
+        <button
+          className="btn ghost"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setWooNote(null);
+            try {
+              const st = await backend.wooSyncNow();
+              setWooNote({ ok: true, text: `Verbonden met WooCommerce: ${st.items} product(en) en variant(en) gelezen` });
+            } catch (e) {
+              setWooNote({ ok: false, text: errorText(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <PlugZap size={16} aria-hidden /> Verbinding testen
+        </button>
+        <Message feedback={wooNote} />
       </section>
       </Sec>
 
