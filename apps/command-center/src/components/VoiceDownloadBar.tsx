@@ -3,7 +3,7 @@ import { useApp } from "../App";
 import type { DownloadProgress } from "../lib/types";
 
 /**
- * B222: laadbalk met echt percentage voor spraakdownloads (Whisper-modellen, stemmotor, stemmen).
+ * B223: laadbalk met echt percentage voor spraakdownloads (Whisper-modellen, stemmotor, stemmen).
  * De kern meet de gedownloade bytes; hier wordt alleen opgevraagd en getoond. Geen meting = bewegend
  * balkje zonder getal (nooit een verzonnen percentage).
  */

@@ -4,7 +4,7 @@ import { DownloadProgressLine } from "./VoiceDownloadBar";
 
 afterEach(cleanup);
 
-describe("laadbalk spraakdownloads (B222)", () => {
+describe("laadbalk spraakdownloads (B223)", () => {
   it("toont echt percentage en megabytes", () => {
     render(<DownloadProgressLine items={[{ file: "ggml-large-v3-turbo-q5_0.bin", done: 273_000_000, total: 547_000_000 }]} />);
     expect(screen.getByText("273 MB van 547 MB (49%)")).toBeTruthy();

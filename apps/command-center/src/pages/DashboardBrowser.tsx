@@ -29,7 +29,7 @@ function boundsOf(el: HTMLElement | null): EmbedBounds | null {
   const right = Math.min(r.right, window.innerWidth);
   // Een native WebView mag nooit buiten het zichtbare vlak over andere knoppen liggen.
   if (right - left < 50 || bottom - top < 120) return null;
-  // B222: de pagina is ingezoomd (tekstgrootte); het browservenster ligt in echte punten erbovenop.
+  // B223: de pagina is ingezoomd (tekstgrootte); het browservenster ligt in echte punten erbovenop.
   const z = nativeZoomFactor();
   return { x: Math.round(left * z), y: Math.round(top * z), width: Math.round((right - left) * z), height: Math.round((bottom - top) * z) };
 }

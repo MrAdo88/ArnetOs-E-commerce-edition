@@ -3292,7 +3292,7 @@ export interface VoiceInfo {
   license: string;
   installed: boolean;
 }
-/** B222: echte voortgang van een lopende spraakdownload (bytes). */
+/** B223: echte voortgang van een lopende spraakdownload (bytes). */
 export interface DownloadProgress {
   file: string;
   done: number;
