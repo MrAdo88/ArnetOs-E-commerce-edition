@@ -3809,7 +3809,8 @@ describe("Agentportretten (B74)", () => {
     expect(avatar.dataset.motion).toBe("wacht");
     expect(avatar.getAttribute("aria-hidden")).toBe("true"); // naam en status staan er al als tekst
     expect(avatar.classList.contains("still")).toBe(false);
-    expect(within(tile).getByText("Wacht op jou")).toBeTruthy();
+    // B211: de status staat als tekst in de rij van de agent (agentscherm).
+    expect(within(screen.getByRole("listitem", { name: "Marketing" })).getByText("Wacht op jou")).toBeTruthy();
     // Dropshipping heeft een signaal: stilstaande waarschuwing met markering
     const drop = screen.getByRole("button", { name: "Dropshipping: Let op" }).querySelector(".agent-avatar") as HTMLElement;
     expect([drop.dataset.motion, !!drop.querySelector(".av-badge.fout")]).toEqual(["fout", true]);
@@ -3819,7 +3820,7 @@ describe("Agentportretten (B74)", () => {
     await waitFor(() => expect(document.querySelectorAll(".agent-avatar:not(.still)").length).toBe(0));
     expect((await backend.weergaveGet()).avatar_motion).toBe(false);
     // Elke agent krijgt zijn eigen, lokale portret (geen adres van buiten)
-    const imgs = [...document.querySelectorAll(".agent-tile .agent-avatar")].map((a) => [(a as HTMLElement).dataset.agent, a.querySelector("img")?.getAttribute("src")]);
+    const imgs = [...document.querySelectorAll(".ac-who .agent-avatar")].map((a) => [(a as HTMLElement).dataset.agent, a.querySelector("img")?.getAttribute("src")]);
     expect(imgs.length).toBe(13);
     for (const [id, src] of imgs) expect(src).toBe(`/agents/${id}.webp`);
   });
@@ -3989,5 +3990,93 @@ describe("Voice Library (B178)", () => {
     fireEvent.change(lib.getByRole("combobox", { name: "Stem voor ARIA" }), { target: { value: "voice_05" } });
     await waitFor(async () => expect((await backend.weergaveGet()).voice_profiles.aria?.library).toBe("voice_05"));
     await expect(backend.voiceDesign("voice_01", "", false)).rejects.toMatch(/bevestig/);
+  });
+});
+
+describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
+  const center = async () => {
+    nav("AI Workspace");
+    return within(await screen.findByRole("list", { name: "Alle agents" }));
+  };
+
+  it("één model voor alle agents: eigen keuzes worden niet stilletjes overschreven", async () => {
+    const backend = createMockBackend();
+    await backend.agentSetModel("marketing", "gemini", "gemini-2.5-flash");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    await center();
+    const box = within(screen.getByRole("region", { name: "AI-model voor je agents" }));
+    expect(await box.findByText("1 met eigen model")).toBeTruthy();
+    fireEvent.click(box.getByRole("button", { name: "Eén model voor alle agents" }));
+    const ask = within(box.getByRole("dialog", { name: "Eigen modellen vervangen?" }));
+    expect(ask.getByText(/Marketing \(Google Gemini · gemini-2\.5-flash\)|Marketing \(.*gemini-2\.5-flash\)/)).toBeTruthy();
+    fireEvent.click(ask.getByRole("button", { name: "Nee, eigen keuzes houden" }));
+    expect((await screen.findByText(/Niets veranderd: Marketing houdt een eigen model/)).textContent).toBeTruthy();
+    expect((await backend.agentSettings("marketing")).stored.config.model.primary.provider).toBe("gemini");
+    fireEvent.click(box.getByRole("button", { name: "Eén model voor alle agents" }));
+    fireEvent.click(within(box.getByRole("dialog", { name: "Eigen modellen vervangen?" })).getByRole("button", { name: /Ja, iedereen/ }));
+    await waitFor(async () => expect((await backend.agentSettings("marketing")).stored.config.model.primary.provider).toBe("standaard"));
+    // Vorige keuze bewaard als versie (terug te zetten).
+    expect((await backend.agentSettings("marketing")).versions.some((v) => v.note.includes("één model"))).toBe(true);
+  });
+
+  it("aanbevolen rechten: eerst zien wat verandert, dan toepassen; snel instellen per agent", async () => {
+    const backend = createMockBackend();
+    await backend.agentApplyPreset("shopify", "beperkt");
+    expect((await backend.agentPresets("shopify")).current).toBe("beperkt");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const list = await center();
+    const box = within(screen.getByRole("region", { name: "Rechten van je agents" }));
+    fireEvent.click(await box.findByRole("button", { name: /Aanbevolen rechten voor alle agents/ }));
+    const preview = within(await box.findByRole("dialog", { name: "Dit verandert er" }));
+    expect(preview.getByText(/erbij: Producten beheren \(na jouw goedkeuring\)/)).toBeTruthy();
+    fireEvent.click(preview.getByRole("button", { name: "Toepassen" }));
+    expect(await screen.findByText(/Aanbevolen rechten toegepast bij Shopify/)).toBeTruthy();
+    expect((await backend.agentPresets("shopify")).current).toBe("aanbevolen");
+
+    // Snel instellen: rechten Beperkt (met zichtbaar wat eraf gaat) en zelfstandigheid.
+    const row = within(list.getByRole("listitem", { name: "Shopify" }));
+    fireEvent.click(row.getByRole("button", { name: /Snel instellen/ }));
+    const panel = within(row.getByRole("region", { name: "Snel instellen: Shopify" }));
+    fireEvent.click(panel.getByRole("tab", { name: "Rechten" }));
+    fireEvent.click(within(panel.getByRole("group", { name: "Rechten van deze agent" })).getByRole("button", { name: "Beperkt" }));
+    const perms = within(await panel.findByRole("list", { name: "Wat deze agent mag" }));
+    expect(perms.getByText(/Producten beheren/).closest("li")?.className).toBe("off");
+    fireEvent.click(panel.getByRole("button", { name: "Beperkte rechten toepassen" }));
+    expect(await panel.findByText("Beperkte rechten toegepast.")).toBeTruthy();
+    expect((await backend.agentPresets("shopify")).current).toBe("beperkt");
+    fireEvent.click(panel.getByRole("tab", { name: "Zelfstandigheid" }));
+    fireEvent.click(await panel.findByRole("button", { name: /^3 · / }));
+    fireEvent.click(panel.getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.agentSettings("shopify")).stored.config.autonomy).toBe(3));
+    // Het geldrecht verandert nooit door een voorkeuze.
+    const money = (await backend.agentSettings("shopify")).stored.config.tools.geld;
+    await backend.agentApplyPreset(null, "aanbevolen");
+    expect((await backend.agentSettings("shopify")).stored.config.tools.geld).toEqual(money);
+  });
+
+  it("pauze en start per agent vanuit het agentscherm", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const list = await center();
+    fireEvent.click(within(list.getByRole("listitem", { name: "Finance" })).getByRole("button", { name: "Finance pauzeren" }));
+    await waitFor(async () => expect((await backend.listAgents()).find((a) => a.id === "finance")?.status).toBe("gepauzeerd"));
+    fireEvent.click(await within(list.getByRole("listitem", { name: "Finance" })).findByRole("button", { name: "Finance starten" }));
+    await waitFor(async () => expect((await backend.listAgents()).find((a) => a.id === "finance")?.status).toBe("actief"));
+  });
+
+  it("tekstgrootte: standaard Groot, Extra groot wordt toegepast en bewaard", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    await waitFor(() => expect(document.documentElement.dataset.tekst).toBe("groot"));
+    expect(document.documentElement.style.getPropertyValue("zoom")).toBe("1.15");
+    fireEvent.click(screen.getByRole("button", { name: /Profiel en weergave/ }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Tekstgrootte" })).getByRole("button", { name: "Extra groot" }));
+    await waitFor(() => expect(document.documentElement.dataset.tekst).toBe("extra"));
+    expect(document.documentElement.style.getPropertyValue("zoom")).toBe("1.3");
+    expect((await backend.weergaveGet()).text_size).toBe("extra");
   });
 });

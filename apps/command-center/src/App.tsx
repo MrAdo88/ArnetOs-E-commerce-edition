@@ -57,6 +57,10 @@ import { Dock } from "./components/Dock";
 import { formatDateTime } from "./lib/format";
 import type { N8nDraft } from "./lib/n8nDraft";
 
+
+/** B211: Normaal 14px, Groot (aanbevolen) ±16px, Extra groot ±18px basistekst. */
+export const TEXT_SCALE: Record<string, number> = { normaal: 1, groot: 1.15, extra: 1.3 };
+
 export type { Page } from "./lib/navigatie";
 
 interface AppState {
@@ -187,6 +191,25 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     mq?.addEventListener?.("change", apply);
     return () => mq?.removeEventListener?.("change", apply);
   }, [weergave.theme, weergave.density, weergave.motion]);
+
+  // Tekstgrootte (B211): de hele app schaalt mee (tekst, knoppen, ruimte), zodat niets wordt afgekapt.
+  // In de app via de zoom van het venster (zoals Ctrl + in een browser; muis en schermbreedte kloppen dan),
+  // in de browser-demo via CSS-zoom.
+  const textSize = weergave.text_size ?? "groot";
+  useEffect(() => {
+    const root = document.documentElement;
+    const scale = TEXT_SCALE[textSize] ?? TEXT_SCALE.groot;
+    root.dataset.tekst = textSize;
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      import("@tauri-apps/api/webview")
+        .then((m) => m.getCurrentWebview().setZoom(scale))
+        .catch(() => {
+          root.style.setProperty("zoom", String(scale));
+        });
+    } else {
+      root.style.setProperty("zoom", String(scale));
+    }
+  }, [textSize]);
 
   // Taal van de interface (B100): lang en schrijfrichting op <html> (Arabisch: rechts naar links)
   const uiLang = weergave.ui_language || "nl";
@@ -363,7 +386,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
                     {tl(`group.${group.id}`, group.label)} › {tl(`nav.${page}`, info.label)}
                   </div>
                 )}
-                <h1>{page === "workspace" ? "AI Workspace" : page === "launcher" ? "Applicaties" : tl(`nav.${page}`, info.label)}</h1>
+                <h1>{page === "workspace" ? tl("nav.workspace", "Alle agents") : page === "launcher" ? "Applicaties" : tl(`nav.${page}`, info.label)}</h1>
               </header>
             )}
             {!showWizard && <PageErrorBoundary key={page}>

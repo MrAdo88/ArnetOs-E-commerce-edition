@@ -122,7 +122,8 @@ const norm = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const LEAD = /^(?:(?:hey|he|hoi|hallo|ok|oke)\s+)?(?:aria\s*)?(?:(?:kun je|kan je|wil je|zou je|can you|could you|would you|please|alsjeblieft|graag)\s+)*/;
+// B210: spraakherkenning schrijft de naam soms anders ("Hey Arya, ..."); dat mag de opdracht niet breken.
+const LEAD = /^(?:(?:hey|he|hoi|hallo|ok|oke|okay|oké)[,\s]+)?(?:(?:aria|arya|ariya|arja|ariah|aaria)\b[,\s]*)?(?:(?:kun je|kan je|wil je|zou je|can you|could you|would you|please|alsjeblieft|graag)\s+)*/;
 const VERBS =
   /^(?:open(?:en)?|opent|ga(?:\s+naar)?|navigeer(?:\s+naar)?|toon(?:\s+me)?|laat(?:\s+me)?\s+zien|start(?:en)?|breng\s+me\s+naar|zet|schakel(?:\s+naar|\s+over\s+naar)?|show(?:\s+me)?|go(?:\s+to)?|navigate(?:\s+to)?|take\s+me\s+to|bring\s+me\s+to|switch(?:\s+to)?|launch|display)\s+/;
 const FILLER = /\b(?:mijn|m'n|de|het|een|naar|me|my|the|a|to|map|folder|scherm|pagina|page|app|website|site|venster|aan|on|op|in|weer|even|alsjeblieft|please)\b/g;

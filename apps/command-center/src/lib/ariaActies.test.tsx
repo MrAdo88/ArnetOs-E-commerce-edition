@@ -523,6 +523,34 @@ describe("ARIA-acties (B102)", () => {
     await within(rail).findByText(/2 van 2 bestand\(en\) teruggezet/);
   });
 
+  it("B211: 'prima, doe maar' bevestigt het verplaatsen; 'nee, laat maar' laat een plan liggen", async () => {
+    const backend = createMockBackend();
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    await backend.ariaAllowApp("linux:blender", true);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const say = async (text: string) => {
+      const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.submit(input.closest("form")!);
+    };
+    await say("zoek de nieuwste glb");
+    await within(rail).findByText(/Nieuwste glb: avatar_malik_v3.glb/);
+    await say("verplaats ze naar projectmap Klant");
+    await within(rail).findByRole("button", { name: "Bevestigen" });
+    await say("Prima, doe maar.");
+    await within(rail).findAllByText(/2 van 2 bestand\(en\) verplaatst naar "Klant"/);
+    expect(within(rail).queryByRole("button", { name: "Bevestigen" })).toBeNull();
+    // Een plan: "nee, laat maar" voert niets uit en haalt de knop weg.
+    await say("ga verder met mijn 3D-avatar");
+    await within(rail).findByRole("button", { name: "Plan uitvoeren" });
+    await say("Nee, laat maar.");
+    await within(rail).findByText(/Oké, ik laat het zo; er is niets gedaan/);
+    expect(within(rail).queryByRole("button", { name: "Plan uitvoeren" })).toBeNull();
+    expect((await backend.ariaRunningApps()).length).toBe(0);
+  });
+
   it("B130: venster naar voren halen en zien welke programma's draaien", async () => {
     const backend = createMockBackend();
     const tg = await targets();
@@ -726,6 +754,12 @@ describe("ARIA-acties (B102)", () => {
     // Precies de zin van de founder (foto, 0.24.6 gaf "geen actuele weergegevens").
     expect(p("wat is het weer momenteel in roosendaal")).toEqual([{ type: "weather", place: "roosendaal", day: 0 }]);
     expect(p("weer in Utrecht")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    // B210: zo schreef de spraakherkenning het bij de founder (0.24.10), en dat werd geen weerbericht.
+    expect(p("Hey Arya, can you tell me what weather is in Rwanda?")).toEqual([{ type: "weather", place: "rwanda", day: 0 }]);
+    expect(p("Hey Aria, what is the weather in Utrecht?")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    expect(p("Okay, can you tell me the weather in London")).toEqual([{ type: "weather", place: "london", day: 0 }]);
+    // "Arya" als begin van een gewoon woord blijft staan.
+    expect(p("Aryan Bakery news")).toEqual([{ type: "news", topic: "algemeen" }]);
     expect(p("het weer")).toEqual([{ type: "weather", place: "", day: 0 }]);
     expect(p("Geef me het weer van morgen in Rotterdam")).toEqual([{ type: "weather", place: "rotterdam", day: 1 }]);
     expect(p("Hoe warm wordt het morgen?")).toEqual([{ type: "weather", place: "", day: 1 }]);

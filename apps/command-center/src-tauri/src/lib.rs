@@ -582,6 +582,44 @@ fn agent_settings_reset(agent_id: String) -> Result<agentconfig::StoredConfig, S
     agentconfig::reset(&conn()?, &paths()?, &agent_id, agentconfig::USER)
 }
 
+// B211: agentbeheer in één scherm.
+#[tauri::command]
+fn agents_overview() -> Result<Vec<arnet_core::agentbeheer::AgentLine>, String> {
+    arnet_core::agentbeheer::overview(&conn()?)
+}
+
+#[tauri::command]
+fn agent_presets(agent_id: String) -> Result<arnet_core::agentbeheer::Presets, String> {
+    arnet_core::agentbeheer::presets(&conn()?, &agent_id)
+}
+
+#[tauri::command]
+fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_core::agentbeheer::BulkResult, String> {
+    let (c, p) = (conn()?, paths()?);
+    match agent_id {
+        Some(id) => {
+            let name = arnet_core::agents::get(&c, &id)?.name;
+            let changed = arnet_core::agentbeheer::apply_preset(&c, &p, &id, &preset, agentconfig::USER)?;
+            Ok(if changed {
+                arnet_core::agentbeheer::BulkResult { changed: vec![name], ..Default::default() }
+            } else {
+                arnet_core::agentbeheer::BulkResult { unchanged: vec![name], ..Default::default() }
+            })
+        }
+        None => arnet_core::agentbeheer::apply_preset_all(&c, &p, &preset, agentconfig::USER),
+    }
+}
+
+#[tauri::command]
+fn agents_use_default_model(replace_overrides: bool) -> Result<arnet_core::agentbeheer::BulkResult, String> {
+    arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, replace_overrides, agentconfig::USER)
+}
+
+#[tauri::command]
+fn agent_set_model(agent_id: String, provider: String, model: String) -> Result<(), String> {
+    arnet_core::agentbeheer::set_model(&conn()?, &paths()?, &agent_id, &provider, &model, agentconfig::USER)
+}
+
 #[tauri::command]
 fn agent_settings_export(agent_id: String) -> Result<String, String> {
     agentconfig::export(&conn()?, &agent_id)
@@ -2771,6 +2809,11 @@ pub fn run() {
             agent_settings_save,
             agent_settings_restore,
             agent_settings_reset,
+            agents_overview,
+            agent_presets,
+            agent_apply_preset,
+            agents_use_default_model,
+            agent_set_model,
             agent_settings_export,
             agent_settings_import,
             agent_settings_test,

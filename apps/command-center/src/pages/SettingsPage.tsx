@@ -1253,6 +1253,7 @@ function WeergaveCard() {
       )}
       <div className="form-grid">
         <Segmented<ThemeChoice> label="Thema" value={weergave.theme} options={[["donker", "Donker"], ["licht", "Licht"], ["systeem", "Systeem"]]} onChange={(theme) => setWeergave({ theme })} />
+        <Segmented label="Tekstgrootte" value={weergave.text_size ?? "groot"} options={[["normaal", "Normaal"], ["groot", "Groot (aanbevolen)"], ["extra", "Extra groot"]]} onChange={(text_size) => setWeergave({ text_size })} />
         <Segmented label="Ruimte" value={weergave.density} options={[["ruim", "Ruim"], ["compact", "Compact"]]} onChange={(density) => setWeergave({ density })} />
         <Segmented label="Beweging (overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
         <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />

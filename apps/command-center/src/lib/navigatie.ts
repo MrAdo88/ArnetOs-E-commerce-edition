@@ -160,7 +160,8 @@ export interface Group {
 export const GROUPS: Group[] = [
   { id: "home", label: "Dashboard", icon: House, pages: ["dashboard"] },
   { id: "werk", label: "Mijn Werk", icon: SquareCheckBig, pages: ["tasks", "commander", "approvals", "notifications", "log"] },
-  { id: "ai", label: "Agents", icon: Bot, pages: ["workspace", "team", "agents", "learning", "aiconnect"] },
+  { id: "ai", label: "Agents", icon: Bot, pages: ["workspace", "agents", "learning", "aiconnect"] },
+  // B211: "Mijn team" (toevoegen/archiveren) zit in het agentscherm achter een knop; geen aparte menuregel meer.
   {
     id: "apps",
     label: "Apps",

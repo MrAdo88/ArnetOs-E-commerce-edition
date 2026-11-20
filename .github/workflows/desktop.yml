@@ -627,6 +627,23 @@ jobs:
             achteraf terug. Een product met een aanbiedingsprijs krijgt geen nieuwe gewone prijs. Getest met tests en
             tegen een nagebootste WooCommerce-winkel; nog niet met een echte winkel en nog niet op Windows of Mac.
 
+            v0.24.13: ARIA begrijpt je beter. Zeg je "ja graag" of "put marketing on this" nadat ARIA aanbiedt het
+            team in te zetten, dan gaat het team echt aan het werk (eerder kwam steeds dezelfde belofte terug). "Hey Arya"
+            (zo schrijft de spraakherkenning de naam soms) breekt een opdracht niet meer, dus ook "what's the weather in
+            Rwanda" werkt. Een eerdere foutmelding laat ARIA niet meer bij elke vraag "technisch probleem" zeggen, en ARIA
+            weet dat je via de Praat-knop met haar praat. Bij een foutcode van OpenAI, Gemini of een andere AI zie je nu
+            ook de uitleg van die dienst (zonder sleutels), en "gestopt na 30 stappen" zegt wat er het laatst misging.
+            Getest met tests en een nagespeeld gesprek tegen een nagebootste AI; nog niet in de app op Windows.
+
+            v0.24.14: ARNET is eenvoudiger. Agents → Alle agents toont het hele team op één scherm: wat elke agent doet,
+            welk AI-model en welke rechten, met Start/Pauze en "Snel instellen" (AI-model, rechten, zelfstandigheid en een
+            opdracht, zonder lange instellingenpagina). Met "Eén model voor alle agents" gebruikt iedereen het model uit
+            Instellingen; een eigen keuze van een agent wordt alleen vervangen als jij dat bevestigt. Rechten kies je als
+            Aanbevolen, Beperkt of Aangepast, en je ziet vooraf wat er verandert (het recht om te betalen verandert nooit
+            vanzelf). De tekst is groter (Profiel en weergave → Tekstgrootte: Normaal, Groot of Extra groot), knoppen die je
+            kunt indrukken zijn groen, en ARIA begrijpt "prima, doe maar" of "nee, laat maar" als antwoord op haar vraag.
+            Getest met tests en in de demo; nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

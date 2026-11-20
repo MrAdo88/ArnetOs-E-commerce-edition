@@ -434,6 +434,7 @@ export const HOME_BLOCKS: HomeBlock[] = ["vandaag", "agents", "activiteit", "sne
 export const DEFAULT_WEERGAVE: Weergave = {
   theme: "donker",
   density: "ruim",
+  text_size: "groot",
   sidebar_collapsed: false,
   rail_collapsed: false,
   pinned: [],
