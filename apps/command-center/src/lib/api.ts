@@ -273,6 +273,8 @@ import type {
   BusinessOverview,
   BolOffer,
   BolStatus,
+  WooItem,
+  WooStatus,
   BusinessProposed,
   BusinessRule,
   ShopVariant,
@@ -693,6 +695,11 @@ export interface Backend {
   bolSyncNow(): Promise<BolStatus>;
   bolOffers(): Promise<BolOffer[]>;
   bolChange(kind: "prijs" | "voorraad", offer: string, value: string): Promise<BusinessProposed>;
+  /** WooCommerce (B207). value bij status: "publish" of "draft". */
+  wooStatus(): Promise<WooStatus>;
+  wooSyncNow(): Promise<WooStatus>;
+  wooItems(): Promise<WooItem[]>;
+  wooChange(kind: "prijs" | "voorraad" | "status", item: string, value: string): Promise<BusinessProposed>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
   financeOverview(): Promise<FinanceOverview>;
@@ -1277,6 +1284,10 @@ export const tauriBackend: Backend = {
   bolSyncNow: () => invoke("bol_sync_now"),
   bolOffers: () => invoke("bol_offers"),
   bolChange: (kind, offer, value) => invoke("bol_change", { kind, offer, value }),
+  wooStatus: () => invoke("woo_status"),
+  wooSyncNow: () => invoke("woo_sync_now"),
+  wooItems: () => invoke("woo_items"),
+  wooChange: (kind, item, value) => invoke("woo_change", { kind, item, value }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
   financeOverview: () => invoke("finance_overview"),

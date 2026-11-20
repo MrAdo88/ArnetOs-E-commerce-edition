@@ -135,22 +135,22 @@ pub const TOOLS: [Tool; 64] = [
         id: "winkel.prijs",
         category: "winkel",
         op: "schrijven",
-        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com)",
-        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol"}"#,
+        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com) of naam/SKU (WooCommerce)",
+        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol|woo"}"#,
     },
     Tool {
         id: "winkel.voorraad",
         category: "winkel",
         op: "schrijven",
-        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\"). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
-        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol"}"#,
+        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\"). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
+        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol|woo"}"#,
     },
     Tool {
         id: "winkel.publiceren",
         category: "winkel",
         op: "schrijven",
-        description: "Een product in Shopify publiceren (zichtbaar voor klanten) of terugzetten naar concept",
-        input: r#"{"product": "Bamboe telefoonhoes", "publiceren": true}"#,
+        description: "Een product publiceren (zichtbaar voor klanten) of terugzetten naar concept, in Shopify (standaard) of WooCommerce (\"winkel\": \"woo\")",
+        input: r#"{"product": "Bamboe telefoonhoes", "publiceren": true, "winkel": "shopify|woo"}"#,
     },
     // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
     Tool {
@@ -2101,7 +2101,17 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
             let bol = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("bol"));
+            let woo = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("woo"));
             let r = match name {
+                "winkel.prijs" if woo => {
+                    let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
+                    crate::woo::propose_price(conn, paths, &item.agent_id, &product, &price)?
+                }
+                "winkel.voorraad" if woo => {
+                    let n = input["aantal"].as_i64().or_else(|| input["aantal"].as_str().and_then(|t| t.trim().parse().ok())).ok_or("Aantal ontbreekt")?;
+                    crate::woo::propose_stock(conn, paths, &item.agent_id, &product, n)?
+                }
+                "winkel.publiceren" if woo => crate::woo::propose_status(conn, paths, &item.agent_id, &product, input["publiceren"].as_bool().unwrap_or(true))?,
                 "winkel.prijs" if bol => {
                     let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
                     crate::bol::propose_price(conn, paths, &item.agent_id, &product, &price)?

@@ -16,6 +16,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## WooCommerce: producten, prijs, voorraad en publiceren (B207) (20-11)
+
+✅ Vul je winkeladres en je WooCommerce REST-sleutel (Lezen/Schrijven) in bij Instellingen → Webshop → WooCommerce.
+ARNET haalt dan je producten en varianten op en kan prijs, voorraad en publiceren aanpassen, met dezelfde regels als
+Shopify en bol.com. Getest tegen een nagebootste WooCommerce-server. ⏳ Open: een echte test met een
+WooCommerce-winkel.
+
 ## bol.com: aanbiedingen, prijs en voorraad (B206) (19-11)
 
 ✅ Vul je bol.com Client ID en secret in bij Instellingen → Webshop → bol.com. ARNET haalt dan je aanbiedingen op en

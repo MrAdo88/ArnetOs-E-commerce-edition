@@ -156,6 +156,9 @@ export type SecretName =
   | "github_token"
   | "bol_client_id"
   | "bol_client_secret"
+  | "woo_url"
+  | "woo_consumer_key"
+  | "woo_consumer_secret"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -414,6 +417,29 @@ export interface BolOffer {
   stock: number | null;
   corrected_stock: number | null;
   on_hold: boolean;
+}
+
+/** B207: WooCommerce-product of -variant (momentopname). */
+export interface WooItem {
+  /** "p:12" of "v:12:34". */
+  id: string;
+  product_id: number;
+  variation_id: number | null;
+  name: string;
+  sku: string;
+  status: string;
+  regular_price_cents: number | null;
+  /** Actieve aanbiedingsprijs: ARNET past de gewone prijs dan niet aan. */
+  on_sale: boolean;
+  manage_stock: boolean;
+  stock: number | null;
+}
+
+export interface WooStatus {
+  configured: boolean;
+  last_sync: string | null;
+  last_error: string | null;
+  items: number;
 }
 
 export interface BolStatus {
@@ -2751,7 +2777,7 @@ export interface McpSelfTest {
 }
 
 // ---- App-koppelingen (B71) ----
-export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify" | "bol";
+export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify" | "bol" | "woo";
 export interface AppAccount {
   app: AppId;
   account: string;
