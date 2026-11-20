@@ -151,7 +151,7 @@ export function VoicePanel({
   quick,
   ariaWork = null,
 }: {
-  /** Echte toestand van het werk dat ARIA heeft uitgezet (B227); stuurt alleen de avatar aan. */
+  /** Echte toestand van het werk dat ARIA heeft uitgezet (B228); stuurt alleen de avatar aan. */
   ariaWork?: AgentState | null;
   /** Snelknoppen naast "Praat" (Chat, Afbeelding, Video, Taken; B92). */
   quick?: React.ReactNode;

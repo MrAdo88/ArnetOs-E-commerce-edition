@@ -20,7 +20,7 @@ export const DONE_WINDOW_MS = 2 * 60 * 1000;
 const ACTIVE: WorkItem["state"][] = ["RUNNING", "VERIFYING", "QUEUED"];
 
 /**
- * De echte toestand van ARIA zelf (B227), afgeleid uit het werk dat ARIA heeft uitgezet
+ * De echte toestand van ARIA zelf (B228), afgeleid uit het werk dat ARIA heeft uitgezet
  * (`created_by === "aria"`). Nooit verzonnen: zonder werk is ARIA in rust; de noodstop gaat voor alles.
  * Een fout of "klaar" telt twee minuten; daarna keert ARIA terug naar rust.
  */

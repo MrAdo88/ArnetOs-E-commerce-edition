@@ -1,4 +1,4 @@
-# ARIA 2.5D: het levende portret (B227)
+# ARIA 2.5D: het levende portret (B228)
 
 ARIA kan op drie manieren getoond worden (Instellingen → Algemeen → Weergave → "Weergave van ARIA"):
 

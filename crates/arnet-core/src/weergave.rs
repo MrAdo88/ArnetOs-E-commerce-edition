@@ -40,7 +40,7 @@ pub struct Weergave {
     /// Avatar van ARIA uit de Avatar Collection (bijv. "maya"); leeg = het vaste portret.
     /// Alleen een uiterlijk: geen rol, recht of werkstroom.
     pub aria_avatar: String,
-    /// Hoe ARIA getoond wordt (B227): "2d" (vast portret), "2.5d" (levend met diepte) of "3d"
+    /// Hoe ARIA getoond wordt (B228): "2d" (vast portret), "2.5d" (levend met diepte) of "3d"
     /// (personage uit de collectie). Leeg = zoals voorheen: 3D als er een personage gekozen is.
     pub aria_weergave: String,
     pub hidden_blocks: Vec<String>,
@@ -487,7 +487,7 @@ mod tests {
         assert!(w.avatar_motion, "oud bestand zonder het veld: avataranimaties aan");
         assert_eq!(w.aria_avatar, "", "oud bestand zonder het veld: vast portret");
         assert_eq!(w.aria_weergave, "", "oud bestand zonder het veld: weergave zoals voorheen");
-        // Weergave van ARIA (B227): alleen 2D, 2.5D of 3D; de keuze blijft bewaard.
+        // Weergave van ARIA (B228): alleen 2D, 2.5D of 3D; de keuze blijft bewaard.
         let keuze = Weergave { aria_weergave: "2.5d".into(), ..Weergave::default() };
         save(&p, &keuze).unwrap();
         assert_eq!(load(&p).aria_weergave, "2.5d");

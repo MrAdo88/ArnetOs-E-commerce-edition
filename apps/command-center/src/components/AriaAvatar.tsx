@@ -1,4 +1,4 @@
-// De avatar van ARIA (B108, B227): beweegt mee met de ECHTE toestand: luistert (microfoon aan), denkt
+// De avatar van ARIA (B108, B228): beweegt mee met de ECHTE toestand: luistert (microfoon aan), denkt
 // (bezig met herkennen/antwoorden), spreekt (het antwoord wordt voorgelezen), en daarbuiten het echte
 // werk dat ARIA heeft uitgezet (bezig, wacht op goedkeuring, klaar, fout). De mond volgt de gemeten
 // geluidssterkte van de voorgelezen stem; zonder geluid blijft hij dicht.

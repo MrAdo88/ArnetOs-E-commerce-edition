@@ -1,4 +1,4 @@
-// Voorbeeld van ARIA 2.5D bij Instellingen → Weergave (B227): bekijk hoe ARIA op elke toestand
+// Voorbeeld van ARIA 2.5D bij Instellingen → Weergave (B228): bekijk hoe ARIA op elke toestand
 // reageert, met de gemeten beelden per seconde erbij. Dit is een voorbeeld: de knoppen bootsen een
 // toestand na. In de rechterbalk volgt ARIA alleen wat er echt gebeurt.
 import { useEffect, useRef, useState } from "react";

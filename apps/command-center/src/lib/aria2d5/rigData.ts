@@ -1,4 +1,4 @@
-// ARIA 2.5D — de vaste gegevens van de rig (B227). De getallen zijn plekken in de goedgekeurde
+// ARIA 2.5D — de vaste gegevens van de rig (B228). De getallen zijn plekken in de goedgekeurde
 // masterafbeelding (1323 × 2020 beeldpunten; zie branding/aria-master). Ze horen bij de bestanden in
 // public/aria2d5 en worden gemaakt door branding/aria-master/lagen/maak_lagen_*.py.
 

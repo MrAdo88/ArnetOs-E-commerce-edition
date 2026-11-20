@@ -16,7 +16,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
-## ARIA 2.5D: het levende portret (B227) (20-11)
+## ARIA 2.5D: het levende portret (B228) (20-11)
 
 🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd (uitleg: `docs/ARIA-2D5.md`).
 Bij Instellingen → Weergave kies je 2D (vast portret), 2.5D (de goedgekeurde ARIA die leeft) of 3D (personage).
@@ -538,7 +538,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ✅ Engineering-team van 13 agents (B64): lezen, voorstellen en tests draaien (met goedkeuring) in ~/Projecten
 - ✅ AI-codeerhulp met één klik (B180): Dashboard → Jouw werkplek → AI-codeerhulp. Aider (pipx/uv), Continue, Cline en Roo Code (extensie voor VSCodium/VS Code) met bevestiging en controle achteraf; OpenHands als handleiding (Docker, grote download). ⏳ Echte installatie nog niet getest (testomgeving stond dat niet toe; geen editor aanwezig)
 - ✅ Voorstellen als codewijziging toepassen: agents wijzigen in een werkkopie (B169); na jouw akkoord wordt het verschil een git-branch `arnet/…` met één commit in het echte project, zonder je werkmap of huidige branch te raken en zonder pushen (B179). Overnemen (merge) doe je zelf
-- 🔄 Afgeschermd testen: Linux ✅ (`unshare`/`prlimit`, B173); macOS ✅ met `sandbox-exec`, geen netwerk (B184; bevestigd op een GitHub-Mac, B185); Windows 🔄 begrensd met een taakobject (geheugen, rekentijd, processen, hele procesboom stoppen; B187), ⏳ netwerk dichtzetten (vraagt beheerdersrechten of AppContainer; de uitkomst zegt eerlijk "NIET afgeschermd")
+- 🔄 Afgeschermd testen: Linux ✅ (`unshare`/`prlimit`, B173); macOS ✅ met `sandbox-exec`, geen netwerk (B184; bevestigd op een GitHub-Mac, B185); Windows ✅ begrensd met een taakobject (B187) en geen internet tijdens de tests via een tijdelijke firewallregel (B227; één toestemmingsvraag van Windows per testrun; bouwen en 127.0.0.1 niet afgedekt)
 - 🔄 DevOps met goedkeuring: lokale branch + commit ✅ (B179); pushen van `arnet/`-branches, conflicten vooraf melden en concept-pull request ✅ (B181); ⏳ CI starten en uitrollen (bewust nog niet: GitHub Actions en servers)
 
 **Design**

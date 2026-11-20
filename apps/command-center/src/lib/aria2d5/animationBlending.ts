@@ -1,4 +1,4 @@
-// ARIA 2.5D — rekenhulpen voor vloeiende overgangen (B227).
+// ARIA 2.5D — rekenhulpen voor vloeiende overgangen (B228).
 // Alles hier is tijdgebaseerd: dezelfde beweging op 30, 60 of 120 beelden per seconde.
 
 export const clamp = (v: number, lo: number, hi: number) => (Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : lo);

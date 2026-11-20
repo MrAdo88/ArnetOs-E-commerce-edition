@@ -44,7 +44,7 @@ describe("avatar van ARIA (B108)", () => {
     expect(within(rail2).getByRole("img", { name: /Maya/ })).toBeTruthy();
   });
 
-  it("2D, 2.5D of 3D (B227): zonder keuze blijft alles zoals voorheen; 3D kan alleen met een personage", () => {
+  it("2D, 2.5D of 3D (B228): zonder keuze blijft alles zoals voorheen; 3D kan alleen met een personage", () => {
     expect(ariaPresentatie({ aria_weergave: "", aria_avatar: "" })).toBe("2d");
     expect(ariaPresentatie({ aria_weergave: "", aria_avatar: "maya" })).toBe("3d");
     expect(ariaPresentatie({ aria_avatar: "maya" })).toBe("3d");
@@ -55,7 +55,7 @@ describe("avatar van ARIA (B108)", () => {
     expect(ariaPresentatie({ aria_weergave: "3d", aria_avatar: "bestaat-niet" })).toBe("2d");
   });
 
-  it("ARIA volgt haar echte werk; het gesprek gaat voor en er is altijd precies één toestand (B227)", () => {
+  it("ARIA volgt haar echte werk; het gesprek gaat voor en er is altijd precies één toestand (B228)", () => {
     const now = Date.parse("2026-11-20T12:00:00Z");
     const item = (over: Partial<WorkItem>): WorkItem => ({ id: 1, parent_id: null, state: "RUNNING", created_by: "aria", agent_id: "marketing", updated_at: "2026-11-20T11:59:30Z", ...over }) as WorkItem;
     expect(ariaWorkState([], null, now)).toBe("rust");

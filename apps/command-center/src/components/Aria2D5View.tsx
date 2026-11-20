@@ -1,4 +1,4 @@
-// ARIA 2.5D (B227): het levende personage in haar vaste kamer. Dit onderdeel is alleen het venster;
+// ARIA 2.5D (B228): het levende personage in haar vaste kamer. Dit onderdeel is alleen het venster;
 // het tekenen en de tekenlus zitten in lib/aria2d5. Er is geen React-render per beeld: de toestand
 // wordt per beeld uit een verwijzing gelezen en de meetcijfers worden rechtstreeks in de pagina gezet.
 import { useEffect, useRef, useState, type ReactNode } from "react";

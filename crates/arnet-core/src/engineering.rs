@@ -579,6 +579,155 @@ pub(crate) mod begrenzing {
     }
 }
 
+/// Windows-firewall tijdens tests van code van buiten (B227, keuze A van de founder). Staat standaard uit in de
+/// bibliotheek (tests, andere programma's); de app zet hem aan bij het starten.
+static WINDOWS_FIREWALL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tijdens tests van code van buiten op Windows het internet dichtzetten met een tijdelijke firewallregel.
+pub fn set_windows_firewall(aan: bool) {
+    WINDOWS_FIREWALL.store(aan, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn windows_firewall() -> bool {
+    WINDOWS_FIREWALL.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Uit de JSON-uitvoer van `cargo test --no-run --message-format=json` de testprogramma's halen.
+pub fn cargo_testprogrammas(json_lines: &str) -> Vec<PathBuf> {
+    let mut out: Vec<PathBuf> = json_lines
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|v| v["reason"] == "compiler-artifact" && v["profile"]["test"] == true)
+        .filter_map(|v| v["executable"].as_str().map(PathBuf::from))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Welke programma's het internet niet op mogen tijdens de test (Windows-firewall werkt per programma).
+/// Rust: eerst bouwen (met internet, zoals altijd), daarna alleen de testprogramma's blokkeren. JavaScript en
+/// Python: de interpreter (node.exe, python.exe), zolang de test loopt ook voor andere programma's die die gebruiken.
+/// Go: niet mogelijk (testprogramma's in een tijdelijke map).
+pub fn te_blokkeren(root: &Path, prog: &str) -> Result<Vec<PathBuf>, String> {
+    let waar = |naam: &str| -> Result<Vec<PathBuf>, String> {
+        let zoek = if cfg!(windows) { "where" } else { "which" };
+        let out = crate::proces::stil(zoek).arg(naam).stdin(Stdio::null()).output().map_err(|e| format!("{naam} niet te vinden: {e}"))?;
+        let eerste = String::from_utf8_lossy(&out.stdout).lines().map(str::trim).find(|l| !l.is_empty()).map(PathBuf::from);
+        eerste.filter(|_| out.status.success()).map(|p| vec![p]).ok_or_else(|| format!("{naam} niet gevonden"))
+    };
+    let naam = Path::new(prog).file_stem().and_then(|s| s.to_str()).unwrap_or(prog);
+    match naam {
+        "cargo" => {
+            let mut c = crate::proces::stil(prog);
+            c.args(["test", "--no-run", "--message-format=json"]).current_dir(root).stdin(Stdio::null()).stderr(Stdio::null());
+            for (k, _) in std::env::vars_os() {
+                if secret_env(&k.to_string_lossy()) {
+                    c.env_remove(&k);
+                }
+            }
+            c.env_remove("CARGO_TARGET_DIR");
+            let out = c.output().map_err(|e| format!("bouwen mislukt: {e}"))?;
+            let lijst = cargo_testprogrammas(&String::from_utf8_lossy(&out.stdout));
+            if lijst.is_empty() {
+                return Err("geen testprogramma's gevonden na het bouwen".into());
+            }
+            Ok(lijst)
+        }
+        "npm" | "node" => waar("node"),
+        "python" | "python3" => waar(naam),
+        _ => Err(format!("de firewall kan {naam}-tests niet per programma afsluiten")),
+    }
+}
+
+/// Tijdelijke firewallregel (Windows, B227). Eén toestemmingsvraag van Windows per testrun: een klein script met
+/// beheerdersrechten zet een blokkeerregel voor precies deze programma's, wacht tot ARNET klaar is (hooguit 25
+/// minuten, ook als ARNET onverwacht stopt) en haalt de regel dan weer weg. Verbindingen binnen deze computer
+/// (127.0.0.1) houdt de Windows-firewall niet tegen.
+#[cfg(windows)]
+pub(crate) mod firewall {
+    use std::path::{Path, PathBuf};
+    use std::time::{Duration, Instant};
+
+    const SCRIPT: &str = r#"$ErrorActionPreference = 'Stop'
+$o = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'opdracht.json') | ConvertFrom-Json
+$klaar = Join-Path $PSScriptRoot 'klaar.txt'
+$stop = Join-Path $PSScriptRoot 'stop.txt'
+$naam = [string]$o.naam
+if (-not $naam.StartsWith('ARNET-afscherming-')) { exit 2 }
+try {
+  if (-not (Get-NetFirewallProfile | Where-Object { $_.Enabled })) { Set-Content -LiteralPath $klaar 'fout: de Windows-firewall staat uit'; exit 3 }
+  foreach ($p in $o.programmas) { New-NetFirewallRule -DisplayName $naam -Direction Outbound -Action Block -Program ([string]$p) -Profile Any | Out-Null }
+  Set-Content -LiteralPath $klaar 'ok'
+  $t = 0
+  while (-not (Test-Path -LiteralPath $stop) -and $t -lt 1500) { Start-Sleep -Seconds 1; $t++ }
+} catch {
+  Set-Content -LiteralPath $klaar ('fout: ' + $_.Exception.Message)
+} finally {
+  Remove-NetFirewallRule -DisplayName $naam -ErrorAction SilentlyContinue
+  Add-Content -LiteralPath $klaar 'weg'
+}
+"#;
+
+    pub struct Blokkade {
+        map: tempfile::TempDir,
+    }
+
+    fn lees(p: &Path) -> String {
+        std::fs::read_to_string(p).unwrap_or_default()
+    }
+
+    pub fn zet(programmas: &[PathBuf]) -> Result<Blokkade, String> {
+        let map = tempfile::Builder::new().prefix("arnet-afscherming-").tempdir().map_err(|e| e.to_string())?;
+        let naam = format!("ARNET-afscherming-{}", std::process::id());
+        let opdracht = serde_json::json!({"naam": naam, "programmas": programmas});
+        std::fs::write(map.path().join("opdracht.json"), opdracht.to_string()).map_err(|e| e.to_string())?;
+        let script = map.path().join("afscherming.ps1");
+        std::fs::write(&script, SCRIPT).map_err(|e| e.to_string())?;
+        let pad = script.to_string_lossy().replace('\'', "''");
+        let buiten = format!("$ErrorActionPreference='Stop'; Start-Process -FilePath powershell.exe -Verb RunAs -WindowStyle Hidden -ArgumentList @('-NoProfile','-ExecutionPolicy','Bypass','-File','\"{pad}\"')");
+        let utf16: Vec<u8> = buiten.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, utf16);
+        let st = crate::proces::stil("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-EncodedCommand", &encoded])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|e| format!("PowerShell niet te starten: {e}"))?;
+        if !st.success() {
+            return Err("geen toestemming van Windows (beheerdersrechten) gekregen".into());
+        }
+        let klaar = map.path().join("klaar.txt");
+        let start = Instant::now();
+        loop {
+            let t = lees(&klaar);
+            if t.starts_with("ok") {
+                return Ok(Blokkade { map });
+            }
+            if t.starts_with("fout") {
+                return Err(t.lines().next().unwrap_or("fout").trim_start_matches("fout: ").to_string());
+            }
+            if start.elapsed() > Duration::from_secs(90) {
+                let _ = std::fs::write(map.path().join("stop.txt"), "stop");
+                return Err("de firewallregel kwam niet op tijd (90 s)".into());
+            }
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    }
+
+    impl Drop for Blokkade {
+        fn drop(&mut self) {
+            let _ = std::fs::write(self.map.path().join("stop.txt"), "stop");
+            let klaar = self.map.path().join("klaar.txt");
+            let start = Instant::now();
+            while !lees(&klaar).contains("weg") && start.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+    }
+}
+
 /// Alleen de opdracht (voor bestaande aanroepen en tests).
 pub fn sandbox_prefix() -> Result<Vec<String>, String> {
     sandbox().map(|(p, _)| p)
@@ -604,6 +753,16 @@ pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, Strin
         }
     } else {
         (crate::proces::stil(&prog), String::new())
+    };
+    // Windows (B227): internet dicht met een tijdelijke firewallregel, als de app dat aanzet.
+    #[cfg(windows)]
+    let (_firewall, afscherming) = if zonder_sleutels && sandbox().is_err() && windows_firewall() {
+        match te_blokkeren(&root, &prog).and_then(|lijst| firewall::zet(&lijst)) {
+            Ok(b) => (Some(b), format!("{afscherming}; geen internet voor de tests (tijdelijke regel in de Windows-firewall; verbindingen binnen deze computer blijven mogelijk)")),
+            Err(why) => (None, format!("{afscherming}; internet NIET dichtgezet ({why})")),
+        }
+    } else {
+        (None, afscherming)
     };
     if zonder_sleutels {
         for (k, _) in std::env::vars_os() {
@@ -728,6 +887,67 @@ mod tests {
             assert!(start.elapsed() < Duration::from_secs(10), "procesboom niet gestopt");
             std::thread::sleep(Duration::from_millis(100));
         }
+    }
+
+    #[test]
+    fn firewall_testprogrammas_uit_cargo_en_onbekende_soort_eerlijk() {
+        let json = concat!(
+            r#"{"reason":"compiler-artifact","profile":{"test":false},"executable":null}"#, "\n",
+            r#"{"reason":"compiler-artifact","profile":{"test":true},"executable":"C:/p/target/debug/deps/rekenen-abc.exe"}"#, "\n",
+            r#"{"reason":"build-finished","success":true}"#, "\n",
+            "geen json\n",
+            r#"{"reason":"compiler-artifact","profile":{"test":true},"executable":"C:/p/target/debug/deps/rekenen-abc.exe"}"#,
+        );
+        assert_eq!(cargo_testprogrammas(json), vec![PathBuf::from("C:/p/target/debug/deps/rekenen-abc.exe")]);
+        assert!(te_blokkeren(Path::new("."), "go").unwrap_err().contains("niet per programma"));
+        assert!(!windows_firewall(), "standaard uit in de bibliotheek");
+    }
+
+    /// Echt (Windows, niet in CI van elke PR): de regel blokkeert node.exe echt naar internet en wordt daarna weggehaald.
+    /// Draaien met `cargo test --lib echt_windows_firewall -- --ignored --nocapture` (vraagt beheerdersrechten).
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn echt_windows_firewall() {
+        let node = te_blokkeren(Path::new("."), "node").expect("node.exe nodig");
+        let probeer = || {
+            crate::proces::stil(&node[0])
+                .args(["-e", "require('https').get('https://github.com',r=>process.exit(0)).on('error',e=>{console.log(e.code);process.exit(1)}).setTimeout(8000,()=>process.exit(2))"])
+                .status()
+                .unwrap()
+                .code()
+        };
+        println!("Zonder regel: {:?}", probeer());
+        assert_eq!(probeer(), Some(0), "zonder regel moet internet werken");
+        {
+            let _b = firewall::zet(&node).expect("firewallregel zetten");
+            let met = probeer();
+            println!("Met regel: {met:?}");
+            assert_ne!(met, Some(0), "met regel mag node.exe het internet niet op");
+        }
+        let na = probeer();
+        println!("Na weghalen: {na:?}");
+        assert_eq!(na, Some(0), "na weghalen werkt internet weer");
+    }
+
+    /// Echt (Windows, B227): via de gewone testroute (zoals kopie.testen) krijgt een test geen internet, en de
+    /// uitkomst zegt dat. Het testproject controleert zelf dat internet geblokkeerd is.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn echt_windows_firewall_in_de_testroute() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("package.json"), r#"{"name":"proef","private":true,"scripts":{"test":"node --test"}}"#).unwrap();
+        std::fs::write(
+            d.path().join("net.test.js"),
+            "const test=require('node:test');const assert=require('node:assert');const https=require('https');\ntest('geen internet',async()=>{const ok=await new Promise(r=>{https.get('https://github.com',()=>r(true)).on('error',()=>r(false)).setTimeout(8000,()=>r(false));});assert.strictEqual(ok,false);});\n",
+        )
+        .unwrap();
+        set_windows_firewall(true);
+        let out = run_checks_at(d.path(), true).unwrap();
+        set_windows_firewall(false);
+        println!("{out}");
+        assert!(out.contains("GESLAAGD") && out.contains("geen internet voor de tests"), "{out}");
     }
 
     #[test]

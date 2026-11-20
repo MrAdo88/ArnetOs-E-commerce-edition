@@ -1,4 +1,4 @@
-// ARIA 2.5D — de regisseur van de animatie (B227).
+// ARIA 2.5D — de regisseur van de animatie (B228).
 // Het gezicht, het hoofd, de ademhaling en de mond komen uit de BESTAANDE animator (avatarAnimator.ts):
 // er is geen tweede animator en geen tweede stemkoppeling. Deze regisseur voegt toe wat alleen het
 // 2.5D-personage heeft: armen en handen (gebaren), nazwaaiend haar en de uitdrukkingslaag.

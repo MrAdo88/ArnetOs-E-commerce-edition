@@ -1,4 +1,4 @@
-// ARIA 2.5D — het podium: twee doeken, één tekenlus (B227).
+// ARIA 2.5D — het podium: twee doeken, één tekenlus (B228).
 // - Het vaste doek (de achtergrond) wordt één keer getekend per grootte en daarna met rust gelaten.
 // - Het levende doek (ARIA) wordt per beeld opnieuw getekend via requestAnimationFrame, met de echte
 //   tijd tussen twee beelden: op 120 Hz beweegt ARIA even snel als op 60 Hz.
