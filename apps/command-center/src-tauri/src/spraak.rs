@@ -35,7 +35,7 @@ pub async fn voice_install_voice(id: String) -> Result<(), String> {
     blocking(move || spraak::install_voice(&p, &id)).await
 }
 
-/// B223: echte voortgang van lopende spraakdownloads (bytes gedaan / totaal), voor de laadbalk.
+/// B224: echte voortgang van lopende spraakdownloads (bytes gedaan / totaal), voor de laadbalk.
 #[tauri::command]
 pub fn voice_download_progress() -> Vec<arnet_core::subtitles::DownloadProgress> {
     arnet_core::subtitles::download_progress()

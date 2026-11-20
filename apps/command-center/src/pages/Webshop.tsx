@@ -739,8 +739,9 @@ function Restock() {
     <section className="card stack" role="region" aria-label="Aanvullen">
       <h2 className="section-title">Aanvullen (voorstel)</h2>
       <p className="muted">
-        Producten die binnenkort op raken, met hoeveel je ongeveer moet bijbestellen: genoeg voor de levertijd plus 14 dagen, op basis van de verkoop in
-        Shopify van de laatste 30 dagen. <strong>ARNET bestelt en betaalt niets</strong>; dat doe je zelf bij je leverancier.
+        Producten die binnenkort op raken, met hoeveel je ongeveer moet bijbestellen: genoeg voor de levertijd plus 14 dagen, op basis van de verkoop van
+        de laatste 30 dagen in Shopify en (op dezelfde SKU) WooCommerce en bol.com. bol.com toont bestellingen maar kort; die tellen mee vanaf het
+        koppelen. <strong>ARNET bestelt en betaalt niets</strong>; dat doe je zelf bij je leverancier.
       </p>
       {list.length === 0 ? (
         <p className="muted">Niets dat binnenkort op raakt.</p>

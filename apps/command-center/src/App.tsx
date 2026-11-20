@@ -62,7 +62,7 @@ import type { N8nDraft } from "./lib/n8nDraft";
 export const TEXT_SCALE: Record<string, number> = { normaal: 1, groot: 1.15, extra: 1.3 };
 
 /**
- * B223: de zoom van het venster zelf (Tauri setZoom). Een ingebouwde browser (ChatGPT, Claude) ligt als
+ * B224: de zoom van het venster zelf (Tauri setZoom). Een ingebouwde browser (ChatGPT, Claude) ligt als
  * apart venster bovenop de app en wordt in echte schermpunten geplaatst; de maten uit de pagina (CSS) moeten
  * daarom met deze factor worden vermenigvuldigd, anders steekt hij buiten zijn vak. 1 = geen vensterzoom.
  */

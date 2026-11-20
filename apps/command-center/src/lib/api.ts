@@ -815,7 +815,7 @@ export interface Backend {
   voiceInstallStt(model: string): Promise<void>;
   voiceInstallEngine(): Promise<void>;
   voiceInstallVoice(id: string): Promise<void>;
-  /** B223: echte voortgang van lopende spraakdownloads. */
+  /** B224: echte voortgang van lopende spraakdownloads. */
   voiceDownloadProgress(): Promise<DownloadProgress[]>;
   voiceRemoveVoice(id: string): Promise<void>;
   /** WAV 16 kHz mono als base64 → tekst. */

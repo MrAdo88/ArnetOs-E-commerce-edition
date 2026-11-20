@@ -1517,6 +1517,23 @@ CREATE TABLE IF NOT EXISTS kanaal_pogingen (
 
 /// V61 (B208): modelregister — per AI-aanbieder de laatst bekende toestand en de modellen waar het account
 /// toegang toe heeft. Gedeeld door de app en de agent-runtime (`modelregister.rs`).
+/// V62 (B223): verkopen op bol.com en WooCommerce (per orderregel, één keer), voor het aanvulvoorstel.
+pub const SCHEMA_V62: &str = "
+CREATE TABLE IF NOT EXISTS channel_sales (
+    channel  TEXT NOT NULL,
+    line_id  TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    at       TEXT NOT NULL,
+    day      TEXT NOT NULL,
+    sku      TEXT NOT NULL DEFAULT '',
+    ean      TEXT NOT NULL DEFAULT '',
+    quantity INTEGER NOT NULL,
+    seen_at  TEXT NOT NULL,
+    PRIMARY KEY (channel, line_id)
+);
+CREATE INDEX IF NOT EXISTS channel_sales_day ON channel_sales (day);
+";
+
 pub const SCHEMA_V61: &str = "
 CREATE TABLE IF NOT EXISTS ai_provider_status (
     provider   TEXT PRIMARY KEY,
@@ -1678,7 +1695,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 61;
+pub const LATEST: i64 = 62;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1990,6 +2007,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 61 {
         conn.execute_batch(&format!("{SCHEMA_V61} PRAGMA user_version = 61;")).map_err(err)?;
     }
+    if version < 62 {
+        conn.execute_batch(&format!("{SCHEMA_V62} PRAGMA user_version = 62;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2194,9 +2214,9 @@ mod tests {
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
         // V57–V60 (B204–B212): winkelacties, bol.com, WooCommerce en voorraad gelijk houden.
         let shops: i64 = conn
-            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen')", [], |r| r.get(0))
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales')", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(shops, 7, "V57–V60: tabellen voor winkelacties en voorraad");
+        assert_eq!(shops, 8, "V57–V62: tabellen voor winkelacties, voorraad en verkopen");
         // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
         let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
         assert_eq!(providers, 0, "V61: modelregister");

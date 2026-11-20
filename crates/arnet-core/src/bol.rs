@@ -184,6 +184,30 @@ impl Bol {
     }
 }
 
+impl Bol {
+    /// Bestellingen (Orders API v10, alle statussen en verzendwijzen; bol.com toont afgehandelde regels 48 uur).
+    pub fn orders(&self) -> Result<Vec<Value>, String> {
+        let mut out = Vec::new();
+        for page in 1..=20 {
+            let v: Value = crate::http::agent(Duration::from_secs(30))
+                .get(&format!("{}/retailer/orders?status=ALL&fulfilment-method=ALL&page={page}", self.api))
+                .set("Authorization", &format!("Bearer {}", self.token))
+                .set("Accept", "application/vnd.retailer.v10+json")
+                .call()
+                .map_err(|e| http_err("Bestellingen lezen", e))?
+                .into_json()
+                .map_err(|_| "bol.com gaf een onverwacht antwoord bij de bestellingen".to_string())?;
+            let list = v["orders"].as_array().cloned().unwrap_or_default();
+            let n = list.len();
+            out.extend(list);
+            if n < 50 {
+                break;
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// Leest alle aanbiedingen en bewaart een momentopname. Schrijft niets naar bol.com.
 pub fn sync(conn: &Connection, bol: &Bol) -> Result<usize, String> {
     let offers = bol.offers()?;
@@ -399,6 +423,16 @@ mod tests {
 
     fn bol(base: &str) -> Bol {
         Bol { api: base.to_string(), token: "tok".into() }
+    }
+
+    #[test]
+    fn bestellingen_met_v10_en_alle_statussen() {
+        let o = json!({ "orders": [{ "orderId": "A1", "orderPlacedDateTime": "2026-11-19T10:00:00+01:00", "orderItems": [{ "orderItemId": "I1", "ean": "871", "quantity": 1, "quantityCancelled": 0 }] }] }).to_string();
+        let (base, seen) = server(vec![("200 OK", o)]);
+        let list = bol(&base).orders().unwrap();
+        assert_eq!(list.len(), 1, "minder dan 50: één pagina");
+        let r = &seen.lock().unwrap()[0];
+        assert!(r.starts_with("GET /retailer/orders?status=ALL&fulfilment-method=ALL&page=1 ") && r.to_lowercase().contains("accept: application/vnd.retailer.v10+json"), "{r}");
     }
 
     #[test]

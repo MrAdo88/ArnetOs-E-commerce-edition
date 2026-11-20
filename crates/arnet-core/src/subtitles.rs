@@ -133,7 +133,7 @@ pub fn status(paths: &Paths) -> Vec<ModelStatus> {
 
 /// Downloadt een bestand en controleert grootte en SHA-256. Pas na een geslaagde controle krijgt
 /// het zijn echte naam; een half of fout bestand wordt nooit gebruikt.
-/// B223: voortgang van lopende downloads (spraakmodellen, stemmen, stemmotor), per bestandsnaam: (gedaan, totaal).
+/// B224: voortgang van lopende downloads (spraakmodellen, stemmen, stemmotor), per bestandsnaam: (gedaan, totaal).
 /// Echt gemeten bytes, geen schatting; na afloop (gelukt of mislukt) verdwijnt de regel.
 static PROGRESS: std::sync::Mutex<std::collections::BTreeMap<String, (u64, u64)>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
 
