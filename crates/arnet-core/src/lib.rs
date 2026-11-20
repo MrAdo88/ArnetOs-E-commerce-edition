@@ -72,6 +72,7 @@ pub mod live;
 pub mod zoeken;
 pub mod proces;
 pub mod modelkeuze;
+pub mod modelregister;
 pub mod werkwijzen;
 pub mod mcp_clients;
 pub mod mcp_oauth;

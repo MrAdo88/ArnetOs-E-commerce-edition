@@ -130,7 +130,7 @@ pub fn parameters(s: &str) -> f64 {
     num.trim().parse::<f64>().map(|v| v * mult).unwrap_or(0.0)
 }
 
-fn is_embedding(name: &str) -> bool {
+pub(crate) fn is_embedding(name: &str) -> bool {
     let n = name.to_lowercase();
     n.contains("embed") || n.contains("bge-") || n.contains("minilm")
 }
