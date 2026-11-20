@@ -615,6 +615,14 @@ jobs:
             bijwerkt. Getest met tests, bol.com tegen een nagebootste server; nog niet met je echte bol.com-account en
             nog niet op een echte videokaart.
 
+            v0.24.11: ARIA begrijpt je beter. Zeg je "ja graag" of "put marketing on this" nadat ARIA aanbiedt het
+            team in te zetten, dan gaat het team echt aan het werk (eerder kwam steeds dezelfde belofte terug). "Hey Arya"
+            (zo schrijft de spraakherkenning de naam soms) breekt een opdracht niet meer, dus ook "what's the weather in
+            Rwanda" werkt. Een eerdere foutmelding laat ARIA niet meer bij elke vraag "technisch probleem" zeggen, en ARIA
+            weet dat je via de Praat-knop met haar praat. Bij een foutcode van OpenAI, Gemini of een andere AI zie je nu
+            ook de uitleg van die dienst (zonder sleutels), en "gestopt na 30 stappen" zegt wat er het laatst misging.
+            Getest met tests en een nagespeeld gesprek tegen een nagebootste AI; nog niet in de app op Windows.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
