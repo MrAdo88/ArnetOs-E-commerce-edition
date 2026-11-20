@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "../App";
 import { createMockBackend } from "../lib/api";
-import { ariaActivity, mouthLevel } from "./AriaAvatar";
+import { ariaActivity, ariaPresentatie, mouthLevel } from "./AriaAvatar";
+import { ariaWorkState } from "../lib/agentState";
+import type { WorkItem } from "../lib/types";
 
 afterEach(cleanup);
 
@@ -40,5 +42,75 @@ describe("avatar van ARIA (B108)", () => {
     await waitFor(() => expect(rail2.querySelector(".aria-avatar")).not.toBeNull());
     expect(rail2.querySelector(".aria-avatar")!.getAttribute("data-activity")).toBe("rust");
     expect(within(rail2).getByRole("img", { name: /Maya/ })).toBeTruthy();
+  });
+
+  it("2D, 2.5D of 3D (B227): zonder keuze blijft alles zoals voorheen; 3D kan alleen met een personage", () => {
+    expect(ariaPresentatie({ aria_weergave: "", aria_avatar: "" })).toBe("2d");
+    expect(ariaPresentatie({ aria_weergave: "", aria_avatar: "maya" })).toBe("3d");
+    expect(ariaPresentatie({ aria_avatar: "maya" })).toBe("3d");
+    expect(ariaPresentatie({ aria_weergave: "2.5d", aria_avatar: "maya" })).toBe("2.5d");
+    expect(ariaPresentatie({ aria_weergave: "2.5d", aria_avatar: "" })).toBe("2.5d");
+    expect(ariaPresentatie({ aria_weergave: "2d", aria_avatar: "maya" })).toBe("2d");
+    expect(ariaPresentatie({ aria_weergave: "3d", aria_avatar: "" })).toBe("2d");
+    expect(ariaPresentatie({ aria_weergave: "3d", aria_avatar: "bestaat-niet" })).toBe("2d");
+  });
+
+  it("ARIA volgt haar echte werk; het gesprek gaat voor en er is altijd precies één toestand (B227)", () => {
+    const now = Date.parse("2026-11-20T12:00:00Z");
+    const item = (over: Partial<WorkItem>): WorkItem => ({ id: 1, parent_id: null, state: "RUNNING", created_by: "aria", agent_id: "marketing", updated_at: "2026-11-20T11:59:30Z", ...over }) as WorkItem;
+    expect(ariaWorkState([], null, now)).toBe("rust");
+    expect(ariaWorkState([item({})], null, now)).toBe("bezig");
+    // Werk van iemand anders dan ARIA telt niet; oud vastgelopen werk ook niet.
+    expect(ariaWorkState([item({ created_by: "planning" })], null, now)).toBe("rust");
+    expect(ariaWorkState([item({ updated_at: "2026-11-20T11:00:00Z" })], null, now)).toBe("rust");
+    expect(ariaWorkState([item({}), item({ id: 2, state: "APPROVAL_REQUIRED" })], null, now)).toBe("wacht");
+    expect(ariaWorkState([item({ state: "FAILED" })], null, now)).toBe("letop");
+    expect(ariaWorkState([item({ state: "FAILED", updated_at: "2026-11-20T11:50:00Z" })], null, now)).toBe("rust");
+    expect(ariaWorkState([item({ state: "COMPLETED" })], null, now)).toBe("voltooid");
+    expect(ariaWorkState([item({ state: "COMPLETED", updated_at: "2026-11-20T11:50:00Z" })], null, now)).toBe("rust");
+    expect(ariaWorkState([item({})], { active: true } as never, now)).toBe("gepauzeerd");
+
+    expect(ariaActivity("stil", "bezig")).toBe("bezig");
+    expect(ariaActivity("stil", "wacht")).toBe("wacht");
+    expect(ariaActivity("stil", "voltooid")).toBe("voltooid");
+    expect(ariaActivity("stil", "letop")).toBe("fout");
+    expect(ariaActivity("niet_ingesteld", "gepauzeerd")).toBe("gepauzeerd");
+    // Het gesprek gaat voor het werk.
+    expect(ariaActivity("luistert", "voltooid")).toBe("luistert");
+    expect(ariaActivity("spreekt", "letop")).toBe("spreekt");
+    expect(ariaActivity("geen_microfoon", "voltooid")).toBe("fout");
+  });
+
+  it("2.5D kiezen bij Instellingen bewaart de keuze en toont ARIA in de rechterbalk; een onbekende weergave wordt geweigerd", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click(within(document.querySelector(".topbar") as HTMLElement).getByRole("button", { name: "Instellingen" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Algemeen/ }));
+    const group = await screen.findByRole("group", { name: "Weergave van ARIA" });
+    expect(within(group).getByRole("button", { name: /^2D/ }).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(within(group).getByRole("button", { name: /^2\.5D/ }));
+    await waitFor(async () => expect((await backend.weergaveGet()).aria_weergave).toBe("2.5d"));
+    // Het voorbeeld met alle toestanden staat erbij; "Spreekt" is geen gewone voorbeeldknop (alleen met echt geluid).
+    const preview = await screen.findByLabelText("Voorbeeld van ARIA in 2.5D");
+    for (const name of ["Rust", "Luistert", "Denkt na", "Voert taak uit (wijst)", "Klaar", "Wacht op jou", "Let op", "Begroet"]) expect(within(preview).getByRole("button", { name })).toBeTruthy();
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    await waitFor(() => expect(rail.querySelector('.aria-avatar[data-presentatie="2.5d"]')).not.toBeNull());
+    // 3D zonder gekozen personage: eerst een personage kiezen; de keuze verandert nog niet.
+    fireEvent.click(within(group).getByRole("button", { name: /^3D/ }));
+    expect(await screen.findByRole("dialog", { name: "Kies jouw ARNET-avatar" })).toBeTruthy();
+    expect((await backend.weergaveGet()).aria_weergave).toBe("2.5d");
+    fireEvent.click(screen.getByRole("button", { name: "Selecteer Maya" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keuze bewaren" }));
+    await waitFor(async () => expect(await backend.weergaveGet()).toMatchObject({ aria_weergave: "3d", aria_avatar: "maya" }));
+    await waitFor(() => expect(rail.querySelector('.aria-avatar[data-presentatie="3d"]')).not.toBeNull());
+    // Terug naar 2D: het vaste portret, het personage blijft bewaard voor later.
+    fireEvent.click(within(screen.getByRole("group", { name: "Weergave van ARIA" })).getByRole("button", { name: /^2D/ }));
+    await waitFor(() => expect(rail.querySelector(".aria-avatar")).toBeNull());
+    expect((await backend.weergaveGet()).aria_avatar).toBe("maya");
+    await backend.weergaveSave({ ...(await backend.weergaveGet()), aria_weergave: "4d" as never }).then(
+      () => { throw new Error("onbekende weergave bewaard"); },
+      (e) => expect(String(e)).toMatch(/2D, 2\.5D of 3D/),
+    );
   });
 });

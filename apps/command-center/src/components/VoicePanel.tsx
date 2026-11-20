@@ -11,6 +11,7 @@ import { AI_PROVIDERS } from "../lib/rules";
 import type { SpeechStatus } from "../lib/types";
 import { fromBase64, MicError, micChoice, micHelp, playWav, QUIET_PEAK, SILENT, startRecording, toBase64, type Levels, type Playback, type Recording } from "../lib/voice";
 import { publishAria } from "../lib/ariaSignal";
+import type { AgentState } from "../lib/agentState";
 import * as metrics from "../lib/voiceMetrics";
 import { createPcmPlayer, type PcmPlayer } from "../lib/pcmPlayer";
 import { done as speechDone, interrupt as speechInterrupt, isLive, newTurn, onSpeech, say as speechSay } from "../lib/ariaSpeech";
@@ -148,7 +149,10 @@ export function VoicePanel({
   agentLabel,
   agentId,
   quick,
+  ariaWork = null,
 }: {
+  /** Echte toestand van het werk dat ARIA heeft uitgezet (B227); stuurt alleen de avatar aan. */
+  ariaWork?: AgentState | null;
   /** Snelknoppen naast "Praat" (Chat, Afbeelding, Video, Taken; B92). */
   quick?: React.ReactNode;
   /** "aria" of het id van de agent met wie je praat (voor het stemprofiel). */
@@ -730,7 +734,7 @@ export function VoicePanel({
 
   return (
     <section className="rail-voice" aria-label="ARNET Voice">
-      {agentId === "aria" && <AriaAvatar state={state} levels={levels} />}
+      {agentId === "aria" && <AriaAvatar state={state} levels={levels} work={ariaWork} />}
       <KittMeter levels={levels} label={`Stemweergave: ${VOICE_STATE_TEXT[state]}`} />
       <div className="rail-voice-state" aria-live="polite">
         <span>

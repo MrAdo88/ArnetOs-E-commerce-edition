@@ -16,6 +16,8 @@ import { AvatarPicker } from "../components/AvatarPicker";
 import { AvatarStudio } from "../components/AvatarStudio";
 import { AvatarPortrait } from "../components/AvatarPortrait";
 import { getAvatarPreset } from "../lib/avatarCatalog";
+import { ariaPresentatie, type AriaPresentatie } from "../components/AriaAvatar";
+import { Aria2D5Preview } from "../components/Aria2D5Preview";
 
 type Feedback = { ok: boolean; text: string } | null;
 
@@ -1179,7 +1181,22 @@ function AriaAvatarChoice() {
   const preset = getAvatarPreset(weergave.aria_avatar);
   const custom = weergave.avatar_custom?.aria;
   const name = weergave.assistant_name || "ARIA";
+  const mode = ariaPresentatie(weergave);
   return (
+    <>
+    <div className="form-grid">
+      <Segmented<AriaPresentatie>
+        label={`Weergave van ${name}`}
+        value={mode}
+        options={[["2d", "2D · vast portret"], ["2.5d", "2.5D · levend, met diepte"], ["3d", "3D · personage"]]}
+        onChange={(v) => {
+          // 3D heeft een personage nodig: nog geen gekozen, dan eerst kiezen.
+          if (v === "3d" && !preset) setOpen(true);
+          else setWeergave({ aria_weergave: v });
+        }}
+      />
+    </div>
+    {mode === "2.5d" && <Aria2D5Preview name={name} animated={weergave.avatar_motion && weergave.motion} />}
     <div className="aria-avatar-row">
       {preset ? <AvatarPortrait avatarId={preset.id} size={48} custom={custom} /> : null}
       <span>
@@ -1213,12 +1230,14 @@ function AriaAvatarChoice() {
           value={preset?.id ?? ""}
           onCancel={() => setOpen(false)}
           onChoose={(id) => {
-            setWeergave({ aria_avatar: id });
+            // Een personage kiezen = 3D tonen; "Standaardportret" = terug naar het vaste portret (2D).
+            setWeergave({ aria_avatar: id, aria_weergave: id ? "3d" : "2d" });
             setOpen(false);
           }}
         />
       )}
     </div>
+    </>
   );
 }
 

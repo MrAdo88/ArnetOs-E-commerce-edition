@@ -441,6 +441,7 @@ export const DEFAULT_WEERGAVE: Weergave = {
   motion: true,
   avatar_motion: true,
   aria_avatar: "",
+  aria_weergave: "",
   hidden_blocks: [],
   block_order: [...HOME_BLOCKS],
   display_name: "",

@@ -3191,6 +3191,20 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-avatar canvas, .aria-avatar svg { border-radius: 16px; }
 .aria-avatar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
 
+/* ARIA 2.5D (B227): twee doeken boven elkaar; het onderste (de kamer) staat vast */
+.aria-2d5 { position: relative; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; background: #0a1024; flex: none; contain: layout paint; }
+.aria-2d5-layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* In de kop van de rechterbalk: op de plaats van het vaste portret, even hoog als de kop (210) */
+.rail-aria-slot { position: absolute; right: 138px; top: 0; bottom: 0; }
+.rail-aria-slot:empty { display: none; }
+.rail-aria-slot .aria-avatar { margin: 0; height: 100%; }
+.rail-aria-slot .aria-2d5 { height: 100%; width: auto !important; max-width: none !important; border-radius: 0; -webkit-mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.16) 24%, #000 44%); mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, 0.16) 24%, #000 44%); }
+.rail-profile:has(.rail-aria-slot .aria-2d5) .rail-portrait { display: none; }
+.aria-2d5-meter { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(4, 8, 20, 0.72); color: #dbeafe; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.aria-2d5-preview { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin: 8px 0 12px; }
+.aria-2d5-preview-side { flex: 1 1 220px; min-width: 0; }
+.aria-2d5-preview-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
 /* ---------- Neuraal web (B157): levend overzicht van ARNET op het dashboard ---------- */
 .nw {
   container-type: inline-size;

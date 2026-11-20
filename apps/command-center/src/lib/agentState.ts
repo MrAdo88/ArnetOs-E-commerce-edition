@@ -20,6 +20,24 @@ export const DONE_WINDOW_MS = 2 * 60 * 1000;
 const ACTIVE: WorkItem["state"][] = ["RUNNING", "VERIFYING", "QUEUED"];
 
 /**
+ * De echte toestand van ARIA zelf (B227), afgeleid uit het werk dat ARIA heeft uitgezet
+ * (`created_by === "aria"`). Nooit verzonnen: zonder werk is ARIA in rust; de noodstop gaat voor alles.
+ * Een fout of "klaar" telt twee minuten; daarna keert ARIA terug naar rust.
+ */
+export function ariaWorkState(work: WorkItem[], stop: EmergencyStop | null, now = Date.now()): AgentState {
+  if (stop?.active) return "gepauzeerd";
+  const mine = work.filter((w) => w.created_by === "aria");
+  const fresh = (w: WorkItem, ms: number) => now - Date.parse(w.updated_at) < ms;
+  if (mine.some((w) => w.state === "APPROVAL_REQUIRED")) return "wacht";
+  if (mine.some((w) => (w.state === "BLOCKED" || w.state === "FAILED") && fresh(w, DONE_WINDOW_MS))) return "letop";
+  // Zelfde grens als het neurale web: werk dat twintig minuten niet veranderde, telt niet als "bezig".
+  if (mine.some((w) => ACTIVE.includes(w.state) && fresh(w, 20 * 60 * 1000))) return "bezig";
+  const latest = mine.filter((w) => w.parent_id === null).sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+  if (latest?.state === "COMPLETED" && fresh(latest, DONE_WINDOW_MS)) return "voltooid";
+  return "rust";
+}
+
+/**
  * De echte toestand van een agent (B73), afgeleid uit zijn werk, taken en goedkeuringen.
  * Nooit verzonnen: zonder werk is een agent in rust; de noodstop gaat voor alles.
  */
