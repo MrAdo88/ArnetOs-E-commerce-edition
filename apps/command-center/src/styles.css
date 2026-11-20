@@ -3659,3 +3659,15 @@ html[data-beweging="uit"] .settings-chev { transition: none; }
 .choices.prov-grid .choice.prov { padding: 10px 12px; }
 .settings-body .choices.prov-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .settings-body .choices.prov-grid .choice.prov.selected { grid-column: 1 / -1; }
+
+/* ===== B220: inklapbare blokken op pagina's (Webshop en meer) ===== */
+details.fold > .fold-sum { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; min-height: 44px; }
+details.fold > .fold-sum::-webkit-details-marker { display: none; }
+details.fold > .fold-sum > h2 { margin: 0; }
+details.fold > .fold-sum:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; border-radius: 8px; }
+.fold-chev { color: var(--muted); transition: transform 0.15s; flex: none; }
+details.fold[open] > .fold-sum .fold-chev { transform: rotate(180deg); }
+details.fold[open] > .fold-sum { margin-bottom: 10px; }
+html[data-beweging="uit"] .fold-chev { transition: none; }
+/* Niets meer achter de dockbalk onderaan: ruimte onder de laatste regel van elke pagina. */
+.main { padding-bottom: 150px; }

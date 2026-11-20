@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { RefreshCw, ShieldCheck } from "lucide-react";
+import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
@@ -119,7 +119,11 @@ export function Webshop() {
       <NewProduct />
 
       <section>
-        <h2 className="section-title">Producten</h2>
+        <details className="fold" open>
+          <summary className="fold-sum">
+          <h2 className="section-title">Producten</h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         {products.data?.length ? (
           <table className="log-table">
             <thead>
@@ -147,10 +151,15 @@ export function Webshop() {
         ) : (
           <div className="card empty">Nog geen producten gelezen.</div>
         )}
+        </details>
       </section>
 
       <section>
-        <h2 className="section-title">Bestellingen (laatste 30 dagen)</h2>
+        <details className="fold">
+          <summary className="fold-sum">
+          <h2 className="section-title">Bestellingen (laatste 30 dagen)</h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         {orders.data?.length ? (
           <table className="log-table">
             <thead>
@@ -177,6 +186,7 @@ export function Webshop() {
         ) : (
           <div className="card empty">Nog geen bestellingen gelezen.</div>
         )}
+        </details>
       </section>
     </div>
   );
@@ -247,7 +257,11 @@ function StoreActions() {
   });
   return (
     <section className="card stack" role="region" aria-label="Winkelacties">
-      <h2 className="section-title">Winkelacties (prijs, voorraad, publiceren)</h2>
+      <details className="fold" open>
+        <summary className="fold-sum">
+        <h2 className="section-title">Winkelacties (prijs, voorraad, publiceren)</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <p className="muted">
         De Shopify-agent zet de wijziging klaar. Standaard <strong>wacht elke wijziging op jouw goedkeuring</strong>. Wil je dat hij routinewerk zelf doet, zet
         dan hieronder een regel aan en geef de Shopify-agent autonomie 3 (Agents → Shopify → Instellingen). ARNET controleert vooraf of de oude waarde nog
@@ -343,6 +357,7 @@ function StoreActions() {
       <button className="btn ghost small" onClick={() => navigate("approvals")}>
         Naar Goedkeuringen
       </button>
+      </details>
     </section>
   );
 }
@@ -437,8 +452,12 @@ function BolActions() {
   const chosen = offers.find((o) => o.offer_id === offer) ?? null;
   return (
     <section className="card stack" role="region" aria-label="bol.com">
+      <details className="fold" open>
+        <summary className="fold-sum">
+          <h2 className="section-title">bol.com</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <div className="row between">
-        <h2 className="section-title">bol.com</h2>
         <button className="btn ghost" disabled={busy} onClick={() => void run(async () => `${(await backend.bolSyncNow()).offers} aanbieding(en) gelezen`)}>
           <RefreshCw size={16} aria-hidden /> Nu ophalen
         </button>
@@ -478,6 +497,7 @@ function BolActions() {
           </div>
         </div>
       )}
+        </details>
     </section>
   );
 }
@@ -538,8 +558,12 @@ function WooActions() {
   const chosen = list.find((i) => i.id === item) ?? null;
   return (
     <section className="card stack" role="region" aria-label="WooCommerce">
+      <details className="fold" open>
+        <summary className="fold-sum">
+          <h2 className="section-title">WooCommerce</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <div className="row between">
-        <h2 className="section-title">WooCommerce</h2>
         <button className="btn ghost" disabled={busy} onClick={() => void run(async () => `${(await backend.wooSyncNow()).items} product(en) en variant(en) gelezen`)}>
           <RefreshCw size={16} aria-hidden /> Nu ophalen
         </button>
@@ -585,6 +609,7 @@ function WooActions() {
           </div>
         </div>
       )}
+        </details>
     </section>
   );
 }
@@ -632,7 +657,11 @@ function StockSync() {
     });
   return (
     <section className="card stack" role="region" aria-label="Voorraad gelijk houden">
-      <h2 className="section-title">Voorraad gelijk houden tussen winkels</h2>
+      <details className="fold">
+        <summary className="fold-sum">
+        <h2 className="section-title">Voorraad gelijk houden tussen winkels</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <p className="muted">
         Kies de winkel waar je voorraad klopt. Staat een product (zelfde SKU; bij bol.com je referentie) in een andere winkel met een ander aantal, dan zet
         ARNET daar een voorraadwijziging klaar: met jouw goedkeuring, of als routine binnen je grenzen. Let op: dit werkt in één richting. Verkopen op
@@ -691,6 +720,7 @@ function StockSync() {
         </ul>
       )}
       {plan && plan.skipped.length > 0 && <p className="muted small">Overgeslagen: {plan.skipped.join("; ")}</p>}
+      </details>
     </section>
   );
 }
@@ -728,7 +758,11 @@ function NewProduct() {
   };
   return (
     <section className="card stack" role="region" aria-label="Nieuw product in Shopify">
-      <h2 className="section-title">Nieuw product (als concept in Shopify)</h2>
+      <details className="fold">
+        <summary className="fold-sum">
+        <h2 className="section-title">Nieuw product (als concept in Shopify)</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <p className="muted">
         Na jouw goedkeuring zet ARNET het product als <strong>concept</strong> in Shopify: klanten zien het nog niet. Publiceren doe je zelf
         in Shopify. Hiervoor heeft je Shopify-app het recht <code>write_products</code> nodig.
@@ -768,6 +802,7 @@ function NewProduct() {
           {note.text}
         </p>
       )}
+      </details>
     </section>
   );
 }
