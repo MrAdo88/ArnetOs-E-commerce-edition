@@ -3679,3 +3679,11 @@ html[data-beweging="uit"] .fold-chev { transition: none; }
 .tab-more > summary::-webkit-details-marker { display: none; }
 .tab-more > summary::after { content: " ▾"; }
 .tab-more[open] > summary::after { content: " ▴"; }
+/* B220: koppelingen als tegels naast elkaar (naam boven, status en Openen eronder). */
+.ia-cards { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.ia-tile { flex-wrap: wrap; row-gap: 8px; }
+.ia-tile .g { flex: 1 1 calc(100% - 52px); }
+.ia-tile > .badge { margin-right: auto; }
+.ia-tile small { display: none; }
+.ia-tile > .badge { font-size: 12px; padding: 2px 8px; }
+.ia-tile > .btn.small { padding: 4px 12px; min-height: 30px; }
