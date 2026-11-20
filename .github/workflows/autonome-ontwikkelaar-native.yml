@@ -53,6 +53,10 @@ jobs:
         run: cargo test --lib -- werkkopie engineering broncode github gitwerk codekaart vaardigheden ontwikkeling afhankelijkheden codeerhulp agent_bouwt qa_agent grenzen engineering_team agent_zoekt engineering_agent
       - name: Welke afscherming geldt hier
         run: cargo test --lib echt_afscherming_tonen -- --ignored --nocapture
+      # B227: tijdelijke Windows-firewallregel blokkeert node.exe echt naar internet en wordt weer weggehaald.
+      - name: Windows-firewall tijdens tests (echt)
+        if: runner.os == 'Windows'
+        run: cargo test --lib echt_windows_firewall -- --ignored --nocapture
       - name: TEST 15 (echte GitHub, echte download van de gekozen bibliotheek, werkkopie, afgeschermde test)
         env:
           # Alleen-lezen workflowsleutel tegen de gedeelde limiet van 60 verzoeken per uur (run 1: macOS liep hierop vast).
