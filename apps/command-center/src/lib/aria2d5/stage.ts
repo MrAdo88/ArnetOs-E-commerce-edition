@@ -7,7 +7,7 @@
 import { seedFor } from "../avatarAnimator";
 import { createAriaController, type ControllerInput } from "./animationController";
 import type { AriaImages } from "./assetLoader";
-import { createRenderer, type AriaRenderer } from "./glRenderer";
+import type { AriaRenderer } from "./pixiRenderer";
 import { createPerformanceMonitor, loopStarted, loopStopped, type PerfStats } from "./performanceMonitor";
 import { createQualityManager, QUALITY, type QualityLevel } from "./qualityManager";
 import { RIG_H, RIG_W } from "./rigData";
@@ -37,14 +37,16 @@ export interface AriaStage {
 }
 
 /** Geeft null als de browser niet kan tekenen; de aanroeper toont dan het stilstaande beeld. */
-export function createAriaStage(host: HTMLElement, background: HTMLCanvasElement, foreground: HTMLCanvasElement, images: AriaImages, options: StageOptions): AriaStage | null {
+export async function createAriaStage(host: HTMLElement, background: HTMLCanvasElement, foreground: HTMLCanvasElement, images: AriaImages, options: StageOptions): Promise<AriaStage | null> {
   let bg: CanvasRenderingContext2D | null = null;
   try {
     bg = background.getContext("2d");
   } catch {
     return null;
   }
-  let renderer: AriaRenderer | null = createRenderer(foreground, images);
+  // PixiJS pas laden als ARIA 2.5D echt getoond wordt (B231).
+  const { createRenderer } = await import("./pixiRenderer");
+  let renderer: AriaRenderer | null = await createRenderer(foreground, images);
   if (!bg || !renderer) return null;
   const back = bg;
 
@@ -166,8 +168,14 @@ export function createAriaStage(host: HTMLElement, background: HTMLCanvasElement
     stop();
     options.onStats?.(monitor.stats(), manager.level(), false);
   };
-  const onRestored = () => {
-    renderer = createRenderer(foreground, images);
+  const onRestored = async () => {
+    renderer?.dispose();
+    renderer = await createRenderer(foreground, images);
+    if (disposed) {
+      renderer?.dispose();
+      renderer = null;
+      return;
+    }
     if (!renderer) {
       options.onFail?.();
       return;

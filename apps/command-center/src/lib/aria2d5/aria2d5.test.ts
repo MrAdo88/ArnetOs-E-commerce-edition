@@ -366,3 +366,28 @@ describe("ARIA 2.5D: de rig vervormt de goedgekeurde afbeelding", () => {
     expect(grid.rest[grid.rest.length - 2]).toBe(RIG_W);
   });
 });
+
+describe("ARIA 2.5D: splitsen bij de liplijn (PixiJS, B231)", () => {
+  it("boven houdt alles behalve het gat (groen), onder alleen het deel onder de liplijn (rood); samen weer heel", async () => {
+    const { applyMouthMask } = await import("./mouthSplit");
+    // Vier pixels: buiten de mond, rand (rood half, groen niets), binnen (beide vol), alleen rood vol.
+    const mask = new Uint8ClampedArray([0, 0, 0, 255, 128, 0, 0, 255, 255, 255, 0, 255, 255, 0, 0, 255]);
+    const face = () => new Uint8ClampedArray([200, 150, 120, 255, 200, 150, 120, 255, 200, 150, 120, 255, 200, 150, 120, 255]);
+    const up = face(), low = face();
+    applyMouthMask(up, mask, "boven");
+    applyMouthMask(low, mask, "onder");
+    expect([up[3], up[7], up[11], up[15]]).toEqual([255, 255, 0, 255]);
+    expect([low[3], low[7], low[11], low[15]]).toEqual([0, 128, 255, 255]);
+    // Kleuren blijven onaangeroerd; alleen de doorzichtigheid verandert.
+    expect([up[0], low[0]]).toEqual([200, 200]);
+    // Samen (onder over boven) is elke pixel weer ondoorzichtig: in rust is het beeld de master.
+    for (let i = 3; i < 16; i += 4) expect(low[i] + (up[i] * (255 - low[i])) / 255).toBeGreaterThanOrEqual(254);
+    expect(() => applyMouthMask(face(), new Uint8ClampedArray(4), "boven")).toThrow();
+  });
+
+  it("het net voor de onderlip ligt precies over het mondvak", () => {
+    const g = buildGrid(24, 14, MOUTH.vak);
+    expect([g.rest[0], g.rest[1]]).toEqual([MOUTH.vak[0], MOUTH.vak[1]]);
+    expect([g.rest[g.rest.length - 2], g.rest[g.rest.length - 1]]).toEqual([MOUTH.vak[2], MOUTH.vak[3]]);
+  });
+});
