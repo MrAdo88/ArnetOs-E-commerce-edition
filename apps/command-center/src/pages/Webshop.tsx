@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant } from "../lib/types";
+import type { BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { BrandIcon } from "../components/BrandIcon";
@@ -39,6 +39,8 @@ export function Webshop() {
           </p>
         </div>
         <BolActions />
+
+        <WooActions />
       </div>
     );
   }
@@ -107,6 +109,8 @@ export function Webshop() {
       <StoreActions />
 
       <BolActions />
+
+      <WooActions />
 
       <NewProduct />
 
@@ -467,6 +471,113 @@ function BolActions() {
             <button className="btn" disabled={busy || !qty.trim()} onClick={() => void change("voorraad", qty)}>
               Voorraad aanpassen
             </button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** B207: WooCommerce-producten lezen, prijs/voorraad aanpassen en publiceren (zelfde regels als Shopify). */
+function WooActions() {
+  const { backend, navigate, onChange } = useApp();
+  const [st, setSt] = useState<WooStatus | null>(null);
+  const [list, setList] = useState<WooItem[]>([]);
+  const [item, setItem] = useState("");
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const reload = useCallback(async () => {
+    const [s, l] = await Promise.all([backend.wooStatus(), backend.wooItems()]);
+    setSt(s);
+    setList(l);
+    setItem((cur) => cur || l[0]?.id || "");
+  }, [backend]);
+  useEffect(() => {
+    void reload().catch(() => undefined);
+  }, [reload]);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = (kind: "prijs" | "voorraad" | "status", value: string) =>
+    run(async () => {
+      const r = await backend.wooChange(kind, item, value);
+      return r.waits_because
+        ? `"${r.action.title}" wacht op jouw goedkeuring (geen routine: ${r.waits_because}). Er is nog niets in je winkel veranderd.`
+        : `"${r.action.title}" valt binnen jouw routineregels en wordt uitgevoerd en gecontroleerd.`;
+    });
+  if (!st) return null;
+  if (!st.configured)
+    return (
+      <section className="card stack" role="region" aria-label="WooCommerce">
+        <h2 className="section-title">WooCommerce</h2>
+        <p className="muted">
+          Heb je een WooCommerce-winkel?{" "}
+          <button className="link" onClick={() => navigate("settings", "webshop")}>
+            Vul je WooCommerce-sleutel in bij Instellingen → Webshop
+          </button>
+          .
+        </p>
+      </section>
+    );
+  const chosen = list.find((i) => i.id === item) ?? null;
+  return (
+    <section className="card stack" role="region" aria-label="WooCommerce">
+      <div className="row between">
+        <h2 className="section-title">WooCommerce</h2>
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => `${(await backend.wooSyncNow()).items} product(en) en variant(en) gelezen`)}>
+          <RefreshCw size={16} aria-hidden /> Nu ophalen
+        </button>
+      </div>
+      <p className="muted">
+        {st.last_sync ? `Bijgewerkt ${formatDateTime(st.last_sync)} · ${st.items} product(en) en variant(en)` : "Nog niet gelezen"}. Aanpassen gaat via de
+        Shopify-agent met dezelfde regels: jouw goedkeuring, of routine binnen je grenzen. Een product met een aanbiedingsprijs krijgt geen nieuwe gewone prijs.
+      </p>
+      {st.last_error && <div className="card warning">Laatste poging mislukt: {st.last_error}</div>}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {list.length > 0 && (
+        <div className="stack">
+          <label className="field">
+            <span>Product</span>
+            <select aria-label="WooCommerce-product om aan te passen" value={item} onChange={(e) => setItem(e.target.value)}>
+              {list.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
+                  {i.sku ? ` · ${i.sku}` : ""} · {euro(i.regular_price_cents)}
+                  {i.on_sale ? " (aanbieding)" : ""} · voorraad {i.manage_stock ? (i.stock ?? "?") : "niet beheerd"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row">
+            <input aria-label="Nieuwe WooCommerce-prijs" inputMode="decimal" placeholder="Nieuwe prijs, bijv. 26,95" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <button className="btn" disabled={busy || !price.trim() || !!chosen?.on_sale} onClick={() => void change("prijs", price)}>
+              Prijs aanpassen
+            </button>
+            <input aria-label="Nieuwe WooCommerce-voorraad" inputMode="numeric" placeholder="Nieuwe voorraad, bijv. 8" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <button className="btn" disabled={busy || !qty.trim() || !chosen?.manage_stock} onClick={() => void change("voorraad", qty)}>
+              Voorraad aanpassen
+            </button>
+            {chosen && (
+              <button className="btn ghost" disabled={busy} onClick={() => void change("status", chosen.status === "publish" ? "draft" : "publish")}>
+                {chosen.status === "publish" ? "Terug naar concept" : "Publiceren"}
+              </button>
+            )}
           </div>
         </div>
       )}
