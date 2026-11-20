@@ -56,6 +56,73 @@ pub struct Tool {
     pub input: &'static str,
 }
 
+// --- B226 (Harness 2.0): vaste statusovergangen en een profiel per gereedschap ---
+
+/// Welke statusovergangen een werkstroom mag maken. Klaar of geannuleerd is definitief, en COMPLETED kan
+/// alleen na VERIFYING: "klaar" zonder controle bestaat niet. Dezelfde status opnieuw zetten (andere
+/// toelichting) mag zolang het werk nog loopt.
+pub fn transition_allowed(from: &str, to: &str) -> bool {
+    if from == to {
+        return !matches!(from, COMPLETED | CANCELLED);
+    }
+    match from {
+        QUEUED => matches!(to, RUNNING | BLOCKED | APPROVAL_REQUIRED | FAILED | CANCELLED),
+        RUNNING => matches!(to, QUEUED | BLOCKED | APPROVAL_REQUIRED | VERIFYING | FAILED | CANCELLED),
+        VERIFYING => matches!(to, COMPLETED | QUEUED | BLOCKED | FAILED | CANCELLED),
+        BLOCKED => matches!(to, QUEUED | RUNNING | FAILED | CANCELLED),
+        APPROVAL_REQUIRED => matches!(to, QUEUED | BLOCKED | FAILED | CANCELLED),
+        FAILED => matches!(to, QUEUED | CANCELLED),
+        _ => false,
+    }
+}
+
+/// Wat ARNET van een gereedschap weet: risico, kosten, of het iets buiten ARNET verandert en hoe het
+/// resultaat wordt nagekeken. Afgeleid van de handeling, met vaste uitzonderingen per gereedschap.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ToolProfile {
+    pub id: &'static str,
+    pub category: &'static str,
+    pub op: &'static str,
+    /// laag (alleen lezen), midden (binnen ARNET of de eigen computer), hoog (verandert iets buiten ARNET)
+    pub risk: &'static str,
+    /// gratis, of "mogelijk betaald" (een AI- of dienstaanroep die geld kan kosten)
+    pub cost: &'static str,
+    /// Verandert iets bij een externe dienst (winkel, webhook, GitHub): nooit twee keer uitvoeren.
+    pub external_write: bool,
+    /// Hoe de uitkomst wordt nagekeken.
+    pub verification: &'static str,
+}
+
+const EXTERNAL_WRITES: [&str; 8] =
+    ["winkel.prijs", "winkel.voorraad", "winkel.publiceren", "shopify.product_concept", "apps.webhook", "connector.gebruiken", "git.pushen", "github.pr_maken"];
+
+pub fn profile(t: &Tool) -> ToolProfile {
+    let external_write = EXTERNAL_WRITES.contains(&t.id);
+    let risk = if external_write {
+        "hoog"
+    } else if t.op == "lezen" {
+        "laag"
+    } else {
+        "midden"
+    };
+    let cost = if matches!(t.id, "web.zoeken" | "connector.gebruiken" | "connector.lezen") { "mogelijk betaald" } else { "gratis" };
+    let verification = match t.id {
+        "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => "Na de wijziging opnieuw ophalen uit Shopify, bol.com of WooCommerce en vergelijken",
+        "kopie.schrijven" | "kopie.vervangen" => "Verschil van de werkkopie (kopie.verschil) en de tests (kopie.testen)",
+        "project.testen" | "kopie.testen" | "vaardigheid.testen" => "De testuitslag zelf (geslaagd of mislukt, met uitvoer)",
+        "kopie.toepassen" => "Nieuwe branch en commit in het project",
+        "git.pushen" => "Branch op origin na het pushen",
+        "team.bord_schrijven" => "Versienummer van de notitie (geen bewijs dat het werk af is)",
+        _ if t.op == "lezen" => "De gelezen uitkomst is het resultaat; de eindcontrole toetst die aan de criteria",
+        _ => "Eindcontrole van de werkstroom tegen de criteria en de echte uitkomsten",
+    };
+    ToolProfile { id: t.id, category: t.category, op: t.op, risk, cost, external_write, verification }
+}
+
+pub fn tool_profiles() -> Vec<ToolProfile> {
+    TOOLS.iter().map(profile).collect()
+}
+
 pub const TOOLS: [Tool; 65] = [
     Tool {
         id: "gegevens.vraag",
@@ -753,6 +820,11 @@ fn shorten(s: &str, max: usize) -> String {
 
 /// Status van de werkstroom én van de bijbehorende taak (pagina Taken, cijfers per agent).
 fn set_state(conn: &Connection, item: &WorkItem, state: &str, next_action: &str) -> Result<(), String> {
+    // B226: de echte huidige status (niet die van een mogelijk verouderde kopie) bepaalt of het mag.
+    let current: String = conn.query_row("SELECT state FROM work_items WHERE id = ?1", [item.id], |r| r.get(0)).map_err(err)?;
+    if !transition_allowed(&current, state) {
+        return Err(format!("Ongeldige statusovergang voor werkstroom #{}: {current} → {state}", item.id));
+    }
     conn.execute("UPDATE work_items SET state = ?1, next_action = ?2, updated_at = ?3 WHERE id = ?4", params![state, next_action, now(), item.id])
         .map_err(err)?;
     if let Some(t) = item.task_id {
@@ -1002,6 +1074,14 @@ fn resolve_approvals(conn: &Connection, paths: &Paths, settings: &Settings, endp
                     let name = p["naam"].as_str().unwrap_or_default().to_string();
                     let (ok, out) = match run_tool(conn, paths, settings, endpoints, &item, &name, &p["invoer"]) {
                         Ok(o) => (true, o),
+                        // B226: onderbroken schrijfactie: niet als mislukte stap boeken (dan zou een volgende
+                        // poging hem opnieuw uitvoeren), maar geblokkeerd tot de gebruiker heeft nagekeken.
+                        Err(e) if uncertain_write(&e) => {
+                            add_step(conn, item.id, "controle", Some(&name), None, &e, false)?;
+                            conn.execute("UPDATE work_items SET pending = NULL, approval_id = NULL WHERE id = ?1", [item.id]).map_err(err)?;
+                            set_state(conn, &get(conn, item.id)?, BLOCKED, &e)?;
+                            continue;
+                        }
                         Err(e) => (false, e),
                     };
                     add_step(conn, item.id, "gereedschap", Some(&name), Some(&p["invoer"].to_string()), &format!("(na goedkeuring) {out}"), ok)?;
@@ -1577,6 +1657,11 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
                     Ok(out) => add_step(conn, item.id, if board_tool(t) { "teambord" } else { "gereedschap" }, Some(&name), Some(&input.to_string()), &out, true)?,
                     // Ontbrekende koppeling (B93): opnieuw proberen helpt niet; meteen eerlijk
                     // geblokkeerd met wat de gebruiker moet doen, en geen ruimte voor een verzonnen "klaar".
+                    Err(e) if uncertain_write(&e) => {
+                        add_step(conn, item.id, "controle", Some(&name), None, &e, false)?;
+                        set_state(conn, &current, BLOCKED, &e)?;
+                        return Ok(());
+                    }
                     Err(e) if missing_link(&e) => {
                         add_step(conn, item.id, "gereedschap", Some(&name), Some(&input.to_string()), &format!("Fout: {e}"), false)?;
                         set_state(conn, &current, BLOCKED, &format!("Ontbrekende koppeling: {e}"))?;
@@ -2019,7 +2104,54 @@ fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool) -
 }
 
 fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value) -> Result<String, String> {
+    // B226: een schrijfactie naar buiten (winkel, webhook, GitHub) gebeurt per werkstroom hooguit één keer,
+    // ook na een nieuwe poging of een herstart midden in de actie.
+    if tool(name).is_some_and(|t| profile(t).external_write) {
+        let key = input.to_string();
+        match earlier_write(conn, item.id, name, &key)? {
+            EarlierWrite::Done(out) => {
+                append_log(paths, &item.agent_name, "Schrijfactie niet herhaald", &format!("#{} {name}: was al uitgevoerd", item.id))?;
+                return Ok(format!("{ALREADY_DONE}{out}"));
+            }
+            EarlierWrite::Uncertain => {
+                append_log(paths, &item.agent_name, "Schrijfactie onzeker", &format!("#{} {name}: eerdere poging zonder uitkomst", item.id))?;
+                return Err(format!("{UNCERTAIN}{name} al is uitgevoerd: een eerdere poging werd onderbroken voordat de uitkomst bekend was. Kijk het na in de dienst zelf en start de werkstroom daarna opnieuw."));
+            }
+            EarlierWrite::None => add_step(conn, item.id, "schrijfpoging", Some(name), Some(&key), "Gestart; nog geen uitkomst", true)?,
+        }
+    }
     run_tool_pre(conn, paths, settings, endpoints, item, name, input, None)
+}
+
+const ALREADY_DONE: &str = "Al eerder uitgevoerd in deze werkstroom (niet nog eens): ";
+const UNCERTAIN: &str = "Onzeker of ";
+
+enum EarlierWrite {
+    None,
+    Done(String),
+    Uncertain,
+}
+
+/// Wat er eerder in deze werkstroom met precies deze schrijfactie (zelfde gereedschap en invoer) gebeurde.
+/// Een mislukte poging telt niet: dan mag het opnieuw.
+fn earlier_write(conn: &Connection, item_id: i64, name: &str, input: &str) -> Result<EarlierWrite, String> {
+    let mut state = EarlierWrite::None;
+    for s in steps(conn, item_id)? {
+        if s.tool.as_deref() != Some(name) || s.input.as_deref() != Some(input) {
+            continue;
+        }
+        match s.kind.as_str() {
+            "schrijfpoging" => state = EarlierWrite::Uncertain,
+            "gereedschap" if s.ok => state = EarlierWrite::Done(s.output),
+            "gereedschap" => state = EarlierWrite::None,
+            _ => {}
+        }
+    }
+    Ok(state)
+}
+
+fn uncertain_write(error: &str) -> bool {
+    error.starts_with(UNCERTAIN)
 }
 
 /// Zoals `run_tool`, met een webpagina die al (tegelijk met andere) is opgehaald (B146). Alle controles
@@ -3527,6 +3659,83 @@ mod tests {
     }
 
     #[test]
+    fn b226_statusovergangen_klaar_alleen_na_controle_en_definitief() {
+        // Geldige weg
+        for (a, b) in [(QUEUED, RUNNING), (RUNNING, VERIFYING), (VERIFYING, COMPLETED), (RUNNING, APPROVAL_REQUIRED), (APPROVAL_REQUIRED, QUEUED), (FAILED, QUEUED), (BLOCKED, QUEUED)] {
+            assert!(transition_allowed(a, b), "{a} → {b}");
+        }
+        // Klaar zonder controle, en terug uit een eindstatus: geweigerd
+        for (a, b) in [(RUNNING, COMPLETED), (QUEUED, COMPLETED), (BLOCKED, COMPLETED), (COMPLETED, QUEUED), (CANCELLED, RUNNING), (COMPLETED, COMPLETED), (FAILED, RUNNING)] {
+            assert!(!transition_allowed(a, b), "{a} → {b}");
+        }
+        // En in de database: set_state weigert, de status blijft staan
+        let (_d, _p, conn) = setup();
+        let item = create(&conn, &_p, &work("ceo", "Test", "")).unwrap();
+        let e = set_state(&conn, &item, COMPLETED, "").unwrap_err();
+        assert!(e.contains("Ongeldige statusovergang") && e.contains("QUEUED → COMPLETED"), "{e}");
+        assert_eq!(get(&conn, item.id).unwrap().state, QUEUED);
+        // Een verouderde kopie (zegt nog RUNNING) kan een geannuleerde werkstroom niet terugzetten
+        set_state(&conn, &item, RUNNING, "").unwrap();
+        let stale = get(&conn, item.id).unwrap();
+        set_state(&conn, &stale, CANCELLED, "x").unwrap();
+        assert!(set_state(&conn, &stale, QUEUED, "").is_err());
+        assert_eq!(get(&conn, item.id).unwrap().state, CANCELLED);
+    }
+
+    #[test]
+    fn b226_profiel_per_gereedschap() {
+        let all = tool_profiles();
+        assert_eq!(all.len(), TOOLS.len());
+        let p = |id: &str| all.iter().find(|t| t.id == id).cloned().unwrap();
+        assert_eq!((p("web.lezen").risk, p("web.lezen").external_write), ("laag", false));
+        assert_eq!((p("kopie.schrijven").risk, p("kopie.schrijven").external_write), ("midden", false));
+        assert!(p("kopie.schrijven").verification.contains("kopie.verschil"));
+        for id in EXTERNAL_WRITES {
+            assert!(tool(id).is_some(), "{id} bestaat");
+            assert_eq!((p(id).risk, p(id).external_write), ("hoog", true), "{id}");
+        }
+        assert!(p("winkel.prijs").verification.contains("opnieuw ophalen"));
+        // Elk gereedschap dat iets verandert heeft een beschreven controle
+        assert!(all.iter().all(|t| !t.verification.is_empty()));
+    }
+
+    #[test]
+    fn b226_externe_schrijfactie_hooguit_een_keer_per_werkstroom() {
+        let (_d, p, conn) = setup();
+        let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
+        conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe telefoonhoes', 'ACTIVE', 3, 1, 2495)", []).unwrap();
+        conn.execute("INSERT INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES ('gid://shopify/ProductVariant/11', 'gid://shopify/Product/1', 'Default Title', 'HOES-1', 2495, 3, 'gid://shopify/InventoryItem/111')", []).unwrap();
+        let item = create(&conn, &p, &work("shopify", "Prijs aanpassen", "Zet de hoes op 26,95")).unwrap();
+        let input = json!({"product": "HOES-1", "prijs": "26,95"});
+        // Eerste keer: schrijfpoging vastgelegd, voorstel klaargezet
+        let first = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.prijs", &input).unwrap();
+        add_step(&conn, item.id, "gereedschap", Some("winkel.prijs"), Some(&input.to_string()), &first, true).unwrap();
+        assert!(steps(&conn, item.id).unwrap().iter().any(|st| st.kind == "schrijfpoging"));
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 1);
+        // Nieuwe poging (bijv. na een afgekeurde eindcontrole): niet nog eens
+        let again = run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.prijs", &input).unwrap();
+        assert!(again.starts_with(ALREADY_DONE), "{again}");
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 1, "geen tweede voorstel");
+        // Andere invoer is een andere actie
+        let other = json!({"product": "HOES-1", "prijs": "27,95"});
+        assert!(!run_tool(&conn, &p, &s, &Endpoints::default(), &item, "winkel.prijs", &other).unwrap_or_default().starts_with(ALREADY_DONE));
+
+        // Onderbroken (crash na de schrijfpoging, voor de uitkomst): onzeker → niet uitvoeren
+        let crash = create(&conn, &p, &work("shopify", "Voorraad", "Zet op 8")).unwrap();
+        let stock = json!({"product": "HOES-1", "aantal": 8});
+        add_step(&conn, crash.id, "schrijfpoging", Some("winkel.voorraad"), Some(&stock.to_string()), "Gestart; nog geen uitkomst", true).unwrap();
+        let e = run_tool(&conn, &p, &s, &Endpoints::default(), &crash, "winkel.voorraad", &stock).unwrap_err();
+        assert!(uncertain_write(&e) && e.contains("Kijk het na"), "{e}");
+        // Een eerdere poging die echt mislukte mag opnieuw
+        add_step(&conn, crash.id, "gereedschap", Some("winkel.voorraad"), Some(&stock.to_string()), "Fout: time-out", false).unwrap();
+        assert!(run_tool(&conn, &p, &s, &Endpoints::default(), &crash, "winkel.voorraad", &stock).is_ok());
+        // Leesgereedschap krijgt geen schrijfpoging
+        let read = create(&conn, &p, &work("shopify", "Lijst", "")).unwrap();
+        let _ = run_tool(&conn, &p, &s, &Endpoints::default(), &read, "agents.lijst", &json!({}));
+        assert!(!steps(&conn, read.id).unwrap().iter().any(|st| st.kind == "schrijfpoging"));
+    }
+
+    #[test]
     fn shopify_agent_zet_prijs_klaar_andere_agent_mag_niet() {
         let (_d, p, conn) = setup();
         let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
@@ -4153,7 +4362,10 @@ mod tests {
         // Opruimen zodra het werk klaar is; daarna is er weer ruimte.
         assert_eq!(crate::hulpagent::cleanup(&conn, &p).unwrap(), 0, "er loopt nog werk");
         conn.execute("UPDATE work_items SET result = 'klaar' WHERE id = ?1", params![child.id]).unwrap();
-        set_state(&conn, &get(&conn, child.id).unwrap(), COMPLETED, "").unwrap();
+        // B226: klaar alleen via uitvoeren en controleren.
+        for s in [RUNNING, VERIFYING, COMPLETED] {
+            set_state(&conn, &get(&conn, child.id).unwrap(), s, "").unwrap();
+        }
         assert_eq!(crate::hulpagent::cleanup(&conn, &p).unwrap(), 1);
         assert_eq!(agents::get(&conn, &helper).unwrap().status, "gearchiveerd");
         assert_eq!(crate::hulpagent::cleanup(&conn, &p).unwrap(), 0);
@@ -4263,6 +4475,8 @@ mod tests {
         assert!(steps(&conn, parent.id).unwrap().iter().any(|s|
             s.kind == "overdrachtcontrole" && s.ok));
 
+        // Afronden gebeurt alleen tijdens het uitvoeren (B226: QUEUED → VERIFYING mag niet).
+        set_state(&conn, &get(&conn, parent.id).unwrap(), RUNNING, "").unwrap();
         let parent_now = get(&conn, parent.id).unwrap();
         finish(&conn, &p, &settings, &Endpoints::default(), &parent_now,
             "Weekoverzicht: facturen gecontroleerd", &[]).unwrap();
