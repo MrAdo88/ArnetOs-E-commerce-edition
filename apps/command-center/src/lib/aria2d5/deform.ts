@@ -1,4 +1,4 @@
-// ARIA 2.5D — de vervorming (B228). Hier wordt niets getekend: deze functies zeggen alleen waar elk
+// ARIA 2.5D — de vervorming (B228; getekend met PixiJS sinds B231). Hier wordt niets getekend: deze functies zeggen alleen waar elk
 // punt van de goedgekeurde afbeelding terechtkomt bij een houding. De afbeelding zelf blijft dezelfde.
 //
 // Diepte: het hoofd wordt behandeld als een bol. Bij draaien of knikken schuift de neus het verst, de
@@ -175,13 +175,17 @@ export interface Grid {
   indices: Uint16Array;
 }
 
-/** Een net over de afbeelding; fijner rond ogen en mond is niet nodig bij ±20 punten per vakje. */
-export function buildGrid(cols: number, rows: number): Grid {
+/**
+ * Een net over de afbeelding (of over een deel ervan: `box` = x0, y0, x1, y1 in de master).
+ * Fijner rond ogen en mond is niet nodig bij ±20 punten per vakje.
+ */
+export function buildGrid(cols: number, rows: number, box: readonly [number, number, number, number] = [0, 0, RIG_W, RIG_H]): Grid {
+  const [x0, y0, x1, y1] = box;
   const rest = new Float32Array((cols + 1) * (rows + 1) * 2);
   let k = 0;
   for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) {
-    rest[k++] = (c / cols) * RIG_W;
-    rest[k++] = (r / rows) * RIG_H;
+    rest[k++] = x0 + (c / cols) * (x1 - x0);
+    rest[k++] = y0 + (r / rows) * (y1 - y0);
   }
   const indices = new Uint16Array(cols * rows * 6);
   k = 0;

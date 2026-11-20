@@ -32,8 +32,13 @@ master vraagt daarnaast Real-ESRGAN).
 - `lib/aria2d5/deform.ts`: de rig. De afbeelding ligt als een net van driehoeken op het scherm; per beeld
   krijgen alleen de hoekpunten een nieuwe plek. Het hoofd wordt als een bol behandeld: bij draaien schuift
   de neus het verst en het achterhaar de andere kant op (de 2.5D-diepte).
-- `lib/aria2d5/glRenderer.ts`: tekent met de grafische kaart (WebGL). Volgorde: oogwit → iris → glans →
-  mondbinnenkant → ARIA. Afbeeldingen gaan één keer naar de grafische kaart.
+- `lib/aria2d5/pixiRenderer.ts` (sinds B231): tekent met **PixiJS** 8.23 (MIT), als vervormbaar net
+  (`MeshSimple`). Volgorde: oogwit → iris → glans → mondbinnenkant → ARIA (met een gat bij de mond) → onderlip
+  en kin. Bij het laden wordt de afbeelding één keer gesplitst bij de liplijn (`mouthSplit.ts`); in rust vallen
+  de delen precies over elkaar. PixiJS wordt pas geladen als ARIA 2.5D getoond wordt, en werkt zonder `eval`
+  (de app staat dat niet toe). De vorige eigen WebGL-routine is weg: er is één tekenroutine.
+  Vergeleken met het goedgekeurde beeld (rust, 662×1011): gemiddeld verschil 1,7 op 255; 0,05% van de pixels
+  wijkt merkbaar af (vooral randen).
 - `lib/aria2d5/stage.ts`: twee doeken. Het onderste (achtergrond) wordt één keer getekend; het bovenste (ARIA)
   per beeld, op de echte tijd tussen twee beelden. De lus stopt als ARIA niet zichtbaar is, het venster
   verborgen is, "minder beweging" aan staat of Avataranimaties uit staat.
