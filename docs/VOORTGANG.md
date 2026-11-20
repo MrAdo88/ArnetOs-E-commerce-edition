@@ -18,11 +18,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Modelregister: alleen gekoppelde AI krijgt een taak (B208) (20-11)
 
-🔄 Fase 1 van 4 klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
-gekoppeld (bijvoorbeeld Gemini zonder sleutel), roept die AI niet meer aan. Je krijgt een duidelijke melding met
-wat wél gekoppeld is. Een geweigerde sleutel of een tegoed dat op is, wordt niet telkens opnieuw geprobeerd.
-Getest met tests en tegen nagebootste AI-diensten; niet tegen de echte Gemini of OpenAI. ⏳ Open:
-- fase 2: automatisch een passend gekoppeld model toewijzen (wacht op jouw keuze over betaalde AI);
+🔄 Fase 1 en 2 van 4 klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
+gekoppeld (bijvoorbeeld Gemini zonder sleutel), roept die AI niet meer aan. Een geweigerde sleutel of een tegoed
+dat op is, wordt niet telkens opnieuw geprobeerd. **Nieuw (fase 2, B212):** kan geen enkele keuze van een agent
+werken, dan neemt een gekoppelde AI die wél werkt de taak over: gratis Ollama altijd, een betaalde AI alleen met
+jouw vinkje "Betaalde AI mag het overnemen" en nooit als er een geldbudget loopt. Jouw keuze bij de agent blijft
+staan. Foute toewijzingen kunnen in één keer worden omgezet (eerst een voorstel, dan pas wijzigen), en "één model
+voor alle agents" weigert als dat model niet gekoppeld is. Getest met tests en tegen nagebootste AI-diensten; niet
+tegen de echte Gemini, OpenAI of Ollama, en niet in de app op een scherm. ⏳ Open:
+- jouw keuze: mag de AI uit Instellingen ook zonder vinkje overnemen? (nu: nee, de voorzichtige regel);
 - fase 3: scherm Instellingen → AI-modellen en de eenvoudige keuze bij Agents → Instellingen;
 - fase 4: automatisch herberekenen bij koppelen/ontkoppelen, controle op gereedschap (tool calling), rest van de tests.
 

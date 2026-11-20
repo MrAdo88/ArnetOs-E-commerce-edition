@@ -612,7 +612,19 @@ fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_
 
 #[tauri::command]
 fn agents_use_default_model(replace_overrides: bool) -> Result<arnet_core::agentbeheer::BulkResult, String> {
-    arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, replace_overrides, agentconfig::USER)
+    arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, &store::load_settings(&paths()?)?, replace_overrides, agentconfig::USER)
+}
+
+/// Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen (B208 fase 2).
+#[tauri::command]
+async fn agents_invalid_models() -> Result<Vec<arnet_core::agentbeheer::Reassignment>, String> {
+    blocking(|| arnet_core::agentbeheer::invalid_assignments(&conn()?, &store::load_settings(&paths()?)?)).await
+}
+
+/// Dat voorstel uitvoeren: alleen op verzoek van de gebruiker, elke wijziging is terug te zetten.
+#[tauri::command]
+async fn agents_repair_models() -> Result<Vec<arnet_core::agentbeheer::Reassignment>, String> {
+    blocking(|| arnet_core::agentbeheer::repair_assignments(&conn()?, &paths()?, &store::load_settings(&paths()?)?, agentconfig::USER)).await
 }
 
 #[tauri::command]
@@ -2813,6 +2825,8 @@ pub fn run() {
             agent_presets,
             agent_apply_preset,
             agents_use_default_model,
+            agents_invalid_models,
+            agents_repair_models,
             agent_set_model,
             agent_settings_export,
             agent_settings_import,

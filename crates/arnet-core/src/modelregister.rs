@@ -14,12 +14,18 @@
 //!   **niet** aangeroepen en ook niet telkens opnieuw geprobeerd.
 //! - Er wordt hier **nooit** vanzelf naar een betaalde AI gewisseld: de bestaande regel
 //!   ("Betaalde AI mag het overnemen", B78) en de budgetten blijven de baas.
+//! - **Automatisch toewijzen (fase 2):** is geen enkele keuze van een agent bruikbaar, dan zoekt
+//!   `takeover` voor die ene taak een gekoppelde AI die wél werkt (`replacement`). Gratis (Ollama op de
+//!   eigen computer) mag altijd; een betaalde AI alleen als de gebruiker bij die agent "Betaalde AI mag
+//!   het overnemen" heeft aangezet en er geen geldbudget met een prijs per model loopt. De opgeslagen
+//!   keuze van de agent verandert daarbij **niet**: werkt die weer, dan wordt die weer gebruikt.
+//!   Opgeslagen keuzes omzetten doet alleen de gebruiker (`agentbeheer::repair_assignments`).
 //! - `verify` test een verbinding gratis (alleen de lijst met modellen ophalen, geen tekst laten schrijven).
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
-use crate::agentconfig::{self, AgentConfig};
+use crate::agentconfig::{self, AgentConfig, ModelChoice};
 use crate::ai::{self, Endpoints};
 use crate::store::{self, Settings};
 
@@ -272,9 +278,7 @@ fn blocked(conn: &Connection, settings: &Settings, provider: &str, model: &str) 
         }
         // Een lijst van de aanbieder zelf, kort geleden opgehaald: een model dat er niet in staat is
         // niet beschikbaar voor dit account.
-        Status::Available
-            if provider != "ollama" && !model.is_empty() && model != "auto" && !row.models.is_empty() && row.models.len() < 100 && fresh(&row.checked_at, MODEL_LIST_MINUTES) && !listed(&row.models, model) =>
-        {
+        Status::Available if unknown_model(&row, provider, model) => {
             Some(format!("{l} kent het model \"{model}\" niet voor jouw account. Kies een model uit de lijst bij Agents → Instellingen → Intelligentie"))
         }
         _ => None,
@@ -301,6 +305,102 @@ pub fn hint(conn: &Connection, settings: &Settings) -> String {
     } else {
         format!("Wel gekoppeld: {}. Kies die bij Agents → Instellingen → Intelligentie.", usable.join(", "))
     }
+}
+
+/// Een AI die het werk kan overnemen (fase 2).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Replacement {
+    /// Wat er bij de agent wordt ingevuld ("standaard" = de AI uit Instellingen).
+    pub choice: ModelChoice,
+    /// De echte aanbieder en het model daarachter.
+    pub provider: String,
+    pub model: String,
+    pub label: String,
+    /// Kost geld (alles behalve Ollama op de eigen computer).
+    pub paid: bool,
+    /// Is dit de AI die de gebruiker zelf bij Instellingen koos?
+    pub is_default: bool,
+}
+
+/// Een blijvend probleem met een toewijzing: de dienst is niet gekoppeld, door de gebruiker uitgezet,
+/// of kent het model niet. Een tijdelijke storing (tegoed even op, Ollama even uit) telt hier niet:
+/// daarvoor wordt een opgeslagen keuze niet omgezet. Doet geen netwerkverzoek.
+pub fn durable_problem(conn: &Connection, settings: &Settings, provider: &str, model: &str) -> Option<String> {
+    if !PROVIDERS.contains(&provider) {
+        return None;
+    }
+    if let Some(reason) = unconfigured(settings, provider) {
+        return Some(reason);
+    }
+    let row = stored(conn, settings, provider).ok().flatten()?;
+    match row.status {
+        Status::Disabled => Some(format!("{} is door jou uitgezet", label(provider))),
+        Status::Available if unknown_model(&row, provider, model) => Some(format!("{} kent het model \"{model}\" niet voor jouw account", label(provider))),
+        _ => None,
+    }
+}
+
+/// Zegt een verse lijst van de aanbieder zelf dat dit model er niet is?
+fn unknown_model(row: &Row, provider: &str, model: &str) -> bool {
+    provider != "ollama" && !model.is_empty() && model != "auto" && !row.models.is_empty() && row.models.len() < 100 && fresh(&row.checked_at, MODEL_LIST_MINUTES) && !listed(&row.models, model)
+}
+
+/// Kan deze aanbieder met dit model nu meteen een taak aan? Strenger dan `blocked`: er moet ook een
+/// model bekend zijn, en Ollama moet echt draaien met een model erop (gratis en snel om te kijken).
+fn ready(conn: &Connection, settings: &Settings, provider: &str, model: &str) -> bool {
+    if !PROVIDERS.contains(&provider) || blocked(conn, settings, provider, model).is_some() {
+        return false;
+    }
+    if provider != "ollama" {
+        return !model.is_empty();
+    }
+    let st = crate::ollama_beheer::status(&settings.ollama_url);
+    let names: Vec<String> = st.models.iter().map(|m| m.name.clone()).filter(|n| !crate::modelkeuze::is_embedding(n)).collect();
+    let _ = record(conn, settings, provider, if st.running { Status::Available } else { Status::Offline }, &st.message, Some(&names));
+    st.running && if model.is_empty() || model == "auto" { !names.is_empty() } else { listed(&names, model) }
+}
+
+/// De beste gekoppelde AI die nu werkt, in vaste volgorde:
+/// 1. de AI die de gebruiker zelf bij Instellingen koos;
+/// 2. Ollama op de eigen computer (gratis; kiest per taak zelf een passend model);
+/// 3. een andere gekoppelde dienst waarvoor ARNET een standaardmodel kent.
+///
+/// `allow` beslist per kandidaat of die mag (de geldregel van de aanroeper) en wordt gevraagd
+/// vóórdat er iets wordt gecontroleerd. ARNET kiest nooit zelf een model bij een betaalde dienst
+/// waar de gebruiker er geen koos: het is niet aan ARNET om te bepalen welk model jij betaalt.
+pub fn replacement(conn: &Connection, settings: &Settings, allow: impl Fn(&Replacement) -> bool) -> Option<Replacement> {
+    let make = |choice: ModelChoice, is_default: bool| {
+        let (provider, model) = agentconfig::resolve(settings, &choice);
+        let model = if model.is_empty() { ai::default_model(provider).unwrap_or_default() } else { model };
+        Replacement { provider: provider.to_string(), model: model.to_string(), label: label(provider), paid: !agentconfig::free_provider(provider), is_default, choice }
+    };
+    let own = |provider: &str, model: &str| ModelChoice { provider: provider.into(), model: model.into() };
+    let mut candidates = vec![make(own("standaard", ""), true)];
+    if settings.ai_provider != "ollama" {
+        candidates.push(make(own("ollama", "auto"), false));
+    }
+    candidates.extend(PROVIDERS.iter().filter(|p| **p != "ollama" && **p != settings.ai_provider).filter_map(|p| ai::default_model(p).map(|m| make(own(p, m), false))));
+    candidates.into_iter().find(|c| allow(c) && ready(conn, settings, &c.provider, &c.model))
+}
+
+/// Voor één taak: is geen enkele eigen keuze van de agent bruikbaar, geef dan dezelfde instellingen
+/// met een AI die wél werkt, plus de naam daarvan. `None` = de agent kan (nog) met zijn eigen keuze
+/// werken, of er is niets dat mag overnemen. Slaat niets op: de keuze van de gebruiker blijft staan.
+///
+/// Geld: een betaalde AI neemt het alleen over met het vinkje van de gebruiker bij deze agent, en
+/// nooit als er een geldbudget loopt (`money_capped`): de ingevulde prijs hoort bij een ander model.
+pub fn takeover(conn: &Connection, settings: &Settings, cfg: &AgentConfig, money_capped: bool) -> Option<(AgentConfig, String)> {
+    let blocked = preflight(conn, settings, cfg);
+    if blocked.is_empty() || blocked.iter().any(Option::is_none) {
+        return None;
+    }
+    let paid_ok = cfg.model.allow_paid_fallback && !money_capped;
+    let r = replacement(conn, settings, |c| !c.paid || paid_ok)?;
+    let mut alt = cfg.clone();
+    alt.model.primary = r.choice;
+    alt.model.local_first = None;
+    alt.model.fallback = None;
+    Some((alt, r.label))
 }
 
 /// Overzicht van alle aanbieders voor het scherm, zonder netwerkverzoek.
@@ -397,7 +497,8 @@ pub(crate) mod tests {
         marketing(&conn, &p, None, false);
         // Er luistert een server op het Gemini-adres: die mag geen enkel verzoek krijgen.
         let (url, seen) = json_server(vec![("200 OK", json!({"choices": [{"message": {"content": "mag niet"}}]}))]);
-        let e = generate(&conn, &Settings::default(), &Endpoints { compatible: Some(url), ..Endpoints::default() }, "marketing", "x", "y").unwrap_err();
+        let s = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let e = generate(&conn, &s, &Endpoints { compatible: Some(url), ..Endpoints::default() }, "marketing", "x", "y").unwrap_err();
         assert!(e.contains("Google Gemini is niet gekoppeld"), "{e}");
         assert!(e.contains("nog geen AI gekoppeld"), "de melding zegt eerlijk dat er niets gekoppeld is: {e}");
         assert_eq!(seen.lock().unwrap().len(), 0);
@@ -536,6 +637,96 @@ pub(crate) mod tests {
         assert!(blocked(&conn, &s, "openai", "gpt-4o-mini").is_none());
         learn(&conn, &s, "openai", Ok(()));
         assert_eq!(overview(&conn, &s).into_iter().find(|x| x.provider == "openai").unwrap().status, Status::Available);
+    }
+
+    /// Ollama dat draait met één model: status (versie, modellen, geladen), dan de taak (modellen, antwoord).
+    fn ollama_server() -> (String, crate::youtube::tests::Seen) {
+        json_server(vec![
+            ("200 OK", json!({"version": "0.9.0"})),
+            ("200 OK", json!({"models": [{"name": "llama3.2"}]})),
+            ("200 OK", json!({"models": []})),
+            ("200 OK", json!({"models": [{"name": "llama3.2"}]})),
+            ("200 OK", json!({"response": "Lokaal antwoord"})),
+        ])
+    }
+
+    const DEAD: &str = "http://127.0.0.1:9";
+
+    #[test]
+    fn t02b_t11_gratis_ollama_neemt_vanzelf_over_en_de_eigen_keuze_blijft() {
+        let (_d, p, conn) = setup();
+        let _keys = Keys::set(&[]);
+        // De agent heeft een eigen AI-adres gekregen dat (nog) niet is ingevuld: niet gekoppeld.
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.model.primary = choice("compatibel", "gpt-4o-mini");
+        save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
+        let (ollama, seen) = ollama_server();
+        let s = Settings { ollama_url: ollama, ..Settings::default() };
+        assert_eq!(generate(&conn, &s, &Endpoints::default(), "marketing", "x", "y").unwrap(), "Lokaal antwoord");
+        assert_eq!(seen.lock().unwrap().len(), 5);
+        // Test 11: de keuze van de gebruiker is niet gewijzigd...
+        assert_eq!(get(&conn, "marketing").unwrap().config.model.primary, choice("compatibel", "gpt-4o-mini"));
+        // ...en zodra die AI gekoppeld is, wordt die weer gebruikt (Ollama krijgt geen verzoek meer).
+        let (url, cloud) = json_server(vec![("200 OK", json!({"choices": [{"message": {"content": "Uit de eigen keuze"}}]}))]);
+        let s = Settings { ai_compat_url: url.clone(), ollama_url: DEAD.into(), ..Settings::default() };
+        assert_eq!(generate(&conn, &s, &Endpoints { compatible: Some(url), ..Endpoints::default() }, "marketing", "x", "y").unwrap(), "Uit de eigen keuze");
+        assert_eq!(cloud.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn t12b_betaalde_ai_neemt_alleen_over_met_het_vinkje_en_nooit_bij_een_geldbudget() {
+        let (_d, p, conn) = setup();
+        let _keys = Keys::set(&[]);
+        let (url, seen) = json_server(vec![("200 OK", json!({"choices": [{"message": {"content": "Betaald antwoord"}}]}))]);
+        // Bij Instellingen staat een gekoppelde betaalde AI; Ollama draait niet.
+        let s = Settings { ai_provider: "compatibel".into(), ai_model: "gpt-4o-mini".into(), ai_compat_url: url.clone(), ollama_url: DEAD.into(), ..Settings::default() };
+        let ep = Endpoints { compatible: Some(url), ..Endpoints::default() };
+        // Zonder vinkje: Gemini is niet gekoppeld, en de betaalde AI wordt niet vanzelf gebruikt.
+        marketing(&conn, &p, None, false);
+        let e = generate(&conn, &s, &ep, "marketing", "x", "y").unwrap_err();
+        assert!(e.contains("Google Gemini is niet gekoppeld"), "{e}");
+        assert_eq!(seen.lock().unwrap().len(), 0);
+        // Met vinkje maar met een geldbudget: de ingevulde prijs hoort bij een ander model, dus niet.
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.model.allow_paid_fallback = true;
+        cfg.budget.cents_per_day = Some(100);
+        save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
+        assert!(takeover(&conn, &s, &cfg, true).is_none());
+        assert!(generate(&conn, &s, &ep, "marketing", "x", "y").is_err());
+        assert_eq!(seen.lock().unwrap().len(), 0);
+        // Met vinkje en zonder geldbudget: de AI uit Instellingen neemt het over.
+        cfg.budget.cents_per_day = None;
+        save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
+        assert_eq!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap(), "Betaald antwoord");
+        assert_eq!(seen.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn t13b_tegoed_op_schakelt_door_naar_gratis_ollama() {
+        let (_d, p, conn) = setup();
+        let _keys = Keys::set(&[]);
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.model.primary = choice("compatibel", "gpt-4o-mini");
+        cfg.model.max_retries = 0;
+        save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
+        let (url, cloud) = json_server(vec![("429 Too Many Requests", json!({"error": "quota"}))]);
+        let (ollama, _) = ollama_server();
+        let s = Settings { ai_compat_url: url.clone(), ollama_url: ollama, ..Settings::default() };
+        assert_eq!(generate(&conn, &s, &Endpoints { compatible: Some(url), ..Endpoints::default() }, "marketing", "x", "y").unwrap(), "Lokaal antwoord");
+        assert_eq!(cloud.lock().unwrap().len(), 1, "de dienst met tegoed op is één keer geprobeerd");
+        assert_eq!(overview(&conn, &s).into_iter().find(|x| x.provider == "compatibel").unwrap().status, Status::QuotaExceeded);
+    }
+
+    #[test]
+    fn vervanger_kiest_nooit_zelf_een_model_bij_een_betaalde_dienst() {
+        let (_d, _p, conn) = setup();
+        // OpenAI is gekoppeld, maar de gebruiker koos er geen model: ARNET kiest er dan ook geen.
+        let _keys = Keys::set(&["openai_api_key", "anthropic_api_key"]);
+        let s = Settings { ai_provider: "openai".into(), ollama_url: DEAD.into(), ..Settings::default() };
+        assert!(replacement(&conn, &s, |c| !c.paid).is_none());
+        // Claude heeft een vast standaardmodel en mag dus wel, als betaald is toegestaan.
+        let r = replacement(&conn, &s, |_| true).unwrap();
+        assert_eq!((r.provider.as_str(), r.paid, r.is_default), ("anthropic", true, false));
     }
 
     #[test]

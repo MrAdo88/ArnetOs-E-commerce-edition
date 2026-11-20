@@ -838,8 +838,32 @@ pub(crate) fn run_metered_with(
     run_metered_format(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, None)
 }
 
+/// Loopt er een geldbudget (bij de agent of voor heel ARNET)?
+fn money_capped(conn: &Connection, b: &Budget) -> Result<bool, String> {
+    let global = finops_policy(conn)?;
+    Ok(b.cents_per_request.is_some() || b.cents_per_day.is_some() || b.cents_per_month.is_some()
+        || global.cents_per_request.is_some() || global.cents_per_day.is_some() || global.cents_per_month.is_some())
+}
+
+/// Een taak uitvoeren met de keuzes van de agent. Is daarna geen enkele eigen keuze meer bruikbaar
+/// (niet gekoppeld, sleutel geweigerd, tegoed op, Ollama uit), dan neemt één keer een gekoppelde AI
+/// die wél werkt het over (`modelregister::takeover`, B208 fase 2): gratis altijd, betaald alleen
+/// met het vinkje van de gebruiker. De opgeslagen keuze van de agent verandert niet.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_metered_format(
+    conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
+    cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
+    schema: Option<&serde_json::Value>,
+) -> Result<(String, Completion), String> {
+    let first = run_metered_once(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema);
+    let Err(error) = &first else { return first };
+    let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
+    run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
+        .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_metered_once(
     conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
     schema: Option<&serde_json::Value>,
@@ -999,7 +1023,7 @@ fn auto_model(settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str
 }
 
 /// Gratis = op de eigen computer (Ollama). Een eigen AI-adres kan ook een betaalde cloud zijn: niet gratis.
-fn free_provider(provider: &str) -> bool {
+pub(crate) fn free_provider(provider: &str) -> bool {
     provider == "ollama"
 }
 
