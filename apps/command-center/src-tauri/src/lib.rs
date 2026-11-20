@@ -615,6 +615,18 @@ fn agents_use_default_model(replace_overrides: bool) -> Result<arnet_core::agent
     arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, &store::load_settings(&paths()?)?, replace_overrides, agentconfig::USER)
 }
 
+/// Modelregister (B208): wat ARNET nu van elke AI-aanbieder weet. Doet geen netwerkverzoek.
+#[tauri::command(async)]
+fn ai_register_overview() -> Result<Vec<arnet_core::modelregister::Entry>, String> {
+    Ok(arnet_core::modelregister::overview(&conn()?, &store::load_settings(&paths()?)?))
+}
+
+/// Eén aanbieder echt controleren (gratis: alleen de lijst met modellen, er wordt geen tekst geschreven).
+#[tauri::command]
+async fn ai_register_verify(provider: String) -> Result<arnet_core::modelregister::Entry, String> {
+    blocking(move || arnet_core::modelregister::verify(&conn()?, &store::load_settings(&paths()?)?, &Endpoints::default(), &provider)).await
+}
+
 /// Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen (B208 fase 2).
 #[tauri::command]
 async fn agents_invalid_models() -> Result<Vec<arnet_core::agentbeheer::Reassignment>, String> {
@@ -2830,6 +2842,8 @@ pub fn run() {
             agent_apply_preset,
             agents_use_default_model,
             agents_invalid_models,
+            ai_register_overview,
+            ai_register_verify,
             agents_repair_models,
             agent_set_model,
             agent_settings_export,

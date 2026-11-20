@@ -3706,3 +3706,27 @@ export interface AgentBulkResult {
   kept: string[];
   unchanged: string[];
 }
+/** Modelregister (B208): de toestand van één AI-aanbieder. Alleen AVAILABLE is echt gecontroleerd en werkt. */
+export type AiRegisterStatus = "AVAILABLE" | "UNVERIFIED" | "UNCONFIGURED" | "OFFLINE" | "AUTH_FAILED" | "QUOTA_EXCEEDED" | "BUDGET_BLOCKED" | "CAPABILITY_MISMATCH" | "DISABLED";
+export interface AiRegisterEntry {
+  provider: string;
+  label: string;
+  status: AiRegisterStatus;
+  message: string;
+  models: string[];
+  /** Leeg = nog nooit gecontroleerd. */
+  checked_at: string;
+}
+/** Een agent met een AI die niet kan werken, en waar hij naartoe kan (B213). */
+export interface ModelReassignment {
+  agent_id: string;
+  name: string;
+  from_provider: string;
+  from_model: string;
+  reason: string;
+  /** null = wordt niet omgezet (zie skipped). */
+  to: { provider: string; model: string } | null;
+  to_label: string;
+  paid: boolean;
+  skipped: string;
+}

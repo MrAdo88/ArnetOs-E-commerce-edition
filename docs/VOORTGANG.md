@@ -18,16 +18,16 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Modelregister: alleen gekoppelde AI krijgt een taak (B208) (20-11)
 
-🔄 Fase 1 en 2 van 4 klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
+🔄 Fase 1, 2 en 3 van 4 klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
 gekoppeld (bijvoorbeeld Gemini zonder sleutel), roept die AI niet meer aan. Een geweigerde sleutel of een tegoed
 dat op is, wordt niet telkens opnieuw geprobeerd. **Nieuw (fase 2, B213):** kan geen enkele keuze van een agent
-werken, dan neemt een gekoppelde AI die wél werkt de taak over: gratis Ollama altijd, een betaalde AI alleen met
-jouw vinkje "Betaalde AI mag het overnemen" en nooit als er een geldbudget loopt. Jouw keuze bij de agent blijft
+werken, dan neemt een gekoppelde AI die wél werkt de taak over: gratis Ollama en de AI uit Instellingen altijd, een andere betaalde AI alleen met
+jouw vinkje "Betaalde AI mag het overnemen", en geen betaalde AI als er een geldbudget loopt. Jouw keuze bij de agent blijft
 staan. Foute toewijzingen kunnen in één keer worden omgezet (eerst een voorstel, dan pas wijzigen), en "één model
 voor alle agents" weigert als dat model niet gekoppeld is. Getest met tests en tegen nagebootste AI-diensten; niet
 tegen de echte Gemini, OpenAI of Ollama, en niet in de app op een scherm. ⏳ Open:
-- jouw keuze: mag de AI uit Instellingen ook zonder vinkje overnemen? (nu: nee, de voorzichtige regel);
-- fase 3: scherm Instellingen → AI-modellen en de eenvoudige keuze bij Agents → Instellingen;
+- ✅ geldregel (B215, jouw keuze): de AI uit Instellingen mag ook zonder vinkje overnemen; een andere betaalde AI alleen met vinkje; nooit bij een geldbudget;
+- ✅ fase 3 (B214): scherm Instellingen → AI-modellen (wat werkt nu, gratis controleren), de knop "Bekijken en omzetten" bij Agents en de keuze "Aanbevolen (automatisch)". Getest met schermtests en bekeken in een browser met de demo-versie; niet in de echte Desktop-app en niet tegen echte AI-diensten;
 - fase 4: automatisch herberekenen bij koppelen/ontkoppelen, controle op gereedschap (tool calling), rest van de tests.
 ## Voorraad gelijk houden tussen winkels (B212) (20-11)
 

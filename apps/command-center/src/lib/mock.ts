@@ -61,6 +61,8 @@ import type {
   TeamSuggestion,
   NewInvoice,
   AgentBulkResult,
+  AiRegisterEntry,
+  ModelReassignment,
   AgentConfig,
   AgentLine,
   AgentPresets,
@@ -1274,6 +1276,14 @@ export function createMockBackend(
     { id: "2", title: "Yogamat Pro", status: "ACTIVE", inventory: 40, tracks_inventory: true, price_cents: 3900 },
   ];
   const secrets = new Set<SecretName>();
+  /** Modelregister: is deze AI niet gekoppeld? Geeft dan de uitleg (zelfde tekst als de kern). */
+  const mockUnlinked = (provider: string): string | null => {
+    const info = AI_PROVIDERS.find((p) => p.id === provider);
+    if (!info) return null;
+    if (provider === "compatibel") return settings.ai_compat_url.trim() ? null : "Eigen AI-adres is niet ingevuld en wordt daarom niet gebruikt (Instellingen → AI)";
+    if (!info.secret || !info.keyRequired || secrets.has(info.secret)) return null;
+    return `Geen ${info.label} API-sleutel ingesteld: ${info.label} is niet gekoppeld en wordt daarom niet gebruikt (Instellingen → AI)`;
+  };
   let account: Account | null = null;
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
@@ -3848,7 +3858,58 @@ export function createMockBackend(
       }
       return out;
     },
+    // Modelregister (B208/B213): zelfde regels als crates/arnet-core/src/modelregister.rs en agentbeheer.rs.
+    // De demo heeft geen echte verbinding: een gekoppelde AI is hier dus nooit "gecontroleerd en werkt".
+    async aiRegisterOverview() {
+      return AI_PROVIDERS.map((p): AiRegisterEntry => {
+        const reason = mockUnlinked(p.id);
+        return { provider: p.id, label: p.label, status: reason ? "UNCONFIGURED" : "UNVERIFIED", message: reason ?? "Gekoppeld, maar nog niet gecontroleerd", models: [], checked_at: "" };
+      });
+    },
+    async aiRegisterVerify(provider) {
+      const e = (await api.aiRegisterOverview()).find((x) => x.provider === provider);
+      if (!e) throw `Onbekende AI-aanbieder: ${provider}`;
+      return e.status === "UNCONFIGURED" ? { ...e, checked_at: now() } : { ...e, message: `Voorbeeldweergave: geen echte verbinding met ${e.label}`, checked_at: now() };
+    },
+    async agentsInvalidModels() {
+      const out: ModelReassignment[] = [];
+      // De AI uit Instellingen mag de vervanger zijn als die gekoppeld is en een model heeft; Ollama is in de
+      // demo niet te controleren en telt dus niet als "draait".
+      const def = settings.ai_provider;
+      const defOk = def !== "ollama" && !mockUnlinked(def) && !!settings.ai_model.trim();
+      for (const a of agents.filter((x) => x.status === "actief" || x.status === "gepauzeerd")) {
+        const cfg = agentStore(a.id).current.config;
+        const primary = cfg.model.primary;
+        const provider = primary.provider === "standaard" ? def : primary.provider;
+        const reason = mockUnlinked(provider);
+        if (!reason) continue;
+        const line: ModelReassignment = { agent_id: a.id, name: a.name, from_provider: provider, from_model: primary.model || (provider === def ? settings.ai_model : ""), reason, to: null, to_label: "", paid: false, skipped: "" };
+        const b = cfg.budget;
+        const priced = [b.cents_per_request, b.cents_per_day, b.cents_per_month, b.price_input_cents_per_mtok, b.price_output_cents_per_mtok].some((x) => x != null);
+        if (primary.provider === "standaard") line.skipped = "Deze agent volgt de AI uit Instellingen. Koppel die AI of kies een andere bij Instellingen → AI.";
+        else if (defOk && priced) line.skipped = "Deze agent heeft een geldbudget of een prijs per model. Kies zelf een model bij Agents → Instellingen → Intelligentie en controleer de prijs.";
+        else if (defOk) {
+          line.to = { provider: "standaard", model: "" };
+          line.to_label = `${AI_PROVIDERS.find((p) => p.id === def)?.label ?? def} (de AI uit Instellingen)`;
+          line.paid = true;
+        } else line.skipped = "Er is geen andere AI gekoppeld. Koppel er een bij Instellingen → AI (Ollama op je eigen computer is gratis).";
+        out.push(line);
+      }
+      return out;
+    },
+    async agentsRepairModels() {
+      const lines = await api.agentsInvalidModels();
+      for (const l of lines) {
+        if (!l.to) continue;
+        const cfg = structuredClone(agentStore(l.agent_id).current.config);
+        cfg.model.primary = { ...l.to };
+        await api.agentSettingsSave(l.agent_id, cfg, `omgezet naar ${l.to_label}: ${l.reason}`);
+      }
+      return lines;
+    },
     async agentsUseDefaultModel(replaceOverrides) {
+      const problem = replaceOverrides ? mockUnlinked(settings.ai_provider) : null;
+      if (problem) throw `De AI uit Instellingen kan nu niet voor iedereen gelden: ${problem}. Koppel die AI of kies een andere bij Instellingen → AI.`;
       const out: AgentBulkResult = { changed: [], kept: [], unchanged: [] };
       for (const a of agents.filter((x) => x.status === "actief" || x.status === "gepauzeerd")) {
         const cfg = agentStore(a.id).current.config;

@@ -22,7 +22,7 @@ Wat ontbrak: één plek die bijhoudt welke AI **nu** bruikbaar is, en een contro
 |---|---|---|
 | 1 | Modelregister + voorcontrole vóór elke taak + leren van echte fouten | ✅ |
 | 2 | Automatisch toewijzen: ongeldige keuze vervangen door het best passende gekoppelde model; "Aanbevolen (automatisch)" en "één model voor alle agents"; bestaande foute toewijzingen omzetten | ✅ in de kern (B213); knoppen in het scherm = fase 3 |
-| 3 | Schermen: Instellingen → AI-modellen (koppelingen, gezondheid, modellen) en de eenvoudige keuze bij Agents → Instellingen | ⏳ |
+| 3 | Schermen: Instellingen → AI-modellen (koppelingen, gezondheid, modellen) en de eenvoudige keuze bij Agents → Instellingen |✅ (B214) |
 | 4 | Automatisch herberekenen bij koppelen/ontkoppelen en bij opstarten; controle op wat een model kan (gereedschap/tool calling, beeld); herstel van lopende taken; rest van de tests | ⏳ |
 
 ## Hoe fase 1 werkt
@@ -56,16 +56,16 @@ sleutel geweigerd, tegoed op, Ollama uit), dan zoekt de kern één keer een AI d
 De keuze die jij bij de agent hebt ingesteld **verandert niet**. Werkt die weer (bijvoorbeeld na het koppelen),
 dan wordt die vanzelf weer gebruikt.
 
-**2. Geld (de keuze die nog openstond).** Ik heb de voorzichtigste regel gebouwd, gelijk aan wat al gold (B78):
+**2. Geld (keuze van de founder op 20-11, B215).**
 
 - gratis Ollama mag altijd overnemen;
-- een **betaalde** AI neemt het alleen over als jij bij die agent "Betaalde AI mag het overnemen" hebt aangezet;
+- **de AI die jij bij Instellingen hebt gekozen mag ook altijd overnemen**, ook als die betaald is en zonder vinkje;
+- een **andere betaalde** AI neemt het alleen over als jij bij die agent "Betaalde AI mag het overnemen" hebt aangezet;
 - loopt er een geldbudget (bij de agent of voor heel ARNET), dan neemt een betaalde AI het **nooit** vanzelf over:
   de prijs die je hebt ingevuld hoort bij een ander model;
 - ARNET kiest nooit zelf een model bij een betaalde dienst waar jij er geen koos.
 
-Wil je het ruimer (bijvoorbeeld: de AI uit Instellingen mag altijd overnemen, ook zonder vinkje), dan is dat
-één regel aanpassen. Zeg het en ik leg het vast.
+Budgetten en de noodstop blijven altijd gelden.
 
 **3. Foute toewijzingen omzetten** (`agentbeheer::invalid_assignments` en `repair_assignments`). Eerst een
 voorstel (er verandert niets): welke agents hebben een AI die niet gekoppeld is, door jou is uitgezet of een
@@ -88,6 +88,19 @@ Nog niet in fase 2: de knoppen in het scherm (fase 3; de commando's `agents_inva
 `agents_repair_models` staan klaar), en zichtbaar maken in de app wélke AI een taak heeft overgenomen (nu
 alleen terug te zien in het verbruik per aanbieder).
 
+## Hoe fase 3 werkt (B214)
+
+- **Instellingen → AI & Agents → "AI-modellen: wat werkt nu"**: per AI-dienst de toestand (Werkt, Gekoppeld maar nog
+  niet gecontroleerd, Niet gekoppeld, Sleutel geweigerd, Tegoed of limiet op, Niet bereikbaar), de uitleg, het aantal
+  modellen en wanneer er voor het laatst is gecontroleerd. De knop **Controleren** test één dienst gratis (alleen de
+  lijst met modellen). Alleen "Werkt" is echt gecontroleerd.
+- **Agents → Alle agents → vak AI-model**: staat er een agent met een AI die niet gekoppeld is, dan verschijnt een
+  knop "… met een AI die niet gekoppeld is · Bekijken en omzetten". Je ziet eerst het voorstel per agent (waarheen,
+  gratis of betaald, of waarom hij blijft staan); er verandert pas iets na **Ja, omzetten**.
+- **Snel instellen → AI-model**: de keuze "Zoals iedereen" heet nu **Aanbevolen (automatisch)**, met uitleg over het
+  doorschakelen en de geldregel.
+- De demo-versie voor de tests (`mock.ts`) volgt dezelfde regels als de kern.
+
 ## De 15 verplichte tests
 
 | # | Test | Stand |
@@ -103,7 +116,7 @@ alleen terug te zien in het verbruik per aanbieder).
 | 9 | Bestaande foute toewijzingen worden omgezet | ✅ `agentbeheer::t09` |
 | 10 | Eén model voor alle geschikte agents | ✅ `agentbeheer::t10` |
 | 11 | Zelf gekozen model blijft voorkeur zolang het werkt | ✅ `t02b_t11` |
-| 12 | Geen betaalde overname zonder toestemming | ✅ `t12`, `t12b` (ook niet bij een geldbudget) |
+| 12 | Geen betaalde overname zonder toestemming | ✅ `t12`, `t12b` (AI uit Instellingen wel, nooit bij een geldbudget), `t12c` (andere betaalde dienst alleen met vinkje) |
 | 13 | Tegoed op → veilig herstel | ✅ `t13`, `t13b` (doorschakelen naar gratis Ollama) |
 | 14 | Geen eindeloze herhalingen bij een AI die niet werkt | ✅ `t03` |
 | 15 | Verbinding valt weg tijdens een taak zonder de taak te beschadigen | ⏳ fase 4 |

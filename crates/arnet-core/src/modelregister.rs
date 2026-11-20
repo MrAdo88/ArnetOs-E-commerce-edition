@@ -16,8 +16,9 @@
 //!   ("Betaalde AI mag het overnemen", B78) en de budgetten blijven de baas.
 //! - **Automatisch toewijzen (fase 2):** is geen enkele keuze van een agent bruikbaar, dan zoekt
 //!   `takeover` voor die ene taak een gekoppelde AI die wél werkt (`replacement`). Gratis (Ollama op de
-//!   eigen computer) mag altijd; een betaalde AI alleen als de gebruiker bij die agent "Betaalde AI mag
-//!   het overnemen" heeft aangezet en er geen geldbudget met een prijs per model loopt. De opgeslagen
+//!   eigen computer) mag altijd, en ook de AI die de gebruiker zelf bij Instellingen koos (B215). Een
+//!   andere betaalde AI alleen als de gebruiker bij die agent "Betaalde AI mag het overnemen" heeft
+//!   aangezet. Loopt er een geldbudget met een prijs per model, dan neemt geen betaalde AI het over. De opgeslagen
 //!   keuze van de agent verandert daarbij **niet**: werkt die weer, dan wordt die weer gebruikt.
 //!   Opgeslagen keuzes omzetten doet alleen de gebruiker (`agentbeheer::repair_assignments`).
 //! - `verify` test een verbinding gratis (alleen de lijst met modellen ophalen, geen tekst laten schrijven).
@@ -387,15 +388,17 @@ pub fn replacement(conn: &Connection, settings: &Settings, allow: impl Fn(&Repla
 /// met een AI die wél werkt, plus de naam daarvan. `None` = de agent kan (nog) met zijn eigen keuze
 /// werken, of er is niets dat mag overnemen. Slaat niets op: de keuze van de gebruiker blijft staan.
 ///
-/// Geld: een betaalde AI neemt het alleen over met het vinkje van de gebruiker bij deze agent, en
-/// nooit als er een geldbudget loopt (`money_capped`): de ingevulde prijs hoort bij een ander model.
+/// Geld (keuze van de founder, B215): de AI uit Instellingen mag altijd overnemen, ook als die betaald
+/// is; een andere betaalde dienst alleen met het vinkje van de gebruiker bij deze agent. Nooit een
+/// betaalde AI als er een geldbudget loopt (`money_capped`): de ingevulde prijs hoort bij een ander model.
 pub fn takeover(conn: &Connection, settings: &Settings, cfg: &AgentConfig, money_capped: bool) -> Option<(AgentConfig, String)> {
     let blocked = preflight(conn, settings, cfg);
     if blocked.is_empty() || blocked.iter().any(Option::is_none) {
         return None;
     }
-    let paid_ok = cfg.model.allow_paid_fallback && !money_capped;
-    let r = replacement(conn, settings, |c| !c.paid || paid_ok)?;
+    // B215: de AI die de gebruiker zelf bij Instellingen koos mag ook zonder vinkje overnemen; elke
+    // andere betaalde dienst alleen met het vinkje bij deze agent.
+    let r = replacement(conn, settings, |c| !c.paid || (!money_capped && (c.is_default || cfg.model.allow_paid_fallback)))?;
     let mut alt = cfg.clone();
     alt.model.primary = r.choice;
     alt.model.local_first = None;
@@ -674,31 +677,44 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn t12b_betaalde_ai_neemt_alleen_over_met_het_vinkje_en_nooit_bij_een_geldbudget() {
+    fn t12b_de_ai_uit_instellingen_neemt_over_maar_nooit_bij_een_geldbudget() {
         let (_d, p, conn) = setup();
         let _keys = Keys::set(&[]);
         let (url, seen) = json_server(vec![("200 OK", json!({"choices": [{"message": {"content": "Betaald antwoord"}}]}))]);
-        // Bij Instellingen staat een gekoppelde betaalde AI; Ollama draait niet.
+        // Bij Instellingen staat een gekoppelde betaalde AI; Ollama draait niet. Marketing heeft Gemini
+        // zonder koppeling en géén vinkje "Betaalde AI mag het overnemen".
         let s = Settings { ai_provider: "compatibel".into(), ai_model: "gpt-4o-mini".into(), ai_compat_url: url.clone(), ollama_url: DEAD.into(), ..Settings::default() };
         let ep = Endpoints { compatible: Some(url), ..Endpoints::default() };
-        // Zonder vinkje: Gemini is niet gekoppeld, en de betaalde AI wordt niet vanzelf gebruikt.
         marketing(&conn, &p, None, false);
-        let e = generate(&conn, &s, &ep, "marketing", "x", "y").unwrap_err();
-        assert!(e.contains("Google Gemini is niet gekoppeld"), "{e}");
-        assert_eq!(seen.lock().unwrap().len(), 0);
-        // Met vinkje maar met een geldbudget: de ingevulde prijs hoort bij een ander model, dus niet.
+        // Met een geldbudget: de ingevulde prijs hoort bij een ander model, dus geen betaalde overname.
         let mut cfg = get(&conn, "marketing").unwrap().config;
-        cfg.model.allow_paid_fallback = true;
         cfg.budget.cents_per_day = Some(100);
         save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
         assert!(takeover(&conn, &s, &cfg, true).is_none());
-        assert!(generate(&conn, &s, &ep, "marketing", "x", "y").is_err());
+        let e = generate(&conn, &s, &ep, "marketing", "x", "y").unwrap_err();
+        assert!(e.contains("Google Gemini is niet gekoppeld"), "{e}");
         assert_eq!(seen.lock().unwrap().len(), 0);
-        // Met vinkje en zonder geldbudget: de AI uit Instellingen neemt het over.
+        // Zonder geldbudget (B215): de AI die de gebruiker zelf bij Instellingen koos neemt het over.
         cfg.budget.cents_per_day = None;
         save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
         assert_eq!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap(), "Betaald antwoord");
         assert_eq!(seen.lock().unwrap().len(), 1);
+        assert_eq!(get(&conn, "marketing").unwrap().config.model.primary.provider, "gemini", "de eigen keuze blijft staan");
+    }
+
+    #[test]
+    fn t12c_een_andere_betaalde_dienst_neemt_alleen_over_met_het_vinkje() {
+        let (_d, p, conn) = setup();
+        // Claude is gekoppeld maar is niet de AI uit Instellingen (dat is OpenAI zonder model).
+        let _keys = Keys::set(&["anthropic_api_key"]);
+        let s = Settings { ai_provider: "openai".into(), ollama_url: DEAD.into(), ..Settings::default() };
+        marketing(&conn, &p, None, false);
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        assert!(takeover(&conn, &s, &cfg, false).is_none(), "zonder vinkje geen andere betaalde dienst");
+        cfg.model.allow_paid_fallback = true;
+        let (alt, label) = takeover(&conn, &s, &cfg, false).unwrap();
+        assert_eq!((alt.model.primary.provider.as_str(), label.as_str()), ("anthropic", "Claude"));
+        assert!(takeover(&conn, &s, &cfg, true).is_none(), "ook met vinkje niet bij een geldbudget");
     }
 
     #[test]
