@@ -3568,3 +3568,134 @@ html[data-kleur="licht"] .main-light { --act: #047857; --act-rgb: 4, 120, 87; --
 .dk.on { background: linear-gradient(180deg, var(--act), var(--act-2)); color: var(--act-ink); box-shadow: 0 0 18px rgba(var(--act-rgb), 0.35); }
 .dk.on svg { color: var(--act-ink); }
 .snel { background: linear-gradient(90deg, var(--act), var(--act-2)); color: var(--act-ink); box-shadow: 0 0 18px rgba(var(--act-rgb), 0.3); }
+
+/* ===== B211: knoppen zien er klikbaar uit, uitgeschakeld duidelijk anders =====
+   Een gewone knop (geen hoofdknop, geen gevaar) was grijs en leek uitgeschakeld. Nu: groene rand en lichtgroen vlak.
+   Hoofdknop: groen vlak. Gevaar (.stop/.danger): rood. Uitgeschakeld: grijs, gestreepte rand, geen groen.
+   Bezig: [aria-busy] met een draaiend teken. Kleuren uit de tokens van ontwerp B (--act), ook in het lichte thema. */
+.btn:not(.primary):not(.ghost):not(.stop):not(.resume):not(.danger):not(:disabled) {
+  background: rgba(var(--act-rgb), 0.14);
+  border-color: rgba(var(--act-rgb), 0.6);
+  /* B224: de tekstkleur van de omgeving: wit in een donker vak (ook in het lichte thema), donker op licht. */
+  color: inherit;
+}
+.btn:not(.primary):not(.ghost):not(.stop):not(.resume):not(.danger):not(:disabled):hover {
+  background: rgba(var(--act-rgb), 0.26);
+  border-color: var(--act);
+}
+.btn[aria-pressed="true"]:not(:disabled), .btn.on:not(:disabled) { background: var(--act); color: var(--act-ink); border-color: var(--act); }
+.btn.danger { background: var(--danger); color: #ffffff; border-color: var(--danger); }
+.btn.danger:hover:not(:disabled) { filter: brightness(1.08); }
+.btn:disabled, .btn.primary:disabled { background: transparent; color: var(--muted); }
+.btn[aria-busy="true"]::after {
+  content: ""; width: 12px; height: 12px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; animation: b211-spin 0.8s linear infinite;
+}
+@keyframes b211-spin { to { transform: rotate(360deg); } }
+html[data-beweging="uit"] .btn[aria-busy="true"]::after { animation: none; }
+
+/* ===== B211: Agentscherm (Agent Command Center) ===== */
+.ac { display: flex; flex-direction: column; gap: 16px; }
+.ac-bar { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 6px 14px; }
+.ac-box { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 0; }
+.ac-box + .ac-box { border-top: 1px solid var(--border); }
+.ac-box h2 { margin: 0; font-size: 15px; min-width: 76px; }
+.ac-box [role="dialog"] { flex-basis: 100%; }
+.ac-seg { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; flex-wrap: wrap; }
+.ac-seg button { border: 0; background: transparent; color: var(--text); padding: 6px 12px; cursor: pointer; font-weight: 600; min-height: 34px; }
+.ac-seg button[aria-pressed="true"] { background: var(--act); color: var(--act-ink); }
+.ac-seg button:focus-visible { outline: 2px solid var(--act); outline-offset: -2px; }
+.ac-list { display: flex; flex-direction: column; gap: 8px; }
+.ac-row { display: grid; grid-template-columns: minmax(210px, 1.5fr) minmax(130px, 1fr) minmax(140px, 1fr) minmax(110px, 0.7fr) auto; gap: 12px; align-items: center;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); padding: 10px 14px; }
+.ac-row.paused { opacity: 0.75; }
+.ac-who { display: flex; gap: 12px; align-items: center; background: none; border: 0; padding: 4px; margin: -4px; color: inherit; text-align: left; cursor: pointer; border-radius: 10px; min-width: 0; }
+.ac-who:hover { background: rgba(var(--act-rgb), 0.08); }
+.ac-who:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; }
+.ac-row img, .ac-ava { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: var(--surface-2); }
+.ac-name b { display: block; font-size: 16px; }
+.ac-name span, .ac-cell span { color: var(--muted); font-size: 13px; }
+.ac-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ac-cell b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.ac-pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; border: 1px solid var(--border); width: fit-content; }
+.ac-pill.ok { border-color: rgba(var(--act-rgb), 0.6); color: var(--text); background: rgba(var(--act-rgb), 0.12); }
+.ac-pill.warn { border-color: rgba(245, 158, 11, 0.6); background: rgba(245, 158, 11, 0.12); }
+.ac-panel { grid-column: 1 / -1; border-top: 1px solid var(--border); margin-top: 6px; padding-top: 12px; display: flex; flex-direction: column; gap: 12px; }
+.ac-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.ac-perms { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
+.ac-perms li { display: flex; gap: 8px; align-items: flex-start; }
+.ac-perms li.off { color: var(--muted); text-decoration: line-through; }
+.ac-note { margin: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(var(--act-rgb), 0.45); background: rgba(var(--act-rgb), 0.08); }
+.ac-warn { margin: 0; padding: 8px 12px; border-radius: 8px; border: 1px solid rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.1); }
+/* Smal (laptop, grote tekst, rechterbalk open): niets afkappen, de rij wordt twee regels. */
+.ac { container-type: inline-size; }
+@container (max-width: 820px) {
+  .ac-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "who actions" "state state" "model rights"; row-gap: 8px; }
+  .ac-row > .ac-who { grid-area: who; }
+  .ac-row > .ac-actions { grid-area: actions; }
+  .ac-row > .ac-cell.keep { grid-area: state; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .ac-row > .ac-cell.model { grid-area: model; }
+  .ac-row > .ac-cell.rights { grid-area: rights; }
+  .ac-row > .ac-panel { grid-column: 1 / -1; }
+}
+@container (max-width: 480px) {
+  .ac-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "who" "actions" "state" "model" "rights"; }
+  .ac-actions { justify-content: flex-start; }
+}
+
+/* ===== B220: Instellingen in inklapbare blokken ===== */
+details.settings-sec { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+details.settings-sec + details.settings-sec { margin-top: 10px; }
+.settings-sum { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; cursor: pointer; font-size: 16px; min-height: 48px; }
+.settings-sum::-webkit-details-marker { display: none; }
+.settings-sum:hover { background: rgba(var(--act-rgb), 0.08); border-radius: var(--radius); }
+.settings-sum:focus-visible { outline: 2px solid var(--act); outline-offset: -2px; border-radius: var(--radius); }
+.settings-chev { transition: transform 0.15s; color: var(--muted); }
+details[open] > .settings-sum .settings-chev { transform: rotate(180deg); }
+html[data-beweging="uit"] .settings-chev { transition: none; }
+.settings-body { padding: 0 6px 6px; }
+.settings-body > .card, .settings-body > section { border: 0; box-shadow: none; background: transparent; }
+.settings-body > .card > h2:first-child, .settings-body > section > h2:first-child { display: none; }
+.choices.prov-grid .choice.prov { padding: 10px 12px; }
+.settings-body .choices.prov-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.settings-body .choices.prov-grid .choice.prov.selected { grid-column: 1 / -1; }
+
+/* ===== B220: inklapbare blokken op pagina's (Webshop en meer) ===== */
+details.fold > .fold-sum { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; min-height: 44px; }
+details.fold > .fold-sum::-webkit-details-marker { display: none; }
+details.fold > .fold-sum > h2 { margin: 0; }
+details.fold > .fold-sum:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; border-radius: 8px; }
+.fold-chev { color: var(--muted); transition: transform 0.15s; flex: none; }
+details.fold[open] > .fold-sum .fold-chev { transform: rotate(180deg); }
+details.fold[open] > .fold-sum { margin-bottom: 10px; }
+html[data-beweging="uit"] .fold-chev { transition: none; }
+/* Niets meer achter de dockbalk onderaan: ruimte onder de laatste regel van elke pagina. */
+.main { padding-bottom: 150px; }
+/* Een ingeklapt blok is alleen zijn kop hoog (panel had een minimumhoogte). */
+.card:has(> details.fold:not([open])) { min-height: 0; }
+.tab-more { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tab-more[open] { flex-basis: 100%; }
+.tab-more > summary { list-style: none; cursor: pointer; }
+.tab-more > summary::-webkit-details-marker { display: none; }
+.tab-more > summary::after { content: " ▾"; }
+.tab-more[open] > summary::after { content: " ▴"; }
+/* B220: koppelingen als tegels naast elkaar (naam boven, status en Openen eronder). */
+.ia-cards { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.ia-tile { flex-wrap: wrap; row-gap: 8px; }
+.ia-tile .g { flex: 1 1 calc(100% - 52px); }
+.ia-tile > .badge { margin-right: auto; }
+.ia-tile small { display: none; }
+.ia-tile > .badge { font-size: 12px; padding: 2px 8px; }
+.ia-tile > .btn.small { padding: 4px 12px; min-height: 30px; }
+.fam-row th { text-align: left; padding-top: 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+
+/* B224: laadbalk met percentage bij spraakdownloads */
+.voice-dl { display: flex; flex-direction: column; gap: 4px; min-width: 160px; margin-top: 6px; }
+.voice-dl progress { width: 100%; height: 8px; accent-color: var(--teal); }
+
+/* B225: inklapbare groepen op pagina's (AI Connect, Groei, Dashboard, Marketing) */
+.fold-group { padding: 12px 16px; }
+.fold-group .fold-title { display: flex; flex-direction: column; gap: 2px; }
+.fold-group .fold-title > h2 { margin: 0; }
+.fold-group > details > .stack > .card { box-shadow: none; }

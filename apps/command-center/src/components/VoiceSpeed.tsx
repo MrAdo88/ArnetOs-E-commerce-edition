@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { trackDownload } from "../lib/downloads";
+import { VoiceDownloadBar } from "./VoiceDownloadBar";
 import type { ElevenUsage, SecretStatus, Settings, SpeechStatus } from "../lib/types";
 import { SecretField } from "../pages/SettingsPage";
 
@@ -66,7 +67,14 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
   };
   const mode = settings.voice_stt_mode ?? "snel";
   const current = profileOf(settings);
-  const elevenReady = !!hasKey && settings.elevenlabs_ok && /^[A-Za-z0-9]{10,40}$/.test(settings.elevenlabs_voice_id);
+  const voiceOk = /^[A-Za-z0-9]{10,40}$/.test(settings.elevenlabs_voice_id);
+  const elevenReady = !!hasKey && settings.elevenlabs_ok && voiceOk;
+  // Wat er nog ontbreekt om ElevenLabs te kunnen kiezen (de keuze staat tot dan uit).
+  const elevenMissing = [
+    !hasKey && "sleutel opslaan",
+    !voiceOk && (voiceId && voiceId !== settings.elevenlabs_voice_id ? "stem-ID opslaan (knop hieronder)" : "stem-ID invullen en opslaan"),
+    !settings.elevenlabs_ok && "vinkje \"kost geld\" aanzetten",
+  ].filter(Boolean) as string[];
   return (
     <div className="voice-speed" role="group" aria-label="Snelheid van gesprekken">
       <fieldset>
@@ -135,6 +143,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
           >
             <Download size={14} aria-hidden /> {busy === "small" ? "Bezig…" : "small downloaden (488 MB)"}
           </button>
+          {busy === "small" && <VoiceDownloadBar />}
         </p>
       )}
       <fieldset>
@@ -154,6 +163,11 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
           />{" "}
           <b>ElevenLabs</b> (betaald, optioneel)
           <small>Natuurlijker stem via internet. Alleen met jouw sleutel en bevestiging; boven je maandgrens leest Piper voor.</small>
+          {!elevenReady && elevenMissing.length > 0 && (
+            <small className="voice-eleven-todo" role="note">
+              Nog nodig om ElevenLabs te kiezen: {elevenMissing.join(", ")}.
+            </small>
+          )}
         </label>
         <div className="voice-eleven">
           <label>

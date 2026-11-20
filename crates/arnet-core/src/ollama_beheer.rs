@@ -103,16 +103,34 @@ pub fn status(url: &str) -> Status {
 
 // --- Aanbevelingen ---
 
-/// (naam, uitleg, ongeveer MB op schijf, nodig geheugen in MB)
-pub const CATALOG: [(&str, &str, u64, u64); 8] = [
-    ("llama3.2:3b", "Klein en snel; korte teksten en samenvattingen", 2_000, 3_500),
-    ("qwen2.5:3b", "Klein, goed in Nederlands en gestructureerde antwoorden", 1_900, 3_500),
-    ("gemma3:4b", "Klein model van Google, ook voor korte analyses", 3_300, 5_000),
-    ("qwen2.5:7b", "Aanrader voor agents: goede kwaliteit, werkt met opdrachten en JSON", 4_700, 7_000),
-    ("llama3.1:8b", "Algemeen sterk middelgroot model", 4_900, 7_500),
-    ("mistral:7b", "Europees model, vlot en algemeen", 4_100, 6_500),
-    ("qwen2.5:14b", "Beter redeneren en schrijven; vraagt een sterke computer", 9_000, 12_000),
-    ("gemma3:12b", "Groter model van Google; vraagt een sterke computer", 8_100, 11_000),
+/// (naam, uitleg, ongeveer MB op schijf, nodig geheugen in MB, geschikt als aanrader voor agents).
+/// Downloadgrootte uit de officiële Ollama-bibliotheek (ollama.com/library, 20-11-2026); het geheugen is een
+/// schatting van ARNET (grootte + ruimte voor het gesprek). Modellen die eerst "hardop nadenken" (DeepSeek-R1,
+/// Qwen3, Phi-4) staan in de lijst maar worden niet als aanrader voor agents gekozen: hun antwoorden zijn trager
+/// en minder betrouwbaar in de vaste vorm (JSON) die agents gebruiken (B221).
+pub const CATALOG: [(&str, &str, u64, u64, bool); 22] = [
+    ("qwen2.5:3b", "Qwen · klein, goed in Nederlands en gestructureerde antwoorden", 1900, 3500, true),
+    ("qwen2.5:7b", "Qwen · aanrader voor agents: goede kwaliteit, werkt met opdrachten en JSON", 4700, 7000, true),
+    ("qwen2.5:14b", "Qwen · beter redeneren en schrijven; vraagt een sterke computer", 9000, 12000, true),
+    ("qwen3:1.7b", "Qwen3 · nieuw en heel klein; denkt eerst na (trager), minder geschikt voor agents", 1400, 2800, false),
+    ("qwen3:4b", "Qwen3 · klein; denkt eerst na (trager), minder geschikt voor agents", 2500, 4300, false),
+    ("qwen3:8b", "Qwen3 · middelgroot; denkt eerst na (trager), minder geschikt voor agents", 5200, 7700, false),
+    ("qwen3:14b", "Qwen3 · groot; denkt eerst na, vraagt een sterke computer", 9300, 12500, false),
+    ("qwen3:32b", "Qwen3 · heel groot; alleen voor een zeer sterke computer", 20000, 25000, false),
+    ("llama3.2:1b", "Llama (Meta) · allerkleinst; voor een lichte computer", 1300, 2700, true),
+    ("llama3.2:3b", "Llama (Meta) · klein en snel; korte teksten en samenvattingen", 2000, 3500, true),
+    ("llama3.1:8b", "Llama (Meta) · algemeen sterk middelgroot model", 4900, 7500, true),
+    ("gemma3:1b", "Gemma (Google) · allerkleinst; alleen tekst", 806, 2000, true),
+    ("gemma3:4b", "Gemma (Google) · klein; leest ook afbeeldingen", 3400, 5000, true),
+    ("gemma3:12b", "Gemma (Google) · groter; leest ook afbeeldingen, vraagt een sterke computer", 8200, 11000, true),
+    ("gemma3:27b", "Gemma (Google) · heel groot; alleen voor een zeer sterke computer", 17000, 21000, true),
+    ("mistral:7b", "Mistral · Europees model, vlot en algemeen", 4400, 6500, true),
+    ("deepseek-r1:1.5b", "DeepSeek-R1 · denkt stap voor stap (trager); heel klein", 1100, 2500, false),
+    ("deepseek-r1:7b", "DeepSeek-R1 · denkt stap voor stap (trager); goed in rekenen en redeneren", 4700, 7000, false),
+    ("deepseek-r1:8b", "DeepSeek-R1 · denkt stap voor stap (trager); middelgroot", 5200, 7700, false),
+    ("deepseek-r1:14b", "DeepSeek-R1 · denkt stap voor stap; vraagt een sterke computer", 9000, 12000, false),
+    ("deepseek-r1:32b", "DeepSeek-R1 · heel groot; alleen voor een zeer sterke computer", 20000, 25000, false),
+    ("phi4:14b", "Phi-4 (Microsoft) · sterk in rekenen en redeneren; korte context", 9100, 12300, false),
 ];
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -144,7 +162,7 @@ pub fn recommend(hw: &crate::studio_engine::Hardware, installed: &[String]) -> V
     let disk = hw.free_disk_mb;
     let mut out: Vec<Recommendation> = CATALOG
         .iter()
-        .map(|(name, description, approx, needs)| {
+        .map(|(name, description, approx, needs, _)| {
             let disk_ok = disk.map(|d| d >= approx + 2_000).unwrap_or(true);
             let fit = match usable {
                 _ if !disk_ok => "te_groot",
@@ -157,7 +175,8 @@ pub fn recommend(hw: &crate::studio_engine::Hardware, installed: &[String]) -> V
         })
         .collect();
     // De grootste die nog ruim past is de aanrader.
-    if let Some(best) = out.iter_mut().filter(|r| r.fit == "past").max_by_key(|r| r.needs_mb) {
+    let agent_ok = |name: &str| CATALOG.iter().any(|c| c.0 == name && c.4);
+    if let Some(best) = out.iter_mut().filter(|r| r.fit == "past" && agent_ok(&r.name)).max_by_key(|r| r.needs_mb) {
         best.fit = "aanrader".into();
     }
     out
@@ -346,6 +365,12 @@ mod tests {
         assert_eq!(recommend(&vol, &[]).iter().find(|x| x.name == "qwen2.5:7b").unwrap().fit, "te_groot");
         // Onbekende hardware: niets afraden, wel eerlijk "past" zonder aanrader op basis van gokken.
         assert!(recommend(&Hardware::default(), &[]).iter().all(|x| x.fit == "past" || x.fit == "aanrader"));
+        // B221: DeepSeek, Qwen3 en Phi-4 staan in de lijst, maar worden nooit de aanrader voor agents.
+        let big = Hardware { ram_mb: Some(128_000), free_disk_mb: Some(900_000), unified_memory: true, ..Hardware::default() };
+        let r = recommend(&big, &[]);
+        assert!(r.iter().any(|x| x.name == "deepseek-r1:7b") && r.iter().any(|x| x.name == "qwen3:8b") && r.iter().any(|x| x.name == "phi4:14b"));
+        assert_eq!(r.iter().find(|x| x.fit == "aanrader").unwrap().name, "gemma3:27b");
+        assert!(CATALOG.iter().all(|c| c.2 < c.3), "nodig geheugen is altijd meer dan de download");
     }
 
     #[test]

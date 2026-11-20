@@ -60,7 +60,12 @@ import type {
   TeamPreset,
   TeamSuggestion,
   NewInvoice,
+  AgentBulkResult,
+  AiRegisterEntry,
+  ModelReassignment,
   AgentConfig,
+  AgentLine,
+  AgentPresets,
   AgentConfigVersion,
   StoredAgentConfig,
   WorkItem,
@@ -166,6 +171,10 @@ import type {
   Weergave,
   BusinessOpRow,
   BolOffer,
+  WooItem,
+  StockSyncConfig,
+  RestockSuggestion,
+  StockSyncDiff,
   BusinessRule,
   ShopVariant,
 } from "./types";
@@ -196,6 +205,9 @@ const SECRET_LABELS: Record<SecretName, string> = {
   github_token: "GitHub-sleutel (fine-grained, alleen jouw repositories; optioneel)",
   bol_client_id: "bol.com Client ID (Retailer API)",
   bol_client_secret: "bol.com Client secret (Retailer API)",
+  woo_url: "WooCommerce winkeladres",
+  woo_consumer_key: "WooCommerce Consumer key",
+  woo_consumer_secret: "WooCommerce Consumer secret",
   elevenlabs_api_key: "ElevenLabs API-sleutel (stem voor ARIA, optioneel en betaald)",
   mistral_api_key: "Mistral API-sleutel",
   openrouter_api_key: "OpenRouter API-sleutel",
@@ -474,6 +486,31 @@ const ENGINEERING: [string, string, string, boolean][] = [
   ["eng_performance", "Performance-specialist", "Snelheid, geheugen en schaalbaarheid", true],
   ["eng_release", "Release-manager", "Versies, wijzigingslijsten en opleveren", true],
 ];
+
+/** B211: zelfde regels als agentbeheer.rs (aanbevolen = standaard van de rol, beperkt = alleen lezen/concepten; geld blijft). */
+const RISKY_OPS = ["extern", "publiceren", "betalen", "uitvoeren", "schrijven"];
+function sortTools(tools: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const k of Object.keys(tools).sort()) {
+    const ops = [...new Set(tools[k])].sort();
+    if (ops.length) out[k] = ops;
+  }
+  return out;
+}
+function mockPresets(agent: Agent, current: Record<string, string[]>): AgentPresets {
+  const base = mockAgentConfig(agent).tools;
+  delete base.geld;
+  const limited: Record<string, string[]> = {};
+  for (const [tool, ops] of Object.entries(base)) limited[tool] = ops.filter((op) => !RISKY_OPS.includes(op) || (tool === "ai" && op === "uitvoeren"));
+  if (current.geld) {
+    base.geld = [...current.geld];
+    limited.geld = [...current.geld];
+  }
+  const recommended = sortTools(base);
+  const lim = sortTools(limited);
+  const now = JSON.stringify(sortTools(current));
+  return { current: now === JSON.stringify(recommended) ? "aanbevolen" : now === JSON.stringify(lim) ? "beperkt" : "aangepast", recommended, limited: lim };
+}
 
 function mockAgentConfig(agent: Agent): AgentConfig {
   const tools: Record<string, string[]> = { ai: ["uitvoeren"] };
@@ -1240,6 +1277,14 @@ export function createMockBackend(
     { id: "2", title: "Yogamat Pro", status: "ACTIVE", inventory: 40, tracks_inventory: true, price_cents: 3900 },
   ];
   const secrets = new Set<SecretName>();
+  /** Modelregister: is deze AI niet gekoppeld? Geeft dan de uitleg (zelfde tekst als de kern). */
+  const mockUnlinked = (provider: string): string | null => {
+    const info = AI_PROVIDERS.find((p) => p.id === provider);
+    if (!info) return null;
+    if (provider === "compatibel") return settings.ai_compat_url.trim() ? null : "Eigen AI-adres is niet ingevuld en wordt daarom niet gebruikt (Instellingen → AI)";
+    if (!info.secret || !info.keyRequired || secrets.has(info.secret)) return null;
+    return `Geen ${info.label} API-sleutel ingesteld: ${info.label} is niet gekoppeld en wordt daarom niet gebruikt (Instellingen → AI)`;
+  };
   let account: Account | null = null;
   const mockOrganizations = (): AccountOrganization[] => [{ id: "demo-org", name: "Voorbeeld Winkel", role: "owner" }];
   let stop: EmergencyStop = { active: false, since: null, reason: null };
@@ -1548,21 +1593,36 @@ export function createMockBackend(
     return { ...tab };
   };
   const ollamaPulls: { name: string; status: string; completed: number; total: number; done: boolean; error: string | null }[] = [];
-  const OLLAMA_CATALOG: [string, string, number, number][] = [
-    ["llama3.2:3b", "Klein en snel; korte teksten en samenvattingen", 2000, 3500],
-    ["qwen2.5:3b", "Klein, goed in Nederlands en gestructureerde antwoorden", 1900, 3500],
-    ["gemma3:4b", "Klein model van Google, ook voor korte analyses", 3300, 5000],
-    ["qwen2.5:7b", "Aanrader voor agents: goede kwaliteit, werkt met opdrachten en JSON", 4700, 7000],
-    ["llama3.1:8b", "Algemeen sterk middelgroot model", 4900, 7500],
-    ["mistral:7b", "Europees model, vlot en algemeen", 4100, 6500],
-    ["qwen2.5:14b", "Beter redeneren en schrijven; vraagt een sterke computer", 9000, 12000],
-    ["gemma3:12b", "Groter model van Google; vraagt een sterke computer", 8100, 11000],
+  // Zelfde lijst als ollama_beheer::CATALOG (B221); de laatste waarde: aanrader voor agents mogelijk.
+  const OLLAMA_CATALOG: [string, string, number, number, boolean][] = [
+    ["qwen2.5:3b", "Qwen · klein, goed in Nederlands en gestructureerde antwoorden", 1900, 3500, true],
+    ["qwen2.5:7b", "Qwen · aanrader voor agents: goede kwaliteit, werkt met opdrachten en JSON", 4700, 7000, true],
+    ["qwen2.5:14b", "Qwen · beter redeneren en schrijven; vraagt een sterke computer", 9000, 12000, true],
+    ["qwen3:1.7b", "Qwen3 · nieuw en heel klein; denkt eerst na (trager), minder geschikt voor agents", 1400, 2800, false],
+    ["qwen3:4b", "Qwen3 · klein; denkt eerst na (trager), minder geschikt voor agents", 2500, 4300, false],
+    ["qwen3:8b", "Qwen3 · middelgroot; denkt eerst na (trager), minder geschikt voor agents", 5200, 7700, false],
+    ["qwen3:14b", "Qwen3 · groot; denkt eerst na, vraagt een sterke computer", 9300, 12500, false],
+    ["qwen3:32b", "Qwen3 · heel groot; alleen voor een zeer sterke computer", 20000, 25000, false],
+    ["llama3.2:1b", "Llama (Meta) · allerkleinst; voor een lichte computer", 1300, 2700, true],
+    ["llama3.2:3b", "Llama (Meta) · klein en snel; korte teksten en samenvattingen", 2000, 3500, true],
+    ["llama3.1:8b", "Llama (Meta) · algemeen sterk middelgroot model", 4900, 7500, true],
+    ["gemma3:1b", "Gemma (Google) · allerkleinst; alleen tekst", 806, 2000, true],
+    ["gemma3:4b", "Gemma (Google) · klein; leest ook afbeeldingen", 3400, 5000, true],
+    ["gemma3:12b", "Gemma (Google) · groter; leest ook afbeeldingen, vraagt een sterke computer", 8200, 11000, true],
+    ["gemma3:27b", "Gemma (Google) · heel groot; alleen voor een zeer sterke computer", 17000, 21000, true],
+    ["mistral:7b", "Mistral · Europees model, vlot en algemeen", 4400, 6500, true],
+    ["deepseek-r1:1.5b", "DeepSeek-R1 · denkt stap voor stap (trager); heel klein", 1100, 2500, false],
+    ["deepseek-r1:7b", "DeepSeek-R1 · denkt stap voor stap (trager); goed in rekenen en redeneren", 4700, 7000, false],
+    ["deepseek-r1:8b", "DeepSeek-R1 · denkt stap voor stap (trager); middelgroot", 5200, 7700, false],
+    ["deepseek-r1:14b", "DeepSeek-R1 · denkt stap voor stap; vraagt een sterke computer", 9000, 12000, false],
+    ["deepseek-r1:32b", "DeepSeek-R1 · heel groot; alleen voor een zeer sterke computer", 20000, 25000, false],
+    ["phi4:14b", "Phi-4 (Microsoft) · sterk in rekenen en redeneren; korte context", 9100, 12300, false],
   ];
   // App-koppelingen (B71). Demo: niets gaat echt naar buiten.
   const appAccounts: AppAccount[] = [];
   const appActions: AppAction[] = [];
   const appWebhooks: AppWebhook[] = [];
-  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n", shopify: "Shopify", bol: "bol.com" };
+  const appName: Record<string, string> = { google: "Google (Gmail, Agenda, Drive)", microsoft: "Microsoft (Outlook, Agenda, OneDrive)", meta: "Instagram en Facebook", notion: "Notion", webhook: "Zapier, Make of n8n", shopify: "Shopify", bol: "bol.com", woo: "WooCommerce" };
   const appRequire = (app: string) => {
     const a = appAccounts.find((x) => x.app === app);
     if (!a) throw `Koppel eerst ${appName[app] ?? app} (pagina Apps)`;
@@ -1584,11 +1644,58 @@ export function createMockBackend(
     ["shopify.status", "Product publiceren of terug naar concept (Shopify)"],
     ["bol.prijs", "Prijs van een aanbieding aanpassen (bol.com)"],
     ["bol.voorraad", "Voorraad van een aanbieding aanpassen (bol.com)"],
+    ["woo.prijs", "Prijs van een product aanpassen (WooCommerce)"],
+    ["woo.voorraad", "Voorraad van een product aanpassen (WooCommerce)"],
+    ["woo.status", "Product publiceren of terug naar concept (WooCommerce)"],
+  ];
+  // Aanvulvoorstel (B222): demo-verkoop van 30 dagen per product.
+  const demoSold30: Record<string, number> = { "1": 30, "2": 6 };
+  // Voorraad gelijk houden (B212): zelfde regels als voorraadsync.rs (koppelen op SKU; bol.com hooguit 999).
+  const stockSync: StockSyncConfig = { enabled: false, master: "shopify", last_run: null, last_note: null };
+  const stockPlan = (master: string) => {
+    type R = { platform: string; id: string; name: string; stock: number };
+    const by = new Map<string, R[]>();
+    const add = (sku: string, r: R) => {
+      const k = sku.trim().toLowerCase();
+      if (k) by.set(k, [...(by.get(k) ?? []), r]);
+    };
+    for (const v of shopVariants()) if (v.sku && v.inventory !== null) add(v.sku, { platform: "shopify", id: v.id, name: v.product_title, stock: v.inventory });
+    if (bolSynced) for (const o of bolOffers) if (o.reference && o.stock !== null) add(o.reference, { platform: "bol", id: o.offer_id, name: `${o.reference} (EAN ${o.ean})`, stock: o.stock });
+    if (wooSynced) for (const i of wooItems) if (i.sku && i.manage_stock && i.stock !== null) add(i.sku, { platform: "woo", id: i.id, name: i.name, stock: i.stock });
+    const diffs: StockSyncDiff[] = [];
+    const skipped: string[] = [];
+    let in_sync = 0;
+    for (const [sku, list] of [...by.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const ms = list.filter((r) => r.platform === master);
+      const others = list.filter((r) => r.platform !== master);
+      if (!ms.length || !others.length) continue;
+      if (ms.length > 1) {
+        skipped.push(`SKU ${sku} staat ${ms.length} keer in ${appName[master] ?? master}; niet eenduidig`);
+        continue;
+      }
+      let same = true;
+      for (const o of others) {
+        const target = o.platform === "bol" ? Math.min(Math.max(ms[0].stock, 0), 999) : Math.max(ms[0].stock, 0);
+        if (o.stock !== target) {
+          same = false;
+          diffs.push({ sku, platform: o.platform, item: o.id, name: o.name, current: o.stock, target });
+        }
+      }
+      if (same) in_sync++;
+    }
+    return { master, diffs, in_sync, skipped };
+  };
+  // WooCommerce (B207): demo-producten na "Nu ophalen"; er gaat niets naar een winkel.
+  let wooSynced: string | null = null;
+  const wooItems: WooItem[] = [
+    { id: "p:12", product_id: 12, variation_id: null, name: "Bamboe hoes", sku: "HOES-1", status: "publish", regular_price_cents: 2495, on_sale: false, manage_stock: true, stock: 3 },
+    { id: "p:13", product_id: 13, variation_id: null, name: "Yogamat", sku: "MAT-1", status: "publish", regular_price_cents: 3900, on_sale: true, manage_stock: false, stock: null },
+    { id: "v:20:21", product_id: 20, variation_id: 21, name: "Shirt – S", sku: "SHIRT-S", status: "draft", regular_price_cents: 1995, on_sale: false, manage_stock: true, stock: 5 },
   ];
   // bol.com (B206): demo-aanbiedingen na "Nu ophalen"; er gaat niets naar bol.com.
   let bolSynced: string | null = null;
   const bolOffers: BolOffer[] = [
-    { offer_id: "6ff736b5-demo", ean: "8712345678906", reference: "HOES-1", price_cents: 2495, tiered: false, stock: 3, corrected_stock: 3, on_hold: false },
+    { offer_id: "6ff736b5-demo", ean: "8712345678906", reference: "HOES-1", price_cents: 2495, tiered: false, stock: 5, corrected_stock: 5, on_hold: false },
     { offer_id: "b2-demo", ean: "8712345678913", reference: "MAT-1", price_cents: 3900, tiered: true, stock: 12, corrected_stock: 12, on_hold: false },
   ];
   const businessRules: BusinessRule[] = [];
@@ -1598,7 +1705,7 @@ export function createMockBackend(
   const bizLabel = (a: string) => BUSINESS_ACTIONS.find(([id]) => id === a)?.[1] ?? "Onbekende actie";
   const shopVariants = (): ShopVariant[] =>
     shopSynced
-      ? shopProducts.map((p) => ({ id: `v${p.id}`, product_id: p.id, product_title: p.title, product_status: p.status, title: "Default Title", sku: `SKU-${p.id}`, price_cents: p.price_cents, inventory: p.inventory, inventory_item_id: `i${p.id}` }))
+      ? shopProducts.map((p) => ({ id: `v${p.id}`, product_id: p.id, product_title: p.title, product_status: p.status, title: "Default Title", sku: p.id === "1" ? "HOES-1" : `SKU-${p.id}`, price_cents: p.price_cents, inventory: p.inventory, inventory_item_id: `i${p.id}` }))
       : [];
   const findVariant = (what: string): ShopVariant => {
     const w = what.trim();
@@ -1653,7 +1760,7 @@ export function createMockBackend(
       // Demo: de echte app voert dit uit in de volgende runtime-ronde en controleert het in Shopify.
       const real = appActions.find((x) => x.id === act.id)!;
       Object.assign(real, { status: "gedaan", result: "demo: niets naar Shopify gestuurd (in de echte app: uitgevoerd en gecontroleerd)", updated_at: now() });
-      append("Routineactie (binnen jouw regels)", `${app === "bol" ? "bol.com" : "Shopify"}: ${title}`, "Shopify");
+      append("Routineactie (binnen jouw regels)", `${appName[app] ?? app}: ${title}`, "Shopify");
     }
     businessOps.unshift({ op_key: key, action_id: act.id, agent_id: "shopify", action, routine: r.ok, created_at: now() });
     return { action: { ...appActions.find((x) => x.id === act.id)! }, waits_because: r.ok ? null : r.why };
@@ -1822,6 +1929,7 @@ export function createMockBackend(
       for (const b of HOME_BLOCKS) if (!next.block_order.includes(b)) next.block_order.push(b);
       if (!["donker", "licht", "systeem"].includes(next.theme)) throw "Kies donker, licht of systeem";
       if (!["ruim", "compact"].includes(next.density)) throw "Kies ruim of compact";
+      if (!["normaal", "groot", "extra"].includes(next.text_size)) throw "Kies tekstgrootte normaal, groot of extra groot";
       if (next.pinned.length > 12) throw "Je kunt maximaal 12 apps vastpinnen";
       if (!next.pinned.every((x) => /^[a-z_-]{1,40}$/.test(x))) throw "Onbekende pagina bij vastgepinde apps";
       if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";
@@ -2034,7 +2142,8 @@ export function createMockBackend(
         fit: (usable >= needs ? "past" : usable + 2000 >= needs ? "zwaar" : "te_groot") as "past" | "zwaar" | "te_groot" | "aanrader",
         installed: ollamaModels.some((m) => m.name === name),
       }));
-      const best = recs.filter((r) => r.fit === "past").sort((a, b) => b.needs_mb - a.needs_mb)[0];
+      const agentOk = (n: string) => OLLAMA_CATALOG.some((c) => c[0] === n && c[4]);
+      const best = recs.filter((r) => r.fit === "past" && agentOk(r.name)).sort((a, b) => b.needs_mb - a.needs_mb)[0];
       if (best) best.fit = "aanrader";
       const paid: { agent: string; provider: string; role: string }[] = [];
       for (const [agentId, store] of agentSettingsStore) {
@@ -3733,6 +3842,117 @@ export function createMockBackend(
     async agentSettingsReset(agentId) {
       return api.agentSettingsSave(agentId, mockAgentConfig(agents.find((a) => a.id === agentId)!), "standaard teruggezet");
     },
+    async agentsOverview() {
+      return agents
+        .filter((a) => a.status === "actief" || a.status === "gepauzeerd")
+        .map((a): AgentLine => {
+          const cfg = agentStore(a.id).current.config;
+          return {
+            id: a.id, name: a.name, role: a.role, avatar: a.avatar, status: a.status, autonomy: cfg.autonomy,
+            provider: cfg.model.primary.provider, model: cfg.model.primary.model,
+            uses_default_model: cfg.model.primary.provider === "standaard",
+            // De demo voert geen echte AI-taken uit, dus er is nooit een overname.
+            takeover: null,
+            preset: mockPresets(a, cfg.tools).current, tools: structuredClone(cfg.tools),
+          };
+        });
+    },
+    async agentPresets(agentId) {
+      const a = agents.find((x) => x.id === agentId);
+      if (!a) throw `Onbekende agent: ${agentId}`;
+      return mockPresets(a, agentStore(agentId).current.config.tools);
+    },
+    async agentApplyPreset(agentId, preset) {
+      const out: AgentBulkResult = { changed: [], kept: [], unchanged: [] };
+      const list = agents.filter((a) => (agentId ? a.id === agentId : a.status === "actief" || a.status === "gepauzeerd"));
+      if (agentId && list.length === 0) throw `Onbekende agent: ${agentId}`;
+      for (const a of list) {
+        const st = agentStore(a.id);
+        const pre = mockPresets(a, st.current.config.tools);
+        const tools = preset === "aanbevolen" ? pre.recommended : pre.limited;
+        if (JSON.stringify(sortTools(st.current.config.tools)) === JSON.stringify(tools)) {
+          out.unchanged.push(a.name);
+          continue;
+        }
+        await api.agentSettingsSave(a.id, { ...structuredClone(st.current.config), tools }, preset === "aanbevolen" ? "aanbevolen rechten" : "beperkte rechten");
+        out.changed.push(a.name);
+      }
+      return out;
+    },
+    // Modelregister (B208/B213): zelfde regels als crates/arnet-core/src/modelregister.rs en agentbeheer.rs.
+    // De demo heeft geen echte verbinding: een gekoppelde AI is hier dus nooit "gecontroleerd en werkt".
+    async aiRegisterOverview() {
+      return AI_PROVIDERS.map((p): AiRegisterEntry => {
+        const reason = mockUnlinked(p.id);
+        return { provider: p.id, label: p.label, status: reason ? "UNCONFIGURED" : "UNVERIFIED", message: reason ?? "Gekoppeld, maar nog niet gecontroleerd", models: [], checked_at: "" };
+      });
+    },
+    async aiRegisterVerify(provider) {
+      const e = (await api.aiRegisterOverview()).find((x) => x.provider === provider);
+      if (!e) throw `Onbekende AI-aanbieder: ${provider}`;
+      return e.status === "UNCONFIGURED" ? { ...e, checked_at: now() } : { ...e, message: `Voorbeeldweergave: geen echte verbinding met ${e.label}`, checked_at: now() };
+    },
+    async agentsInvalidModels() {
+      const out: ModelReassignment[] = [];
+      // De AI uit Instellingen mag de vervanger zijn als die gekoppeld is en een model heeft; Ollama is in de
+      // demo niet te controleren en telt dus niet als "draait".
+      const def = settings.ai_provider;
+      const defOk = def !== "ollama" && !mockUnlinked(def) && !!settings.ai_model.trim();
+      for (const a of agents.filter((x) => x.status === "actief" || x.status === "gepauzeerd")) {
+        const cfg = agentStore(a.id).current.config;
+        const primary = cfg.model.primary;
+        const provider = primary.provider === "standaard" ? def : primary.provider;
+        // Zelfde regel als modelregister::unfit: een model dat geen tekst kan schrijven krijgt geen agenttaak.
+        const name = (primary.model || (provider === def ? settings.ai_model : "")).toLowerCase();
+        const unfit = /embed|bge-|minilm|rerank/.test(name) ? "is een zoekmodel (embedding)" : /whisper|transcribe|^tts|-tts/.test(name) ? "is een spraakmodel" : /dall-e|imagen|gpt-image|stable-diffusion|^flux/.test(name) ? "maakt alleen beelden" : null;
+        const reason = mockUnlinked(provider) ?? (unfit ? `Het model "${name}" ${unfit} en kan geen taken voor een agent uitvoeren` : null);
+        if (!reason) continue;
+        const line: ModelReassignment = { agent_id: a.id, name: a.name, from_provider: provider, from_model: primary.model || (provider === def ? settings.ai_model : ""), reason, to: null, to_label: "", paid: false, skipped: "" };
+        const b = cfg.budget;
+        const priced = [b.cents_per_request, b.cents_per_day, b.cents_per_month, b.price_input_cents_per_mtok, b.price_output_cents_per_mtok].some((x) => x != null);
+        if (primary.provider === "standaard") line.skipped = "Deze agent volgt de AI uit Instellingen. Koppel die AI of kies een andere bij Instellingen → AI.";
+        else if (defOk && priced) line.skipped = "Deze agent heeft een geldbudget of een prijs per model. Kies zelf een model bij Agents → Instellingen → Intelligentie en controleer de prijs.";
+        else if (defOk) {
+          line.to = { provider: "standaard", model: "" };
+          line.to_label = `${AI_PROVIDERS.find((p) => p.id === def)?.label ?? def} (de AI uit Instellingen)`;
+          line.paid = true;
+        } else line.skipped = "Er is geen andere AI gekoppeld. Koppel er een bij Instellingen → AI (Ollama op je eigen computer is gratis).";
+        out.push(line);
+      }
+      return out;
+    },
+    async agentsRepairModels() {
+      const lines = await api.agentsInvalidModels();
+      for (const l of lines) {
+        if (!l.to) continue;
+        const cfg = structuredClone(agentStore(l.agent_id).current.config);
+        cfg.model.primary = { ...l.to };
+        await api.agentSettingsSave(l.agent_id, cfg, `omgezet naar ${l.to_label}: ${l.reason}`);
+      }
+      return lines;
+    },
+    async agentsUseDefaultModel(replaceOverrides) {
+      const problem = replaceOverrides ? mockUnlinked(settings.ai_provider) : null;
+      if (problem) throw `De AI uit Instellingen kan nu niet voor iedereen gelden: ${problem}. Koppel die AI of kies een andere bij Instellingen → AI.`;
+      const out: AgentBulkResult = { changed: [], kept: [], unchanged: [] };
+      for (const a of agents.filter((x) => x.status === "actief" || x.status === "gepauzeerd")) {
+        const cfg = agentStore(a.id).current.config;
+        if (cfg.model.primary.provider === "standaard" && !cfg.model.primary.model) {
+          out.unchanged.push(a.name);
+        } else if (!replaceOverrides) {
+          out.kept.push(a.name);
+        } else {
+          await api.agentSettingsSave(a.id, { ...structuredClone(cfg), model: { ...cfg.model, primary: { provider: "standaard", model: "" } } }, "model uit Instellingen (één model voor alle agents)");
+          out.changed.push(a.name);
+        }
+      }
+      return out;
+    },
+    async agentSetModel(agentId, provider, model) {
+      const cfg = agentStore(agentId).current.config;
+      const primary = provider === "standaard" ? { provider: "standaard", model: "" } : { provider, model: model.trim() };
+      await api.agentSettingsSave(agentId, { ...structuredClone(cfg), model: { ...cfg.model, primary } }, provider === "standaard" ? "model uit Instellingen" : `eigen model: ${provider} ${model.trim()}`);
+    },
     async agentSettingsExport(agentId) {
       return JSON.stringify({ arnet_agent_config: 1, agent_id: agentId, config: agentStore(agentId).current.config }, null, 2);
     },
@@ -4110,7 +4330,11 @@ export function createMockBackend(
     },
     // Zelfde samenvoeging en afscherming als liveshell::feed in de kern (B159).
     async liveShell(limit) {
-      return buildShellLines(limit, [...log].reverse(), workItems, workSteps, approvals);
+      const business = businessOps.map((o) => {
+        const a = appActions.find((x) => x.id === o.action_id)!;
+        return { op_key: o.op_key, created_at: o.created_at, routine: o.routine, title: a.title, status: a.status, updated_at: a.updated_at };
+      });
+      return buildShellLines(limit, [...log].reverse(), workItems, workSteps, approvals, business);
     },
     async workTools() {
       return [
@@ -4347,6 +4571,98 @@ export function createMockBackend(
     async businessPause(paused) {
       businessPaused = paused;
       append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
+    },
+    async restockSuggestions() {
+      // Zelfde regels als aanvullen.rs: 30 dagen verkoop, levertijd (aanname 14), genoeg voor levertijd + 14 dagen.
+      const out: RestockSuggestion[] = [];
+      for (const v of shopVariants()) {
+        if (v.product_status !== "ACTIVE" || v.inventory === null) continue;
+        const sold = demoSold30[v.product_id] ?? 0;
+        const lead = 14;
+        const daysLeft = sold > 0 ? Math.floor((Math.max(v.inventory, 0) * 30) / sold) : null;
+        if (!(v.inventory <= 5 || (daysLeft !== null && daysLeft <= lead + 7))) continue;
+        const need = Math.ceil((sold * (lead + 14)) / 30);
+        out.push({
+          variant_id: v.id, name: v.product_title, sku: v.sku, stock: v.inventory, sold_30d: sold, per_day_x100: Math.floor((sold * 100) / 30), days_left: daysLeft,
+          lead_days: lead, lead_assumed: true, supplier: null, supplier_url: null,
+          order_qty: sold === 0 ? 0 : Math.max(need - Math.max(v.inventory, 0), 0),
+          reason: sold === 0 ? "Geen verkoop in 30 dagen: niet aanvullen tot er weer verkocht wordt" : `${sold} verkocht in 30 dagen; nog ${daysLeft} dag(en) voorraad; levertijd ${lead} dagen (aanname: vul de leverancier in bij Dropshipping); genoeg voor levertijd + 14 dagen`,
+        });
+      }
+      return out.sort((a, b) => (a.days_left ?? Infinity) - (b.days_left ?? Infinity) || b.order_qty - a.order_qty);
+    },
+    async stockSyncGet() {
+      return { ...stockSync };
+    },
+    async stockSyncSet(enabled, master) {
+      if (!["shopify", "bol", "woo"].includes(master)) throw `Onbekende winkel: ${master}`;
+      Object.assign(stockSync, { enabled, master });
+      append(enabled ? "Voorraad gelijk houden aangezet" : "Voorraad gelijk houden uitgezet", `Leidende winkel: ${appName[master] ?? master}`, "Gebruiker");
+      return { ...stockSync };
+    },
+    async stockSyncPlan(master) {
+      return stockPlan(master);
+    },
+    async stockSyncRun(master) {
+      const p = stockPlan(master);
+      const out = { routine: 0, waiting: 0, skipped: [...p.skipped] };
+      for (const d of p.diffs) {
+        try {
+          const r = d.platform === "shopify" ? await api.shopifyChange("voorraad", d.item, String(d.target)) : d.platform === "bol" ? await api.bolChange("voorraad", d.item, String(d.target)) : await api.wooChange("voorraad", d.item, String(d.target));
+          if (r.waits_because) out.waiting++;
+          else out.routine++;
+        } catch (e) {
+          out.skipped.push(`${d.name} (${appName[d.platform] ?? d.platform}): ${String(e)}`);
+        }
+      }
+      stockSync.last_run = now();
+      stockSync.last_note = `${p.diffs.length} verschil(len): ${out.routine} als routine, ${out.waiting} wacht op jou, ${out.skipped.length} overgeslagen`;
+      return out;
+    },
+    async wooStatus() {
+      return { configured: ["woo_url", "woo_consumer_key", "woo_consumer_secret"].every((n) => secrets.has(n as SecretName)), last_sync: wooSynced, last_error: null, items: wooSynced ? wooItems.length : 0 };
+    },
+    async wooSyncNow() {
+      if (!secrets.has("woo_url")) throw "Vul eerst je WooCommerce winkeladres in (Instellingen → Webshop → WooCommerce)";
+      if (!secrets.has("woo_consumer_key")) throw "Vul eerst je WooCommerce Consumer key in (Instellingen → Webshop → WooCommerce)";
+      if (!secrets.has("woo_consumer_secret")) throw "Vul eerst je WooCommerce Consumer secret in (Instellingen → Webshop → WooCommerce)";
+      wooSynced = now();
+      append("WooCommerce-producten gelezen", `${wooItems.length} product(en) en variant(en) (demo)`, "Shopify");
+      return api.wooStatus();
+    },
+    async wooItems() {
+      return wooSynced ? wooItems.map((i) => ({ ...i })) : [];
+    },
+    async wooChange(kind, item, value) {
+      const w = item.trim();
+      if (!w) throw "Welk product? Geef de naam, SKU of het ID";
+      if (!wooSynced) throw "Nog geen WooCommerce-producten gelezen; klik eerst op WooCommerce → Nu ophalen";
+      const i = wooItems.find((x) => x.id === w || (x.sku && x.sku.toLowerCase() === w.toLowerCase())) ?? wooItems.find((x) => x.name.toLowerCase().includes(w.toLowerCase()));
+      if (!i) throw `Geen WooCommerce-product gevonden voor "${w}"`;
+      if (kind === "prijs") {
+        if (i.on_sale) throw `${i.name} heeft een actieve aanbiedingsprijs; klanten zien de gewone prijs dan niet. Pas dit zelf aan in WooCommerce`;
+        const p = value.trim().replace(/^€/, "").trim().replace(/\s/g, "").replace(",", ".");
+        if (!/^\d{1,7}(\.\d{1,2})?$/.test(p) || Number(p) <= 0) throw "Nieuwe prijs: bijvoorbeeld 12,95 (meer dan 0)";
+        const next = Math.round(Number(p) * 100);
+        if (i.regular_price_cents === next) throw `${i.name} kost al ${euroText(next)}`;
+        const title = `WooCommerce prijs ${i.name}: ${i.regular_price_cents === null ? "onbekend" : euroText(i.regular_price_cents)} → ${euroText(next)}`;
+        return bizPropose("woo.prijs", "prijs", title, `In je WooCommerce-winkel, zichtbaar voor klanten. ${title}`, { product_id: i.product_id, variation_id: i.variation_id, new_cents: next }, { kind: "prijs", old: i.regular_price_cents, next }, `woo.prijs:${i.id}:${next}`, "woo");
+      }
+      if (kind === "voorraad") {
+        if (!i.manage_stock) throw `WooCommerce houdt voor ${i.name} geen voorraad bij (zet "Voorraad beheren" aan in het product)`;
+        const n = Number(value.trim());
+        if (!Number.isInteger(n)) throw "Voorraad: een heel getal, bijvoorbeeld 8";
+        if (n < 0 || n > 1_000_000) throw "Voorraad: een aantal van 0 tot 1.000.000";
+        if (i.stock === null) throw `Huidige voorraad van ${i.name} onbekend; haal eerst de producten op`;
+        if (i.stock === n) throw `${i.name} heeft al ${n} op voorraad`;
+        const title = `WooCommerce voorraad ${i.name}: ${i.stock} → ${n}`;
+        return bizPropose("woo.voorraad", "voorraad", title, `In je WooCommerce-winkel. ${title}`, { product_id: i.product_id, variation_id: i.variation_id, old: i.stock, new: n }, { kind: "voorraad", old: i.stock, next: n }, `woo.voorraad:${i.id}:${i.stock}:${n}`, "woo");
+      }
+      const target = value === "publish" ? "publish" : "draft";
+      if (i.status === target) throw `${i.name} is al ${target === "publish" ? "gepubliceerd" : "een concept"}`;
+      const name = i.name.split(" – ")[0];
+      const title = `WooCommerce ${target === "publish" ? "publiceren:" : "terug naar concept:"} ${name}`;
+      return bizPropose("woo.status", "status", title, target === "publish" ? "Het product wordt zichtbaar voor klanten in je winkel." : "Het product is daarna niet meer zichtbaar voor klanten.", { product_id: i.product_id, new: target }, { kind: "status" }, `woo.status:${i.product_id}:${target}`, "woo");
     },
     async bolStatus() {
       return { configured: secrets.has("bol_client_id") && secrets.has("bol_client_secret"), last_sync: bolSynced, last_error: null, offers: bolSynced ? bolOffers.length : 0 };
@@ -4992,6 +5308,10 @@ export function createMockBackend(
       if (!v) throw "Onbekende stem";
       installedVoices.add(id);
       append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
+    },
+    async voiceDownloadProgress() {
+      // Demo: installeren gaat direct, er loopt dus nooit iets.
+      return [];
     },
     async voiceRemoveVoice(id) {
       installedVoices.delete(id);

@@ -133,7 +133,43 @@ pub fn status(paths: &Paths) -> Vec<ModelStatus> {
 
 /// Downloadt een bestand en controleert grootte en SHA-256. Pas na een geslaagde controle krijgt
 /// het zijn echte naam; een half of fout bestand wordt nooit gebruikt.
+/// B224: voortgang van lopende downloads (spraakmodellen, stemmen, stemmotor), per bestandsnaam: (gedaan, totaal).
+/// Echt gemeten bytes, geen schatting; na afloop (gelukt of mislukt) verdwijnt de regel.
+static PROGRESS: std::sync::Mutex<std::collections::BTreeMap<String, (u64, u64)>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct DownloadProgress {
+    pub file: String,
+    pub done: u64,
+    pub total: u64,
+}
+
+pub fn download_progress() -> Vec<DownloadProgress> {
+    PROGRESS.lock().map(|m| m.iter().map(|(f, (d, t))| DownloadProgress { file: f.clone(), done: *d, total: *t }).collect()).unwrap_or_default()
+}
+
+fn set_progress(file: &str, value: Option<(u64, u64)>) {
+    if let Ok(mut m) = PROGRESS.lock() {
+        match value {
+            Some(v) => {
+                m.insert(file.to_string(), v);
+            }
+            None => {
+                m.remove(file);
+            }
+        }
+    }
+}
+
 pub fn download_checked(url: &str, dest: &Path, size: u64, sha256: &str) -> Result<(), String> {
+    let name = dest.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    set_progress(&name, Some((0, size)));
+    let result = download_checked_inner(url, dest, size, sha256, &name);
+    set_progress(&name, None);
+    result
+}
+
+fn download_checked_inner(url: &str, dest: &Path, size: u64, sha256: &str, name: &str) -> Result<(), String> {
     let part = dest.with_extension("bin.part");
     if part.exists() {
         return Err("Dit taalmodel wordt al gedownload".into());
@@ -160,6 +196,7 @@ pub fn download_checked(url: &str, dest: &Path, size: u64, sha256: &str) -> Resu
             hasher.update(&buf[..n]);
             file.write_all(&buf[..n]).map_err(|e| format!("Opslaan mislukt (schijf vol?): {e}"))?;
             total += n as u64;
+            set_progress(name, Some((total.min(size), size)));
         }
         file.flush().map_err(|e| e.to_string())?;
         let got = format!("{:x}", hasher.finalize());
@@ -353,10 +390,21 @@ mod tests {
         download_checked(&url, &dest, body.len() as u64, &sha).unwrap();
         h.join().unwrap();
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), body);
+        assert!(download_progress().iter().all(|p| p.file != "ggml-test.bin"), "klaar = geen voortgangsregel meer");
 
         let (url, h) = serve(vec![("404 Not Found", String::new())]);
         assert!(download_checked(&url, &d.path().join("x.bin"), 1, &sha).unwrap_err().contains("404"));
         h.join().unwrap();
+    }
+
+    #[test]
+    fn progress_is_measured_in_real_bytes() {
+        set_progress("voortgang-test.bin", Some((0, 1000)));
+        set_progress("voortgang-test.bin", Some((250, 1000)));
+        let p = download_progress().into_iter().find(|p| p.file == "voortgang-test.bin").unwrap();
+        assert_eq!((p.done, p.total), (250, 1000));
+        set_progress("voortgang-test.bin", None);
+        assert!(download_progress().iter().all(|p| p.file != "voortgang-test.bin"));
     }
 
     #[test]

@@ -120,17 +120,51 @@ async fn secret_status() -> Result<Vec<secrets::SecretStatus>, String> {
     blocking(secrets::status).await
 }
 
+/// Na het wijzigen van een AI-sleutel (B208): vergeten wat het modelregister over die aanbieder wist
+/// (bijvoorbeeld "sleutel geweigerd"), zodat de nieuwe sleutel meteen een eerlijke kans krijgt. Lukt dit
+/// niet, dan blijft het opslaan van de sleutel gewoon geslaagd; de oude toestand verloopt vanzelf.
+///
+/// Fase 4: daarna wordt die aanbieder meteen gratis opnieuw gecontroleerd (alleen de lijst met modellen),
+/// zodat het scherm en de agents direct weten of de koppeling werkt. Is de sleutel verwijderd, dan wordt
+/// de dienst niet benaderd en staat hij als "niet gekoppeld".
+async fn forget_ai_status(secret: String) {
+    if let Some(provider) = arnet_core::modelregister::provider_for_secret(&secret) {
+        let _ = blocking(move || {
+            let conn = db::open(&paths()?)?;
+            arnet_core::modelregister::forget(&conn, provider)?;
+            arnet_core::modelregister::verify(&conn, &store::load_settings(&paths()?)?, &Endpoints::default(), provider).map(|_| ())
+        })
+        .await;
+    }
+}
+
+/// Bij het opstarten (fase 4): alles wat gekoppeld is één keer gratis controleren, op de achtergrond.
+/// Mislukt het (geen internet), dan start de app gewoon; de toestand staat dan eerlijk in het register.
+fn refresh_ai_register() {
+    std::thread::spawn(|| {
+        let _ = (|| -> Result<(), String> {
+            let p = paths()?;
+            arnet_core::modelregister::refresh(&db::open(&p)?, &store::load_settings(&p)?, &Endpoints::default(), 30);
+            Ok(())
+        })();
+    });
+}
+
 #[tauri::command]
 async fn set_secret(name: String, value: String) -> Result<(), String> {
     let label = secrets::label(&name)?;
+    let secret = name.clone();
     blocking(move || secrets::set(&name, &value)).await?;
+    forget_ai_status(secret).await;
     store::append_log(&paths()?, "gebruiker", "Sleutel opgeslagen in keyring", label)
 }
 
 #[tauri::command]
 async fn delete_secret(name: String) -> Result<(), String> {
     let label = secrets::label(&name)?;
+    let secret = name.clone();
     blocking(move || secrets::delete(&name)).await?;
+    forget_ai_status(secret).await;
     store::append_log(&paths()?, "gebruiker", "Sleutel verwijderd uit keyring", label)
 }
 
@@ -567,6 +601,68 @@ fn agent_settings_restore(agent_id: String, version: i64) -> Result<agentconfig:
 #[tauri::command]
 fn agent_settings_reset(agent_id: String) -> Result<agentconfig::StoredConfig, String> {
     agentconfig::reset(&conn()?, &paths()?, &agent_id, agentconfig::USER)
+}
+
+// B211: agentbeheer in één scherm.
+#[tauri::command]
+fn agents_overview() -> Result<Vec<arnet_core::agentbeheer::AgentLine>, String> {
+    arnet_core::agentbeheer::overview(&conn()?)
+}
+
+#[tauri::command]
+fn agent_presets(agent_id: String) -> Result<arnet_core::agentbeheer::Presets, String> {
+    arnet_core::agentbeheer::presets(&conn()?, &agent_id)
+}
+
+#[tauri::command]
+fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_core::agentbeheer::BulkResult, String> {
+    let (c, p) = (conn()?, paths()?);
+    match agent_id {
+        Some(id) => {
+            let name = arnet_core::agents::get(&c, &id)?.name;
+            let changed = arnet_core::agentbeheer::apply_preset(&c, &p, &id, &preset, agentconfig::USER)?;
+            Ok(if changed {
+                arnet_core::agentbeheer::BulkResult { changed: vec![name], ..Default::default() }
+            } else {
+                arnet_core::agentbeheer::BulkResult { unchanged: vec![name], ..Default::default() }
+            })
+        }
+        None => arnet_core::agentbeheer::apply_preset_all(&c, &p, &preset, agentconfig::USER),
+    }
+}
+
+#[tauri::command]
+fn agents_use_default_model(replace_overrides: bool) -> Result<arnet_core::agentbeheer::BulkResult, String> {
+    arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, &store::load_settings(&paths()?)?, replace_overrides, agentconfig::USER)
+}
+
+/// Modelregister (B208): wat ARNET nu van elke AI-aanbieder weet. Doet geen netwerkverzoek.
+#[tauri::command(async)]
+fn ai_register_overview() -> Result<Vec<arnet_core::modelregister::Entry>, String> {
+    Ok(arnet_core::modelregister::overview(&conn()?, &store::load_settings(&paths()?)?))
+}
+
+/// Eén aanbieder echt controleren (gratis: alleen de lijst met modellen, er wordt geen tekst geschreven).
+#[tauri::command]
+async fn ai_register_verify(provider: String) -> Result<arnet_core::modelregister::Entry, String> {
+    blocking(move || arnet_core::modelregister::verify(&conn()?, &store::load_settings(&paths()?)?, &Endpoints::default(), &provider)).await
+}
+
+/// Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen (B208 fase 2).
+#[tauri::command]
+async fn agents_invalid_models() -> Result<Vec<arnet_core::agentbeheer::Reassignment>, String> {
+    blocking(|| arnet_core::agentbeheer::invalid_assignments(&conn()?, &store::load_settings(&paths()?)?)).await
+}
+
+/// Dat voorstel uitvoeren: alleen op verzoek van de gebruiker, elke wijziging is terug te zetten.
+#[tauri::command]
+async fn agents_repair_models() -> Result<Vec<arnet_core::agentbeheer::Reassignment>, String> {
+    blocking(|| arnet_core::agentbeheer::repair_assignments(&conn()?, &paths()?, &store::load_settings(&paths()?)?, agentconfig::USER)).await
+}
+
+#[tauri::command]
+fn agent_set_model(agent_id: String, provider: String, model: String) -> Result<(), String> {
+    arnet_core::agentbeheer::set_model(&conn()?, &paths()?, &agent_id, &provider, &model, agentconfig::USER)
 }
 
 #[tauri::command]
@@ -2315,6 +2411,7 @@ pub fn run() {
             main_window(app)?;
             achtergrond::setup(app)?;
             updates::setup(app)?;
+            refresh_ai_register();
             // `--browser <adres>`: dat adres meteen in ARNET Browser openen (bijv. vanaf een snelkoppeling).
             let args: Vec<String> = std::env::args().collect();
             if let Some(url) = args.iter().position(|a| a == "--browser").and_then(|i| args.get(i + 1)) {
@@ -2438,6 +2535,15 @@ pub fn run() {
             apps::bol_sync_now,
             apps::bol_offers,
             apps::bol_change,
+            apps::woo_status,
+            apps::woo_sync_now,
+            apps::woo_items,
+            apps::woo_change,
+            apps::stock_sync_get,
+            apps::restock_suggestions,
+            apps::stock_sync_set,
+            apps::stock_sync_plan,
+            apps::stock_sync_run,
             apps::apps_meta_propose,
             apps::apps_webhook_set,
             apps::apps_webhook_delete,
@@ -2453,6 +2559,7 @@ pub fn run() {
             spraak::voice_install_engine,
             spraak::voice_install_voice,
             spraak::voice_remove_voice,
+            spraak::voice_download_progress,
             spraak::voice_transcribe,
             spraak::voice_transcribe_timed,
             spraak::voice_speak_stream,
@@ -2754,6 +2861,15 @@ pub fn run() {
             agent_settings_save,
             agent_settings_restore,
             agent_settings_reset,
+            agents_overview,
+            agent_presets,
+            agent_apply_preset,
+            agents_use_default_model,
+            agents_invalid_models,
+            ai_register_overview,
+            ai_register_verify,
+            agents_repair_models,
+            agent_set_model,
             agent_settings_export,
             agent_settings_import,
             agent_settings_test,

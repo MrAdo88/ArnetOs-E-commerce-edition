@@ -156,6 +156,9 @@ export type SecretName =
   | "github_token"
   | "bol_client_id"
   | "bol_client_secret"
+  | "woo_url"
+  | "woo_consumer_key"
+  | "woo_consumer_secret"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -414,6 +417,77 @@ export interface BolOffer {
   stock: number | null;
   corrected_stock: number | null;
   on_hold: boolean;
+}
+
+/** B207: WooCommerce-product of -variant (momentopname). */
+export interface WooItem {
+  /** "p:12" of "v:12:34". */
+  id: string;
+  product_id: number;
+  variation_id: number | null;
+  name: string;
+  sku: string;
+  status: string;
+  regular_price_cents: number | null;
+  /** Actieve aanbiedingsprijs: ARNET past de gewone prijs dan niet aan. */
+  on_sale: boolean;
+  manage_stock: boolean;
+  stock: number | null;
+}
+
+export interface WooStatus {
+  configured: boolean;
+  last_sync: string | null;
+  last_error: string | null;
+  items: number;
+}
+
+/** B222: aanvulvoorstel (alleen advies; ARNET bestelt niets). */
+export interface RestockSuggestion {
+  variant_id: string;
+  name: string;
+  sku: string | null;
+  stock: number;
+  sold_30d: number;
+  per_day_x100: number;
+  days_left: number | null;
+  lead_days: number;
+  lead_assumed: boolean;
+  supplier: string | null;
+  supplier_url: string | null;
+  order_qty: number;
+  reason: string;
+}
+
+/** B212: voorraad gelijk houden tussen winkels. */
+export interface StockSyncConfig {
+  enabled: boolean;
+  /** shopify | bol | woo */
+  master: string;
+  last_run: string | null;
+  last_note: string | null;
+}
+
+export interface StockSyncDiff {
+  sku: string;
+  platform: string;
+  item: string;
+  name: string;
+  current: number;
+  target: number;
+}
+
+export interface StockSyncPlan {
+  master: string;
+  diffs: StockSyncDiff[];
+  in_sync: number;
+  skipped: string[];
+}
+
+export interface StockSyncOutcome {
+  routine: number;
+  waiting: number;
+  skipped: string[];
 }
 
 export interface BolStatus {
@@ -2751,7 +2825,7 @@ export interface McpSelfTest {
 }
 
 // ---- App-koppelingen (B71) ----
-export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify" | "bol";
+export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify" | "bol" | "woo";
 export interface AppAccount {
   app: AppId;
   account: string;
@@ -2995,6 +3069,8 @@ export interface AvatarCustom {
 export interface Weergave {
   theme: ThemeChoice;
   density: "ruim" | "compact";
+  /** Tekstgrootte in de hele app (B211); standaard "groot". */
+  text_size: "normaal" | "groot" | "extra";
   sidebar_collapsed: boolean;
   /** Rechterbalk ingeklapt (B82). */
   rail_collapsed: boolean;
@@ -3215,6 +3291,12 @@ export interface VoiceInfo {
   size: number;
   license: string;
   installed: boolean;
+}
+/** B224: echte voortgang van een lopende spraakdownload (bytes). */
+export interface DownloadProgress {
+  file: string;
+  done: number;
+  total: number;
 }
 export interface SpeechStatus {
   stt_program: boolean;
@@ -3619,4 +3701,57 @@ export interface ElevenStats {
 export interface ElevenUsage {
   month: string;
   chars: number;
+}
+
+/** B211: één regel per agent in het agentscherm. */
+export type PermissionPreset = "aanbevolen" | "beperkt" | "aangepast";
+export interface AgentLine {
+  id: string;
+  name: string;
+  role: string;
+  avatar: string;
+  status: "actief" | "gepauzeerd" | "gearchiveerd" | "sjabloon";
+  autonomy: number;
+  /** "standaard" = het model uit Instellingen. */
+  provider: string;
+  model: string;
+  uses_default_model: boolean;
+  /** Nam een andere AI de laatste taak over? null = de agent werkt met zijn eigen keuze (B226). */
+  takeover: { from_label: string; to_label: string; reason: string; at: string } | null;
+  preset: PermissionPreset;
+  tools: Record<string, string[]>;
+}
+export interface AgentPresets {
+  current: PermissionPreset;
+  recommended: Record<string, string[]>;
+  limited: Record<string, string[]>;
+}
+export interface AgentBulkResult {
+  changed: string[];
+  kept: string[];
+  unchanged: string[];
+}
+/** Modelregister (B208): de toestand van één AI-aanbieder. Alleen AVAILABLE is echt gecontroleerd en werkt. */
+export type AiRegisterStatus = "AVAILABLE" | "UNVERIFIED" | "UNCONFIGURED" | "OFFLINE" | "AUTH_FAILED" | "QUOTA_EXCEEDED" | "BUDGET_BLOCKED" | "CAPABILITY_MISMATCH" | "DISABLED";
+export interface AiRegisterEntry {
+  provider: string;
+  label: string;
+  status: AiRegisterStatus;
+  message: string;
+  models: string[];
+  /** Leeg = nog nooit gecontroleerd. */
+  checked_at: string;
+}
+/** Een agent met een AI die niet kan werken, en waar hij naartoe kan (B213). */
+export interface ModelReassignment {
+  agent_id: string;
+  name: string;
+  from_provider: string;
+  from_model: string;
+  reason: string;
+  /** null = wordt niet omgezet (zie skipped). */
+  to: { provider: string; model: string } | null;
+  to_label: string;
+  paid: boolean;
+  skipped: string;
 }

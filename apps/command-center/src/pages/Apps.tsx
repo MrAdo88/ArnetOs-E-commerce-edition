@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { CalendarDays, FileText, Mail, Plug, Send } from "lucide-react";
+import { CalendarDays, ChevronDown, FileText, Mail, Plug, Send } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime } from "../lib/format";
@@ -112,9 +112,13 @@ function AppCatalog({ overview }: { overview: AppsOverview | null }) {
   const hooks = overview?.webhooks ?? [];
   return (
     <section className="card stack" role="region" aria-label="Meer apps">
+      <details className="fold">
+        <summary className="fold-sum">
       <h2 className="section-title">
         <Plug size={18} aria-hidden /> Meer apps ({CATALOG.length})
       </h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <p className="muted">
         Deze apps verbind je via je eigen <b>Zapier, Make of n8n</b>: ARNET stuurt na jouw goedkeuring een bericht, jouw zap of scenario zet het in de app. Lezen uit
         deze apps kan (nog) niet. Of een app in Zapier, Make of n8n zit, zie je daar zelf.
@@ -169,6 +173,7 @@ function AppCatalog({ overview }: { overview: AppsOverview | null }) {
           Meer tonen ({list.length - shown})
         </button>
       )}
+      </details>
     </section>
   );
 }
@@ -188,9 +193,13 @@ function MailBox({ apps }: { apps: string[] }) {
   };
   return (
     <section className="card stack" role="region" aria-label="Mail">
+      <details className="fold" open>
+        <summary className="fold-sum">
       <h2 className="section-title">
         <Mail size={18} aria-hidden /> Mail
       </h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <div className="row">
         <button
           className="btn primary"
@@ -298,6 +307,7 @@ function MailBox({ apps }: { apps: string[] }) {
         </div>
       )}
       {view}
+      </details>
     </section>
   );
 }
@@ -312,9 +322,13 @@ function Agenda({ apps }: { apps: string[] }) {
   const { busy, run, view } = useRun();
   return (
     <section className="card stack" role="region" aria-label="Agenda">
+      <details className="fold" open>
+        <summary className="fold-sum">
       <h2 className="section-title">
         <CalendarDays size={18} aria-hidden /> Agenda
       </h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <button
         className="btn primary"
         disabled={busy !== null}
@@ -381,6 +395,7 @@ function Agenda({ apps }: { apps: string[] }) {
         </button>
       </div>
       {view}
+      </details>
     </section>
   );
 }
@@ -398,9 +413,13 @@ function Files({ apps, notion }: { apps: string[]; notion: boolean }) {
   const done = "In de Learning Studio gezet (voor alle agents). Daar kun je hem laten analyseren en lessen goedkeuren.";
   return (
     <section className="card stack" role="region" aria-label="Bestanden en Notion">
+      <details className="fold" open>
+        <summary className="fold-sum">
       <h2 className="section-title">
         <FileText size={18} aria-hidden /> Bestanden en Notion
       </h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <p className="muted">Zet documenten uit Drive, OneDrive of Notion in de Learning Studio, zodat je agents je bedrijf beter kennen. ARNET leest alleen.</p>
       <div className="row">
         {sources.length > 1 && (
@@ -473,6 +492,7 @@ function Files({ apps, notion }: { apps: string[]; notion: boolean }) {
         </div>
       )}
       {view}
+      </details>
     </section>
   );
 }
@@ -487,9 +507,13 @@ function Webhooks({ overview, reload }: { overview: AppsOverview | null; reload:
   const { busy, run, view } = useRun();
   return (
     <section id="webhooks" className="card stack" role="region" aria-label="Zapier, Make en n8n">
+      <details className="fold">
+        <summary className="fold-sum">
       <h2 className="section-title">
         <Send size={18} aria-hidden /> <span>Zapier, Make en n8n</span><span className="brand-icons"><BrandIcon name="zapier" size={17} /><BrandIcon name="make" size={17} /><BrandIcon name="n8n" size={17} /></span>
       </h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <p className="muted">
         Via een webhook bereikt ARNET duizenden andere apps (Google Sheets, Slack, Trello, HubSpot, …). Maak in Zapier ("Catch Hook"), Make ("Custom webhook") of
         n8n ("Webhook") een adres en plak het hier. Het adres staat in de keyring; elk bericht wacht op jouw goedkeuring. Agents kunnen ook zelf een bericht voorstellen.
@@ -545,6 +569,7 @@ function Webhooks({ overview, reload }: { overview: AppsOverview | null; reload:
         </div>
       )}
       {view}
+      </details>
     </section>
   );
 }

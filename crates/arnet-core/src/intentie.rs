@@ -1,0 +1,187 @@
+//! ARIA begrijpt een antwoord op haar eigen vraag (B211, "contextual intent interpreter").
+//!
+//! Alleen als er een openstaande ja/nee-vraag is (bijv. "Zeg het als het team dit moet oppakken")
+//! kijkt ARNET of het antwoord "ja", "nee" of iets anders is. Zonder openstaande vraag is "goed" gewoon
+//! een antwoord in het gesprek en nooit toestemming. Vaste regels, geen AI-aanroep: snel, gratis en
+//! testbaar. Twijfel ("ja, maar alleen de eerste", "misschien", een vraag terug) = `Anders`: dan beslist
+//! het gesprek (de AI), niet een gok. Hoog-risico-acties houden hun eigen bevestiging (knop, goedkeuring).
+//!
+//! Dezelfde regels staan voor de interface in `apps/command-center/src/lib/ariaIntent.ts`; de testzinnen
+//! hieronder staan daar ook. Pas ze samen aan.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reply {
+    Ja,
+    Nee,
+    Anders,
+}
+
+/// Kleine letters, leestekens weg, veelvoorkomende schrijfwijzen gelijkgetrokken ("oké", "okey", "jaaa").
+pub fn normalize(text: &str) -> String {
+    let lower = text.to_lowercase();
+    let cleaned: String = lower
+        .chars()
+        .map(|c| match c {
+            'é' | 'è' | 'ë' => 'e',
+            'ï' => 'i',
+            c if c.is_alphanumeric() || c == '\'' || c == '\u{2019}' => c,
+            _ => ' ',
+        })
+        .collect();
+    cleaned
+        .replace('\u{2019}', "'")
+        .split_whitespace()
+        .map(|w| match w {
+            "oke" | "okey" | "okay" | "okee" | "okie" | "k" | "kk" | "oki" => "ok".to_string(),
+            "yess" | "yes" | "yeah" | "yea" | "yup" | "yep" | "ye" => "yes".to_string(),
+            "dont" => "don't".to_string(),
+            w if w.len() >= 2 && w.chars().all(|c| c == 'j' || c == 'a') && w.starts_with('j') && w.ends_with('a') => "ja".to_string(),
+            w if w.len() >= 3 && w.chars().all(|c| c == 'n' || c == 'e') && w.starts_with("ne") => "nee".to_string(),
+            w => w.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// Zinnen die "ja" betekenen (heel of als begin van het antwoord).
+const YES: [&str; 64] = [
+    "ja", "jazeker", "ja zeker", "zeker", "zeker weten", "prima", "goed", "is goed", "dat is goed", "ok", "doe maar", "doe dat maar",
+    "ga maar door", "ga door", "ga verder", "ga je gang", "akkoord", "klopt", "helemaal goed", "dat lijkt me goed", "lijkt me goed",
+    "lijkt me prima", "graag", "ja graag", "natuurlijk", "uiteraard", "top", "perfect", "prima doe maar", "ja hoor", "is prima",
+    "waarom niet", "geen probleem", "yes", "sure", "go ahead", "approved", "sounds good", "of course", "please do", "do it",
+    "let's do it", "lets do it", "let's go", "go for it", "absolutely", "definitely", "fine", "alright", "all right", "right",
+    "correct", "great", "why not", "no problem", "yes please", "please", "agreed", "موافق", "نعم", "حسنا", "تمام", "أكيد", "طيب",
+];
+
+// Zinnen die "nee" betekenen.
+const NO: [&str; 34] = [
+    "nee", "neen", "nope", "liever niet", "laat maar", "niet doen", "doe maar niet", "annuleren", "annuleer", "stop", "stop maar",
+    "afgekeurd", "nooit", "niet nu", "nu niet", "nog niet", "hoeft niet", "no", "nah", "don't", "do not", "cancel", "not now",
+    "never mind", "nevermind", "no thanks", "no thank you", "rather not", "not yet", "skip", "لا", "كلا", "لا شكرا", "ليس الآن",
+];
+
+// "Ja, maar …": een voorwaarde of correctie. Dan is het geen kaal ja.
+const BUT: [&str; 14] = ["maar", "behalve", "alleen", "eerst", "wacht", "but", "except", "only", "first", "wait", "instead", "لكن", "فقط", "بدلا"];
+
+// Twijfel is nooit toestemming.
+const DOUBT: [&str; 12] = ["misschien", "weet niet", "geen idee", "denk het niet", "twijfel", "maybe", "perhaps", "not sure", "don't know", "i guess", "ربما", "لا أعرف"];
+
+const PRAISE: [&str; 12] = ["goed gedaan", "goed zo", "goed bezig", "bedankt", "dank je", "dankjewel", "thanks", "thank you", "good job", "well done", "nice", "شكرا"];
+
+/// "maar" in "doe maar", "laat maar" is geen voorwaarde; alleen een losse "maar" ("ja, maar …") telt.
+fn has_condition(text: &str) -> bool {
+    let mut rest = format!(" {text} ");
+    for filler in [" doe dat maar ", " doe maar ", " ga maar door ", " laat maar ", " stop maar ", " gewoon maar ", " eerst maar "] {
+        rest = rest.replace(filler, " ");
+    }
+    BUT.iter().any(|b| rest.contains(&format!(" {b} ")))
+}
+
+fn starts_with_phrase(text: &str, phrase: &str) -> bool {
+    text == phrase || text.starts_with(&format!("{phrase} "))
+}
+
+fn contains_phrase(text: &str, phrase: &str) -> bool {
+    text == phrase || text.starts_with(&format!("{phrase} ")) || text.ends_with(&format!(" {phrase}")) || text.contains(&format!(" {phrase} "))
+}
+
+/// Wat betekent dit antwoord op een ja/nee-vraag van ARIA?
+pub fn classify(text: &str) -> Reply {
+    let t = normalize(text);
+    if t.is_empty() || text.trim_end().ends_with('?') {
+        return Reply::Anders;
+    }
+    let words = t.split(' ').count();
+    if DOUBT.iter().any(|d| contains_phrase(&t, d)) {
+        return Reply::Anders;
+    }
+    // "Geen probleem", "waarom niet" en "no problem" zijn ja, ook al staat er "geen", "niet" of "no" in.
+    let yes_despite_no = ["geen probleem", "waarom niet", "why not", "no problem", "no worries"];
+    if yes_despite_no.iter().any(|p| contains_phrase(&t, p)) {
+        return Reply::Ja;
+    }
+    let negative = NO.iter().any(|n| contains_phrase(&t, n));
+    // Een compliment of bedankje ("goed gedaan", "thanks") is geen toestemming.
+    if PRAISE.iter().any(|p| starts_with_phrase(&t, p)) {
+        return Reply::Anders;
+    }
+    let positive = YES.iter().any(|y| starts_with_phrase(&t, y));
+    match (positive, negative) {
+        // "Nee, laat maar", "ok laat maar" (ok als opvulling): nee wint als het ontkennend afsluit of begint.
+        (_, true) if NO.iter().any(|n| starts_with_phrase(&t, n)) => {
+            if has_condition(&t) {
+                Reply::Anders
+            } else {
+                Reply::Nee
+            }
+        }
+        (true, true) => {
+            // "Ok, laat maar" / "goed, niet doen": het laatste woord telt.
+            if NO.iter().any(|n| t.ends_with(n)) {
+                Reply::Nee
+            } else {
+                Reply::Anders
+            }
+        }
+        (false, true) => {
+            if words <= 6 {
+                Reply::Nee
+            } else {
+                Reply::Anders
+            }
+        }
+        (true, false) => {
+            if has_condition(&t) || words > 8 {
+                Reply::Anders
+            } else {
+                Reply::Ja
+            }
+        }
+        (false, false) => Reply::Anders,
+    }
+}
+
+#[cfg(test)]
+pub(crate) const TEST_JA: [&str; 28] = [
+    "Ja", "jazeker", "Zeker!", "Prima", "Goed", "Is goed", "Oké", "oke", "OK", "Doe maar", "Ga maar door", "Akkoord", "Klopt",
+    "Helemaal goed", "Sounds good", "Yes", "Sure", "Go ahead", "Approved", "موافق", "نعم", "Prima, doe maar.", "Ja hoor, ga je gang.",
+    "Dat lijkt me goed.", "Yes, please.", "jaaa", "geen probleem", "ok doe maar",
+];
+
+#[cfg(test)]
+pub(crate) const TEST_NEE: [&str; 15] = [
+    "Nee", "Nope", "Liever niet", "Laat maar", "Niet doen", "Annuleren", "Stop maar", "Afgekeurd", "No", "Don't", "Cancel",
+    "Not now", "لا", "Nee, laat maar.", "ok, laat maar",
+];
+
+#[cfg(test)]
+pub(crate) const TEST_ANDERS: [&str; 10] = [
+    "Ja, maar alleen de eerste", "Misschien", "Wat bedoel je?", "Hoe gaat het met je?", "Yes but only for Instagram",
+    "Wat is het weer in Utrecht", "Hoi", "Bedankt, goed gedaan", "I don't know", "Zet eerst de prijzen goed en daarna pas de foto's",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ja_nee_en_twijfel_in_drie_talen() {
+        for t in TEST_JA {
+            assert_eq!(classify(t), Reply::Ja, "{t}");
+        }
+        for t in TEST_NEE {
+            assert_eq!(classify(t), Reply::Nee, "{t}");
+        }
+        for t in TEST_ANDERS {
+            assert_eq!(classify(t), Reply::Anders, "{t}");
+        }
+    }
+
+    #[test]
+    fn schrijfwijzen_worden_gelijkgetrokken() {
+        assert_eq!(normalize("Oké!!  Doe   maar."), "ok doe maar");
+        assert_eq!(normalize("Jaaaa"), "ja");
+        assert_eq!(normalize("Neeee"), "nee");
+        assert_eq!(normalize("Yeah"), "yes");
+    }
+}

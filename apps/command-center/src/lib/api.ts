@@ -6,7 +6,12 @@ import { createMockBackend } from "./mock";
 import type {
   AnalysisPreview,
   Agent,
+  AgentBulkResult,
+  AiRegisterEntry,
+  ModelReassignment,
   AgentConfig,
+  AgentLine,
+  AgentPresets,
   AgentSettingsBundle,
   AgentTestResult,
   StoredAgentConfig,
@@ -127,6 +132,7 @@ import type {
   ProxyStatus,
   SubtitleResult,
   SpeechStatus,
+  DownloadProgress,
   SubtitleStatus,
   NewStream,
   ObsStatus,
@@ -273,6 +279,12 @@ import type {
   BusinessOverview,
   BolOffer,
   BolStatus,
+  WooItem,
+  WooStatus,
+  StockSyncConfig,
+  RestockSuggestion,
+  StockSyncOutcome,
+  StockSyncPlan,
   BusinessProposed,
   BusinessRule,
   ShopVariant,
@@ -662,6 +674,23 @@ export interface Backend {
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
   agentSettingsReset(agentId: string): Promise<StoredAgentConfig>;
+  /** B211: het hele team in één overzicht (model, rechtenvoorkeuze, autonomie). */
+  agentsOverview(): Promise<AgentLine[]>;
+  agentPresets(agentId: string): Promise<AgentPresets>;
+  /** Rechtenvoorkeuze voor één agent, of (agentId null) voor het hele team. Het geldrecht blijft zoals het was. */
+  agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt"): Promise<AgentBulkResult>;
+  /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
+  agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
+  /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
+  agentsInvalidModels(): Promise<ModelReassignment[]>;
+  /** Dat voorstel uitvoeren (elke wijziging is een versie, terug te zetten). */
+  agentsRepairModels(): Promise<ModelReassignment[]>;
+  /** Modelregister: wat ARNET nu van elke AI-aanbieder weet (geen netwerkverzoek). */
+  aiRegisterOverview(): Promise<AiRegisterEntry[]>;
+  /** Eén aanbieder echt controleren (gratis: alleen de lijst met modellen). */
+  aiRegisterVerify(provider: string): Promise<AiRegisterEntry>;
+  /** Eigen model voor één agent; provider "standaard" = terug naar het model uit Instellingen. */
+  agentSetModel(agentId: string, provider: string, model: string): Promise<void>;
   agentSettingsExport(agentId: string): Promise<string>;
   agentSettingsImport(agentId: string, text: string): Promise<StoredAgentConfig>;
   /** Uitproberen zonder op te slaan; het AI-gebruik telt wel mee. */
@@ -693,6 +722,18 @@ export interface Backend {
   bolSyncNow(): Promise<BolStatus>;
   bolOffers(): Promise<BolOffer[]>;
   bolChange(kind: "prijs" | "voorraad", offer: string, value: string): Promise<BusinessProposed>;
+  /** WooCommerce (B207). value bij status: "publish" of "draft". */
+  wooStatus(): Promise<WooStatus>;
+  wooSyncNow(): Promise<WooStatus>;
+  wooItems(): Promise<WooItem[]>;
+  wooChange(kind: "prijs" | "voorraad" | "status", item: string, value: string): Promise<BusinessProposed>;
+  /** Aanvulvoorstel (B222): alleen advies. */
+  restockSuggestions(): Promise<RestockSuggestion[]>;
+  /** Voorraad gelijk houden (B212). */
+  stockSyncGet(): Promise<StockSyncConfig>;
+  stockSyncSet(enabled: boolean, master: string): Promise<StockSyncConfig>;
+  stockSyncPlan(master: string): Promise<StockSyncPlan>;
+  stockSyncRun(master: string): Promise<StockSyncOutcome>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
   financeOverview(): Promise<FinanceOverview>;
@@ -774,6 +815,8 @@ export interface Backend {
   voiceInstallStt(model: string): Promise<void>;
   voiceInstallEngine(): Promise<void>;
   voiceInstallVoice(id: string): Promise<void>;
+  /** B224: echte voortgang van lopende spraakdownloads. */
+  voiceDownloadProgress(): Promise<DownloadProgress[]>;
   voiceRemoveVoice(id: string): Promise<void>;
   /** WAV 16 kHz mono als base64 → tekst. */
   voiceTranscribe(audio: string, lang: string): Promise<string>;
@@ -1254,6 +1297,15 @@ export const tauriBackend: Backend = {
   agentSettingsExport: (agentId) => invoke("agent_settings_export", { agentId }),
   agentSettingsImport: (agentId, text) => invoke("agent_settings_import", { agentId, text }),
   agentSettingsTest: (agentId, config, prompt) => invoke("agent_settings_test", { agentId, config, prompt }),
+  agentsOverview: () => invoke("agents_overview"),
+  agentPresets: (agentId) => invoke("agent_presets", { agentId }),
+  agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
+  agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
+  agentsInvalidModels: () => invoke("agents_invalid_models"),
+  agentsRepairModels: () => invoke("agents_repair_models"),
+  aiRegisterOverview: () => invoke("ai_register_overview"),
+  aiRegisterVerify: (provider) => invoke("ai_register_verify", { provider }),
+  agentSetModel: (agentId, provider, model) => invoke("agent_set_model", { agentId, provider, model }),
   setPlatformLimit: (platform, hardLimitCents) => invoke("set_platform_limit", { platform, hardLimitCents }),
   listTasks: (limit) => invoke("list_tasks", { limit }),
   businessReasoningPreview: (taskId) => invoke("business_reasoning_preview", { taskId }),
@@ -1277,6 +1329,15 @@ export const tauriBackend: Backend = {
   bolSyncNow: () => invoke("bol_sync_now"),
   bolOffers: () => invoke("bol_offers"),
   bolChange: (kind, offer, value) => invoke("bol_change", { kind, offer, value }),
+  wooStatus: () => invoke("woo_status"),
+  wooSyncNow: () => invoke("woo_sync_now"),
+  wooItems: () => invoke("woo_items"),
+  wooChange: (kind, item, value) => invoke("woo_change", { kind, item, value }),
+  restockSuggestions: () => invoke("restock_suggestions"),
+  stockSyncGet: () => invoke("stock_sync_get"),
+  stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),
+  stockSyncPlan: (master) => invoke("stock_sync_plan", { master }),
+  stockSyncRun: (master) => invoke("stock_sync_run", { master }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
   financeOverview: () => invoke("finance_overview"),
@@ -1435,6 +1496,7 @@ export const tauriBackend: Backend = {
   voiceInstallStt: (model) => invoke("voice_install_stt", { model }),
   voiceInstallEngine: () => invoke("voice_install_engine"),
   voiceInstallVoice: (id) => invoke("voice_install_voice", { id }),
+  voiceDownloadProgress: () => invoke("voice_download_progress"),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
   voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),

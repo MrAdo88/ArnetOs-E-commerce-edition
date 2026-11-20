@@ -1,12 +1,17 @@
 //! Gedeelde kern van ARNET OS, gebruikt door het Command Center en de agent-runtime.
 
 pub mod aanbevolen;
+pub mod aanvullen;
 pub mod afhankelijkheden;
 pub mod achtergrond;
 pub mod account;
 pub mod ad_actions;
 pub mod bedrijfsacties;
 pub mod bol;
+pub mod agentbeheer;
+pub mod woo;
+pub mod voorraadsync;
+pub mod verkopen;
 pub mod agentconfig;
 pub mod agents;
 pub mod ai;
@@ -61,6 +66,7 @@ pub mod aria_web;
 pub mod aria_form;
 pub mod capabilities;
 pub mod injectie;
+pub mod intentie;
 pub mod gevoelig;
 pub mod ai_verbruik;
 pub mod contextvenster;
@@ -68,6 +74,7 @@ pub mod live;
 pub mod zoeken;
 pub mod proces;
 pub mod modelkeuze;
+pub mod modelregister;
 pub mod werkwijzen;
 pub mod mcp_clients;
 pub mod mcp_oauth;

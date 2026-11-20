@@ -838,8 +838,40 @@ pub(crate) fn run_metered_with(
     run_metered_format(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, None)
 }
 
+/// Loopt er een geldbudget (bij de agent of voor heel ARNET)?
+fn money_capped(conn: &Connection, b: &Budget) -> Result<bool, String> {
+    let global = finops_policy(conn)?;
+    Ok(b.cents_per_request.is_some() || b.cents_per_day.is_some() || b.cents_per_month.is_some()
+        || global.cents_per_request.is_some() || global.cents_per_day.is_some() || global.cents_per_month.is_some())
+}
+
+/// Een taak uitvoeren met de keuzes van de agent. Is daarna geen enkele eigen keuze meer bruikbaar
+/// (niet gekoppeld, sleutel geweigerd, tegoed op, Ollama uit), dan neemt één keer een gekoppelde AI
+/// die wél werkt het over (`modelregister::takeover`, B208 fase 2): gratis altijd, betaald alleen
+/// met het vinkje van de gebruiker. De opgeslagen keuze van de agent verandert niet.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn run_metered_format(
+    conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
+    cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
+    schema: Option<&serde_json::Value>,
+) -> Result<(String, Completion), String> {
+    let first = run_metered_once(conn, agent_id, settings, endpoints, cfg, system, prompt, retry_pause_ms, kind, json, schema);
+    let Err(error) = &first else {
+        // De eigen keuze werkt (weer): een eerdere overname is voorbij.
+        crate::modelregister::clear_takeover(conn, agent_id);
+        return first;
+    };
+    let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
+    let done = run_metered_once(conn, agent_id, settings, endpoints, &alt, system, prompt, retry_pause_ms, kind, json, schema)
+        .map_err(|e| format!("{error} Overnemen door {label} lukte ook niet: {e}"))?;
+    // Eerlijk tonen welke AI het werk deed (B226): de app laat dit bij de agent zien.
+    let own = crate::modelregister::label(resolve(settings, &cfg.model.primary).0);
+    crate::modelregister::note_takeover(conn, agent_id, &own, &label, error);
+    Ok(done)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_metered_once(
     conn: &Connection, agent_id: &str, settings: &Settings, endpoints: &Endpoints,
     cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, kind: &str, json: bool,
     schema: Option<&serde_json::Value>,
@@ -847,6 +879,13 @@ pub(crate) fn run_metered_format(
     // Ollama-model "auto" (AUIC fase 2, B138): per taak het passende lokale model kiezen.
     let auto = auto_model(settings, cfg, agent_id, &format!("{system}\n{prompt}"))?;
     let cfg = auto.as_ref().unwrap_or(cfg);
+    // Voorcontrole (B208): een AI die niet gekoppeld is, waarvan de sleutel is geweigerd of die uit staat,
+    // krijgt de taak niet en wordt ook niet telkens opnieuw geprobeerd (`modelregister`).
+    let blocked = crate::modelregister::preflight(conn, settings, cfg);
+    if !blocked.is_empty() && blocked.iter().all(Option::is_some) {
+        let reasons: Vec<&str> = blocked.iter().flatten().map(String::as_str).collect();
+        return Err(format!("{}. {}", reasons.join("; "), crate::modelregister::hint(conn, settings)));
+    }
     let b = &cfg.budget;
     let global = finops_policy(conn)?;
     let money_capped = b.cents_per_request.is_some() || b.cents_per_day.is_some()
@@ -854,7 +893,13 @@ pub(crate) fn run_metered_format(
         || global.cents_per_day.is_some() || global.cents_per_month.is_some();
     let has_cap = b.tokens_per_day.is_some() || b.tokens_per_month.is_some() || money_capped;
     if !has_cap {
-        let (provider, completion) = run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, json, schema)?;
+        let mut failed = Vec::new();
+        let outcome = run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, json, schema, &blocked, &mut failed);
+        for (provider, error) in &failed {
+            crate::modelregister::learn(conn, settings, provider, Err(error));
+        }
+        let (provider, completion) = outcome?;
+        crate::modelregister::learn(conn, settings, &provider, Ok(()));
         record(conn, agent_id, &provider, &completion, b, kind)?;
         return Ok((provider, completion));
     }
@@ -865,6 +910,10 @@ pub(crate) fn run_metered_format(
     let mut last = String::from("Geen AI-provider beschikbaar binnen het ingestelde budget");
     for (index, choice) in choices(&cfg.model).enumerate() {
         let (provider, model) = resolve(settings, choice);
+        if let Some(reason) = blocked.get(index).and_then(Option::as_ref) {
+            last = reason.clone();
+            continue;
+        }
         if index > 0 && !free_provider(provider) && !cfg.model.allow_paid_fallback {
             return Err(paid_takeover_blocked(cfg, provider, model, system, prompt, &last));
         }
@@ -911,6 +960,7 @@ pub(crate) fn run_metered_format(
                     } else {
                         record(conn, agent_id, provider, &completion, b, kind)?;
                     }
+                    crate::modelregister::learn(conn, settings, provider, Ok(()));
                     return Ok((provider.to_string(), completion));
                 }
                 Err(error) => {
@@ -918,6 +968,9 @@ pub(crate) fn run_metered_format(
                         uncertain_reservation(conn, id)?;
                     }
                     let retry = transient(&error) && attempt < cfg.model.max_retries;
+                    if !retry {
+                        crate::modelregister::learn(conn, settings, provider, Err(&error));
+                    }
                     last = error;
                     if !retry { break; }
                     std::thread::sleep(std::time::Duration::from_millis(
@@ -978,13 +1031,13 @@ fn auto_model(settings: &Settings, cfg: &AgentConfig, agent_id: &str, text: &str
 }
 
 /// Gratis = op de eigen computer (Ollama). Een eigen AI-adres kan ook een betaalde cloud zijn: niet gratis.
-fn free_provider(provider: &str) -> bool {
+pub(crate) fn free_provider(provider: &str) -> bool {
     provider == "ollama"
 }
 
 /// De volgorde waarin een agent AI's probeert: eerst gratis lokaal (als ingesteld), dan de hoofd-AI,
 /// dan het reservemodel.
-fn choices(m: &ModelConfig) -> impl Iterator<Item = &ModelChoice> {
+pub(crate) fn choices(m: &ModelConfig) -> impl Iterator<Item = &ModelChoice> {
     m.local_first.iter().chain(std::iter::once(&m.primary)).chain(m.fallback.iter())
 }
 
@@ -1011,11 +1064,16 @@ fn transient(e: &str) -> bool {
 /// Uitvoeren met de instellingen `cfg`: hoofdmodel met herhalingen, daarna het reservemodel.
 #[cfg(test)]
 pub(crate) fn run(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64) -> Result<(String, Completion), String> {
-    run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, false, None)
+    run_with(settings, endpoints, cfg, system, prompt, retry_pause_ms, false, None, &[], &mut Vec::new())
 }
 
 #[allow(clippy::too_many_arguments)]
-fn run_with(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, json: bool, schema: Option<&serde_json::Value>) -> Result<(String, Completion), String> {
+/// `blocked`: per keuze de reden waarom die niet gebruikt mag worden (voorcontrole, B208); `failed`
+/// krijgt per mislukte aanbieder de laatste fout, zodat het modelregister ervan leert.
+fn run_with(
+    settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, system: &str, prompt: &str, retry_pause_ms: u64, json: bool,
+    schema: Option<&serde_json::Value>, blocked: &[Option<String>], failed: &mut Vec<(String, String)>,
+) -> Result<(String, Completion), String> {
     let m = &cfg.model;
     if m.primary.provider == "arnet_llm" || m.fallback.as_ref().is_some_and(|f| f.provider == "arnet_llm") {
         return Err("ARNET LLM wordt uitsluitend via de gecontroleerde lokale agentrouter uitgevoerd; geen API-fallback".into());
@@ -1023,6 +1081,10 @@ fn run_with(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, syste
     let mut last = String::new();
     for (index, choice) in choices(m).enumerate() {
         let (provider, model) = resolve(settings, choice);
+        if let Some(reason) = blocked.get(index).and_then(Option::as_ref) {
+            last = reason.clone();
+            continue;
+        }
         if index > 0 && !free_provider(provider) && !m.allow_paid_fallback {
             return Err(paid_takeover_blocked(cfg, provider, model, system, prompt, &last));
         }
@@ -1045,6 +1107,7 @@ fn run_with(settings: &Settings, endpoints: &Endpoints, cfg: &AgentConfig, syste
                     let retry = transient(&e) && attempt < m.max_retries;
                     last = e;
                     if !retry {
+                        failed.push((provider.to_string(), last.clone()));
                         break;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(retry_pause_ms * (attempt as u64 + 1)));

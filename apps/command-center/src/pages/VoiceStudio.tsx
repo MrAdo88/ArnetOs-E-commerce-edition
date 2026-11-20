@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VoiceSpeed } from "../components/VoiceSpeed";
 import { trackDownload } from "../lib/downloads";
-import { Download, FolderOpen, Play, Save, ShieldCheck, Square, Trash2 } from "lucide-react";
+import { VoiceDownloadBar } from "../components/VoiceDownloadBar";
+import { ChevronDown, Download, FolderOpen, Play, Save, ShieldCheck, Square, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { Agent, SpeechStatus, Weergave } from "../lib/types";
@@ -87,7 +88,11 @@ function MicrophoneCard() {
   };
   return (
     <section className="card panel" aria-labelledby="vs-mic">
+      <details className="fold">
+        <summary className="fold-sum">
       <h2 id="vs-mic">Microfoon</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <div className="form-grid">
         <label className="field">
           <span>Welke microfoon</span>
@@ -113,6 +118,7 @@ function MicrophoneCard() {
         </p>
       )}
       <p className="muted small-text">De test neemt {TEST_SECONDS} seconden op, alleen om de sterkte te meten; er wordt niets bewaard of omgezet.</p>
+      </details>
     </section>
   );
 }
@@ -195,7 +201,11 @@ export function VoiceStudio() {
       )}
 
       <section className="card panel" aria-labelledby="vs-praten">
+        <details className="fold" open>
+          <summary className="fold-sum">
         <h2 id="vs-praten">Praten</h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         <p>
           Houd in de rechterbalk <b>"Houd in om te praten"</b> ingedrukt (of de spatiebalk op die knop), praat, en laat los. Je vraag gaat naar ARIA of naar de agent die je
           daar open hebt. Is voorlezen aan, dan hoor je het antwoord.
@@ -228,12 +238,17 @@ export function VoiceStudio() {
         <button className="btn small" onClick={() => setWeergave({ rail_collapsed: false })}>
           Rechterbalk openen
         </button>
+        </details>
       </section>
 
       <MicrophoneCard />
 
       <section className="card panel" aria-labelledby="vs-modellen">
+        <details className="fold">
+          <summary className="fold-sum">
         <h2 id="vs-modellen">Spraakmodellen</h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         {!status ? (
           <p className="muted">Laden…</p>
         ) : (
@@ -265,6 +280,7 @@ export function VoiceStudio() {
                           <Download size={14} aria-hidden /> {busy === `stt-${m.id}` ? "Bezig…" : "Downloaden"}
                         </button>
                       )}
+                      {busy === `stt-${m.id}` && <VoiceDownloadBar />}
                     </td>
                   </tr>
                 ))}
@@ -295,6 +311,7 @@ export function VoiceStudio() {
                             <Download size={14} aria-hidden /> {busy === `v-${v.id}` ? "Bezig…" : "Downloaden"}
                           </button>
                         ))}
+                      {busy === `v-${v.id}` && <VoiceDownloadBar />}
                     </td>
                   </tr>
                 ))}
@@ -306,17 +323,27 @@ export function VoiceStudio() {
             </p>
           </>
         )}
+        </details>
       </section>
 
       {status && (
         <section className="card panel" aria-labelledby="vs-snelheid">
+          <details className="fold" open>
+            <summary className="fold-sum">
           <h2 id="vs-snelheid">Snelheid van gesprekken</h2>
+              <ChevronDown size={18} aria-hidden className="fold-chev" />
+            </summary>
           <VoiceSpeed status={status} onChanged={refresh} />
+          </details>
         </section>
       )}
 
       <section className="card panel" aria-labelledby="vs-profielen">
+        <details className="fold">
+          <summary className="fold-sum">
         <h2 id="vs-profielen">Stem per agent</h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         {!installed.length ? (
           <p className="muted">Download eerst een stem (hierboven) om per agent een stem te kiezen.</p>
         ) : (
@@ -370,10 +397,15 @@ export function VoiceStudio() {
             </ul>
           </>
         )}
+        </details>
       </section>
 
       <section className="card panel" aria-labelledby="vs-voiceover">
+        <details className="fold">
+          <summary className="fold-sum">
         <h2 id="vs-voiceover">Voice-over maken</h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         <p className="muted small-text">Tekst inspreken voor een video of advertentie. Het geluid wordt bewaard als WAV in je ARNET-videomap.</p>
         <label className="field">
           <span>Tekst ({text.length}/{MAX_VOICEOVER})</span>
@@ -434,18 +466,24 @@ export function VoiceStudio() {
             </button>
           </p>
         )}
+        </details>
       </section>
 
       <section className="card panel" aria-labelledby="vs-veilig">
+        <details className="fold">
+          <summary className="fold-sum">
         <h2 id="vs-veilig">
           <ShieldCheck size={18} aria-hidden /> Privacy en veiligheid
         </h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         <ul className="plain-list">
           <li>De microfoon staat alleen aan zolang je de knop ingedrukt houdt; je ziet dan "Microfoon aan".</li>
           <li>Opnames en stemgeluid worden niet bewaard en gaan niet naar internet. Wat je zegt komt als tekst in het gesprek; dat gesprek kun je wissen.</li>
           <li>Alleen stemmen met een vrije licentie (CC0 of publiek domein). ARNET maakt geen nagemaakte stemmen van echte personen.</li>
           <li>Downloads (modellen, stemmotor, stemmen) starten alleen na jouw klik en worden gecontroleerd met een vingerafdruk (SHA-256).</li>
         </ul>
+        </details>
       </section>
     </div>
   );

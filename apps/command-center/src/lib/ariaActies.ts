@@ -122,7 +122,8 @@ const norm = (s: string) =>
     .replace(/\s+/g, " ")
     .trim();
 
-const LEAD = /^(?:(?:hey|he|hoi|hallo|ok|oke)\s+)?(?:aria\s*)?(?:(?:kun je|kan je|wil je|zou je|can you|could you|would you|please|alsjeblieft|graag)\s+)*/;
+// B210: spraakherkenning schrijft de naam soms anders ("Hey Arya, ..."); dat mag de opdracht niet breken.
+const LEAD = /^(?:(?:hey|he|hoi|hallo|ok|oke|okay|oké)[,\s]+)?(?:(?:aria|arya|ariya|arja|ariah|aaria)\b[,\s]*)?(?:(?:kun je|kan je|wil je|zou je|can you|could you|would you|please|alsjeblieft|graag)\s+)*/;
 const VERBS =
   /^(?:open(?:en)?|opent|ga(?:\s+naar)?|navigeer(?:\s+naar)?|toon(?:\s+me)?|laat(?:\s+me)?\s+zien|start(?:en)?|breng\s+me\s+naar|zet|schakel(?:\s+naar|\s+over\s+naar)?|show(?:\s+me)?|go(?:\s+to)?|navigate(?:\s+to)?|take\s+me\s+to|bring\s+me\s+to|switch(?:\s+to)?|launch|display)\s+/;
 const FILLER = /\b(?:mijn|m'n|de|het|een|naar|me|my|the|a|to|map|folder|scherm|pagina|page|app|website|site|venster|aan|on|op|in|weer|even|alsjeblieft|please)\b/g;
@@ -202,6 +203,10 @@ export interface AriaContext {
   work?: number | null;
   /** B132: formulier waarin ARIA het laatst iets invulde. */
   form?: { label: string; form: number } | null;
+  /** B225: welk gevonden bestand het laatst geopend, voorgelezen of samengevat werd (index in `files`). */
+  last?: number | null;
+  /** B225: pad van dat bestand (om het terug te vinden in de lijst van een eerdere beurt). */
+  usedPath?: string | null;
 }
 
 // B126: "laat Marketing drie posts bedenken", "vraag Finance om de cashflow te checken", "ask Marketing to …".
@@ -297,11 +302,34 @@ function rawName(text: string, normalized: string): string {
 }
 
 const ORDINAL: [RegExp, number][] = [
-  [/^(?:het|die|dat|hem|deze|dit|it|that(?: one)?|this(?: one)?|de eerste|het eerste|eerste|the first(?: one)?|first(?: one)?|nummer 1|number 1)$/, 0],
+  [/^(?:de eerste|het eerste|eerste|the first(?: one)?|first(?: one)?|nummer 1|number 1)$/, 0],
   [/^(?:de tweede|het tweede|tweede|the second(?: one)?|second(?: one)?|nummer 2|number 2)$/, 1],
   [/^(?:de derde|het derde|derde|the third(?: one)?|third(?: one)?|nummer 3|number 3)$/, 2],
 ];
 const FOLLOW = /^(?:open(?:en)?|start|laad|load)\s+(.+)$/;
+// B225: verwijzingen die afhangen van wat er net gebeurde.
+const PRONOUN = /^(?:het|die|dat|hem|deze|dit|it|that(?: one)?|this(?: one)?|dat bestand|dat document|that file)$/;
+const OTHER = /^(?:(?:die|de|het|dat)\s+andere|andere|(?:the\s+)?other(?:\s+one)?)$/;
+const LAST = /^(?:de laatste|het laatste|laatste|the last(?: one)?|last(?: one)?)$/;
+const NEXT = /^(?:de volgende|het volgende|volgende|the next(?: one)?|next(?: one)?)$/;
+
+/**
+ * Welk gevonden bestand bedoelt de gebruiker? "de tweede", "de laatste", "het" (= het bestand van net),
+ * "de volgende", en "die andere" (alleen als er precies twee zijn: dan is het er maar één). Bij twijfel null:
+ * dan gokt ARIA niet maar gaat de zin naar het gewone gesprek.
+ */
+export function pickFile(which: string, ctx: AriaContext): number | null {
+  const n = ctx.files.length;
+  const w = which.replace(/\s+(?:document|bestand|file)$/, "").replace(/\s+(?:ook|too|as well|also)$/, "").trim();
+  const last = ctx.last ?? null;
+  let i: number | null = null;
+  if (PRONOUN.test(w)) i = last ?? 0;
+  else if (LAST.test(w)) i = n - 1;
+  else if (NEXT.test(w)) i = last === null ? null : last + 1;
+  else if (OTHER.test(w)) i = n === 2 ? (last === 1 ? 0 : 1) : null;
+  else i = ORDINAL.find(([re]) => re.test(w))?.[1] ?? null;
+  return i !== null && i >= 0 && i < n ? i : null;
+}
 // B135: "lees het voor", "lees de tweede voor", "read it out loud", "wat staat erin?".
 const READ_DOC = /^(?:lees|read)\s+(.+?)(?:\s+(?:voor|hardop|aloud|out\s+loud|to\s+me))?$/;
 const READ_DOC_WHAT = /^(?:wat\s+staat\s+er\s+in(?:\s+(?:het|dat|dit)\s+(?:bestand|document))?|what\s+does\s+it\s+say)$/;
@@ -345,25 +373,23 @@ function followUp(clause: string, ctx: AriaContext | null | undefined): AriaStep
   if (!ctx?.files.length) return null;
   const sum = clause.match(SUMMARIZE);
   if (sum) {
-    const which = (sum[1] ?? sum[2] ?? sum[3] ?? sum[4] ?? "het").replace(/\s+(?:document|bestand|file)$/, "").trim();
-    const hit = ORDINAL.find(([re]) => re.test(which));
-    if (hit && hit[1] < ctx.files.length) return { type: "summarizeDoc", file: ctx.files[hit[1]], question: null };
+    const i = pickFile(sum[1] ?? sum[2] ?? sum[3] ?? sum[4] ?? "het", ctx);
+    if (i !== null) return { type: "summarizeDoc", file: ctx.files[i], question: null };
   }
+  const current = ctx.files[ctx.last ?? 0] ?? ctx.files[0];
   const ask = clause.match(ASK_DOC);
-  if (ask) return { type: "summarizeDoc", file: ctx.files[0], question: (ask[1] ?? ask[2]).trim() };
-  if (READ_DOC_WHAT.test(clause)) return { type: "readDoc", file: ctx.files[0] };
+  if (ask) return { type: "summarizeDoc", file: current, question: (ask[1] ?? ask[2]).trim() };
+  if (READ_DOC_WHAT.test(clause)) return { type: "readDoc", file: current };
   const rd = clause.match(READ_DOC);
   if (rd) {
-    const which = rd[1].replace(/\s+(?:document|bestand|file)$/, "").trim();
-    const hit = ORDINAL.find(([re]) => re.test(which));
-    if (hit && hit[1] < ctx.files.length) return { type: "readDoc", file: ctx.files[hit[1]] };
+    const i = pickFile(rd[1], ctx);
+    if (i !== null) return { type: "readDoc", file: ctx.files[i] };
   }
   const m = clause.match(FOLLOW);
   if (!m) return null;
-  const which = m[1].replace(/\s+(?:maar|dan|please|alsjeblieft|even)$/, "").trim();
-  const hit = ORDINAL.find(([re]) => re.test(which));
-  if (!hit || hit[1] >= ctx.files.length) return null;
-  return { type: "openFound", file: ctx.files[hit[1]], app: ctx.openWith };
+  const i = pickFile(m[1].replace(/\s+(?:maar|dan|please|alsjeblieft|even)$/, "").trim(), ctx);
+  if (i === null) return null;
+  return { type: "openFound", file: ctx.files[i], app: ctx.openWith };
 }
 
 function today(): string {
@@ -1010,8 +1036,28 @@ export function contextFrom(results: AriaResult[]): AriaContext | null {
   const withFiles = [...results].reverse().find((r) => r.files?.length);
   const work = [...results].reverse().find((r) => r.work)?.work ?? null;
   const form = [...results].reverse().find((r) => r.form)?.form ?? null;
-  if (!withFiles && !work && !form) return null;
-  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work, form };
+  // B225: het bestand dat het laatst gebruikt werd ("open die andere", "lees het voor").
+  const used = [...results].reverse().find((r) => r.step.type === "openFound" || r.step.type === "readDoc" || r.step.type === "summarizeDoc")?.step;
+  const usedPath = used && "file" in used ? used.file.path : null;
+  const idx = usedPath && withFiles?.files ? withFiles.files.findIndex((f) => f.path === usedPath) : -1;
+  if (!withFiles && !work && !form && !usedPath) return null;
+  return { files: withFiles?.files ?? [], openWith: withFiles?.openWith ?? null, work, form, last: idx >= 0 ? idx : null, usedPath };
+}
+
+/** B225: de context van de vorige beurten aanvullen met wat er net gebeurde. */
+export function mergeContext(prev: AriaContext | null, next: AriaContext | null): AriaContext | null {
+  if (!next) return prev;
+  const files = next.files.length ? next.files : (prev?.files ?? []);
+  const path = next.usedPath ?? null;
+  const found = path ? files.findIndex((f) => f.path === path) : -1;
+  return {
+    files,
+    openWith: next.files.length ? next.openWith : (prev?.openWith ?? null),
+    work: next.work ?? prev?.work ?? null,
+    form: next.form ?? prev?.form ?? null,
+    last: found >= 0 ? found : next.files.length ? null : (prev?.last ?? null),
+    usedPath: path ?? (next.files.length ? null : (prev?.usedPath ?? null)),
+  };
 }
 
 function folderName(step: Extract<AriaStep, { type: "folder" }>, lang: string): string {

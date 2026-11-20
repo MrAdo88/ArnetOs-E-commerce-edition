@@ -393,7 +393,7 @@ describe("Command Center", () => {
     // Instellen elders: knop naar het juiste blok in Instellingen
     fireEvent.click(screen.getByRole("button", { name: /Doorgaan/ }));
     fireEvent.click(screen.getByRole("button", { name: /Naar Instellingen → Livestream/ }));
-    expect(await screen.findByText("Livestream")).toBeTruthy();
+    expect((await screen.findAllByText("Livestream")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
   }, 60000); // 28 integraties + volledige Apps-catalogus; Windows 2025 CI kan >20s duren, assertions blijven ongewijzigd
 
   it("Apps: webhook naar Zapier en een post inplannen vanuit de contentkalender", async () => {
@@ -438,6 +438,23 @@ describe("Command Center", () => {
     expect(await insta.findByText(/Er is nog niets geplaatst/)).toBeTruthy();
     const acts = (await backend.appsOverview()).actions;
     expect(acts.map((a) => a.kind)).toEqual(["instagram_post", "webhook"]);
+  });
+
+  it("B225: AI Connect, Groei en Dashboard tonen eerst het belangrijkste; de rest is ingeklapt maar blijft werken", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    const isOpen = (name: string) => (screen.getByRole("region", { name }).querySelector("details") as HTMLDetailsElement).open;
+    // Dashboard: status en editieblok ingeklapt
+    expect(isOpen("Status van ARNET")).toBe(false);
+    expect(isOpen("Bedrijf en apps voor jouw editie")).toBe(false);
+    nav("AI Connect");
+    await screen.findByRole("region", { name: "Kostenbeveiliging en controles (gevorderd)" });
+    expect(isOpen("Kostenbeveiliging en controles (gevorderd)")).toBe(false);
+    expect(isOpen("ARNET LLM: eigen modelbestanden")).toBe(false);
+    // Ollama en de aanbieders staan open (niet in een ingeklapte groep)
+    expect((await screen.findByText("Computercheck")).closest("details:not([open])")).toBeNull();
+    // ingeklapt werkt nog: verbruik per model staat er gewoon in
+    expect(screen.getByRole("region", { name: "Verbruik per model" }).closest("details")).toBeTruthy();
   });
 
   it("Verbruik per model (B148): leeg is eerlijk leeg, daarna per model met tokens en kosten", async () => {
@@ -2149,6 +2166,8 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).elevenlabs_voice_id).toBe("21m00Tcm4TlvDq8ikWAM"));
     // Zonder sleutel blijft Snel cloud dicht, ook na bevestigen.
     expect(cloud.disabled).toBe(true);
+    // Zolang iets ontbreekt, zegt Voice Studio precies wat.
+    expect(box.getByRole("note").textContent).toMatch(/sleutel opslaan.*vinkje/);
     // Sleutel invullen in Voice Studio zelf (B183): gaat naar de keyring, het veld wordt weer leeg.
     const keyField = (await box.findByLabelText(/ElevenLabs API-sleutel/)) as HTMLInputElement;
     expect(keyField.type).toBe("password");
@@ -2160,6 +2179,7 @@ describe("Command Center", () => {
     fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
     await waitFor(async () => expect((await backend.getSettings()).elevenlabs_ok).toBe(true));
     await waitFor(() => expect((box.getByRole("button", { name: "Snel cloud" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(box.queryByRole("note")).toBeNull();
     fireEvent.click(box.getByRole("button", { name: "Snel cloud" }));
     await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("elevenlabs"));
     // Bevestiging intrekken = meteen terug naar lokaal.
@@ -2550,7 +2570,7 @@ describe("Command Center", () => {
     expect(await p.findByText("2 startvraag/-vragen toegevoegd.")).toBeTruthy();
     // Projectmap alleen in de Developer Edition
     settingsTile("AI & Agents");
-    expect(await screen.findByText("Projecten (engineering-team)")).toBeTruthy();
+    expect((await screen.findAllByText("Projecten (engineering-team)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
   });
 
   it("E-commerce toont geen engineering-team", async () => {
@@ -2560,11 +2580,11 @@ describe("Command Center", () => {
     await screen.findAllByText("Klantenservice");
     expect(screen.queryByText("Engineering-lead")).toBeNull();
     settingsTile("Geavanceerd");
-    await screen.findByText("Netwerk (proxy)");
+    await screen.findAllByText("Netwerk (proxy)"); // B220: blokkop + kop in het blok
     expect(screen.queryByText("Projecten (engineering-team)")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
     fireEvent.click(screen.getByRole("button", { name: /^AI & Agents/ }));
-    await screen.findByText("AI-aanbieder");
+    await screen.findAllByText("AI-aanbieder"); // B220: blokkop + kop in het blok
     expect(screen.queryByText("Projecten (engineering-team)")).toBeNull();
   });
 
@@ -2898,7 +2918,7 @@ describe("Command Center", () => {
     fireEvent.change(box.getByLabelText("Nieuwe bol.com-voorraad"), { target: { value: "8" } });
     fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
     expect(await box.findByText(/wacht op jouw goedkeuring .* Er is nog niets op bol.com veranderd/)).toBeTruthy();
-    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "bol.com voorraad HOES-1 (EAN 8712345678906): 3 → 8")).toBe(true);
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "bol.com voorraad HOES-1 (EAN 8712345678906): 5 → 8")).toBe(true);
     // Staffelprijs: prijsknop uit, en de kern weigert het ook.
     fireEvent.change(box.getByLabelText("bol.com-aanbieding om aan te passen"), { target: { value: "b2-demo" } });
     fireEvent.change(box.getByLabelText("Nieuwe bol.com-prijs"), { target: { value: "35" } });
@@ -2907,6 +2927,89 @@ describe("Command Center", () => {
     // De routineregels voor bol.com staan bij Winkelacties.
     const rules = within(screen.getByRole("region", { name: "Winkelacties" }));
     expect(rules.getByRole("listitem", { name: /Routineregel Voorraad van een aanbieding aanpassen \(bol.com\)/ })).toBeTruthy();
+  });
+
+  it("B207: WooCommerce koppelen, producten ophalen, prijs/voorraad/publiceren via dezelfde regels", async () => {
+    const backend = createMockBackend("e-commerce");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    // Ook zonder Shopify: WooCommerce is bereikbaar vanaf de Webshop-pagina.
+    expect(await within(await screen.findByRole("region", { name: "WooCommerce" })).findByText(/Vul je WooCommerce-sleutel in/)).toBeTruthy();
+    await backend.setSecret("woo_url", "https://winkel.nl");
+    await backend.setSecret("woo_consumer_key", "ck_demo");
+    await expect(backend.wooSyncNow()).rejects.toMatch(/Consumer secret/);
+    await backend.setSecret("woo_consumer_secret", "cs_demo");
+    nav("Dashboard");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "WooCommerce" }));
+    fireEvent.click(await box.findByRole("button", { name: "Nu ophalen" }));
+    expect(await box.findByText("3 product(en) en variant(en) gelezen")).toBeTruthy();
+    await waitFor(() => expect((box.getByLabelText("WooCommerce-product om aan te passen") as HTMLSelectElement).value).toBe("p:12"));
+    fireEvent.change(box.getByLabelText("Nieuwe WooCommerce-prijs"), { target: { value: "26,95" } });
+    fireEvent.click(box.getByRole("button", { name: "Prijs aanpassen" }));
+    expect(await box.findByText(/wacht op jouw goedkeuring .* Er is nog niets in je winkel veranderd/)).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "WooCommerce prijs Bamboe hoes: € 24,95 → € 26,95")).toBe(true);
+    // Aanbiedingsprijs en geen voorraadbeheer: knoppen uit, en de regels weigeren het ook.
+    fireEvent.change(box.getByLabelText("WooCommerce-product om aan te passen"), { target: { value: "p:13" } });
+    fireEvent.change(box.getByLabelText("Nieuwe WooCommerce-prijs"), { target: { value: "35" } });
+    fireEvent.change(box.getByLabelText("Nieuwe WooCommerce-voorraad"), { target: { value: "4" } });
+    expect((box.getByRole("button", { name: "Prijs aanpassen" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((box.getByRole("button", { name: "Voorraad aanpassen" }) as HTMLButtonElement).disabled).toBe(true);
+    await expect(backend.wooChange("prijs", "MAT-1", "35")).rejects.toMatch(/aanbiedingsprijs/);
+    // Concept publiceren: wacht op jou.
+    fireEvent.change(box.getByLabelText("WooCommerce-product om aan te passen"), { target: { value: "v:20:21" } });
+    fireEvent.click(box.getByRole("button", { name: "Publiceren" }));
+    expect(await box.findByText(/"WooCommerce publiceren: Shirt" wacht op jouw goedkeuring/)).toBeTruthy();
+  });
+
+  it("B212: voorraad gelijk houden tussen Shopify, bol.com en WooCommerce op SKU", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    for (const [k, v] of [["bol_client_id", "x"], ["bol_client_secret", "y"], ["woo_url", "https://winkel.nl"], ["woo_consumer_key", "ck"], ["woo_consumer_secret", "cs"]] as const) await backend.setSecret(k, v);
+    await backend.bolSyncNow();
+    await backend.wooSyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Voorraad gelijk houden" }));
+    // Shopify leidend: HOES-1 heeft 3 in Shopify en WooCommerce, maar 5 op bol.com.
+    fireEvent.click(box.getByRole("button", { name: "Nu vergelijken" }));
+    expect(await box.findByText(/1 verschil\(len\) gevonden; 0 product\(en\) zijn al gelijk/)).toBeTruthy();
+    expect(within(box.getByRole("list", { name: "Voorraadverschillen" })).getByText(/bol.com: 5 → 3/)).toBeTruthy();
+    // Gelijk zetten: via de gewone regels (zonder routine wacht het op jou).
+    fireEvent.click(box.getByRole("button", { name: "Gelijk zetten" }));
+    expect(await box.findByText("Klaargezet: 0 als routine, 1 wacht op jouw goedkeuring.")).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "bol.com voorraad HOES-1 (EAN 8712345678906): 5 → 3")).toBe(true);
+    // Nog een keer: dezelfde wijziging gebeurt niet dubbel.
+    expect((await backend.stockSyncRun("shopify")).skipped.join(" ")).toMatch(/niets dubbel/);
+    // Met WooCommerce leidend: Shopify blijft 3 = 3, bol.com 5 → 3.
+    expect((await backend.stockSyncPlan("woo")).diffs.map((d) => `${d.platform}:${d.target}`)).toEqual(["bol:3"]);
+    // Vanzelf gelijk houden aanzetten.
+    fireEvent.click(box.getByLabelText("Vanzelf gelijk houden"));
+    expect(await box.findByText(/Aan: Shopify is leidend/)).toBeTruthy();
+    expect((await backend.stockSyncGet()).enabled).toBe(true);
+    await expect(backend.stockSyncSet(true, "amazon")).rejects.toMatch(/Onbekende winkel/);
+  });
+
+  it("B222: aanvulvoorstel (alleen advies) en winkelacties live in de Live Shell", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Aanvullen" }));
+    expect(box.getByText(/ARNET bestelt en betaalt niets/)).toBeTruthy();
+    // Hoes: 3 op voorraad, 30 verkocht in 30 dagen → 1 per dag × 28 dagen = 28 − 3 = 25.
+    expect(await box.findByText("Bestel ± 25")).toBeTruthy();
+    expect(box.getByText(/levertijd 14 dagen \(aanname/)).toBeTruthy();
+    expect(box.queryByText(/Yogamat/)).toBeNull();
+    // Een winkelactie verschijnt met haar echte stap in de Live Shell.
+    await backend.shopifyChange("prijs", "v1", "26,95");
+    const lines = (await backend.liveShell(100)).map((l) => l.text);
+    expect(lines).toContain("Winkel: Prijs Bamboe telefoonhoes: € 24,95 → € 26,95 — KLAARGEZET → WACHT OP JOU");
   });
 
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {
@@ -3299,14 +3402,14 @@ describe("Command Center", () => {
     expect(screen.queryByRole("button", { name: "Instellingen opslaan" })).toBeNull();
     // Zoeken: "proxy" vindt het netwerkblok, ook al zit dat onder Geavanceerd
     fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "proxy" } });
-    expect(await screen.findByText("Netwerk (proxy)")).toBeTruthy();
+    expect((await screen.findAllByText("Netwerk (proxy)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
     expect(screen.getByText(/1 onderdeel\/onderdelen gevonden/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "xyzzy" } });
     expect(await screen.findByText(/Niets gevonden/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "" } });
     // Tegel kiezen en terug
     fireEvent.click(screen.getByRole("button", { name: /^Geavanceerd/ }));
-    expect(await screen.findByText("Database (Supabase)")).toBeTruthy();
+    expect((await screen.findAllByText("Database (Supabase)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
     expect(screen.getByRole("button", { name: "Instellingen opslaan" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
     // Downloads & Opslag verwijst naar de nieuwe pagina Downloads (B98)
@@ -3333,7 +3436,7 @@ describe("Command Center", () => {
     // Link vanaf Webshop opent meteen Apps & Accounts met het Shopify-blok
     nav("Webshop");
     fireEvent.click(await screen.findByRole("button", { name: /Koppel je winkel bij Instellingen/ }));
-    expect(await screen.findByText("Webshop (Shopify)")).toBeTruthy();
+    expect((await screen.findAllByText("Webshop (Shopify)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
     expect(screen.getByRole("heading", { name: "Apps & Accounts" })).toBeTruthy();
   });
 
@@ -3772,7 +3875,8 @@ describe("Agentportretten (B74)", () => {
     expect(avatar.dataset.motion).toBe("wacht");
     expect(avatar.getAttribute("aria-hidden")).toBe("true"); // naam en status staan er al als tekst
     expect(avatar.classList.contains("still")).toBe(false);
-    expect(within(tile).getByText("Wacht op jou")).toBeTruthy();
+    // B211: de status staat als tekst in de rij van de agent (agentscherm).
+    expect(within(screen.getByRole("listitem", { name: "Marketing" })).getByText("Wacht op jou")).toBeTruthy();
     // Dropshipping heeft een signaal: stilstaande waarschuwing met markering
     const drop = screen.getByRole("button", { name: "Dropshipping: Let op" }).querySelector(".agent-avatar") as HTMLElement;
     expect([drop.dataset.motion, !!drop.querySelector(".av-badge.fout")]).toEqual(["fout", true]);
@@ -3782,7 +3886,7 @@ describe("Agentportretten (B74)", () => {
     await waitFor(() => expect(document.querySelectorAll(".agent-avatar:not(.still)").length).toBe(0));
     expect((await backend.weergaveGet()).avatar_motion).toBe(false);
     // Elke agent krijgt zijn eigen, lokale portret (geen adres van buiten)
-    const imgs = [...document.querySelectorAll(".agent-tile .agent-avatar")].map((a) => [(a as HTMLElement).dataset.agent, a.querySelector("img")?.getAttribute("src")]);
+    const imgs = [...document.querySelectorAll(".ac-who .agent-avatar")].map((a) => [(a as HTMLElement).dataset.agent, a.querySelector("img")?.getAttribute("src")]);
     expect(imgs.length).toBe(13);
     for (const [id, src] of imgs) expect(src).toBe(`/agents/${id}.webp`);
   });
@@ -3952,5 +4056,219 @@ describe("Voice Library (B178)", () => {
     fireEvent.change(lib.getByRole("combobox", { name: "Stem voor ARIA" }), { target: { value: "voice_05" } });
     await waitFor(async () => expect((await backend.weergaveGet()).voice_profiles.aria?.library).toBe("voice_05"));
     await expect(backend.voiceDesign("voice_01", "", false)).rejects.toMatch(/bevestig/);
+  });
+});
+
+describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
+  const center = async () => {
+    nav("AI Workspace");
+    return within(await screen.findByRole("list", { name: "Alle agents" }));
+  };
+
+  it("één model voor alle agents: eigen keuzes worden niet stilletjes overschreven", async () => {
+    const backend = createMockBackend();
+    await backend.agentSetModel("marketing", "gemini", "gemini-2.5-flash");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    await center();
+    const box = within(screen.getByRole("region", { name: "AI-model voor je agents" }));
+    expect(await box.findByText("1 met eigen model")).toBeTruthy();
+    fireEvent.click(box.getByRole("button", { name: "Eén model voor alle agents" }));
+    const ask = within(box.getByRole("dialog", { name: "Eigen modellen vervangen?" }));
+    expect(ask.getByText(/Marketing \(Google Gemini · gemini-2\.5-flash\)|Marketing \(.*gemini-2\.5-flash\)/)).toBeTruthy();
+    fireEvent.click(ask.getByRole("button", { name: "Nee, eigen keuzes houden" }));
+    expect((await screen.findByText(/Niets veranderd: Marketing houdt een eigen model/)).textContent).toBeTruthy();
+    expect((await backend.agentSettings("marketing")).stored.config.model.primary.provider).toBe("gemini");
+    fireEvent.click(box.getByRole("button", { name: "Eén model voor alle agents" }));
+    fireEvent.click(within(box.getByRole("dialog", { name: "Eigen modellen vervangen?" })).getByRole("button", { name: /Ja, iedereen/ }));
+    await waitFor(async () => expect((await backend.agentSettings("marketing")).stored.config.model.primary.provider).toBe("standaard"));
+    // Vorige keuze bewaard als versie (terug te zetten).
+    expect((await backend.agentSettings("marketing")).versions.some((v) => v.note.includes("één model"))).toBe(true);
+  });
+
+  it("toont bij de agent welke AI de laatste taak overnam (B226)", async () => {
+    const base = createMockBackend();
+    const backend = {
+      ...base,
+      agentsOverview: async () =>
+        (await base.agentsOverview()).map((l) =>
+          l.id === "marketing" ? { ...l, takeover: { from_label: "Google Gemini", to_label: "Ollama", reason: "Geen Google Gemini API-sleutel ingesteld", at: "2026-11-20T12:00:00Z" } } : l,
+        ),
+    };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const list = await center();
+    const pill = await list.findByText("Laatste taak via Ollama");
+    expect(pill.getAttribute("title")).toBe("Google Gemini werkte niet: Geen Google Gemini API-sleutel ingesteld");
+    // Agents zonder overname tonen niets, en wie Instellingen volgt heet "Aanbevolen (automatisch)".
+    expect(list.getAllByText("Laatste taak via Ollama")).toHaveLength(1);
+    expect(list.getAllByText("Aanbevolen (automatisch)").length).toBeGreaterThan(1);
+  });
+
+  it("AI die niet gekoppeld is: eerst het voorstel, omzetten alleen naar een gekoppelde AI (B213)", async () => {
+    const backend = createMockBackend();
+    await backend.agentSetModel("marketing", "gemini", "gemini-2.5-flash");
+    // Niets gekoppeld: het voorstel zegt eerlijk dat er niets is, en omzetten kan niet.
+    const none = await backend.agentsInvalidModels();
+    expect(none.map((l) => [l.agent_id, l.to])).toEqual([["marketing", null]]);
+    expect(none[0].skipped).toContain("geen andere AI gekoppeld");
+    // Eén model voor iedereen weigert als de AI uit Instellingen zelf niet gekoppeld is.
+    await backend.saveSettings({ ...(await backend.getSettings()), ai_provider: "openai", ai_model: "gpt-6-luna" });
+    await expect(backend.agentsUseDefaultModel(true)).rejects.toMatch(/niet gekoppeld/);
+    await backend.setSecret("openai_api_key", "demo-sleutel");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    await center();
+    const box = within(screen.getByRole("region", { name: "AI-model voor je agents" }));
+    fireEvent.click(await box.findByRole("button", { name: /1 met een AI die niet gekoppeld is/ }));
+    const ask = within(box.getByRole("dialog", { name: "AI van agents omzetten?" }));
+    expect(ask.getByText(/Google Gemini is niet gekoppeld/)).toBeTruthy();
+    expect(ask.getByText(/betaald: kost geld per gebruik/)).toBeTruthy();
+    // Het voorstel verandert niets.
+    expect((await backend.agentSettings("marketing")).stored.config.model.primary.provider).toBe("gemini");
+    fireEvent.click(ask.getByRole("button", { name: "Ja, omzetten" }));
+    await waitFor(async () => expect((await backend.agentSettings("marketing")).stored.config.model.primary.provider).toBe("standaard"));
+    expect((await backend.agentSettings("marketing")).versions.some((v) => v.note.includes("omgezet naar"))).toBe(true);
+    expect(await screen.findByText(/Omgezet: Marketing → OpenAI/)).toBeTruthy();
+    expect(await backend.agentsInvalidModels()).toEqual([]);
+    // Fase 4: een model dat geen tekst kan schrijven (zoekmodel) staat ook in het voorstel.
+    await backend.agentSetModel("finance", "openai", "text-embedding-3-small");
+    expect((await backend.agentsInvalidModels()).map((l) => [l.agent_id, /zoekmodel/.test(l.reason)])).toEqual([["finance", true]]);
+  });
+
+  it("Instellingen → AI-modellen: gekoppeld is nog geen 'werkt', controleren is eerlijk (B208)", async () => {
+    const backend = createMockBackend();
+    await backend.setSecret("gemini_api_key", "demo-sleutel");
+    const all = await backend.aiRegisterOverview();
+    expect(all.find((e) => e.provider === "gemini")?.status).toBe("UNVERIFIED");
+    expect(all.find((e) => e.provider === "openai")?.status).toBe("UNCONFIGURED");
+    expect(all.some((e) => e.status === "AVAILABLE")).toBe(false);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const card = within(await screen.findByRole("region", { name: "AI-modellen" }));
+    const rows = within(card.getByRole("list", { name: "AI-aanbieders" }));
+    const gemini = within(rows.getByText("Google Gemini").closest("li") as HTMLElement);
+    expect(gemini.getByText("Gekoppeld, nog niet gecontroleerd")).toBeTruthy();
+    const openai = within(rows.getByText("OpenAI").closest("li") as HTMLElement);
+    expect(openai.getByText("Niet gekoppeld")).toBeTruthy();
+    expect((openai.getByRole("button", { name: "OpenAI controleren" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(gemini.getByRole("button", { name: "Google Gemini controleren" }));
+    expect(await card.findByText(/Voorbeeldweergave: geen echte verbinding met Google Gemini/)).toBeTruthy();
+    expect(card.queryByText("Werkt")).toBeNull();
+  });
+
+  it("aanbevolen rechten: eerst zien wat verandert, dan toepassen; snel instellen per agent", async () => {
+    const backend = createMockBackend();
+    await backend.agentApplyPreset("shopify", "beperkt");
+    expect((await backend.agentPresets("shopify")).current).toBe("beperkt");
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const list = await center();
+    const box = within(screen.getByRole("region", { name: "Rechten van je agents" }));
+    fireEvent.click(await box.findByRole("button", { name: /Aanbevolen rechten voor alle agents/ }));
+    const preview = within(await box.findByRole("dialog", { name: "Dit verandert er" }));
+    expect(preview.getByText(/erbij: Producten beheren \(na jouw goedkeuring\)/)).toBeTruthy();
+    fireEvent.click(preview.getByRole("button", { name: "Toepassen" }));
+    expect(await screen.findByText(/Aanbevolen rechten toegepast bij Shopify/)).toBeTruthy();
+    expect((await backend.agentPresets("shopify")).current).toBe("aanbevolen");
+
+    // Snel instellen: rechten Beperkt (met zichtbaar wat eraf gaat) en zelfstandigheid.
+    const row = within(list.getByRole("listitem", { name: "Shopify" }));
+    fireEvent.click(row.getByRole("button", { name: /Snel instellen/ }));
+    const panel = within(row.getByRole("region", { name: "Snel instellen: Shopify" }));
+    fireEvent.click(panel.getByRole("tab", { name: "Rechten" }));
+    fireEvent.click(within(panel.getByRole("group", { name: "Rechten van deze agent" })).getByRole("button", { name: "Beperkt" }));
+    const perms = within(await panel.findByRole("list", { name: "Wat deze agent mag" }));
+    expect(perms.getByText(/Producten beheren/).closest("li")?.className).toBe("off");
+    fireEvent.click(panel.getByRole("button", { name: "Beperkte rechten toepassen" }));
+    expect(await panel.findByText("Beperkte rechten toegepast.")).toBeTruthy();
+    expect((await backend.agentPresets("shopify")).current).toBe("beperkt");
+    fireEvent.click(panel.getByRole("tab", { name: "Zelfstandigheid" }));
+    fireEvent.click(await panel.findByRole("button", { name: /^3 · / }));
+    fireEvent.click(panel.getByRole("button", { name: "Opslaan" }));
+    await waitFor(async () => expect((await backend.agentSettings("shopify")).stored.config.autonomy).toBe(3));
+    // Het geldrecht verandert nooit door een voorkeuze.
+    const money = (await backend.agentSettings("shopify")).stored.config.tools.geld;
+    await backend.agentApplyPreset(null, "aanbevolen");
+    expect((await backend.agentSettings("shopify")).stored.config.tools.geld).toEqual(money);
+  });
+
+  it("pauze en start per agent vanuit het agentscherm", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const list = await center();
+    fireEvent.click(within(list.getByRole("listitem", { name: "Finance" })).getByRole("button", { name: "Finance pauzeren" }));
+    await waitFor(async () => expect((await backend.listAgents()).find((a) => a.id === "finance")?.status).toBe("gepauzeerd"));
+    fireEvent.click(await within(list.getByRole("listitem", { name: "Finance" })).findByRole("button", { name: "Finance starten" }));
+    await waitFor(async () => expect((await backend.listAgents()).find((a) => a.id === "finance")?.status).toBe("actief"));
+  });
+
+  it("tekstgrootte: standaard Groot, Extra groot wordt toegepast en bewaard", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    await waitFor(() => expect(document.documentElement.dataset.tekst).toBe("groot"));
+    expect(document.documentElement.style.getPropertyValue("zoom")).toBe("1.15");
+    fireEvent.click(screen.getByRole("button", { name: /Profiel en weergave/ }));
+    fireEvent.click(within(screen.getByRole("group", { name: "Tekstgrootte" })).getByRole("button", { name: "Extra groot" }));
+    await waitFor(() => expect(document.documentElement.dataset.tekst).toBe("extra"));
+    expect(document.documentElement.style.getPropertyValue("zoom")).toBe("1.3");
+    expect((await backend.weergaveGet()).text_size).toBe("extra");
+  });
+});
+
+describe("Instellingen in inklapbare blokken (B220)", () => {
+  it("eerste blok open, de rest ingeklapt; klikken opent; zoeken en links openen het juiste blok", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const sec = (id: string) => document.querySelector(`details.settings-sec[data-section="${id}"]`) as HTMLDetailsElement;
+    await waitFor(() => expect(sec("ai-aanbieder")).toBeTruthy());
+    expect(sec("ai-aanbieder").open).toBe(true);
+    expect(sec("stemmen").open).toBe(false);
+    expect(sec("aria").open).toBe(false);
+    // Alleen bij de gekozen dienst de uitleg; de rest één korte regel.
+    expect(screen.getByText("Gratis en offline. AI draait op deze computer.")).toBeTruthy();
+    expect(screen.queryByText(/Eén sleutel voor honderden modellen/)).toBeNull();
+    // Klikken op de blokkop klapt open.
+    sec("stemmen").open = true;
+    fireEvent(sec("stemmen"), new Event("toggle"));
+    await waitFor(() => expect(sec("stemmen").open).toBe(true));
+    // Zoeken opent elk gevonden blok.
+    fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "proxy" } });
+    await waitFor(() => expect(sec("netwerk")?.open).toBe(true));
+  });
+});
+
+describe("Ollama installeren vanuit Instellingen (B221)", () => {
+  it("computercheck: ARNET kiest zelf het aanbevolen model en installeert het met één knop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const check = within(await screen.findByRole("region", { name: "Computercheck" }));
+    expect(check.getByText(/Werkgeheugen 16,0 GB/)).toBeTruthy();
+    const best = (await backend.aiconnectOverview()).recommendations.find((r) => r.fit === "aanrader")!;
+    expect(check.getByText(best.name)).toBeTruthy();
+    fireEvent.click(check.getByRole("button", { name: /Aanbevolen model installeren/ }));
+    await waitFor(async () => expect((await backend.aiconnectOverview()).ollama.models.some((m) => m.name === best.name)).toBe(true));
+    expect(await check.findByText("Aanbevolen model is geïnstalleerd")).toBeTruthy();
+  });
+
+  it("Instellingen → AI & Agents toont Ollama-beheer met modellen voor deze computer en een downloadknop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const ollama = within(await screen.findByRole("region", { name: "Ollama" }));
+    expect(ollama.getByText(/Gratis AI op deze computer/)).toBeTruthy();
+    const list = within(ollama.getByRole("table", { name: "Aanbevolen modellen" }));
+    const name = (await backend.aiconnectOverview()).recommendations.find((r) => !r.installed && r.fit !== "te_groot")!.name;
+    fireEvent.click(list.getByRole("button", { name: `Download ${name}` }));
+    // Eerst zie je hoe groot het is (grote download alleen na een tweede klik).
+    fireEvent.click(await list.findByRole("button", { name: /Ja, ± .* downloaden/ }));
+    await waitFor(async () => expect((await backend.aiconnectOverview()).ollama.models.some((m) => m.name === name)).toBe(true));
   });
 });

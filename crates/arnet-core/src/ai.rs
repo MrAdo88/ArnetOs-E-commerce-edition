@@ -138,9 +138,42 @@ fn http_error(provider: &str, e: ureq::Error) -> String {
     match e {
         ureq::Error::Status(401, _) | ureq::Error::Status(403, _) => format!("{provider} weigert de API-sleutel"),
         ureq::Error::Status(429, _) => format!("{provider}: te veel verzoeken of tegoed op"),
-        ureq::Error::Status(code, _) => format!("{provider} gaf foutcode {code}"),
+        ureq::Error::Status(code, resp) => match provider_reason(resp) {
+            Some(why) => format!("{provider} gaf foutcode {code}: {why}"),
+            None => format!("{provider} gaf foutcode {code}"),
+        },
         ureq::Error::Transport(t) => transport_error(provider, &t),
     }
+}
+
+/// B210: de uitleg van de AI-dienst bij een foutcode ("The model `x` does not exist…", "Unsupported
+/// parameter …"). Zonder die uitleg zag de gebruiker alleen "foutcode 400/404" en was niet te zien wat
+/// er misging. Kort gehouden, op één regel, en alles dat op een sleutel lijkt wordt afgeschermd.
+fn provider_reason(resp: ureq::Response) -> Option<String> {
+    use std::io::Read;
+    let mut raw = String::new();
+    resp.into_reader().take(16 * 1024).read_to_string(&mut raw).ok()?;
+    reason_from_body(&raw)
+}
+
+fn reason_from_body(raw: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(raw).ok()?;
+    let e = &v["error"];
+    let text = e["message"].as_str().or_else(|| e.as_str()).or_else(|| v["message"].as_str())?;
+    let clean: String = text
+        .split_whitespace()
+        .map(|w| {
+            let bare = w.trim_matches(|c: char| !c.is_alphanumeric() && c != '-' && c != '_');
+            let secret = bare.starts_with("sk-") || bare.starts_with("sk_") || (bare.len() >= 32 && bare.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+            if secret { "[sleutel]".to_string() } else { w.to_string() }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let clean = clean.trim();
+    if clean.is_empty() {
+        return None;
+    }
+    Some(if clean.chars().count() > 240 { format!("{}…", clean.chars().take(240).collect::<String>()) } else { clean.to_string() })
 }
 
 /// Eerlijk zeggen wát er misging (B149). Vroeger heette elke verbindingsfout "niet bereikbaar", ook een
@@ -937,6 +970,22 @@ pub mod tests {
         let req = Request { model: "m", ..Request::default() };
         assert_eq!(compatible_with("Gemini", &url, Some("x"), &req).unwrap_err(), "Gemini weigert de API-sleutel");
         assert_eq!(compatible_with("Gemini", &url, Some("x"), &req).unwrap_err(), "Gemini: te veel verzoeken of tegoed op");
+    }
+
+    #[test]
+    fn foutcode_met_de_uitleg_van_de_dienst_b210() {
+        // De founder zag alleen "OpenAI gaf foutcode 404" en "400": nu met de uitleg van OpenAI erbij.
+        let not_found = json!({"error": {"message": "The model `gpt-6-luna` does not exist or you do not have access to it.", "type": "invalid_request_error"}}).to_string();
+        let bad = json!({"error": {"message": "Unsupported parameter: 'temperature' is not supported with this model. Key sk-proj-ABCDEF0123456789 was used."}}).to_string();
+        let (url, _h) = serve(vec![("404 Not Found", not_found), ("400 Bad Request", bad), ("400 Bad Request", "geen json".into())]);
+        let req = Request { provider: "openai", model: "gpt-6-luna", ..Request::default() };
+        let e = openai_with(&url, "k", &req).unwrap_err();
+        assert_eq!(e, "OpenAI gaf foutcode 404: The model `gpt-6-luna` does not exist or you do not have access to it.");
+        let e = openai_with(&url, "k", &req).unwrap_err();
+        assert!(e.starts_with("OpenAI gaf foutcode 400: Unsupported parameter: 'temperature'"), "{e}");
+        assert!(!e.contains("ABCDEF0123456789") && e.contains("[sleutel]"), "een sleutel komt nooit in de melding: {e}");
+        assert_eq!(openai_with(&url, "k", &req).unwrap_err(), "OpenAI gaf foutcode 400");
+        assert_eq!(reason_from_body(&json!({"error": "fout ".repeat(100)}).to_string()).unwrap().chars().count(), 241);
     }
 
     #[test]

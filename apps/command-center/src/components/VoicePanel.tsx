@@ -3,6 +3,7 @@ import type { VoiceOpts } from "../lib/types";
 import { AriaAvatar } from "./AriaAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
+import { VoiceDownloadBar } from "./VoiceDownloadBar";
 import { Check, Download, Ear, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -124,9 +125,10 @@ export function VoiceSetup({ status, onChanged }: { status: SpeechStatus; onChan
         )}
       </ol>
       {busy && (
-        <p className="muted small-text" role="status">
-          Bezig met downloaden en controleren… dit kan een paar minuten duren.
-        </p>
+        <div className="small-text">
+          <VoiceDownloadBar />
+          <p className="muted">Na het downloaden controleert ARNET het bestand; dat duurt nog even.</p>
+        </div>
       )}
       {error && (
         <p className="error-text" role="alert">

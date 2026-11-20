@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
+import { Fold } from "../components/Fold";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
@@ -15,6 +16,18 @@ import { BrandIcon } from "../components/BrandIcon";
 type Note = { ok: boolean; text: string } | null;
 
 const gb = (mb: number) => `${(mb / 1024).toFixed(1).replace(".", ",")} GB`;
+/** Familie van een Ollama-model, voor de koppen in de lijst (B221). */
+export function family(name: string): string {
+  const n = name.toLowerCase();
+  if (n.startsWith("qwen")) return "Qwen (Alibaba)";
+  if (n.startsWith("llama")) return "Llama (Meta)";
+  if (n.startsWith("gemma")) return "Gemma (Google)";
+  if (n.startsWith("mistral")) return "Mistral";
+  if (n.startsWith("deepseek")) return "DeepSeek";
+  if (n.startsWith("phi")) return "Phi (Microsoft)";
+  return "Overig";
+}
+
 const FIT: Record<string, string> = { aanrader: "Aanrader voor deze computer", past: "Past", zwaar: "Zwaar (traag)", te_groot: "Te groot voor deze computer" };
 const MODE: Record<string, string> = { gratis: "Gratis (op deze computer)", gemengd: "Gemengd: deels betaald", betaald: "Betaald (per gebruik)" };
 
@@ -93,6 +106,35 @@ function Providers() {
   );
 }
 
+/**
+ * B221: dezelfde Ollama-kaart (installeren, modellen voor deze computer downloaden met voortgang) ook in
+ * Instellingen → AI & Agents, zodat je op een verse installatie niet vastloopt op "Ollama is niet bereikbaar"
+ * of "nog geen model gedownload". `onModels` hoort als het aantal geïnstalleerde modellen verandert.
+ */
+export function OllamaSetup({ onModels }: { onModels?: () => void }) {
+  const { backend } = useApp();
+  const [o, setO] = useState<AiConnectOverview | null>(null);
+  const [failed, setFailed] = useState(false);
+  const count = useRef<number | null>(null);
+  const tell = useRef(onModels);
+  tell.current = onModels;
+  const reload = useCallback(() => {
+    backend
+      .aiconnectOverview()
+      .then((x) => {
+        setO(x);
+        setFailed(false);
+        const n = x.ollama.models.length;
+        if (count.current !== null && count.current !== n) tell.current?.();
+        count.current = n;
+      })
+      .catch(() => setFailed(true));
+  }, [backend]);
+  useEffect(() => reload(), [reload]);
+  if (failed) return <p className="error-text">De stand van Ollama kon niet gelezen worden.</p>;
+  return o ? <Ollama o={o} reload={reload} /> : <p className="muted">Ollama controleren…</p>;
+}
+
 function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
   const { backend } = useApp();
   const [pulls, setPulls] = useState<PullProgress[]>([]);
@@ -130,14 +172,60 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
     }
   };
   const hw = o.hardware;
+  const best = o.recommendations.find((r) => r.fit === "aanrader") ?? null;
+  const bestPull = best ? pulls.find((x) => x.name === best.name && !x.done) : undefined;
   const gpu = hw.gpus.map((g) => `${g.name}${g.vram_mb ? ` (${gb(g.vram_mb)})` : ""}`).join(", ");
   return (
     <section className="card stack" role="region" aria-label="Ollama">
       <h2 className="section-title">Gratis AI op deze computer (Ollama)</h2>
-      <p className="muted">
-        Geen AI-rekening, je gegevens blijven op je computer. Het kost wel schijfruimte, stroom en geheugen. Deze computer: werkgeheugen{" "}
-        {hw.ram_mb ? gb(hw.ram_mb) : "onbekend"}, videokaart {gpu || "geen of onbekend"}, vrije schijf {hw.free_disk_mb ? gb(hw.free_disk_mb) : "onbekend"}.
-      </p>
+      <p className="muted">Geen AI-rekening, je gegevens blijven op je computer. Het kost wel schijfruimte, stroom en geheugen.</p>
+      {/* B221: eerst de computercheck en één aanbevolen model met één knop; de hele lijst staat eronder. */}
+      <div className="ac-note stack" role="region" aria-label="Computercheck">
+        <b>Computercheck</b>
+        <span>
+          Werkgeheugen {hw.ram_mb ? gb(hw.ram_mb) : "onbekend"} · videokaart {gpu || "geen of onbekend"} · vrije schijf{" "}
+          {hw.free_disk_mb ? gb(hw.free_disk_mb) : "onbekend"}
+        </span>
+        {best ? (
+          <>
+            <span>
+              Aanbevolen voor deze computer: <b>{best.name}</b> — {best.description} (± {gb(best.approx_mb)} download)
+            </span>
+            {best.installed ? (
+              <span className="badge ok">Aanbevolen model is geïnstalleerd</span>
+            ) : !o.ollama.running ? (
+              <span className="muted">Installeer eerst Ollama hieronder; daarna zet je dit model er met één klik op.</span>
+            ) : (
+              <div className="row">
+                <button
+                  className="btn primary"
+                  disabled={busy !== null || !!bestPull}
+                  onClick={() =>
+                    void run(`p${best.name}`, async () => {
+                      await backend.ollamaPull(best.name);
+                      setPulls(await backend.ollamaPullProgress());
+                      reload();
+                    })
+                  }
+                >
+                  <Download size={16} aria-hidden /> Aanbevolen model installeren (± {gb(best.approx_mb)})
+                </button>
+                {bestPull && !bestPull.done && (
+                  <span className="muted" role="status">
+                    {bestPull.status}
+                    {bestPull.total > 0 ? ` · ${Math.round((bestPull.completed / bestPull.total) * 100)}%` : ""}
+                  </span>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <span>
+            Deze computer heeft weinig geheugen voor een lokale AI. Een klein model kan wel (zie hieronder), maar een AI met je eigen sleutel (bijv.
+            OpenAI) werkt dan sneller.
+          </span>
+        )}
+      </div>
       {!o.ollama.running ? (
         <div className="stack">
           <p className="error-text" role="status">
@@ -194,13 +282,25 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
               {bench.model}: {String(bench.tokens_per_second).replace(".", ",")} woorden per seconde (laden {String(bench.load_seconds).replace(".", ",")} s). Antwoord: "{bench.answer}"
             </p>
           )}
-          <h3>Modellen voor deze computer</h3>
+          <details className="mk-adv" open={!best || undefined}>
+          <summary>Andere modellen voor deze computer ({o.recommendations.length})</summary>
           <table className="log-table" aria-label="Aanbevolen modellen">
             <tbody>
-              {o.recommendations.map((r) => {
+              {o.recommendations.map((r, i) => {
                 const p = pulls.find((x) => x.name === r.name);
+                // B221: per familie een kop (Qwen, Llama, Gemma, Mistral, DeepSeek, Phi).
+                const fam = family(r.name);
+                const head = i === 0 || family(o.recommendations[i - 1].name) !== fam;
                 return (
-                  <tr key={r.name}>
+                  <Fragment key={r.name}>
+                  {head && (
+                    <tr className="fam-row">
+                      <th colSpan={2} scope="colgroup">
+                        {fam}
+                      </th>
+                    </tr>
+                  )}
+                  <tr>
                     <td>
                       <strong>{r.name}</strong> <span className={`badge ${r.fit === "aanrader" ? "ok" : r.fit === "te_groot" ? "off" : ""}`}>{FIT[r.fit]}</span>
                       <div className="muted">
@@ -238,10 +338,12 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
                       )}
                     </td>
                   </tr>
+                  </Fragment>
                 );
               })}
             </tbody>
           </table>
+          </details>
         </>
       )}
       {note && (
@@ -970,16 +1072,24 @@ export function AiConnect() {
       </p>
       {error && <p className="error-text">{error}</p>}
       {o && <Billing o={o} />}
-      <FinopsControls />
-      <FinopsReconciliation />
-      <FinopsAccountCostAudit />
-      <FinopsIntegrityAudit />
-      <Providers />
-      <ArnetLlmLibrary />
       {o && <Ollama o={o} reload={reload} />}
-      <McpCard />
-      <ModelUsage />
-      <Activity />
+      <Providers />
+      <Fold title="ARNET LLM: eigen modelbestanden" hint="Gratis modellen downloaden of een GGUF-bestand importeren, zonder Ollama">
+        <ArnetLlmLibrary />
+      </Fold>
+      <Fold title="AI-apps en assistenten koppelen" hint="Claude-app, ChatGPT en andere assistenten laten werken met ARNET">
+        <McpCard />
+      </Fold>
+      <Fold title="Verbruik en activiteit" hint="Wat elk model gebruikte en wat AI-koppelingen deden">
+        <ModelUsage />
+        <Activity />
+      </Fold>
+      <Fold title="Kostenbeveiliging en controles (gevorderd)" hint="Limieten, reserveringen, afstemming en integriteitscontrole van AI-kosten">
+        <FinopsControls />
+        <FinopsReconciliation />
+        <FinopsAccountCostAudit />
+        <FinopsIntegrityAudit />
+      </Fold>
     </div>
   );
 }

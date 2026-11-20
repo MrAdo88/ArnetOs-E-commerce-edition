@@ -1,4 +1,5 @@
 import { VoiceLibrary } from "../components/VoiceLibrary";
+import { OllamaSetup } from "./AiConnect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
@@ -7,6 +8,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
 import { ModelPicker } from "../components/ModelPicker";
+import { AiRegister } from "../components/AiRegister";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
 import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
@@ -1253,6 +1255,7 @@ function WeergaveCard() {
       )}
       <div className="form-grid">
         <Segmented<ThemeChoice> label="Thema" value={weergave.theme} options={[["donker", "Donker"], ["licht", "Licht"], ["systeem", "Systeem"]]} onChange={(theme) => setWeergave({ theme })} />
+        <Segmented label="Tekstgrootte" value={weergave.text_size ?? "groot"} options={[["normaal", "Normaal"], ["groot", "Groot (aanbevolen)"], ["extra", "Extra groot"]]} onChange={(text_size) => setWeergave({ text_size })} />
         <Segmented label="Ruimte" value={weergave.density} options={[["ruim", "Ruim"], ["compact", "Compact"]]} onChange={(density) => setWeergave({ density })} />
         <Segmented label="Beweging (overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
         <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />
@@ -1370,6 +1373,7 @@ export function SettingsPage() {
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
   const [bolNote, setBolNote] = useState<Feedback>(null);
+  const [wooNote, setWooNote] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
   const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
@@ -1666,13 +1670,17 @@ export function SettingsPage() {
                 />
                 <span>
                   <strong>{p.label}</strong>
-                  <span className="muted block">{p.note}</span>
+                  {/* B220: alleen bij de gekozen dienst de uitleg; de rest blijft één korte regel. */}
+                  {shownProvider === p.id && <span className="muted block">{p.note}</span>}
                   <span className={`prov-st ${st.tone}`}>{st.text}</span>
                 </span>
               </label>
             );
           })}
         </div>
+
+        {/* B221: Ollama installeren en een model downloaden, met knoppen, meteen hier. */}
+        {shownProvider === "ollama" && <OllamaSetup onModels={() => void discover("ollama")} />}
 
         <ModelPicker
           provider={shownProvider}
@@ -1704,6 +1712,8 @@ export function SettingsPage() {
           </button>
         </ModelPicker>
 
+        <details className="mk-adv">
+          <summary>Meer opties</summary>
         <label className="toggle">
           <input type="checkbox" checked={form.autonomous_reasoning_local}
             onChange={(e) => choose("autonomous_reasoning_local", e.target.checked)} />
@@ -1711,6 +1721,7 @@ export function SettingsPage() {
             <span className="muted block">Bekijk bij Taken het CEO-model en de gegevens. Je geeft per onderzoek toestemming voor maximaal twee modeloproepen. De CEO heeft autonomieniveau 3 of hoger nodig.</span>
           </span>
         </label>
+        </details>
         {form.ai_provider === "ollama" && shownProvider === "ollama" ? (
           <>
             <label className="field">
@@ -1752,6 +1763,10 @@ export function SettingsPage() {
           </>
         )}
       </section>
+      </Sec>
+
+      <Sec id="ai-modellen">
+        <AiRegister />
       </Sec>
 
       <Sec id="database">
@@ -1897,6 +1912,36 @@ export function SettingsPage() {
           <PlugZap size={16} aria-hidden /> Verbinding testen
         </button>
         <Message feedback={bolNote} />
+      </section>
+      <section className="card" role="region" aria-label="WooCommerce koppelen">
+        <h2>WooCommerce</h2>
+        <p className="muted">
+          Maak in WordPress bij WooCommerce → Instellingen → Geavanceerd → REST API een sleutel met de rechten <strong>Lezen/Schrijven</strong>, en vul
+          hieronder het adres van je winkel (met https://), de Consumer key en het Consumer secret in. Alles wordt alleen in de beveiligde sleutelopslag van
+          je computer bewaard. Aanpassen gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet.
+        </p>
+        {secret("woo_url") && <SecretField status={secret("woo_url")!} onChanged={loadSecrets} />}
+        {secret("woo_consumer_key") && <SecretField status={secret("woo_consumer_key")!} onChanged={loadSecrets} />}
+        {secret("woo_consumer_secret") && <SecretField status={secret("woo_consumer_secret")!} onChanged={loadSecrets} />}
+        <button
+          className="btn ghost"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setWooNote(null);
+            try {
+              const st = await backend.wooSyncNow();
+              setWooNote({ ok: true, text: `Verbonden met WooCommerce: ${st.items} product(en) en variant(en) gelezen` });
+            } catch (e) {
+              setWooNote({ ok: false, text: errorText(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <PlugZap size={16} aria-hidden /> Verbinding testen
+        </button>
+        <Message feedback={wooNote} />
       </section>
       </Sec>
 

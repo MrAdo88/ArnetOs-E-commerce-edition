@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-pub const TOOLS: [Tool; 64] = [
+pub const TOOLS: [Tool; 65] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -135,22 +135,30 @@ pub const TOOLS: [Tool; 64] = [
         id: "winkel.prijs",
         category: "winkel",
         op: "schrijven",
-        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com)",
-        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol"}"#,
+        description: "De prijs van een product aanpassen in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\"). Gaat zelf door als de gebruiker dit als routine heeft toegestaan, anders wacht het op goedkeuring. Product = naam, SKU of variant-ID (Shopify) of EAN/referentie/aanbiedings-ID (bol.com) of naam/SKU (WooCommerce)",
+        input: r#"{"product": "HOES-1", "prijs": "26,95", "winkel": "shopify|bol|woo"}"#,
     },
     Tool {
         id: "winkel.voorraad",
         category: "winkel",
         op: "schrijven",
-        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\"). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
-        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol"}"#,
+        description: "De voorraad van een product op een nieuw aantal zetten in Shopify (standaard) of op bol.com (\"winkel\": \"bol\") of in WooCommerce (\"winkel\": \"woo\"). Routine binnen de grenzen van de gebruiker, anders goedkeuring",
+        input: r#"{"product": "HOES-1", "aantal": 8, "winkel": "shopify|bol|woo"}"#,
     },
     Tool {
         id: "winkel.publiceren",
         category: "winkel",
         op: "schrijven",
-        description: "Een product in Shopify publiceren (zichtbaar voor klanten) of terugzetten naar concept",
-        input: r#"{"product": "Bamboe telefoonhoes", "publiceren": true}"#,
+        description: "Een product publiceren (zichtbaar voor klanten) of terugzetten naar concept, in Shopify (standaard) of WooCommerce (\"winkel\": \"woo\")",
+        input: r#"{"product": "Bamboe telefoonhoes", "publiceren": true, "winkel": "shopify|woo"}"#,
+    },
+    // B222: aanvulvoorstel bij lage voorraad (rekent alleen; ARNET bestelt nooit).
+    Tool {
+        id: "winkel.aanvullen",
+        category: "winkel",
+        op: "lezen",
+        description: "Aanvulvoorstel: welke Shopify-producten binnenkort op raken en hoeveel je ongeveer moet bijbestellen (op basis van de verkoop van 30 dagen en de levertijd). Alleen advies; ARNET bestelt en betaalt niets",
+        input: r#"{}"#,
     },
     // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
     Tool {
@@ -730,6 +738,13 @@ fn add_step(conn: &Connection, id: i64, kind: &str, tool: Option<&str>, input: O
     )
     .map_err(err)?;
     Ok(())
+}
+
+/// De laatste mislukte stap van een opdracht (fout van de AI, gereedschap of rechten), voor een eerlijke melding.
+fn last_problem(conn: &Connection, id: i64) -> Result<Option<String>, String> {
+    conn.query_row("SELECT output FROM work_steps WHERE item_id = ?1 AND ok = 0 ORDER BY id DESC LIMIT 1", [id], |r| r.get::<_, String>(0))
+        .optional()
+        .map_err(err)
 }
 
 fn shorten(s: &str, max: usize) -> String {
@@ -1487,7 +1502,13 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             return Ok(());
         }
         if current.steps_used >= MAX_STEPS {
-            set_state(conn, &current, FAILED, &format!("Gestopt na {MAX_STEPS} stappen zonder resultaat"))?;
+            // B210: zeg ook wat er het laatst misging; "zonder resultaat" alleen liet de gebruiker raden.
+            let last = last_problem(conn, item.id)?;
+            let why = match last {
+                Some(p) => format!("Gestopt na {MAX_STEPS} stappen zonder resultaat. Laatste probleem: {}", shorten(&p, 300)),
+                None => format!("Gestopt na {MAX_STEPS} stappen zonder resultaat"),
+            };
+            set_state(conn, &current, FAILED, &why)?;
             return Ok(());
         }
         conn.execute("UPDATE work_items SET steps_used = steps_used + 1 WHERE id = ?1", [item.id]).map_err(err)?;
@@ -2098,10 +2119,21 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             let a = crate::shopify_schrijven::propose_product(conn, paths, settings, &item.agent_id, text(input, "titel"), text(input, "beschrijving"), &price, &list("fotos"), &list("labels"))?;
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan", a.title, a.approval_id))
         }
+        "winkel.aanvullen" => crate::aanvullen::text(conn),
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
             let bol = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("bol"));
+            let woo = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("woo"));
             let r = match name {
+                "winkel.prijs" if woo => {
+                    let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
+                    crate::woo::propose_price(conn, paths, &item.agent_id, &product, &price)?
+                }
+                "winkel.voorraad" if woo => {
+                    let n = input["aantal"].as_i64().or_else(|| input["aantal"].as_str().and_then(|t| t.trim().parse().ok())).ok_or("Aantal ontbreekt")?;
+                    crate::woo::propose_stock(conn, paths, &item.agent_id, &product, n)?
+                }
+                "winkel.publiceren" if woo => crate::woo::propose_status(conn, paths, &item.agent_id, &product, input["publiceren"].as_bool().unwrap_or(true))?,
                 "winkel.prijs" if bol => {
                     let price = input["prijs"].as_str().map(str::to_string).or_else(|| input["prijs"].as_f64().map(|f| format!("{f:.2}"))).unwrap_or_default();
                     crate::bol::propose_price(conn, paths, &item.agent_id, &product, &price)?
@@ -2555,6 +2587,21 @@ mod tests {
         assert!(lessons.iter().any(|m| m.kind == "les" && !m.approved && m.source == format!("werkstroom #{}", item.id)), "les voorgesteld, nog niet goedgekeurd");
         let log = read_log(&p, 20).unwrap();
         assert!(log.iter().any(|e| e.action == "Werkstroom afgerond") && log.iter().any(|e| e.action == "Gereedschap gebruikt"));
+    }
+
+    #[test]
+    fn gestopt_na_max_stappen_noemt_het_laatste_probleem_b210() {
+        // Founder (0.24.10): "Marketing: Gestopt na 30 stappen zonder resultaat" zonder te zeggen waarom.
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("finance", "Marketingplan", "")).unwrap();
+        add_step(&conn, item.id, "fout", None, None, "De AI gaf geen antwoord: Google Gemini gaf foutcode 429", false).unwrap();
+        add_step(&conn, item.id, "gereedschap", Some("gegevens.vraag"), None, "ok", true).unwrap();
+        conn.execute("UPDATE work_items SET steps_used = ?1 WHERE id = ?2", params![MAX_STEPS, item.id]).unwrap();
+        let s = ai(vec![]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let failed = get(&conn, item.id).unwrap();
+        assert_eq!(failed.state, FAILED);
+        assert!(failed.next_action.contains("Laatste probleem: De AI gaf geen antwoord: Google Gemini gaf foutcode 429"), "{}", failed.next_action);
     }
 
     #[test]

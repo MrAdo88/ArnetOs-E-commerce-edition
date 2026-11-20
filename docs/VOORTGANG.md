@@ -16,6 +16,49 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Modelregister: alleen gekoppelde AI krijgt een taak (B208) (20-11)
+
+✅ Alle 4 fasen klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
+gekoppeld (bijvoorbeeld Gemini zonder sleutel), roept die AI niet meer aan. Een geweigerde sleutel of een tegoed
+dat op is, wordt niet telkens opnieuw geprobeerd. **Nieuw (fase 2, B213):** kan geen enkele keuze van een agent
+werken, dan neemt een gekoppelde AI die wél werkt de taak over: gratis Ollama en de AI uit Instellingen altijd, een andere betaalde AI alleen met
+jouw vinkje "Betaalde AI mag het overnemen", en geen betaalde AI als er een geldbudget loopt. Jouw keuze bij de agent blijft
+staan. Foute toewijzingen kunnen in één keer worden omgezet (eerst een voorstel, dan pas wijzigen), en "één model
+voor alle agents" weigert als dat model niet gekoppeld is. Getest met tests en tegen nagebootste AI-diensten; niet
+tegen de echte Gemini, OpenAI of Ollama, en niet in de app op een scherm. ⏳ Open:
+- ✅ geldregel (B215, jouw keuze): de AI uit Instellingen mag ook zonder vinkje overnemen; een andere betaalde AI alleen met vinkje; nooit bij een geldbudget;
+- ✅ fase 3 (B214): scherm Instellingen → AI-modellen (wat werkt nu, gratis controleren), de knop "Bekijken en omzetten" bij Agents en de keuze "Aanbevolen (automatisch)". Getest met schermtests en bekeken in een browser met de demo-versie; niet in de echte Desktop-app en niet tegen echte AI-diensten;
+- ✅ fase 4 (B221): bij opstarten en na het koppelen of ontkoppelen van een sleutel wordt alles wat gekoppeld is vanzelf gratis gecontroleerd; een model dat geen tekst kan schrijven (zoek-, spraak- of beeldmodel) krijgt geen agenttaak; alle 15 verplichte tests zijn gedekt (4 en 6 vertaald naar hoe ARNET werkt, zie het plan). Getest met tests tegen nagebootste diensten; het controleren bij opstarten is niet in de echte app bekeken.
+- ✅ afwerking (B226): bij Agents zie je per agent "Laatste taak via …" als een andere AI het werk overnam (met de reden), en "Zoals iedereen" heet overal "Aanbevolen (automatisch)". Getest met tests; niet in de echte app;
+- ⚠️ de eerste poging om 0.24.16 uit te brengen mislukte door het modelregister: vier bestaande tests faalden op Windows en macOS omdat ze daar de echte sleutelkluis raakten (op Linux niet). Opgelost: tests raken de sleutelkluis nooit meer. De app zelf had geen fout.
+
+## Verkopen van bol.com en WooCommerce in het aanvulvoorstel (B223) (20-11)
+
+✅ Het aanvulvoorstel telt nu ook de verkoop op bol.com en WooCommerce mee (op dezelfde SKU). bol.com laat
+bestellingen maar 48 uur zien; ARNET bewaart ze elk kwartier, dus bol.com telt mee vanaf het koppelen. Getest
+tegen nagebootste servers. ⏳ Open: echte test met je accounts.
+
+## Aanvulvoorstel en winkelacties live (B222) (20-11)
+
+✅ Webshop → Aanvullen laat zien welke producten binnenkort op raken en hoeveel je ongeveer moet bijbestellen
+(verkoop van 30 dagen + levertijd). ARNET bestelt en betaalt niets. Elke winkelactie staat live in de Live Shell
+in het neurale web, met haar echte stappen (klaargezet → wacht/routine → uitvoeren → gecontroleerd). Getest met
+tests en de demo. (Verkopen van bol.com en WooCommerce: zie B223.)
+
+## Voorraad gelijk houden tussen winkels (B212) (20-11)
+
+✅ Webshop → Voorraad gelijk houden: kies je leidende winkel. ARNET vergelijkt op SKU en zet verschillen klaar als
+voorraadwijziging (jouw goedkeuring of routine). Met "Vanzelf gelijk houden" gebeurt dat na elke nieuwe
+momentopname; bol.com en WooCommerce worden nu ook elk kwartier gelezen. Getest met tests en nagebootste winkels.
+⏳ Open: echte test met twee winkels; een verkoop op bol.com gaat nog niet vanzelf van de leidende voorraad af.
+
+## WooCommerce: producten, prijs, voorraad en publiceren (B207) (20-11)
+
+✅ Vul je winkeladres en je WooCommerce REST-sleutel (Lezen/Schrijven) in bij Instellingen → Webshop → WooCommerce.
+ARNET haalt dan je producten en varianten op en kan prijs, voorraad en publiceren aanpassen, met dezelfde regels als
+Shopify en bol.com. Getest tegen een nagebootste WooCommerce-server. ⏳ Open: een echte test met een
+WooCommerce-winkel.
+
 ## bol.com: aanbiedingen, prijs en voorraad (B206) (19-11)
 
 ✅ Vul je bol.com Client ID en secret in bij Instellingen → Webshop → bol.com. ARNET haalt dan je aanbiedingen op en
