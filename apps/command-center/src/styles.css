@@ -2810,7 +2810,7 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .rail-online.off { color: #f0b54a; border-color: rgba(232, 171, 57, 0.4); }
 .rail-online.off i { background: #e8ab39; }
 .rail-ctrls { position: absolute; right: 10px; top: 12px; display: flex; flex-direction: column; gap: 7px; z-index: 1; }
-.rail-ctrls button { display: flex; align-items: center; gap: 8px; width: 124px; padding: 7px 12px; border-radius: 12px; border: 1px solid var(--border); background: rgba(10, 20, 50, 0.78); color: var(--text); font-size: 13.5px; cursor: pointer; }
+.rail-ctrls button { display: flex; align-items: center; gap: 7px; width: 112px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--border); background: rgba(10, 20, 50, 0.78); color: var(--text); font-size: 13.5px; cursor: pointer; }
 .rail-ctrls button:hover, .rail-ctrls button[aria-expanded="true"] { border-color: #6d5cff; }
 .rail-pop { position: absolute; right: 142px; top: 12px; z-index: 5; width: 260px; background: #101f3e; border: 1px solid #5a4cff; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); font-size: 13px; }
 .rail-voice { padding: 0 12px; }
@@ -2852,7 +2852,7 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
   .rail-id b { font-size: 22px; }
   .rail-online { margin-top: 4px; }
   .rail-ctrls { top: 6px; gap: 4px; }
-  .rail-ctrls button { padding: 4px 10px; font-size: 12.5px; }
+  .rail-ctrls button { width: 104px; padding: 4px 8px; font-size: 12px; gap: 6px; }
   .shell.with-rail > .rail .rail-scroll, .rail.drawer .rail-scroll { min-height: 294px; }
   .shell.with-rail > .rail .rail-chat, .rail.drawer .rail-chat { min-height: min(300px, 30vh); }
 }
@@ -3196,8 +3196,12 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-2d5-still { display: block; object-fit: cover; }
 .aria-2d5-layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* In de kop van de rechterbalk: op de plaats van het vaste portret, even hoog als de kop (210) */
-/* ARIA zo ver naar het midden als kan zonder de naam en de statusregel links te bedekken; op een smalle balk schuift ze daarvoor iets onder de knoppen rechts */
-.rail-aria-slot { position: absolute; right: max(118px, calc(100% - 320px)); top: 0; bottom: 0; }
+/* ARIA in het midden van de kop (founder, 20-11). Is de balk te smal, dan schuift ze net zo ver naar rechts dat de
+   naam en de statusregel links leesbaar blijven, maar nooit onder de knoppen. --aria-w = breedte van het portret. */
+.rail-ctrls button svg { flex: none; }
+.rail-profile { --aria-w: 138px; --aria-tekst: 168px; --aria-knoppen: 122px; } /* --aria-tekst: tot hier mag ARIA komen; de zachte rand van het portret valt dan net over de statusregel, haar gezicht niet */
+@media (max-height: 900px) { .rail-profile { --aria-w: 100px; --aria-knoppen: 114px; } }
+.rail-aria-slot { position: absolute; top: 0; bottom: 0; right: max(var(--aria-knoppen), min(calc(50% - var(--aria-w) / 2), calc(100% - var(--aria-tekst) - var(--aria-w)))); }
 .rail-aria-slot:empty { display: none; }
 .rail-aria-slot .aria-avatar { margin: 0; height: 100%; }
 .rail-aria-slot .aria-2d5 { height: 100%; width: auto !important; max-width: none !important; border-radius: 0; background: transparent; -webkit-mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); }
