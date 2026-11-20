@@ -3642,3 +3642,48 @@ html[data-beweging="uit"] .btn[aria-busy="true"]::after { animation: none; }
   .ac-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "who" "actions" "state" "model" "rights"; }
   .ac-actions { justify-content: flex-start; }
 }
+
+/* ===== B220: Instellingen in inklapbare blokken ===== */
+details.settings-sec { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+details.settings-sec + details.settings-sec { margin-top: 10px; }
+.settings-sum { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 16px; cursor: pointer; font-size: 16px; min-height: 48px; }
+.settings-sum::-webkit-details-marker { display: none; }
+.settings-sum:hover { background: rgba(var(--act-rgb), 0.08); border-radius: var(--radius); }
+.settings-sum:focus-visible { outline: 2px solid var(--act); outline-offset: -2px; border-radius: var(--radius); }
+.settings-chev { transition: transform 0.15s; color: var(--muted); }
+details[open] > .settings-sum .settings-chev { transform: rotate(180deg); }
+html[data-beweging="uit"] .settings-chev { transition: none; }
+.settings-body { padding: 0 6px 6px; }
+.settings-body > .card, .settings-body > section { border: 0; box-shadow: none; background: transparent; }
+.settings-body > .card > h2:first-child, .settings-body > section > h2:first-child { display: none; }
+.choices.prov-grid .choice.prov { padding: 10px 12px; }
+.settings-body .choices.prov-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+.settings-body .choices.prov-grid .choice.prov.selected { grid-column: 1 / -1; }
+
+/* ===== B220: inklapbare blokken op pagina's (Webshop en meer) ===== */
+details.fold > .fold-sum { list-style: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; min-height: 44px; }
+details.fold > .fold-sum::-webkit-details-marker { display: none; }
+details.fold > .fold-sum > h2 { margin: 0; }
+details.fold > .fold-sum:focus-visible { outline: 2px solid var(--act); outline-offset: 2px; border-radius: 8px; }
+.fold-chev { color: var(--muted); transition: transform 0.15s; flex: none; }
+details.fold[open] > .fold-sum .fold-chev { transform: rotate(180deg); }
+details.fold[open] > .fold-sum { margin-bottom: 10px; }
+html[data-beweging="uit"] .fold-chev { transition: none; }
+/* Niets meer achter de dockbalk onderaan: ruimte onder de laatste regel van elke pagina. */
+.main { padding-bottom: 150px; }
+/* Een ingeklapt blok is alleen zijn kop hoog (panel had een minimumhoogte). */
+.card:has(> details.fold:not([open])) { min-height: 0; }
+.tab-more { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.tab-more[open] { flex-basis: 100%; }
+.tab-more > summary { list-style: none; cursor: pointer; }
+.tab-more > summary::-webkit-details-marker { display: none; }
+.tab-more > summary::after { content: " ▾"; }
+.tab-more[open] > summary::after { content: " ▴"; }
+/* B220: koppelingen als tegels naast elkaar (naam boven, status en Openen eronder). */
+.ia-cards { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.ia-tile { flex-wrap: wrap; row-gap: 8px; }
+.ia-tile .g { flex: 1 1 calc(100% - 52px); }
+.ia-tile > .badge { margin-right: auto; }
+.ia-tile small { display: none; }
+.ia-tile > .badge { font-size: 12px; padding: 2px 8px; }
+.ia-tile > .btn.small { padding: 4px 12px; min-height: 30px; }

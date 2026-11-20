@@ -1669,7 +1669,8 @@ export function SettingsPage() {
                 />
                 <span>
                   <strong>{p.label}</strong>
-                  <span className="muted block">{p.note}</span>
+                  {/* B220: alleen bij de gekozen dienst de uitleg; de rest blijft één korte regel. */}
+                  {shownProvider === p.id && <span className="muted block">{p.note}</span>}
                   <span className={`prov-st ${st.tone}`}>{st.text}</span>
                 </span>
               </label>
@@ -1707,6 +1708,8 @@ export function SettingsPage() {
           </button>
         </ModelPicker>
 
+        <details className="mk-adv">
+          <summary>Meer opties</summary>
         <label className="toggle">
           <input type="checkbox" checked={form.autonomous_reasoning_local}
             onChange={(e) => choose("autonomous_reasoning_local", e.target.checked)} />
@@ -1714,6 +1717,7 @@ export function SettingsPage() {
             <span className="muted block">Bekijk bij Taken het CEO-model en de gegevens. Je geeft per onderzoek toestemming voor maximaal twee modeloproepen. De CEO heeft autonomieniveau 3 of hoger nodig.</span>
           </span>
         </label>
+        </details>
         {form.ai_provider === "ollama" && shownProvider === "ollama" ? (
           <>
             <label className="field">

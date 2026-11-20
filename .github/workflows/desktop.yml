@@ -651,6 +651,13 @@ jobs:
             kwartier gelezen. Werkt in één richting: een verkoop op bol.com gaat niet vanzelf van de leidende voorraad af.
             Getest met tests en nagebootste winkels; nog niet met twee echte winkels en nog niet op Windows of Mac.
 
+            v0.24.16: Kortere, overzichtelijke pagina's. In Instellingen klapt elk blok in en staat alleen het eerste open
+            (AI & Agents is nu ongeveer een zevende zo lang); de AI-diensten staan als tegels naast elkaar. Voice Studio
+            toont meteen de taal en Snel/Nauwkeurig, de Webshop en Koppelingen zijn korter, en bij de agentinstellingen
+            staan de technische velden onder "Meer". Onderaan elke pagina valt niets meer achter de balk met knoppen.
+            Er is niets weggehaald: ingeklapte blokken werken gewoon. Getest met tests en in de demo; nog niet op
+            Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
