@@ -4076,6 +4076,9 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     expect((await backend.agentSettings("marketing")).versions.some((v) => v.note.includes("omgezet naar"))).toBe(true);
     expect(await screen.findByText(/Omgezet: Marketing → OpenAI/)).toBeTruthy();
     expect(await backend.agentsInvalidModels()).toEqual([]);
+    // Fase 4: een model dat geen tekst kan schrijven (zoekmodel) staat ook in het voorstel.
+    await backend.agentSetModel("finance", "openai", "text-embedding-3-small");
+    expect((await backend.agentsInvalidModels()).map((l) => [l.agent_id, /zoekmodel/.test(l.reason)])).toEqual([["finance", true]]);
   });
 
   it("Instellingen → AI-modellen: gekoppeld is nog geen 'werkt', controleren is eerlijk (B208)", async () => {
