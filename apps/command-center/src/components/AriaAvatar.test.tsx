@@ -113,4 +113,24 @@ describe("avatar van ARIA (B108)", () => {
       (e) => expect(String(e)).toMatch(/2D, 2\.5D of 3D/),
     );
   });
+
+  it("2.5D staat in de kop van de EIGEN balk, ook als de vaste en de uitklapbare balk er tegelijk zijn (B228)", async () => {
+    // In de echte app stond ARIA stil in de uitklapbare balk: ze kwam in de verborgen vaste balk terecht.
+    const backend = createMockBackend();
+    await backend.weergaveSave({ ...(await backend.weergaveGet()), aria_weergave: "2.5d" });
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    fireEvent.click(screen.getByRole("button", { name: "Gesprek en agents openen" }));
+    const rails = await waitFor(() => {
+      const found = screen.getAllByRole("complementary", { name: "Agents, stem en gesprek" });
+      expect(found).toHaveLength(2);
+      return found;
+    });
+    for (const rail of rails) {
+      await waitFor(() => expect(rail.querySelector('.rail-aria-slot .aria-avatar[data-presentatie="2.5d"]')).not.toBeNull());
+      // Precies één ARIA per balk, en die staat in de kop van die balk zelf.
+      expect(rail.querySelectorAll(".aria-avatar")).toHaveLength(1);
+    }
+    expect(rails[0].querySelector(".aria-avatar")).not.toBe(rails[1].querySelector(".aria-avatar"));
+  });
 });
