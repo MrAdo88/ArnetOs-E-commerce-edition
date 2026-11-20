@@ -203,14 +203,14 @@ pub fn triggered(enabled: bool, shopify_fresh: bool, channels: &[&str]) -> bool 
     enabled && (shopify_fresh || !channels.is_empty())
 }
 
-/// Moet deze winkel (bol_sync / woo_sync) opnieuw worden gelezen? Elke `minutes` minuten één poging.
-fn due(conn: &Connection, table: &str, minutes: i64) -> Result<bool, String> {
-    let last: Option<String> = conn.query_row(&format!("SELECT last_attempt FROM {table} WHERE id = 1"), [], |r| r.get(0)).optional().map_err(err)?.flatten();
+/// Moet deze winkel ("bol" / "woo") opnieuw worden gelezen? Elke `minutes` minuten één poging.
+fn due(conn: &Connection, kanaal: &str, minutes: i64) -> Result<bool, String> {
+    let last: Option<String> = conn.query_row("SELECT last_attempt FROM kanaal_pogingen WHERE kanaal = ?1", [kanaal], |r| r.get(0)).optional().map_err(err)?;
     Ok(last.is_none_or(|t| t < crate::store::minutes_ago(minutes)))
 }
 
-fn mark(conn: &Connection, table: &str) -> Result<(), String> {
-    conn.execute(&format!("INSERT INTO {table} (id, last_attempt) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET last_attempt = ?1"), [now()]).map_err(err)?;
+fn mark(conn: &Connection, kanaal: &str) -> Result<(), String> {
+    conn.execute("INSERT INTO kanaal_pogingen (kanaal, last_attempt) VALUES (?1, ?2) ON CONFLICT(kanaal) DO UPDATE SET last_attempt = ?2", params![kanaal, now()]).map_err(err)?;
     Ok(())
 }
 
@@ -218,8 +218,8 @@ fn mark(conn: &Connection, table: &str) -> Result<(), String> {
 /// Geeft terug welke winkels in deze ronde een nieuwe momentopname kregen.
 pub fn refresh_channels(conn: &Connection, paths: &Paths, minutes: i64) -> Result<Vec<&'static str>, String> {
     let mut fresh = Vec::new();
-    if crate::bol::is_configured() && due(conn, "bol_sync", minutes)? {
-        mark(conn, "bol_sync")?;
+    if crate::bol::is_configured() && due(conn, "bol", minutes)? {
+        mark(conn, "bol")?;
         match crate::bol::client().and_then(|b| crate::bol::sync(conn, &b)) {
             Ok(n) => {
                 append_log(paths, "Shopify", "bol.com-aanbiedingen gelezen", &format!("{n} aanbieding(en)"))?;
@@ -231,8 +231,8 @@ pub fn refresh_channels(conn: &Connection, paths: &Paths, minutes: i64) -> Resul
             }
         }
     }
-    if crate::woo::is_configured() && due(conn, "woo_sync", minutes)? {
-        mark(conn, "woo_sync")?;
+    if crate::woo::is_configured() && due(conn, "woo", minutes)? {
+        mark(conn, "woo")?;
         match crate::woo::client().and_then(|w| crate::woo::sync(conn, &w)) {
             Ok(n) => {
                 append_log(paths, "Shopify", "WooCommerce-producten gelezen", &format!("{n} product(en) en variant(en)"))?;
@@ -317,9 +317,9 @@ mod tests {
     #[test]
     fn winkels_lezen_eens_per_kwartier() {
         let (_d, _p, conn) = setup();
-        assert!(due(&conn, "bol_sync", 15).unwrap());
-        mark(&conn, "bol_sync").unwrap();
-        assert!(!due(&conn, "bol_sync", 15).unwrap());
-        assert!(due(&conn, "woo_sync", 15).unwrap(), "elke winkel apart");
+        assert!(due(&conn, "bol", 15).unwrap());
+        mark(&conn, "bol").unwrap();
+        assert!(!due(&conn, "bol", 15).unwrap());
+        assert!(due(&conn, "woo", 15).unwrap(), "elke winkel apart");
     }
 }

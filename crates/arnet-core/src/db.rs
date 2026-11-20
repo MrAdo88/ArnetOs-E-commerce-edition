@@ -1495,7 +1495,7 @@ CREATE TABLE IF NOT EXISTS business_ops (
 ";
 
 /// V60 (B212): voorraad gelijk houden tussen winkels (instelling, pogingen) en het moment van de laatste
-/// automatische poging voor bol.com en WooCommerce.
+/// automatische poging voor bol.com en WooCommerce (eigen tabel: opnieuw migreren blijft veilig).
 pub const SCHEMA_V60: &str = "
 CREATE TABLE IF NOT EXISTS voorraad_sync (
     id         INTEGER PRIMARY KEY CHECK (id = 1),
@@ -1509,8 +1509,10 @@ CREATE TABLE IF NOT EXISTS voorraad_sync_tries (
     try_key TEXT PRIMARY KEY,
     at      TEXT NOT NULL
 );
-ALTER TABLE bol_sync ADD COLUMN last_attempt TEXT;
-ALTER TABLE woo_sync ADD COLUMN last_attempt TEXT;
+CREATE TABLE IF NOT EXISTS kanaal_pogingen (
+    kanaal       TEXT PRIMARY KEY,
+    last_attempt TEXT NOT NULL
+);
 ";
 
 /// V59 (B207): WooCommerce-producten en -varianten (momentopname) en de stand van het ophalen.
@@ -2174,6 +2176,11 @@ mod tests {
         assert_eq!(servers, 0);
         let oauth: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('mcp_oauth_clients', 'mcp_oauth_requests', 'mcp_oauth_tokens')", [], |r| r.get(0)).unwrap();
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
+        // V57–V60 (B204–B212): winkelacties, bol.com, WooCommerce en voorraad gelijk houden.
+        let shops: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen')", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(shops, 7, "V57–V60: tabellen voor winkelacties en voorraad");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.
