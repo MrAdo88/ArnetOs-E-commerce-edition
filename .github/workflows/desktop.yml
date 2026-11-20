@@ -683,6 +683,12 @@ jobs:
             browser (ChatGPT, Claude) blijft weer binnen zijn vak bij grotere tekst, en knoppen met witte letters blijven wit
             in het lichte thema. Getest met tests en in de demo; nog niet op Windows of Mac en nog niet met een echte download.
 
+            v0.24.20: Je ziet nu welke AI het werk deed. Neemt een andere AI een taak van een agent over (omdat de eigen AI
+            van die agent niet gekoppeld is of niet werkt), dan staat bij Agents → Alle agents "Laatste taak via …" met de
+            reden. Werkt de eigen AI weer, dan verdwijnt die melding. "Zoals iedereen" heet nu overal "Aanbevolen
+            (automatisch)". Getest met tests en nagebootste AI-diensten; nog niet met echte AI-diensten en nog niet op
+            Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
