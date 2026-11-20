@@ -1515,6 +1515,19 @@ CREATE TABLE IF NOT EXISTS kanaal_pogingen (
 );
 ";
 
+/// V61 (B208): modelregister — per AI-aanbieder de laatst bekende toestand en de modellen waar het account
+/// toegang toe heeft. Gedeeld door de app en de agent-runtime (`modelregister.rs`).
+pub const SCHEMA_V61: &str = "
+CREATE TABLE IF NOT EXISTS ai_provider_status (
+    provider   TEXT PRIMARY KEY,
+    status     TEXT NOT NULL,
+    message    TEXT NOT NULL DEFAULT '',
+    endpoint   TEXT NOT NULL DEFAULT '',
+    models     TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT NOT NULL
+);
+";
+
 /// V59 (B207): WooCommerce-producten en -varianten (momentopname) en de stand van het ophalen.
 pub const SCHEMA_V59: &str = "
 CREATE TABLE IF NOT EXISTS woo_items (
@@ -1665,7 +1678,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 60;
+pub const LATEST: i64 = 61;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1974,6 +1987,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 60 {
         conn.execute_batch(&format!("{SCHEMA_V60} PRAGMA user_version = 60;")).map_err(err)?;
     }
+    if version < 61 {
+        conn.execute_batch(&format!("{SCHEMA_V61} PRAGMA user_version = 61;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2181,6 +2197,9 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen')", [], |r| r.get(0))
             .unwrap();
         assert_eq!(shops, 7, "V57–V60: tabellen voor winkelacties en voorraad");
+        // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
+        let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
+        assert_eq!(providers, 0, "V61: modelregister");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.
