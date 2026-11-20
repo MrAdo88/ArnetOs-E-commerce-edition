@@ -299,6 +299,34 @@ pub fn wants_work(text: &str) -> bool {
     has_any(text, &STEMS) || words(text).iter().any(|w| w == "plan" || w == "plannen")
 }
 
+/// Vraagt de gebruiker met zoveel woorden om het werk door te geven aan een agent of het team
+/// ("stuur dit door naar een agent", "zet Marketing hierop", "forward this to an agent")? B210.
+pub fn asks_team(text: &str) -> bool {
+    const STEMS: [&str; 22] = [
+        "doorsturen", "stuur door", "stuur dit door", "stuur het door", "doorgeven", "geef door", "geef dit door", "geef het door",
+        "oppakken", "inzetten", "zet marketing", "zet het team", "forward", "assign", "delegat", "hand this", "hand it", "pass this",
+        "pass it", "take this on", "put marketing", "put the team",
+    ];
+    has_any(text, &STEMS)
+        || (has_any(text, &["agent", "team", "marketing", "specialist", "collega"]) && has_any(text, &["put ", "zet ", "laat ", "let "]))
+}
+
+/// Een kort "ja" op een voorstel ("Yes, please", "ja graag", "doe maar", "go ahead"). B210.
+pub fn consents(text: &str) -> bool {
+    let w = words(text);
+    if w.is_empty() || w.len() > 6 {
+        return false;
+    }
+    const YES: [&str; 14] = ["ja", "graag", "yes", "yeah", "yep", "please", "sure", "ok", "oke", "okay", "prima", "akkoord", "نعم", "حسنا"];
+    let l = text.to_lowercase();
+    w.iter().any(|x| YES.contains(&x.as_str())) || has_any(&l, &["doe maar", "go ahead", "do it", "ga je gang", "let's do", "lets do"])
+}
+
+/// Bood het vorige antwoord aan om het team in te zetten (de vaste zin van ARNET, in elke taal)?
+fn offered_team(previous_answer: &str) -> bool {
+    [Lang::Nl, Lang::En, Lang::Ar].iter().any(|l| previous_answer.contains(l.no_team_note()))
+}
+
 /// Gaat het bericht over geld uitgeven (betalen, overmaken, budget verhogen)?
 pub fn about_money(text: &str) -> bool {
     // Een vraag over betalen ("hoeveel btw betaal ik?") is geen opdracht om te betalen.
@@ -348,11 +376,12 @@ pub fn promises_action(sentence: &str) -> bool {
 /// Belooft een zin dat het team iets oppakt of dat er later resultaten komen? Alleen waar als er
 /// echt werk is gestart; anders haalt ARIA de zin weg (B93).
 pub fn promises_team(sentence: &str) -> bool {
-    const TEAM: [&str; 14] = [
+    const TEAM: [&str; 18] = [
         "doorgeven", "doorgegeven", "doorsturen", "specialist", "team", "collega", "later in dit gesprek", "later in het gesprek",
         "resultaten zullen", "pass this", "hand this", "later in this conversation", "الفريق", "المتخصص",
+        "agent", "assign", "in this conversation", "in dit gesprek",
     ];
-    const FUTURE: [&str; 14] = [" zal ", " zullen ", " ik zet ", " ga ik ", "ik ga ", "will ", "i'll ", "i will", "we'll ", "is going to", "سوف", "سأ", "ستقوم", "سيتم"];
+    const FUTURE: [&str; 17] = [" zal ", " zullen ", " ik zet ", " ga ik ", "ik ga ", "will ", "i'll ", "i will", "we'll ", "is going to", "you'll ", "they'll ", " je krijgt", "سوف", "سأ", "ستقوم", "سيتم"];
     const NOT_A_PROMISE: [&str; 9] = [" als je", " if you", " would you", " shall i", " zal ik", " wil je", " wilt u", " wilt je", "?"];
     let l = format!(" {} ", sentence.to_lowercase());
     TEAM.iter().any(|t| l.contains(t)) && FUTURE.iter().any(|f| l.contains(f)) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
@@ -451,7 +480,9 @@ en samenvatten (\'zoek de factuur\', \'open het\', \'lees het voor\', \'vat het 
 geïnstalleerde programma\'s starten na Toestaan (\'open Blender\'), het weer (\'wat is het weer in Utrecht?\'), het laatste \
 nieuws (\'wat is het laatste nieuws?\') en zoeken op internet (\'zoek op internet naar ...\'). Vraagt de gebruiker OF je dat \
 kunt, of kwam zo\'n verzoek toch bij jou terecht, zeg dan nooit dat je het niet kunt: zeg ja en geef de zin die werkt. \
-Verzin zelf nooit weer, nieuws of inhoud van bestanden. Shopify: ARNET leest verkoop, bestellingen, producten en \
+Verzin zelf nooit weer, nieuws of inhoud van bestanden. De gebruiker kan ook met je PRATEN: ARNET zet de spraak om \
+in tekst (Praat-knop) en leest jouw antwoorden voor. Zeg dus nooit dat je de gebruiker niet kunt horen; kreeg je een onduidelijke zin, \
+vraag dan wat er bedoeld werd (de spraakherkenning kan een woord verkeerd verstaan). Shopify: ARNET leest verkoop, bestellingen, producten en \
 voorraad, en kan een NIEUW product als concept in Shopify zetten: alleen na goedkeuring van de gebruiker, en klanten zien het pas \
 als de gebruiker het zelf in Shopify publiceert (zeg: \'open Webshop\' → Nieuw product, of laat de Shopify-agent het voorstellen; de \
 Shopify-app heeft daarvoor het recht write_products nodig). Bestaande producten: de PRIJS, de VOORRAAD en publiceren/terug \
@@ -632,7 +663,7 @@ fn cause_en(error: &str) -> String {
     } else if error.contains("te veel verzoeken") {
         format!("{service}: too many requests or no credit left.")
     } else {
-        error.to_string()
+        error.replacen(" gaf foutcode ", " returned error code ", 1)
     }
 }
 
@@ -793,6 +824,8 @@ fn respond(
     }
     let model_messages = messages(conn, id, false)?;
     let history = history_text(&model_messages, &name);
+    // B210: zei ARIA net "zeg het als het team dit moet oppakken"? Dan telt een kort "ja" als opdracht.
+    let team_offered = model_messages.iter().rev().find(|m| m.role != "gebruiker").is_some_and(|m| offered_team(&m.content));
     // Taal en onderwerpen uit dit bericht plus de vorige berichten van de gebruiker (vervolgvragen).
     let earlier: Vec<String> = model_messages.into_iter().filter(|m| m.role == "gebruiker").map(|m| m.content).collect();
     // Bij twijfel (bijv. "Oké") de vorige taal, anders de gekozen gesprekstaal (B100).
@@ -836,7 +869,9 @@ fn respond(
         Err(e) => {
             // Ook een fout is een eerlijk bericht in het gesprek; het bericht van de gebruiker blijft staan.
             let msg = lang.failed(&e);
-            add_message(conn, id, "assistent", &msg)?;
+            // B210: alleen om te tonen. Ging de fout mee naar de AI, dan dacht die later dat er
+            // "een technisch probleem met Shopify" was en zei dat bij elke vraag.
+            insert_message(conn, id, "assistent", &msg, true)?;
             return view(conn, id);
         }
     };
@@ -852,7 +887,8 @@ fn respond(
     // Alleen echt werk gaat naar het team; de assistent zegt eerlijk dat er (nog) niemand aan werkt.
     // "Iedere maandag om 9 uur …" (B89): een automatisering i.p.v. een eenmalige opdracht.
     let schedule = if about_money(text) { None } else { crate::planner::parse_schedule(text) };
-    let gated = !wanted.is_empty() && !wants_work(text) && schedule.is_none();
+    let go_ahead = wants_work(text) || asks_team(text) || (team_offered && consents(text));
+    let gated = !wanted.is_empty() && !go_ahead && schedule.is_none();
     if gated {
         wanted.clear();
     }
@@ -1576,6 +1612,64 @@ mod tests {
         assert!(requests[0].contains("geen cijfers nodig") && !requests[0].contains("Verkoop deze week"), "groet: geen feiten");
         assert!(requests[0].contains("Schrijf je antwoord in het Nederlands"));
         assert!(requests[3].contains("Schrijf je antwoord in het Engels"));
+    }
+
+    #[test]
+    fn ja_graag_na_het_aanbod_zet_het_team_echt_aan_het_werk_b210() {
+        // Gesprek van de founder (0.24.10): "Yes, please" na "Tell me if you want the team to take this on"
+        // kreeg steeds opnieuw dezelfde belofte en niemand ging aan het werk.
+        let (_d, p, conn) = setup();
+        let plan = json!({"antwoord": "I'll assign the relevant agents. You'll receive the results in this conversation later.",
+            "taken": [{"agent": "marketing", "opdracht": "Marketingplan voor meer verkoop"}]}).to_string();
+        let (s, _) = ai(vec![plan.clone(), plan.clone(), plan]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "What do you suggest to get more sales?").unwrap();
+        assert!(v.team.is_empty());
+        let first = &v.messages[1].content;
+        assert!(first.contains("haven't put anyone from the team"), "{first}");
+        assert!(!first.contains("I'll assign") && !first.contains("You'll receive"), "geen loze belofte: {first}");
+        let v = ask(&conn, &p, &s, &e, Some(v.conversation.id), "Yes, please.").unwrap();
+        assert_eq!(v.team.iter().map(|t| t.agent_id.as_str()).collect::<Vec<_>>(), ["marketing"], "{:?}", v.messages);
+        // Zonder aanbod is "ja" geen opdracht.
+        let v = ask(&conn, &p, &s, &e, None, "Yes").unwrap();
+        assert!(v.team.is_empty());
+    }
+
+    #[test]
+    fn doorsturen_naar_een_agent_herkennen_b210() {
+        for t in ["Okay, can you forward this to any agent to help me with this.", "And put marketing on this.", "Stuur dit door naar Marketing",
+            "Laat het team dit oppakken", "Geef het door aan een collega", "Assign this to the team"] {
+            assert!(asks_team(t), "{t}");
+        }
+        for t in ["Can you hear me?", "Hoe gaat het met de verkoop?", "Tell me the sales of today."] {
+            assert!(!asks_team(t), "{t}");
+        }
+        for t in ["Yes, please.", "ja graag", "Doe maar", "go ahead", "ok"] {
+            assert!(consents(t), "{t}");
+        }
+        assert!(!consents("Yes, but first tell me what the weather is in Utrecht tomorrow please"));
+        assert!(!consents("No"));
+    }
+
+    #[test]
+    fn een_fout_van_de_ai_gaat_niet_mee_naar_het_volgende_antwoord_b210() {
+        // Na "OpenAI took too long" zei het model bij elke vraag "door een technisch probleem lukt het niet".
+        let (_d, p, conn) = setup();
+        let (dead, _) = ai(vec![]);
+        let dead = Settings { ollama_url: "http://127.0.0.1:9".into(), ..dead };
+        let v = ask(&conn, &p, &dead, &Endpoints::default(), None, "Can you list a product on my Shopify?").unwrap();
+        assert!(v.messages.last().unwrap().content.starts_with("I couldn't answer right now"), "fout blijft zichtbaar");
+        let (s, seen) = ai(vec![json!({"antwoord": "Sure.", "taken": []}).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), Some(v.conversation.id), "What is ARNET?").unwrap();
+        assert_eq!(v.messages.len(), 4, "alle berichten blijven zichtbaar: {:?}", v.messages);
+        let prompt = seen.lock().unwrap()[0].2.clone();
+        assert!(prompt.contains("Can you list a product on my Shopify?"), "de vraag zelf gaat wel mee");
+        assert!(!prompt.contains("couldn't answer"), "de foutmelding niet: {prompt}");
+    }
+
+    #[test]
+    fn aria_weet_dat_de_gebruiker_kan_praten_b210() {
+        assert!(system("ARIA", &[]).contains("nooit dat je de gebruiker niet kunt horen"));
     }
 
     #[test]

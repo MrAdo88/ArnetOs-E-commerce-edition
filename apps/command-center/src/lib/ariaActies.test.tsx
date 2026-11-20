@@ -726,6 +726,12 @@ describe("ARIA-acties (B102)", () => {
     // Precies de zin van de founder (foto, 0.24.6 gaf "geen actuele weergegevens").
     expect(p("wat is het weer momenteel in roosendaal")).toEqual([{ type: "weather", place: "roosendaal", day: 0 }]);
     expect(p("weer in Utrecht")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    // B210: zo schreef de spraakherkenning het bij de founder (0.24.10), en dat werd geen weerbericht.
+    expect(p("Hey Arya, can you tell me what weather is in Rwanda?")).toEqual([{ type: "weather", place: "rwanda", day: 0 }]);
+    expect(p("Hey Aria, what is the weather in Utrecht?")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    expect(p("Okay, can you tell me the weather in London")).toEqual([{ type: "weather", place: "london", day: 0 }]);
+    // "Arya" als begin van een gewoon woord blijft staan.
+    expect(p("Aryan Bakery news")).toEqual([{ type: "news", topic: "algemeen" }]);
     expect(p("het weer")).toEqual([{ type: "weather", place: "", day: 0 }]);
     expect(p("Geef me het weer van morgen in Rotterdam")).toEqual([{ type: "weather", place: "rotterdam", day: 1 }]);
     expect(p("Hoe warm wordt het morgen?")).toEqual([{ type: "weather", place: "", day: 1 }]);
