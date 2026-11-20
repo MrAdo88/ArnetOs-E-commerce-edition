@@ -4,7 +4,7 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply } from "../lib/ariaIntent";
-import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
@@ -305,7 +305,7 @@ export function Chat({
     const all = [...prior, ...done];
     setActs((a) => a.map((x) => (x.id === id ? { ...x, results: all, running: false } : x)));
     const next = contextFrom(all);
-    if (next) ariaCtx.current = { files: next.files.length ? next.files : ariaCtx.current?.files ?? [], openWith: next.files.length ? next.openWith : ariaCtx.current?.openWith ?? null, work: next.work ?? ariaCtx.current?.work ?? null, form: next.form ?? ariaCtx.current?.form ?? null };
+    if (next) ariaCtx.current = mergeContext(ariaCtx.current, next);
     return all;
   };
 
