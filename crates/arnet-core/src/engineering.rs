@@ -611,6 +611,9 @@ pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, Strin
                 cmd.env_remove(&k);
             }
         }
+        // B225: een werkkopie bouwt in haar eigen map, nooit in een gedeelde bouwmap van de gebruiker
+        // (anders lezen twee kopieën elkaars resultaat en klopt "geslaagd/mislukt" niet).
+        cmd.env_remove("CARGO_TARGET_DIR");
     }
     let mut child = cmd
         .args(&args)
