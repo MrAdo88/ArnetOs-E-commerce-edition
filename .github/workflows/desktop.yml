@@ -683,6 +683,12 @@ jobs:
             browser (ChatGPT, Claude) blijft weer binnen zijn vak bij grotere tekst, en knoppen met witte letters blijven wit
             in het lichte thema. Getest met tests en in de demo; nog niet op Windows of Mac en nog niet met een echte download.
 
+            v0.24.20: AI Connect, Groei, Dashboard en Marketing zijn korter: wat je dagelijks gebruikt staat bovenaan,
+            kostencontroles, koppelinstructies en statusblokken zijn ingeklapt (één klik om te openen; niets weggehaald).
+            ARIA begrijpt nu "open die andere", "de laatste" en "de volgende" na het zoeken naar bestanden, en "lees het
+            voor" leest het bestand dat je net opende. Een werkkopie meldt een mislukte codewijziging niet meer per
+            ongeluk als geslaagd. Getest met tests en in de demo; nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

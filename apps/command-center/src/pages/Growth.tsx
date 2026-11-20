@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { CalendarDays, Clapperboard, Compass, ExternalLink, FlaskConical, PlusCircle, Radar, RefreshCw, Search, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { useApp } from "../App";
+import { Fold } from "../components/Fold";
 import { EMPTY_GROWTH_INPUT, errorText } from "../lib/api";
 import { centsToInput, formatDateTime, formatEuro, formatMoney, parseEuroInput } from "../lib/format";
 import { usePolled } from "../lib/hooks";
@@ -1886,13 +1887,17 @@ export function Growth() {
       )}
 
       <TrendCard />
-      <MeasureCard />
-      <AdsCard />
       <CalendarCard />
-      <YoutubeCard />
-      <TiktokCard />
-      <PinterestCard />
-      <ChannelList />
+      <Fold title="Advertenties: pauzeren en stop-loss (Meta)" hint="ARNET kan alleen pauzeren, nooit een budget verhogen">
+        <AdsCard />
+      </Fold>
+      <Fold title="Koppelingen voor Groei" hint="Google Analytics, YouTube, TikTok, Pinterest en het overzicht van kanalen (eenmalig instellen)">
+        <ChannelList />
+        <MeasureCard />
+        <YoutubeCard />
+        <TiktokCard />
+        <PinterestCard />
+      </Fold>
     </div>
   );
 }
