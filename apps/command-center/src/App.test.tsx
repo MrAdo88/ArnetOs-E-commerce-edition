@@ -2149,6 +2149,8 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.getSettings()).elevenlabs_voice_id).toBe("21m00Tcm4TlvDq8ikWAM"));
     // Zonder sleutel blijft Snel cloud dicht, ook na bevestigen.
     expect(cloud.disabled).toBe(true);
+    // Zolang iets ontbreekt, zegt Voice Studio precies wat.
+    expect(box.getByRole("note").textContent).toMatch(/sleutel opslaan.*vinkje/);
     // Sleutel invullen in Voice Studio zelf (B183): gaat naar de keyring, het veld wordt weer leeg.
     const keyField = (await box.findByLabelText(/ElevenLabs API-sleutel/)) as HTMLInputElement;
     expect(keyField.type).toBe("password");
@@ -2160,6 +2162,7 @@ describe("Command Center", () => {
     fireEvent.click(box.getByRole("checkbox", { name: /kost/ }));
     await waitFor(async () => expect((await backend.getSettings()).elevenlabs_ok).toBe(true));
     await waitFor(() => expect((box.getByRole("button", { name: "Snel cloud" }) as HTMLButtonElement).disabled).toBe(false));
+    expect(box.queryByRole("note")).toBeNull();
     fireEvent.click(box.getByRole("button", { name: "Snel cloud" }));
     await waitFor(async () => expect((await backend.getSettings()).voice_tts_provider).toBe("elevenlabs"));
     // Bevestiging intrekken = meteen terug naar lokaal.
