@@ -827,6 +827,10 @@ fn set_state(conn: &Connection, item: &WorkItem, state: &str, next_action: &str)
     }
     conn.execute("UPDATE work_items SET state = ?1, next_action = ?2, updated_at = ?3 WHERE id = ?4", params![state, next_action, now(), item.id])
         .map_err(err)?;
+    if state == QUEUED {
+        // B228: terug in de wachtrij = meteen beschikbaar, tenzij een nieuwe poging hierna een wachttijd zet.
+        conn.execute("UPDATE work_items SET lease_until = NULL WHERE id = ?1", [item.id]).map_err(err)?;
+    }
     if let Some(t) = item.task_id {
         let (status, result) = match state {
             QUEUED | RUNNING | VERIFYING => (tasks::BEZIG, None),
@@ -1031,10 +1035,11 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
     crate::hulpagent::cleanup(conn, paths)?;
     wake_waiting(conn)?;
     let mut stmt = conn
-        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' ORDER BY w.priority DESC, w.id LIMIT ?2"))
+        .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' AND (w.lease_until IS NULL OR w.lease_until <= ?3) ORDER BY w.priority DESC, w.id LIMIT ?2"))
         .map_err(err)?;
     // Alleen werk van actieve agents (B87): een gepauzeerde agent houdt zijn werk in de wachtrij.
-    let todo: Vec<WorkItem> = stmt.query_map(params![QUEUED, ITEMS_PER_ROUND as i64], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
+    // B228: werk dat na een mislukte poging nog moet wachten (lease_until in de toekomst) slaat deze ronde over.
+    let todo: Vec<WorkItem> = stmt.query_map(params![QUEUED, ITEMS_PER_ROUND as i64, now()], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     for item in &todo {
         if emergency_active(paths) {
             break;
@@ -1561,9 +1566,20 @@ fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) ->
         append_log(paths, &fresh.agent_name, "Werkstroom mislukt", &format!("#{} {}: {why}", fresh.id, fresh.title))?;
         propose_lesson(conn, paths, &fresh, &format!("Mislukt: {why}"));
     } else {
-        set_state(conn, &fresh, QUEUED, &format!("Nieuwe poging: {why}"))?;
+        // B228: oplopende wachttijd tussen pogingen (30 s, 60 s, …, hooguit 10 min), zodat een dienst
+        // die even overbelast is of een limiet geeft niet meteen opnieuw wordt bestookt.
+        let wait = backoff_secs(fresh.attempts);
+        set_state(conn, &fresh, QUEUED, &format!("Nieuwe poging over {wait} s: {why}"))?;
+        let at = (chrono::Utc::now() + chrono::Duration::seconds(wait)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+        conn.execute("UPDATE work_items SET lease_until = ?1 WHERE id = ?2", params![at, fresh.id]).map_err(err)?;
     }
     Ok(())
+}
+
+/// B228: wachttijd vóór poging `attempts + 1` (in seconden): 30 · 2^(attempts − 1), hooguit 600.
+pub fn backoff_secs(attempts: i64) -> i64 {
+    let n = attempts.clamp(1, 6) - 1;
+    (30i64 << n).min(600)
 }
 
 fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem) -> Result<(), String> {
@@ -2973,7 +2989,14 @@ mod tests {
         // Ronde 1: klaar zonder enig gereedschap → afgekeurd (geen bewijs). Ronde 2: idem → mislukt.
         let s = ai(vec![json!({"actie": "klaar", "resultaat": "Gedaan!"}), json!({"actie": "klaar", "resultaat": "Echt gedaan!"})]);
         step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let waiting = get(&conn, item.id).unwrap();
+        assert_eq!(waiting.state, QUEUED);
+        assert!(waiting.next_action.starts_with("Nieuwe poging over 30 s"), "{}", waiting.next_action);
+        // B228: tijdens de wachttijd slaat de volgende ronde dit werk over (geen AI-aanroep).
+        assert_eq!(step(&conn, &p, &s, &Endpoints::default()).unwrap(), 0);
         assert_eq!(get(&conn, item.id).unwrap().state, QUEUED);
+        // De wachttijd is voorbij (nagebootst): de tweede poging volgt.
+        conn.execute("UPDATE work_items SET lease_until = '2000-01-01T00:00:00Z' WHERE id = ?1", [item.id]).unwrap();
         step(&conn, &p, &s, &Endpoints::default()).unwrap();
         let failed = get(&conn, item.id).unwrap();
         assert_eq!(failed.state, FAILED);
@@ -3659,7 +3682,7 @@ mod tests {
     }
 
     #[test]
-    fn b226_statusovergangen_klaar_alleen_na_controle_en_definitief() {
+    fn b228_statusovergangen_klaar_alleen_na_controle_en_definitief() {
         // Geldige weg
         for (a, b) in [(QUEUED, RUNNING), (RUNNING, VERIFYING), (VERIFYING, COMPLETED), (RUNNING, APPROVAL_REQUIRED), (APPROVAL_REQUIRED, QUEUED), (FAILED, QUEUED), (BLOCKED, QUEUED)] {
             assert!(transition_allowed(a, b), "{a} → {b}");
@@ -3683,7 +3706,13 @@ mod tests {
     }
 
     #[test]
-    fn b226_profiel_per_gereedschap() {
+    fn b228_wachttijd_tussen_pogingen_loopt_op_met_maximum() {
+        assert_eq!([1, 2, 3, 4, 5, 6, 9].map(backoff_secs), [30, 60, 120, 240, 480, 600, 600]);
+        assert_eq!(backoff_secs(0), 30);
+    }
+
+    #[test]
+    fn b228_profiel_per_gereedschap() {
         let all = tool_profiles();
         assert_eq!(all.len(), TOOLS.len());
         let p = |id: &str| all.iter().find(|t| t.id == id).cloned().unwrap();
@@ -3700,7 +3729,7 @@ mod tests {
     }
 
     #[test]
-    fn b226_externe_schrijfactie_hooguit_een_keer_per_werkstroom() {
+    fn b228_externe_schrijfactie_hooguit_een_keer_per_werkstroom() {
         let (_d, p, conn) = setup();
         let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
         conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe telefoonhoes', 'ACTIVE', 3, 1, 2495)", []).unwrap();

@@ -3853,6 +3853,7 @@ export function createMockBackend(
             uses_default_model: cfg.model.primary.provider === "standaard",
             // De demo voert geen echte AI-taken uit, dus er is nooit een overname.
             takeover: null,
+            last_choice: null,
             preset: mockPresets(a, cfg.tools).current, tools: structuredClone(cfg.tools),
           };
         });
