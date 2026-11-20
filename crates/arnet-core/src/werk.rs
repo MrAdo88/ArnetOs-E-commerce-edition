@@ -1044,9 +1044,31 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
         if emergency_active(paths) {
             break;
         }
-        process(conn, paths, settings, endpoints, item)?;
+        // B230 (T16): een fout of paniek in één werkstroom stopt de ronde niet en laat de andere
+        // werkstromen (en de rest van de agentdienst) gewoon doorgaan.
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| process(conn, paths, settings, endpoints, item)));
+        let problem = match outcome {
+            Ok(Ok(())) => None,
+            Ok(Err(e)) => Some(e),
+            Err(p) => Some(format!("interne fout: {}", p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "onbekend".into()))),
+        };
+        if let Some(e) = problem {
+            contain_failure(conn, paths, item, &e);
+        }
     }
     Ok(todo.len())
+}
+
+/// B230: een onverwachte fout eerlijk vastleggen bij de werkstroom zelf en als mislukte poging tellen
+/// (met wachttijd). Lukt zelfs dat niet (bijv. database weg), dan alleen het logboek.
+fn contain_failure(conn: &Connection, paths: &Paths, item: &WorkItem, error: &str) {
+    let _ = append_log(paths, &item.agent_name, "Werkstroom: onverwachte fout opgevangen", &format!("#{} {}: {}", item.id, item.title, shorten(error, 300)));
+    let _ = add_step(conn, item.id, "fout", None, None, &format!("Onverwachte fout (opgevangen): {error}"), false);
+    if let Ok(fresh) = get(conn, item.id) {
+        if fresh.state == RUNNING || fresh.state == VERIFYING {
+            let _ = bump_attempt(conn, paths, &fresh, &format!("onverwachte fout: {}", shorten(error, 200)));
+        }
+    }
 }
 
 /// Na een onderbreking (app gesloten tijdens het werk): terug in de wachtrij.
@@ -3703,6 +3725,23 @@ mod tests {
         set_state(&conn, &stale, CANCELLED, "x").unwrap();
         assert!(set_state(&conn, &stale, QUEUED, "").is_err());
         assert_eq!(get(&conn, item.id).unwrap().state, CANCELLED);
+    }
+
+    #[test]
+    fn b230_t16_fout_in_een_werkstroom_stopt_de_ronde_niet() {
+        let (_d, p, conn) = setup();
+        // Werkstroom 1 is kapot (de bijbehorende taak is weg): process() geeft een fout.
+        let broken = create(&conn, &p, &work("finance", "Kapot", "")).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF;").unwrap();
+        conn.execute("DELETE FROM tasks WHERE id = ?1", [broken.task_id.unwrap()]).unwrap();
+        let fine = create(&conn, &p, &work("finance", "Schrijf een korte groet", "")).unwrap();
+        let s = ai(vec![json!({"actie": "klaar", "resultaat": "Goedemorgen!", "bewijs": []})]);
+        // De ronde gaat door (geen Err) en de gezonde werkstroom wordt gewoon afgerond.
+        assert_eq!(step(&conn, &p, &s, &Endpoints::default()).unwrap(), 2);
+        assert_eq!(get(&conn, fine.id).unwrap().state, COMPLETED);
+        // De fout staat eerlijk bij de kapotte werkstroom en in het logboek.
+        assert!(steps(&conn, broken.id).unwrap().iter().any(|st| st.kind == "fout" && st.output.contains("Onverwachte fout (opgevangen)") && st.output.contains("bestaat niet")));
+        assert!(crate::store::read_log(&p, 50).unwrap().iter().any(|e| e.action == "Werkstroom: onverwachte fout opgevangen"));
     }
 
     #[test]

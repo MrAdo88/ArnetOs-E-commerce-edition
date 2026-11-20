@@ -1050,6 +1050,17 @@ describe("Command Center", () => {
     expect(document.body.textContent).not.toContain("demo-sleutel");
   });
 
+  it("Alleen gratis AI op deze computer (B230): schakelaar bij AI & Agents slaat meteen op", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const toggle = (await screen.findByText("Alleen gratis AI op deze computer")).closest("label")!.querySelector("input") as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    fireEvent.click(toggle);
+    await waitFor(async () => expect((await backend.getSettings()).ai_local_only).toBe(true));
+  });
+
   it("Licenties en vermeldingen (B144): OpenJarvis-herkomst en Apache-2.0 in Instellingen", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

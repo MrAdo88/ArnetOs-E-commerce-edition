@@ -8,6 +8,8 @@ export interface Settings {
   ollama_url: string;
   /** Vrijwillige lokale AI-beoordeling voor afgeronde interne onderzoeken; standaard uit. */
   autonomous_reasoning_local: boolean;
+  /** B230: alleen gratis AI op deze computer (Ollama); geen betaalde of online AI, ook niet als reserve. */
+  ai_local_only?: boolean;
   /** Eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. "http://localhost:1234/v1". */
   ai_compat_url: string;
   supabase_url: string;

@@ -297,11 +297,20 @@ pub fn json_mode(provider: &str) -> bool {
     matches!(provider, "openai" | "ollama" | "gemini" | "mistral" | "groq" | "deepseek" | "xai")
 }
 
+/// B230: de melding als "alleen gratis AI op deze computer" aan staat.
+pub fn local_only_refusal(provider: &str) -> String {
+    format!("Alleen gratis AI op deze computer staat aan (Instellingen → AI): {provider} wordt niet gebruikt. Kies Ollama of zet de stand uit")
+}
+
 pub fn complete(settings: &Settings, endpoints: &Endpoints, req: &Request) -> Result<Completion, String> {
     complete_with_schema(settings, endpoints, req, None)
 }
 
 pub(crate) fn complete_with_schema(settings: &Settings, endpoints: &Endpoints, req: &Request, schema: Option<&Value>) -> Result<Completion, String> {
+    // B230: laatste poort voor "alleen gratis AI op deze computer"; hier komt elke tekst-AI langs.
+    if settings.ai_local_only && req.provider != "ollama" {
+        return Err(local_only_refusal(req.provider));
+    }
     match req.provider {
         "ollama" => ollama_with(&settings.ollama_url, req),
         "anthropic" => {

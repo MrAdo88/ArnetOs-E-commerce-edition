@@ -1770,6 +1770,13 @@ export function SettingsPage() {
           </button>
         </ModelPicker>
 
+        <label className="toggle">
+          <input type="checkbox" checked={!!form.ai_local_only} onChange={(e) => choose("ai_local_only", e.target.checked)} />
+          <span><strong>Alleen gratis AI op deze computer</strong>
+            <span className="muted block">Dan gebruikt ARNET alleen Ollama. Geen betaalde of online AI, ook niet als reservemodel of als een agent een andere AI heeft gekozen.</span>
+          </span>
+        </label>
+
         <details className="mk-adv">
           <summary>Meer opties</summary>
         <label className="toggle">

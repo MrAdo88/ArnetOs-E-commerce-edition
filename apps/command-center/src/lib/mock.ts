@@ -963,6 +963,7 @@ export function createMockBackend(
     ai_model: "",
     ollama_url: "http://localhost:11434",
     autonomous_reasoning_local: false,
+    ai_local_only: false,
     ai_compat_url: "",
     supabase_url: "",
     proxy_url: "",
