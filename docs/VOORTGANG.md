@@ -523,7 +523,7 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ✅ Engineering-team van 13 agents (B64): lezen, voorstellen en tests draaien (met goedkeuring) in ~/Projecten
 - ✅ AI-codeerhulp met één klik (B180): Dashboard → Jouw werkplek → AI-codeerhulp. Aider (pipx/uv), Continue, Cline en Roo Code (extensie voor VSCodium/VS Code) met bevestiging en controle achteraf; OpenHands als handleiding (Docker, grote download). ⏳ Echte installatie nog niet getest (testomgeving stond dat niet toe; geen editor aanwezig)
 - ✅ Voorstellen als codewijziging toepassen: agents wijzigen in een werkkopie (B169); na jouw akkoord wordt het verschil een git-branch `arnet/…` met één commit in het echte project, zonder je werkmap of huidige branch te raken en zonder pushen (B179). Overnemen (merge) doe je zelf
-- 🔄 Afgeschermd testen: Linux ✅ (`unshare`/`prlimit`, B173); macOS ✅ met `sandbox-exec`, geen netwerk (B184; bevestigd op een GitHub-Mac, B185); Windows 🔄 begrensd met een taakobject (geheugen, rekentijd, processen, hele procesboom stoppen; B187), ⏳ netwerk dichtzetten (vraagt beheerdersrechten of AppContainer; de uitkomst zegt eerlijk "NIET afgeschermd")
+- 🔄 Afgeschermd testen: Linux ✅ (`unshare`/`prlimit`, B173); macOS ✅ met `sandbox-exec`, geen netwerk (B184; bevestigd op een GitHub-Mac, B185); Windows ✅ begrensd met een taakobject (B187) en geen internet tijdens de tests via een tijdelijke firewallregel (B227; één toestemmingsvraag van Windows per testrun; bouwen en 127.0.0.1 niet afgedekt)
 - 🔄 DevOps met goedkeuring: lokale branch + commit ✅ (B179); pushen van `arnet/`-branches, conflicten vooraf melden en concept-pull request ✅ (B181); ⏳ CI starten en uitrollen (bewust nog niet: GitHub Actions en servers)
 
 **Design**
