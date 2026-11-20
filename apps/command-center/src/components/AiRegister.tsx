@@ -53,8 +53,9 @@ export function AiRegister() {
     <section className="card" aria-label="AI-modellen">
       <h2>AI-modellen: wat werkt nu</h2>
       <p className="muted">
-        Een agent krijgt alleen een taak bij een AI die gekoppeld is. Werkt de AI van een agent niet, dan neemt een andere gekoppelde AI het over: gratis Ollama altijd,
-        een betaalde AI alleen als jij dat bij die agent hebt toegestaan. Controleren is gratis.
+        Een agent krijgt alleen een taak bij een AI die gekoppeld is. Werkt de AI van een agent niet, dan neemt een andere gekoppelde AI het over: gratis Ollama en
+        de AI die jij hierboven hebt gekozen altijd, een andere betaalde AI alleen als jij dat bij die agent hebt toegestaan. Heeft een agent een geldbudget, dan neemt
+        geen betaalde AI het over. Controleren is gratis.
       </p>
       {list.error && <p className="error">{list.error}</p>}
       {error && <p className="error">{error}</p>}

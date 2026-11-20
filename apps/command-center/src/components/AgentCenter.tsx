@@ -417,7 +417,7 @@ function QuickSettings({ line, agent, globalLabel, onChanged, onClose }: { line:
           {!own && (
             <p className="muted small">
               Volgt het model van iedereen: <b>{globalLabel}</b>. Werkt die AI even niet, dan neemt een andere gekoppelde AI het vanzelf over: gratis Ollama altijd, een
-              betaalde AI alleen als jij dat bij deze agent hebt toegestaan.
+              andere betaalde AI alleen als jij dat bij deze agent hebt toegestaan.
             </p>
           )}
           {own && (
