@@ -859,6 +859,10 @@ pub(crate) fn run_metered_format(
     let Err(error) = &first else {
         // De eigen keuze werkt (weer): een eerdere overname is voorbij.
         crate::modelregister::clear_takeover(conn, agent_id);
+        if let Ok((_, c)) = &first {
+            let (provider, reason) = choice_reason(settings, cfg, agent_id, &c.model);
+            crate::modelregister::note_choice(conn, agent_id, &provider, &c.model, &reason);
+        }
         return first;
     };
     let Some((alt, label)) = crate::modelregister::takeover(conn, settings, cfg, money_capped(conn, &cfg.budget)?) else { return first };
@@ -867,7 +871,35 @@ pub(crate) fn run_metered_format(
     // Eerlijk tonen welke AI het werk deed (B226): de app laat dit bij de agent zien.
     let own = crate::modelregister::label(resolve(settings, &cfg.model.primary).0);
     crate::modelregister::note_takeover(conn, agent_id, &own, &label, error);
+    let alt_provider = resolve(settings, &alt.model.primary).0.to_string();
+    crate::modelregister::note_choice(conn, agent_id, &alt_provider, &done.1.model, &format!("Overgenomen door {label}: de eigen keuze ({own}) werkte niet. {error}"));
     Ok(done)
+}
+
+/// B230: waarom dit model het werk deed, in gewone woorden (voor het scherm en voor ARIA).
+fn choice_reason(settings: &Settings, cfg: &AgentConfig, agent_id: &str, used_model: &str) -> (String, String) {
+    let (primary_provider, primary_model) = resolve(settings, &cfg.model.primary);
+    if (primary_provider, primary_model) == ("ollama", "auto") {
+        let why = crate::modelkeuze::laatste().into_iter().find(|k| k.agent == agent_id).map(|k| k.reden).unwrap_or_default();
+        return ("ollama".into(), format!("Automatisch gekozen lokaal model (gratis){}", if why.is_empty() { String::new() } else { format!(": {why}") }));
+    }
+    if let Some(c) = &cfg.model.local_first {
+        let (p, m) = resolve(settings, c);
+        if m == used_model {
+            return (p.into(), "Eerst gratis op deze computer (zo ingesteld bij de agent)".into());
+        }
+    }
+    if primary_model == used_model || primary_model.is_empty() {
+        let why = if cfg.model.primary.provider == "standaard" { "De standaard-AI uit Instellingen" } else { "De eigen keuze van de agent" };
+        return (primary_provider.into(), why.into());
+    }
+    if let Some(f) = &cfg.model.fallback {
+        let (p, m) = resolve(settings, f);
+        if m == used_model {
+            return (p.into(), "Reservemodel van de agent: de hoofdkeuze werkte niet".into());
+        }
+    }
+    (primary_provider.into(), format!("Gebruikt door de dienst van {primary_provider}"))
 }
 
 #[allow(clippy::too_many_arguments)]

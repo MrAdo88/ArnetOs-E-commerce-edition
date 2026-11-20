@@ -445,6 +445,32 @@ pub fn clear_takeover(conn: &Connection, agent_id: &str) {
     let _ = conn.execute("DELETE FROM ai_takeovers WHERE agent_id = ?1", [agent_id]);
 }
 
+/// B230 (Harness 2.0): welk model een agent het laatst gebruikte en waarom. Blijft bewaard na een
+/// herstart, zodat ARIA en het scherm kunnen uitleggen waarom dit model werd gekozen.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ModelChoiceNote {
+    pub provider: String,
+    pub model: String,
+    pub reason: String,
+    pub at: String,
+}
+
+pub fn note_choice(conn: &Connection, agent_id: &str, provider: &str, model: &str, reason: &str) {
+    let _ = conn.execute(
+        "INSERT INTO ai_model_choices (agent_id, provider, model, reason, at) VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(agent_id) DO UPDATE SET provider = ?2, model = ?3, reason = ?4, at = ?5",
+        params![agent_id, provider, model, reason.chars().take(300).collect::<String>(), store::now()],
+    );
+}
+
+pub fn last_choice(conn: &Connection, agent_id: &str) -> Result<Option<ModelChoiceNote>, String> {
+    conn.query_row("SELECT provider, model, reason, at FROM ai_model_choices WHERE agent_id = ?1", [agent_id], |r| {
+        Ok(ModelChoiceNote { provider: r.get(0)?, model: r.get(1)?, reason: r.get(2)?, at: r.get(3)? })
+    })
+    .optional()
+    .map_err(err)
+}
+
 pub fn last_takeover(conn: &Connection, agent_id: &str) -> Result<Option<Takeover>, String> {
     conn.query_row("SELECT from_label, to_label, reason, at FROM ai_takeovers WHERE agent_id = ?1", [agent_id], |r| {
         Ok(Takeover { from_label: r.get(0)?, to_label: r.get(1)?, reason: r.get(2)?, at: r.get(3)? })
@@ -606,6 +632,10 @@ pub(crate) mod tests {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 1, "alleen de gekoppelde AI is aangeroepen, Gemini niet");
         assert!(seen[0].2.contains("\"model\":\"gpt-4o-mini\""));
+        // B230: de reden van de keuze staat in de database (blijft na een herstart)
+        let note = last_choice(&conn, "marketing").unwrap().unwrap();
+        assert_eq!((note.provider.as_str(), note.model.as_str()), ("compatibel", "gpt-4o-mini"));
+        assert!(note.reason.contains("Reservemodel"), "{}", note.reason);
     }
 
     #[test]
@@ -754,6 +784,9 @@ pub(crate) mod tests {
         assert!(t.to_label == "Ollama" && t.reason.contains("niet ingevuld"), "{t:?}");
         let line = crate::agentbeheer::overview(&conn).unwrap().into_iter().find(|l| l.id == "marketing").unwrap();
         assert_eq!(line.takeover.as_ref().map(|t| t.to_label.as_str()), Some("Ollama"));
+        // B230: ook de modelkeuze met reden staat in de database
+        let note = last_choice(&conn, "marketing").unwrap().unwrap();
+        assert!(note.provider == "ollama" && note.reason.starts_with("Overgenomen door Ollama"), "{note:?}");
         // Test 11: de keuze van de gebruiker is niet gewijzigd...
         assert_eq!(get(&conn, "marketing").unwrap().config.model.primary, choice("compatibel", "gpt-4o-mini"));
         // ...en zodra die AI gekoppeld is, wordt die weer gebruikt (Ollama krijgt geen verzoek meer).
@@ -762,6 +795,8 @@ pub(crate) mod tests {
         assert_eq!(generate(&conn, &s, &Endpoints { compatible: Some(url), ..Endpoints::default() }, "marketing", "x", "y").unwrap(), "Uit de eigen keuze");
         assert_eq!(cloud.lock().unwrap().len(), 1);
         assert!(last_takeover(&conn, "marketing").unwrap().is_none(), "de eigen keuze werkt weer: geen overname meer");
+        let note = last_choice(&conn, "marketing").unwrap().unwrap();
+        assert!(note.provider == "compatibel" && note.reason.contains("eigen keuze van de agent"), "{note:?}");
     }
 
     #[test]

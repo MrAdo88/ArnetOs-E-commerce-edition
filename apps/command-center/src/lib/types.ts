@@ -3722,6 +3722,8 @@ export interface AgentLine {
   uses_default_model: boolean;
   /** Nam een andere AI de laatste taak over? null = de agent werkt met zijn eigen keuze (B226). */
   takeover: { from_label: string; to_label: string; reason: string; at: string } | null;
+  /** B230: welk model de laatste taak deed en waarom (bewaard). null = nog geen taak. */
+  last_choice: { provider: string; model: string; reason: string; at: string } | null;
   preset: PermissionPreset;
   tools: Record<string, string[]>;
 }

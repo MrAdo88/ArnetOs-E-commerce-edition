@@ -1,0 +1,9 @@
+# Harness 2.0 — beslissingen
+
+De beslissingen zelf staan in `docs/BESLISSINGEN.md` (doorlopende nummering). Hier alleen de lijst.
+
+| # | Wat |
+|---|---|
+| B208 | Eén brein: Harness 2.0 bouwt op ARNET Brain/`werk.rs`, nooit een tweede orchestrator, geheugen of modelbeheer |
+| B225 | ARIA begrijpt verwijzingen ("die andere", "de laatste", "de volgende") |
+| B230 | Stap 1: vaste statusovergangen, profiel per gereedschap, externe schrijfactie hooguit één keer |
