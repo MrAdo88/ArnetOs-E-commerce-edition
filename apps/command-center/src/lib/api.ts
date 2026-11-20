@@ -132,6 +132,7 @@ import type {
   ProxyStatus,
   SubtitleResult,
   SpeechStatus,
+  DownloadProgress,
   SubtitleStatus,
   NewStream,
   ObsStatus,
@@ -814,6 +815,8 @@ export interface Backend {
   voiceInstallStt(model: string): Promise<void>;
   voiceInstallEngine(): Promise<void>;
   voiceInstallVoice(id: string): Promise<void>;
+  /** B222: echte voortgang van lopende spraakdownloads. */
+  voiceDownloadProgress(): Promise<DownloadProgress[]>;
   voiceRemoveVoice(id: string): Promise<void>;
   /** WAV 16 kHz mono als base64 → tekst. */
   voiceTranscribe(audio: string, lang: string): Promise<string>;
@@ -1493,6 +1496,7 @@ export const tauriBackend: Backend = {
   voiceInstallStt: (model) => invoke("voice_install_stt", { model }),
   voiceInstallEngine: () => invoke("voice_install_engine"),
   voiceInstallVoice: (id) => invoke("voice_install_voice", { id }),
+  voiceDownloadProgress: () => invoke("voice_download_progress"),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
   voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VoiceSpeed } from "../components/VoiceSpeed";
 import { trackDownload } from "../lib/downloads";
+import { VoiceDownloadBar } from "../components/VoiceDownloadBar";
 import { ChevronDown, Download, FolderOpen, Play, Save, ShieldCheck, Square, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -279,6 +280,7 @@ export function VoiceStudio() {
                           <Download size={14} aria-hidden /> {busy === `stt-${m.id}` ? "Bezig…" : "Downloaden"}
                         </button>
                       )}
+                      {busy === `stt-${m.id}` && <VoiceDownloadBar />}
                     </td>
                   </tr>
                 ))}
@@ -309,6 +311,7 @@ export function VoiceStudio() {
                             <Download size={14} aria-hidden /> {busy === `v-${v.id}` ? "Bezig…" : "Downloaden"}
                           </button>
                         ))}
+                      {busy === `v-${v.id}` && <VoiceDownloadBar />}
                     </td>
                   </tr>
                 ))}

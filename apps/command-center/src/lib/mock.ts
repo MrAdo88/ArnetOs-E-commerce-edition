@@ -5307,6 +5307,10 @@ export function createMockBackend(
       installedVoices.add(id);
       append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
     },
+    async voiceDownloadProgress() {
+      // Demo: installeren gaat direct, er loopt dus nooit iets.
+      return [];
+    },
     async voiceRemoveVoice(id) {
       installedVoices.delete(id);
       append("Stem verwijderd", id);

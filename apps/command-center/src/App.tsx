@@ -61,6 +61,14 @@ import type { N8nDraft } from "./lib/n8nDraft";
 /** B211: Normaal 14px, Groot (aanbevolen) ±16px, Extra groot ±18px basistekst. */
 export const TEXT_SCALE: Record<string, number> = { normaal: 1, groot: 1.15, extra: 1.3 };
 
+/**
+ * B222: de zoom van het venster zelf (Tauri setZoom). Een ingebouwde browser (ChatGPT, Claude) ligt als
+ * apart venster bovenop de app en wordt in echte schermpunten geplaatst; de maten uit de pagina (CSS) moeten
+ * daarom met deze factor worden vermenigvuldigd, anders steekt hij buiten zijn vak. 1 = geen vensterzoom.
+ */
+let nativeZoom = 1;
+export const nativeZoomFactor = () => nativeZoom;
+
 export type { Page } from "./lib/navigatie";
 
 interface AppState {
@@ -203,7 +211,13 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
       import("@tauri-apps/api/webview")
         .then((m) => m.getCurrentWebview().setZoom(scale))
+        .then(() => {
+          nativeZoom = scale;
+          // Ingebouwde browsers opnieuw plaatsen met de nieuwe maten.
+          window.dispatchEvent(new Event("resize"));
+        })
         .catch(() => {
+          nativeZoom = 1;
           root.style.setProperty("zoom", String(scale));
         });
     } else {
