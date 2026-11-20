@@ -74,14 +74,23 @@ getekend). Niet gemeten in de echte Tauri-app, niet op Windows of macOS, niet me
 - `docs/aria-2d5/`: schermafbeeldingen, de meetgegevens en een korte video (alleen ter illustratie; de
   video is geen bewijs van de beeldsnelheid).
 
+## In de echte app (Linux, 20-11-2026)
+
+De app zelf (Tauri, WebKitGTK) is gestart op een virtueel scherm zonder grafische kaart, met een schone
+testmap. Het voorbeeld bij Instellingen draait daar (gemeten door de app zelf: 27–38 beelden per seconde,
+alles door de processor getekend). In de uitklapbare ARIA-balk stond ARIA eerst stil: het levende portret
+kwam in de verborgen vaste balk terecht (er bestaan twee balken tegelijk). Hersteld: ARIA zoekt haar plek
+nu binnen haar eigen balk. Daarna beweegt en knippert ze ook daar (`docs/aria-2d5/echte-app-*.png`).
+Niet gemeten: de beeldsnelheid in de balk van de echte app (daar staat geen teller), en alles op een
+computer met grafische kaart, Windows of macOS.
+
 ## Wat nog niet kan (eerlijk)
 
 - **Geen armen of handen.** De goedgekeurde afbeelding is een portret tot de schouders. Zwaaien, wijzen en
   een open handgebaar kunnen pas als er goedgekeurd beeld van armen en handen is. De code voor gebaren
   (`gestureFor`, `gestureTargets`) staat klaar maar tekent nu niets.
 - **Geen kantoor of skyline.** De goedgekeurde afbeelding heeft een blauwe studio-achtergrond.
-- Tussen de losse krullen en de hals zit nog een stukje achtergrond aan ARIA vast; de rand van het blauw
-  aangelichte haar is met de hand getrokken.
-- De mondbinnenkant (tanden, tong) is een eerste versie.
+- De rand van het blauw aangelichte haar is met de hand getrokken. (De achtergrond tussen de losse krullen
+  en de hals is losgemaakt; de tanden zijn één doorlopende rij.)
 - De master is een vergroting van 482×749: fijne details zijn door de vergroter ingevuld.
 - Lipsync is getest met een proefgeluid, niet met de echte stem van ARIA (Piper) in de app.

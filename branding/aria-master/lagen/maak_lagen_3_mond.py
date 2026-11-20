@@ -13,14 +13,22 @@ tong = Image.new("RGBA", (w, h), (0, 0, 0, 0)); td = ImageDraw.Draw(tong)
 td.ellipse([w * 0.2, h * 0.46, w * 0.8, h * 1.05], fill=(214, 104, 112, 255))
 td.ellipse([w * 0.34, h * 0.5, w * 0.62, h * 0.72], fill=(236, 140, 146, 255))
 tong = tong.filter(ImageFilter.GaussianBlur(SS * 7)); img.paste(tong, (0, 0), tong)
-# boventanden: een licht gebogen rij met zachte scheidingen en schaduw van de bovenlip
+# boventanden: één doorlopende, licht gebogen rij met zachte naden (geen losse blokjes)
 teeth = Image.new("RGBA", (w, h), (0, 0, 0, 0)); t2 = ImageDraw.Draw(teeth)
-for i in range(8):
-    cx = w * (0.17 + i * 0.0943); bend = ((i - 3.5) / 3.5) ** 2
-    top = h * (0.13 - 0.03 * bend); bot = h * (0.36 - 0.07 * bend)
-    shade = int(248 - 34 * bend)
-    t2.rounded_rectangle([cx - w * 0.044, top, cx + w * 0.044, bot], radius=SS * 9, fill=(shade, shade - 3, shade - 10, 255))
-teeth = teeth.filter(ImageFilter.GaussianBlur(SS * 0.9)); img.paste(teeth, (0, 0), teeth)
+pts_top, pts_bot = [], []
+for k in range(41):
+    u_ = k / 40; bend = (u_ * 2 - 1) ** 2
+    xk = w * (0.13 + 0.74 * u_)
+    pts_top.append((xk, h * (0.10 - 0.02 * bend))); pts_bot.append((xk, h * (0.36 - 0.10 * bend)))
+t2.polygon(pts_top + pts_bot[::-1], fill=(246, 243, 236, 255))
+teeth = teeth.filter(ImageFilter.GaussianBlur(SS * 1.6))
+ta = np.asarray(teeth).astype(np.float32)
+uu = (xx / w - 0.13) / 0.74
+shade = 1 - 0.20 * (uu * 2 - 1) ** 2                      # naar de mondhoeken donkerder
+seam = 1 - 0.10 * np.clip(1 - np.abs(((uu * 8) % 1) - 0.5) * 2 * 6, 0, 1) * np.clip((v - 0.14) / 0.1, 0, 1)   # zachte naden
+ta[..., :3] *= (shade * seam)[..., None]
+ta[..., :3] *= (1 - 0.10 * np.clip((0.2 - v) / 0.1, 0, 1))[..., None]
+teeth = Image.fromarray(np.clip(ta, 0, 255).astype(np.uint8), "RGBA"); img.paste(teeth, (0, 0), teeth)
 sh = Image.new("RGBA", (w, h), (0, 0, 0, 0)); ImageDraw.Draw(sh).rectangle([0, 0, w, h * 0.2], fill=(20, 4, 8, 150)); sh = sh.filter(ImageFilter.GaussianBlur(SS * 10)); img.paste(sh, (0, 0), sh)
 img = img.resize((x1 - x0, y1 - y0), Image.LANCZOS)
 mouth = Image.new("RGBA", (W, H), (0, 0, 0, 0)); mouth.paste(img.convert("RGBA"), (x0, y0)); mouth.save(L + "/mond_binnenkant.png")

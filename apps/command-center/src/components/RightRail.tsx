@@ -242,7 +242,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             <section className="rail-profile" aria-label={`${aria}, jouw AI Teamleider`}>
               <img className="rail-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />
               {/* Plek voor ARIA 2.5D (B227): het levende personage neemt hier de plaats van het vaste portret in. */}
-              <div id={ARIA_STAGE_SLOT} className="rail-aria-slot" />
+              <div className={ARIA_STAGE_SLOT} />
               <div className="rail-id">
                 <b>{aria}</b>
                 <small>Jouw AI Teamleider</small>

@@ -27,8 +27,9 @@ seconde in de rechterbalk); niet in de echte app, niet op Windows of macOS, niet
 - jouw oordeel over de beweging (video en schermafbeeldingen in `docs/aria-2d5/`);
 - armen en handen (zwaaien, wijzen): pas mogelijk met goedgekeurd beeld van armen en handen;
 - een kantoor met skyline als achtergrond: pas mogelijk met goedgekeurd beeld;
-- de rand rond de losse krullen netter; mondbinnenkant verfijnen;
-- proberen in de echte app (Linux), daarna Windows en macOS; lipsync met de echte stem.
+- ✅ beweging door jou goedgekeurd; rand rond de krullen en de tanden verfijnd;
+- ✅ geprobeerd in de echte app op Linux (virtueel scherm, zonder grafische kaart): werkt, ook in de uitklapbare balk (daar zat een fout, hersteld);
+- Windows en macOS, een computer met grafische kaart, en lipsync met de echte stem: nog niet getest.
 
 ## Modelregister: alleen gekoppelde AI krijgt een taak (B208) (20-11)
 

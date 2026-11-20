@@ -65,7 +65,7 @@ export function mouthLevel(state: VoiceState, levels: readonly number[]): number
 }
 
 /** De plek in de kop van de rechterbalk waar het 2.5D-personage het vaste portret vervangt. */
-export const ARIA_STAGE_SLOT = "rail-aria-stage";
+export const ARIA_STAGE_SLOT = "rail-aria-slot";
 
 export function AriaAvatar({ state, levels, size = 168, work = null }: { state: VoiceState; levels: readonly number[]; size?: number; work?: AgentState | null }) {
   const { weergave } = useApp();
@@ -74,10 +74,19 @@ export function AriaAvatar({ state, levels, size = 168, work = null }: { state: 
   const mode = ariaPresentatie(weergave);
   // 2.5D staat in de kop van de rechterbalk, op de plaats van het vaste portret (zo blijven de stemmeter
   // en de knoppen eronder op hun plek). Bestaat die plek niet, dan staat het personage gewoon hier.
+  // De plek wordt gezocht binnen de EIGEN balk (er kunnen er twee bestaan: de vaste balk en de uitklapbare),
+  // en opnieuw als die plek intussen vervangen is.
+  const marker = useRef<HTMLSpanElement>(null);
   const [slot, setSlot] = useState<HTMLElement | null | undefined>(undefined);
   useEffect(() => {
-    setSlot(mode === "2.5d" ? document.getElementById(ARIA_STAGE_SLOT) : undefined);
-  }, [mode]);
+    if (mode !== "2.5d") {
+      if (slot !== undefined) setSlot(undefined);
+      return;
+    }
+    if (slot && slot.isConnected) return;
+    const found = marker.current?.closest(".rail")?.querySelector<HTMLElement>("." + ARIA_STAGE_SLOT) ?? null;
+    if (found !== slot) setSlot(found);
+  });
   if (mode === "2d") return null;
   const preset = getAvatarPreset(weergave.aria_avatar);
   const activity = ariaActivity(state, work);
@@ -88,13 +97,18 @@ export function AriaAvatar({ state, levels, size = 168, work = null }: { state: 
     <Avatar3DView avatarId={preset.id} custom={weergave.avatar_custom?.aria} size={size} status={activity} animated={moving} audioLevel={audioLevel} audioViseme={audioViseme} />
   ) : null;
   if (mode === "2.5d") {
-    if (slot === undefined) return null; // de plek wordt nog opgezocht
+    if (slot === undefined) return <span ref={marker} hidden />; // de plek wordt nog opgezocht
     const view = (
       <div className="aria-avatar" data-activity={activity} data-presentatie={mode}>
         <Aria2D5View status={activity} animated={moving} audioLevel={audioLevel} audioViseme={audioViseme} width={slot ? 140 : 220} name={weergave.assistant_name || "ARIA"} />
       </div>
     );
-    return slot ? createPortal(view, slot) : view;
+    return (
+      <>
+        <span ref={marker} hidden />
+        {slot ? createPortal(view, slot) : view}
+      </>
+    );
   }
   return (
     <div className="aria-avatar" data-activity={activity} data-presentatie={mode}>

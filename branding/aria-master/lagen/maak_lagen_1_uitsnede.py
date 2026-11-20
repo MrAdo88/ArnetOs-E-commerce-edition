@@ -22,14 +22,26 @@ solid_img = Image.fromarray((solid * 255).astype(np.uint8))
 # gaten dichten (alles wat niet vanaf de rand bereikbaar is, hoort bij ARIA)
 inv = Image.fromarray(((~solid) * 255).astype(np.uint8)); canvas = Image.new("L", (W + 2, H + 2), 255); canvas.paste(inv, (1, 1))
 ImageDraw.floodfill(canvas, (0, 0), 64)
-filled = np.asarray(canvas.crop((1, 1, W + 1, H + 1))) != 64
+reach = np.asarray(canvas.crop((1, 1, W + 1, H + 1))) == 64
+# Alleen kleine gaatjes dichten. Grote ingesloten stukken (tussen de krullen en de hals) zijn achtergrond.
+holes = Image.fromarray(((~reach & ~solid) * 255).astype(np.uint8)).copy()   # kopie: anders is het beeld alleen-lezen
+keep_open = np.zeros((H, W), bool)
+for _ in range(5000):
+    idx = np.argwhere(np.asarray(holes) == 255)
+    if len(idx) == 0: break
+    y, x = idx[0]; ImageDraw.floodfill(holes, (int(x), int(y)), 128)
+    region = np.asarray(holes) == 128
+    if region.sum() > 2500: keep_open |= region
+    holes = Image.fromarray(np.where(region, 0, np.asarray(holes)).astype(np.uint8)).copy()
+filled = (~reach) & ~keep_open
+print("grote ingesloten stukken achtergrond losgemaakt: %d pixels" % keep_open.sum())
 hard = Image.fromarray((filled * 255).astype(np.uint8))
 alpha = hard.filter(ImageFilter.MaxFilter(7)).filter(ImageFilter.GaussianBlur(5))
 alpha.save(out + "/alpha_personage.png")
 fg = m.copy(); fg.putalpha(alpha); fg.save(out + "/personage.png")
 
 # achtergrond invullen achter ARIA: van grof naar fijn (push-pull)
-hole = np.asarray(hard.filter(ImageFilter.MaxFilter(41))) > 0     # ruime marge: geen haarrandjes in de achtergrond
+hole = np.asarray(hard.filter(ImageFilter.MaxFilter(33))) > 0     # ruime marge: geen haarrandjes in de achtergrond
 def fill(img, hole):
     h, w = hole.shape
     if not hole.any() or min(h, w) < 4: 
