@@ -644,6 +644,13 @@ jobs:
             kunt indrukken zijn groen, en ARIA begrijpt "prima, doe maar" of "nee, laat maar" als antwoord op haar vraag.
             Getest met tests en in de demo; nog niet op Windows of Mac.
 
+            v0.24.15: Nieuw onder Webshop: voorraad gelijk houden tussen Shopify, bol.com en WooCommerce. Kies de winkel
+            waar je voorraad klopt; ARNET koppelt producten op SKU (bij bol.com je referentie) en zet bij een verschil een
+            voorraadwijziging klaar in de andere winkel: met jouw goedkeuring, of als routine binnen jouw grenzen. Met
+            "Vanzelf gelijk houden" gebeurt dat elk kwartier na nieuwe gegevens; bol.com en WooCommerce worden nu ook elk
+            kwartier gelezen. Werkt in één richting: een verkoop op bol.com gaat niet vanzelf van de leidende voorraad af.
+            Getest met tests en nagebootste winkels; nog niet met twee echte winkels en nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
