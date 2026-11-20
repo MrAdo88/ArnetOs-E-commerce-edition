@@ -3671,3 +3671,5 @@ details.fold[open] > .fold-sum { margin-bottom: 10px; }
 html[data-beweging="uit"] .fold-chev { transition: none; }
 /* Niets meer achter de dockbalk onderaan: ruimte onder de laatste regel van elke pagina. */
 .main { padding-bottom: 150px; }
+/* Een ingeklapt blok is alleen zijn kop hoog (panel had een minimumhoogte). */
+.card:has(> details.fold:not([open])) { min-height: 0; }
