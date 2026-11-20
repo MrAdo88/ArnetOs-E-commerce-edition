@@ -2901,7 +2901,7 @@ describe("Command Center", () => {
     fireEvent.change(box.getByLabelText("Nieuwe bol.com-voorraad"), { target: { value: "8" } });
     fireEvent.click(box.getByRole("button", { name: "Voorraad aanpassen" }));
     expect(await box.findByText(/wacht op jouw goedkeuring .* Er is nog niets op bol.com veranderd/)).toBeTruthy();
-    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "bol.com voorraad HOES-1 (EAN 8712345678906): 3 → 8")).toBe(true);
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "bol.com voorraad HOES-1 (EAN 8712345678906): 5 → 8")).toBe(true);
     // Staffelprijs: prijsknop uit, en de kern weigert het ook.
     fireEvent.change(box.getByLabelText("bol.com-aanbieding om aan te passen"), { target: { value: "b2-demo" } });
     fireEvent.change(box.getByLabelText("Nieuwe bol.com-prijs"), { target: { value: "35" } });
@@ -2944,6 +2944,36 @@ describe("Command Center", () => {
     fireEvent.change(box.getByLabelText("WooCommerce-product om aan te passen"), { target: { value: "v:20:21" } });
     fireEvent.click(box.getByRole("button", { name: "Publiceren" }));
     expect(await box.findByText(/"WooCommerce publiceren: Shirt" wacht op jouw goedkeuring/)).toBeTruthy();
+  });
+
+  it("B212: voorraad gelijk houden tussen Shopify, bol.com en WooCommerce op SKU", async () => {
+    const backend = createMockBackend("e-commerce");
+    await backend.saveSettings({ ...(await backend.getSettings()), shopify_shop: "testwinkel" });
+    await backend.shopifySyncNow();
+    for (const [k, v] of [["bol_client_id", "x"], ["bol_client_secret", "y"], ["woo_url", "https://winkel.nl"], ["woo_consumer_key", "ck"], ["woo_consumer_secret", "cs"]] as const) await backend.setSecret(k, v);
+    await backend.bolSyncNow();
+    await backend.wooSyncNow();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Webshop");
+    const box = within(await screen.findByRole("region", { name: "Voorraad gelijk houden" }));
+    // Shopify leidend: HOES-1 heeft 3 in Shopify en WooCommerce, maar 5 op bol.com.
+    fireEvent.click(box.getByRole("button", { name: "Nu vergelijken" }));
+    expect(await box.findByText(/1 verschil\(len\) gevonden; 0 product\(en\) zijn al gelijk/)).toBeTruthy();
+    expect(within(box.getByRole("list", { name: "Voorraadverschillen" })).getByText(/bol.com: 5 → 3/)).toBeTruthy();
+    // Gelijk zetten: via de gewone regels (zonder routine wacht het op jou).
+    fireEvent.click(box.getByRole("button", { name: "Gelijk zetten" }));
+    expect(await box.findByText("Klaargezet: 0 als routine, 1 wacht op jouw goedkeuring.")).toBeTruthy();
+    expect((await backend.listApprovals("wacht", 100)).some((a) => a.title === "bol.com voorraad HOES-1 (EAN 8712345678906): 5 → 3")).toBe(true);
+    // Nog een keer: dezelfde wijziging gebeurt niet dubbel.
+    expect((await backend.stockSyncRun("shopify")).skipped.join(" ")).toMatch(/niets dubbel/);
+    // Met WooCommerce leidend: Shopify blijft 3 = 3, bol.com 5 → 3.
+    expect((await backend.stockSyncPlan("woo")).diffs.map((d) => `${d.platform}:${d.target}`)).toEqual(["bol:3"]);
+    // Vanzelf gelijk houden aanzetten.
+    fireEvent.click(box.getByLabelText("Vanzelf gelijk houden"));
+    expect(await box.findByText(/Aan: Shopify is leidend/)).toBeTruthy();
+    expect((await backend.stockSyncGet()).enabled).toBe(true);
+    await expect(backend.stockSyncSet(true, "amazon")).rejects.toMatch(/Onbekende winkel/);
   });
 
   it("Groei: Shopify-product met bewijs, en de noodstop houdt de analyse tegen", async () => {

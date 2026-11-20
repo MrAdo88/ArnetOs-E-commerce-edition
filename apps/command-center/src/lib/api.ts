@@ -278,6 +278,9 @@ import type {
   BolStatus,
   WooItem,
   WooStatus,
+  StockSyncConfig,
+  StockSyncOutcome,
+  StockSyncPlan,
   BusinessProposed,
   BusinessRule,
   ShopVariant,
@@ -712,6 +715,11 @@ export interface Backend {
   wooSyncNow(): Promise<WooStatus>;
   wooItems(): Promise<WooItem[]>;
   wooChange(kind: "prijs" | "voorraad" | "status", item: string, value: string): Promise<BusinessProposed>;
+  /** Voorraad gelijk houden (B212). */
+  stockSyncGet(): Promise<StockSyncConfig>;
+  stockSyncSet(enabled: boolean, master: string): Promise<StockSyncConfig>;
+  stockSyncPlan(master: string): Promise<StockSyncPlan>;
+  stockSyncRun(master: string): Promise<StockSyncOutcome>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
   financeOverview(): Promise<FinanceOverview>;
@@ -1305,6 +1313,10 @@ export const tauriBackend: Backend = {
   wooSyncNow: () => invoke("woo_sync_now"),
   wooItems: () => invoke("woo_items"),
   wooChange: (kind, item, value) => invoke("woo_change", { kind, item, value }),
+  stockSyncGet: () => invoke("stock_sync_get"),
+  stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),
+  stockSyncPlan: (master) => invoke("stock_sync_plan", { master }),
+  stockSyncRun: (master) => invoke("stock_sync_run", { master }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
   financeOverview: () => invoke("finance_overview"),

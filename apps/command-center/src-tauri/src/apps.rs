@@ -311,6 +311,37 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
+// --- Voorraad gelijk houden (B212) ---
+
+#[tauri::command]
+pub async fn stock_sync_get() -> Result<arnet_core::voorraadsync::Config, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::config(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn stock_sync_set(enabled: bool, master: String) -> Result<arnet_core::voorraadsync::Config, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::set_config(&db::open(&p)?, &p, enabled, &master)).await
+}
+
+#[tauri::command]
+pub async fn stock_sync_plan(master: String) -> Result<arnet_core::voorraadsync::Plan, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::plan(&db::open(&p)?, &master)).await
+}
+
+/// Nu gelijk zetten: zet voor elk verschil een voorraadwijziging klaar (goedkeuring of routine).
+#[tauri::command]
+pub async fn stock_sync_run(master: String) -> Result<arnet_core::voorraadsync::Outcome, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = arnet_core::store::load_settings(&p)?;
+        arnet_core::voorraadsync::run(&db::open(&p)?, &p, &settings, arnet_core::shopify_schrijven::AGENT_ID, &master)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn apps_meta_propose(network: String, text: String, image_file: String, image_url: String, when: String) -> Result<Action, String> {
     let p = paths()?;

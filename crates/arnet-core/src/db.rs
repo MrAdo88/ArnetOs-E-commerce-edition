@@ -1494,6 +1494,25 @@ CREATE TABLE IF NOT EXISTS business_ops (
 );
 ";
 
+/// V60 (B212): voorraad gelijk houden tussen winkels (instelling, pogingen) en het moment van de laatste
+/// automatische poging voor bol.com en WooCommerce.
+pub const SCHEMA_V60: &str = "
+CREATE TABLE IF NOT EXISTS voorraad_sync (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled    INTEGER NOT NULL DEFAULT 0,
+    master     TEXT NOT NULL DEFAULT 'shopify',
+    last_run   TEXT,
+    last_note  TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS voorraad_sync_tries (
+    try_key TEXT PRIMARY KEY,
+    at      TEXT NOT NULL
+);
+ALTER TABLE bol_sync ADD COLUMN last_attempt TEXT;
+ALTER TABLE woo_sync ADD COLUMN last_attempt TEXT;
+";
+
 /// V59 (B207): WooCommerce-producten en -varianten (momentopname) en de stand van het ophalen.
 pub const SCHEMA_V59: &str = "
 CREATE TABLE IF NOT EXISTS woo_items (
@@ -1644,7 +1663,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 59;
+pub const LATEST: i64 = 60;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1949,6 +1968,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     }
     if version < 59 {
         conn.execute_batch(&format!("{SCHEMA_V59} PRAGMA user_version = 59;")).map_err(err)?;
+    }
+    if version < 60 {
+        conn.execute_batch(&format!("{SCHEMA_V60} PRAGMA user_version = 60;")).map_err(err)?;
     }
     Ok(())
 }
