@@ -694,6 +694,12 @@ jobs:
             (automatisch)". Getest met tests en nagebootste AI-diensten; nog niet met echte AI-diensten en nog niet op
             Windows of Mac.
 
+            v0.24.22: Veiliger testen op Windows. Laat je een agent de tests van gedownloade code of van een werkkopie
+            draaien, dan krijgen die tests geen internet: ARNET zet daarvoor tijdelijk een regel in de Windows-firewall en
+            haalt die na de test weer weg. Windows vraagt daarvoor één keer per testrun om toestemming (kies Ja). Zeg je nee,
+            dan meldt ARNET eerlijk dat het internet niet dicht is. Getest op een Windows-computer van GitHub; de
+            toestemmingsvraag zelf en een echte testrun in de app nog niet op een gewone pc.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
