@@ -192,6 +192,34 @@ pub fn feed(conn: &Connection, paths: &Paths, limit: usize, sleutels: &[String])
         }
     }
 
+    // 5. Winkelacties (B222): klaargezet → routine of wacht op jou → uitvoeren → gecontroleerd/onzeker/mislukt.
+    //    Alleen wat er echt gebeurde: de stand komt uit de actie zelf, met het tijdstip van die stand.
+    let mut stmt = conn
+        .prepare(
+            "SELECT b.op_key, b.created_at, b.routine, a.title, a.status, a.updated_at
+             FROM business_ops b JOIN app_actions a ON a.id = b.action_id ORDER BY b.created_at DESC LIMIT ?1",
+        )
+        .map_err(err)?;
+    let rows = stmt
+        .query_map(params![n], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, bool>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, String>(5)?)))
+        .map_err(err)?;
+    for row in rows {
+        let (key, created, routine, title, status, updated) = row.map_err(err)?;
+        let start = if routine { "KLAARGEZET → ROUTINE (binnen jouw regels)" } else { "KLAARGEZET → WACHT OP JOU" };
+        lines.push(line(format!("biz:{key}:new"), created, &format!("Winkel: {title} — {start}"), sleutels));
+        let next = match status.as_str() {
+            "bezig" => Some("UITVOEREN"),
+            "gedaan" => Some("UITGEVOERD → GECONTROLEERD ✓"),
+            "onzeker" => Some("ONZEKER: kijk in de winkel"),
+            "mislukt" => Some("MISLUKT ✕"),
+            "afgewezen" => Some("AFGEWEZEN"),
+            _ => None,
+        };
+        if let Some(n) = next {
+            lines.push(line(format!("biz:{key}:{status}"), updated, &format!("Winkel: {title} — {n}"), sleutels));
+        }
+    }
+
     // Oudste eerst; bij gelijke tijd de vaste volgorde van de sleutel. Daarna alleen de laatste `limit`.
     lines.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.key.cmp(&b.key)));
     if lines.len() > limit {
@@ -224,6 +252,23 @@ mod tests {
         )
         .unwrap();
         conn.last_insert_rowid()
+    }
+
+    #[test]
+    fn winkelacties_met_hun_echte_stappen() {
+        let (_d, paths, conn) = setup();
+        crate::bedrijfsacties::tests::grant(&conn, &paths, "shopify", 3);
+        crate::bedrijfsacties::tests::enable(&conn, &paths, "shopify", crate::bedrijfsacties::PRIJS);
+        let ch = crate::bedrijfsacties::Change::Price { old: Some(1000), new: 1050 };
+        let a = crate::bedrijfsacties::propose(&conn, &paths, "shopify", crate::bedrijfsacties::PRIJS, "shopify", "prijs", "Prijs Hoes", "", &serde_json::json!({}), ch, "k1").unwrap();
+        let b = crate::bedrijfsacties::propose(&conn, &paths, "shopify", crate::bedrijfsacties::VOORRAAD, "shopify", "voorraad", "Voorraad Hoes", "", &serde_json::json!({}), crate::bedrijfsacties::Change::Stock { old: 3, new: 4 }, "k2").unwrap();
+        conn.execute("UPDATE app_actions SET status = 'gedaan', updated_at = '2099-01-01T00:00:00Z' WHERE id = ?1", [a.action.id]).unwrap();
+        let text: Vec<String> = feed(&conn, &paths, 300, &[]).unwrap().into_iter().map(|l| l.text).filter(|t| t.starts_with("Winkel:")).collect();
+        assert!(text.contains(&"Winkel: Prijs Hoes — KLAARGEZET → ROUTINE (binnen jouw regels)".to_string()), "{text:?}");
+        assert!(text.contains(&"Winkel: Prijs Hoes — UITGEVOERD → GECONTROLEERD ✓".to_string()));
+        assert!(text.contains(&"Winkel: Voorraad Hoes — KLAARGEZET → WACHT OP JOU".to_string()));
+        assert_eq!(text.iter().filter(|t| t.contains("Voorraad Hoes")).count(), 1, "wachtend: geen verzonnen vervolgstap");
+        assert!(b.waits_because.is_some());
     }
 
     #[test]

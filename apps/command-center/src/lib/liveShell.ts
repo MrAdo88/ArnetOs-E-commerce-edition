@@ -65,6 +65,8 @@ export function buildShellLines(
   work: WorkItem[],
   steps: Map<number, WorkStep[]>,
   approvals: Approval[],
+  /** B222: winkelacties (zelfde regels als liveshell.rs). */
+  business: { op_key: string; created_at: string; routine: boolean; title: string; status: string; updated_at: string }[] = [],
 ): ShellLine[] {
   const n = Math.min(Math.max(1, limit), SHELL_MAX_LINES);
   const lines: ShellLine[] = [];
@@ -90,6 +92,17 @@ export function buildShellLines(
   for (const a of [...approvals].sort((x, y) => y.id - x.id).slice(0, n)) {
     lines.push(mk(`appr:${a.id}:new`, a.created_at, `Akkoord gevraagd door ${a.agent_name}: ${a.title}`));
     if (a.decided_at) lines.push(mk(`appr:${a.id}:${a.status}`, a.decided_at, `Akkoord ${a.status}: ${a.title}`));
+  }
+  const NEXT: Record<string, string> = {
+    bezig: "UITVOEREN",
+    gedaan: "UITGEVOERD → GECONTROLEERD ✓",
+    onzeker: "ONZEKER: kijk in de winkel",
+    mislukt: "MISLUKT ✕",
+    afgewezen: "AFGEWEZEN",
+  };
+  for (const b of [...business].sort((x, y) => y.created_at.localeCompare(x.created_at)).slice(0, n)) {
+    lines.push(mk(`biz:${b.op_key}:new`, b.created_at, `Winkel: ${b.title} — ${b.routine ? "KLAARGEZET → ROUTINE (binnen jouw regels)" : "KLAARGEZET → WACHT OP JOU"}`));
+    if (NEXT[b.status]) lines.push(mk(`biz:${b.op_key}:${b.status}`, b.updated_at, `Winkel: ${b.title} — ${NEXT[b.status]}`));
   }
   lines.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
   return lines.slice(-n);

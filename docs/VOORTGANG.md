@@ -29,6 +29,13 @@ tegen de echte Gemini, OpenAI of Ollama, en niet in de app op een scherm. ⏳ Op
 - ✅ geldregel (B215, jouw keuze): de AI uit Instellingen mag ook zonder vinkje overnemen; een andere betaalde AI alleen met vinkje; nooit bij een geldbudget;
 - ✅ fase 3 (B214): scherm Instellingen → AI-modellen (wat werkt nu, gratis controleren), de knop "Bekijken en omzetten" bij Agents en de keuze "Aanbevolen (automatisch)". Getest met schermtests en bekeken in een browser met de demo-versie; niet in de echte Desktop-app en niet tegen echte AI-diensten;
 - ✅ fase 4 (B221): bij opstarten en na het koppelen of ontkoppelen van een sleutel wordt alles wat gekoppeld is vanzelf gratis gecontroleerd; een model dat geen tekst kan schrijven (zoek-, spraak- of beeldmodel) krijgt geen agenttaak; alle 15 verplichte tests zijn gedekt (4 en 6 vertaald naar hoe ARNET werkt, zie het plan). Getest met tests tegen nagebootste diensten; het controleren bij opstarten is niet in de echte app bekeken.
+## Aanvulvoorstel en winkelacties live (B222) (20-11)
+
+✅ Webshop → Aanvullen laat zien welke producten binnenkort op raken en hoeveel je ongeveer moet bijbestellen
+(verkoop van 30 dagen + levertijd). ARNET bestelt en betaalt niets. Elke winkelactie staat live in de Live Shell
+in het neurale web, met haar echte stappen (klaargezet → wacht/routine → uitvoeren → gecontroleerd). Getest met
+tests en de demo. ⏳ Open: verkopen op bol.com en WooCommerce tellen nog niet mee.
+
 ## Voorraad gelijk houden tussen winkels (B212) (20-11)
 
 ✅ Webshop → Voorraad gelijk houden: kies je leidende winkel. ARNET vergelijkt op SKU en zet verschillen klaar als

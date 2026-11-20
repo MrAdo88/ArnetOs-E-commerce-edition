@@ -311,6 +311,14 @@ pub async fn woo_change(kind: String, item: String, value: String) -> Result<Pro
     .await
 }
 
+// --- Aanvulvoorstel (B222): rekent alleen, bestelt niets ---
+
+#[tauri::command]
+pub async fn restock_suggestions() -> Result<Vec<arnet_core::aanvullen::Suggestion>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::aanvullen::suggestions(&db::open(&p)?)).await
+}
+
 // --- Voorraad gelijk houden (B212) ---
 
 #[tauri::command]

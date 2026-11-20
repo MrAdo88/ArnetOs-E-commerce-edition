@@ -2540,6 +2540,7 @@ pub fn run() {
             apps::woo_items,
             apps::woo_change,
             apps::stock_sync_get,
+            apps::restock_suggestions,
             apps::stock_sync_set,
             apps::stock_sync_plan,
             apps::stock_sync_run,

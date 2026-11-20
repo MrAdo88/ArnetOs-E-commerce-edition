@@ -36,9 +36,9 @@ in een gekoppelde winkel. Dat gebeurt altijd met jouw goedkeuring, of als routin
 | 8 | Amazon Seller (SP-API) | ⏳ Vraagt een geregistreerde Amazon-ontwikkelaarsapp (LWA). Dat is een aparte, langere aanvraag bij Amazon. |
 | 9 | WooCommerce | ✅ Code (B207): producten en varianten lezen, prijs, voorraad en publiceren, met dezelfde regels en controles. **Getest tegen een nagebootste WooCommerce-server; echt bewijs wacht op een REST-sleutel van een WooCommerce-winkel.** |
 | 10 | Over platforms heen (voorraad gelijk houden) | ✅ Code (B212): één leidende winkel, koppelen op SKU, verschillen worden voorraadwijzigingen met de gewone regels. Eén richting. **Echt bewijs wacht op twee gekoppelde winkels.** |
-| 11 | Doorlopend werk (24/7) | ✅ Code (B212): de agent-runtime leest Shopify, bol.com en WooCommerce elk kwartier en start "voorraad gelijk houden" vanzelf na nieuwe gegevens (als jij het aanzette), zolang ARNET of de achtergronddienst draait. Een aanvulvoorstel bij lage voorraad volgt. |
+| 11 | Doorlopend werk (24/7) | ✅ Code (B212): de agent-runtime leest Shopify, bol.com en WooCommerce elk kwartier en start "voorraad gelijk houden" vanzelf na nieuwe gegevens (als jij het aanzette), zolang ARNET of de achtergronddienst draait. Aanvulvoorstel bij lage voorraad (B222, alleen advies). |
 | 12 | ARIA voert opdrachten in gewone taal uit | ✅ De agents hebben het gereedschap `winkel.prijs`, `winkel.voorraad` en `winkel.publiceren`. |
-| 13 | Business Command Center | 🔄 Webshop → Winkelacties: wijzigen, routineregels, pauze en de laatste acties met hun echte status. Live-weergave in het neurale web volgt. |
+| 13 | Business Command Center | 🔄 Webshop: winkelacties, routineregels, pauze, bol.com, WooCommerce, voorraad gelijk houden en aanvullen. Winkelacties staan live in de Live Shell in het neurale web met hun echte stappen (B222). |
 | 14 | Goedkeuring, beveiliging en limieten | ✅ Bestaande noodstop, goedkeuringen en logboek. Nieuw: routineregels, pauzeknop en controle tegen dubbel uitvoeren. |
 | 15 | Eindtest (A–J) | ⏳ Zie hieronder. |
 
