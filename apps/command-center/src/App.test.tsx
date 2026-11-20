@@ -393,7 +393,7 @@ describe("Command Center", () => {
     // Instellen elders: knop naar het juiste blok in Instellingen
     fireEvent.click(screen.getByRole("button", { name: /Doorgaan/ }));
     fireEvent.click(screen.getByRole("button", { name: /Naar Instellingen → Livestream/ }));
-    expect(await screen.findByText("Livestream")).toBeTruthy();
+    expect((await screen.findAllByText("Livestream")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
   }, 60000); // 28 integraties + volledige Apps-catalogus; Windows 2025 CI kan >20s duren, assertions blijven ongewijzigd
 
   it("Apps: webhook naar Zapier en een post inplannen vanuit de contentkalender", async () => {
@@ -2553,7 +2553,7 @@ describe("Command Center", () => {
     expect(await p.findByText("2 startvraag/-vragen toegevoegd.")).toBeTruthy();
     // Projectmap alleen in de Developer Edition
     settingsTile("AI & Agents");
-    expect(await screen.findByText("Projecten (engineering-team)")).toBeTruthy();
+    expect((await screen.findAllByText("Projecten (engineering-team)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
   });
 
   it("E-commerce toont geen engineering-team", async () => {
@@ -2563,11 +2563,11 @@ describe("Command Center", () => {
     await screen.findAllByText("Klantenservice");
     expect(screen.queryByText("Engineering-lead")).toBeNull();
     settingsTile("Geavanceerd");
-    await screen.findByText("Netwerk (proxy)");
+    await screen.findAllByText("Netwerk (proxy)"); // B220: blokkop + kop in het blok
     expect(screen.queryByText("Projecten (engineering-team)")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
     fireEvent.click(screen.getByRole("button", { name: /^AI & Agents/ }));
-    await screen.findByText("AI-aanbieder");
+    await screen.findAllByText("AI-aanbieder"); // B220: blokkop + kop in het blok
     expect(screen.queryByText("Projecten (engineering-team)")).toBeNull();
   });
 
@@ -3366,14 +3366,14 @@ describe("Command Center", () => {
     expect(screen.queryByRole("button", { name: "Instellingen opslaan" })).toBeNull();
     // Zoeken: "proxy" vindt het netwerkblok, ook al zit dat onder Geavanceerd
     fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "proxy" } });
-    expect(await screen.findByText("Netwerk (proxy)")).toBeTruthy();
+    expect((await screen.findAllByText("Netwerk (proxy)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
     expect(screen.getByText(/1 onderdeel\/onderdelen gevonden/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "xyzzy" } });
     expect(await screen.findByText(/Niets gevonden/)).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "" } });
     // Tegel kiezen en terug
     fireEvent.click(screen.getByRole("button", { name: /^Geavanceerd/ }));
-    expect(await screen.findByText("Database (Supabase)")).toBeTruthy();
+    expect((await screen.findAllByText("Database (Supabase)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
     expect(screen.getByRole("button", { name: "Instellingen opslaan" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Alle instellingen/ }));
     // Downloads & Opslag verwijst naar de nieuwe pagina Downloads (B98)
@@ -3400,7 +3400,7 @@ describe("Command Center", () => {
     // Link vanaf Webshop opent meteen Apps & Accounts met het Shopify-blok
     nav("Webshop");
     fireEvent.click(await screen.findByRole("button", { name: /Koppel je winkel bij Instellingen/ }));
-    expect(await screen.findByText("Webshop (Shopify)")).toBeTruthy();
+    expect((await screen.findAllByText("Webshop (Shopify)")).length).toBeGreaterThan(0); // B220: blokkop + kop in het blok
     expect(screen.getByRole("heading", { name: "Apps & Accounts" })).toBeTruthy();
   });
 
@@ -4108,5 +4108,28 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     await waitFor(() => expect(document.documentElement.dataset.tekst).toBe("extra"));
     expect(document.documentElement.style.getPropertyValue("zoom")).toBe("1.3");
     expect((await backend.weergaveGet()).text_size).toBe("extra");
+  });
+});
+
+describe("Instellingen in inklapbare blokken (B220)", () => {
+  it("eerste blok open, de rest ingeklapt; klikken opent; zoeken en links openen het juiste blok", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const sec = (id: string) => document.querySelector(`details.settings-sec[data-section="${id}"]`) as HTMLDetailsElement;
+    await waitFor(() => expect(sec("ai-aanbieder")).toBeTruthy());
+    expect(sec("ai-aanbieder").open).toBe(true);
+    expect(sec("stemmen").open).toBe(false);
+    expect(sec("aria").open).toBe(false);
+    // Alleen bij de gekozen dienst de uitleg; de rest één korte regel.
+    expect(screen.getByText("Gratis en offline. AI draait op deze computer.")).toBeTruthy();
+    expect(screen.queryByText(/Eén sleutel voor honderden modellen/)).toBeNull();
+    // Klikken op de blokkop klapt open.
+    sec("stemmen").open = true;
+    fireEvent(sec("stemmen"), new Event("toggle"));
+    await waitFor(() => expect(sec("stemmen").open).toBe(true));
+    // Zoeken opent elk gevonden blok.
+    fireEvent.change(screen.getByLabelText("Zoek in instellingen"), { target: { value: "proxy" } });
+    await waitFor(() => expect(sec("netwerk")?.open).toBe(true));
   });
 });
