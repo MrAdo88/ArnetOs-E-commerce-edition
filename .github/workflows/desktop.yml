@@ -615,6 +615,11 @@ jobs:
             bijwerkt. Getest met tests, bol.com tegen een nagebootste server; nog niet met je echte bol.com-account en
             nog niet op een echte videokaart.
 
+            v0.24.11: Spraak op Windows kan nu echt op de videokaart rekenen (Voice Studio → Snelheid van gesprekken →
+            "Videokaart gebruiken", standaard uit). In 0.24.9 en 0.24.10 ontbrak dat onderdeel nog in de Windows-installer.
+            Zonder videokaart of zonder Vulkan-stuurprogramma rekent de processor zoals voorheen. Bij Stemprestaties zie je
+            of de videokaart echt meedeed. Nog niet getest op een pc met een echte videokaart.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
