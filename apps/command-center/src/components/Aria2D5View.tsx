@@ -55,9 +55,9 @@ export function Aria2D5View({ status, animated = true, audioLevel, audioViseme, 
     const el = host.current, bg = background.current, fg = foreground.current;
     if (!el || !bg || !fg) return;
     let cancelled = false, made: AriaStage | null = null;
-    void loadAriaImages().then((images) => {
+    void loadAriaImages().then(async (images) => {
       if (cancelled) return;
-      made = createAriaStage(el, bg, fg, images, {
+      made = await createAriaStage(el, bg, fg, images, {
       quality,
       onFail: () => setFailed(true),
       input: () => {
@@ -80,6 +80,11 @@ export function Aria2D5View({ status, animated = true, audioLevel, audioViseme, 
         }
       },
     });
+      if (cancelled) {
+        made?.dispose();
+        made = null;
+        return;
+      }
       if (!made) {
         setFailed(true);
         return;
