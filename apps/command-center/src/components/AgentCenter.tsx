@@ -295,7 +295,12 @@ export function AgentCenter({ agents, states, work }: { agents: Agent[]; states:
               </div>
               <div className="ac-cell model">
                 <span>AI-model</span>
-                <b title={modelText(l, globalLabel)}>{l.uses_default_model ? `Zoals iedereen` : modelText(l, globalLabel)}</b>
+                <b title={modelText(l, globalLabel)}>{l.uses_default_model ? `Aanbevolen (automatisch)` : modelText(l, globalLabel)}</b>
+                {l.takeover && (
+                  <span className="ac-pill warn" title={`${l.takeover.from_label} werkte niet: ${l.takeover.reason}`}>
+                    Laatste taak via {l.takeover.to_label}
+                  </span>
+                )}
               </div>
               <div className="ac-cell rights">
                 <span>Rechten</span>

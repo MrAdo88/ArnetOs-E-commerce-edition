@@ -84,9 +84,7 @@ is: niemand wordt op een AI gezet die niet werkt.
 het doorschakelen van punt 1. Zo is er één plek waar de keuze staat. Het scherm (fase 3) noemt die keuze
 "Aanbevolen (automatisch)".
 
-Nog niet in fase 2: de knoppen in het scherm (fase 3; de commando's `agents_invalid_models` en
-`agents_repair_models` staan klaar), en zichtbaar maken in de app wélke AI een taak heeft overgenomen (nu
-alleen terug te zien in het verbruik per aanbieder).
+De knoppen in het scherm kwamen in fase 3; zichtbaar maken wélke AI een taak overnam kwam in de afwerking (B225).
 
 ## Hoe fase 3 werkt (B214)
 
@@ -119,6 +117,14 @@ alleen terug te zien in het verbruik per aanbieder).
 - **Verbinding valt weg (test 15).** Een taak die mislukt doordat de verbinding wegvalt, telt geen verbruik, houdt
   geen budget vast en wijzigt geen instellingen. De dienst wordt daardoor niet uitgesloten; dezelfde taak lukt zodra
   het weer kan. Het opnieuw oppakken van de taak zelf doet de bestaande agent-runtime; daar is niets aan veranderd.
+
+## Afwerking (B225)
+
+- **Zichtbaar welke AI het werk deed.** Neemt een andere AI een taak over, dan legt de kern dat vast (tabel
+  `ai_takeovers`, schema V63: per agent de laatste overname met de reden). Agents → Alle agents toont bij die agent
+  "Laatste taak via …"; houd je de muis erop, dan zie je waarom de eigen AI niet werkte. Zodra de eigen keuze van de
+  agent weer werkt, verdwijnt de melding.
+- In de lijst met agents heet "Zoals iedereen" nu ook **Aanbevolen (automatisch)**.
 
 ## De 15 verplichte tests
 

@@ -420,6 +420,39 @@ pub fn replacement(conn: &Connection, settings: &Settings, allow: impl Fn(&Repla
     candidates.into_iter().find(|c| allow(c) && ready(conn, settings, &c.provider, &c.model))
 }
 
+/// De laatste overname voor een agent: welke AI nu echt voor hem werkt, en waarom (B225).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Takeover {
+    /// De AI die de agent zelf heeft (en die niet werkte).
+    pub from_label: String,
+    /// De AI die het werk deed.
+    pub to_label: String,
+    pub reason: String,
+    pub at: String,
+}
+
+/// Vastleggen dat `to_label` een taak van deze agent heeft overgenomen. Eén regel per agent.
+pub fn note_takeover(conn: &Connection, agent_id: &str, from_label: &str, to_label: &str, reason: &str) {
+    let _ = conn.execute(
+        "INSERT INTO ai_takeovers (agent_id, from_label, to_label, reason, at) VALUES (?1, ?2, ?3, ?4, ?5) \
+         ON CONFLICT(agent_id) DO UPDATE SET from_label = ?2, to_label = ?3, reason = ?4, at = ?5",
+        params![agent_id, from_label, to_label, reason.chars().take(300).collect::<String>(), store::now()],
+    );
+}
+
+/// De eigen keuze van de agent werkt weer: er is geen overname meer.
+pub fn clear_takeover(conn: &Connection, agent_id: &str) {
+    let _ = conn.execute("DELETE FROM ai_takeovers WHERE agent_id = ?1", [agent_id]);
+}
+
+pub fn last_takeover(conn: &Connection, agent_id: &str) -> Result<Option<Takeover>, String> {
+    conn.query_row("SELECT from_label, to_label, reason, at FROM ai_takeovers WHERE agent_id = ?1", [agent_id], |r| {
+        Ok(Takeover { from_label: r.get(0)?, to_label: r.get(1)?, reason: r.get(2)?, at: r.get(3)? })
+    })
+    .optional()
+    .map_err(err)
+}
+
 /// Voor één taak: is geen enkele eigen keuze van de agent bruikbaar, geef dan dezelfde instellingen
 /// met een AI die wél werkt, plus de naam daarvan. `None` = de agent kan (nog) met zijn eigen keuze
 /// werken, of er is niets dat mag overnemen. Slaat niets op: de keuze van de gebruiker blijft staan.
@@ -716,6 +749,11 @@ pub(crate) mod tests {
         let s = Settings { ollama_url: ollama, ..Settings::default() };
         assert_eq!(generate(&conn, &s, &Endpoints::default(), "marketing", "x", "y").unwrap(), "Lokaal antwoord");
         assert_eq!(seen.lock().unwrap().len(), 5);
+        // B225: de app kan eerlijk tonen welke AI het werk deed, en waarom.
+        let t = last_takeover(&conn, "marketing").unwrap().unwrap();
+        assert!(t.to_label == "Ollama" && t.reason.contains("niet ingevuld"), "{t:?}");
+        let line = crate::agentbeheer::overview(&conn).unwrap().into_iter().find(|l| l.id == "marketing").unwrap();
+        assert_eq!(line.takeover.as_ref().map(|t| t.to_label.as_str()), Some("Ollama"));
         // Test 11: de keuze van de gebruiker is niet gewijzigd...
         assert_eq!(get(&conn, "marketing").unwrap().config.model.primary, choice("compatibel", "gpt-4o-mini"));
         // ...en zodra die AI gekoppeld is, wordt die weer gebruikt (Ollama krijgt geen verzoek meer).
@@ -723,6 +761,7 @@ pub(crate) mod tests {
         let s = Settings { ai_compat_url: url.clone(), ollama_url: DEAD.into(), ..Settings::default() };
         assert_eq!(generate(&conn, &s, &Endpoints { compatible: Some(url), ..Endpoints::default() }, "marketing", "x", "y").unwrap(), "Uit de eigen keuze");
         assert_eq!(cloud.lock().unwrap().len(), 1);
+        assert!(last_takeover(&conn, "marketing").unwrap().is_none(), "de eigen keuze werkt weer: geen overname meer");
     }
 
     #[test]
