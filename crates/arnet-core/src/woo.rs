@@ -211,6 +211,24 @@ impl Woo {
     }
 }
 
+impl Woo {
+    /// Bestellingen sinds `after` (ISO 8601, UTC), 100 per pagina.
+    pub fn orders(&self, after: &str) -> Result<Vec<Value>, String> {
+        let mut out = Vec::new();
+        let mut page = 1;
+        loop {
+            let (v, pages) = self.get(&format!("/orders?per_page=100&page={page}&after={after}"))?;
+            let list = v.as_array().cloned().unwrap_or_default();
+            let n = list.len();
+            out.extend(list);
+            if page >= pages || page >= MAX_PAGES || n == 0 {
+                return Ok(out);
+            }
+            page += 1;
+        }
+    }
+}
+
 /// Leest alle producten en bewaart een momentopname. Schrijft niets naar de winkel.
 pub fn sync(conn: &Connection, woo: &Woo) -> Result<usize, String> {
     let items = woo.items()?;
@@ -477,6 +495,18 @@ mod tests {
 
     fn product(price: &str, sale: &str, stock: i64, status: &str) -> String {
         json!({ "id": 12, "name": "Bamboe hoes", "type": "simple", "sku": "HOES-1", "status": status, "regular_price": price, "sale_price": sale, "manage_stock": true, "stock_quantity": stock }).to_string()
+    }
+
+    #[test]
+    fn bestellingen_sinds_datum_per_pagina() {
+        let p1 = json!([{ "id": 1, "status": "completed", "date_created_gmt": "2026-11-18T10:00:00", "line_items": [{ "id": 11, "sku": "HOES-1", "quantity": 2 }] }]).to_string();
+        let p2 = json!([{ "id": 2, "status": "processing", "date_created_gmt": "2026-11-19T10:00:00", "line_items": [{ "id": 21, "sku": "HOES-1", "quantity": 1 }] }]).to_string();
+        let (base, seen) = server(vec![("200 OK", "X-WP-TotalPages: 2\r\n", p1), ("200 OK", "X-WP-TotalPages: 2\r\n", p2)]);
+        let list = woo(&base).orders("2026-10-20T00:00:00Z").unwrap();
+        assert_eq!(list.len(), 2);
+        let reqs = seen.lock().unwrap();
+        assert!(reqs[0].starts_with("GET /wp-json/wc/v3/orders?per_page=100&page=1&after=2026-10-20T00:00:00Z ") && reqs[1].contains("page=2"), "{}", reqs[0]);
+        assert_eq!(crate::verkopen::woo_lines(&list).iter().map(|l| l.quantity).sum::<i64>(), 3);
     }
 
     #[test]

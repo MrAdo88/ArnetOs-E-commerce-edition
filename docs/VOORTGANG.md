@@ -31,12 +31,18 @@ tegen de echte Gemini, OpenAI of Ollama, en niet in de app op een scherm. ⏳ Op
 - ✅ fase 4 (B221): bij opstarten en na het koppelen of ontkoppelen van een sleutel wordt alles wat gekoppeld is vanzelf gratis gecontroleerd; een model dat geen tekst kan schrijven (zoek-, spraak- of beeldmodel) krijgt geen agenttaak; alle 15 verplichte tests zijn gedekt (4 en 6 vertaald naar hoe ARNET werkt, zie het plan). Getest met tests tegen nagebootste diensten; het controleren bij opstarten is niet in de echte app bekeken.
 - ⚠️ de eerste poging om 0.24.16 uit te brengen mislukte door het modelregister: vier bestaande tests faalden op Windows en macOS omdat ze daar de echte sleutelkluis raakten (op Linux niet). Opgelost: tests raken de sleutelkluis nooit meer. De app zelf had geen fout.
 
+## Verkopen van bol.com en WooCommerce in het aanvulvoorstel (B223) (20-11)
+
+✅ Het aanvulvoorstel telt nu ook de verkoop op bol.com en WooCommerce mee (op dezelfde SKU). bol.com laat
+bestellingen maar 48 uur zien; ARNET bewaart ze elk kwartier, dus bol.com telt mee vanaf het koppelen. Getest
+tegen nagebootste servers. ⏳ Open: echte test met je accounts.
+
 ## Aanvulvoorstel en winkelacties live (B222) (20-11)
 
 ✅ Webshop → Aanvullen laat zien welke producten binnenkort op raken en hoeveel je ongeveer moet bijbestellen
 (verkoop van 30 dagen + levertijd). ARNET bestelt en betaalt niets. Elke winkelactie staat live in de Live Shell
 in het neurale web, met haar echte stappen (klaargezet → wacht/routine → uitvoeren → gecontroleerd). Getest met
-tests en de demo. ⏳ Open: verkopen op bol.com en WooCommerce tellen nog niet mee.
+tests en de demo. (Verkopen van bol.com en WooCommerce: zie B223.)
 
 ## Voorraad gelijk houden tussen winkels (B212) (20-11)
 

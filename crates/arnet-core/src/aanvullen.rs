@@ -8,7 +8,7 @@
 //!
 //! Alleen producten die binnen levertijd + 7 dagen op raken (of al op zijn of op de "bijna op"-grens staan)
 //! komen in de lijst. Zonder verkopen in 30 dagen: geen voorstel ("niet aanvullen tot er weer verkocht wordt").
-//! Verkopen op bol.com en WooCommerce tellen nog niet mee: ARNET leest daar (nog) geen bestellingen.
+//! Verkopen op bol.com en WooCommerce tellen mee op SKU (B223, `verkopen`); bol.com pas vanaf het koppelen.
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -56,6 +56,11 @@ fn sold(conn: &Connection) -> Result<std::collections::HashMap<String, i64>, Str
         .map_err(err)?;
     let rows = stmt.query_map(params![since], |r| Ok((r.get::<_, Option<String>>(0)?, r.get::<_, Option<String>>(1)?, r.get::<_, i64>(2)?))).map_err(err)?;
     let mut out = std::collections::HashMap::new();
+    // B223: bol.com en WooCommerce op SKU (bol.com via de referentie van de aanbieding).
+    for (sku, channel, qty) in crate::verkopen::sold_by_sku(conn, &since)? {
+        *out.entry(sku.clone()).or_insert(0) += qty;
+        *out.entry(format!("{channel}:{sku}")).or_insert(0) += qty;
+    }
     for row in rows {
         let (sku, product, qty) = row.map_err(err)?;
         if let Some(s) = sku.filter(|s| !s.trim().is_empty()) {
@@ -96,6 +101,13 @@ pub fn suggestions(conn: &Connection) -> Result<Vec<Suggestion>, String> {
         if !urgent {
             continue;
         }
+        // Uit welke winkels de verkoop komt (eerlijk: bol.com telt pas vanaf het koppelen).
+        let sku_key = v.sku.as_deref().map(|s| s.trim().to_lowercase()).unwrap_or_default();
+        let other: Vec<String> = [("bol", "bol.com"), ("woo", "WooCommerce")]
+            .iter()
+            .filter_map(|(c, n)| sold.get(&format!("{c}:{sku_key}")).filter(|q| **q > 0).map(|q| format!("{n} {q}")))
+            .collect();
+        let channels = if other.is_empty() { String::new() } else { format!(" (waarvan {}; bol.com telt vanaf het koppelen)", other.join(", ")) };
         let (order_qty, reason) = if sold_30d == 0 {
             (0, format!("Geen verkoop in {DAYS} dagen: niet aanvullen tot er weer verkocht wordt"))
         } else {
@@ -104,7 +116,7 @@ pub fn suggestions(conn: &Connection) -> Result<Vec<Suggestion>, String> {
             (
                 qty,
                 format!(
-                    "{sold_30d} verkocht in {DAYS} dagen; nog {} dag(en) voorraad; levertijd {lead_days} dagen{}; genoeg voor levertijd + {COVER} dagen",
+                    "{sold_30d} verkocht in {DAYS} dagen{channels}; nog {} dag(en) voorraad; levertijd {lead_days} dagen{}; genoeg voor levertijd + {COVER} dagen",
                     days_left.unwrap_or(0),
                     if lead.is_none() { " (aanname: vul de leverancier in bij Dropshipping)" } else { "" }
                 ),
@@ -195,6 +207,13 @@ mod tests {
         conn.execute("INSERT INTO suppliers (product_id, supplier, url, shipping_cents, lead_days, updated_at) VALUES ('p1', 'Bamboe BV', 'https://bamboe.nl', 0, 3, '2026-11-20T00:00:00Z')", []).unwrap();
         let h = suggestions(&conn).unwrap().remove(0);
         assert_eq!((h.order_qty, h.lead_assumed, h.supplier.as_deref()), (13, false, Some("Bamboe BV")));
+        // B223: verkoop op bol.com (zelfde SKU) telt mee: 30 + 15 = 45 → 1,5 per dag × 17 = 26 − 4 = 22.
+        let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+        conn.execute("INSERT INTO channel_sales (channel, line_id, order_id, at, day, sku, ean, quantity, seen_at) VALUES ('bol', 'I1', 'A1', '2026-01-01T00:00:00Z', ?1, 'hoes-1', '871', 15, '2026-01-01T00:00:00Z')", [&day]).unwrap();
+        let h = suggestions(&conn).unwrap().remove(0);
+        assert_eq!((h.sold_30d, h.order_qty), (45, 22));
+        assert!(h.reason.contains("waarvan bol.com 15"), "{}", h.reason);
+        conn.execute("DELETE FROM channel_sales", []).unwrap();
         let t = text(&conn).unwrap();
         assert!(t.contains("bestel ongeveer 13 stuks bij Bamboe BV") && t.contains("ARNET bestelt en betaalt niets"), "{t}");
     }
