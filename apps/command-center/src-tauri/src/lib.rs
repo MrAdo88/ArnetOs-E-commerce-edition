@@ -2397,6 +2397,9 @@ pub fn run() {
     if let Ok(p) = paths() {
         std::thread::spawn(move || arnet_core::mcp::http_supervisor(p));
     }
+    // B227 (keuze A van de founder): tests van code van buiten krijgen op Windows geen internet
+    // (tijdelijke firewallregel, één toestemmingsvraag van Windows per testrun).
+    arnet_core::engineering::set_windows_firewall(true);
     start_runtime_in_app();
     creative::start_workers();
     tauri::Builder::default()
