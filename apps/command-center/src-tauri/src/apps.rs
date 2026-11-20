@@ -145,6 +145,211 @@ pub async fn apps_notion_propose(parent: String, parent_title: String, title: St
     blocking(move || notion::propose_page(&db::open(&p)?, &p, gebruik::AGENT_ID, &parent, &parent_title, &title, &text)).await
 }
 
+/// B202: product als concept in Shopify voorstellen (pas na goedkeuring).
+#[tauri::command]
+pub async fn shopify_product_propose(title: String, description: String, price: String, images: Vec<String>, tags: Vec<String>) -> Result<Action, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = arnet_core::store::load_settings(&p)?;
+        arnet_core::shopify_schrijven::propose_product(&db::open(&p)?, &p, &settings, arnet_core::shopify_schrijven::AGENT_ID, &title, &description, &price, &images, &tags)
+    })
+    .await
+}
+
+// --- Business Action Orchestrator (B204) ---
+
+use arnet_core::bedrijfsacties::{self, Overview as BusinessOverview, Proposed, Rule};
+use arnet_core::shopify_schrijven::Variant;
+
+#[tauri::command]
+pub async fn business_overview() -> Result<BusinessOverview, String> {
+    let p = paths()?;
+    blocking(move || bedrijfsacties::overview(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn business_rule_set(rule: Rule) -> Result<Rule, String> {
+    let p = paths()?;
+    blocking(move || bedrijfsacties::set_rule(&db::open(&p)?, &p, &rule)).await
+}
+
+#[tauri::command]
+pub async fn business_pause(paused: bool) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || bedrijfsacties::set_paused(&db::open(&p)?, &p, paused)).await
+}
+
+#[tauri::command]
+pub async fn shopify_variants() -> Result<Vec<Variant>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::shopify_schrijven::variants(&db::open(&p)?)).await
+}
+
+/// De gebruiker zet zelf een wijziging klaar (via de Shopify-agent, dus dezelfde regels en controles).
+#[tauri::command]
+pub async fn shopify_change(kind: String, variant: String, value: String) -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = arnet_core::store::load_settings(&p)?;
+        let conn = db::open(&p)?;
+        let agent = arnet_core::shopify_schrijven::AGENT_ID;
+        match kind.as_str() {
+            "prijs" => arnet_core::shopify_schrijven::propose_price(&conn, &p, &settings, agent, &variant, &value),
+            "voorraad" => {
+                let n: i64 = value.trim().parse().map_err(|_| "Voorraad: een heel getal, bijvoorbeeld 8".to_string())?;
+                arnet_core::shopify_schrijven::propose_stock(&conn, &p, &settings, agent, &variant, n)
+            }
+            "status" => arnet_core::shopify_schrijven::propose_status(&conn, &p, &settings, agent, &variant, value == "ACTIVE"),
+            other => Err(format!("Onbekende wijziging: {other}")),
+        }
+    })
+    .await
+}
+
+// --- bol.com (B206) ---
+
+#[tauri::command]
+pub async fn bol_status() -> Result<arnet_core::bol::Status, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::bol::status(&db::open(&p)?)).await
+}
+
+/// Inloggen bij bol.com en alle aanbiedingen lezen (schrijft niets naar bol.com).
+#[tauri::command]
+pub async fn bol_sync_now() -> Result<arnet_core::bol::Status, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        match arnet_core::bol::client().and_then(|b| arnet_core::bol::sync(&conn, &b)) {
+            Ok(n) => {
+                store::append_log(&p, "Shopify", "bol.com-aanbiedingen gelezen", &format!("{n} aanbieding(en)"))?;
+                arnet_core::bol::status(&conn)
+            }
+            Err(e) => {
+                arnet_core::bol::record_error(&conn, &e)?;
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn bol_offers() -> Result<Vec<arnet_core::bol::Offer>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::bol::offers(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn bol_change(kind: String, offer: String, value: String) -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        let agent = arnet_core::shopify_schrijven::AGENT_ID;
+        match kind.as_str() {
+            "prijs" => arnet_core::bol::propose_price(&conn, &p, agent, &offer, &value),
+            "voorraad" => {
+                let n: i64 = value.trim().parse().map_err(|_| "Voorraad: een heel getal, bijvoorbeeld 8".to_string())?;
+                arnet_core::bol::propose_stock(&conn, &p, agent, &offer, n)
+            }
+            other => Err(format!("Onbekende wijziging: {other}")),
+        }
+    })
+    .await
+}
+
+// --- WooCommerce (B207) ---
+
+#[tauri::command]
+pub async fn woo_status() -> Result<arnet_core::woo::Status, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::woo::status(&db::open(&p)?)).await
+}
+
+/// Inloggen bij de WooCommerce-winkel en alle producten lezen (schrijft niets naar de winkel).
+#[tauri::command]
+pub async fn woo_sync_now() -> Result<arnet_core::woo::Status, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        match arnet_core::woo::client().and_then(|w| arnet_core::woo::sync(&conn, &w)) {
+            Ok(n) => {
+                store::append_log(&p, "Shopify", "WooCommerce-producten gelezen", &format!("{n} product(en) en variant(en)"))?;
+                arnet_core::woo::status(&conn)
+            }
+            Err(e) => {
+                arnet_core::woo::record_error(&conn, &e)?;
+                Err(e)
+            }
+        }
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn woo_items() -> Result<Vec<arnet_core::woo::Item>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::woo::items(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn woo_change(kind: String, item: String, value: String) -> Result<Proposed, String> {
+    let p = paths()?;
+    blocking(move || {
+        let conn = db::open(&p)?;
+        let agent = arnet_core::shopify_schrijven::AGENT_ID;
+        match kind.as_str() {
+            "prijs" => arnet_core::woo::propose_price(&conn, &p, agent, &item, &value),
+            "voorraad" => {
+                let n: i64 = value.trim().parse().map_err(|_| "Voorraad: een heel getal, bijvoorbeeld 8".to_string())?;
+                arnet_core::woo::propose_stock(&conn, &p, agent, &item, n)
+            }
+            "status" => arnet_core::woo::propose_status(&conn, &p, agent, &item, value == "publish"),
+            other => Err(format!("Onbekende wijziging: {other}")),
+        }
+    })
+    .await
+}
+
+// --- Aanvulvoorstel (B222): rekent alleen, bestelt niets ---
+
+#[tauri::command]
+pub async fn restock_suggestions() -> Result<Vec<arnet_core::aanvullen::Suggestion>, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::aanvullen::suggestions(&db::open(&p)?)).await
+}
+
+// --- Voorraad gelijk houden (B212) ---
+
+#[tauri::command]
+pub async fn stock_sync_get() -> Result<arnet_core::voorraadsync::Config, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::config(&db::open(&p)?)).await
+}
+
+#[tauri::command]
+pub async fn stock_sync_set(enabled: bool, master: String) -> Result<arnet_core::voorraadsync::Config, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::set_config(&db::open(&p)?, &p, enabled, &master)).await
+}
+
+#[tauri::command]
+pub async fn stock_sync_plan(master: String) -> Result<arnet_core::voorraadsync::Plan, String> {
+    let p = paths()?;
+    blocking(move || arnet_core::voorraadsync::plan(&db::open(&p)?, &master)).await
+}
+
+/// Nu gelijk zetten: zet voor elk verschil een voorraadwijziging klaar (goedkeuring of routine).
+#[tauri::command]
+pub async fn stock_sync_run(master: String) -> Result<arnet_core::voorraadsync::Outcome, String> {
+    let p = paths()?;
+    blocking(move || {
+        let settings = arnet_core::store::load_settings(&p)?;
+        arnet_core::voorraadsync::run(&db::open(&p)?, &p, &settings, arnet_core::shopify_schrijven::AGENT_ID, &master)
+    })
+    .await
+}
+
 #[tauri::command]
 pub async fn apps_meta_propose(network: String, text: String, image_file: String, image_url: String, when: String) -> Result<Action, String> {
     let p = paths()?;

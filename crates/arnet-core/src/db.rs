@@ -115,7 +115,7 @@ type AgentSeed = (&'static str, &'static str, &'static str, i64, Cents, Option<C
 
 const AGENTS: [AgentSeed; 11] = [
     ("ceo", "CEO", "Verdeelt taken, stelt prioriteiten en bewaakt de prestaties van alle agents", 3, 0, Some(0)),
-    ("shopify", "Shopify", "Producten, voorraad, bestellingen en prijzen (eerst alleen lezen)", 4, 0, Some(0)),
+    ("shopify", "Shopify", "Producten, voorraad, bestellingen en prijzen (aanpassen met jouw goedkeuring of routineregel)", 4, 0, Some(0)),
     ("assistent", "Executive Assistant", "Briefings en WhatsApp-meldingen bij budgetten, dalingen en goedkeuringen", 5, 0, Some(0)),
     ("marketing", "Marketing", "Advertenties, social media, e-mailcampagnes en SEO", 6, 0, Some(10_000)),
     ("video", "Video-editing", "Knippen, ondertitels en shorts/reels uit lange video's", 6, 0, Some(0)),
@@ -1455,8 +1455,157 @@ CREATE TABLE IF NOT EXISTS team_board (
 CREATE INDEX IF NOT EXISTS team_board_root ON team_board (root_id);
 ";
 
+/// V57 (B204): Business Action Orchestrator. Varianten uit Shopify (prijs/voorraad per variant), regels
+/// voor routinewerk per agent (autonomie 3: binnen jouw grenzen zonder te vragen), één pauzeknop voor
+/// alle automatische schrijfacties, en een sleutel per bedrijfsactie zodat niets twee keer gebeurt.
+pub const SCHEMA_V57: &str = "
+CREATE TABLE IF NOT EXISTS shopify_variants (
+    id                TEXT PRIMARY KEY,
+    product_id        TEXT NOT NULL,
+    title             TEXT NOT NULL,
+    sku               TEXT,
+    price_cents       INTEGER,
+    inventory         INTEGER,
+    inventory_item_id TEXT
+);
+CREATE INDEX IF NOT EXISTS shopify_variants_product ON shopify_variants (product_id);
+CREATE TABLE IF NOT EXISTS routine_rules (
+    agent_id       TEXT NOT NULL,
+    action         TEXT NOT NULL,
+    enabled        INTEGER NOT NULL DEFAULT 0,
+    max_change_pct INTEGER NOT NULL DEFAULT 10,
+    max_qty_delta  INTEGER NOT NULL DEFAULT 20,
+    max_per_day    INTEGER NOT NULL DEFAULT 20,
+    updated_at     TEXT NOT NULL,
+    PRIMARY KEY (agent_id, action)
+);
+CREATE TABLE IF NOT EXISTS routine_state (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    paused     INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS business_ops (
+    op_key     TEXT PRIMARY KEY,
+    action_id  INTEGER NOT NULL,
+    agent_id   TEXT NOT NULL,
+    action     TEXT NOT NULL,
+    routine    INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+";
+
+/// V60 (B212): voorraad gelijk houden tussen winkels (instelling, pogingen) en het moment van de laatste
+/// automatische poging voor bol.com en WooCommerce (eigen tabel: opnieuw migreren blijft veilig).
+pub const SCHEMA_V60: &str = "
+CREATE TABLE IF NOT EXISTS voorraad_sync (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled    INTEGER NOT NULL DEFAULT 0,
+    master     TEXT NOT NULL DEFAULT 'shopify',
+    last_run   TEXT,
+    last_note  TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS voorraad_sync_tries (
+    try_key TEXT PRIMARY KEY,
+    at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kanaal_pogingen (
+    kanaal       TEXT PRIMARY KEY,
+    last_attempt TEXT NOT NULL
+);
+";
+
+/// V61 (B208): modelregister — per AI-aanbieder de laatst bekende toestand en de modellen waar het account
+/// toegang toe heeft. Gedeeld door de app en de agent-runtime (`modelregister.rs`).
+/// V62 (B223): verkopen op bol.com en WooCommerce (per orderregel, één keer), voor het aanvulvoorstel.
+pub const SCHEMA_V62: &str = "
+CREATE TABLE IF NOT EXISTS channel_sales (
+    channel  TEXT NOT NULL,
+    line_id  TEXT NOT NULL,
+    order_id TEXT NOT NULL,
+    at       TEXT NOT NULL,
+    day      TEXT NOT NULL,
+    sku      TEXT NOT NULL DEFAULT '',
+    ean      TEXT NOT NULL DEFAULT '',
+    quantity INTEGER NOT NULL,
+    seen_at  TEXT NOT NULL,
+    PRIMARY KEY (channel, line_id)
+);
+CREATE INDEX IF NOT EXISTS channel_sales_day ON channel_sales (day);
+";
+
+pub const SCHEMA_V61: &str = "
+CREATE TABLE IF NOT EXISTS ai_provider_status (
+    provider   TEXT PRIMARY KEY,
+    status     TEXT NOT NULL,
+    message    TEXT NOT NULL DEFAULT '',
+    endpoint   TEXT NOT NULL DEFAULT '',
+    models     TEXT NOT NULL DEFAULT '[]',
+    checked_at TEXT NOT NULL
+);
+";
+
+/// V59 (B207): WooCommerce-producten en -varianten (momentopname) en de stand van het ophalen.
+pub const SCHEMA_V59: &str = "
+CREATE TABLE IF NOT EXISTS woo_items (
+    id                  TEXT PRIMARY KEY,
+    product_id          INTEGER NOT NULL,
+    variation_id        INTEGER,
+    name                TEXT NOT NULL,
+    sku                 TEXT NOT NULL DEFAULT '',
+    status              TEXT NOT NULL DEFAULT '',
+    regular_price_cents INTEGER,
+    on_sale             INTEGER NOT NULL DEFAULT 0,
+    manage_stock        INTEGER NOT NULL DEFAULT 0,
+    stock               INTEGER
+);
+CREATE TABLE IF NOT EXISTS woo_sync (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    last_sync  TEXT,
+    last_error TEXT
+);
+";
+
+/// V58 (B206): bol.com-aanbiedingen (momentopname) en de stand van het ophalen.
+pub const SCHEMA_V58: &str = "
+CREATE TABLE IF NOT EXISTS bol_offers (
+    offer_id        TEXT PRIMARY KEY,
+    ean             TEXT NOT NULL,
+    reference       TEXT NOT NULL DEFAULT '',
+    price_cents     INTEGER,
+    tiered          INTEGER NOT NULL DEFAULT 0,
+    stock           INTEGER,
+    corrected_stock INTEGER,
+    on_hold         INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS bol_sync (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    last_sync  TEXT,
+    last_error TEXT
+);
+";
+
 /// V53 (B121): online AI-koppeling met eigen inlog (OAuth 2.1, zie mcp_oauth.rs). Apps die zich
 /// aanmelden, inlogverzoeken die op "Toestaan" in ARNET wachten, en gehashte toegangssleutels.
+/// Autonome ontwikkelaar fase 6 (B171): zelf voorgestelde, geteste vaardigheden (reeksen lees-gereedschap).
+pub const SCHEMA_V56: &str = "
+CREATE TABLE IF NOT EXISTS vaardigheden (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    naam TEXT NOT NULL,
+    versie INTEGER NOT NULL,
+    omschrijving TEXT NOT NULL,
+    parameters TEXT NOT NULL,
+    stappen TEXT NOT NULL,
+    test TEXT NOT NULL,
+    status TEXT NOT NULL,
+    uitslag TEXT NOT NULL DEFAULT '',
+    gemaakt_door TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(naam, versie)
+);
+";
+
 pub const SCHEMA_V53: &str = "
 CREATE TABLE IF NOT EXISTS mcp_oauth_clients (
     id TEXT PRIMARY KEY,
@@ -1491,8 +1640,75 @@ CREATE TABLE IF NOT EXISTS mcp_oauth_tokens (
 CREATE INDEX IF NOT EXISTS mcp_oauth_tokens_client ON mcp_oauth_tokens (client_id);
 ";
 
+/// Task Commander (B164): eigen skills (herbruikbare opdracht voor één agent, met [velden]) en de
+/// werkstroombibliotheek (opgeslagen plannen voor meerdere agents).
+pub const SCHEMA_V54: &str = "
+CREATE TABLE IF NOT EXISTS skills (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    agent_id     TEXT NOT NULL,
+    instruction  TEXT NOT NULL,
+    criteria     TEXT NOT NULL DEFAULT '',
+    uses         INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflows (
+    id           INTEGER PRIMARY KEY,
+    name         TEXT NOT NULL,
+    description  TEXT NOT NULL DEFAULT '',
+    plan         TEXT NOT NULL,
+    uses         INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT,
+    created_at   TEXT NOT NULL,
+    updated_at   TEXT NOT NULL
+);
+";
+
+/// Universal Software Connector (B165): MCP-servers die de gebruiker toevoegt, en een recht per tool
+/// ("uit", "lezen" of "akkoord"; standaard uit). Tokens staan alleen in de keyring.
+pub const SCHEMA_V55: &str = "
+CREATE TABLE IF NOT EXISTS connector_servers (
+    id              INTEGER PRIMARY KEY,
+    name            TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    kind            TEXT NOT NULL CHECK (kind IN ('programma', 'https')),
+    command         TEXT NOT NULL DEFAULT '',
+    args            TEXT NOT NULL DEFAULT '[]',
+    url             TEXT NOT NULL DEFAULT '',
+    token_slot      INTEGER,
+    last_checked_at TEXT,
+    last_error      TEXT,
+    created_at      TEXT NOT NULL,
+    updated_at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS connector_tools (
+    server_id    INTEGER NOT NULL REFERENCES connector_servers (id),
+    name         TEXT NOT NULL,
+    description  TEXT NOT NULL DEFAULT '',
+    read_only    INTEGER NOT NULL DEFAULT 0 CHECK (read_only IN (0, 1)),
+    permission   TEXT NOT NULL DEFAULT 'uit' CHECK (permission IN ('uit', 'lezen', 'akkoord')),
+    input_schema TEXT NOT NULL DEFAULT '{}',
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (server_id, name)
+);
+";
+
+/// V63 (B226): de laatste keer dat een andere AI het werk van een agent overnam (modelregister), zodat de
+/// app eerlijk kan tonen welke AI nu echt voor die agent werkt. Eén regel per agent; de regel verdwijnt
+/// zodra de eigen keuze van de agent weer werkt.
+pub const SCHEMA_V63: &str = "
+CREATE TABLE IF NOT EXISTS ai_takeovers (
+    agent_id   TEXT PRIMARY KEY,
+    from_label TEXT NOT NULL,
+    to_label   TEXT NOT NULL,
+    reason     TEXT NOT NULL,
+    at         TEXT NOT NULL
+);
+";
+
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 53;
+pub const LATEST: i64 = 63;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1780,6 +1996,36 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 53 {
         conn.execute_batch(&format!("{SCHEMA_V53} PRAGMA user_version = 53;")).map_err(err)?;
     }
+    if version < 54 {
+        conn.execute_batch(&format!("{SCHEMA_V54} PRAGMA user_version = 54;")).map_err(err)?;
+    }
+    if version < 55 {
+        conn.execute_batch(&format!("{SCHEMA_V55} PRAGMA user_version = 55;")).map_err(err)?;
+    }
+    if version < 56 {
+        conn.execute_batch(&format!("{SCHEMA_V56} PRAGMA user_version = 56;")).map_err(err)?;
+    }
+    if version < 57 {
+        conn.execute_batch(&format!("{SCHEMA_V57} PRAGMA user_version = 57;")).map_err(err)?;
+    }
+    if version < 58 {
+        conn.execute_batch(&format!("{SCHEMA_V58} PRAGMA user_version = 58;")).map_err(err)?;
+    }
+    if version < 59 {
+        conn.execute_batch(&format!("{SCHEMA_V59} PRAGMA user_version = 59;")).map_err(err)?;
+    }
+    if version < 60 {
+        conn.execute_batch(&format!("{SCHEMA_V60} PRAGMA user_version = 60;")).map_err(err)?;
+    }
+    if version < 61 {
+        conn.execute_batch(&format!("{SCHEMA_V61} PRAGMA user_version = 61;")).map_err(err)?;
+    }
+    if version < 62 {
+        conn.execute_batch(&format!("{SCHEMA_V62} PRAGMA user_version = 62;")).map_err(err)?;
+    }
+    if version < 63 {
+        conn.execute_batch(&format!("{SCHEMA_V63} PRAGMA user_version = 63;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -1973,8 +2219,25 @@ mod tests {
         let configs: i64 = conn.query_row("SELECT COUNT(*) FROM agent_configs", [], |r| r.get(0)).unwrap();
         let sources: i64 = conn.query_row("SELECT COUNT(*) FROM learn_sources", [], |r| r.get(0)).unwrap();
         assert_eq!((version, tasks, limit, products, configs, sources), (LATEST, 1, 5000, 0, 0, 0));
+        // B164: nieuwe tabellen voor skills en werkstromen, leeg na de upgrade.
+        let skills: i64 = conn.query_row("SELECT COUNT(*) FROM skills", [], |r| r.get(0)).unwrap();
+        let flows: i64 = conn.query_row("SELECT COUNT(*) FROM workflows", [], |r| r.get(0)).unwrap();
+        assert_eq!((skills, flows), (0, 0));
+        // B165: connector-tabellen, leeg na de upgrade.
+        let servers: i64 = conn.query_row("SELECT COUNT(*) FROM connector_servers", [], |r| r.get(0)).unwrap();
+        assert_eq!(servers, 0);
         let oauth: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('mcp_oauth_clients', 'mcp_oauth_requests', 'mcp_oauth_tokens')", [], |r| r.get(0)).unwrap();
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
+        // V57–V60 (B204–B212): winkelacties, bol.com, WooCommerce en voorraad gelijk houden.
+        let shops: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen', 'channel_sales')", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(shops, 8, "V57–V62: tabellen voor winkelacties, voorraad en verkopen");
+        // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
+        let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
+        assert_eq!(providers, 0, "V61: modelregister");
+        let takeovers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_takeovers", [], |r| r.get(0)).unwrap();
+        assert_eq!(takeovers, 0, "V63: overnames door een andere AI");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.
@@ -1996,6 +2259,11 @@ mod tests {
         // V46 (B92): eigen takenlijst bestaat, leeg.
         let todos: i64 = conn.query_row("SELECT COUNT(*) FROM todos", [], |r| r.get(0)).unwrap();
         assert_eq!(todos, 0);
+        // V56 (B171): vaardighedenregister bestaat, leeg; de versie is de nieuwste.
+        let skills: i64 = conn.query_row("SELECT COUNT(*) FROM vaardigheden", [], |r| r.get(0)).unwrap();
+        assert_eq!(skills, 0);
+        let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+        assert!(v >= 56);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronRight, Eye, EyeOff, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { useApp } from "../App";
-import { DashboardBrowser, EditionSection, SystemSection, useAiStatus } from "./Dashboard";
+import { EditionSection, SystemSection, useAiStatus } from "./Dashboard";
+import { Fold } from "../components/Fold";
 import type { Page } from "../lib/navigatie";
 import { HOME_BLOCKS, homeSuggestions, type HomeSuggestion } from "../lib/rules";
 import { usePolled } from "../lib/hooks";
@@ -131,11 +132,19 @@ export function HomeMore() {
           case "aanbevolen":
             return <Suggestions key={b} />;
           case "bedrijf":
-            return <EditionSection key={b} />;
+            return (
+              <Fold key={b} title="Bedrijf en apps voor jouw editie" hint="Cijfers van vandaag en aanbevolen gratis programma's">
+                <EditionSection />
+              </Fold>
+            );
           case "systeem":
-            return <SystemSection key={b} />;
+            return (
+              <Fold key={b} title="Status van ARNET" hint="AI-aanbieder, database, agentdienst en de briefing">
+                <SystemSection />
+              </Fold>
+            );
           case "browser":
-            return <DashboardBrowser key={b} />;
+            return null; // staat sinds 19-11 vast onder het neurale web (Home.tsx)
           default:
             return null;
         }

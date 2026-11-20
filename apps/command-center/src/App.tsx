@@ -9,6 +9,7 @@ import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { Topbar } from "./components/Topbar";
 import { CommandPalette } from "./components/CommandPalette";
 import { RightRail } from "./components/RightRail";
+import { LiveStrip } from "./components/LiveStrip";
 import { Dashboard } from "./pages/Dashboard";
 import { Agents } from "./pages/Agents";
 import { Tasks } from "./pages/Tasks";
@@ -32,6 +33,10 @@ import { Onboarding } from "./pages/Onboarding";
 import { MyTeam } from "./pages/MyTeam";
 import { I18nProvider, dirOf, translate, hasKey } from "./i18n";
 import { Apps } from "./pages/Apps";
+import { SoftwareRegister } from "./pages/SoftwareRegister";
+import { Commander } from "./pages/Commander";
+import { Connectors } from "./pages/Connectors";
+import { ServerPack } from "./pages/ServerPack";
 import { AiConnect } from "./pages/AiConnect";
 import { Browser } from "./pages/Browser";
 import { Marketing } from "./pages/Marketing";
@@ -51,6 +56,18 @@ import { Koppeling } from "./pages/Koppeling";
 import { Dock } from "./components/Dock";
 import { formatDateTime } from "./lib/format";
 import type { N8nDraft } from "./lib/n8nDraft";
+
+
+/** B211: Normaal 14px, Groot (aanbevolen) ±16px, Extra groot ±18px basistekst. */
+export const TEXT_SCALE: Record<string, number> = { normaal: 1, groot: 1.15, extra: 1.3 };
+
+/**
+ * B224: de zoom van het venster zelf (Tauri setZoom). Een ingebouwde browser (ChatGPT, Claude) ligt als
+ * apart venster bovenop de app en wordt in echte schermpunten geplaatst; de maten uit de pagina (CSS) moeten
+ * daarom met deze factor worden vermenigvuldigd, anders steekt hij buiten zijn vak. 1 = geen vensterzoom.
+ */
+let nativeZoom = 1;
+export const nativeZoomFactor = () => nativeZoom;
 
 export type { Page } from "./lib/navigatie";
 
@@ -92,6 +109,11 @@ interface AppState {
   /** Gekozen gesprek in de ARIA-balk ("aria" of een agent-id). */
   railAgent: string;
   setRailAgent: (agentId: string) => void;
+  /** Getypte opdracht voor ARIA van buiten de chat (Live Shell, B163): gaat door dezelfde router als de chat. */
+  askAria: (text: string) => void;
+  /** Laatste opdracht via askAria; de zichtbare rechterbalk neemt hem één keer over (claimAria). */
+  ariaCommand: { text: string; nonce: number } | null;
+  claimAria: (nonce: number) => boolean;
 }
 
 const AppContext = createContext<AppState | null>(null);
@@ -112,6 +134,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [newVersion, setNewVersion] = useState<string | null>(null);
   const [appVersion, setAppVersion] = useState<string | null>(null);
   const [railAgent, setRailAgent] = useState("aria");
+  const [ariaCommand, setAriaCommand] = useState<{ text: string; nonce: number } | null>(null);
+  const claimed = useRef(0);
   const [pendingApprovals, setPending] = useState<number | null>(null);
   const [edition, setEdition] = useState<Edition | null>(null);
   const [weergave, setW] = useState<Weergave>(DEFAULT_WEERGAVE);
@@ -175,6 +199,31 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     mq?.addEventListener?.("change", apply);
     return () => mq?.removeEventListener?.("change", apply);
   }, [weergave.theme, weergave.density, weergave.motion]);
+
+  // Tekstgrootte (B211): de hele app schaalt mee (tekst, knoppen, ruimte), zodat niets wordt afgekapt.
+  // In de app via de zoom van het venster (zoals Ctrl + in een browser; muis en schermbreedte kloppen dan),
+  // in de browser-demo via CSS-zoom.
+  const textSize = weergave.text_size ?? "groot";
+  useEffect(() => {
+    const root = document.documentElement;
+    const scale = TEXT_SCALE[textSize] ?? TEXT_SCALE.groot;
+    root.dataset.tekst = textSize;
+    if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
+      import("@tauri-apps/api/webview")
+        .then((m) => m.getCurrentWebview().setZoom(scale))
+        .then(() => {
+          nativeZoom = scale;
+          // Ingebouwde browsers opnieuw plaatsen met de nieuwe maten.
+          window.dispatchEvent(new Event("resize"));
+        })
+        .catch(() => {
+          nativeZoom = 1;
+          root.style.setProperty("zoom", String(scale));
+        });
+    } else {
+      root.style.setProperty("zoom", String(scale));
+    }
+  }, [textSize]);
 
   // Taal van de interface (B100): lang en schrijfrichting op <html> (Arabisch: rechts naar links)
   const uiLang = weergave.ui_language || "nl";
@@ -291,6 +340,20 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     },
     railAgent,
     setRailAgent,
+    askAria: (text: string) => {
+      const t = text.trim();
+      if (!t) return;
+      setRailAgent("aria");
+      if (weergave.rail_collapsed) setWeergave({ rail_collapsed: false });
+      if (typeof window !== "undefined" && window.matchMedia?.("(max-width: 1199px)").matches) setDrawerOpen(true);
+      setAriaCommand({ text: t, nonce: Date.now() });
+    },
+    ariaCommand,
+    claimAria: (nonce: number) => {
+      if (claimed.current === nonce) return false;
+      claimed.current = nonce;
+      return true;
+    },
   };
 
   const info = PAGES[page];
@@ -307,6 +370,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         <Sidebar editionPages={editionPages} />
 
         <main className={`main${page === "dashboard" ? " is-dashboard" : ""}${page === "koppeling" ? " is-skinned" : ""}`} ref={mainRef}>
+          <LiveStrip />
           {stop?.active && (
             <div className="stop-banner" role="alert">
               <strong>Noodstop actief</strong> sinds {stop.since ? formatDateTime(stop.since) : "onbekend"} — alle
@@ -336,7 +400,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
                     {tl(`group.${group.id}`, group.label)} › {tl(`nav.${page}`, info.label)}
                   </div>
                 )}
-                <h1>{page === "workspace" ? "AI Workspace" : page === "launcher" ? "Applicaties" : tl(`nav.${page}`, info.label)}</h1>
+                <h1>{page === "workspace" ? tl("nav.workspace", "Alle agents") : page === "launcher" ? "Applicaties" : tl(`nav.${page}`, info.label)}</h1>
               </header>
             )}
             {!showWizard && <PageErrorBoundary key={page}>
@@ -371,6 +435,10 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
             {page === "learning" && <Learning />}
             {page === "voice" && <VoiceStudio />}
             {page === "apps" && <Apps />}
+            {page === "software" && <SoftwareRegister />}
+            {page === "commander" && <Commander />}
+            {page === "connectors" && <Connectors />}
+            {page === "serverpack" && <ServerPack />}
             {page === "aiconnect" && <AiConnect />}
             {page === "browser" && <Browser />}
             {page === "stream" && <Stream />}

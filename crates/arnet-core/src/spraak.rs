@@ -20,7 +20,11 @@ use std::process::{Command, Stdio};
 
 pub const PIPER_RELEASE: &str = "2023.11.14-2";
 const PIPER_URL: &str = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2";
-const VOICE_URL: &str = "https://huggingface.co/rhasspy/piper-voices/resolve/main";
+/// Vaste versie van de stemmen (B177). Op "main" zijn alle vier de stemmen half november 2026 opnieuw
+/// getraind en vervangen; de controlesommen hieronder horen bij deze versie (2 november 2026). Met
+/// "main" mislukte daardoor elke stemdownload op de controlesom.
+const VOICE_REVISION: &str = "e7229f7d33a10e145e109b886d661984201ac3c4";
+const VOICE_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve";
 /// Langste opname die ARNET omzet: 2 minuten, 16 kHz, mono, 16 bit (+ kop).
 pub const MAX_RECORDING_BYTES: usize = 16_000 * 2 * 120 + 1024;
 /// Langste tekst die in één keer wordt voorgelezen.
@@ -247,8 +251,8 @@ pub fn install_voice(paths: &Paths, id: &str) -> Result<(), String> {
     }
     append_log(paths, "gebruiker", "Stem downloaden", &format!("{} ({} MB, licentie {})", v.label, v.onnx_size / 1_000_000, v.license))?;
     let dir = voices_dir(paths);
-    subtitles::download_checked(&format!("{VOICE_URL}/{}.onnx.json", v.path), &dir.join(format!("{}.onnx.json", v.id)), v.json_size, v.json_sha256)?;
-    subtitles::download_checked(&format!("{VOICE_URL}/{}.onnx", v.path), &dir.join(format!("{}.onnx", v.id)), v.onnx_size, v.onnx_sha256)?;
+    subtitles::download_checked(&format!("{VOICE_BASE}/{VOICE_REVISION}/{}.onnx.json", v.path), &dir.join(format!("{}.onnx.json", v.id)), v.json_size, v.json_sha256)?;
+    subtitles::download_checked(&format!("{VOICE_BASE}/{VOICE_REVISION}/{}.onnx", v.path), &dir.join(format!("{}.onnx", v.id)), v.onnx_size, v.onnx_sha256)?;
     append_log(paths, "gebruiker", "Stem geïnstalleerd", &format!("{} (controlesom klopt)", v.label))
 }
 
@@ -310,7 +314,139 @@ pub fn pick_voice(st: &SpeechStatus, chosen: &str, text: &str) -> Option<String>
 
 /// Tekst voorlezen: geeft het geluid terug als WAV. `speed` 0,5–2 (1 = normaal).
 pub fn speak(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
+    // Eerst de blijvende Piper (B177: 132 ms per zin in plaats van 402 ms); lukt dat niet, de oude weg.
+    let clean = spoken_text_max(text, MAX_SPOKEN_CHARS);
+    let st = status(paths);
+    if st.tts_ready && !clean.is_empty() {
+        if let Some(id) = pick_voice(&st, voice_id, &clean).filter(|id| !id.starts_with("mac:")) {
+            let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
+            match piper_worker::speak(paths, &id, &clean, speed) {
+                Ok(wav) => return Ok(wav),
+                Err(e) => eprintln!("blijvende Piper: {e}; terug naar los starten"),
+            }
+        }
+    }
     speak_max(paths, voice_id, text, speed, MAX_SPOKEN_CHARS)
+}
+
+/// De oude weg: Piper (of de Mac-stem) los gestart voor deze ene tekst. Voor metingen en als terugval.
+pub fn speak_once(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
+    speak_max(paths, voice_id, text, speed, MAX_SPOKEN_CHARS)
+}
+
+/// Piper als blijvend proces (B177): de stem wordt één keer geladen; elke regel op stdin wordt een
+/// WAV-bestand in een eigen tijdelijke map (pad op stdout). Eén zin tegelijk; na 10 minuten zonder
+/// gebruik stopt hij. Andere stem of snelheid = opnieuw starten.
+pub mod piper_worker {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, ChildStdin, ChildStdout};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    struct Worker {
+        child: Child,
+        stdin: ChildStdin,
+        stdout: BufReader<ChildStdout>,
+        dir: tempfile::TempDir,
+        voice: String,
+        speed_milli: i32,
+        last_used: Instant,
+    }
+
+    static WORKER: Mutex<Option<Worker>> = Mutex::new(None);
+    static REAPER: std::sync::Once = std::sync::Once::new();
+    const IDLE: Duration = Duration::from_secs(10 * 60);
+
+    fn start(paths: &Paths, voice_id: &str, speed: f32) -> Result<Worker, String> {
+        let v = voice(voice_id)?;
+        let exe = piper_exe(paths);
+        let exe_dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+        let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let mut cmd = crate::proces::stil(&exe);
+        cmd.arg("--model")
+            .arg(voices_dir(paths).join(format!("{}.onnx", v.id)))
+            .arg("--output_dir")
+            .arg(dir.path())
+            .args(["--length_scale", &format!("{:.2}", 1.0 / speed)])
+            .current_dir(&exe_dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if cfg!(target_os = "linux") {
+            cmd.env("LD_LIBRARY_PATH", &exe_dir);
+        }
+        let mut child = cmd.spawn().map_err(|e| format!("De stemmotor kon niet starten: {e}"))?;
+        let stdin = child.stdin.take().ok_or("Geen invoer")?;
+        let stdout = BufReader::new(child.stdout.take().ok_or("Geen uitvoer")?);
+        REAPER.call_once(|| {
+            std::thread::spawn(|| loop {
+                std::thread::sleep(Duration::from_secs(30));
+                if let Ok(mut g) = WORKER.try_lock() {
+                    if g.as_ref().is_some_and(|w| w.last_used.elapsed() >= IDLE) {
+                        if let Some(mut w) = g.take() {
+                            let _ = w.child.kill();
+                            let _ = w.child.wait();
+                        }
+                    }
+                }
+            });
+        });
+        Ok(Worker { child, stdin, stdout, dir, voice: voice_id.to_string(), speed_milli: (speed * 1000.0).round() as i32, last_used: Instant::now() })
+    }
+
+    /// Eén zin (of kort antwoord) uitspreken met de blijvende Piper. `text` is al opgeschoond.
+    pub fn speak(paths: &Paths, voice_id: &str, text: &str, speed: f32) -> Result<Vec<u8>, String> {
+        let line = text.replace(['\n', '\r'], " ");
+        let mut guard = WORKER.lock().map_err(|_| "interne fout".to_string())?;
+        let speed_milli = (speed * 1000.0).round() as i32;
+        let reuse = guard.as_mut().is_some_and(|w| w.voice == voice_id && w.speed_milli == speed_milli && matches!(w.child.try_wait(), Ok(None)));
+        if !reuse {
+            if let Some(mut old) = guard.take() {
+                let _ = old.child.kill();
+                let _ = old.child.wait();
+            }
+            *guard = Some(start(paths, voice_id, speed)?);
+        }
+        let w = guard.as_mut().expect("net gestart");
+        let result = (|| {
+            writeln!(w.stdin, "{line}").map_err(|e| e.to_string())?;
+            w.stdin.flush().map_err(|e| e.to_string())?;
+            let mut path = String::new();
+            if w.stdout.read_line(&mut path).map_err(|e| e.to_string())? == 0 {
+                return Err("de stemmotor stopte".to_string());
+            }
+            let path = PathBuf::from(path.trim());
+            // Alleen bestanden uit de eigen map lezen.
+            if path.parent() != Some(w.dir.path()) {
+                return Err("onverwachte uitvoer van de stemmotor".to_string());
+            }
+            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            let _ = std::fs::remove_file(&path);
+            if bytes.len() < 100 {
+                return Err("de stemmotor maakte geen geluid".to_string());
+            }
+            Ok(bytes)
+        })();
+        w.last_used = Instant::now();
+        if result.is_err() {
+            if let Some(mut old) = guard.take() {
+                let _ = old.child.kill();
+                let _ = old.child.wait();
+            }
+        }
+        result
+    }
+
+    /// Stoppen (bij afsluiten van de app).
+    pub fn stop() {
+        if let Ok(mut g) = WORKER.lock() {
+            if let Some(mut w) = g.take() {
+                let _ = w.child.kill();
+                let _ = w.child.wait();
+            }
+        }
+    }
 }
 
 /// Voice-over (Voice Studio): tekst inspreken en als WAV bewaren in `out_dir`. Geeft het pad terug.
@@ -364,7 +500,7 @@ fn speak_max(paths: &Paths, voice_id: &str, text: &str, speed: f32, max: usize) 
         let v = voice(&id)?;
         let exe = piper_exe(paths);
         let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
-        let mut cmd = Command::new(&exe);
+        let mut cmd = crate::proces::stil(&exe);
         cmd.arg("--model")
             .arg(voices_dir(paths).join(format!("{}.onnx", v.id)))
             .arg("--output_file")
@@ -484,20 +620,93 @@ pub fn clean_transcript(raw: &str) -> String {
         .join(" ")
 }
 
-/// Het taalmodel voor spraak (B86): het beste dat gedownload is (turbo > small > base). Voor een
-/// korte vraag weegt verstaan zwaarder dan een paar seconden extra.
-pub fn stt_model(paths: &Paths, _settings: &Settings) -> Result<PathBuf, String> {
-    subtitles::MODELS
-        .iter()
-        .rev()
-        .map(|m| (m, subtitles::models_dir(paths).join(m.file)))
-        .find(|(m, p)| std::fs::metadata(p).is_ok_and(|f| f.len() == m.size))
-        .map(|(_, p)| p)
-        .ok_or_else(|| "Download eerst het taalmodel voor spraakherkenning".to_string())
+/// Hoe whisper.cpp een gesproken vraag verwerkt (B177). Gemeten op een pc met 4 kernen (10 Nederlandse
+/// vragen): het zwaarste model (turbo) kostte 20 s per vraag, omdat whisper altijd een venster van 30 s
+/// doorrekent en met 5 kandidaten zoekt. "Snel" kiest small (of base) en zoekt rechtdoor (greedy); bij
+/// small rekent het alleen een venster ter lengte van de opname: 4,3 s → 1,2 s, mét minder fouten.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SttPlan {
+    pub model: PathBuf,
+    pub model_id: &'static str,
+    /// Rechtdoor zoeken (beam 1) in plaats van 5 kandidaten.
+    pub greedy: bool,
+    /// Encodervenster in whisper-frames (50 per seconde, max. 1500 = 30 s); 0 = volledig.
+    pub audio_ctx: u32,
+    pub threads: usize,
+    /// Videokaart gebruiken als die er is (B183, instelling `voice_stt_gpu`); anders `-ng`.
+    pub gpu: bool,
+}
+
+/// Volgorde per modus: snel = het eerste geïnstalleerde van small, base, turbo; nauwkeurig = turbo,
+/// small, base (het gedrag van vóór B177).
+fn order(mode: &str) -> [&'static str; 3] {
+    if mode == "nauwkeurig" { ["turbo", "small", "base"] } else { ["small", "base", "turbo"] }
+}
+
+fn installed(paths: &Paths, id: &str) -> Option<(&'static subtitles::ModelInfo, PathBuf)> {
+    let m = subtitles::model(id).ok()?;
+    let p = subtitles::models_dir(paths).join(m.file);
+    std::fs::metadata(&p).is_ok_and(|f| f.len() == m.size).then_some((m, p))
+}
+
+/// Encodervenster voor een opname van `secs` seconden: lengte + marge (2,5 s), minimaal 256 frames.
+pub fn audio_ctx_for(secs: f32) -> u32 {
+    let frames = (secs.max(0.0) * 50.0).ceil() as u32 + 128;
+    frames.clamp(256, 1500)
+}
+
+/// Rekenkernen voor whisper: alle beschikbare, met een plafond van 8 (daarboven nauwelijks winst).
+pub fn stt_threads() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).clamp(1, 8)
+}
+
+/// Lengte van een opname (16 kHz mono PCM, 44 bytes kop) in seconden.
+pub fn wav_seconds(wav: &[u8]) -> f32 {
+    wav.len().saturating_sub(44) as f32 / 32_000.0
+}
+
+/// Welk model en welke instellingen voor deze opname. Een vast gekozen model gaat voor, mits het
+/// volledig gedownload is; anders kiest de modus.
+pub fn stt_plan(paths: &Paths, settings: &Settings, secs: f32) -> Result<SttPlan, String> {
+    let fast = settings.voice_stt_mode != "nauwkeurig";
+    let fixed = (!settings.voice_stt_model.is_empty()).then(|| installed(paths, &settings.voice_stt_model)).flatten();
+    let (info, model) = fixed
+        .or_else(|| order(&settings.voice_stt_mode).iter().find_map(|id| installed(paths, id)))
+        .ok_or_else(|| "Download eerst het taalmodel voor spraakherkenning".to_string())?;
+    // Venster op maat alleen voor small: gemeten veilig (minder fouten). Bij base en turbo ging whisper
+    // daarmee soms tekst verzinnen (herhalingen), dus die rekenen het volle venster.
+    let window = fast && info.id == "small";
+    Ok(SttPlan { model, model_id: info.id, greedy: fast, audio_ctx: if window { audio_ctx_for(secs) } else { 0 }, threads: stt_threads(), gpu: settings.voice_stt_gpu })
+}
+
+/// Het taalmodel voor spraak (B86/B177): zie `stt_plan`.
+pub fn stt_model(paths: &Paths, settings: &Settings) -> Result<PathBuf, String> {
+    stt_plan(paths, settings, 0.0).map(|p| p.model)
+}
+
+/// De opties voor whisper-cli bij dit plan.
+pub fn plan_args(plan: &SttPlan) -> Vec<String> {
+    let mut a = vec!["-t".to_string(), plan.threads.to_string()];
+    if plan.greedy {
+        a.extend(["-bs", "1", "-bo", "1"].map(String::from));
+    }
+    if plan.audio_ctx > 0 {
+        a.extend(["-ac".to_string(), plan.audio_ctx.to_string()]);
+    }
+    if !plan.gpu {
+        a.push("-ng".into());
+    }
+    a
 }
 
 /// Opname omzetten naar tekst met whisper.cpp. `lang`: "nl", "en", "ar" of "auto".
 pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Result<String, String> {
+    let plan = SttPlan { model: model.to_path_buf(), model_id: "", greedy: false, audio_ctx: 0, threads: stt_threads(), gpu: false };
+    transcribe_with(whisper, &plan, wav, lang)
+}
+
+/// Zoals `transcribe`, met een plan (B177).
+pub fn transcribe_with(whisper: &Path, plan: &SttPlan, wav: &[u8], lang: &str) -> Result<String, String> {
     let wav = prepare_recording(wav)?;
     let wav = wav.as_slice();
     let lang = if ["nl", "en", "ar", "auto"].contains(&lang) { lang } else { "auto" };
@@ -505,15 +714,56 @@ pub fn transcribe(whisper: &Path, model: &Path, wav: &[u8], lang: &str) -> Resul
     let input = work.path().join("opname.wav");
     std::fs::write(&input, wav).map_err(|e| e.to_string())?;
     let base = work.path().join("tekst");
-    let out = Command::new(whisper)
-        .args(["-m", &model.to_string_lossy(), "-f", &input.to_string_lossy(), "-l", lang, "-nt", "-np", "-sns", "-otxt", "-of", &base.to_string_lossy()])
+    let out = crate::proces::stil(whisper)
+        .args(["-m", &plan.model.to_string_lossy(), "-f", &input.to_string_lossy(), "-l", lang, "-nt", "-np", "-sns", "-otxt", "-of", &base.to_string_lossy()])
+        .args(plan_args(plan))
         .output()
         .map_err(|e| format!("Spraakherkenning kon niet starten: {e}"))?;
     let txt = base.with_extension("txt");
     if !out.status.success() || !txt.is_file() {
         return Err("Spraakherkenning is mislukt".into());
     }
-    let text = clean_transcript(&std::fs::read_to_string(&txt).map_err(|e| e.to_string())?);
+    finish_transcript(&std::fs::read_to_string(&txt).map_err(|e| e.to_string())?)
+}
+
+/// Uitkomst van een gesproken vraag, met wat er gebruikt is en hoe lang het duurde (B177).
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Transcript {
+    pub text: String,
+    /// "base", "small" of "turbo".
+    pub model: String,
+    /// "whisper-server" (model blijft geladen) of "whisper-cli" (per vraag gestart).
+    pub engine: String,
+    /// Rekentijd van de spraakherkenning in milliseconden (gemeten in de kern).
+    pub ms: u64,
+}
+
+/// Spraak naar tekst voor een gesprek: plan uit de instellingen, eerst de blijvende server (als die
+/// meegeleverd is), anders whisper-cli.
+pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &str) -> Result<Transcript, String> {
+    let prepared = prepare_recording(wav)?;
+    let plan = stt_plan(paths, settings, wav_seconds(&prepared))?;
+    let dir = subtitles::whisper_dir();
+    let start = std::time::Instant::now();
+    if crate::spraak_server::server_bin(&dir, false).is_some() {
+        match crate::spraak_server::transcribe_in(&dir, &plan, &prepared, lang) {
+            Ok((raw, on_gpu)) => {
+                let text = finish_transcript(&raw)?;
+                let engine = if on_gpu { "whisper-server-gpu" } else { "whisper-server" };
+                return Ok(Transcript { text, model: plan.model_id.into(), engine: engine.into(), ms: start.elapsed().as_millis() as u64 });
+            }
+            // Server kapot of niet te starten: gewoon whisper-cli, en dat eerlijk melden in de diagnose.
+            Err(e) => eprintln!("whisper-server: {e}; terug naar whisper-cli"),
+        }
+    }
+    let cli = subtitles::whisper_bin(&dir)?;
+    let start = std::time::Instant::now();
+    let text = transcribe_with(&cli, &plan, &prepared, lang)?;
+    Ok(Transcript { text, model: plan.model_id.into(), engine: "whisper-cli".into(), ms: start.elapsed().as_millis() as u64 })
+}
+
+fn finish_transcript(raw: &str) -> Result<String, String> {
+    let text = clean_transcript(raw);
     if text.is_empty() || is_hallucination(&text) {
         return Err("Ik heb niets verstaan. Houd de knop ingedrukt terwijl je praat, en praat iets dichter bij de microfoon".into());
     }
@@ -577,10 +827,71 @@ mod tests {
     }
 
     #[test]
+    fn snel_kiest_small_dan_base_en_rekent_een_venster_op_maat() {
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let dir = subtitles::models_dir(&p);
+        std::fs::create_dir_all(&dir).unwrap();
+        let put = |id: &str| {
+            let m = subtitles::model(id).unwrap();
+            std::fs::File::create(dir.join(m.file)).unwrap().set_len(m.size).unwrap();
+        };
+        let snel = Settings::default();
+        assert_eq!(snel.voice_stt_mode, "snel");
+        put("turbo");
+        // Alleen turbo: dan toch turbo (nooit stilletjes zonder model), greedy maar met het volle venster:
+        // een venster op maat liet turbo tekst verzinnen.
+        let plan = stt_plan(&p, &snel, 3.0).unwrap();
+        assert_eq!((plan.model_id, plan.greedy, plan.audio_ctx), ("turbo", true, 0));
+        put("base");
+        let plan = stt_plan(&p, &snel, 3.0).unwrap();
+        assert_eq!((plan.model_id, plan.audio_ctx), ("base", 0));
+        put("small");
+        let plan = stt_plan(&p, &snel, 3.0).unwrap();
+        assert_eq!((plan.model_id, plan.greedy, plan.audio_ctx), ("small", true, 278));
+        // Nauwkeurig: zwaarste model, volledig venster, 5 kandidaten.
+        let nauw = Settings { voice_stt_mode: "nauwkeurig".into(), ..Settings::default() };
+        let plan = stt_plan(&p, &nauw, 3.0).unwrap();
+        assert_eq!((plan.model_id, plan.greedy, plan.audio_ctx), ("turbo", false, 0));
+        assert!(!plan_args(&plan).contains(&"-ac".to_string()));
+        // Vast gekozen model gaat voor, maar alleen als het er helemaal is.
+        let vast = Settings { voice_stt_model: "base".into(), ..Settings::default() };
+        assert_eq!(stt_plan(&p, &vast, 3.0).unwrap().model_id, "base");
+        std::fs::remove_file(dir.join(subtitles::model("base").unwrap().file)).unwrap();
+        assert_eq!(stt_plan(&p, &vast, 3.0).unwrap().model_id, "small");
+    }
+
+    #[test]
+    fn stemmen_komen_uit_een_vaste_versie() {
+        assert_eq!(VOICE_REVISION.len(), 40);
+        assert!(VOICE_REVISION.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn venster_en_opties_kloppen() {
+        assert_eq!(audio_ctx_for(0.5), 256);
+        assert_eq!(audio_ctx_for(3.0), 278);
+        assert_eq!(audio_ctx_for(60.0), 1500);
+        assert_eq!(wav_seconds(&vec![0u8; 44 + 32_000 * 2]), 2.0);
+        let plan = SttPlan { model: PathBuf::from("m"), model_id: "small", greedy: true, audio_ctx: 300, threads: 4, gpu: false };
+        assert_eq!(plan_args(&plan), ["-t", "4", "-bs", "1", "-bo", "1", "-ac", "300", "-ng"]);
+        assert!(!plan_args(&SttPlan { gpu: true, ..plan }).contains(&"-ng".to_string()));
+        assert!((1..=8).contains(&stt_threads()));
+    }
+
+    #[test]
+    fn instellingen_voor_spraak_worden_gecontroleerd() {
+        assert!(Settings { voice_stt_mode: "turbo".into(), ..Settings::default() }.validate().is_err());
+        assert!(Settings { voice_stt_model: "groot".into(), ..Settings::default() }.validate().is_err());
+        assert!(Settings { voice_stt_model: "small".into(), ..Settings::default() }.validate().is_ok());
+    }
+
+    #[test]
     fn speech_uses_the_best_downloaded_model() {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
-        let s = Settings::default();
+        // Nauwkeurig = het gedrag van vóór B177: het zwaarste model.
+        let s = Settings { voice_stt_mode: "nauwkeurig".into(), ..Settings::default() };
         assert!(stt_model(&p, &s).is_err());
         let dir = subtitles::models_dir(&p);
         std::fs::create_dir_all(&dir).unwrap();
@@ -714,6 +1025,28 @@ mod tests {
         if let Ok(out) = std::env::var("ARNET_PIPER_OUT") {
             std::fs::write(out, &wav).unwrap();
         }
+    }
+
+    /// Echte test (B177): stemmotor en stem installeren zoals de app (vaste versie, controlesom),
+    /// daarna drie zinnen via de blijvende Piper. ARNET_REAL_VOICE_DIR = lege map.
+    #[test]
+    #[ignore]
+    fn real_install_then_worker_speaks_fast() {
+        let data = std::env::var("ARNET_REAL_VOICE_DIR").expect("ARNET_REAL_VOICE_DIR");
+        let p = Paths { config_dir: PathBuf::from(&data).join("config"), data_dir: PathBuf::from(&data) };
+        install_engine(&p).unwrap();
+        install_voice(&p, "nl_NL-ronnie-medium").unwrap();
+        assert!(status(&p).tts_ready);
+        let mut times = Vec::new();
+        for z in ["De omzet steeg deze week.", "Er zijn zeven bestellingen binnen.", "Wil je de details zien?"] {
+            let t = std::time::Instant::now();
+            let wav = speak(&p, "nl_NL-ronnie-medium", z, 1.0).unwrap();
+            times.push(t.elapsed().as_millis());
+            assert_eq!(&wav[0..4], b"RIFF");
+        }
+        println!("blijvende Piper, ms per zin: {times:?}");
+        assert!(times[2] < times[0], "na het laden is een zin sneller: {times:?}");
+        piper_worker::stop();
     }
 
     /// Echte test: Piper spreekt, whisper.cpp verstaat het weer (ARNET_WHISPER_DIR en

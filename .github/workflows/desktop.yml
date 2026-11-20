@@ -75,8 +75,36 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends libwebkit2gtk-4.1-dev build-essential libssl-dev \
             librsvg2-dev libdbus-1-dev libayatana-appindicator3-dev patchelf libfuse2 xvfb imagemagick
 
+      - name: Vulkan SDK voor spraak op de videokaart (Windows, B183)
+        if: matrix.name == 'windows'
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          # curl.exe in plaats van Invoke-WebRequest (dat was met 197 MB te traag: 0.24.7 liep tegen de 10 minuten aan),
+          # en het installatieprogramma direct starten (zoals llama.cpp het in GitHub Actions doet).
+          $v = "1.4.304.1"
+          $exe = Join-Path $env:RUNNER_TEMP "vulkan-sdk.exe"
+          curl.exe -fsSL --retry 3 -o $exe "https://sdk.lunarg.com/sdk/download/$v/windows/VulkanSDK-$v-Installer.exe"
+          & $exe --root "C:\VulkanSDK\$v" --accept-licenses --default-answer --confirm-command install
+          if (Test-Path "C:\VulkanSDK\$v\Bin\glslc.exe") {
+            "VULKAN_SDK=C:\VulkanSDK\$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            # SPIRV-Headers (cmake-pakket) zit niet in de Windows-SDK (0.24.9/0.24.10 faalden daarop): zelfde versie
+            # als de SDK van Khronos halen en installeren, en beide aan cmake geven.
+            $sh = Join-Path $env:RUNNER_TEMP "spirv-headers"
+            git clone -q --depth 1 --branch "vulkan-sdk-$v" https://github.com/KhronosGroup/SPIRV-Headers "$sh\src"
+            cmake -S "$sh\src" -B "$sh\b" -DCMAKE_INSTALL_PREFIX="$sh\inst" -DSPIRV_HEADERS_ENABLE_TESTS=OFF
+            cmake --install "$sh\b"
+            "CMAKE_PREFIX_PATH=C:\VulkanSDK\$v;$sh\inst" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+            "C:\VulkanSDK\$v\Bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          } else { Write-Host "Vulkan SDK niet geïnstalleerd; whisper zonder videokaartvariant" }
+
       - name: Spraak naar tekst meeleveren (whisper.cpp, B83)
-        timeout-minutes: 20
+        timeout-minutes: 30
+        env:
+          # Vulkan-variant alleen op Windows (B183). Op Linux niet: daarmee werd de AppImage groter dan
+          # 100 MiB en viel hij uit het updatekanaal (keuze founder, 19-11).
+          ARNET_WHISPER_VULKAN: ${{ matrix.name == 'windows' && '1' || '0' }}
         run: bash tools/whisper-desktop.sh
 
       - name: App bouwen (${{ matrix.bundles }})
@@ -497,6 +525,174 @@ jobs:
             lang gesprek altijd bewaard. Nieuw: AI Connect → Verbruik per model; Instellingen → AI & Agents → koppelingen
             Intrekken; Instellingen → Privacy & Beveiliging → Geheugen van je agents (exporteren en wissen). Getest met tests;
             nog niet met een echte AI, op Windows of op Mac.
+
+            v0.24.2: ARIA weet het weer en het nieuws. "Wat voor weer is het morgen in Utrecht?" geeft het echte weer van
+            Open-Meteo, "laatste technologie nieuws" berichten van NOS en Tweakers met link, altijd met bron en tijd. Na "zoek de
+            factuur": "vat het samen" of "wat staat erin over de betaling?". Op Windows verschijnt geen zwart venster meer bij
+            spraakinvoer. Agents kunnen kennis van elkaar gebruiken als jij dat per agent aanzet, en lezen AI-antwoorden
+            robuuster. Getest met tests en echte weer- en nieuwsbronnen; nog niet in de app op Windows of Mac.
+
+            v0.24.3: Het Dashboard heeft een levend neuraal web: ARNET Brain in het midden met ARIA, je agents, tools,
+            koppelingen, geheugen en meer eromheen. Elk lampje is een echte gebeurtenis (taak doorgegeven, tool gestart,
+            klaar, mislukt, akkoord nodig); niet gekoppeld blijft grijs en er komt nooit een verzonnen percentage. Klik voor
+            details, zoom in of vergroot het web. Linksonder in het web laat de Live Shell (alleen meekijken) in gewone regels
+            zien wat ARNET doet; gevoelige gegevens worden afgeschermd. ARIA zoekt ook op internet: zonder sleutel in Wikipedia, met een eigen
+            Brave Search-sleutel het hele web, altijd met bron en link. Getest met tests, in de browser en op Windows
+            (installeren en starten); het web nog niet met echte agents op Windows of Mac.
+
+            v0.24.4: Nieuw onder Apps: het Software-register. Eén overzicht van alle software die ARNET kent: je
+            koppelingen met hun echte stand, 290 apps via je eigen Zapier, Make of n8n (alleen versturen, met jouw
+            akkoord), de programma's van ARNET OS per editie, aanbevolen apps en de programma's die echt op je computer
+            staan. Bekijk het per editie of per agent (wat mag elke agent lezen of doen). Alleen kijken: het register
+            installeert of koppelt niets. Het neurale web op het Dashboard is opgeruimd: niets wordt meer bedekt of raakt
+            elkaar. Getest met tests en in de browser; de herkenning van programma's nog niet op Windows of Mac.
+
+            v0.24.5: Nieuw Dashboard. Het neurale web staat bovenaan, met in hetzelfde venster je begroeting, de aarde op
+            de achtergrond en de snelkoppelingen. Onder het web staat de ARNET Browser (adres of zoekwoorden, je eigen
+            browser, AI Hub). In de Live Shell kun je nu ARNET een opdracht geven: die gaat naar ARIA, met dezelfde regels
+            als de chat (toestemming, noodstop, akkoord, logboek); het is geen terminal. Verder: het gesprek in de
+            rechterbalk is op een laptopscherm weer goed leesbaar, en ARIA vindt Downloads en Documenten ook op Linux
+            zonder ingestelde gebruikersmappen. Nieuw onder Mijn Werk: Task Commander. Beschrijf wat er moet gebeuren, de AI
+            stelt een plan met stappen en agents voor, jij past het aan en start het zelf; plus eigen Skills en een
+            bibliotheek met werkstromen. Nieuw onder Apps: Connectors. Koppel software van buiten via MCP (een programma op
+            je computer of een https-adres); elke tool staat eerst uit en alles wat iets verandert vraagt jouw akkoord.
+            Het neurale web werkt nu direct bij zodra er iets gebeurt, in plaats van om de paar seconden.
+            Nieuw: ARIA als ontwikkelaar. Agents kunnen openbare code onderzoeken en downloaden, gericht in code zoeken
+            en wijzigingen maken in een aparte werkkopie (nooit direct in je eigen bestanden), met tests en een opleverstap.
+            Nieuw onder Apps: het Server-pakket. Installeer met één knop n8n, Metabase of listmonk op je eigen computer
+            (Docker of Podman nodig; alleen bereikbaar op deze computer). Alle drie zijn echt met containers getest.
+            ARIA praat veel sneller terug: op een gewone pc van ruim 23 naar ongeveer 2,5 seconden tot het eerste woord.
+            Spraakherkenning kiest nu een snel model (Voice Studio → Snelheid van gesprekken), ARIA begint te praten zodra
+            de eerste gecontroleerde zin klaar is, en "Praat" indrukken onderbreekt haar meteen. Op het Dashboard toont
+            Stemprestaties hoe lang elke stap duurde. Stemmen downloaden werkt weer. Optioneel: ElevenLabs als betaalde stem,
+            alleen met je eigen sleutel, bevestiging en maandgrens. Gemeten met echte spraakherkenning, AI en stem op Linux;
+            nog niet met een echte microfoon op Windows of Mac.
+            Getest met tests en in de echte app op Linux; nog niet op Windows of Mac.
+
+            v0.24.6: Nieuw onder Instellingen → AI & Agents: de Voice Library, met acht stemprofielen voor ARIA en je
+            agents (Documentary Deep NL, Dutch News, Jarvis, Atlas, Aria, Sophia, Cinematic, Casual). Per profiel en taal
+            zie je wie er echt spreekt: gratis op je eigen computer, of ElevenLabs als je dat zelf aanzet en bevestigt.
+            Kies een standaardstem en per agent een eigen stem, beluister voorbeelden en stel per stem het model,
+            stabiliteit, gelijkenis en expressiviteit in. Met je eigen ElevenLabs-sleutel kun je een eigen stem laten
+            ontwerpen (Voice Design, betaald, alleen na jouw klik). Verder: een voorstel van een agent kan nu als
+            git-branch worden toegepast (altijd met jouw goedkeuring).
+            Getest met tests; nog niet met een echte ElevenLabs-sleutel en nog niet op Windows of Mac.
+
+            v0.24.7: De Praat-knop (microfoon) staat weer altijd in beeld, ook op een laptopscherm: de foto van ARIA
+            en de knoppen ernaast zijn daarvoor kleiner op lage schermen. Onder het neurale web staat nu de volledige
+            ARNET Browser met tabbladen, adresbalk, snelknoppen (ChatGPT, Claude, Shopify, Gemini, Perplexity) en de
+            AI-assistent. Nieuw ontwerp "Intelligent Futuristic": een modelkiezer zonder typen (ook per agent), een
+            live statusbalk en een overzichtelijke kostenmodus. Agents kunnen met jouw goedkeuring naar een eigen
+            git-branch pushen, en downloads zijn te annuleren met voortgang. ARIA-stem: lange vragen worden sneller
+            herkend (meeschrijvende herkenning), haar mond beweegt mee met de klank, en je kunt optioneel ARIA met je
+            stem onderbreken en spraakherkenning op de videokaart laten draaien (beide standaard uit).
+            Getest met tests en in de demo op laptopformaat (1366×768); nog niet op een echte Windows- of Mac-laptop.
+
+            v0.24.8: ARIA geeft weer en nieuws nu ook bij gewone vragen ("wat is het weer momenteel in Roosendaal?") en ook
+            als het opzoeken van je programma's op Windows niet lukt. Vraag je ARIA wat ze kan ("kun je bestanden openen?"),
+            dan zegt ze ja en hoe je het vraagt, in plaats van dat ze het ontkent; over Shopify zegt ze eerlijk dat ARNET
+            je winkel leest maar nog geen producten plaatst. De modelkiezer deelt nieuwere modellen (zoals gpt-6-luna) goed
+            in. Nieuw onder Webshop: zet een nieuw product als concept in Shopify (naam, beschrijving, prijs, foto's).
+            Er gaat pas iets naar Shopify als jij het voorstel goedkeurt, en klanten zien het product pas als jij het zelf
+            in Shopify publiceert. Geef je Shopify-app daarvoor eenmalig het recht write_products. Getest met tests en
+            tegen een nagebootste Shopify; nog niet op Windows of Mac en nog niet met je echte winkel.
+
+            v0.24.9: Nieuw onder Webshop → Winkelacties: pas de prijs of de voorraad van een product aan, of publiceer het
+            (of zet het terug naar concept). Standaard wacht elke wijziging op jouw goedkeuring. Wil je dat de Shopify-agent
+            klein routinewerk zelf doet, zet dan per soort actie een regel aan met jouw grenzen (bijv. prijs hooguit 10%
+            anders, voorraad hooguit 20 stuks, hooguit 20 keer per dag) en geef de agent autonomie 3; één pauzeknop zet
+            alles weer stil. ARNET controleert vooraf of de oude waarde nog klopt en leest achteraf terug of Shopify de
+            nieuwe waarde echt heeft; dezelfde wijziging gebeurt nooit twee keer. ARIA en de agents kunnen dit ook als je
+            het in gewone taal vraagt. Geef je Shopify-app daarvoor de rechten write_products en write_inventory.
+            Getest met tests en tegen een nagebootste Shopify; nog niet op Windows of Mac.
+
+            v0.24.10: Nieuw onder Webshop: bol.com. Lees je aanbiedingen en pas prijs of voorraad aan, op dezelfde
+            manier als bij Shopify (eerst jouw goedkeuring, vooraf en achteraf gecontroleerd). Je Client ID en secret van
+            bol.com staan alleen in de beveiligde opslag van je computer. Nieuw onder Dashboard → Jouw werkplek →
+            AI-codeerhulp: "AI-proef starten" laat de QA-agent een klein proefproject met één fout repareren (Node.js en
+            een AI nodig). Spraak: op Windows kan spraakherkenning nu op de videokaart rekenen (Voice Studio, standaard
+            uit; zonder videokaart rekent de processor). Op Linux is dat weggelaten, zodat de AppImage weer vanzelf
+            bijwerkt. Getest met tests, bol.com tegen een nagebootste server; nog niet met je echte bol.com-account en
+            nog niet op een echte videokaart.
+
+            v0.24.11: Spraak op Windows kan nu echt op de videokaart rekenen (Voice Studio → Snelheid van gesprekken →
+            "Videokaart gebruiken", standaard uit). In 0.24.9 en 0.24.10 ontbrak dat onderdeel nog in de Windows-installer.
+            Zonder videokaart of zonder Vulkan-stuurprogramma rekent de processor zoals voorheen. Bij Stemprestaties zie je
+            of de videokaart echt meedeed. Nog niet getest op een pc met een echte videokaart.
+
+            v0.24.12: Nieuw onder Webshop: WooCommerce. Vul bij Instellingen → Webshop het adres van je winkel en een
+            WooCommerce REST-sleutel (Lezen/Schrijven) in; ARNET leest dan je producten en varianten en kan de prijs, de
+            voorraad en publiceren aanpassen. Net als bij Shopify en bol.com wacht elke wijziging op jouw goedkeuring, of
+            gaat als routine binnen grenzen die jij instelt; ARNET controleert vooraf of de oude waarde nog klopt en leest
+            achteraf terug. Een product met een aanbiedingsprijs krijgt geen nieuwe gewone prijs. Getest met tests en
+            tegen een nagebootste WooCommerce-winkel; nog niet met een echte winkel en nog niet op Windows of Mac.
+
+            v0.24.13: ARIA begrijpt je beter. Zeg je "ja graag" of "put marketing on this" nadat ARIA aanbiedt het
+            team in te zetten, dan gaat het team echt aan het werk (eerder kwam steeds dezelfde belofte terug). "Hey Arya"
+            (zo schrijft de spraakherkenning de naam soms) breekt een opdracht niet meer, dus ook "what's the weather in
+            Rwanda" werkt. Een eerdere foutmelding laat ARIA niet meer bij elke vraag "technisch probleem" zeggen, en ARIA
+            weet dat je via de Praat-knop met haar praat. Bij een foutcode van OpenAI, Gemini of een andere AI zie je nu
+            ook de uitleg van die dienst (zonder sleutels), en "gestopt na 30 stappen" zegt wat er het laatst misging.
+            Getest met tests en een nagespeeld gesprek tegen een nagebootste AI; nog niet in de app op Windows.
+
+            v0.24.14: ARNET is eenvoudiger. Agents → Alle agents toont het hele team op één scherm: wat elke agent doet,
+            welk AI-model en welke rechten, met Start/Pauze en "Snel instellen" (AI-model, rechten, zelfstandigheid en een
+            opdracht, zonder lange instellingenpagina). Met "Eén model voor alle agents" gebruikt iedereen het model uit
+            Instellingen; een eigen keuze van een agent wordt alleen vervangen als jij dat bevestigt. Rechten kies je als
+            Aanbevolen, Beperkt of Aangepast, en je ziet vooraf wat er verandert (het recht om te betalen verandert nooit
+            vanzelf). De tekst is groter (Profiel en weergave → Tekstgrootte: Normaal, Groot of Extra groot), knoppen die je
+            kunt indrukken zijn groen, en ARIA begrijpt "prima, doe maar" of "nee, laat maar" als antwoord op haar vraag.
+            Getest met tests en in de demo; nog niet op Windows of Mac.
+
+            v0.24.15: Nieuw onder Webshop: voorraad gelijk houden tussen Shopify, bol.com en WooCommerce. Kies de winkel
+            waar je voorraad klopt; ARNET koppelt producten op SKU (bij bol.com je referentie) en zet bij een verschil een
+            voorraadwijziging klaar in de andere winkel: met jouw goedkeuring, of als routine binnen jouw grenzen. Met
+            "Vanzelf gelijk houden" gebeurt dat elk kwartier na nieuwe gegevens; bol.com en WooCommerce worden nu ook elk
+            kwartier gelezen. Werkt in één richting: een verkoop op bol.com gaat niet vanzelf van de leidende voorraad af.
+            Getest met tests en nagebootste winkels; nog niet met twee echte winkels en nog niet op Windows of Mac.
+
+            v0.24.16: Kortere, overzichtelijke pagina's. In Instellingen klapt elk blok in en staat alleen het eerste open
+            (AI & Agents is nu ongeveer een zevende zo lang); de AI-diensten staan als tegels naast elkaar. Voice Studio
+            toont meteen de taal en Snel/Nauwkeurig, de Webshop en Koppelingen zijn korter, en bij de agentinstellingen
+            staan de technische velden onder "Meer". Onderaan elke pagina valt niets meer achter de balk met knoppen.
+            Er is niets weggehaald: ingeklapte blokken werken gewoon. Getest met tests en in de demo; nog niet op
+            Windows of Mac.
+            Ook nieuw: een agent krijgt alleen nog een taak bij een AI die echt gekoppeld is. Instellingen → AI & Agents →
+            "AI-modellen: wat werkt nu" toont per AI-dienst of die werkt (gratis te controleren; gebeurt ook vanzelf bij het
+            opstarten en na het opslaan van een sleutel). Werkt de AI van een agent niet, dan neemt een andere gekoppelde AI
+            het over: gratis Ollama en de AI uit Instellingen altijd, een andere betaalde AI alleen met jouw vinkje, en geen
+            betaalde AI als de agent een geldbudget heeft. Bij Agents zet je agents met een AI die niet gekoppeld is in één
+            keer om (eerst het voorstel, dan pas wijzigen). Getest met tests en nagebootste AI-diensten; nog niet met echte
+            AI-diensten en nog niet op Windows of Mac.
+
+            v0.24.17: Nieuw onder Webshop: Aanvullen. ARNET laat zien welke producten binnenkort op raken en hoeveel je
+            ongeveer moet bijbestellen (op basis van je Shopify-verkoop van 30 dagen en de levertijd van je leverancier).
+            ARNET bestelt en betaalt niets. Elke winkelactie staat nu live in het venster onder het neurale web, met de
+            stappen die echt gebeurden: klaargezet, wacht op jou of routine, uitvoeren, gecontroleerd. Getest met tests en
+            in de demo; nog niet met je echte winkel en nog niet op Windows of Mac.
+
+            v0.24.18: Het aanvulvoorstel (Webshop → Aanvullen) telt nu ook je verkoop op bol.com en WooCommerce mee, op
+            dezelfde productcode (SKU; bij bol.com je referentie). bol.com laat bestellingen maar 48 uur zien; ARNET bewaart ze
+            elk kwartier, dus bol.com telt mee vanaf het koppelen. Bij elk voorstel staat waar de verkoop vandaan komt.
+            Getest met tests en nagebootste winkels; nog niet met je echte accounts en nog niet op Windows of Mac.
+
+            v0.24.19: Ollama (gratis AI op je eigen computer) installeer je nu ook vanuit Instellingen → AI & Agents.
+            ARNET doet eerst een computercheck en raadt één model aan, met één knop. Daaronder staat de lijst met andere
+            gratis modellen per familie (Qwen, Llama, Gemma, Mistral, DeepSeek-R1, Phi). Bij het downloaden van
+            spraakmodellen en stemmen zie je nu een laadbalk met MB's en percentage in plaats van "Bezig…". De ingebouwde
+            browser (ChatGPT, Claude) blijft weer binnen zijn vak bij grotere tekst, en knoppen met witte letters blijven wit
+            in het lichte thema. Getest met tests en in de demo; nog niet op Windows of Mac en nog niet met een echte download.
+
+            v0.24.20: AI Connect, Groei, Dashboard en Marketing zijn korter: wat je dagelijks gebruikt staat bovenaan,
+            kostencontroles, koppelinstructies en statusblokken zijn ingeklapt (één klik om te openen; niets weggehaald).
+            ARIA begrijpt nu "open die andere", "de laatste" en "de volgende" na het zoeken naar bestanden, en "lees het
+            voor" leest het bestand dat je net opende. Een werkkopie meldt een mislukte codewijziging niet meer per
+            ongeluk als geslaagd. Getest met tests en in de demo; nog niet op Windows of Mac.
+            v0.24.21: Je ziet nu welke AI het werk deed. Neemt een andere AI een taak van een agent over (omdat de eigen AI
+            van die agent niet gekoppeld is of niet werkt), dan staat bij Agents → Alle agents "Laatste taak via …" met de
+            reden. Werkt de eigen AI weer, dan verdwijnt die melding. "Zoals iedereen" heet nu overal "Aanbevolen
+            (automatisch)". Getest met tests en nagebootste AI-diensten; nog niet met echte AI-diensten en nog niet op
+            Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Bot, Globe, Star } from "lucide-react";
 import { useApp } from "../App";
-import { errorText } from "../lib/api";
+import { errorText, type Backend } from "../lib/api";
 import { AI_HUB, SEARCH_ENGINES } from "../lib/rules";
 import { BrandIcon } from "../components/BrandIcon";
 import type { Agent, Bookmark, BrowserTab, BrowserWorkspace, PageAnswer, Visit } from "../lib/types";
@@ -11,6 +11,23 @@ import type { Agent, Bookmark, BrowserTab, BrowserWorkspace, PageAnswer, Visit }
 // Websites hebben geen toegang tot ARNET; een AI-site openen geeft die AI geen toegang tot ARNET.
 
 type Note = { ok: boolean; text: string } | null;
+
+/** Een website openen in een eigen ARNET-venster; lukt dat niet, dan eerlijk in de gewone browser (zelfde regels op de Browser-pagina en het dashboard, B163). */
+async function openSite(backend: Backend, what: string, profile: string): Promise<{ url: string; message?: string }> {
+  try {
+    const t = await backend.browserOpen(what, profile === "prive", profile === "prive" ? "" : profile);
+    return { url: t.url };
+  } catch (nativeError) {
+    let url: string;
+    try {
+      url = await backend.browserExternalOpen(what);
+    } catch (externalError) {
+      if (errorText(nativeError) === errorText(externalError)) throw nativeError;
+      throw new Error(`ARNET Browser: ${errorText(nativeError)}. Standaardbrowser: ${errorText(externalError)}`);
+    }
+    return { url, message: "Ingebouwd browservenster niet beschikbaar. De website is in je gewone browser geopend." };
+  }
+}
 
 function AgentPanel({ url, setUrl, agents }: { url: string; setUrl: (u: string) => void; agents: Agent[] }) {
   const { backend, navigate } = useApp();
@@ -124,20 +141,10 @@ export function Browser() {
   };
   const open = (what: string) =>
     run(async () => {
-      try {
-        const t = await backend.browserOpen(what, profile === "prive", profile === "prive" ? "" : profile);
-        setPageUrl(t.url);
-      } catch (nativeError) {
-        try {
-          setPageUrl(await backend.browserExternalOpen(what));
-        } catch (externalError) {
-          if (errorText(nativeError) === errorText(externalError)) throw nativeError;
-          throw new Error(`ARNET Browser: ${errorText(nativeError)}. Standaardbrowser: ${errorText(externalError)}`);
-        }
-        setInput("");
-        return "Ingebouwd browservenster niet beschikbaar. De website is in je gewone browser geopend.";
-      }
+      const r = await openSite(backend, what, profile);
+      setPageUrl(r.url);
       setInput("");
+      return r.message;
     });
   const openExternal = (what: string) => run(async () => {
     setPageUrl(await backend.browserExternalOpen(what));

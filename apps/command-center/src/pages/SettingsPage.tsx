@@ -1,3 +1,5 @@
+import { VoiceLibrary } from "../components/VoiceLibrary";
+import { OllamaSetup } from "./AiConnect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
@@ -5,6 +7,8 @@ import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, aiProvider, DEFAULT_WEERGAVE } from "../lib/rules";
 import { Segmented } from "../components/ProfileMenu";
+import { ModelPicker } from "../components/ModelPicker";
+import { AiRegister } from "../components/AiRegister";
 import { Sec, SECTIONS, sectionFor, SettingsHeader, SettingsNav, type SettingsCat } from "../components/SettingsHome";
 import type { AccountStatus, AriaCapability, AriaHistoryItem, Licenses, MemoryCount, AiProvider, BackgroundChoices, BackgroundStatus, CheckResult, AdAccountChoice, MetaTokenCheck, McpInfo, McpOAuthClient, McpPending, McpSelfTest, TunnelStatus, EditionOptions, ProxyStatus, SecretName, SecretStatus, Settings, ThemeChoice, UiLang, UpdateInfo, Weergave } from "../lib/types";
 import { AccountPanel } from "../components/AccountPanel";
@@ -751,6 +755,14 @@ function AriaHistoryCard() {
 function AriaActionsCard() {
   const { backend, settings, reloadSettings } = useApp();
   const [error, setError] = useState<string | null>(null);
+  const [brave, setBrave] = useState<SecretStatus | null>(null);
+  const loadBrave = useCallback(() => {
+    backend
+      .secretStatus()
+      .then((l) => setBrave(l.find((x) => x.name === "brave_search_api_key") ?? null))
+      .catch(() => setBrave(null));
+  }, [backend]);
+  useEffect(loadBrave, [loadBrave]);
   if (!settings) return null;
   const toggle = async (key: "aria_navigeren" | "aria_lezen" | "aria_opdrachten" | "aria_beheren", value: boolean) => {
     setError(null);
@@ -794,6 +806,34 @@ function AriaActionsCard() {
           Browser (nooit wachtwoorden of betaalgegevens; versturen alleen na Bevestigen). Verwijderen kan ARIA niet.
         </span>
       </label>
+      <label className="field">
+        <span>Plaats voor het weer</span>
+        <input
+          aria-label="Plaats voor het weer"
+          defaultValue={settings.weer_plaats}
+          placeholder="bijv. Utrecht"
+          maxLength={80}
+          onBlur={async (e) => {
+            const v = e.target.value.trim();
+            if (v === settings.weer_plaats) return;
+            setError(null);
+            try {
+              await backend.patchSettings({ weer_plaats: v, revision: settings.revision ?? "" });
+              await reloadSettings();
+            } catch (err) {
+              setError(errorText(err));
+            }
+          }}
+        />
+        <span className="muted small">Voor "wat voor weer is het?". Weer en nieuws komen van Open-Meteo, NOS en Tweakers (gratis, zonder sleutel), altijd met bron.</span>
+      </label>
+      <div className="stack">
+        <span>
+          <b>Zoeken op internet</b> (B158): zonder sleutel zoekt ARIA in Wikipedia (gratis). Met een eigen Brave Search-sleutel (Brave heeft een gratis
+          abonnement) zoekt ARIA op het hele internet. De sleutel staat alleen in de beveiligde sleutelopslag van je computer.
+        </span>
+        {brave && <SecretField status={brave} onChanged={loadBrave} />}
+      </div>
       <AriaProgramsList />
       <p className="card-note">Alles wat ARIA doet staat in het actielogboek.</p>
       {error && <Message feedback={{ ok: false, text: error }} />}
@@ -1215,6 +1255,7 @@ function WeergaveCard() {
       )}
       <div className="form-grid">
         <Segmented<ThemeChoice> label="Thema" value={weergave.theme} options={[["donker", "Donker"], ["licht", "Licht"], ["systeem", "Systeem"]]} onChange={(theme) => setWeergave({ theme })} />
+        <Segmented label="Tekstgrootte" value={weergave.text_size ?? "groot"} options={[["normaal", "Normaal"], ["groot", "Groot (aanbevolen)"], ["extra", "Extra groot"]]} onChange={(text_size) => setWeergave({ text_size })} />
         <Segmented label="Ruimte" value={weergave.density} options={[["ruim", "Ruim"], ["compact", "Compact"]]} onChange={(density) => setWeergave({ density })} />
         <Segmented label="Beweging (overgangen)" value={weergave.motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ motion: v === "aan" })} />
         <Segmented label="Avataranimaties" value={weergave.avatar_motion ? "aan" : "uit"} options={[["aan", "Aan"], ["uit", "Uit"]]} onChange={(v) => setWeergave({ avatar_motion: v === "aan" })} />
@@ -1328,8 +1369,11 @@ export function SettingsPage() {
   const [ollama, setOllama] = useState<CheckResult | null>(null);
   const [aiCheck, setAiCheck] = useState<CheckResult | null>(null);
   const [pendingProvider, setPendingProvider] = useState<AiProvider | null>(null);
+  const [discovered, setDiscovered] = useState<{ provider: string; ok: boolean; count: number; at: Date } | null>(null);
   const [supabase, setSupabase] = useState<CheckResult | null>(null);
   const [shop, setShop] = useState<Feedback>(null);
+  const [bolNote, setBolNote] = useState<Feedback>(null);
+  const [wooNote, setWooNote] = useState<Feedback>(null);
   const [notifyResult, setNotifyResult] = useState<Feedback>(null);
   const [mailResult, setMailResult] = useState<Feedback>(null);
   const [busy, setBusy] = useState(false);
@@ -1369,6 +1413,27 @@ export function SettingsPage() {
   useEffect(() => {
     loadSecrets();
   }, [backend]);
+  // Modelkiezer (B190): de lijst van de ingestelde aanbieder één keer vanzelf ophalen (kost niets: alleen de
+  // modellijst, geen tekst). Zonder sleutel of adres niet: dan staat er wat er nog nodig is.
+  const autoDiscovered = useRef(false);
+  useEffect(() => {
+    if (autoDiscovered.current || !settings) return;
+    const p = aiProvider(settings.ai_provider);
+    if (!p) return;
+    const hasKey = !p.secret || !p.keyRequired || secrets.some((s) => s.name === p.secret && s.stored);
+    if (settings.ai_provider === "compatibel" && !settings.ai_compat_url.trim()) return;
+    if (!hasKey) return;
+    if (p.secret && p.keyRequired && secrets.length === 0) return;
+    autoDiscovered.current = true;
+    const provider = settings.ai_provider;
+    void (provider === "ollama" ? backend.checkOllama() : backend.checkAi(provider))
+      .then((r) => {
+        if (provider === "ollama") setOllama(r);
+        else setAiCheck(r);
+        setDiscovered({ provider, ok: r.ok, count: r.models.length, at: new Date() });
+      })
+      .catch(() => {});
+  }, [settings, secrets, backend]);
 
   if (!form) return <p className="muted">Laden…</p>;
 
@@ -1424,7 +1489,8 @@ export function SettingsPage() {
         const next = { ...form, ...patch };
         await backend.patchSettings({ ...changedSettings(settings ?? next, next), revision: next.revision ?? "" });
         const fresh = await backend.getSettings();
-        setForm((draft) => mergeSettingsDraft(next, draft, fresh));
+        // De meegestuurde wijziging (bijv. een andere aanbieder) hoort bij het concept, anders toont het scherm de oude waarde.
+        setForm((draft) => mergeSettingsDraft(next, draft ? { ...draft, ...patch } : draft, fresh));
         lastServerSettings.current = fresh;
         await reloadSettings();
       } catch (e) {
@@ -1503,6 +1569,35 @@ export function SettingsPage() {
   const shownProvider = pendingProvider ?? form.ai_provider;
   const info = aiProvider(shownProvider);
   const providerKey: SecretName | null = info?.secret ?? null;
+  // Modelkiezer (B190): laatst gevonden lijst per aanbieder; "Verbonden" alleen na een echte, geslaagde controle.
+  const shownCheck = shownProvider === "ollama" ? ollama : discovered?.provider === shownProvider ? aiCheck : null;
+  const remember = (provider: string, r: CheckResult) => {
+    if (provider === "ollama") setOllama(r);
+    else setAiCheck(r);
+    setDiscovered({ provider, ok: r.ok, count: r.models.length, at: new Date() });
+  };
+  const discover = async (provider: AiProvider) => {
+    setBusy(true);
+    try {
+      remember(provider, await (provider === "ollama" ? backend.checkOllama() : backend.checkAi(provider)));
+    } catch (e) {
+      remember(provider, { ok: false, message: errorText(e), models: [] });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const providerState = (id: string): { text: string; tone: "ok" | "key" | "no" } => {
+    const p = aiProvider(id);
+    const used = id === form.ai_provider ? " · in gebruik" : "";
+    if (discovered?.provider === id) {
+      if (discovered.ok) return { text: `● Verbonden · ${discovered.count} model(len)${used}`, tone: "ok" };
+      return { text: `● Niet bereikbaar${used}`, tone: "key" };
+    }
+    if (id === "ollama") return { text: `○ Op deze computer${used}`, tone: used ? "ok" : "no" };
+    if (id === "compatibel") return form.ai_compat_url.trim() ? { text: `○ Adres ingesteld${used}`, tone: "no" } : { text: "○ Adres nodig", tone: "no" };
+    const stored = p?.secret ? secret(p.secret)?.stored : false;
+    return stored ? { text: `○ Sleutel ingesteld${used}`, tone: "no" } : { text: `● Sleutel nodig${used}`, tone: "key" };
+  };
 
   const resetView = () => {
     setWeergave({ ...DEFAULT_WEERGAVE, display_name: weergave.display_name, assistant_name: weergave.assistant_name, voice_profiles: weergave.voice_profiles, voice_mic_ok: weergave.voice_mic_ok, ...keepLanguage(weergave) });
@@ -1553,41 +1648,72 @@ export function SettingsPage() {
       <Sec id="ai-aanbieder">
       <section className="card">
         <h2>AI-aanbieder</h2>
-        <p className="muted">Kies welke AI de agents gebruiken. Je kunt later altijd wisselen.</p>
-        <div className="choices" role="radiogroup" aria-label="AI-aanbieder">
-          {AI_PROVIDERS.map((p) => (
-            <label key={p.id} className={`choice${shownProvider === p.id ? " selected" : ""}`}>
-              <input
-                type="radio"
-                name="provider"
-                checked={shownProvider === p.id}
-                onChange={() => {
-                  setAiCheck(null);
-                  // Eigen adres zonder adres: eerst het veld laten invullen; opslaan bij "Verbinding testen".
-                  if (p.id === "compatibel" && !form.ai_compat_url.trim()) setPendingProvider("compatibel");
-                  else {
-                    setPendingProvider(null);
-                    choose("ai_provider", p.id);
-                  }
-                }}
-              />
-              <span>
-                <strong>{p.label}</strong>
-                <span className="muted block">{p.note}</span>
-              </span>
-            </label>
-          ))}
+        <p className="muted">Kies welke AI de agents gebruiken en tik daarna een model aan. Je kunt later altijd wisselen.</p>
+        <div className="choices prov-grid" role="radiogroup" aria-label="AI-aanbieder">
+          {AI_PROVIDERS.map((p) => {
+            const st = providerState(p.id);
+            return (
+              <label key={p.id} className={`choice prov${shownProvider === p.id ? " selected" : ""}`}>
+                <input
+                  type="radio"
+                  name="provider"
+                  checked={shownProvider === p.id}
+                  onChange={() => {
+                    setAiCheck(null);
+                    // Eigen adres zonder adres: eerst het veld laten invullen; opslaan bij "Verbinding testen".
+                    if (p.id === "compatibel" && !form.ai_compat_url.trim()) setPendingProvider("compatibel");
+                    else {
+                      setPendingProvider(null);
+                      choose("ai_provider", p.id);
+                    }
+                  }}
+                />
+                <span>
+                  <strong>{p.label}</strong>
+                  {/* B220: alleen bij de gekozen dienst de uitleg; de rest blijft één korte regel. */}
+                  {shownProvider === p.id && <span className="muted block">{p.note}</span>}
+                  <span className={`prov-st ${st.tone}`}>{st.text}</span>
+                </span>
+              </label>
+            );
+          })}
         </div>
 
-        <label className="field">
-          <span>Model</span>
-          <input
-            placeholder={info?.modelHint}
-            value={form.ai_model}
-            onChange={(e) => update("ai_model", e.target.value.trim())}
-          />
-        </label>
+        {/* B221: Ollama installeren en een model downloaden, met knoppen, meteen hier. */}
+        {shownProvider === "ollama" && <OllamaSetup onModels={() => void discover("ollama")} />}
 
+        <ModelPicker
+          provider={shownProvider}
+          providerLabel={info?.label ?? shownProvider}
+          models={shownCheck ? shownCheck.models : null}
+          message={shownCheck?.message ?? null}
+          ok={shownCheck ? shownCheck.ok : null}
+          checkedAt={discovered?.provider === shownProvider ? discovered.at : null}
+          value={shownProvider === form.ai_provider ? form.ai_model : ""}
+          busy={busy}
+          onPick={(id) => {
+            if (shownProvider !== form.ai_provider) {
+              setPendingProvider(null);
+              void save({ ...form, ai_provider: shownProvider, ai_model: id });
+            } else choose("ai_model", id);
+          }}
+          onDiscover={() => void discover(shownProvider)}
+        >
+          <label className="field">
+            <span>Model</span>
+            <input
+              placeholder={info?.modelHint}
+              value={form.ai_model}
+              onChange={(e) => update("ai_model", e.target.value.trim())}
+            />
+          </label>
+          <button className="btn ghost" disabled={busy} onClick={() => void save()}>
+            <Save size={16} aria-hidden /> Modelnaam opslaan
+          </button>
+        </ModelPicker>
+
+        <details className="mk-adv">
+          <summary>Meer opties</summary>
         <label className="toggle">
           <input type="checkbox" checked={form.autonomous_reasoning_local}
             onChange={(e) => choose("autonomous_reasoning_local", e.target.checked)} />
@@ -1595,23 +1721,16 @@ export function SettingsPage() {
             <span className="muted block">Bekijk bij Taken het CEO-model en de gegevens. Je geeft per onderzoek toestemming voor maximaal twee modeloproepen. De CEO heeft autonomieniveau 3 of hoger nodig.</span>
           </span>
         </label>
-        {form.ai_provider === "ollama" ? (
+        </details>
+        {form.ai_provider === "ollama" && shownProvider === "ollama" ? (
           <>
             <label className="field">
               <span>Ollama-adres</span>
               <input value={form.ollama_url} onChange={(e) => update("ollama_url", e.target.value)} />
             </label>
-            <button className="btn ghost" disabled={busy} onClick={() => test(backend.checkOllama, setOllama)}>
+            <button className="btn primary" disabled={busy} onClick={() => void test(backend.checkOllama, (r) => remember("ollama", r))}>
               <PlugZap size={16} aria-hidden /> Verbinding testen
             </button>
-            {ollama && (
-              <Message
-                feedback={{
-                  ok: ollama.ok,
-                  text: ollama.models.length ? `${ollama.message}: ${ollama.models.join(", ")}` : ollama.message,
-                }}
-              />
-            )}
           </>
         ) : (
           <>
@@ -1633,22 +1752,21 @@ export function SettingsPage() {
             )}
             {providerKey && secret(providerKey) && <SecretField status={secret(providerKey)!} onChanged={loadSecrets} />}
             <button
-              className="btn ghost"
+              className="btn primary"
               disabled={busy}
               onClick={() =>
-                void test(() => backend.checkAi(shownProvider), setAiCheck, { ai_provider: shownProvider }).then((ok) => ok && setPendingProvider(null))
+                void test(() => backend.checkAi(shownProvider), (r) => remember(shownProvider, r), { ai_provider: shownProvider }).then((ok) => ok && setPendingProvider(null))
               }
             >
               <PlugZap size={16} aria-hidden /> Verbinding testen
             </button>
-            {aiCheck && (
-              <Message
-                feedback={{ ok: aiCheck.ok, text: aiCheck.models.length ? `${aiCheck.message}. Bijvoorbeeld: ${aiCheck.models.slice(0, 12).join(", ")}` : aiCheck.message }}
-              />
-            )}
           </>
         )}
       </section>
+      </Sec>
+
+      <Sec id="ai-modellen">
+        <AiRegister />
       </Sec>
 
       <Sec id="database">
@@ -1730,9 +1848,11 @@ export function SettingsPage() {
       <section className="card">
         <h2>Webshop (Shopify)</h2>
         <p className="muted">
-          De Shopify-agent leest alleen: producten, voorraad en bestellingen. Hij kan niets in je winkel veranderen. Maak
-          in het Shopify Dev Dashboard een app met de rechten <code>read_products</code> en <code>read_orders</code>,
-          installeer die op je winkel en vul hieronder de Client-ID en het Client-secret in.
+          De Shopify-agent leest producten, voorraad en bestellingen. Iets veranderen (prijs, voorraad, publiceren, nieuw
+          concept) gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet (Webshop → Winkelacties). Maak in
+          het Shopify Dev Dashboard een app met de rechten <code>read_products</code> en <code>read_orders</code> (en voor
+          wijzigen <code>write_products</code>, <code>read_inventory</code> en <code>write_inventory</code>), installeer die
+          op je winkel en vul hieronder de Client-ID en het Client-secret in.
         </p>
         <label className="field">
           <span>Winkelnaam</span>
@@ -1763,6 +1883,65 @@ export function SettingsPage() {
           <PlugZap size={16} aria-hidden /> Verbinding testen
         </button>
         <Message feedback={shop} />
+      </section>
+      <section className="card" role="region" aria-label="bol.com koppelen">
+        <h2>bol.com (Retailer API)</h2>
+        <p className="muted">
+          Maak in het bol.com Seller Dashboard (Instellingen → API-instellingen) een sleutel voor de Retailer API en vul hieronder de Client ID en het
+          Client secret in. Ze worden alleen in de beveiligde sleutelopslag van je computer bewaard. ARNET leest je aanbiedingen; prijs of voorraad aanpassen
+          gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet.
+        </p>
+        {secret("bol_client_id") && <SecretField status={secret("bol_client_id")!} onChanged={loadSecrets} />}
+        {secret("bol_client_secret") && <SecretField status={secret("bol_client_secret")!} onChanged={loadSecrets} />}
+        <button
+          className="btn ghost"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setBolNote(null);
+            try {
+              const st = await backend.bolSyncNow();
+              setBolNote({ ok: true, text: `Verbonden met bol.com: ${st.offers} aanbieding(en) gelezen` });
+            } catch (e) {
+              setBolNote({ ok: false, text: errorText(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <PlugZap size={16} aria-hidden /> Verbinding testen
+        </button>
+        <Message feedback={bolNote} />
+      </section>
+      <section className="card" role="region" aria-label="WooCommerce koppelen">
+        <h2>WooCommerce</h2>
+        <p className="muted">
+          Maak in WordPress bij WooCommerce → Instellingen → Geavanceerd → REST API een sleutel met de rechten <strong>Lezen/Schrijven</strong>, en vul
+          hieronder het adres van je winkel (met https://), de Consumer key en het Consumer secret in. Alles wordt alleen in de beveiligde sleutelopslag van
+          je computer bewaard. Aanpassen gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet.
+        </p>
+        {secret("woo_url") && <SecretField status={secret("woo_url")!} onChanged={loadSecrets} />}
+        {secret("woo_consumer_key") && <SecretField status={secret("woo_consumer_key")!} onChanged={loadSecrets} />}
+        {secret("woo_consumer_secret") && <SecretField status={secret("woo_consumer_secret")!} onChanged={loadSecrets} />}
+        <button
+          className="btn ghost"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            setWooNote(null);
+            try {
+              const st = await backend.wooSyncNow();
+              setWooNote({ ok: true, text: `Verbonden met WooCommerce: ${st.items} product(en) en variant(en) gelezen` });
+            } catch (e) {
+              setWooNote({ ok: false, text: errorText(e) });
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <PlugZap size={16} aria-hidden /> Verbinding testen
+        </button>
+        <Message feedback={wooNote} />
       </section>
       </Sec>
 
@@ -2076,6 +2255,9 @@ export function SettingsPage() {
         <WeergaveCard />
       </Sec>
 
+      <Sec id="stemmen">
+        <VoiceLibrary />
+      </Sec>
       <Sec id="aria">
         <AriaActionsCard />
         <AriaCapabilitiesCard />

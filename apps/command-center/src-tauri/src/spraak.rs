@@ -35,6 +35,12 @@ pub async fn voice_install_voice(id: String) -> Result<(), String> {
     blocking(move || spraak::install_voice(&p, &id)).await
 }
 
+/// B224: echte voortgang van lopende spraakdownloads (bytes gedaan / totaal), voor de laadbalk.
+#[tauri::command]
+pub fn voice_download_progress() -> Vec<arnet_core::subtitles::DownloadProgress> {
+    arnet_core::subtitles::download_progress()
+}
+
 #[tauri::command]
 pub async fn voice_remove_voice(id: String) -> Result<(), String> {
     let p = paths()?;
@@ -50,12 +56,19 @@ pub async fn voice_transcribe(audio: String, lang: String) -> Result<String, Str
     let wav = b64().decode(audio.as_bytes()).map_err(|_| "De opname is beschadigd".to_string())?;
     let p = paths()?;
     let settings = store::load_settings(&p)?;
-    blocking(move || {
-        let whisper = subtitles::whisper_bin(&subtitles::whisper_dir())?;
-        let model = spraak::stt_model(&p, &settings)?;
-        spraak::transcribe(&whisper, &model, &wav, &lang)
-    })
-    .await
+    blocking(move || spraak::transcribe_auto(&p, &settings, &wav, &lang).map(|t| t.text)).await
+}
+
+/// Zoals `voice_transcribe`, met model, motor en rekentijd voor de stemdiagnose (B177).
+#[tauri::command]
+pub async fn voice_transcribe_timed(audio: String, lang: String) -> Result<spraak::Transcript, String> {
+    if audio.len() > spraak::MAX_RECORDING_BYTES * 4 / 3 + 8 {
+        return Err("De opname is te lang (maximaal 2 minuten)".into());
+    }
+    let wav = b64().decode(audio.as_bytes()).map_err(|_| "De opname is beschadigd".to_string())?;
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || spraak::transcribe_auto(&p, &settings, &wav, &lang)).await
 }
 
 /// Tekst voorlezen; geeft WAV (base64) terug om in de app af te spelen.
@@ -71,4 +84,91 @@ pub async fn voice_speak(text: String, voice: String, speed: f32) -> Result<Stri
 pub async fn voice_save(text: String, voice: String, speed: f32) -> Result<String, String> {
     let p = paths()?;
     blocking(move || spraak::save_voiceover(&p, &arnet_core::video::default_output_dir(), &voice, &text, speed).map(|path| path.to_string_lossy().into_owned())).await
+}
+
+/// ElevenLabs-stream (B177): telt op bij elke nieuwe zin of onderbreking; een lopende stream stopt
+/// zodra het getal verandert (geen betaalde tekst die doorloopt na onderbreken).
+static EL_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Eén zin via ElevenLabs (alleen als de gebruiker dat koos en bevestigde); geluid in stukjes
+/// (PCM 16 bit mono, base64) via het kanaal.
+#[tauri::command]
+pub async fn voice_speak_stream(text: String, lang: String, speed: f32, voice: Option<arnet_core::elevenlabs::VoiceOpts>, on_audio: tauri::ipc::Channel<String>) -> Result<arnet_core::elevenlabs::StreamStats, String> {
+    use std::sync::atomic::Ordering;
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    let gen = EL_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    blocking(move || {
+        let mut send = |chunk: &[u8]| EL_GEN.load(Ordering::SeqCst) == gen && on_audio.send(b64().encode(chunk)).is_ok();
+        arnet_core::elevenlabs::speak_stream(&p, &settings, arnet_core::elevenlabs::API, &text, speed, &lang, voice.as_ref(), &mut send)
+    })
+    .await
+}
+
+/// Lopende ElevenLabs-stream meteen stoppen (onderbreken).
+#[tauri::command]
+pub fn voice_speak_cancel() {
+    EL_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Verbruik van ElevenLabs deze maand (tekens).
+#[tauri::command]
+pub fn elevenlabs_usage() -> Result<arnet_core::elevenlabs::Usage, String> {
+    Ok(arnet_core::elevenlabs::usage(&paths()?))
+}
+
+// --- Voice Library (B178) ---
+
+/// Overzicht: 8 stemprofielen, modellen, wie er per taal echt spreekt, rechten en verbruik.
+#[tauri::command]
+pub async fn voice_library() -> Result<arnet_core::stembibliotheek::Overview, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || {
+        let w = arnet_core::weergave::load(&p);
+        let status = spraak::status(&p);
+        let has_key = arnet_core::secrets::get(arnet_core::elevenlabs::SECRET).ok().flatten().is_some();
+        Ok(arnet_core::stembibliotheek::overview(&p, &settings, &w, &status, has_key))
+    })
+    .await
+}
+
+/// ElevenLabs Voice Design: kost tegoed. Alleen met `confirm = true` (de gebruiker klikte op de knop met de
+/// kostenmelding), ElevenLabs bevestigd ("dit kost geld") en een sleutel in de keyring.
+#[tauri::command]
+pub async fn voice_design(profile: String, text: String, confirm: bool) -> Result<Vec<arnet_core::elevenlabs::DesignPreview>, String> {
+    if !confirm {
+        return Err("Voice Design kost tegoed bij ElevenLabs; bevestig eerst".into());
+    }
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    if !settings.elevenlabs_ok {
+        return Err("Bevestig eerst in Voice Studio dat ElevenLabs geld kost".into());
+    }
+    let prompt = arnet_core::stembibliotheek::design_prompt(&profile).ok_or("Onbekend stemprofiel")?;
+    let key = arnet_core::secrets::get(arnet_core::elevenlabs::SECRET)?.ok_or("Zet eerst je ElevenLabs-sleutel in Voice Studio → Snelheid van gesprekken → ElevenLabs")?;
+    let text = if text.trim().is_empty() { arnet_core::stembibliotheek::DOCUMENTARY_TEST.to_string() } else { text };
+    let out = blocking(move || arnet_core::elevenlabs::design(arnet_core::elevenlabs::API, &key, &prompt, &text)).await?;
+    store::append_log(&p, "gebruiker", "ElevenLabs Voice Design gebruikt (betaald)", &profile)?;
+    Ok(out)
+}
+
+/// Gekozen ontwerp bewaren in je ElevenLabs-account en als stem van dit profiel in de Voice Library.
+#[tauri::command]
+pub async fn voice_design_save(profile: String, generated_voice_id: String) -> Result<String, String> {
+    let p = paths()?;
+    let prof = arnet_core::stembibliotheek::profiles().into_iter().find(|x| x.id == profile).ok_or("Onbekend stemprofiel")?;
+    let prompt = arnet_core::stembibliotheek::design_prompt(&profile).unwrap_or_default();
+    let key = arnet_core::secrets::get(arnet_core::elevenlabs::SECRET)?.ok_or("Zet eerst je ElevenLabs-sleutel in Voice Studio → Snelheid van gesprekken → ElevenLabs")?;
+    let name = format!("ARNET {}", prof.name);
+    let id = blocking(move || arnet_core::elevenlabs::save_design(arnet_core::elevenlabs::API, &key, &name, &prompt.chars().take(1000).collect::<String>(), &generated_voice_id)).await?;
+    let mut w = arnet_core::weergave::load(&p);
+    let entry = w.voice_library.entry(profile.clone()).or_default();
+    entry.elevenlabs_voice_id = id.clone();
+    if entry.model.is_empty() {
+        entry.model = prof.model.clone();
+    }
+    arnet_core::weergave::save(&p, &w)?;
+    store::append_log(&p, "gebruiker", "Ontworpen stem bewaard in de Voice Library", &profile)?;
+    Ok(id)
 }

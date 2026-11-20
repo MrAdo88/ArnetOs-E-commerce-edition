@@ -8,6 +8,9 @@ import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
+import { currentTurn, say as speechSay } from "../lib/ariaSpeech";
+import { splitSentences } from "../lib/sentences";
+import { DevActivity } from "./DevActivity";
 import { AriaFace } from "./Assistant";
 import { Segmented } from "./ProfileMenu";
 import { useAiStatus } from "../pages/Dashboard";
@@ -127,7 +130,7 @@ function LookPopover({ onClose }: { onClose: () => void }) {
  * die agent; "Terug" = weer ARIA, de teamleider.
  */
 export function RightRail({ onClose, drawer = false }: { onClose?: () => void; drawer?: boolean }) {
-  const { backend, stop, weergave, setWeergave, navigate, railAgent: selected, setRailAgent, pendingApprovals } = useApp();
+  const { backend, stop, weergave, setWeergave, navigate, railAgent: selected, setRailAgent, pendingApprovals, ariaCommand, claimAria } = useApp();
   const agents = usePolled(useCallback(() => backend.listAgents(), [backend]), 5000);
   const work = usePolled(useCallback(() => backend.workList(), [backend]), 4000);
   const approvals = usePolled(useCallback(() => backend.listApprovals("wacht", 200), [backend]), 4000);
@@ -138,9 +141,11 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
   const [pop, setPop] = useState<"modellen" | "uiterlijk" | null>(null);
   const [marks, setMarks] = useState(readMarks);
   // Spraak (B83): herkende tekst gaat naar het open gesprek; het antwoord terug om voor te lezen.
-  const [spoken, setSpoken] = useState<{ text: string; nonce: number } | null>(null);
-  const [answer, setAnswer] = useState<{ text: string; nonce: number } | null>(null);
+  const [spoken, setSpoken] = useState<{ text: string; nonce: number; voice?: boolean } | null>(null);
   const aria = weergave.assistant_name;
+  // Modelchip (B190): de echte instelling, met een eerlijke "gratis" alleen voor Ollama.
+  const { settings } = useApp();
+  const modelLabel = `${settings?.ai_model?.trim() || "standaardmodel"} · ${settings?.ai_provider === "ollama" ? "lokaal, gratis" : aiProvider(settings?.ai_provider ?? "")?.label ?? "AI"}`;
 
   const select = (id: string) => {
     // Een eerdere gesproken vraag hoort bij het vorige gesprek, niet opnieuw versturen.
@@ -150,6 +155,14 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
     markRead(id);
     setMarks(readMarks());
   };
+  // Getypte opdracht uit de Live Shell (B163): alleen de zichtbare balk (lade op een klein scherm) voert hem uit, één keer.
+  useEffect(() => {
+    if (!ariaCommand) return;
+    const small = typeof window !== "undefined" && !!window.matchMedia?.("(max-width: 1199px)").matches;
+    if (small !== drawer || !claimAria(ariaCommand.nonce)) return;
+    setTab("aria");
+    setSpoken({ text: ariaCommand.text, nonce: ariaCommand.nonce, voice: false });
+  }, [ariaCommand]);
   // Zolang een gesprek openstaat, telt nieuw werk van die agent als gelezen.
   useEffect(() => {
     if (selected === "aria") return;
@@ -254,8 +267,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             <VoicePanel
               agentId={selected}
               agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
-              onSpoken={(text) => setSpoken({ text, nonce: Date.now() })}
-              answer={answer}
+              onSpoken={(text) => setSpoken({ text, nonce: Date.now(), voice: true })}
               quick={
                 <>
                   <button className="qa" onClick={() => document.getElementById("rail-chat-input")?.focus()}>
@@ -351,6 +363,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
             )}
           </section>
         )}
+        {tab === "team" && <DevActivity backend={backend} />}
 
         {tab === "meldingen" && (
           <section className="rail-team" aria-label="Meldingen">
@@ -383,6 +396,17 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
           {selected === "aria" ? <AriaFace size={22} /> : <AgentAvatar agentId={selected} size={22} />}
           {selected === "aria" ? aria : chosen?.name ?? selected}
           <small className="muted">{selected === "aria" ? "alle agents" : chosen?.role}</small>
+          {selected === "aria" && (
+            <button
+              type="button"
+              className="model-chip"
+              onClick={() => navigate("settings", "ai-aanbieder")}
+              title="Model kiezen"
+              aria-label={`Model: ${modelLabel}. Klik om een ander model te kiezen`}
+            >
+              <i aria-hidden /> {modelLabel}
+            </button>
+          )}
           {selected !== "aria" && (
             <button className="btn ghost small push" onClick={() => select("aria")}>
               Terug naar {aria}
@@ -396,7 +420,11 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
           agentName={chosen?.name}
           starters={selected === "aria" ? ["Hoe ging de verkoop deze week?", "Welke facturen zijn te laat?", "Wat moet ik vandaag als eerste doen?"] : []}
           injected={spoken}
-          onAnswer={(text) => setAnswer({ text, nonce: Date.now() })}
+          onAnswer={(text) => {
+            // Acties van ARIA ("Ik open Blender."): per zin voorlezen in de lopende beurt (B177).
+            const t = currentTurn();
+            for (const s of splitSentences(text)) speechSay(t, s);
+          }}
         />
       </section>
     </aside>

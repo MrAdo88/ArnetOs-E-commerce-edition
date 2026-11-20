@@ -120,17 +120,51 @@ async fn secret_status() -> Result<Vec<secrets::SecretStatus>, String> {
     blocking(secrets::status).await
 }
 
+/// Na het wijzigen van een AI-sleutel (B208): vergeten wat het modelregister over die aanbieder wist
+/// (bijvoorbeeld "sleutel geweigerd"), zodat de nieuwe sleutel meteen een eerlijke kans krijgt. Lukt dit
+/// niet, dan blijft het opslaan van de sleutel gewoon geslaagd; de oude toestand verloopt vanzelf.
+///
+/// Fase 4: daarna wordt die aanbieder meteen gratis opnieuw gecontroleerd (alleen de lijst met modellen),
+/// zodat het scherm en de agents direct weten of de koppeling werkt. Is de sleutel verwijderd, dan wordt
+/// de dienst niet benaderd en staat hij als "niet gekoppeld".
+async fn forget_ai_status(secret: String) {
+    if let Some(provider) = arnet_core::modelregister::provider_for_secret(&secret) {
+        let _ = blocking(move || {
+            let conn = db::open(&paths()?)?;
+            arnet_core::modelregister::forget(&conn, provider)?;
+            arnet_core::modelregister::verify(&conn, &store::load_settings(&paths()?)?, &Endpoints::default(), provider).map(|_| ())
+        })
+        .await;
+    }
+}
+
+/// Bij het opstarten (fase 4): alles wat gekoppeld is één keer gratis controleren, op de achtergrond.
+/// Mislukt het (geen internet), dan start de app gewoon; de toestand staat dan eerlijk in het register.
+fn refresh_ai_register() {
+    std::thread::spawn(|| {
+        let _ = (|| -> Result<(), String> {
+            let p = paths()?;
+            arnet_core::modelregister::refresh(&db::open(&p)?, &store::load_settings(&p)?, &Endpoints::default(), 30);
+            Ok(())
+        })();
+    });
+}
+
 #[tauri::command]
 async fn set_secret(name: String, value: String) -> Result<(), String> {
     let label = secrets::label(&name)?;
+    let secret = name.clone();
     blocking(move || secrets::set(&name, &value)).await?;
+    forget_ai_status(secret).await;
     store::append_log(&paths()?, "gebruiker", "Sleutel opgeslagen in keyring", label)
 }
 
 #[tauri::command]
 async fn delete_secret(name: String) -> Result<(), String> {
     let label = secrets::label(&name)?;
+    let secret = name.clone();
     blocking(move || secrets::delete(&name)).await?;
+    forget_ai_status(secret).await;
     store::append_log(&paths()?, "gebruiker", "Sleutel verwijderd uit keyring", label)
 }
 
@@ -283,6 +317,36 @@ fn recommended_open(id: String) -> Result<(), String> {
 #[tauri::command]
 async fn dev_overview() -> Result<DevOverview, String> {
     blocking(|| Ok(devtools::overview())).await
+}
+
+/// AI-codeerhulp (B180): wat er is en wat nodig is (alleen controleren, niets installeren).
+#[tauri::command]
+async fn codeerhulp_overzicht() -> Result<Vec<arnet_core::codeerhulp::Status>, String> {
+    blocking(|| Ok(arnet_core::codeerhulp::overzicht(&arnet_core::codeerhulp::real_run))).await
+}
+
+/// Eén codeerhulp installeren met de vaste opdracht, alleen na een klik en bevestiging van de gebruiker; met logboek.
+#[tauri::command]
+async fn codeerhulp_installeren(id: String) -> Result<String, String> {
+    blocking(move || {
+        let p = paths()?;
+        store::append_log(&p, "gebruiker", "Codeerhulp installeren gestart", &id)?;
+        let r = arnet_core::codeerhulp::installeren(&arnet_core::codeerhulp::real_run, &id);
+        let _ = store::append_log(&p, "gebruiker", if r.is_ok() { "Codeerhulp geïnstalleerd" } else { "Codeerhulp installeren mislukt" }, &format!("{id}: {}", r.as_ref().map_or_else(|e| e.as_str(), |o| o.as_str())));
+        r
+    })
+    .await
+}
+
+/// AI-proef (B189): proefproject met één fout klaarzetten en de QA-agent de reparatie laten doen in een werkkopie.
+#[tauri::command]
+async fn ai_proef_starten() -> Result<werk::WorkItem, String> {
+    blocking(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        arnet_core::ontwikkeling::proef_starten(&conn()?, &p, &settings)
+    })
+    .await
 }
 
 /// Design Edition: ontwerpprogramma's en recente ontwerpen in ~/Ontwerpen (alleen lezen).
@@ -539,6 +603,68 @@ fn agent_settings_reset(agent_id: String) -> Result<agentconfig::StoredConfig, S
     agentconfig::reset(&conn()?, &paths()?, &agent_id, agentconfig::USER)
 }
 
+// B211: agentbeheer in één scherm.
+#[tauri::command]
+fn agents_overview() -> Result<Vec<arnet_core::agentbeheer::AgentLine>, String> {
+    arnet_core::agentbeheer::overview(&conn()?)
+}
+
+#[tauri::command]
+fn agent_presets(agent_id: String) -> Result<arnet_core::agentbeheer::Presets, String> {
+    arnet_core::agentbeheer::presets(&conn()?, &agent_id)
+}
+
+#[tauri::command]
+fn agent_apply_preset(agent_id: Option<String>, preset: String) -> Result<arnet_core::agentbeheer::BulkResult, String> {
+    let (c, p) = (conn()?, paths()?);
+    match agent_id {
+        Some(id) => {
+            let name = arnet_core::agents::get(&c, &id)?.name;
+            let changed = arnet_core::agentbeheer::apply_preset(&c, &p, &id, &preset, agentconfig::USER)?;
+            Ok(if changed {
+                arnet_core::agentbeheer::BulkResult { changed: vec![name], ..Default::default() }
+            } else {
+                arnet_core::agentbeheer::BulkResult { unchanged: vec![name], ..Default::default() }
+            })
+        }
+        None => arnet_core::agentbeheer::apply_preset_all(&c, &p, &preset, agentconfig::USER),
+    }
+}
+
+#[tauri::command]
+fn agents_use_default_model(replace_overrides: bool) -> Result<arnet_core::agentbeheer::BulkResult, String> {
+    arnet_core::agentbeheer::use_default_model_for_all(&conn()?, &paths()?, &store::load_settings(&paths()?)?, replace_overrides, agentconfig::USER)
+}
+
+/// Modelregister (B208): wat ARNET nu van elke AI-aanbieder weet. Doet geen netwerkverzoek.
+#[tauri::command(async)]
+fn ai_register_overview() -> Result<Vec<arnet_core::modelregister::Entry>, String> {
+    Ok(arnet_core::modelregister::overview(&conn()?, &store::load_settings(&paths()?)?))
+}
+
+/// Eén aanbieder echt controleren (gratis: alleen de lijst met modellen, er wordt geen tekst geschreven).
+#[tauri::command]
+async fn ai_register_verify(provider: String) -> Result<arnet_core::modelregister::Entry, String> {
+    blocking(move || arnet_core::modelregister::verify(&conn()?, &store::load_settings(&paths()?)?, &Endpoints::default(), &provider)).await
+}
+
+/// Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen (B208 fase 2).
+#[tauri::command]
+async fn agents_invalid_models() -> Result<Vec<arnet_core::agentbeheer::Reassignment>, String> {
+    blocking(|| arnet_core::agentbeheer::invalid_assignments(&conn()?, &store::load_settings(&paths()?)?)).await
+}
+
+/// Dat voorstel uitvoeren: alleen op verzoek van de gebruiker, elke wijziging is terug te zetten.
+#[tauri::command]
+async fn agents_repair_models() -> Result<Vec<arnet_core::agentbeheer::Reassignment>, String> {
+    blocking(|| arnet_core::agentbeheer::repair_assignments(&conn()?, &paths()?, &store::load_settings(&paths()?)?, agentconfig::USER)).await
+}
+
+#[tauri::command]
+fn agent_set_model(agent_id: String, provider: String, model: String) -> Result<(), String> {
+    arnet_core::agentbeheer::set_model(&conn()?, &paths()?, &agent_id, &provider, &model, agentconfig::USER)
+}
+
 #[tauri::command]
 fn agent_settings_export(agent_id: String) -> Result<String, String> {
     agentconfig::export(&conn()?, &agent_id)
@@ -760,6 +886,168 @@ fn work_list() -> Result<Vec<werk::WorkItem>, String> {
     werk::list(&conn()?, 100)
 }
 
+// --- ARNET Server-pakket (B176): alleen op een knop van de gebruiker ---
+
+#[tauri::command]
+async fn serverpakket_status() -> Result<arnet_core::serverpakket::Status, String> {
+    let p = paths()?;
+    blocking(move || Ok(arnet_core::serverpakket::status(&p))).await
+}
+
+/// Installeren of starten; de eerste keer wordt er gedownload (kan minuten duren).
+#[tauri::command]
+async fn serverpakket_start(id: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::serverpakket::start(&p, &id)).await
+}
+
+#[tauri::command]
+async fn serverpakket_stop(id: String) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::serverpakket::stop(&p, &id)).await
+}
+
+#[tauri::command]
+async fn serverpakket_remove(id: String, data: bool) -> Result<(), String> {
+    let p = paths()?;
+    blocking(move || arnet_core::serverpakket::remove(&p, &id, data)).await
+}
+
+// --- Universal Software Connector (B165) ---
+
+#[tauri::command]
+fn connectors_list() -> Result<Vec<arnet_core::connector::Server>, String> {
+    arnet_core::connector::servers(&conn()?)
+}
+
+#[tauri::command]
+fn connector_add(server: arnet_core::connector::NewServer) -> Result<arnet_core::connector::Server, String> {
+    arnet_core::connector::add_server(&conn()?, &paths()?, &server)
+}
+
+#[tauri::command]
+fn connector_delete(id: i64) -> Result<(), String> {
+    arnet_core::connector::delete_server(&conn()?, &paths()?, id)
+}
+
+/// Verbinden en de tools ophalen (kan even duren: een programma start of een server antwoordt).
+#[tauri::command]
+async fn connector_refresh(id: i64) -> Result<arnet_core::connector::Server, String> {
+    blocking(move || arnet_core::connector::refresh(&conn()?, &paths()?, id)).await
+}
+
+#[tauri::command]
+fn connector_permission(id: i64, tool: String, permission: String) -> Result<arnet_core::connector::Server, String> {
+    arnet_core::connector::set_permission(&conn()?, &paths()?, id, &tool, &permission)
+}
+
+// --- Task Commander, Skill Engine en Workflow Library (B164) ---
+
+/// Plan voorstellen met de gekozen AI. Voert niets uit; de gebruiker past het plan aan en start het zelf.
+#[tauri::command]
+async fn commander_propose(text: String) -> Result<arnet_core::commander::Plan, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    blocking(move || arnet_core::commander::propose(&db::open(&p)?, &settings, &Endpoints::default(), &text)).await
+}
+
+/// Een door de gebruiker goedgekeurd plan starten als werk (hoofdopdracht met deelstappen).
+#[tauri::command]
+fn commander_start(plan: arnet_core::commander::Plan) -> Result<arnet_core::commander::Started, String> {
+    arnet_core::commander::start(&conn()?, &paths()?, &plan)
+}
+
+#[tauri::command]
+fn skills_list() -> Result<Vec<arnet_core::commander::Skill>, String> {
+    arnet_core::commander::skills(&conn()?)
+}
+
+#[tauri::command]
+fn skill_save(skill: arnet_core::commander::Skill) -> Result<arnet_core::commander::Skill, String> {
+    arnet_core::commander::save_skill(&conn()?, &paths()?, &skill)
+}
+
+#[tauri::command]
+fn skill_delete(id: i64) -> Result<(), String> {
+    arnet_core::commander::delete_skill(&conn()?, &paths()?, id)
+}
+
+#[tauri::command]
+fn skill_run(id: i64, values: std::collections::BTreeMap<String, String>) -> Result<werk::WorkItem, String> {
+    arnet_core::commander::run_skill(&conn()?, &paths()?, id, &values)
+}
+
+#[tauri::command]
+fn workflows_list() -> Result<Vec<arnet_core::commander::Workflow>, String> {
+    arnet_core::commander::workflows(&conn()?)
+}
+
+#[tauri::command]
+fn workflow_save(name: String, description: String, plan: arnet_core::commander::Plan) -> Result<arnet_core::commander::Workflow, String> {
+    arnet_core::commander::save_workflow(&conn()?, &paths()?, &name, &description, &plan)
+}
+
+#[tauri::command]
+fn workflow_delete(id: String) -> Result<(), String> {
+    arnet_core::commander::delete_workflow(&conn()?, &paths()?, &id)
+}
+
+#[tauri::command]
+fn workflow_start(id: String, values: std::collections::BTreeMap<String, String>) -> Result<arnet_core::commander::Started, String> {
+    arnet_core::commander::start_workflow(&conn()?, &paths()?, &id, &values)
+}
+
+/// Softwareregister (B161): alle software die ARNET kent, met de echte stand. Alleen lezen: het
+/// register installeert of koppelt niets. Leest alleen óf een sleutel bestaat, nooit de waarde.
+#[tauri::command]
+async fn software_registry() -> Result<arnet_core::software::Registry, String> {
+    blocking(|| {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        let c = conn()?;
+        let accounts = arnet_core::apps::accounts(&c).map(|l| l.into_iter().map(|a| a.app).collect()).unwrap_or_default();
+        let has = |n: &str| arnet_core::secrets::get(n).ok().flatten().is_some();
+        let capabilities = arnet_core::capabilities::registry(&arnet_core::capabilities::Inputs { settings: &settings, emergency: store::emergency_active(&p), has_secret: &has, accounts });
+        let ed = edition::current();
+        let mut agents = Vec::new();
+        for a in arnet_core::agents::list(&c)?.into_iter().filter(|a| ed.lists(a)) {
+            let tools = arnet_core::agentconfig::get(&c, &a.id)?.config.tools;
+            agents.push((a.id, a.name, tools));
+        }
+        Ok(arnet_core::software::build(&arnet_core::software::Inputs {
+            capabilities,
+            installed: arnet_core::desktop_apps::installed(),
+            flatpak: aanbevolen::flatpak_installed(),
+            edition: ed.id,
+            agents,
+            connectors: arnet_core::connector::servers(&c)?,
+        }))
+    })
+    .await
+}
+
+/// Live Shell (B159): wat ARNET nu doet, alleen-lezen, al afgeschermd en schoongemaakt in de kern.
+/// De echte sleutels uit de keyring (om ook die af te schermen) houden we een minuut vast, zodat de
+/// keyring niet bij elke verversing wordt gelezen.
+#[tauri::command(async)]
+fn live_shell(limit: usize) -> Result<Vec<arnet_core::liveshell::ShellLine>, String> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static SLEUTELS: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+    let sleutels = {
+        let mut cache = SLEUTELS.lock().unwrap_or_else(|e| e.into_inner());
+        match cache.as_ref() {
+            Some((t, v)) if t.elapsed() < Duration::from_secs(60) => v.clone(),
+            _ => {
+                let v = arnet_core::gevoelig::sleutels();
+                *cache = Some((Instant::now(), v.clone()));
+                v
+            }
+        }
+    };
+    arnet_core::liveshell::feed(&conn()?, &paths()?, limit, &sleutels)
+}
+
 #[tauri::command]
 fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
     werk::steps(&conn()?, id)
@@ -775,6 +1063,20 @@ fn work_board(root_id: i64) -> Result<Vec<arnet_core::teambord::BoardEntry>, Str
 #[tauri::command]
 fn work_stalled() -> Result<Vec<werk::Stalled>, String> {
     werk::stalled_now(&conn()?)
+}
+
+/// Ontwikkelactiviteit (B167): echte ontwikkelstappen, werkkopieën, downloads en vaardigheden. Alleen lezen.
+#[tauri::command(async)]
+fn dev_activity() -> Result<arnet_core::ontwikkeling::Overzicht, String> {
+    let p = paths()?;
+    let settings = store::load_settings(&p)?;
+    arnet_core::ontwikkeling::overzicht(&conn()?, &p, &arnet_core::engineering::projects_dir(&settings))
+}
+
+/// Een vaardigheid uitzetten (B166) door de gebruiker; met logboek.
+#[tauri::command(async)]
+fn skill_deactivate(naam: String) -> Result<String, String> {
+    arnet_core::vaardigheden::deactivate(&conn()?, &paths()?, "gebruiker", &naam)
 }
 
 /// Wat het team vandaag deed (B126), voor ARIA ("wat hebben mijn agents vandaag gedaan?").
@@ -1575,6 +1877,38 @@ async fn proxy_status() -> Result<arnet_core::http::ProxyStatus, String> {
 }
 
 /// Assistent (B80): een bericht in het gesprek; zo nodig zet de assistent specialisten aan het werk.
+/// Neuraal web (B166): seintje naar het scherm zodra de database wijzigt, ook door `arnet-agentd`.
+/// Eén wachter tegelijk: een nieuwe aanroep (bijv. na herladen van het scherm) laat de vorige stoppen.
+static DB_WATCH_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+#[tauri::command]
+fn db_watch(on_change: tauri::ipc::Channel<u64>) -> Result<(), String> {
+    use std::sync::atomic::Ordering;
+    let mut wachter = arnet_core::wijzigingen::Wachter::open(&paths()?)?;
+    let mine = DB_WATCH_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        let mut n: u64 = 0;
+        while DB_WATCH_GEN.load(Ordering::SeqCst) == mine {
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            match wachter.gewijzigd() {
+                Ok(true) => {
+                    n += 1;
+                    if on_change.send(n).is_err() {
+                        break;
+                    }
+                }
+                Ok(false) => {}
+                Err(e) => {
+                    // Het scherm peilt dan gewoon zelf verder (trager); niet stoppen.
+                    eprintln!("{e}");
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
 #[tauri::command]
 async fn assistant_ask(
     agent: Option<String>,
@@ -1665,7 +1999,7 @@ struct VideoStatus {
 
 #[tauri::command]
 fn video_status() -> VideoStatus {
-    let ffmpeg = std::process::Command::new(video::FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success());
+    let ffmpeg = arnet_core::proces::stil(video::FFMPEG).arg("-version").output().is_ok_and(|o| o.status.success());
     VideoStatus { ffmpeg, folder: video::default_output_dir().to_string_lossy().into() }
 }
 
@@ -2077,6 +2411,7 @@ pub fn run() {
             main_window(app)?;
             achtergrond::setup(app)?;
             updates::setup(app)?;
+            refresh_ai_register();
             // `--browser <adres>`: dat adres meteen in ARNET Browser openen (bijv. vanaf een snelkoppeling).
             let args: Vec<String> = std::env::args().collect();
             if let Some(url) = args.iter().position(|a| a == "--browser").and_then(|i| args.get(i + 1)) {
@@ -2111,6 +2446,10 @@ pub fn run() {
             aria::aria_form_submit,
             aria::aria_capabilities,
             aria::licenses,
+            aria::aria_summarize_document,
+            aria::aria_weather,
+            aria::aria_news,
+            aria::aria_web_search,
             aria::ai_usage_by_model,
             aria::aria_revoke,
             aria::aria_model_choices,
@@ -2186,6 +2525,25 @@ pub fn run() {
             apps::apps_notion_search,
             apps::apps_notion_import,
             apps::apps_notion_propose,
+            apps::shopify_product_propose,
+            apps::business_overview,
+            apps::business_rule_set,
+            apps::business_pause,
+            apps::shopify_variants,
+            apps::shopify_change,
+            apps::bol_status,
+            apps::bol_sync_now,
+            apps::bol_offers,
+            apps::bol_change,
+            apps::woo_status,
+            apps::woo_sync_now,
+            apps::woo_items,
+            apps::woo_change,
+            apps::stock_sync_get,
+            apps::restock_suggestions,
+            apps::stock_sync_set,
+            apps::stock_sync_plan,
+            apps::stock_sync_run,
             apps::apps_meta_propose,
             apps::apps_webhook_set,
             apps::apps_webhook_delete,
@@ -2201,7 +2559,15 @@ pub fn run() {
             spraak::voice_install_engine,
             spraak::voice_install_voice,
             spraak::voice_remove_voice,
+            spraak::voice_download_progress,
             spraak::voice_transcribe,
+            spraak::voice_transcribe_timed,
+            spraak::voice_speak_stream,
+            spraak::voice_library,
+            spraak::voice_design,
+            spraak::voice_design_save,
+            spraak::voice_speak_cancel,
+            spraak::elevenlabs_usage,
             spraak::voice_speak,
             spraak::voice_save,
             leren::learn_overview,
@@ -2451,6 +2817,32 @@ pub fn run() {
             improve_dataset,
             work_list,
             work_steps,
+            dev_activity,
+            codeerhulp_overzicht,
+            codeerhulp_installeren,
+            ai_proef_starten,
+            skill_deactivate,
+            live_shell,
+            software_registry,
+            serverpakket_status,
+            serverpakket_start,
+            serverpakket_stop,
+            serverpakket_remove,
+            connectors_list,
+            connector_add,
+            connector_delete,
+            connector_refresh,
+            connector_permission,
+            commander_propose,
+            commander_start,
+            skills_list,
+            skill_save,
+            skill_delete,
+            skill_run,
+            workflows_list,
+            workflow_save,
+            workflow_delete,
+            workflow_start,
             work_board,
             work_stalled,
             work_today,
@@ -2469,6 +2861,15 @@ pub fn run() {
             agent_settings_save,
             agent_settings_restore,
             agent_settings_reset,
+            agents_overview,
+            agent_presets,
+            agent_apply_preset,
+            agents_use_default_model,
+            agents_invalid_models,
+            ai_register_overview,
+            ai_register_verify,
+            agents_repair_models,
+            agent_set_model,
             agent_settings_export,
             agent_settings_import,
             agent_settings_test,
@@ -2524,6 +2925,7 @@ pub fn run() {
             proxy_status,
             command_interpret,
             assistant_ask,
+            db_watch,
             assistant_conversations,
             assistant_view,
             assistant_delete,
@@ -2555,7 +2957,14 @@ pub fn run() {
             backup_create,
             backup_restore,
         ])
-        .run(tauri::generate_context!())
-        .expect("ARNET Command Center kon niet starten");
+        .build(tauri::generate_context!())
+        .expect("ARNET Command Center kon niet starten")
+        .run(|_, event| {
+            // Blijvende spraakherkenning (B177) netjes stoppen; geen los proces achterlaten.
+            if let tauri::RunEvent::Exit = event {
+                arnet_core::spraak_server::stop();
+                arnet_core::spraak::piper_worker::stop();
+            }
+        });
 }
 

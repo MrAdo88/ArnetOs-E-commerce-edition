@@ -1,5 +1,5 @@
-import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
-import { ArrowLeft, Bot, Cog, HardDriveDownload, Plug, Search, ShieldCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { ArrowLeft, Bot, ChevronDown, Cog, HardDriveDownload, Plug, Search, ShieldCheck, SlidersHorizontal, type LucideIcon } from "lucide-react";
 
 /**
  * Instellingen in zes tegels (B96, UX-opdracht stap 2). Alleen de indeling verandert: elk bestaand
@@ -25,6 +25,8 @@ export const SECTIONS: Record<string, { cat: SettingsCat; title: string; keyword
   meldingen: { cat: "algemeen", title: "Meldingen", keywords: "melding whatsapp telegram ntfy e-mail stille uren briefing notificatie" },
   updates: { cat: "algemeen", title: "Updates", keywords: "update nieuwe versie bijwerken installeren licenties licentie vermeldingen open source over" },
   "ai-aanbieder": { cat: "ai", title: "AI-aanbieder", keywords: "ai model ollama openai claude gemini mistral openrouter groq deepseek grok sleutel api" },
+  "ai-modellen": { cat: "ai", title: "AI-modellen: wat werkt nu", keywords: "ai model modellen gekoppeld werkt controleren gezondheid status sleutel geweigerd tegoed ollama overnemen" },
+  stemmen: { cat: "ai", title: "Voice Library (stemmen)", keywords: "stem stemmen voice library elevenlabs piper voorlezen documentary jarvis atlas aria sophia cinematic casual spraak" },
   aria: { cat: "ai", title: "ARIA-acties", keywords: "aria acties openen navigeren mappen websites browser meta ads campagnes spraak opdracht computer" },
   achtergrond: { cat: "ai", title: "Achtergrond", keywords: "achtergrond doorwerken klok tray starten inloggen autostart" },
   projecten: { cat: "ai", title: "Projecten (engineering-team)", keywords: "projecten map code engineering developer" },
@@ -64,19 +66,37 @@ interface Nav {
 }
 export const SettingsNav = createContext<Nav>({ cat: null, query: "", focus: null });
 
-/** Eén blok van Instellingen: alleen zichtbaar in zijn tegel of als het bij de zoekvraag past. */
+/** Het eerste blok van een tegel staat open; de rest is ingeklapt (B220: korte pagina's, niet eindeloos scrollen). */
+export function firstOf(cat: SettingsCat): string | undefined {
+  return Object.keys(SECTIONS).find((k) => SECTIONS[k].cat === cat);
+}
+
+/**
+ * Eén blok van Instellingen: alleen zichtbaar in zijn tegel of als het bij de zoekvraag past.
+ * B220: elk blok is inklapbaar. Open: het eerste blok van de tegel, een blok waar een link naartoe
+ * wijst (focus) en alle blokken die bij een zoekvraag passen. Ingeklapt blijft alles bewaard en werkend.
+ */
 export function Sec({ id, children }: { id: string; children: ReactNode }) {
   const { cat, query, focus } = useContext(SettingsNav);
-  const ref = useRef<HTMLDivElement>(null);
-  const visible = query.trim() ? matches(id, query) : cat === SECTIONS[id].cat;
+  const ref = useRef<HTMLDetailsElement>(null);
+  const searching = query.trim().length > 0;
+  const visible = searching ? matches(id, query) : cat === SECTIONS[id].cat;
+  const [open, setOpen] = useState(() => searching || focus === id || firstOf(SECTIONS[id].cat) === id);
+  useEffect(() => {
+    if (searching || focus === id) setOpen(true);
+  }, [searching, focus, id]);
   useEffect(() => {
     if (visible && focus === id) ref.current?.scrollIntoView?.({ block: "start" });
   }, [visible, focus, id]);
   if (!visible) return null;
   return (
-    <div ref={ref} className="settings-sec" data-section={id}>
-      {children}
-    </div>
+    <details ref={ref} className="settings-sec" data-section={id} open={open} onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}>
+      <summary className="settings-sum">
+        <b>{SECTIONS[id].title}</b>
+        <ChevronDown size={18} aria-hidden className="settings-chev" />
+      </summary>
+      <div className="settings-body">{children}</div>
+    </details>
   );
 }
 

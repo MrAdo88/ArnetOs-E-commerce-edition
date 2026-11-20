@@ -6,7 +6,12 @@ import { createMockBackend } from "./mock";
 import type {
   AnalysisPreview,
   Agent,
+  AgentBulkResult,
+  AiRegisterEntry,
+  ModelReassignment,
   AgentConfig,
+  AgentLine,
+  AgentPresets,
   AgentSettingsBundle,
   AgentTestResult,
   StoredAgentConfig,
@@ -31,6 +36,20 @@ import type {
   NewAutomation,
   WorkItem,
   WorkStep,
+  DevActivity,
+  CodeerHulp,
+  ShellLine,
+  VoiceOpts,
+  VoiceLibraryOverview,
+  DesignPreview,
+  SoftwareRegistry,
+  CommanderPlan,
+  CommanderStarted,
+  CommanderSkill,
+  CommanderWorkflow,
+  ConnectorServer,
+  ServerPackStatus,
+  NewConnector,
   WorkTool,
   CreativeAsset,
   CreativeJob,
@@ -113,6 +132,7 @@ import type {
   ProxyStatus,
   SubtitleResult,
   SpeechStatus,
+  DownloadProgress,
   SubtitleStatus,
   NewStream,
   ObsStatus,
@@ -236,6 +256,10 @@ import type {
   AriaFormResult,
   AriaCapability,
   Licenses,
+  AriaWeather,
+  AriaNews,
+  AriaWebSearch,
+  AriaDocSummary,
   AiModelUsage,
   MemoryCount,
   AriaModelChoice,
@@ -249,6 +273,21 @@ import type {
   AdAccountChoice,
   MetaTokenCheck,
   WorkToday,
+  Transcript,
+  ElevenStats,
+  ElevenUsage,
+  BusinessOverview,
+  BolOffer,
+  BolStatus,
+  WooItem,
+  WooStatus,
+  StockSyncConfig,
+  RestockSuggestion,
+  StockSyncOutcome,
+  StockSyncPlan,
+  BusinessProposed,
+  BusinessRule,
+  ShopVariant,
 } from "./types";
 
 export * from "./rules";
@@ -443,6 +482,14 @@ export interface Backend {
   ariaHistory(limit: number): Promise<AriaHistoryItem[]>;
   /** B135: een gevonden document lezen (tekst, PDF, Word, Excel, CSV; alleen bekende mappen). */
   ariaReadDocument(path: string): Promise<AriaDocRead>;
+  /** B156: document samenvatten (question null) of een vraag erover beantwoorden, met ARIA's eigen model. */
+  ariaSummarizeDocument(path: string, question: string | null): Promise<AriaDocSummary>;
+  /** B156: weer (day 0 = vandaag, 1 = morgen); place leeg = plaats uit de instellingen. */
+  ariaWeather(place: string, day: number): Promise<AriaWeather>;
+  /** B156: laatste nieuws, topic "algemeen" of "tech". */
+  ariaNews(topic: string): Promise<AriaNews>;
+  /** B159: zoeken op internet (Brave met eigen sleutel, anders Wikipedia). */
+  ariaWebSearch(query: string): Promise<AriaWebSearch>;
   ariaLog(kind: "scherm" | "map" | "website" | "weergave" | "lezen" | "zoeken" | "bestand" | "app", target: string, outcome: "gelukt" | "geblokkeerd" | "mislukt" | "onbekend" | "inloggen", detail: string): Promise<void>;
   /** B100: welke aanmeldmethoden het ARNET-account (Supabase) echt aanbiedt. */
   accountOptions(): Promise<AuthOptions>;
@@ -471,6 +518,41 @@ export interface Backend {
   listPlatforms(): Promise<Platform[]>;
   workList(): Promise<WorkItem[]>;
   workSteps(id: number): Promise<WorkStep[]>;
+  /** Ontwikkelactiviteit (B167): echte stappen, werkkopieën, downloads en vaardigheden. */
+  devActivity(): Promise<DevActivity>;
+  /** AI-codeerhulp (B180): overzicht en installeren (alleen na klik + bevestiging van de gebruiker). */
+  codeerhulpOverzicht(): Promise<CodeerHulp[]>;
+  codeerhulpInstalleren(id: string): Promise<string>;
+  /** AI-proef (B189): proefproject met één fout en een opdracht voor de QA-agent. */
+  aiProefStarten(): Promise<WorkItem>;
+  /** Een vaardigheid uitzetten (B166); staat in het logboek. */
+  skillDeactivate(naam: string): Promise<string>;
+  /** Live Shell (B159): de laatste regels van wat ARNET doet, oudste eerst. */
+  liveShell(limit: number): Promise<ShellLine[]>;
+  /** Softwareregister (B161): alles wat ARNET kent, met de echte stand. Alleen lezen. */
+  softwareRegistry(): Promise<SoftwareRegistry>;
+  /** Universal Software Connector (B165): MCP-servers, tools en een recht per tool. */
+  connectorsList(): Promise<ConnectorServer[]>;
+  /** ARNET Server-pakket (B176): alleen op een knop van de gebruiker; installeren downloadt. */
+  serverPackStatus(): Promise<ServerPackStatus>;
+  serverPackStart(id: string): Promise<void>;
+  serverPackStop(id: string): Promise<void>;
+  serverPackRemove(id: string, data: boolean): Promise<void>;
+  connectorAdd(server: NewConnector): Promise<ConnectorServer>;
+  connectorDelete(id: number): Promise<void>;
+  connectorRefresh(id: number): Promise<ConnectorServer>;
+  connectorPermission(id: number, tool: string, permission: string): Promise<ConnectorServer>;
+  /** Task Commander (B164): plan voorstellen (AI, voert niets uit), en een goedgekeurd plan starten. */
+  commanderPropose(text: string): Promise<CommanderPlan>;
+  commanderStart(plan: CommanderPlan): Promise<CommanderStarted>;
+  skillsList(): Promise<CommanderSkill[]>;
+  skillSave(skill: CommanderSkill): Promise<CommanderSkill>;
+  skillDelete(id: number): Promise<void>;
+  skillRun(id: number, values: Record<string, string>): Promise<WorkItem>;
+  workflowsList(): Promise<CommanderWorkflow[]>;
+  workflowSave(name: string, description: string, plan: CommanderPlan): Promise<CommanderWorkflow>;
+  workflowDelete(id: string): Promise<void>;
+  workflowStart(id: string, values: Record<string, string>): Promise<CommanderStarted>;
   workBoard(rootId: number): Promise<BoardEntry[]>;
   workStalled(): Promise<StalledWork[]>;
   /** Wat het team vandaag deed (B126). */
@@ -592,6 +674,23 @@ export interface Backend {
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
   agentSettingsReset(agentId: string): Promise<StoredAgentConfig>;
+  /** B211: het hele team in één overzicht (model, rechtenvoorkeuze, autonomie). */
+  agentsOverview(): Promise<AgentLine[]>;
+  agentPresets(agentId: string): Promise<AgentPresets>;
+  /** Rechtenvoorkeuze voor één agent, of (agentId null) voor het hele team. Het geldrecht blijft zoals het was. */
+  agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt"): Promise<AgentBulkResult>;
+  /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
+  agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
+  /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
+  agentsInvalidModels(): Promise<ModelReassignment[]>;
+  /** Dat voorstel uitvoeren (elke wijziging is een versie, terug te zetten). */
+  agentsRepairModels(): Promise<ModelReassignment[]>;
+  /** Modelregister: wat ARNET nu van elke AI-aanbieder weet (geen netwerkverzoek). */
+  aiRegisterOverview(): Promise<AiRegisterEntry[]>;
+  /** Eén aanbieder echt controleren (gratis: alleen de lijst met modellen). */
+  aiRegisterVerify(provider: string): Promise<AiRegisterEntry>;
+  /** Eigen model voor één agent; provider "standaard" = terug naar het model uit Instellingen. */
+  agentSetModel(agentId: string, provider: string, model: string): Promise<void>;
   agentSettingsExport(agentId: string): Promise<string>;
   agentSettingsImport(agentId: string, text: string): Promise<StoredAgentConfig>;
   /** Uitproberen zonder op te slaan; het AI-gebruik telt wel mee. */
@@ -611,6 +710,30 @@ export interface Backend {
   shopifySummary(): Promise<ShopSummary>;
   shopifyProducts(): Promise<ShopProduct[]>;
   shopifyOrders(limit: number): Promise<ShopOrder[]>;
+  /** Business Action Orchestrator (B204). */
+  businessOverview(): Promise<BusinessOverview>;
+  businessRuleSet(rule: BusinessRule): Promise<BusinessRule>;
+  businessPause(paused: boolean): Promise<void>;
+  shopifyVariants(): Promise<ShopVariant[]>;
+  /** kind: prijs | voorraad | status (value: "26,95" | "8" | "ACTIVE"/"DRAFT"). */
+  shopifyChange(kind: "prijs" | "voorraad" | "status", variant: string, value: string): Promise<BusinessProposed>;
+  /** bol.com (B206). */
+  bolStatus(): Promise<BolStatus>;
+  bolSyncNow(): Promise<BolStatus>;
+  bolOffers(): Promise<BolOffer[]>;
+  bolChange(kind: "prijs" | "voorraad", offer: string, value: string): Promise<BusinessProposed>;
+  /** WooCommerce (B207). value bij status: "publish" of "draft". */
+  wooStatus(): Promise<WooStatus>;
+  wooSyncNow(): Promise<WooStatus>;
+  wooItems(): Promise<WooItem[]>;
+  wooChange(kind: "prijs" | "voorraad" | "status", item: string, value: string): Promise<BusinessProposed>;
+  /** Aanvulvoorstel (B222): alleen advies. */
+  restockSuggestions(): Promise<RestockSuggestion[]>;
+  /** Voorraad gelijk houden (B212). */
+  stockSyncGet(): Promise<StockSyncConfig>;
+  stockSyncSet(enabled: boolean, master: string): Promise<StockSyncConfig>;
+  stockSyncPlan(master: string): Promise<StockSyncPlan>;
+  stockSyncRun(master: string): Promise<StockSyncOutcome>;
   listNotifications(limit: number): Promise<Notification[]>;
   sendTestNotification(): Promise<ChannelResult[]>;
   financeOverview(): Promise<FinanceOverview>;
@@ -661,6 +784,12 @@ export interface Backend {
   /** Assistent (B80): een bericht in een (nieuw) gesprek; zet zo nodig het team aan het werk. */
   /** `agent`: "aria" (met het team) of één agent (B82). */
   /** `onText` (optioneel, B90): de tot nu toe zichtbare tekst terwijl het model nog schrijft. */
+  /**
+   * Seintje zodra de database wijzigt (B166), ook door de agent-runtime in een ander proces.
+   * Voor schermen die meteen moeten bijwerken (neuraal web); gewoon peilen blijft de terugval.
+   * Geeft een functie terug om af te melden.
+   */
+  onDataChange(fn: () => void): () => void;
   assistantAsk(agent: string, conversationId: number | null, text: string, onText?: (text: string) => void): Promise<AssistantView>;
   assistantConversations(agent?: string): Promise<AssistantConversation[]>;
   assistantView(id: number): Promise<AssistantView>;
@@ -686,9 +815,21 @@ export interface Backend {
   voiceInstallStt(model: string): Promise<void>;
   voiceInstallEngine(): Promise<void>;
   voiceInstallVoice(id: string): Promise<void>;
+  /** B224: echte voortgang van lopende spraakdownloads. */
+  voiceDownloadProgress(): Promise<DownloadProgress[]>;
   voiceRemoveVoice(id: string): Promise<void>;
   /** WAV 16 kHz mono als base64 → tekst. */
   voiceTranscribe(audio: string, lang: string): Promise<string>;
+  /** ElevenLabs (B177): één zin, geluid in stukjes (PCM 16 bit, base64). Alleen na keuze + bevestiging. */
+  voiceSpeakStream(text: string, lang: string, speed: number, onAudio: (b64: string) => void, voice?: VoiceOpts | null): Promise<ElevenStats>;
+  /** Voice Library (B178). Voice Design kost tegoed: alleen met confirm = true na de kostenmelding. */
+  voiceLibrary(): Promise<VoiceLibraryOverview>;
+  voiceDesign(profile: string, text: string, confirm: boolean): Promise<DesignPreview[]>;
+  voiceDesignSave(profile: string, generatedVoiceId: string): Promise<string>;
+  voiceSpeakCancel(): Promise<void>;
+  elevenlabsUsage(): Promise<ElevenUsage>;
+  /** Zoals voiceTranscribe, met model, motor en rekentijd voor de stemdiagnose (B177). */
+  voiceTranscribeTimed(audio: string, lang: string): Promise<Transcript>;
   /** Tekst → WAV als base64. */
   voiceSpeak(text: string, voice: string, speed: number): Promise<string>;
   /** Voice-over als WAV bewaren in de ARNET-videomap; geeft het pad. */
@@ -745,6 +886,8 @@ export interface Backend {
   appsNotionSearch(query: string): Promise<NotionPage[]>;
   appsNotionImport(id: string, scope: string, agents: string[]): Promise<LearnSource>;
   appsNotionPropose(parent: string, parentTitle: string, title: string, text: string): Promise<AppAction>;
+  /** B202: product als concept in Shopify voorstellen (pas na goedkeuring, niet zichtbaar voor klanten). */
+  shopifyProductPropose(title: string, description: string, price: string, images: string[], tags: string[]): Promise<AppAction>;
   appsMetaPropose(network: string, text: string, imageFile: string, imageUrl: string, when: string): Promise<AppAction>;
   appsWebhookSet(slot: number, name: string, url: string): Promise<AppWebhook>;
   appsWebhookDelete(slot: number): Promise<void>;
@@ -816,7 +959,29 @@ export interface Backend {
   quotePdf(id: number): Promise<SavedPdf>;
 }
 
+// Eén databasewachter voor de hele app (B166); start pas bij de eerste aanmelder.
+const dataListeners = new Set<() => void>();
+let dataWatchStarted = false;
+function onTauriDataChange(fn: () => void): () => void {
+  dataListeners.add(fn);
+  if (!dataWatchStarted) {
+    dataWatchStarted = true;
+    const channel = new Channel<number>();
+    channel.onmessage = () => {
+      for (const l of [...dataListeners]) l();
+    };
+    // Lukt het niet (bijv. nog geen database), dan peilen de schermen gewoon zelf verder.
+    invoke("db_watch", { onChange: channel }).catch(() => {
+      dataWatchStarted = false;
+    });
+  }
+  return () => {
+    dataListeners.delete(fn);
+  };
+}
+
 export const tauriBackend: Backend = {
+  onDataChange: onTauriDataChange,
   weergaveGet: () => invoke("weergave_get"),
   weergaveSave: (weergave) => invoke("weergave_save", { weergave }),
   getEdition: () => invoke("get_edition"),
@@ -968,6 +1133,10 @@ export const tauriBackend: Backend = {
   ariaAgentExperience: (agent) => invoke("aria_agent_experience", { agent }),
   ariaHistory: (limit) => invoke("aria_history", { limit }),
   ariaReadDocument: (path) => invoke("aria_read_document", { path }),
+  ariaSummarizeDocument: (path, question) => invoke("aria_summarize_document", { path, question }),
+  ariaWeather: (place, day) => invoke("aria_weather", { place, day }),
+  ariaNews: (topic) => invoke("aria_news", { topic }),
+  ariaWebSearch: (query) => invoke("aria_web_search", { query }),
   ariaLog: (kind, target, outcome, detail) => invoke("aria_log", { kind, target, outcome, detail }),
   accountSignUp: (email, password) => invoke("account_sign_up", { email, password }),
   accountResend: (email) => invoke("account_resend", { email }),
@@ -992,6 +1161,32 @@ export const tauriBackend: Backend = {
   listPlatforms: () => invoke("list_platforms"),
   workList: () => invoke("work_list"),
   workSteps: (id) => invoke("work_steps", { id }),
+  devActivity: () => invoke("dev_activity"),
+  codeerhulpOverzicht: () => invoke("codeerhulp_overzicht"),
+  codeerhulpInstalleren: (id) => invoke("codeerhulp_installeren", { id }),
+  aiProefStarten: () => invoke("ai_proef_starten"),
+  skillDeactivate: (naam) => invoke("skill_deactivate", { naam }),
+  liveShell: (limit) => invoke("live_shell", { limit }),
+  softwareRegistry: () => invoke("software_registry"),
+  connectorsList: () => invoke("connectors_list"),
+  serverPackStatus: () => invoke("serverpakket_status"),
+  serverPackStart: (id) => invoke("serverpakket_start", { id }),
+  serverPackStop: (id) => invoke("serverpakket_stop", { id }),
+  serverPackRemove: (id, data) => invoke("serverpakket_remove", { id, data }),
+  connectorAdd: (server) => invoke("connector_add", { server }),
+  connectorDelete: (id) => invoke("connector_delete", { id }),
+  connectorRefresh: (id) => invoke("connector_refresh", { id }),
+  connectorPermission: (id, tool, permission) => invoke("connector_permission", { id, tool, permission }),
+  commanderPropose: (text) => invoke("commander_propose", { text }),
+  commanderStart: (plan) => invoke("commander_start", { plan }),
+  skillsList: () => invoke("skills_list"),
+  skillSave: (skill) => invoke("skill_save", { skill }),
+  skillDelete: (id) => invoke("skill_delete", { id }),
+  skillRun: (id, values) => invoke("skill_run", { id, values }),
+  workflowsList: () => invoke("workflows_list"),
+  workflowSave: (name, description, plan) => invoke("workflow_save", { name, description, plan }),
+  workflowDelete: (id) => invoke("workflow_delete", { id }),
+  workflowStart: (id, values) => invoke("workflow_start", { id, values }),
   workBoard: (rootId) => invoke("work_board", { rootId }),
   workStalled: () => invoke("work_stalled"),
   workToday: () => invoke("work_today"),
@@ -1102,6 +1297,15 @@ export const tauriBackend: Backend = {
   agentSettingsExport: (agentId) => invoke("agent_settings_export", { agentId }),
   agentSettingsImport: (agentId, text) => invoke("agent_settings_import", { agentId, text }),
   agentSettingsTest: (agentId, config, prompt) => invoke("agent_settings_test", { agentId, config, prompt }),
+  agentsOverview: () => invoke("agents_overview"),
+  agentPresets: (agentId) => invoke("agent_presets", { agentId }),
+  agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
+  agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
+  agentsInvalidModels: () => invoke("agents_invalid_models"),
+  agentsRepairModels: () => invoke("agents_repair_models"),
+  aiRegisterOverview: () => invoke("ai_register_overview"),
+  aiRegisterVerify: (provider) => invoke("ai_register_verify", { provider }),
+  agentSetModel: (agentId, provider, model) => invoke("agent_set_model", { agentId, provider, model }),
   setPlatformLimit: (platform, hardLimitCents) => invoke("set_platform_limit", { platform, hardLimitCents }),
   listTasks: (limit) => invoke("list_tasks", { limit }),
   businessReasoningPreview: (taskId) => invoke("business_reasoning_preview", { taskId }),
@@ -1116,6 +1320,24 @@ export const tauriBackend: Backend = {
   shopifySummary: () => invoke("shopify_summary"),
   shopifyProducts: () => invoke("shopify_products"),
   shopifyOrders: (limit) => invoke("shopify_orders", { limit }),
+  businessOverview: () => invoke("business_overview"),
+  businessRuleSet: (rule) => invoke("business_rule_set", { rule }),
+  businessPause: (paused) => invoke("business_pause", { paused }),
+  shopifyVariants: () => invoke("shopify_variants"),
+  shopifyChange: (kind, variant, value) => invoke("shopify_change", { kind, variant, value }),
+  bolStatus: () => invoke("bol_status"),
+  bolSyncNow: () => invoke("bol_sync_now"),
+  bolOffers: () => invoke("bol_offers"),
+  bolChange: (kind, offer, value) => invoke("bol_change", { kind, offer, value }),
+  wooStatus: () => invoke("woo_status"),
+  wooSyncNow: () => invoke("woo_sync_now"),
+  wooItems: () => invoke("woo_items"),
+  wooChange: (kind, item, value) => invoke("woo_change", { kind, item, value }),
+  restockSuggestions: () => invoke("restock_suggestions"),
+  stockSyncGet: () => invoke("stock_sync_get"),
+  stockSyncSet: (enabled, master) => invoke("stock_sync_set", { enabled, master }),
+  stockSyncPlan: (master) => invoke("stock_sync_plan", { master }),
+  stockSyncRun: (master) => invoke("stock_sync_run", { master }),
   listNotifications: (limit) => invoke("list_notifications", { limit }),
   sendTestNotification: () => invoke("send_test_notification"),
   financeOverview: () => invoke("finance_overview"),
@@ -1213,6 +1435,7 @@ export const tauriBackend: Backend = {
   appsNotionSearch: (query) => invoke("apps_notion_search", { query }),
   appsNotionImport: (id, scope, agents) => invoke("apps_notion_import", { id, scope, agents }),
   appsNotionPropose: (parent, parentTitle, title, text) => invoke("apps_notion_propose", { parent, parentTitle, title, text }),
+  shopifyProductPropose: (title, description, price, images, tags) => invoke("shopify_product_propose", { title, description, price, images, tags }),
   appsMetaPropose: (network, text, imageFile, imageUrl, when) => invoke("apps_meta_propose", { network, text, imageFile, imageUrl, when }),
   appsWebhookSet: (slot, name, url) => invoke("apps_webhook_set", { slot, name, url }),
   appsWebhookDelete: (slot) => invoke("apps_webhook_delete", { slot }),
@@ -1273,8 +1496,20 @@ export const tauriBackend: Backend = {
   voiceInstallStt: (model) => invoke("voice_install_stt", { model }),
   voiceInstallEngine: () => invoke("voice_install_engine"),
   voiceInstallVoice: (id) => invoke("voice_install_voice", { id }),
+  voiceDownloadProgress: () => invoke("voice_download_progress"),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),
+  voiceTranscribeTimed: (audio, lang) => invoke("voice_transcribe_timed", { audio, lang }),
+  voiceSpeakStream: (text, lang, speed, onAudio, voice) => {
+    const channel = new Channel<string>();
+    channel.onmessage = onAudio;
+    return invoke("voice_speak_stream", { text, lang, speed, voice: voice ?? null, onAudio: channel });
+  },
+  voiceLibrary: () => invoke("voice_library"),
+  voiceDesign: (profile, text, confirm) => invoke("voice_design", { profile, text, confirm }),
+  voiceDesignSave: (profile, generatedVoiceId) => invoke("voice_design_save", { profile, generatedVoiceId }),
+  voiceSpeakCancel: () => invoke("voice_speak_cancel"),
+  elevenlabsUsage: () => invoke("elevenlabs_usage"),
   voiceSpeak: (text, voice, speed) => invoke("voice_speak", { text, voice, speed }),
   voiceSave: (text, voice, speed) => invoke("voice_save", { text, voice, speed }),
   subtitlesStatus: () => invoke("subtitles_status"),

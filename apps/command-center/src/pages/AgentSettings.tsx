@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useApp } from "../App";
+import { ModelPicker } from "../components/ModelPicker";
+import { aiProvider } from "../lib/rules";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, formatCents, formatDateTime, parseEuroInput } from "../lib/format";
 import { EvalTab, ImproveTab, MemoryTab } from "./AgentKnowledge";
-import type { Agent, AgentConfig, AgentSettingsBundle, AgentTestResult, ArnetLlmModel, ArnetLlmPreview, ModelReference } from "../lib/types";
+import type { AiProvider, CheckResult, Agent, AgentConfig, AgentSettingsBundle, AgentTestResult, ArnetLlmModel, ArnetLlmPreview, ModelReference } from "../lib/types";
 
 type Tab = "intelligentie" | "instructies" | "autonomie" | "rechten" | "budget" | "geheugen" | "evaluaties" | "verbeteren" | "geschiedenis";
 const TABS: [Tab, string][] = [
@@ -30,7 +32,37 @@ const numOrNull = (v: string): number | null => {
 
 /** Instellingen van één agent (B60): model, instructies, autonomie, rechten, budget en versies. */
 export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () => void }) {
-  const { backend } = useApp();
+  const { backend, settings } = useApp();
+  // Modelkiezer per agent (B191): gevonden lijsten per aanbieder, alleen na een klik op "Modellen zoeken".
+  const [found, setFound] = useState<Record<string, { r: CheckResult; at: Date }>>({});
+  const [finding, setFinding] = useState(false);
+  const discover = async (provider: string) => {
+    setFinding(true);
+    try {
+      const r = provider === "ollama" ? await backend.checkOllama() : await backend.checkAi(provider as AiProvider);
+      setFound((f) => ({ ...f, [provider]: { r, at: new Date() } }));
+    } catch (e) {
+      setFound((f) => ({ ...f, [provider]: { r: { ok: false, message: errorText(e), models: [] }, at: new Date() } }));
+    } finally {
+      setFinding(false);
+    }
+  };
+  const picker = (provider: string, value: string, onPick: (id: string) => void, field: ReactNode) => (
+    <ModelPicker
+      provider={provider}
+      providerLabel={aiProvider(provider)?.label ?? provider}
+      models={found[provider]?.r.models ?? null}
+      message={found[provider]?.r.message ?? null}
+      ok={found[provider] ? found[provider].r.ok : null}
+      checkedAt={found[provider]?.at ?? null}
+      value={value}
+      busy={finding}
+      onPick={onPick}
+      onDiscover={() => void discover(provider)}
+    >
+      {field}
+    </ModelPicker>
+  );
   const [bundle, setBundle] = useState<AgentSettingsBundle | null>(null);
   const [draft, setDraft] = useState<AgentConfig | null>(null);
   const [tab, setTab] = useState<Tab>("intelligentie");
@@ -102,12 +134,23 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
         agent kan zijn eigen rechten of budget nooit verhogen. Geld vraagt altijd jouw goedkeuring, behalve binnen de automatische
         limiet die je zelf instelt.
       </p>
+      {/* B220: de vijf tabbladen die je het vaakst nodig hebt; geheugen, evaluaties, verbeteren en versies onder "Meer". */}
       <div className="row" role="tablist">
-        {TABS.map(([id, label]) => (
+        {TABS.slice(0, 5).map(([id, label]) => (
           <button key={id} role="tab" aria-selected={tab === id} className={`btn ${tab === id ? "primary" : "ghost"}`} onClick={() => setTab(id)}>
             {label}
           </button>
         ))}
+        <details className="tab-more" open={TABS.slice(5).some(([id]) => id === tab) || undefined}>
+          <summary className="btn ghost">Meer</summary>
+          <span className="row">
+            {TABS.slice(5).map(([id, label]) => (
+              <button key={id} role="tab" aria-selected={tab === id} className={`btn ${tab === id ? "primary" : "ghost"}`} onClick={() => setTab(id)}>
+                {label}
+              </button>
+            ))}
+          </span>
+        </details>
       </div>
 
       {tab === "intelligentie" && (
@@ -138,17 +181,25 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               ))}
             </select>
           </label>
-          <label className="field">
-            <span>Model</span>
-            {draft.model.primary.provider === "arnet_llm" ? (
+          {draft.model.primary.provider === "arnet_llm" ? (
+            <label className="field">
+              <span>Model</span>
               <select value={draft.model.primary.model} onChange={(e) => set((c) => (c.model.primary.model = e.target.value))}>
                 <option value="">Selecteer eerst een gecontroleerd GGUF-model</option>
                 {localModels.map((m) => <option key={m.sha256} value={m.name}>{m.name}</option>)}
               </select>
-            ) : (
-              <input placeholder="leeg = standaard" value={draft.model.primary.model} onChange={(e) => set((c) => (c.model.primary.model = e.target.value.trim()))} />
-            )}
-          </label>
+            </label>
+          ) : (
+            picker(
+              draft.model.primary.provider === "standaard" ? settings?.ai_provider ?? "ollama" : draft.model.primary.provider,
+              draft.model.primary.model,
+              (id) => set((c) => (c.model.primary.model = id)),
+              <label className="field">
+                <span>Model</span>
+                <input placeholder="leeg = standaard" value={draft.model.primary.model} onChange={(e) => set((c) => (c.model.primary.model = e.target.value.trim()))} />
+              </label>,
+            )
+          )}
           {draft.model.primary.provider === "arnet_llm" && (
             <p className="card-note" role="note">
               Eigen GGUF-model, alleen CPU. Vereist een geverifieerde lokale runtime en voldoende RAM.
@@ -157,6 +208,9 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
               Bewaar eerst je keuze; de agent gebruikt dan uitsluitend dit lokale model voor teksttaken.
             </p>
           )}
+          {/* B220: technische instellingen ingeklapt; de keuze van het model staat erboven. */}
+          <details className="mk-adv">
+            <summary>Technische instellingen (reservemodel, kosten besparen, creativiteit, wachttijd)</summary>
           {draft.model.primary.provider !== "arnet_llm" && <label className="field">
             <span>Reservemodel (bij een fout)</span>
             <input
@@ -177,13 +231,17 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
                   onChange={(e) => set((c) => (c.model.local_first = e.target.checked ? { provider: "ollama", model: "" } : null))} />
                 Eerst gratis lokaal proberen (Ollama op deze computer)
               </label>
-              {draft.model.local_first && (
-                <label className="field">
-                  <span>Lokaal model (leeg = het eerste gedownloade Ollama-model)</span>
-                  <input value={draft.model.local_first.model}
-                    onChange={(e) => set((c) => (c.model.local_first = { provider: "ollama", model: e.target.value.trim() }))} />
-                </label>
-              )}
+              {draft.model.local_first &&
+                picker(
+                  "ollama",
+                  draft.model.local_first.model,
+                  (id) => set((c) => (c.model.local_first = { provider: "ollama", model: id })),
+                  <label className="field">
+                    <span>Lokaal model (leeg = het eerste gedownloade Ollama-model)</span>
+                    <input value={draft.model.local_first.model}
+                      onChange={(e) => set((c) => (c.model.local_first = { provider: "ollama", model: e.target.value.trim() }))} />
+                  </label>,
+                )}
             </div>
           )}
           {(draft.model.local_first || draft.model.fallback) && draft.model.primary.provider !== "arnet_llm" && (
@@ -227,6 +285,7 @@ export function AgentSettings({ agent, onClose }: { agent: Agent; onClose: () =>
             <span>Opnieuw proberen bij een tijdelijke fout (0–3)</span>
             <input value={draft.model.max_retries} onChange={(e) => set((c) => (c.model.max_retries = numOrNull(e.target.value) ?? 0))} />
           </label>}
+          </details>
           <p className="card-note">Instellingen die deze aanbieder niet gebruikt, worden niet getoond.</p>
         </div>
       )}

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Copy, Link2, Mail, MessageSquare, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Link2, Mail, MessageSquare, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { formatDateTime, formatMoney } from "../lib/format";
@@ -291,7 +291,12 @@ export function UtmBuilder() {
 
   return (
     <section className="stack">
-      <h2 className="section-title">Campagnelinks (UTM)</h2>
+      {/* B225: ingeklapt; je maakt zelden een campagnelink. */}
+      <details className="fold">
+        <summary className="fold-sum">
+          <h2 className="section-title">Campagnelinks (UTM)</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
       <div className="card">
         <p className="muted">
           Plak de link van je pagina en vul in waar de link komt te staan. In Google Analytics zie je daarna precies welke
@@ -377,6 +382,7 @@ export function UtmBuilder() {
           </>
         )}
       </div>
+      </details>
     </section>
   );
 }

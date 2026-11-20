@@ -5,7 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { App } from "../App";
 import { createMockBackend } from "./api";
 import { ariaPageStateOf } from "./mock";
-import { confirmAction, contextFrom, openFoundFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
+import { confirmAction, contextFrom, mergeContext, openFoundFile, pickFile, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaDeps, type AriaStep } from "./ariaActies";
 import { allowedPages, type Page } from "./navigatie";
 import type { Backend } from "./api";
 
@@ -386,6 +386,30 @@ describe("ARIA-acties (B102)", () => {
     expect(opened.message).toContain("avatar_malik_v3.glb");
   });
 
+  it("B225: 'die andere', 'de laatste', 'de volgende' en 'het' na een zoekresultaat", async () => {
+    const tg = await targets();
+    const f = (name: string) => ({ name, path: `/x/${name}`, folder: "/x", modified: null });
+    const two = { files: [f("offerte.pdf"), f("factuur.pdf")], openWith: null };
+    // zonder voorgeschiedenis: "die andere" van twee = de tweede
+    expect(pickFile("die andere", two)).toBe(1);
+    // na "open de tweede" is "die andere" de eerste, en "het" de tweede
+    const after = mergeContext(two, contextFrom([{ step: { type: "openFound", file: two.files[1], app: null }, outcome: "gelukt", message: "" }]))!;
+    expect(after.last).toBe(1);
+    expect(parseAriaCommand("open die andere", PAGES_ALL, tg, after)).toEqual([{ type: "openFound", file: two.files[0], app: null }]);
+    expect(parseAriaCommand("open the other one", PAGES_ALL, tg, after)?.[0]).toMatchObject({ file: two.files[0] });
+    expect(parseAriaCommand("lees het voor", PAGES_ALL, tg, after)).toEqual([{ type: "readDoc", file: two.files[1] }]);
+    expect(parseAriaCommand("vat de andere samen", PAGES_ALL, tg, after)).toEqual([{ type: "summarizeDoc", file: two.files[0], question: null }]);
+    // drie bestanden: "die andere" is niet eenduidig, ARIA gokt niet
+    const three = { files: [f("a.pdf"), f("b.pdf"), f("c.pdf")], openWith: null, last: 0 };
+    expect(parseAriaCommand("open die andere", PAGES_ALL, tg, three)).toBeNull();
+    expect(parseAriaCommand("open de laatste", PAGES_ALL, tg, three)?.[0]).toMatchObject({ file: three.files[2] });
+    expect(parseAriaCommand("open de volgende", PAGES_ALL, tg, three)?.[0]).toMatchObject({ file: three.files[1] });
+    expect(parseAriaCommand("open de volgende", PAGES_ALL, tg, { ...three, last: 2 })).toBeNull();
+    // een nieuwe zoekopdracht begint opnieuw
+    const fresh = mergeContext(after, { files: [f("nieuw.pdf")], openWith: null })!;
+    expect(fresh.last).toBeNull();
+  });
+
   it("in het gesprek: 'zoek de nieuwste glb' en daarna 'open het'", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
@@ -521,6 +545,34 @@ describe("ARIA-acties (B102)", () => {
     await within(rail).findByText(/2 van 2 bestand\(en\) verplaatst naar "Klant"/);
     fireEvent.click(await within(rail).findByRole("button", { name: "Ongedaan maken" }));
     await within(rail).findByText(/2 van 2 bestand\(en\) teruggezet/);
+  });
+
+  it("B211: 'prima, doe maar' bevestigt het verplaatsen; 'nee, laat maar' laat een plan liggen", async () => {
+    const backend = createMockBackend();
+    await backend.patchSettings({ aria_beheren: true, revision: (await backend.getSettings()).revision ?? "" });
+    await backend.ariaAllowApp("linux:blender", true);
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const say = async (text: string) => {
+      const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+      fireEvent.change(input, { target: { value: text } });
+      fireEvent.submit(input.closest("form")!);
+    };
+    await say("zoek de nieuwste glb");
+    await within(rail).findByText(/Nieuwste glb: avatar_malik_v3.glb/);
+    await say("verplaats ze naar projectmap Klant");
+    await within(rail).findByRole("button", { name: "Bevestigen" });
+    await say("Prima, doe maar.");
+    await within(rail).findAllByText(/2 van 2 bestand\(en\) verplaatst naar "Klant"/);
+    expect(within(rail).queryByRole("button", { name: "Bevestigen" })).toBeNull();
+    // Een plan: "nee, laat maar" voert niets uit en haalt de knop weg.
+    await say("ga verder met mijn 3D-avatar");
+    await within(rail).findByRole("button", { name: "Plan uitvoeren" });
+    await say("Nee, laat maar.");
+    await within(rail).findByText(/Oké, ik laat het zo; er is niets gedaan/);
+    expect(within(rail).queryByRole("button", { name: "Plan uitvoeren" })).toBeNull();
+    expect((await backend.ariaRunningApps()).length).toBe(0);
   });
 
   it("B130: venster naar voren halen en zien welke programma's draaien", async () => {
@@ -697,6 +749,111 @@ describe("ARIA-acties (B102)", () => {
     const [hist] = await runAriaSteps([{ type: "history" }], d);
     expect(hist.message).toContain("Mijn laatste 2 acties");
     expect(hist.message).toContain("projectmap: Gelukt");
+  });
+
+  it("B158: zoeken op internet; zonder eigen sleutel Wikipedia, met sleutel Brave; bestanden zoeken blijft bestanden zoeken", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    expect(p("ARIA, zoek op internet naar de nieuwste AI ontwikkelingen")).toEqual([{ type: "webSearch", query: "de nieuwste ai ontwikkelingen" }]);
+    expect(p("search the web for electric cars")).toEqual([{ type: "webSearch", query: "electric cars" }]);
+    expect(p("zoek online goedkope vliegtickets")).toEqual([{ type: "webSearch", query: "goedkope vliegtickets" }]);
+    expect(p("wat zegt wikipedia over amsterdam?")).toEqual([{ type: "webSearch", query: "amsterdam" }]);
+    expect(p("zoek de factuur van Jansen")).toEqual([{ type: "search", query: "factuur jansen" }]);
+    const d = deps(backend);
+    const [wiki] = await runAriaSteps([{ type: "webSearch", query: "amsterdam" }], d);
+    expect(wiki.outcome).toBe("gelukt");
+    expect(wiki.message).toContain("(bron: Wikipedia)");
+    expect(wiki.message).toContain("Brave Search-sleutel");
+    await backend.setSecret("brave_search_api_key", "demo-sleutel");
+    const [web] = await runAriaSteps([{ type: "webSearch", query: "amsterdam" }], d);
+    expect(web.message).toContain("(bron: Brave Search)");
+    expect(web.message).not.toContain("demo-sleutel");
+  });
+
+  it("B200: gewone weer- en nieuwsvragen worden herkend; 'weer' als 'opnieuw' niet", async () => {
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    expect(p("Wat is het weer in Amsterdam?")).toEqual([{ type: "weather", place: "amsterdam", day: 0 }]);
+    // Precies de zin van de founder (foto, 0.24.6 gaf "geen actuele weergegevens").
+    expect(p("wat is het weer momenteel in roosendaal")).toEqual([{ type: "weather", place: "roosendaal", day: 0 }]);
+    expect(p("weer in Utrecht")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    // B210: zo schreef de spraakherkenning het bij de founder (0.24.10), en dat werd geen weerbericht.
+    expect(p("Hey Arya, can you tell me what weather is in Rwanda?")).toEqual([{ type: "weather", place: "rwanda", day: 0 }]);
+    expect(p("Hey Aria, what is the weather in Utrecht?")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    expect(p("Okay, can you tell me the weather in London")).toEqual([{ type: "weather", place: "london", day: 0 }]);
+    // "Arya" als begin van een gewoon woord blijft staan.
+    expect(p("Aryan Bakery news")).toEqual([{ type: "news", topic: "algemeen" }]);
+    expect(p("het weer")).toEqual([{ type: "weather", place: "", day: 0 }]);
+    expect(p("Geef me het weer van morgen in Rotterdam")).toEqual([{ type: "weather", place: "rotterdam", day: 1 }]);
+    expect(p("Hoe warm wordt het morgen?")).toEqual([{ type: "weather", place: "", day: 1 }]);
+    expect(p("wat is de temperatuur in Eindhoven")).toEqual([{ type: "weather", place: "eindhoven", day: 0 }]);
+    expect(p("weersverwachting")).toEqual([{ type: "weather", place: "", day: 0 }]);
+    expect(p("What's the forecast for London?")).toEqual([{ type: "weather", place: "london", day: 0 }]);
+    expect(p("Wat is het laatste nieuws?")).toEqual([{ type: "news", topic: "algemeen" }]);
+    expect(p("nieuws")).toEqual([{ type: "news", topic: "algemeen" }]);
+    // "weer" = opnieuw: geen weerbericht.
+    expect(p("open weer Downloads")?.[0].type).toBe("folder");
+    expect(p("doe het weer")?.some((s) => s.type === "weather") ?? false).toBe(false);
+  });
+
+  it("B200: lukt de lijst met mappen/programma's niet, dan werken weer en nieuws toch (niet stil naar het taalmodel)", async () => {
+    const backend = createMockBackend();
+    backend.ariaTargets = () => Promise.reject(new Error("scannen mislukt"));
+    let asked = false;
+    const ask = backend.assistantAsk.bind(backend);
+    backend.assistantAsk = (...a: Parameters<typeof ask>) => ((asked = true), ask(...a));
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    const rail = screen.getByRole("complementary", { name: "Agents, stem en gesprek" });
+    const input = within(rail).getByLabelText(/Bericht aan ARIA/);
+    fireEvent.change(input, { target: { value: "Wat is het laatste nieuws?" } });
+    fireEvent.submit(input.closest("form")!);
+    expect(await within(rail).findByRole("status", { name: "ARIA voert uit" })).toBeTruthy();
+    expect(asked).toBe(false);
+  });
+
+  it("B156: weer en nieuws herkennen en live ophalen met bron; document samenvatten of een vraag erover", async () => {
+    const backend = createMockBackend();
+    const tg = await targets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, tg);
+    expect(p("ARIA, wat voor weer is het vandaag in Utrecht?")).toEqual([{ type: "weather", place: "utrecht", day: 0 }]);
+    expect(p("gaat het morgen regenen?")).toEqual([{ type: "weather", place: "", day: 1 }]);
+    expect(p("what's the weather tomorrow in amsterdam")).toEqual([{ type: "weather", place: "amsterdam", day: 1 }]);
+    expect(p("hoe is het weer in den haag")).toEqual([{ type: "weather", place: "den haag", day: 0 }]);
+    expect(p("geef me het laatste technologie nieuws")).toEqual([{ type: "news", topic: "tech" }]);
+    expect(p("wat gebeurt er in nederland?")).toEqual([{ type: "news", topic: "algemeen" }]);
+    expect(p("summarize today's ai news")?.[0]).toEqual({ type: "news", topic: "tech" });
+    // "open weer Downloads" blijft gewoon een map openen.
+    expect(p("open Downloads")?.[0].type).toBe("folder");
+
+    const d = deps(backend);
+    // Geen plaats en niets ingesteld: eerlijk vragen, niets verzonnen.
+    const [noPlace] = await runAriaSteps([{ type: "weather", place: "", day: 0 }], d);
+    expect(noPlace.outcome).toBe("mislukt");
+    expect(noPlace.message).toContain("Noem een plaats");
+    const [wx] = await runAriaSteps([{ type: "weather", place: "utrecht", day: 1 }], d);
+    expect(wx.outcome).toBe("gelukt");
+    expect(wx.message).toContain("Weer in Utrecht (morgen): lichte regen.");
+    expect(wx.message).toContain("Kans op regen: 95%.");
+    expect(wx.message).toContain("Bron: Open-Meteo (https://open-meteo.com)");
+    const [news] = await runAriaSteps([{ type: "news", topic: "tech" }], d);
+    expect(news.message).toContain("Laatste technieuws:");
+    expect(news.message).toContain("Tweakers");
+    expect(news.message).toContain("https://");
+    // Uitgezet: niets ophalen.
+    await backend.patchSettings({ aria_lezen: false, revision: (await backend.getSettings()).revision ?? "" });
+    const [off] = await runAriaSteps([{ type: "news", topic: "algemeen" }], d);
+    expect(off.outcome).not.toBe("gelukt");
+
+    const [found] = await runAriaSteps(parseAriaCommand("zoek de factuur van Jansen", PAGES_ALL, tg)!, d);
+    const ctx = contextFrom([found])!;
+    expect(parseAriaCommand("vat het samen", PAGES_ALL, tg, ctx)).toEqual([{ type: "summarizeDoc", file: ctx.files[0], question: null }]);
+    expect(parseAriaCommand("summarize it", PAGES_ALL, tg, ctx)).toEqual([{ type: "summarizeDoc", file: ctx.files[0], question: null }]);
+    expect(parseAriaCommand("wat staat er in over de betaling?", PAGES_ALL, tg, ctx)).toEqual([{ type: "summarizeDoc", file: ctx.files[0], question: "de betaling" }]);
+    const [sum] = await runAriaSteps([{ type: "summarizeDoc", file: ctx.files[0], question: null }], d);
+    expect(sum.outcome).toBe("gelukt");
+    expect(sum.message).toMatch(/^Samenvatting van /);
   });
 
   it("B135: 'zoek de factuur' en daarna 'lees het voor'; tekst uit het document is nooit een opdracht", async () => {

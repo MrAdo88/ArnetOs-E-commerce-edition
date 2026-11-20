@@ -80,6 +80,19 @@ export interface Settings {
   /** Online-variant (HTTP op 127.0.0.1 met toegangssleutel). */
   mcp_http_enabled: boolean;
   mcp_http_port: number;
+  /** Spraakherkenning voor gesprekken (B177): "snel" of "nauwkeurig". */
+  voice_stt_mode: "snel" | "nauwkeurig";
+  /** Vast taalmodel ("base", "small", "turbo"); leeg = automatisch. */
+  voice_stt_model: string;
+  /** Spraakherkenning op de videokaart (B183); standaard uit. */
+  voice_stt_gpu?: boolean;
+  /** Stem voor ARIA (B177): "lokaal" (gratis) of "elevenlabs" (betaald, optioneel). */
+  voice_tts_provider: "lokaal" | "elevenlabs";
+  /** Bevestigd dat ElevenLabs geld kost; zonder dit nooit een aanvraag. */
+  elevenlabs_ok: boolean;
+  elevenlabs_voice_id: string;
+  /** Harde maandgrens in tekens. */
+  elevenlabs_max_chars: number;
   /** Publiek https-adres van de online koppeling (B121); leeg = alleen op deze computer. */
   mcp_public_url: string;
   /** Zoekmachine van ARNET Browser. */
@@ -107,6 +120,8 @@ export interface Settings {
   aria_opdrachten: boolean;
   /** B129: projectmappen, kopiëren/verplaatsen/hernoemen, programma's sluiten (standaard uit). */
   aria_beheren: boolean;
+  /** B156: plaats voor "wat voor weer is het?" als je er geen noemt. Leeg = ARIA vraagt het. */
+  weer_plaats: string;
 }
 
 export type SecretName =
@@ -130,7 +145,20 @@ export type SecretName =
   | "webhook_url_3"
   | "webhook_url_4"
   | "webhook_url_5"
+  | "connector_token_1"
+  | "connector_token_2"
+  | "connector_token_3"
+  | "connector_token_4"
+  | "connector_token_5"
+  | "serverpakket_geheim"
   | "mcp_access_token"
+  | "brave_search_api_key"
+  | "github_token"
+  | "bol_client_id"
+  | "bol_client_secret"
+  | "woo_url"
+  | "woo_consumer_key"
+  | "woo_consumer_secret"
   | "supabase_anon_key"
   | "shopify_client_secret"
   | "shopify_access_token"
@@ -146,7 +174,8 @@ export type SecretName =
   | "tiktok_refresh_token"
   | "pinterest_app_secret"
   | "pinterest_refresh_token"
-  | "supabase_refresh_token";
+  | "supabase_refresh_token"
+  | "elevenlabs_api_key";
 
 /** ARNET-account (Supabase, zelfde accounts en organisaties als Business OS). */
 export interface Account {
@@ -326,6 +355,146 @@ export interface ShopProduct {
   inventory: number | null;
   tracks_inventory: boolean;
   price_cents: number | null;
+}
+
+/** B204: variant zoals bij de laatste synchronisatie gelezen. */
+export interface ShopVariant {
+  id: string;
+  product_id: string;
+  product_title: string;
+  product_status: string;
+  title: string;
+  sku: string | null;
+  price_cents: number | null;
+  inventory: number | null;
+  inventory_item_id: string | null;
+}
+
+/** B204: routineregel (autonomie 3: binnen deze grenzen zonder te vragen). */
+export interface BusinessRule {
+  agent_id: string;
+  action: string;
+  enabled: boolean;
+  max_change_pct: number;
+  max_qty_delta: number;
+  max_per_day: number;
+  updated_at: string;
+}
+
+export interface BusinessOpRow {
+  op_key: string;
+  agent_id: string;
+  action: string;
+  routine: boolean;
+  created_at: string;
+  title: string;
+  status: AppAction["status"];
+  result: string | null;
+  error: string | null;
+}
+
+export interface BusinessOverview {
+  paused: boolean;
+  actions: [string, string][];
+  rules: BusinessRule[];
+  recent: BusinessOpRow[];
+}
+
+export interface BusinessProposed {
+  action: AppAction;
+  /** Waarom het geen routine is (wacht op jou); null = routine. */
+  waits_because: string | null;
+}
+
+/** B206: bol.com-aanbieding (momentopname). */
+export interface BolOffer {
+  offer_id: string;
+  ean: string;
+  reference: string;
+  price_cents: number | null;
+  /** Staffelprijzen: ARNET past de prijs dan niet aan. */
+  tiered: boolean;
+  stock: number | null;
+  corrected_stock: number | null;
+  on_hold: boolean;
+}
+
+/** B207: WooCommerce-product of -variant (momentopname). */
+export interface WooItem {
+  /** "p:12" of "v:12:34". */
+  id: string;
+  product_id: number;
+  variation_id: number | null;
+  name: string;
+  sku: string;
+  status: string;
+  regular_price_cents: number | null;
+  /** Actieve aanbiedingsprijs: ARNET past de gewone prijs dan niet aan. */
+  on_sale: boolean;
+  manage_stock: boolean;
+  stock: number | null;
+}
+
+export interface WooStatus {
+  configured: boolean;
+  last_sync: string | null;
+  last_error: string | null;
+  items: number;
+}
+
+/** B222: aanvulvoorstel (alleen advies; ARNET bestelt niets). */
+export interface RestockSuggestion {
+  variant_id: string;
+  name: string;
+  sku: string | null;
+  stock: number;
+  sold_30d: number;
+  per_day_x100: number;
+  days_left: number | null;
+  lead_days: number;
+  lead_assumed: boolean;
+  supplier: string | null;
+  supplier_url: string | null;
+  order_qty: number;
+  reason: string;
+}
+
+/** B212: voorraad gelijk houden tussen winkels. */
+export interface StockSyncConfig {
+  enabled: boolean;
+  /** shopify | bol | woo */
+  master: string;
+  last_run: string | null;
+  last_note: string | null;
+}
+
+export interface StockSyncDiff {
+  sku: string;
+  platform: string;
+  item: string;
+  name: string;
+  current: number;
+  target: number;
+}
+
+export interface StockSyncPlan {
+  master: string;
+  diffs: StockSyncDiff[];
+  in_sync: number;
+  skipped: string[];
+}
+
+export interface StockSyncOutcome {
+  routine: number;
+  waiting: number;
+  skipped: string[];
+}
+
+export interface BolStatus {
+  configured: boolean;
+  last_sync: string | null;
+  last_error: string | null;
+  offers: number;
 }
 
 export interface ShopOrder {
@@ -1676,6 +1845,8 @@ export interface AgentConfig {
     price_input_cents_per_mtok: number | null;
     price_output_cents_per_mtok: number | null;
   };
+  /** B153: van welke andere agents deze agent de goedgekeurde kennis mag gebruiken. Standaard niemand. */
+  kennis_van: string[];
 }
 
 export interface StoredAgentConfig {
@@ -1922,6 +2093,14 @@ export interface BoardEntry {
   updated_at: string;
 }
 
+/** Live Shell (B159): één regel van wat ARNET doet; al afgeschermd en schoongemaakt in de kern. */
+export interface ShellLine {
+  key: string;
+  /** UTC-tijdstip uit de kern. */
+  at: string;
+  text: string;
+}
+
 export interface WorkStep {
   id: number;
   at: string;
@@ -1930,6 +2109,47 @@ export interface WorkStep {
   input: string | null;
   output: string;
   ok: boolean;
+}
+
+/** AI-codeerhulp (B180, arnet-core/codeerhulp.rs). */
+export interface CodeerHulp {
+  id: string;
+  naam: string;
+  wat: string;
+  licentie: string;
+  soort: "terminal" | "extensie" | "handleiding";
+  geinstalleerd: boolean;
+  detail: string;
+  kan_installeren: boolean;
+  nodig: string;
+  opdracht: string;
+}
+
+/** Ontwikkelactiviteit (B167, arnet-core/ontwikkeling.rs): alleen echte gegevens. */
+export type DevSoort = "onderzoek" | "repository" | "download" | "analyse" | "wijziging" | "voorstel" | "test" | "vaardigheid" | "akkoord" | "fout";
+
+export interface DevStap {
+  item_id: number;
+  titel: string;
+  agent: string;
+  tool: string;
+  soort: DevSoort;
+  wat: string;
+  ok: boolean;
+  herstel: boolean;
+  uitkomst: string;
+  at: string;
+}
+
+export interface DevActivity {
+  stappen: DevStap[];
+  actief: { id: number; titel: string; agent: string; state: string; laatste: string }[];
+  werkkopieen: string[];
+  downloads: { project: string; repo: string; licentie: string; opgehaald: string }[];
+  vaardigheden: { naam: string; versie: number; status: string; uitslag: string }[];
+  wacht_op_akkoord: number;
+  /** Lopende downloads met voortgang (B182); totaal 0 = onbekend. */
+  downloads_bezig: { repo: string; ontvangen: number; totaal: number; sinds: string }[];
 }
 
 /** Command Workspace (B92): echte dashboardcijfers; null = niet gekoppeld of geen vergelijking. */
@@ -2605,7 +2825,7 @@ export interface McpSelfTest {
 }
 
 // ---- App-koppelingen (B71) ----
-export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook";
+export type AppId = "google" | "microsoft" | "meta" | "notion" | "webhook" | "shopify" | "bol" | "woo";
 export interface AppAccount {
   app: AppId;
   account: string;
@@ -2849,6 +3069,8 @@ export interface AvatarCustom {
 export interface Weergave {
   theme: ThemeChoice;
   density: "ruim" | "compact";
+  /** Tekstgrootte in de hele app (B211); standaard "groot". */
+  text_size: "normaal" | "groot" | "extra";
   sidebar_collapsed: boolean;
   /** Rechterbalk ingeklapt (B82). */
   rail_collapsed: boolean;
@@ -2871,8 +3093,13 @@ export interface Weergave {
   voice_lang: "auto" | "nl" | "en" | "ar";
   /** Uitleg over de microfoon gezien en bevestigd. */
   voice_mic_ok: boolean;
+  /** Onderbreken met je stem (B183): microfoon luistert ook terwijl ARIA spreekt. Standaard uit. */
+  voice_barge_in?: boolean;
   /** Eigen stem en tempo per agent (sleutel = agent-id of "aria"). */
   voice_profiles: Record<string, VoiceProfile>;
+  /** Voice Library (B178). */
+  voice_library: Record<string, LibraryVoice>;
+  voice_default: string;
   /** Aanpas-studio (B109): eigen uiterlijk per agent-id of "aria", bovenop het gekozen personage. */
   avatar_custom?: Record<string, AvatarCustom>;
   /** Teams fase C (B100): taal van de interface ("" = nog niet gekozen; dan Nederlands). */
@@ -2995,6 +3222,64 @@ export interface VoiceProfile {
   /** "" = de standaardstem. */
   voice_id: string;
   speed: number;
+  /** Stemprofiel uit de Voice Library (B178); "" = de standaard. */
+  library?: string;
+}
+
+/** Voice Library (B178): instellingen van één stemprofiel. */
+export interface LibraryVoice {
+  elevenlabs_voice_id: string;
+  model: string;
+  stability: number;
+  similarity: number;
+  style: number;
+  local_voice: string;
+}
+/** Stem en instellingen voor één ElevenLabs-zin. */
+export interface VoiceOpts {
+  voice_id: string;
+  model: string;
+  stability: number | null;
+  similarity: number | null;
+  style: number | null;
+}
+export interface VoiceModelInfo {
+  id: string;
+  name: string;
+  realtime: boolean;
+  note: string;
+  languages: string[];
+}
+export interface VoiceLibraryProfile {
+  id: string;
+  name: string;
+  character: string;
+  gender: string;
+  model: string;
+  design_prompt: string;
+}
+export interface VoiceRoute {
+  provider: "elevenlabs" | "lokaal" | "geen";
+  voice: string;
+  model: string;
+  reason: string;
+}
+export interface VoiceLibraryOverview {
+  models: VoiceModelInfo[];
+  profiles: { profile: VoiceLibraryProfile; design_prompt: string; settings: LibraryVoice; routes: [string, VoiceRoute][]; rights: string }[];
+  elevenlabs_blocked: string | null;
+  has_key: boolean;
+  month_chars: number;
+  max_chars: number;
+  default_profile: string;
+  local_engine: string;
+  not_supported: string[];
+}
+export interface DesignPreview {
+  generated_voice_id: string;
+  audio_base64: string;
+  media_type: string;
+  duration_secs: number;
 }
 
 /** Spraak (B83): wat er op deze computer klaarstaat (arnet-core/spraak.rs). */
@@ -3006,6 +3291,12 @@ export interface VoiceInfo {
   size: number;
   license: string;
   installed: boolean;
+}
+/** B224: echte voortgang van een lopende spraakdownload (bytes). */
+export interface DownloadProgress {
+  file: string;
+  done: number;
+  total: number;
 }
 export interface SpeechStatus {
   stt_program: boolean;
@@ -3171,6 +3462,123 @@ export interface Licenses {
   onderdelen: number | null;
 }
 
+/** ARNET Server-pakket (B176): zelf gehoste programma's in containers. */
+export interface ServerService {
+  id: string;
+  name: string;
+  purpose: string;
+  license: string;
+  url: string;
+  download_mb: number;
+  included: boolean;
+  reason: string;
+}
+export interface ServerPackStatus {
+  runtime: string;
+  runtime_note: string;
+  /** state: "niet_geinstalleerd", "gestopt", "start_op", "draait" of "onbekend". */
+  services: { service: ServerService; state: string }[];
+}
+
+/** Universal Software Connector (B165): een MCP-server die de gebruiker toevoegt. */
+export interface ConnectorTool {
+  name: string;
+  description: string;
+  /** Zegt de server dat deze tool alleen leest (ARNET kan dat niet controleren). */
+  read_only: boolean;
+  /** "uit", "lezen" of "akkoord". */
+  permission: string;
+  input_schema: string;
+}
+export interface ConnectorServer {
+  id: number;
+  name: string;
+  kind: "programma" | "https";
+  command: string;
+  args: string[];
+  url: string;
+  token_slot: number | null;
+  last_checked_at: string | null;
+  last_error: string | null;
+  tools: ConnectorTool[];
+}
+export interface NewConnector {
+  name: string;
+  kind: "programma" | "https";
+  command: string;
+  args: string[];
+  url: string;
+  token_slot: number | null;
+}
+
+/** Task Commander (B164): een plan voor meerdere agents dat de gebruiker zelf goedkeurt en start. */
+export interface CommanderStep {
+  key: string;
+  agent: string;
+  title: string;
+  description: string;
+  criteria: string;
+  /** Stappen die eerst klaar moeten zijn. */
+  after: string[];
+}
+export interface CommanderPlan {
+  goal: string;
+  coordinator: string;
+  steps: CommanderStep[];
+}
+export interface CommanderStarted {
+  root: WorkItem;
+  steps: WorkItem[];
+}
+/** Skill Engine (B164): herbruikbare opdracht voor één agent met [velden]. */
+export interface CommanderSkill {
+  id: number;
+  name: string;
+  agent_id: string;
+  instruction: string;
+  criteria: string;
+  uses: number;
+  last_used_at: string | null;
+  fields: string[];
+}
+/** Workflow Library (B164): ingebouwd ("ingebouwd:<naam>") of eigen (nummer). */
+export interface CommanderWorkflow {
+  id: string;
+  name: string;
+  description: string;
+  plan: CommanderPlan;
+  builtin: boolean;
+  uses: number;
+  fields: string[];
+  available: boolean;
+  missing: string[];
+}
+
+/** Softwareregister (B161): alle software die ARNET kent, met de echte stand (uit de kern). */
+export interface SoftwareEntry {
+  id: string;
+  name: string;
+  category: string;
+  /** "koppeling", "webhook", "iso", "flathub" of "computer". */
+  route: string;
+  /** "verbonden", "sleutel_aanwezig", "niet_gekoppeld", "geblokkeerd", "uit", "webhook_klaar", "geen_webhook", "geinstalleerd" of "niet_gevonden". */
+  status: string;
+  detail: string;
+  /** mark: "iso", "aanbevolen", "koppeling" of "webhook". */
+  editions: { edition: string; mark: string }[];
+  tool: string;
+  agents: { agent: string; name: string; access: "lezen" | "schrijven" }[];
+  ai: string;
+}
+export interface SoftwareRegistry {
+  edition: string;
+  counts: { total: number; installed: number; connected: number; key_only: number; for_edition: number };
+  entries: SoftwareEntry[];
+  editions: [string, string][];
+  tools: [string, string][];
+  agents: { id: string; name: string; tools: Record<string, "lezen" | "schrijven"> }[];
+}
+
 export interface AriaCapability {
   id: string;
   name: string;
@@ -3201,6 +3609,42 @@ export interface AriaHistoryItem {
   task_id: string;
 }
 /** B135: wat ARIA uit een document las. */
+/** B156: weer van Open-Meteo, met bron en tijdstip van ophalen. */
+export interface AriaWeather {
+  plaats: string;
+  land: string;
+  dag: number;
+  datum: string;
+  temp_nu: number | null;
+  temp_min: number | null;
+  temp_max: number | null;
+  regenkans: number | null;
+  omschrijving: string;
+  bron: string;
+  bron_url: string;
+  opgehaald: string;
+}
+/** B159: zoeken op internet (Brave Search met eigen sleutel, anders Wikipedia). */
+export interface AriaWebSearch {
+  vraag: string;
+  aanbieder: string;
+  treffers: { titel: string; url: string; fragment: string; tijd: string | null }[];
+  opgehaald: string;
+}
+/** B156: laatste nieuws (NOS, Tweakers), per bericht bron, link en tijd. */
+export interface AriaNews {
+  onderwerp: string;
+  berichten: { titel: string; link: string; bron: string; tijd: string | null }[];
+  mislukt: string[];
+  opgehaald: string;
+}
+/** B156: samenvatting van (of antwoord uit) een document. */
+export interface AriaDocSummary {
+  name: string;
+  text: string;
+  partial: boolean;
+  warnings: string[];
+}
 export interface AriaDocRead {
   name: string;
   kind: string;
@@ -3233,4 +3677,81 @@ export interface AnalysisPreview {
   endpoint: string;
   title: string;
   evidence: string;
+}
+
+/** Spraakherkenning met meetgegevens (B177). */
+export interface Transcript {
+  text: string;
+  /** "base", "small" of "turbo". */
+  model: string;
+  /** "whisper-server" (model blijft geladen) of "whisper-cli". */
+  engine: string;
+  /** Rekentijd in de kern (ms). */
+  ms: number;
+}
+
+/** ElevenLabs (B177). */
+export interface ElevenStats {
+  first_chunk_ms: number;
+  bytes: number;
+  chars: number;
+  sample_rate: number;
+  month_chars: number;
+}
+export interface ElevenUsage {
+  month: string;
+  chars: number;
+}
+
+/** B211: één regel per agent in het agentscherm. */
+export type PermissionPreset = "aanbevolen" | "beperkt" | "aangepast";
+export interface AgentLine {
+  id: string;
+  name: string;
+  role: string;
+  avatar: string;
+  status: "actief" | "gepauzeerd" | "gearchiveerd" | "sjabloon";
+  autonomy: number;
+  /** "standaard" = het model uit Instellingen. */
+  provider: string;
+  model: string;
+  uses_default_model: boolean;
+  /** Nam een andere AI de laatste taak over? null = de agent werkt met zijn eigen keuze (B226). */
+  takeover: { from_label: string; to_label: string; reason: string; at: string } | null;
+  preset: PermissionPreset;
+  tools: Record<string, string[]>;
+}
+export interface AgentPresets {
+  current: PermissionPreset;
+  recommended: Record<string, string[]>;
+  limited: Record<string, string[]>;
+}
+export interface AgentBulkResult {
+  changed: string[];
+  kept: string[];
+  unchanged: string[];
+}
+/** Modelregister (B208): de toestand van één AI-aanbieder. Alleen AVAILABLE is echt gecontroleerd en werkt. */
+export type AiRegisterStatus = "AVAILABLE" | "UNVERIFIED" | "UNCONFIGURED" | "OFFLINE" | "AUTH_FAILED" | "QUOTA_EXCEEDED" | "BUDGET_BLOCKED" | "CAPABILITY_MISMATCH" | "DISABLED";
+export interface AiRegisterEntry {
+  provider: string;
+  label: string;
+  status: AiRegisterStatus;
+  message: string;
+  models: string[];
+  /** Leeg = nog nooit gecontroleerd. */
+  checked_at: string;
+}
+/** Een agent met een AI die niet kan werken, en waar hij naartoe kan (B213). */
+export interface ModelReassignment {
+  agent_id: string;
+  name: string;
+  from_provider: string;
+  from_model: string;
+  reason: string;
+  /** null = wordt niet omgezet (zie skipped). */
+  to: { provider: string; model: string } | null;
+  to_label: string;
+  paid: boolean;
+  skipped: string;
 }

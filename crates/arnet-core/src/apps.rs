@@ -23,6 +23,15 @@ pub const APPS: [(&str, &str); 5] = [("google", "Google (Gmail, Agenda, Drive)")
 pub const WEBHOOK_SLOTS: i64 = 5;
 
 pub fn app_name(app: &str) -> &'static str {
+    if app == crate::shopify_schrijven::APP {
+        return "Shopify";
+    }
+    if app == crate::bol::APP {
+        return "bol.com";
+    }
+    if app == crate::woo::APP {
+        return "WooCommerce";
+    }
     APPS.iter().find(|(id, _)| *id == app).map(|(_, n)| *n).unwrap_or("onbekende app")
 }
 
@@ -151,12 +160,23 @@ pub fn get_action(conn: &Connection, id: i64) -> Result<Action, String> {
 /// Een voorstel: taak + goedkeuring (wacht altijd op de gebruiker) + actie.
 #[allow(clippy::too_many_arguments)]
 pub fn propose(conn: &Connection, paths: &Paths, agent_id: &str, app: &str, kind: &str, title: &str, detail: &str, payload: &Value, due_at: Option<&str>) -> Result<Action, String> {
+    propose_with(conn, paths, agent_id, app, kind, title, detail, payload, due_at, None)
+}
+
+/// Zoals `propose`, maar met `routine` = de reden waarom dit routinewerk binnen de regels van de
+/// gebruiker valt (B204): dan geen wachtende kaart maar meteen uitvoeren in de volgende runtime-ronde.
+#[allow(clippy::too_many_arguments)]
+pub fn propose_with(conn: &Connection, paths: &Paths, agent_id: &str, app: &str, kind: &str, title: &str, detail: &str, payload: &Value, due_at: Option<&str>, routine: Option<&str>) -> Result<Action, String> {
     let agent = crate::agents::get(conn, agent_id)?;
     // Taak, goedkeuring en uitgaande actie horen bij één atomische databasebewerking.
     // Een fout in de laatste stap mag geen verweesde taak of goedkeuring achterlaten.
     let tx = conn.unchecked_transaction().map_err(err)?;
     let task = tasks::create(&tx, agent_id, title, detail, false)?;
-    let approval = approvals::request(&tx, paths, approvals::Request { task_id: task.id, agent_id, kind: approvals::ACTIE, title, detail, amount_cents: None, platform: None })?;
+    let req = approvals::Request { task_id: task.id, agent_id, kind: approvals::ACTIE, title, detail, amount_cents: None, platform: None };
+    let approval = match routine {
+        Some(why) => approvals::request_routine(&tx, paths, req, why)?,
+        None => approvals::request(&tx, paths, req)?,
+    };
     let t = now();
     tx.execute(
         "INSERT INTO app_actions (app, kind, title, payload, status, due_at, approval_id, task_id, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, 'wacht_op_goedkeuring', ?5, ?6, ?7, ?8, ?8)",
@@ -165,13 +185,17 @@ pub fn propose(conn: &Connection, paths: &Paths, agent_id: &str, app: &str, kind
     .map_err(err)?;
     let action_id = tx.last_insert_rowid();
     tx.commit().map_err(err)?;
-    append_log(paths, &agent.name, "Voorstel (wacht op goedkeuring)", &format!("{}: {title}", app_name(app)))?;
+    let what = if routine.is_some() { "Routineactie (binnen jouw regels)" } else { "Voorstel (wacht op goedkeuring)" };
+    append_log(paths, &agent.name, what, &format!("{}: {title}", app_name(app)))?;
     get_action(conn, action_id)
 }
 
 /// Voert iets uit bij een app; geeft een korte uitkomst (bijv. het ID of de link) terug.
 /// Maakt de juiste uitvoerder voor een app (zie `apps_gebruik::performer`).
 pub type MakePerformer<'a> = &'a dyn Fn(&str) -> Result<Box<dyn Performer>, String>;
+
+/// Begin van een foutmelding van een uitvoerder die betekent: misschien wel gelukt, controleer zelf.
+pub const ONZEKER: &str = "Onzeker: ";
 
 pub trait Performer {
     fn perform(&self, kind: &str, payload: &Value) -> Result<String, String>;
@@ -206,6 +230,8 @@ pub fn execute(conn: &Connection, paths: &Paths, a: &Approval, make: MakePerform
     match make(&act.app).and_then(|p| p.perform(&act.kind, &act.payload)) {
         Ok(r) => finish(conn, paths, &act, "gedaan", Some(&r), None)?,
         // Een time-out kan betekenen dat het tóch gelukt is: dan "onzeker", nooit "gedaan".
+        // Ook als de controle achteraf niet klopt (B204: ONZEKER aan het begin).
+        Err(e) if e.starts_with(ONZEKER) => finish(conn, paths, &act, "onzeker", None, Some(&e))?,
         Err(e) if e.contains("niet bereikbaar") || e.contains("time-out") => finish(conn, paths, &act, "onzeker", None, Some(&format!("{e} — kijk in de app zelf of het gelukt is")))?,
         Err(e) => finish(conn, paths, &act, "mislukt", None, Some(&e))?,
     }

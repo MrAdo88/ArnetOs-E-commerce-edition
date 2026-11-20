@@ -4,7 +4,7 @@
 
 Apps die ARNET al **direct** koppelt (Gmail met Agenda en Drive, Outlook met agenda en OneDrive, Notion, Shopify, YouTube, TikTok, Pinterest, Google Analytics, Meta, Twitch, OBS en meer) staan bij de eigen koppelingen, niet hier.
 
-Logo's: Simple Icons 13.21.0 (CC0); zonder logo daar toont ARNET de eerste letter. Lijst aanpassen = `apps/command-center/src/lib/appcatalogus.ts`.
+Logo's: Simple Icons 13.21.0 (CC0); zonder logo daar toont ARNET de eerste letter. Lijst aanpassen = `crates/arnet-core/data/appcatalogus.json` (gedeeld door de interface en het softwareregister, B161); logo's en de console staan in `apps/command-center/src/lib/appcatalogus.ts`.
 
 ## CRM en verkoop (20)
 

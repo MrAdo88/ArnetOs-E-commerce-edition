@@ -1,0 +1,40 @@
+# ARNET Server-pakket (B176): getest met echte containers op 18-11-2026. Poort alleen op 127.0.0.1.
+# Wachtwoorden komen uit de keyring via omgevingsvariabelen; niet in dit bestand.
+services:
+  app:
+    image: ${ARNET_IMAGE_LISTMONK:-docker.io/listmonk/listmonk:v6.2.0}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${ARNET_PORT:-9000}:9000"
+    depends_on:
+      db:
+        condition: service_healthy
+    command: [sh, -c, "./listmonk --install --idempotent --yes --config '' && ./listmonk --upgrade --yes --config '' && ./listmonk --config ''"]
+    environment:
+      LISTMONK_app__address: 0.0.0.0:9000
+      LISTMONK_db__host: db
+      LISTMONK_db__port: "5432"
+      LISTMONK_db__user: listmonk
+      LISTMONK_db__password: ${ARNET_DB_PASSWORD:?}
+      LISTMONK_db__database: listmonk
+      LISTMONK_db__ssl_mode: disable
+      TZ: Europe/Amsterdam
+    volumes:
+      - uploads:/listmonk/uploads
+  db:
+    image: ${ARNET_IMAGE_POSTGRES:-docker.io/library/postgres:17-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: listmonk
+      POSTGRES_PASSWORD: ${ARNET_DB_PASSWORD:?}
+      POSTGRES_DB: listmonk
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U listmonk"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    volumes:
+      - db:/var/lib/postgresql/data
+volumes:
+  uploads:
+  db:

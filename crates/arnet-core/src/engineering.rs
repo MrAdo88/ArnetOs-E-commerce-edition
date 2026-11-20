@@ -17,16 +17,16 @@ use crate::geheugen::looks_secret;
 use crate::store::Paths;
 use rusqlite::Connection;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 pub const PROJECTS_DIR: &str = "Projecten";
-const MAX_FILE: u64 = 64 * 1024;
+pub(crate) const MAX_FILE: u64 = 64 * 1024;
 const MAX_LIST: usize = 300;
 const MAX_HITS: usize = 50;
 const MAX_PROPOSAL: usize = 100_000;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(600);
-const SKIP_DIRS: [&str; 10] = [".git", "node_modules", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next", ".arnet"];
+pub(crate) const SKIP_DIRS: [&str; 10] = [".git", "node_modules", "target", "dist", "build", ".venv", "venv", "__pycache__", ".next", ".arnet"];
 
 /// Een rol in het engineering-team.
 pub struct Role {
@@ -238,6 +238,34 @@ pub fn is_engineering(agent: &Agent) -> bool {
     role(&agent.id).is_some()
 }
 
+// ---------------------------------------------------------------- ontwikkelplan (B174)
+
+/// Eén stap van het vaste ontwikkelplan: (agent, titel, wat te doen, gereedschap, criterium).
+pub const PLAN: [(&str, &str, &str, &str, &str); 4] = [
+    ("eng_architect", "Onderzoek en keuze", "Zoek bestaande oplossingen en vergelijk ze (licentie, onderhoud, laatste wijziging). Bekijk bij een bestaand project eerst de codekaart. Zet je keuze met reden en bron-URL's op het teambord (naam: keuze).", "vaardigheid.zoeken, github.zoeken, github.repo, web.zoeken, code.overzicht, team.bord_schrijven", "Keuze met bron-URL's en licentie staat op het teambord"),
+    ("eng_backend", "Bouwen in de werkkopie", "Lees de keuze op het teambord. Maak een werkkopie, pas alleen de kopie aan en sla het verschil op als voorstel. Zet op het teambord wat je veranderde (naam: wijziging).", "team.bord_lezen, kopie.maken, code.zoeken, kopie.lezen, kopie.vervangen, kopie.schrijven, kopie.voorstel", "Voorstel met diff opgeslagen; origineel ongewijzigd"),
+    ("eng_qa", "Testen", "Draai de tests van de werkkopie (vraagt goedkeuring). Mislukt iets: beschrijf de fout op het teambord (naam: testuitslag); verzin geen uitslag.", "team.bord_lezen, kopie.testen, kopie.lezen, team.bord_schrijven", "Echte testuitslag (GESLAAGD of MISLUKT) staat op het teambord"),
+    ("eng_security", "Beveiligingscontrole", "Bekijk het verschil op sleutels, invoercontrole, te ruime rechten en licentie. Meld bevindingen met ernst op het teambord (naam: beveiliging).", "team.bord_lezen, kopie.verschil, code.gebruik", "Bevindingen of 'geen bevindingen' met reden op het teambord"),
+];
+
+/// Het vaste ontwikkelplan voor de engineering-lead: per stap de specialist, het gereedschap, het criterium en
+/// een kant-en-klare delegatie. Deterministisch (geen AI); de lead delegeert stap voor stap en gaat pas verder
+/// als de vorige deeltaak (gecontroleerd) klaar is.
+pub fn plan_text(opdracht: &str, project: &str) -> Result<String, String> {
+    let opdracht = opdracht.trim();
+    if opdracht.is_empty() {
+        return Err("Geef de opdracht in een zin".into());
+    }
+    let p = project.trim();
+    let waar = if p.is_empty() { String::new() } else { format!(" Project: {p} (werkkopie wordt gedeeld door alle deeltaken van deze opdracht).") };
+    let mut out = format!("Ontwikkelplan voor: {opdracht}.{waar}\nVolgorde: delegeer één stap tegelijk; de volgende pas als de vorige klaar en gecontroleerd is. Iedereen deelt bevindingen via het teambord. Een deeltaak die mislukt: niet overslaan, maar herstellen of blokkeren.\n");
+    for (i, (agent, titel, wat, tools, criterium)) in PLAN.iter().enumerate() {
+        let delegatie = serde_json::json!({"actie": "delegeren", "agent": agent, "titel": titel, "omschrijving": format!("{wat} Opdracht: {opdracht}.{waar}"), "criteria": criterium});
+        out.push_str(&format!("{}. {titel} — {agent}\n   Gereedschap: {tools}\n   Klaar als: {criterium}\n   Delegatie: {delegatie}\n", i + 1));
+    }
+    Ok(out)
+}
+
 // ---------------------------------------------------------------- projectgereedschap
 
 /// De ingestelde projectmap, anders `~/Projecten` op elk besturingssysteem
@@ -264,7 +292,7 @@ pub fn is_secret_file(rel: &Path) -> bool {
     })
 }
 
-fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
+pub(crate) fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
     let p = project.trim();
     if p.is_empty() || p.starts_with('.') || p.contains(['/', '\\']) || p.contains("..") {
         return Err("Geef de naam van een project in de map Projecten".into());
@@ -277,7 +305,7 @@ fn project_root(base: &Path, project: &str) -> Result<PathBuf, String> {
 }
 
 /// Een pad binnen het project; nooit erbuiten (ook niet via symlinks) en nooit een sleutelbestand.
-fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), String> {
+pub(crate) fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), String> {
     let root = project_root(base, project)?;
     let relp = Path::new(rel.trim());
     if relp.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
@@ -289,7 +317,7 @@ fn inside(base: &Path, project: &str, rel: &str) -> Result<(PathBuf, PathBuf), S
     Ok((root.clone(), root.join(relp)))
 }
 
-fn check_within(root: &Path, path: &Path) -> Result<PathBuf, String> {
+pub(crate) fn check_within(root: &Path, path: &Path) -> Result<PathBuf, String> {
     let real = path.canonicalize().map_err(|_| "Bestand of map bestaat niet".to_string())?;
     if !real.starts_with(root) {
         return Err("Dit pad wijst buiten het project".into());
@@ -441,10 +469,153 @@ pub fn check_command(root: &Path) -> Option<(String, Vec<String>)> {
 /// De eigen tests van het project draaien (altijd na goedkeuring; zie werk.rs). Uitslag eerlijk:
 /// geslaagd, mislukt, of niet te draaien.
 pub fn run_checks(base: &Path, project: &str) -> Result<String, String> {
-    let root = project_root(base, project)?;
+    // Gedownloade code van buiten (`gh-…`, broncode.rs) krijgt nooit de sleutels uit de omgeving.
+    let from_outside = project.trim().starts_with(crate::broncode::PREFIX);
+    run_checks_at(&project_root(base, project)?, from_outside)
+}
+
+/// Lijkt deze omgevingsvariabele op een sleutel? (Wordt niet doorgegeven aan code van buiten.)
+pub fn secret_env(name: &str) -> bool {
+    let n = name.to_ascii_uppercase();
+    ["KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE", "SESSION"].iter().any(|w| n.contains(w))
+        || n.starts_with("AWS_")
+        || n.starts_with("GH_")
+        || n.starts_with("GITHUB_")
+}
+
+/// Wat de afscherming op Linux doet (voor de uitkomst en de documentatie).
+pub const SANDBOX_TEXT: &str = "geen netwerk (eigen, leeg netwerk), max. 8 GB geheugen, 15 min. rekentijd, bestanden max. 1 GB, max. 4096 processen";
+/// Wat de afscherming op macOS doet (B184).
+pub const SANDBOX_TEXT_MAC: &str = "geen netwerk (macOS-sandbox), tijdslimiet 10 min.; geen geheugenlimiet";
+/// Wat de begrenzing op Windows doet (B187). Geen netwerkafsluiting: daarvoor zijn beheerdersrechten
+/// (firewall) of een AppContainer nodig.
+pub const BEGRENZING_TEXT_WIN: &str = "begrensd met een Windows-taakobject: max. 8 GB geheugen, 15 min. rekentijd per proces, max. 1024 processen; bij afbreken stopt de hele procesboom";
+/// macOS-sandboxprofiel: alles zoals normaal, behalve netwerk (ook niet naar diensten op deze computer).
+pub const MAC_PROFILE: &str = "(version 1)(allow default)(deny network*)";
+
+/// Het afschermingsplan per besturingssysteem: (opdracht vóór de testopdracht, omschrijving), of `None`.
+/// - Linux: `unshare -rn` (eigen gebruikers- en netwerkruimte) met `prlimit` (geheugen, rekentijd, bestanden, processen).
+/// - macOS: `sandbox-exec` met een profiel dat alle netwerk weigert (B184; ingebouwd in macOS, wel "verouderd" volgens
+///   Apple maar nog aanwezig). Geen geheugenlimiet.
+/// - Windows: geen netwerkplan (vraagt beheerdersrechten of een AppContainer); wel begrenzing met een taakobject (B187).
+pub fn sandbox_plan(os: &str) -> Option<(Vec<String>, &'static str)> {
+    let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    match os {
+        "linux" => Some((v(&["unshare", "-rn", "--", "prlimit", "--data=8589934592", "--cpu=900", "--fsize=1073741824", "--nproc=4096", "--"]), SANDBOX_TEXT)),
+        "macos" => Some((v(&["sandbox-exec", "-p", MAC_PROFILE]), SANDBOX_TEXT_MAC)),
+        _ => None,
+    }
+}
+
+/// Afscherming voor code van buiten (B173/B184): de opdracht die vóór de testopdracht komt en wat die doet, of
+/// waarom het niet kan. Eén keer per run gecontroleerd of het plan op deze computer echt werkt (sommige
+/// Linux-systemen zetten gebruikersruimtes uit); werkt het niet, dan zegt de uitkomst "NIET afgeschermd".
+pub fn sandbox() -> Result<(Vec<String>, &'static str), String> {
+    static PROBE: std::sync::OnceLock<Result<(Vec<String>, &'static str), String>> = std::sync::OnceLock::new();
+    PROBE
+        .get_or_init(|| {
+            let (prefix, text) = sandbox_plan(std::env::consts::OS).ok_or("afscherming is op dit besturingssysteem nog niet beschikbaar")?;
+            let ok = crate::proces::stil(&prefix[0]).args(&prefix[1..]).arg("true").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success());
+            if ok {
+                Ok((prefix, text))
+            } else {
+                Err(format!("{} werkt niet op dit systeem", prefix[0]))
+            }
+        })
+        .clone()
+}
+
+/// Windows-begrenzing (B187): een taakobject (job object) om het testproces en alles wat het start. Grenzen
+/// voor geheugen, rekentijd per proces en aantal processen; sluiten van het taakobject stopt de hele
+/// procesboom (ook rustc/node die cargo/npm starten), dus bij afbreken of na afloop blijft niets hangen.
+/// Kleine kanttekening: processen die het testprogramma start vóór het toewijzen (enkele milliseconden na
+/// het starten) vallen er niet onder.
+#[cfg(windows)]
+pub(crate) mod begrenzing {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+        JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_TIME,
+    };
+
+    pub struct Taak(HANDLE);
+    // Het handvat wordt alleen door de eigenaar gesloten.
+    unsafe impl Send for Taak {}
+
+    impl Taak {
+        pub fn om(child: &std::process::Child) -> Result<Taak, String> {
+            // SAFETY: gewone Win32-aanroepen met geldige argumenten; het handvat wordt in Drop gesloten.
+            unsafe {
+                let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if h.is_null() {
+                    return Err("taakobject kon niet worden gemaakt".into());
+                }
+                let taak = Taak(h);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_PROCESS_TIME;
+                info.BasicLimitInformation.ActiveProcessLimit = 1024;
+                info.BasicLimitInformation.PerProcessUserTimeLimit = 900 * 10_000_000; // eenheden van 100 ns
+                info.JobMemoryLimit = 8usize << 30;
+                let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+                if SetInformationJobObject(taak.0, JobObjectExtendedLimitInformation, &info as *const _ as *const core::ffi::c_void, size) == 0 {
+                    return Err("grenzen van het taakobject konden niet worden ingesteld".into());
+                }
+                if AssignProcessToJobObject(taak.0, child.as_raw_handle() as HANDLE) == 0 {
+                    return Err("testproces kon niet in het taakobject".into());
+                }
+                Ok(taak)
+            }
+        }
+    }
+
+    impl Drop for Taak {
+        fn drop(&mut self) {
+            // SAFETY: het handvat is van ons en wordt één keer gesloten; dit stopt de hele procesboom.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+/// Alleen de opdracht (voor bestaande aanroepen en tests).
+pub fn sandbox_prefix() -> Result<Vec<String>, String> {
+    sandbox().map(|(p, _)| p)
+}
+
+/// Tests draaien in een map. `zonder_sleutels`: omgevingsvariabelen die op een sleutel lijken worden
+/// niet doorgegeven (voor werkkopieën en code van buiten).
+pub fn run_checks_at(root: &Path, zonder_sleutels: bool) -> Result<String, String> {
+    let root = root.to_path_buf();
     let (prog, args) = check_command(&root).ok_or("Geen bekende testopdracht gevonden (Cargo.toml, package.json met test, go.mod of pytest)")?;
     let shown = format!("{prog} {}", args.join(" "));
-    let mut child = Command::new(&prog)
+    // Code van buiten / werkkopieën (B173): afgeschermd waar het systeem dat kan, anders eerlijk gemeld.
+    let (mut cmd, afscherming) = if zonder_sleutels {
+        match sandbox() {
+            Ok((prefix, text)) => {
+                let mut c = crate::proces::stil(&prefix[0]);
+                c.args(&prefix[1..]).arg(&prog);
+                // Zonder netwerk kan cargo geen pakketten ophalen; dan liever meteen een duidelijke fout.
+                c.env("CARGO_NET_OFFLINE", "true");
+                (c, format!("\nAfgeschermd: {text}"))
+            }
+            Err(why) => (crate::proces::stil(&prog), format!("\nNIET afgeschermd ({why}); wel zonder sleutels in de omgeving")),
+        }
+    } else {
+        (crate::proces::stil(&prog), String::new())
+    };
+    if zonder_sleutels {
+        for (k, _) in std::env::vars_os() {
+            if secret_env(&k.to_string_lossy()) {
+                cmd.env_remove(&k);
+            }
+        }
+        // B225: een werkkopie bouwt in haar eigen map, nooit in een gedeelde bouwmap van de gebruiker
+        // (anders lezen twee kopieën elkaars resultaat en klopt "geslaagd/mislukt" niet).
+        cmd.env_remove("CARGO_TARGET_DIR");
+    }
+    let mut child = cmd
         .args(&args)
         .current_dir(&root)
         .stdin(Stdio::null())
@@ -452,6 +623,16 @@ pub fn run_checks(base: &Path, project: &str) -> Result<String, String> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| format!("{shown} kon niet starten (is het geïnstalleerd?): {e}"))?;
+    // Windows (B187): geen netwerkafsluiting, wel begrenzing en de hele procesboom stoppen bij afbreken.
+    #[cfg(windows)]
+    let (mut taak, afscherming) = if zonder_sleutels && sandbox().is_err() {
+        match begrenzing::Taak::om(&child) {
+            Ok(t) => (Some(t), format!("{afscherming}; {BEGRENZING_TEXT_WIN}")),
+            Err(why) => (None, format!("{afscherming}; niet begrensd ({why})")),
+        }
+    } else {
+        (None, afscherming)
+    };
     let out_pipe = child.stdout.take();
     let err_pipe = child.stderr.take();
     let read = |p: Option<Box<dyn std::io::Read + Send>>| {
@@ -471,12 +652,17 @@ pub fn run_checks(base: &Path, project: &str) -> Result<String, String> {
             break Some(s);
         }
         if start.elapsed() > CHECK_TIMEOUT {
+            #[cfg(windows)]
+            drop(taak.take());
             let _ = child.kill();
             let _ = child.wait();
             break None;
         }
         std::thread::sleep(Duration::from_millis(200));
     };
+    // Windows: achtergebleven processen (die de uitvoer nog openhouden) stoppen vóór het uitlezen.
+    #[cfg(windows)]
+    drop(taak.take());
     let output = format!("{}{}", t_out.join().unwrap_or_default(), t_err.join().unwrap_or_default());
     let tail: String = {
         let chars: Vec<char> = output.chars().collect();
@@ -484,9 +670,9 @@ pub fn run_checks(base: &Path, project: &str) -> Result<String, String> {
     };
     let tail = if looks_secret(&tail) { "(uitvoer weggelaten: bevatte iets dat op een sleutel lijkt)".to_string() } else { tail };
     Ok(match status {
-        None => format!("{shown}: afgebroken na {} minuten (te lang)\n{tail}", CHECK_TIMEOUT.as_secs() / 60),
-        Some(s) if s.success() => format!("{shown}: GESLAAGD ({:.0} s)\n{tail}", start.elapsed().as_secs_f64()),
-        Some(s) => format!("{shown}: MISLUKT (code {})\n{tail}", s.code().map(|c| c.to_string()).unwrap_or_else(|| "onbekend".into())),
+        None => format!("{shown}: afgebroken na {} minuten (te lang){afscherming}\n{tail}", CHECK_TIMEOUT.as_secs() / 60),
+        Some(s) if s.success() => format!("{shown}: GESLAAGD ({:.0} s){afscherming}\n{tail}", start.elapsed().as_secs_f64()),
+        Some(s) => format!("{shown}: MISLUKT (code {}){afscherming}\n{tail}", s.code().map(|c| c.to_string()).unwrap_or_else(|| "onbekend".into())),
     })
 }
 
@@ -508,6 +694,70 @@ mod tests {
         std::fs::write(root.join("config.txt"), "wachtwoord: geheim123").unwrap();
         std::fs::write(d.path().join("buiten.txt"), "buiten het project").unwrap();
         (d, base)
+    }
+
+    /// Echt (niet in CI van elke PR): welke afscherming geldt op dit systeem, en werkt netwerk afsluiten echt?
+    /// Draaien met `cargo test --lib echt_afscherming -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn echt_afscherming_tonen() {
+        println!("Systeem: {}", std::env::consts::OS);
+        match sandbox() {
+            Ok((p, text)) => println!("Afgeschermd met {}: {text}", p[0]),
+            Err(why) => println!("NIET afgeschermd: {why}"),
+        }
+        if cfg!(windows) {
+            println!("Wel op Windows: {BEGRENZING_TEXT_WIN}");
+        }
+    }
+
+    /// Windows (B187): het taakobject stopt de hele procesboom, ook een kleinkind dat blijft hangen.
+    #[cfg(windows)]
+    #[test]
+    fn windows_taakobject_stopt_de_hele_procesboom() {
+        // cmd start ping (kleinkind) dat 60 s zou lopen
+        let mut child = crate::proces::stil("cmd").args(["/C", "ping -n 60 127.0.0.1 > NUL"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let taak = begrenzing::Taak::om(&child).unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(child.try_wait().unwrap().is_none(), "loopt nog");
+        let start = Instant::now();
+        drop(taak);
+        // Gestopt binnen 10 s in plaats van na 60 s. (Windows geeft bij het sluiten van een taakobject
+        // exitcode 0; ARNET leest de uitslag daarom nooit af na het sluiten, alleen bij een eigen einde.)
+        while child.try_wait().unwrap().is_none() {
+            assert!(start.elapsed() < Duration::from_secs(10), "procesboom niet gestopt");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+
+    #[test]
+    fn afschermingsplan_per_besturingssysteem() {
+        let (l, lt) = sandbox_plan("linux").unwrap();
+        assert_eq!(&l[..3], ["unshare", "-rn", "--"]);
+        assert!(lt.starts_with("geen netwerk"));
+        let (m, mt) = sandbox_plan("macos").unwrap();
+        assert_eq!(m, vec!["sandbox-exec".to_string(), "-p".into(), MAC_PROFILE.into()]);
+        assert!(mt.starts_with("geen netwerk") && MAC_PROFILE.contains("(deny network*)"));
+        assert!(sandbox_plan("windows").is_none());
+        // Op deze computer: of afgeschermd met het eigen plan, of een eerlijke reden.
+        match sandbox() {
+            Ok((p, _)) => assert_eq!(Some(p), sandbox_plan(std::env::consts::OS).map(|x| x.0)),
+            Err(why) => assert!(!why.is_empty()),
+        }
+    }
+
+    #[test]
+    fn ontwikkelplan_vaste_volgorde_met_rollen_die_het_mogen() {
+        assert!(plan_text("  ", "").is_err());
+        let t = plan_text("optellen herstellen", "rekenen").unwrap();
+        let pos: Vec<usize> = ["1. Onderzoek", "2. Bouwen", "3. Testen", "4. Beveiliging"].iter().map(|k| t.find(k).unwrap()).collect();
+        assert!(pos.windows(2).all(|w| w[0] < w[1]), "vaste volgorde");
+        assert!(t.contains(r#""actie":"delegeren""#) && t.contains("Project: rekenen"));
+        // Wie test, mag ook echt tests draaien; wie onderzoekt/bouwt hoeft dat niet
+        for (agent, _, _, tools, _) in PLAN {
+            let r = role(agent).unwrap();
+            assert_eq!(tools.contains("kopie.testen"), r.runs_checks && agent == "eng_qa", "{agent}");
+        }
     }
 
     #[test]

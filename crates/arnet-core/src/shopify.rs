@@ -137,13 +137,14 @@ const SHOP_QUERY: &str = "query { shop { name currencyCode myshopifyDomain } }";
 
 // 50 producten met tot 10 media per pagina houdt de querykosten laag (gemeten: 65 van max. 1000).
 const PRODUCTS_QUERY: &str = "query Producten($after: String) {
-  products(first: 50, after: $after, sortKey: TITLE) {
+  products(first: 25, after: $after, sortKey: TITLE) {
     pageInfo { hasNextPage endCursor }
     nodes { id title status totalInventory tracksInventory
       priceRangeV2 { minVariantPrice { amount } }
       description(truncateAt: 2000)
       seo { title description }
-      media(first: 10) { nodes { alt ... on MediaImage { image { url } } } } }
+      media(first: 10) { nodes { alt ... on MediaImage { image { url } } } }
+      variants(first: 20) { nodes { id title sku price inventoryQuantity inventoryItem { id } } } }
   }
 }";
 
@@ -229,13 +230,15 @@ pub const SYNC_DAYS: i64 = 60;
 /// in de lokale database. Schrijft NIETS naar Shopify.
 pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, String> {
     let shop = shop_info(base, token)?;
-    let products = paged(base, token, PRODUCTS_QUERY, "products", json!({}), 40)?;
+    // 25 producten x (10 foto's + 20 varianten) per pagina blijft onder Shopify's querykosten (1000).
+    let products = paged(base, token, PRODUCTS_QUERY, "products", json!({}), 80)?;
     let since = (chrono::Local::now() - chrono::Duration::days(SYNC_DAYS)).format("%Y-%m-%d").to_string();
     let orders = paged(base, token, ORDERS_QUERY, "orders", json!({ "q": format!("created_at:>={since}") }), 160)?;
 
     let tx = conn.unchecked_transaction().map_err(err)?;
     tx.execute("DELETE FROM shopify_products", []).map_err(err)?;
     tx.execute("DELETE FROM shopify_product_images", []).map_err(err)?;
+    tx.execute("DELETE FROM shopify_variants", []).map_err(err)?;
     tx.execute("DELETE FROM shopify_orders", []).map_err(err)?;
     tx.execute("DELETE FROM shopify_order_lines", []).map_err(err)?;
     for p in &products {
@@ -259,6 +262,21 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
             ],
         )
         .map_err(err)?;
+        for v in p["variants"]["nodes"].as_array().into_iter().flatten() {
+            tx.execute(
+                "INSERT OR REPLACE INTO shopify_variants (id, product_id, title, sku, price_cents, inventory, inventory_item_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    v["id"].as_str().unwrap_or_default(),
+                    p["id"].as_str().unwrap_or_default(),
+                    v["title"].as_str().unwrap_or_default(),
+                    v["sku"].as_str().filter(|s| !s.is_empty()),
+                    v["price"].as_str().and_then(parse_money),
+                    v["inventoryQuantity"].as_i64(),
+                    v["inventoryItem"]["id"].as_str(),
+                ],
+            )
+            .map_err(err)?;
+        }
         let urls = media.iter().filter_map(|m| m["image"]["url"].as_str()).filter(|u| u.starts_with("https://"));
         for (pos, url) in urls.enumerate() {
             tx.execute(
@@ -494,6 +512,7 @@ pub mod tests {
     pub fn products_body() -> String {
         json!({"data": {"products": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
             {"id": "gid://shopify/Product/1", "title": "Bamboe telefoonhoes", "status": "ACTIVE", "totalInventory": 3, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "24.95"}},
+             "variants": {"nodes": [{"id": "gid://shopify/ProductVariant/11", "title": "Default Title", "sku": "HOES-1", "price": "24.95", "inventoryQuantity": 3, "inventoryItem": {"id": "gid://shopify/InventoryItem/111"}}]},
              "description": "Duurzaam.", "seo": {"title": null, "description": null}, "media": {"nodes": [{"alt": "", "image": {"url": "https://cdn.shopify.com/s/files/1/hoes-1.jpg"}}, {"alt": "Hoes van bamboe", "image": {"url": "https://cdn.shopify.com/s/files/1/hoes-2.jpg"}}]}},
             {"id": "gid://shopify/Product/2", "title": "Yogamat Pro", "status": "ACTIVE", "totalInventory": 40, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "39.0"}},
              "description": "Een stevige, antislip yogamat van natuurrubber, 6 mm dik, met draagband. Ideaal voor thuis en in de studio, makkelijk schoon te maken.",
@@ -585,6 +604,11 @@ pub mod tests {
         assert!(reqs[2].contains("created_at:>="), "alleen bestellingen van de laatste 30 dagen");
         assert_eq!((r.shop.name.as_str(), r.products, r.orders), ("Testwinkel", 3, 3));
         assert_eq!(r.low_stock, vec!["Bamboe telefoonhoes"], "gearchiveerd product telt niet");
+        // B204: varianten met prijs, voorraad en voorraaditem komen mee (nodig voor prijs/voorraad aanpassen).
+        let v = crate::shopify_schrijven::variants(&conn).unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!((v[0].sku.as_deref(), v[0].price_cents, v[0].inventory, v[0].inventory_item_id.as_deref()), (Some("HOES-1"), Some(2495), Some(3), Some("gid://shopify/InventoryItem/111")));
+        assert!(reqs[1].contains("variants(first: 20)"));
 
         let s = summary(&conn).unwrap();
         assert_eq!(s.revenue_today_cents, 4_990, "geannuleerde bestelling telt niet");

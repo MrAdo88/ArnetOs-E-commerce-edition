@@ -642,12 +642,12 @@ mod tests {
 
     #[test]
     fn video_en_omslag_renderen() {
-        if std::process::Command::new("ffmpeg").arg("-version").output().is_err() {
+        if crate::proces::stil("ffmpeg").arg("-version").output().is_err() {
             return;
         }
         let d = tempfile::tempdir().unwrap();
         let img = d.path().join("foto.png");
-        assert!(std::process::Command::new("ffmpeg")
+        assert!(crate::proces::stil("ffmpeg")
             .args(["-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=green:s=800x800", "-frames:v", "1"])
             .arg(&img)
             .status()

@@ -3,13 +3,17 @@ import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
-import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
+import { classifyReply } from "../lib/ariaIntent";
+import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
 import { PAGES } from "../lib/navigatie";
 import { useT } from "../i18n";
 import { WorkProgress } from "./WorkProgress";
 import { AgentAvatar } from "./AgentAvatar";
+import { SentenceStream } from "../lib/sentences";
+import * as metrics from "../lib/voiceMetrics";
+import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
 const STATE_TEXT: Record<string, string> = {
@@ -118,7 +122,8 @@ export function Chat({
   onAnswer,
 }: {
   /** Gesproken vraag (B83): wordt meteen verstuurd; nonce maakt elke vraag uniek. */
-  injected?: { text: string; nonce: number } | null;
+  /** Tekst van buiten het invoervak: gesproken (voice, antwoord wordt voorgelezen) of getypt in de Live Shell. */
+  injected?: { text: string; nonce: number; voice?: boolean } | null;
   /** Het directe antwoord op een gesproken vraag (om voor te lezen). */
   onAnswer?: (text: string) => void;
   compact?: boolean;
@@ -191,8 +196,46 @@ export function Chat({
 
   // ARIA-acties: is de zin een bekende opdracht ("open Downloads"), dan voert ARIA die uit en
   // controleert ze; anders gaat de zin gewoon naar het gesprek. Tekst en spraak gaan via deze weg.
+  // B211: een gewoon antwoord ("prima, doe maar", "nee, laat maar") op ARIA's openstaande vraag (Plan uitvoeren,
+  // Bevestigen). Alleen omkeerbare acties (verplaatsen of hernoemen met Ongedaan maken, een plan waarvan elke stap
+  // zelf zijn regels volgt) gaan met een getypt ja; een programma sluiten of een formulier versturen blijft de knop.
+  const answerPending = async (raw: string, spoken: boolean): Promise<boolean> => {
+    const last = [...acts].reverse().find((a) => a.results?.some((r, i) => (r.plan && !confirmed[`${a.id}-${i}-plan`]) || (r.confirm && !confirmed[`${a.id}-${i}`])));
+    if (!last?.results) return false;
+    const i = last.results.findIndex((r, n) => (r.plan && !confirmed[`${last.id}-${n}-plan`]) || (r.confirm && !confirmed[`${last.id}-${n}`]));
+    const r = last.results[i];
+    const reply = classifyReply(raw);
+    if (reply === "anders") return false;
+    const key = r.plan ? `${last.id}-${i}-plan` : `${last.id}-${i}`;
+    const say = (message: string, outcome: AriaResult["outcome"]) => {
+      setActs((a) => [...a.slice(-5), { id: Date.now() + Math.random(), text: raw, results: [{ step: r.step, outcome, message }] }]);
+      if (spoken) onAnswer?.(message);
+    };
+    if (reply === "nee") {
+      setConfirmed((c) => ({ ...c, [key]: true }));
+      say(t("aria.intent.declined"), "gestopt");
+      return true;
+    }
+    if (r.plan) {
+      setConfirmed((c) => ({ ...c, [key]: true }));
+      await runPlan(r.plan, last.text);
+      return true;
+    }
+    if (r.confirm && (r.confirm.kind === "move" || r.confirm.kind === "rename")) {
+      setConfirmed((c) => ({ ...c, [key]: true }));
+      const res = await confirmAction(backend, r.confirm);
+      setFileNote((n) => ({ ...n, [key]: res.message }));
+      if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
+      say(res.message, res.ok ? "gelukt" : "mislukt");
+      return true;
+    }
+    say(t("aria.intent.button"), "onbekend");
+    return true;
+  };
+
   const tryAction = async (raw: string, spoken: boolean): Promise<boolean> => {
     if (agent !== "aria") return false;
+    if (await answerPending(raw, spoken)) return true;
     const proposedN8n = parseN8nDraftRequest(raw);
     if (proposedN8n) {
       const permitted = !stop?.active && (settings?.aria_navigeren ?? true);
@@ -214,9 +257,11 @@ export function Chat({
       if (spoken) onAnswer?.(message);
       return true;
     }
+    // B200: lukt het ophalen van mappen/programma's niet (bijv. traag of mislukt op Windows), dan nog steeds
+    // weer, nieuws, zoeken en schermen; niet stil alles naar het taalmodel sturen. Mislukking niet onthouden.
     if (!targets.current) targets.current = await backend.ariaTargets().catch(() => null);
-    if (!targets.current) return false;
-    const steps = parseAriaCommand(raw, allPages, targets.current, ariaCtx.current);
+    const tg: AriaTargets = targets.current ?? { folders: [], destinations: [], apps: [] };
+    const steps = parseAriaCommand(raw, allPages, tg, ariaCtx.current);
     if (!steps) return false;
     const id = Date.now() + Math.random();
     setActs((a) => [...a.slice(-5), { id, text: raw, results: null, steps, running: true }]);
@@ -260,41 +305,81 @@ export function Chat({
     const all = [...prior, ...done];
     setActs((a) => a.map((x) => (x.id === id ? { ...x, results: all, running: false } : x)));
     const next = contextFrom(all);
-    if (next) ariaCtx.current = { files: next.files.length ? next.files : ariaCtx.current?.files ?? [], openWith: next.files.length ? next.openWith : ariaCtx.current?.openWith ?? null, work: next.work ?? ariaCtx.current?.work ?? null, form: next.form ?? ariaCtx.current?.form ?? null };
+    if (next) ariaCtx.current = mergeContext(ariaCtx.current, next);
     return all;
   };
 
+  // Een gesproken vraag terwijl er nog een loopt: niet kwijtraken, maar daarna versturen (B177).
+  const queuedSpoken = useRef<string | null>(null);
   const send = async (raw: string, spoken = false) => {
     const t = raw.trim();
-    if (!t || pending) return;
+    if (!t) return;
+    if (pending) {
+      if (spoken) queuedSpoken.current = t;
+      return;
+    }
     setPending(t);
     setText("");
     setError(null);
+    // Gesproken vraag (B177): elke hele, gecontroleerde zin gaat meteen naar de stem, niet pas als het
+    // hele antwoord binnen is. Wat aan het eind nog ontbreekt, volgt daarna; niets dubbel.
+    const turn = spoken ? newTurn() : 0;
+    const stream = new SentenceStream();
+    const speak = (sentences: string[]) => {
+      if (!spoken || sentences.length === 0) return;
+      metrics.mark("eersteZin");
+      for (const s of sentences) speechSay(turn, s);
+    };
+    const onText = (visible: string) => {
+      setStreamed(visible);
+      if (!spoken) return;
+      metrics.mark("eersteTekst");
+      speak(stream.push(visible));
+    };
+    if (spoken) metrics.mark("vraagStart");
     try {
       if (!/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
-      const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, setStreamed);
+      const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, onText);
       setView(v);
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
-        if (answer) onAnswer?.(answer.content);
+        if (answer) speak(stream.finish(answer.content));
       }
       await refreshList();
     } catch (e) {
       setError(errorText(e));
+      if (spoken) metrics.fail(errorText(e));
       setText(t);
     } finally {
+      if (spoken) speechDone(turn);
       setPending(null);
       setStreamed("");
+      const next = queuedSpoken.current;
+      queuedSpoken.current = null;
+      if (next) setTimeout(() => void sendRef.current(next, true), 0);
     }
   };
+  const sendRef = useRef(send);
+  sendRef.current = send;
 
-  // Een gesproken vraag uit de rechterbalk: één keer versturen.
-  const lastInjected = useRef(0);
+  // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen. Is ARIA nog bezig,
+  // dan wacht hij tot het vorige klaar is (niet stil laten vallen).
+  // Bij het (opnieuw) openen van het gesprek is een tekst die er al lag oud: niet nog eens versturen.
+  const lastInjected = useRef(injected?.nonce ?? 0);
+  const queued = useRef<{ text: string; voice: boolean } | null>(null);
   useEffect(() => {
     if (!injected || injected.nonce === lastInjected.current) return;
     lastInjected.current = injected.nonce;
-    void send(injected.text, true);
+    const voice = injected.voice ?? true;
+    if (pending) queued.current = { text: injected.text, voice };
+    else void send(injected.text, voice);
   }, [injected]);
+  useEffect(() => {
+    if (pending || !queued.current) return;
+    const q = queued.current;
+    queued.current = null;
+    void send(q.text, q.voice);
+  }, [pending]);
 
   const open = async (id: number) => {
     setError(null);

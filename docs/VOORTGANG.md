@@ -16,6 +16,167 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Modelregister: alleen gekoppelde AI krijgt een taak (B208) (20-11)
+
+✅ Alle 4 fasen klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
+gekoppeld (bijvoorbeeld Gemini zonder sleutel), roept die AI niet meer aan. Een geweigerde sleutel of een tegoed
+dat op is, wordt niet telkens opnieuw geprobeerd. **Nieuw (fase 2, B213):** kan geen enkele keuze van een agent
+werken, dan neemt een gekoppelde AI die wél werkt de taak over: gratis Ollama en de AI uit Instellingen altijd, een andere betaalde AI alleen met
+jouw vinkje "Betaalde AI mag het overnemen", en geen betaalde AI als er een geldbudget loopt. Jouw keuze bij de agent blijft
+staan. Foute toewijzingen kunnen in één keer worden omgezet (eerst een voorstel, dan pas wijzigen), en "één model
+voor alle agents" weigert als dat model niet gekoppeld is. Getest met tests en tegen nagebootste AI-diensten; niet
+tegen de echte Gemini, OpenAI of Ollama, en niet in de app op een scherm. ⏳ Open:
+- ✅ geldregel (B215, jouw keuze): de AI uit Instellingen mag ook zonder vinkje overnemen; een andere betaalde AI alleen met vinkje; nooit bij een geldbudget;
+- ✅ fase 3 (B214): scherm Instellingen → AI-modellen (wat werkt nu, gratis controleren), de knop "Bekijken en omzetten" bij Agents en de keuze "Aanbevolen (automatisch)". Getest met schermtests en bekeken in een browser met de demo-versie; niet in de echte Desktop-app en niet tegen echte AI-diensten;
+- ✅ fase 4 (B221): bij opstarten en na het koppelen of ontkoppelen van een sleutel wordt alles wat gekoppeld is vanzelf gratis gecontroleerd; een model dat geen tekst kan schrijven (zoek-, spraak- of beeldmodel) krijgt geen agenttaak; alle 15 verplichte tests zijn gedekt (4 en 6 vertaald naar hoe ARNET werkt, zie het plan). Getest met tests tegen nagebootste diensten; het controleren bij opstarten is niet in de echte app bekeken.
+- ✅ afwerking (B226): bij Agents zie je per agent "Laatste taak via …" als een andere AI het werk overnam (met de reden), en "Zoals iedereen" heet overal "Aanbevolen (automatisch)". Getest met tests; niet in de echte app;
+- ⚠️ de eerste poging om 0.24.16 uit te brengen mislukte door het modelregister: vier bestaande tests faalden op Windows en macOS omdat ze daar de echte sleutelkluis raakten (op Linux niet). Opgelost: tests raken de sleutelkluis nooit meer. De app zelf had geen fout.
+
+## Verkopen van bol.com en WooCommerce in het aanvulvoorstel (B223) (20-11)
+
+✅ Het aanvulvoorstel telt nu ook de verkoop op bol.com en WooCommerce mee (op dezelfde SKU). bol.com laat
+bestellingen maar 48 uur zien; ARNET bewaart ze elk kwartier, dus bol.com telt mee vanaf het koppelen. Getest
+tegen nagebootste servers. ⏳ Open: echte test met je accounts.
+
+## Aanvulvoorstel en winkelacties live (B222) (20-11)
+
+✅ Webshop → Aanvullen laat zien welke producten binnenkort op raken en hoeveel je ongeveer moet bijbestellen
+(verkoop van 30 dagen + levertijd). ARNET bestelt en betaalt niets. Elke winkelactie staat live in de Live Shell
+in het neurale web, met haar echte stappen (klaargezet → wacht/routine → uitvoeren → gecontroleerd). Getest met
+tests en de demo. (Verkopen van bol.com en WooCommerce: zie B223.)
+
+## Voorraad gelijk houden tussen winkels (B212) (20-11)
+
+✅ Webshop → Voorraad gelijk houden: kies je leidende winkel. ARNET vergelijkt op SKU en zet verschillen klaar als
+voorraadwijziging (jouw goedkeuring of routine). Met "Vanzelf gelijk houden" gebeurt dat na elke nieuwe
+momentopname; bol.com en WooCommerce worden nu ook elk kwartier gelezen. Getest met tests en nagebootste winkels.
+⏳ Open: echte test met twee winkels; een verkoop op bol.com gaat nog niet vanzelf van de leidende voorraad af.
+
+## WooCommerce: producten, prijs, voorraad en publiceren (B207) (20-11)
+
+✅ Vul je winkeladres en je WooCommerce REST-sleutel (Lezen/Schrijven) in bij Instellingen → Webshop → WooCommerce.
+ARNET haalt dan je producten en varianten op en kan prijs, voorraad en publiceren aanpassen, met dezelfde regels als
+Shopify en bol.com. Getest tegen een nagebootste WooCommerce-server. ⏳ Open: een echte test met een
+WooCommerce-winkel.
+
+## bol.com: aanbiedingen, prijs en voorraad (B206) (19-11)
+
+✅ Vul je bol.com Client ID en secret in bij Instellingen → Webshop → bol.com. ARNET haalt dan je aanbiedingen op en
+kan prijs en voorraad aanpassen, met dezelfde regels als Shopify: eerst jouw goedkeuring, of routine binnen je
+grenzen. Elke wijziging wordt vooraf en achteraf gecontroleerd. Getest tegen een nagebootste bol.com-server.
+⏳ Open:
+- echte test met je bol.com-sleutels;
+- automatisch elk kwartier ophalen.
+
+## Business Action Orchestrator: echte winkelwijzigingen (B204) (19-11)
+
+✅ De Shopify-agent kan prijs, voorraad en publiceren aanpassen. Het gaat via jouw goedkeuring, of als routine
+binnen grenzen die je zelf instelt bij Webshop → Winkelacties (autonomie 3 + regel aan + pauzeknop). Elke wijziging
+wordt vooraf en achteraf gecontroleerd en kan niet dubbel gebeuren. Getest met tests en tegen een nagebootste
+Shopify-server. ⏳ Open:
+- één echte testwijziging in je winkel (jouw akkoord + het Shopify-recht `write_inventory`);
+- bol.com, WooCommerce en Amazon;
+- voorraad gelijk houden over platforms heen;
+- werkstromen die vanzelf starten na een gebeurtenis.
+
+Zie [`BEDRIJFSOPERATIES.md`](BEDRIJFSOPERATIES.md).
+
+## Autonome ontwikkelaar: native op Windows, macOS en Linux + licentie (B185, B186) (19-11)
+
+Workflow `autonome-ontwikkelaar-native.yml` (alleen handmatig of bij wijziging van het bestand): 3 runs. ✅ De tests van de autonome ontwikkelaar en TEST 15 (echte GitHub-zoektocht, vergelijking, download, werkkopie, test, voorstel) slagen op **Ubuntu 24.04, Windows 2025 en macOS 15**; op macOS is de afscherming zonder netwerk echt bevestigd, op Windows meldt ARNET eerlijk "NIET afgeschermd". ❌ De echte AI-route (een lokaal model repareert zelf een fout) is **niet gelukt**: kleine modellen zonder videokaart waren te zwak (Qwen2.5 1,5B) of te traag met te weinig geheugen voor het gesprek (Phi-3 mini). ARNET weigerde elk onbruikbaar antwoord en liet het origineel ongemoeid. Licentie: "alle rechten voorbehouden" (`LICENSE`, B186). ⏳ Open: echt bewijs met een sterker AI-model, echte GitHub-sleutel, echte installatie van een codeerhulp, afscherming op Windows.
+
+## ARIA-stem afgerond (B183) (19-11)
+
+Zie [`ARIA-STEM.md`](ARIA-STEM.md) §10. Onderbreken met je stem (Voice Studio, standaard uit), meeschrijvende herkenning (lange vraag na loslaten 2,3 → 0,9 s gemeten), mondvorm van de avatar uit de klankkleur, en spraakherkenning op de videokaart (Voice Studio, standaard uit; Vulkan op Windows/Linux, Metal op de Mac, met terugval). ✅ Kerntests (o.a. kapotte videokaartvariant valt echt terug), Vitest (detector, knippen, mondvorm op echte Piper-spectra, schermtests), echte meting met whisper-server, Vulkan-variant gebouwd en gedraaid op Linux zonder videokaart. ⏳ Niet getest: echte microfoon en luidsprekers, een echte videokaart, de Windows-bouw met Vulkan en de Mac-bouw met Metal (pas bij de volgende Desktop-build), ElevenLabs (betaald). Niet gebouwd: aparte wekwoord-detector, cloud-spraakherkenning.
+
+## Voice Library (B178) (18-11)
+
+Instellingen → AI & Agents → Voice Library: 8 stemprofielen, standaardstem, stem per agent, voorbeelden, ElevenLabs-instellingen per stem, Voice Design (betaald, alleen na akkoord). ✅ Kerntests (8 profielen zonder imitatie, lokale terugval per taal/geslacht, route: ElevenLabs alleen als het mag, Mac-stemmen, overzicht; ElevenLabs-aanvraag met model en voice_settings, geen taalcode bij multilingual v2; Voice Design ontwerpen en bewaren tegen een nagebootste server; weergave-controles en migratie) · Vitest (regels, scherm, stem per agent bewaard, betaald niet zonder ElevenLabs). ⏳ Niet getest: echte ElevenLabs (geen sleutel, betaald), Voice Design echt uitvoeren (wacht op akkoord), Windows/macOS.
+
+## ARIA-stem sneller (B177) (18-11)
+
+Zie [`ARIA-STEM.md`](ARIA-STEM.md). Spraakherkenning "snel" (20 s → ±1 s op 4 kernen), whisper-server en Piper blijven geladen, antwoord per zin voorlezen, onderbreken met de knop, meting per stap (dashboard: Stemprestaties), stemprofielen in Voice Studio, ElevenLabs optioneel (betaald, met maandgrens). Stemdownloads werken weer (vaste versie). ✅ Kerntests, Vitest, echte metingen op Linux (whisper.cpp, Piper, Ollama qwen2.5:1.5b). ⏳ Niet getest: echte microfoon en menselijke stem, Windows/macOS-build met whisper-server, echt ElevenLabs (geen sleutel, betaald).
+
+
+## ARNET Server-pakket (B176) (18-11)
+
+Apps → Server-pakket: n8n, Metabase en listmonk installeren, starten, stoppen en verwijderen (Docker of Podman). ✅ Echt getest met containers: alle drie draaiden en antwoordden; listmonk ook via ARNET's eigen code (app + database gestart, gecontroleerd en verwijderd). Kerntests (sjablonen veilig: alleen 127.0.0.1, vaste versies, wachtwoord via variabele; afgeleide geheimen; containers tellen) · Vitest (alleen geteste programma's, zonder Docker niets te installeren). ⏳ Niet getest: Windows/macOS met Docker Desktop; Activepieces, Chatwoot, Postiz, Twenty, Penpot, Kitsu (nog niet in het pakket).
+
+## Downloads annuleren en afhankelijkheden/licenties controleren (B182) (19-11)
+
+Een download van broncode laat zijn voortgang zien in Rechterbalk → Team → Ontwikkeling en stopt direct (zonder resten) bij de noodstop of als je de werkstroom stopt; pauzeren bewust niet (max. 50 MB). Agents kunnen de afhankelijkheden van een project bekijken (`code.afhankelijkheden`) en hun licenties opzoeken (`code.licenties`, crates.io/npm/PyPI) met een waarschuwing bij streng copyleft of een onbekende licentie. ✅ 4 kerntests + Vitest; echt getest op de ARNET-kern (25 licenties via crates.io, 1 "zelf nagaan"). **Let op:** de ARNET-kern geeft zelf geen licentie op — kies een licentie (of "alle rechten voorbehouden"), dan zet ik die erin. ⏳ Niet op Windows/macOS getest.
+
+## Git en GitHub schrijven met goedkeuring (B181) (19-11)
+
+Agents kunnen na jouw goedkeuring een `arnet/…`-branch pushen (`git.pushen`, met je eigen git-inlog; nooit main, nooit geforceerd, zonder hooks), vooraf conflicten laten zien (`git.conflicten`, alleen lezen) en een **concept**-pull request maken (`github.pr_maken`; met GitHub-sleutel via de API, anders een kant-en-klare link). Nooit samenvoegen, nooit Actions. Met een GitHub-sleutel (Dashboard → Jouw werkplek → AI-codeerhulp) lezen en downloaden agents ook privé-repositories. ✅ 4 tests met echte git (remote, pre-push-hook draait niet, geweigerde push wordt niet geforceerd, echt conflict) + PR tegen nagebootste GitHub. ⏳ Niet getest tegen het echte GitHub met een sleutel; niet op Windows/macOS.
+
+## AI-codeerhulp met één klik (B180) (19-11)
+
+Dashboard → Jouw werkplek → **AI-codeerhulp**: Aider, Continue, Cline, Roo Code en OpenHands met hun echte stand (geïnstalleerd, of wat er nodig is). Installeren alleen na klik + "Ja, installeren", met de vaste opdracht zichtbaar; daarna controleert ARNET of het er echt is; staat in het logboek. OpenHands alleen als handleiding (Docker, grote download). ✅ 2 kerntests (nagebootst systeem) + 3 Vitest-tests; echte controle (alleen lezen) op Linux: Aider kan via uv, extensies vragen VSCodium/VS Code. ⏳ Een echte installatie is niet getest: de testomgeving van Claude stond dat niet toe — test dit zelf met de knop.
+
+## Voorstel toepassen als git-branch (B179) (19-11)
+
+Nieuw gereedschap `kopie.toepassen` (altijd met goedkeuring): het verschil uit de werkkopie wordt een nieuwe branch `arnet/<opdracht>-<titel>` met één commit in het echte git-project. Via een tijdelijke worktree: je werkmap en huidige branch blijven gelijk, hooks van het project draaien niet, er wordt niets gepusht; weigert bij geen git, bestaande branch of niet-vastgelegde wijzigingen in dezelfde bestanden. ✅ Test met echte git (incl. kwaadaardige hook die niet draait). ⏳ Niet getest op Windows/macOS.
+
+## Autonome ontwikkelaar: afgerond tot waar het kan (B175) (18-11)
+
+Fase 2 (vergelijken met bronnen), 8 (werkruimtes en fouten, plus ARIA-acties), 11 (TEST 15 echt uitgevoerd; echte app op Linux toont de ontwikkelactiviteit) en 12 (acceptatieoverzicht TEST 01–15 in `docs/AUTONOME-ONTWIKKELAAR.md`). ✅ Alle lokale CI-stappen groen. ⏳ Open: samenvoegen met main (akkoord founder), native Windows/macOS, en een run met een echt AI-model.
+
+## Autonome ontwikkelaar fase 7: het engineering-team werkt samen (B174) (18-11)
+
+De Engineering-lead haalt een vast ontwikkelplan op (onderzoek → bouwen in werkkopie → testen → beveiliging) en delegeert stap voor stap; de specialisten delen één werkkopie en hun bevindingen via het teambord; elke stap wordt gecontroleerd. ✅ Samenwerkingstest met 5 agents en een echte test (rood → hersteld → groen). ⏳ Niet getest met een echt AI-model; buiten de Developer-editie moet je het engineering-team zelf toevoegen en de rechten aanzetten.
+
+## Autonome ontwikkelaar fase 10: afgeschermd testen en grenzen getest (B173) (18-11)
+
+Tests van code van buiten (werkkopieën, gedownloade projecten) draaien op Linux zonder netwerk en met limieten op geheugen, rekentijd en bestanden; op macOS/Windows staat eerlijk "NIET afgeschermd". Alle grenzen in één test nagelopen (kwaadaardige instructies, onveilig archief, paden buiten de map, eigen netwerk) en herstel na een mislukte wijziging. ✅ 3 nieuwe tests; afscherming echt gemeten. ⏳ macOS/Windows-afscherming nog niet gebouwd; niet getest op een echte Ubuntu 24.04-desktop.
+
+## Autonome ontwikkelaar fase 9: ontwikkelactiviteit zichtbaar (B172) (18-11)
+
+Rechterbalk → Team → Ontwikkeling: wat agents echt aan code doen (onderzoek, downloads, wijzigingen in kopieën, tests met uitslag, herstelpogingen, wacht op akkoord) en de vaardigheden, met een knop om een vaardigheid uit te zetten. Alleen echte gegevens. ✅ 2 kerntests + 4 Vitest-tests. ⏳ Niet getest in de native app met echte agents.
+
+## Autonome ontwikkelaar fase 6: zelf vaardigheden bouwen, gecontroleerd (B171) (18-11)
+
+Een agent die iets mist, zoekt eerst of het al bestaat, stelt anders een vaardigheid voor (een reeks bestaand lees-gereedschap), test die echt, en pas na jouw goedkeuring wordt hij actief. Elke stap blijft binnen de rechten van de agent; terugdraaien kan via een eerdere versie. ✅ 3 tests + bouwen/testen/activeren/gebruiken door de takenmotor; database-upgradetest bijgewerkt (V54). ⏳ Nog geen scherm (fase 9); niet getest met een echt AI-model of in de native app.
+
+## Autonome ontwikkelaar fase 4: codekaart (B170) (18-11)
+
+Agents kunnen in een project (of hun werkkopie) gericht vragen waar een functie staat, waar die gebruikt wordt, waar een bestand van afhangt en waar mogelijk dubbel werk zit. De kaart wordt bij elke vraag bijgewerkt, alleen voor veranderde bestanden. ✅ 4 tests (o.a. op de echte ARNET-broncode: 144 bestanden in 0,35 s) + takenmotortest. ⏳ Niet getest: native app met echt AI-model.
+
+## Autonome ontwikkelaar fase 5: code wijzigen in een werkkopie (B169) (18-11)
+
+Agents met de juiste rechten (bijv. QA) kunnen een project kopiëren, de kopie lezen en wijzigen, de tests van de kopie draaien (altijd met jouw goedkeuring, zonder sleutels in de omgeving) en het verschil als voorstel opslaan. Het origineel verandert nooit. ✅ 5 tests + bugreparatie van begin tot eind door de takenmotor (echte `cargo test`: eerst rood, na reparatie groen). ⏳ Niet getest: met een echt AI-model en in de native app; geen echte zandbak (fase 10).
+
+## Autonome ontwikkelaar fase 3: broncode downloaden, en zoeken op internet voor agents (B168) (18-11)
+
+Agents kunnen een openbare GitHub-repository veilig downloaden naar `Projecten/gh-…` (limieten, padcontrole, niets uitgevoerd, herkomst en licentie vastgelegd) en op internet zoeken (`web.zoeken`). ✅ 5 tests + echt gedownload. ⏳ Niet getest: native app met echt AI-model.
+
+## ARIA als autonome ontwikkelaar, fase 0–1: GitHub-onderzoek (B167) (18-11)
+
+Plan en voortgangsmeter: [`docs/AUTONOME-ONTWIKKELAAR.md`](AUTONOME-ONTWIKKELAAR.md) (2 van 13 fasen). Agents met "web: lezen" (o.a. het engineering-team) kunnen nu openbare GitHub-repositories zoeken en bekijken: zoeken, repo-gegevens (licentie, onderhoud), bestandenlijst, één bestand, commits, issues/PR's. Alleen lezen, geen account, niets naar GitHub geschreven. ✅ 7 tests (nagebootste GitHub + takenmotor), echt getest tegen api.github.com. ⏳ Niet getest: native app met echt AI-model; privé-repo's (nog niet gebouwd).
+## Universal Software Connector (B165) (18-11)
+
+Apps → Connectors: MCP-servers koppelen (programma op deze computer of https-adres), tools ophalen, per tool uit / lezen / met jouw akkoord. Agents: connector.lijst, connector.lezen, connector.gebruiken (altijd goedkeuring). ✅ Kerntests (invoer, https-handdruk met sessie en event-stream, tools en aanroep, stdio met een nagebootste server en tijdsgrens, rechten per tool en standaard uit, agent die altijd naar goedkeuring gaat, register toont MCP-tools, upgradetest database 55) · Vitest (toevoegen, controle adres, demo kan eerlijk niets ophalen) · gezien in de app met demogegevens. ⏳ Niet getest: een echte MCP-server (hier niet toegestaan om een npm-pakket te starten), native Windows/macOS. ⏳ Niet gebouwd: een browser echt bedienen (vraagt een aparte download en een besluit).
+
+## Task Commander, Skill Engine en Workflow Library (B164) (18-11)
+
+Mijn Werk → Task Commander: plan voor meerdere agents uit gewone taal (AI stelt voor, jij start), eigen skills met [velden], werkstroombibliotheek (6 ingebouwd + eigen). ✅ Kerntests (planregels, plan wordt boom van werk, robuust AI-antwoord lezen, velden verplicht, skills, bibliotheek; plan loopt in de echte takenlus van deelstap tot hoofdopdracht; upgradetest database 54) · Vitest (zelf samenstellen en starten, geen AI = eerlijke melding, ongeldig plan geweigerd, skill en werkstroom starten) · gezien in de app met demogegevens. ⏳ Niet getest: een plan voorstellen met een echte AI (lokaal of extern) en native Windows/macOS.
+
+## Softwareregister (B161) (18-11)
+
+Apps → Software-register: alle software (koppelingen, apps via Zapier/Make/n8n, programma's in ARNET OS, aanbevolen apps, programma's op deze computer) met echte stand, per editie en per agent. Alleen kijken. ✅ Kerntests (catalogus geldig, echte stand koppelingen, webhook-apps alleen versturen, alleen "geïnstalleerd" als gevonden, elk ISO-programma echt in een pakketlijst, agentrechten, telling per editie) · Vitest (scherm, zoeken, drie weergaven, geen knoppen, noodstop) · gezien in de app met demogegevens. ⏳ Niet getest: native Windows/macOS (herkenning van geïnstalleerde programma's daar).
+
+## Live Shell in het neurale web (B159) (18-11)
+
+Dashboard → Neuraal web → linksonder: "ARNET OS · LIVE", witte tekst, alleen meekijken (niets te klikken; scrollen voor eerdere regels). Regels komen uit het actielogboek, de stappen van agents, de stand van werkstromen en goedkeuringen; afgeschermd en schoongemaakt in de kern (`liveshell.rs`). ✅ Kerntests (samenvoegen op tijd, begrensd, vaste sleutels, afschermen incl. keyring-sleutels, escapes en bidi-tekens weg, goedkeuringen) · Vitest (alleen-lezen, nieuwe regel verschijnt zonder verversen, geheim afgeschermd, werk met stand, geen verbinding) · gezien in de app met demogegevens (noodstop verscheen binnen 3 s). ⏳ Niet getest: native Windows/macOS en een echte agent-run met echte AI.
+
+## Neuraal web direct (B166) (18-11)
+
+Het web licht meteen op als er iets in de database verandert, ook als de agents in een aparte dienst draaien: een kleine wachter in de kern kijkt 3× per seconde naar het wijzigingsnummer van SQLite en seint de app. Gewoon peilen alleen nog om de 15 s als terugval. ✅ Kerntests (3 nieuw), Vitest (seintje-test: bijgewerkt binnen 4 s terwijl de peiling 15 s is), en de **echte app op Linux** (virtueel scherm): taak buiten de app om toegevoegd → binnen 1,9 s zichtbaar; op mislukt gezet → binnen 2,0 s. ⏳ Niet getest op Windows en macOS.
+
+## Neuraal web op het dashboard (B157) (18-11)
+
+Dashboard → onder de app-tegels: ARNET Brain · Neuraal web. 13 onderdelen (ARIA, Agents, Kennis, Tools/MCP, Integraties, n8n, Creative Studio, E-commerce, Modelrouter, Geheugen, Computerbediening, Planning, Webonderzoek) met hun echte toestand; lichtsignalen bij echte overgangen (taak doorgegeven, tool gestart, klaar, mislukt, akkoord gevraagd); zijpaneel (actieve agents, lopende taken, tools nu), live verloop eronder, klikken = details + bestaand scherm, zoomen/verschuiven, Agents uitklappen, Vergroten (Escape sluit). Minder beweging = stilstaand beeld; buiten beeld of venster verborgen = tekenen stopt. ✅ Vitest (16 regeltests + 4 schermtests), typecontrole, build; echte app in de browser met de demo-backend bekeken. ⏳ Niet getest: native Windows/macOS/Linux-app met echte agents en echte tools; echte stem (luisteren/spreken) alleen met een nagebootst stemsignaal getest.
+
 ## ARIA-acties fase 1: ARIA navigeert (B102) (07-11)
 
 "ARIA, open Downloads", "open Meta Ads, ga naar campagnes en laat zien wat er loopt", "ga naar Facturen", "zet donkere modus aan" — getypt of gesproken. ✅ Kerntests (vaste mappen en adressen, geen eigen paden, inlogpagina herkennen, noodstop/schakelaars, logboek) en Vitest (zinnen NL/EN, controle vóór gelukt, inloggen nodig, venster dicht, noodstop, gesprek). ⏳ Niet getest: echte mappen openen en de ARNET Browser op Windows/macOS/Linux (alleen nagebootst), spraak in de geïnstalleerde app. Fase 2 (programma's), 3 (bestanden zoeken) en 4 (klikken in websites) wachten op akkoord.
@@ -323,6 +484,8 @@ Inventaris en plan: [`P2-AUDIT-20261105.md`](P2-AUDIT-20261105.md).
 - [ ] ARNET OS testen op echte hardware (laptop/pc met USB-stick)
 - [x] GitHub Actions-budget aangepast door de founder (29-10); blijf het verbruik af en toe controleren (Settings → Billing)
 - [x] Desktop-updatesleutel laten maken in GitHub ([`DESKTOP-UPDATES.md`](DESKTOP-UPDATES.md)) en het tijdelijke token + `ARNET_SETUP_TOKEN` weer verwijderd (29-10)
+- [ ] Autonome ontwikkelaar echt laten repareren (optie B, B189): op je pc 1) Node.js LTS installeren (nodejs.org), 2) Ollama installeren (ollama.com), 3) in ARNET de pagina AI Connect openen (AI-regel in de zijbalk) → "Gratis AI op deze computer (Ollama)" → het model `qwen2.5-coder:14b` downloaden (±9 GB; bij minder dan 16 GB geheugen `qwen2.5-coder:7b`), en bij Instellingen → AI & Agents → AI-aanbieder Ollama met dat model kiezen, 4) Dashboard → Jouw werkplek → AI-codeerhulp → "AI-proef starten", 5) in Goedkeuringen de testrun goedkeuren. Of: een eigen AI-sleutel in ARNET (de echte AI-route op GitHub-machines lukte niet met kleine modellen, B185) (GitHub Models is sinds 30-07-2026 door GitHub stopgezet, B188; dat alternatief vervalt)
+- [ ] Optioneel: GitHub-sleutel (fine-grained, alleen jouw repositories) invullen in Dashboard → Jouw werkplek → AI-codeerhulp, en daar één codeerhulp (bijv. Aider) laten installeren
 - [ ] ARNET Desktop v0.4 (of nieuwer) op de eigen pc installeren en proberen: YouTube koppelen, opdrachtbalk met Ollama, factuur-PDF, inloggen, automatische update
 
 
@@ -335,10 +498,10 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 - ✅ ISO's opnieuw gebouwd met fase 9A en Groei 10.1–10.5 (25-10): E-commerce `build-20261025-58`, Creators `-59`, Developer `-60`, Marketing `-61`, Business `-62`, Design `-63` (Education `-56` en Media `-57` hadden 9A al), Hybrid `-65`
 - ✅ Hybrid Edition na installatie getest, inclusief het thema van de gekozen editie (`build-20261025-65`, keuze Design)
 - ✅ Debian-logo op het inlogscherm en in het startmenu vervangen door het ARNET-logo (getest met E-commerce `build-20261028-66`; de andere edities krijgen het bij hun volgende build)
-- ⏳ Software Registry (250+ tools) met Edition Software Matrix en AI Agent Capability Matrix
-- ⏳ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library
-- ⏳ Universal Software Connector (API → MCP → toegestane browserbediening, rechten per tool)
-- ⏳ "ARNET Server-pakket" (optioneel, zelf hosten): n8n/Activepieces, Chatwoot, listmonk, Postiz, Twenty, Maxun, Penpot, Metabase, Kitsu
+- ✅ Software Registry met Edition Software Matrix en AI Agent Capability Matrix (B161: Apps → Software-register; 290 apps via Zapier/Make/n8n tellen mee, eerlijk als "alleen versturen")
+- ✅ Task Commander (gewone taal → plan voor meerdere agents), Skill Engine en Workflow Library (B164: Mijn Werk → Task Commander)
+- ✅ Universal Software Connector (B165: API → MCP met rechten per tool; browser alleen lezen, echt bedienen nog niet)
+- 🔄 "ARNET Server-pakket" (B176): n8n, Metabase en listmonk ✅ (echt getest); Activepieces, Chatwoot, Postiz, Twenty, Maxun, Penpot, Kitsu ⏳ (eerst echt testen)
 - ⏳ Growth Commander: Google Ads (wacht op managersaccount + developer token), Instagram plaatsen, outreach-concepten — 10.1 t/m 10.5 ✅ (echte tests wachten op de sleutels en apps van de founder)
 
 **E-commerce**
@@ -358,10 +521,10 @@ voortgangsmelding genoemd. ✅ = klaar, ⏳ = nog te doen.
 
 **Developer**
 - ✅ Engineering-team van 13 agents (B64): lezen, voorstellen en tests draaien (met goedkeuring) in ~/Projecten
-- ⏳ "AI-codeerhulp installeren" met één klik (Aider, Continue, Cline, Roo Code, OpenHands)
-- ⏳ Voorstellen direct als codewijziging toepassen (nu: voorstel-bestand; de ontwikkelaar neemt over) — vraagt akkoord
-- ⏳ Tests draaien in een afgeschermde Podman-container (nu: gewoon op de computer, na goedkeuring)
-- ⏳ DevOps (branch, PR, CI, deploy) met goedkeuring
+- ✅ AI-codeerhulp met één klik (B180): Dashboard → Jouw werkplek → AI-codeerhulp. Aider (pipx/uv), Continue, Cline en Roo Code (extensie voor VSCodium/VS Code) met bevestiging en controle achteraf; OpenHands als handleiding (Docker, grote download). ⏳ Echte installatie nog niet getest (testomgeving stond dat niet toe; geen editor aanwezig)
+- ✅ Voorstellen als codewijziging toepassen: agents wijzigen in een werkkopie (B169); na jouw akkoord wordt het verschil een git-branch `arnet/…` met één commit in het echte project, zonder je werkmap of huidige branch te raken en zonder pushen (B179). Overnemen (merge) doe je zelf
+- 🔄 Afgeschermd testen: Linux ✅ (`unshare`/`prlimit`, B173); macOS ✅ met `sandbox-exec`, geen netwerk (B184; bevestigd op een GitHub-Mac, B185); Windows 🔄 begrensd met een taakobject (geheugen, rekentijd, processen, hele procesboom stoppen; B187), ⏳ netwerk dichtzetten (vraagt beheerdersrechten of AppContainer; de uitkomst zegt eerlijk "NIET afgeschermd")
+- 🔄 DevOps met goedkeuring: lokale branch + commit ✅ (B179); pushen van `arnet/`-branches, conflicten vooraf melden en concept-pull request ✅ (B181); ⏳ CI starten en uitrollen (bewust nog niet: GitHub Actions en servers)
 
 **Design**
 - ⏳ Knop "Achtergrond weg" (rembg) en vectoriseren (vtracer)

@@ -21,9 +21,14 @@ pub struct Targets {
     agents: Vec<(String, String)>,
 }
 
+/// B200: buiten de hoofdthread (op Windows kan het zoeken naar geïnstalleerde programma's even duren;
+/// zo blijft de app reageren).
 #[tauri::command]
-pub fn aria_targets() -> Targets {
-    Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps(), installed: desktop_apps::installed(), file_kinds: aria_acties::FILE_KINDS.iter().map(|(k, e)| (k.to_string(), e.iter().map(|x| x.to_string()).collect())).collect(), agents: team() }
+pub async fn aria_targets() -> Result<Targets, String> {
+    crate::blocking_task(|| {
+        Ok(Targets { folders: aria_acties::folders(), destinations: aria_acties::destinations(), apps: aria_acties::apps(), installed: desktop_apps::installed(), file_kinds: aria_acties::FILE_KINDS.iter().map(|(k, e)| (k.to_string(), e.iter().map(|x| x.to_string()).collect())).collect(), agents: team() })
+    })
+    .await
 }
 
 /// Een bekende map openen in het bestandsbeheer van het systeem.
@@ -358,6 +363,66 @@ pub async fn aria_read_document(path: String) -> Result<aria_acties::DocRead, St
         let r = aria_acties::read_document(&p, &path);
         let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let _ = aria_acties::record(&p, "bestand", &format!("voorlezen: {name}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// Een document samenvatten of een vraag erover beantwoorden (B156), met ARIA's eigen model.
+#[tauri::command]
+pub async fn aria_summarize_document(path: String, question: Option<String>) -> Result<aria_acties::DocSummary, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "navigeren")?;
+        let conn = super::conn()?;
+        let r = aria_acties::summarize_document(&conn, &p, &settings, &arnet_core::ai::Endpoints::default(), &path, question.as_deref());
+        let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let _ = aria_acties::record(&p, "bestand", &format!("samenvatten: {name}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// Het weer (B156): Open-Meteo, met bron en tijdstip. `place` leeg = de plaats uit de instellingen.
+#[tauri::command]
+pub async fn aria_weather(place: String, day: u8) -> Result<arnet_core::live::Weer, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        let settings = store::load_settings(&p)?;
+        aria_acties::check(&p, &settings, "lezen")?;
+        let place = if place.trim().is_empty() { settings.weer_plaats.clone() } else { place };
+        if place.trim().is_empty() {
+            return Err("Noem een plaats (\"het weer in Utrecht\") of stel je plaats in bij Instellingen → AI & Agents → ARIA-acties".into());
+        }
+        let r = arnet_core::live::weer(&arnet_core::ai::Endpoints::default(), &place, day);
+        let _ = aria_acties::record(&p, "lezen", &format!("weer: {place}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// Zoeken op internet (B158): Brave Search met de eigen sleutel van de gebruiker, anders Wikipedia.
+#[tauri::command]
+pub async fn aria_web_search(query: String) -> Result<arnet_core::zoeken::Zoekresultaat, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let r = arnet_core::zoeken::zoek(&arnet_core::ai::Endpoints::default(), &query);
+        let _ = aria_acties::record(&p, "zoeken", &format!("internet: {}", query.chars().take(80).collect::<String>()), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
+        r
+    })
+    .await
+}
+
+/// Laatste nieuws (B156): NOS en Tweakers, met bron, link en tijd. `topic`: "algemeen" of "tech".
+#[tauri::command]
+pub async fn aria_news(topic: String) -> Result<arnet_core::live::Nieuws, String> {
+    crate::blocking_task(move || {
+        let p = paths()?;
+        aria_acties::check(&p, &store::load_settings(&p)?, "lezen")?;
+        let r = arnet_core::live::nieuws(&arnet_core::ai::Endpoints::default(), &topic, 6);
+        let _ = aria_acties::record(&p, "lezen", &format!("nieuws: {topic}"), if r.is_ok() { "gelukt" } else { "mislukt" }, r.as_ref().err().map(String::as_str).unwrap_or(""));
         r
     })
     .await

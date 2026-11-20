@@ -434,6 +434,7 @@ export const HOME_BLOCKS: HomeBlock[] = ["vandaag", "agents", "activiteit", "sne
 export const DEFAULT_WEERGAVE: Weergave = {
   theme: "donker",
   density: "ruim",
+  text_size: "groot",
   sidebar_collapsed: false,
   rail_collapsed: false,
   pinned: [],
@@ -449,7 +450,10 @@ export const DEFAULT_WEERGAVE: Weergave = {
   voice_speed: 1,
   voice_lang: "auto",
   voice_mic_ok: false,
+  voice_barge_in: false,
   voice_profiles: {},
+  voice_library: {},
+  voice_default: "",
   avatar_custom: {},
   ui_language: "",
   chat_language: "",

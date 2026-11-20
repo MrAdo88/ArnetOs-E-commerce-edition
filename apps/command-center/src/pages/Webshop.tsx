@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
-import { RefreshCw, ShieldCheck } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import { ChevronDown, RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
+import type { RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { BrandIcon } from "../components/BrandIcon";
@@ -37,6 +38,11 @@ export function Webshop() {
             </button>
           </p>
         </div>
+        <BolActions />
+
+        <WooActions />
+
+        <StockSync />
       </div>
     );
   }
@@ -66,9 +72,9 @@ export function Webshop() {
       <div className="row between">
         <BrandIcon name="shopify" size={28} />
         <p className="lead">
-          <ShieldCheck size={16} aria-hidden className="inline-icon" /> De Shopify-agent <strong>leest alleen</strong>: hij
-          kan niets in je winkel veranderen. Elk kwartier haalt hij producten, voorraad en de bestellingen van de laatste
-          30 dagen op.
+          <ShieldCheck size={16} aria-hidden className="inline-icon" /> Elk kwartier haalt de Shopify-agent producten,
+          voorraad en de bestellingen van de laatste 30 dagen op. Iets <strong>veranderen</strong> in je winkel gebeurt
+          alleen na jouw goedkeuring, of als routine die jij hieronder zelf aanzet.
         </p>
         <button className="btn ghost" disabled={busy} onClick={syncNow}>
           <RefreshCw size={16} aria-hidden /> Nu ophalen
@@ -102,8 +108,24 @@ export function Webshop() {
         </div>
       </div>
 
+      <Restock />
+
+      <StoreActions />
+
+      <BolActions />
+
+      <WooActions />
+
+      <StockSync />
+
+      <NewProduct />
+
       <section>
-        <h2 className="section-title">Producten</h2>
+        <details className="fold" open>
+          <summary className="fold-sum">
+          <h2 className="section-title">Producten</h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         {products.data?.length ? (
           <table className="log-table">
             <thead>
@@ -131,10 +153,15 @@ export function Webshop() {
         ) : (
           <div className="card empty">Nog geen producten gelezen.</div>
         )}
+        </details>
       </section>
 
       <section>
-        <h2 className="section-title">Bestellingen (laatste 30 dagen)</h2>
+        <details className="fold">
+          <summary className="fold-sum">
+          <h2 className="section-title">Bestellingen (laatste 30 dagen)</h2>
+            <ChevronDown size={18} aria-hidden className="fold-chev" />
+          </summary>
         {orders.data?.length ? (
           <table className="log-table">
             <thead>
@@ -161,7 +188,668 @@ export function Webshop() {
         ) : (
           <div className="card empty">Nog geen bestellingen gelezen.</div>
         )}
+        </details>
       </section>
     </div>
+  );
+}
+
+const OP_STATUS: Record<string, [string, string]> = {
+  wacht_op_goedkeuring: ["Wacht op jou", "via"],
+  bezig: ["Bezig…", "via"],
+  gedaan: ["Gedaan", "ok"],
+  onzeker: ["Onzeker: kijk in Shopify", "off"],
+  mislukt: ["Mislukt", "off"],
+  afgewezen: ["Afgewezen", "off"],
+};
+
+const euro = (c: number | null) => (c === null ? "?" : `€ ${(c / 100).toFixed(2).replace(".", ",")}`);
+
+/**
+ * B204: Business Action Orchestrator op de Webshop-pagina. Prijs, voorraad en publiceren aanpassen gaat via de
+ * Shopify-agent: met jouw goedkeuring, of zelfstandig als routine binnen de grenzen die je hier instelt. Elke actie
+ * wordt vooraf (klopt de oude waarde nog?) en achteraf (staat de nieuwe waarde echt in Shopify?) gecontroleerd.
+ */
+function StoreActions() {
+  const { backend, navigate, onChange } = useApp();
+  const [ov, setOv] = useState<BusinessOverview | null>(null);
+  const [variants, setVariants] = useState<ShopVariant[]>([]);
+  const [variant, setVariant] = useState("");
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const reload = useCallback(async () => {
+    const [o, v] = await Promise.all([backend.businessOverview(), backend.shopifyVariants()]);
+    setOv(o);
+    setVariants(v);
+    setVariant((cur) => cur || v[0]?.id || "");
+  }, [backend]);
+  useEffect(() => {
+    void reload().catch((e) => setNote({ ok: false, text: errorText(e) }));
+    const t = setInterval(() => void reload().catch(() => undefined), 5000);
+    return () => clearInterval(t);
+  }, [reload]);
+  const chosen = variants.find((v) => v.id === variant) ?? null;
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = (kind: "prijs" | "voorraad" | "status", value: string) =>
+    run(async () => {
+      const r = await backend.shopifyChange(kind, variant, value);
+      return r.waits_because
+        ? `"${r.action.title}" wacht op jouw goedkeuring (geen routine: ${r.waits_because}). Er is nog niets in Shopify veranderd.`
+        : `"${r.action.title}" valt binnen jouw routineregels en wordt uitgevoerd en gecontroleerd.`;
+    });
+  const ruleFor = (action: string): BusinessRule =>
+    ov?.rules.find((r) => r.agent_id === "shopify" && r.action === action) ?? { agent_id: "shopify", action, enabled: false, max_change_pct: 10, max_qty_delta: 20, max_per_day: 20, updated_at: "" };
+  const saveRule = (r: BusinessRule) => run(async () => {
+    const saved = await backend.businessRuleSet(r);
+    return `Routineregel opgeslagen: ${saved.enabled ? "aan" : "uit"}`;
+  });
+  return (
+    <section className="card stack" role="region" aria-label="Winkelacties">
+      <details className="fold" open>
+        <summary className="fold-sum">
+        <h2 className="section-title">Winkelacties (prijs, voorraad, publiceren)</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
+      <p className="muted">
+        De Shopify-agent zet de wijziging klaar. Standaard <strong>wacht elke wijziging op jouw goedkeuring</strong>. Wil je dat hij routinewerk zelf doet, zet
+        dan hieronder een regel aan en geef de Shopify-agent autonomie 3 (Agents → Shopify → Instellingen). ARNET controleert vooraf of de oude waarde nog
+        klopt en leest achteraf terug of Shopify de nieuwe waarde echt heeft. Je Shopify-app heeft hiervoor <code>write_products</code> en, voor voorraad,{" "}
+        <code>write_inventory</code> nodig.
+      </p>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {variants.length === 0 ? (
+        <p className="muted">Nog geen producten gelezen. Klik bovenaan op "Nu ophalen".</p>
+      ) : (
+        <div className="stack">
+          <label className="field">
+            <span>Product</span>
+            <select aria-label="Product om aan te passen" value={variant} onChange={(e) => setVariant(e.target.value)}>
+              {variants.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.title && v.title !== "Default Title" ? `${v.product_title} – ${v.title}` : v.product_title} · {euro(v.price_cents)} · voorraad {v.inventory ?? "?"}
+                  {v.sku ? ` · ${v.sku}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row">
+            <input aria-label="Nieuwe prijs" inputMode="decimal" placeholder="Nieuwe prijs, bijv. 26,95" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <button className="btn" disabled={busy || !price.trim()} onClick={() => void change("prijs", price)}>
+              Prijs aanpassen
+            </button>
+            <input aria-label="Nieuwe voorraad" inputMode="numeric" placeholder="Nieuwe voorraad, bijv. 8" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <button className="btn" disabled={busy || !qty.trim()} onClick={() => void change("voorraad", qty)}>
+              Voorraad aanpassen
+            </button>
+            {chosen && chosen.product_status !== "ARCHIVED" && (
+              <button className="btn ghost" disabled={busy} onClick={() => void change("status", chosen.product_status === "ACTIVE" ? "DRAFT" : "ACTIVE")}>
+                {chosen.product_status === "ACTIVE" ? "Terug naar concept" : "Publiceren"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      <h3>Routinewerk (zonder te vragen, binnen jouw grenzen)</h3>
+      <label className="row">
+        <input
+          type="checkbox"
+          aria-label="Routinewerk gepauzeerd"
+          checked={ov?.paused ?? false}
+          disabled={busy || !ov}
+          onChange={(e) => {
+            const pause = e.target.checked;
+            void run(async () => {
+              await backend.businessPause(pause);
+              return pause ? "Routinewerk gepauzeerd: alles wacht weer op jou." : "Routinewerk weer toegestaan.";
+            });
+          }}
+        />
+        <span>
+          <strong>Pauze</strong>: alle automatische winkelacties stoppen (voorstellen blijven mogelijk)
+        </span>
+      </label>
+      <ul className="cm-list">
+        {(ov?.actions ?? []).map(([id, label]) => {
+          const r = ruleFor(id);
+          // Nieuwe sleutel na opslaan: dan begint de rij opnieuw met de opgeslagen waarden.
+          return <RuleRow key={`${id}-${r.updated_at}`} label={label} rule={r} busy={busy} onSave={saveRule} />;
+        })}
+      </ul>
+
+      <h3>Laatste winkelacties</h3>
+      {ov && ov.recent.length === 0 ? (
+        <p className="muted">Nog geen winkelacties.</p>
+      ) : (
+        <ul className="cm-list" aria-label="Laatste winkelacties">
+          {(ov?.recent ?? []).map((o) => {
+            const [label, cls] = OP_STATUS[o.status] ?? [o.status, "off"];
+            return (
+              <li key={o.op_key} className="cm-item">
+                <div className="cm-item-head">
+                  <b>{o.title}</b>
+                  <span className={`sw-st ${cls}`}>{label}</span>
+                  {o.routine && <span className="sw-st via">routine</span>}
+                </div>
+                {(o.result || o.error) && <p className="small">{o.error ?? o.result}</p>}
+                <p className="muted small">{formatDateTime(o.created_at)}</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      <button className="btn ghost small" onClick={() => navigate("approvals")}>
+        Naar Goedkeuringen
+      </button>
+      </details>
+    </section>
+  );
+}
+
+function RuleRow({ label, rule, busy, onSave }: { label: string; rule: BusinessRule; busy: boolean; onSave: (r: BusinessRule) => void }) {
+  const [r, setR] = useState(rule);
+  const num = (k: "max_change_pct" | "max_qty_delta" | "max_per_day", v: string) => setR({ ...r, [k]: Number(v) || 0 });
+  return (
+    <li className="cm-item" aria-label={`Routineregel ${label}`}>
+      <label className="row">
+        <input type="checkbox" aria-label={`Routine: ${label}`} checked={r.enabled} onChange={(e) => setR({ ...r, enabled: e.target.checked })} />
+        <b>{label}</b>
+      </label>
+      <div className="row small">
+        {r.action.endsWith("prijs") && (
+          <label className="field">
+            <span>Hooguit ± % per keer</span>
+            <input aria-label={`Prijsgrens ${label}`} inputMode="numeric" value={r.max_change_pct} onChange={(e) => num("max_change_pct", e.target.value)} />
+          </label>
+        )}
+        {r.action.endsWith("voorraad") && (
+          <label className="field">
+            <span>Hooguit ± stuks per keer</span>
+            <input aria-label={`Voorraadgrens ${label}`} inputMode="numeric" value={r.max_qty_delta} onChange={(e) => num("max_qty_delta", e.target.value)} />
+          </label>
+        )}
+        <label className="field">
+          <span>Hooguit per dag</span>
+          <input aria-label={`Daggrens ${label}`} inputMode="numeric" value={r.max_per_day} onChange={(e) => num("max_per_day", e.target.value)} />
+        </label>
+        <button className="btn small" disabled={busy} onClick={() => onSave(r)}>
+          Opslaan
+        </button>
+      </div>
+    </li>
+  );
+}
+
+/** B206: bol.com-aanbiedingen lezen en prijs/voorraad aanpassen (zelfde regels als Shopify). */
+function BolActions() {
+  const { backend, navigate, onChange } = useApp();
+  const [st, setSt] = useState<BolStatus | null>(null);
+  const [offers, setOffers] = useState<BolOffer[]>([]);
+  const [offer, setOffer] = useState("");
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const reload = useCallback(async () => {
+    const [s, o] = await Promise.all([backend.bolStatus(), backend.bolOffers()]);
+    setSt(s);
+    setOffers(o);
+    setOffer((cur) => cur || o[0]?.offer_id || "");
+  }, [backend]);
+  useEffect(() => {
+    void reload().catch(() => undefined);
+  }, [reload]);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = (kind: "prijs" | "voorraad", value: string) =>
+    run(async () => {
+      const r = await backend.bolChange(kind, offer, value);
+      return r.waits_because
+        ? `"${r.action.title}" wacht op jouw goedkeuring (geen routine: ${r.waits_because}). Er is nog niets op bol.com veranderd.`
+        : `"${r.action.title}" valt binnen jouw routineregels en wordt uitgevoerd en gecontroleerd.`;
+    });
+  if (!st) return null;
+  if (!st.configured)
+    return (
+      <section className="card stack" role="region" aria-label="bol.com">
+        <h2 className="section-title">bol.com</h2>
+        <p className="muted">
+          Verkoop je ook op bol.com?{" "}
+          <button className="link" onClick={() => navigate("settings", "webshop")}>
+            Vul je bol.com API-sleutel in bij Instellingen → Webshop
+          </button>
+          .
+        </p>
+      </section>
+    );
+  const chosen = offers.find((o) => o.offer_id === offer) ?? null;
+  return (
+    <section className="card stack" role="region" aria-label="bol.com">
+      <details className="fold" open>
+        <summary className="fold-sum">
+          <h2 className="section-title">bol.com</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
+      <div className="row between">
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => `${(await backend.bolSyncNow()).offers} aanbieding(en) gelezen`)}>
+          <RefreshCw size={16} aria-hidden /> Nu ophalen
+        </button>
+      </div>
+      <p className="muted">
+        {st.last_sync ? `Bijgewerkt ${formatDateTime(st.last_sync)} · ${st.offers} aanbieding(en)` : "Nog niet gelezen"}. Prijs en voorraad aanpassen gaat via de
+        Shopify-agent met dezelfde regels: jouw goedkeuring, of routine binnen je grenzen. Staffelprijzen past ARNET niet aan.
+      </p>
+      {st.last_error && <div className="card warning">Laatste poging mislukt: {st.last_error}</div>}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {offers.length > 0 && (
+        <div className="stack">
+          <label className="field">
+            <span>Aanbieding</span>
+            <select aria-label="bol.com-aanbieding om aan te passen" value={offer} onChange={(e) => setOffer(e.target.value)}>
+              {offers.map((o) => (
+                <option key={o.offer_id} value={o.offer_id}>
+                  {o.reference || "zonder referentie"} · EAN {o.ean} · {euro(o.price_cents)}
+                  {o.tiered ? " (staffel)" : ""} · voorraad {o.stock ?? "?"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row">
+            <input aria-label="Nieuwe bol.com-prijs" inputMode="decimal" placeholder="Nieuwe prijs, bijv. 26,95" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <button className="btn" disabled={busy || !price.trim() || !!chosen?.tiered} onClick={() => void change("prijs", price)}>
+              Prijs aanpassen
+            </button>
+            <input aria-label="Nieuwe bol.com-voorraad" inputMode="numeric" placeholder="Nieuwe voorraad, bijv. 8" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <button className="btn" disabled={busy || !qty.trim()} onClick={() => void change("voorraad", qty)}>
+              Voorraad aanpassen
+            </button>
+          </div>
+        </div>
+      )}
+        </details>
+    </section>
+  );
+}
+
+/** B207: WooCommerce-producten lezen, prijs/voorraad aanpassen en publiceren (zelfde regels als Shopify). */
+function WooActions() {
+  const { backend, navigate, onChange } = useApp();
+  const [st, setSt] = useState<WooStatus | null>(null);
+  const [list, setList] = useState<WooItem[]>([]);
+  const [item, setItem] = useState("");
+  const [price, setPrice] = useState("");
+  const [qty, setQty] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const reload = useCallback(async () => {
+    const [s, l] = await Promise.all([backend.wooStatus(), backend.wooItems()]);
+    setSt(s);
+    setList(l);
+    setItem((cur) => cur || l[0]?.id || "");
+  }, [backend]);
+  useEffect(() => {
+    void reload().catch(() => undefined);
+  }, [reload]);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+      await reload();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const change = (kind: "prijs" | "voorraad" | "status", value: string) =>
+    run(async () => {
+      const r = await backend.wooChange(kind, item, value);
+      return r.waits_because
+        ? `"${r.action.title}" wacht op jouw goedkeuring (geen routine: ${r.waits_because}). Er is nog niets in je winkel veranderd.`
+        : `"${r.action.title}" valt binnen jouw routineregels en wordt uitgevoerd en gecontroleerd.`;
+    });
+  if (!st) return null;
+  if (!st.configured)
+    return (
+      <section className="card stack" role="region" aria-label="WooCommerce">
+        <h2 className="section-title">WooCommerce</h2>
+        <p className="muted">
+          Heb je een WooCommerce-winkel?{" "}
+          <button className="link" onClick={() => navigate("settings", "webshop")}>
+            Vul je WooCommerce-sleutel in bij Instellingen → Webshop
+          </button>
+          .
+        </p>
+      </section>
+    );
+  const chosen = list.find((i) => i.id === item) ?? null;
+  return (
+    <section className="card stack" role="region" aria-label="WooCommerce">
+      <details className="fold" open>
+        <summary className="fold-sum">
+          <h2 className="section-title">WooCommerce</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
+      <div className="row between">
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => `${(await backend.wooSyncNow()).items} product(en) en variant(en) gelezen`)}>
+          <RefreshCw size={16} aria-hidden /> Nu ophalen
+        </button>
+      </div>
+      <p className="muted">
+        {st.last_sync ? `Bijgewerkt ${formatDateTime(st.last_sync)} · ${st.items} product(en) en variant(en)` : "Nog niet gelezen"}. Aanpassen gaat via de
+        Shopify-agent met dezelfde regels: jouw goedkeuring, of routine binnen je grenzen. Een product met een aanbiedingsprijs krijgt geen nieuwe gewone prijs.
+      </p>
+      {st.last_error && <div className="card warning">Laatste poging mislukt: {st.last_error}</div>}
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {list.length > 0 && (
+        <div className="stack">
+          <label className="field">
+            <span>Product</span>
+            <select aria-label="WooCommerce-product om aan te passen" value={item} onChange={(e) => setItem(e.target.value)}>
+              {list.map((i) => (
+                <option key={i.id} value={i.id}>
+                  {i.name}
+                  {i.sku ? ` · ${i.sku}` : ""} · {euro(i.regular_price_cents)}
+                  {i.on_sale ? " (aanbieding)" : ""} · voorraad {i.manage_stock ? (i.stock ?? "?") : "niet beheerd"}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="row">
+            <input aria-label="Nieuwe WooCommerce-prijs" inputMode="decimal" placeholder="Nieuwe prijs, bijv. 26,95" value={price} onChange={(e) => setPrice(e.target.value)} />
+            <button className="btn" disabled={busy || !price.trim() || !!chosen?.on_sale} onClick={() => void change("prijs", price)}>
+              Prijs aanpassen
+            </button>
+            <input aria-label="Nieuwe WooCommerce-voorraad" inputMode="numeric" placeholder="Nieuwe voorraad, bijv. 8" value={qty} onChange={(e) => setQty(e.target.value)} />
+            <button className="btn" disabled={busy || !qty.trim() || !chosen?.manage_stock} onClick={() => void change("voorraad", qty)}>
+              Voorraad aanpassen
+            </button>
+            {chosen && (
+              <button className="btn ghost" disabled={busy} onClick={() => void change("status", chosen.status === "publish" ? "draft" : "publish")}>
+                {chosen.status === "publish" ? "Terug naar concept" : "Publiceren"}
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+        </details>
+    </section>
+  );
+}
+
+const SHOPS: [string, string][] = [
+  ["shopify", "Shopify"],
+  ["bol", "bol.com"],
+  ["woo", "WooCommerce"],
+];
+const shopName = (id: string) => SHOPS.find(([x]) => x === id)?.[1] ?? id;
+
+/**
+ * B212: voorraad gelijk houden tussen winkels. Eén leidende winkel; producten gekoppeld op SKU (bol.com: je referentie).
+ * Verschillen worden voorraadwijzigingen met de gewone regels (goedkeuring of routine). Staat het aan, dan vergelijkt
+ * ARNET na elke nieuwe momentopname vanzelf.
+ */
+function StockSync() {
+  const { backend, onChange } = useApp();
+  const [cfg, setCfg] = useState<StockSyncConfig | null>(null);
+  const [plan, setPlan] = useState<StockSyncPlan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    void backend.stockSyncGet().then(setCfg).catch(() => undefined);
+  }, [backend]);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!cfg) return null;
+  const save = (enabled: boolean, master: string) =>
+    run(async () => {
+      const c = await backend.stockSyncSet(enabled, master);
+      setCfg(c);
+      setPlan(null);
+      return c.enabled ? `Aan: ${shopName(c.master)} is leidend. ARNET vergelijkt na elke nieuwe momentopname.` : "Uit: ARNET vergelijkt niet meer vanzelf.";
+    });
+  return (
+    <section className="card stack" role="region" aria-label="Voorraad gelijk houden">
+      <details className="fold">
+        <summary className="fold-sum">
+        <h2 className="section-title">Voorraad gelijk houden tussen winkels</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
+      <p className="muted">
+        Kies de winkel waar je voorraad klopt. Staat een product (zelfde SKU; bij bol.com je referentie) in een andere winkel met een ander aantal, dan zet
+        ARNET daar een voorraadwijziging klaar: met jouw goedkeuring, of als routine binnen je grenzen. Let op: dit werkt in één richting. Verkopen op
+        bol.com gaan niet vanzelf van de voorraad in de leidende winkel af.
+      </p>
+      <div className="row">
+        <label className="field">
+          <span>Leidende winkel</span>
+          <select aria-label="Leidende winkel" value={cfg.master} disabled={busy} onChange={(e) => void save(cfg.enabled, e.target.value)}>
+            {SHOPS.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="row">
+          <input type="checkbox" aria-label="Vanzelf gelijk houden" checked={cfg.enabled} disabled={busy} onChange={(e) => void save(e.target.checked, cfg.master)} />
+          <span>Vanzelf gelijk houden (na elke nieuwe momentopname)</span>
+        </label>
+      </div>
+      {cfg.last_note && (
+        <p className="muted small">
+          Laatste keer{cfg.last_run ? ` ${formatDateTime(cfg.last_run)}` : ""}: {cfg.last_note}
+        </p>
+      )}
+      <div className="row">
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => {
+          const p = await backend.stockSyncPlan(cfg.master);
+          setPlan(p);
+          return p.diffs.length ? `${p.diffs.length} verschil(len) gevonden; ${p.in_sync} product(en) zijn al gelijk.` : `Geen verschillen; ${p.in_sync} product(en) zijn gelijk.`;
+        })}>
+          Nu vergelijken
+        </button>
+        <button className="btn" disabled={busy || !plan?.diffs.length} onClick={() => void run(async () => {
+          const o = await backend.stockSyncRun(cfg.master);
+          setPlan(null);
+          setCfg(await backend.stockSyncGet());
+          return `Klaargezet: ${o.routine} als routine, ${o.waiting} wacht op jouw goedkeuring${o.skipped.length ? `, ${o.skipped.length} overgeslagen` : ""}.`;
+        })}>
+          Gelijk zetten
+        </button>
+      </div>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {plan && plan.diffs.length > 0 && (
+        <ul className="cm-list" aria-label="Voorraadverschillen">
+          {plan.diffs.map((d) => (
+            <li key={`${d.platform}-${d.item}`} className="cm-item">
+              <b>{d.name}</b> · {shopName(d.platform)}: {d.current} → {d.target} <span className="muted small">(SKU {d.sku})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {plan && plan.skipped.length > 0 && <p className="muted small">Overgeslagen: {plan.skipped.join("; ")}</p>}
+      </details>
+    </section>
+  );
+}
+
+/** B222: aanvulvoorstel. Alleen advies: ARNET bestelt en betaalt niets. */
+function Restock() {
+  const { backend, navigate } = useApp();
+  const [list, setList] = useState<RestockSuggestion[] | null>(null);
+  useEffect(() => {
+    void backend.restockSuggestions().then(setList).catch(() => setList([]));
+  }, [backend]);
+  if (!list) return null;
+  return (
+    <section className="card stack" role="region" aria-label="Aanvullen">
+      <h2 className="section-title">Aanvullen (voorstel)</h2>
+      <p className="muted">
+        Producten die binnenkort op raken, met hoeveel je ongeveer moet bijbestellen: genoeg voor de levertijd plus 14 dagen, op basis van de verkoop van
+        de laatste 30 dagen in Shopify en (op dezelfde SKU) WooCommerce en bol.com. bol.com toont bestellingen maar kort; die tellen mee vanaf het
+        koppelen. <strong>ARNET bestelt en betaalt niets</strong>; dat doe je zelf bij je leverancier.
+      </p>
+      {list.length === 0 ? (
+        <p className="muted">Niets dat binnenkort op raakt.</p>
+      ) : (
+        <ul className="cm-list" aria-label="Aanvulvoorstellen">
+          {list.map((s) => (
+            <li key={s.variant_id} className="cm-item">
+              <div className="cm-item-head">
+                <b>{s.name}</b>
+                <span className={`sw-st ${s.order_qty > 0 ? "via" : "off"}`}>{s.order_qty > 0 ? `Bestel ± ${s.order_qty}` : "Niet aanvullen"}</span>
+              </div>
+              <p className="small">
+                Voorraad {s.stock}
+                {s.days_left !== null ? ` · nog ± ${s.days_left} dag(en)` : ""}
+                {s.supplier ? ` · leverancier ${s.supplier}` : ""}
+              </p>
+              <p className="muted small">{s.reason}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.some((s) => s.lead_assumed) && (
+        <button className="btn ghost small" onClick={() => navigate("dropshipping")}>
+          Levertijden invullen bij Dropshipping
+        </button>
+      )}
+    </section>
+  );
+}
+
+/**
+ * B202: nieuw product als CONCEPT in Shopify. Er gebeurt niets tot jij het voorstel goedkeurt; daarna komt het
+ * product als concept in Shopify (niet zichtbaar voor klanten). Publiceren doe je zelf in Shopify.
+ */
+function NewProduct() {
+  const { backend, navigate, onChange } = useApp();
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [price, setPrice] = useState("");
+  const [images, setImages] = useState("");
+  const [tags, setTags] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const submit = async () => {
+    setBusy(true);
+    setNote(null);
+    try {
+      await backend.shopifyProductPropose(title, description, price, images.split(/\n+/), tags.split(","));
+      setNote({ ok: true, text: "Voorgelegd. Er is nog niets naar Shopify gegaan: keur het voorstel goed bij Goedkeuringen." });
+      setTitle("");
+      setDescription("");
+      setPrice("");
+      setImages("");
+      setTags("");
+      onChange();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card stack" role="region" aria-label="Nieuw product in Shopify">
+      <details className="fold">
+        <summary className="fold-sum">
+        <h2 className="section-title">Nieuw product (als concept in Shopify)</h2>
+          <ChevronDown size={18} aria-hidden className="fold-chev" />
+        </summary>
+      <p className="muted">
+        Na jouw goedkeuring zet ARNET het product als <strong>concept</strong> in Shopify: klanten zien het nog niet. Publiceren doe je zelf
+        in Shopify. Hiervoor heeft je Shopify-app het recht <code>write_products</code> nodig.
+      </p>
+      <label className="field">
+        <span>Productnaam</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="bijv. Zomershirt katoen" />
+      </label>
+      <label className="field">
+        <span>Beschrijving</span>
+        <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+      </label>
+      <div className="row">
+        <label className="field">
+          <span>Prijs (€)</span>
+          <input inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="19,95" />
+        </label>
+        <label className="field">
+          <span>Labels (met komma's)</span>
+          <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="zomer, katoen" />
+        </label>
+      </div>
+      <label className="field">
+        <span>Foto's (één https-adres per regel)</span>
+        <textarea rows={2} value={images} onChange={(e) => setImages(e.target.value)} placeholder="https://..." />
+      </label>
+      <div className="row">
+        <button className="btn primary" disabled={busy || !title.trim()} onClick={() => void submit()}>
+          Ter goedkeuring voorleggen
+        </button>
+        <button className="btn ghost" onClick={() => navigate("approvals")}>
+          Naar Goedkeuringen
+        </button>
+      </div>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      </details>
+    </section>
   );
 }
