@@ -8,7 +8,7 @@ import { usePolled } from "../lib/hooks";
 import { AI_PROVIDERS, aiProvider } from "../lib/rules";
 import { AgentSettings } from "../pages/AgentSettings";
 import { StatePill } from "../pages/Workspace";
-import type { Agent, AgentLine, AgentPresets, AiProvider, CheckResult, PermissionPreset, WorkItem } from "../lib/types";
+import type { Agent, AgentLine, AgentPresets, AiProvider, CheckResult, ModelReassignment, PermissionPreset, WorkItem } from "../lib/types";
 
 /**
  * Agent Command Center (B211): het hele team op één scherm. Per agent in één oogopslag: wat hij doet, welk
@@ -66,6 +66,9 @@ export function AgentCenter({ agents, states, work }: { agents: Agent[]; states:
   const [open, setOpen] = useState<string | null>(null);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [askModel, setAskModel] = useState(false);
+  // Agents met een AI die niet gekoppeld is (B213): eerst het voorstel tonen, pas wijzigen na "Ja".
+  const invalid = usePolled(useCallback(() => backend.agentsInvalidModels(), [backend]), 30000);
+  const [repair, setRepair] = useState<ModelReassignment[] | null>(null);
   const [preview, setPreview] = useState<{ name: string; add: string[]; remove: string[] }[] | null>(null);
   const [busy, setBusy] = useState(false);
   // Alleen de agents die deze editie toont (zelfde lijst als de rest van de app).
@@ -96,6 +99,18 @@ export function AgentCenter({ agents, states, work }: { agents: Agent[]; states:
       setAskModel(false);
       if (replace) return r.changed.length ? `${r.changed.join(", ")} gebruik${r.changed.length === 1 ? "t" : "en"} nu ook ${globalLabel}.` : "Alle agents gebruikten al hetzelfde model.";
       return `Niets veranderd: ${r.kept.join(", ")} houd${r.kept.length === 1 ? "t" : "en"} een eigen model.`;
+    });
+
+  const wrong = (invalid.data ?? []).filter((l) => shownIds.has(l.agent_id));
+  const doRepair = () =>
+    run(async () => {
+      const r = await backend.agentsRepairModels();
+      setRepair(null);
+      invalid.reload();
+      const done = r.filter((l) => l.to);
+      const left = r.length - done.length;
+      if (done.length === 0) return "Niets omgezet: er is geen AI gekoppeld waar deze agents naartoe kunnen.";
+      return `Omgezet: ${done.map((l) => `${l.name} → ${l.to_label}`).join(", ")}.${left ? ` ${left} niet omgezet (zie de uitleg).` : ""} Terugzetten kan per agent bij Versies.`;
     });
 
   const showPreview = async () => {
@@ -140,6 +155,39 @@ export function AgentCenter({ agents, states, work }: { agents: Agent[]; states:
           <button type="button" className="btn small" onClick={() => navigate("settings", "ai-aanbieder")}>
             <Sparkles size={15} aria-hidden /> Ander model kiezen
           </button>
+          {wrong.length > 0 && (
+            <button type="button" className="btn small" disabled={busy} onClick={() => setRepair(wrong)}>
+              <span className="ac-pill warn">{wrong.length} met een AI die niet gekoppeld is</span> Bekijken en omzetten
+            </button>
+          )}
+          {repair && (
+            <div className="ac-warn" role="dialog" aria-label="AI van agents omzetten?">
+              <p>Deze agents hebben een AI die nu niet kan werken. Dit is het voorstel; er verandert pas iets als je op Ja tikt.</p>
+              <ul>
+                {repair.map((l) => (
+                  <li key={l.agent_id}>
+                    <b>{l.name}</b>: {l.reason}.{" "}
+                    {l.to ? (
+                      <>
+                        Wordt <b>{l.to_label}</b>
+                        {l.paid ? " (betaald: kost geld per gebruik, binnen het budget van de agent)" : " (gratis)"}.
+                      </>
+                    ) : (
+                      <>Blijft staan. {l.skipped}</>
+                    )}
+                  </li>
+                ))}
+              </ul>
+              <div className="row">
+                <button type="button" className="btn primary" disabled={busy || !repair.some((l) => l.to)} onClick={() => void doRepair()}>
+                  Ja, omzetten
+                </button>
+                <button type="button" className="btn ghost" disabled={busy} onClick={() => setRepair(null)}>
+                  Nee, niets wijzigen
+                </button>
+              </div>
+            </div>
+          )}
           {askModel && (
             <div className="ac-warn" role="dialog" aria-label="Eigen modellen vervangen?">
               <p>
@@ -360,12 +408,18 @@ function QuickSettings({ line, agent, globalLabel, onChanged, onClose }: { line:
         <>
           <div className="ac-seg" role="group" aria-label="Model van deze agent">
             <button type="button" aria-pressed={!own} onClick={() => setOwn(false)}>
-              Zoals iedereen ({globalLabel})
+              Aanbevolen (automatisch)
             </button>
             <button type="button" aria-pressed={own} onClick={() => setOwn(true)}>
               Eigen model
             </button>
           </div>
+          {!own && (
+            <p className="muted small">
+              Volgt het model van iedereen: <b>{globalLabel}</b>. Werkt die AI even niet, dan neemt een andere gekoppelde AI het vanzelf over: gratis Ollama altijd, een
+              betaalde AI alleen als jij dat bij deze agent hebt toegestaan.
+            </p>
+          )}
           {own && (
             <>
               <label className="field">

@@ -7,6 +7,8 @@ import type {
   AnalysisPreview,
   Agent,
   AgentBulkResult,
+  AiRegisterEntry,
+  ModelReassignment,
   AgentConfig,
   AgentLine,
   AgentPresets,
@@ -677,6 +679,14 @@ export interface Backend {
   agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt"): Promise<AgentBulkResult>;
   /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
   agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
+  /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
+  agentsInvalidModels(): Promise<ModelReassignment[]>;
+  /** Dat voorstel uitvoeren (elke wijziging is een versie, terug te zetten). */
+  agentsRepairModels(): Promise<ModelReassignment[]>;
+  /** Modelregister: wat ARNET nu van elke AI-aanbieder weet (geen netwerkverzoek). */
+  aiRegisterOverview(): Promise<AiRegisterEntry[]>;
+  /** Eén aanbieder echt controleren (gratis: alleen de lijst met modellen). */
+  aiRegisterVerify(provider: string): Promise<AiRegisterEntry>;
   /** Eigen model voor één agent; provider "standaard" = terug naar het model uit Instellingen. */
   agentSetModel(agentId: string, provider: string, model: string): Promise<void>;
   agentSettingsExport(agentId: string): Promise<string>;
@@ -1285,6 +1295,10 @@ export const tauriBackend: Backend = {
   agentPresets: (agentId) => invoke("agent_presets", { agentId }),
   agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
   agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
+  agentsInvalidModels: () => invoke("agents_invalid_models"),
+  agentsRepairModels: () => invoke("agents_repair_models"),
+  aiRegisterOverview: () => invoke("ai_register_overview"),
+  aiRegisterVerify: (provider) => invoke("ai_register_verify", { provider }),
   agentSetModel: (agentId, provider, model) => invoke("agent_set_model", { agentId, provider, model }),
   setPlatformLimit: (platform, hardLimitCents) => invoke("set_platform_limit", { platform, hardLimitCents }),
   listTasks: (limit) => invoke("list_tasks", { limit }),

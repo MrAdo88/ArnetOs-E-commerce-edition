@@ -25,6 +25,7 @@ export const SECTIONS: Record<string, { cat: SettingsCat; title: string; keyword
   meldingen: { cat: "algemeen", title: "Meldingen", keywords: "melding whatsapp telegram ntfy e-mail stille uren briefing notificatie" },
   updates: { cat: "algemeen", title: "Updates", keywords: "update nieuwe versie bijwerken installeren licenties licentie vermeldingen open source over" },
   "ai-aanbieder": { cat: "ai", title: "AI-aanbieder", keywords: "ai model ollama openai claude gemini mistral openrouter groq deepseek grok sleutel api" },
+  "ai-modellen": { cat: "ai", title: "AI-modellen: wat werkt nu", keywords: "ai model modellen gekoppeld werkt controleren gezondheid status sleutel geweigerd tegoed ollama overnemen" },
   stemmen: { cat: "ai", title: "Voice Library (stemmen)", keywords: "stem stemmen voice library elevenlabs piper voorlezen documentary jarvis atlas aria sophia cinematic casual spraak" },
   aria: { cat: "ai", title: "ARIA-acties", keywords: "aria acties openen navigeren mappen websites browser meta ads campagnes spraak opdracht computer" },
   achtergrond: { cat: "ai", title: "Achtergrond", keywords: "achtergrond doorwerken klok tray starten inloggen autostart" },

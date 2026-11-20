@@ -22,7 +22,7 @@ Wat ontbrak: één plek die bijhoudt welke AI **nu** bruikbaar is, en een contro
 |---|---|---|
 | 1 | Modelregister + voorcontrole vóór elke taak + leren van echte fouten | ✅ |
 | 2 | Automatisch toewijzen: ongeldige keuze vervangen door het best passende gekoppelde model; "Aanbevolen (automatisch)" en "één model voor alle agents"; bestaande foute toewijzingen omzetten | ✅ in de kern (B213); knoppen in het scherm = fase 3 |
-| 3 | Schermen: Instellingen → AI-modellen (koppelingen, gezondheid, modellen) en de eenvoudige keuze bij Agents → Instellingen | ⏳ |
+| 3 | Schermen: Instellingen → AI-modellen (koppelingen, gezondheid, modellen) en de eenvoudige keuze bij Agents → Instellingen |✅ (B214) |
 | 4 | Automatisch herberekenen bij koppelen/ontkoppelen en bij opstarten; controle op wat een model kan (gereedschap/tool calling, beeld); herstel van lopende taken; rest van de tests | ⏳ |
 
 ## Hoe fase 1 werkt
@@ -87,6 +87,19 @@ het doorschakelen van punt 1. Zo is er één plek waar de keuze staat. Het scher
 Nog niet in fase 2: de knoppen in het scherm (fase 3; de commando's `agents_invalid_models` en
 `agents_repair_models` staan klaar), en zichtbaar maken in de app wélke AI een taak heeft overgenomen (nu
 alleen terug te zien in het verbruik per aanbieder).
+
+## Hoe fase 3 werkt (B214)
+
+- **Instellingen → AI & Agents → "AI-modellen: wat werkt nu"**: per AI-dienst de toestand (Werkt, Gekoppeld maar nog
+  niet gecontroleerd, Niet gekoppeld, Sleutel geweigerd, Tegoed of limiet op, Niet bereikbaar), de uitleg, het aantal
+  modellen en wanneer er voor het laatst is gecontroleerd. De knop **Controleren** test één dienst gratis (alleen de
+  lijst met modellen). Alleen "Werkt" is echt gecontroleerd.
+- **Agents → Alle agents → vak AI-model**: staat er een agent met een AI die niet gekoppeld is, dan verschijnt een
+  knop "… met een AI die niet gekoppeld is · Bekijken en omzetten". Je ziet eerst het voorstel per agent (waarheen,
+  gratis of betaald, of waarom hij blijft staan); er verandert pas iets na **Ja, omzetten**.
+- **Snel instellen → AI-model**: de keuze "Zoals iedereen" heet nu **Aanbevolen (automatisch)**, met uitleg over het
+  doorschakelen en de geldregel.
+- De demo-versie voor de tests (`mock.ts`) volgt dezelfde regels als de kern.
 
 ## De 15 verplichte tests
 
