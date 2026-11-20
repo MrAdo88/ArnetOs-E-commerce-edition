@@ -442,6 +442,37 @@ export interface WooStatus {
   items: number;
 }
 
+/** B212: voorraad gelijk houden tussen winkels. */
+export interface StockSyncConfig {
+  enabled: boolean;
+  /** shopify | bol | woo */
+  master: string;
+  last_run: string | null;
+  last_note: string | null;
+}
+
+export interface StockSyncDiff {
+  sku: string;
+  platform: string;
+  item: string;
+  name: string;
+  current: number;
+  target: number;
+}
+
+export interface StockSyncPlan {
+  master: string;
+  diffs: StockSyncDiff[];
+  in_sync: number;
+  skipped: string[];
+}
+
+export interface StockSyncOutcome {
+  routine: number;
+  waiting: number;
+  skipped: string[];
+}
+
 export interface BolStatus {
   configured: boolean;
   last_sync: string | null;
