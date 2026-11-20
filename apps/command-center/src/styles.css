@@ -3576,7 +3576,8 @@ html[data-kleur="licht"] .main-light { --act: #047857; --act-rgb: 4, 120, 87; --
 .btn:not(.primary):not(.ghost):not(.stop):not(.resume):not(.danger):not(:disabled) {
   background: rgba(var(--act-rgb), 0.14);
   border-color: rgba(var(--act-rgb), 0.6);
-  color: var(--text);
+  /* B224: de tekstkleur van de omgeving: wit in een donker vak (ook in het lichte thema), donker op licht. */
+  color: inherit;
 }
 .btn:not(.primary):not(.ghost):not(.stop):not(.resume):not(.danger):not(:disabled):hover {
   background: rgba(var(--act-rgb), 0.26);
@@ -3687,3 +3688,8 @@ html[data-beweging="uit"] .fold-chev { transition: none; }
 .ia-tile small { display: none; }
 .ia-tile > .badge { font-size: 12px; padding: 2px 8px; }
 .ia-tile > .btn.small { padding: 4px 12px; min-height: 30px; }
+.fam-row th { text-align: left; padding-top: 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+
+/* B224: laadbalk met percentage bij spraakdownloads */
+.voice-dl { display: flex; flex-direction: column; gap: 4px; min-width: 160px; margin-top: 6px; }
+.voice-dl progress { width: 100%; height: 8px; accent-color: var(--teal); }

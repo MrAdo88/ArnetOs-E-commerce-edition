@@ -4205,3 +4205,34 @@ describe("Instellingen in inklapbare blokken (B220)", () => {
     await waitFor(() => expect(sec("netwerk")?.open).toBe(true));
   });
 });
+
+describe("Ollama installeren vanuit Instellingen (B221)", () => {
+  it("computercheck: ARNET kiest zelf het aanbevolen model en installeert het met één knop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const check = within(await screen.findByRole("region", { name: "Computercheck" }));
+    expect(check.getByText(/Werkgeheugen 16,0 GB/)).toBeTruthy();
+    const best = (await backend.aiconnectOverview()).recommendations.find((r) => r.fit === "aanrader")!;
+    expect(check.getByText(best.name)).toBeTruthy();
+    fireEvent.click(check.getByRole("button", { name: /Aanbevolen model installeren/ }));
+    await waitFor(async () => expect((await backend.aiconnectOverview()).ollama.models.some((m) => m.name === best.name)).toBe(true));
+    expect(await check.findByText("Aanbevolen model is geïnstalleerd")).toBeTruthy();
+  });
+
+  it("Instellingen → AI & Agents toont Ollama-beheer met modellen voor deze computer en een downloadknop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const ollama = within(await screen.findByRole("region", { name: "Ollama" }));
+    expect(ollama.getByText(/Gratis AI op deze computer/)).toBeTruthy();
+    const list = within(ollama.getByRole("table", { name: "Aanbevolen modellen" }));
+    const name = (await backend.aiconnectOverview()).recommendations.find((r) => !r.installed && r.fit !== "te_groot")!.name;
+    fireEvent.click(list.getByRole("button", { name: `Download ${name}` }));
+    // Eerst zie je hoe groot het is (grote download alleen na een tweede klik).
+    fireEvent.click(await list.findByRole("button", { name: /Ja, ± .* downloaden/ }));
+    await waitFor(async () => expect((await backend.aiconnectOverview()).ollama.models.some((m) => m.name === name)).toBe(true));
+  });
+});

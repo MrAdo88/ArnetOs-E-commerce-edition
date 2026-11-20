@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Bot, ExternalLink, Globe, Lock, Plus, RotateCw, X } from "lucide-react";
-import { useApp } from "../App";
+import { nativeZoomFactor, useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { Agent, BrowserTab, EmbedBounds, PageAnswer } from "../lib/types";
 
@@ -28,7 +28,9 @@ function boundsOf(el: HTMLElement | null): EmbedBounds | null {
   const right = Math.min(r.right, window.innerWidth);
   // Een native WebView mag nooit buiten het zichtbare vlak over andere knoppen liggen.
   if (right - left < 50 || bottom - top < 120) return null;
-  return { x: Math.round(left), y: Math.round(top), width: Math.round(right - left), height: Math.round(bottom - top) };
+  // B224: de pagina is ingezoomd (tekstgrootte); het browservenster ligt in echte punten erbovenop.
+  const z = nativeZoomFactor();
+  return { x: Math.round(left * z), y: Math.round(top * z), width: Math.round((right - left) * z), height: Math.round((bottom - top) * z) };
 }
 
 function Assistant({ url }: { url: string }) {

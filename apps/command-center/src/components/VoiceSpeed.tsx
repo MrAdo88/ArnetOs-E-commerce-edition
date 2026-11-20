@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { trackDownload } from "../lib/downloads";
+import { VoiceDownloadBar } from "./VoiceDownloadBar";
 import type { ElevenUsage, SecretStatus, Settings, SpeechStatus } from "../lib/types";
 import { SecretField } from "../pages/SettingsPage";
 
@@ -142,6 +143,7 @@ export function VoiceSpeed({ status, onChanged }: { status: SpeechStatus; onChan
           >
             <Download size={14} aria-hidden /> {busy === "small" ? "Bezig…" : "small downloaden (488 MB)"}
           </button>
+          {busy === "small" && <VoiceDownloadBar />}
         </p>
       )}
       <fieldset>

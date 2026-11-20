@@ -676,6 +676,13 @@ jobs:
             elk kwartier, dus bol.com telt mee vanaf het koppelen. Bij elk voorstel staat waar de verkoop vandaan komt.
             Getest met tests en nagebootste winkels; nog niet met je echte accounts en nog niet op Windows of Mac.
 
+            v0.24.19: Ollama (gratis AI op je eigen computer) installeer je nu ook vanuit Instellingen → AI & Agents.
+            ARNET doet eerst een computercheck en raadt één model aan, met één knop. Daaronder staat de lijst met andere
+            gratis modellen per familie (Qwen, Llama, Gemma, Mistral, DeepSeek-R1, Phi). Bij het downloaden van
+            spraakmodellen en stemmen zie je nu een laadbalk met MB's en percentage in plaats van "Bezig…". De ingebouwde
+            browser (ChatGPT, Claude) blijft weer binnen zijn vak bij grotere tekst, en knoppen met witte letters blijven wit
+            in het lichte thema. Getest met tests en in de demo; nog niet op Windows of Mac en nog niet met een echte download.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
