@@ -60,7 +60,10 @@ import type {
   TeamPreset,
   TeamSuggestion,
   NewInvoice,
+  AgentBulkResult,
   AgentConfig,
+  AgentLine,
+  AgentPresets,
   AgentConfigVersion,
   StoredAgentConfig,
   WorkItem,
@@ -474,6 +477,31 @@ const ENGINEERING: [string, string, string, boolean][] = [
   ["eng_performance", "Performance-specialist", "Snelheid, geheugen en schaalbaarheid", true],
   ["eng_release", "Release-manager", "Versies, wijzigingslijsten en opleveren", true],
 ];
+
+/** B211: zelfde regels als agentbeheer.rs (aanbevolen = standaard van de rol, beperkt = alleen lezen/concepten; geld blijft). */
+const RISKY_OPS = ["extern", "publiceren", "betalen", "uitvoeren", "schrijven"];
+function sortTools(tools: Record<string, string[]>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const k of Object.keys(tools).sort()) {
+    const ops = [...new Set(tools[k])].sort();
+    if (ops.length) out[k] = ops;
+  }
+  return out;
+}
+function mockPresets(agent: Agent, current: Record<string, string[]>): AgentPresets {
+  const base = mockAgentConfig(agent).tools;
+  delete base.geld;
+  const limited: Record<string, string[]> = {};
+  for (const [tool, ops] of Object.entries(base)) limited[tool] = ops.filter((op) => !RISKY_OPS.includes(op) || (tool === "ai" && op === "uitvoeren"));
+  if (current.geld) {
+    base.geld = [...current.geld];
+    limited.geld = [...current.geld];
+  }
+  const recommended = sortTools(base);
+  const lim = sortTools(limited);
+  const now = JSON.stringify(sortTools(current));
+  return { current: now === JSON.stringify(recommended) ? "aanbevolen" : now === JSON.stringify(lim) ? "beperkt" : "aangepast", recommended, limited: lim };
+}
 
 function mockAgentConfig(agent: Agent): AgentConfig {
   const tools: Record<string, string[]> = { ai: ["uitvoeren"] };
@@ -1822,6 +1850,7 @@ export function createMockBackend(
       for (const b of HOME_BLOCKS) if (!next.block_order.includes(b)) next.block_order.push(b);
       if (!["donker", "licht", "systeem"].includes(next.theme)) throw "Kies donker, licht of systeem";
       if (!["ruim", "compact"].includes(next.density)) throw "Kies ruim of compact";
+      if (!["normaal", "groot", "extra"].includes(next.text_size)) throw "Kies tekstgrootte normaal, groot of extra groot";
       if (next.pinned.length > 12) throw "Je kunt maximaal 12 apps vastpinnen";
       if (!next.pinned.every((x) => /^[a-z_-]{1,40}$/.test(x))) throw "Onbekende pagina bij vastgepinde apps";
       if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";
@@ -3732,6 +3761,61 @@ export function createMockBackend(
     },
     async agentSettingsReset(agentId) {
       return api.agentSettingsSave(agentId, mockAgentConfig(agents.find((a) => a.id === agentId)!), "standaard teruggezet");
+    },
+    async agentsOverview() {
+      return agents
+        .filter((a) => a.status === "actief" || a.status === "gepauzeerd")
+        .map((a): AgentLine => {
+          const cfg = agentStore(a.id).current.config;
+          return {
+            id: a.id, name: a.name, role: a.role, avatar: a.avatar, status: a.status, autonomy: cfg.autonomy,
+            provider: cfg.model.primary.provider, model: cfg.model.primary.model,
+            uses_default_model: cfg.model.primary.provider === "standaard",
+            preset: mockPresets(a, cfg.tools).current, tools: structuredClone(cfg.tools),
+          };
+        });
+    },
+    async agentPresets(agentId) {
+      const a = agents.find((x) => x.id === agentId);
+      if (!a) throw `Onbekende agent: ${agentId}`;
+      return mockPresets(a, agentStore(agentId).current.config.tools);
+    },
+    async agentApplyPreset(agentId, preset) {
+      const out: AgentBulkResult = { changed: [], kept: [], unchanged: [] };
+      const list = agents.filter((a) => (agentId ? a.id === agentId : a.status === "actief" || a.status === "gepauzeerd"));
+      if (agentId && list.length === 0) throw `Onbekende agent: ${agentId}`;
+      for (const a of list) {
+        const st = agentStore(a.id);
+        const pre = mockPresets(a, st.current.config.tools);
+        const tools = preset === "aanbevolen" ? pre.recommended : pre.limited;
+        if (JSON.stringify(sortTools(st.current.config.tools)) === JSON.stringify(tools)) {
+          out.unchanged.push(a.name);
+          continue;
+        }
+        await api.agentSettingsSave(a.id, { ...structuredClone(st.current.config), tools }, preset === "aanbevolen" ? "aanbevolen rechten" : "beperkte rechten");
+        out.changed.push(a.name);
+      }
+      return out;
+    },
+    async agentsUseDefaultModel(replaceOverrides) {
+      const out: AgentBulkResult = { changed: [], kept: [], unchanged: [] };
+      for (const a of agents.filter((x) => x.status === "actief" || x.status === "gepauzeerd")) {
+        const cfg = agentStore(a.id).current.config;
+        if (cfg.model.primary.provider === "standaard" && !cfg.model.primary.model) {
+          out.unchanged.push(a.name);
+        } else if (!replaceOverrides) {
+          out.kept.push(a.name);
+        } else {
+          await api.agentSettingsSave(a.id, { ...structuredClone(cfg), model: { ...cfg.model, primary: { provider: "standaard", model: "" } } }, "model uit Instellingen (één model voor alle agents)");
+          out.changed.push(a.name);
+        }
+      }
+      return out;
+    },
+    async agentSetModel(agentId, provider, model) {
+      const cfg = agentStore(agentId).current.config;
+      const primary = provider === "standaard" ? { provider: "standaard", model: "" } : { provider, model: model.trim() };
+      await api.agentSettingsSave(agentId, { ...structuredClone(cfg), model: { ...cfg.model, primary } }, provider === "standaard" ? "model uit Instellingen" : `eigen model: ${provider} ${model.trim()}`);
     },
     async agentSettingsExport(agentId) {
       return JSON.stringify({ arnet_agent_config: 1, agent_id: agentId, config: agentStore(agentId).current.config }, null, 2);

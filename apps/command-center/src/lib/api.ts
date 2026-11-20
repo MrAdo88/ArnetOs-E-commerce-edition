@@ -6,7 +6,10 @@ import { createMockBackend } from "./mock";
 import type {
   AnalysisPreview,
   Agent,
+  AgentBulkResult,
   AgentConfig,
+  AgentLine,
+  AgentPresets,
   AgentSettingsBundle,
   AgentTestResult,
   StoredAgentConfig,
@@ -662,6 +665,15 @@ export interface Backend {
   agentSettingsSave(agentId: string, config: AgentConfig, note: string): Promise<StoredAgentConfig>;
   agentSettingsRestore(agentId: string, version: number): Promise<StoredAgentConfig>;
   agentSettingsReset(agentId: string): Promise<StoredAgentConfig>;
+  /** B211: het hele team in één overzicht (model, rechtenvoorkeuze, autonomie). */
+  agentsOverview(): Promise<AgentLine[]>;
+  agentPresets(agentId: string): Promise<AgentPresets>;
+  /** Rechtenvoorkeuze voor één agent, of (agentId null) voor het hele team. Het geldrecht blijft zoals het was. */
+  agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt"): Promise<AgentBulkResult>;
+  /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
+  agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
+  /** Eigen model voor één agent; provider "standaard" = terug naar het model uit Instellingen. */
+  agentSetModel(agentId: string, provider: string, model: string): Promise<void>;
   agentSettingsExport(agentId: string): Promise<string>;
   agentSettingsImport(agentId: string, text: string): Promise<StoredAgentConfig>;
   /** Uitproberen zonder op te slaan; het AI-gebruik telt wel mee. */
@@ -1254,6 +1266,11 @@ export const tauriBackend: Backend = {
   agentSettingsExport: (agentId) => invoke("agent_settings_export", { agentId }),
   agentSettingsImport: (agentId, text) => invoke("agent_settings_import", { agentId, text }),
   agentSettingsTest: (agentId, config, prompt) => invoke("agent_settings_test", { agentId, config, prompt }),
+  agentsOverview: () => invoke("agents_overview"),
+  agentPresets: (agentId) => invoke("agent_presets", { agentId }),
+  agentApplyPreset: (agentId, preset) => invoke("agent_apply_preset", { agentId, preset }),
+  agentsUseDefaultModel: (replaceOverrides) => invoke("agents_use_default_model", { replaceOverrides }),
+  agentSetModel: (agentId, provider, model) => invoke("agent_set_model", { agentId, provider, model }),
   setPlatformLimit: (platform, hardLimitCents) => invoke("set_platform_limit", { platform, hardLimitCents }),
   listTasks: (limit) => invoke("list_tasks", { limit }),
   businessReasoningPreview: (taskId) => invoke("business_reasoning_preview", { taskId }),
