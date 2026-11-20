@@ -657,6 +657,13 @@ jobs:
             staan de technische velden onder "Meer". Onderaan elke pagina valt niets meer achter de balk met knoppen.
             Er is niets weggehaald: ingeklapte blokken werken gewoon. Getest met tests en in de demo; nog niet op
             Windows of Mac.
+            Ook nieuw: een agent krijgt alleen nog een taak bij een AI die echt gekoppeld is. Instellingen → AI & Agents →
+            "AI-modellen: wat werkt nu" toont per AI-dienst of die werkt (gratis te controleren; gebeurt ook vanzelf bij het
+            opstarten en na het opslaan van een sleutel). Werkt de AI van een agent niet, dan neemt een andere gekoppelde AI
+            het over: gratis Ollama en de AI uit Instellingen altijd, een andere betaalde AI alleen met jouw vinkje, en geen
+            betaalde AI als de agent een geldbudget heeft. Bij Agents zet je agents met een AI die niet gekoppeld is in één
+            keer om (eerst het voorstel, dan pas wijzigen). Getest met tests en nagebootste AI-diensten; nog niet met echte
+            AI-diensten en nog niet op Windows of Mac.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

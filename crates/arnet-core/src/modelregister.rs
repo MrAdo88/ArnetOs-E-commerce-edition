@@ -122,15 +122,24 @@ fn secret_name(provider: &str) -> Option<&'static str> {
 
 #[cfg(test)]
 std::thread_local! {
-    /// Alleen tests: welke sleutels "in de keyring staan" (de echte keyring wordt dan niet geraakt).
+    /// Alleen tests: welke sleutels "in de keyring staan". `None` = onbekend (zie `key_present`).
     pub(crate) static TEST_KEYS: std::cell::RefCell<Option<Vec<&'static str>>> = const { std::cell::RefCell::new(None) };
 }
 
+/// In tests wordt de echte keyring nooit geraakt: zonder `Keys::set` is het antwoord "onbekend", op elk
+/// systeem. Anders hangt een test af van de computer waar hij draait: op Windows en macOS werkt de
+/// keyring en zegt die "geen sleutel", op een Linux-bouwmachine is er geen keyring (0.24.16 faalde
+/// daardoor op Windows en macOS met vier bestaande tests die een nagebootste OpenAI gebruiken).
+#[cfg(test)]
 fn key_present(name: &str) -> Result<bool, String> {
-    #[cfg(test)]
-    if let Some(keys) = TEST_KEYS.with(|k| k.borrow().clone()) {
-        return Ok(keys.contains(&name));
+    match TEST_KEYS.with(|k| k.borrow().clone()) {
+        Some(keys) => Ok(keys.contains(&name)),
+        None => Err("test zonder ingestelde sleutels".into()),
     }
+}
+
+#[cfg(not(test))]
+fn key_present(name: &str) -> Result<bool, String> {
     crate::secrets::get(name).map(|k| k.is_some())
 }
 
