@@ -3,6 +3,7 @@ import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
+import { classifyReply } from "../lib/ariaIntent";
 import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
 import { parseN8nDraftRequest } from "../lib/n8nDraft";
@@ -195,8 +196,46 @@ export function Chat({
 
   // ARIA-acties: is de zin een bekende opdracht ("open Downloads"), dan voert ARIA die uit en
   // controleert ze; anders gaat de zin gewoon naar het gesprek. Tekst en spraak gaan via deze weg.
+  // B211: een gewoon antwoord ("prima, doe maar", "nee, laat maar") op ARIA's openstaande vraag (Plan uitvoeren,
+  // Bevestigen). Alleen omkeerbare acties (verplaatsen of hernoemen met Ongedaan maken, een plan waarvan elke stap
+  // zelf zijn regels volgt) gaan met een getypt ja; een programma sluiten of een formulier versturen blijft de knop.
+  const answerPending = async (raw: string, spoken: boolean): Promise<boolean> => {
+    const last = [...acts].reverse().find((a) => a.results?.some((r, i) => (r.plan && !confirmed[`${a.id}-${i}-plan`]) || (r.confirm && !confirmed[`${a.id}-${i}`])));
+    if (!last?.results) return false;
+    const i = last.results.findIndex((r, n) => (r.plan && !confirmed[`${last.id}-${n}-plan`]) || (r.confirm && !confirmed[`${last.id}-${n}`]));
+    const r = last.results[i];
+    const reply = classifyReply(raw);
+    if (reply === "anders") return false;
+    const key = r.plan ? `${last.id}-${i}-plan` : `${last.id}-${i}`;
+    const say = (message: string, outcome: AriaResult["outcome"]) => {
+      setActs((a) => [...a.slice(-5), { id: Date.now() + Math.random(), text: raw, results: [{ step: r.step, outcome, message }] }]);
+      if (spoken) onAnswer?.(message);
+    };
+    if (reply === "nee") {
+      setConfirmed((c) => ({ ...c, [key]: true }));
+      say(t("aria.intent.declined"), "gestopt");
+      return true;
+    }
+    if (r.plan) {
+      setConfirmed((c) => ({ ...c, [key]: true }));
+      await runPlan(r.plan, last.text);
+      return true;
+    }
+    if (r.confirm && (r.confirm.kind === "move" || r.confirm.kind === "rename")) {
+      setConfirmed((c) => ({ ...c, [key]: true }));
+      const res = await confirmAction(backend, r.confirm);
+      setFileNote((n) => ({ ...n, [key]: res.message }));
+      if (res.undo) setUndoItems((u) => ({ ...u, [key]: res.undo! }));
+      say(res.message, res.ok ? "gelukt" : "mislukt");
+      return true;
+    }
+    say(t("aria.intent.button"), "onbekend");
+    return true;
+  };
+
   const tryAction = async (raw: string, spoken: boolean): Promise<boolean> => {
     if (agent !== "aria") return false;
+    if (await answerPending(raw, spoken)) return true;
     const proposedN8n = parseN8nDraftRequest(raw);
     if (proposedN8n) {
       const permitted = !stop?.active && (settings?.aria_navigeren ?? true);

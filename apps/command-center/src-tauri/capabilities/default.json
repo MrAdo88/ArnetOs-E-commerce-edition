@@ -3,7 +3,8 @@
   "identifier": "default",
   "description": "Alleen de eigen hoofd-WebView krijgt IPC-rechten; externe browser-WebViews blijven geïsoleerd.",
   "permissions": [
-    "core:default"
+    "core:default",
+    "core:webview:allow-set-webview-zoom"
   ],
   "webviews": [
     "main"

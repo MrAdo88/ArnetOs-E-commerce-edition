@@ -3021,6 +3021,8 @@ export interface AvatarCustom {
 export interface Weergave {
   theme: ThemeChoice;
   density: "ruim" | "compact";
+  /** Tekstgrootte in de hele app (B211); standaard "groot". */
+  text_size: "normaal" | "groot" | "extra";
   sidebar_collapsed: boolean;
   /** Rechterbalk ingeklapt (B82). */
   rail_collapsed: boolean;
@@ -3645,4 +3647,31 @@ export interface ElevenStats {
 export interface ElevenUsage {
   month: string;
   chars: number;
+}
+
+/** B211: één regel per agent in het agentscherm. */
+export type PermissionPreset = "aanbevolen" | "beperkt" | "aangepast";
+export interface AgentLine {
+  id: string;
+  name: string;
+  role: string;
+  avatar: string;
+  status: "actief" | "gepauzeerd" | "gearchiveerd" | "sjabloon";
+  autonomy: number;
+  /** "standaard" = het model uit Instellingen. */
+  provider: string;
+  model: string;
+  uses_default_model: boolean;
+  preset: PermissionPreset;
+  tools: Record<string, string[]>;
+}
+export interface AgentPresets {
+  current: PermissionPreset;
+  recommended: Record<string, string[]>;
+  limited: Record<string, string[]>;
+}
+export interface AgentBulkResult {
+  changed: string[];
+  kept: string[];
+  unchanged: string[];
 }

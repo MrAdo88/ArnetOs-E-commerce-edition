@@ -212,7 +212,8 @@ describe("Persoonlijke teams (B100)", () => {
     render(<App backend={backend} />);
     await screen.findByText("Systeemstatus");
     fireEvent.click(within(screen.getByRole("navigation", { name: "Hoofdmenu" })).getAllByRole("button", { name: /^Agents/ })[0]);
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Hoofdmenu" })).getByRole("button", { name: "Mijn team" }));
+    // B211: Mijn team zit achter een knop in het agentscherm.
+    fireEvent.click(await screen.findByRole("button", { name: /Agent toevoegen of archiveren/ }));
     const card = within(await screen.findByRole("listitem", { name: "Marketing" }));
     fireEvent.click(card.getByRole("button", { name: "Aanpassen Marketing" }));
     fireEvent.change(card.getByLabelText("Naam marketing"), { target: { value: "Mila" } });
@@ -244,7 +245,8 @@ describe("Persoonlijke teams (B100)", () => {
     expect(screen.queryByRole("dialog", { name: "Welkom bij ARNET" })).toBeNull();
     const before = (await backend.listAgents()).length;
     fireEvent.click(within(screen.getByRole("navigation", { name: "Hoofdmenu" })).getAllByRole("button", { name: /^Agents/ })[0]);
-    fireEvent.click(within(screen.getByRole("navigation", { name: "Hoofdmenu" })).getByRole("button", { name: "Mijn team" }));
+    // B211: Mijn team zit achter een knop in het agentscherm.
+    fireEvent.click(await screen.findByRole("button", { name: /Agent toevoegen of archiveren/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Mijn team personaliseren/ }));
     const w = await wizard();
     expect(w.getByText("In welke taal wil je ARNET gebruiken?")).toBeTruthy();

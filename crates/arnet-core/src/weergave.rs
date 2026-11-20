@@ -15,6 +15,8 @@ pub const THEMES: [&str; 3] = ["donker", "licht", "systeem"];
 pub const DENSITIES: [&str; 2] = ["ruim", "compact"];
 /// Blokken op Home die de gebruiker kan verbergen of verplaatsen.
 pub const BLOCKS: [&str; 8] = ["vandaag", "agents", "activiteit", "snelstart", "aanbevolen", "bedrijf", "systeem", "browser"];
+/// Tekstgroottes (B211).
+pub const TEXT_SIZES: [&str; 3] = ["normaal", "groot", "extra"];
 pub const MAX_PINNED: usize = 12;
 /// Talen van de interface (B100); "" = nog niet gekozen of "volgt de interfacetaal".
 pub const LANGUAGES: [&str; 4] = ["", "nl", "en", "ar"];
@@ -24,6 +26,8 @@ pub const LANGUAGES: [&str; 4] = ["", "nl", "en", "ar"];
 pub struct Weergave {
     pub theme: String,
     pub density: String,
+    /// Tekstgrootte in de hele app (B211): "normaal", "groot" (aanbevolen, standaard) of "extra".
+    pub text_size: String,
     pub sidebar_collapsed: bool,
     /// Rechterbalk (Actieve agents, ARNET Voice, gesprek; B82) ingeklapt.
     pub rail_collapsed: bool,
@@ -169,6 +173,7 @@ impl Default for Weergave {
         Self {
             theme: "donker".into(),
             density: "ruim".into(),
+            text_size: "groot".into(),
             sidebar_collapsed: false,
             rail_collapsed: false,
             pinned: Vec::new(),
@@ -219,6 +224,9 @@ impl Weergave {
     pub fn validate(&self) -> Result<(), String> {
         if !THEMES.contains(&self.theme.as_str()) {
             return Err("Kies donker, licht of systeem".into());
+        }
+        if !TEXT_SIZES.contains(&self.text_size.as_str()) {
+            return Err("Kies tekstgrootte normaal, groot of extra groot".into());
         }
         if !DENSITIES.contains(&self.density.as_str()) {
             return Err("Kies ruim of compact".into());
@@ -397,6 +405,19 @@ mod tests {
     }
 
     #[test]
+    fn tekstgrootte_standaard_groot_en_oude_bestanden_krijgen_hem_ook_b211() {
+        let (_d, p) = temp();
+        assert_eq!(load(&p).text_size, "groot");
+        // Een bestand van vóór B211 (zonder text_size) houdt alles en krijgt "groot".
+        let mut old = serde_json::to_value(Weergave { theme: "licht".into(), ..Weergave::default() }).unwrap();
+        old.as_object_mut().unwrap().remove("text_size");
+        let w: Weergave = serde_json::from_value(old).unwrap();
+        assert_eq!((w.theme.as_str(), w.text_size.as_str()), ("licht", "groot"));
+        let saved = save(&p, &Weergave { text_size: "extra".into(), ..Weergave::default() }).unwrap();
+        assert_eq!(load(&p).text_size, saved.text_size);
+    }
+
+    #[test]
     fn foute_keuzes_worden_geweigerd() {
         let (_d, p) = temp();
         let ok = Weergave::default();
@@ -406,6 +427,7 @@ mod tests {
                 density: "piepklein".into(),
                 ..ok.clone()
             },
+            Weergave { text_size: "reuze".into(), ..ok.clone() },
             Weergave {
                 pinned: (b'a'..=b'm').map(|c| format!("p{}", c as char)).collect(),
                 ..ok.clone()

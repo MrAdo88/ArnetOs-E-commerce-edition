@@ -215,6 +215,13 @@ impl Lang {
             Lang::Ar => "ملاحظة: لم يرسل ARNET أو يدفع أي شيء لهذا؛ يحدث ذلك فقط بعد موافقتك.",
         }
     }
+    fn declined(self) -> &'static str {
+        match self {
+            Lang::Nl => "Oké, dan zet ik niemand van het team aan het werk.",
+            Lang::En => "Okay, I won't put anyone from the team to work on this.",
+            Lang::Ar => "حسنًا، لن أكلّف أحدًا من الفريق بذلك.",
+        }
+    }
     fn no_team_note(self) -> &'static str {
         match self {
             Lang::Nl => "(Ik heb nog niemand van het team aan het werk gezet. Zeg het als je wilt dat het team dit oppakt.)",
@@ -311,15 +318,10 @@ pub fn asks_team(text: &str) -> bool {
         || (has_any(text, &["agent", "team", "marketing", "specialist", "collega"]) && has_any(text, &["put ", "zet ", "laat ", "let "]))
 }
 
-/// Een kort "ja" op een voorstel ("Yes, please", "ja graag", "doe maar", "go ahead"). B210.
+/// Een "ja" op ARIA's eigen voorstel ("Yes, please", "prima, doe maar", "ga je gang", "موافق").
+/// De regels staan in `intentie.rs` (B211); twijfel of "ja, maar …" is geen ja.
 pub fn consents(text: &str) -> bool {
-    let w = words(text);
-    if w.is_empty() || w.len() > 6 {
-        return false;
-    }
-    const YES: [&str; 14] = ["ja", "graag", "yes", "yeah", "yep", "please", "sure", "ok", "oke", "okay", "prima", "akkoord", "نعم", "حسنا"];
-    let l = text.to_lowercase();
-    w.iter().any(|x| YES.contains(&x.as_str())) || has_any(&l, &["doe maar", "go ahead", "do it", "ga je gang", "let's do", "lets do"])
+    crate::intentie::classify(text) == crate::intentie::Reply::Ja
 }
 
 /// Bood het vorige antwoord aan om het team in te zetten (de vaste zin van ARNET, in elke taal)?
@@ -837,6 +839,12 @@ fn respond(
     };
     let previous_lang = earlier.last().map(|t| detect_lang(t, preferred)).or(preferred);
     let lang = detect_lang(text, previous_lang);
+    // B211: "nee, laat maar" op het aanbod om het team in te zetten: niemand aan het werk en geen AI-aanroep nodig.
+    if team_offered && crate::intentie::classify(text) == crate::intentie::Reply::Nee {
+        add_message(conn, id, "gebruiker", text)?;
+        add_message(conn, id, "assistent", lang.declined())?;
+        return view(conn, id);
+    }
     let context = format!("{} {text}", earlier.iter().rev().take(3).cloned().collect::<Vec<_>>().join(" "));
     add_message(conn, id, "gebruiker", text)?;
     let prompt = format!(
@@ -1633,6 +1641,25 @@ mod tests {
         // Zonder aanbod is "ja" geen opdracht.
         let v = ask(&conn, &p, &s, &e, None, "Yes").unwrap();
         assert!(v.team.is_empty());
+    }
+
+    #[test]
+    fn prima_doe_maar_en_nee_laat_maar_op_het_aanbod_b211() {
+        let (_d, p, conn) = setup();
+        let plan = json!({"antwoord": "Een plan voor meer verkoop.", "taken": [{"agent": "marketing", "opdracht": "Marketingplan"}]}).to_string();
+        let (s, seen) = ai(vec![plan.clone(), plan.clone(), plan]);
+        let e = Endpoints::default();
+        let v = ask(&conn, &p, &s, &e, None, "Hoe krijg ik meer verkoop?").unwrap();
+        assert!(v.team.is_empty());
+        // "Nee, laat maar": niemand aan het werk en geen AI-aanroep.
+        let v = ask(&conn, &p, &s, &e, Some(v.conversation.id), "Nee, laat maar.").unwrap();
+        assert!(v.team.is_empty());
+        assert!(v.messages.last().unwrap().content.contains("zet ik niemand"), "{:?}", v.messages);
+        assert_eq!(seen.lock().unwrap().len(), 1, "geen AI-aanroep voor een simpel nee");
+        // Nieuw gesprek, nieuw aanbod: "Prima, doe maar." = ja.
+        let v = ask(&conn, &p, &s, &e, None, "Hoe krijg ik meer verkoop?").unwrap();
+        let v = ask(&conn, &p, &s, &e, Some(v.conversation.id), "Prima, doe maar.").unwrap();
+        assert_eq!(v.team.iter().map(|t| t.agent_id.as_str()).collect::<Vec<_>>(), ["marketing"]);
     }
 
     #[test]

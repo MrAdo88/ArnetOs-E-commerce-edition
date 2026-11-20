@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Circle, Hand, ListChecks, LoaderCircle, MessageSquarePlus, Moon, OctagonPause, Plug, Settings, TriangleAlert, UserCog, XCircle } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Circle, Hand, LoaderCircle, Moon, OctagonPause, Settings, TriangleAlert, XCircle } from "lucide-react";
 import { useApp } from "../App";
 import { AgentAvatar, agentState, currentWork, STATE_LABEL, workProgress, type AgentState } from "../components/AgentAvatar";
 import { errorText } from "../lib/api";
@@ -7,6 +7,7 @@ import { formatCents, formatDateTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import type { Agent, WorkItem, WorkStep } from "../lib/types";
 import { AgentSettings } from "./AgentSettings";
+import { AgentCenter } from "../components/AgentCenter";
 
 const TONE: Record<AgentState, string> = { bezig: "b", wacht: "w", letop: "e", rust: "g", gepauzeerd: "e", voltooid: "o" };
 const STATE_ICON: Record<AgentState, typeof Hand> = { bezig: LoaderCircle, wacht: Hand, letop: TriangleAlert, rust: Moon, gepauzeerd: OctagonPause, voltooid: CheckCircle2 };
@@ -61,8 +62,6 @@ export function Workspace() {
 
   if (selected) return <AgentDetail agent={selected} state={states.get(selected.id) ?? "rust"} work={w} onBack={() => navigate("workspace")} />;
 
-  const order: AgentState[] = ["wacht", "letop", "bezig", "voltooid", "gepauzeerd", "rust"];
-  const sorted = [...list].sort((a, b) => order.indexOf(states.get(a.id)!) - order.indexOf(states.get(b.id)!));
   const recent = w.filter((x) => x.parent_id === null).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 6);
   const busy = list.filter((a) => states.get(a.id) === "bezig").length;
   const waiting = list.filter((a) => states.get(a.id) === "wacht").length;
@@ -75,24 +74,9 @@ export function Workspace() {
       </p>
       {agents.error && <div className="error-banner">{agents.error}</div>}
       {!agents.data && <p className="muted">Laden…</p>}
-      <div className="agent-grid">
-        {sorted.map((a) => {
-          const st = states.get(a.id)!;
-          const cur = currentWork(a.id, w);
-          const pct = cur && st === "bezig" ? workProgress(cur, w) : null;
-          return (
-            <button key={a.id} className="card agent-tile" onClick={() => navigate("workspace", a.id)} aria-label={`${a.name}: ${STATE_LABEL[st]}`}>
-              <AgentAvatar agentId={a.id} avatarId={a.avatar} status={st} size={52} />
-              <b>{a.name}</b>
-              <span className="card-note clamp">{a.role}</span>
-              <span className="agent-now">{cur && st !== "rust" ? cur.title : a.kpi.done > 0 ? `${a.kpi.done} taken afgerond` : "Nog geen taken"}</span>
-              {st === "bezig" && <Progress value={pct} />}
-              <StatePill state={st} />
-            </button>
-          );
-        })}
-      </div>
-      <div className="grid two">
+      {/* B211: één agentscherm: status, model, rechten, start/pauze en snel instellen per agent. */}
+      <AgentCenter agents={list} states={states} work={w} />
+      <div className="stack">
         <section className="card">
           <h2>Recent werk</h2>
           {recent.length === 0 ? (
@@ -111,21 +95,6 @@ export function Workspace() {
               </button>
             ))
           )}
-        </section>
-        <section className="card">
-          <h2>Snelle acties</h2>
-          <button className="row-button" onClick={() => navigate("agents")}>
-            <MessageSquarePlus size={18} aria-hidden /> <span className="grow">Opdracht geven</span>
-          </button>
-          <button className="row-button" onClick={() => navigate("tasks")}>
-            <ListChecks size={18} aria-hidden /> <span className="grow">Werkstromen en taken</span>
-          </button>
-          <button className="row-button" onClick={() => navigate("apps")}>
-            <Plug size={18} aria-hidden /> <span className="grow">Koppelingen (mail, agenda, Zapier)</span>
-          </button>
-          <button className="row-button" onClick={() => navigate("agents")}>
-            <UserCog size={18} aria-hidden /> <span className="grow">Agents instellen en limieten</span>
-          </button>
         </section>
       </div>
     </div>
