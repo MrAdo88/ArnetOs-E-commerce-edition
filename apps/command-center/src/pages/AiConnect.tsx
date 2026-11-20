@@ -159,14 +159,60 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
     }
   };
   const hw = o.hardware;
+  const best = o.recommendations.find((r) => r.fit === "aanrader") ?? null;
+  const bestPull = best ? pulls.find((x) => x.name === best.name && !x.done) : undefined;
   const gpu = hw.gpus.map((g) => `${g.name}${g.vram_mb ? ` (${gb(g.vram_mb)})` : ""}`).join(", ");
   return (
     <section className="card stack" role="region" aria-label="Ollama">
       <h2 className="section-title">Gratis AI op deze computer (Ollama)</h2>
-      <p className="muted">
-        Geen AI-rekening, je gegevens blijven op je computer. Het kost wel schijfruimte, stroom en geheugen. Deze computer: werkgeheugen{" "}
-        {hw.ram_mb ? gb(hw.ram_mb) : "onbekend"}, videokaart {gpu || "geen of onbekend"}, vrije schijf {hw.free_disk_mb ? gb(hw.free_disk_mb) : "onbekend"}.
-      </p>
+      <p className="muted">Geen AI-rekening, je gegevens blijven op je computer. Het kost wel schijfruimte, stroom en geheugen.</p>
+      {/* B221: eerst de computercheck en één aanbevolen model met één knop; de hele lijst staat eronder. */}
+      <div className="ac-note stack" role="region" aria-label="Computercheck">
+        <b>Computercheck</b>
+        <span>
+          Werkgeheugen {hw.ram_mb ? gb(hw.ram_mb) : "onbekend"} · videokaart {gpu || "geen of onbekend"} · vrije schijf{" "}
+          {hw.free_disk_mb ? gb(hw.free_disk_mb) : "onbekend"}
+        </span>
+        {best ? (
+          <>
+            <span>
+              Aanbevolen voor deze computer: <b>{best.name}</b> — {best.description} (± {gb(best.approx_mb)} download)
+            </span>
+            {best.installed ? (
+              <span className="badge ok">Aanbevolen model is geïnstalleerd</span>
+            ) : !o.ollama.running ? (
+              <span className="muted">Installeer eerst Ollama hieronder; daarna zet je dit model er met één klik op.</span>
+            ) : (
+              <div className="row">
+                <button
+                  className="btn primary"
+                  disabled={busy !== null || !!bestPull}
+                  onClick={() =>
+                    void run(`p${best.name}`, async () => {
+                      await backend.ollamaPull(best.name);
+                      setPulls(await backend.ollamaPullProgress());
+                      reload();
+                    })
+                  }
+                >
+                  <Download size={16} aria-hidden /> Aanbevolen model installeren (± {gb(best.approx_mb)})
+                </button>
+                {bestPull && !bestPull.done && (
+                  <span className="muted" role="status">
+                    {bestPull.status}
+                    {bestPull.total > 0 ? ` · ${Math.round((bestPull.completed / bestPull.total) * 100)}%` : ""}
+                  </span>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <span>
+            Deze computer heeft weinig geheugen voor een lokale AI. Een klein model kan wel (zie hieronder), maar een AI met je eigen sleutel (bijv.
+            OpenAI) werkt dan sneller.
+          </span>
+        )}
+      </div>
       {!o.ollama.running ? (
         <div className="stack">
           <p className="error-text" role="status">
@@ -223,7 +269,8 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
               {bench.model}: {String(bench.tokens_per_second).replace(".", ",")} woorden per seconde (laden {String(bench.load_seconds).replace(".", ",")} s). Antwoord: "{bench.answer}"
             </p>
           )}
-          <h3>Modellen voor deze computer</h3>
+          <details className="mk-adv" open={!best || undefined}>
+          <summary>Andere modellen voor deze computer ({o.recommendations.length})</summary>
           <table className="log-table" aria-label="Aanbevolen modellen">
             <tbody>
               {o.recommendations.map((r) => {
@@ -271,6 +318,7 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
               })}
             </tbody>
           </table>
+          </details>
         </>
       )}
       {note && (

@@ -4207,6 +4207,20 @@ describe("Instellingen in inklapbare blokken (B220)", () => {
 });
 
 describe("Ollama installeren vanuit Instellingen (B221)", () => {
+  it("computercheck: ARNET kiest zelf het aanbevolen model en installeert het met één knop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const check = within(await screen.findByRole("region", { name: "Computercheck" }));
+    expect(check.getByText(/Werkgeheugen 16,0 GB/)).toBeTruthy();
+    const best = (await backend.aiconnectOverview()).recommendations.find((r) => r.fit === "aanrader")!;
+    expect(check.getByText(best.name)).toBeTruthy();
+    fireEvent.click(check.getByRole("button", { name: /Aanbevolen model installeren/ }));
+    await waitFor(async () => expect((await backend.aiconnectOverview()).ollama.models.some((m) => m.name === best.name)).toBe(true));
+    expect(await check.findByText("Aanbevolen model is geïnstalleerd")).toBeTruthy();
+  });
+
   it("Instellingen → AI & Agents toont Ollama-beheer met modellen voor deze computer en een downloadknop", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);
