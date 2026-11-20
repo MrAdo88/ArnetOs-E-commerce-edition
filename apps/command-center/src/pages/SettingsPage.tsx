@@ -1,4 +1,5 @@
 import { VoiceLibrary } from "../components/VoiceLibrary";
+import { OllamaSetup } from "./AiConnect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
 import { ArchiveRestore, BellRing, HardDriveDownload, KeyRound, LogIn, LogOut, PlugZap, Save, Trash2 } from "lucide-react";
@@ -1677,6 +1678,9 @@ export function SettingsPage() {
             );
           })}
         </div>
+
+        {/* B221: Ollama installeren en een model downloaden, met knoppen, meteen hier. */}
+        {shownProvider === "ollama" && <OllamaSetup onModels={() => void discover("ollama")} />}
 
         <ModelPicker
           provider={shownProvider}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -91,6 +91,35 @@ function Providers() {
       </button>
     </section>
   );
+}
+
+/**
+ * B221: dezelfde Ollama-kaart (installeren, modellen voor deze computer downloaden met voortgang) ook in
+ * Instellingen → AI & Agents, zodat je op een verse installatie niet vastloopt op "Ollama is niet bereikbaar"
+ * of "nog geen model gedownload". `onModels` hoort als het aantal geïnstalleerde modellen verandert.
+ */
+export function OllamaSetup({ onModels }: { onModels?: () => void }) {
+  const { backend } = useApp();
+  const [o, setO] = useState<AiConnectOverview | null>(null);
+  const [failed, setFailed] = useState(false);
+  const count = useRef<number | null>(null);
+  const tell = useRef(onModels);
+  tell.current = onModels;
+  const reload = useCallback(() => {
+    backend
+      .aiconnectOverview()
+      .then((x) => {
+        setO(x);
+        setFailed(false);
+        const n = x.ollama.models.length;
+        if (count.current !== null && count.current !== n) tell.current?.();
+        count.current = n;
+      })
+      .catch(() => setFailed(true));
+  }, [backend]);
+  useEffect(() => reload(), [reload]);
+  if (failed) return <p className="error-text">De stand van Ollama kon niet gelezen worden.</p>;
+  return o ? <Ollama o={o} reload={reload} /> : <p className="muted">Ollama controleren…</p>;
 }
 
 function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {

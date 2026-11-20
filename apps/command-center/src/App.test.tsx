@@ -4205,3 +4205,20 @@ describe("Instellingen in inklapbare blokken (B220)", () => {
     await waitFor(() => expect(sec("netwerk")?.open).toBe(true));
   });
 });
+
+describe("Ollama installeren vanuit Instellingen (B221)", () => {
+  it("Instellingen → AI & Agents toont Ollama-beheer met modellen voor deze computer en een downloadknop", async () => {
+    const backend = createMockBackend();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    settingsTile("AI & Agents");
+    const ollama = within(await screen.findByRole("region", { name: "Ollama" }));
+    expect(ollama.getByText(/Gratis AI op deze computer/)).toBeTruthy();
+    const list = within(ollama.getByRole("table", { name: "Aanbevolen modellen" }));
+    const name = (await backend.aiconnectOverview()).recommendations.find((r) => !r.installed && r.fit !== "te_groot")!.name;
+    fireEvent.click(list.getByRole("button", { name: `Download ${name}` }));
+    // Eerst zie je hoe groot het is (grote download alleen na een tweede klik).
+    fireEvent.click(await list.findByRole("button", { name: /Ja, ± .* downloaden/ }));
+    await waitFor(async () => expect((await backend.aiconnectOverview()).ollama.models.some((m) => m.name === name)).toBe(true));
+  });
+});
