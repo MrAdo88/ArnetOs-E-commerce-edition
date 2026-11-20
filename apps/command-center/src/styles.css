@@ -3687,3 +3687,4 @@ html[data-beweging="uit"] .fold-chev { transition: none; }
 .ia-tile small { display: none; }
 .ia-tile > .badge { font-size: 12px; padding: 2px 8px; }
 .ia-tile > .btn.small { padding: 4px 12px; min-height: 30px; }
+.fam-row th { text-align: left; padding-top: 14px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }

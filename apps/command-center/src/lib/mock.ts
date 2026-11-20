@@ -1593,15 +1593,30 @@ export function createMockBackend(
     return { ...tab };
   };
   const ollamaPulls: { name: string; status: string; completed: number; total: number; done: boolean; error: string | null }[] = [];
-  const OLLAMA_CATALOG: [string, string, number, number][] = [
-    ["llama3.2:3b", "Klein en snel; korte teksten en samenvattingen", 2000, 3500],
-    ["qwen2.5:3b", "Klein, goed in Nederlands en gestructureerde antwoorden", 1900, 3500],
-    ["gemma3:4b", "Klein model van Google, ook voor korte analyses", 3300, 5000],
-    ["qwen2.5:7b", "Aanrader voor agents: goede kwaliteit, werkt met opdrachten en JSON", 4700, 7000],
-    ["llama3.1:8b", "Algemeen sterk middelgroot model", 4900, 7500],
-    ["mistral:7b", "Europees model, vlot en algemeen", 4100, 6500],
-    ["qwen2.5:14b", "Beter redeneren en schrijven; vraagt een sterke computer", 9000, 12000],
-    ["gemma3:12b", "Groter model van Google; vraagt een sterke computer", 8100, 11000],
+  // Zelfde lijst als ollama_beheer::CATALOG (B221); de laatste waarde: aanrader voor agents mogelijk.
+  const OLLAMA_CATALOG: [string, string, number, number, boolean][] = [
+    ["qwen2.5:3b", "Qwen · klein, goed in Nederlands en gestructureerde antwoorden", 1900, 3500, true],
+    ["qwen2.5:7b", "Qwen · aanrader voor agents: goede kwaliteit, werkt met opdrachten en JSON", 4700, 7000, true],
+    ["qwen2.5:14b", "Qwen · beter redeneren en schrijven; vraagt een sterke computer", 9000, 12000, true],
+    ["qwen3:1.7b", "Qwen3 · nieuw en heel klein; denkt eerst na (trager), minder geschikt voor agents", 1400, 2800, false],
+    ["qwen3:4b", "Qwen3 · klein; denkt eerst na (trager), minder geschikt voor agents", 2500, 4300, false],
+    ["qwen3:8b", "Qwen3 · middelgroot; denkt eerst na (trager), minder geschikt voor agents", 5200, 7700, false],
+    ["qwen3:14b", "Qwen3 · groot; denkt eerst na, vraagt een sterke computer", 9300, 12500, false],
+    ["qwen3:32b", "Qwen3 · heel groot; alleen voor een zeer sterke computer", 20000, 25000, false],
+    ["llama3.2:1b", "Llama (Meta) · allerkleinst; voor een lichte computer", 1300, 2700, true],
+    ["llama3.2:3b", "Llama (Meta) · klein en snel; korte teksten en samenvattingen", 2000, 3500, true],
+    ["llama3.1:8b", "Llama (Meta) · algemeen sterk middelgroot model", 4900, 7500, true],
+    ["gemma3:1b", "Gemma (Google) · allerkleinst; alleen tekst", 806, 2000, true],
+    ["gemma3:4b", "Gemma (Google) · klein; leest ook afbeeldingen", 3400, 5000, true],
+    ["gemma3:12b", "Gemma (Google) · groter; leest ook afbeeldingen, vraagt een sterke computer", 8200, 11000, true],
+    ["gemma3:27b", "Gemma (Google) · heel groot; alleen voor een zeer sterke computer", 17000, 21000, true],
+    ["mistral:7b", "Mistral · Europees model, vlot en algemeen", 4400, 6500, true],
+    ["deepseek-r1:1.5b", "DeepSeek-R1 · denkt stap voor stap (trager); heel klein", 1100, 2500, false],
+    ["deepseek-r1:7b", "DeepSeek-R1 · denkt stap voor stap (trager); goed in rekenen en redeneren", 4700, 7000, false],
+    ["deepseek-r1:8b", "DeepSeek-R1 · denkt stap voor stap (trager); middelgroot", 5200, 7700, false],
+    ["deepseek-r1:14b", "DeepSeek-R1 · denkt stap voor stap; vraagt een sterke computer", 9000, 12000, false],
+    ["deepseek-r1:32b", "DeepSeek-R1 · heel groot; alleen voor een zeer sterke computer", 20000, 25000, false],
+    ["phi4:14b", "Phi-4 (Microsoft) · sterk in rekenen en redeneren; korte context", 9100, 12300, false],
   ];
   // App-koppelingen (B71). Demo: niets gaat echt naar buiten.
   const appAccounts: AppAccount[] = [];
@@ -2127,7 +2142,8 @@ export function createMockBackend(
         fit: (usable >= needs ? "past" : usable + 2000 >= needs ? "zwaar" : "te_groot") as "past" | "zwaar" | "te_groot" | "aanrader",
         installed: ollamaModels.some((m) => m.name === name),
       }));
-      const best = recs.filter((r) => r.fit === "past").sort((a, b) => b.needs_mb - a.needs_mb)[0];
+      const agentOk = (n: string) => OLLAMA_CATALOG.some((c) => c[0] === n && c[4]);
+      const best = recs.filter((r) => r.fit === "past" && agentOk(r.name)).sort((a, b) => b.needs_mb - a.needs_mb)[0];
       if (best) best.fit = "aanrader";
       const paid: { agent: string; provider: string; role: string }[] = [];
       for (const [agentId, store] of agentSettingsStore) {

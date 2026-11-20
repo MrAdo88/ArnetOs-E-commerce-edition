@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, Download, Gauge, Trash2 } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
@@ -15,6 +15,18 @@ import { BrandIcon } from "../components/BrandIcon";
 type Note = { ok: boolean; text: string } | null;
 
 const gb = (mb: number) => `${(mb / 1024).toFixed(1).replace(".", ",")} GB`;
+/** Familie van een Ollama-model, voor de koppen in de lijst (B221). */
+export function family(name: string): string {
+  const n = name.toLowerCase();
+  if (n.startsWith("qwen")) return "Qwen (Alibaba)";
+  if (n.startsWith("llama")) return "Llama (Meta)";
+  if (n.startsWith("gemma")) return "Gemma (Google)";
+  if (n.startsWith("mistral")) return "Mistral";
+  if (n.startsWith("deepseek")) return "DeepSeek";
+  if (n.startsWith("phi")) return "Phi (Microsoft)";
+  return "Overig";
+}
+
 const FIT: Record<string, string> = { aanrader: "Aanrader voor deze computer", past: "Past", zwaar: "Zwaar (traag)", te_groot: "Te groot voor deze computer" };
 const MODE: Record<string, string> = { gratis: "Gratis (op deze computer)", gemengd: "Gemengd: deels betaald", betaald: "Betaald (per gebruik)" };
 
@@ -273,10 +285,21 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
           <summary>Andere modellen voor deze computer ({o.recommendations.length})</summary>
           <table className="log-table" aria-label="Aanbevolen modellen">
             <tbody>
-              {o.recommendations.map((r) => {
+              {o.recommendations.map((r, i) => {
                 const p = pulls.find((x) => x.name === r.name);
+                // B221: per familie een kop (Qwen, Llama, Gemma, Mistral, DeepSeek, Phi).
+                const fam = family(r.name);
+                const head = i === 0 || family(o.recommendations[i - 1].name) !== fam;
                 return (
-                  <tr key={r.name}>
+                  <Fragment key={r.name}>
+                  {head && (
+                    <tr className="fam-row">
+                      <th colSpan={2} scope="colgroup">
+                        {fam}
+                      </th>
+                    </tr>
+                  )}
+                  <tr>
                     <td>
                       <strong>{r.name}</strong> <span className={`badge ${r.fit === "aanrader" ? "ok" : r.fit === "te_groot" ? "off" : ""}`}>{FIT[r.fit]}</span>
                       <div className="muted">
@@ -314,6 +337,7 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
                       )}
                     </td>
                   </tr>
+                  </Fragment>
                 );
               })}
             </tbody>
