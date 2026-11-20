@@ -665,6 +665,12 @@ jobs:
             keer om (eerst het voorstel, dan pas wijzigen). Getest met tests en nagebootste AI-diensten; nog niet met echte
             AI-diensten en nog niet op Windows of Mac.
 
+            v0.24.17: Nieuw onder Webshop: Aanvullen. ARNET laat zien welke producten binnenkort op raken en hoeveel je
+            ongeveer moet bijbestellen (op basis van je Shopify-verkoop van 30 dagen en de levertijd van je leverancier).
+            ARNET bestelt en betaalt niets. Elke winkelactie staat nu live in het venster onder het neurale web, met de
+            stappen die echt gebeurden: klaargezet, wacht op jou of routine, uitvoeren, gecontroleerd. Getest met tests en
+            in de demo; nog niet met je echte winkel en nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
