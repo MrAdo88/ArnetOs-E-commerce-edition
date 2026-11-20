@@ -445,7 +445,7 @@ pub fn clear_takeover(conn: &Connection, agent_id: &str) {
     let _ = conn.execute("DELETE FROM ai_takeovers WHERE agent_id = ?1", [agent_id]);
 }
 
-/// B228 (Harness 2.0): welk model een agent het laatst gebruikte en waarom. Blijft bewaard na een
+/// B230 (Harness 2.0): welk model een agent het laatst gebruikte en waarom. Blijft bewaard na een
 /// herstart, zodat ARIA en het scherm kunnen uitleggen waarom dit model werd gekozen.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ModelChoiceNote {
@@ -632,7 +632,7 @@ pub(crate) mod tests {
         let seen = seen.lock().unwrap();
         assert_eq!(seen.len(), 1, "alleen de gekoppelde AI is aangeroepen, Gemini niet");
         assert!(seen[0].2.contains("\"model\":\"gpt-4o-mini\""));
-        // B228: de reden van de keuze staat in de database (blijft na een herstart)
+        // B230: de reden van de keuze staat in de database (blijft na een herstart)
         let note = last_choice(&conn, "marketing").unwrap().unwrap();
         assert_eq!((note.provider.as_str(), note.model.as_str()), ("compatibel", "gpt-4o-mini"));
         assert!(note.reason.contains("Reservemodel"), "{}", note.reason);
@@ -784,7 +784,7 @@ pub(crate) mod tests {
         assert!(t.to_label == "Ollama" && t.reason.contains("niet ingevuld"), "{t:?}");
         let line = crate::agentbeheer::overview(&conn).unwrap().into_iter().find(|l| l.id == "marketing").unwrap();
         assert_eq!(line.takeover.as_ref().map(|t| t.to_label.as_str()), Some("Ollama"));
-        // B228: ook de modelkeuze met reden staat in de database
+        // B230: ook de modelkeuze met reden staat in de database
         let note = last_choice(&conn, "marketing").unwrap().unwrap();
         assert!(note.provider == "ollama" && note.reason.starts_with("Overgenomen door Ollama"), "{note:?}");
         // Test 11: de keuze van de gebruiker is niet gewijzigd...

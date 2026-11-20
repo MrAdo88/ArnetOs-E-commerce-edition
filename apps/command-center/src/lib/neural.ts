@@ -473,6 +473,13 @@ export interface NeuralEvent {
 
 export const EVENT_BUFFER = 120;
 
+/** Kleur van een lichtsignaal voor een echte gebeurtenis (gedeeld door het 2D- en het 3D-web). */
+export function eventRgb(e: Pick<NeuralEvent, "category" | "state" | "targetId">): string {
+  if (e.category === "model") return STATE_RGB.denkt;
+  if (e.targetId === "web" && e.state === "processing") return STATE_RGB.zoekt;
+  return { idle: STATE_RGB.uit, active: STATE_RGB.bezig, processing: STATE_RGB.tool, waiting: STATE_RGB.akkoord, completed: STATE_RGB.klaar, error: STATE_RGB.fout }[e.state];
+}
+
 /**
  * Houdt de vorige momentopname bij en maakt van echte veranderingen gebeurtenissen.
  * De eerste opname (ook na een herstart) is de basis: daar komen geen gebeurtenissen uit,

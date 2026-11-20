@@ -16,6 +16,34 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## ARNET Visual Engine 3D (B229) (20-11)
+
+🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd (uitleg: `docs/VISUAL-ENGINE-3D.md`).
+Three.js en React Three Fiber zitten erin (zonder drei, jouw keuze). Eerste toepassing: het **3D-web** onder
+Dashboard → ARNET Brain → Vergroten → 3D (draaien, van boven en onder, zoomen, onderdelen aanklikken; licht alleen
+bij echte gebeurtenissen). Bij Instellingen → Weergave: 3D-kwaliteit (automatisch, Eco, Balanced, Ultra) en
+"3D testen op deze computer". Getest met tests, in de browser en in de echte app op Linux; niet op Windows/macOS
+of met een grafische kaart. ⏳ Open:
+- jouw oordeel over het 3D-web (preview; het dashboard zelf is niet veranderd);
+- ARIA in 3D: wacht op een 3D-model van een ontwerper (jouw keuze a);
+- AvatarController voor alle agents: pas zinvol met echte 3D-modellen;
+- Windows, macOS en een computer met grafische kaart.
+
+## ARIA 2.5D: het levende portret (B228) (20-11)
+
+🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd (uitleg: `docs/ARIA-2D5.md`).
+Bij Instellingen → Weergave kies je 2D (vast portret), 2.5D (de goedgekeurde ARIA die leeft) of 3D (personage).
+2.5D: ademen, knipperen, kijken, hoofd draaien en knikken met diepte, uitdrukkingen, mond op het echte geluid;
+de achtergrond staat stil. ARIA volgt de stem en het werk dat zij uitzette. Master en lagen zijn door jou
+goedgekeurd. Getest met tests en in een browser in de bouwomgeving (zonder grafische kaart: 58–60 beelden per
+seconde in de rechterbalk); niet in de echte app, niet op Windows of macOS, niet met de echte stem. ⏳ Open:
+- jouw oordeel over de beweging (video en schermafbeeldingen in `docs/aria-2d5/`);
+- armen en handen (zwaaien, wijzen): pas mogelijk met goedgekeurd beeld van armen en handen;
+- een kantoor met skyline als achtergrond: pas mogelijk met goedgekeurd beeld;
+- ✅ beweging door jou goedgekeurd; rand rond de krullen en de tanden verfijnd;
+- ✅ geprobeerd in de echte app op Linux (virtueel scherm, zonder grafische kaart): werkt, ook in de uitklapbare balk (daar zat een fout, hersteld);
+- Windows en macOS, een computer met grafische kaart, en lipsync met de echte stem: nog niet getest.
+
 ## Modelregister: alleen gekoppelde AI krijgt een taak (B208) (20-11)
 
 ✅ Alle 4 fasen klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt

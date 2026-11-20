@@ -4105,7 +4105,7 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     expect(list.getAllByText("Aanbevolen (automatisch)").length).toBeGreaterThan(1);
   });
 
-  it("toont welk model de laatste taak deed en waarom (B228)", async () => {
+  it("toont welk model de laatste taak deed en waarom (B230)", async () => {
     const base = createMockBackend();
     const backend = {
       ...base,

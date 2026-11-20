@@ -48,7 +48,7 @@ pub struct AgentLine {
     pub tools: BTreeMap<String, Vec<String>>,
     /// Nam een andere AI de laatste taak over? (B226) `None` = de agent werkt met zijn eigen keuze.
     pub takeover: Option<modelregister::Takeover>,
-    /// B228: welk model de laatste taak deed en waarom (bewaard, ook na een herstart).
+    /// B230: welk model de laatste taak deed en waarom (bewaard, ook na een herstart).
     pub last_choice: Option<modelregister::ModelChoiceNote>,
 }
 

@@ -876,7 +876,7 @@ pub(crate) fn run_metered_format(
     Ok(done)
 }
 
-/// B228: waarom dit model het werk deed, in gewone woorden (voor het scherm en voor ARIA).
+/// B230: waarom dit model het werk deed, in gewone woorden (voor het scherm en voor ARIA).
 fn choice_reason(settings: &Settings, cfg: &AgentConfig, agent_id: &str, used_model: &str) -> (String, String) {
     let (primary_provider, primary_model) = resolve(settings, &cfg.model.primary);
     if (primary_provider, primary_model) == ("ollama", "auto") {

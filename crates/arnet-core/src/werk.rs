@@ -56,7 +56,7 @@ pub struct Tool {
     pub input: &'static str,
 }
 
-// --- B228 (Harness 2.0): vaste statusovergangen en een profiel per gereedschap ---
+// --- B230 (Harness 2.0): vaste statusovergangen en een profiel per gereedschap ---
 
 /// Welke statusovergangen een werkstroom mag maken. Klaar of geannuleerd is definitief, en COMPLETED kan
 /// alleen na VERIFYING: "klaar" zonder controle bestaat niet. Dezelfde status opnieuw zetten (andere
@@ -820,7 +820,7 @@ fn shorten(s: &str, max: usize) -> String {
 
 /// Status van de werkstroom én van de bijbehorende taak (pagina Taken, cijfers per agent).
 fn set_state(conn: &Connection, item: &WorkItem, state: &str, next_action: &str) -> Result<(), String> {
-    // B228: de echte huidige status (niet die van een mogelijk verouderde kopie) bepaalt of het mag.
+    // B230: de echte huidige status (niet die van een mogelijk verouderde kopie) bepaalt of het mag.
     let current: String = conn.query_row("SELECT state FROM work_items WHERE id = ?1", [item.id], |r| r.get(0)).map_err(err)?;
     if !transition_allowed(&current, state) {
         return Err(format!("Ongeldige statusovergang voor werkstroom #{}: {current} → {state}", item.id));
@@ -828,7 +828,7 @@ fn set_state(conn: &Connection, item: &WorkItem, state: &str, next_action: &str)
     conn.execute("UPDATE work_items SET state = ?1, next_action = ?2, updated_at = ?3 WHERE id = ?4", params![state, next_action, now(), item.id])
         .map_err(err)?;
     if state == QUEUED {
-        // B228: terug in de wachtrij = meteen beschikbaar, tenzij een nieuwe poging hierna een wachttijd zet.
+        // B230: terug in de wachtrij = meteen beschikbaar, tenzij een nieuwe poging hierna een wachttijd zet.
         conn.execute("UPDATE work_items SET lease_until = NULL WHERE id = ?1", [item.id]).map_err(err)?;
     }
     if let Some(t) = item.task_id {
@@ -1038,7 +1038,7 @@ pub fn step(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &E
         .prepare(&format!("SELECT {COLS} FROM work_items w JOIN agents a ON a.id = w.agent_id WHERE w.state = ?1 AND a.status = 'actief' AND (w.lease_until IS NULL OR w.lease_until <= ?3) ORDER BY w.priority DESC, w.id LIMIT ?2"))
         .map_err(err)?;
     // Alleen werk van actieve agents (B87): een gepauzeerde agent houdt zijn werk in de wachtrij.
-    // B228: werk dat na een mislukte poging nog moet wachten (lease_until in de toekomst) slaat deze ronde over.
+    // B230: werk dat na een mislukte poging nog moet wachten (lease_until in de toekomst) slaat deze ronde over.
     let todo: Vec<WorkItem> = stmt.query_map(params![QUEUED, ITEMS_PER_ROUND as i64, now()], row).map_err(err)?.collect::<Result<_, _>>().map_err(err)?;
     for item in &todo {
         if emergency_active(paths) {
@@ -1079,7 +1079,7 @@ fn resolve_approvals(conn: &Connection, paths: &Paths, settings: &Settings, endp
                     let name = p["naam"].as_str().unwrap_or_default().to_string();
                     let (ok, out) = match run_tool(conn, paths, settings, endpoints, &item, &name, &p["invoer"]) {
                         Ok(o) => (true, o),
-                        // B228: onderbroken schrijfactie: niet als mislukte stap boeken (dan zou een volgende
+                        // B230: onderbroken schrijfactie: niet als mislukte stap boeken (dan zou een volgende
                         // poging hem opnieuw uitvoeren), maar geblokkeerd tot de gebruiker heeft nagekeken.
                         Err(e) if uncertain_write(&e) => {
                             add_step(conn, item.id, "controle", Some(&name), None, &e, false)?;
@@ -1566,7 +1566,7 @@ fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) ->
         append_log(paths, &fresh.agent_name, "Werkstroom mislukt", &format!("#{} {}: {why}", fresh.id, fresh.title))?;
         propose_lesson(conn, paths, &fresh, &format!("Mislukt: {why}"));
     } else {
-        // B228: oplopende wachttijd tussen pogingen (30 s, 60 s, …, hooguit 10 min), zodat een dienst
+        // B230: oplopende wachttijd tussen pogingen (30 s, 60 s, …, hooguit 10 min), zodat een dienst
         // die even overbelast is of een limiet geeft niet meteen opnieuw wordt bestookt.
         let wait = backoff_secs(fresh.attempts);
         set_state(conn, &fresh, QUEUED, &format!("Nieuwe poging over {wait} s: {why}"))?;
@@ -1576,7 +1576,7 @@ fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) ->
     Ok(())
 }
 
-/// B228: wachttijd vóór poging `attempts + 1` (in seconden): 30 · 2^(attempts − 1), hooguit 600.
+/// B230: wachttijd vóór poging `attempts + 1` (in seconden): 30 · 2^(attempts − 1), hooguit 600.
 pub fn backoff_secs(attempts: i64) -> i64 {
     let n = attempts.clamp(1, 6) - 1;
     (30i64 << n).min(600)
@@ -2120,7 +2120,7 @@ fn read_batch(v: &Value, cfg: &agentconfig::AgentConfig, local_recovery: bool) -
 }
 
 fn run_tool(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &Endpoints, item: &WorkItem, name: &str, input: &Value) -> Result<String, String> {
-    // B228: een schrijfactie naar buiten (winkel, webhook, GitHub) gebeurt per werkstroom hooguit één keer,
+    // B230: een schrijfactie naar buiten (winkel, webhook, GitHub) gebeurt per werkstroom hooguit één keer,
     // ook na een nieuwe poging of een herstart midden in de actie.
     if tool(name).is_some_and(|t| profile(t).external_write) {
         let key = input.to_string();
@@ -2992,7 +2992,7 @@ mod tests {
         let waiting = get(&conn, item.id).unwrap();
         assert_eq!(waiting.state, QUEUED);
         assert!(waiting.next_action.starts_with("Nieuwe poging over 30 s"), "{}", waiting.next_action);
-        // B228: tijdens de wachttijd slaat de volgende ronde dit werk over (geen AI-aanroep).
+        // B230: tijdens de wachttijd slaat de volgende ronde dit werk over (geen AI-aanroep).
         assert_eq!(step(&conn, &p, &s, &Endpoints::default()).unwrap(), 0);
         assert_eq!(get(&conn, item.id).unwrap().state, QUEUED);
         // De wachttijd is voorbij (nagebootst): de tweede poging volgt.
@@ -3682,7 +3682,7 @@ mod tests {
     }
 
     #[test]
-    fn b228_statusovergangen_klaar_alleen_na_controle_en_definitief() {
+    fn b230_statusovergangen_klaar_alleen_na_controle_en_definitief() {
         // Geldige weg
         for (a, b) in [(QUEUED, RUNNING), (RUNNING, VERIFYING), (VERIFYING, COMPLETED), (RUNNING, APPROVAL_REQUIRED), (APPROVAL_REQUIRED, QUEUED), (FAILED, QUEUED), (BLOCKED, QUEUED)] {
             assert!(transition_allowed(a, b), "{a} → {b}");
@@ -3706,13 +3706,13 @@ mod tests {
     }
 
     #[test]
-    fn b228_wachttijd_tussen_pogingen_loopt_op_met_maximum() {
+    fn b230_wachttijd_tussen_pogingen_loopt_op_met_maximum() {
         assert_eq!([1, 2, 3, 4, 5, 6, 9].map(backoff_secs), [30, 60, 120, 240, 480, 600, 600]);
         assert_eq!(backoff_secs(0), 30);
     }
 
     #[test]
-    fn b228_profiel_per_gereedschap() {
+    fn b230_profiel_per_gereedschap() {
         let all = tool_profiles();
         assert_eq!(all.len(), TOOLS.len());
         let p = |id: &str| all.iter().find(|t| t.id == id).cloned().unwrap();
@@ -3729,7 +3729,7 @@ mod tests {
     }
 
     #[test]
-    fn b228_externe_schrijfactie_hooguit_een_keer_per_werkstroom() {
+    fn b230_externe_schrijfactie_hooguit_een_keer_per_werkstroom() {
         let (_d, p, conn) = setup();
         let s = Settings { shopify_shop: "mijnwinkel".into(), ..Settings::default() };
         conn.execute("INSERT INTO shopify_products (id, title, status, inventory, tracks_inventory, price_cents) VALUES ('gid://shopify/Product/1', 'Bamboe telefoonhoes', 'ACTIVE', 3, 1, 2495)", []).unwrap();
@@ -4391,7 +4391,7 @@ mod tests {
         // Opruimen zodra het werk klaar is; daarna is er weer ruimte.
         assert_eq!(crate::hulpagent::cleanup(&conn, &p).unwrap(), 0, "er loopt nog werk");
         conn.execute("UPDATE work_items SET result = 'klaar' WHERE id = ?1", params![child.id]).unwrap();
-        // B228: klaar alleen via uitvoeren en controleren.
+        // B230: klaar alleen via uitvoeren en controleren.
         for s in [RUNNING, VERIFYING, COMPLETED] {
             set_state(&conn, &get(&conn, child.id).unwrap(), s, "").unwrap();
         }
@@ -4504,7 +4504,7 @@ mod tests {
         assert!(steps(&conn, parent.id).unwrap().iter().any(|s|
             s.kind == "overdrachtcontrole" && s.ok));
 
-        // Afronden gebeurt alleen tijdens het uitvoeren (B228: QUEUED → VERIFYING mag niet).
+        // Afronden gebeurt alleen tijdens het uitvoeren (B230: QUEUED → VERIFYING mag niet).
         set_state(&conn, &get(&conn, parent.id).unwrap(), RUNNING, "").unwrap();
         let parent_now = get(&conn, parent.id).unwrap();
         finish(&conn, &p, &settings, &Endpoints::default(), &parent_now,

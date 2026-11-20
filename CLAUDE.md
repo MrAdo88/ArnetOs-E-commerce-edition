@@ -17,7 +17,7 @@ staat op main (zie [Stabilisatieplan](docs/STABILISATIE.md)). Wat blijft gelden 
 
 ---
 
-## Harness 2.0 (B228): hervatten
+## Harness 2.0 (B230): hervatten
 
 Bij werk aan de harness (orchestratie, gereedschap, modelrouter, verificatie): lees eerst
 `docs/harness/PROGRESS.md` (stand, eerstvolgende taak, hervatprocedure), `ACCEPTANCE.md` en `BLOCKERS.md`.

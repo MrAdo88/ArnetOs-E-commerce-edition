@@ -19,12 +19,12 @@ computer; dat staat er pas als de founder (of een native test) het bevestigd hee
 | T11 | Projectcontext na herstart | `geheugen::tests::toevoegen_zoeken_wijzigen_wissen` (SQLite) | **gedeeltelijk**: opslag getest, "na herstart" niet als eigen test |
 | T12 | Werk verdelen over agents | `werk::tests::automatische_specialist_delegeert_eenduidig_en_nooit_dubbel`, `router_controleert_ontvangerrechten_en_belasting` | getest |
 | T13 | Gestructureerde, verifieerbare resultaten | `werk::tests::onafhankelijke_overdrachtcontrole_weigert_lege_of_onbewezen_resultaten` | getest |
-| T14 | Ongeldige toolaanroep veilig geweigerd | `werk::tests::gereedschapsnaam_als_actie_doorloopt_dezelfde_rechtencontrole`, `zonder_recht_geen_gereedschap_en_verzonnen_prijs_geweigerd`, `b228_statusovergangen_klaar_alleen_na_controle_en_definitief` | getest |
+| T14 | Ongeldige toolaanroep veilig geweigerd | `werk::tests::gereedschapsnaam_als_actie_doorloopt_dezelfde_rechtencontrole`, `zonder_recht_geen_gereedschap_en_verzonnen_prijs_geweigerd`, `b230_statusovergangen_klaar_alleen_na_controle_en_definitief` | getest |
 | T15 | Dashboard toont echte activiteit | `liveshell` tests (live venster uit het logboek), `NeuralWeb.test.tsx` | getest |
 | T16 | Softwarefout zonder ongecontroleerde crash | — | **open**: geen gerichte test |
 | T17 | Betaalde fallback geblokkeerd | `modelregister::tests::t12_betaald_reservemodel_niet_zonder_toestemming`, `t12c_…` | getest |
 | T18 | Prompt-injectie geïsoleerd | `werk::tests::sturingspoging_in_uitkomst_van_gereedschap_wordt_gemarkeerd_en_gelogd`, `injectie` tests | getest |
-| T19 | Geen dubbele write na retry | `werk::tests::b228_externe_schrijfactie_hooguit_een_keer_per_werkstroom` | getest (nieuw, B228) |
+| T19 | Geen dubbele write na retry | `werk::tests::b230_externe_schrijfactie_hooguit_een_keer_per_werkstroom` | getest (nieuw, B230) |
 | T20 | Lopende workflow betrouwbaar stoppen | `runtime::tests::emergency_stop_means_nothing_happens`, `werk::tests::noodstop_annuleren_en_herstel_na_onderbreking` | getest |
 
 Getest: 18 van 20. Gedeeltelijk: T11. Open: T16. Geverifieerd in de echte app: nog niet gemeten.
