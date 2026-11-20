@@ -3080,6 +3080,10 @@ export interface Weergave {
   avatar_motion: boolean;
   /** Avatar van ARIA uit de Avatar Collection; "" = het vaste portret. */
   aria_avatar?: string;
+  /** Hoe ARIA getoond wordt (B228): "2d" vast portret, "2.5d" levend met diepte, "3d" personage; "" = zoals voorheen (3D als er een personage gekozen is). */
+  aria_weergave?: "" | "2d" | "2.5d" | "3d";
+  /** Kwaliteit van de 3D-weergave (B229); standaard automatisch. */
+  visual_kwaliteit?: "auto" | "eco" | "balanced" | "ultra";
   hidden_blocks: HomeBlock[];
   block_order: HomeBlock[];
   display_name: string;

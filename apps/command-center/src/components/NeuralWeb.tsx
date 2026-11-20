@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { detectGpu } from "../lib/visual3d/capability";
+import { resolveQuality } from "../lib/visual3d/quality";
+
+// De 3D-weergave (B229) wordt pas geladen als iemand haar kiest: Three.js zit niet in de opstart.
+const NeuralWeb3D = lazy(() => import("./visual3d/NeuralWeb3D"));
 import {
   Bot,
   BookOpen,
@@ -28,6 +33,7 @@ import {
   agentViews,
   coreIntensity,
   deriveNodes,
+  eventRgb,
   isLive,
   NeuralEngine,
   NODE_ORDER,
@@ -92,15 +98,6 @@ const AGENT_NODE_STATE: Record<AgentState, NodeState> = {
   voltooid: "klaar",
   rust: "rust",
   gepauzeerd: "gepauzeerd",
-};
-
-const EVENT_RGB: Record<NeuralEvent["state"], string> = {
-  idle: STATE_RGB.uit,
-  active: STATE_RGB.bezig,
-  processing: STATE_RGB.tool,
-  waiting: STATE_RGB.akkoord,
-  completed: STATE_RGB.klaar,
-  error: STATE_RGB.fout,
 };
 
 const LIVE_STEP_ROOTS = 4;
@@ -434,7 +431,7 @@ function Stage({ nodes, agents, intensity, big, selected, onSelect, expanded, su
       subscribe((events) => {
         const now = performance.now();
         for (const e of events) {
-          const rgb = e.category === "model" ? STATE_RGB.denkt : e.targetId === "web" && e.state === "processing" ? STATE_RGB.zoekt : EVENT_RGB[e.state];
+          const rgb = eventRgb(e);
           pulses.current.push({ from: e.sourceId, to: e.targetId ?? null, rgb, start: now, dur: e.targetId ? 1500 : 1100 });
         }
         pulses.current = pulses.current.slice(-40);
@@ -1090,6 +1087,13 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
               ? "Wacht op jou"
               : "Rustig";
   const select = useCallback((id: NodeId | "brain" | null) => setSelected(id), []);
+  // 3D (B229): alleen in de vergrote weergave en alleen met WebGL2. Het dashboard zelf blijft 2D.
+  const { weergave } = useApp();
+  const [view3d, setView3d] = useState(false);
+  const [note3d, setNote3d] = useState<string | null>(null);
+  const gpu = useMemo(() => (big ? detectGpu() : null), [big]);
+  const quality = gpu ? resolveQuality(weergave.visual_kwaliteit, gpu) : null;
+  const show3d = big && view3d && quality !== null;
   const detail = selected ? <Detail id={selected} nodes={nodes} agents={agents} events={src.events} expanded={expanded} setExpanded={setExpanded} onClose={() => setSelected(null)} summary={summary} /> : null;
 
   return (
@@ -1109,6 +1113,24 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
           {src.offline ? "Geen verbinding" : "Live"}
         </span>
         <div className="nw-btns">
+          {big && (
+            <span className="nw-view" role="group" aria-label="Weergave van het web">
+              <button aria-pressed={!show3d} onClick={() => setView3d(false)}>
+                2D
+              </button>
+              <button
+                aria-pressed={show3d}
+                disabled={quality === null}
+                title={quality === null ? gpu?.reason ?? "3D is hier niet beschikbaar" : "Draaien, kantelen en zoomen; klik een onderdeel aan"}
+                onClick={() => {
+                  setNote3d(null);
+                  setView3d(true);
+                }}
+              >
+                3D
+              </button>
+            </span>
+          )}
           <button onClick={() => focusRef.current?.()} title="Volg de drukste taak">
             <Target size={13} aria-hidden /> Volg taak
           </button>
@@ -1138,6 +1160,28 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
         <Side src={src} agents={agents} big={big} />
         <LiveShell shell={shell} />
         <div className="nw-center">
+          {note3d && big && <p className="nw-3d-note" role="status">{note3d}</p>}
+          {show3d ? (
+            <Suspense fallback={<p className="nw-3d-note">3D laden…</p>}>
+              <NeuralWeb3D
+                nodes={nodes}
+                subscribe={src.subscribe}
+                selected={selected}
+                onSelect={select}
+                quality={quality}
+                adaptive={(weergave.visual_kwaliteit ?? "auto") === "auto"}
+                motion={weergave.motion && !reducedMotion()}
+                focusRef={focusRef}
+                resetRef={resetRef}
+                zoomRef={zoomRef}
+                summary={summary}
+                onFail={(reason) => {
+                  setView3d(false);
+                  setNote3d(reason);
+                }}
+              />
+            </Suspense>
+          ) : (
           <Stage
             nodes={nodes}
             agents={agents}
@@ -1153,6 +1197,7 @@ function Panel({ src, shell, big, onExpand, onClose, paused = false, widgets, to
             summary={summary}
             paused={paused}
           />
+          )}
           {big && (
             <div className="nw-legend" aria-label="Kleuren">
               {LEGEND.map(([s, t]) => (

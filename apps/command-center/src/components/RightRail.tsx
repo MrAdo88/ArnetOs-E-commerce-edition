@@ -8,6 +8,8 @@ import type { Agent, Approval, WorkItem } from "../lib/types";
 import { AgentAvatar, agentState, currentWork, workProgress, type AgentState } from "./AgentAvatar";
 import { Chat } from "./Chat";
 import { VoicePanel } from "./VoicePanel";
+import { ariaWorkState } from "../lib/agentState";
+import { ARIA_STAGE_SLOT } from "./AriaAvatar";
 import { currentTurn, say as speechSay } from "../lib/ariaSpeech";
 import { splitSentences } from "../lib/sentences";
 import { DevActivity } from "./DevActivity";
@@ -239,6 +241,8 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
           <>
             <section className="rail-profile" aria-label={`${aria}, jouw AI Teamleider`}>
               <img className="rail-portrait" src={`${import.meta.env.BASE_URL}brand/aria-teamleider.webp`} alt="" draggable={false} />
+              {/* Plek voor ARIA 2.5D (B228): het levende personage neemt hier de plaats van het vaste portret in. */}
+              <div className={ARIA_STAGE_SLOT} />
               <div className="rail-id">
                 <b>{aria}</b>
                 <small>Jouw AI Teamleider</small>
@@ -266,6 +270,7 @@ export function RightRail({ onClose, drawer = false }: { onClose?: () => void; d
 
             <VoicePanel
               agentId={selected}
+              ariaWork={ariaWorkState(w, stop)}
               agentLabel={selected === "aria" ? aria : chosen?.name ?? selected}
               onSpoken={(text) => setSpoken({ text, nonce: Date.now(), voice: true })}
               quick={

@@ -2810,7 +2810,7 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .rail-online.off { color: #f0b54a; border-color: rgba(232, 171, 57, 0.4); }
 .rail-online.off i { background: #e8ab39; }
 .rail-ctrls { position: absolute; right: 10px; top: 12px; display: flex; flex-direction: column; gap: 7px; z-index: 1; }
-.rail-ctrls button { display: flex; align-items: center; gap: 8px; width: 124px; padding: 7px 12px; border-radius: 12px; border: 1px solid var(--border); background: rgba(10, 20, 50, 0.78); color: var(--text); font-size: 13.5px; cursor: pointer; }
+.rail-ctrls button { display: flex; align-items: center; gap: 7px; width: 112px; padding: 6px 10px; border-radius: 12px; border: 1px solid var(--border); background: rgba(10, 20, 50, 0.78); color: var(--text); font-size: 13.5px; cursor: pointer; }
 .rail-ctrls button:hover, .rail-ctrls button[aria-expanded="true"] { border-color: #6d5cff; }
 .rail-pop { position: absolute; right: 142px; top: 12px; z-index: 5; width: 260px; background: #101f3e; border: 1px solid #5a4cff; border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); font-size: 13px; }
 .rail-voice { padding: 0 12px; }
@@ -2852,7 +2852,7 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
   .rail-id b { font-size: 22px; }
   .rail-online { margin-top: 4px; }
   .rail-ctrls { top: 6px; gap: 4px; }
-  .rail-ctrls button { padding: 4px 10px; font-size: 12.5px; }
+  .rail-ctrls button { width: 104px; padding: 4px 8px; font-size: 12px; gap: 6px; }
   .shell.with-rail > .rail .rail-scroll, .rail.drawer .rail-scroll { min-height: 294px; }
   .shell.with-rail > .rail .rail-chat, .rail.drawer .rail-chat { min-height: min(300px, 30vh); }
 }
@@ -3191,6 +3191,26 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .aria-avatar canvas, .aria-avatar svg { border-radius: 16px; }
 .aria-avatar-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
 
+/* ARIA 2.5D (B228): twee doeken boven elkaar; het onderste (de kamer) staat vast */
+.aria-2d5 { position: relative; aspect-ratio: 1323 / 2020; border-radius: 16px; overflow: hidden; background: #0a1024; flex: none; contain: layout paint; }
+.aria-2d5-still { display: block; object-fit: cover; }
+.aria-2d5-layer { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* In de kop van de rechterbalk: op de plaats van het vaste portret, even hoog als de kop (210) */
+/* ARIA in het midden van de kop (founder, 20-11). Is de balk te smal, dan schuift ze net zo ver naar rechts dat de
+   naam en de statusregel links leesbaar blijven, maar nooit onder de knoppen. --aria-w = breedte van het portret. */
+.rail-ctrls button svg { flex: none; }
+.rail-profile { --aria-w: 138px; --aria-tekst: 168px; --aria-knoppen: 122px; } /* --aria-tekst: tot hier mag ARIA komen; de zachte rand van het portret valt dan net over de statusregel, haar gezicht niet */
+@media (max-height: 900px) { .rail-profile { --aria-w: 100px; --aria-knoppen: 114px; } }
+.rail-aria-slot { position: absolute; top: 0; bottom: 0; right: max(var(--aria-knoppen), min(calc(50% - var(--aria-w) / 2), calc(100% - var(--aria-tekst) - var(--aria-w)))); }
+.rail-aria-slot:empty { display: none; }
+.rail-aria-slot .aria-avatar { margin: 0; height: 100%; }
+.rail-aria-slot .aria-2d5 { height: 100%; width: auto !important; max-width: none !important; border-radius: 0; background: transparent; -webkit-mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); mask-image: radial-gradient(70% 78% at 50% 45%, #000 62%, transparent 100%); }
+.rail-profile:has(.rail-aria-slot .aria-2d5) .rail-portrait { display: none; }
+.aria-2d5-meter { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(4, 8, 20, 0.72); color: #dbeafe; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.aria-2d5-preview { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; margin: 8px 0 12px; }
+.aria-2d5-preview-side { flex: 1 1 220px; min-width: 0; }
+.aria-2d5-preview-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+
 /* ---------- Neuraal web (B157): levend overzicht van ARNET op het dashboard ---------- */
 .nw {
   container-type: inline-size;
@@ -3232,6 +3252,23 @@ html[dir="rtl"] .section-title, html[dir="rtl"] .nav-label { letter-spacing: 0; 
 .nw-bar.unknown b { width: 35%; background: linear-gradient(90deg, transparent, #38bdf8, transparent); animation: nw-indet 1.6s ease-in-out infinite; }
 @keyframes nw-indet { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
 .nw-center { position: relative; flex: 1; min-width: 0; }
+.nw-3d, .nw-3d .v3d { position: absolute; inset: 0; }
+.v3d canvas { display: block; touch-action: none; cursor: grab; }
+.v3d canvas:active { cursor: grabbing; }
+.nw-3d-note { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); z-index: 3; margin: 0; padding: 6px 12px; border-radius: 10px; background: rgba(8, 14, 34, 0.85); border: 1px solid var(--border); font-size: 12.5px; color: var(--muted); max-width: 80%; text-align: center; }
+.v3d { position: relative; }
+.v3d-meter { position: absolute; left: 8px; top: 8px; padding: 2px 8px; border-radius: 999px; background: rgba(4, 8, 20, 0.72); color: #dbeafe; font-size: 11.5px; font-variant-numeric: tabular-nums; pointer-events: none; }
+.v3d-choice { margin: 10px 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.v3d-test { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; width: 100%; }
+.v3d-test .v3d { width: 300px; max-width: 100%; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; background: radial-gradient(70% 70% at 50% 40%, #1b2f6e, #0a1024); }
+.v3d-test .v3d canvas { width: 100% !important; height: 100% !important; }
+.v3d-test-info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; font-size: 12.5px; flex: 1 1 220px; }
+.v3d-test-info dt { color: var(--muted); }
+.v3d-test-info dd { margin: 0; }
+.nw-view { display: inline-flex; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; }
+.nw-view button { border: 0 !important; border-radius: 0 !important; }
+.nw-view button[aria-pressed="true"] { background: linear-gradient(90deg, #4338ca, #7c3aed); color: #fff; }
+.nw-view button:disabled { opacity: 0.45; cursor: not-allowed; }
 .nw-stage { position: absolute; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
 .nw-stage:active { cursor: grabbing; }
 .nw-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

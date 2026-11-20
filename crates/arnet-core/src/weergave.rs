@@ -40,6 +40,11 @@ pub struct Weergave {
     /// Avatar van ARIA uit de Avatar Collection (bijv. "maya"); leeg = het vaste portret.
     /// Alleen een uiterlijk: geen rol, recht of werkstroom.
     pub aria_avatar: String,
+    /// Hoe ARIA getoond wordt (B228): "2d" (vast portret), "2.5d" (levend met diepte) of "3d"
+    /// (personage uit de collectie). Leeg = zoals voorheen: 3D als er een personage gekozen is.
+    pub aria_weergave: String,
+    /// Kwaliteit van de 3D-weergave (B229): "auto" (standaard), "eco", "balanced" of "ultra".
+    pub visual_kwaliteit: String,
     pub hidden_blocks: Vec<String>,
     pub block_order: Vec<String>,
     /// Naam in de begroeting ("Goedemiddag, Sanne"); leeg = zonder naam.
@@ -180,6 +185,8 @@ impl Default for Weergave {
             motion: true,
             avatar_motion: true,
             aria_avatar: String::new(),
+            aria_weergave: String::new(),
+            visual_kwaliteit: "auto".into(),
             hidden_blocks: Vec::new(),
             block_order: BLOCKS.iter().map(|b| b.to_string()).collect(),
             display_name: String::new(),
@@ -255,6 +262,12 @@ impl Weergave {
         }
         if !self.aria_avatar.is_empty() && !page_id(&self.aria_avatar) {
             return Err("Onbekende avatar voor de assistent".into());
+        }
+        if !["auto", "eco", "balanced", "ultra"].contains(&self.visual_kwaliteit.as_str()) {
+            return Err("Kies 3D-kwaliteit automatisch, Eco, Balanced of Ultra".into());
+        }
+        if !["", "2d", "2.5d", "3d"].contains(&self.aria_weergave.as_str()) {
+            return Err("Kies 2D, 2.5D of 3D voor de assistent".into());
         }
         if !plain_text(&self.voice_id, 80) {
             return Err("Onbekende stem".into());
@@ -479,6 +492,18 @@ mod tests {
         assert_eq!(w.assistant_name, "ARIA");
         assert!(w.avatar_motion, "oud bestand zonder het veld: avataranimaties aan");
         assert_eq!(w.aria_avatar, "", "oud bestand zonder het veld: vast portret");
+        assert_eq!(w.aria_weergave, "", "oud bestand zonder het veld: weergave zoals voorheen");
+        // Weergave van ARIA (B228): alleen 2D, 2.5D of 3D; de keuze blijft bewaard.
+        let keuze = Weergave { aria_weergave: "2.5d".into(), ..Weergave::default() };
+        save(&p, &keuze).unwrap();
+        assert_eq!(load(&p).aria_weergave, "2.5d");
+        assert!(Weergave { aria_weergave: "4d".into(), ..Weergave::default() }.validate().is_err());
+        // 3D-kwaliteit (B229): oud bestand = automatisch; alleen de vier standen.
+        assert_eq!(w.visual_kwaliteit, "auto");
+        assert!(Weergave { visual_kwaliteit: "max".into(), ..Weergave::default() }.validate().is_err());
+        let eco = Weergave { visual_kwaliteit: "eco".into(), ..Weergave::default() };
+        save(&p, &eco).unwrap();
+        assert_eq!(load(&p).visual_kwaliteit, "eco");
     }
 
     #[test]

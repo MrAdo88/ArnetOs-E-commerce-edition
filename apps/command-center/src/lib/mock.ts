@@ -1934,6 +1934,8 @@ export function createMockBackend(
       if (!next.pinned.every((x) => /^[a-z_-]{1,40}$/.test(x))) throw "Onbekende pagina bij vastgepinde apps";
       if (![...next.hidden_blocks, ...next.block_order].every((b) => HOME_BLOCKS.includes(b))) throw "Onbekend blok op Home";
       if (next.aria_avatar && !/^[a-z_-]{1,40}$/.test(next.aria_avatar)) throw "Onbekende avatar voor de assistent";
+      if (!["", "2d", "2.5d", "3d"].includes(next.aria_weergave ?? "")) throw "Kies 2D, 2.5D of 3D voor de assistent";
+      if (!["auto", "eco", "balanced", "ultra"].includes(next.visual_kwaliteit ?? "auto")) throw "Kies 3D-kwaliteit automatisch, Eco, Balanced of Ultra";
       {
         // Aanpas-studio: zelfde regels als AvatarCustom::valid in arnet-core/weergave.rs
         const entries = Object.entries(next.avatar_custom ?? {});
