@@ -21,7 +21,7 @@ Wat ontbrak: één plek die bijhoudt welke AI **nu** bruikbaar is, en een contro
 | Fase | Wat | Stand |
 |---|---|---|
 | 1 | Modelregister + voorcontrole vóór elke taak + leren van echte fouten | ✅ |
-| 2 | Automatisch toewijzen: ongeldige keuze vervangen door het best passende gekoppelde model; "Aanbevolen (automatisch)" en "één model voor alle agents"; bestaande foute toewijzingen omzetten | ✅ in de kern (B212); knoppen in het scherm = fase 3 |
+| 2 | Automatisch toewijzen: ongeldige keuze vervangen door het best passende gekoppelde model; "Aanbevolen (automatisch)" en "één model voor alle agents"; bestaande foute toewijzingen omzetten | ✅ in de kern (B213); knoppen in het scherm = fase 3 |
 | 3 | Schermen: Instellingen → AI-modellen (koppelingen, gezondheid, modellen) en de eenvoudige keuze bij Agents → Instellingen | ⏳ |
 | 4 | Automatisch herberekenen bij koppelen/ontkoppelen en bij opstarten; controle op wat een model kan (gereedschap/tool calling, beeld); herstel van lopende taken; rest van de tests | ⏳ |
 
@@ -44,7 +44,7 @@ De voorcontrole doet in het gewone geval geen netwerkverzoek en kost dus geen ge
 **Geld:** er verandert niets aan de bestaande regel. Een betaalde AI neemt het alleen over als jij per agent
 "Betaalde AI mag het overnemen" hebt aangezet, en altijd binnen je budget.
 
-## Hoe fase 2 werkt (B212)
+## Hoe fase 2 werkt (B213)
 
 **1. Vanzelf doorschakelen tijdens een taak.** Kan geen enkele keuze van een agent werken (niet gekoppeld,
 sleutel geweigerd, tegoed op, Ollama uit), dan zoekt de kern één keer een AI die wél werkt, in deze volgorde:

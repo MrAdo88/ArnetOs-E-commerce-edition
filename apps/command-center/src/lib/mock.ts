@@ -170,6 +170,8 @@ import type {
   BusinessOpRow,
   BolOffer,
   WooItem,
+  StockSyncConfig,
+  StockSyncDiff,
   BusinessRule,
   ShopVariant,
 } from "./types";
@@ -1620,6 +1622,41 @@ export function createMockBackend(
     ["woo.voorraad", "Voorraad van een product aanpassen (WooCommerce)"],
     ["woo.status", "Product publiceren of terug naar concept (WooCommerce)"],
   ];
+  // Voorraad gelijk houden (B212): zelfde regels als voorraadsync.rs (koppelen op SKU; bol.com hooguit 999).
+  const stockSync: StockSyncConfig = { enabled: false, master: "shopify", last_run: null, last_note: null };
+  const stockPlan = (master: string) => {
+    type R = { platform: string; id: string; name: string; stock: number };
+    const by = new Map<string, R[]>();
+    const add = (sku: string, r: R) => {
+      const k = sku.trim().toLowerCase();
+      if (k) by.set(k, [...(by.get(k) ?? []), r]);
+    };
+    for (const v of shopVariants()) if (v.sku && v.inventory !== null) add(v.sku, { platform: "shopify", id: v.id, name: v.product_title, stock: v.inventory });
+    if (bolSynced) for (const o of bolOffers) if (o.reference && o.stock !== null) add(o.reference, { platform: "bol", id: o.offer_id, name: `${o.reference} (EAN ${o.ean})`, stock: o.stock });
+    if (wooSynced) for (const i of wooItems) if (i.sku && i.manage_stock && i.stock !== null) add(i.sku, { platform: "woo", id: i.id, name: i.name, stock: i.stock });
+    const diffs: StockSyncDiff[] = [];
+    const skipped: string[] = [];
+    let in_sync = 0;
+    for (const [sku, list] of [...by.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
+      const ms = list.filter((r) => r.platform === master);
+      const others = list.filter((r) => r.platform !== master);
+      if (!ms.length || !others.length) continue;
+      if (ms.length > 1) {
+        skipped.push(`SKU ${sku} staat ${ms.length} keer in ${appName[master] ?? master}; niet eenduidig`);
+        continue;
+      }
+      let same = true;
+      for (const o of others) {
+        const target = o.platform === "bol" ? Math.min(Math.max(ms[0].stock, 0), 999) : Math.max(ms[0].stock, 0);
+        if (o.stock !== target) {
+          same = false;
+          diffs.push({ sku, platform: o.platform, item: o.id, name: o.name, current: o.stock, target });
+        }
+      }
+      if (same) in_sync++;
+    }
+    return { master, diffs, in_sync, skipped };
+  };
   // WooCommerce (B207): demo-producten na "Nu ophalen"; er gaat niets naar een winkel.
   let wooSynced: string | null = null;
   const wooItems: WooItem[] = [
@@ -1630,7 +1667,7 @@ export function createMockBackend(
   // bol.com (B206): demo-aanbiedingen na "Nu ophalen"; er gaat niets naar bol.com.
   let bolSynced: string | null = null;
   const bolOffers: BolOffer[] = [
-    { offer_id: "6ff736b5-demo", ean: "8712345678906", reference: "HOES-1", price_cents: 2495, tiered: false, stock: 3, corrected_stock: 3, on_hold: false },
+    { offer_id: "6ff736b5-demo", ean: "8712345678906", reference: "HOES-1", price_cents: 2495, tiered: false, stock: 5, corrected_stock: 5, on_hold: false },
     { offer_id: "b2-demo", ean: "8712345678913", reference: "MAT-1", price_cents: 3900, tiered: true, stock: 12, corrected_stock: 12, on_hold: false },
   ];
   const businessRules: BusinessRule[] = [];
@@ -1640,7 +1677,7 @@ export function createMockBackend(
   const bizLabel = (a: string) => BUSINESS_ACTIONS.find(([id]) => id === a)?.[1] ?? "Onbekende actie";
   const shopVariants = (): ShopVariant[] =>
     shopSynced
-      ? shopProducts.map((p) => ({ id: `v${p.id}`, product_id: p.id, product_title: p.title, product_status: p.status, title: "Default Title", sku: `SKU-${p.id}`, price_cents: p.price_cents, inventory: p.inventory, inventory_item_id: `i${p.id}` }))
+      ? shopProducts.map((p) => ({ id: `v${p.id}`, product_id: p.id, product_title: p.title, product_status: p.status, title: "Default Title", sku: p.id === "1" ? "HOES-1" : `SKU-${p.id}`, price_cents: p.price_cents, inventory: p.inventory, inventory_item_id: `i${p.id}` }))
       : [];
   const findVariant = (what: string): ShopVariant => {
     const w = what.trim();
@@ -4445,6 +4482,34 @@ export function createMockBackend(
     async businessPause(paused) {
       businessPaused = paused;
       append(paused ? "Routinewerk gepauzeerd" : "Routinewerk weer toegestaan", "Automatische schrijfacties naar webwinkels", "Gebruiker");
+    },
+    async stockSyncGet() {
+      return { ...stockSync };
+    },
+    async stockSyncSet(enabled, master) {
+      if (!["shopify", "bol", "woo"].includes(master)) throw `Onbekende winkel: ${master}`;
+      Object.assign(stockSync, { enabled, master });
+      append(enabled ? "Voorraad gelijk houden aangezet" : "Voorraad gelijk houden uitgezet", `Leidende winkel: ${appName[master] ?? master}`, "Gebruiker");
+      return { ...stockSync };
+    },
+    async stockSyncPlan(master) {
+      return stockPlan(master);
+    },
+    async stockSyncRun(master) {
+      const p = stockPlan(master);
+      const out = { routine: 0, waiting: 0, skipped: [...p.skipped] };
+      for (const d of p.diffs) {
+        try {
+          const r = d.platform === "shopify" ? await api.shopifyChange("voorraad", d.item, String(d.target)) : d.platform === "bol" ? await api.bolChange("voorraad", d.item, String(d.target)) : await api.wooChange("voorraad", d.item, String(d.target));
+          if (r.waits_because) out.waiting++;
+          else out.routine++;
+        } catch (e) {
+          out.skipped.push(`${d.name} (${appName[d.platform] ?? d.platform}): ${String(e)}`);
+        }
+      }
+      stockSync.last_run = now();
+      stockSync.last_note = `${p.diffs.length} verschil(len): ${out.routine} als routine, ${out.waiting} wacht op jou, ${out.skipped.length} overgeslagen`;
+      return out;
     },
     async wooStatus() {
       return { configured: ["woo_url", "woo_consumer_key", "woo_consumer_secret"].every((n) => secrets.has(n as SecretName)), last_sync: wooSynced, last_error: null, items: wooSynced ? wooItems.length : 0 };

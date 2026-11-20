@@ -9,6 +9,7 @@ pub mod bedrijfsacties;
 pub mod bol;
 pub mod agentbeheer;
 pub mod woo;
+pub mod voorraadsync;
 pub mod agentconfig;
 pub mod agents;
 pub mod ai;

@@ -5,7 +5,7 @@
 //!
 //! Regels:
 //! - Eén register voor de hele kern (app en `arnet-agentd` delen de database): tabel
-//!   `ai_provider_status` (schema V60). Geen tweede beheer van aanbieders: sleutels blijven in
+//!   `ai_provider_status` (schema V61). Geen tweede beheer van aanbieders: sleutels blijven in
 //!   `secrets.rs`, aanroepen in `ai.rs`, de keuze per agent in `agentconfig.rs`.
 //! - **Voorcontrole** (`preflight`) draait centraal vóór elke AI-aanroep van een agent
 //!   (`agentconfig::run_metered_format`), niet per agent apart. Die controle kost niets en doet in het

@@ -1494,9 +1494,30 @@ CREATE TABLE IF NOT EXISTS business_ops (
 );
 ";
 
-/// V60 (B208): modelregister — per AI-aanbieder de laatst bekende toestand en de modellen waar het account
-/// toegang toe heeft. Gedeeld door de app en de agent-runtime (`modelregister.rs`).
+/// V60 (B212): voorraad gelijk houden tussen winkels (instelling, pogingen) en het moment van de laatste
+/// automatische poging voor bol.com en WooCommerce (eigen tabel: opnieuw migreren blijft veilig).
 pub const SCHEMA_V60: &str = "
+CREATE TABLE IF NOT EXISTS voorraad_sync (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    enabled    INTEGER NOT NULL DEFAULT 0,
+    master     TEXT NOT NULL DEFAULT 'shopify',
+    last_run   TEXT,
+    last_note  TEXT,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS voorraad_sync_tries (
+    try_key TEXT PRIMARY KEY,
+    at      TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS kanaal_pogingen (
+    kanaal       TEXT PRIMARY KEY,
+    last_attempt TEXT NOT NULL
+);
+";
+
+/// V61 (B208): modelregister — per AI-aanbieder de laatst bekende toestand en de modellen waar het account
+/// toegang toe heeft. Gedeeld door de app en de agent-runtime (`modelregister.rs`).
+pub const SCHEMA_V61: &str = "
 CREATE TABLE IF NOT EXISTS ai_provider_status (
     provider   TEXT PRIMARY KEY,
     status     TEXT NOT NULL,
@@ -1657,7 +1678,7 @@ CREATE TABLE IF NOT EXISTS connector_tools (
 ";
 
 /// Nieuwste databaseversie.
-pub const LATEST: i64 = 60;
+pub const LATEST: i64 = 61;
 
 const SCHEMA_V46: &str = "
 CREATE TABLE IF NOT EXISTS todos (
@@ -1966,6 +1987,9 @@ fn migrate_locked(conn: &Connection) -> Result<(), String> {
     if version < 60 {
         conn.execute_batch(&format!("{SCHEMA_V60} PRAGMA user_version = 60;")).map_err(err)?;
     }
+    if version < 61 {
+        conn.execute_batch(&format!("{SCHEMA_V61} PRAGMA user_version = 61;")).map_err(err)?;
+    }
     Ok(())
 }
 
@@ -2168,6 +2192,14 @@ mod tests {
         assert_eq!(servers, 0);
         let oauth: i64 = conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('mcp_oauth_clients', 'mcp_oauth_requests', 'mcp_oauth_tokens')", [], |r| r.get(0)).unwrap();
         assert_eq!(oauth, 3, "V53: tabellen voor de online AI-koppeling");
+        // V57–V60 (B204–B212): winkelacties, bol.com, WooCommerce en voorraad gelijk houden.
+        let shops: i64 = conn
+            .query_row("SELECT COUNT(*) FROM sqlite_master WHERE name IN ('shopify_variants', 'routine_rules', 'business_ops', 'bol_offers', 'woo_items', 'voorraad_sync', 'kanaal_pogingen')", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(shops, 7, "V57–V60: tabellen voor winkelacties en voorraad");
+        // V61 (B208): het modelregister bestaat en is leeg na de upgrade.
+        let providers: i64 = conn.query_row("SELECT COUNT(*) FROM ai_provider_status", [], |r| r.get(0)).unwrap();
+        assert_eq!(providers, 0, "V61: modelregister");
         let conversations: i64 = conn.query_row("SELECT COUNT(*) FROM conversations", [], |r| r.get(0)).unwrap();
         assert_eq!(conversations, 0, "V42: gesprekken-tabel bestaat na upgrade");
         // V44 (B87): bestaande agents zijn actieve instanties van hun eigen template; niets weg.

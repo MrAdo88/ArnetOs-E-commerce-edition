@@ -183,6 +183,10 @@ pub struct Report {
     pub executed: usize,
     /// Shopify gesynchroniseerd in deze ronde: Some(Ok) gelukt, Some(Err) mislukt.
     pub shopify: Option<Result<(), String>>,
+    /// bol.com/WooCommerce die in deze ronde opnieuw zijn gelezen (B212).
+    pub channels: Vec<&'static str>,
+    /// Voorraad gelijk houden (B212): uitkomst als er in deze ronde vergeleken is.
+    pub stock_sync: Option<Result<crate::voorraadsync::Outcome, String>>,
     pub demo_task: Option<i64>,
     pub signals: usize,
     /// Nieuwe veilige interne onderzoeken uit geverifieerde echte agentfouten.
@@ -361,6 +365,16 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     if shopify::is_configured(&settings) && shopify::sync_due(conn, opts.shopify_interval_mins)? {
         guard(paths)?;
         report.shopify = Some(shopify_step(conn, paths, &settings));
+    }
+
+    // 2a. bol.com en WooCommerce lezen (B212, elk kwartier als gekoppeld), daarna voorraad gelijk houden:
+    // alleen als de gebruiker het aanzette en er een nieuwe momentopname is. Zet klaar via de gewone regels.
+    guard(paths)?;
+    report.channels = crate::voorraadsync::refresh_channels(conn, paths, opts.shopify_interval_mins)?;
+    let cfg = crate::voorraadsync::config(conn)?;
+    if crate::voorraadsync::triggered(cfg.enabled, matches!(report.shopify, Some(Ok(()))), &report.channels) {
+        guard(paths)?;
+        report.stock_sync = Some(crate::voorraadsync::run(conn, paths, &settings, crate::shopify_schrijven::AGENT_ID, &cfg.master));
     }
 
     // 2b. Finance-agent: één keer per dag het financiële overzicht (rekent alleen, betaalt niets).
@@ -735,6 +749,16 @@ mod tests {
         h.join().unwrap();
         assert_eq!(r.low_stock, vec!["Bamboe telefoonhoes"]);
         assert_eq!(shopify::summary(&conn).unwrap().orders_today, 1);
+    }
+
+    #[test]
+    fn voorraad_gelijk_houden_alleen_na_nieuwe_gegevens() {
+        let (_d, p, conn, opts) = setup();
+        save_settings(&p, &Settings { demo_mode: false, ..load_settings(&p).unwrap() }).unwrap();
+        crate::voorraadsync::set_config(&conn, &p, true, "shopify").unwrap();
+        let r = tick(&conn, &p, &opts).unwrap();
+        assert!(r.channels.is_empty() && r.stock_sync.is_none(), "geen gekoppelde winkels of nieuwe gegevens: niets klaargezet");
+        assert_eq!(crate::approvals::pending_count(&conn).unwrap(), 0);
     }
 
     #[test]

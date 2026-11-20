@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { RefreshCw, ShieldCheck } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
-import type { BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, WooItem, WooStatus } from "../lib/types";
+import type { BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { BrandIcon } from "../components/BrandIcon";
@@ -41,6 +41,8 @@ export function Webshop() {
         <BolActions />
 
         <WooActions />
+
+        <StockSync />
       </div>
     );
   }
@@ -111,6 +113,8 @@ export function Webshop() {
       <BolActions />
 
       <WooActions />
+
+      <StockSync />
 
       <NewProduct />
 
@@ -581,6 +585,112 @@ function WooActions() {
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+const SHOPS: [string, string][] = [
+  ["shopify", "Shopify"],
+  ["bol", "bol.com"],
+  ["woo", "WooCommerce"],
+];
+const shopName = (id: string) => SHOPS.find(([x]) => x === id)?.[1] ?? id;
+
+/**
+ * B212: voorraad gelijk houden tussen winkels. Eén leidende winkel; producten gekoppeld op SKU (bol.com: je referentie).
+ * Verschillen worden voorraadwijzigingen met de gewone regels (goedkeuring of routine). Staat het aan, dan vergelijkt
+ * ARNET na elke nieuwe momentopname vanzelf.
+ */
+function StockSync() {
+  const { backend, onChange } = useApp();
+  const [cfg, setCfg] = useState<StockSyncConfig | null>(null);
+  const [plan, setPlan] = useState<StockSyncPlan | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => {
+    void backend.stockSyncGet().then(setCfg).catch(() => undefined);
+  }, [backend]);
+  const run = async (f: () => Promise<string>) => {
+    setBusy(true);
+    setNote(null);
+    try {
+      setNote({ ok: true, text: await f() });
+      onChange();
+    } catch (e) {
+      setNote({ ok: false, text: errorText(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!cfg) return null;
+  const save = (enabled: boolean, master: string) =>
+    run(async () => {
+      const c = await backend.stockSyncSet(enabled, master);
+      setCfg(c);
+      setPlan(null);
+      return c.enabled ? `Aan: ${shopName(c.master)} is leidend. ARNET vergelijkt na elke nieuwe momentopname.` : "Uit: ARNET vergelijkt niet meer vanzelf.";
+    });
+  return (
+    <section className="card stack" role="region" aria-label="Voorraad gelijk houden">
+      <h2 className="section-title">Voorraad gelijk houden tussen winkels</h2>
+      <p className="muted">
+        Kies de winkel waar je voorraad klopt. Staat een product (zelfde SKU; bij bol.com je referentie) in een andere winkel met een ander aantal, dan zet
+        ARNET daar een voorraadwijziging klaar: met jouw goedkeuring, of als routine binnen je grenzen. Let op: dit werkt in één richting. Verkopen op
+        bol.com gaan niet vanzelf van de voorraad in de leidende winkel af.
+      </p>
+      <div className="row">
+        <label className="field">
+          <span>Leidende winkel</span>
+          <select aria-label="Leidende winkel" value={cfg.master} disabled={busy} onChange={(e) => void save(cfg.enabled, e.target.value)}>
+            {SHOPS.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="row">
+          <input type="checkbox" aria-label="Vanzelf gelijk houden" checked={cfg.enabled} disabled={busy} onChange={(e) => void save(e.target.checked, cfg.master)} />
+          <span>Vanzelf gelijk houden (na elke nieuwe momentopname)</span>
+        </label>
+      </div>
+      {cfg.last_note && (
+        <p className="muted small">
+          Laatste keer{cfg.last_run ? ` ${formatDateTime(cfg.last_run)}` : ""}: {cfg.last_note}
+        </p>
+      )}
+      <div className="row">
+        <button className="btn ghost" disabled={busy} onClick={() => void run(async () => {
+          const p = await backend.stockSyncPlan(cfg.master);
+          setPlan(p);
+          return p.diffs.length ? `${p.diffs.length} verschil(len) gevonden; ${p.in_sync} product(en) zijn al gelijk.` : `Geen verschillen; ${p.in_sync} product(en) zijn gelijk.`;
+        })}>
+          Nu vergelijken
+        </button>
+        <button className="btn" disabled={busy || !plan?.diffs.length} onClick={() => void run(async () => {
+          const o = await backend.stockSyncRun(cfg.master);
+          setPlan(null);
+          setCfg(await backend.stockSyncGet());
+          return `Klaargezet: ${o.routine} als routine, ${o.waiting} wacht op jouw goedkeuring${o.skipped.length ? `, ${o.skipped.length} overgeslagen` : ""}.`;
+        })}>
+          Gelijk zetten
+        </button>
+      </div>
+      {note && (
+        <p className={note.ok ? "ok-text" : "error-text"} role="status">
+          {note.text}
+        </p>
+      )}
+      {plan && plan.diffs.length > 0 && (
+        <ul className="cm-list" aria-label="Voorraadverschillen">
+          {plan.diffs.map((d) => (
+            <li key={`${d.platform}-${d.item}`} className="cm-item">
+              <b>{d.name}</b> · {shopName(d.platform)}: {d.current} → {d.target} <span className="muted small">(SKU {d.sku})</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {plan && plan.skipped.length > 0 && <p className="muted small">Overgeslagen: {plan.skipped.join("; ")}</p>}
     </section>
   );
 }

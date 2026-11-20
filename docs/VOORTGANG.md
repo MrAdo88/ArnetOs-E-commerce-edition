@@ -20,7 +20,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 🔄 Fase 1 en 2 van 4 klaar (plan: `docs/MODELTOEWIJZING.md`). Een agent die een AI heeft gekregen die jij niet hebt
 gekoppeld (bijvoorbeeld Gemini zonder sleutel), roept die AI niet meer aan. Een geweigerde sleutel of een tegoed
-dat op is, wordt niet telkens opnieuw geprobeerd. **Nieuw (fase 2, B212):** kan geen enkele keuze van een agent
+dat op is, wordt niet telkens opnieuw geprobeerd. **Nieuw (fase 2, B213):** kan geen enkele keuze van een agent
 werken, dan neemt een gekoppelde AI die wél werkt de taak over: gratis Ollama altijd, een betaalde AI alleen met
 jouw vinkje "Betaalde AI mag het overnemen" en nooit als er een geldbudget loopt. Jouw keuze bij de agent blijft
 staan. Foute toewijzingen kunnen in één keer worden omgezet (eerst een voorstel, dan pas wijzigen), en "één model
@@ -29,6 +29,12 @@ tegen de echte Gemini, OpenAI of Ollama, en niet in de app op een scherm. ⏳ Op
 - jouw keuze: mag de AI uit Instellingen ook zonder vinkje overnemen? (nu: nee, de voorzichtige regel);
 - fase 3: scherm Instellingen → AI-modellen en de eenvoudige keuze bij Agents → Instellingen;
 - fase 4: automatisch herberekenen bij koppelen/ontkoppelen, controle op gereedschap (tool calling), rest van de tests.
+## Voorraad gelijk houden tussen winkels (B212) (20-11)
+
+✅ Webshop → Voorraad gelijk houden: kies je leidende winkel. ARNET vergelijkt op SKU en zet verschillen klaar als
+voorraadwijziging (jouw goedkeuring of routine). Met "Vanzelf gelijk houden" gebeurt dat na elke nieuwe
+momentopname; bol.com en WooCommerce worden nu ook elk kwartier gelezen. Getest met tests en nagebootste winkels.
+⏳ Open: echte test met twee winkels; een verkoop op bol.com gaat nog niet vanzelf van de leidende voorraad af.
 
 ## WooCommerce: producten, prijs, voorraad en publiceren (B207) (20-11)
 
