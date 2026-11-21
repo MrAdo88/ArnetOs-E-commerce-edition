@@ -7,10 +7,10 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: "Welke systemen"
+        description: "Proefbuild: standaard Windows; kies alle voor een volledige release"
         type: choice
         options: [alle, windows, macos, linux]
-        default: alle
+        default: windows
       release:
         description: "Releasenaam (bijv. desktop-v0.1). Leeg = alleen bouwen en testen. Alleen met 'alle'."
         type: string
@@ -19,6 +19,12 @@ on:
     tags: ["desktop-v*"]
     # Proefbuild van een branch vóór die op main staat: git push origin <branch>:desktop-test
     branches: [desktop-test]
+
+# Alleen verouderde proefbuilds van dezelfde ref annuleren. Releases krijgen een
+# unieke concurrency-groep: een nieuwe proefbuild kan nooit een release stoppen.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ (startsWith(github.ref, 'refs/tags/desktop-v') || (github.event_name == 'workflow_dispatch' && inputs.release != '')) && github.run_id || 'preview' }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/desktop-v') && (github.event_name != 'workflow_dispatch' || inputs.release == '') }}
 
 permissions:
   contents: write
@@ -32,7 +38,12 @@ jobs:
       - id: m
         env:
           KEUZE: ${{ inputs.platforms || 'alle' }}
+          RELEASE: ${{ inputs.release || '' }}
         run: |
+          if [ -n "$RELEASE" ] && [ "$KEUZE" != "alle" ]; then
+            echo "::error::Een release vereist platforms=alle (Windows, macOS en Linux)."
+            exit 1
+          fi
           all='[{"name":"windows","os":"windows-2022","bundles":"nsis"},{"name":"macos","os":"macos-15","bundles":"app,dmg","target":"universal-apple-darwin"},{"name":"linux","os":"ubuntu-22.04","bundles":"deb,appimage"}]'
           if [ "$KEUZE" = alle ]; then m="$all"; else m=$(echo "$all" | jq -c --arg k "$KEUZE" 'map(select(.name == $k))'); fi
           echo "matrix=$m" >> "$GITHUB_OUTPUT"
