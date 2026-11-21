@@ -61,12 +61,18 @@ export type AriaStep =
   | { type: "readDoc"; file: AriaFoundFile }
   | { type: "summarizeDoc"; file: AriaFoundFile; question: string | null }
   | { type: "weather"; place: string; day: 0 | 1 }
+  /** Winkelgegevens nu ophalen (zelfde handeling als de knop "Nu ophalen" bij Webshop); alleen lezen. */
+  | { type: "shopSync"; shops: ShopId[] }
+  /** Een bestand op naam openen; bestaat het niet, dan zegt ARIA dat eerlijk (klanttest ARIA-008). */
+  | { type: "openNamed"; query: string }
   | { type: "news"; topic: "algemeen" | "tech" }
   | { type: "webSearch"; query: string }
   /** B134 (v4 fase E): een groter doel ("ga verder met mijn 3D-avatar") wordt eerst een plan dat de gebruiker ziet. */
   | { type: "plan"; goal: string; query: string; apps: { id: string; name: string; project: string[] }[]; agent: { id: string; name: string } | null };
 
 /** Wat de gebruiker eerst moet bevestigen (B129). */
+export type ShopId = "shopify" | "woo" | "bol";
+
 export type AriaConfirm =
   | { kind: "move"; name: string; files: string[] }
   | { kind: "rename"; path: string; name: string }
@@ -345,6 +351,29 @@ const WEATHER_PLACE = /\b(?:in|for|te)\s+([a-z][a-z' -]{1,40})/g;
 const NEWS = /\b(?:nieuws|news|headlines|wat\s+(?:er\s+)?(?:gebeurt|speelt)\s+(?:er\s+)?in\s+nederland|what'?s\s+happening)\b/;
 const TECH = /\b(?:tech(?:nologie|nology)?|ai|kunstmatige\s+intelligentie|computers?|gadgets?|it)\b/;
 
+// "haal mijn Shopify-bestellingen op", "ververs de winkelgegevens", "sync woocommerce", "fetch my orders".
+// Bewust smal: alleen ophalen/verversen. Een bredere vraag ("controleer mijn voorraad en voorkom …") gaat naar de AI.
+const SHOP_VERB = /\b(?:haal|ophalen|ververs|vernieuw|synchroniseer|sync|fetch|refresh|pull|update)\b/;
+const SHOP_NOUN = /\b(?:bestelling(?:en)?|orders?|winkel(?:s|gegevens)?|webshop|webwinkel|shop|store|shopify|woocommerce|woo|bol(?:\.com)?|aanbieding(?:en)?)\b/;
+function shopSyncStep(clause: string): AriaStep | null {
+  if (clause.length > 90 || !SHOP_VERB.test(clause) || !SHOP_NOUN.test(clause)) return null;
+  // "haal ... op" hoort bij elkaar; "haal de afbeeldingen van shopify.com" is geen winkel ophalen.
+  if (/\bhaal\b/.test(clause) && !/\bop\b/.test(clause)) return null;
+  const shops: ShopId[] = [];
+  if (/\bshopify\b/.test(clause)) shops.push("shopify");
+  if (/\bwoo(?:commerce)?\b/.test(clause)) shops.push("woo");
+  if (/\bbol(?:\.com)?\b/.test(clause)) shops.push("bol");
+  return { type: "shopSync", shops: shops.length ? shops : ["shopify", "woo", "bol"] };
+}
+
+// "open het bestand verkooprapport-2025.xlsx", "open verkooprapport.xlsx", "open the file notes.txt".
+const OPEN_NAMED = /^(?:open|toon|laat\s+zien|show)\s+(?:(?:het|de|mijn|m'n|the|my)\s+)?(?:(?:bestand|document|file)\s+(.+)|(\S+\.[a-z0-9]{2,5}))$/;
+function openNamedStep(body: string): AriaStep | null {
+  const m = OPEN_NAMED.exec(body);
+  const query = (m?.[1] ?? m?.[2] ?? "").trim();
+  return query && query.length <= 120 ? { type: "openNamed", query } : null;
+}
+
 function weatherStep(clause: string): AriaStep | null {
   if (!WEATHER.test(clause)) return null;
   const day: 0 | 1 = /\b(?:morgen|tomorrow)\b/.test(clause) ? 1 : 0;
@@ -467,6 +496,9 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
   // Een opdracht aan een agent ("laat Marketing posts bedenken en inplannen") is één zin: niet splitsen.
   const whole = delegation(body, targets);
   if (whole) return [whole];
+  // Een bestandsnaam bevat punten en streepjes: als geheel herkennen, niet in stukken knippen.
+  const named = openNamedStep(body);
+  if (named) return [named];
   const clauses = body.split(SPLIT).filter(Boolean);
   if (clauses.length === 0 || clauses.length > 4) return null;
   const aliases = pageAliases(pages);
@@ -479,7 +511,7 @@ export function parseAriaCommand(text: string, pages: Page[], targets: AriaTarge
       continue;
     }
     // B156: weer en nieuws (live, met bron).
-    const live = webSearchStep(clause) ?? weatherStep(clause) ?? newsStep(clause);
+    const live = shopSyncStep(clause) ?? webSearchStep(clause) ?? weatherStep(clause) ?? newsStep(clause);
     if (live) {
       steps.push(live);
       continue;
@@ -759,6 +791,56 @@ export async function runAriaSteps(steps: AriaStep[], d: AriaDeps): Promise<Aria
         const head = step.question ? t("aria.sum.answer", { name: sum.name }) : t("aria.sum.title", { name: sum.name });
         const parts = [head, sum.text, ...(sum.partial ? [t("aria.sum.partial")] : []), ...sum.warnings.map((w) => `⚠ ${w}`)];
         r = { step, outcome: "gelukt", message: parts.join("\n") };
+      } else if (step.type === "shopSync") {
+        // Elke winkel apart, zodat één mislukte winkel de andere niet verbergt. Nooit "gelukt" zonder echte uitkomst.
+        const notLinked = (m: string) => /^Vul eerst|niet gekoppeld|geen webshop|geen winkel/i.test(m);
+        const lines: string[] = [];
+        let ok = 0;
+        let failed = 0;
+        for (const shop of step.shops) {
+          const name = shop === "shopify" ? "Shopify" : shop === "woo" ? "WooCommerce" : "bol.com";
+          try {
+            let detail: string;
+            if (shop === "shopify") {
+              const sum = await d.backend.shopifySyncNow();
+              detail = t("aria.shop.dShopify", { products: sum.product_count, orders: sum.orders_today });
+            } else if (shop === "woo") {
+              detail = t("aria.shop.dItems", { n: (await d.backend.wooSyncNow()).items });
+            } else {
+              detail = t("aria.shop.dOffers", { n: (await d.backend.bolSyncNow()).offers });
+            }
+            ok += 1;
+            lines.push(t("aria.shop.ok", { shop: name, detail }));
+          } catch (e) {
+            const msg = errText(e);
+            // Niet gekoppeld en niet uitdrukkelijk gevraagd: overslaan in plaats van een fout melden.
+            if (notLinked(msg) && step.shops.length > 1) continue;
+            failed += 1;
+            lines.push(t("aria.shop.fail", { shop: name, reason: msg }));
+          }
+        }
+        if (ok === 0 && failed === 0) {
+          r = { step, outcome: "geblokkeerd", message: t("aria.shop.none"), next: { label: t("aria.shop.connect"), page: "settings", focus: "webshop" } };
+        } else {
+          r = { step, outcome: ok > 0 ? "gelukt" : "mislukt", message: lines.join("\n") };
+          if (failed > 0) r.next = { label: t("aria.shop.connect"), page: "settings", focus: "webshop" };
+        }
+        await log("lezen", `winkel: ${step.shops.join(", ")}`, r.outcome, lines.join(" | "));
+      } else if (step.type === "openNamed") {
+        const files = await d.backend.ariaSearchFiles(step.query);
+        const exact = files.filter((f) => f.name.toLowerCase() === step.query.toLowerCase());
+        const pick = exact.length === 1 ? exact[0] : files.length === 1 ? files[0] : null;
+        if (files.length === 0) {
+          // Niets gevonden: dat zeggen, en niet doen alsof er iets is geopend.
+          r = { step, outcome: "mislukt", message: t("aria.fileMissing", { q: step.query }) };
+          await log("bestand", step.query, "mislukt", "niet gevonden in de bekende mappen");
+        } else if (pick) {
+          const opened = await openFoundFile(d.backend, pick, d.lang);
+          r = { step, outcome: opened.ok ? "onbekend" : "mislukt", message: opened.message };
+        } else {
+          r = { step, outcome: "gelukt", message: t("aria.filesFound", { n: files.length, q: step.query }), files };
+          await log("zoeken", step.query, "gelukt", `${files.length} bestand(en) gevonden`);
+        }
       } else if (step.type === "weather") {
         const w = await d.backend.ariaWeather(step.place, step.day);
         const nr = (n: number) => n.toLocaleString(d.lang === "en" ? "en-GB" : "nl-NL", { maximumFractionDigits: 1 });
@@ -1148,6 +1230,10 @@ export function ariaAnnounce(steps: AriaStep[], lang: "nl" | "en" | "ar"): strin
         return t("aria.say.read");
       case "summarizeDoc":
         return t("aria.say.summary");
+      case "shopSync":
+        return t("aria.say.shop");
+      case "openNamed":
+        return t("aria.say.openNamed");
       case "weather":
         return t("aria.say.weather");
       case "news":

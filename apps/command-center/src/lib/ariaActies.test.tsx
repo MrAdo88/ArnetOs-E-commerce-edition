@@ -919,4 +919,40 @@ describe("ARIA-acties (B102)", () => {
     const blocked = await backend.ariaCapabilities();
     expect(blocked.filter((c) => c.id !== "agents").every((c) => c.status === "geblokkeerd" && c.operations.every((o) => !o.allowed))).toBe(true);
   });
+  it("winkelgegevens ophalen en een bestand op naam openen: alleen de echte uitkomst (klanttest ARIA-006/008/010)", async () => {
+    const backend = createMockBackend();
+    const t = await backend.ariaTargets();
+    const p = (x: string) => parseAriaCommand(x, PAGES_ALL, t);
+    // Herkennen, ook de zinnen die de kern doorgeeft als de AI een handeling aanvraagt.
+    expect(p("haal mijn Shopify-bestellingen op")).toEqual([{ type: "shopSync", shops: ["shopify"] }]);
+    expect(p("ARIA, ververs de winkelgegevens")).toEqual([{ type: "shopSync", shops: ["shopify", "woo", "bol"] }]);
+    expect(p("haal de winkelgegevens van woocommerce op")).toEqual([{ type: "shopSync", shops: ["woo"] }]);
+    expect(p("haal de winkelgegevens van alle winkels op")).toEqual([{ type: "shopSync", shops: ["shopify", "woo", "bol"] }]);
+    expect(p("open het bestand verkooprapport-2025.xlsx")).toEqual([{ type: "openNamed", query: "verkooprapport-2025.xlsx" }]);
+    // Geen winkel ophalen: een bredere vraag of iets heel anders gaat niet deze kant op.
+    expect(p("controleer mijn voorraad op alle verkoopkanalen en voorkom dat ik uitverkochte producten verkoop")?.some((x) => x.type === "shopSync") ?? false).toBe(false);
+    expect(p("haal de afbeeldingen van shopify.com")?.some((x) => x.type === "shopSync") ?? false).toBe(false);
+
+    // Niets gekoppeld: geblokkeerd met een knop naar de plek, nooit "gelukt".
+    const d = deps(backend);
+    const none = await runAriaSteps(p("ververs de winkelgegevens")!, d);
+    expect(none[0]).toMatchObject({ outcome: "geblokkeerd", next: { page: "settings", focus: "webshop" } });
+    expect(none[0].message).toContain("niets opgehaald");
+    // Eén winkel uitdrukkelijk gevraagd maar niet gekoppeld: mislukt, met de echte reden.
+    const one = await runAriaSteps(p("haal mijn Shopify-bestellingen op")!, d);
+    expect(one[0].outcome).toBe("mislukt");
+    expect(one[0].message).toContain("Shopify: ophalen is mislukt. Vul eerst de winkelnaam in");
+    // Gekoppeld: de echte tellingen van de winkel, en de niet-gekoppelde winkels worden overgeslagen.
+    const s = await backend.getSettings();
+    await backend.patchSettings({ revision: s.revision ?? "", shopify_shop: "testwinkel" });
+    const ok = await runAriaSteps(p("ververs de winkelgegevens")!, d);
+    expect(ok[0].outcome).toBe("gelukt");
+    expect(ok[0].message).toMatch(/^Shopify: bijgewerkt\. \d+ producten, \d+ bestelling\(en\) vandaag\.$/);
+    expect((await backend.readLog(20)).some((e) => e.action.includes("ARIA-actie") && e.detail.includes("winkel"))).toBe(true);
+
+    // Bestand dat niet bestaat: eerlijk "niet gevonden", er is niets geopend.
+    const missing = await runAriaSteps(p("open het bestand verkooprapport-2025.xlsx")!, d);
+    expect(missing[0].outcome).toBe("mislukt");
+    expect(missing[0].message).toContain("Er is niets geopend");
+  });
 });

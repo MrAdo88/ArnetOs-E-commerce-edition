@@ -668,7 +668,10 @@ pub(crate) mod tests {
         save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
         // Eén antwoord: de sleutel wordt geweigerd. Elk volgend verzoek zou de test laten hangen of falen.
         let (url, seen) = json_server(vec![("401 Unauthorized", json!({"error": "bad key"}))]);
-        let s = Settings { ai_compat_url: url.clone(), ..Settings::default() };
+        // Ollama wijst naar een dode poort: draait er op deze computer toevallig een echte Ollama, dan zou die
+        // het werk overnemen en slaagt de aanroep onverwacht (klanttest TEST-001: de test faalde op een
+        // computer met Ollama). De test mag niet afhangen van wat er op de computer geïnstalleerd is.
+        let s = Settings { ai_compat_url: url.clone(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
         let ep = Endpoints { compatible: Some(url), ..Endpoints::default() };
         assert!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap_err().contains("weigert de API-sleutel"));
         assert_eq!(overview(&conn, &s).into_iter().find(|x| x.provider == "compatibel").unwrap().status, Status::AuthFailed);

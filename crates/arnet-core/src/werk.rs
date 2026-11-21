@@ -1599,6 +1599,14 @@ fn missing_link(error: &str) -> bool {
 }
 
 fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) -> Result<(), String> {
+    // Er is helemaal geen AI gekoppeld: opnieuw proberen verandert daar niets aan (klanttest AUTO-002: een
+    // taak probeerde het drie keer, ruim een minuut, en heette daarna "mislukt"). Net als bij een ontbrekende
+    // koppeling: meteen geblokkeerd, met wat de gebruiker moet doen, zonder een poging te verbruiken.
+    if why.contains(crate::modelregister::NO_AI) {
+        set_state(conn, item, BLOCKED, "Ontbrekende AI: er is nog geen AI gekoppeld. Kies er een bij Instellingen → AI (gratis op je eigen computer met Ollama, of een AI-dienst met je eigen sleutel) en start de taak daarna opnieuw.")?;
+        append_log(paths, &item.agent_name, "Werkstroom geblokkeerd", &format!("#{} {}: geen AI gekoppeld", item.id, item.title))?;
+        return Ok(());
+    }
     conn.execute("UPDATE work_items SET attempts = attempts + 1 WHERE id = ?1", [item.id]).map_err(err)?;
     let fresh = get(conn, item.id)?;
     if fresh.attempts >= fresh.max_attempts {
@@ -2743,6 +2751,21 @@ mod tests {
             .collect();
         let (url, _) = server(responses);
         Settings { ai_provider: "ollama".into(), ai_model: "test".into(), ollama_url: url, ..Settings::default() }
+    }
+
+    #[test]
+    fn zonder_gekoppelde_ai_is_een_taak_meteen_geblokkeerd_en_niet_drie_keer_geprobeerd() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("marketing", "Dagbriefing", "")).unwrap();
+        let why = format!("Geen OpenAI API-sleutel ingesteld. {}: koppel er een bij Instellingen → AI.", crate::modelregister::NO_AI);
+        bump_attempt(&conn, &p, &item, &why).unwrap();
+        let after = get(&conn, item.id).unwrap();
+        assert_eq!((after.state.as_str(), after.attempts), (BLOCKED, 0), "geen poging verbruikt: {}", after.next_action);
+        assert!(after.next_action.starts_with("Ontbrekende AI") && after.next_action.contains("Instellingen → AI"), "{}", after.next_action);
+        // Een gewone fout telt nog steeds als poging.
+        let other = create(&conn, &p, &work("marketing", "Iets anders", "")).unwrap();
+        bump_attempt(&conn, &p, &other, "ollama is niet bereikbaar").unwrap();
+        assert_eq!(get(&conn, other.id).unwrap().attempts, 1);
     }
 
     #[test]
