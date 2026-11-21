@@ -1598,7 +1598,7 @@ fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) ->
     Ok(())
 }
 
-/// B232 (Harness 2.0, spoor per opdracht): welk AI-model het denkwerk deed, als stap bij de werkstroom,
+/// B233 (Harness 2.0, spoor per opdracht): welk AI-model het denkwerk deed, als stap bij de werkstroom,
 /// alleen als die keuze bij deze aanroep is vastgelegd (niet verouderd) en anders is dan de vorige.
 /// Zo staat het hele spoor bij elkaar: opdracht → model → gereedschap → controle.
 fn note_model_step(conn: &Connection, item: &WorkItem, asked_at: &str) -> Result<(), String> {
@@ -3830,7 +3830,7 @@ mod tests {
     }
 
     #[test]
-    fn b232_spoor_per_opdracht_toont_het_model_een_keer() {
+    fn b233_spoor_per_opdracht_toont_het_model_een_keer() {
         let (_d, p, conn) = setup();
         let item = create(&conn, &p, &work("ceo", "Teambord bekijken", "")).unwrap();
         // Twee AI-aanroepen met hetzelfde model: eerst gereedschap, dan klaar.

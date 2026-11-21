@@ -253,10 +253,10 @@ pub fn search(conn: &Connection, agent_id: &str, query: &str, limit: usize) -> R
     Ok(scored.into_iter().take(limit).map(|(_, m)| m).collect())
 }
 
-/// B232: herinneringen die langer dan dit niet zijn bijgewerkt, krijgen "controleer of het nog klopt".
+/// B233: herinneringen die langer dan dit niet zijn bijgewerkt, krijgen "controleer of het nog klopt".
 pub const STALE_DAYS: i64 = 180;
 
-/// B232: waarschuwing bij een herinnering: tegenstrijdig met een andere over hetzelfde (zelfde soort en
+/// B233: waarschuwing bij een herinnering: tegenstrijdig met een andere over hetzelfde (zelfde soort en
 /// titel, andere inhoud: de nieuwste gaat voor) of verouderd (lang niet bijgewerkt). Leeg = niets.
 fn warning(m: &Memory, pool: &[Memory]) -> String {
     let title = m.title.trim().to_lowercase();
@@ -317,7 +317,7 @@ mod tests {
     }
 
     #[test]
-    fn b232_tegenstrijdig_en_verouderd_worden_gemarkeerd() {
+    fn b233_tegenstrijdig_en_verouderd_worden_gemarkeerd() {
         let (_d, p, conn) = setup();
         let old = add(&conn, &p, &mem(Some("marketing"), "feit", "Verzendkosten", "Verzenden kost 4,95 euro")).unwrap();
         conn.execute("UPDATE agent_memories SET updated_at = '2026-01-01T00:00:00Z' WHERE id = ?1", [old.id]).unwrap();

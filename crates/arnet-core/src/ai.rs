@@ -297,7 +297,7 @@ pub fn json_mode(provider: &str) -> bool {
     matches!(provider, "openai" | "ollama" | "gemini" | "mistral" | "groq" | "deepseek" | "xai")
 }
 
-/// B232: grootste opdracht (geschat in tokens) die naar een online AI gaat; ruim onder de vensters van
+/// B233: grootste opdracht (geschat in tokens) die naar een online AI gaat; ruim onder de vensters van
 /// de gangbare modellen (128k en meer), zodat er plaats blijft voor het antwoord.
 pub const CLOUD_CONTEXT_TOKENS: u64 = 100_000;
 
@@ -315,7 +315,7 @@ pub(crate) fn complete_with_schema(settings: &Settings, endpoints: &Endpoints, r
     if settings.ai_local_only && req.provider != "ollama" {
         return Err(local_only_refusal(req.provider));
     }
-    // B232: contextbudget voor online diensten. Te lang = netjes in het midden ingekort (begin met regels en
+    // B233: contextbudget voor online diensten. Te lang = netjes in het midden ingekort (begin met regels en
     // feiten en het einde met de vraag blijven staan), in plaats van een foutmelding of een dure aanroep.
     // Ollama heeft zijn eigen, kleinere venster (`ollama_with`, B152).
     let trimmed;
@@ -829,7 +829,7 @@ pub mod tests {
                 // Lees tot de volledige body binnen is (Content-Length).
                 loop {
                     if n == buf.len() {
-                        buf.resize(buf.len() * 2, 0); // B232: ook grote verzoeken volledig lezen
+                        buf.resize(buf.len() * 2, 0); // B233: ook grote verzoeken volledig lezen
                     }
                     n += stream.read(&mut buf[n..]).unwrap();
                     let text = String::from_utf8_lossy(&buf[..n]).to_string();
@@ -963,7 +963,7 @@ pub mod tests {
     }
 
     #[test]
-    fn b232_te_lange_opdracht_voor_online_ai_wordt_netjes_ingekort() {
+    fn b233_te_lange_opdracht_voor_online_ai_wordt_netjes_ingekort() {
         let ok = json!({"model": "m", "choices": [{"message": {"content": "ok"}}]}).to_string();
         let (url, handle) = serve(vec![("200 OK", ok)]);
         let s = Settings { ai_compat_url: url.clone(), ..Settings::default() };
