@@ -27,6 +27,13 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Klantsimulatie ronde 1 tot en met 3 (B236, B237) (21-11)
 
+🔄 **Gespreksvak op laptops en geen voorbeeldwerk na de wizard (B242)**, op de werktak
+`claude/arnet-os-customer-qa-d4ea0n`, nog niet samengevoegd. Op een laag scherm klapt het personage onder het
+ARIA-portret in: de Praat-knop blijft zichtbaar en het gesprek is ongeveer twee keer zo hoog (34 → 67 punten; nog
+steeds krap, ruwweg drie regels). Na de welkomstwizard maakt ARNET geen voorbeeldtaken en voorbeeldvoorstellen meer;
+wie de wizard overslaat, ziet ze nog wel. Getest met tests en in de echte app op Linux (1440×900); niet op andere
+schermformaten, Windows of Mac.
+
 ✅ **ARIA voert zelf uit wat zij zegt (B241)**, samengevoegd (PR #433); nog niet in een uitgebrachte versie
 (0.24.25 is uit zonder dit). "Haal mijn bestellingen op" haalt de winkelgegevens nu echt op en meldt per winkel de uitkomst; een
 bestand dat niet bestaat geeft "niet gevonden, er is niets geopend"; en de AI mag deze twee handelingen zelf
