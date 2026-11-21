@@ -363,10 +363,27 @@ const SOURCE_LABEL: Record<ToolEntry["source"], string> = { agents: "Agents", ai
 export function ToolRegistry() {
   const { backend } = useApp();
   const [rows, setRows] = useState<ToolEntry[] | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    backend.toolRegistry().then(setRows).catch(() => setRows(null));
+    let active = true;
+    setFailed(false);
+    backend
+      .toolRegistry()
+      .then((list) => {
+        if (active) setRows(list);
+      })
+      .catch(() => {
+        if (active) {
+          setRows(null);
+          setFailed(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
   }, [backend]);
-  if (rows === null) return <p className="muted">Het gereedschap kon niet gelezen worden.</p>;
+  if (failed) return <p className="muted">Het gereedschap kon niet gelezen worden.</p>;
+  if (rows === null) return <p className="muted">Gereedschap laden…</p>;
   return (
     <section className="stack" role="region" aria-label="Register van al het gereedschap">
       <p className="muted">
