@@ -27,8 +27,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Klantsimulatie ronde 1 tot en met 3 (B236, B237) (21-11)
 
-🔄 **Gespreksvak op laptops en geen voorbeeldwerk na de wizard (B242)**, op de werktak
-`claude/arnet-os-customer-qa-d4ea0n`, nog niet samengevoegd. Op een laag scherm klapt het personage onder het
+✅ **Gespreksvak op laptops en geen voorbeeldwerk na de wizard (B242)**, samengevoegd (PR #435); nog niet in een
+uitgebrachte versie. Op een laag scherm klapt het personage onder het
 ARIA-portret in: de Praat-knop blijft zichtbaar en het gesprek is ongeveer twee keer zo hoog (34 → 67 punten; nog
 steeds krap, ruwweg drie regels). Na de welkomstwizard maakt ARNET geen voorbeeldtaken en voorbeeldvoorstellen meer;
 wie de wizard overslaat, ziet ze nog wel. Getest met tests en in de echte app op Linux (1440×900); niet op andere
