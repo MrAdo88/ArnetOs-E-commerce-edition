@@ -87,4 +87,5 @@ WooCommerce zichtbaar · WooCommerce-adres leesbaar. Details: `FIX_LOG.md`.
 2. **Testaccounts** voor de kanalen die je wilt laten testen; je vult de sleutels zelf in de app in.
 3. **Besluiten** over: ARIA zelf laten uitvoeren (winkel ophalen, bestand openen), ARIA laten helpen zonder AI, het
    gespreksvak op laptops, en voorbeeldwerk na de wizard.
-4. **Akkoord om de reparaties samen te voegen** met de hoofdversie (ze staan op een aparte werktak).
+4. **Akkoord voor een nieuwe versie**, als je de reparaties bij klanten wilt hebben. Ze zijn samengevoegd met de
+   hoofdversie (PR #421 en #422), maar nog niet uitgebracht.
