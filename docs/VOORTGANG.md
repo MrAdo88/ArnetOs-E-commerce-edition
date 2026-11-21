@@ -27,8 +27,8 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Klantsimulatie ronde 1 tot en met 3 (B236, B237) (21-11)
 
-🔄 **ARIA voert zelf uit wat zij zegt (B241)**, op de werktak `claude/arnet-os-customer-qa-d4ea0n`, nog niet
-samengevoegd. "Haal mijn bestellingen op" haalt de winkelgegevens nu echt op en meldt per winkel de uitkomst; een
+✅ **ARIA voert zelf uit wat zij zegt (B241)**, samengevoegd (PR #433); nog niet in een uitgebrachte versie
+(0.24.25 is uit zonder dit). "Haal mijn bestellingen op" haalt de winkelgegevens nu echt op en meldt per winkel de uitkomst; een
 bestand dat niet bestaat geeft "niet gevonden, er is niets geopend"; en de AI mag deze twee handelingen zelf
 aanvragen als je het anders formuleert. Een taak zonder AI is meteen geblokkeerd met uitleg. Getest met tests en in
 de echte app op Linux (ophalen en bestand openen); het aanvragen door de AI is alleen met tests bewezen, niet in de
