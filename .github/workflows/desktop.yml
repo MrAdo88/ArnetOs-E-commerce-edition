@@ -718,6 +718,20 @@ jobs:
             waarschuwt voor tegenstrijdige of oude informatie. Bevat ook alles van 0.24.23. Getest met tests en in de
             demo; nog niet op Windows of Mac.
 
+            v0.24.25: verbeteringen uit een klanttest (ARNET doorlopen als nieuwe webwinkelier). ARNET loopt door als
+            de sleutelkluis van je computer niet antwoordt (eerder stonden dan alle agents stil tot een herstart).
+            Voorbeeldcijfers dragen het label "Voorbeeld" bij het getal zelf, en een winkel die nog nooit is gelezen
+            toont een streepje in plaats van € 0,00. ARIA zegt niet meer dat zij iets ophaalt, opent of start als er
+            niets is gestart, en noemt de echte oorzaak als een winkelkoppeling mislukt (Shopify, WooCommerce, bol.com).
+            Een automatisering via ARIA wordt niet meer geweigerd op de lengte van de naam. Na wisselen van
+            AI-aanbieder blijft het oude model niet staan. Zonder videokaart raadt ARNET een kleiner lokaal model aan.
+            In de welkomstwizard neemt "Verder" het teamvoorstel over; de uitkomst van "Verbinding testen" staat bij de
+            knop; de kopjes bol.com en WooCommerce zijn weer zichtbaar. Bevat ook: ARIA zegt wie wat doet (zonder AI),
+            verharding van de winkelkoppelingen en extra stemmen (Jarvis, eigen Piper-stemmen), en alles van 0.24.23
+            en 0.24.24. De klanttest-verbeteringen zijn getest met tests, in de app op Linux, met een echt AI-model en
+            (WooCommerce) tegen een echte testwinkel; nog niet op Windows of Mac en niet met een echte Shopify-,
+            bol.com- of Meta-koppeling.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

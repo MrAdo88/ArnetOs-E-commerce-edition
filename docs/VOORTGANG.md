@@ -18,6 +18,11 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Klantsimulatie ronde 1 tot en met 3 (B236, B237) (21-11)
 
+⛔ **Versie 0.24.25 is klaargezet maar niet uitgebracht.** Het versienummer en de releasetekst staan op main, maar
+GitHub Actions start geen enkele taak (zie `docs/harness/BLOCKERS.md`), dus er zijn geen installers gebouwd en het
+updatekanaal staat nog op 0.24.22. Zodra de betaling bij GitHub in orde is, kan 0.24.25 in één keer uit (bevat
+ook 0.24.23 en 0.24.24).
+
 ✅ Ronde 1 en 2 zijn samengevoegd (PR #421). ARNET is als nieuwe webwinkelier ("Nova Commerce") doorlopen in de
 echte app op Linux: ronde 1 zonder AI, ronde 2 met een echt AI-model (OpenAI gpt-6-luna en kort het gratis lokale
 qwen2.5:3b). 37 punten gevonden; 15 hersteld en opnieuw getest in de echte app, 1 deels, 20 open. Rapporten:
