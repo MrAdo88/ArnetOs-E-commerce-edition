@@ -259,7 +259,7 @@ pub fn propose(projects: &Path, copies: &Path, project: &str, root_id: i64, titl
 }
 
 /// Git uitvoeren zonder hooks van de repository (die zouden code kunnen starten) en zonder ondertekenen.
-/// B237: langste tijd voor één git-opdracht (pushen over een traag netwerk past hier ruim in).
+/// B238: langste tijd voor één git-opdracht (pushen over een traag netwerk past hier ruim in).
 pub const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
 
 pub(crate) fn git(dir: &Path, hooks: &Path, args: &[&str]) -> Result<String, String> {
@@ -271,7 +271,7 @@ pub(crate) fn git(dir: &Path, hooks: &Path, args: &[&str]) -> Result<String, Str
         .args(args)
         .current_dir(dir)
         .env("GIT_TERMINAL_PROMPT", "0");
-    // B237: git (ook pushen over het netwerk) krijgt een harde tijdgrens; een haperend netwerk of een
+    // B238: git (ook pushen over het netwerk) krijgt een harde tijdgrens; een haperend netwerk of een
     // inlogvraag laat een agent dus nooit eindeloos wachten.
     let out = crate::proces::output_binnen(&mut cmd, GIT_TIMEOUT).map_err(|e| {
         if e.contains("langer dan") { format!("git {}: {e}", args.first().copied().unwrap_or_default()) } else { format!("git kon niet starten (is git geïnstalleerd?): {e}") }

@@ -24,7 +24,7 @@ pub fn stil(program: impl AsRef<OsStr>) -> Command {
     cmd
 }
 
-/// B237 (Harness 2.0): een achtergrondprogramma draaien met een harde tijdgrens. De uitvoer wordt in aparte
+/// B238 (Harness 2.0): een achtergrondprogramma draaien met een harde tijdgrens. De uitvoer wordt in aparte
 /// threads gelezen (een volle pijp kan het programma dus niet laten vastlopen); duurt het langer dan
 /// `timeout`, dan wordt het gestopt en komt er een duidelijke fout terug in plaats van eindeloos wachten.
 pub fn output_binnen(cmd: &mut Command, timeout: Duration) -> Result<Output, String> {
@@ -60,7 +60,7 @@ pub fn output_binnen(cmd: &mut Command, timeout: Duration) -> Result<Output, Str
 #[cfg(test)]
 mod tests {
     #[test]
-    fn b237_tijdgrens_stopt_een_hangend_programma_en_laat_gewone_uitvoer_door() {
+    fn b238_tijdgrens_stopt_een_hangend_programma_en_laat_gewone_uitvoer_door() {
         use std::time::{Duration, Instant};
         let (prog, args): (&str, &[&str]) = if cfg!(windows) { ("cmd", &["/C", "echo hallo"]) } else { ("sh", &["-c", "echo hallo; echo fout 1>&2"]) };
         let out = super::output_binnen(super::stil(prog).args(args), Duration::from_secs(10)).unwrap();
@@ -77,7 +77,7 @@ mod tests {
     }
 
     #[test]
-    fn b237_git_van_agents_altijd_met_tijdgrens() {
+    fn b238_git_van_agents_altijd_met_tijdgrens() {
         // Bewaking: in de code die git voor agents draait (buiten de tests) staat geen kale `.output()`
         // meer; alles gaat via `output_binnen` met een tijdgrens.
         for (naam, bron) in [("werkkopie.rs", include_str!("werkkopie.rs")), ("gitwerk.rs", include_str!("gitwerk.rs"))] {
