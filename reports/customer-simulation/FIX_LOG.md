@@ -66,6 +66,25 @@ Kanttekeningen bij ronde 2:
   intrekken bij OpenAI is nodig.
 - De app toonde de kosten van gpt-6-luna als "onbekend" (FIN-001). Het bedrag staat in het OpenAI-account.
 
+## Ronde 3: WooCommerce tegen een echte testwinkel
+
+Met akkoord van de founder is in de testomgeving een echte winkel opgezet: WordPress met WooCommerce, 10 fictieve
+Nova Commerce-producten en 3 bestellingen. Er is geen fout in ARNET gevonden en dus niets gerepareerd; wel is er
+een test bijgekomen.
+
+| Wat | Uitkomst |
+|---|---|
+| Nieuwe test `echte_woocommerce_lezen_en_schrijven` (`crates/arnet-core/src/woo.rs`) | Draait alleen op verzoek, tegen een echte winkel. Uitvoer: `bewijs/ronde3-woocommerce-echte-testwinkel.txt` |
+| Lezen | 10 producten met SKU, prijs en voorraad; 3 bestellingen met status en totaal |
+| Schrijven | Voorraad "Bamboe snijplank" 2 → 7, gecontroleerd in de winkel; daarna teruggezet naar 2 |
+| Twee wijzigingen tegelijk | Geweigerd: "De voorraad is intussen veranderd (nu 7, verwacht 2); ARNET heeft niets aangepast" |
+| Foute sleutel | "WooCommerce weigert de sleutels (Consumer key of secret klopt niet, of de sleutel is ingetrokken)" |
+
+**Niet gelukt:** de testwinkel koppelen via het scherm van de app. De app eist https (bewuste veiligheidsregel,
+niet aangepast); de testwinkel heeft een lokaal adres, en een eigen certificaat laten vertrouwen is op de
+testcomputer tegengehouden. Daardoor zijn ook de Webshop-pagina, de synchronisatie in de app en opdrachten via
+ARIA en agents op deze winkel **niet getest**.
+
 ## Eerlijke kanttekeningen
 
 - De tijdslimiet op de sleutelkluis is op Linux bewezen. Op Windows en macOS geldt dezelfde code, maar het gedrag

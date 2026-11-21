@@ -3,14 +3,19 @@
 Stand 21-11-2026. Betekenis: **PASS** = getest en goed · **FAIL** = getest en niet goed · **PARTIAL** = deels ·
 **BLOCKED** = kon niet getest worden omdat er geen testaccount of AI-model was · **NOT TESTED** = niet aan toegekomen.
 
-Belangrijk: er is **geen enkele echte winkel of advertentieaccount** gekoppeld in deze ronde. "PASS" in de kolom
+**Ronde 3:** voor WooCommerce is een echte testwinkel opgezet in de testomgeving (WordPress met WooCommerce, 10
+fictieve producten, 3 bestellingen). De WooCommerce-code van ARNET is daar rechtstreeks tegen gedraaid: lezen en
+schrijven werken. Dit ging via de kern van ARNET, **niet via het scherm van de app**: de app eist https en de
+testwinkel heeft alleen een lokaal adres.
+
+Voor de andere kanalen geldt: er is **geen echte winkel of advertentieaccount** gekoppeld. "PASS" in de kolom
 Koppeling betekent hier alleen: het koppelscherm is gevonden, werkt, en geeft bij foute gegevens een begrijpelijke
 melding op basis van het echte antwoord van de dienst. Dat bewijst niet dat lezen en schrijven werken.
 
 | Platform | Koppeling (scherm en foutmeldingen) | Lezen | Schrijven | Agents | Bewijs |
 |---|---|---|---|---|---|
 | Shopify | PARTIAL: scherm werkt en meldt "Winkel niet gevonden — controleer de winkelnaam"; maar koppelen vraagt dat je zelf een app maakt in het Shopify Dev Dashboard (SHOPIFY-001) | BLOCKED | BLOCKED | BLOCKED | `bewijs/voor-026-shopify-inst.png`; taak "Winkelgegevens ophalen … Mislukt" in Taken |
-| WooCommerce | PASS: vier foutgevallen getest tegen echte adressen (geen https, onbekend adres, geen WooCommerce, foute sleutel) | BLOCKED | BLOCKED | BLOCKED | Meldingen in `bewijs/veldnotities-ronde1.md`; na herstel `bewijs/na-104-na-woo.png` |
+| WooCommerce | PASS voor foutmeldingen; koppelen via het scherm met de lokale testwinkel BLOCKED (de app eist terecht https; een eigen certificaat vertrouwen is op de testcomputer tegengehouden) | **PASS** (ronde 3, echte testwinkel): 10 producten met SKU, prijs en voorraad; 3 bestellingen | **PASS** (ronde 3, echte testwinkel): voorraad 2 → 7 gewijzigd en gecontroleerd, botsende wijziging geweigerd, teruggezet | NOT TESTED | `bewijs/ronde3-woocommerce-echte-testwinkel.txt`; test `echte_woocommerce_lezen_en_schrijven` |
 | bol.com | PASS: "Vul eerst je bol.com Client ID in" en "bol.com weigert de inlog (Client ID of secret klopt niet)" | BLOCKED | BLOCKED | BLOCKED | `bewijs/voor-027-bol-woo.png`, veldnotities |
 | Meta Ads | PARTIAL: scherm werkt en meldt "De Meta-toegangssleutel is ongeldig of verlopen"; de koppeling kan alleen lezen (META-001) | BLOCKED | FAIL (bestaat niet: campagnes maken of aanpassen kan niet vanuit ARNET) | BLOCKED | veldnotities |
 | E-mail (klantenservice, facturen) | NOT TESTED | NOT TESTED | NOT TESTED | NOT TESTED | Instelvelden gezien, niet ingevuld |

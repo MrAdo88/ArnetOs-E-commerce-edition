@@ -1,0 +1,25 @@
+   Compiling arnet-core v1.0.0 (/home/user/ArnetOs-E-commerce-edition/crates/arnet-core)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 46.89s
+     Running unittests src/lib.rs (target/debug/deps/arnet_core-2dd7837aadfe1389)
+--
+ECHT gelezen: 10 product(en)/variant(en)
+  NOVA-WO-003 | Bamboe snijplank | Some(2495) cent | voorraad Some(2) | publish
+  NOVA-LS-002 | Herbruikbare drinkfles 750 ml | Some(1895) cent | voorraad Some(54) | publish
+  NOVA-KL-001 | Katoenen T-shirt zwart M | Some(2200) cent | voorraad Some(22) | publish
+  NOVA-WO-002 | Keramische vaas mat wit | Some(3400) cent | voorraad Some(7) | publish
+  NOVA-LS-001 | Leren kaarthouder | Some(2750) cent | voorraad Some(11) | publish
+  NOVA-WO-001 | Linnen kussenhoes zand | Some(1995) cent | voorraad Some(18) | publish
+  NOVA-EL-003 | Nova USB-C kabel 2 m | Some(1250) cent | voorraad Some(0) | publish
+  NOVA-EL-002 | Nova bluetooth speaker | Some(4995) cent | voorraad Some(3) | publish
+  NOVA-EL-001 | Nova draadloze oplader | Some(2995) cent | voorraad Some(42) | publish
+  NOVA-KL-002 | Wollen sjaal grijs | Some(3900) cent | voorraad Some(4) | publish
+ECHT bestellingen: 3
+  #22 processing totaal 78.85
+  #21 processing totaal 59.90
+  #20 processing totaal 40.95
+ECHT geschreven: Voorraad Bamboe snijplank aangepast en gecontroleerd in WooCommerce: 2 → 7
+ECHT botsing geweigerd: De voorraad is intussen veranderd (nu 7, verwacht 2); ARNET heeft niets aangepast
+ECHT teruggezet: Voorraad Bamboe snijplank aangepast en gecontroleerd in WooCommerce: 7 → 2
+ECHT foute sleutel: Lezen: WooCommerce weigert de sleutels (Consumer key of secret klopt niet, of de sleutel is ingetrokken)
+--
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1175 filtered out; finished in 1.10s
