@@ -522,6 +522,8 @@ pub fn ollama_with(base_url: &str, req: &Request) -> Result<Completion, String> 
         body["format"] = json!("json");
     }
     if stream {
+        // Begin van een (nieuwe) stream-poging: buffer bij de ontvanger leegmaken (geen dubbele tekst na retry).
+        emit("");
         // NDJSON: per regel een stukje `response`; de laatste regel heeft `done` en de tellingen.
         use std::io::BufRead;
         let reader = agent(req.timeout_secs.max(300))

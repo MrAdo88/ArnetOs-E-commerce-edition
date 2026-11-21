@@ -1,0 +1,573 @@
+import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { Check, Copy, ExternalLink, FileText, Maximize2, Save, X } from "lucide-react";
+import type { Backend } from "../lib/api";
+import { errorText } from "../lib/api";
+import type { FileEntry } from "../lib/types";
+
+/** Inline opmaak (**vet**, `code`, *cursief*) zonder HTML in te voegen. */
+function renderInline(text: string): ReactNode[] {
+  const tokens = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\n]+\*)/g);
+  return tokens.map((part, i) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={i}>{part.slice(2, -2)}</strong>;
+    }
+    if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+      return <code key={i} className="rt-inline-code">{part.slice(1, -1)}</code>;
+    }
+    if (part.startsWith("*") && part.endsWith("*") && part.length > 2 && !part.startsWith("**")) {
+      return <em key={i}>{part.slice(1, -1)}</em>;
+    }
+    return <Fragment key={i}>{part}</Fragment>;
+  });
+}
+
+const BULLET_RE = /^\s*(?:[-•*]|\d+[.)])\s+/;
+const ORDERED_RE = /^\s*\d+[.)]\s+/;
+const HEADING_RE = /^(#{1,4})\s+(.+)$/;
+const HR_RE = /^\s*(?:---+|\*\*\*+|___+)\s*$/;
+const TABLE_SEP_RE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/;
+
+function splitTableRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
+    .split("|")
+    .map((c) => c.trim());
+}
+
+/**
+ * Veilige, overzichtelijke opmaak voor ARIA-antwoorden en rapporten:
+ * koppen (#/##/###), alinea's, opsommingen (ook direct onder een kop), tabellen, codeblokken en scheidingslijnen.
+ */
+export function RichText({ text }: { text: string }) {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  const nodes: ReactNode[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+
+    if (!trimmed) {
+      i++;
+      continue;
+    }
+
+    // Fenced code block (``` ... ```)
+    if (trimmed.startsWith("```")) {
+      const start = i;
+      i++;
+      const codeLines: string[] = [];
+      while (i < lines.length && !lines[i].trim().startsWith("```")) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      nodes.push(
+        <pre key={`code-${start}`} className="rt-code">
+          <code>{codeLines.join("\n")}</code>
+        </pre>,
+      );
+      continue;
+    }
+
+    // Scheidingslijn
+    if (HR_RE.test(trimmed)) {
+      nodes.push(<hr key={`hr-${i}`} className="rt-hr" />);
+      i++;
+      continue;
+    }
+
+    // Kop (#, ##, ###, ####)
+    const hm = HEADING_RE.exec(trimmed);
+    if (hm) {
+      const level = hm[1].length;
+      nodes.push(
+        <div key={`h-${i}`} className={`rt-h rt-h${level}`} role="heading" aria-level={Math.min(6, level + 2)}>
+          {renderInline(hm[2].trim())}
+        </div>,
+      );
+      i++;
+      continue;
+    }
+
+    // Markdown-tabel (kopregel + |---|---| + rijen)
+    if (trimmed.includes("|") && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1])) {
+      const start = i;
+      const headers = splitTableRow(lines[i]);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i].trim().includes("|") && !HEADING_RE.test(lines[i].trim())) {
+        rows.push(splitTableRow(lines[i]));
+        i++;
+      }
+      nodes.push(
+        <div key={`tbl-${start}`} className="rt-table-wrap">
+          <table className="rt-table">
+            <thead>
+              <tr>
+                {headers.map((h, ci) => (
+                  <th key={ci}>{renderInline(h)}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r, ri) => (
+                <tr key={ri}>
+                  {headers.map((_, ci) => (
+                    <td key={ci}>{renderInline(r[ci] ?? "")}</td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>,
+      );
+      continue;
+    }
+
+    // Opsomming (-, *, •, 1.)
+    if (BULLET_RE.test(raw)) {
+      const start = i;
+      const ordered = ORDERED_RE.test(raw);
+      const items: string[] = [];
+      while (i < lines.length && BULLET_RE.test(lines[i]) && ORDERED_RE.test(lines[i]) === ordered) {
+        items.push(lines[i].replace(BULLET_RE, ""));
+        i++;
+      }
+      const listItems = items.map((item, idx) => <li key={idx}>{renderInline(item)}</li>);
+      nodes.push(ordered ? <ol key={`ol-${start}`}>{listItems}</ol> : <ul key={`ul-${start}`}>{listItems}</ul>);
+      continue;
+    }
+
+    // Gewone alinea (stopt bij lege regel, kop, lijst, codeblok, scheidingslijn of tabel)
+    const start = i;
+    const para: string[] = [];
+    while (i < lines.length) {
+      const cur = lines[i];
+      const curT = cur.trim();
+      if (!curT || curT.startsWith("```") || HR_RE.test(curT) || HEADING_RE.test(curT) || BULLET_RE.test(cur)) break;
+      if (curT.includes("|") && i + 1 < lines.length && TABLE_SEP_RE.test(lines[i + 1])) break;
+      para.push(cur);
+      i++;
+    }
+    nodes.push(
+      <p key={`p-${start}`}>
+        {para.map((l, j) => (
+          <Fragment key={j}>
+            {j > 0 && <br />}
+            {renderInline(l)}
+          </Fragment>
+        ))}
+      </p>,
+    );
+  }
+
+  return <>{nodes}</>;
+}
+
+/** Haalt een schone titel uit een rapport/document (eerste Markdown-kop of eerste korte regel). */
+export function extractReportTitle(body: string, fallback = "Rapport van ARIA"): string {
+  const lines = body.replace(/\r\n/g, "\n").split("\n").map((l) => l.trim()).filter(Boolean);
+  for (const line of lines.slice(0, 4)) {
+    const hm = HEADING_RE.exec(line);
+    if (hm) return hm[2].replace(/\*\*/g, "").trim().slice(0, 80);
+  }
+  if (lines[0]) {
+    const plain = lines[0].replace(/^[-•*]\s+/, "").replace(/\*\*/g, "").trim();
+    if (plain.length <= 72) return plain;
+    return `${plain.slice(0, 68).trim()}…`;
+  }
+  return fallback;
+}
+
+/** Eerste paar leesbare regels als voorvertoning op de rapportkaart. */
+export function reportPreview(body: string, maxChars = 210): string {
+  const lines = body
+    .replace(/\r\n/g, "\n")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !HR_RE.test(l) && !TABLE_SEP_RE.test(l) && !l.startsWith("```"));
+  // Sla een losse eerste # kop over als die al de titel van de kaart is.
+  const start = lines.length > 1 && HEADING_RE.test(lines[0]) ? 1 : 0;
+  const plain = lines
+    .slice(start, start + 4)
+    .map((l) => l.replace(/^#{1,4}\s+/, "").replace(/\*\*/g, "").replace(/`/g, ""))
+    .join(" · ");
+  return plain.length > maxChars ? `${plain.slice(0, maxChars).trim()}…` : plain;
+}
+
+/** Heeft ARIA zelf direct een gestructureerd rapport/document geschreven (zonder aparte specialist-kaart)? */
+export function isStructuredReport(text: string): boolean {
+  const clean = text.trim();
+  if (clean.length < 360) return false;
+  const hasHeading = /^#{1,4}\s+\S/m.test(clean);
+  const hasTable = /^\s*\|.+\|\s*\n\s*\|?\s*:?-{3,}/m.test(clean);
+  const blocks = clean.split(/\n{2,}/).filter((b) => b.trim().length > 0).length;
+  return hasHeading || hasTable || (clean.length >= 650 && blocks >= 3);
+}
+
+function wordCount(text: string): number {
+  const m = text.trim().match(/\S+/g);
+  return m ? m.length : 0;
+}
+
+/** Groot, overzichtelijk leesvenster voor een rapport of document (buiten de smalle rechterbalk). */
+export function ReportReaderModal({
+  title,
+  subtitle,
+  content,
+  backend,
+  saved,
+  onSaved,
+  onClose,
+}: {
+  title: string;
+  subtitle?: string;
+  content: string;
+  backend?: Backend;
+  saved?: FileEntry | null;
+  onSaved?: (entry: FileEntry) => void;
+  onClose: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [localSaved, setLocalSaved] = useState<FileEntry | null>(saved ?? null);
+  const [note, setNote] = useState<string | null>(null);
+  const file = saved ?? localSaved;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard?.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setNote("Kopiëren lukte niet in dit venster");
+    }
+  };
+
+  const save = async () => {
+    if (!backend || saving) return;
+    setSaving(true);
+    setNote(null);
+    try {
+      const entry = await backend.filesSaveReport(title, content);
+      setLocalSaved(entry);
+      onSaved?.(entry);
+      setNote(`Opgeslagen in Documenten/ARNET/${entry.folder}/${entry.name}`);
+    } catch (e) {
+      setNote(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openSaved = async () => {
+    if (!backend || !file) return;
+    setNote(null);
+    try {
+      await backend.filesOpen(file.path);
+    } catch (e) {
+      setNote(errorText(e));
+    }
+  };
+
+  const modal = (
+    <div className="report-modal-backdrop" role="presentation" onClick={onClose}>
+      <div
+        className="report-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="report-modal-head">
+          <div className="report-modal-title">
+            <span className="report-icon" aria-hidden>
+              <FileText size={18} />
+            </span>
+            <div>
+              <h2>{title}</h2>
+              <small className="muted">
+                {subtitle ? `${subtitle} · ` : ""}
+                {wordCount(content)} woorden
+              </small>
+            </div>
+          </div>
+          <div className="report-modal-actions">
+            <button type="button" className="btn ghost small" onClick={() => void copy()}>
+              {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+              {copied ? "Gekopieerd" : "Kopiëren"}
+            </button>
+            {backend && !file && (
+              <button type="button" className="btn primary small" disabled={saving} onClick={() => void save()}>
+                <Save size={14} aria-hidden />
+                {saving ? "Opslaan…" : "Opslaan in Bestanden"}
+              </button>
+            )}
+            {backend && file && (
+              <button type="button" className="btn primary small" onClick={() => void openSaved()}>
+                <ExternalLink size={14} aria-hidden />
+                Open bestand
+              </button>
+            )}
+            <button type="button" className="icon-btn small" onClick={onClose} aria-label="Sluiten">
+              <X size={16} aria-hidden />
+            </button>
+          </div>
+        </header>
+        {note && (
+          <div className="report-modal-note small-text" role="status">
+            {note}
+          </div>
+        )}
+        <div className="report-modal-body">
+          <RichText text={content} />
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== "undefined" ? createPortal(modal, document.body) : modal;
+}
+
+/**
+ * Herkenbare Rapport-/Documentkaart in de ARIA-chat: direct zichtbaar wanneer ARIA of een specialist
+ * een document, rapport of volledige uitwerking klaar heeft gemaakt.
+ */
+export function ReportCard({
+  title,
+  author,
+  content,
+  backend,
+  onOpenFiles,
+}: {
+  title: string;
+  author?: string;
+  content: string;
+  backend?: Backend;
+  onOpenFiles?: () => void;
+}) {
+  const [readerOpen, setReaderOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<FileEntry | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const words = wordCount(content);
+  const preview = reportPreview(content);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard?.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setNote("Kopiëren lukte niet");
+    }
+  };
+
+  const save = async () => {
+    if (!backend || saving) return;
+    setSaving(true);
+    setNote(null);
+    try {
+      const entry = await backend.filesSaveReport(title, content);
+      setSaved(entry);
+      setNote(`Opgeslagen: ${entry.folder}/${entry.name}`);
+    } catch (e) {
+      setNote(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openSaved = async () => {
+    if (!backend || !saved) return;
+    setNote(null);
+    try {
+      await backend.filesOpen(saved.path);
+    } catch (e) {
+      setNote(errorText(e));
+    }
+  };
+
+  return (
+    <section className="report-card" aria-label={`Document klaar: ${title}`}>
+      <div className="report-card-head">
+        <span className="report-icon" aria-hidden>
+          <FileText size={16} />
+        </span>
+        <div className="report-card-meta">
+          <div className="report-card-kicker">
+            <span className="badge ok">Rapport klaar</span>
+            {author && <span className="muted small-text">{author}</span>}
+            <span className="muted small-text">· {words} woorden</span>
+          </div>
+          <strong className="report-card-title">{title}</strong>
+        </div>
+      </div>
+
+      {preview && <p className="report-card-preview">{preview}</p>}
+
+      <div className="report-card-actions">
+        <button type="button" className="btn primary small" onClick={() => setReaderOpen(true)}>
+          <Maximize2 size={13} aria-hidden /> Lezen
+        </button>
+        {backend && !saved && (
+          <button type="button" className="btn small" disabled={saving} onClick={() => void save()}>
+            <Save size={13} aria-hidden /> {saving ? "Opslaan…" : "Opslaan"}
+          </button>
+        )}
+        {backend && saved && (
+          <button type="button" className="btn small" onClick={() => void openSaved()}>
+            <ExternalLink size={13} aria-hidden /> Open bestand
+          </button>
+        )}
+        <button type="button" className="btn ghost small" onClick={() => void copy()}>
+          {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+          {copied ? "Gekopieerd" : "Kopiëren"}
+        </button>
+      </div>
+
+      <details className="chat-full">
+        <summary>Volledig resultaat{author ? ` · ${author}` : ""}</summary>
+        <div className="report-card-inline">
+          <RichText text={content} />
+        </div>
+      </details>
+
+      {note && (
+        <div className="report-card-note small-text" role="status">
+          <span>{note}</span>
+          {saved && onOpenFiles && (
+            <button type="button" className="link" onClick={onOpenFiles}>
+              Bekijk bij Bestanden
+            </button>
+          )}
+        </div>
+      )}
+
+      {readerOpen && (
+        <ReportReaderModal
+          title={title}
+          subtitle={author ? `Gemaakt door ${author}` : undefined}
+          content={content}
+          backend={backend}
+          saved={saved}
+          onSaved={(entry) => {
+            setSaved(entry);
+            setNote(`Opgeslagen: ${entry.folder}/${entry.name}`);
+          }}
+          onClose={() => setReaderOpen(false)}
+        />
+      )}
+    </section>
+  );
+}
+
+/** Compacte actiebalk voor lange/gestructureerde directe antwoorden van ARIA (zonder extra kaartdubbeling). */
+export function QuickReportBar({
+  title,
+  content,
+  backend,
+  onOpenFiles,
+}: {
+  title: string;
+  content: string;
+  backend?: Backend;
+  onOpenFiles?: () => void;
+}) {
+  const [readerOpen, setReaderOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState<FileEntry | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard?.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setNote("Kopiëren lukte niet");
+    }
+  };
+
+  const save = async () => {
+    if (!backend || saving) return;
+    setSaving(true);
+    setNote(null);
+    try {
+      const entry = await backend.filesSaveReport(title, content);
+      setSaved(entry);
+      setNote(`Opgeslagen: ${entry.folder}/${entry.name}`);
+    } catch (e) {
+      setNote(errorText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="report-quickbar">
+      <div className="report-card-actions">
+        <button type="button" className="btn ghost small" onClick={() => setReaderOpen(true)}>
+          <Maximize2 size={13} aria-hidden /> Groot lezen
+        </button>
+        {backend && !saved && (
+          <button type="button" className="btn ghost small" disabled={saving} onClick={() => void save()}>
+            <Save size={13} aria-hidden /> {saving ? "Opslaan…" : "Opslaan als rapport"}
+          </button>
+        )}
+        {backend && saved && (
+          <button
+            type="button"
+            className="btn ghost small"
+            onClick={() => void backend.filesOpen(saved.path).catch((e) => setNote(errorText(e)))}
+          >
+            <ExternalLink size={13} aria-hidden /> Open bestand
+          </button>
+        )}
+        <button type="button" className="btn ghost small" onClick={() => void copy()}>
+          {copied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+          {copied ? "Gekopieerd" : "Kopiëren"}
+        </button>
+      </div>
+      {note && (
+        <div className="report-card-note small-text" role="status">
+          <span>{note}</span>
+          {saved && onOpenFiles && (
+            <button type="button" className="link" onClick={onOpenFiles}>
+              Bestanden
+            </button>
+          )}
+        </div>
+      )}
+      {readerOpen && (
+        <ReportReaderModal
+          title={title}
+          subtitle="Antwoord van ARIA"
+          content={content}
+          backend={backend}
+          saved={saved}
+          onSaved={(entry) => {
+            setSaved(entry);
+            setNote(`Opgeslagen: ${entry.folder}/${entry.name}`);
+          }}
+          onClose={() => setReaderOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

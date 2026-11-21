@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { Maximize2 } from "lucide-react";
 import type { Backend } from "../lib/api";
 import type { WorkItem, WorkStep } from "../lib/types";
 import { useT } from "../i18n";
+import { extractReportTitle, ReportReaderModal, reportPreview, RichText } from "./ReportCard";
 
 const DONE = ["COMPLETED", "FAILED", "CANCELLED"];
 
@@ -14,6 +16,7 @@ export function WorkProgress({ backend, id, interval = 3000 }: { backend: Backen
   const [last, setLast] = useState<WorkStep | null>(null);
   const [gone, setGone] = useState(false);
   const [note, setNote] = useState("");
+  const [readerOpen, setReaderOpen] = useState(false);
 
   const load = useCallback(async () => {
     const list = await backend.workList();
@@ -71,9 +74,29 @@ export function WorkProgress({ backend, id, interval = 3000 }: { backend: Backen
       {item.state === "APPROVAL_REQUIRED" && <div className="small">{t("aria.wp.approval")}</div>}
       {(item.state === "BLOCKED" || item.state === "FAILED") && item.next_action && <div className="small">{item.next_action}</div>}
       {item.state === "COMPLETED" && item.result && (
-        <div className="small">
-          {item.result.length > 400 ? `${item.result.slice(0, 400)}…` : item.result}
+        <div className="small aria-work-result">
+          {item.result.length > 260 || item.result.includes("\n") ? (
+            <>
+              <p className="report-card-preview">{reportPreview(item.result, 240)}</p>
+              <div className="row wrap">
+                <button type="button" className="btn primary small" onClick={() => setReaderOpen(true)}>
+                  <Maximize2 size={13} aria-hidden /> Volledig resultaat lezen
+                </button>
+              </div>
+            </>
+          ) : (
+            <RichText text={item.result} />
+          )}
           {item.evidence.length > 0 && <span className="muted"> ({t("aria.wp.evidence", { n: item.evidence.length })})</span>}
+          {readerOpen && (
+            <ReportReaderModal
+              title={item.title || extractReportTitle(item.result)}
+              subtitle={`Gemaakt door ${item.agent_name}`}
+              content={item.result}
+              backend={backend}
+              onClose={() => setReaderOpen(false)}
+            />
+          )}
         </div>
       )}
       <div className="row wrap">

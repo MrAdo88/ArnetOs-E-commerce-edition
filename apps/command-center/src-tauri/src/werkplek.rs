@@ -48,6 +48,19 @@ pub fn files_open(path: Option<String>) -> Result<(), String> {
     crate::openen::open(&target).map_err(|e| format!("Openen lukte niet: {e}"))
 }
 
+/// Een rapport of document van ARIA/agents opslaan in Documenten/ARNET/Rapporten.
+#[tauri::command]
+pub fn files_save_report(title: String, content: String) -> Result<bestanden::Bestand, String> {
+    let saved = bestanden::save_report(&title, &content)?;
+    let _ = arnet_core::store::append_log(
+        &crate::paths()?,
+        arnet_core::agentconfig::USER,
+        "Rapport opgeslagen",
+        &format!("{}/{}", saved.folder, saved.name),
+    );
+    Ok(saved)
+}
+
 #[derive(Serialize)]
 pub struct WorkspaceOverview {
     /// De workspace waarmee deze app nu werkt.
