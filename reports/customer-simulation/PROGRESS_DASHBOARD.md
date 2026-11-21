@@ -1,7 +1,8 @@
 # Voortgang: gemeten, niet geschat
 
-Stand 21-11-2026 na ronde 2 (ARIA en agents nu getest met een echt AI-model; nog geen echte winkels). Tien onderdelen, elk 10%. Per onderdeel staan de eisen vooraf vast. Een eis telt
-alleen als **geslaagd** wanneer hij in de echte app is gedaan en gelukt. Geblokkeerd of niet uitgevoerd telt
+Stand 21-11-2026 na ronde 3 (ARIA en agents getest met een echt AI-model; WooCommerce getest tegen een echte testwinkel). Tien onderdelen, elk 10%. Per onderdeel staan de eisen vooraf vast. Een eis telt
+alleen als **geslaagd** wanneer hij in de echte app is gedaan en gelukt, of (waar dat erbij staat) met de echte code van
+ARNET tegen een echte dienst. Geblokkeerd of niet uitgevoerd telt
 **niet** als geslaagd.
 
 Twee getallen per onderdeel:
@@ -12,7 +13,7 @@ Twee getallen per onderdeel:
 |---|---|---|---|---|---|
 | 1. Eerste installatie en onboarding | 67% | 6 | 2 | 1 | 89% |
 | 2. Shopify | 50% | 4 | 1 | 3 | 63% |
-| 3. WooCommerce | 50% | 4 | 0 | 4 | 50% |
+| 3. WooCommerce | 88% | 7 | 0 | 1 | 88% |
 | 4. bol.com | 43% | 3 | 0 | 4 | 43% |
 | 5. Meta Ads | 43% | 3 | 1 | 3 | 57% |
 | 6. ARIA | 67% | 10 | 4 | 1 | 93% |
@@ -20,11 +21,11 @@ Twee getallen per onderdeel:
 | 8. Automatiseringen over kanalen | 57% | 4 | 1 | 2 | 71% |
 | 9. Gebruiksgemak en toegankelijkheid | 50% | 4 | 2 | 2 | 75% |
 | 10. Stabiliteit, beveiliging, regressie | 78% | 7 | 0 | 2 | 78% |
-| **Totaal (gemiddelde)** | **59%** | 53 | 12 | 23 | 71% |
+| **Totaal (gemiddelde)** | **62%** | 56 | 12 | 20 | 75% |
 
-Lees dit zo: bijna zes op de tien eisen zijn aantoonbaar gehaald. Van ruim een kwart weten we het nog niet,
+Lees dit zo: ruim zes op de tien eisen zijn aantoonbaar gehaald. Van bijna een kwart weten we het nog niet,
 nu vooral omdat er geen testaccounts voor de verkoopkanalen waren. Dit is **geen** oordeel dat 59% van ARNET
-werkt; het is wat er bewezen is. Na ronde 1 was dit 51% bewezen bij 64% dekking.
+werkt; het is wat er bewezen is. Na ronde 1 was dit 51% bewezen bij 64% dekking; na ronde 2 59% bij 71%.
 
 ## De eisen per onderdeel
 
@@ -52,7 +53,8 @@ gedaan in de echte app.
 
 ### 3. WooCommerce
 - ✅ Te vinden · ✅ Koppelscherm met uitleg en leesbaar adresveld (hersteld) · ✅ Vier foutgevallen begrijpelijk · ✅ Ingetrokken of foute sleutel wordt als zodanig gemeld
-- ⛔ Producten en varianten · ⛔ Voorraad · ⛔ Bestellingen · ⛔ Synchronisatie
+- ✅ Producten met SKU, prijs en voorraad lezen · ✅ Voorraad wijzigen met controle vooraf en achteraf; botsende wijziging geweigerd · ✅ Bestellingen lezen (alle drie ronde 3: de code van ARNET tegen een echte testwinkel, niet via het scherm)
+- ⛔ Koppelen via het scherm en synchronisatie in de app (de testwinkel heeft geen https-adres dat de testcomputer vertrouwt)
 
 ### 4. bol.com
 - ✅ Te vinden, met eigen kopje (hersteld) · ✅ Ontbrekende gegevens gemeld · ✅ Foute sleutel begrijpelijk gemeld

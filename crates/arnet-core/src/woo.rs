@@ -609,6 +609,54 @@ mod tests {
         assert!(woo(&base).perform(KIND_VOORRAAD, &json!({ "product_id": 12, "old": 3, "new": 8 })).unwrap_err().contains("Consumer key of secret"));
     }
 
+    /// Tegen een ECHTE WooCommerce-winkel (geen nagebootste server). Draait alleen op verzoek:
+    /// `ARNET_ECHT_WOO_URL=http://localhost:8088 ARNET_ECHT_WOO_KEY=ck_… ARNET_ECHT_WOO_SECRET=cs_… cargo test --lib echte_woocommerce -- --ignored --nocapture`
+    /// Gebruik alleen een testwinkel: de test wijzigt de voorraad van één product en zet die daarna terug.
+    #[test]
+    #[ignore]
+    fn echte_woocommerce_lezen_en_schrijven() {
+        let env = |n: &str| std::env::var(n).unwrap_or_else(|_| panic!("{n} ontbreekt"));
+        let shop = Woo { base: normalize_url(&env("ARNET_ECHT_WOO_URL")).unwrap(), key: env("ARNET_ECHT_WOO_KEY"), secret: env("ARNET_ECHT_WOO_SECRET") };
+        let (_d, _p, conn) = setup();
+
+        // Lezen: producten met SKU, prijs en voorraad komen in ARNET te staan.
+        let n = sync(&conn, &shop).unwrap();
+        let all = items(&conn).unwrap();
+        println!("ECHT gelezen: {n} product(en)/variant(en)");
+        for i in &all {
+            println!("  {} | {} | {:?} cent | voorraad {:?} | {}", i.sku, i.name, i.regular_price_cents, i.stock, i.status);
+        }
+        assert!(n >= 1 && all.len() == n);
+        let st = status(&conn).unwrap();
+        assert!(st.last_sync.is_some() && st.last_error.is_none());
+
+        // Bestellingen lezen.
+        let orders = shop.orders("2020-01-01T00:00:00").unwrap();
+        println!("ECHT bestellingen: {}", orders.len());
+        for o in orders.iter().take(5) {
+            println!("  #{} {} totaal {}", o["id"], o["status"].as_str().unwrap_or("?"), o["total"].as_str().unwrap_or("?"));
+        }
+
+        // Schrijven (voorraad), met controle vooraf en achteraf, en daarna terugzetten.
+        let item = all.iter().find(|i| i.manage_stock && i.stock.is_some() && i.variation_id.is_none()).expect("een product met voorraadbeheer");
+        let old = item.stock.unwrap();
+        let up = shop.perform(KIND_VOORRAAD, &json!({ "product_id": item.product_id, "name": item.name, "old": old, "new": old + 5 })).unwrap();
+        println!("ECHT geschreven: {up}");
+        assert!(up.contains("aangepast en gecontroleerd"));
+        // Twee wijzigingen tegelijk: ARNET denkt nog aan het oude aantal en moet dan weigeren.
+        let conflict = shop.perform(KIND_VOORRAAD, &json!({ "product_id": item.product_id, "name": item.name, "old": old, "new": old + 1 })).unwrap_err();
+        println!("ECHT botsing geweigerd: {conflict}");
+        assert!(conflict.contains("intussen veranderd"));
+        let back = shop.perform(KIND_VOORRAAD, &json!({ "product_id": item.product_id, "name": item.name, "old": old + 5, "new": old })).unwrap();
+        println!("ECHT teruggezet: {back}");
+
+        // Ingetrokken of foute sleutel: begrijpelijke melding, geen gegevens.
+        let wrong = Woo { base: shop.base.clone(), key: "ck_fout".into(), secret: "cs_fout".into() };
+        let refused = wrong.items().unwrap_err();
+        println!("ECHT foute sleutel: {refused}");
+        assert!(refused.contains("weigert de sleutels"));
+    }
+
     #[test]
     fn variant_voorraad_en_publiceren() {
         let var = |q: i64| json!({ "id": 22, "sku": "SHIRT-M", "regular_price": "19.95", "sale_price": "", "manage_stock": true, "stock_quantity": q }).to_string();

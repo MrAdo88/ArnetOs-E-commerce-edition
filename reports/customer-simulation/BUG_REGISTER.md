@@ -1,6 +1,7 @@
 # Foutenregister klantsimulatie
 
-Stand 21-11-2026, na ronde 1 (zonder AI) en ronde 2 (ARIA en agents met een echt AI-model). Getest op Linux in de echte app; Windows en
+Stand 21-11-2026, na ronde 1 (zonder AI) en ronde 2 (ARIA en agents met een echt AI-model). In ronde 3 (WooCommerce tegen een
+echte testwinkel) zijn geen nieuwe fouten gevonden. Getest op Linux in de echte app; Windows en
 macOS zijn **niet** getest.
 
 Soort: **defect** = softwarefout · **ontbreekt** = functie bestaat niet · **ontwerp** = werkt, maar onhandig voor de

@@ -14,7 +14,7 @@ Wat een klant nog tegenhoudt: zelf een AI regelen, zijn winkel koppelen (te tech
 een laptop één regel hoog is. En er zat een ernstige fout in ARIA: zij zei twee keer dat zij iets deed terwijl er
 niets gebeurde. Die is hersteld voor de gevonden gevallen, maar blijft een aandachtspunt.
 
-Van de vooraf vastgestelde eisen is nu **59% bewezen gehaald** (na ronde 1: 51%); van **26% weten we het nog
+Van de vooraf vastgestelde eisen is nu **62% bewezen gehaald** (na ronde 1: 51%, na ronde 2: 59%); van **23% weten we het nog
 niet**, vooral omdat er geen testaccounts voor Shopify, WooCommerce, bol.com en Meta waren.
 
 In twee rondes zijn 37 punten gevonden. **15 zijn hersteld en opnieuw getest in de echte app**, 1 deels, 20 staan
@@ -25,7 +25,7 @@ open; daarvan vragen er 5 een besluit van jou.
 | Vraag | Antwoord |
 |---|---|
 | Kan een beginner zelfstandig starten? | **Deels.** De welkomstwizard lukt zonder hulp. Een AI koppelen niet: gratis lokale AI installeer je buiten ARNET en is op een computer zonder videokaart erg traag (ruim 3 minuten per antwoord); een betaalde sleutel moet je zelf regelen |
-| Werken de verkoopkanalen? | **Onbekend.** Koppelschermen en foutmeldingen zijn goed. Lezen en schrijven zijn niet getest: geen testaccounts. Shopify koppelen vraagt werk voor een ontwikkelaar |
+| Werken de verkoopkanalen? | **WooCommerce: ja, in de kern** (ronde 3: lezen en schrijven tegen een echte testwinkel; nog niet via het scherm). **De rest onbekend.** Koppelschermen en foutmeldingen zijn goed. Lezen en schrijven zijn niet getest: geen testaccounts. Shopify koppelen vraagt werk voor een ontwikkelaar |
 | Werkt ARIA als bedrijfsassistent? | **Ja, met een goed AI-model**, binnen wat zij kan zien: snel (3 tot 11 seconden), eerlijk en begrijpelijk. Zij kan agents aansturen maar zelf weinig uitvoeren, en zei twee keer ten onrechte dat zij iets deed (hersteld) |
 | Werken de agents echt? | **Ja, voor denk- en schrijfwerk.** Echte taken, logische volgorde, eerlijke uitkomsten. Werk op een echte winkel is niet getest |
 | Kan de klant zijn bedrijf centraal beheren? | **Nog niet aangetoond**: dat vraagt een gekoppelde winkel |
