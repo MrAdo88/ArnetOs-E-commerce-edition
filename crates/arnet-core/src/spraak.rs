@@ -981,6 +981,14 @@ pub struct Transcript {
 /// Spraak naar tekst voor een gesprek: plan uit de instellingen, eerst de blijvende server (als die
 /// meegeleverd is), anders whisper-cli.
 pub fn transcribe_auto(paths: &Paths, settings: &Settings, wav: &[u8], lang: &str) -> Result<Transcript, String> {
+    // B239: "auto" wordt de taal van ARNET (anders Nederlands); Whisper liet per stukje de taal wisselen.
+    let resolved;
+    let lang = if lang == "auto" || lang.is_empty() {
+        resolved = crate::weergave::load(paths).stt_lang().to_string();
+        resolved.as_str()
+    } else {
+        lang
+    };
     let prepared = prepare_recording(wav)?;
     let plan = stt_plan(paths, settings, wav_seconds(&prepared))?;
     let dir = subtitles::whisper_dir();
