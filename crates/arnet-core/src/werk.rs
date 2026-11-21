@@ -1598,6 +1598,22 @@ fn bump_attempt(conn: &Connection, paths: &Paths, item: &WorkItem, why: &str) ->
     Ok(())
 }
 
+/// B233 (Harness 2.0, spoor per opdracht): welk AI-model het denkwerk deed, als stap bij de werkstroom,
+/// alleen als die keuze bij deze aanroep is vastgelegd (niet verouderd) en anders is dan de vorige.
+/// Zo staat het hele spoor bij elkaar: opdracht → model → gereedschap → controle.
+fn note_model_step(conn: &Connection, item: &WorkItem, asked_at: &str) -> Result<(), String> {
+    let Some(note) = crate::modelregister::last_choice(conn, &item.agent_id)? else { return Ok(()) };
+    if note.at.as_str() < asked_at {
+        return Ok(());
+    }
+    let text = format!("{} ({}): {}", if note.model.is_empty() { &note.provider } else { &note.model }, note.provider, note.reason);
+    let previous = steps(conn, item.id)?.into_iter().rev().find(|s| s.kind == "model").map(|s| s.output);
+    if previous.as_deref() != Some(text.as_str()) {
+        add_step(conn, item.id, "model", None, None, &text, true)?;
+    }
+    Ok(())
+}
+
 /// B230: hoe snel een gereedschap echt is (laatste 200 keer): mediaan (P50) en P95, in milliseconden.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 pub struct ToolLatency {
@@ -1671,8 +1687,12 @@ fn process(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &En
             set_state(conn, &current, BLOCKED, reason)?;
             return Ok(());
         }
+        let asked_at = now();
         let answer = match agentconfig::generate_json(conn, settings, endpoints, &item.agent_id, SYSTEM, &prompt(conn, &current, &cfg, &feedback)?) {
-            Ok(a) => a,
+            Ok(a) => {
+                note_model_step(conn, &current, &asked_at)?;
+                a
+            }
             // Budget, rechten of een betaalde AI zonder toestemming (B78): wachten op de gebruiker, niet blijven proberen.
             Err(e) if e.contains("budget") || e.contains("mag geen AI") || e.contains("prijs van het model") || e.contains("niet automatisch gebruikt") => {
                 add_step(conn, item.id, "fout", None, None, &e, false)?;
@@ -2086,7 +2106,11 @@ fn finish(conn: &Connection, paths: &Paths, settings: &Settings, endpoints: &End
             evidence.join("; "),
             outcomes.join("\n")
         );
+        let asked_at = now();
         let verdict = agentconfig::generate_json(conn, settings, endpoints, &item.agent_id, VERIFY_SYSTEM, &check)
+            .inspect(|_| {
+                let _ = note_model_step(conn, item, &asked_at);
+            })
             .ok()
             .and_then(|a| opdracht::parse_json(&a));
         let passed = verdict.as_ref().and_then(|v| v["geslaagd"].as_bool()).unwrap_or(false);
@@ -3803,6 +3827,28 @@ mod tests {
         // Onbekend gereedschap telt niet mee (geen vervuiling met verzonnen namen).
         let _ = run_tool(&conn, &p, &Settings::default(), &Endpoints::default(), &item, "bestaat.niet", &json!({}));
         assert!(!tool_latency(&conn).unwrap().iter().any(|x| x.tool == "bestaat.niet"));
+    }
+
+    #[test]
+    fn b233_spoor_per_opdracht_toont_het_model_een_keer() {
+        let (_d, p, conn) = setup();
+        let item = create(&conn, &p, &work("ceo", "Teambord bekijken", "")).unwrap();
+        // Twee AI-aanroepen met hetzelfde model: eerst gereedschap, dan klaar.
+        let s = ai(vec![
+            json!({"actie": "gereedschap", "naam": "team.bord_lezen", "invoer": {}}),
+            json!({"actie": "klaar", "resultaat": "Het bord is leeg", "bewijs": []}),
+        ]);
+        step(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let st = steps(&conn, item.id).unwrap();
+        let models: Vec<&WorkStep> = st.iter().filter(|x| x.kind == "model").collect();
+        assert_eq!(models.len(), 1, "{st:?}");
+        assert!(models[0].output.starts_with("test (ollama): "), "{}", models[0].output);
+        // Volgorde van het spoor: model vóór het gereedschap
+        let pos = |k: &str| st.iter().position(|x| x.kind == k).unwrap();
+        assert!(pos("model") < pos("teambord"), "{st:?}");
+        // Het live venster toont de modelstap ook (zelfde bron: work_steps)
+        let lines = crate::liveshell::feed(&conn, &p, 50, &[]).unwrap();
+        assert!(lines.iter().any(|l| l.text.contains("model") && l.text.contains("test (ollama)")), "{lines:?}");
     }
 
     #[test]
