@@ -1064,6 +1064,16 @@ describe("Command Center", () => {
     expect(mcp.textContent).toContain("uit");
   });
 
+  it("Al het gereedschap (B234): toont laadmelding tijdens ophalen in plaats van foutmelding", async () => {
+    const base = createMockBackend();
+    const pendingBackend = { ...base, toolRegistry: () => new Promise<never>(() => {}) };
+    render(<App backend={pendingBackend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    expect(await screen.findByText("Gereedschap laden…")).toBeTruthy();
+    expect(screen.queryByText("Het gereedschap kon niet gelezen worden.")).toBeNull();
+  });
+
   it("Snelheid van gereedschap (B230): echte metingen met P50/P95, leeg is eerlijk leeg", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

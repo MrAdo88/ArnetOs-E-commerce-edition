@@ -200,15 +200,36 @@ pub struct Proposed {
     pub waits_because: Option<String>,
 }
 
+/// Minimale afkoeltijd voor een al afgeronde (`gedaan`) wijziging met dezelfde sleutel:
+/// voorkomt dubbele uitvoering op opeenvolgende rondes vóór een nieuwe synchronisatie, maar
+/// maakt een latere terugdraai- of herhaalactie (bijv. prijs terugzetten) wel weer mogelijk.
+const DONE_DEDUP_SECS: i64 = 15 * 60;
+
+fn done_dedup_expired(created_at: &str) -> bool {
+    chrono::DateTime::parse_from_rfc3339(created_at)
+        .map(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_seconds() >= DONE_DEDUP_SECS)
+        .unwrap_or(false)
+}
+
 /// Zet een bedrijfsactie klaar: routine (meteen uitvoeren in de volgende ronde) of wachten op de
-/// gebruiker. Weigert dezelfde wijziging een tweede keer (`op_key`).
+/// gebruiker. Weigert dezelfde wijziging een tweede keer (`op_key`) zolang die actief, onzeker of
+/// net afgerond is.
 #[allow(clippy::too_many_arguments)]
 pub fn propose(conn: &Connection, paths: &Paths, agent_id: &str, action: &str, app: &str, kind: &str, title: &str, detail: &str, payload: &Value, change: Change, op_key: &str) -> Result<Proposed, String> {
     // Eerdere actie met dezelfde sleutel?
-    if let Some(prev) = conn.query_row("SELECT action_id FROM business_ops WHERE op_key = ?1", [op_key], |r| r.get::<_, i64>(0)).optional().map_err(err)? {
+    let mut replace_expired_done = false;
+    if let Some((prev, created_at)) = conn
+        .query_row("SELECT action_id, created_at FROM business_ops WHERE op_key = ?1", [op_key], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+        .optional()
+        .map_err(err)?
+    {
         match apps::get_action(conn, prev) {
             Ok(a) if a.status == "mislukt" || a.status == "afgewezen" => {
                 conn.execute("DELETE FROM business_ops WHERE op_key = ?1", [op_key]).map_err(err)?;
+            }
+            Ok(a) if a.status == "gedaan" && done_dedup_expired(&created_at) => {
+                // Pas verwijderen nadat `routine_reason` de daggrens heeft geteld.
+                replace_expired_done = true;
             }
             Ok(a) => return Err(format!("Deze wijziging staat al klaar of is al gedaan (actie #{}, {}); er gebeurt niets dubbel", a.id, a.status)),
             // Een sleutel zonder actie (onderbroken klaarzetten): opnieuw toestaan.
@@ -219,6 +240,9 @@ pub fn propose(conn: &Connection, paths: &Paths, agent_id: &str, action: &str, a
     }
     let reason = routine_reason(conn, paths, agent_id, action, change)?;
     let routine = reason.is_ok();
+    if replace_expired_done {
+        conn.execute("DELETE FROM business_ops WHERE op_key = ?1", [op_key]).map_err(err)?;
+    }
     // Sleutel eerst vastleggen: twee gelijktijdige agents kunnen niet allebei klaarzetten.
     conn.execute(
         "INSERT INTO business_ops (op_key, action_id, agent_id, action, routine, created_at) VALUES (?1, 0, ?2, ?3, ?4, ?5)",
@@ -357,5 +381,26 @@ pub mod tests {
         let o = overview(&conn).unwrap();
         assert_eq!(o.recent.len(), 3);
         assert!(o.recent.iter().filter(|r| r.routine).count() == 2);
+    }
+
+    #[test]
+    fn afgeronde_wijziging_mag_na_afkoeltijd_opnieuw_maar_niet_meteen() {
+        let (_d, p, conn) = setup();
+        grant(&conn, &p, "shopify", 3);
+        enable(&conn, &p, "shopify", PRIJS);
+        let ch = Change::Price { old: Some(1000), new: 1050 };
+        let a = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs A", "", &serde_json::json!({}), ch, "k-done").unwrap();
+        conn.execute("UPDATE app_actions SET status = 'gedaan' WHERE id = ?1", [a.action.id]).unwrap();
+        // Meteen daarna (binnen 15 min): nog steeds geblokkeerd.
+        assert!(propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs A", "", &serde_json::json!({}), ch, "k-done").unwrap_err().contains("niets dubbel"));
+        // Onzekere actie mag ook na afkoeltijd nooit automatisch opnieuw.
+        let u = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs U", "", &serde_json::json!({}), ch, "k-uncertain").unwrap();
+        let old_ts = (chrono::Utc::now() - chrono::Duration::minutes(30)).to_rfc3339();
+        conn.execute("UPDATE app_actions SET status = 'onzeker' WHERE id = ?1", [u.action.id]).unwrap();
+        conn.execute("UPDATE business_ops SET created_at = ?1 WHERE op_key IN ('k-done', 'k-uncertain')", [&old_ts]).unwrap();
+        assert!(propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs U", "", &serde_json::json!({}), ch, "k-uncertain").unwrap_err().contains("niets dubbel"));
+        // Na 30 minuten mag de afgeronde wijziging wel opnieuw (bijv. prijs terugzetten).
+        let again = propose(&conn, &p, "shopify", PRIJS, "shopify", "prijs", "Prijs A", "", &serde_json::json!({}), ch, "k-done").unwrap();
+        assert_ne!(again.action.id, a.action.id);
     }
 }

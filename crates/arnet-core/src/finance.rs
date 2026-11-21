@@ -82,7 +82,7 @@ pub fn overview(conn: &Connection) -> Result<Overview, String> {
         .collect();
     {
         let mut stmt = conn
-            .prepare("SELECT day, SUM(total_cents), COUNT(*) FROM shopify_orders WHERE cancelled = 0 AND day >= ?1 GROUP BY day")
+            .prepare(&format!("SELECT day, SUM(total_cents), COUNT(*) FROM shopify_orders WHERE {} AND day >= ?1 GROUP BY day", shopify::COUNTED_ORDER_SQL))
             .map_err(err)?;
         let rows = stmt.query_map([&first], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Cents>(1)?, r.get::<_, i64>(2)?))).map_err(err)?;
         for row in rows {
@@ -131,15 +131,16 @@ pub fn overview(conn: &Connection) -> Result<Overview, String> {
 
 fn product_profits(conn: &Connection, first: &str) -> Result<Vec<ProductProfit>, String> {
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT l.product_id, MAX(l.title), SUM(l.quantity), SUM(l.total_cents), c.cost_cents
              FROM shopify_order_lines l
              JOIN shopify_orders o ON o.id = l.order_id
              LEFT JOIN product_costs c ON c.product_id = l.product_id
-             WHERE o.cancelled = 0 AND o.day >= ?1
+             WHERE {} AND o.day >= ?1
              GROUP BY COALESCE(l.product_id, l.title)
              ORDER BY SUM(l.total_cents) DESC",
-        )
+            shopify::COUNTED_ORDER_SQL
+        ))
         .map_err(err)?;
     let rows = stmt
         .query_map([first], |r| {
@@ -364,5 +365,31 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         assert!(daily_report(&open_in_memory().unwrap(), &p).unwrap().is_none());
+    }
+
+    #[test]
+    fn unpaid_voided_and_non_cancelled_refunded_orders_do_not_count_as_revenue() {
+        let (_d, _p, conn) = synced();
+        let day = today();
+        let now_ts = chrono::Utc::now().to_rfc3339();
+        for (id, name, status) in [("o-pend", "#2001", "PENDING"), ("o-void", "#2002", "VOIDED"), ("o-exp", "#2003", "EXPIRED"), ("o-ref", "#2004", "REFUNDED")] {
+            conn.execute(
+                "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents, tax_cents, tax_lines, fulfillment_status)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 0, 5000, 0, '', 'UNFULFILLED')",
+                params![id, name, now_ts, day, status],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO shopify_order_lines (order_id, product_id, title, quantity, total_cents, unfulfilled, sku)
+                 VALUES (?1, 'gid://shopify/Product/2', 'Yogamat Pro', 1, 5000, 1, 'YM')",
+                [id],
+            )
+            .unwrap();
+        }
+        let o = overview(&conn).unwrap();
+        assert_eq!((o.revenue_cents, o.orders), (14_990, 2), "onbetaalde/terugbetaalde orders tellen niet als omzet");
+        let mat = o.products.iter().find(|x| x.title == "Yogamat Pro").unwrap();
+        assert_eq!(mat.revenue_cents, 7_800, "ook niet in productwinst");
+        assert_eq!(shopify::summary(&conn).unwrap().revenue_today_cents, 4_990);
     }
 }

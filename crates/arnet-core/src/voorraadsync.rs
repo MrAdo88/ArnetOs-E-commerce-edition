@@ -244,7 +244,7 @@ pub fn refresh_channels(conn: &Connection, paths: &Paths, minutes: i64) -> Resul
                 fresh.push("woo");
                 // B223: bestellingen van 30 dagen voor het aanvulvoorstel.
                 let after = (chrono::Utc::now() - chrono::Duration::days(crate::aanvullen::DAYS)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
-                let r = crate::woo::client().and_then(|w| w.orders(&after)).and_then(|o| crate::verkopen::store(conn, "woo", &crate::verkopen::woo_lines(&o)));
+                let r = crate::woo::client().and_then(|w| w.orders(&after)).and_then(|o| crate::verkopen::store_woo_orders(conn, &o));
                 if let Err(e) = r {
                     append_log(paths, "Shopify", "WooCommerce-bestellingen lezen mislukt", &e)?;
                 }
