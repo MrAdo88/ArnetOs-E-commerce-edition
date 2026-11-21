@@ -297,6 +297,10 @@ pub fn json_mode(provider: &str) -> bool {
     matches!(provider, "openai" | "ollama" | "gemini" | "mistral" | "groq" | "deepseek" | "xai")
 }
 
+/// B232: grootste opdracht (geschat in tokens) die naar een online AI gaat; ruim onder de vensters van
+/// de gangbare modellen (128k en meer), zodat er plaats blijft voor het antwoord.
+pub const CLOUD_CONTEXT_TOKENS: u64 = 100_000;
+
 /// B230: de melding als "alleen gratis AI op deze computer" aan staat.
 pub fn local_only_refusal(provider: &str) -> String {
     format!("Alleen gratis AI op deze computer staat aan (Instellingen → AI): {provider} wordt niet gebruikt. Kies Ollama of zet de stand uit")
@@ -311,6 +315,16 @@ pub(crate) fn complete_with_schema(settings: &Settings, endpoints: &Endpoints, r
     if settings.ai_local_only && req.provider != "ollama" {
         return Err(local_only_refusal(req.provider));
     }
+    // B232: contextbudget voor online diensten. Te lang = netjes in het midden ingekort (begin met regels en
+    // feiten en het einde met de vraag blijven staan), in plaats van een foutmelding of een dure aanroep.
+    // Ollama heeft zijn eigen, kleinere venster (`ollama_with`, B152).
+    let trimmed;
+    let req = if req.provider != "ollama" && crate::contextvenster::schat(req.prompt) > CLOUD_CONTEXT_TOKENS {
+        trimmed = crate::contextvenster::inkorten(req.prompt, CLOUD_CONTEXT_TOKENS).0;
+        &Request { prompt: &trimmed, ..req.clone() }
+    } else {
+        req
+    };
     match req.provider {
         "ollama" => ollama_with(&settings.ollama_url, req),
         "anthropic" => {
@@ -814,6 +828,9 @@ pub mod tests {
                 let mut n = 0;
                 // Lees tot de volledige body binnen is (Content-Length).
                 loop {
+                    if n == buf.len() {
+                        buf.resize(buf.len() * 2, 0); // B232: ook grote verzoeken volledig lezen
+                    }
                     n += stream.read(&mut buf[n..]).unwrap();
                     let text = String::from_utf8_lossy(&buf[..n]).to_string();
                     if let Some(head_end) = text.find("\r\n\r\n") {
@@ -943,6 +960,22 @@ pub mod tests {
         assert_eq!(model_or_default(&s).unwrap(), "claude-opus-5-5");
         let s = Settings { ai_provider: "anthropic".into(), ai_model: "claude-haiku-5-5".into(), ..Settings::default() };
         assert_eq!(model_or_default(&s).unwrap(), "claude-haiku-5-5");
+    }
+
+    #[test]
+    fn b232_te_lange_opdracht_voor_online_ai_wordt_netjes_ingekort() {
+        let ok = json!({"model": "m", "choices": [{"message": {"content": "ok"}}]}).to_string();
+        let (url, handle) = serve(vec![("200 OK", ok)]);
+        let s = Settings { ai_compat_url: url.clone(), ..Settings::default() };
+        let ep = Endpoints { compatible: Some(url), ..Endpoints::default() };
+        let long = format!("REGELS-BEGIN {} DE-VRAAG-AAN-HET-EIND", "oude gespreksregel ".repeat(25_000));
+        assert!(crate::contextvenster::schat(&long) > CLOUD_CONTEXT_TOKENS);
+        let req = Request { provider: "compatibel", model: "m", system: "sys", prompt: &long, ..Request::default() };
+        assert_eq!(complete(&s, &ep, &req).unwrap().text, "ok");
+        let body = &handle.join().unwrap()[0];
+        assert!(body.len() < long.len(), "ingekort verstuurd");
+        assert!(body.contains("REGELS-BEGIN") && body.contains("DE-VRAAG-AAN-HET-EIND"), "begin en einde blijven");
+        assert!(body.contains("uit het midden weggelaten"), "zichtbare markering");
     }
 
     #[test]
