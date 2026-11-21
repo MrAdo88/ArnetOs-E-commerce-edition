@@ -41,6 +41,7 @@ import type {
   DevActivity,
   CodeerHulp,
   ShellLine,
+  VoiceInfo,
   VoiceOpts,
   VoiceLibraryOverview,
   DesignPreview,
@@ -821,6 +822,8 @@ export interface Backend {
   voiceInstallStt(model: string): Promise<void>;
   voiceInstallEngine(): Promise<void>;
   voiceInstallVoice(id: string): Promise<void>;
+  /** Eigen Piper-stem (.onnx + .onnx.json, bijv. van piperhub.org of Hugging Face) installeren. */
+  voiceInstallCustom(id: string, onnxUrl: string, jsonUrl?: string): Promise<VoiceInfo>;
   /** B224: echte voortgang van lopende spraakdownloads. */
   voiceDownloadProgress(): Promise<DownloadProgress[]>;
   voiceRemoveVoice(id: string): Promise<void>;
@@ -1504,6 +1507,7 @@ export const tauriBackend: Backend = {
   voiceInstallStt: (model) => invoke("voice_install_stt", { model }),
   voiceInstallEngine: () => invoke("voice_install_engine"),
   voiceInstallVoice: (id) => invoke("voice_install_voice", { id }),
+  voiceInstallCustom: (id, onnxUrl, jsonUrl) => invoke("voice_install_custom", { id, onnxUrl, jsonUrl: jsonUrl?.trim() ? jsonUrl.trim() : null }),
   voiceDownloadProgress: () => invoke("voice_download_progress"),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),

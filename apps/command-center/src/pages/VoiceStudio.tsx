@@ -139,6 +139,10 @@ export function VoiceStudio() {
   const [overVoice, setOverVoice] = useState(weergave.voice_id);
   const [overSpeed, setOverSpeed] = useState(weergave.voice_speed);
   const [saved, setSaved] = useState<string | null>(null);
+  const [customId, setCustomId] = useState("");
+  const [customOnnxUrl, setCustomOnnxUrl] = useState("");
+  const [customJsonUrl, setCustomJsonUrl] = useState("");
+  const [customAdded, setCustomAdded] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
     backend
@@ -317,6 +321,71 @@ export function VoiceStudio() {
                 ))}
               </tbody>
             </table>
+            {status.tts_engine === "piper" && (
+              <details className="mk-adv">
+                <summary>Eigen Piper-stem toevoegen (bijv. van piperhub.org of Hugging Face)</summary>
+                <div className="stack" style={{ marginTop: "0.75rem" }}>
+                  <p className="muted small-text">
+                    Wil je nog meer Piper-stemmen? Plak de directe <code>https://</code>-link naar een <code>.onnx</code>-bestand van{" "}
+                    <b>piperhub.org</b>, <b>huggingface.co</b> of <b>github.com</b>. Het bijbehorende <code>.onnx.json</code>-bestand wordt automatisch afgeleid als je dat veld leeg laat.
+                    Je kunt ook zelf een <code>.onnx</code> + <code>.onnx.json</code>-paar in de map <code>piper-stemmen</code> zetten; ARNET herkent die vanzelf.
+                  </p>
+                  <div className="form-grid">
+                    <label className="field">
+                      <span>Naam / ID (optioneel)</span>
+                      <input
+                        type="text"
+                        value={customId}
+                        onChange={(e) => setCustomId(e.target.value)}
+                        placeholder="bijv. mijn-jarvis (leeg = bestandsnaam)"
+                      />
+                    </label>
+                    <label className="field">
+                      <span>URL naar .onnx-bestand</span>
+                      <input
+                        type="url"
+                        value={customOnnxUrl}
+                        onChange={(e) => setCustomOnnxUrl(e.target.value)}
+                        placeholder="https://huggingface.co/.../model.onnx"
+                      />
+                    </label>
+                    <label className="field">
+                      <span>URL naar .onnx.json (optioneel)</span>
+                      <input
+                        type="url"
+                        value={customJsonUrl}
+                        onChange={(e) => setCustomJsonUrl(e.target.value)}
+                        placeholder="leeg = automatisch <onnx-url>.json"
+                      />
+                    </label>
+                  </div>
+                  <div className="row-actions">
+                    <button
+                      className="btn small"
+                      disabled={!!busy || !status.tts_engine_installed || !customOnnxUrl.trim()}
+                      title={status.tts_engine_installed ? undefined : "Download eerst de stemmotor"}
+                      onClick={() =>
+                        void run("custom-voice", async () => {
+                          setCustomAdded(null);
+                          const info = await backend.voiceInstallCustom(customId, customOnnxUrl, customJsonUrl || undefined);
+                          setCustomAdded(`Stem "${info.label}" geïnstalleerd en klaar voor gebruik.`);
+                          setCustomId("");
+                          setCustomOnnxUrl("");
+                          setCustomJsonUrl("");
+                        })
+                      }
+                    >
+                      <Download size={14} aria-hidden /> {busy === "custom-voice" ? "Downloaden…" : "Eigen Piper-stem downloaden"}
+                    </button>
+                  </div>
+                  {customAdded && (
+                    <p className="ok-text" role="status">
+                      {customAdded}
+                    </p>
+                  )}
+                </div>
+              </details>
+            )}
             <p className="muted small-text">
               Online stemdiensten (betaald) zijn niet ingebouwd. ARNET gebruikt nooit vanzelf een betaalde dienst. Snelheid: een kort antwoord inspreken duurt op een gewone
               computer meestal 1 tot 3 seconden; spraakherkenning met het basismodel een paar seconden per zin.

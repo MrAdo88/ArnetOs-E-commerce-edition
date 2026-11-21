@@ -2573,6 +2573,7 @@ pub fn run() {
             spraak::voice_install_stt,
             spraak::voice_install_engine,
             spraak::voice_install_voice,
+            spraak::voice_install_custom,
             spraak::voice_remove_voice,
             spraak::voice_download_progress,
             spraak::voice_transcribe,

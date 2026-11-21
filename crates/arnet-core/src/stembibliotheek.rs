@@ -72,7 +72,8 @@ pub fn local_voice(profile: &Profile, lang: &str) -> Option<&'static str> {
     match (lang, profile.gender.as_str()) {
         ("nl", "man") => pick(if profile.id == "voice_01" || profile.id == "voice_07" { &["nl_NL-pim-medium", "nl_NL-ronnie-medium"] } else { &["nl_NL-ronnie-medium", "nl_NL-pim-medium"] }),
         ("nl", _) => pick(&["nl_BE-nathalie-medium"]),
-        ("en", "vrouw") => pick(&["en_GB-cori-medium"]),
+        ("en", "man") => pick(&["en_US-joe-medium", "en_US-bryce-medium", "jarvis-medium"]),
+        ("en", "vrouw") => pick(&["en_GB-cori-medium", "en_US-kristin-medium", "en_GB-alba-medium"]),
         _ => None,
     }
 }
@@ -98,7 +99,11 @@ pub fn route(profile: &Profile, lang: &str, el_voice: &str, model: &str, el_read
         return Route { provider: "elevenlabs", voice: el_voice.into(), model: model.into(), reason: "ElevenLabs (betaald, door jou ingesteld)".into() };
     }
     let why_not_el = if el_voice.is_empty() { "geen ElevenLabs-stem ingesteld".to_string() } else { el_ready.err().unwrap_or_else(|| "taal niet ondersteund door dit model".into()) };
-    let local = if !local_override.is_empty() && spraak::voice(local_override).is_ok_and(|v| v.lang == lang) { Some(local_override) } else { local_voice(profile, lang) };
+    let local = if !local_override.is_empty() && (spraak::voice(local_override).is_ok_and(|v| v.lang == lang) || installed.iter().any(|i| i == local_override)) {
+        Some(local_override)
+    } else {
+        local_voice(profile, lang)
+    };
     match local {
         Some(v) if installed.iter().any(|i| i == v) => Route { provider: "lokaal", voice: v.into(), model: String::new(), reason: format!("Gratis lokale stem ({why_not_el})") },
         Some(v) => Route { provider: "geen", voice: String::new(), model: String::new(), reason: format!("Lokale stem {v} is nog niet geïnstalleerd ({why_not_el})") },
@@ -219,7 +224,7 @@ mod tests {
         assert_eq!(local_voice(&p("voice_01"), "nl"), Some("nl_NL-pim-medium"));
         assert_eq!(local_voice(&p("voice_05"), "nl"), Some("nl_BE-nathalie-medium"));
         assert_eq!(local_voice(&p("voice_05"), "en"), Some("en_GB-cori-medium"));
-        assert_eq!(local_voice(&p("voice_03"), "en"), None, "geen lokale Engelse mannenstem");
+        assert_eq!(local_voice(&p("voice_03"), "en"), Some("en_US-joe-medium"));
         assert_eq!(local_voice(&p("voice_05"), "ar"), None, "geen lokale Arabische stem met vrije licentie");
     }
 
