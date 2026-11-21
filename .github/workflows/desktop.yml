@@ -700,6 +700,15 @@ jobs:
             dan meldt ARNET eerlijk dat het internet niet dicht is. Getest op een Windows-computer van GitHub; de
             toestemmingsvraag zelf en een echte testrun in de app nog niet op een gewone pc.
 
+            v0.24.23: ARIA komt tot leven. Bij Instellingen → Weergave kies je hoe ARIA eruitziet: 2D (vast portret),
+            2.5D (de goedgekeurde ARIA die ademt, knippert, rondkijkt en haar hoofd draait, met een mond die het echte
+            geluid volgt; de achtergrond staat stil) of 3D (personage). ARIA reageert op de stem en op het werk dat zij
+            uitzette (bezig, wacht op jou, klaar, fout). Nieuw: het ARNET Brain-web in 3D (Dashboard → Vergroten → 3D:
+            draaien, van boven en onder bekijken, zoomen), 3D-kwaliteit Eco/Balanced/Ultra en "3D testen op deze computer".
+            Verder strengere regels voor taken van agents (een schrijfactie naar buiten nooit dubbel). Getest met tests,
+            in de browser en in de app op Linux zonder grafische kaart; nog niet op Windows, Mac of met een echte
+            grafische kaart, en de mond nog niet met de echte stem.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
