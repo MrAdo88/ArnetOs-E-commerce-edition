@@ -1226,7 +1226,12 @@ mod tests {
         let info = install_custom_voice(&p, "", &url, None).unwrap();
         handle.join().unwrap();
         assert_eq!((info.id.as_str(), info.lang.as_str(), info.installed), ("my-jarvis", "en", true));
-        assert!(status(&p).voices.iter().any(|v| v.id == "my-jarvis" && v.installed));
+        // In de lijst staat de eigen stem alleen waar Piper de stem is. Op macOS spreekt ARNET met de
+        // stemmen van het systeem en toont `status` geen Piper-stemmen (release 0.24.25 strandde hierop:
+        // deze controle faalde op de Mac, terwijl de app daar goed werkt).
+        if status(&p).tts_engine == "piper" {
+            assert!(status(&p).voices.iter().any(|v| v.id == "my-jarvis" && v.installed));
+        }
         assert!(voice_model_path(&p, "my-jarvis").unwrap().is_file());
         // Onveilige URL of ingebouwde ID wordt geweigerd.
         assert!(install_custom_voice(&p, "x", "http://evil.example/a.onnx", None).is_err());
