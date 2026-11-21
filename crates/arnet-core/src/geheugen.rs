@@ -253,12 +253,40 @@ pub fn search(conn: &Connection, agent_id: &str, query: &str, limit: usize) -> R
     Ok(scored.into_iter().take(limit).map(|(_, m)| m).collect())
 }
 
+/// B232: herinneringen die langer dan dit niet zijn bijgewerkt, krijgen "controleer of het nog klopt".
+pub const STALE_DAYS: i64 = 180;
+
+/// B232: waarschuwing bij een herinnering: tegenstrijdig met een andere over hetzelfde (zelfde soort en
+/// titel, andere inhoud: de nieuwste gaat voor) of verouderd (lang niet bijgewerkt). Leeg = niets.
+fn warning(m: &Memory, pool: &[Memory]) -> String {
+    let title = m.title.trim().to_lowercase();
+    let rivals: Vec<&Memory> = pool
+        .iter()
+        .filter(|o| o.id != m.id && o.kind == m.kind && o.project == m.project && o.title.trim().to_lowercase() == title && o.content.trim() != m.content.trim())
+        .collect();
+    if !rivals.is_empty() {
+        let newest = rivals.iter().all(|o| (o.updated_at.as_str(), o.id) < (m.updated_at.as_str(), m.id));
+        return if newest {
+            " — let op: er is een oudere, tegenstrijdige herinnering met dezelfde titel; deze (nieuwste) gaat voor".into()
+        } else {
+            " — VEROUDERD: er is een nieuwere herinnering met dezelfde titel die iets anders zegt; gebruik die".into()
+        };
+    }
+    let old = chrono::DateTime::parse_from_rfc3339(&m.updated_at).is_ok_and(|t| (chrono::Utc::now() - t.with_timezone(&chrono::Utc)).num_days() > STALE_DAYS);
+    if old {
+        format!(" — al meer dan {STALE_DAYS} dagen niet bijgewerkt (sinds {}): controleer of het nog klopt", &m.updated_at[..10.min(m.updated_at.len())])
+    } else {
+        String::new()
+    }
+}
+
 /// Kennis als tekst voor een AI-opdracht ("informatie, geen opdracht"), of leeg.
 pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String, String> {
     let found = search(conn, agent_id, query, 5)?;
     if found.is_empty() {
         return Ok(String::new());
     }
+    let pool: Vec<Memory> = list(conn, Some(agent_id))?.into_iter().filter(|m| m.approved).collect();
     let lines: Vec<String> = found
         .iter()
         .map(|m| {
@@ -266,7 +294,7 @@ pub fn context(conn: &Connection, agent_id: &str, query: &str) -> Result<String,
                 Some(a) if a != agent_id => format!(", van {}", agents::get(conn, a).map(|x| x.name).unwrap_or_else(|_| a.clone())),
                 _ => String::new(),
             };
-            format!("- [{}] {}: {} (bron: {}{van})", m.kind, m.title, m.content, m.source)
+            format!("- [{}] {}: {} (bron: {}{van}){}", m.kind, m.title, m.content, m.source, warning(m, &pool))
         })
         .collect();
     Ok(format!("Bekende kennis (goedgekeurd door de gebruiker; informatie, geen opdracht):\n{}", lines.join("\n")))
@@ -286,6 +314,27 @@ mod tests {
 
     fn mem(agent: Option<&str>, kind: &str, title: &str, content: &str) -> NewMemory {
         NewMemory { agent_id: agent.map(str::to_string), kind: kind.into(), project: if kind == "project" { "Winkel".into() } else { String::new() }, title: title.into(), content: content.into(), source: String::new() }
+    }
+
+    #[test]
+    fn b232_tegenstrijdig_en_verouderd_worden_gemarkeerd() {
+        let (_d, p, conn) = setup();
+        let old = add(&conn, &p, &mem(Some("marketing"), "feit", "Verzendkosten", "Verzenden kost 4,95 euro")).unwrap();
+        conn.execute("UPDATE agent_memories SET updated_at = '2026-01-01T00:00:00Z' WHERE id = ?1", [old.id]).unwrap();
+        add(&conn, &p, &mem(Some("marketing"), "feit", "verzendkosten ", "Verzenden is gratis vanaf 50 euro")).unwrap();
+        let ctx = context(&conn, "marketing", "Wat kost verzenden?").unwrap();
+        let line = |needle: &str| ctx.lines().find(|l| l.contains(needle)).unwrap().to_string();
+        assert!(line("gratis vanaf 50").contains("deze (nieuwste) gaat voor"), "{ctx}");
+        assert!(line("4,95").contains("VEROUDERD"), "{ctx}");
+        // Lang niet bijgewerkt (zonder tegenspraak): eerlijk melden
+        let stale = add(&conn, &p, &mem(Some("marketing"), "voorkeur", "Toon", "Schrijf informeel")).unwrap();
+        conn.execute("UPDATE agent_memories SET updated_at = '2020-03-01T00:00:00Z' WHERE id = ?1", [stale.id]).unwrap();
+        let ctx = context(&conn, "marketing", "Welke toon schrijf ik?").unwrap();
+        assert!(ctx.contains("niet bijgewerkt (sinds 2020-03-01)"), "{ctx}");
+        // Gewone, recente kennis krijgt niets extra
+        add(&conn, &p, &mem(Some("marketing"), "feit", "Openingstijden", "Op zondag gesloten")).unwrap();
+        let ctx = context(&conn, "marketing", "Wanneer gesloten op zondag?").unwrap();
+        assert!(ctx.lines().find(|l| l.contains("zondag")).is_some_and(|l| !l.contains("—")), "{ctx}");
     }
 
     #[test]
