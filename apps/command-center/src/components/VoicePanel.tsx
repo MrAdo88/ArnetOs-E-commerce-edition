@@ -4,7 +4,7 @@ import { AriaAvatar } from "./AriaAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { trackDownload } from "../lib/downloads";
 import { VoiceDownloadBar } from "./VoiceDownloadBar";
-import { Check, Download, Ear, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
+import { Check, Download, Ear, MessagesSquare, Mic, MicOff, Square, Volume2, VolumeX } from "lucide-react";
 import { useApp } from "../App";
 import { errorText } from "../lib/api";
 import { AI_PROVIDERS } from "../lib/rules";
@@ -26,6 +26,12 @@ const MB = (b: number) => `${Math.round(b / 1_000_000)} MB`;
 const ENGINE: Record<string, string> = { "whisper-server": "blijvend geladen", "whisper-server-gpu": "blijvend geladen, videokaart", "whisper-cli": "per vraag gestart", demo: "demo" };
 /** Langer dan 2 minuten neemt de app niet op (zelfde grens als de kern). */
 const MAX_SECONDS = 115;
+/** Gesprek (B239): na zoveel stilte (ms) is een vraag af. Ruimer dan bij "Hey ARIA": in een gesprek denk je soms even na. */
+const GESPREK_SILENCE_MS = 1200;
+/** Gesprek: zo lang (ms) niets gehoord na het openen van de microfoon = gesprek pauzeert. */
+const GESPREK_IDLE_MS = 10_000;
+/** Gesprek: even wachten (ms) na ARIA's laatste woord, zodat de microfoon haar staart niet opvangt. */
+const GESPREK_GAP_MS = 400;
 
 /**
  * Downloads voor spraak, elk pas na een klik (B83): taalmodel voor spraakherkenning, stemmotor en
@@ -207,6 +213,11 @@ export function VoicePanel({
   );
 
   const stopAll = () => {
+    // Stop = alles stil, ook een lopend gesprek (B239).
+    if (gesprekRef.current) {
+      gesprekRef.current = false;
+      setGesprek(false);
+    }
     // Ook wat nog binnenkomt van dit antwoord niet meer uitspreken (B177).
     speechInterrupt();
     speakGen.current++;
@@ -252,23 +263,53 @@ export function VoicePanel({
     if (at !== null) slot.tr.cut(at / 1000);
   };
 
-  const begin = async () => {
-    if (!ready || rec.current) return;
-    // Onderbreken (B177): een lopend antwoord stopt meteen, ook wat er nog van zou komen; een
-    // transcriptie die nog loopt, vervalt.
-    if (play.current || outstanding.current > 0 || state === "verwerkt") {
-      const t0 = performance.now();
-      speechInterrupt();
-      metrics.interrupted(performance.now() - t0);
+  // ---- Gesprek (B239): doorpraten zonder knop. Alleen na een klik; ARIA praat altijd uit. ----
+  const [gesprek, setGesprek] = useState(false);
+  const gesprekRef = useRef(false);
+  gesprekRef.current = gesprek;
+  /** Niets gehoord in een gesprek: microfoon dicht en het gesprek pauzeert (niets bewaard). */
+  const quietStop = () => {
+    rec.current?.cancel();
+    rec.current = null;
+    live.current = null;
+    if (timer.current) clearTimeout(timer.current);
+    setLiveText("");
+    setLevels(SILENT);
+    setState("stil");
+    if (gesprekRef.current) {
+      gesprekRef.current = false;
+      setGesprek(false);
+      setHint("Gesprek gepauzeerd: ik hoorde even niets. Druk op Gesprek om verder te praten.");
     }
+  };
+  const [hint, setHint] = useState<string | null>(null);
+  /** `auto` (gesprek, B239): de microfoon gaat vanzelf open en de vraag is af na een korte stilte. */
+  const begin = async (auto = false) => {
+    if (!ready || rec.current) return;
+    // B239 (founder): ARIA praat altijd uit. Indrukken terwijl ze praat of nadenkt onderbreekt haar niet
+    // meer; stoppen kan met de knop Stop. In een gesprek gaat de microfoon vanzelf open als ze klaar is.
+    if (play.current || stream.current || outstanding.current > 0 || state === "verwerkt" || state === "spreekt") {
+      setHint(gesprekRef.current ? "ARIA praat nog. Daarna luistert ze vanzelf weer." : "ARIA praat nog. Wacht tot ze klaar is, of druk op Stop.");
+      return;
+    }
+    setHint(null);
     sttGen.current++;
     setError(null);
     setLiveText("");
     live.current = null;
+    const seg = auto ? createSegmenter({ silenceMs: GESPREK_SILENCE_MS, maxMs: MAX_SECONDS * 1000 }) : null;
+    let heard = false;
+    const opened = performance.now();
     try {
       rec.current = await startRecording((l) => {
         setLevels(l);
         feedLive(l);
+        if (!seg) return;
+        const now = performance.now();
+        const ev = seg.feed(Math.max(l[0], l[1], l[2]), now);
+        if (ev === "start") heard = true;
+        if (ev === "end") void finishRef.current();
+        else if (!heard && now - opened > GESPREK_IDLE_MS) quietStop();
       });
       startLive(rec.current);
       setState("luistert");
@@ -337,6 +378,31 @@ export function VoicePanel({
 
   const finishRef = useRef(finish);
   finishRef.current = finish;
+  const beginRef = useRef(begin);
+  beginRef.current = begin;
+
+  // Gesprek: is ARIA klaar met antwoorden (en praten), dan gaat de microfoon vanzelf weer open.
+  useEffect(() => {
+    if (!gesprek || state !== "stil" || !ready) return;
+    const id = setTimeout(() => {
+      if (!gesprekRef.current || rec.current || play.current || stream.current || outstanding.current > 0) return;
+      void beginRef.current(true);
+    }, GESPREK_GAP_MS);
+    return () => clearTimeout(id);
+  }, [gesprek, state, ready]);
+  const toggleGesprek = () => {
+    if (gesprekRef.current) {
+      gesprekRef.current = false;
+      setGesprek(false);
+      setHint(null);
+      if (rec.current) quietStop();
+      return;
+    }
+    if (wakeOn.current) stopWake();
+    setHint(null);
+    gesprekRef.current = true;
+    setGesprek(true);
+  };
 
   // Antwoord voorlezen per zin (B177). Chat stuurt elke hele, gecontroleerde zin zodra die binnen is;
   // de stem van zin 2 wordt al gemaakt terwijl zin 1 speelt (één stemmotor tegelijk), afspelen gaat
@@ -499,7 +565,7 @@ export function VoicePanel({
   // Hoort de detector duidelijk meer dan ARIA's eigen echo, dan stopt ARIA meteen en wordt wat je
   // zegt de nieuwe vraag (klaar na een korte stilte, zonder knop). Niets wordt bewaard: van het
   // meeluisteren blijft alleen de laatste anderhalve seconde in het geheugen.
-  const bargeOn = !!weergave.voice_barge_in && weergave.voice_mic_ok && ready && !wake;
+  const bargeOn = !!weergave.voice_barge_in && weergave.voice_mic_ok && ready && !wake && !gesprek;
   const bargeRef = useRef(false);
   bargeRef.current = !!weergave.voice_barge_in && weergave.voice_mic_ok;
   const [bargeLive, setBargeLive] = useState(false);
@@ -820,7 +886,20 @@ export function VoicePanel({
         )}
         {ready && !consent && (
           <button
+            className={`qa${gesprek ? " on" : ""}`}
+            onClick={toggleGesprek}
+            aria-pressed={gesprek}
+            aria-label={gesprek ? "Gesprek staat aan" : "Gesprek starten"}
+            title="Doorpraten zonder knop: na elk antwoord luistert ARIA vanzelf weer. Je vraag gaat weg na een korte stilte."
+          >
+            <MessagesSquare size={22} aria-hidden />
+            <span>Gesprek</span>
+          </button>
+        )}
+        {ready && !consent && (
+          <button
             className={`qa${wake ? " on" : ""}`}
+            disabled={gesprek}
             onClick={toggleWake}
             aria-pressed={wake}
             aria-label={wake ? "Hey ARIA staat aan" : "Hey ARIA aanzetten"}
@@ -838,6 +917,12 @@ export function VoicePanel({
         </p>
       )}
       {wakeNote && !wake && <p className="muted small-text" role="status">{wakeNote}</p>}
+      {gesprek && (
+        <p className="mic-live small-text" role="status" aria-label="Gesprek">
+          <span className="mic-dot" aria-hidden /> Gesprek aan: {state === "luistert" ? "ik luister, praat maar" : state === "spreekt" ? "ARIA praat uit, daarna luistert ze weer" : state === "verwerkt" ? "ARIA denkt na" : "zo luister ik weer"}
+        </p>
+      )}
+      {hint && <p className="muted small-text" role="status" aria-label="Spraakhint">{hint}</p>}
       <dl className="rail-voice-info" hidden={!setup}>
         <dt>Spraak</dt>
         <dd>{sttText}</dd>

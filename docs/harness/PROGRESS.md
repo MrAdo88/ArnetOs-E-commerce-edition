@@ -9,7 +9,7 @@ founder of een native test het bevestigt (zie `BLOCKERS.md`).
 
 | Onderdeel | Gewicht | Criteria getest | Score | Status |
 |---|---|---|---|---|
-| Context & Intent | 10% | 4/5: ja/nee in context ✔, toestemming per actie ✔, verwijzingen ✔, contextbudget voor alle aanbieders ✔ (B233); één ingang: stap 1 (gedeelde wegwijzer voor chat en opdrachtbalk, B239) ✔ — Task Commander en ariaActies.ts nog niet | 9,0 | IN PROGRESS |
+| Context & Intent | 10% | 4/5: ja/nee in context ✔, toestemming per actie ✔, verwijzingen ✔, contextbudget voor alle aanbieders ✔ (B233); één ingang: stap 1 (gedeelde wegwijzer voor chat en opdrachtbalk, B240) ✔ — Task Commander en ariaActies.ts nog niet | 9,0 | IN PROGRESS |
 | Tool & Capability Engine | 15% | 7/7: register met rechten ✔, risico/kosten/controle per tool ✔ (B230), lezen/web/weer/nieuws/bestanden ✔, gemeten duur en mislukkingen per tool ✔ (B230, V65), één register voor werk/MCP/connectors ✔ (B234), gereedschap per agent op rechten gefilterd ✔ (per taak bewust niet, B234); tijdgrenzen nagelopen, git begrensd met bewakingstest ✔ (B238) | 15,0 | TESTED |
 | Model Router | 10% | 5/6: nooit ongekoppeld model ✔, geen stille betaalde vervanger ✔, één model voor alle ✔, reden van keuze bewaard en zichtbaar ✔ (B230, V64), stand "alleen gratis AI op deze computer" ✔ (B230); ✗ latency/kosten per model in de keuze | 8,3 | IN PROGRESS |
 | Task Execution | 15% | 6/7: statussen bewaard ✔, ongeldige overgangen geweigerd ✔ (B230), externe write idempotent ✔ (B230), stoppen ✔, pauzeren/hervatten ✔, pogingenteller ✔; ✗ kosten en tijd per opdracht | 12,9 | TESTED |

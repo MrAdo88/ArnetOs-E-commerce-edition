@@ -78,7 +78,7 @@ pub fn interpret(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
     if text.chars().count() > MAX_TEXT {
         return Err(format!("De opdracht is te lang (max. {MAX_TEXT} tekens)"));
     }
-    // B239: eerst de gedeelde wegwijzer (zelfde als de ARIA-chat). Wat zonder twijfel herkend wordt, rekent
+    // B240: eerst de gedeelde wegwijzer (zelfde als de ARIA-chat). Wat zonder twijfel herkend wordt, rekent
     // ARNET zelf uit: sneller, ook zonder AI, en niets om verkeerd te begrijpen.
     match crate::intentie::route(text) {
         crate::intentie::Route::WieDoetWat => {
@@ -581,7 +581,7 @@ mod tests {
     }
 
     #[test]
-    fn b239_wegwijzer_beantwoordt_vragen_zonder_ai() {
+    fn b240_wegwijzer_beantwoordt_vragen_zonder_ai() {
         let (_d, p, conn) = setup();
         // Geen AI bereikbaar: een vraag over de eigen gegevens moet toch een antwoord geven.
         let dead = Settings { ai_provider: "ollama".into(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };

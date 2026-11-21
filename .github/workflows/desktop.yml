@@ -726,11 +726,16 @@ jobs:
             Een automatisering via ARIA wordt niet meer geweigerd op de lengte van de naam. Na wisselen van
             AI-aanbieder blijft het oude model niet staan. Zonder videokaart raadt ARNET een kleiner lokaal model aan.
             In de welkomstwizard neemt "Verder" het teamvoorstel over; de uitkomst van "Verbinding testen" staat bij de
-            knop; de kopjes bol.com en WooCommerce zijn weer zichtbaar. Bevat ook: ARIA zegt wie wat doet (zonder AI),
+            knop; de kopjes bol.com en WooCommerce zijn weer zichtbaar. ARIA praat nu altijd uit (op Praat drukken
+            onderbreekt haar niet meer; Stop wel), met de nieuwe knop Gesprek praat je door zonder steeds te
+            drukken, en de spraakherkenning blijft in één taal (geen Nederlands en Engels door elkaar). De chat
+            toont geen dubbele teksten meer, blijft niet hangen en zet documenten en rapporten in duidelijke
+            kaarten. De witte snelknoppen hebben de huisstijlkleur. Bevat ook: ARIA zegt wie wat doet (zonder AI),
             verharding van de winkelkoppelingen en extra stemmen (Jarvis, eigen Piper-stemmen), en alles van 0.24.23
             en 0.24.24. De klanttest-verbeteringen zijn getest met tests, in de app op Linux, met een echt AI-model en
             (WooCommerce) tegen een echte testwinkel; nog niet op Windows of Mac en niet met een echte Shopify-,
-            bol.com- of Meta-koppeling.
+            bol.com- of Meta-koppeling. Spraak en gesprek zijn getest met een nagebootste microfoon,
+            nog niet met een echte microfoon.
 
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"

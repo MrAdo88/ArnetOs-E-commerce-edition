@@ -2649,7 +2649,8 @@ body {
 .brand-ver { white-space: nowrap; border: 1px solid var(--border); border-radius: 9px; padding: 1px 8px; font-size: 12.5px; color: var(--muted); }
 .cw-chip { flex: none; background: linear-gradient(90deg, #241a66, #1c2f78); border: 1px solid #5a4cff; border-radius: 999px; padding: 8px 20px; font-weight: 600; font-size: 14px; color: #fff; cursor: pointer; }
 .cw-chip.on { box-shadow: 0 0 16px rgba(109, 92, 255, 0.5); }
-.topbar .search-trigger { min-width: 0; flex: 1 1 auto; max-width: 760px; margin: 0; height: 40px; border-radius: 999px; background: #f5f8ff; color: #24304f; border: 0; box-shadow: 0 0 0 2px rgba(132, 81, 255, 0.35); font-size: 13.5px; }
+.topbar .search-trigger { min-width: 0; flex: 1 1 auto; max-width: 760px; margin: 0; height: 40px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); color: #e7ebff; border: 0; box-shadow: 0 0 0 2px rgba(132, 81, 255, 0.45); font-size: 13.5px; }
+html[data-kleur="licht"] .topbar .search-trigger { background: #f5f8ff; color: #24304f; }
 .topbar .search-trigger span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .search-spark { color: #6d5cff; flex: none; }
 .topbar .topbar-right { margin-left: auto; gap: 6px; }
@@ -2818,12 +2819,18 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .rail-voice-state { display: flex; align-items: center; gap: 8px; margin: 6px 2px 0; font-size: 12px; color: var(--muted); }
 .rail-voice-state .icon-btn { margin-left: auto; width: 28px; height: 28px; }
 .rail-voice-state .mic-live { margin-left: 0; }
-.quick-actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 8px 0 10px; }
-.qa { background: #f3f6ff; color: #1b2440; border: 0; border-radius: 14px; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 13px; font-weight: 650; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
-.qa:hover { box-shadow: 0 0 0 2px #6d5cff; }
+.quick-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; margin: 8px 0 10px; }
+/* B239: zelfde stijl als de rest van de software (donker glas met paarse rand), niet meer wit. */
+.qa { background: rgba(255, 255, 255, 0.06); color: #e7ebff; border: 1px solid rgba(132, 81, 255, 0.35); border-radius: 14px; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 13px; font-weight: 650; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; transition: background 0.15s, box-shadow 0.15s; }
+.qa svg { color: #a99bff; }
+.qa:hover { background: rgba(132, 81, 255, 0.16); box-shadow: 0 0 0 1px #8451ff, 0 0 14px rgba(132, 81, 255, 0.35); }
+.qa.on { background: rgba(132, 81, 255, 0.28); box-shadow: 0 0 0 2px #8451ff, 0 0 16px rgba(132, 81, 255, 0.5); }
 .qa:disabled { opacity: 0.5; cursor: not-allowed; }
-.qa.ptt svg { color: #ef4444; }
-.qa.ptt.on { background: #ffe4e6; box-shadow: 0 0 0 2px #ef4444, 0 0 16px rgba(239, 68, 68, 0.6); }
+.qa.ptt svg { color: #ff6b81; }
+.qa.ptt.on { background: rgba(239, 68, 68, 0.22); box-shadow: 0 0 0 2px #ef4444, 0 0 16px rgba(239, 68, 68, 0.6); }
+html[data-kleur="licht"] .qa { background: #f3f6ff; color: #1b2440; border-color: rgba(109, 92, 255, 0.25); }
+html[data-kleur="licht"] .qa svg { color: #6d5cff; }
+html[data-kleur="licht"] .qa.ptt svg { color: #ef4444; }
 .rail-voice-info { margin: 0 0 8px; }
 .rail-team { margin: 0 12px 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border); border-radius: 16px; padding: 10px 12px; }
 .rail-team h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14.5px; }
@@ -3742,3 +3749,182 @@ html[data-beweging="uit"] .fold-chev { transition: none; }
 
 /* Voorbeeldcijfers dragen hun label bij het getal zelf (klanttest HONEST-001): de melding bovenaan Home is uit beeld zodra je scrolt. */
 .cw-demo-tag { margin-left: 8px; font-size: 11px; vertical-align: middle; }
+
+/* ARIA-chat: betrouwbare scroll-container, knop voor nieuwe berichten, duidelijke rapportkaarten & leesvenster */
+.chat-log-wrap { position: relative; display: flex; flex-direction: column; min-height: 0; }
+.chat.in-rail .chat-log-wrap { flex: 1; min-height: 0; }
+.chat-jump-bottom {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--act-rgb), 0.65);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.chat-jump-bottom:hover { background: var(--act); color: var(--act-ink); }
+
+/* Snelle balk bovenaan chat zodra ARIA of een agent documenten/rapporten heeft klaargezet */
+.report-tray {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(var(--act-rgb), 0.09);
+  border: 1px solid rgba(var(--act-rgb), 0.34);
+}
+.report-tray-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--act);
+}
+.report-tray-list { display: flex; flex-wrap: wrap; gap: 5px; }
+.report-tray-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.report-tray-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 210px; }
+.report-tray-chip:hover { border-color: var(--act); background: rgba(var(--act-rgb), 0.14); }
+
+/* Opvallende Document-/Rapportkaart binnen een chatbericht */
+.report-card {
+  margin-top: 10px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  border: 1px solid rgba(var(--act-rgb), 0.45);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.report-card-head { display: flex; align-items: flex-start; gap: 8px; }
+.report-icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(var(--act-rgb), 0.18);
+  color: var(--act);
+}
+.report-card-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.report-card-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.report-card-title { font-size: 13.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.report-card-preview { margin: 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
+.report-card-inline {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  max-height: 360px;
+  overflow-y: auto;
+}
+.report-card-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.report-card-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
+.report-card-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--muted); }
+.report-quickbar { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--border); display: flex; flex-direction: column; gap: 6px; }
+
+/* Groot leesvenster voor rapporten en documenten */
+.report-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: rgba(5, 10, 24, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.report-modal {
+  width: min(860px, 100%);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid rgba(var(--act-rgb), 0.45);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+}
+.report-modal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.report-modal-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.report-modal-title h2 { margin: 0; font-size: 16px; line-height: 1.3; overflow-wrap: anywhere; }
+.report-modal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.report-modal-actions .btn { display: inline-flex; align-items: center; gap: 5px; }
+.report-modal-note { padding: 8px 18px; background: rgba(var(--act-rgb), 0.1); border-bottom: 1px solid var(--border); color: var(--text); }
+.report-modal-body {
+  padding: 18px 22px 24px;
+  overflow-y: auto;
+  line-height: 1.65;
+  font-size: 14.5px;
+}
+.report-modal-body p { margin: 0 0 10px; }
+.report-modal-body ul, .report-modal-body ol { margin: 0 0 10px; padding-left: 22px; }
+.report-modal-body li + li { margin-top: 4px; }
+
+/* RichText: koppen, tabellen, code en scheidingslijnen in chat én leesvenster */
+.rt-h { font-weight: 700; line-height: 1.3; margin: 10px 0 4px; }
+.rt-h:first-child { margin-top: 0; }
+.rt-h1 { font-size: 1.15em; }
+.rt-h2 { font-size: 1.07em; }
+.rt-h3, .rt-h4 { font-size: 1em; }
+.rt-inline-code {
+  font-family: "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  font-size: 0.9em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgba(128, 128, 128, 0.16);
+}
+.rt-code {
+  margin: 8px 0;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
+.rt-hr { border: 0; border-top: 1px solid var(--border); margin: 10px 0; }
+.rt-table-wrap { overflow-x: auto; margin: 8px 0; border: 1px solid var(--border); border-radius: 8px; }
+.rt-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rt-table th, .rt-table td { padding: 6px 8px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+.rt-table th { background: var(--surface-2); font-weight: 700; }
+.rt-table tr:last-child td { border-bottom: 0; }
+.aria-work-result { display: flex; flex-direction: column; gap: 6px; }

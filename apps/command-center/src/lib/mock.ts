@@ -1307,7 +1307,8 @@ export function createMockBackend(
   // Assistent (B80): gesprekken in het geheugen van de demo.
   const conversations: { id: number; agent_id: string; title: string; created_at: string; updated_at: string }[] = [];
   const convMessages: { id: number; conversation_id: number; role: "gebruiker" | "assistent"; content: string; created_at: string }[] = [];
-  const convWork: { conversation_id: number; message_id: number; work_id: number }[] = [];
+  const convWork: { conversation_id: number; message_id: number; work_id: number; reported?: number }[] = [];
+  const savedReports: { path: string; name: string; folder: string; size: number; modified: string }[] = [];
   let messageSeq = 0;
   const log: LogEntry[] = [];
   const now = () => new Date().toISOString();
@@ -4036,10 +4037,27 @@ export function createMockBackend(
       todos.splice(i, 1);
     },
     async filesList() {
-      return { root: "Documenten/ARNET", exists: false, files: [], more: false };
+      return { root: "Documenten/ARNET", exists: savedReports.length > 0, files: savedReports.map((f) => ({ ...f })), more: false };
     },
-    async filesOpen() {
+    async filesOpen(path) {
+      if (path && savedReports.some((f) => f.path === path)) return;
       throw "In de demo zijn er geen bestanden om te openen";
+    },
+    async filesSaveReport(title, content) {
+      const body = content.trim();
+      if (!body) throw "Het rapport is leeg en kan niet worden opgeslagen";
+      const slug = title.trim().replace(/[^a-zA-Z0-9 -]+/g, "").replace(/\s+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || "rapport";
+      const date = now().slice(0, 10);
+      let name = `${date}-${slug}.md`;
+      let n = 2;
+      while (savedReports.some((f) => f.name === name)) {
+        name = `${date}-${slug}-${n}.md`;
+        n++;
+      }
+      const entry = { path: `Documenten/ARNET/Rapporten/${name}`, name, folder: "Rapporten", size: body.length, modified: now() };
+      savedReports.unshift(entry);
+      append("Rapport opgeslagen", `Rapporten/${name}`);
+      return { ...entry };
     },
     async workspacesOverview() {
       return workspaceOverview();
@@ -6880,7 +6898,7 @@ export function createMockBackend(
         await new Promise((r) => setTimeout(r, 30));
       }
       const mid = add("assistent", answer);
-      for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w });
+      for (const w of started) convWork.push({ conversation_id: conv.id, message_id: mid, work_id: w, reported: 0 });
       append("Vraag beantwoord", `gesprek #${conv.id}: "${t.slice(0, 120)}"`, "assistent");
       return api.assistantView(conv.id);
     },
@@ -6895,7 +6913,7 @@ export function createMockBackend(
         messages: convMessages.filter((m) => m.conversation_id === id).map(({ conversation_id: _c, ...m }) => ({ ...m })),
         team: convWork.filter((x) => x.conversation_id === id).flatMap((x) => {
           const w = workItems.find((i) => i.id === x.work_id);
-          return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state }] : [];
+          return w ? [{ work_id: w.id, message_id: x.message_id, agent_id: w.agent_id, agent_name: w.agent_name, title: w.title, state: w.state, reported: x.reported ?? 0 }] : [];
         }),
       };
     },

@@ -59,6 +59,8 @@ pub struct TeamTask {
     pub agent_name: String,
     pub title: String,
     pub state: String,
+    /// 0 = nog niet gemeld, 1 = wachtstatus gemeld, 2 = eindresultaat in het gesprek geplaatst.
+    pub reported: i64,
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -105,14 +107,14 @@ fn messages(conn: &Connection, id: i64, include_display_only: bool) -> Result<Ve
 fn team(conn: &Connection, id: i64) -> Result<Vec<TeamTask>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT cw.work_id, cw.message_id, w.agent_id, a.name, w.title, w.state
+            "SELECT cw.work_id, cw.message_id, w.agent_id, a.name, w.title, w.state, cw.reported
              FROM conversation_work cw JOIN work_items w ON w.id = cw.work_id JOIN agents a ON a.id = w.agent_id
              WHERE cw.conversation_id = ?1 ORDER BY cw.work_id",
         )
         .map_err(err)?;
     let rows = stmt
         .query_map([id], |r| {
-            Ok(TeamTask { work_id: r.get(0)?, message_id: r.get(1)?, agent_id: r.get(2)?, agent_name: r.get(3)?, title: r.get(4)?, state: r.get(5)? })
+            Ok(TeamTask { work_id: r.get(0)?, message_id: r.get(1)?, agent_id: r.get(2)?, agent_name: r.get(3)?, title: r.get(4)?, state: r.get(5)?, reported: r.get(6)? })
         })
         .map_err(err)?
         .collect::<Result<_, _>>()
@@ -324,11 +326,11 @@ pub fn wants_work(text: &str) -> bool {
 /// ("stuur dit door naar een agent", "zet Marketing hierop", "forward this to an agent")? B210.
 /// B235: vraagt de gebruiker wie in het team wat doet of waarvoor verantwoordelijk is?
 pub fn asks_who_does_what(text: &str) -> bool {
-    // B239: de ene gedeelde wegwijzer (ook gebruikt door de opdrachtbalk).
+    // B240: de ene gedeelde wegwijzer (ook gebruikt door de opdrachtbalk).
     crate::intentie::route(text) == crate::intentie::Route::WieDoetWat
 }
 
-/// B239: "wie doet wat" in het Nederlands, voor de opdrachtbalk (zelfde antwoord als in de chat).
+/// B240: "wie doet wat" in het Nederlands, voor de opdrachtbalk (zelfde antwoord als in de chat).
 pub(crate) fn who_does_what_nl(conn: &Connection) -> Result<String, String> {
     who_does_what(conn, Lang::Nl)
 }
@@ -969,6 +971,14 @@ fn respond(
             let mut shown = String::new();
             crate::ai::with_stream(
                 move |delta| {
+                    if delta.is_empty() {
+                        raw.clear();
+                        if !shown.is_empty() {
+                            shown.clear();
+                            cb("");
+                        }
+                        return;
+                    }
                     raw.push_str(delta);
                     let visible = partial_answer(&raw).map(|a| visible_sentences(&a)).unwrap_or_default();
                     if visible.len() > shown.len() {
@@ -1222,18 +1232,24 @@ pub fn follow_up(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
-            // Vroeg de gebruiker om iets te maken of te schrijven? Dan krijgt hij elk volledig
-            // resultaat (uitklapbaar), niet alleen een samenvatting (B88). Ook een kort resultaat:
-            // een samenvatting van de AI mag niets weglaten (B93).
-            let deliverables: Vec<String> = if wants_work(&question) {
-                tasks
-                    .iter()
-                    .filter(|(_, _, t)| t.state == COMPLETED)
-                    .filter_map(|(_, _, t)| t.result.clone().filter(|r| !r.trim().is_empty()).map(|r| format!("{FULL_RESULT} — {}\n\n{}", t.agent_name, shorten(r.trim(), 12_000))))
-                    .collect()
-            } else {
-                Vec::new()
-            };
+            // Vroeg de gebruiker om iets te maken/schrijven (of bevestigde hij met "ja, doe maar"),
+            // of leverde een specialist een uitgebreid rapport/document op? Dan krijgt hij elk volledig
+            // resultaat als aparte kaart, niet alleen een ingekorte samenvatting (B88, B93).
+            let explicit_work = wants_work(&question) || asks_team(&question) || consents(&question);
+            let deliverables: Vec<String> = tasks
+                .iter()
+                .filter(|(_, _, t)| t.state == COMPLETED)
+                .filter_map(|(_, _, t)| {
+                    let body = t.result.as_deref().map(str::trim).filter(|r| !r.is_empty())?;
+                    let substantial = body.chars().count() >= 280 || body.contains('\n');
+                    if !explicit_work && !substantial {
+                        return None;
+                    }
+                    let title = shorten(&t.title, 80);
+                    let head = if title.is_empty() { t.agent_name.clone() } else { format!("{} · {}", t.agent_name, title) };
+                    Some(format!("{FULL_RESULT} — {head}\n\n{}", shorten(body, 24_000)))
+                })
+                .collect();
             let mut prompt = format!("Oorspronkelijke vraag van de gebruiker:\n{question}\n\nResultaten van het team (echte uitkomsten):\n{results}");
             if !deliverables.is_empty() {
                 prompt.push_str("\n\n(De volledige tekst staat al onder jouw bericht: herhaal hem niet, vat in 2 tot 4 zinnen samen wat er is gemaakt.)");
@@ -1959,5 +1975,29 @@ mod tests {
         let en = Lang::En.failed("OpenAI is niet bereikbaar: geen verbinding (internet, firewall of proxy)");
         assert!(en.contains("OpenAI could not be reached (no connection"), "{en}");
         assert!(Lang::Nl.failed("OpenAI is niet bereikbaar").contains("OpenAI is niet bereikbaar"));
+    }
+
+    #[test]
+    fn consent_delivers_full_report_and_tracks_reported_state() {
+        let (_d, p, conn) = setup();
+        let (s, _seen) = ai(vec![
+            json!({ "antwoord": "Zal ik een marktrapport laten maken?", "taken": [{ "agent": "marketing", "opdracht": "Marktrapport Q4" }] }).to_string(),
+            json!({ "antwoord": "Prima, ik zet Marketing aan het werk.", "taken": [{ "agent": "marketing", "opdracht": "Marktrapport Q4" }] }).to_string(),
+        ]);
+        // Eerste vraag zet niemand aan het werk (geen werk-werkwoord), ARIA biedt het team aan.
+        let v1 = ask(&conn, &p, &s, &Endpoints::default(), None, "Heb je een marktrapport voor Q4?").unwrap();
+        assert!(v1.team.is_empty());
+        // Bevestiging met "Ja, doe maar": start de taak met reported = 0.
+        let v2 = ask(&conn, &p, &s, &Endpoints::default(), Some(v1.conversation.id), "Ja, doe maar").unwrap();
+        assert_eq!(v2.team.len(), 1);
+        assert_eq!(v2.team[0].reported, 0);
+        let report = format!("## Marktrapport Q4\n\n{}", "Sterke groei in linnen kleding (+18%). ".repeat(15));
+        conn.execute("UPDATE work_items SET state = ?1, result = ?2 WHERE id = ?3", params![COMPLETED, report, v2.team[0].work_id]).unwrap();
+        // Ook na een "Ja, doe maar" moet het volledige rapport met titel in FULL_RESULT komen, en reported wordt 2.
+        follow_up(&conn, &p, &s, &Endpoints::default()).unwrap();
+        let v3 = view(&conn, v1.conversation.id).unwrap();
+        assert_eq!(v3.team[0].reported, 2);
+        let last = &v3.messages.last().unwrap().content;
+        assert!(last.contains(FULL_RESULT) && last.contains("Marktrapport Q4") && last.contains("## Marktrapport Q4"), "{last}");
     }
 }

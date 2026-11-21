@@ -16,9 +16,18 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## ARIA praat uit en gesprek zonder knop (B239) (21-11)
+
+- ✅ Op Praat drukken terwijl ARIA praat onderbreekt haar niet meer (stoppen kan met **Stop**).
+- ✅ Nieuwe knop **Gesprek**: ARIA luistert vanzelf, je vraag gaat weg na een korte stilte, na haar antwoord luistert ze weer; 10 seconden stilte = pauze.
+- ✅ Spraakherkenning blijft in één taal (taal van ARNET, anders Nederlands) in plaats van Nederlands en Engels door elkaar.
+- ✅ Chat: geen dubbele vraag/antwoord meer, geen valse foutmelding als alleen de gesprekkenlijst niet bijgewerkt kon worden, acties blijven niet op "bezig" hangen.
+- ✅ Witte snelknoppen en zoekbalk in de donkere huisstijl.
+- ⏳ Founder: met een echte microfoon testen (alleen getest met een nagebootste microfoon).
+
 ## Klantsimulatie ronde 1 tot en met 3 (B236, B237) (21-11)
 
-⛔ **Versie 0.24.25 is klaargezet maar niet uitgebracht.** Het versienummer en de releasetekst staan op main, maar
+✅ **Versie 0.24.25 wordt uitgebracht (21-11, akkoord founder; GitHub Actions draait weer).** Oorspronkelijk: Het versienummer en de releasetekst staan op main, maar
 GitHub Actions start geen enkele taak (zie `docs/harness/BLOCKERS.md`), dus er zijn geen installers gebouwd en het
 updatekanaal staat nog op 0.24.22. Zodra de betaling bij GitHub in orde is, kan 0.24.25 in één keer uit (bevat
 ook 0.24.23 en 0.24.24).

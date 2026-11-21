@@ -141,7 +141,7 @@ pub fn classify(text: &str) -> Reply {
     }
 }
 
-/// B239 (Harness 2.0, "één ingang", stap 1): de gedeelde wegwijzer. De ARIA-chat (`assistent`) en de
+/// B240 (Harness 2.0, "één ingang", stap 1): de gedeelde wegwijzer. De ARIA-chat (`assistent`) en de
 /// opdrachtbalk (`opdracht`) vragen dit eerst, vóór er een AI aan te pas komt. Alleen wat zonder twijfel
 /// te herkennen is krijgt een vaste route; al het andere blijft `Overig` en gaat zoals voorheen naar de AI.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -220,7 +220,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn b239_gedeelde_wegwijzer() {
+    fn b240_gedeelde_wegwijzer() {
         use Route::*;
         assert_eq!(route("Wie doet wat in mijn team?"), WieDoetWat);
         assert_eq!(route("Hoe ging de verkoop deze week?"), DataVraag { onderwerp: "verkoop", periode: "week" });
