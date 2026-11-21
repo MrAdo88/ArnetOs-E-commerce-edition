@@ -1043,7 +1043,7 @@ function Message({ feedback }: { feedback: Feedback }) {
 }
 
 /** Invoerveld voor één sleutel. De opgeslagen waarde wordt nooit getoond. */
-export function SecretField({ status, onChanged }: { status: SecretStatus; onChanged: () => void }) {
+export function SecretField({ status, onChanged, plain }: { status: SecretStatus; onChanged: () => void; /** Geen geheim maar bijvoorbeeld een adres: leesbaar tijdens het typen, met dit voorbeeld. */ plain?: string }) {
   const { backend } = useApp();
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1074,10 +1074,10 @@ export function SecretField({ status, onChanged }: { status: SecretStatus; onCha
       </div>
       <div className="row">
         <input
-          type="password"
+          type={plain ? "text" : "password"}
           autoComplete="off"
           aria-label={status.label}
-          placeholder={status.stored ? "Nieuwe sleutel om te vervangen" : "Plak hier je sleutel"}
+          placeholder={plain ? (status.stored ? `Nieuw adres om te vervangen (${plain})` : plain) : status.stored ? "Nieuwe sleutel om te vervangen" : "Plak hier je sleutel"}
           value={value}
           onChange={(e) => setValue(e.target.value)}
         />
@@ -1722,7 +1722,12 @@ export function SettingsPage() {
                     if (p.id === "compatibel" && !form.ai_compat_url.trim()) setPendingProvider("compatibel");
                     else {
                       setPendingProvider(null);
-                      choose("ai_provider", p.id);
+                      // Het model van de vorige aanbieder gaat niet mee (CORE-004); de kern bewaakt dit ook.
+                      if (p.id !== form.ai_provider) {
+                        const next = { ...form, ai_provider: p.id, ai_model: "" };
+                        setForm(next);
+                        void save(next);
+                      } else choose("ai_provider", p.id);
                     }
                   }}
                 />
@@ -1796,6 +1801,8 @@ export function SettingsPage() {
             <button className="btn primary" disabled={busy} onClick={() => void test(backend.checkOllama, (r) => remember("ollama", r))}>
               <PlugZap size={16} aria-hidden /> Verbinding testen
             </button>
+            {/* Het resultaat ook hier, bij de knop: de modelkiezer erboven staat vaak buiten beeld. */}
+            <Message feedback={shownCheck ? { ok: shownCheck.ok, text: shownCheck.message } : null} />
           </>
         ) : (
           <>
@@ -1825,6 +1832,7 @@ export function SettingsPage() {
             >
               <PlugZap size={16} aria-hidden /> Verbinding testen
             </button>
+            <Message feedback={shownCheck ? { ok: shownCheck.ok, text: shownCheck.message } : null} />
           </>
         )}
       </section>
@@ -1985,7 +1993,7 @@ export function SettingsPage() {
           hieronder het adres van je winkel (met https://), de Consumer key en het Consumer secret in. Alles wordt alleen in de beveiligde sleutelopslag van
           je computer bewaard. Aanpassen gebeurt alleen na jouw goedkeuring of als routine die jij zelf aanzet.
         </p>
-        {secret("woo_url") && <SecretField status={secret("woo_url")!} onChanged={loadSecrets} />}
+        {secret("woo_url") && <SecretField status={secret("woo_url")!} onChanged={loadSecrets} plain="https://jouwwinkel.nl" />}
         {secret("woo_consumer_key") && <SecretField status={secret("woo_consumer_key")!} onChanged={loadSecrets} />}
         {secret("woo_consumer_secret") && <SecretField status={secret("woo_consumer_secret")!} onChanged={loadSecrets} />}
         <button

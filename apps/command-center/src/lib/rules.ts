@@ -546,3 +546,12 @@ export const ARNET_LLM_FIT_LABEL: Record<import("./types").ArnetLlmAdvice["fit"]
   too_large: "Te groot voor deze computer",
   unknown: "Werkgeheugen onbekend",
 };
+
+/**
+ * Een cijfer uit een koppeling die nog nooit is gelezen, is onbekend: toon dan een streepje, nooit 0.
+ * (Klanttest HONEST-002: een winkel die niet gevonden werd, toonde "Omzet vandaag € 0,00".)
+ */
+export const NOT_READ = "—";
+export function readOrDash(read: boolean, text: () => string): string {
+  return read ? text() : NOT_READ;
+}

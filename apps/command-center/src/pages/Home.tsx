@@ -162,12 +162,15 @@ function useKpis(days: number) {
   return { data, demo, error: real.error, shopLinked: real.data ? real.data.shop_linked : null };
 }
 
-function Kpi({ icon: Icon, color, label, value, sub, connect }: { icon: LucideIcon; color: string; label: string; value: string | null; sub: string | null; connect?: { label: string; onClick: () => void } }) {
+function Kpi({ icon: Icon, color, label, value, sub, connect, demo }: { icon: LucideIcon; color: string; label: string; value: string | null; sub: string | null; connect?: { label: string; onClick: () => void }; /** Voorbeeldcijfer: het label staat bij het getal zelf, niet alleen bovenaan de pagina. */ demo?: boolean }) {
   return (
     <div className="cw-kpi">
       <Icon size={34} color={color} strokeWidth={2.2} aria-hidden />
       <div>
-        <small>{label}</small>
+        <small>
+          {label}
+          {demo && value !== null && <span className="badge demo cw-demo-tag">Voorbeeld</span>}
+        </small>
         {value === null ? (
           <div className="cw-kpi-empty">
             <b>Nog niet gekoppeld</b>
@@ -188,18 +191,19 @@ function Kpi({ icon: Icon, color, label, value, sub, connect }: { icon: LucideIc
   );
 }
 
-function Kpis({ k }: { k: DashboardKpis | null }) {
+function Kpis({ k, demo }: { k: DashboardKpis | null; demo: boolean }) {
   const { navigate } = useApp();
   if (!k) return <div className="cw-kpis" aria-busy="true" />;
   const money = (c: number | null) => (c === null ? null : formatMoney(c, k.currency).replace(/,00$/, ""));
   return (
     <section className="cw-kpis" aria-label="Kerncijfers">
-      <Kpi icon={TrendingUp} color="#22c55e" label="Omzet (30 dagen)" value={money(k.revenue_30d)} sub={delta(k.revenue_30d, k.revenue_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings", "webshop") }} />
-      <Kpi icon={ShoppingCart} color="#3b82f6" label="Bestellingen" value={k.orders_30d === null ? null : k.orders_30d.toLocaleString("nl-NL")} sub={delta(k.orders_30d, k.orders_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings", "webshop") }} />
+      <Kpi icon={TrendingUp} color="#22c55e" label="Omzet (30 dagen)" demo={demo} value={money(k.revenue_30d)} sub={delta(k.revenue_30d, k.revenue_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings", "webshop") }} />
+      <Kpi icon={ShoppingCart} color="#3b82f6" label="Bestellingen" demo={demo} value={k.orders_30d === null ? null : k.orders_30d.toLocaleString("nl-NL")} sub={delta(k.orders_30d, k.orders_prev_30d)} connect={{ label: "Webshop koppelen", onClick: () => navigate("settings", "webshop") }} />
       <Kpi
         icon={Target}
         color="#a855f7"
         label="Conversie"
+        demo={demo}
         value={k.conversion_pct === null ? null : `${k.conversion_pct.toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`}
         sub={null}
        
@@ -210,7 +214,7 @@ function Kpis({ k }: { k: DashboardKpis | null }) {
   );
 }
 
-function RevenueChart({ k, days, setDays }: { k: DashboardKpis | null; days: number; setDays: (d: number) => void }) {
+function RevenueChart({ k, days, setDays, demo }: { k: DashboardKpis | null; days: number; setDays: (d: number) => void; demo: boolean }) {
   const { navigate } = useApp();
   const series = k?.revenue_series ?? [];
   const W = 460,
@@ -229,7 +233,10 @@ function RevenueChart({ k, days, setDays }: { k: DashboardKpis | null; days: num
   return (
     <section className="cw-card" aria-label="Omzetontwikkeling">
       <div className="cw-card-hd">
-        <h2>Omzetontwikkeling</h2>
+        <h2>
+          Omzetontwikkeling
+          {demo && series.length > 0 && <span className="badge demo cw-demo-tag">Voorbeeld</span>}
+        </h2>
         <select aria-label="Periode" value={days} onChange={(e) => setDays(Number(e.target.value))}>
           <option value={7}>7 dagen</option>
           <option value={30}>30 dagen</option>
@@ -506,9 +513,9 @@ export function Home() {
       <div className="cw-body">
         {error && <div className="error-banner">{error}</div>}
         <VoicePerformance />
-        <Kpis k={data} />
+        <Kpis k={data} demo={demo} />
         <div className="cw-row">
-          <RevenueChart k={data} days={days} setDays={setDays} />
+          <RevenueChart k={data} days={days} setDays={setDays} demo={demo} />
           <MyTasks />
         </div>
         <div className="cw-row">

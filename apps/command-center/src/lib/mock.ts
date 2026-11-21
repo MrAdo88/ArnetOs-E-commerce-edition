@@ -2,6 +2,7 @@
 // Wie een regel in de kern verandert, past die hier ook aan (zie CLAUDE.md).
 
 import type { Backend } from "./api";
+import { announceSecretsChanged } from "./events";
 import { formatCents } from "./format";
 import { MCP_TOOLS_BY_SCOPE, mcpClientConfigs } from "./mcpClients";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
@@ -2025,6 +2026,8 @@ export function createMockBackend(
       if (next.whatsapp_phone && !/^\+\d{8,15}$/.test(next.whatsapp_phone.replace(/[\s()-]/g, ""))) {
         throw "WhatsApp-nummer moet beginnen met + en de landcode, bijv. +31612345678";
       }
+      // Zelfde regel als store::save_settings_locked: een model hoort bij één aanbieder (CORE-004).
+      if (next.ai_provider !== settings.ai_provider && next.ai_model === settings.ai_model && next.ai_model.trim()) next = { ...next, ai_model: "" };
       const changes: string[] = [];
       if (next.ai_provider !== settings.ai_provider)
         changes.push(`AI-aanbieder: ${settings.ai_provider} → ${next.ai_provider}`);
@@ -2080,10 +2083,12 @@ export function createMockBackend(
       if (!value.trim()) throw "De sleutel is leeg";
       secrets.add(name);
       append("Sleutel opgeslagen in keyring", SECRET_LABELS[name]);
+      announceSecretsChanged();
     },
     async deleteSecret(name) {
       secrets.delete(name);
       append("Sleutel verwijderd uit keyring", SECRET_LABELS[name]);
+      announceSecretsChanged();
     },
     async getEmergencyStop() {
       return { ...stop };
@@ -2160,6 +2165,8 @@ export function createMockBackend(
         installed: ollamaModels.some((m) => m.name === name),
       }));
       const agentOk = (n: string) => OLLAMA_CATALOG.some((c) => c[0] === n && c[4]);
+      // De kern raadt zonder videokaart hooguit een middelgroot model aan (ollama_beheer::PROCESSOR_ONLY_MAX_MB);
+      // de demo-computer hierboven heeft een videokaart, dus die grens speelt hier niet.
       const best = recs.filter((r) => r.fit === "past" && agentOk(r.name)).sort((a, b) => b.needs_mb - a.needs_mb)[0];
       if (best) best.fit = "aanrader";
       const paid: { agent: string; provider: string; role: string }[] = [];

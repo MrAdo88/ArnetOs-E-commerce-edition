@@ -42,6 +42,31 @@ describe("Persoonlijke teams (B100)", () => {
     expect(translateError("nl", "Iets onbekends")).toBe("Iets onbekends");
   });
 
+  it("wizard: Verder neemt het getoonde teamvoorstel over, zonder aparte klik (klanttest UX-003)", async () => {
+    const backend = createMockBackend("e-commerce", { newUser: true });
+    render(<App backend={backend} />);
+    let w = await wizard();
+    fireEvent.click(w.getByLabelText(/Nederlands/));
+    next(w);
+    await w.findByText(/Doorgaan zonder account/);
+    next(w);
+    fireEvent.change(await w.findByLabelText("Hoe heet je bedrijf of project?"), { target: { value: "Nova Commerce" } });
+    fireEvent.click(w.getByLabelText("Webshop / e-commerce"));
+    next(w);
+    fireEvent.click(await w.findByLabelText("Meer verkopen"));
+    next(w);
+    w = await wizard();
+    fireEvent.click(await w.findByLabelText(/Stel een team voor mij samen/));
+    // Het voorstel staat in beeld; de klant tikt meteen op Verder.
+    await w.findByRole("button", { name: "Gebruik dit voorstel" });
+    next(w);
+    expect(await w.findByLabelText(/Later instellen/)).toBeTruthy();
+    expect(w.queryByText(/Kies minstens één agent/)).toBeNull();
+    next(w);
+    expect(await w.findByText("Klaar om te starten?")).toBeTruthy();
+    expect(w.getByText(/ARIA \+ \d+ specialist/)).toBeTruthy();
+  });
+
   it("nieuwe gebruiker: registreert met e-mail, stelt een eigen team samen en start zonder duplicaten (scenario 1, 5, 6, 12)", async () => {
     const backend = await withAccount();
     render(<App backend={backend} />);

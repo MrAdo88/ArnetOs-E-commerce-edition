@@ -3693,7 +3693,10 @@ details[open] > .settings-sum .settings-chev { transform: rotate(180deg); }
 html[data-beweging="uit"] .settings-chev { transition: none; }
 .settings-body { padding: 0 6px 6px; }
 .settings-body > .card, .settings-body > section { border: 0; box-shadow: none; background: transparent; }
-.settings-body > .card > h2:first-child, .settings-body > section > h2:first-child { display: none; }
+/* Alleen de kop van de eerste kaart herhaalt de titel van het blok. Een blok met meer kaarten (Webshop: Shopify,
+   bol.com en WooCommerce) houdt de koppen van de volgende kaarten: zonder kop was niet te zien waar bol.com begon. */
+.settings-body > section:first-of-type > h2:first-child, .settings-body > div.card:first-of-type > h2:first-child { display: none; }
+.settings-body > section:not(:first-of-type) > h2:first-child { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
 .choices.prov-grid .choice.prov { padding: 10px 12px; }
 .settings-body .choices.prov-grid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
 .settings-body .choices.prov-grid .choice.prov.selected { grid-column: 1 / -1; }
@@ -3736,3 +3739,6 @@ html[data-beweging="uit"] .fold-chev { transition: none; }
 .fold-group .fold-title { display: flex; flex-direction: column; gap: 2px; }
 .fold-group .fold-title > h2 { margin: 0; }
 .fold-group > details > .stack > .card { box-shadow: none; }
+
+/* Voorbeeldcijfers dragen hun label bij het getal zelf (klanttest HONEST-001): de melding bovenaan Home is uit beeld zodra je scrolt. */
+.cw-demo-tag { margin-left: 8px; font-size: 11px; vertical-align: middle; }

@@ -168,36 +168,125 @@ fn entry(name: &str) -> Result<keyring::Entry, String> {
     keyring::Entry::new(&service(name), name).map_err(|e| format!("Keyring niet beschikbaar: {e}"))
 }
 
+/// Hoe lang een aanroep op de sleutelkluis mag wachten. Lezen gebeurt ook in de agentdienst
+/// (iedere tik); die mag nooit eindeloos blijven hangen. Opslaan en verwijderen doet de
+/// gebruiker zelf en mag langer duren: het systeem kan dan om het kluiswachtwoord vragen.
+const READ_LIMIT: std::time::Duration = std::time::Duration::from_secs(20);
+const WRITE_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
+
+const NO_ANSWER: &str = "De sleutelkluis van je computer reageert niet (mogelijk is hij vergrendeld). \
+Staat er een wachtwoordvenster open, vul dat dan in; anders log je uit en weer in. \
+ARNET probeert het daarna vanzelf opnieuw.";
+
+/// Bewaakt aanroepen op de sleutelkluis met een tijdslimiet.
+///
+/// Een vergrendelde Secret Service wacht zonder limiet op een ontgrendelvenster. Zonder deze
+/// bewaking bleef de agentdienst daar voorgoed op hangen: geen agents, geen automatiseringen,
+/// geen goedkeuringen meer tot de app opnieuw werd gestart. De aanroep draait daarom in een
+/// eigen draad; antwoordt de kluis niet op tijd, dan krijgt de aanroeper een nette fout en
+/// loopt de rest van ARNET door. Zolang zo'n aanroep nog hangt, falen nieuwe aanroepen
+/// direct (geen stapel wachtende draden of vensters); zodra de kluis antwoordt, werkt alles weer.
+struct Watch {
+    hanging: std::sync::atomic::AtomicUsize,
+}
+
+#[derive(PartialEq)]
+enum Call {
+    Running,
+    GaveUp,
+    Done,
+}
+
+impl Watch {
+    const fn new() -> Self {
+        Self { hanging: std::sync::atomic::AtomicUsize::new(0) }
+    }
+
+    fn run<T: Send + 'static>(
+        &'static self,
+        limit: std::time::Duration,
+        work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    ) -> Result<T, String> {
+        use std::sync::atomic::Ordering::SeqCst;
+        use std::sync::{mpsc, Arc, Mutex};
+
+        if self.hanging.load(SeqCst) > 0 {
+            return Err(NO_ANSWER.into());
+        }
+        let state = Arc::new(Mutex::new(Call::Running));
+        let worker_state = Arc::clone(&state);
+        let (tx, rx) = mpsc::channel();
+        std::thread::Builder::new()
+            .name("arnet-sleutelkluis".into())
+            .spawn(move || {
+                let result = work();
+                let mut state = worker_state.lock().unwrap_or_else(|e| e.into_inner());
+                if *state == Call::GaveUp {
+                    self.hanging.fetch_sub(1, SeqCst);
+                }
+                *state = Call::Done;
+                drop(state);
+                let _ = tx.send(result);
+            })
+            .map_err(|e| format!("Keyring niet beschikbaar: {e}"))?;
+        match rx.recv_timeout(limit) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+                if *state == Call::Running {
+                    *state = Call::GaveUp;
+                    self.hanging.fetch_add(1, SeqCst);
+                    return Err(NO_ANSWER.into());
+                }
+                drop(state);
+                // Net op de grens toch klaar: het antwoord staat al klaar.
+                rx.recv().unwrap_or_else(|_| Err(NO_ANSWER.into()))
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err("Lezen uit de keyring is mislukt: de aanroep is onverwacht gestopt".into())
+            }
+        }
+    }
+}
+
+static WATCH: Watch = Watch::new();
+
 pub fn set(name: &str, value: &str) -> Result<(), String> {
-    let value = validate_value(value)?;
+    let value = validate_value(value)?.to_string();
     let entry = entry(name)?;
-    ensure_default_collection()?;
-    entry
-        .set_password(value)
-        .map_err(|e| format!("Opslaan in de keyring is mislukt: {e}"))
+    WATCH.run(WRITE_LIMIT, move || {
+        ensure_default_collection()?;
+        entry
+            .set_password(&value)
+            .map_err(|e| format!("Opslaan in de keyring is mislukt: {e}"))
+    })
 }
 
 pub fn get(name: &str) -> Result<Option<String>, String> {
     let entry = entry(name)?;
-    if !default_collection_exists()? {
-        return Ok(None);
-    }
-    match entry.get_password() {
-        Ok(v) => Ok(Some(v)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(format!("Lezen uit de keyring is mislukt: {e}")),
-    }
+    WATCH.run(READ_LIMIT, move || {
+        if !default_collection_exists()? {
+            return Ok(None);
+        }
+        match entry.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(format!("Lezen uit de keyring is mislukt: {e}")),
+        }
+    })
 }
 
 pub fn delete(name: &str) -> Result<(), String> {
     let entry = entry(name)?;
-    if !default_collection_exists()? {
-        return Ok(());
-    }
-    match entry.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(format!("Verwijderen uit de keyring is mislukt: {e}")),
-    }
+    WATCH.run(WRITE_LIMIT, move || {
+        if !default_collection_exists()? {
+            return Ok(());
+        }
+        match entry.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(format!("Verwijderen uit de keyring is mislukt: {e}")),
+        }
+    })
 }
 
 #[derive(Serialize)]
@@ -217,6 +306,53 @@ pub fn status() -> Result<Vec<SecretStatus>, String> {
 
 #[cfg(test)]
 mod tests {
+    /// Regressie CORE-001: een sleutelkluis die niet antwoordt mag de aanroeper (de agentdienst)
+    /// niet laten hangen. Binnen de limiet komt er een nette fout; zolang de kluis hangt falen
+    /// nieuwe aanroepen direct; zodra hij antwoordt, werkt alles weer.
+    #[test]
+    fn hanging_keyring_never_blocks_the_caller() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+        static WATCH: super::Watch = super::Watch::new();
+
+        let (release, wait) = mpsc::channel::<()>();
+        let begin = Instant::now();
+        let hung: Result<(), String> = WATCH.run(Duration::from_millis(100), move || {
+            let _ = wait.recv();
+            Ok(())
+        });
+        assert!(begin.elapsed() < Duration::from_secs(5), "de aanroeper bleef hangen");
+        assert!(hung.unwrap_err().contains("reageert niet"));
+
+        // Zolang de kluis hangt: direct een fout, zonder opnieuw te wachten.
+        let begin = Instant::now();
+        let fast: Result<u8, String> = WATCH.run(Duration::from_secs(30), || Ok(1));
+        assert!(fast.is_err());
+        assert!(begin.elapsed() < Duration::from_secs(5));
+
+        // De kluis antwoordt alsnog: daarna werkt lezen weer.
+        release.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            match WATCH.run(Duration::from_secs(5), || Ok(7u8)) {
+                Ok(value) => break assert_eq!(value, 7),
+                Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+                Err(e) => panic!("geen herstel na antwoord van de kluis: {e}"),
+            }
+        }
+    }
+
+    #[test]
+    fn keyring_answer_within_the_limit_is_passed_through() {
+        static WATCH: super::Watch = super::Watch::new();
+        let ok: Result<Option<String>, String> =
+            WATCH.run(std::time::Duration::from_secs(5), || Ok(Some("x".into())));
+        assert_eq!(ok.unwrap().as_deref(), Some("x"));
+        let err: Result<(), String> =
+            WATCH.run(std::time::Duration::from_secs(5), || Err("Lezen uit de keyring is mislukt: test".into()));
+        assert_eq!(err.unwrap_err(), "Lezen uit de keyring is mislukt: test");
+    }
+
     use super::*;
 
     #[test]

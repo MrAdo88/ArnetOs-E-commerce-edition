@@ -5,6 +5,7 @@ import { errorText } from "../lib/api";
 import type { RestockSuggestion, BolOffer, BolStatus, BusinessOverview, BusinessRule, ShopVariant, StockSyncConfig, StockSyncPlan, WooItem, WooStatus } from "../lib/types";
 import { formatDateTime, formatMoney } from "../lib/format";
 import { usePolled } from "../lib/hooks";
+import { readOrDash } from "../lib/rules";
 import { BrandIcon } from "../components/BrandIcon";
 
 const STATUS: Record<string, string> = {
@@ -65,6 +66,7 @@ export function Webshop() {
 
   const s = summary.data;
   const money = (c: number) => formatMoney(c, s?.currency);
+  const read = !!s?.last_sync;
   const lowStock = new Set(s?.low_stock ?? []);
 
   return (
@@ -95,16 +97,19 @@ export function Webshop() {
         </div>
         <div className="card">
           <div className="card-label">Omzet vandaag</div>
-          <div className="kpi small">{money(s?.revenue_today_cents ?? 0)}</div>
+          {/* Nog nooit gelezen (bijv. winkel niet gevonden): onbekend, dus een streepje en geen € 0,00. */}
+          <div className="kpi small">{readOrDash(read, () => money(s?.revenue_today_cents ?? 0))}</div>
+          {!read && <div className="card-note">Nog geen gegevens</div>}
         </div>
         <div className="card">
           <div className="card-label">Bestellingen vandaag</div>
-          <div className="kpi small">{s?.orders_today ?? 0}</div>
+          <div className="kpi small">{readOrDash(read, () => String(s?.orders_today ?? 0))}</div>
+          {!read && <div className="card-note">Nog geen gegevens</div>}
         </div>
         <div className="card">
           <div className="card-label">Bijna uitverkocht</div>
-          <div className="kpi small">{s?.low_stock.length ?? 0}</div>
-          <div className="card-note">van {s?.product_count ?? 0} producten</div>
+          <div className="kpi small">{readOrDash(read, () => String(s?.low_stock.length ?? 0))}</div>
+          <div className="card-note">{read ? `van ${s?.product_count ?? 0} producten` : "Nog geen gegevens"}</div>
         </div>
       </div>
 

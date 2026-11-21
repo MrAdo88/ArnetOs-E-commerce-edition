@@ -843,6 +843,16 @@ fn save_settings_locked(paths: &Paths, new: &Settings) -> Result<Vec<String>, St
     if new.revision != old.revision {
         return Err("Instellingen zijn intussen door een ander venster of proces gewijzigd. Laad de instellingen opnieuw en probeer nogmaals.".into());
     }
+    // Een modelnaam hoort bij één aanbieder. Wisselt de aanbieder en blijft het oude model staan, dan
+    // vraagt ARNET bijvoorbeeld Ollama om een OpenAI-model en mislukt elke vraag met "model not found"
+    // (klanttest CORE-004). Het model gaat dan terug naar het standaardmodel van de nieuwe aanbieder.
+    let cleared;
+    let new = if new.ai_provider != old.ai_provider && new.ai_model == old.ai_model && !new.ai_model.trim().is_empty() {
+        cleared = Settings { ai_model: String::new(), ..new.clone() };
+        &cleared
+    } else {
+        new
+    };
     let changes = old.diff(new);
     // Importeer ook ongewijzigde oude JSON, zodat volgende restores één bron hebben.
     if !changes.is_empty() || old.revision.is_empty() {
@@ -1212,6 +1222,28 @@ mod tests {
         for worker in workers { worker.join().unwrap().unwrap(); }
         let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         assert!(stored["revision"].as_i64().is_some(), "eindbestand moet leesbare JSON bevatten");
+    }
+
+    #[test]
+    fn wissel_van_ai_aanbieder_neemt_het_oude_model_niet_mee() {
+        let (_d, paths) = temp_paths();
+        let patch = |pairs: &[(&str, &str)]| {
+            let mut m = serde_json::Map::new();
+            for (k, v) in pairs {
+                m.insert((*k).into(), serde_json::json!(v));
+            }
+            patch_settings(&paths, &m).unwrap()
+        };
+        patch(&[("ai_provider", "openai"), ("ai_model", "gpt-test-model")]);
+        assert_eq!(load_settings(&paths).unwrap().ai_model, "gpt-test-model", "samen gekozen: het model blijft");
+        // Alleen de aanbieder wisselt: het OpenAI-model mag niet bij Ollama blijven staan.
+        let changes = patch(&[("ai_provider", "ollama")]);
+        let saved = load_settings(&paths).unwrap();
+        assert_eq!((saved.ai_provider.as_str(), saved.ai_model.as_str()), ("ollama", ""));
+        assert!(changes.iter().any(|c| c.starts_with("AI-model: gpt-test-model")), "{changes:?}");
+        // Een model kiezen bij dezelfde aanbieder blijft gewoon werken.
+        patch(&[("ai_model", "qwen2.5:3b")]);
+        assert_eq!(load_settings(&paths).unwrap().ai_model, "qwen2.5:3b");
     }
 
     #[test]

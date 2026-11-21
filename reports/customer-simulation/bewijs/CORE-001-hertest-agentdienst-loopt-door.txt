@@ -1,0 +1,16 @@
+Hertest CORE-001 (21-11-2026): sleutelkluis vergrendeld teruggekomen om ±02:03:20Z.
+De draad 'arnet-sleutelkluis' wacht in execute_prompt (zelfde toestand als bij de fout):
+
+Thread 2 (Thread 0x7f70b09ec6c0 (LWP 25773) "arnet-sleutelkl"):
+#0  0x00007f714d51b75d in __GI___poll at ../sysdeps/unix/sysv/linux/poll.c:29
+#1  0x00007f7155cfdfd4 in ??? at /lib/x86_64-linux-gnu/libdbus-1.so.3
+#2  0x00007f7155ce3392 in ??? at /lib/x86_64-linux-gnu/libdbus-1.so.3
+#3  0x00007f7155ce7e6a in ??? at /lib/x86_64-linux-gnu/libdbus-1.so.3
+#4  0x000055ce0292bac4 in dbus::channel::ffichannel::Channel::read_write at src/channel/ffichannel.rs:256
+#5  0x000055ce0292bee4 in dbus::channel::ffichannel::Channel::blocking_pop_message at src/channel/ffichannel.rs:288
+#6  0x000055ce02919da0 in dbus::blocking::Connection::process at src/blocking.rs:249
+#7  0x000055ce02821357 in dbus_secret_service::SecretService::execute_prompt<()> at src/prompt.rs:52
+#8  0x000055ce02826201 in dbus_secret_service::SecretService::prompt_for_lock_unlock_delete at src/prompt.rs:26
+#9  0x000055ce028239c9 in dbus_secret_service::SecretService::lock_unlock_all at src/lib.rs:333
+
+De agentdienst tikt door: last_tick 02:03:02Z -> 02:03:52Z -> 02:04:37Z -> 2026-11-21T02:05:37Z

@@ -157,6 +157,14 @@ pub fn usable_mb(hw: &crate::studio_engine::Hardware) -> Option<u64> {
     }
 }
 
+/// Grootste model (nodig geheugen) dat ARNET aanraadt op een computer zonder bruikbare videokaart.
+const PROCESSOR_ONLY_MAX_MB: u64 = 7_000;
+
+/// Rekent een videokaart (of het gedeelde geheugen van Apple Silicon) mee? Zelfde grens als `usable_mb`.
+fn accelerated(hw: &crate::studio_engine::Hardware) -> bool {
+    hw.unified_memory || hw.gpus.iter().filter(|g| g.vendor == "nvidia" || g.vendor == "amd").filter_map(|g| g.vram_mb).any(|v| v >= 4_000)
+}
+
 pub fn recommend(hw: &crate::studio_engine::Hardware, installed: &[String]) -> Vec<Recommendation> {
     let usable = usable_mb(hw);
     let disk = hw.free_disk_mb;
@@ -174,9 +182,12 @@ pub fn recommend(hw: &crate::studio_engine::Hardware, installed: &[String]) -> V
             Recommendation { name: name.to_string(), description: description.to_string(), approx_mb: *approx, needs_mb: *needs, fit: fit.into(), installed: installed.iter().any(|i| i == name) }
         })
         .collect();
-    // De grootste die nog ruim past is de aanrader.
+    // De grootste die nog ruim past is de aanrader. Zonder videokaart (alleen de processor) is een groot
+    // model wel te laden maar onwerkbaar traag: dan is de aanrader hooguit een middelgroot model. Grotere
+    // modellen blijven kiesbaar ("past"), ze worden alleen niet aangeraden.
     let agent_ok = |name: &str| CATALOG.iter().any(|c| c.0 == name && c.4);
-    if let Some(best) = out.iter_mut().filter(|r| r.fit == "past" && agent_ok(&r.name)).max_by_key(|r| r.needs_mb) {
+    let limit = if accelerated(hw) { u64::MAX } else { PROCESSOR_ONLY_MAX_MB };
+    if let Some(best) = out.iter_mut().filter(|r| r.fit == "past" && agent_ok(&r.name) && r.needs_mb <= limit).max_by_key(|r| r.needs_mb) {
         best.fit = "aanrader".into();
     }
     out
@@ -358,6 +369,11 @@ mod tests {
         assert!(r.iter().find(|x| x.name == "llama3.2:3b").unwrap().installed);
         let gamer = Hardware { ram_mb: Some(32_000), free_disk_mb: Some(500_000), gpus: vec![Gpu { name: "RTX".into(), vendor: "nvidia".into(), vram_mb: Some(12_000) }], ..Hardware::default() };
         assert_eq!(recommend(&gamer, &[]).iter().find(|x| x.fit == "aanrader").unwrap().name, "qwen2.5:14b");
+        // Klanttest ARIA-004: 16 GB zonder videokaart kreeg het 14b-model aangeraden (onwerkbaar traag op de processor).
+        let kantoor = Hardware { ram_mb: Some(16_000), free_disk_mb: Some(22_000), ..Hardware::default() };
+        let r16 = recommend(&kantoor, &[]);
+        assert_eq!(r16.iter().find(|x| x.fit == "aanrader").unwrap().name, "qwen2.5:7b");
+        assert_eq!(r16.iter().find(|x| x.name == "qwen2.5:14b").unwrap().fit, "past", "groter blijft kiesbaar, alleen niet aangeraden");
         let mac = Hardware { ram_mb: Some(16_000), free_disk_mb: Some(200_000), unified_memory: true, ..Hardware::default() };
         assert_eq!(usable_mb(&mac), Some(12_000));
         // Weinig schijfruimte: te groot, hoeveel geheugen er ook is.

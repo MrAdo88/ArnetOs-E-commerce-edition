@@ -258,6 +258,11 @@ fn sales_answer(conn: &Connection, settings: &Settings, period: &str) -> Result<
     }
     let s = shopify::summary(conn)?;
     let Some(last_sync) = s.last_sync else {
+        // Ingesteld maar nog nooit gelukt: zeg wat er misging, niet dat de winkel "gekoppeld" is
+        // (klanttest ARIA-005: ARIA noemde een winkel die niet gevonden werd "gekoppeld").
+        if let Some(e) = s.last_error.as_deref().filter(|e| !e.trim().is_empty()) {
+            return Ok(format!("De webshop is ingesteld, maar het ophalen is nog nooit gelukt. Laatste fout: {e}. Er zijn dus geen verkoopgegevens; controleer de koppeling bij Instellingen → Webshop."));
+        }
         return Ok("De webshop is gekoppeld, maar de bestellingen zijn nog niet opgehaald. Er zijn dus nog geen verkoopgegevens.".into());
     };
     let (back, label) = match period {
@@ -705,6 +710,12 @@ mod tests {
         let shop = Settings { shopify_shop: "test.myshopify.com".into(), ..Settings::default() };
         let a = ask(&conn, &p, shop.clone(), vraag.clone(), "hoe ging de verkoop deze week?");
         assert!(a.summary.contains("nog niet opgehaald"), "{}", a.summary);
+        // Ophalen mislukt (bijv. winkel niet gevonden): de reden staat erbij en de winkel heet niet "gekoppeld".
+        conn.execute("INSERT INTO shopify_sync (id, last_error, last_attempt) VALUES (1, 'Winkel niet gevonden', '2026-11-21T02:00:00Z') ON CONFLICT(id) DO UPDATE SET last_error = 'Winkel niet gevonden'", []).unwrap();
+        let failed = ask(&conn, &p, shop.clone(), vraag.clone(), "hoe ging de verkoop deze week?");
+        assert!(failed.summary.contains("nog nooit gelukt") && failed.summary.contains("Winkel niet gevonden"), "{}", failed.summary);
+        assert!(!failed.summary.contains("is gekoppeld"), "{}", failed.summary);
+        conn.execute("DELETE FROM shopify_sync WHERE id = 1", []).unwrap();
 
         conn.execute("INSERT INTO shopify_sync (id, shop_name, currency, last_sync) VALUES (1, 'Test', 'EUR', '2026-10-29T10:00:00Z')", []).unwrap();
         let day = |back: i64| (chrono::Local::now() - chrono::Duration::days(back)).format("%Y-%m-%d").to_string();

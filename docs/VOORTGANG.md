@@ -16,6 +16,19 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 | 9 | Software per editie | 🔄 software-inventaris ✅ (`docs/SOFTWARE-INVENTARIS.md`) · 9A gratis extra programma's + aanbevolen apps ✅ (Education installatie-getest; Media gebouwd) |
 | 10 | Growth Commander (zichtbaarheid en groei) | 🔄 10.1 MVP, adviseursstand ✅ (`docs/GROWTH-COMMANDER.md`) · 10.2 content en plaatsen (YouTube) ✅ code, echte plaatsing wacht op Google Cloud-project · 10.3 meten (GA4, Search Console) en Meta pauzeren met stop-loss ✅ code, echte koppeling wacht op sleutels · 10.4 experimenten, trendradar, geplande analyses en Adviseur/Geassisteerd/Autopilot ✅ code, autopilot-upload wacht op YouTube-koppeling · 10.5 TikTok en Pinterest plaatsen, groeigeheugen, playbooks ✅ code (echte plaatsing wacht op de apps van de founder; Google Ads uitgesteld) |
 
+## Klantsimulatie ronde 1 en 2 (B236, B237) (21-11)
+
+🔄 Op de werktak `claude/arnet-os-customer-qa-d4ea0n`, nog niet samengevoegd. ARNET is als nieuwe webwinkelier
+("Nova Commerce") doorlopen in de echte app op Linux: ronde 1 zonder AI, ronde 2 met een echt AI-model (OpenAI
+gpt-6-luna en kort het gratis lokale qwen2.5:3b). 37 punten gevonden; 15 hersteld en opnieuw getest in de echte
+app, 1 deels, 20 open. Rapporten: `reports/customer-simulation/` (begin bij `EXECUTIVE_REPORT.md`). Bewezen gehaald:
+59% van de eisen; van 26% weten we het nog niet. Getest in de echte app op Linux en met alle automatische tests;
+**niet** getest: echte winkels (Shopify, WooCommerce, bol.com, Meta), stem, Windows en macOS. ⏳ Open:
+- de OpenAI-sleutel die in de chat staat intrekken en een nieuwe maken;
+- testaccounts voor de verkoopkanalen (je vult de sleutels zelf in de app in);
+- jouw besluit over: ARIA zelf laten uitvoeren (winkel ophalen, bestand openen), ARIA laten helpen zonder AI, het gespreksvak op laptopschermen, voorbeeldwerk na de wizard;
+- jouw akkoord om de reparaties samen te voegen.
+
 ## ARIA 2.5D tekent met PixiJS (B231) (20-11)
 
 🔄 Op de werktak `claude/aria-2d5-animation-engine-hlxsnj`, nog niet samengevoegd. ARIA 2.5D gebruikt nu PixiJS
