@@ -29,6 +29,7 @@ import type {
   Automation,
   AutomationRun,
   DashboardKpis,
+  FileEntry,
   FilesOverview,
   Todo,
   WorkspaceOverview,
@@ -578,6 +579,8 @@ export interface Backend {
   filesList(): Promise<FilesOverview>;
   /** Een bestand in de ARNET-map openen (null = de map zelf). */
   filesOpen(path: string | null): Promise<void>;
+  /** Een rapport of document van ARIA/agents opslaan in Documenten/ARNET/Rapporten. */
+  filesSaveReport(title: string, content: string): Promise<FileEntry>;
   workspacesOverview(): Promise<WorkspaceOverview>;
   workspaceCreate(name: string, kinds: string[]): Promise<WorkspaceOverview>;
   workspaceChoose(id: string): Promise<WorkspaceOverview>;
@@ -1212,6 +1215,7 @@ export const tauriBackend: Backend = {
   todoDelete: (id) => invoke("todo_delete", { id }),
   filesList: () => invoke("files_list"),
   filesOpen: (path) => invoke("files_open", { path }),
+  filesSaveReport: (title, content) => invoke("files_save_report", { title, content }),
   workspacesOverview: () => invoke("workspaces_overview"),
   workspaceCreate: (name, kinds) => invoke("workspace_create", { name, kinds }),
   workspaceChoose: (id) => invoke("workspace_choose", { id }),

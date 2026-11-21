@@ -2498,6 +2498,7 @@ pub fn run() {
             werkplek::todo_delete,
             werkplek::files_list,
             werkplek::files_open,
+            werkplek::files_save_report,
             werkplek::workspaces_overview,
             werkplek::workspace_create,
             werkplek::workspace_choose,

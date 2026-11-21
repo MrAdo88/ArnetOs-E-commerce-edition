@@ -80,6 +80,78 @@ pub fn inside_root(path: &str) -> bool {
     p.starts_with(r)
 }
 
+const MAX_REPORT_BYTES: usize = 1_048_576;
+
+fn safe_slug(title: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = false;
+    for ch in title.trim().chars() {
+        let keep = ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_');
+        if keep {
+            let mapped = if ch == ' ' || ch == '_' { '-' } else { ch };
+            if mapped == '-' {
+                if !out.is_empty() && !last_dash {
+                    out.push('-');
+                    last_dash = true;
+                }
+            } else {
+                out.push(mapped);
+                last_dash = false;
+            }
+        }
+        if out.chars().count() >= 60 {
+            break;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "rapport".to_string()
+    } else {
+        trimmed
+    }
+}
+
+/// Een rapport of document van ARIA/agents bewaren in `<root>/Rapporten` als `.md`.
+/// Overschrijft nooit bestaande bestanden (voegt bij gelijke naam `-2`, `-3`, … toe).
+pub fn save_report_in(dir: &Path, title: &str, content: &str) -> Result<Bestand, String> {
+    let body = content.trim();
+    if body.is_empty() {
+        return Err("Het rapport is leeg en kan niet worden opgeslagen".into());
+    }
+    if body.len() > MAX_REPORT_BYTES {
+        return Err("Het rapport is te groot om op te slaan (max. 1 MB)".into());
+    }
+    let folder_dir = dir.join("Rapporten");
+    std::fs::create_dir_all(&folder_dir).map_err(|e| format!("Kan de map Rapporten niet maken: {e}"))?;
+    let date = chrono::Local::now().format("%Y-%m-%d");
+    let stem = format!("{date}-{}", safe_slug(title));
+    let mut candidate = folder_dir.join(format!("{stem}.md"));
+    let mut n = 2u32;
+    while candidate.exists() && n < 1000 {
+        candidate = folder_dir.join(format!("{stem}-{n}.md"));
+        n += 1;
+    }
+    let heading = title.trim();
+    let full = if heading.is_empty() || body.starts_with('#') {
+        format!("{body}\n")
+    } else {
+        format!("# {heading}\n\n{body}\n")
+    };
+    std::fs::write(&candidate, full.as_bytes()).map_err(|e| format!("Opslaan van rapport mislukt: {e}"))?;
+    let name = candidate.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let meta = std::fs::metadata(&candidate).map_err(|e| format!("Rapport gelezen met fout: {e}"))?;
+    let modified = meta
+        .modified()
+        .ok()
+        .map(|t| chrono::DateTime::<chrono::Utc>::from(t).to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .unwrap_or_default();
+    Ok(Bestand { path: candidate.to_string_lossy().to_string(), name, folder: "Rapporten".into(), size: meta.len(), modified })
+}
+
+pub fn save_report(title: &str, content: &str) -> Result<Bestand, String> {
+    save_report_in(&root(), title, content)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +172,27 @@ mod tests {
         assert!(list_in(d.path(), 1).more);
         assert!(!list_in(&d.path().join("bestaat-niet"), 10).exists);
         assert!(!inside_root("/etc/passwd"));
+    }
+
+    #[test]
+    fn saves_report_safely_in_rapporten_without_overwriting() {
+        let d = tempfile::tempdir().unwrap();
+        let first = save_report_in(d.path(), "Weekrapport: Q4 / Omzet?", "## Samenvatting\n\nAlles klopt.").unwrap();
+        assert_eq!(first.folder, "Rapporten");
+        assert!(first.name.ends_with("-Weekrapport-Q4-Omzet.md"), "{}", first.name);
+        let text = std::fs::read_to_string(&first.path).unwrap();
+        assert!(text.starts_with("## Samenvatting"), "geen dubbele kop bij bestaande markdown-kop: {text}");
+
+        // Tweede keer met dezelfde titel krijgt een uniek nummer en overschrijft de eerste niet.
+        let second = save_report_in(d.path(), "Weekrapport: Q4 / Omzet?", "Tweede versie").unwrap();
+        assert_ne!(first.path, second.path);
+        assert!(second.name.ends_with("-2.md"), "{}", second.name);
+        let second_text = std::fs::read_to_string(&second.path).unwrap();
+        assert!(second_text.starts_with("# Weekrapport: Q4 / Omzet?"), "{second_text}");
+
+        // Lege inhoud wordt geweigerd; pad-traversal in de titel wordt geneutraliseerd.
+        assert!(save_report_in(d.path(), "Leeg", "   ").is_err());
+        let trav = save_report_in(d.path(), "../../geheim", "Inhoud").unwrap();
+        assert!(std::path::Path::new(&trav.path).starts_with(d.path().join("Rapporten")));
     }
 }

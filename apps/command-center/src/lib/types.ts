@@ -3368,6 +3368,8 @@ export interface AssistantTeamTask {
   agent_name: string;
   title: string;
   state: string;
+  /** 0 = nog niet gemeld, 1 = wachtstatus gemeld, 2 = eindresultaat in het gesprek geplaatst. */
+  reported?: number;
 }
 export interface AssistantView {
   conversation: AssistantConversation;

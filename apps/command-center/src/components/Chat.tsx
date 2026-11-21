@@ -1,8 +1,8 @@
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, FileText, MessageSquarePlus, SendHorizontal, Trash2 } from "lucide-react";
 import { useApp } from "../App";
-import { errorText } from "../lib/api";
-import type { AriaTargets, AssistantConversation, AssistantTeamTask, AssistantView } from "../lib/types";
+import { errorText, type Backend } from "../lib/api";
+import type { AriaTargets, AssistantConversation, AssistantMessage, AssistantTeamTask, AssistantView } from "../lib/types";
 import { classifyReply } from "../lib/ariaIntent";
 import { allowAndLaunch, ariaAnnounce, ariaSummary, confirmAction, contextFrom, mergeContext, openFoundFile, openWithProgram, parseAriaCommand, resumeIndex, runAriaSteps, undoMove, type AriaContext, type AriaResult, type AriaStep } from "../lib/ariaActies";
 import type { AriaItem } from "../lib/types";
@@ -14,6 +14,9 @@ import { AgentAvatar } from "./AgentAvatar";
 import { SentenceStream } from "../lib/sentences";
 import * as metrics from "../lib/voiceMetrics";
 import { done as speechDone, newTurn, say as speechSay } from "../lib/ariaSpeech";
+import { extractReportTitle, isStructuredReport, QuickReportBar, ReportCard, ReportReaderModal, RichText } from "./ReportCard";
+
+export { RichText };
 
 /** Werkstroomstatus in gewone taal (zelfde staten als werk.rs). */
 const STATE_TEXT: Record<string, string> = {
@@ -28,61 +31,93 @@ const STATE_TEXT: Record<string, string> = {
 };
 const DONE = ["COMPLETED", "FAILED", "CANCELLED"];
 
-/** **vet** in een regel, zonder HTML in te voegen. */
-function inline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>,
-  );
-}
-
-/** Alinea's en opsommingen ('- ', '• ', '1. ') als echte tekst, zoals in een chat-app. */
-export function RichText({ text }: { text: string }) {
-  const blocks = text.replace(/\r\n/g, "\n").split(/\n{2,}/).map((b) => b.trim()).filter(Boolean);
-  return (
-    <>
-      {blocks.map((block, i) => {
-        const lines = block.split("\n");
-        const bullet = /^\s*(?:[-•*]|\d+[.)])\s+/;
-        if (lines.length > 0 && lines.every((l) => bullet.test(l))) {
-          const ordered = /^\s*\d/.test(lines[0]);
-          const items = lines.map((l, j) => <li key={j}>{inline(l.replace(bullet, ""))}</li>);
-          return ordered ? <ol key={i}>{items}</ol> : <ul key={i}>{items}</ul>;
-        }
-        return (
-          <p key={i}>
-            {lines.map((l, j) => (
-              <Fragment key={j}>
-                {j > 0 && <br />}
-                {inline(l)}
-              </Fragment>
-            ))}
-          </p>
-        );
-      })}
-    </>
-  );
-}
-
 /** Kop van een volledig resultaat (zelfde als assistent::FULL_RESULT in de kern). */
 const FULL_RESULT = "**Volledig resultaat**";
 
-/** Antwoord van de assistent: kort bericht, met volledige resultaten uitklapbaar (B88). */
-export function BotText({ text }: { text: string }) {
+export interface ExtractedReport {
+  id: string;
+  title: string;
+  author?: string;
+  content: string;
+}
+
+/** Haalt losse rapport-/documentblokken (`**Volledig resultaat**`) uit een assistentbericht. */
+export function parseDeliverables(text: string): { lead: string; reports: ExtractedReport[] } {
   const parts = text.split(`\n\n${FULL_RESULT}`);
+  const lead = parts[0];
+  const reports: ExtractedReport[] = [];
+  for (let i = 1; i < parts.length; i++) {
+    const part = parts[i];
+    const nl = part.indexOf("\n");
+    const rawHead = (nl < 0 ? part : part.slice(0, nl)).replace(/^\s*[—-]\s*/, "").trim();
+    const body = (nl < 0 ? "" : part.slice(nl + 1)).trim();
+    if (!body) continue;
+    const dot = rawHead.indexOf("·");
+    const author = dot >= 0 ? rawHead.slice(0, dot).trim() : rawHead || undefined;
+    const explicitTitle = dot >= 0 ? rawHead.slice(dot + 1).trim() : "";
+    const title = explicitTitle || extractReportTitle(body, author ? `Resultaat van ${author}` : "Volledig resultaat");
+    reports.push({ id: `d-${i}`, title, author, content: body });
+  }
+  return { lead, reports };
+}
+
+/** Verzamelt alle duidelijke documenten en rapporten uit dit gesprek voor de snelle rapportbalk bovenaan. */
+function collectConversationReports(messages: AssistantMessage[], assistantName: string): ExtractedReport[] {
+  const out: ExtractedReport[] = [];
+  for (const m of messages) {
+    if (m.role !== "assistent") continue;
+    const { reports } = parseDeliverables(m.content);
+    if (reports.length > 0) {
+      for (const r of reports) {
+        out.push({ ...r, id: `m${m.id}-${r.id}` });
+      }
+    } else if (isStructuredReport(m.content)) {
+      out.push({
+        id: `m${m.id}-self`,
+        title: extractReportTitle(m.content, `Rapport van ${assistantName}`),
+        author: assistantName,
+        content: m.content.trim(),
+      });
+    }
+  }
+  return out;
+}
+
+/** Antwoord van de assistent: overzichtelijke tekst + opvallende rapportkaarten voor documenten/resultaten (B88). */
+export function BotText({
+  text,
+  backend,
+  onOpenFiles,
+  streaming = false,
+}: {
+  text: string;
+  backend?: Backend;
+  onOpenFiles?: () => void;
+  streaming?: boolean;
+}) {
+  const { lead, reports } = parseDeliverables(text);
+  const directReport = !streaming && reports.length === 0 && isStructuredReport(lead);
   return (
     <>
-      <RichText text={parts[0]} />
-      {parts.slice(1).map((part, i) => {
-        const nl = part.indexOf("\n");
-        const head = (nl < 0 ? part : part.slice(0, nl)).replace(/^\s*[—-]\s*/, "").trim();
-        const body = nl < 0 ? "" : part.slice(nl + 1);
-        return (
-          <details key={i} className="chat-full">
-            <summary>Volledig resultaat{head ? ` · ${head}` : ""}</summary>
-            <RichText text={body} />
-          </details>
-        );
-      })}
+      {lead.trim() && <RichText text={lead} />}
+      {reports.map((rep) => (
+        <ReportCard
+          key={rep.id}
+          title={rep.title}
+          author={rep.author}
+          content={rep.content}
+          backend={backend}
+          onOpenFiles={onOpenFiles}
+        />
+      ))}
+      {directReport && (
+        <QuickReportBar
+          title={extractReportTitle(lead)}
+          content={lead.trim()}
+          backend={backend}
+          onOpenFiles={onOpenFiles}
+        />
+      )}
     </>
   );
 }
@@ -159,9 +194,37 @@ export function Chat({
   // Tekst die al zichtbaar mag zijn terwijl het model nog schrijft (B90).
   const [streamed, setStreamed] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [openReport, setOpenReport] = useState<ExtractedReport | null>(null);
+  const [hasUnseenBelow, setHasUnseenBelow] = useState(false);
+  const logRef = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
+  const stickToBottom = useRef(true);
+  // Synchrone verzend-lock en één eenduidige wachtrij (voorkomt dubbele berichten bij snel Enter/spraak).
+  const sendingRef = useRef(false);
+  const queuedRef = useRef<{ text: string; voice: boolean } | null>(null);
+  // Bewaakt welk gesprek actief is zodat trage poll-antwoorden geen ander gesprek overschrijven.
+  const activeConvIdRef = useRef<number | null>(null);
+  activeConvIdRef.current = view?.conversation.id ?? null;
+  const viewReqRef = useRef(0);
   useEffect(() => onBusy?.(pending !== null), [pending, onBusy]);
   const loaded = useRef(false);
+
+  const scrollToBottom = useCallback(() => {
+    const el = logRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    end.current?.scrollIntoView?.({ block: "end" });
+    stickToBottom.current = true;
+    setHasUnseenBelow(false);
+  }, []);
+
+  const onLogScroll = useCallback(() => {
+    const el = logRef.current;
+    if (!el) return;
+    const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distance <= 72;
+    stickToBottom.current = nearBottom;
+    if (nearBottom) setHasUnseenBelow(false);
+  }, []);
 
   const refreshList = useCallback(async () => {
     const l = await backend.assistantConversations(agent);
@@ -173,26 +236,71 @@ export function Chat({
   useEffect(() => {
     if (loaded.current) return;
     loaded.current = true;
+    const req = ++viewReqRef.current;
     refreshList()
-      .then((l) => (l[0] ? backend.assistantView(l[0].id).then(setView) : undefined))
+      .then((l) => {
+        if (!l[0] || req !== viewReqRef.current) return;
+        return backend.assistantView(l[0].id).then((v) => {
+          if (req === viewReqRef.current) setView(v);
+        });
+      })
       .catch((e) => setError(errorText(e)));
   }, [backend, refreshList]);
 
-  // Zolang het team werkt of de samenvatting nog moet komen: regelmatig verversen (echte status).
+  // Zolang het team werkt of het eindrapport (`reported < 2`) nog niet in het gesprek staat:
+  // regelmatig verversen. Gepauzeerd tijdens een actieve vraag (`pending`), zodat een tussentijdse
+  // poll nooit je zojuist verstuurde bericht dubbel naast de `pending`-bubbel zet.
+  const activeConvId = view?.conversation.id ?? null;
   const waitingForTeam =
     !!view &&
-    view.team.some((t) => !DONE.includes(t.state) || !view.messages.some((m) => m.role === "assistent" && m.id > t.message_id));
+    view.team.some(
+      (t) =>
+        !DONE.includes(t.state) ||
+        (typeof t.reported === "number"
+          ? t.reported < 2
+          : !view.messages.some((m) => m.role === "assistent" && m.id > t.message_id)),
+    );
+  const prevMsgCountRef = useRef(0);
   useEffect(() => {
-    if (!view || !waitingForTeam) return;
-    const id = setInterval(() => {
-      backend.assistantView(view.conversation.id).then(setView).catch(() => undefined);
-    }, 3000);
-    return () => clearInterval(id);
-  }, [backend, view, waitingForTeam]);
+    if (activeConvId === null || !waitingForTeam || pending !== null) return;
+    let alive = true;
+    const poll = () => {
+      if (sendingRef.current || activeConvIdRef.current !== activeConvId) return;
+      const req = viewReqRef.current;
+      backend
+        .assistantView(activeConvId)
+        .then((next) => {
+          if (!alive || sendingRef.current || req !== viewReqRef.current || activeConvIdRef.current !== activeConvId) return;
+          if (next.messages.length > prevMsgCountRef.current) {
+            void refreshList().catch(() => undefined);
+          }
+          setView(next);
+        })
+        .catch(() => undefined);
+    };
+    const id = setInterval(poll, 2500);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [backend, activeConvId, waitingForTeam, pending, refreshList]);
 
+  const messages = view?.messages ?? [];
+  prevMsgCountRef.current = messages.length;
+  const lastMsg = messages[messages.length - 1];
+  const actsSignal = acts.map((a) => `${a.id}:${a.running ? 1 : 0}:${a.results?.length ?? 0}`).join("|");
+  const teamSignal = (view?.team ?? []).map((t) => `${t.work_id}:${t.state}:${t.reported ?? ""}`).join("|");
+
+  // Slimme auto-scroll: volgt nieuwe berichten, streaming, acties en teamupdates zolang je onderaan staat.
   useEffect(() => {
-    end.current?.scrollIntoView?.({ block: "end" });
-  }, [view?.messages.length, pending]);
+    if (stickToBottom.current) {
+      const el = logRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+      end.current?.scrollIntoView?.({ block: "end" });
+    } else if (messages.length > 0 || streamed || acts.length > 0) {
+      setHasUnseenBelow(true);
+    }
+  }, [messages.length, lastMsg?.id, lastMsg?.content.length, pending, streamed, actsSignal, teamSignal]);
 
   // ARIA-acties: is de zin een bekende opdracht ("open Downloads"), dan voert ARIA die uit en
   // controleert ze; anders gaat de zin gewoon naar het gesprek. Tekst en spraak gaan via deze weg.
@@ -309,16 +417,19 @@ export function Chat({
     return all;
   };
 
-  // Een gesproken vraag terwijl er nog een loopt: niet kwijtraken, maar daarna versturen (B177).
-  const queuedSpoken = useRef<string | null>(null);
   const send = async (raw: string, spoken = false) => {
     const t = raw.trim();
     if (!t) return;
-    if (pending) {
-      if (spoken) queuedSpoken.current = t;
+    // Synchrone lock: voorkomt dubbele berichten bij snel Enter + klik of dubbele spraaktriggers.
+    if (sendingRef.current) {
+      if (spoken) queuedRef.current = { text: t, voice: true };
       return;
     }
+    sendingRef.current = true;
+    stickToBottom.current = true;
+    setHasUnseenBelow(false);
     setPending(t);
+    setStreamed("");
     setText("");
     setError(null);
     // Gesproken vraag (B177): elke hele, gecontroleerde zin gaat meteen naar de stem, niet pas als het
@@ -332,15 +443,20 @@ export function Chat({
     };
     const onText = (visible: string) => {
       setStreamed(visible);
-      if (!spoken) return;
+      if (!spoken || !visible) return;
       metrics.mark("eersteTekst");
       speak(stream.push(visible));
     };
     if (spoken) metrics.mark("vraagStart");
+    const req = ++viewReqRef.current;
+    const convId = activeConvIdRef.current;
     try {
       if (!/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
-      const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, onText);
-      setView(v);
+      const v = await backend.assistantAsk(agent, convId, t, onText);
+      if (req === viewReqRef.current) {
+        activeConvIdRef.current = v.conversation.id;
+        setView(v);
+      }
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
         if (answer) speak(stream.finish(answer.content));
@@ -352,64 +468,81 @@ export function Chat({
       setText(t);
     } finally {
       if (spoken) speechDone(turn);
+      sendingRef.current = false;
       setPending(null);
       setStreamed("");
-      const next = queuedSpoken.current;
-      queuedSpoken.current = null;
-      if (next) setTimeout(() => void sendRef.current(next, true), 0);
+      const next = queuedRef.current;
+      queuedRef.current = null;
+      if (next) setTimeout(() => void sendRef.current(next.text, next.voice), 0);
     }
   };
   const sendRef = useRef(send);
   sendRef.current = send;
 
-  // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen. Is ARIA nog bezig,
-  // dan wacht hij tot het vorige klaar is (niet stil laten vallen).
+  // Een gesproken vraag of een opdracht uit de Live Shell: één keer versturen via dezelfde wachtrij.
   // Bij het (opnieuw) openen van het gesprek is een tekst die er al lag oud: niet nog eens versturen.
   const lastInjected = useRef(injected?.nonce ?? 0);
-  const queued = useRef<{ text: string; voice: boolean } | null>(null);
   useEffect(() => {
     if (!injected || injected.nonce === lastInjected.current) return;
     lastInjected.current = injected.nonce;
     const voice = injected.voice ?? true;
-    if (pending) queued.current = { text: injected.text, voice };
-    else void send(injected.text, voice);
+    if (sendingRef.current) queuedRef.current = { text: injected.text, voice };
+    else void sendRef.current(injected.text, voice);
   }, [injected]);
-  useEffect(() => {
-    if (pending || !queued.current) return;
-    const q = queued.current;
-    queued.current = null;
-    void send(q.text, q.voice);
-  }, [pending]);
+
+  const startNew = () => {
+    viewReqRef.current++;
+    activeConvIdRef.current = null;
+    setError(null);
+    setView(null);
+    setActs([]);
+    setOpenReport(null);
+    setHasUnseenBelow(false);
+    stickToBottom.current = true;
+  };
 
   const open = async (id: number) => {
+    const req = ++viewReqRef.current;
+    activeConvIdRef.current = id;
     setError(null);
+    setActs([]);
+    setOpenReport(null);
+    setHasUnseenBelow(false);
+    stickToBottom.current = true;
     try {
-      setView(await backend.assistantView(id));
+      const v = await backend.assistantView(id);
+      if (req === viewReqRef.current) setView(v);
     } catch (e) {
-      setError(errorText(e));
+      if (req === viewReqRef.current) setError(errorText(e));
     }
   };
 
   const remove = async () => {
     if (!view) return;
+    const targetId = view.conversation.id;
     try {
-      await backend.assistantDelete(view.conversation.id);
-      setView(null);
+      await backend.assistantDelete(targetId);
+      startNew();
       await refreshList();
     } catch (e) {
       setError(errorText(e));
     }
   };
 
-  const messages = view?.messages ?? [];
   const shown = compact ? messages.slice(-4) : messages;
   const teamFor = (messageId: number) => (view?.team ?? []).filter((t) => t.message_id === messageId);
+  const conversationReports = useMemo(() => collectConversationReports(messages, name), [messages, name]);
+  const openFilesPage = useCallback(() => navigate("files"), [navigate]);
+  // Extra beveiliging: als het laatste opgeslagen gebruikersbericht al gelijk is aan `pending`, toon hem niet nogmaals.
+  const lastShown = shown[shown.length - 1];
+  const pendingAlreadySaved =
+    !!pending && !!lastShown && lastShown.role === "gebruiker" && lastShown.content.trim() === pending.trim();
 
   return (
     <div className={`chat${compact ? " compact" : ""}${rail ? " in-rail" : ""}`} role="region" aria-label={`Gesprek met ${name}`}>
       {!compact && (
         <div className="chat-bar">
-          <select aria-label="Eerdere gesprekken" value={view?.conversation.id ?? ""} onChange={(e) => (e.target.value ? void open(Number(e.target.value)) : setView(null))}>
+          <select aria-label="Eerdere gesprekken" value={view?.conversation.id ?? ""} onChange={(e) => (e.target.value ? void open(Number(e.target.value)) : startNew())}>
             <option value="">Nieuw gesprek</option>
             {list.map((c) => (
               <option key={c.id} value={c.id}>
@@ -417,7 +550,7 @@ export function Chat({
               </option>
             ))}
           </select>
-          <button className="btn ghost small" onClick={() => setView(null)} disabled={!view}>
+          <button className="btn ghost small" onClick={startNew} disabled={!view}>
             <MessageSquarePlus size={15} aria-hidden /> {rail ? <span className="sr-only">Nieuw gesprek</span> : "Nieuw gesprek"}
           </button>
           <button className="btn ghost small" onClick={() => void remove()} disabled={!view} aria-label="Gesprek wissen">
@@ -425,7 +558,29 @@ export function Chat({
           </button>
         </div>
       )}
-      <div className="chat-log" aria-live="polite">
+      {!compact && conversationReports.length > 0 && (
+        <div className="report-tray" role="region" aria-label="Klaargezette documenten en rapporten">
+          <span className="report-tray-label">
+            <FileText size={13} aria-hidden /> {conversationReports.length === 1 ? "1 document klaar" : `${conversationReports.length} documenten klaar`}
+          </span>
+          <div className="report-tray-list">
+            {conversationReports.slice(-4).reverse().map((rep) => (
+              <button
+                key={rep.id}
+                type="button"
+                className="report-tray-chip"
+                onClick={() => setOpenReport(rep)}
+                title={`${rep.title}${rep.author ? ` (${rep.author})` : ""}`}
+              >
+                <FileText size={12} aria-hidden />
+                <span>{rep.title}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="chat-log-wrap">
+      <div className="chat-log" ref={logRef} onScroll={onLogScroll} aria-live="polite">
         {shown.length === 0 && !pending && (
           <>
             <p className="muted">
@@ -452,7 +607,7 @@ export function Chat({
         {shown.map((m) => (
           <div key={m.id} className={`chat-msg ${m.role === "gebruiker" ? "user" : "bot"}`}>
             <div className="chat-bubble" aria-label={m.role === "gebruiker" ? "Jij" : name}>
-              {m.role === "gebruiker" ? <p>{m.content}</p> : <BotText text={m.content} />}
+              {m.role === "gebruiker" ? <p>{m.content}</p> : <BotText text={m.content} backend={backend} onOpenFiles={openFilesPage} />}
             </div>
             {m.role === "assistent" && teamFor(m.id).length > 0 && <TeamCard tasks={teamFor(m.id)} />}
           </div>
@@ -584,15 +739,17 @@ export function Chat({
         ))}
         {pending && !acts.some((a) => a.results === null || a.running) && (
           <>
-            <div className="chat-msg user">
-              <div className="chat-bubble">
-                <p>{pending}</p>
+            {!pendingAlreadySaved && (
+              <div className="chat-msg user">
+                <div className="chat-bubble">
+                  <p>{pending}</p>
+                </div>
               </div>
-            </div>
+            )}
             <div className="chat-msg bot">
               {streamed ? (
                 <div className="chat-bubble streaming" role="status" aria-live="polite" aria-label={`${name} schrijft`}>
-                  <BotText text={streamed} />
+                  <BotText text={streamed} streaming />
                 </div>
               ) : (
                 <div className="chat-bubble typing" role="status" aria-label={`${name} denkt na`}>
@@ -606,6 +763,21 @@ export function Chat({
         )}
         <div ref={end} />
       </div>
+      {hasUnseenBelow && (
+        <button type="button" className="chat-jump-bottom" onClick={scrollToBottom}>
+          <ArrowDown size={13} aria-hidden /> Nieuwste berichten
+        </button>
+      )}
+      </div>
+      {openReport && (
+        <ReportReaderModal
+          title={openReport.title}
+          subtitle={openReport.author ? `Gemaakt door ${openReport.author}` : undefined}
+          content={openReport.content}
+          backend={backend}
+          onClose={() => setOpenReport(null)}
+        />
+      )}
       {error && (
         <p className="error-text" role="alert">
           {error}
