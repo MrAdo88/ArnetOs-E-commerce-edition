@@ -1053,6 +1053,12 @@ fn work_steps(id: i64) -> Result<Vec<werk::WorkStep>, String> {
     werk::steps(&conn()?, id)
 }
 
+/// B234: één register van al het gereedschap (agents, AI-koppeling, connectors).
+#[tauri::command]
+fn tool_registry() -> Result<Vec<arnet_core::capabilities::ToolEntry>, String> {
+    arnet_core::capabilities::tool_registry(&conn()?, &store::load_settings(&paths()?)?)
+}
+
 /// B230: echte duur per gereedschap (P50/P95, laatste 200 keer).
 #[tauri::command]
 fn tool_latency() -> Result<Vec<werk::ToolLatency>, String> {
@@ -2827,6 +2833,7 @@ pub fn run() {
             work_list,
             work_steps,
             tool_latency,
+            tool_registry,
             dev_activity,
             codeerhulp_overzicht,
             codeerhulp_installeren,

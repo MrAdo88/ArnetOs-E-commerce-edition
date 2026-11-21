@@ -508,8 +508,14 @@ function mockPresets(agent: Agent, current: Record<string, string[]>): AgentPres
   }
   const recommended = sortTools(base);
   const lim = sortTools(limited);
+  // B234: ontwikkelaar = aanbevolen + bestanden lezen/schrijven/uitvoeren + internet lezen (zelfde regels als agentbeheer.rs).
+  const dev: Record<string, string[]> = structuredClone(recommended);
+  dev.bestanden = [...(dev.bestanden ?? []), "lezen", "schrijven", "uitvoeren"];
+  dev.web = [...(dev.web ?? []), "lezen"];
+  const developer = sortTools(dev);
   const now = JSON.stringify(sortTools(current));
-  return { current: now === JSON.stringify(recommended) ? "aanbevolen" : now === JSON.stringify(lim) ? "beperkt" : "aangepast", recommended, limited: lim };
+  const currentPreset = now === JSON.stringify(recommended) ? "aanbevolen" : now === JSON.stringify(lim) ? "beperkt" : now === JSON.stringify(developer) ? "ontwikkelaar" : "aangepast";
+  return { current: currentPreset, recommended, limited: lim, developer };
 }
 
 function mockAgentConfig(agent: Agent): AgentConfig {
@@ -3873,12 +3879,12 @@ export function createMockBackend(
       for (const a of list) {
         const st = agentStore(a.id);
         const pre = mockPresets(a, st.current.config.tools);
-        const tools = preset === "aanbevolen" ? pre.recommended : pre.limited;
+        const tools = preset === "aanbevolen" ? pre.recommended : preset === "ontwikkelaar" ? pre.developer : pre.limited;
         if (JSON.stringify(sortTools(st.current.config.tools)) === JSON.stringify(tools)) {
           out.unchanged.push(a.name);
           continue;
         }
-        await api.agentSettingsSave(a.id, { ...structuredClone(st.current.config), tools }, preset === "aanbevolen" ? "aanbevolen rechten" : "beperkte rechten");
+        await api.agentSettingsSave(a.id, { ...structuredClone(st.current.config), tools }, preset === "aanbevolen" ? "aanbevolen rechten" : preset === "ontwikkelaar" ? "ontwikkelaarsrechten" : "beperkte rechten");
         out.changed.push(a.name);
       }
       return out;
@@ -4125,6 +4131,14 @@ export function createMockBackend(
     async workBoard(rootId) {
       // De demo heeft geen echte agents die samenwerken: het bord blijft leeg (zie arnet-core/teambord.rs).
       return (workBoards.get(rootId) ?? []).map((x) => ({ ...x }));
+    },
+    async toolRegistry() {
+      // Demo: een kleine greep uit het echte register (zelfde velden en regels als capabilities.rs).
+      return [
+        { id: "web.lezen", source: "agents", name: "web.lezen", description: "Een openbare webpagina lezen", risk: "laag", external_write: false, permission: 'per agent: recht "web lezen"', available: true, verification: "De gelezen uitkomst is het resultaat; de eindcontrole toetst die aan de criteria" },
+        { id: "winkel.prijs", source: "agents", name: "winkel.prijs", description: "De prijs van een product aanpassen", risk: "hoog", external_write: true, permission: 'per agent: recht "winkel schrijven"', available: true, verification: "Na de wijziging opnieuw ophalen uit Shopify, bol.com of WooCommerce en vergelijken" },
+        { id: "mcp:arnet_get_tasks", source: "ai_koppeling", name: "arnet_get_tasks", description: "Recente taken van de agents met status en resultaat.", risk: "laag", external_write: false, permission: 'AI-koppeling aan met recht "lezen"', available: false, verification: "De uitkomst is het resultaat" },
+      ];
     },
     async toolLatency() {
       // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).

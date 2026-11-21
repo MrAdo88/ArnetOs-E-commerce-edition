@@ -1013,6 +1013,25 @@ fn unknown_tool_hint(conn: &Connection, name: &str) -> String {
             "'{clean}' is een agent, geen gereedschap. Werk aan een agent geven gaat zo: {{\"actie\": \"delegeren\", \"agent\": \"{clean}\", \"titel\": \"...\", \"omschrijving\": \"...\", \"criteria\": \"...\"}}"
         );
     }
+    // B234: in het ene gereedschapsregister kijken waar het wél staat, of wat er het meest op lijkt.
+    if let Ok(reg) = crate::capabilities::tool_registry(conn, &Settings::default()) {
+        let lower = clean.to_lowercase();
+        if let Some(c) = reg.iter().find(|t| t.source == "connector" && (t.name.eq_ignore_ascii_case(&clean) || t.id.eq_ignore_ascii_case(&format!("connector:{clean}")))) {
+            let server = c.id.trim_start_matches("connector:").split('/').next().unwrap_or_default();
+            return format!(
+                "'{clean}' is gereedschap van de koppeling {server}. Gebruik connector.lezen of connector.gebruiken met {{\"server\": \"{server}\", \"tool\": \"{}\", \"invoer\": {{}}}} (staat nu: {})",
+                c.name, c.permission
+            );
+        }
+        if reg.iter().any(|t| t.source == "ai_koppeling" && t.name.eq_ignore_ascii_case(&clean)) {
+            return format!("'{clean}' is gereedschap voor externe AI's (de AI-koppeling), niet voor agents; kies een naam uit de lijst Gereedschap");
+        }
+        let group = lower.split(['.', '_', ' ']).next().unwrap_or_default().to_string();
+        let near: Vec<&str> = reg.iter().filter(|t| t.source == "agents" && !group.is_empty() && t.id.starts_with(&format!("{group}."))).map(|t| t.id.as_str()).take(6).collect();
+        if !near.is_empty() {
+            return format!("Onbekend gereedschap '{clean}'. Bedoel je een van deze: {}?", near.join(", "));
+        }
+    }
     "Onbekend gereedschap; kies een naam uit de lijst Gereedschap".into()
 }
 
@@ -3849,6 +3868,19 @@ mod tests {
         // Het live venster toont de modelstap ook (zelfde bron: work_steps)
         let lines = crate::liveshell::feed(&conn, &p, 50, &[]).unwrap();
         assert!(lines.iter().any(|l| l.text.contains("model") && l.text.contains("test (ollama)")), "{lines:?}");
+    }
+
+    #[test]
+    fn b234_t07_ontbrekend_gereedschap_wijst_de_weg_via_het_register() {
+        let (_d, _p, conn) = setup();
+        conn.execute("INSERT INTO connector_servers (id, name, kind, command, args, url, created_at, updated_at) VALUES (1, 'Notion', 'programma', 'x', '[]', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')", []).unwrap();
+        crate::connector::store_tools(&conn, 1, &[("search".into(), "Zoeken".into(), true, "{}".into())]).unwrap();
+        let h = unknown_tool_hint(&conn, "search");
+        assert!(h.contains("koppeling Notion") && h.contains("connector.gebruiken") && h.contains("staat nu: uit"), "{h}");
+        assert!(unknown_tool_hint(&conn, "arnet_get_tasks").contains("externe AI's"));
+        let h = unknown_tool_hint(&conn, "winkel.korting");
+        assert!(h.contains("winkel.prijs") && h.contains("winkel.voorraad"), "{h}");
+        assert_eq!(unknown_tool_hint(&conn, "iets.raars"), "Onbekend gereedschap; kies een naam uit de lijst Gereedschap");
     }
 
     #[test]

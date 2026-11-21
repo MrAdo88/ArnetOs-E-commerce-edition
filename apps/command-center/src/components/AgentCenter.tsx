@@ -47,10 +47,11 @@ export function permissionList(tools: Record<string, string[]>): string[] {
   return Object.entries(tools).flatMap(([tool, ops]) => ops.map((op) => permissionText(tool, op)));
 }
 
-const PRESET_LABEL: Record<PermissionPreset, string> = { aanbevolen: "Aanbevolen", beperkt: "Beperkt", aangepast: "Aangepast" };
+const PRESET_LABEL: Record<PermissionPreset, string> = { aanbevolen: "Aanbevolen", beperkt: "Beperkt", ontwikkelaar: "Ontwikkelaar", aangepast: "Aangepast" };
 const PRESET_HELP: Record<PermissionPreset, string> = {
   aanbevolen: "Precies wat deze rol nodig heeft, niet meer. Versturen, publiceren en geld vragen altijd jouw goedkeuring.",
   beperkt: "Alleen lezen en concepten maken. Niets wijzigen, versturen of uitvoeren.",
+  ontwikkelaar: "Aanbevolen plus werken aan code: bestanden lezen, schrijven en uitvoeren, internet lezen. Tests draaien, toepassen en pushen vragen elke keer jouw goedkeuring; geld blijft zoals het was.",
   aangepast: "Je hebt de rechten zelf ingesteld. Wijzigen kan bij Geavanceerd.",
 };
 
@@ -386,7 +387,7 @@ function QuickSettings({ line, agent, globalLabel, onChanged, onClose }: { line:
     }
   };
 
-  const shown = preset === "aanbevolen" ? presets.data?.recommended : preset === "beperkt" ? presets.data?.limited : line.tools;
+  const shown = preset === "aanbevolen" ? presets.data?.recommended : preset === "beperkt" ? presets.data?.limited : preset === "ontwikkelaar" ? presets.data?.developer : line.tools;
   const nowList = new Set(permissionList(line.tools));
   const levels = bundle.data?.autonomy_levels ?? [];
 
@@ -485,7 +486,7 @@ function QuickSettings({ line, agent, globalLabel, onChanged, onClose }: { line:
       {tab === "rechten" && (
         <>
           <div className="ac-seg" role="group" aria-label="Rechten van deze agent">
-            {(["aanbevolen", "beperkt", "aangepast"] as PermissionPreset[]).map((p) => (
+            {(["aanbevolen", "beperkt", "ontwikkelaar", "aangepast"] as PermissionPreset[]).map((p) => (
               <button key={p} type="button" aria-pressed={preset === p} onClick={() => setPreset(p)}>
                 {PRESET_LABEL[p]}
               </button>
@@ -522,11 +523,11 @@ function QuickSettings({ line, agent, globalLabel, onChanged, onClose }: { line:
                 onClick={() =>
                   void act(async () => {
                     const r = await backend.agentApplyPreset(line.id, preset);
-                    return r.changed.length ? (preset === "aanbevolen" ? "Aanbevolen rechten toegepast." : "Beperkte rechten toegepast.") : "Deze rechten had de agent al.";
+                    return r.changed.length ? (preset === "aanbevolen" ? "Aanbevolen rechten toegepast." : preset === "ontwikkelaar" ? "Ontwikkelaarsrechten toegepast." : "Beperkte rechten toegepast.") : "Deze rechten had de agent al.";
                   })
                 }
               >
-                {preset === "aanbevolen" ? "Aanbevolen rechten toepassen" : "Beperkte rechten toepassen"}
+                {preset === "aanbevolen" ? "Aanbevolen rechten toepassen" : preset === "ontwikkelaar" ? "Ontwikkelaarsrechten toepassen" : "Beperkte rechten toepassen"}
               </button>
             )}
           </div>

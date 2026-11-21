@@ -709,6 +709,15 @@ jobs:
             in de browser en in de app op Linux zonder grafische kaart; nog niet op Windows, Mac of met een echte
             grafische kaart, en de mond nog niet met de echte stem.
 
+            v0.24.24: ARNET is betrouwbaarder geworden (Harness 2.0). Een taak is pas klaar na een controle;
+            een wijziging buiten ARNET (prijs, voorraad, webhook, GitHub) gebeurt nooit twee keer, ook niet na een
+            nieuwe poging of een herstart. Een fout in één taak legt de rest niet meer stil. Nieuw bij Instellingen →
+            AI & Agents: "Alleen gratis AI op deze computer" (dan nooit betaalde of online AI). Bij Agents zie je welk
+            AI-model de laatste taak deed en waarom; in AI Connect staan al het gereedschap en hoe snel het is.
+            Nieuw rechtenprofiel Ontwikkelaar (werken aan code; uitvoeren altijd met jouw goedkeuring). Het geheugen
+            waarschuwt voor tegenstrijdige of oude informatie. Bevat ook alles van 0.24.23. Getest met tests en in de
+            demo; nog niet op Windows of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.
