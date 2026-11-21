@@ -22,7 +22,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 echte app op Linux: ronde 1 zonder AI, ronde 2 met een echt AI-model (OpenAI gpt-6-luna en kort het gratis lokale
 qwen2.5:3b). 37 punten gevonden; 15 hersteld en opnieuw getest in de echte app, 1 deels, 20 open. Rapporten:
 `reports/customer-simulation/` (begin bij `EXECUTIVE_REPORT.md`).
-🔄 Ronde 3 (op de werktak `claude/arnet-os-customer-qa-d4ea0n`): WooCommerce getest tegen een echte testwinkel in
+✅ Ronde 3 is samengevoegd (PR #422): WooCommerce getest tegen een echte testwinkel in
 de testomgeving. Lezen (10 producten, 3 bestellingen) en schrijven (voorraad wijzigen met controle, botsing
 geweigerd) werken; dit ging via de kern van ARNET, niet via het scherm. Bewezen gehaald: 62% van de eisen; van 23%
 weten we het nog niet. **Niet** getest: Shopify, bol.com en Meta met echte accounts, WooCommerce via het scherm,

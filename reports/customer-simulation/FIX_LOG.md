@@ -1,7 +1,8 @@
 # Reparatielogboek ronde 1 en 2
 
 Datum: 21-11-2026 · Werktak: `claude/arnet-os-customer-qa-d4ea0n` · Basis: `main` op `297ffba`.
-Niets is samengevoegd met `main`, er is niets uitgebracht en er is niets gewijzigd bij een externe dienst.
+Ronde 1 en 2 zijn samengevoegd met `main` via PR #421 en ronde 3 via PR #422, beide met akkoord van de founder.
+Er is niets uitgebracht en er is niets gewijzigd bij een externe dienst.
 
 ## De tien reparaties
 
@@ -99,6 +100,8 @@ ARIA en agents op deze winkel **niet getest**.
 
 ## Wat akkoord van de founder vraagt
 
-- Samenvoegen van deze werktak met `main` (CLAUDE.md: mergen alleen met akkoord zolang GitHub Actions niet draait).
 - Een nieuwe versie uitbrengen.
-- Alles wat een extern account raakt, en het downloaden van een AI-model voor ronde 2.
+- Alles wat een extern account raakt.
+
+Al gegeven en uitgevoerd: samenvoegen met `main` (PR #421 en #422), een AI-model voor ronde 2, en de
+WooCommerce-testwinkel voor ronde 3.
