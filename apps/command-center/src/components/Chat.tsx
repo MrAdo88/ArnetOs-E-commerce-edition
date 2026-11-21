@@ -267,7 +267,16 @@ export function Chat({
     setActs((a) => [...a.slice(-5), { id, text: raw, results: null, steps, running: true }]);
     // Fase B: eerst hardop zeggen wat ARIA gaat doen; het echte resultaat volgt na de controle.
     if (spoken) onAnswer?.(ariaAnnounce(steps, lang));
-    const results = await executeSteps(id, steps, []);
+    // B239: wat er ook misgaat, de actie blijft nooit op "bezig" hangen.
+    let results: AriaResult[] = [];
+    try {
+      results = await executeSteps(id, steps, []);
+    } catch (e) {
+      const msg = errorText(e);
+      setActs((a) => a.map((x) => (x.id === id ? { ...x, running: false, results: [...(x.results ?? []), { step: steps[0], outcome: "mislukt" as const, message: msg }] } : x)));
+      if (spoken) onAnswer?.(msg);
+      return true;
+    }
     if (spoken) onAnswer?.(ariaSummary(results));
     return true;
   };
@@ -340,12 +349,17 @@ export function Chat({
     try {
       if (!/^\/brain(?:\s|$)/.test(t) && await tryAction(t, spoken)) return;
       const v = await backend.assistantAsk(agent, view?.conversation.id ?? null, t, onText);
+      // B239: het antwoord staat nu in het gesprek. Meteen de voorlopige vraag en "schrijft…" weghalen,
+      // anders stonden vraag en antwoord even dubbel in beeld (tot de lijst ververst was).
       setView(v);
+      setPending(null);
+      setStreamed("");
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
         if (answer) speak(stream.finish(answer.content));
       }
-      await refreshList();
+      // De lijst met eerdere gesprekken bijwerken is bijzaak: mislukt dat, dan is het antwoord niet mislukt.
+      await refreshList().catch(() => undefined);
     } catch (e) {
       setError(errorText(e));
       if (spoken) metrics.fail(errorText(e));

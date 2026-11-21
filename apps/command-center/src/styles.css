@@ -2649,7 +2649,8 @@ body {
 .brand-ver { white-space: nowrap; border: 1px solid var(--border); border-radius: 9px; padding: 1px 8px; font-size: 12.5px; color: var(--muted); }
 .cw-chip { flex: none; background: linear-gradient(90deg, #241a66, #1c2f78); border: 1px solid #5a4cff; border-radius: 999px; padding: 8px 20px; font-weight: 600; font-size: 14px; color: #fff; cursor: pointer; }
 .cw-chip.on { box-shadow: 0 0 16px rgba(109, 92, 255, 0.5); }
-.topbar .search-trigger { min-width: 0; flex: 1 1 auto; max-width: 760px; margin: 0; height: 40px; border-radius: 999px; background: #f5f8ff; color: #24304f; border: 0; box-shadow: 0 0 0 2px rgba(132, 81, 255, 0.35); font-size: 13.5px; }
+.topbar .search-trigger { min-width: 0; flex: 1 1 auto; max-width: 760px; margin: 0; height: 40px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); color: #e7ebff; border: 0; box-shadow: 0 0 0 2px rgba(132, 81, 255, 0.45); font-size: 13.5px; }
+html[data-kleur="licht"] .topbar .search-trigger { background: #f5f8ff; color: #24304f; }
 .topbar .search-trigger span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .topbar .search-spark { color: #6d5cff; flex: none; }
 .topbar .topbar-right { margin-left: auto; gap: 6px; }
@@ -2818,12 +2819,18 @@ html[data-kleur="licht"] .main .cw-check { border-color: #94a3b8; }
 .rail-voice-state { display: flex; align-items: center; gap: 8px; margin: 6px 2px 0; font-size: 12px; color: var(--muted); }
 .rail-voice-state .icon-btn { margin-left: auto; width: 28px; height: 28px; }
 .rail-voice-state .mic-live { margin-left: 0; }
-.quick-actions { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; margin: 8px 0 10px; }
-.qa { background: #f3f6ff; color: #1b2440; border: 0; border-radius: 14px; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 13px; font-weight: 650; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
-.qa:hover { box-shadow: 0 0 0 2px #6d5cff; }
+.quick-actions { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; margin: 8px 0 10px; }
+/* B239: zelfde stijl als de rest van de software (donker glas met paarse rand), niet meer wit. */
+.qa { background: rgba(255, 255, 255, 0.06); color: #e7ebff; border: 1px solid rgba(132, 81, 255, 0.35); border-radius: 14px; height: 62px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 13px; font-weight: 650; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; transition: background 0.15s, box-shadow 0.15s; }
+.qa svg { color: #a99bff; }
+.qa:hover { background: rgba(132, 81, 255, 0.16); box-shadow: 0 0 0 1px #8451ff, 0 0 14px rgba(132, 81, 255, 0.35); }
+.qa.on { background: rgba(132, 81, 255, 0.28); box-shadow: 0 0 0 2px #8451ff, 0 0 16px rgba(132, 81, 255, 0.5); }
 .qa:disabled { opacity: 0.5; cursor: not-allowed; }
-.qa.ptt svg { color: #ef4444; }
-.qa.ptt.on { background: #ffe4e6; box-shadow: 0 0 0 2px #ef4444, 0 0 16px rgba(239, 68, 68, 0.6); }
+.qa.ptt svg { color: #ff6b81; }
+.qa.ptt.on { background: rgba(239, 68, 68, 0.22); box-shadow: 0 0 0 2px #ef4444, 0 0 16px rgba(239, 68, 68, 0.6); }
+html[data-kleur="licht"] .qa { background: #f3f6ff; color: #1b2440; border-color: rgba(109, 92, 255, 0.25); }
+html[data-kleur="licht"] .qa svg { color: #6d5cff; }
+html[data-kleur="licht"] .qa.ptt svg { color: #ef4444; }
 .rail-voice-info { margin: 0 0 8px; }
 .rail-team { margin: 0 12px 10px; background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border); border-radius: 16px; padding: 10px 12px; }
 .rail-team h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14.5px; }

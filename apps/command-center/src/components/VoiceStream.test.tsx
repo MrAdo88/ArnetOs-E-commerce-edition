@@ -142,24 +142,68 @@ describe("ARIA spreekt per zin (B177)", () => {
     expect(t.spoken).toEqual(["Eerste zin.", "Tweede zin.", "Derde zin."]);
   });
 
-  it("onderbreken: indrukken tijdens het voorlezen stopt meteen, en wat er nog binnenkomt van dat antwoord wordt niet uitgesproken", async () => {
+  it("ARIA praat uit (B239): indrukken tijdens het voorlezen onderbreekt haar niet; Stop wel", async () => {
     metrics.clearVoiceMetrics();
     const t = await setup();
     await t.talk();
     await waitFor(() => expect(t.sources[0]?.started).toBe(true));
-    // Barge-in: opnieuw indrukken.
+    // Opnieuw indrukken: ARIA praat gewoon door en de gebruiker krijgt uitleg.
     fireEvent.pointerDown(t.ptt);
+    fireEvent.pointerUp(t.ptt);
+    expect(t.sources[0].stopped).toBe(false);
+    expect(t.rail.queryByText("Microfoon aan")).toBeNull();
+    expect(t.rail.getByLabelText("Spraakhint").textContent).toMatch(/ARIA praat nog/);
+    // De rest van het antwoord wordt gewoon uitgesproken.
+    t.release();
+    for (let i = 0; i < 3; i++) {
+      await waitFor(() => expect(t.sources[i]?.started).toBe(true));
+      t.sources[i].onended?.();
+    }
+    expect(t.spoken).toEqual(["Eerste zin.", "Tweede zin.", "Derde zin."]);
+    await waitFor(() => expect(t.rail.getByRole("img", { name: /Stil · microfoon uit/ })).toBeTruthy());
+  });
+
+  it("Stop onderbreekt meteen, en wat er nog binnenkomt van dat antwoord wordt niet uitgesproken", async () => {
+    metrics.clearVoiceMetrics();
+    const t = await setup();
+    await t.talk();
+    await waitFor(() => expect(t.sources[0]?.started).toBe(true));
+    fireEvent.click(t.rail.getByRole("button", { name: "Stoppen" }));
     expect(t.sources[0].stopped).toBe(true);
-    expect(metrics.voiceTurns().at(-1)?.interrupted).toBe(true);
-    expect(metrics.voiceTurns().at(-1)?.stopMs).toBeLessThan(200);
-    await t.rail.findByText("Microfoon aan");
-    // Het oude antwoord komt nu pas helemaal binnen: niets daarvan mag nog klinken.
     t.release();
     await waitFor(() => expect(t.isFinished()).toBe(true));
     await new Promise((r) => setTimeout(r, 50));
     expect(t.spoken).toEqual(["Eerste zin."]);
     expect(t.sources.filter((s) => s.started)).toHaveLength(1);
   });
+});
+
+describe("Gesprek zonder knop (B239)", () => {
+  it("na een klik luistert ARIA vanzelf, de vraag gaat weg na een korte stilte, na haar antwoord luistert ze weer; lang niets = pauze", async () => {
+    const t = await setup();
+    t.mic.level = 0;
+    fireEvent.click(t.rail.getByRole("button", { name: "Gesprek starten" }));
+    await t.rail.findByText("Microfoon aan");
+    // De gebruiker praat even, en zwijgt dan: geen knop nodig.
+    t.mic.level = 255;
+    t.procs.at(-1)!.onaudioprocess?.({ inputBuffer: { getChannelData: () => new Float32Array(48000).fill(0.2) } });
+    await new Promise((r) => setTimeout(r, 400));
+    t.mic.level = 0;
+    await waitFor(() => expect(t.asked).toHaveLength(1), { timeout: 4000 });
+    // ARIA antwoordt en praat helemaal uit.
+    t.release();
+    for (let i = 0; i < 3; i++) {
+      await waitFor(() => expect(t.sources[i]?.started).toBe(true));
+      t.sources[i].onended?.();
+    }
+    expect(t.spoken).toEqual(["Eerste zin.", "Tweede zin.", "Derde zin."]);
+    // Daarna gaat de microfoon vanzelf weer open.
+    await t.rail.findByText("Microfoon aan", undefined, { timeout: 3000 });
+    // Tien seconden niets: het gesprek pauzeert, er wordt niets verstuurd.
+    await waitFor(() => expect(t.rail.getByLabelText("Spraakhint").textContent).toMatch(/Gesprek gepauzeerd/), { timeout: 13000 });
+    expect(t.asked).toHaveLength(1);
+    expect(t.rail.getByRole("button", { name: "Gesprek starten" })).toBeTruthy();
+  }, 25000);
 });
 
 describe("Onderbreken met je stem (B183)", () => {
