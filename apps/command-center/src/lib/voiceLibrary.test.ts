@@ -12,7 +12,7 @@ describe("Voice Library-regels (demo en spraakbalk volgen de kern)", () => {
     expect(p("voice_01").name).toBe("Documentary Deep NL");
     expect(localVoice(p("voice_01"), "nl")).toBe("nl_NL-pim-medium");
     expect(localVoice(p("voice_05"), "en")).toBe("en_GB-cori-medium");
-    expect(localVoice(p("voice_03"), "en")).toBeNull();
+    expect(localVoice(p("voice_03"), "en")).toBe("en_US-joe-medium");
     expect(localVoice(p("voice_05"), "ar")).toBeNull();
   });
 

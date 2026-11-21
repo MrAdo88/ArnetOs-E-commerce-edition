@@ -105,11 +105,15 @@ pub fn propose_product(conn: &Connection, paths: &Paths, settings: &Settings, ag
 }
 
 fn euro(c: Cents) -> String {
-    format!("€ {},{:02}", c / 100, c % 100)
+    let sign = if c < 0 { "-" } else { "" };
+    let a = c.unsigned_abs();
+    format!("€ {sign}{},{:02}", a / 100, a % 100)
 }
 
 fn money(c: Cents) -> String {
-    format!("{}.{:02}", c / 100, c % 100)
+    let sign = if c < 0 { "-" } else { "" };
+    let a = c.unsigned_abs();
+    format!("{sign}{}.{:02}", a / 100, a % 100)
 }
 
 /// Een variant zoals bij de laatste synchronisatie gelezen.
@@ -259,27 +263,38 @@ pub fn writer(settings: &Settings) -> Result<ShopifyWriter, String> {
 
 impl ShopifyWriter {
     fn post(&self, query: &str, variables: Value) -> Result<Value, String> {
-        let resp: Value = crate::http::agent(Duration::from_secs(30))
-            .post(&format!("{}/admin/api/{}/graphql.json", self.base, shopify::API_VERSION))
-            .set("X-Shopify-Access-Token", &self.token)
-            .send_json(json!({ "query": query, "variables": variables }))
-            .map_err(|e| match e {
-                ureq::Error::Transport(t) => format!("Shopify is niet bereikbaar (time-out of geen internet: {t})"),
-                ureq::Error::Status(code, _) => format!("Shopify gaf foutcode {code}"),
-            })?
-            .into_json()
-            .map_err(|_| "Shopify gaf een onverwacht antwoord")?;
-        if let Some(errors) = resp["errors"].as_array().filter(|e| !e.is_empty()) {
-            let msg = errors[0]["message"].as_str().unwrap_or("onbekende fout");
-            if msg.contains("write_inventory") || (msg.contains("Access denied") && msg.to_lowercase().contains("inventory")) {
-                return Err("Shopify: geen toegang om voorraad aan te passen. Geef de Shopify-app ook de rechten read_inventory en write_inventory (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw; er is niets aangepast".into());
+        for attempt in 0..3 {
+            let resp: Value = match crate::http::agent(Duration::from_secs(30))
+                .post(&format!("{}/admin/api/{}/graphql.json", self.base, shopify::API_VERSION))
+                .set("X-Shopify-Access-Token", &self.token)
+                .send_json(json!({ "query": query, "variables": variables }))
+            {
+                Ok(r) => r.into_json().map_err(|_| "Shopify gaf een onverwacht antwoord")?,
+                Err(ureq::Error::Status(429, r)) if attempt < 2 => {
+                    std::thread::sleep(shopify::retry_delay(attempt, r.header("Retry-After")));
+                    continue;
+                }
+                Err(ureq::Error::Status(429, _)) => return Err("Shopify: te veel verzoeken, later opnieuw".into()),
+                Err(ureq::Error::Transport(t)) => return Err(format!("Shopify is niet bereikbaar (time-out of geen internet: {t})")),
+                Err(ureq::Error::Status(code, _)) => return Err(format!("Shopify gaf foutcode {code}")),
+            };
+            if shopify::is_throttled_error(&resp) && attempt < 2 {
+                std::thread::sleep(shopify::retry_delay(attempt, None));
+                continue;
             }
-            if msg.contains("Access denied") || msg.contains("write_products") {
-                return Err("Shopify: geen toegang om producten te maken of aan te passen. Geef de Shopify-app ook het recht write_products (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw".into());
+            if let Some(errors) = resp["errors"].as_array().filter(|e| !e.is_empty()) {
+                let msg = errors[0]["message"].as_str().unwrap_or("onbekende fout");
+                if msg.contains("write_inventory") || (msg.contains("Access denied") && msg.to_lowercase().contains("inventory")) {
+                    return Err("Shopify: geen toegang om voorraad aan te passen. Geef de Shopify-app ook de rechten read_inventory en write_inventory (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw; er is niets aangepast".into());
+                }
+                if msg.contains("Access denied") || msg.contains("write_products") {
+                    return Err("Shopify: geen toegang om producten te maken of aan te passen. Geef de Shopify-app ook het recht write_products (Shopify Dev Dashboard → je app → Configuratie → Admin API-rechten) en probeer opnieuw".into());
+                }
+                return Err(format!("Shopify: {msg}"));
             }
-            return Err(format!("Shopify: {msg}"));
+            return Ok(resp["data"].clone());
         }
-        Ok(resp["data"].clone())
+        Err("Shopify: te veel verzoeken, later opnieuw".into())
     }
 
     fn create(&self, p: &Value) -> Result<String, String> {

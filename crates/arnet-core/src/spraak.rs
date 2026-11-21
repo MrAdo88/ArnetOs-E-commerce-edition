@@ -20,11 +20,16 @@ use std::process::{Command, Stdio};
 
 pub const PIPER_RELEASE: &str = "2023.11.14-2";
 const PIPER_URL: &str = "https://github.com/rhasspy/piper/releases/download/2023.11.14-2";
-/// Vaste versie van de stemmen (B177). Op "main" zijn alle vier de stemmen half november 2026 opnieuw
-/// getraind en vervangen; de controlesommen hieronder horen bij deze versie (2 november 2026). Met
-/// "main" mislukte daardoor elke stemdownload op de controlesom.
+/// Vaste versie van de officiële Piper-stemmen (B177, 2 november 2026). Op "main" zijn stemmen
+/// opnieuw getraind; de controlesommen hieronder horen bij deze revisie.
 const VOICE_REVISION: &str = "e7229f7d33a10e145e109b886d661984201ac3c4";
 const VOICE_BASE: &str = "https://huggingface.co/rhasspy/piper-voices/resolve";
+/// Vaste versie van de community Jarvis-stem (jgkawell/jarvis, ook op piperhub.org, MIT-licentie).
+const JARVIS_REVISION: &str = "37f8763122312665f091d1fc760abaf1f79b02cc";
+const JARVIS_BASE: &str = "https://huggingface.co/jgkawell/jarvis/resolve";
+/// Maximale bestandsgroottes voor eigen Piper-stemmen (bijv. van piperhub.org of Hugging Face).
+const MAX_CUSTOM_ONNX_BYTES: u64 = 250 * 1024 * 1024;
+const MAX_CUSTOM_JSON_BYTES: u64 = 2 * 1024 * 1024;
 /// Langste opname die ARNET omzet: 2 minuten, 16 kHz, mono, 16 bit (+ kop).
 pub const MAX_RECORDING_BYTES: usize = 16_000 * 2 * 120 + 1024;
 /// Langste tekst die in één keer wordt voorgelezen.
@@ -49,7 +54,11 @@ pub struct Voice {
     pub id: &'static str,
     pub label: &'static str,
     pub lang: &'static str,
-    /// Pad op Hugging Face zonder extensie.
+    /// Basis-URL waar het model staat (zonder revisie).
+    pub base_url: &'static str,
+    /// Vaste Git-revisie (40-teken SHA) op Hugging Face.
+    pub revision: &'static str,
+    /// Pad onder `base_url/revision` zonder extensie.
     pub path: &'static str,
     pub onnx_size: u64,
     pub onnx_sha256: &'static str,
@@ -58,17 +67,100 @@ pub struct Voice {
     pub license: &'static str,
 }
 
-/// Alleen stemmen waarvan de opnames een vrije licentie hebben (gecontroleerd op de modelkaart).
+/// Gecontroleerde Piper-stemmen (vaste revisie + SHA-256 + vrije licentie), inclusief Jarvis van
+/// piperhub.org / jgkawell/jarvis (MIT) en extra Nederlandse en Engelse Piper-stemmen.
 /// Arabisch: de enige Piper-stem (ar_JO-kareem) heeft geen duidelijke licentie, dus nog niet.
-pub const VOICES: [Voice; 4] = [
-    Voice { id: "nl_NL-ronnie-medium", label: "Ronnie (Nederlands, man)", lang: "nl", path: "nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium", onnx_size: 62_950_044, onnx_sha256: "ac9aba346d2088ed1ddea646a843ef97dc8e1514cc75e969c90a0c843bb5cbf5", json_size: 5040, json_sha256: "4329a4deb198d119b7f7364173e388afb8efec9eca10e849f9394aa1a92bb7bc", license: "CC0" },
-    Voice { id: "nl_NL-pim-medium", label: "Pim (Nederlands, man)", lang: "nl", path: "nl/nl_NL/pim/medium/nl_NL-pim-medium", onnx_size: 63_516_050, onnx_sha256: "403e58c3675c394f505c2428117bf34cc56e9542dcf6eadbdd3a84706c12e048", json_size: 5037, json_sha256: "08b58456ca00cf77123826b1712758f99d5fd19ddfb7ec7da8e1a715b047f642", license: "CC0" },
-    Voice { id: "nl_BE-nathalie-medium", label: "Nathalie (Vlaams, vrouw)", lang: "nl", path: "nl/nl_BE/nathalie/medium/nl_BE-nathalie-medium", onnx_size: 63_201_294, onnx_sha256: "49cf48023861f9fd42e13a8632f068fee67d1ce244a6ee38f29595afbf0a6be4", json_size: 4879, json_sha256: "4704af2736022e910a3f32672480d5530dd39da5c2bcc079f315f604166ff0de", license: "CC0" },
-    Voice { id: "en_GB-cori-medium", label: "Cori (Engels, vrouw)", lang: "en", path: "en/en_GB/cori/medium/en_GB-cori-medium", onnx_size: 63_531_379, onnx_sha256: "1899f98e5fb8310154f3c2973f4b8a929ba7245e722b3d3a85680b833d95f10d", json_size: 4966, json_sha256: "e262c16d7f192f69d4edd6b4ef8a5915379e67495fcc402f1ab15eeb33da3d36", license: "publiek domein" },
+pub const VOICES: [Voice; 11] = [
+    Voice { id: "nl_NL-ronnie-medium", label: "Ronnie (Nederlands, man)", lang: "nl", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "nl/nl_NL/ronnie/medium/nl_NL-ronnie-medium", onnx_size: 62_950_044, onnx_sha256: "ac9aba346d2088ed1ddea646a843ef97dc8e1514cc75e969c90a0c843bb5cbf5", json_size: 5040, json_sha256: "4329a4deb198d119b7f7364173e388afb8efec9eca10e849f9394aa1a92bb7bc", license: "CC0" },
+    Voice { id: "nl_NL-pim-medium", label: "Pim (Nederlands, man)", lang: "nl", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "nl/nl_NL/pim/medium/nl_NL-pim-medium", onnx_size: 63_516_050, onnx_sha256: "403e58c3675c394f505c2428117bf34cc56e9542dcf6eadbdd3a84706c12e048", json_size: 5037, json_sha256: "08b58456ca00cf77123826b1712758f99d5fd19ddfb7ec7da8e1a715b047f642", license: "CC0" },
+    Voice { id: "nl_BE-nathalie-medium", label: "Nathalie (Vlaams, vrouw)", lang: "nl", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "nl/nl_BE/nathalie/medium/nl_BE-nathalie-medium", onnx_size: 63_201_294, onnx_sha256: "49cf48023861f9fd42e13a8632f068fee67d1ce244a6ee38f29595afbf0a6be4", json_size: 4879, json_sha256: "4704af2736022e910a3f32672480d5530dd39da5c2bcc079f315f604166ff0de", license: "CC0" },
+    Voice { id: "nl_BE-rdh-medium", label: "RDH (Vlaams, man)", lang: "nl", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "nl/nl_BE/rdh/medium/nl_BE-rdh-medium", onnx_size: 63_221_984, onnx_sha256: "59fcf2d6037e1c12386e3d2cf6721c727f286cfeec9db5617407d3bfb4c32559", json_size: 5457, json_sha256: "83a5719c3cf138cc5fd4a9ad7d6752982a7fb5ccf94b6b6d4a9637bcee1b5d46", license: "CC0" },
+    Voice { id: "en_GB-cori-medium", label: "Cori (Brits Engels, vrouw)", lang: "en", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "en/en_GB/cori/medium/en_GB-cori-medium", onnx_size: 63_531_379, onnx_sha256: "1899f98e5fb8310154f3c2973f4b8a929ba7245e722b3d3a85680b833d95f10d", json_size: 4966, json_sha256: "e262c16d7f192f69d4edd6b4ef8a5915379e67495fcc402f1ab15eeb33da3d36", license: "publiek domein" },
+    Voice { id: "jarvis-medium", label: "Jarvis (Brits Engels, man — medium, PiperHub)", lang: "en", base_url: JARVIS_BASE, revision: JARVIS_REVISION, path: "en/en_GB/jarvis/medium/jarvis-medium", onnx_size: 63_511_038, onnx_sha256: "3f6534bd4050931b4c7d16ef777bafa2d90eb1e7baa8af9358623ffe609506da", json_size: 7266, json_sha256: "f2c2d77f64ed6e771fc7d2defa59cd47d6bd03c3e7602c732d63ea46954f2553", license: "MIT" },
+    Voice { id: "jarvis-high", label: "Jarvis (Brits Engels, man — hoog, PiperHub)", lang: "en", base_url: JARVIS_BASE, revision: JARVIS_REVISION, path: "en/en_GB/jarvis/high/jarvis-high", onnx_size: 114_199_011, onnx_sha256: "9791877d9c099fabbf30be2825e011451c39b3431e21e81e866f5b6507e72993", json_size: 7262, json_sha256: "d0b8772d81c1da2fcdfd79e90bff027f46f040450e1deb89b43a9f6b1946c5a7", license: "MIT" },
+    Voice { id: "en_US-joe-medium", label: "Joe (Amerikaans Engels, man)", lang: "en", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "en/en_US/joe/medium/en_US-joe-medium", onnx_size: 63_201_294, onnx_sha256: "58afce0321b8d9c46d7cdf9c16500cc55a793b4220212dba6b70fb788b3baf06", json_size: 4794, json_sha256: "3d6d5410b3795cb1950595247ef8f06190719e6fdbfa3a2356d8ec368e1aad33", license: "CC0" },
+    Voice { id: "en_US-bryce-medium", label: "Bryce (Amerikaans Engels, man)", lang: "en", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "en/en_US/bryce/medium/en_US-bryce-medium", onnx_size: 63_531_379, onnx_sha256: "dc9caa6c313199ffb5ac698b6e542fa6cba388aeaf2731e25262e33b9810aef1", json_size: 4966, json_sha256: "7ceb1bc4af6d4e41b6d1edbb86c67e91e01eaa71f66db4cd0ae92ac704d415be", license: "publiek domein" },
+    Voice { id: "en_US-kristin-medium", label: "Kristin (Amerikaans Engels, vrouw)", lang: "en", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "en/en_US/kristin/medium/en_US-kristin-medium", onnx_size: 63_531_379, onnx_sha256: "5849957f929cbf720c258f8458692d6103fff2f0e3d3b19c8259474bb06a18d4", json_size: 4968, json_sha256: "5681426d4aead22195de70531eeeeddb46493cfaffc5764b2ea3db73428b651c", license: "publiek domein" },
+    Voice { id: "en_GB-alba-medium", label: "Alba (Schots Engels, vrouw)", lang: "en", base_url: VOICE_BASE, revision: VOICE_REVISION, path: "en/en_GB/alba/medium/en_GB-alba-medium", onnx_size: 63_201_294, onnx_sha256: "401369c4a81d09fdd86c32c5c864440811dbdcc66466cde2d64f7133a66ad03b", json_size: 4888, json_sha256: "aa965a2f02ecced632c2694e1fc72bbff6d65f265fab567ca945918c73dd89f4", license: "CC-BY-4.0" },
 ];
 
 pub fn voice(id: &str) -> Result<&'static Voice, String> {
     VOICES.iter().find(|v| v.id == id).ok_or_else(|| "Onbekende stem".to_string())
+}
+
+/// Veilige stem-ID (alleen letters, cijfers, `-`, `_`, `.`; geen paden of `..`).
+pub fn is_valid_voice_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 80
+        && !id.starts_with('.')
+        && !id.contains("..")
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+}
+
+/// Taalcode (2 letters, bijv. "en" of "nl") uit een Piper `.onnx.json`-bestand.
+fn lang_from_piper_json(raw: &str) -> String {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(raw) else {
+        return "en".into();
+    };
+    let code = v["language"]["family"]
+        .as_str()
+        .or_else(|| v["language"]["code"].as_str())
+        .or_else(|| v["espeak"]["voice"].as_str())
+        .unwrap_or("en");
+    let short: String = code.chars().take_while(|c| c.is_ascii_alphabetic()).take(2).collect();
+    if short.is_empty() { "en".into() } else { short.to_ascii_lowercase() }
+}
+
+/// Eigen Piper-stemmen (`.onnx` + `.onnx.json`) die al in `piper-stemmen/` staan maar niet in `VOICES`.
+pub fn custom_voices(paths: &Paths) -> Vec<VoiceInfo> {
+    let dir = voices_dir(paths);
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        let Some(id) = name.strip_suffix(".onnx") else { continue };
+        if !is_valid_voice_id(id) || voice(id).is_ok() {
+            continue;
+        }
+        let json_path = dir.join(format!("{id}.onnx.json"));
+        let (Ok(om), Ok(jm)) = (std::fs::metadata(&path), std::fs::metadata(&json_path)) else {
+            continue;
+        };
+        if om.len() == 0 || jm.len() == 0 {
+            continue;
+        }
+        let lang = std::fs::read_to_string(&json_path).map(|s| lang_from_piper_json(&s)).unwrap_or_else(|_| "en".into());
+        out.push(VoiceInfo {
+            id: id.to_string(),
+            label: format!("{id} (eigen Piper-stem, {lang})"),
+            lang,
+            size: om.len() + jm.len(),
+            license: "eigen stem".into(),
+            installed: true,
+        });
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// Modelpad van een ingebouwde of eigen geïnstalleerde Piper-stem.
+fn voice_model_path(paths: &Paths, id: &str) -> Result<PathBuf, String> {
+    if !is_valid_voice_id(id) {
+        return Err("Ongeldige stem-ID".into());
+    }
+    let dir = voices_dir(paths);
+    let onnx = dir.join(format!("{id}.onnx"));
+    let json = dir.join(format!("{id}.onnx.json"));
+    if let Ok(v) = voice(id) {
+        return Ok(dir.join(format!("{}.onnx", v.id)));
+    }
+    if onnx.is_file() && json.is_file() {
+        return Ok(onnx);
+    }
+    Err("Onbekende stem".into())
 }
 
 /// De Piper-uitgave voor dit systeem (None = geen Piper; op de Mac de ingebouwde stemmen).
@@ -166,10 +258,11 @@ pub fn status(paths: &Paths) -> SpeechStatus {
         let v = mac_voices();
         ("macos", true, 0, v)
     } else if let Some(b) = piper_build() {
-        let v = VOICES
+        let mut v: Vec<VoiceInfo> = VOICES
             .iter()
             .map(|v| VoiceInfo { id: v.id.into(), label: v.label.into(), lang: v.lang.into(), size: v.onnx_size + v.json_size, license: v.license.into(), installed: voice_installed(paths, v) })
             .collect();
+        v.extend(custom_voices(paths));
         ("piper", piper_exe(paths).is_file(), b.size, v)
     } else {
         ("geen", false, 0, Vec::new())
@@ -251,18 +344,165 @@ pub fn install_voice(paths: &Paths, id: &str) -> Result<(), String> {
     }
     append_log(paths, "gebruiker", "Stem downloaden", &format!("{} ({} MB, licentie {})", v.label, v.onnx_size / 1_000_000, v.license))?;
     let dir = voices_dir(paths);
-    subtitles::download_checked(&format!("{VOICE_BASE}/{VOICE_REVISION}/{}.onnx.json", v.path), &dir.join(format!("{}.onnx.json", v.id)), v.json_size, v.json_sha256)?;
-    subtitles::download_checked(&format!("{VOICE_BASE}/{VOICE_REVISION}/{}.onnx", v.path), &dir.join(format!("{}.onnx", v.id)), v.onnx_size, v.onnx_sha256)?;
+    subtitles::download_checked(&format!("{}/{}/{}.onnx.json", v.base_url, v.revision, v.path), &dir.join(format!("{}.onnx.json", v.id)), v.json_size, v.json_sha256)?;
+    subtitles::download_checked(&format!("{}/{}/{}.onnx", v.base_url, v.revision, v.path), &dir.join(format!("{}.onnx", v.id)), v.onnx_size, v.onnx_sha256)?;
     append_log(paths, "gebruiker", "Stem geïnstalleerd", &format!("{} (controlesom klopt)", v.label))
 }
 
-/// Een stem weer verwijderen (ruimte vrijmaken).
-pub fn remove_voice(paths: &Paths, id: &str) -> Result<(), String> {
-    let v = voice(id)?;
+fn allowed_custom_voice_url(raw: &str, suffix: &str) -> Result<String, String> {
+    let u = raw.trim();
+    if u.is_empty() || u.len() > 1024 || u.contains(char::is_whitespace) || u.contains(['@', '#']) {
+        return Err("Ongeldig stemadres".into());
+    }
+    #[cfg(test)]
+    let local = u.starts_with("http://127.0.0.1:");
+    #[cfg(not(test))]
+    let local = false;
+    let rest = if let Some(r) = u.strip_prefix("https://") {
+        r
+    } else if local {
+        u.strip_prefix("http://").unwrap_or("")
+    } else {
+        return Err("Alleen veilige https://-adressen van Hugging Face, PiperHub of GitHub zijn toegestaan".into());
+    };
+    let (host_port, path_and_q) = rest.split_once('/').ok_or("Ongeldig stemadres")?;
+    let host = host_port.split(':').next().unwrap_or("").to_ascii_lowercase();
+    let host_ok = local
+        || host == "huggingface.co"
+        || host.ends_with(".huggingface.co")
+        || host == "piperhub.org"
+        || host.ends_with(".piperhub.org")
+        || host == "github.com"
+        || host.ends_with(".githubusercontent.com");
+    if !host_ok {
+        return Err("Alleen downloads van huggingface.co, piperhub.org of github.com zijn toegestaan".into());
+    }
+    let path_only = path_and_q.split('?').next().unwrap_or("");
+    if !path_only.to_ascii_lowercase().ends_with(suffix) {
+        return Err(format!("Het adres moet eindigen op {suffix}"));
+    }
+    Ok(u.to_string())
+}
+
+fn derive_json_url(onnx_url: &str) -> String {
+    match onnx_url.split_once('?') {
+        Some((base, q)) => format!("{base}.json?{q}"),
+        None => format!("{onnx_url}.json"),
+    }
+}
+
+fn derive_voice_id(onnx_url: &str) -> String {
+    let path_only = onnx_url.split('?').next().unwrap_or(onnx_url);
+    let file = path_only.rsplit('/').next().unwrap_or("");
+    let stem = file.strip_suffix(".onnx").unwrap_or(file);
+    stem.chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' })
+        .take(80)
+        .collect::<String>()
+        .trim_start_matches('.')
+        .to_string()
+}
+
+fn download_limited(url: &str, dest: &Path, max_bytes: u64) -> Result<u64, String> {
+    use std::io::Read;
+    std::fs::create_dir_all(dest.parent().ok_or("Ongeldige map")?).map_err(|e| e.to_string())?;
+    let part = dest.with_extension("custom.part");
+    let result = (|| {
+        let resp = crate::http::agent_with(|b| b.timeout_connect(std::time::Duration::from_secs(20)).timeout_read(std::time::Duration::from_secs(60)))
+            .get(url)
+            .call()
+            .map_err(|e| format!("Download mislukt ({e})"))?;
+        let mut reader = resp.into_reader().take(max_bytes + 1);
+        let mut f = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+        let n = std::io::copy(&mut reader, &mut f).map_err(|e| format!("Download onderbroken: {e}"))?;
+        if n == 0 {
+            return Err("Het gedownloade bestand is leeg".into());
+        }
+        if n > max_bytes {
+            return Err(format!("Bestand is te groot (maximaal {} MB)", max_bytes / (1024 * 1024)));
+        }
+        Ok(n)
+    })();
+    match result {
+        Ok(n) => {
+            if dest.exists() {
+                let _ = std::fs::remove_file(dest);
+            }
+            std::fs::rename(&part, dest).map_err(|e| e.to_string())?;
+            Ok(n)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
+/// Een eigen Piper-stem (`.onnx` + `.onnx.json`, bijv. van piperhub.org of Hugging Face) installeren.
+pub fn install_custom_voice(paths: &Paths, id_input: &str, onnx_url: &str, json_url: Option<&str>) -> Result<VoiceInfo, String> {
+    let onnx_u = allowed_custom_voice_url(onnx_url, ".onnx")?;
+    let json_raw = json_url.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).unwrap_or_else(|| derive_json_url(&onnx_u));
+    let json_u = allowed_custom_voice_url(&json_raw, ".json")?;
+    let id = if id_input.trim().is_empty() { derive_voice_id(&onnx_u) } else { id_input.trim().to_string() };
+    if !is_valid_voice_id(&id) {
+        return Err("Ongeldige stemnaam: gebruik alleen letters, cijfers, '-' en '_'".into());
+    }
+    if voice(&id).is_ok() {
+        return Err(format!("'{id}' is al een ingebouwde stem; kies die direct uit de lijst of geef een andere naam"));
+    }
     let dir = voices_dir(paths);
-    let _ = std::fs::remove_file(dir.join(format!("{}.onnx", v.id)));
-    let _ = std::fs::remove_file(dir.join(format!("{}.onnx.json", v.id)));
-    append_log(paths, "gebruiker", "Stem verwijderd", v.label)
+    let json_dest = dir.join(format!("{id}.onnx.json"));
+    let onnx_dest = dir.join(format!("{id}.onnx"));
+    append_log(paths, "gebruiker", "Eigen Piper-stem downloaden", &format!("{id} ({onnx_u})"))?;
+    let json_size = download_limited(&json_u, &json_dest, MAX_CUSTOM_JSON_BYTES)?;
+    let raw_json = std::fs::read_to_string(&json_dest).map_err(|e| e.to_string())?;
+    let parsed: serde_json::Value = serde_json::from_str(&raw_json).map_err(|_| {
+        let _ = std::fs::remove_file(&json_dest);
+        "Het .onnx.json-bestand is geen geldige Piper-configuratie".to_string()
+    })?;
+    if parsed.get("audio").is_none() && parsed.get("espeak").is_none() && parsed.get("phoneme_type").is_none() {
+        let _ = std::fs::remove_file(&json_dest);
+        return Err("Het .onnx.json-bestand mist Piper-stemgegevens (audio/espeak)".into());
+    }
+    let onnx_size = match download_limited(&onnx_u, &onnx_dest, MAX_CUSTOM_ONNX_BYTES) {
+        Ok(n) => n,
+        Err(e) => {
+            let _ = std::fs::remove_file(&json_dest);
+            return Err(e);
+        }
+    };
+    let lang = lang_from_piper_json(&raw_json);
+    let info = VoiceInfo {
+        id: id.clone(),
+        label: format!("{id} (eigen Piper-stem, {lang})"),
+        lang,
+        size: onnx_size + json_size,
+        license: "eigen stem".into(),
+        installed: true,
+    };
+    append_log(paths, "gebruiker", "Eigen Piper-stem geïnstalleerd", &format!("{} ({} MB)", info.label, onnx_size / 1_000_000))?;
+    Ok(info)
+}
+
+/// Een stem weer verwijderen (ruimte vrijmaken); werkt voor ingebouwde én eigen stemmen.
+pub fn remove_voice(paths: &Paths, id: &str) -> Result<(), String> {
+    if !is_valid_voice_id(id) {
+        return Err("Onbekende stem".into());
+    }
+    let label = match voice(id) {
+        Ok(v) => v.label.to_string(),
+        Err(_) => {
+            let dir = voices_dir(paths);
+            if !dir.join(format!("{id}.onnx")).is_file() && !dir.join(format!("{id}.onnx.json")).is_file() {
+                return Err("Onbekende stem".into());
+            }
+            format!("{id} (eigen Piper-stem)")
+        }
+    };
+    let dir = voices_dir(paths);
+    let _ = std::fs::remove_file(dir.join(format!("{id}.onnx")));
+    let _ = std::fs::remove_file(dir.join(format!("{id}.onnx.json")));
+    append_log(paths, "gebruiker", "Stem verwijderd", &label)
 }
 
 /// Tekst geschikt maken om voor te lezen: geen **vet**, opsommingstekens of koppen; witruimte
@@ -359,13 +599,13 @@ pub mod piper_worker {
     const IDLE: Duration = Duration::from_secs(10 * 60);
 
     fn start(paths: &Paths, voice_id: &str, speed: f32) -> Result<Worker, String> {
-        let v = voice(voice_id)?;
+        let model = voice_model_path(paths, voice_id)?;
         let exe = piper_exe(paths);
         let exe_dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
         let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
         let mut cmd = crate::proces::stil(&exe);
         cmd.arg("--model")
-            .arg(voices_dir(paths).join(format!("{}.onnx", v.id)))
+            .arg(model)
             .arg("--output_dir")
             .arg(dir.path())
             .args(["--length_scale", &format!("{:.2}", 1.0 / speed)])
@@ -497,12 +737,12 @@ fn speak_max(paths: &Paths, voice_id: &str, text: &str, speed: f32, max: usize) 
             return Err("De Mac-stem kon de tekst niet uitspreken".into());
         }
     } else {
-        let v = voice(&id)?;
+        let model = voice_model_path(paths, &id)?;
         let exe = piper_exe(paths);
         let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
         let mut cmd = crate::proces::stil(&exe);
         cmd.arg("--model")
-            .arg(voices_dir(paths).join(format!("{}.onnx", v.id)))
+            .arg(model)
             .arg("--output_file")
             .arg(&wav)
             .args(["--length_scale", &format!("{:.2}", 1.0 / speed)])
@@ -954,11 +1194,48 @@ mod tests {
         for v in VOICES.iter() {
             assert_eq!(v.onnx_sha256.len(), 64);
             assert_eq!(v.json_sha256.len(), 64);
-            assert!(["CC0", "publiek domein"].contains(&v.license), "{}", v.id);
+            assert!(["CC0", "publiek domein", "MIT", "CC-BY-4.0"].contains(&v.license), "{}", v.id);
+            assert!(v.base_url.starts_with("https://"), "{}", v.id);
             assert!(v.path.ends_with(v.id));
         }
+        assert!(voice("jarvis-medium").is_ok() && voice("jarvis-high").is_ok());
         assert_eq!(VOICES.iter().map(|v| v.id).collect::<std::collections::BTreeSet<_>>().len(), VOICES.len());
         assert!(PIPER_BUILDS.iter().all(|b| b.sha256.len() == 64));
+    }
+
+    #[test]
+    fn custom_piper_voice_can_be_installed_discovered_and_removed() {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        let d = tempfile::tempdir().unwrap();
+        let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
+        let cfg = r#"{"audio":{"sample_rate":22050},"espeak":{"voice":"en-gb"},"language":{"code":"en_GB","family":"en"}}"#;
+        let onnx = b"FAKE_ONNX_MODEL_BYTES";
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = l.local_addr().unwrap();
+        let handle = std::thread::spawn(move || {
+            for body in [cfg.as_bytes(), onnx.as_slice()] {
+                let (mut s, _) = l.accept().unwrap();
+                let mut buf = [0u8; 2048];
+                let _ = s.read(&mut buf);
+                let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = s.write_all(body);
+            }
+        });
+        let url = format!("http://{addr}/en/en_GB/my-jarvis.onnx");
+        let info = install_custom_voice(&p, "", &url, None).unwrap();
+        handle.join().unwrap();
+        assert_eq!((info.id.as_str(), info.lang.as_str(), info.installed), ("my-jarvis", "en", true));
+        assert!(status(&p).voices.iter().any(|v| v.id == "my-jarvis" && v.installed));
+        assert!(voice_model_path(&p, "my-jarvis").unwrap().is_file());
+        // Onveilige URL of ingebouwde ID wordt geweigerd.
+        assert!(install_custom_voice(&p, "x", "http://evil.example/a.onnx", None).is_err());
+        assert!(install_custom_voice(&p, "x", "https://evil.example/a.onnx", None).is_err());
+        assert!(install_custom_voice(&p, "jarvis-medium", "https://huggingface.co/a/b.onnx", None).is_err());
+        assert!(install_custom_voice(&p, "../bad", "https://huggingface.co/a/b.onnx", None).is_err());
+        // Verwijderen ruimt beide bestanden op.
+        remove_voice(&p, "my-jarvis").unwrap();
+        assert!(!status(&p).voices.iter().any(|v| v.id == "my-jarvis"));
     }
 
     #[test]

@@ -34,11 +34,15 @@ fn err(e: rusqlite::Error) -> String {
 }
 
 fn euro(c: Cents) -> String {
-    format!("€ {},{:02}", c / 100, c % 100)
+    let sign = if c < 0 { "-" } else { "" };
+    let a = c.unsigned_abs();
+    format!("€ {sign}{},{:02}", a / 100, a % 100)
 }
 
 fn money(c: Cents) -> String {
-    format!("{}.{:02}", c / 100, c % 100)
+    let sign = if c < 0 { "-" } else { "" };
+    let a = c.unsigned_abs();
+    format!("{sign}{}.{:02}", a / 100, a % 100)
 }
 
 /// "12.95" → centen; leeg = None.
@@ -46,15 +50,18 @@ fn cents(v: &Value) -> Option<Cents> {
     v.as_str().filter(|s| !s.trim().is_empty()).and_then(crate::shopify::parse_money)
 }
 
-/// Winkeladres → basis van de API. Alleen https (behalve 127.0.0.1 voor tests).
+/// Winkeladres → basis van de API. Alleen https (behalve 127.0.0.1/localhost in tests).
 pub fn normalize_url(input: &str) -> Result<String, String> {
     let u = input.trim().trim_end_matches('/');
     let u = u.strip_suffix("/wp-json/wc/v3").unwrap_or(u);
+    #[cfg(test)]
     let local = u.starts_with("http://127.0.0.1:") || u.starts_with("http://localhost:");
+    #[cfg(not(test))]
+    let local = false;
     if !(u.starts_with("https://") || local) {
         return Err("Winkeladres: begin met https:// (bijv. https://jouwwinkel.nl); zonder https gaan je sleutels onbeveiligd over internet".into());
     }
-    if u.contains(char::is_whitespace) || u.len() > 300 || u.contains(['?', '#']) {
+    if u.contains(char::is_whitespace) || u.len() > 300 || u.contains(['?', '#', '@']) {
         return Err("Winkeladres: alleen het adres van je winkel, bijv. https://jouwwinkel.nl".into());
     }
     Ok(u.to_string())
@@ -118,21 +125,40 @@ impl Woo {
     }
 
     fn get(&self, path: &str) -> Result<(Value, usize), String> {
-        let r = crate::http::agent(Duration::from_secs(30)).get(&self.url(path)).set("Authorization", &self.auth()).set("Accept", "application/json").call().map_err(|e| http_err("Lezen", e))?;
-        let pages = r.header("X-WP-TotalPages").and_then(|v| v.trim().parse().ok()).unwrap_or(1);
-        let v = r.into_json().map_err(|_| "Je winkel gaf een onverwacht antwoord (is dit een WooCommerce-winkel?)".to_string())?;
-        Ok((v, pages))
+        for attempt in 0..3 {
+            let r = match crate::http::agent(Duration::from_secs(30)).get(&self.url(path)).set("Authorization", &self.auth()).set("Accept", "application/json").call() {
+                Ok(r) => r,
+                Err(ureq::Error::Status(429, r)) if attempt < 2 => {
+                    std::thread::sleep(crate::shopify::retry_delay(attempt, r.header("Retry-After")));
+                    continue;
+                }
+                Err(e) => return Err(http_err("Lezen", e)),
+            };
+            let pages = r.header("X-WP-TotalPages").and_then(|v| v.trim().parse().ok()).unwrap_or(1);
+            let v = r.into_json().map_err(|_| "Je winkel gaf een onverwacht antwoord (is dit een WooCommerce-winkel?)".to_string())?;
+            return Ok((v, pages));
+        }
+        Err("Lezen: te veel verzoeken bij je winkel; probeer later opnieuw".into())
     }
 
     fn put(&self, path: &str, body: Value) -> Result<Value, String> {
-        crate::http::agent(Duration::from_secs(30))
-            .put(&self.url(path))
-            .set("Authorization", &self.auth())
-            .set("Accept", "application/json")
-            .send_json(body)
-            .map_err(|e| http_err("Aanpassen", e))?
-            .into_json()
-            .map_err(|_| "Je winkel gaf een onverwacht antwoord".to_string())
+        for attempt in 0..3 {
+            let r = match crate::http::agent(Duration::from_secs(30))
+                .put(&self.url(path))
+                .set("Authorization", &self.auth())
+                .set("Accept", "application/json")
+                .send_json(body.clone())
+            {
+                Ok(r) => r,
+                Err(ureq::Error::Status(429, r)) if attempt < 2 => {
+                    std::thread::sleep(crate::shopify::retry_delay(attempt, r.header("Retry-After")));
+                    continue;
+                }
+                Err(e) => return Err(http_err("Aanpassen", e)),
+            };
+            return r.into_json().map_err(|_| "Je winkel gaf een onverwacht antwoord".to_string());
+        }
+        Err("Aanpassen: te veel verzoeken bij je winkel; probeer later opnieuw".into())
     }
 
     fn path_of(product: i64, variation: Option<i64>) -> String {
@@ -217,7 +243,8 @@ impl Woo {
         let mut out = Vec::new();
         let mut page = 1;
         loop {
-            let (v, pages) = self.get(&format!("/orders?per_page=100&page={page}&after={after}"))?;
+            let enc_after = after.replace('+', "%2B");
+            let (v, pages) = self.get(&format!("/orders?per_page=100&page={page}&after={enc_after}"))?;
             let list = v.as_array().cloned().unwrap_or_default();
             let n = list.len();
             out.extend(list);
@@ -515,6 +542,18 @@ mod tests {
         assert_eq!(normalize_url("https://winkel.nl/wp-json/wc/v3").unwrap(), "https://winkel.nl");
         assert!(normalize_url("http://winkel.nl").unwrap_err().contains("https"));
         assert!(normalize_url("https://winkel.nl/?x=1").is_err());
+        assert!(normalize_url("https://user@winkel.nl").is_err());
+        assert_eq!(euro(-550), "€ -5,50");
+        assert_eq!(money(-550), "-5.50");
+    }
+
+    #[test]
+    fn woo_herprobeert_bij_429() {
+        let body = json!([{ "id": 12, "name": "Hoes", "type": "simple", "sku": "H1", "status": "publish", "regular_price": "19.95", "sale_price": "", "manage_stock": true, "stock_quantity": 4 }]).to_string();
+        let (base, seen) = server(vec![("429 Too Many Requests", "Retry-After: 1\r\n", "{}".into()), ("200 OK", "X-WP-TotalPages: 1\r\n", body)]);
+        let list = woo(&base).items().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(seen.lock().unwrap().len(), 2);
     }
 
     #[test]

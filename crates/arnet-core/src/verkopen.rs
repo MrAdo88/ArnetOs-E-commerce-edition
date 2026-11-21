@@ -46,6 +46,25 @@ pub fn store(conn: &Connection, channel: &str, lines: &[Line]) -> Result<usize, 
     Ok(lines.len())
 }
 
+/// WooCommerce-bestellingen opslaan: echte verkopen bewaren, en eerder opgeslagen regels van
+/// bestellingen die inmiddels geannuleerd, terugbetaald of mislukt zijn op 0 zetten.
+pub fn store_woo_orders(conn: &Connection, orders: &[Value]) -> Result<usize, String> {
+    let lines = woo_lines(orders);
+    let n = store(conn, "woo", &lines)?;
+    let tx = conn.unchecked_transaction().map_err(err)?;
+    for o in orders {
+        if matches!(o["status"].as_str(), Some("processing" | "completed" | "on-hold")) {
+            continue;
+        }
+        let oid = o["id"].as_i64().unwrap_or(0).to_string();
+        if oid != "0" {
+            tx.execute("UPDATE channel_sales SET quantity = 0, seen_at = ?1 WHERE channel = 'woo' AND order_id = ?2", params![now(), oid]).map_err(err)?;
+        }
+    }
+    tx.commit().map_err(err)?;
+    Ok(n)
+}
+
 /// WooCommerce-bestellingen → regels (alleen statussen die een echte verkoop zijn).
 pub fn woo_lines(orders: &[Value]) -> Vec<Line> {
     let mut out = Vec::new();
@@ -138,5 +157,16 @@ mod tests {
         let sold = sold_by_sku(&conn, "2026-11-01").unwrap();
         assert_eq!(sold, vec![("hoes-1".to_string(), "bol".to_string(), 2)], "zelfde regel twee keer gezien = één keer geteld");
         assert!(first_seen(&conn, "bol").unwrap().is_some() && first_seen(&conn, "woo").unwrap().is_none());
+    }
+
+    #[test]
+    fn woo_geannuleerde_order_zet_eerdere_verkoop_op_nul() {
+        let (_d, _p, conn) = setup();
+        let first = vec![json!({ "id": 42, "status": "processing", "date_created_gmt": "2026-11-18T10:00:00", "line_items": [{ "id": 421, "sku": "HOES-1", "quantity": 3 }] })];
+        store_woo_orders(&conn, &first).unwrap();
+        assert_eq!(sold_by_sku(&conn, "2026-11-01").unwrap(), vec![("hoes-1".to_string(), "woo".to_string(), 3)]);
+        let cancelled = vec![json!({ "id": 42, "status": "cancelled", "date_created_gmt": "2026-11-18T10:00:00", "line_items": [{ "id": 421, "sku": "HOES-1", "quantity": 3 }] })];
+        store_woo_orders(&conn, &cancelled).unwrap();
+        assert_eq!(sold_by_sku(&conn, "2026-11-01").unwrap(), vec![("hoes-1".to_string(), "woo".to_string(), 0)]);
     }
 }

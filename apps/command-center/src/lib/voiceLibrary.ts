@@ -21,6 +21,7 @@ export const designPrompt = (p: VoiceLibraryProfile) => (p.design_prompt.include
 export function localVoice(p: VoiceLibraryProfile, lang: string): string | null {
   if (lang === "nl" && p.gender === "man") return p.id === "voice_01" || p.id === "voice_07" ? "nl_NL-pim-medium" : "nl_NL-ronnie-medium";
   if (lang === "nl") return "nl_BE-nathalie-medium";
+  if (lang === "en" && p.gender === "man") return "en_US-joe-medium";
   if (lang === "en" && p.gender === "vrouw") return "en_GB-cori-medium";
   return null;
 }
