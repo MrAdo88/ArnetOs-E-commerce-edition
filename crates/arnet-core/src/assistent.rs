@@ -324,14 +324,13 @@ pub fn wants_work(text: &str) -> bool {
 /// ("stuur dit door naar een agent", "zet Marketing hierop", "forward this to an agent")? B210.
 /// B235: vraagt de gebruiker wie in het team wat doet of waarvoor verantwoordelijk is?
 pub fn asks_who_does_what(text: &str) -> bool {
-    let t = text.to_lowercase();
-    [
-        "wie doet wat", "wie is verantwoordelijk", "wie zijn verantwoordelijk", "welke agent doet", "welke agents doen", "wie zit er in mijn team",
-        "wie zitten er in mijn team", "wie zijn mijn agents", "wat doen mijn agents", "wie van het team doet", "wie doet er wat",
-        "who does what", "who is responsible", "who's responsible", "which agent does", "who is on my team", "who's on my team", "what do my agents do",
-    ]
-    .iter()
-    .any(|p| t.contains(p))
+    // B239: de ene gedeelde wegwijzer (ook gebruikt door de opdrachtbalk).
+    crate::intentie::route(text) == crate::intentie::Route::WieDoetWat
+}
+
+/// B239: "wie doet wat" in het Nederlands, voor de opdrachtbalk (zelfde antwoord als in de chat).
+pub(crate) fn who_does_what_nl(conn: &Connection) -> Result<String, String> {
+    who_does_what(conn, Lang::Nl)
 }
 
 /// B235: per agent de rol, het specialisme en wat hij nu echt doet (lopende werkstromen), uit de database.
