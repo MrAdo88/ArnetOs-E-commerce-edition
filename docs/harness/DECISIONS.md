@@ -11,3 +11,4 @@ De beslissingen zelf staan in `docs/BESLISSINGEN.md` (doorlopende nummering). Hi
 | B233 | Fase 3: spoor per opdracht met model, contextbudget voor online AI, tegenstrijdig/verouderd geheugen gemarkeerd |
 | B234 | Fase 4: één gereedschapsregister (agents, AI-koppeling, connectors), ontbrekend gereedschap wijst de weg, profiel Ontwikkelaar |
 | B235 | ARIA zegt wie wat doet (rol, specialisme, lopend werk) uit de database, zonder AI |
+| B238 | Tijdgrenzen nagelopen; git van agents begrensd (5 min) met bewakingstest |
