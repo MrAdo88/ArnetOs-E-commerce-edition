@@ -57,12 +57,11 @@ pub fn conflicts(projects: &Path, project: &str, branch: &str, target: &str) -> 
         Ok(_) => Ok(format!("Geen conflicten: {b} kan zonder problemen in {t}. Er is niets samengevoegd.")),
         Err(e) if e.contains("mislukt") => {
             // Bij conflicten stopt merge-tree met code 1; de namen staan dan in de uitvoer. Opnieuw, maar dan de uitvoer lezen.
-            let out = crate::proces::stil("git")
-                .args(["-c", &format!("core.hooksPath={}", hooks.path().display()), "merge-tree", "--write-tree", "--name-only", "--no-messages", &t, &b])
+            let mut cmd = crate::proces::stil("git");
+            cmd.args(["-c", &format!("core.hooksPath={}", hooks.path().display()), "merge-tree", "--write-tree", "--name-only", "--no-messages", &t, &b])
                 .current_dir(&orig)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .output()
-                .map_err(|e| e.to_string())?;
+                .env("GIT_TERMINAL_PROMPT", "0");
+            let out = crate::proces::output_binnen(&mut cmd, crate::werkkopie::GIT_TIMEOUT)?;
             if out.status.code() == Some(1) {
                 let files: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().skip(1).map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect();
                 Ok(format!("CONFLICT: {b} botst met {t} in {} bestand(en): {}. Er is niets samengevoegd; los dit op in de werkkopie of laat de ontwikkelaar beslissen.", files.len(), files.join(", ")))
