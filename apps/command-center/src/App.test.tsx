@@ -2284,6 +2284,25 @@ describe("Command Center", () => {
     await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "en_GB-cori-medium")?.installed).toBe(false));
   });
 
+  it("Voice Studio: Jarvis (PiperHub), extra Piper-stemmen en eigen .onnx-stem toevoegen", async () => {
+    const backend = createMockBackend();
+    await backend.voiceInstallEngine();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const main = within(screen.getByRole("main"));
+    // Jarvis (medium & hoog) staat direct in de stemlijst en kan gedownload worden.
+    const jarvisRow = (await main.findByText(/Stem · Jarvis \(Brits Engels, man — medium, PiperHub\)/)).closest("tr")!;
+    expect(await main.findByText(/Stem · Jarvis \(Brits Engels, man — hoog, PiperHub\)/)).toBeTruthy();
+    fireEvent.click(within(jarvisRow).getByRole("button", { name: /Downloaden/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "jarvis-medium")?.installed).toBe(true));
+    // Eigen Piper-stem toevoegen via URL (bijv. van piperhub.org / Hugging Face).
+    fireEvent.change(main.getByLabelText("URL naar .onnx-bestand"), { target: { value: "https://huggingface.co/example/custom-british.onnx" } });
+    fireEvent.click(main.getByRole("button", { name: /Eigen Piper-stem downloaden/ }));
+    expect(await main.findByText(/custom-british \(eigen Piper-stem, en\).*geïnstalleerd/)).toBeTruthy();
+    expect((await backend.voiceStatus()).voices.some((v) => v.id === "custom-british" && v.installed)).toBe(true);
+  });
+
   it("Rechterbalk: rode teller telt wachtende goedkeuringen en nieuw klaar werk (B82)", () => {
     const w = (id: number, agent: string, state: string, updated: string) => ({ id, agent_id: agent, parent_id: null, state, updated_at: updated }) as unknown as WorkItem;
     const ap = [{ agent_id: "facturatie", status: "wacht" }, { agent_id: "facturatie", status: "goedgekeurd" }] as unknown as Approval[];

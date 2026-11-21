@@ -35,6 +35,13 @@ pub async fn voice_install_voice(id: String) -> Result<(), String> {
     blocking(move || spraak::install_voice(&p, &id)).await
 }
 
+/// Eigen Piper-stem (`.onnx` + `.onnx.json`, bijv. van piperhub.org of Hugging Face) installeren.
+#[tauri::command]
+pub async fn voice_install_custom(id: String, onnx_url: String, json_url: Option<String>) -> Result<spraak::VoiceInfo, String> {
+    let p = paths()?;
+    blocking(move || spraak::install_custom_voice(&p, &id, &onnx_url, json_url.as_deref())).await
+}
+
 /// B224: echte voortgang van lopende spraakdownloads (bytes gedaan / totaal), voor de laadbalk.
 #[tauri::command]
 pub fn voice_download_progress() -> Vec<arnet_core::subtitles::DownloadProgress> {
