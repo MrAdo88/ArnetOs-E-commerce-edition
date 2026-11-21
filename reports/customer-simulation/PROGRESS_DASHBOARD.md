@@ -1,6 +1,6 @@
 # Voortgang: gemeten, niet geschat
 
-Stand 21-11-2026 na ronde 1. Tien onderdelen, elk 10%. Per onderdeel staan de eisen vooraf vast. Een eis telt
+Stand 21-11-2026 na ronde 2 (ARIA en agents nu getest met een echt AI-model; nog geen echte winkels). Tien onderdelen, elk 10%. Per onderdeel staan de eisen vooraf vast. Een eis telt
 alleen als **geslaagd** wanneer hij in de echte app is gedaan en gelukt. Geblokkeerd of niet uitgevoerd telt
 **niet** als geslaagd.
 
@@ -11,20 +11,20 @@ Twee getallen per onderdeel:
 | Onderdeel | Bewezen | Geslaagd | Gezakt | Geblokkeerd / niet getest | Dekking |
 |---|---|---|---|---|---|
 | 1. Eerste installatie en onboarding | 67% | 6 | 2 | 1 | 89% |
-| 2. Shopify | 38% | 3 | 1 | 4 | 50% |
+| 2. Shopify | 50% | 4 | 1 | 3 | 63% |
 | 3. WooCommerce | 50% | 4 | 0 | 4 | 50% |
 | 4. bol.com | 43% | 3 | 0 | 4 | 43% |
 | 5. Meta Ads | 43% | 3 | 1 | 3 | 57% |
-| 6. ARIA | 27% | 3 | 3 | 5 | 55% |
-| 7. Agents | 63% | 5 | 1 | 2 | 75% |
-| 8. Automatiseringen over kanalen | 50% | 3 | 1 | 2 | 67% |
+| 6. ARIA | 67% | 10 | 4 | 1 | 93% |
+| 7. Agents | 80% | 8 | 1 | 1 | 90% |
+| 8. Automatiseringen over kanalen | 57% | 4 | 1 | 2 | 71% |
 | 9. Gebruiksgemak en toegankelijkheid | 50% | 4 | 2 | 2 | 75% |
 | 10. Stabiliteit, beveiliging, regressie | 78% | 7 | 0 | 2 | 78% |
-| **Totaal (gemiddelde)** | **51%** | 41 | 11 | 29 | 64% |
+| **Totaal (gemiddelde)** | **59%** | 53 | 12 | 23 | 71% |
 
-Lees dit zo: ongeveer de helft van alle eisen is aantoonbaar gehaald. Van ruim een derde weten we het nog niet,
-vooral omdat er geen AI-model en geen testaccounts waren. Dit is **geen** oordeel dat de helft van ARNET werkt;
-het is wat er bewezen is.
+Lees dit zo: bijna zes op de tien eisen zijn aantoonbaar gehaald. Van ruim een kwart weten we het nog niet,
+nu vooral omdat er geen testaccounts voor de verkoopkanalen waren. Dit is **geen** oordeel dat 59% van ARNET
+werkt; het is wat er bewezen is. Na ronde 1 was dit 51% bewezen bij 64% dekking.
 
 ## De eisen per onderdeel
 
@@ -46,8 +46,9 @@ gedaan in de echte app.
 - ✅ Shopify is te vinden vanuit het menu
 - ✅ Foute gegevens geven een begrijpelijke melding (echt antwoord van Shopify)
 - ✅ Een mislukte ophaalpoging staat eerlijk als mislukt, zonder verzonnen cijfers (hersteld, HONEST-002)
+- ✅ ARIA noemt de echte oorzaak van een mislukte koppeling (ronde 2, hersteld ARIA-005)
 - ❌ Een leek kan de winkel koppelen zonder ontwikkelaarsstappen (SHOPIFY-001)
-- ⛔ Producten, voorraad, prijzen lezen · ⛔ Bestellingen lezen · ⛔ Product maken of voorraad wijzigen met goedkeuring · ⛔ Opdracht via ARIA of een agent
+- ⛔ Producten, voorraad, prijzen lezen · ⛔ Bestellingen lezen · ⛔ Product maken of voorraad wijzigen met goedkeuring
 
 ### 3. WooCommerce
 - ✅ Te vinden · ✅ Koppelscherm met uitleg en leesbaar adresveld (hersteld) · ✅ Vier foutgevallen begrijpelijk · ✅ Ingetrokken of foute sleutel wordt als zodanig gemeld
@@ -63,17 +64,20 @@ gedaan in de echte app.
 - ⛔ Account kiezen · ⛔ Campagnes en resultaten lezen · ⛔ Advertentieteksten laten voorbereiden
 
 ### 6. ARIA
-- ✅ Verzint niets als zij niet kan werken · ✅ Directe opdracht werkt zonder AI ("Open instellingen") · ✅ Geen stille betaalde AI
-- ❌ Helpt een vastgelopen klant verder zonder AI (ARIA-001; de melding zelf is wel hersteld) · ❌ Gesprek leesbaar op een laptopscherm (UX-006) · ❌ Kan een probleem zelf onderzoeken
-- ⛔ Taalbegrip · ⛔ Geheugen · ⛔ Tools gebruiken en delegeren · ⛔ Internet · ⛔ Stem
+- ✅ Verzint geen cijfers; zegt wat ontbreekt · ✅ Directe opdracht werkt zonder AI · ✅ Geen stille betaalde AI
+- ✅ Taalbegrip, ook informeel en vaag (ronde 2) · ✅ Vervolgvragen, "andere webshop", "nee, toch niet" (ronde 2) · ✅ Onthoudt binnen het gesprek (ronde 2) · ✅ Zet agents aan het werk (ronde 2) · ✅ Geld gaat nooit vanzelf (ronde 2) · ✅ Zoekt op internet met bron (ronde 2, één geval) · ✅ Benoemt een koppelprobleem zelf (hersteld, ARIA-007)
+- ❌ Helpt een vastgelopen klant zonder AI (ARIA-001) · ❌ Gesprek leesbaar op een laptopscherm (UX-006) · ❌ Zegt nooit dat iets gebeurt terwijl er niets gebeurt (ARIA-006 hersteld voor "ik haal/open/start"; ARIA-008 deels; de controle is op woorden, dus nog niet waterdicht) · ❌ Voert een gevraagde handeling zelf uit in plaats van de klant het te laten herhalen (ARIA-010)
+- ⏳ Stem
 
 ### 7. Agents
 - ✅ Aanmaken via wizard · ✅ Modelkeuze: aanbevolen, één voor alle, per agent · ✅ Niet-gekoppelde AI wordt herkend en niet gebruikt · ✅ Status klopt · ✅ Veilig stoppen (noodstop) en hervatten
+- ✅ Een echte taak uitvoeren en terugkoppelen (ronde 2) · ✅ Samenwerken in logische volgorde zonder dubbel werk (ronde 2) · ✅ Niets verzinnen en niets ongevraagd aanpassen (ronde 2)
 - ❌ Echt werk en voorbeeldwerk zijn goed uit elkaar te houden (UX-007)
-- ⛔ Een echte taak uitvoeren · ⛔ Samenwerken zonder dubbel werk
+- ⛔ Een taak op een echte gekoppelde winkel
 
 ### 8. Automatiseringen over kanalen
 - ✅ Automatisering aangemaakt en zichtbaar met tijdstip · ✅ "Nu uitvoeren" loopt eerlijk af (zonder AI: "Mislukt na 3 pogingen" met de reden) · ✅ Agentdienst blijft lopen als de sleutelkluis hangt (hersteld, CORE-001)
+- ✅ Automatisering laten aanmaken door ARIA (hersteld en hertest, AUTO-003)
 - ❌ Zonder AI direct melden in plaats van drie pogingen (AUTO-002)
 - ⛔ Voorraad gelijk houden tussen winkels · ⛔ Een briefing met echte inhoud
 

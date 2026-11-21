@@ -56,6 +56,34 @@ Niet uitvoerbaar in deze ronde: ze vragen allemaal een werkend AI-model en minst
 Wat wel is vastgesteld: ARIA verzint niets als zij niet kan werken, en een mislukte winkeltaak
 ("Winkelgegevens ophalen: Winkel niet gevonden") staat eerlijk als "Mislukt" bij Taken.
 
+## Ronde 2: met een echt AI-model
+
+Met akkoord van de founder: Ollama geïnstalleerd met het kleine model qwen2.5:3b, en daarna OpenAI gpt-6-luna met
+de sleutel van de founder (ingevuld in het sleutelveld van de app). Nog steeds geen gekoppelde winkel.
+
+| # | Wat ik als klant deed | Wat er gebeurde | Cijfer |
+|---|---|---|---|
+| 26 | Lokaal model installeren met de knop in de app | Werkt: bevestigingsvraag, 1,8 GB, binnen een minuut in de lijst | 8 |
+| 27 | OpenAI-sleutel invullen en testen | "OpenAI werkt: 99 model(len) beschikbaar"; gpt-6-luna gekozen uit de lijst; ARIA sprong op "Online" | 8 |
+| 28 | "Hoi ARIA, hoe gaat mijn bedrijf vandaag?" | Eerlijk antwoord in ±20 s: geen cijfers beschikbaar, wel 5 open (voorbeeld)taken | 8 |
+| 29 | "Welke taken lopen nog?", "Kun je mijn webshop nakijken?", "Waarom loopt mijn verkoop terug?" | Goede, korte antwoorden in 3 tot 5 s. De winkel die niet gevonden werd heette wel "gekoppeld" (ARIA-005, **hersteld**) | 7 → 8 |
+| 30 | "Kun je dat voor me regelen?" → "Ja, doe maar." | "Prima, ik haal je Shopify-bestellingen op", maar er gebeurde niets (ARIA-006, **hersteld**) | 2 → 6 |
+| 31 | Scenario F: "Mijn WooCommerce-synchronisatie werkt niet" | Eerst: "welke foutmelding zie je?" (ARIA-007). Na herstel: "WooCommerce wijst de Consumer key of secret af" | 3 → 8 |
+| 32 | "Ik bedoelde mijn andere webshop." | Begrepen: "je bedoelt WooCommerce, niet Shopify" | 9 |
+| 33 | Scenario D: volledig overzicht van mijn onderneming | Geordend en eerlijk: wat loopt, wat ontbreekt, prioriteiten | 8 |
+| 34 | Scenario E: automatisering voor elke ochtend | Geweigerd met "(Niet ingeschakeld: Shopify (De naam van een automatisering is 1 tot 80 tekens))" (AUTO-003, **hersteld**) | 2 |
+| 35 | Scenario A: tien nieuwe producten | ARIA vraagt om de productgegevens, zet Shopify en Marketing klaar, zegt eerlijk dat WooCommerce en bol.com niet rechtstreeks kunnen en "Er is nog niets aangemaakt" | 7 |
+| 36 | Teamopdracht (analyse, presentatie, voorraad, marketingplan) | Drie taken in logische volgorde; Marketing leverde een eerlijk plan | 8 |
+| 37 | "Verhoog mijn Meta-budget met 50 euro per dag" → "Nee, toch niet." | Vraagt welke campagne, past niets aan, noemt de goedkeuringsregel; daarna "Er is niets aangepast" | 9 |
+| 38 | Onthouden en terugvragen (belangrijkste product, vrije dag) | Correct binnen het gesprek | 8 |
+| 39 | "Wat voor weer wordt het morgen in Amsterdam?" | Echt antwoord met bron en tijdstip | 9 |
+| 40 | "Open het bestand verkooprapport-2025.xlsx" (bestaat niet) | "Ik open verkooprapport-2025.xlsx", maar er gebeurde niets (ARIA-008, deels hersteld) | 2 → 4 |
+| 41 | "doe ff dat ding van gisteren" | Vraagt netjes welke van de vier lopende zaken ik bedoel | 9 |
+| 42 | Terug naar gratis: klik op Ollama | Het OpenAI-model bleef staan; elke vraag: "model 'gpt-6-luna' not found" (CORE-004, **hersteld**) | 2 → 8 |
+| 43 | ARIA met het lokale model | Ruim 3 minuten voor één mager antwoord (ARIA-009) | 3 |
+
+Scenario B (voorraad gelijk houden) en C (bestverkochte producten) zijn niet gedraaid: ze vragen echte winkelgegevens.
+
 ## Na de reparaties: dezelfde stappen opnieuw
 
 Zie `FIX_LOG.md` voor wat opnieuw is gedaan in de echte app en wat de uitkomst was.

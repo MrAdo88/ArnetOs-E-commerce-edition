@@ -1722,7 +1722,12 @@ export function SettingsPage() {
                     if (p.id === "compatibel" && !form.ai_compat_url.trim()) setPendingProvider("compatibel");
                     else {
                       setPendingProvider(null);
-                      choose("ai_provider", p.id);
+                      // Het model van de vorige aanbieder gaat niet mee (CORE-004); de kern bewaakt dit ook.
+                      if (p.id !== form.ai_provider) {
+                        const next = { ...form, ai_provider: p.id, ai_model: "" };
+                        setForm(next);
+                        void save(next);
+                      } else choose("ai_provider", p.id);
                     }
                   }}
                 />

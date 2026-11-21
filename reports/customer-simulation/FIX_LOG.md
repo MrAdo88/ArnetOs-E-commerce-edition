@@ -1,4 +1,4 @@
-# Reparatielogboek ronde 1
+# Reparatielogboek ronde 1 en 2
 
 Datum: 21-11-2026 · Werktak: `claude/arnet-os-customer-qa-d4ea0n` · Basis: `main` op `297ffba`.
 Niets is samengevoegd met `main`, er is niets uitgebracht en er is niets gewijzigd bij een externe dienst.
@@ -20,7 +20,7 @@ Bij elke reparatie: de automatische test, en wat opnieuw is gedaan in de echte a
 | INT-001 | Kopjes "bol.com (Retailer API)" en "WooCommerce" zichtbaar; zoeken op "bol" en "woocommerce" vindt het blok | `src/styles.css`, `src/components/SettingsHome.tsx` | Niet automatisch te testen (opmaak; de testomgeving past geen opmaak toe) | Beide kopjes gemeten als zichtbaar |
 | WOO-001 | Winkeladres leesbaar tijdens het typen, met voorbeeld | `src/pages/SettingsPage.tsx` | Typecontrole; geen aparte test | Veld is tekst met "https://jouwwinkel.nl" |
 
-Bijgewerkt in de documentatie: `docs/BESLISSINGEN.md` (B234) en `docs/VOORTGANG.md`.
+Bijgewerkt in de documentatie: `docs/BESLISSINGEN.md` (B234, B235) en `docs/VOORTGANG.md`.
 
 ## Wat is gedraaid vóór de commit
 
@@ -40,6 +40,31 @@ Dezelfde stappen als de CI (`.github/workflows/command-center.yml`), lokaal op L
 
 **Niet gedraaid:** `cargo audit` (er zijn geen afhankelijkheden gewijzigd), GitHub Actions (bewust, om budget te
 sparen), en builds of tests op Windows en macOS.
+
+## Ronde 2: vijf reparaties (ARIA en agents met een echt AI-model)
+
+Getest met OpenAI gpt-6-luna (sleutel en akkoord van de founder) in de echte app.
+
+| Fout | Wat is veranderd | Bestanden | Automatische test | Opnieuw gedaan in de echte app |
+|---|---|---|---|---|
+| ARIA-006 (en ARIA-008 deels) | Zinnen waarin ARIA zegt dat zij zelf iets ophaalt, opent of start verdwijnen als er geen werk is gestart; ARIA zet erbij "er is hiervoor nog niets gestart" (drie talen) | `crates/arnet-core/src/assistent.rs` | `aria_zegt_niet_dat_zij_iets_ophaalt_als_er_niets_is_gestart` | Zelfde gesprek ("Ja, doe maar."): geen onware zin, wel de eerlijke regel. Bij het niet-bestaande bestand is de onware zin weg, maar ARIA zegt nog niet dat het bestand ontbreekt |
+| ARIA-005 | Winkel ingesteld maar ophalen nooit gelukt: ARIA krijgt de laatste fout mee in plaats van "gekoppeld" | `crates/arnet-core/src/opdracht.rs` | Uitgebreid: `verkoop_zonder_webshop_is_geen_nul_en_met_webshop_uit_de_bestellingen` | "De laatste foutmelding is 'Winkel niet gevonden'. Controleer de winkelnaam via Instellingen → Webshop" |
+| ARIA-007 | ARIA krijgt de echte stand van WooCommerce en bol.com mee als het gesprek erover gaat | `crates/arnet-core/src/assistent.rs` | `stand_van_een_verkoopkanaal_is_eerlijk` | "WooCommerce wijst de Consumer key of Consumer secret af" in plaats van "welke foutmelding zie je?" |
+| AUTO-003 | Naam van een automatisering wordt op 80 tekens ingekort inclusief het beletselteken (was 81) | `crates/arnet-core/src/assistent.rs` | `een_lange_opdracht_wordt_ook_een_automatisering` | Automatisering aangemaakt en zichtbaar bij Automatiseringen (`bewijs/ronde2-206-na-automatisering.png`) |
+| CORE-004 | Bij wisselen van AI-aanbieder gaat het model terug naar standaard (kern, demo-versie en scherm) | `crates/arnet-core/src/store.rs`, `src/lib/mock.ts`, `src/pages/SettingsPage.tsx` | `wissel_van_ai_aanbieder_neemt_het_oude_model_niet_mee` | OpenAI → Ollama: balk toont "standaardmodel", geen "model not found" meer |
+
+Controles na ronde 2 (zelfde stappen als de CI, lokaal, allemaal geslaagd): kern 1133 tests geslaagd (30
+overgeslagen), ook met tijdzone Europe/Amsterdam · interface 532 tests · typecontrole · clippy in alle drie de
+onderdelen · builds · de echte app gebouwd en gestart.
+
+Kanttekeningen bij ronde 2:
+- Tijdens één tussentijdse controle faalden twee tests. Oorzaak: op de testcomputer draaide op dat moment Ollama, en
+  één kerntest gaat ervan uit dat er geen lokale AI bereikbaar is (TEST-001); de andere liep uit de tijd door
+  overbelasting. Met Ollama uit slaagde alles. De test zelf is nog niet aangepast.
+- De OpenAI-sleutel is alleen in het sleutelveld van de app ingevuld en na afloop daar weer verwijderd
+  (gecontroleerd: niet meer in de sleutelkluis, en in geen enkel bestand of rapport). Hij staat wél in de chat:
+  intrekken bij OpenAI is nodig.
+- De app toonde de kosten van gpt-6-luna als "onbekend" (FIN-001). Het bedrag staat in het OpenAI-account.
 
 ## Eerlijke kanttekeningen
 

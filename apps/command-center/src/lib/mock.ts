@@ -2012,6 +2012,8 @@ export function createMockBackend(
       if (next.whatsapp_phone && !/^\+\d{8,15}$/.test(next.whatsapp_phone.replace(/[\s()-]/g, ""))) {
         throw "WhatsApp-nummer moet beginnen met + en de landcode, bijv. +31612345678";
       }
+      // Zelfde regel als store::save_settings_locked: een model hoort bij één aanbieder (CORE-004).
+      if (next.ai_provider !== settings.ai_provider && next.ai_model === settings.ai_model && next.ai_model.trim()) next = { ...next, ai_model: "" };
       const changes: string[] = [];
       if (next.ai_provider !== settings.ai_provider)
         changes.push(`AI-aanbieder: ${settings.ai_provider} → ${next.ai_provider}`);

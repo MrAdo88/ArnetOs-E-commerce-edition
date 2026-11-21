@@ -208,6 +208,14 @@ impl Lang {
             Lang::Ar => "لا يقوم ARNET أبدًا بالدفع أو تحويل الأموال أو رفع الميزانية من تلقاء نفسه: يمر ذلك دائمًا عبر الموافقات، حيث تقرر أنت.",
         }
     }
+    /// ARIA schreef dat zij zelf iets ging doen, maar er is niets gestart.
+    fn nothing_started_note(self) -> &'static str {
+        match self {
+            Lang::Nl => "Let op: er is hiervoor nog niets gestart. Zelf iets ophalen of uitvoeren kan ik in dit gesprek niet; ik kan wel een agent een opdracht geven als je zegt wat er moet gebeuren.",
+            Lang::En => "Note: nothing has been started for this yet. I cannot fetch or run this myself in this conversation; I can give an agent a task if you tell me what should happen.",
+            Lang::Ar => "ملاحظة: لم يبدأ أي شيء لهذا بعد. لا أستطيع تنفيذ ذلك بنفسي في هذه المحادثة؛ يمكنني تكليف أحد الوكلاء إذا أخبرتني بالمطلوب.",
+        }
+    }
     fn claim_note(self) -> &'static str {
         match self {
             Lang::Nl => "Let op: ARNET heeft hiervoor niets verstuurd of betaald; dat gebeurt alleen na jouw goedkeuring.",
@@ -395,6 +403,24 @@ pub fn promises_team(sentence: &str) -> bool {
     TEAM.iter().any(|t| l.contains(t)) && FUTURE.iter().any(|f| l.contains(f)) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
 }
 
+/// Zegt ARIA dat zij zelf nu iets gaat doen of aan het doen is ("ik haal je bestellingen op", "ik start
+/// de synchronisatie", "I'm fetching your orders")? Alleen waar als er echt werk is gestart; anders haalt
+/// ARIA de zin weg en zegt zij eerlijk dat er niets is gestart (klanttest ARIA-006: na "Ja, doe maar"
+/// antwoordde ARIA "Prima, ik haal je Shopify-bestellingen op" terwijl er niets gebeurde).
+pub fn promises_self_action(sentence: &str) -> bool {
+    const DOING: [&str; 28] = [
+        " ik open ", " open ik ", "i'm opening", "i'll open", " ik haal ", " haal ik ", " ik ga ", " ga ik ", " ik start ", " start ik ", " ik synchroniseer", " synchroniseer ik", " ik begin ",
+        " begin ik ", " ik regel ", " regel ik ", "i'm fetching", "i am fetching", "i'll fetch", "i will fetch", "i'm retrieving",
+        "i'll retrieve", "i'm syncing", "i'll sync", "i'm starting", "i'll start", "i'm on it", "let me fetch",
+    ];
+    const NOT_A_PROMISE: [&str; 17] = [
+        " als je", " wil je", " wilt je", " zal ik", " kan ik", " kun je", " zodra", "?", " niet", " geen", "ga ervan uit", " if you",
+        " shall i", " can i", " once ", " not ", "n't",
+    ];
+    let l = format!(" {} ", sentence.to_lowercase().replace(['\u{2018}', '\u{2019}', ','], " "));
+    DOING.iter().any(|d| l.contains(d)) && !NOT_A_PROMISE.iter().any(|n| l.contains(n))
+}
+
 /// Haalt zinnen weg die iets beweren of beloven zonder bewijs (B88): uitvoering mag alleen worden
 /// gemeld als het echte werk of een echte gereedschapsuitkomst dat laat zien. `evidence` = de
 /// echte uitkomsten (leeg als er niets is uitgevoerd). Geeft de opgeschoonde tekst en of er iets weg is.
@@ -423,6 +449,17 @@ pub fn strip_unproven(text: &str, evidence: &str) -> (String, bool) {
     (tidy.trim().to_string(), removed)
 }
 
+/// De echte stand van een verkoopkanaal in één zin: niet gekoppeld, laatste poging mislukt (met de
+/// reden), bijgewerkt, of ingesteld maar nog niet opgehaald. Nooit "werkt" zonder dat er iets gelezen is.
+pub fn channel_fact(configured: bool, last_sync: Option<&str>, last_error: Option<&str>, count: usize, unit: &str) -> String {
+    match (configured, last_error.filter(|e| !e.trim().is_empty()), last_sync) {
+        (false, _, _) => "niet gekoppeld (sleutels invullen bij Instellingen → Webshop)".into(),
+        (true, Some(e), _) => format!("ingesteld, maar de laatste poging mislukte: {e}"),
+        (true, None, Some(at)) => format!("gekoppeld, laatst bijgewerkt {at} (UTC), {count} {unit}"),
+        (true, None, None) => "ingesteld, maar nog niet opgehaald; er zijn dus nog geen gegevens".into(),
+    }
+}
+
 /// Feiten die ARNET zelf uitrekent (alleen lezen), alleen over de onderwerpen van het gesprek: kleine
 /// modellen gaan anders over oude taken praten. Een onderdeel dat niet lukt, heet "niet beschikbaar".
 fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str) -> String {
@@ -434,7 +471,23 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str) -
     let invoices = has_any(context, &["factu", "invoice", "فاتور"]);
     let approvals = has_any(context, &["goedkeur", "akkoord", "approv", "موافق"]);
     let tasks = has_any(context, &["taak", "taken", "task", "مهام"]);
+    // Stand van de andere verkoopkanalen, zodat ARIA een probleem zelf kan benoemen in plaats van de
+    // gebruiker om de foutmelding te vragen (klanttest ARIA-007). Alleen als het gesprek erover gaat.
+    let woo = has_any(context, &["woocommerce", "woo-commerce", "wordpress", "synchron", "sync"]);
+    let bol = has_any(context, &["bol.com", "bol-com", " bol ", "synchron", "sync"]);
     let mut out = Vec::new();
+    if woo {
+        out.push(match crate::woo::status(conn) {
+            Ok(s) => format!("- WooCommerce: {}", channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.items, "product(en)")),
+            Err(e) => format!("- WooCommerce: niet beschikbaar ({e})"),
+        });
+    }
+    if bol {
+        out.push(match crate::bol::status(conn) {
+            Ok(s) => format!("- bol.com: {}", channel_fact(s.configured, s.last_sync.as_deref(), s.last_error.as_deref(), s.offers, "aanbieding(en)")),
+            Err(e) => format!("- bol.com: niet beschikbaar ({e})"),
+        });
+    }
     if sales {
         out.push(fact("Verkoop vandaag", "verkoop", "vandaag"));
         out.push(fact("Verkoop deze week", "verkoop", "week"));
@@ -926,7 +979,9 @@ fn respond(
         if let Some(sched) = &schedule {
             let zone = crate::planner::local_timezone();
             let auto = crate::planner::NewAutomation {
-                title: shorten(task.lines().next().unwrap_or(&task), 80),
+                // Hooguit 80 tekens mét het beletselteken van `shorten` (klanttest AUTO-003: een lange eerste
+                // regel werd 81 tekens en de automatisering werd geweigerd).
+                title: shorten(task.lines().next().unwrap_or(&task), 79),
                 instruction: format!("{task}\n\n(Gevraagd in gesprek #{id}: \"{}\")", shorten(text, 500)),
                 agent_id: agent.id.clone(),
                 schedule: sched.clone(),
@@ -959,6 +1014,7 @@ fn respond(
             Err(e) => refused.push(format!("{} ({e})", agent.name)),
         }
     }
+    let mut nothing_started = false;
     // Niemand aan het werk gezet? Dan mag het antwoord ook niet beloven dat het team het oppakt
     // of dat er "later in het gesprek" resultaten komen (meting fase 6, B93).
     if started.is_empty() && already.is_empty() && scheduled.is_empty() {
@@ -967,6 +1023,14 @@ fn respond(
             .map(|line| line.split_inclusive(['.', '!']).filter(|s| !promises_team(s)).collect::<String>())
             .collect();
         answer = kept.join("\n").trim().to_string();
+        // Ook niet zeggen dat ARIA zelf nu iets ophaalt of start: er is niets gestart.
+        let before = answer.clone();
+        let kept: Vec<String> = answer
+            .split('\n')
+            .map(|line| line.split_inclusive(['.', '!']).filter(|s| !promises_self_action(s)).collect::<String>())
+            .collect();
+        answer = kept.join("\n").trim().to_string();
+        nothing_started = answer != before;
     }
     if answer.is_empty() && !started.is_empty() {
         answer = lang.started(&started.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(" en "));
@@ -999,6 +1063,9 @@ fn respond(
         answer.push_str(&format!("\n\n{}", lang.money_note()));
     } else if stripped {
         answer.push_str(&format!("\n\n{}", lang.claim_note()));
+    }
+    if nothing_started {
+        answer.push_str(&format!("\n\n{}", lang.nothing_started_note()));
     }
     let message_id = add_message(conn, id, "assistent", &answer)?;
     for (work_id, _) in &started {
@@ -1242,6 +1309,38 @@ mod tests {
     }
 
     #[test]
+    fn stand_van_een_verkoopkanaal_is_eerlijk() {
+        assert!(channel_fact(false, None, None, 0, "product(en)").starts_with("niet gekoppeld"));
+        let failed = channel_fact(true, None, Some("WooCommerce weigert de sleutels"), 0, "product(en)");
+        assert!(failed.contains("laatste poging mislukte: WooCommerce weigert de sleutels"), "{failed}");
+        // Een eerdere geslaagde keer maakt een latere fout niet onzichtbaar.
+        assert!(channel_fact(true, Some("2026-11-20T08:00:00Z"), Some("niet bereikbaar"), 12, "product(en)").contains("mislukte"));
+        assert!(channel_fact(true, Some("2026-11-20T08:00:00Z"), None, 12, "product(en)").contains("12 product(en)"));
+        assert!(channel_fact(true, None, None, 0, "aanbieding(en)").contains("nog niet opgehaald"));
+    }
+
+    #[test]
+    fn aria_zegt_niet_dat_zij_iets_ophaalt_als_er_niets_is_gestart() {
+        assert!(promises_self_action("Prima, ik haal je Shopify-bestellingen op."));
+        assert!(promises_self_action("Ik start de synchronisatie nu."));
+        assert!(promises_self_action("I'm fetching your orders now."));
+        assert!(promises_self_action("Ik open verkooprapport-2025.xlsx."), "ARIA-008: bestand bestond niet en er werd niets geopend");
+        // Uitleg, vragen en voorwaarden zijn geen belofte.
+        assert!(!promises_self_action("Zodra ze zijn ingelezen, kan ik je verkoop bekijken."));
+        assert!(!promises_self_action("Zal ik je bestellingen ophalen?"));
+        assert!(!promises_self_action("Ik ga ervan uit dat je Shopify bedoelt."));
+        assert!(!promises_self_action("Zeg 'haal mijn bestellingen op' en ik kan meekijken."));
+        // In het gesprek: de zin verdwijnt en ARIA zegt eerlijk dat er niets is gestart.
+        let (_d, p, conn) = setup();
+        let (s, _) = ai(vec![json!({"antwoord": "Prima, ik haal je Shopify-bestellingen op. Zodra ze zijn ingelezen, kan ik je verkoop bekijken.", "taken": []}).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Ja, doe maar.").unwrap();
+        let answer = &v.messages.last().unwrap().content;
+        assert!(!answer.contains("ik haal je Shopify-bestellingen op"), "{answer}");
+        assert!(answer.contains("er is hiervoor nog niets gestart"), "{answer}");
+        assert!(answer.contains("Zodra ze zijn ingelezen"), "de rest van het antwoord blijft: {answer}");
+    }
+
+    #[test]
     fn unproven_claims_and_promises_are_removed_not_contradicted() {
         // Letterlijk uit de 7B-meting (B81): beweringen zonder dat er iets gebeurde.
         let (t, gone) = strip_unproven("De betaling van €500 aan de leverancier is gepland. De facturatie-eenheid zal dit direct regelen.", "");
@@ -1363,6 +1462,22 @@ mod tests {
         assert!(v.team.is_empty(), "nu niets gestart");
         let autos = crate::planner::list(&conn).unwrap();
         assert_eq!((autos.len(), autos[0].agent_id.as_str(), autos[0].schedule.days.clone()), (1, "marketing", vec![1]));
+    }
+
+    /// Klanttest AUTO-003: een lange opdracht (eerste regel > 80 tekens) werd geweigerd met
+    /// "De naam van een automatisering is 1 tot 80 tekens". De naam wordt nu passend ingekort.
+    #[test]
+    fn een_lange_opdracht_wordt_ook_een_automatisering() {
+        let (_d, p, conn) = setup();
+        let long = "Controleer elke ochtend alle nieuwe bestellingen, signaleer producten met lage voorraad en maak daarvan een duidelijk overzicht voor de eigenaar";
+        assert!(long.chars().count() > 80);
+        let (s, _seen) = ai(vec![json!({ "antwoord": "Komt goed.", "taken": [{"agent": "marketing", "opdracht": long}] }).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Maak een automatisering die elke ochtend om 8 uur mijn bestellingen controleert").unwrap();
+        let reply = &v.messages[1].content;
+        assert!(!reply.contains("1 tot 80 tekens"), "{reply}");
+        let autos = crate::planner::list(&conn).unwrap();
+        assert_eq!(autos.len(), 1, "{reply}");
+        assert!(autos[0].title.chars().count() <= 80 && autos[0].instruction.contains("lage voorraad"));
     }
 
     /// Nagebootste Ollama: elk antwoord is gewone tekst (`response`).

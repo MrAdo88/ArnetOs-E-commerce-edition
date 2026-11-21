@@ -1,6 +1,6 @@
 # Foutenregister klantsimulatie
 
-Stand 21-11-2026, na ronde 1 (testen, repareren, opnieuw testen). Getest op Linux in de echte app; Windows en
+Stand 21-11-2026, na ronde 1 (zonder AI) en ronde 2 (ARIA en agents met een echt AI-model). Getest op Linux in de echte app; Windows en
 macOS zijn **niet** getest.
 
 Soort: **defect** = softwarefout · **ontbreekt** = functie bestaat niet · **ontwerp** = werkt, maar onhandig voor de
@@ -15,9 +15,18 @@ echte app · **Open** = nog niet opgelost.
 | CORE-001 | Agentdienst | Bevriest voorgoed als de sleutelkluis niet antwoordt | defect | High | Hersteld en hertest |
 | HONEST-001 | Dashboard | Voorbeeldcijfers (€ 86.420) zonder label bij het getal | defect | High | Hersteld en hertest |
 | HONEST-002 | Webshop | "Omzet vandaag € 0,00" bij een winkel die nooit gelezen is | defect | High | Hersteld en hertest |
+| ARIA-006 | ARIA | Zegt "ik haal je Shopify-bestellingen op" terwijl er niets gebeurt (ronde 2) | defect | High | Hersteld en hertest |
+| ARIA-007 | ARIA | Kan een koppelprobleem niet zelf benoemen; vraagt de klant om de foutmelding (ronde 2) | ontbreekt | High | Hersteld en hertest |
+| AUTO-003 | ARIA, automatisering | Automatisering via ARIA geweigerd: "De naam … is 1 tot 80 tekens" (ronde 2) | defect | High | Hersteld en hertest |
 | ARIA-001 | ARIA | Zonder AI geen enkel antwoord, ook niet op vragen over ARNET zelf | ontbreekt | High | Open |
 | SHOPIFY-001 | Shopify koppelen | Vraagt dat je zelf een app maakt in het Shopify Dev Dashboard | ontwerp | High | Open |
 | UX-006 | ARIA-paneel | Gespreksvak één regel hoog op een laptopscherm | ontwerp | High | Open (jouw besluit nodig) |
+| ARIA-005 | ARIA | Noemt een winkel die niet gevonden werd "gekoppeld" (ronde 2) | defect | Medium | Hersteld en hertest |
+| CORE-004 | AI instellen | Na wisselen van aanbieder blijft het oude model staan; elke vraag faalt met "model 'gpt-6-luna' not found" (ronde 2) | defect | Medium | Hersteld en hertest |
+| ARIA-008 | ARIA | "Ik open verkooprapport-2025.xlsx" voor een bestand dat niet bestaat (ronde 2) | defect | Medium | Deels: de onware zin is weg; ARIA zegt nog niet dat het bestand niet bestaat |
+| ARIA-010 | ARIA | Laat de klant een opdracht herhalen ("Zeg: 'Haal mijn bestellingen op'") in plaats van het te doen (ronde 2) | ontwerp | Medium | Open |
+| AUTO-004 | ARIA, automatisering | De aangemaakte automatisering is een onderzoeksopdracht ("Onderzoek de mogelijkheden…"), niet de gevraagde dagelijkse controle (ronde 2) | ontwerp | Medium | Open |
+| ARIA-009 | Lokale AI | Gratis lokaal model op een computer zonder videokaart: ruim 3 minuten per antwoord, mager antwoord (ronde 2) | ontwerp | Medium | Open (verwachting eerlijk tonen) |
 | CORE-002 | Statusbalk | Blijft "Nog geen API-sleutel ingesteld" zeggen na opslaan | defect | Medium | Hersteld en hertest |
 | ARIA-002 | ARIA | Lange dubbele foutregel als er geen AI is | defect | Medium | Hersteld en hertest |
 | ARIA-004 | AI instellen | Raadt een 8,8 GB-model aan op een computer zonder videokaart | defect | Medium | Hersteld en hertest |
@@ -28,6 +37,8 @@ echte app · **Open** = nog niet opgelost.
 | META-001 | Meta Ads | Alleen lezen; sleutel van een "systeemgebruiker" nodig | ontbreekt | Medium | Open |
 | AUTO-002 | Automatisering | Probeert drie keer (±1,5 minuut) terwijl er geen AI gekoppeld is | ontwerp | Low | Open |
 | CORE-003 | Statusbalk | Een door de aanbieder geweigerde sleutel telt als "klaar" | defect | Low | Open |
+| FIN-001 | Kosten | AI-gebruik "onbekend" voor gpt-6-luna: geen prijs bekend, dus een limiet werkt niet (ronde 2) | ontbreekt | Low | Open |
+| TEST-001 | Tests | Een kerntest faalt als er op de bouwcomputer een Ollama draait (ronde 2) | defect | Low | Open |
 | WOO-001 | WooCommerce | Winkeladres als wachtwoordveld met bolletjes | ontwerp | Low | Hersteld en hertest |
 | WOO-002 | WooCommerce | Drie velden met elk een eigen Opslaan-knop | ontwerp | Low | Open |
 | UX-001 | Wizard | Stap "Account" waar je niets kunt doen | ontwerp | Low | Open |
@@ -39,7 +50,7 @@ echte app · **Open** = nog niet opgelost.
 | ARIA-003 | ARIA | "/brain": "gepauzeerd of staat in demomodus" zegt niet wat je moet doen | ontwerp | Low | Open |
 | AUTO-001 | Automatisering | Briefing een uur later dan de wizard zei | omgeving | - | Geen fout in ARNET |
 
-Totaal: 26 geregistreerd · 10 hersteld en hertest · 15 open · 1 lag aan de testomgeving.
+Totaal: 37 geregistreerd · 15 hersteld en hertest in de echte app · 1 deels hersteld · 20 open · 1 lag aan de testomgeving.
 
 ## Details van de zwaarste fouten
 
@@ -72,7 +83,31 @@ Totaal: 26 geregistreerd · 10 hersteld en hertest · 15 open · 1 lag aan de te
 - **Hertest:** nu een streepje met "Nog geen gegevens" (`bewijs/na-108-na-webshop-streepje.png`). Automatische test
   `readOrDash.test.ts`.
 
+### ARIA-006: ARIA zegt dat zij iets doet terwijl er niets gebeurt (ronde 2)
+- **Reproductie:** met gpt-6-luna: "Waarom loopt mijn verkoop terug?" → "Kun je dat voor me regelen?" → "Ja, doe maar."
+- **Werkelijk:** "Prima, ik haal je Shopify-bestellingen op." In het actielogboek alleen "Vraag beantwoord"; geen
+  taak, niets opgehaald.
+- **Oorzaak:** de eerlijkheidscontrole in `assistent.rs` dekte geld en versturen, niet "ik haal/open/start …".
+- **Oplossing:** zulke zinnen verdwijnen als er geen werk is gestart, met de regel "er is hiervoor nog niets gestart".
+- **Hertest:** zelfde gesprek opnieuw: geen onware zin meer, wel de eerlijke regel
+  (`bewijs/ronde2-204-aria-noemt-echte-oorzaak.png`). Test `aria_zegt_niet_dat_zij_iets_ophaalt_als_er_niets_is_gestart`.
+- **Kanttekening:** dit is een controle op woorden; een andere formulering kan er nog doorheen.
+
+### ARIA-007 en ARIA-005: ARIA kende de echte stand van de koppelingen niet (ronde 2)
+- **Werkelijk:** op "Mijn WooCommerce-synchronisatie werkt niet" vroeg ARIA de klant om de foutmelding, terwijl
+  ARNET die zelf had ("WooCommerce weigert de sleutels"). En een Shopify-winkel die niet gevonden werd, heette "gekoppeld".
+- **Oplossing:** ARIA krijgt de echte stand van Shopify, WooCommerce en bol.com mee, inclusief de laatste fout.
+- **Hertest:** "De foutmelding wijst erop dat WooCommerce de Consumer key of Consumer secret afwijst" en
+  "De laatste foutmelding is 'Winkel niet gevonden'. Controleer de winkelnaam via Instellingen → Webshop."
+
+### CORE-004: oud model blijft staan na wisselen van aanbieder (ronde 2)
+- **Reproductie:** kies OpenAI met gpt-6-luna; klik daarna op Ollama.
+- **Werkelijk:** balk toont "AI: Ollama (lokaal) · gpt-6-luna"; elke vraag: "Ollama gaf foutcode 404: model
+  'gpt-6-luna' not found" (`bewijs/ronde2-205-voor-ollama-met-openai-model.png`).
+- **Hertest:** na wisselen staat er "standaardmodel" en werkt het lokale model.
+
 ### ARIA-001: zonder AI helpt ARIA niet (open)
+- **Stand na ronde 2:** mét een AI-model beantwoordt ARIA deze vragen goed. Zonder AI nog steeds niet.
 - **Reproductie:** nieuwe gebruiker zonder AI; vraag "Welke taken lopen nog?" of "Hoe koppel ik Shopify?".
 - **Werkelijk:** alleen de melding dat er geen AI is. Het antwoord staat in ARNET zelf; daar is geen model voor nodig.
 - **Voorstel:** vaste antwoorden voor status- en hulpvragen zonder AI. Vraagt jouw ontwerpbesluit.

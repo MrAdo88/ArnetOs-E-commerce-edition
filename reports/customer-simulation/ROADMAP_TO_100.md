@@ -7,11 +7,11 @@ getest is. Punten met **(jouw besluit)** kan ik niet zelf afmaken.
 
 | # | Wat | Nodig | Klaar als | Status |
 |---|---|---|---|---|
-| 1.1 | Een AI-model in de testomgeving **(jouw besluit)** | Akkoord voor een gratis lokaal model (Ollama, klein model, ongeveer 2 tot 5 GB downloaden, geen kosten), of een tijdelijke betaalde sleutel met een laag plafond die je zelf invult | ARIA geeft een echt antwoord op "Hoe gaat mijn bedrijf vandaag?" | Niet getest: geblokkeerd |
+| 1.1 | Een AI-model in de testomgeving | Gedaan in ronde 2: Ollama met qwen2.5:3b, en OpenAI gpt-6-luna met jouw sleutel | ARIA geeft een echt antwoord | ✅ Getest in ronde 2 |
 | 1.2 | Testaccounts voor de verkoopkanalen **(jouw actie)** | Shopify-testwinkel, WooCommerce-proefsite, bol.com-sleutel, Meta-leessleutel; je vult ze zelf in de app in | Per kanaal één geslaagde "Verbinding testen" | Niet getest: geblokkeerd |
 | 1.3 | Windows en macOS | Een handmatige build (kost Actions-budget) of een test op jouw eigen computer | De klantreis is op elk systeem één keer doorlopen | Niet getest |
 
-Zonder 1.1 en 1.2 blijven zes van de tien onderdelen grotendeels ongetest.
+Zonder 1.2 blijven de vier verkoopkanalen grotendeels ongetest.
 
 ## 2. Blokkades voor een nieuwe klant
 
@@ -21,6 +21,16 @@ Zonder 1.1 en 1.2 blijven zes van de tien onderdelen grotendeels ongetest.
 | 2.2 | SHOPIFY-001 | Stap 1: stappenhulp met plaatjes in de app. Stap 2: "Inloggen met Shopify" | Een niet-technische tester koppelt een testwinkel zonder hulp | Stap 2: Shopify Partner-account **(jouw actie)** |
 | 2.3 | AI instellen | Ollama vanuit ARNET installeren of een duidelijke stappenhulp; nu moet de klant het buiten ARNET doen | Van "geen AI" naar een eerste antwoord zonder de app te verlaten | 1.1 |
 | 2.4 | UX-006 | Gespreksvak leesbaar op een laptop: tweede personage inklappen op lage schermen, of het bovenste deel laten scrollen met de Praat-knop vast | Minstens vier regels gesprek zichtbaar op 1366×768 en 1440×900, Praat-knop blijft in beeld | **Jouw besluit** (raakt je keuze van 19-11) |
+
+## 2b. Nieuw uit ronde 2: ARIA moet doen wat zij zegt
+
+| # | Fout | Wat te doen | Klaar als |
+|---|---|---|---|
+| 2.5 | ARIA-010, ARIA-008 | ARIA kan zelf de winkel laten ophalen, een bestand openen en een scherm tonen, en meldt de echte uitkomst (ook "dat bestand bestaat niet"). Nu laat zij de klant de opdracht herhalen **(jouw besluit: welke handelingen)** | "Haal mijn bestellingen op" start echt een ophaalactie en ARIA meldt het resultaat |
+| 2.6 | ARIA-006 | De controle "zeg niet dat je iets doet zonder dat het gebeurt" is nu op woorden. Structureel: ARIA mag alleen een handeling noemen die het systeem zelf heeft bevestigd | Een meting met 50 opdrachten geeft nul onware "ik doe het"-zinnen |
+| 2.7 | ARIA-009 | Bij lokale AI zonder videokaart vooraf eerlijk zeggen hoe traag het wordt, met de snelheidstest die al in de app zit | De klant ziet de verwachte wachttijd vóór hij kiest |
+| 2.8 | FIN-001 | Prijs van nieuwe modellen (zoals gpt-6-luna) bekend maken, anders werkt een uitgavenlimiet niet | AI-gebruik toont een bedrag in plaats van "onbekend" |
+| 2.9 | TEST-001 | De test die faalt als er een Ollama op de bouwcomputer draait, los maken van de echte computer | Alle tests slagen met en zonder Ollama |
 
 ## 3. Betrouwbaarheid en eerlijkheid
 
@@ -52,5 +62,5 @@ Analytics-koppelingen, Facturen en de andere administratie-apps, stem, en alles 
 
 ## Voorstel voor de volgende stap
 
-Jouw antwoord op 1.1 (AI-model in de testomgeving). Daarna draai ik ronde 2: ARIA en de agents met een echt model,
-de scenario's A tot en met F, en waar je testaccounts hebt ingevuld ook de verkoopkanalen.
+Ronde 3, zodra je minstens één testwinkel hebt gekoppeld: de vier verkoopkanalen echt lezen en (met jouw akkoord)
+schrijven, de scenario's A, B en C op echte gegevens, en punt 2.5 als jij besluit welke handelingen ARIA zelf mag doen.

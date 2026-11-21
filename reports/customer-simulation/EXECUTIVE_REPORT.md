@@ -1,31 +1,34 @@
 # Managementrapport klantsimulatie ARNET, E-commerce Edition
 
-Datum: 21-11-2026 · Ronde 1 · Getest: de echte Desktop-app (versie 0.24.23, Linux) als de fictieve webwinkel
+Datum: 21-11-2026 · Ronde 1 en 2 · Getest: de echte Desktop-app (versie 0.24.23, Linux) als de fictieve webwinkel
 "Nova Commerce", met een lege testgebruiker.
 
 ## Het oordeel in het kort
 
-**ARNET is nog niet klaar voor een betalende klant zonder technische kennis.** De basis is degelijk en eerlijk: de
-app start snel, bewaart alles, verzint niets, bewaart sleutels veilig en heeft een noodstop die werkt. Maar een
-nieuwe klant loopt in het eerste kwartier vast op twee dingen die hij niet zelf kan oplossen: een AI aan de praat
-krijgen, en zijn winkel koppelen. En zolang er geen AI is, kan ARIA hem daar niet bij helpen.
+**ARNET is nog niet klaar voor een betalende klant zonder technische kennis, maar de kern werkt beter dan ronde 1
+kon laten zien.** In ronde 2 is ARIA getest met een echt AI-model (OpenAI gpt-6-luna). ARIA begrijpt gewone taal,
+gebruikt echte gegevens uit ARNET, verzint geen cijfers, zet agents in een logische volgorde aan het werk en vraagt
+bij geld altijd om akkoord. De agents leverden eerlijk werk af: een marketingplan dat begint met wat er niet bekend is.
 
-Van de vooraf vastgestelde eisen is **51% bewezen gehaald**; van **36% weten we het nog niet**, omdat er in de
-testomgeving geen AI-model en geen testaccounts waren (zie `PROGRESS_DASHBOARD.md`). Dat laatste is belangrijk: het
-hart van het product, ARIA en de agents met een echt model, is in deze ronde **niet** beoordeeld.
+Wat een klant nog tegenhoudt: zelf een AI regelen, zijn winkel koppelen (te technisch), en een gespreksvak dat op
+een laptop één regel hoog is. En er zat een ernstige fout in ARIA: zij zei twee keer dat zij iets deed terwijl er
+niets gebeurde. Die is hersteld voor de gevonden gevallen, maar blijft een aandachtspunt.
 
-In deze ronde zijn 26 punten gevonden. **10 zijn hersteld en opnieuw getest in de echte app**, waaronder de drie
-zwaarste softwarefouten. 15 staan open; daarvan vragen er 5 een besluit van jou.
+Van de vooraf vastgestelde eisen is nu **59% bewezen gehaald** (na ronde 1: 51%); van **26% weten we het nog
+niet**, vooral omdat er geen testaccounts voor Shopify, WooCommerce, bol.com en Meta waren.
+
+In twee rondes zijn 37 punten gevonden. **15 zijn hersteld en opnieuw getest in de echte app**, 1 deels, 20 staan
+open; daarvan vragen er 5 een besluit van jou.
 
 ## De vragen uit de opdracht
 
 | Vraag | Antwoord |
 |---|---|
-| Kan een beginner zelfstandig starten? | **Deels.** De welkomstwizard lukt zonder hulp (ongeveer 5 minuten, 25 klikken). Daarna niet: voor AI moet je buiten ARNET iets installeren of een betaalde sleutel regelen |
-| Werken de verkoopkanalen? | **Onbekend.** De koppelschermen voor Shopify, WooCommerce, bol.com en Meta bestaan en geven goede foutmeldingen. Lezen en schrijven zijn niet getest: er waren geen testaccounts. Shopify koppelen vraagt nu werk dat een ontwikkelaar doet |
-| Werkt ARIA als bedrijfsassistent? | **Niet te beoordelen** zonder AI-model. Wel vastgesteld: ARIA verzint niets, en helpt een vastgelopen klant niet |
-| Werken de agents echt? | **Niet te beoordelen** zonder AI-model. Aanmaken, modelkeuze, status en stoppen werken |
-| Kan de klant zijn bedrijf centraal beheren? | **Nog niet aangetoond.** Zonder gekoppelde winkel toont het dashboard voorbeeldcijfers |
+| Kan een beginner zelfstandig starten? | **Deels.** De welkomstwizard lukt zonder hulp. Een AI koppelen niet: gratis lokale AI installeer je buiten ARNET en is op een computer zonder videokaart erg traag (ruim 3 minuten per antwoord); een betaalde sleutel moet je zelf regelen |
+| Werken de verkoopkanalen? | **Onbekend.** Koppelschermen en foutmeldingen zijn goed. Lezen en schrijven zijn niet getest: geen testaccounts. Shopify koppelen vraagt werk voor een ontwikkelaar |
+| Werkt ARIA als bedrijfsassistent? | **Ja, met een goed AI-model**, binnen wat zij kan zien: snel (3 tot 11 seconden), eerlijk en begrijpelijk. Zij kan agents aansturen maar zelf weinig uitvoeren, en zei twee keer ten onrechte dat zij iets deed (hersteld) |
+| Werken de agents echt? | **Ja, voor denk- en schrijfwerk.** Echte taken, logische volgorde, eerlijke uitkomsten. Werk op een echte winkel is niet getest |
+| Kan de klant zijn bedrijf centraal beheren? | **Nog niet aangetoond**: dat vraagt een gekoppelde winkel |
 
 ## Grootste frustraties van de klant
 
@@ -43,7 +46,9 @@ zwaarste softwarefouten. 15 staan open; daarvan vragen er 5 een besluit van jou.
 |---|---|
 | De agentdienst viel stil als de sleutelkluis van de computer niet antwoordde; alleen een herstart hielp | **Hersteld en hertest** |
 | Voorbeeldcijfers en "€ 0,00" konden voor echte cijfers worden aangezien | **Hersteld en hertest** |
-| Het belangrijkste deel van het product (ARIA en agents met een model, echte winkels) is niet getest | **Open**: vraagt jouw akkoord voor een AI-model en testaccounts |
+| ARIA zei dat zij iets deed terwijl er niets gebeurde | **Hersteld voor de gevonden gevallen**; de controle is op woorden, dus niet waterdicht |
+| Echte winkels en advertentieaccounts zijn niet getest | **Open**: vraagt testaccounts |
+| De OpenAI-sleutel staat leesbaar in de chat | **Jouw actie**: trek hem in bij OpenAI en maak een nieuwe |
 | Windows en macOS zijn niet getest | **Open** |
 
 ## De vijf belangrijkste verbeteringen
@@ -54,8 +59,14 @@ zwaarste softwarefouten. 15 staan open; daarvan vragen er 5 een besluit van jou.
 4. **Het gesprek met ARIA leesbaar maken** op laptopschermen.
 5. **Voorbeeldwerk stoppen na de wizard**, zodat alleen echt werk in beeld staat.
 
-## Wat er in deze ronde is hersteld
+## Wat er is hersteld
 
+**Ronde 2:** ARIA zegt niet meer dat zij iets ophaalt, opent of start als er niets is gestart · ARIA kent de echte
+stand van Shopify, WooCommerce en bol.com en noemt de oorzaak van een mislukte koppeling · een automatisering via
+ARIA wordt niet meer geweigerd op de lengte van de naam · na wisselen van AI-aanbieder blijft het oude model niet
+staan.
+
+**Ronde 1:** 
 Agentdienst blijft lopen bij een hangende sleutelkluis · voorbeeldcijfers dragen een label bij het getal · geen
 "€ 0,00" voor een winkel die nooit gelezen is · statusbalk werkt bij na het opslaan van een sleutel · ARIA zegt
 kort wat je moet doen als er geen AI is · geen te groot AI-model meer aangeraden zonder videokaart · de wizard
@@ -71,8 +82,9 @@ WooCommerce zichtbaar · WooCommerce-adres leesbaar. Details: `FIX_LOG.md`.
 
 ## Wat ik van jou nodig heb
 
-1. **Akkoord voor een AI-model in de testomgeving**: gratis lokaal (Ollama, klein model, ongeveer 2 tot 5 GB
-   downloaden, geen kosten), of een tijdelijke betaalde sleutel met een laag plafond.
+1. **Trek de OpenAI-sleutel in** die in de chat staat en maak een nieuwe aan. De app staat nu weer op de gratis
+   lokale AI; er gaat niets meer naar OpenAI.
 2. **Testaccounts** voor de kanalen die je wilt laten testen; je vult de sleutels zelf in de app in.
-3. **Besluiten** over ARIA zonder AI, het gespreksvak, en voorbeeldwerk na de wizard.
-4. **Akkoord om de reparaties samen te voegen** met de hoofdversie (ze staan nu op een aparte werktak).
+3. **Besluiten** over: ARIA zelf laten uitvoeren (winkel ophalen, bestand openen), ARIA laten helpen zonder AI, het
+   gespreksvak op laptops, en voorbeeldwerk na de wizard.
+4. **Akkoord om de reparaties samen te voegen** met de hoofdversie (ze staan op een aparte werktak).

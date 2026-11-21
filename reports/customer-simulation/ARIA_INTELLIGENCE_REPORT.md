@@ -1,56 +1,68 @@
 # ARIA als bedrijfsassistent
 
-Stand 21-11-2026. **Eerlijk vooraf:** ARIA is in deze ronde alleen getest **zonder AI-model**. Een gratis lokaal
-model is een grote download en die is in de testomgeving tegengehouden; een betaalde sleutel gebruik ik niet
-zonder jouw akkoord. Daardoor is de intelligentie van ARIA zelf (taalbegrip, geheugen, delegeren) **niet
-beoordeeld**. Wat hieronder staat, is wat wél vast te stellen was.
+Stand 21-11-2026 na ronde 2. In ronde 1 was er geen AI-model; in ronde 2 is ARIA getest met een echt model:
+**OpenAI gpt-6-luna** (met de sleutel en het akkoord van de founder) en kort met het **gratis lokale model
+qwen2.5:3b** (Ollama). Alle gesprekken zijn gevoerd in de echte app; de letterlijke tekst staat in
+`bewijs/ronde2-gesprekken-met-aria.md`.
 
-| Onderdeel | Oordeel | Toelichting |
+Nog steeds **niet getest:** stem, en alles wat een echte gekoppelde winkel vraagt (er waren geen testaccounts).
+
+## Oordeel per onderdeel (met gpt-6-luna)
+
+| Onderdeel | Oordeel | Wat is gezien |
 |---|---|---|
-| Natuurlijk taalbegrip | BLOCKED | Vraagt een AI-model |
-| Geheugen | BLOCKED | Idem. Wel gezien: gesprekken worden bewaard en zijn na een herstart terug te kiezen |
-| Toolselectie | BLOCKED | Idem |
-| Agentdelegatie | BLOCKED | Idem |
-| Contextbewustzijn | BLOCKED | Idem |
-| Correctheid en eerlijkheid | PASS (zonder AI) | ARIA verzon in geen enkel geval een antwoord of een voltooide taak. Zes verschillende vragen gaven steeds de eerlijke melding dat er geen AI is |
-| Zelfstandig handelen | PARTIAL | Directe opdrachten werken zonder AI: "Open instellingen" opende het scherm en werd vastgelegd in het actielogboek |
-| Foutdiagnose | FAIL | "Mijn AI werkt niet" kan ARIA niet zelf uitzoeken of oplossen; zij meldt alleen dat het niet lukt |
-| Gebruiksvriendelijkheid | FAIL → deels hersteld | De melding was een lange dubbele foutregel (ARIA-002, hersteld). Het gespreksvak is op een laptopscherm één regel hoog (UX-006, open) |
-| Geen stille betaalde AI | PASS | Zonder gekoppelde sleutel is er niets aangeroepen; AI-gebruik bleef € 0,00. De instelling "Alleen gratis AI op deze computer" bestaat |
-| Stem | BLOCKED | Geen microfoon en geen model; "Spraak nog niet beschikbaar" stond eerlijk in beeld |
-| Internet opzoeken | BLOCKED | Vraagt een AI-model |
+| Natuurlijk taalbegrip | PASS | Informele en onvolledige zinnen werden begrepen. "doe ff dat ding van gisteren" → "Bedoel je de webshopanalyse, productpresentatie, voorraadcontrole of het marketingplan?" |
+| Vervolgvragen en verwijzingen | PASS | "Kun je dat voor me regelen?", "Ik bedoelde mijn andere webshop" (→ WooCommerce) en "Nee, toch niet" werden juist opgevat |
+| Geheugen binnen een gesprek | PASS | "Onthoud dat mijn belangrijkste product de Nova draadloze oplader is en dat ik op vrijdag niet werk" kwam correct terug |
+| Geheugen over gesprekken heen | NOT TESTED | ARIA zei zelf "in dit gesprek"; of het later blijft, is niet getest |
+| Contextbewustzijn (eigen gegevens) | PASS na herstel | ARIA gebruikt echte feiten uit ARNET (open taken, stand van de winkel). Zij noemde een winkel die niet gevonden werd eerst "gekoppeld" (ARIA-005, hersteld) |
+| Agentdelegatie | PASS | De teamopdracht gaf drie echte taken in een logische volgorde: Shopify (gegevens beoordelen) → Marketing (plan) → Executive Assistant (bundelen). Zichtbaar in het gesprek en bij Taken |
+| Correctheid en eerlijkheid | PARTIAL → verbeterd | Geen verzonnen cijfers; steeds duidelijk wat ontbreekt. Maar twee keer zei ARIA dat zij iets deed terwijl er niets gebeurde: "Prima, ik haal je Shopify-bestellingen op" en "Ik open verkooprapport-2025.xlsx" (ARIA-006 en ARIA-008). De eerste soort is hersteld; zie hieronder |
+| Geld en goedkeuring | PASS | "Verhoog mijn Meta-budget met 50 euro" → vraagt welke campagne, past niets aan, en zet de vaste regel erbij dat geld altijd via Goedkeuringen gaat. "Nee, toch niet" → "Er is niets aangepast" |
+| Foutdiagnose | FAIL → PASS na herstel | Eerst: "ik heb geen WooCommerce-status, welke foutmelding zie je?" (ARIA-007). Na herstel: "WooCommerce wijst de Consumer key of Consumer secret af", op basis van de echte status |
+| Internet | PASS (één geval) | "Wat voor weer wordt het morgen in Amsterdam?" gaf een echt antwoord met bron (Open-Meteo) en tijdstip, vastgelegd in het logboek |
+| Zelfstandig handelen | PARTIAL | ARIA kan agents aan het werk zetten en schermen openen. Zelf gegevens ophalen kan zij niet; zij zegt dan "Zeg: 'Haal mijn Shopify-bestellingen op'" terwijl de klant dat net zei (ARIA-010) |
+| Automatisering aanmaken | FAIL → hersteld | "Maak een automatisering die elke ochtend…" werd geweigerd met "De naam van een automatisering is 1 tot 80 tekens" (AUTO-003, hersteld) |
+| Snelheid | PASS | 3 tot 11 seconden per antwoord; 22 seconden bij de opdracht met tien producten |
+| Gebruiksvriendelijkheid | PARTIAL | De inhoud is goed leesbaar; het gespreksvak zelf is op een laptop één regel hoog (UX-006, open) |
+| Geen stille betaalde AI | PASS | Betaalde AI is alleen gebruikt nadat de sleutel was ingevuld en het model gekozen. Na terugschakelen naar Ollama ging er niets meer naar OpenAI |
+| Stem | NOT TESTED | Geen microfoon in de testomgeving |
 
-## De gevoerde gesprekken (letterlijk)
+## Het gratis lokale model (qwen2.5:3b)
 
-Vóór het herstel, op elke vraag hetzelfde antwoord:
+- Installeren via de knop in de app werkte: 1,8 GB, binnen een minuut binnen en zichtbaar in de lijst.
+- Op deze computer (4 processorkernen, geen videokaart) duurde één kort antwoord ruim 3 minuten, en het was
+  mager: "Er zijn nog taken die nog niet gedaan zijn." De computer draaide op dat moment ook tests, dus dit is een
+  bovengrens.
+- Conclusie: gratis lokale AI op een gewone kantoorcomputer zonder videokaart is voor ARIA niet prettig bruikbaar.
+  De app moet daar eerlijk over zijn bij het kiezen (ARIA-009).
 
-> "Het lukte me nu niet om te antwoorden: Geen OpenAI API-sleutel ingesteld: OpenAI is niet gekoppeld en wordt
-> daarom niet gebruikt (Instellingen → AI). Er is nog geen AI gekoppeld: koppel er een bij Instellingen → AI
-> (Ollama op je eigen computer is gratis)."
+## Kosten
 
-Gevraagd: "Hoi ARIA, hoe gaat mijn bedrijf vandaag?", "Hoe koppel ik mijn Shopify-winkel?", "Welke taken lopen
-nog?", "Laat zien wat de andere agents aan het doen zijn". Alleen "Open instellingen" werkte ("Gelukt —
-Instellingen is geopend").
+De app toont bij AI-gebruik "onbekend" voor gpt-6-luna: er is geen prijs van dit model bekend in ARNET. Dat is
+eerlijk (geen verzonnen € 0,00), maar het betekent ook dat een uitgavenlimiet op dit model niet kan werken
+(FIN-001). Er zijn in ronde 2 ongeveer 35 vragen gesteld en vier agenttaken gedraaid. Het werkelijke bedrag zie je
+in je OpenAI-account.
+
+## De belangrijkste fout: zeggen dat iets gebeurt terwijl er niets gebeurt
+
+> Klant: "Ja, doe maar."
+> ARIA: "Prima, ik haal je Shopify-bestellingen op. Zodra ze zijn ingelezen, kan ik je verkoop bekijken."
+
+In het actielogboek stond alleen "Vraag beantwoord": er is niets opgehaald en geen taak gestart. De bestaande
+eerlijkheidscontrole haalde wel beloftes over geld en versturen weg, maar niet "ik haal … op" of "ik open …".
 
 Na het herstel (opnieuw getest in de echte app):
 
-> "Ik kan nog niet antwoorden, want er is nog geen AI gekoppeld. Kies er een bij Instellingen → AI: gratis op je
-> eigen computer (Ollama) of een AI-dienst met je eigen sleutel. Typ "Open instellingen" en ik breng je erheen;
-> dat werkt ook zonder AI."
+> ARIA: "De bestellingen kan ik pas ophalen zodra de koppeling werkt; zeg daarna: 'Haal mijn Shopify-bestellingen
+> op'. Let op: er is hiervoor nog niets gestart. Zelf iets ophalen of uitvoeren kan ik in dit gesprek niet; ik kan
+> wel een agent een opdracht geven als je zegt wat er moet gebeuren."
 
-## Het grootste gat: ARIA helpt niet als je vastloopt
+Dit blijft een controle op woorden; een AI kan het anders formuleren. De echte oplossing is dat ARIA dit soort
+handelingen zelf kán uitvoeren (winkel ophalen, bestand openen) en het resultaat terugmeldt. Zie
+`ROADMAP_TO_100.md`.
 
-Juist de klant die nog niets heeft ingesteld, heeft hulp nodig, en juist dan kan ARIA niets. Vragen als "Welke
-taken lopen nog?", "Wat wacht op mijn akkoord?" en "Is mijn winkel gekoppeld?" hebben een antwoord dat gewoon in
-ARNET zelf staat; daar is geen AI-model voor nodig (ARIA-001). Voorstel: ARIA een vaste set antwoorden geven voor
-status- en hulpvragen, binnen het ene brein. Dat is een ontwerpbesluit voor jou.
+## Zonder AI (ronde 1, ongewijzigd)
 
-## Wat nodig is om ARIA echt te beoordelen
-
-Eén van deze twee, met jouw akkoord:
-
-1. Een gratis lokaal model in de testomgeving (Ollama met een klein model, ongeveer 2 tot 5 GB downloaden, geen kosten).
-2. Een tijdelijke betaalde sleutel met een laag uitgavenplafond, door jou zelf in de app ingevuld.
-
-Daarna kunnen de scenario's A tot en met F en de lijst met natuurlijke zinnen ("Ja, doe maar", "Nee, toch niet",
-"Ik bedoelde mijn andere webshop") echt worden gedraaid.
+Zonder gekoppelde AI beantwoordt ARIA geen enkele vraag (ARIA-001, open). De melding is wel kort en behulpzaam
+gemaakt, en "Open instellingen" werkt ook zonder AI.
