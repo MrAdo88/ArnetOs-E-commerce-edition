@@ -40,7 +40,7 @@ alleen met tests bewezen.
   gereedschap wijst via het register de weg (T07); rechtenprofiel Ontwikkelaar.
 
 ## Eerstvolgende taken (in deze volgorde)
-2. Verificatie in de echte app (founder, na een release).
+1. Verificatie in de echte app (founder, na een release).
 
 ## Hervatten in een nieuwe sessie
 1. Lees dit bestand, `ACCEPTANCE.md` en `BLOCKERS.md`.
