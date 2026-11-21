@@ -30,6 +30,16 @@ jobs:
           cache: npm
           cache-dependency-path: apps/command-center/package-lock.json
 
+      # Deel gecompileerde Rust-dependencies tussen CI-runs; PR's lezen alleen de
+      # cache van main, zodat ze die niet kunnen overschrijven.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crates/arnet-core -> target
+            runtime -> target
+            apps/command-center/src-tauri -> target
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       # Gedownloade pakketten bewaren: de Azure-spiegel van Ubuntu leverde soms maar ±40 kB/s
       - name: Pakketcache terughalen
         id: aptcache
@@ -120,7 +130,11 @@ jobs:
           # van de runner vol tijdens het bouwen van cargo-audit ("No space left on device", run 44913303098).
           rm -rf crates/arnet-core/target runtime/target apps/command-center/src-tauri/target
           df -h / | tail -1
-          cargo install cargo-audit --locked --quiet
+          # Rust-cache herstelt cargo-audit wanneer al veilig op main gebouwd.
+          # De actuele RustSec-database wordt bij iedere audit opnieuw opgehaald.
+          if ! command -v cargo-audit >/dev/null 2>&1; then
+            cargo install cargo-audit --locked --quiet
+          fi
           for lock in crates/arnet-core/Cargo.lock runtime/Cargo.lock apps/command-center/src-tauri/Cargo.lock; do
             cargo audit --file "$lock"
           done
