@@ -27,7 +27,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Klantsimulatie ronde 1 tot en met 3 (B236, B237) (21-11)
 
-⛔ **Versie 0.24.25 is klaargezet maar niet uitgebracht.** Het versienummer en de releasetekst staan op main, maar
+✅ **Versie 0.24.25 wordt uitgebracht (21-11, akkoord founder; GitHub Actions draait weer).** Oorspronkelijk: Het versienummer en de releasetekst staan op main, maar
 GitHub Actions start geen enkele taak (zie `docs/harness/BLOCKERS.md`), dus er zijn geen installers gebouwd en het
 updatekanaal staat nog op 0.24.22. Zodra de betaling bij GitHub in orde is, kan 0.24.25 in één keer uit (bevat
 ook 0.24.23 en 0.24.24).
