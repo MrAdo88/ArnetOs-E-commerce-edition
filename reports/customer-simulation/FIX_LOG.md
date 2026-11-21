@@ -20,7 +20,7 @@ Bij elke reparatie: de automatische test, en wat opnieuw is gedaan in de echte a
 | INT-001 | Kopjes "bol.com (Retailer API)" en "WooCommerce" zichtbaar; zoeken op "bol" en "woocommerce" vindt het blok | `src/styles.css`, `src/components/SettingsHome.tsx` | Niet automatisch te testen (opmaak; de testomgeving past geen opmaak toe) | Beide kopjes gemeten als zichtbaar |
 | WOO-001 | Winkeladres leesbaar tijdens het typen, met voorbeeld | `src/pages/SettingsPage.tsx` | Typecontrole; geen aparte test | Veld is tekst met "https://jouwwinkel.nl" |
 
-Bijgewerkt in de documentatie: `docs/BESLISSINGEN.md` (B235, B236) en `docs/VOORTGANG.md`.
+Bijgewerkt in de documentatie: `docs/BESLISSINGEN.md` (B236, B237) en `docs/VOORTGANG.md`.
 
 ## Wat is gedraaid vóór de commit
 
