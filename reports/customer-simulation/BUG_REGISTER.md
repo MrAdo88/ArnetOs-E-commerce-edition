@@ -24,8 +24,8 @@ echte app · **Open** = nog niet opgelost.
 | UX-006 | ARIA-paneel | Gespreksvak één regel hoog op een laptopscherm | ontwerp | High | Open (jouw besluit nodig) |
 | ARIA-005 | ARIA | Noemt een winkel die niet gevonden werd "gekoppeld" (ronde 2) | defect | Medium | Hersteld en hertest |
 | CORE-004 | AI instellen | Na wisselen van aanbieder blijft het oude model staan; elke vraag faalt met "model 'gpt-6-luna' not found" (ronde 2) | defect | Medium | Hersteld en hertest |
-| ARIA-008 | ARIA | "Ik open verkooprapport-2025.xlsx" voor een bestand dat niet bestaat (ronde 2) | defect | Medium | Deels: de onware zin is weg; ARIA zegt nog niet dat het bestand niet bestaat |
-| ARIA-010 | ARIA | Laat de klant een opdracht herhalen ("Zeg: 'Haal mijn bestellingen op'") in plaats van het te doen (ronde 2) | ontwerp | Medium | Open |
+| ARIA-008 | ARIA | "Ik open verkooprapport-2025.xlsx" voor een bestand dat niet bestaat (ronde 2) | defect | Medium | Hersteld en hertest (ronde 4): "Ik kan geen bestand vinden … Er is niets geopend" |
+| ARIA-010 | ARIA | Laat de klant een opdracht herhalen ("Zeg: 'Haal mijn bestellingen op'") in plaats van het te doen (ronde 2) | ontwerp | Medium | Hersteld (ronde 4): ophalen en bestand openen doet ARIA nu zelf, hertest in de echte app; het aanvragen door de AI bij een vrije formulering is alleen met tests bewezen |
 | AUTO-004 | ARIA, automatisering | De aangemaakte automatisering is een onderzoeksopdracht ("Onderzoek de mogelijkheden…"), niet de gevraagde dagelijkse controle (ronde 2) | ontwerp | Medium | Open |
 | ARIA-009 | Lokale AI | Gratis lokaal model op een computer zonder videokaart: ruim 3 minuten per antwoord, mager antwoord (ronde 2) | ontwerp | Medium | Open (verwachting eerlijk tonen) |
 | CORE-002 | Statusbalk | Blijft "Nog geen API-sleutel ingesteld" zeggen na opslaan | defect | Medium | Hersteld en hertest |
@@ -36,10 +36,10 @@ echte app · **Open** = nog niet opgelost.
 | INT-001 | Instellingen | Kopjes "bol.com" en "WooCommerce" onzichtbaar | defect | Medium | Hersteld en hertest |
 | UX-007 | Taken, Goedkeuringen | Voorbeeldvoorstellen en voorbeeldtaken blijven komen bij een nieuwe klant | ontwerp | Medium | Open (jouw besluit nodig) |
 | META-001 | Meta Ads | Alleen lezen; sleutel van een "systeemgebruiker" nodig | ontbreekt | Medium | Open |
-| AUTO-002 | Automatisering | Probeert drie keer (±1,5 minuut) terwijl er geen AI gekoppeld is | ontwerp | Low | Open |
+| AUTO-002 | Automatisering | Probeert drie keer (±1,5 minuut) terwijl er geen AI gekoppeld is | ontwerp | Low | Hersteld (test geslaagd; nog niet opnieuw gedaan in de echte app; staat op de werktak) |
 | CORE-003 | Statusbalk | Een door de aanbieder geweigerde sleutel telt als "klaar" | defect | Low | Open |
 | FIN-001 | Kosten | AI-gebruik "onbekend" voor gpt-6-luna: geen prijs bekend, dus een limiet werkt niet (ronde 2) | ontbreekt | Low | Open |
-| TEST-001 | Tests | Een kerntest faalt als er op de bouwcomputer een Ollama draait (ronde 2) | defect | Low | Open |
+| TEST-001 | Tests | Een kerntest faalt als er op de bouwcomputer een Ollama draait (ronde 2) | defect | Low | Hersteld (staat op de werktak) |
 | WOO-001 | WooCommerce | Winkeladres als wachtwoordveld met bolletjes | ontwerp | Low | Hersteld en hertest |
 | WOO-002 | WooCommerce | Drie velden met elk een eigen Opslaan-knop | ontwerp | Low | Open |
 | UX-001 | Wizard | Stap "Account" waar je niets kunt doen | ontwerp | Low | Open |

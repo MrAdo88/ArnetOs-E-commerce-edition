@@ -470,6 +470,9 @@ export function Chat({
       }
       setPending(null);
       setStreamed("");
+      // De AI vroeg een handeling uit de vaste lijst aan (winkelgegevens ophalen, bestand openen): die loopt
+      // via dezelfde route als een getypte opdracht, met dezelfde rechten, en toont de echte uitkomst.
+      if (v.action) await tryAction(v.action, false);
       if (spoken) {
         const answer = [...v.messages].reverse().find((m) => m.role === "assistent");
         if (answer) speak(stream.finish(answer.content));

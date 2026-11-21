@@ -3375,6 +3375,8 @@ export interface AssistantView {
   conversation: AssistantConversation;
   messages: AssistantMessage[];
   team: AssistantTeamTask[];
+  /** Handeling uit de vaste lijst die de AI in deze beurt aanvroeg (opdrachtzin voor de ARIA-router). */
+  action?: string | null;
 }
 
 /** ARIA-acties (B102): vaste doelen uit de kern. */

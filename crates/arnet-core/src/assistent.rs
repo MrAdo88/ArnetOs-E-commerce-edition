@@ -68,6 +68,11 @@ pub struct ConversationView {
     pub conversation: Conversation,
     pub messages: Vec<Message>,
     pub team: Vec<TeamTask>,
+    /// Een handeling uit de vaste lijst die de AI in deze beurt aanvroeg (`read_action`), als gewone
+    /// opdrachtzin. De interface voert hem uit via dezelfde route als een getypte ARIA-opdracht en
+    /// toont de echte uitkomst. Leeg in elke andere beurt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub action: Option<String>,
 }
 
 /// Gesprekken, nieuwste eerst; met `agent` alleen die van ARIA ("aria") of van één agent.
@@ -123,7 +128,7 @@ fn team(conn: &Connection, id: i64) -> Result<Vec<TeamTask>, String> {
 }
 
 pub fn view(conn: &Connection, id: i64) -> Result<ConversationView, String> {
-    Ok(ConversationView { conversation: conversation(conn, id)?, messages: messages(conn, id, true)?, team: team(conn, id)? })
+    Ok(ConversationView { conversation: conversation(conn, id)?, messages: messages(conn, id, true)?, team: team(conn, id)?, action: None })
 }
 
 /// Een gesprek wissen (berichten en koppelingen; de werkstromen zelf blijven in Werkstromen staan).
@@ -624,7 +629,11 @@ Het team:\n{members}\n\
 \n\
 Antwoord met precies één JSON-object: {{\"antwoord\": \"<jouw bericht aan de gebruiker>\", \"taken\": \
 [{{\"agent\": \"<id uit het team>\", \"opdracht\": \"<duidelijke opdracht>\", \"resultaat\": \"<wat er precies opgeleverd moet worden>\"}}]}}. \
-Laat \"taken\" leeg als je het zelf beantwoordt."
+Laat \"taken\" leeg als je het zelf beantwoordt. \
+Alleen als de gebruiker je vraagt om winkelgegevens of bestellingen NU op te halen of te verversen, of om een bestand te \
+openen, voeg je \"handeling\" toe: {{\"soort\": \"winkel_ophalen\", \"winkel\": \"shopify\" | \"woocommerce\" | \"bol\" | \"alle\"}} \
+of {{\"soort\": \"bestand_openen\", \"naam\": \"<bestandsnaam>\"}}. ARNET voert dat dan uit en toont zelf de echte \
+uitkomst; schrijf in \"antwoord\" nooit dat het gelukt is. Andere handelingen bestaan niet."
     )
 }
 
@@ -642,6 +651,32 @@ fn history_text(all: &[Message], name: &str) -> String {
 /// Het antwoord kondigt iets aan ("Hier is …:") maar daarna volgt niets.
 fn stops_early(answer: &str) -> bool {
     answer.trim_end().ends_with(':')
+}
+
+/// Een handeling die de AI aanvraagt (klanttest ARIA-010): alleen uit deze vaste lijst, alleen lezen of
+/// openen. Geeft de gewone opdrachtzin terug die de interface door dezelfde route stuurt als een getypte
+/// ARIA-opdracht (één router, met dezelfde rechten en hetzelfde logboek). Al het andere: `None`.
+/// Wijzigen, versturen, betalen en verwijderen staan hier bewust niet in; die gaan via Goedkeuringen.
+pub fn read_action(raw: &str) -> Option<String> {
+    let v = opdracht::parse_json(raw)?;
+    let h = v.get("handeling")?;
+    match h["soort"].as_str()?.trim() {
+        "winkel_ophalen" => {
+            let shop = match h["winkel"].as_str().unwrap_or("alle").trim().to_lowercase().as_str() {
+                "shopify" => "shopify",
+                "woocommerce" | "woo" => "woocommerce",
+                "bol" | "bol.com" => "bol.com",
+                _ => "alle winkels",
+            };
+            Some(format!("haal de winkelgegevens van {shop} op"))
+        }
+        "bestand_openen" => {
+            let name = h["naam"].as_str()?.trim();
+            let safe = !name.is_empty() && name.chars().count() <= 120 && !name.chars().any(|c| c.is_control() || matches!(c, '/' | '\\' | '"'));
+            safe.then(|| format!("open het bestand {name}"))
+        }
+        _ => None,
+    }
 }
 
 fn read_reply(raw: &str) -> (String, Vec<(String, String)>) {
@@ -1003,6 +1038,7 @@ fn respond(
         }
     };
     let (answer, mut wanted) = read_reply(&raw);
+    let action = read_action(&raw);
     // ARIA voert in dit antwoord zelf niets uit: elke bewering of belofte over versturen, betalen,
     // inplannen of verhogen gaat eruit; de echte stand komt hieronder van ARNET zelf (B88).
     let (mut answer, stripped) = strip_unproven(&answer, "");
@@ -1079,11 +1115,12 @@ fn respond(
             .map(|line| line.split_inclusive(['.', '!']).filter(|s| !promises_team(s)).collect::<String>())
             .collect();
         answer = kept.join("\n").trim().to_string();
-        // Ook niet zeggen dat ARIA zelf nu iets ophaalt of start: er is niets gestart.
+        // Ook niet zeggen dat ARIA zelf nu iets ophaalt of start: er is niets gestart. Vroeg de AI een
+        // handeling uit de vaste lijst aan, dan voert ARNET die uit en mag de aankondiging blijven staan.
         let before = answer.clone();
         let kept: Vec<String> = answer
             .split('\n')
-            .map(|line| line.split_inclusive(['.', '!']).filter(|s| !promises_self_action(s)).collect::<String>())
+            .map(|line| line.split_inclusive(['.', '!']).filter(|s| action.is_some() || !promises_self_action(s)).collect::<String>())
             .collect();
         answer = kept.join("\n").trim().to_string();
         nothing_started = answer != before;
@@ -1137,7 +1174,9 @@ fn respond(
         "Vraag beantwoord",
         &format!("gesprek #{id}: \"{}\"{}", shorten(text, 120), if started.is_empty() { String::new() } else { format!(" → {} specialist(en) aan het werk", started.len()) }),
     )?;
-    view(conn, id)
+    let mut out = view(conn, id)?;
+    out.action = action;
+    Ok(out)
 }
 
 /// Kop waarmee een volledig resultaat begint; de app toont alles daaronder uitklapbaar.
@@ -1397,6 +1436,30 @@ mod tests {
         assert!(channel_fact(true, Some("2026-11-20T08:00:00Z"), Some("niet bereikbaar"), 12, "product(en)").contains("mislukte"));
         assert!(channel_fact(true, Some("2026-11-20T08:00:00Z"), None, 12, "product(en)").contains("12 product(en)"));
         assert!(channel_fact(true, None, None, 0, "aanbieding(en)").contains("nog niet opgehaald"));
+    }
+
+    #[test]
+    fn de_ai_mag_alleen_een_handeling_uit_de_vaste_lijst_aanvragen() {
+        let ask_for = |h: serde_json::Value| read_action(&json!({"antwoord": "x", "taken": [], "handeling": h}).to_string());
+        assert_eq!(ask_for(json!({"soort": "winkel_ophalen", "winkel": "shopify"})).as_deref(), Some("haal de winkelgegevens van shopify op"));
+        assert_eq!(ask_for(json!({"soort": "winkel_ophalen", "winkel": "iets anders"})).as_deref(), Some("haal de winkelgegevens van alle winkels op"));
+        assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": "verkooprapport-2025.xlsx"})).as_deref(), Some("open het bestand verkooprapport-2025.xlsx"));
+        // Buiten de lijst, of een naam met een pad: geen handeling.
+        assert_eq!(ask_for(json!({"soort": "prijs_wijzigen", "product": "x", "prijs": "1"})), None);
+        assert_eq!(ask_for(json!({"soort": "betalen", "bedrag": 500})), None);
+        assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": "../../etc/passwd"})), None);
+        assert_eq!(ask_for(json!({"soort": "bestand_openen", "naam": ""})), None);
+        assert_eq!(read_action("gewoon een antwoord zonder JSON"), None);
+        // In het gesprek: de handeling komt mee in de uitkomst, de aankondiging blijft staan en er komt geen
+        // regel "er is nog niets gestart" bij (ARNET voert de handeling uit en toont de uitkomst).
+        let (_d, p, conn) = setup();
+        let (s, _) = ai(vec![json!({"antwoord": "Ik haal je Shopify-bestellingen op.", "taken": [], "handeling": {"soort": "winkel_ophalen", "winkel": "shopify"}}).to_string()]);
+        let v = ask(&conn, &p, &s, &Endpoints::default(), None, "Haal mijn bestellingen even binnen").unwrap();
+        assert_eq!(v.action.as_deref(), Some("haal de winkelgegevens van shopify op"));
+        let answer = &v.messages.last().unwrap().content;
+        assert!(answer.contains("Ik haal je Shopify-bestellingen op") && !answer.contains("nog niets gestart"), "{answer}");
+        // Een gewone beurt heeft geen handeling.
+        assert!(view(&conn, v.conversation.id).unwrap().action.is_none());
     }
 
     #[test]
