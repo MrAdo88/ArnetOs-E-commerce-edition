@@ -141,6 +141,61 @@ pub fn classify(text: &str) -> Reply {
     }
 }
 
+/// B240 (Harness 2.0, "één ingang", stap 1): de gedeelde wegwijzer. De ARIA-chat (`assistent`) en de
+/// opdrachtbalk (`opdracht`) vragen dit eerst, vóór er een AI aan te pas komt. Alleen wat zonder twijfel
+/// te herkennen is krijgt een vaste route; al het andere blijft `Overig` en gaat zoals voorheen naar de AI.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Route {
+    /// "Wie doet wat?": ARNET antwoordt uit de eigen gegevens (rol, specialisme, lopend werk).
+    WieDoetWat,
+    /// Een vraag over de eigen gegevens: ARNET rekent het antwoord zelf uit (`opdracht::answer_question`).
+    DataVraag { onderwerp: &'static str, periode: &'static str },
+    Overig,
+}
+
+const WIE_DOET_WAT: [&str; 18] = [
+    "wie doet wat", "wie is verantwoordelijk", "wie zijn verantwoordelijk", "welke agent doet", "welke agents doen", "wie zit er in mijn team",
+    "wie zitten er in mijn team", "wie zijn mijn agents", "wat doen mijn agents", "wie van het team doet", "wie doet er wat",
+    "who does what", "who is responsible", "who's responsible", "which agent does", "who is on my team", "who's on my team", "what do my agents do",
+];
+
+pub fn route(text: &str) -> Route {
+    let t = text.to_lowercase();
+    if WIE_DOET_WAT.iter().any(|p| t.contains(p)) {
+        return Route::WieDoetWat;
+    }
+    let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    // Alleen echte vragen (geen opdrachten als "maak een factuur"): vraagwoord vooraan of een vraagteken.
+    let question = text.trim_end().ends_with('?')
+        || words.first().is_some_and(|w| ["hoe", "hoeveel", "wat", "welke", "wanneer", "staan", "zijn", "is", "how", "what", "which", "when", "are"].contains(w));
+    let command = words.first().is_some_and(|w| ["maak", "stuur", "verstuur", "schrijf", "zet", "pas", "create", "send", "write", "make", "set"].contains(w));
+    if !question || command {
+        return Route::Overig;
+    }
+    let has = |list: &[&str]| words.iter().any(|w| list.iter().any(|k| w.starts_with(k)));
+    let onderwerp = if has(&["factu", "invoice"]) {
+        "facturen"
+    } else if has(&["verkoop", "verkocht", "omzet", "bestelling", "sales", "revenue", "orders"]) {
+        "verkoop"
+    } else if has(&["goedkeuring", "approval"]) {
+        "goedkeuringen"
+    } else if has(&["taken", "taak", "tasks"]) {
+        "taken"
+    } else if has(&["logboek"]) {
+        "logboek"
+    } else {
+        return Route::Overig;
+    };
+    let periode = if has(&["vandaag", "today"]) {
+        "vandaag"
+    } else if has(&["maand", "month"]) {
+        "maand"
+    } else {
+        "week"
+    };
+    Route::DataVraag { onderwerp, periode }
+}
+
 #[cfg(test)]
 pub(crate) const TEST_JA: [&str; 28] = [
     "Ja", "jazeker", "Zeker!", "Prima", "Goed", "Is goed", "Oké", "oke", "OK", "Doe maar", "Ga maar door", "Akkoord", "Klopt",
@@ -163,6 +218,21 @@ pub(crate) const TEST_ANDERS: [&str; 10] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn b240_gedeelde_wegwijzer() {
+        use Route::*;
+        assert_eq!(route("Wie doet wat in mijn team?"), WieDoetWat);
+        assert_eq!(route("Hoe ging de verkoop deze week?"), DataVraag { onderwerp: "verkoop", periode: "week" });
+        assert_eq!(route("Welke facturen zijn te laat?"), DataVraag { onderwerp: "facturen", periode: "week" });
+        assert_eq!(route("Wat staat er vandaag in het logboek?"), DataVraag { onderwerp: "logboek", periode: "vandaag" });
+        assert_eq!(route("How were sales this month?"), DataVraag { onderwerp: "verkoop", periode: "maand" });
+        assert_eq!(route("Hoeveel goedkeuringen wachten er?"), DataVraag { onderwerp: "goedkeuringen", periode: "week" });
+        // Opdrachten en gewone gesprekken gaan zoals voorheen naar de AI
+        for t in ["Maak een factuur voor Jansen van 50 euro", "Schrijf een post over de zomeractie", "Wat is het weer in Utrecht?", "Hoi", "Ja", "Verkoop meer!"] {
+            assert_eq!(route(t), Overig, "{t}");
+        }
+    }
 
     #[test]
     fn ja_nee_en_twijfel_in_drie_talen() {

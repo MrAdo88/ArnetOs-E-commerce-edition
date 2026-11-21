@@ -78,6 +78,20 @@ pub fn interpret(conn: &Connection, paths: &Paths, settings: &Settings, endpoint
     if text.chars().count() > MAX_TEXT {
         return Err(format!("De opdracht is te lang (max. {MAX_TEXT} tekens)"));
     }
+    // B240: eerst de gedeelde wegwijzer (zelfde als de ARIA-chat). Wat zonder twijfel herkend wordt, rekent
+    // ARNET zelf uit: sneller, ook zonder AI, en niets om verkeerd te begrijpen.
+    match crate::intentie::route(text) {
+        crate::intentie::Route::WieDoetWat => {
+            append_log(paths, ACTOR, "Vraag beantwoord", &format!("\"{}\" → wie doet wat (alleen gelezen, zonder AI)", shorten(text, 200)))?;
+            return Ok(Proposal { summary: crate::assistent::who_does_what_nl(conn)?, plan: None });
+        }
+        crate::intentie::Route::DataVraag { onderwerp, periode } => {
+            let text_answer = answer_question(conn, paths, settings, onderwerp, periode)?;
+            append_log(paths, ACTOR, "Vraag beantwoord", &format!("\"{}\" → {onderwerp} (alleen gelezen, zonder AI)", shorten(text, 200)))?;
+            return Ok(Proposal { summary: text_answer, plan: None });
+        }
+        crate::intentie::Route::Overig => {}
+    }
     let customers: Vec<relaties::Relation> = relaties::list(conn, false)?.into_iter().filter(|r| r.is_customer()).collect();
     let products = growth::list_products(conn)?;
     let mails = open_mails(conn)?;
@@ -564,6 +578,20 @@ mod tests {
 
     fn customer(conn: &Connection, p: &Paths, name: &str, email: &str) -> i64 {
         relaties::create(conn, p, &RelationInput { kind: "klant".into(), name: name.into(), email: email.into(), payment_days: 14, ..Default::default() }).unwrap().id
+    }
+
+    #[test]
+    fn b240_wegwijzer_beantwoordt_vragen_zonder_ai() {
+        let (_d, p, conn) = setup();
+        // Geen AI bereikbaar: een vraag over de eigen gegevens moet toch een antwoord geven.
+        let dead = Settings { ai_provider: "ollama".into(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let a = interpret(&conn, &p, &dead, &Endpoints::default(), "Hoeveel goedkeuringen wachten er?").unwrap();
+        assert!(a.plan.is_none() && a.summary.contains("goedkeuring"), "{}", a.summary);
+        let w = interpret(&conn, &p, &dead, &Endpoints::default(), "Wie doet wat?").unwrap();
+        assert!(w.summary.starts_with("Zo is het werk verdeeld"), "{}", w.summary);
+        assert!(crate::store::read_log(&p, 20).unwrap().iter().any(|e| e.detail.contains("zonder AI")));
+        // Een opdracht gaat nog steeds naar de AI (en faalt hier eerlijk omdat die er niet is).
+        assert!(interpret(&conn, &p, &dead, &Endpoints::default(), "Maak een factuur voor Jansen van 50 euro").unwrap_err().contains("AI"));
     }
 
     #[test]
