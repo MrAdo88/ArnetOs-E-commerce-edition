@@ -963,6 +963,7 @@ export function createMockBackend(
     ai_model: "",
     ollama_url: "http://localhost:11434",
     autonomous_reasoning_local: false,
+    ai_local_only: false,
     ai_compat_url: "",
     supabase_url: "",
     proxy_url: "",
@@ -4124,6 +4125,10 @@ export function createMockBackend(
     async workBoard(rootId) {
       // De demo heeft geen echte agents die samenwerken: het bord blijft leeg (zie arnet-core/teambord.rs).
       return (workBoards.get(rootId) ?? []).map((x) => ({ ...x }));
+    },
+    async toolLatency() {
+      // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
+      return [];
     },
     async workSteps(id) {
       return (workSteps.get(id) ?? []).map((x) => ({ ...x }));

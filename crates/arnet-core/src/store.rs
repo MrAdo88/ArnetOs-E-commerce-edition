@@ -89,6 +89,9 @@ pub struct Settings {
     pub ollama_url: String,
     /// User opt-in: local-only AI advice on completed internal research; default OFF.
     pub autonomous_reasoning_local: bool,
+    /// B230 (Harness 2.0): alleen gratis AI op deze computer (Ollama). Geen enkele aanroep naar een
+    /// betaalde of online AI, ook niet als reservemodel of overname. Standaard uit.
+    pub ai_local_only: bool,
     /// Adres van een eigen OpenAI-compatibele AI (aanbieder "compatibel"), bijv. LM Studio:
     /// "http://localhost:1234/v1". Leeg = niet ingesteld.
     pub ai_compat_url: String,
@@ -257,6 +260,7 @@ impl Default for Settings {
             ai_model: String::new(),
             ollama_url: "http://localhost:11434".into(),
             autonomous_reasoning_local: false,
+            ai_local_only: false,
             ai_compat_url: String::new(),
             supabase_url: String::new(),
             proxy_url: String::new(),

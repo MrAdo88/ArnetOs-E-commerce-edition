@@ -286,6 +286,10 @@ fn blocked(conn: &Connection, settings: &Settings, provider: &str, model: &str) 
     if !PROVIDERS.contains(&provider) {
         return None;
     }
+    // B230: "alleen gratis AI op deze computer": een andere dienst krijgt de taak niet en neemt ook niet over.
+    if settings.ai_local_only && provider != "ollama" {
+        return Some(ai::local_only_refusal(provider));
+    }
     if let Some(reason) = unfit(model) {
         return Some(reason);
     }
@@ -797,6 +801,30 @@ pub(crate) mod tests {
         assert!(last_takeover(&conn, "marketing").unwrap().is_none(), "de eigen keuze werkt weer: geen overname meer");
         let note = last_choice(&conn, "marketing").unwrap().unwrap();
         assert!(note.provider == "compatibel" && note.reason.contains("eigen keuze van de agent"), "{note:?}");
+    }
+
+    #[test]
+    fn b230_alleen_gratis_ai_op_deze_computer() {
+        let (_d, p, conn) = setup();
+        let _keys = Keys::set(&[]);
+        // De agent heeft een gekoppelde betaalde AI; die zou normaal gewoon antwoorden.
+        let mut cfg = get(&conn, "marketing").unwrap().config;
+        cfg.model.primary = choice("compatibel", "gpt-4o-mini");
+        save(&conn, &p, "marketing", &cfg, USER, "").unwrap();
+        let (url, cloud) = json_server(vec![("200 OK", json!({"choices": [{"message": {"content": "betaald"}}]}))]);
+        let (ollama, local) = ollama_server();
+        let s = Settings { ai_compat_url: url.clone(), ollama_url: ollama, ai_local_only: true, ..Settings::default() };
+        let ep = Endpoints { compatible: Some(url), ..Endpoints::default() };
+        // Met de stand aan: de betaalde AI krijgt geen enkel verzoek; gratis Ollama doet het werk.
+        assert_eq!(generate(&conn, &s, &ep, "marketing", "x", "y").unwrap(), "Lokaal antwoord");
+        assert_eq!(cloud.lock().unwrap().len(), 0, "geen verzoek naar de betaalde AI");
+        assert!(!local.lock().unwrap().is_empty());
+        let note = last_choice(&conn, "marketing").unwrap().unwrap();
+        assert!(note.provider == "ollama" && note.reason.contains("Alleen gratis AI"), "{note:?}");
+        // De laatste poort: ook een directe aanroep naar een andere dienst wordt geweigerd, zonder verzoek.
+        let req = ai::Request { provider: "compatibel", model: "gpt-4o-mini", system: "x", prompt: "y", ..ai::Request::default() };
+        assert!(ai::complete(&s, &ep, &req).unwrap_err().starts_with("Alleen gratis AI op deze computer"));
+        assert_eq!(cloud.lock().unwrap().len(), 0);
     }
 
     #[test]
