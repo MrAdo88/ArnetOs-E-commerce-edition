@@ -4242,6 +4242,13 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     fireEvent.click(panel.getByRole("button", { name: "Beperkte rechten toepassen" }));
     expect(await panel.findByText("Beperkte rechten toegepast.")).toBeTruthy();
     expect((await backend.agentPresets("shopify")).current).toBe("beperkt");
+    // B234: Ontwikkelaar toont welke code-rechten erbij komen en past ze toe.
+    fireEvent.click(within(panel.getByRole("group", { name: "Rechten van deze agent" })).getByRole("button", { name: "Ontwikkelaar" }));
+    expect(panel.getByText(/Tests draaien, toepassen en pushen vragen elke keer jouw goedkeuring/)).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Ontwikkelaarsrechten toepassen" }));
+    expect(await panel.findByText("Ontwikkelaarsrechten toegepast.")).toBeTruthy();
+    expect((await backend.agentPresets("shopify")).current).toBe("ontwikkelaar");
+    expect((await backend.agentSettings("shopify")).stored.config.tools.bestanden).toEqual(expect.arrayContaining(["lezen", "schrijven", "uitvoeren"]));
     fireEvent.click(panel.getByRole("tab", { name: "Zelfstandigheid" }));
     fireEvent.click(await panel.findByRole("button", { name: /^3 · / }));
     fireEvent.click(panel.getByRole("button", { name: "Opslaan" }));

@@ -27,6 +27,8 @@ use crate::store::{Paths, Settings};
 pub const AANBEVOLEN: &str = "aanbevolen";
 pub const BEPERKT: &str = "beperkt";
 pub const AANGEPAST: &str = "aangepast";
+/// B234 (Harness 2.0, profiel "Developer"): code en systeem, met extra controles.
+pub const ONTWIKKELAAR: &str = "ontwikkelaar";
 
 /// Handelingen die "Beperkt" nooit toestaat: iets naar buiten sturen, publiceren, betalen, uitvoeren of wijzigen.
 const RISKY_OPS: [&str; 5] = ["extern", "publiceren", "betalen", "uitvoeren", "schrijven"];
@@ -57,6 +59,8 @@ pub struct Presets {
     pub current: String,
     pub recommended: BTreeMap<String, Vec<String>>,
     pub limited: BTreeMap<String, Vec<String>>,
+    /// B234: aanbevolen plus code-rechten (bestanden lezen/schrijven/uitvoeren, internet lezen).
+    pub developer: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, PartialEq)]
@@ -101,12 +105,26 @@ pub fn limited(agent: &Agent, current: &BTreeMap<String, Vec<String>>) -> BTreeM
     sorted(tools)
 }
 
+/// Ontwikkelaar (B234): de aanbevolen rechten plus werken aan code: bestanden lezen, schrijven en
+/// uitvoeren en internet lezen. Extra controles blijven altijd: alles met "uitvoeren" (tests draaien,
+/// toepassen, pushen, pull request) vraagt elke keer jouw goedkeuring (`werk::without_approval`), code
+/// van buiten draait afgeschermd zonder sleutels, en het geldrecht verandert niet.
+pub fn developer(agent: &Agent, current: &BTreeMap<String, Vec<String>>) -> BTreeMap<String, Vec<String>> {
+    let mut tools = recommended(agent, current);
+    for (tool, ops) in [("bestanden", &["lezen", "schrijven", "uitvoeren"][..]), ("web", &["lezen"][..])] {
+        tools.entry(tool.to_string()).or_default().extend(ops.iter().map(|o| o.to_string()));
+    }
+    sorted(tools)
+}
+
 pub fn preset_of(agent: &Agent, tools: &BTreeMap<String, Vec<String>>) -> String {
     let now = sorted(tools.clone());
     if now == recommended(agent, tools) {
         AANBEVOLEN.into()
     } else if now == limited(agent, tools) {
         BEPERKT.into()
+    } else if now == developer(agent, tools) {
+        ONTWIKKELAAR.into()
     } else {
         AANGEPAST.into()
     }
@@ -115,7 +133,7 @@ pub fn preset_of(agent: &Agent, tools: &BTreeMap<String, Vec<String>>) -> String
 pub fn presets(conn: &Connection, agent_id: &str) -> Result<Presets, String> {
     let agent = agents::get(conn, agent_id)?;
     let cfg = agentconfig::get(conn, agent_id)?.config;
-    Ok(Presets { current: preset_of(&agent, &cfg.tools), recommended: recommended(&agent, &cfg.tools), limited: limited(&agent, &cfg.tools) })
+    Ok(Presets { current: preset_of(&agent, &cfg.tools), recommended: recommended(&agent, &cfg.tools), limited: limited(&agent, &cfg.tools), developer: developer(&agent, &cfg.tools) })
 }
 
 /// Het hele team in één overzicht (actief en gepauzeerd).
@@ -151,13 +169,18 @@ pub fn apply_preset(conn: &Connection, paths: &Paths, agent_id: &str, preset: &s
     let tools = match preset {
         AANBEVOLEN => recommended(&agent, &stored.config.tools),
         BEPERKT => limited(&agent, &stored.config.tools),
-        _ => return Err("Kies Aanbevolen of Beperkt (Aangepast stel je zelf in)".into()),
+        ONTWIKKELAAR => developer(&agent, &stored.config.tools),
+        _ => return Err("Kies Aanbevolen, Beperkt of Ontwikkelaar (Aangepast stel je zelf in)".into()),
     };
     if sorted(stored.config.tools.clone()) == tools {
         return Ok(false);
     }
     let cfg = AgentConfig { tools, ..stored.config };
-    let label = if preset == AANBEVOLEN { "aanbevolen rechten" } else { "beperkte rechten" };
+    let label = match preset {
+        AANBEVOLEN => "aanbevolen rechten",
+        ONTWIKKELAAR => "ontwikkelaarsrechten",
+        _ => "beperkte rechten",
+    };
     agentconfig::save(conn, paths, agent_id, &cfg, by, label)?;
     Ok(true)
 }
@@ -387,6 +410,27 @@ mod tests {
         let _keys = Keys::set(&["gemini_api_key"]);
         assert_eq!(use_default_model_for_all(&conn, &p, &s, true, "gebruiker").unwrap().changed.len(), 1);
         assert!(invalid_assignments(&conn, &s).unwrap().is_empty());
+    }
+
+    #[test]
+    fn b234_ontwikkelaar_geeft_coderechten_maar_uitvoeren_blijft_met_goedkeuring() {
+        let (_d, p, conn) = setup();
+        let before = agentconfig::get(&conn, "marketing").unwrap().config.tools;
+        assert!(apply_preset(&conn, &p, "marketing", ONTWIKKELAAR, "gebruiker").unwrap());
+        let pre = presets(&conn, "marketing").unwrap();
+        assert_eq!(pre.current, ONTWIKKELAAR);
+        for op in ["lezen", "schrijven", "uitvoeren"] {
+            assert!(agentconfig::permits(&conn, "marketing", "bestanden", op).unwrap(), "bestanden {op}");
+        }
+        assert!(agentconfig::permits(&conn, "marketing", "web", "lezen").unwrap());
+        // Het geldrecht blijft precies zoals het was
+        assert_eq!(agentconfig::get(&conn, "marketing").unwrap().config.tools.get("geld"), before.get("geld"));
+        // Extra controle: uitvoeren (tests draaien, toepassen, pushen) vraagt altijd goedkeuring, ook op het hoogste niveau
+        assert!(!crate::werk::without_approval(5, "uitvoeren"));
+        // Terug naar aanbevolen kan altijd
+        assert!(apply_preset(&conn, &p, "marketing", AANBEVOLEN, "gebruiker").unwrap());
+        assert_eq!(presets(&conn, "marketing").unwrap().current, AANBEVOLEN);
+        assert!(apply_preset(&conn, &p, "marketing", "alles", "gebruiker").unwrap_err().contains("Ontwikkelaar"));
     }
 
     #[test]

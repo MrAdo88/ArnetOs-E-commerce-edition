@@ -508,8 +508,14 @@ function mockPresets(agent: Agent, current: Record<string, string[]>): AgentPres
   }
   const recommended = sortTools(base);
   const lim = sortTools(limited);
+  // B234: ontwikkelaar = aanbevolen + bestanden lezen/schrijven/uitvoeren + internet lezen (zelfde regels als agentbeheer.rs).
+  const dev: Record<string, string[]> = structuredClone(recommended);
+  dev.bestanden = [...(dev.bestanden ?? []), "lezen", "schrijven", "uitvoeren"];
+  dev.web = [...(dev.web ?? []), "lezen"];
+  const developer = sortTools(dev);
   const now = JSON.stringify(sortTools(current));
-  return { current: now === JSON.stringify(recommended) ? "aanbevolen" : now === JSON.stringify(lim) ? "beperkt" : "aangepast", recommended, limited: lim };
+  const currentPreset = now === JSON.stringify(recommended) ? "aanbevolen" : now === JSON.stringify(lim) ? "beperkt" : now === JSON.stringify(developer) ? "ontwikkelaar" : "aangepast";
+  return { current: currentPreset, recommended, limited: lim, developer };
 }
 
 function mockAgentConfig(agent: Agent): AgentConfig {
@@ -3873,12 +3879,12 @@ export function createMockBackend(
       for (const a of list) {
         const st = agentStore(a.id);
         const pre = mockPresets(a, st.current.config.tools);
-        const tools = preset === "aanbevolen" ? pre.recommended : pre.limited;
+        const tools = preset === "aanbevolen" ? pre.recommended : preset === "ontwikkelaar" ? pre.developer : pre.limited;
         if (JSON.stringify(sortTools(st.current.config.tools)) === JSON.stringify(tools)) {
           out.unchanged.push(a.name);
           continue;
         }
-        await api.agentSettingsSave(a.id, { ...structuredClone(st.current.config), tools }, preset === "aanbevolen" ? "aanbevolen rechten" : "beperkte rechten");
+        await api.agentSettingsSave(a.id, { ...structuredClone(st.current.config), tools }, preset === "aanbevolen" ? "aanbevolen rechten" : preset === "ontwikkelaar" ? "ontwikkelaarsrechten" : "beperkte rechten");
         out.changed.push(a.name);
       }
       return out;
