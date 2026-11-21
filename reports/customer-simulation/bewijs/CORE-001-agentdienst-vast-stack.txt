@@ -1,0 +1,31 @@
+
+Thread 25 (Thread 0x7f99993ef6c0 (LWP 11828) "arnet-command-c"):
+#0  0x00007f999d91b75d in __GI___poll at ../sysdeps/unix/sysv/linux/poll.c:29
+#1  0x00007f99a60f9fd4 in ??? at /lib/x86_64-linux-gnu/libdbus-1.so.3
+#2  0x00007f99a60df392 in ??? at /lib/x86_64-linux-gnu/libdbus-1.so.3
+#3  0x00007f99a60e3e6a in ??? at /lib/x86_64-linux-gnu/libdbus-1.so.3
+#4  0x000055e7d45ee864 in dbus::channel::ffichannel::Channel::read_write at src/channel/ffichannel.rs:256
+#5  0x000055e7d45eec84 in dbus::channel::ffichannel::Channel::blocking_pop_message at src/channel/ffichannel.rs:288
+#6  0x000055e7d45dcb40 in dbus::blocking::Connection::process at src/blocking.rs:249
+#7  0x000055e7d44e40f7 in dbus_secret_service::SecretService::execute_prompt<()> at src/prompt.rs:52
+#8  0x000055e7d44e8fa1 in dbus_secret_service::SecretService::prompt_for_lock_unlock_delete at src/prompt.rs:26
+#9  0x000055e7d44e6769 in dbus_secret_service::SecretService::lock_unlock_all at src/lib.rs:333
+#10 0x000055e7d44e009f in dbus_secret_service::item::Item::unlock at src/item.rs:55
+#11 0x000055e7d3fa1b04 in keyring::secret_service::SsCredential::map_matching_items<fn(&dbus_secret_service::item::Item) -> core::result::Result<alloc::string::String, keyring::error::Error>, alloc::s
+#12 0x000055e7d3fab8ec in keyring::secret_service::{impl#0}::get_password at src/secret_service.rs:177
+#13 0x000055e7d3f97d31 in keyring::Entry::get_password at src/lib.rs:430
+#14 0x000055e7d3628180 in arnet_core::secrets::get at src/secrets.rs:185
+#15 0x000055e7d34ea383 in arnet_core::woo::is_configured::{closure#0} at src/woo.rs:64
+#16 0x000055e7d3f31472 in core::slice::iter::{impl#171}::all<&str, arnet_core::woo::is_configured::{closure_env#0}> at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/core/src/slice/iter/macro
+#17 0x000055e7d3a125db in arnet_core::woo::is_configured at src/woo.rs:64
+#18 0x000055e7d3c4086c in arnet_core::voorraadsync::refresh_channels at src/voorraadsync.rs:239
+#19 0x000055e7d3bc8141 in arnet_core::runtime::run at src/runtime.rs:373
+#20 0x000055e7d3bcbab8 in arnet_core::runtime::tick at src/runtime.rs:256
+#21 0x000055e7d3bcce6e in arnet_core::runtime::run_loop at src/runtime.rs:141
+#22 0x000055e7d2235427 in arnet_command_center_lib::start_runtime_in_app::{closure#0} at src/lib.rs:2270
+#23 0x000055e7d1d60346 in std::sys::backtrace::__rust_begin_short_backtrace<arnet_command_center_lib::start_runtime_in_app::{closure_env#0}, at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae3f533d3/library/
+#24 0x000055e7d1cd2c1b in std::thread::lifecycle::spawn_unchecked::{closure#1}::{closure#0}<arnet_command_center_lib::start_runtime_in_app::{closure_env#0}, at /rustc/2d8144b7880597b6e6d3dfd63a9a9efae
+#25 0x000055e7d28dcf11 in core::panic::unwind_safe::{impl#23}::call_once<(), std::thread::lifecycle::spawn_unchecked::{closure#1}::{closure_env#0}<arnet_command_center_lib::start_runtime_in_app::{clos
+#26 0x000055e7d1f92847 in std::panicking::catch_unwind::do_call<core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked::{closure#1}::{closure_env#0}<arnet_command_center_li
+#27 0x000055e7d1cd3a5b in __rust_try ()
+#28 0x000055e7d1ccfbd0 in std::panicking::catch_unwind<(), core::panic::unwind_safe::AssertUnwindSafe<std::thread::lifecycle::spawn_unchecked::{closure#1}::{closure_env#0}<arnet_command_center_lib::st

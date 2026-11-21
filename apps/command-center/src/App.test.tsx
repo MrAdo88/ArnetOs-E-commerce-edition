@@ -1308,17 +1308,18 @@ describe("Command Center", () => {
     const ai = within(screen.getByRole("radiogroup", { name: "AI-aanbieder" }).closest("section") as HTMLElement);
     expect(ai.getByRole("note").textContent).toContain("gaan de opdrachten van je agents");
     fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
-    expect(await screen.findByText("Vul eerst de Google Gemini API-sleutel in")).toBeTruthy();
+    // De uitkomst staat bij de modelkiezer én direct bij de knop "Verbinding testen" (klanttest UX-005).
+    expect(await screen.findAllByText("Vul eerst de Google Gemini API-sleutel in")).toHaveLength(2);
     // Eigen adres: zonder adres niet op te slaan, met adres wel.
     fireEvent.click(screen.getByRole("radio", { name: /^Eigen AI-adres/ }));
     // Nog niets opgeslagen: eerst het adres invullen.
     expect((await backend.getSettings()).ai_provider).toBe("gemini");
     fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
-    expect(await ai.findByText(/Vul het adres van je eigen AI in/)).toBeTruthy();
+    expect((await ai.findAllByText(/Vul het adres van je eigen AI in/)).length).toBeGreaterThan(0);
     expect((await backend.getSettings()).ai_provider).toBe("gemini");
     fireEvent.change(ai.getByPlaceholderText(/localhost:1234/), { target: { value: "http://localhost:1234/v1" } });
     fireEvent.click(ai.getByRole("button", { name: "Verbinding testen" }));
-    expect(await screen.findByText("Voorbeeldweergave: geen echte verbinding met Eigen AI-adres")).toBeTruthy();
+    expect((await screen.findAllByText("Voorbeeldweergave: geen echte verbinding met Eigen AI-adres")).length).toBeGreaterThan(0);
     const s = await backend.getSettings();
     expect([s.ai_provider, s.ai_compat_url]).toEqual(["compatibel", "http://localhost:1234/v1"]);
     expect((await backend.secretStatus()).some((x) => x.name === "mistral_api_key")).toBe(true);
@@ -1394,6 +1395,10 @@ describe("Command Center", () => {
     await screen.findByText("Systeemstatus");
     // Demo-modus: voorbeeldcijfers zichtbaar gemarkeerd; zonder demo "Nog niet gekoppeld", nooit een verzonnen 0.
     expect(await screen.findByText(/Voorbeeldcijfers; koppel je webshop/)).toBeTruthy();
+    // Het label staat ook bij elk voorbeeldcijfer zelf en bij de grafiek (klanttest HONEST-001), niet bij de echte teller.
+    const demoKpis = within(await screen.findByRole("region", { name: "Kerncijfers" }));
+    await waitFor(() => expect(demoKpis.getAllByText("Voorbeeld").length).toBe(3));
+    expect(within(screen.getByRole("region", { name: "Omzetontwikkeling" })).getByText("Voorbeeld")).toBeTruthy();
     const s = await backend.getSettings();
     await backend.patchSettings({ revision: s.revision ?? "", demo_mode: false });
     cleanup();
@@ -1401,6 +1406,7 @@ describe("Command Center", () => {
     await screen.findByText("Systeemstatus");
     const kpis = within(await screen.findByRole("region", { name: "Kerncijfers" }));
     expect(kpis.getAllByText("Nog niet gekoppeld").length).toBe(3);
+    expect(kpis.queryByText("Voorbeeld")).toBeNull();
     expect(kpis.getByText("Analytics koppelen")).toBeTruthy();
     expect(screen.getByText("Nog geen omzetgegevens")).toBeTruthy();
     // Mijn Taken: toevoegen, afvinken (bewaard) en verwijderen.

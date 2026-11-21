@@ -1,3 +1,4 @@
+import { SECRETS_CHANGED } from "../lib/events";
 import { DashboardBrowser } from "./DashboardBrowser";
 import { useCallback, useEffect, useState } from "react";
 import { AppWindow, AudioLines, Clapperboard, Clock, Code2, Cpu, Database, FileText, FolderGit2, GraduationCap, Inbox, Link2, Megaphone, Mic, OctagonX, Palette, PenTool, Presentation, QrCode, Radio, Server, Sparkles } from "lucide-react";
@@ -756,6 +757,19 @@ export function useAiStatus() {
       .then((result) => { if (!cancelled) setSecrets(result); })
       .catch(() => { if (!cancelled) setKeyringError(true); });
     return () => { cancelled = true; };
+  }, [backend]);
+
+  // Een sleutel opgeslagen of verwijderd (waar dan ook in de app): lees de stand opnieuw, zodat de
+  // statusbalk en het ARIA-paneel niet "Nog geen API-sleutel ingesteld" blijven tonen.
+  useEffect(() => {
+    let cancelled = false;
+    const reload = () => {
+      withLoadDeadline(Promise.resolve().then(() => backend.secretStatus()))
+        .then((result) => { if (!cancelled) { setSecrets(result); setKeyringError(false); } })
+        .catch(() => { if (!cancelled) setKeyringError(true); });
+    };
+    window.addEventListener(SECRETS_CHANGED, reload);
+    return () => { cancelled = true; window.removeEventListener(SECRETS_CHANGED, reload); };
   }, [backend]);
 
   const provider = settings?.ai_provider ?? "ollama";

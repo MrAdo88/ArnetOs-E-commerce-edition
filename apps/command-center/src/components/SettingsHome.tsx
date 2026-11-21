@@ -30,7 +30,7 @@ export const SECTIONS: Record<string, { cat: SettingsCat; title: string; keyword
   aria: { cat: "ai", title: "ARIA-acties", keywords: "aria acties openen navigeren mappen websites browser meta ads campagnes spraak opdracht computer" },
   achtergrond: { cat: "ai", title: "Achtergrond", keywords: "achtergrond doorwerken klok tray starten inloggen autostart" },
   projecten: { cat: "ai", title: "Projecten (engineering-team)", keywords: "projecten map code engineering developer" },
-  webshop: { cat: "apps", title: "Webshop (Shopify)", keywords: "shopify webshop winkel token koppelen" },
+  webshop: { cat: "apps", title: "Webshop (Shopify)", keywords: "shopify webshop winkel token koppelen bol bol.com woocommerce wordpress" },
   account: { cat: "apps", title: "ARNET-account", keywords: "account inloggen uitloggen team rol" },
   facturen: { cat: "apps", title: "Facturen: bedrijfsgegevens en e-mail", keywords: "factuur bedrijf kvk btw iban smtp e-mail wachtwoord afzender" },
   klantenservice: { cat: "apps", title: "Klantenservice (inkomende e-mail)", keywords: "klantenservice imap inbox mail lezen" },

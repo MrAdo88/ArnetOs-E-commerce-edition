@@ -2,6 +2,7 @@
 // Wie een regel in de kern verandert, past die hier ook aan (zie CLAUDE.md).
 
 import type { Backend } from "./api";
+import { announceSecretsChanged } from "./events";
 import { formatCents } from "./format";
 import { MCP_TOOLS_BY_SCOPE, mcpClientConfigs } from "./mcpClients";
 // Zelfde takenlijst als de kern (arnet-core/data/snelle-taken.json, B69).
@@ -2066,10 +2067,12 @@ export function createMockBackend(
       if (!value.trim()) throw "De sleutel is leeg";
       secrets.add(name);
       append("Sleutel opgeslagen in keyring", SECRET_LABELS[name]);
+      announceSecretsChanged();
     },
     async deleteSecret(name) {
       secrets.delete(name);
       append("Sleutel verwijderd uit keyring", SECRET_LABELS[name]);
+      announceSecretsChanged();
     },
     async getEmergencyStop() {
       return { ...stop };
@@ -2146,6 +2149,8 @@ export function createMockBackend(
         installed: ollamaModels.some((m) => m.name === name),
       }));
       const agentOk = (n: string) => OLLAMA_CATALOG.some((c) => c[0] === n && c[4]);
+      // De kern raadt zonder videokaart hooguit een middelgroot model aan (ollama_beheer::PROCESSOR_ONLY_MAX_MB);
+      // de demo-computer hierboven heeft een videokaart, dus die grens speelt hier niet.
       const best = recs.filter((r) => r.fit === "past" && agentOk(r.name)).sort((a, b) => b.needs_mb - a.needs_mb)[0];
       if (best) best.fit = "aanrader";
       const paid: { agent: string; provider: string; role: string }[] = [];

@@ -334,12 +334,16 @@ pub fn preflight(conn: &Connection, settings: &Settings, cfg: &AgentConfig) -> V
         .collect()
 }
 
+/// Begin van de melding als er helemaal geen AI gekoppeld is. ARIA herkent hieraan dat de
+/// gebruiker nog moet beginnen met instellen en legt dan uit hoe, in plaats van een foutregel te tonen.
+pub const NO_AI: &str = "Er is nog geen AI gekoppeld";
+
 /// Als geen enkele keuze bruikbaar is: zeggen wat er wél gekoppeld is, zodat de gebruiker weet wat te doen.
 /// Ollama telt alleen mee als het echt is gezien: zonder sleutel is niet te weten of het geïnstalleerd is.
 pub fn hint(conn: &Connection, settings: &Settings) -> String {
     let usable: Vec<String> = overview(conn, settings).into_iter().filter(|e| e.status == Status::Available || (e.status == Status::Unverified && e.provider != "ollama")).map(|e| e.label).collect();
     if usable.is_empty() {
-        "Er is nog geen AI gekoppeld: koppel er een bij Instellingen → AI (Ollama op je eigen computer is gratis).".into()
+        format!("{NO_AI}: koppel er een bij Instellingen → AI (Ollama op je eigen computer is gratis).")
     } else {
         format!("Wel gekoppeld: {}. Kies die bij Agents → Instellingen → Intelligentie.", usable.join(", "))
     }

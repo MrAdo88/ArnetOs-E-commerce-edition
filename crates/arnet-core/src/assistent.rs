@@ -269,6 +269,12 @@ impl Lang {
     /// Fout van de AI, in de taal van de vraag (B93); de technische oorzaak blijft erachter staan.
     fn failed(self, error: &str) -> String {
         match self {
+            // Nog helemaal geen AI gekoppeld (nieuwe gebruiker): geen foutregel met dubbele uitleg,
+            // maar zeggen wat er aan de hand is en hoe je het oplost.
+            Lang::Nl if error.contains(crate::modelregister::NO_AI) => "Ik kan nog niet antwoorden, want er is nog geen AI gekoppeld. \
+Kies er een bij Instellingen → AI: gratis op je eigen computer (Ollama) of een AI-dienst met je eigen sleutel. \
+Typ \"Open instellingen\" en ik breng je erheen; dat werkt ook zonder AI."
+                .to_string(),
             Lang::Nl => format!("Het lukte me nu niet om te antwoorden: {error}"),
             Lang::En => format!("I couldn't answer right now. Cause: {}", cause_en(error)),
             Lang::Ar => format!("لم أتمكن من الإجابة الآن. السبب: {}", cause_ar(error)),
@@ -660,6 +666,8 @@ fn cause_en(error: &str) -> String {
             ""
         };
         format!("{service} could not be reached{why}.")
+    } else if error.contains(crate::modelregister::NO_AI) {
+        "no AI is connected yet. Choose one in Settings → AI: free on your own computer (Ollama) or an AI service with your own key.".to_string()
     } else if error.contains("weigert de API-sleutel") {
         format!("{service} refused the API key.")
     } else if error.contains("te veel verzoeken") {
@@ -675,6 +683,8 @@ fn cause_ar(error: &str) -> String {
         format!("استغرق {service} وقتًا طويلًا للرد. اختر نموذجًا أسرع أو زد وقت الانتظار.")
     } else if error.contains("niet bereikbaar") {
         format!("تعذر الوصول إلى {service}.")
+    } else if error.contains(crate::modelregister::NO_AI) {
+        "لم يتم ربط أي ذكاء اصطناعي بعد. اختر واحدًا من الإعدادات ← AI: مجانًا على حاسوبك (Ollama) أو خدمة بمفتاحك الخاص.".to_string()
     } else if error.contains("weigert de API-sleutel") {
         format!("رفض {service} مفتاح API.")
     } else {
@@ -1439,6 +1449,24 @@ mod tests {
         assert!(requests.iter().all(|r| r.contains(r#""format":"json""#)), "JSON-modus (B79)");
         assert_eq!(list(&conn, None).unwrap().len(), 1);
         assert!(crate::store::read_log(&p, 10).unwrap().iter().any(|l| l.action == "Vraag beantwoord"));
+    }
+
+    /// Klanttest ARIA-002: een nieuwe gebruiker zonder AI krijgt uitleg en een werkende volgende stap,
+    /// geen foutregel met dubbele technische uitleg.
+    #[test]
+    fn zonder_gekoppelde_ai_legt_aria_uit_wat_je_moet_doen() {
+        let (_d, p, conn) = setup();
+        let (base, _) = ai(vec![]);
+        let none = Settings { ai_provider: "compatibel".into(), ai_compat_url: String::new(), ..base };
+        // Geen enkele sleutel in de kluis (de testhaak; de echte kluis wordt niet geraakt).
+        crate::modelregister::TEST_KEYS.with(|k| *k.borrow_mut() = Some(vec![]));
+        let v = ask(&conn, &p, &none, &Endpoints::default(), None, "Hoi ARIA, hoe gaat mijn bedrijf vandaag?").unwrap();
+        let answer = &v.messages.last().unwrap().content;
+        assert!(answer.starts_with("Ik kan nog niet antwoorden, want er is nog geen AI gekoppeld."), "{answer}");
+        assert!(answer.contains("Instellingen → AI") && answer.contains("Open instellingen"), "{answer}");
+        assert!(!answer.contains("wordt daarom niet gebruikt"), "geen dubbele technische uitleg: {answer}");
+        let en = ask(&conn, &p, &none, &Endpoints::default(), None, "How is my business doing today, please?").unwrap();
+        assert!(en.messages.last().unwrap().content.contains("no AI is connected yet"), "{:?}", en.messages);
     }
 
     #[test]

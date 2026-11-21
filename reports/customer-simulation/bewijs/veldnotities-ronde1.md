@@ -1,0 +1,52 @@
+# Veldnotities klantsimulatie (start 21-11-2026, app 0.24.23-code op main 297ffba, debug-build Linux, Xvfb 1440x900)
+- T0 start app -> venster met welkomstwizard binnen ~6 s. PASS.
+- Wizard 7 stappen. Taal voorgesteld = English (testomgeving heeft geen nl-locale; geen bug).
+- Opvallend: avatar rechtsboven toont initialen "JI" bij een gloednieuwe gebruiker (wie is JI?).
+- Balk "AI: Ollama (lokaal) · standaardmodel — Ollama is niet bereikbaar (nog niet geï..." afgekapt, monospace.
+- Meldingen-badge "1" al bij eerste start.
+- TESTHULP: app draait op 115% schaal; WebDriver-klik mist dan; ik gebruik echte muisklikken (xdotool). Geen productfout.
+- Stap1: kiezen personage "Sofia" toont rechts een tweede, grijzig 3D-achtig poppetje onder het ARIA-portret dat er heel anders uitziet dan ARIA (verwarrend: wie is nu ARIA?). shots/003
+- Stap2 Account: alleen tekst "ARNET-account is nog niet ingesteld op deze computer"; klant kan niets doen -> stap voelt overbodig. 
+- Stap3: 4 vrije tekstvelden + 2 keuzes; alleen naam verplicht. Foutmelding staat onderaan terwijl het naamveld boven buiten beeld is; geen focus naar het veld. shots/006
+- Sticky AI-balk bedekt de bovenste regel van de wizardinhoud bij scrollen.
+- Stap5: 'Stel een team voor mij samen' toont voorstel, maar Verder geeft fout 'Kies minstens één agent' tot je apart op 'Gebruik dit voorstel' klikt -> onnodige klik + verwarrende fout (UX). shots/011
+- Stap5 na 'Gebruik dit voorstel': 6 agents elk met 3 vrije tekstvelden (Naam, Specialisme, Waarvoor) = 18 lege velden; optioneel maar ziet er zwaar uit. De oude foutmelding 'Kies minstens één agent' blijft staan nadat het team gekozen is.
+- Stap6: veel keuzes op een scherm (AI, werkwijze, meldingen, koppelingen, terugkerende taken). Koppelingen noemt alleen Shopify, E-mail, Instagram/Facebook: WooCommerce en bol.com ontbreken hier.
+- Wizard klaar: totaal ~25 klikken, 7 stappen. Eindscherm eerlijk ("nog geen AI-model", "Shopify nog niet gekoppeld").
+- Dashboard: sidebar toont workspace "Mijn bedrijf" terwijl wizard "Workspace: Nova Commerce" zei (inconsistent).
+- Tellingen verwarrend: sidebar Agents 13, "Mijn AI Team – 13 agents", "Actieve agents 1/7", "Actieve Agents (1)" met 3 getoond (Marketing Wacht, CEO Actief, EA Actief); ik koos er 6. CEO zat niet in mijn keuze.
+- Direct na wizard: "1 wacht op jouw akkoord" terwijl ik niets gevraagd heb -> uitzoeken.
+- Dashboard op 1440x900: omzetcijfers pas na ver scrollen; "Demo"-label staat boven, niet bij de cijfers € 86.420 zelf -> nakijken.
+- AI-instellingen: aanbevolen model qwen2.5:14b (8,8 GB) op pc met 15,7 GB RAM, geen videokaart, 22 GB vrij -> twijfelachtig (traag op CPU). Ollama installeren = buiten ARNET (officiële site). Lokale AI in testomgeving NIET geïnstalleerd (grote download geweigerd) -> ARIA met echt model = BLOCKED tot akkoord founder.
+- AI-aanbieder: klik op tegel OpenAI schakelt direct om en slaat op (zonder sleutel).
+- Foute sleutel: melding "OpenAI weigert de API-sleutel" (echt antwoord van OpenAI, duidelijk) MAAR verschijnt bij 'Kies een model', buiten beeld; bij de knop 'Verbinding testen' zelf verschijnt niets (shots/023). 
+- BUG-kandidaat: bovenbalk zegt "Nog geen API-sleutel ingesteld" terwijl sleutel "Opgeslagen" is (verouderde status); ARIA-chip toont groen bolletje "standaardmodel · OpenAI" bij geweigerde sleutel.
+- Sidebar-tellingen (workspace-naam, Agents 13->7) pas correct na schermwissel: verouderd direct na wizard.
+- 'Ollama installeren (officiële site)': geen zichtbare terugkoppeling na klik (in testomgeving geen browser; niet te beoordelen of link opent).
+- Demo-voorstellen blijven binnenkomen bij een nieuwe klant zonder koppelingen (02:33 Meta-budget €30, 02:35 '12 facturen versturen €2.418,90'): wel gelabeld 'Voorbeeld (demo)', maar geeft steeds badge/"wacht op jouw akkoord" -> verwarrend/ruis.
+- Na sleutel verwijderen: melding 'Sleutel verwijderd' maar badge 'Opgeslagen' blijft staan.
+- Webshop-app: bijna leeg zolang niets gekoppeld; verwijst 3x naar Instellingen. Kanalen: Shopify, bol.com, WooCommerce aanwezig.
+- SHOPIFY koppelen: klant moet zelf in "Shopify Dev Dashboard" een app maken met rechten read_products/read_orders/write_products/read_inventory/write_inventory en Client-ID + Client-secret invullen. Geen stap-voor-stap hulp, geen link, geen inlogknop. Niet haalbaar voor niet-technische klant.
+- bol.com en WooCommerce staan zonder eigen kopje binnen het uitklapblok "Webshop (Shopify)". 
+- WooCommerce winkeladres is een wachtwoordveld (bolletjes) met placeholder "Plak hier je sleutel"; elk van de 3 velden heeft een eigen Opslaan-knop (3x opslaan + testen). Labels zijn geen echte <label> (toegankelijkheid).
+- Sleutelkluis in testomgeving viel 1x uit (testomgeving, niet de app). App toonde nette waarschuwing dat sleutels niet veilig opgeslagen kunnen worden + advies, maar met technische tekst 'Platform secure storage failure: DBus error...' (shots/029).
+- WooCommerce foutmeldingen (echte netwerkantwoorden): zonder https -> duidelijke melding; onbekend domein -> 'winkel niet bereikbaar' (+ruwe URL en 'Proxy failed to connect'); geen Woo -> 'niet gevonden (klopt het winkeladres...)'; foute sleutel -> 'WooCommerce weigert de sleutels'. PASS foutafhandeling. Echte winkel: geen testaccount -> BLOCKED.
+- Shopify fout: leeg -> 'Vul de winkelnaam in...'; onbekende winkel -> 'Winkel niet gevonden — controleer de winkelnaam' (echt antwoord). PASS foutafhandeling. Echte winkel: geen sleutels in testomgeving -> BLOCKED.
+- bol.com fout: zonder ID -> 'Vul eerst je bol.com Client ID in'; foute sleutel -> 'bol.com weigert de inlog (Client ID of secret klopt niet)' (echt antwoord bol.com). PASS foutafhandeling. Echt account: BLOCKED.
+- Foutmeldingen beginnen met losse woorden 'Lezen:' / 'Inloggen:' (onduidelijk voorvoegsel).
+- Meta: leeg -> 'Sla eerst je Meta-toegangssleutel op'; foute sleutel -> 'De Meta-toegangssleutel is ongeldig of verlopen — maak een nieuwe aan' (echt antwoord Meta). Koppeling is alleen-lezen (ads_read) via systeemgebruiker-sleutel: technisch voor een leek. PASS foutafhandeling; echt account BLOCKED.
+- ARIA zonder AI: eerlijk (verzint niets), maar kan dan NIETS beantwoorden, ook geen feitelijke vragen uit ARNET zelf ('Welke taken lopen nog?', 'Hoe koppel ik Shopify?'). Melding is lang/dubbel: "Geen OpenAI API-sleutel ingesteld: OpenAI is niet gekoppeld en wordt daarom niet gebruikt (Instellingen → AI). Er is nog geen AI gekoppeld: koppel er een bij..." Geen knop naar de oplossing. 'Open instellingen' werkt wel (direct commando): "Gelukt — Instellingen is geopend."
+- Rechterpaneel op 1440x900: chatgesprek met ARIA krijgt maar ±1 regel hoogte (portret + tweede poppetje nemen de helft). Kernfunctie nauwelijks leesbaar. shots/035
+- 'Algemene vraag aan Brain' zet '/brain' in het invoerveld (schuine-streep-commando = technisch).
+- CORE-001 (High, softwaredefect, BEWEZEN): agentdienst in de app bevriest voorgoed als de sleutelkluis niet antwoordt. runtime.json last_tick bleef op 01:37:25Z staan (>6 min), zijbalk "Systeem niet actief", /brain: "ARNET Brain is gepauzeerd of staat in demomodus". gdb-stack: runtime::tick -> runtime::run (runtime.rs:373) -> voorraadsync::refresh_channels (239) -> woo::is_configured (woo.rs:64) -> secrets::get (secrets.rs:185) -> keyring get_password -> dbus_secret_service execute_prompt (wacht eindeloos op ontgrendelvenster). Bewijs: bewijs-runtime-vast-gdb.txt. Aanleiding in test: sleutelkluis-daemon viel uit en kwam vergrendeld terug; in het echt: vergrendelde sleutelkluis op Linux waarvan het wachtwoordvenster niet beantwoord wordt.
+- '/brain' melding "gepauzeerd of staat in demomodus" legt niet uit wat de klant moet doen.
+- Herstart: instellingen, werkruimte en team bewaard; geen wizard opnieuw; agentdienst tikt weer. PASS.
+- AUTO-001 kandidaat: wizard beloofde briefing "iedere werkdag om 08:00 (Europe/Amsterdam)"; automatisering staat als "08:00 (Etc/UTC)", volgende keer "23 nov, 09:00" -> een uur later dan beloofd. (Testomgeving: TZ-variabele Amsterdam, systeemklok UTC; uitzoeken of wizard de tijdzone doorgeeft.)
+- Mijn Werk > Taken: demo-taken blijven verschijnen ("Nieuwe leverancier zoeken voor telefoonhoesjes Demo — Mislukt"); echte taak "Shopify winkelgegevens ophalen — Winkel niet gevonden — Mislukt" is eerlijk.
+- Melding "Laatst draaide ARNET niet van 02:37 tot 02:43" = eerlijk over de uitval (goed).
+- Menu 'Analytics' opent 'Groei' (Growth Commander), geen verkoopcijfers/rapportage -> naam dekt lading niet.
+- 'Opdracht geven' belooft 'antwoord komt uit je eigen gegevens', maar zonder AI: 'De AI kon de opdracht niet lezen' -> zonder AI-model is geen enkele vraag/opdracht mogelijk (grootste onboarding-blokkade). Agents-scherm zelf is helder (één model voor alle / per agent / aanbevolen; '7 met een AI die niet gekoppeld is').
+- Noodstop: bevestigingsvenster duidelijk, alle 7 agents "Gepauzeerd (noodstop)", vastgelegd in actielogboek, 'Agents hervatten' werkt. PASS.
+- Actielogboek bevat demo-activiteit ("Klantenservice — Taak afgerond (demo) — 17 e-mails beantwoorden: 15 beantwoord...") bij een klant zonder e-mailkoppeling.
+- Bestanden/AI Studio/Browser: eerlijk over wat ontbreekt ("Geen videokaart gevonden", "onwerkbaar traag").
+- Agents aanwezig (E-commerce): CEO, Shopify, Executive Assistant, Facturatie, Finance, Klantenservice, Marketing. Geen aparte Voorraad-, SEO-, Analytics-, Order-, Automatiserings- of Supportagent (deels onderdeel van Shopify/Marketing/Finance).

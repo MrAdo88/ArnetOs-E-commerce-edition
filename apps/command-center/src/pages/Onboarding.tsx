@@ -108,10 +108,18 @@ export function Onboarding({ settings }: { settings: Settings }) {
     // De voorgestelde taal wordt een echte keuze zodra je verder gaat.
     if (draft.step === 0 && !weergave.ui_language) setWeergave({ ui_language: suggested });
     if (step > draft.step && draft.step === 2 && !draft.company.trim()) return setError(t("wiz.err.company"));
-    if (step > draft.step && draft.step === 4 && draft.team.length === 0) return setError(t("wiz.err.team"));
+    // Wie "Stel een team voor mij samen" koos en het voorstel ziet, hoeft niet nog apart op
+    // "Gebruik dit voorstel" te tikken: Verder neemt het getoonde voorstel over.
+    let current = draft;
+    if (step > draft.step && draft.step === 4 && draft.team.length === 0 && draft.route === "voorstel" && ideas?.suggestions.length) {
+      const team: TeamSlot[] = [];
+      for (const s of ideas.suggestions) team.push({ slot: nextSlot(team), template_id: s.template_id, profile: profileFor(tplName(s.template_id)) });
+      current = { ...draft, team };
+    }
+    if (step > draft.step && draft.step === 4 && current.team.length === 0) return setError(t("wiz.err.team"));
     setBusy(true);
     try {
-      const s = await backend.onboardingSave({ ...draft, step });
+      const s = await backend.onboardingSave({ ...current, step });
       setDraft(s.draft);
       setResumed(false);
     } catch (e) {
@@ -127,6 +135,7 @@ export function Onboarding({ settings }: { settings: Settings }) {
     const team: TeamSlot[] = [];
     for (const id of ids) team.push({ slot: nextSlot(team), template_id: id, profile: profileFor(tplName(id)) });
     set({ team, route, preset });
+    setError(null);
   };
 
   const addSlot = (templateId: string) => {

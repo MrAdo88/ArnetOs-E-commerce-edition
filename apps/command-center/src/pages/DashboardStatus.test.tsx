@@ -44,3 +44,17 @@ it("negeert de late status van een vervangen backend", async () => {
   expect(result.current.aiReady).toBe(false);
   expect(result.current.aiNote).toContain("Nieuwe backend offline");
 });
+
+it("werkt de AI-status bij zodra een sleutel is opgeslagen (geen verouderde 'nog geen sleutel')", async () => {
+  const { announceSecretsChanged } = await import("../lib/events");
+  const secretStatus = vi.fn().mockResolvedValue([{ name: "openai_api_key", label: "OpenAI API-sleutel", stored: false }]);
+  context.current = { backend: { ...context.current.backend, secretStatus }, settings: { ai_provider: "openai" } };
+  const { result } = renderHook(() => useAiStatus());
+  await act(async () => { await Promise.resolve(); });
+  expect(result.current.aiReady).toBe(false);
+  expect(result.current.aiNote).toBe("Nog geen API-sleutel ingesteld");
+  secretStatus.mockResolvedValue([{ name: "openai_api_key", label: "OpenAI API-sleutel", stored: true }]);
+  await act(async () => { announceSecretsChanged(); await Promise.resolve(); await Promise.resolve(); });
+  expect(result.current.aiReady).toBe(true);
+  expect(result.current.aiNote).toBe("API-sleutel staat in de keyring");
+});

@@ -3,6 +3,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { createMockBackend } from "./mock";
+import { announceSecretsChanged } from "./events";
 import type {
   AnalysisPreview,
   Agent,
@@ -1044,8 +1045,8 @@ export const tauriBackend: Backend = {
     return invoke("patch_settings", { patch });
   },
   secretStatus: () => invoke("secret_status"),
-  setSecret: (name, value) => invoke("set_secret", { name, value }),
-  deleteSecret: (name) => invoke("delete_secret", { name }),
+  setSecret: (name, value) => invoke<void>("set_secret", { name, value }).then(announceSecretsChanged),
+  deleteSecret: (name) => invoke<void>("delete_secret", { name }).then(announceSecretsChanged),
   getEmergencyStop: () => invoke("get_emergency_stop"),
   setEmergencyStop: (active, reason) => invoke("set_emergency_stop", { active, reason }),
   readLog: (limit) => invoke("read_log", { limit }),
