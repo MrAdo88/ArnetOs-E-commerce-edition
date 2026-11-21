@@ -13,3 +13,4 @@ De beslissingen zelf staan in `docs/BESLISSINGEN.md` (doorlopende nummering). Hi
 | B235 | ARIA zegt wie wat doet (rol, specialisme, lopend werk) uit de database, zonder AI |
 | B238 | Tijdgrenzen nagelopen; git van agents begrensd (5 min) met bewakingstest |
 | B240 | Eén ingang stap 1: gedeelde wegwijzer `intentie::route` voor ARIA-chat en opdrachtbalk |
+| B241 | Eén ingang stap 2: ook de Task Commander via de wegwijzer; alle vier de ingangen lopen er nu langs |
