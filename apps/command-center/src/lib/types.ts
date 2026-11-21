@@ -2103,6 +2103,18 @@ export interface ShellLine {
   text: string;
 }
 
+/** B234: één regel in het register van al het gereedschap. */
+export interface ToolEntry {
+  id: string;
+  source: "agents" | "ai_koppeling" | "connector";
+  name: string;
+  description: string;
+  risk: "laag" | "midden" | "hoog";
+  external_write: boolean;
+  permission: string;
+  available: boolean;
+  verification: string;
+}
 /** B230: echte duur per gereedschap (laatste 200 keer), in milliseconden. */
 export interface ToolLatency {
   tool: string;
@@ -3718,7 +3730,7 @@ export interface ElevenUsage {
 }
 
 /** B211: één regel per agent in het agentscherm. */
-export type PermissionPreset = "aanbevolen" | "beperkt" | "aangepast";
+export type PermissionPreset = "aanbevolen" | "beperkt" | "ontwikkelaar" | "aangepast";
 export interface AgentLine {
   id: string;
   name: string;
@@ -3741,6 +3753,8 @@ export interface AgentPresets {
   current: PermissionPreset;
   recommended: Record<string, string[]>;
   limited: Record<string, string[]>;
+  /** B234: aanbevolen plus code-rechten; uitvoeren blijft altijd met goedkeuring. */
+  developer: Record<string, string[]>;
 }
 export interface AgentBulkResult {
   changed: string[];

@@ -15,13 +15,54 @@ use crate::store::{now, Settings};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
-use std::time::Duration;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 /// Admin GraphQL API-versie (Shopify ondersteunt elke versie ongeveer een jaar).
 pub const API_VERSION: &str = "2026-07";
 
 /// Producten met een voorraad hieronder (en voorraadbeheer aan) gelden als "bijna op".
 pub const LOW_STOCK: i64 = 5;
+
+/// SQL-filter voor bestellingen die als echte omzet meetellen: niet geannuleerd en niet
+/// onbetaald/ongeldig/volledig terugbetaald (`PENDING`, `VOIDED`, `EXPIRED`, `REFUNDED`).
+pub const COUNTED_ORDER_SQL: &str = "cancelled = 0 AND UPPER(COALESCE(financial_status, '')) NOT IN ('PENDING', 'VOIDED', 'EXPIRED', 'REFUNDED')";
+
+struct CachedToken {
+    base: String,
+    client_id: String,
+    client_secret: String,
+    token: String,
+    until: Instant,
+}
+
+static TOKEN_CACHE: Mutex<Option<CachedToken>> = Mutex::new(None);
+
+pub(crate) fn retry_delay(attempt: usize, retry_after: Option<&str>) -> Duration {
+    #[cfg(test)]
+    {
+        let _ = (attempt, retry_after);
+        Duration::from_millis(5)
+    }
+    #[cfg(not(test))]
+    {
+        let secs = retry_after
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(1u64 << attempt)
+            .clamp(1, 5);
+        Duration::from_secs(secs)
+    }
+}
+
+pub(crate) fn is_throttled_error(resp: &Value) -> bool {
+    resp["errors"].as_array().is_some_and(|errs| {
+        errs.iter().any(|e| {
+            e["extensions"]["code"].as_str().is_some_and(|c| c.eq_ignore_ascii_case("THROTTLED"))
+                || e["message"].as_str().is_some_and(|m| m.eq_ignore_ascii_case("Throttled"))
+        })
+    })
+}
 
 /// "mijnwinkel", "mijnwinkel.myshopify.com" of "https://mijnwinkel.myshopify.com/" →
 /// "mijnwinkel.myshopify.com".
@@ -86,51 +127,141 @@ pub fn access_token(settings: &Settings) -> Result<String, String> {
         .ok_or_else(|| "Vul een Client-ID en Client-secret in (of een bestaande Admin API-sleutel)".into())
 }
 
-/// Client credentials grant: Client-ID + secret → toegangssleutel (24 uur geldig).
+/// Client credentials grant: Client-ID + secret → toegangssleutel (24 uur geldig, gecached).
 pub fn exchange_token(base: &str, client_id: &str, client_secret: &str) -> Result<String, String> {
+    if let Ok(guard) = TOKEN_CACHE.lock() {
+        if let Some(c) = guard.as_ref() {
+            if c.base == base && c.client_id == client_id && c.client_secret == client_secret && Instant::now() < c.until {
+                return Ok(c.token.clone());
+            }
+        }
+    }
     let resp: Value = agent()
         .post(&format!("{base}/admin/oauth/access_token"))
         .send_form(&[("grant_type", "client_credentials"), ("client_id", client_id), ("client_secret", client_secret)])
         .map_err(http_error)?
         .into_json()
         .map_err(|_| "Shopify gaf een onverwacht antwoord")?;
-    resp["access_token"]
+    let tok = resp["access_token"]
         .as_str()
         .filter(|t| !t.is_empty())
         .map(str::to_string)
-        .ok_or_else(|| "Shopify gaf geen toegangssleutel terug".into())
+        .ok_or_else(|| "Shopify gaf geen toegangssleutel terug".to_string())?;
+    let ttl = resp["expires_in"].as_u64().unwrap_or(23 * 3600).saturating_sub(60).max(60);
+    if let Ok(mut guard) = TOKEN_CACHE.lock() {
+        *guard = Some(CachedToken {
+            base: base.to_string(),
+            client_id: client_id.to_string(),
+            client_secret: client_secret.to_string(),
+            token: tok.clone(),
+            until: Instant::now() + Duration::from_secs(ttl),
+        });
+    }
+    Ok(tok)
+}
+
+/// Verwijdert GraphQL-commentaar (`#...`) maar laat `#` binnen tekenreeksen (`"..."` en `"""..."""`) intact,
+/// zodat een tekenreeks met `#` nooit een daaropvolgende `mutation` kan verbergen.
+fn strip_graphql_comments(query: &str) -> String {
+    let bytes = query.as_bytes();
+    let mut out = String::with_capacity(query.len());
+    let mut i = 0;
+    let mut in_str = false;
+    let mut in_block = false;
+    while i < bytes.len() {
+        if in_block {
+            if bytes[i..].starts_with(b"\\\"\"\"") {
+                out.push_str("\\\"\"\"");
+                i += 4;
+                continue;
+            }
+            if bytes[i..].starts_with(b"\"\"\"") {
+                out.push_str("\"\"\"");
+                i += 3;
+                in_block = false;
+                continue;
+            }
+            let ch = query[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        } else if in_str {
+            if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                out.push('\\');
+                let next = query[i + 1..].chars().next().unwrap();
+                out.push(next);
+                i += 1 + next.len_utf8();
+                continue;
+            }
+            let ch = query[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+            if ch == '"' || ch == '\n' {
+                in_str = false;
+            }
+        } else if bytes[i] == b'#' {
+            while i < bytes.len() && bytes[i] != b'\n' {
+                i += 1;
+            }
+            out.push(' ');
+        } else if bytes[i..].starts_with(b"\"\"\"") {
+            out.push_str("\"\"\"");
+            i += 3;
+            in_block = true;
+        } else if bytes[i] == b'"' {
+            out.push('"');
+            i += 1;
+            in_str = true;
+        } else {
+            let ch = query[i..].chars().next().unwrap();
+            out.push(ch);
+            i += ch.len_utf8();
+        }
+    }
+    out
 }
 
 /// Is dit een alleen-lezen GraphQL-verzoek? Mutaties en abonnementen worden geweigerd.
 pub fn is_read_only(query: &str) -> bool {
-    // Commentaarregels en witruimte negeren; elk 'mutation'/'subscription'-woord weigeren.
-    let code: String = query.lines().map(|l| l.split('#').next().unwrap_or("")).collect::<Vec<_>>().join(" ");
+    // Commentaar buiten tekenreeksen negeren; elk 'mutation'/'subscription'-woord weigeren.
+    let code = strip_graphql_comments(query);
     let words: Vec<&str> = code.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty()).collect();
     let first = code.trim_start().chars().next();
     let starts_ok = first == Some('{') || words.first() == Some(&"query");
     starts_ok && !words.iter().any(|w| *w == "mutation" || *w == "subscription")
 }
 
-/// Voert een GraphQL-query uit. Weigert alles wat geen leesverzoek is.
+/// Voert een GraphQL-query uit. Weigert alles wat geen leesverzoek is; herprobeert bij 429/THROTTLED.
 pub fn graphql(base: &str, token: &str, query: &str, variables: Value) -> Result<Value, String> {
     if !is_read_only(query) {
         return Err("Geweigerd: de Shopify-agent mag alleen lezen".into());
     }
-    let resp: Value = agent()
-        .post(&format!("{base}/admin/api/{API_VERSION}/graphql.json"))
-        .set("X-Shopify-Access-Token", token)
-        .send_json(json!({ "query": query, "variables": variables }))
-        .map_err(http_error)?
-        .into_json()
-        .map_err(|_| "Shopify gaf een onverwacht antwoord")?;
-    if let Some(errors) = resp["errors"].as_array().filter(|e| !e.is_empty()) {
-        let msg = errors[0]["message"].as_str().unwrap_or("onbekende fout");
-        if msg.contains("Access denied") {
-            return Err(format!("Shopify: geen toegang ({msg}). Geef de app de rechten read_products en read_orders"));
+    for attempt in 0..3 {
+        let resp: Value = match agent()
+            .post(&format!("{base}/admin/api/{API_VERSION}/graphql.json"))
+            .set("X-Shopify-Access-Token", token)
+            .send_json(json!({ "query": query, "variables": variables }))
+        {
+            Ok(r) => r.into_json().map_err(|_| "Shopify gaf een onverwacht antwoord")?,
+            Err(ureq::Error::Status(429, r)) if attempt < 2 => {
+                std::thread::sleep(retry_delay(attempt, r.header("Retry-After")));
+                continue;
+            }
+            Err(e) => return Err(http_error(e)),
+        };
+        if is_throttled_error(&resp) && attempt < 2 {
+            std::thread::sleep(retry_delay(attempt, None));
+            continue;
         }
-        return Err(format!("Shopify: {msg}"));
+        if let Some(errors) = resp["errors"].as_array().filter(|e| !e.is_empty()) {
+            let msg = errors[0]["message"].as_str().unwrap_or("onbekende fout");
+            if msg.contains("Access denied") {
+                return Err(format!("Shopify: geen toegang ({msg}). Geef de app de rechten read_products en read_orders"));
+            }
+            return Err(format!("Shopify: {msg}"));
+        }
+        return Ok(resp["data"].clone());
     }
-    Ok(resp["data"].clone())
+    Err("Shopify: te veel verzoeken, later opnieuw".into())
 }
 
 const SHOP_QUERY: &str = "query { shop { name currencyCode myshopifyDomain } }";
@@ -153,6 +284,7 @@ const ORDERS_QUERY: &str = "query Bestellingen($after: String, $q: String) {
   orders(first: 25, after: $after, query: $q, sortKey: CREATED_AT, reverse: true) {
     pageInfo { hasNextPage endCursor }
     nodes { id name createdAt displayFinancialStatus displayFulfillmentStatus cancelledAt
+      currentTotalPriceSet { shopMoney { amount } }
       totalPriceSet { shopMoney { amount } }
       totalTaxSet { shopMoney { amount } }
       taxLines { ratePercentage priceSet { shopMoney { amount } } }
@@ -187,9 +319,31 @@ fn paged(base: &str, token: &str, query: &str, field: &str, extra: Value, max_pa
         if conn["pageInfo"]["hasNextPage"].as_bool() != Some(true) {
             break;
         }
-        after = conn["pageInfo"]["endCursor"].as_str().map(str::to_string);
+        after = conn["pageInfo"]["endCursor"].as_str().filter(|c| !c.is_empty()).map(str::to_string);
+        if after.is_none() {
+            break;
+        }
     }
     Ok(nodes)
+}
+
+/// Ontdubbelt nodes op `id` (laatst geziene wint, met behoud van volgorde) zodat verschuivingen
+/// over cursorpagina's tijdens een live synchronisatie nooit op een UNIQUE-fout crashen.
+fn dedup_by_id(nodes: Vec<Value>) -> Vec<Value> {
+    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut out: Vec<Value> = Vec::with_capacity(nodes.len());
+    for node in nodes {
+        let id = node["id"].as_str().unwrap_or_default().to_string();
+        if !id.is_empty() {
+            if let Some(&pos) = index.get(&id) {
+                out[pos] = node;
+                continue;
+            }
+            index.insert(id, out.len());
+        }
+        out.push(node);
+    }
+    out
 }
 
 #[derive(Clone, Debug, Serialize, PartialEq)]
@@ -231,9 +385,9 @@ pub const SYNC_DAYS: i64 = 60;
 pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, String> {
     let shop = shop_info(base, token)?;
     // 25 producten x (10 foto's + 20 varianten) per pagina blijft onder Shopify's querykosten (1000).
-    let products = paged(base, token, PRODUCTS_QUERY, "products", json!({}), 80)?;
+    let products = dedup_by_id(paged(base, token, PRODUCTS_QUERY, "products", json!({}), 80)?);
     let since = (chrono::Local::now() - chrono::Duration::days(SYNC_DAYS)).format("%Y-%m-%d").to_string();
-    let orders = paged(base, token, ORDERS_QUERY, "orders", json!({ "q": format!("created_at:>={since}") }), 160)?;
+    let orders = dedup_by_id(paged(base, token, ORDERS_QUERY, "orders", json!({ "q": format!("created_at:>={since}") }), 160)?);
 
     let tx = conn.unchecked_transaction().map_err(err)?;
     tx.execute("DELETE FROM shopify_products", []).map_err(err)?;
@@ -244,7 +398,7 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
     for p in &products {
         let media = p["media"]["nodes"].as_array().cloned().unwrap_or_default();
         tx.execute(
-            "INSERT INTO shopify_products
+            "INSERT OR REPLACE INTO shopify_products
              (id, title, status, inventory, tracks_inventory, price_cents, description_len, seo_title, seo_description, media_count, media_missing_alt)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
@@ -292,7 +446,7 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
             .map(|d| d.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string())
             .unwrap_or_default();
         tx.execute(
-            "INSERT INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents, tax_cents, tax_lines, fulfillment_status)
+            "INSERT OR REPLACE INTO shopify_orders (id, name, created_at, day, financial_status, cancelled, total_cents, tax_cents, tax_lines, fulfillment_status)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 o["id"].as_str().unwrap_or_default(),
@@ -301,7 +455,11 @@ pub fn sync(conn: &Connection, base: &str, token: &str) -> Result<SyncReport, St
                 local_day,
                 o["displayFinancialStatus"].as_str().unwrap_or_default(),
                 !o["cancelledAt"].is_null(),
-                o["totalPriceSet"]["shopMoney"]["amount"].as_str().and_then(parse_money).unwrap_or(0),
+                o["currentTotalPriceSet"]["shopMoney"]["amount"]
+                    .as_str()
+                    .or_else(|| o["totalPriceSet"]["shopMoney"]["amount"].as_str())
+                    .and_then(parse_money)
+                    .unwrap_or(0),
                 o["totalTaxSet"]["shopMoney"]["amount"].as_str().and_then(parse_money).unwrap_or(0),
                 tax_lines(&o["taxLines"]),
                 o["displayFulfillmentStatus"].as_str().unwrap_or_default(),
@@ -451,7 +609,7 @@ pub fn summary(conn: &Connection) -> Result<Summary, String> {
         .unwrap_or((None, None, None, None));
     let revenue_on = |day: &str| -> Result<(Cents, i64), String> {
         conn.query_row(
-            "SELECT COALESCE(SUM(total_cents), 0), COUNT(*) FROM shopify_orders WHERE day = ?1 AND cancelled = 0",
+            &format!("SELECT COALESCE(SUM(total_cents), 0), COUNT(*) FROM shopify_orders WHERE day = ?1 AND {COUNTED_ORDER_SQL}"),
             [day],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -559,6 +717,9 @@ pub mod tests {
         assert!(!is_read_only("query { shop { name } } mutation X { a }"));
         assert!(!is_read_only("subscription { x }"));
         assert!(!is_read_only("  # commentaar\n mutation { x }"));
+        // Een `#` binnen een tekenreeks mag een daaropvolgende mutation niet verbergen.
+        assert!(!is_read_only("query { a(x: \"#\") } mutation { productDelete(input: {id: \"1\"}) { deletedProductId } }"));
+        assert!(!is_read_only("query { a(x: \"\"\"#\"\"\") } mutation { x }"));
         // Geen netwerk nodig: poort 9 luistert niet, toch komt de weigering eerst.
         let e = graphql("http://127.0.0.1:9", "t", "mutation { x }", json!({})).unwrap_err();
         assert!(e.contains("alleen lezen"));
@@ -646,5 +807,47 @@ pub mod tests {
         record_error(&conn, "Winkel niet gevonden").unwrap();
         assert!(!sync_due(&conn, 15).unwrap(), "niet elke ronde opnieuw proberen");
         assert_eq!(summary(&conn).unwrap().last_error.as_deref(), Some("Winkel niet gevonden"));
+    }
+
+    #[test]
+    fn token_exchange_caches_valid_token() {
+        // Testserver antwoordt maar 1 keer; de 2e aanroep moet uit de cache komen.
+        let (url, h) = serve(vec![("200 OK", json!({"access_token": "tok_cached", "expires_in": 86399}).to_string())]);
+        assert_eq!(exchange_token(&url, "cid-cache", "sec-cache").unwrap(), "tok_cached");
+        assert_eq!(exchange_token(&url, "cid-cache", "sec-cache").unwrap(), "tok_cached");
+        assert_eq!(h.join().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn graphql_retries_on_429_and_throttled() {
+        let throttled = json!({"errors": [{"message": "Throttled", "extensions": {"code": "THROTTLED"}}]}).to_string();
+        let (url, h) = serve(vec![("429 Too Many Requests", "{}".into()), ("200 OK", throttled), ("200 OK", shop_body())]);
+        let d = graphql(&url, "tok", SHOP_QUERY, json!({})).unwrap();
+        assert_eq!(d["shop"]["name"], "Testwinkel");
+        assert_eq!(h.join().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn sync_handles_duplicate_cursor_items_and_current_total() {
+        let now = chrono::Utc::now().to_rfc3339();
+        let p1 = json!({"data": {"products": {"pageInfo": {"hasNextPage": true, "endCursor": "c1"}, "nodes": [
+            {"id": "gid://shopify/Product/1", "title": "Hoes oud", "status": "ACTIVE", "totalInventory": 3, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "24.95"}}}
+        ]}}}).to_string();
+        let p2 = json!({"data": {"products": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
+            {"id": "gid://shopify/Product/1", "title": "Hoes nieuw", "status": "ACTIVE", "totalInventory": 2, "tracksInventory": true, "priceRangeV2": {"minVariantPrice": {"amount": "24.95"}}}
+        ]}}}).to_string();
+        let orders_dup = json!({"data": {"orders": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [
+            {"id": "gid://shopify/Order/9", "name": "#1009", "createdAt": now, "displayFinancialStatus": "PARTIALLY_REFUNDED", "cancelledAt": null,
+             "totalPriceSet": {"shopMoney": {"amount": "50.00"}}, "currentTotalPriceSet": {"shopMoney": {"amount": "30.00"}}, "lineItems": {"nodes": []}},
+            {"id": "gid://shopify/Order/9", "name": "#1009", "createdAt": now, "displayFinancialStatus": "PARTIALLY_REFUNDED", "cancelledAt": null,
+             "totalPriceSet": {"shopMoney": {"amount": "50.00"}}, "currentTotalPriceSet": {"shopMoney": {"amount": "30.00"}}, "lineItems": {"nodes": []}}
+        ]}}}).to_string();
+        let conn = open_in_memory().unwrap();
+        let (url, h) = serve(vec![("200 OK", shop_body()), ("200 OK", p1), ("200 OK", p2), ("200 OK", orders_dup)]);
+        let rep = sync(&conn, &url, "tok").unwrap();
+        h.join().unwrap();
+        assert_eq!((rep.products, rep.orders), (1, 1));
+        assert_eq!(products(&conn).unwrap()[0].title, "Hoes nieuw");
+        assert_eq!(summary(&conn).unwrap().revenue_today_cents, 3_000, "currentTotalPriceSet gaat voor na gedeeltelijke terugbetaling");
     }
 }

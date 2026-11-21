@@ -38,9 +38,11 @@ import type {
   WorkItem,
   WorkStep,
   ToolLatency,
+  ToolEntry,
   DevActivity,
   CodeerHulp,
   ShellLine,
+  VoiceInfo,
   VoiceOpts,
   VoiceLibraryOverview,
   DesignPreview,
@@ -522,6 +524,8 @@ export interface Backend {
   workSteps(id: number): Promise<WorkStep[]>;
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
+  /** B234: één register van al het gereedschap. */
+  toolRegistry(): Promise<ToolEntry[]>;
   /** Ontwikkelactiviteit (B167): echte stappen, werkkopieën, downloads en vaardigheden. */
   devActivity(): Promise<DevActivity>;
   /** AI-codeerhulp (B180): overzicht en installeren (alleen na klik + bevestiging van de gebruiker). */
@@ -682,7 +686,7 @@ export interface Backend {
   agentsOverview(): Promise<AgentLine[]>;
   agentPresets(agentId: string): Promise<AgentPresets>;
   /** Rechtenvoorkeuze voor één agent, of (agentId null) voor het hele team. Het geldrecht blijft zoals het was. */
-  agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt"): Promise<AgentBulkResult>;
+  agentApplyPreset(agentId: string | null, preset: "aanbevolen" | "beperkt" | "ontwikkelaar"): Promise<AgentBulkResult>;
   /** Eén model voor alle agents: iedereen volgt de AI uit Instellingen. Eigen keuzes blijven, tenzij replaceOverrides. */
   agentsUseDefaultModel(replaceOverrides: boolean): Promise<AgentBulkResult>;
   /** Agents met een AI die niet gekoppeld is, met het voorstel waar ze naartoe kunnen. Verandert niets. */
@@ -819,6 +823,8 @@ export interface Backend {
   voiceInstallStt(model: string): Promise<void>;
   voiceInstallEngine(): Promise<void>;
   voiceInstallVoice(id: string): Promise<void>;
+  /** Eigen Piper-stem (.onnx + .onnx.json, bijv. van piperhub.org of Hugging Face) installeren. */
+  voiceInstallCustom(id: string, onnxUrl: string, jsonUrl?: string): Promise<VoiceInfo>;
   /** B224: echte voortgang van lopende spraakdownloads. */
   voiceDownloadProgress(): Promise<DownloadProgress[]>;
   voiceRemoveVoice(id: string): Promise<void>;
@@ -1166,6 +1172,7 @@ export const tauriBackend: Backend = {
   workList: () => invoke("work_list"),
   workSteps: (id) => invoke("work_steps", { id }),
   toolLatency: () => invoke("tool_latency"),
+  toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),
   codeerhulpOverzicht: () => invoke("codeerhulp_overzicht"),
   codeerhulpInstalleren: (id) => invoke("codeerhulp_installeren", { id }),
@@ -1501,6 +1508,7 @@ export const tauriBackend: Backend = {
   voiceInstallStt: (model) => invoke("voice_install_stt", { model }),
   voiceInstallEngine: () => invoke("voice_install_engine"),
   voiceInstallVoice: (id) => invoke("voice_install_voice", { id }),
+  voiceInstallCustom: (id, onnxUrl, jsonUrl) => invoke("voice_install_custom", { id, onnxUrl, jsonUrl: jsonUrl?.trim() ? jsonUrl.trim() : null }),
   voiceDownloadProgress: () => invoke("voice_download_progress"),
   voiceRemoveVoice: (id) => invoke("voice_remove_voice", { id }),
   voiceTranscribe: (audio, lang) => invoke("voice_transcribe", { audio, lang }),

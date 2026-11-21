@@ -6,7 +6,7 @@ import { errorText } from "../lib/api";
 import { AI_PROVIDERS, ARNET_LLM_FIT_LABEL, formatLlmMetrics } from "../lib/rules";
 import { centsToInput, parseEuroInput, formatCents } from "../lib/format";
 import { parseFxRatePpm } from "../lib/finopsFx";
-import type { AiConnectOverview, AiModelUsage, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport, ToolLatency } from "../lib/types";
+import type { AiConnectOverview, AiModelUsage, ArnetLlmCatalogEntry, ArnetLlmCatalogProgress, ArnetLlmModel, ArnetLlmRuntimeInfo, ArnetLlmPlan, ArnetLlmPreview, Benchmark, PullProgress, SecretStatus, FinopsPolicy, FinopsReservation, PublicPriceReference, FinopsReconcileCandidate, FinopsAccountCostSnapshot, FinopsAuditReport, ToolLatency, ToolEntry } from "../lib/types";
 import { McpCard } from "./SettingsPage";
 import { BrandIcon } from "../components/BrandIcon";
 
@@ -357,6 +357,67 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
 
 /** Activiteitencentrum: wat AI-koppelingen, de browser en de AI-modellen recent deden (uit het logboek). */
 /** B148 (AUIC fase 2): verbruik per model uit de eigen boekhouding van ARNET. */
+const SOURCE_LABEL: Record<ToolEntry["source"], string> = { agents: "Agents", ai_koppeling: "AI-koppeling", connector: "Koppeling" };
+
+/** B234: één register van al het gereedschap: wat er is, wat het mag en wat het riskeert. */
+export function ToolRegistry() {
+  const { backend } = useApp();
+  const [rows, setRows] = useState<ToolEntry[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    backend
+      .toolRegistry()
+      .then((list) => {
+        if (active) setRows(list);
+      })
+      .catch(() => {
+        if (active) {
+          setRows(null);
+          setFailed(true);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [backend]);
+  if (failed) return <p className="muted">Het gereedschap kon niet gelezen worden.</p>;
+  if (rows === null) return <p className="muted">Gereedschap laden…</p>;
+  return (
+    <section className="stack" role="region" aria-label="Register van al het gereedschap">
+      <p className="muted">
+        {rows.length} gereedschappen. Alles wat iets buiten ARNET verandert, wordt nooit twee keer uitgevoerd en vraagt standaard jouw goedkeuring.
+      </p>
+      <table className="log-table">
+        <thead>
+          <tr>
+            <th>Gereedschap</th>
+            <th>Voor</th>
+            <th>Risico</th>
+            <th>Recht</th>
+            <th>Nu</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.id} title={`${r.description}\nControle: ${r.verification}`}>
+              <td>
+                {r.name}
+                {r.external_write && <small className="muted"> · verandert iets buiten ARNET</small>}
+              </td>
+              <td>{SOURCE_LABEL[r.source]}</td>
+              <td>{r.risk}</td>
+              <td>{r.permission}</td>
+              <td>{r.available ? "beschikbaar" : "uit"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </section>
+  );
+}
+
 /** B230: hoe snel elk gereedschap echt is (gemeten bij elke uitvoering). */
 export function ToolSpeed() {
   const { backend } = useApp();
@@ -1122,6 +1183,9 @@ export function AiConnect() {
       </Fold>
       <Fold title="AI-apps en assistenten koppelen" hint="Claude-app, ChatGPT en andere assistenten laten werken met ARNET">
         <McpCard />
+      </Fold>
+      <Fold title="Al het gereedschap" hint="Eén register: wat agents, de AI-koppeling en je koppelingen kunnen, met risico en rechten">
+        <ToolRegistry />
       </Fold>
       <Fold title="Verbruik en activiteit" hint="Wat elk model gebruikte en wat AI-koppelingen deden">
         <ModelUsage />

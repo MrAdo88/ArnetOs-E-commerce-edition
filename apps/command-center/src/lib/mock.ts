@@ -509,8 +509,14 @@ function mockPresets(agent: Agent, current: Record<string, string[]>): AgentPres
   }
   const recommended = sortTools(base);
   const lim = sortTools(limited);
+  // B234: ontwikkelaar = aanbevolen + bestanden lezen/schrijven/uitvoeren + internet lezen (zelfde regels als agentbeheer.rs).
+  const dev: Record<string, string[]> = structuredClone(recommended);
+  dev.bestanden = [...(dev.bestanden ?? []), "lezen", "schrijven", "uitvoeren"];
+  dev.web = [...(dev.web ?? []), "lezen"];
+  const developer = sortTools(dev);
   const now = JSON.stringify(sortTools(current));
-  return { current: now === JSON.stringify(recommended) ? "aanbevolen" : now === JSON.stringify(lim) ? "beperkt" : "aangepast", recommended, limited: lim };
+  const currentPreset = now === JSON.stringify(recommended) ? "aanbevolen" : now === JSON.stringify(lim) ? "beperkt" : now === JSON.stringify(developer) ? "ontwikkelaar" : "aangepast";
+  return { current: currentPreset, recommended, limited: lim, developer };
 }
 
 function mockAgentConfig(agent: Agent): AgentConfig {
@@ -1053,11 +1059,19 @@ export function createMockBackend(
   // Spraak (B83) in de demo: niets is vooraf geïnstalleerd, net als op een nieuwe computer.
   let piperInstalled = false;
   const installedVoices = new Set<string>();
+  const customVoices: { id: string; label: string; lang: string; size: number; license: string }[] = [];
   const DEMO_VOICES = [
     { id: "nl_NL-ronnie-medium", label: "Ronnie (Nederlands, man)", lang: "nl", size: 62_955_084, license: "CC0" },
     { id: "nl_NL-pim-medium", label: "Pim (Nederlands, man)", lang: "nl", size: 63_521_087, license: "CC0" },
     { id: "nl_BE-nathalie-medium", label: "Nathalie (Vlaams, vrouw)", lang: "nl", size: 63_206_173, license: "CC0" },
-    { id: "en_GB-cori-medium", label: "Cori (Engels, vrouw)", lang: "en", size: 63_536_345, license: "publiek domein" },
+    { id: "nl_BE-rdh-medium", label: "RDH (Vlaams, man)", lang: "nl", size: 63_227_441, license: "CC0" },
+    { id: "en_GB-cori-medium", label: "Cori (Brits Engels, vrouw)", lang: "en", size: 63_536_345, license: "publiek domein" },
+    { id: "jarvis-medium", label: "Jarvis (Brits Engels, man — medium, PiperHub)", lang: "en", size: 63_518_304, license: "MIT" },
+    { id: "jarvis-high", label: "Jarvis (Brits Engels, man — hoog, PiperHub)", lang: "en", size: 114_206_273, license: "MIT" },
+    { id: "en_US-joe-medium", label: "Joe (Amerikaans Engels, man)", lang: "en", size: 63_206_088, license: "CC0" },
+    { id: "en_US-bryce-medium", label: "Bryce (Amerikaans Engels, man)", lang: "en", size: 63_536_345, license: "publiek domein" },
+    { id: "en_US-kristin-medium", label: "Kristin (Amerikaans Engels, vrouw)", lang: "en", size: 63_536_347, license: "publiek domein" },
+    { id: "en_GB-alba-medium", label: "Alba (Schots Engels, vrouw)", lang: "en", size: 63_206_182, license: "CC-BY-4.0" },
   ];
   const CHECKLIST = [
     "Licht en camera getest",
@@ -3880,12 +3894,12 @@ export function createMockBackend(
       for (const a of list) {
         const st = agentStore(a.id);
         const pre = mockPresets(a, st.current.config.tools);
-        const tools = preset === "aanbevolen" ? pre.recommended : pre.limited;
+        const tools = preset === "aanbevolen" ? pre.recommended : preset === "ontwikkelaar" ? pre.developer : pre.limited;
         if (JSON.stringify(sortTools(st.current.config.tools)) === JSON.stringify(tools)) {
           out.unchanged.push(a.name);
           continue;
         }
-        await api.agentSettingsSave(a.id, { ...structuredClone(st.current.config), tools }, preset === "aanbevolen" ? "aanbevolen rechten" : "beperkte rechten");
+        await api.agentSettingsSave(a.id, { ...structuredClone(st.current.config), tools }, preset === "aanbevolen" ? "aanbevolen rechten" : preset === "ontwikkelaar" ? "ontwikkelaarsrechten" : "beperkte rechten");
         out.changed.push(a.name);
       }
       return out;
@@ -4132,6 +4146,14 @@ export function createMockBackend(
     async workBoard(rootId) {
       // De demo heeft geen echte agents die samenwerken: het bord blijft leeg (zie arnet-core/teambord.rs).
       return (workBoards.get(rootId) ?? []).map((x) => ({ ...x }));
+    },
+    async toolRegistry() {
+      // Demo: een kleine greep uit het echte register (zelfde velden en regels als capabilities.rs).
+      return [
+        { id: "web.lezen", source: "agents", name: "web.lezen", description: "Een openbare webpagina lezen", risk: "laag", external_write: false, permission: 'per agent: recht "web lezen"', available: true, verification: "De gelezen uitkomst is het resultaat; de eindcontrole toetst die aan de criteria" },
+        { id: "winkel.prijs", source: "agents", name: "winkel.prijs", description: "De prijs van een product aanpassen", risk: "hoog", external_write: true, permission: 'per agent: recht "winkel schrijven"', available: true, verification: "Na de wijziging opnieuw ophalen uit Shopify, bol.com of WooCommerce en vergelijken" },
+        { id: "mcp:arnet_get_tasks", source: "ai_koppeling", name: "arnet_get_tasks", description: "Recente taken van de agents met status en resultaat.", risk: "laag", external_write: false, permission: 'AI-koppeling aan met recht "lezen"', available: false, verification: "De uitkomst is het resultaat" },
+      ];
     },
     async toolLatency() {
       // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
@@ -5297,7 +5319,10 @@ export function createMockBackend(
         { id: "small" as const, label: "Nauwkeurig (488 MB, beter Nederlands, ongeveer 3× zo traag)", size: 487_601_967, installed: installedModels.has("small"), downloading: null },
           { id: "turbo" as const, label: "Beste (574 MB, veel beter Nederlands, trager op een gewone computer)", size: 574_041_195, installed: installedModels.has("turbo"), downloading: null },
       ];
-      const voices = DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) }));
+      const voices = [
+        ...DEMO_VOICES.map((v) => ({ ...v, installed: installedVoices.has(v.id) })),
+        ...customVoices.map((v) => ({ ...v, installed: true })),
+      ];
       return {
         stt_program: true,
         stt_models,
@@ -5324,12 +5349,28 @@ export function createMockBackend(
       installedVoices.add(id);
       append("Stem geïnstalleerd", `${v.label} (controlesom klopt)`);
     },
+    async voiceInstallCustom(id, onnxUrl) {
+      const u = onnxUrl.trim();
+      if (!u.startsWith("https://") || !u.split("?")[0].toLowerCase().endsWith(".onnx")) {
+        throw "Alleen veilige https://-adressen eindigend op .onnx van Hugging Face, PiperHub of GitHub zijn toegestaan";
+      }
+      const cleanId = (id.trim() || u.split("?")[0].split("/").pop()?.replace(/\.onnx$/i, "") || "").replace(/[^a-zA-Z0-9._-]/g, "-");
+      if (!cleanId || DEMO_VOICES.some((x) => x.id === cleanId)) throw "Ongeldige of al bestaande stemnaam";
+      const info = { id: cleanId, label: `${cleanId} (eigen Piper-stem, en)`, lang: "en", size: 63_500_000, license: "eigen stem", installed: true };
+      const idx = customVoices.findIndex((x) => x.id === cleanId);
+      if (idx >= 0) customVoices[idx] = info;
+      else customVoices.push(info);
+      append("Eigen Piper-stem geïnstalleerd", info.label);
+      return info;
+    },
     async voiceDownloadProgress() {
       // Demo: installeren gaat direct, er loopt dus nooit iets.
       return [];
     },
     async voiceRemoveVoice(id) {
       installedVoices.delete(id);
+      const idx = customVoices.findIndex((x) => x.id === id);
+      if (idx >= 0) customVoices.splice(idx, 1);
       append("Stem verwijderd", id);
     },
     async voiceTranscribe(audio) {

@@ -347,8 +347,112 @@ fn sleutels_wissen(paths: &crate::store::Paths, id: &str, keys: &[&str], mut del
     Ok(())
 }
 
+// --- B234 (Harness 2.0): één register van al het gereedschap ---
+
+/// Eén regel in het gereedschapsregister. Het gereedschap zelf blijft in zijn eigen module
+/// (`werk::TOOLS` voor agents, `mcp::tools` voor de AI-koppeling, `connector_tools` voor externe
+/// koppelingen); dit is de ene plek om te vragen wat er is, wat het mag en wat het riskeert.
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct ToolEntry {
+    /// Uniek over alle bronnen: "web.lezen", "mcp:arnet_get_tasks", "connector:Notion/search".
+    pub id: String,
+    /// "agents" (werkstromen), "ai_koppeling" (Claude-app en andere AI's via MCP) of "connector".
+    pub source: String,
+    pub name: String,
+    pub description: String,
+    /// laag, midden of hoog (zie `werk::ToolProfile`).
+    pub risk: String,
+    /// Verandert iets buiten ARNET (en wordt dus nooit dubbel uitgevoerd, B230).
+    pub external_write: bool,
+    /// Welk recht of welke instelling nodig is, in gewone taal.
+    pub permission: String,
+    /// Mag het nu gebruikt worden (instelling aan / recht gegeven)? Agentgereedschap: per agent.
+    pub available: bool,
+    pub verification: String,
+}
+
+pub fn tool_registry(conn: &rusqlite::Connection, settings: &Settings) -> Result<Vec<ToolEntry>, String> {
+    let mut out: Vec<ToolEntry> = crate::werk::tool_profiles()
+        .into_iter()
+        .map(|p| ToolEntry {
+            id: p.id.to_string(),
+            source: "agents".into(),
+            name: p.id.to_string(),
+            description: crate::werk::TOOLS.iter().find(|t| t.id == p.id).map(|t| t.description.to_string()).unwrap_or_default(),
+            risk: p.risk.into(),
+            external_write: p.external_write,
+            permission: format!("per agent: recht \"{} {}\"", p.category, p.op),
+            available: true,
+            verification: p.verification.into(),
+        })
+        .collect();
+    for t in crate::mcp::tools() {
+        out.push(ToolEntry {
+            id: format!("mcp:{}", t.name),
+            source: "ai_koppeling".into(),
+            name: t.name.into(),
+            description: t.description.into(),
+            risk: if matches!(t.scope, "lezen" | "altijd") { "laag" } else { "midden" }.into(),
+            external_write: false,
+            permission: if t.scope == "altijd" { "altijd (alleen informatie over ARNET)".into() } else { format!("AI-koppeling aan met recht \"{}\"", t.scope) },
+            available: crate::mcp::allowed(settings, t.scope),
+            verification: if t.scope == "voorstellen" { "Wacht op jouw goedkeuring bij Goedkeuringen".into() } else { "De uitkomst is het resultaat".into() },
+        });
+    }
+    for s in crate::connector::servers(conn)? {
+        for t in s.tools {
+            out.push(ToolEntry {
+                id: format!("connector:{}/{}", s.name, t.name),
+                source: "connector".into(),
+                name: t.name.clone(),
+                description: t.description.clone(),
+                risk: if t.read_only { "laag" } else { "hoog" }.into(),
+                external_write: !t.read_only,
+                permission: match t.permission.as_str() {
+                    "lezen" => "aan (alleen lezen)".into(),
+                    "akkoord" => "aan, elke keer met jouw goedkeuring".into(),
+                    _ => "uit".into(),
+                },
+                available: t.permission != "uit",
+                verification: if t.read_only { "Opgave van de dienst: alleen lezen (ARNET kan dat niet controleren)".into() } else { "Goedkeuring vooraf; uitkomst in het logboek".into() },
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// Gereedschap opzoeken op id (ook met een andere schrijfwijze van hoofdletters). `None` = bestaat niet.
+pub fn find_tool<'a>(registry: &'a [ToolEntry], id: &str) -> Option<&'a ToolEntry> {
+    registry.iter().find(|t| t.id.eq_ignore_ascii_case(id.trim()))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn b234_een_register_voor_al_het_gereedschap() {
+        let conn = crate::db::open_in_memory().unwrap();
+        conn.execute("INSERT INTO connector_servers (id, name, kind, command, args, url, created_at, updated_at) VALUES (1, 'Notion', 'programma', 'x', '[]', '', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')", []).unwrap();
+        crate::connector::store_tools(&conn, 1, &[("search".into(), "Zoeken".into(), true, "{}".into()), ("create_page".into(), "Pagina maken".into(), false, "{}".into())]).unwrap();
+        let reg = super::tool_registry(&conn, &Settings::default()).unwrap();
+        // Alle drie de bronnen, met unieke ids
+        assert_eq!(reg.iter().filter(|t| t.source == "agents").count(), crate::werk::TOOLS.len());
+        assert_eq!(reg.iter().filter(|t| t.source == "ai_koppeling").count(), crate::mcp::tools().len());
+        let mut ids: Vec<&str> = reg.iter().map(|t| t.id.as_str()).collect();
+        ids.sort_unstable();
+        let n = ids.len();
+        ids.dedup();
+        assert_eq!(ids.len(), n, "geen dubbele ids");
+        // Zelfde velden en eerlijke stand
+        let web = super::find_tool(&reg, "WEB.LEZEN").unwrap();
+        assert_eq!((web.risk.as_str(), web.external_write), ("laag", false));
+        assert!(super::find_tool(&reg, "winkel.prijs").unwrap().external_write);
+        let create = super::find_tool(&reg, "connector:Notion/create_page").unwrap();
+        assert!(create.external_write && create.risk == "hoog" && !create.available, "nieuw connectorgereedschap staat uit");
+        // AI-koppeling uit: alleen "altijd"-gereedschap beschikbaar
+        assert!(reg.iter().filter(|t| t.source == "ai_koppeling").all(|t| t.available == t.permission.starts_with("altijd")));
+        assert!(super::find_tool(&reg, "bestaat.niet").is_none());
+    }
+
     use super::*;
 
     fn caps(settings: &Settings, secrets: &[&str], accounts: &[&str], emergency: bool) -> Vec<Capability> {

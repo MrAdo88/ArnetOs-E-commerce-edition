@@ -1050,6 +1050,30 @@ describe("Command Center", () => {
     expect(document.body.textContent).not.toContain("demo-sleutel");
   });
 
+  it("Al het gereedschap (B234): één register met bron, risico, recht en stand", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const reg = within(await screen.findByRole("region", { name: "Register van al het gereedschap" }));
+    expect(reg.getByText(/3 gereedschappen/)).toBeTruthy();
+    const price = (await reg.findByText("winkel.prijs")).closest("tr") as HTMLElement;
+    expect(price.textContent).toContain("verandert iets buiten ARNET");
+    expect(price.textContent).toContain("hoog");
+    const mcp = reg.getByText("arnet_get_tasks").closest("tr") as HTMLElement;
+    expect(mcp.textContent).toContain("AI-koppeling");
+    expect(mcp.textContent).toContain("uit");
+  });
+
+  it("Al het gereedschap (B234): toont laadmelding tijdens ophalen in plaats van foutmelding", async () => {
+    const base = createMockBackend();
+    const pendingBackend = { ...base, toolRegistry: () => new Promise<never>(() => {}) };
+    render(<App backend={pendingBackend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    expect(await screen.findByText("Gereedschap laden…")).toBeTruthy();
+    expect(screen.queryByText("Het gereedschap kon niet gelezen worden.")).toBeNull();
+  });
+
   it("Snelheid van gereedschap (B230): echte metingen met P50/P95, leeg is eerlijk leeg", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
@@ -2264,6 +2288,25 @@ describe("Command Center", () => {
     // Verwijderen kan weer
     fireEvent.click(within((await main.findByText(/Stem · Cori/)).closest("tr")!).getByRole("button", { name: /verwijderen/ }));
     await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "en_GB-cori-medium")?.installed).toBe(false));
+  });
+
+  it("Voice Studio: Jarvis (PiperHub), extra Piper-stemmen en eigen .onnx-stem toevoegen", async () => {
+    const backend = createMockBackend();
+    await backend.voiceInstallEngine();
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("Voice Studio");
+    const main = within(screen.getByRole("main"));
+    // Jarvis (medium & hoog) staat direct in de stemlijst en kan gedownload worden.
+    const jarvisRow = (await main.findByText(/Stem · Jarvis \(Brits Engels, man — medium, PiperHub\)/)).closest("tr")!;
+    expect(await main.findByText(/Stem · Jarvis \(Brits Engels, man — hoog, PiperHub\)/)).toBeTruthy();
+    fireEvent.click(within(jarvisRow).getByRole("button", { name: /Downloaden/ }));
+    await waitFor(async () => expect((await backend.voiceStatus()).voices.find((v) => v.id === "jarvis-medium")?.installed).toBe(true));
+    // Eigen Piper-stem toevoegen via URL (bijv. van piperhub.org / Hugging Face).
+    fireEvent.change(main.getByLabelText("URL naar .onnx-bestand"), { target: { value: "https://huggingface.co/example/custom-british.onnx" } });
+    fireEvent.click(main.getByRole("button", { name: /Eigen Piper-stem downloaden/ }));
+    expect(await main.findByText(/custom-british \(eigen Piper-stem, en\).*geïnstalleerd/)).toBeTruthy();
+    expect((await backend.voiceStatus()).voices.some((v) => v.id === "custom-british" && v.installed)).toBe(true);
   });
 
   it("Rechterbalk: rode teller telt wachtende goedkeuringen en nieuw klaar werk (B82)", () => {
@@ -4234,6 +4277,13 @@ describe("Eenvoudiger agents, tekst en knoppen (B211)", () => {
     fireEvent.click(panel.getByRole("button", { name: "Beperkte rechten toepassen" }));
     expect(await panel.findByText("Beperkte rechten toegepast.")).toBeTruthy();
     expect((await backend.agentPresets("shopify")).current).toBe("beperkt");
+    // B234: Ontwikkelaar toont welke code-rechten erbij komen en past ze toe.
+    fireEvent.click(within(panel.getByRole("group", { name: "Rechten van deze agent" })).getByRole("button", { name: "Ontwikkelaar" }));
+    expect(panel.getByText(/Tests draaien, toepassen en pushen vragen elke keer jouw goedkeuring/)).toBeTruthy();
+    fireEvent.click(panel.getByRole("button", { name: "Ontwikkelaarsrechten toepassen" }));
+    expect(await panel.findByText("Ontwikkelaarsrechten toegepast.")).toBeTruthy();
+    expect((await backend.agentPresets("shopify")).current).toBe("ontwikkelaar");
+    expect((await backend.agentSettings("shopify")).stored.config.tools.bestanden).toEqual(expect.arrayContaining(["lezen", "schrijven", "uitvoeren"]));
     fireEvent.click(panel.getByRole("tab", { name: "Zelfstandigheid" }));
     fireEvent.click(await panel.findByRole("button", { name: /^3 · / }));
     fireEvent.click(panel.getByRole("button", { name: "Opslaan" }));

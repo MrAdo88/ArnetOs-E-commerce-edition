@@ -10,16 +10,16 @@ founder of een native test het bevestigt (zie `BLOCKERS.md`).
 | Onderdeel | Gewicht | Criteria getest | Score | Status |
 |---|---|---|---|---|
 | Context & Intent | 10% | 4/5: ja/nee in context ✔, toestemming per actie ✔, verwijzingen ✔, contextbudget voor alle aanbieders ✔ (B233); ✗ één ingang voor intentie (nu vier parsers) | 8,0 | IN PROGRESS |
-| Tool & Capability Engine | 15% | 4/7: register met rechten ✔, risico/kosten/controle per tool ✔ (B230), lezen/web/weer/nieuws/bestanden ✔, gemeten duur en mislukkingen per tool ✔ (B230, V65); ✗ centrale time-outs, ✗ één register voor werk/MCP/connectors, ✗ tools selecteren per taak | 8,6 | IN PROGRESS |
+| Tool & Capability Engine | 15% | 6/7: register met rechten ✔, risico/kosten/controle per tool ✔ (B230), lezen/web/weer/nieuws/bestanden ✔, gemeten duur en mislukkingen per tool ✔ (B230, V65), één register voor werk/MCP/connectors ✔ (B234), gereedschap per agent op rechten gefilterd ✔ (per taak bewust niet, B234); ✗ centrale, afgedwongen time-outs | 12,9 | IN PROGRESS |
 | Model Router | 10% | 5/6: nooit ongekoppeld model ✔, geen stille betaalde vervanger ✔, één model voor alle ✔, reden van keuze bewaard en zichtbaar ✔ (B230, V64), stand "alleen gratis AI op deze computer" ✔ (B230); ✗ latency/kosten per model in de keuze | 8,3 | IN PROGRESS |
 | Task Execution | 15% | 6/7: statussen bewaard ✔, ongeldige overgangen geweigerd ✔ (B230), externe write idempotent ✔ (B230), stoppen ✔, pauzeren/hervatten ✔, pogingenteller ✔; ✗ kosten en tijd per opdracht | 12,9 | TESTED |
 | Verification & Recovery | 15% | 7/7: geen klaar zonder controle ✔ (B230), controle per soort actie ✔, aangevraagd/gestart/geslaagd/gecontroleerd apart ✔, vervanger binnen budget ✔, foutsoorten herkend ✔, herstel na herstart ✔, oplopende wachttijd tussen pogingen ✔ (B230) | 15,0 | TESTED |
 | Persistent Memory | 10% | 6/6: bronnen ✔, goedkeuren/wijzigen/wissen ✔, geheimen geweigerd ✔, werk hervat na herstart ✔, reden modelkeuze bewaard ✔ (B230), tegenstrijdig/verouderd gemarkeerd ✔ (B233) | 10,0 | TESTED |
 | Multi-Agent | 10% | 5/6: delegeren met grenzen ✔, rechten ontvanger ✔, niet dubbel ✔, gecontroleerde overdracht ✔, belasting ✔; ✗ ARIA legt uit wie wat doet (niet getest) | 8,3 | TESTED |
-| Security & Permissions | 5% | 5/6: noodstop ✔, goedkeuring/limieten ✔, keyring ✔, injectie ✔, SSRF ✔; ✗ profielen Recommended/Advanced/Developer (nu Aanbevolen/Beperkt/Aangepast) | 4,2 | IN PROGRESS |
+| Security & Permissions | 5% | 6/6: noodstop ✔, goedkeuring/limieten ✔, keyring ✔, injectie ✔, SSRF ✔, profielen Aanbevolen/Aangepast(=Uitgebreid)/Ontwikkelaar ✔ (B234) | 5,0 | TESTED |
 | UI, Monitoring & Latency | 5% | 5/5: live venster ✔, echte dashboardcijfers ✔, kosten zichtbaar ✔, P50/P95 per gereedschap ✔ (B230), spoor per opdracht met model ✔ (B233). Nog niet: latency van de spraakketen in de kern bewaren | 5,0 | TESTED |
 | End-to-End Acceptance | 5% | 20/20 getest tegen nagebootste diensten (`ACCEPTANCE.md`) | 5,0 | TESTED |
-| **Totaal** | 100% | | **±85% getest** | |
+| **Totaal** | 100% | | **±90% getest** | |
 
 **Geverifieerd in de echte app: nog niet gemeten (0%).** De founder meldde eerder echte problemen
 (ARIA-lus, Marketing-agent faalde op een niet-gekoppelde AI); die zijn opgelost in B208–B211, maar
@@ -36,13 +36,14 @@ alleen met tests bewezen.
 - B233 (fase 3): spoor per opdracht met het gebruikte AI-model (stap "model", ook in het live venster);
   contextbudget voor online AI (boven 100k tokens netjes ingekort); geheugen markeert tegenstrijdige
   (nieuwste gaat voor) en verouderde kennis.
+- B234 (fase 4): één gereedschapsregister (`capabilities::tool_registry`, zichtbaar in AI Connect); ontbrekend
+  gereedschap wijst via het register de weg (T07); rechtenprofiel Ontwikkelaar.
 
 ## Eerstvolgende taken (in deze volgorde)
-1. Eén register voor werk-, MCP- en connectorgereedschap (dubbel werk opheffen).
-2. Centrale time-outs per gereedschap (echt afgedwongen; nu hebben netwerk- en testgereedschap eigen grenzen in hun module).
-3. Eén ingang voor intentie (nu `assistent`, `opdracht`, `commander::propose` en `ariaActies.ts`).
-4. Profielen Recommended/Advanced/Developer (nu Aanbevolen/Beperkt/Aangepast).
-5. Tools per taak selecteren (niet alle 65 beschrijvingen in elke opdracht).
+1. Eén ingang voor intentie (nu `assistent`, `opdracht`, `commander::propose` en `ariaActies.ts`).
+2. Centrale, afgedwongen time-outs per gereedschap (nu hebben netwerk- en testgereedschap eigen grenzen in hun module).
+3. Multi-agent: test dat ARIA uitlegt welke agent waarvoor verantwoordelijk is.
+4. Verificatie in de echte app (founder, na een release).
 
 ## Hervatten in een nieuwe sessie
 1. Lees dit bestand, `ACCEPTANCE.md` en `BLOCKERS.md`.
