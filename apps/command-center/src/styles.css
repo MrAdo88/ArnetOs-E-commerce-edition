@@ -3928,3 +3928,14 @@ html[data-kleur="licht"] .rt-code { background: rgba(15, 23, 42, 0.06); }
 .rt-table th { background: var(--surface-2); font-weight: 700; }
 .rt-table tr:last-child td { border-bottom: 0; }
 .aria-work-result { display: flex; flex-direction: column; gap: 6px; }
+
+/* Lage schermen (laptop 1366×768 of 1440×900 met grote tekst): het gesprek met ARIA was daar 34 px hoog (één regel)
+   en met een gekozen personage viel ook de Praat-knop buiten beeld (klanttest UX-006, akkoord founder 21-11).
+   Het personage onder het portret klapt daarom in en het bovenste deel wordt compacter: de Praat-knop en de vier
+   knoppen blijven zichtbaar en het gesprek krijgt ongeveer het dubbele. Gemeten in de echte app op 1440×900. */
+@media (max-height: 820px) {
+  .rail-voice .aria-avatar { display: none; }
+  .rail-profile, .rail-portrait { height: 134px; }
+  .rail-voice .kitt-house { height: 24px; min-height: 0; }
+  .shell.with-rail > .rail .rail-scroll, .rail.drawer .rail-scroll { min-height: 252px; }
+}

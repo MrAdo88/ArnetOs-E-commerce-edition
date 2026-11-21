@@ -428,7 +428,7 @@ fn run(conn: &Connection, paths: &Paths, opts: &Options, report: &mut Report) ->
     }
 
     // 3. Demo: de CEO-agent deelt een nieuwe taak uit.
-    if settings.demo_mode && demo_due(conn, opts)? && approvals::pending_count(conn)? < opts.max_pending {
+    if demo_work_allowed(settings.demo_mode, settings.welcome_done, crate::onboarding::load(paths).finished) && demo_due(conn, opts)? && approvals::pending_count(conn)? < opts.max_pending {
         guard(paths)?;
         report.demo_task = Some(demo_step(conn, paths)?);
     }
@@ -541,6 +541,19 @@ fn shopify_step(conn: &Connection, paths: &Paths, settings: &Settings) -> Result
     }
 }
 
+/// Mag de CEO-agent nog voorbeeldtaken en voorbeeldvoorstellen uitdelen? Alleen in demo-modus én zolang de
+/// gebruiker de welkomstwizard niet heeft afgerond. Daarna heeft hij een eigen team: voorbeeldwerk ("3
+/// producten bijna uitverkocht: Bamboe telefoonhoes …", "12 facturen versturen") staat dan tussen zijn echte
+/// werk en lijkt op echt werk (klanttest UX-007, akkoord founder 21-11). De voorbeeldcijfers op het
+/// dashboard blijven, met het label "Voorbeeld".
+///
+/// Ook niet zolang de wizard nog openstaat (`welcome_seen` is dan nog onwaar): anders staat er na de wizard
+/// toch een voorbeeldtaak die tijdens het invullen is aangemaakt. Voorbeeldwerk is er dus alleen voor wie de
+/// wizard heeft overgeslagen en ARNET eerst wil bekijken.
+pub fn demo_work_allowed(demo_mode: bool, welcome_seen: bool, wizard_finished: bool) -> bool {
+    demo_mode && welcome_seen && !wizard_finished
+}
+
 fn demo_due(conn: &Connection, opts: &Options) -> Result<bool, String> {
     let Some(last) = tasks::last_demo_created(conn)? else { return Ok(true) };
     let last = chrono::DateTime::parse_from_rfc3339(&last).map_err(|e| e.to_string())?;
@@ -599,7 +612,8 @@ mod tests {
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         // Geen AI bereikbaar in tests: de briefing gebruikt de vaste tekst.
         // Bureaubladmeldingen via `true`: lukt altijd, zonder echt scherm.
-        save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, ..Settings::default() }).unwrap();
+        // welcome_done: de wizard is gezien (overgeslagen); alleen dan deelt de CEO-agent voorbeeldwerk uit (UX-007).
+        save_settings(&p, &Settings { ollama_url: "http://127.0.0.1:9".into(), quiet_from: 0, quiet_until: 0, welcome_done: true, ..Settings::default() }).unwrap();
         let opts = Options { demo_interval_secs: 0, max_pending: 5, desktop_program: "true".into(), ..Options::default() };
         (d, p, open_in_memory().unwrap(), opts)
     }

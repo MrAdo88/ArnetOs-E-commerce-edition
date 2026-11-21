@@ -21,7 +21,7 @@ echte app · **Open** = nog niet opgelost.
 | AUTO-003 | ARIA, automatisering | Automatisering via ARIA geweigerd: "De naam … is 1 tot 80 tekens" (ronde 2) | defect | High | Hersteld en hertest |
 | ARIA-001 | ARIA | Zonder AI geen enkel antwoord, ook niet op vragen over ARNET zelf | ontbreekt | High | Open |
 | SHOPIFY-001 | Shopify koppelen | Vraagt dat je zelf een app maakt in het Shopify Dev Dashboard | ontwerp | High | Open |
-| UX-006 | ARIA-paneel | Gespreksvak één regel hoog op een laptopscherm | ontwerp | High | Open (jouw besluit nodig) |
+| UX-006 | ARIA-paneel | Gespreksvak één regel hoog op een laptopscherm | ontwerp | High | Deels hersteld en hertest (ronde 5): 34 → 67 punten en de Praat-knop blijft zichtbaar; nog steeds krap |
 | ARIA-005 | ARIA | Noemt een winkel die niet gevonden werd "gekoppeld" (ronde 2) | defect | Medium | Hersteld en hertest |
 | CORE-004 | AI instellen | Na wisselen van aanbieder blijft het oude model staan; elke vraag faalt met "model 'gpt-6-luna' not found" (ronde 2) | defect | Medium | Hersteld en hertest |
 | ARIA-008 | ARIA | "Ik open verkooprapport-2025.xlsx" voor een bestand dat niet bestaat (ronde 2) | defect | Medium | Hersteld en hertest (ronde 4): "Ik kan geen bestand vinden … Er is niets geopend" |
@@ -34,7 +34,7 @@ echte app · **Open** = nog niet opgelost.
 | UX-003 | Wizard | Teamvoorstel vraagt extra klik; "Verder" geeft een fout | ontwerp | Medium | Hersteld en hertest |
 | UX-005 | AI instellen | Uitkomst "Verbinding testen" staat buiten beeld | ontwerp | Medium | Hersteld en hertest |
 | INT-001 | Instellingen | Kopjes "bol.com" en "WooCommerce" onzichtbaar | defect | Medium | Hersteld en hertest |
-| UX-007 | Taken, Goedkeuringen | Voorbeeldvoorstellen en voorbeeldtaken blijven komen bij een nieuwe klant | ontwerp | Medium | Open (jouw besluit nodig) |
+| UX-007 | Taken, Goedkeuringen | Voorbeeldvoorstellen en voorbeeldtaken blijven komen bij een nieuwe klant | ontwerp | Medium | Hersteld en hertest (ronde 5): geen voorbeeldwerk tijdens of na de wizard |
 | META-001 | Meta Ads | Alleen lezen; sleutel van een "systeemgebruiker" nodig | ontbreekt | Medium | Open |
 | AUTO-002 | Automatisering | Probeert drie keer (±1,5 minuut) terwijl er geen AI gekoppeld is | ontwerp | Low | Hersteld (test geslaagd; nog niet opnieuw gedaan in de echte app; staat op de werktak) |
 | CORE-003 | Statusbalk | Een door de aanbieder geweigerde sleutel telt als "klaar" | defect | Low | Open |

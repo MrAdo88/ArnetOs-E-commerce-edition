@@ -587,6 +587,11 @@ mod tests {
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM agents", [], |r| r.get::<_, i64>(0)).unwrap(), n_agents);
         assert_eq!(planner::list(&conn).unwrap().len(), 2);
         assert!(load(&p).finished && load_settings(&p).unwrap().welcome_done);
+        // Na de wizard deelt de CEO-agent geen voorbeeldwerk meer uit (UX-007); ervoor nog wel.
+        assert!(!crate::runtime::demo_work_allowed(true, true, load(&p).finished));
+        // Wizard overgeslagen: voorbeeldwerk mag. Wizard nog open, of demo-modus uit: niet.
+        assert!(crate::runtime::demo_work_allowed(true, true, false));
+        assert!(!crate::runtime::demo_work_allowed(true, false, false) && !crate::runtime::demo_work_allowed(false, true, false));
         assert_eq!(load_settings(&p).unwrap().company_name, "Groene Tanden");
         assert_eq!(crate::werkruimte::list(&p)[0].name, "Groene Tanden");
     }
