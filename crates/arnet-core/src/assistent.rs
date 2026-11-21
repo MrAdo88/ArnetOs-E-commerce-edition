@@ -308,6 +308,47 @@ pub fn wants_work(text: &str) -> bool {
 
 /// Vraagt de gebruiker met zoveel woorden om het werk door te geven aan een agent of het team
 /// ("stuur dit door naar een agent", "zet Marketing hierop", "forward this to an agent")? B210.
+/// B235: vraagt de gebruiker wie in het team wat doet of waarvoor verantwoordelijk is?
+pub fn asks_who_does_what(text: &str) -> bool {
+    let t = text.to_lowercase();
+    [
+        "wie doet wat", "wie is verantwoordelijk", "wie zijn verantwoordelijk", "welke agent doet", "welke agents doen", "wie zit er in mijn team",
+        "wie zitten er in mijn team", "wie zijn mijn agents", "wat doen mijn agents", "wie van het team doet", "wie doet er wat",
+        "who does what", "who is responsible", "who's responsible", "which agent does", "who is on my team", "who's on my team", "what do my agents do",
+    ]
+    .iter()
+    .any(|p| t.contains(p))
+}
+
+/// B235: per agent de rol, het specialisme en wat hij nu echt doet (lopende werkstromen), uit de database.
+fn who_does_what(conn: &Connection, lang: Lang) -> Result<String, String> {
+    let team = specialists(conn)?;
+    let work = crate::werk::list(conn, 300)?;
+    let open = |id: &str| -> Vec<String> {
+        work.iter()
+            .filter(|w| w.agent_id == id && !matches!(w.state.as_str(), crate::werk::COMPLETED | crate::werk::CANCELLED | crate::werk::FAILED))
+            .take(2)
+            .map(|w| format!("\"{}\"", w.title))
+            .collect()
+    };
+    let (head, now, idle, empty) = match lang {
+        Lang::Nl => ("Zo is het werk verdeeld (uit ARNET zelf, niet geraden):", "nu bezig met", "nu geen lopend werk", "Er staan nog geen actieve agents in je team. Je voegt ze toe bij Agents."),
+        Lang::En => ("This is how the work is divided (from ARNET itself, not guessed):", "now working on", "no work running now", "There are no active agents in your team yet. Add them under Agents."),
+        Lang::Ar => ("هكذا يتوزع العمل (من ARNET نفسه، وليس تخمينًا):", "يعمل الآن على", "لا يوجد عمل جارٍ الآن", "لا يوجد وكلاء نشطون في فريقك بعد. أضفهم من صفحة الوكلاء."),
+    };
+    if team.is_empty() {
+        return Ok(empty.into());
+    }
+    let mut lines = vec![head.to_string()];
+    for a in &team {
+        let spec = if a.specialism.trim().is_empty() { String::new() } else { format!(" ({})", a.specialism.trim()) };
+        let w = open(&a.id);
+        let doing = if w.is_empty() { idle.to_string() } else { format!("{now} {}", w.join(", ")) };
+        lines.push(format!("- {}: {}{spec}; {doing}", a.name, a.role));
+    }
+    Ok(lines.join("\n"))
+}
+
 pub fn asks_team(text: &str) -> bool {
     const STEMS: [&str; 22] = [
         "doorsturen", "stuur door", "stuur dit door", "stuur het door", "doorgeven", "geef door", "geef dit door", "geef het door",
@@ -845,6 +886,12 @@ fn respond(
         add_message(conn, id, "assistent", lang.declined())?;
         return view(conn, id);
     }
+    // B235 (Harness 2.0): "wie doet wat?" — een vast antwoord uit de echte gegevens, zonder AI-aanroep.
+    if asks_who_does_what(text) {
+        add_message(conn, id, "gebruiker", text)?;
+        add_message(conn, id, "assistent", &who_does_what(conn, lang)?)?;
+        return view(conn, id);
+    }
     let context = format!("{} {text}", earlier.iter().rev().take(3).cloned().collect::<Vec<_>>().join(" "));
     add_message(conn, id, "gebruiker", text)?;
     let prompt = format!(
@@ -1207,6 +1254,24 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let p = Paths { config_dir: d.path().join("c"), data_dir: d.path().join("d") };
         (d, p, open_in_memory().unwrap())
+    }
+
+    #[test]
+    fn b235_wie_doet_wat_uit_de_echte_gegevens_zonder_ai() {
+        let (_d, p, conn) = setup();
+        assert!(asks_who_does_what("Wie doet wat in mijn team?") && asks_who_does_what("Who is responsible for invoices?"));
+        assert!(!asks_who_does_what("Maak een factuur voor Jansen") && !asks_who_does_what("Wat is het weer?"));
+        // Echt werk van Marketing
+        crate::werk::create(&conn, &p, &crate::werk::NewWork { agent_id: "marketing".into(), title: "Zomeractie plannen".into(), description: "Plan de zomeractie".into(), required_outputs: String::new(), acceptance_criteria: String::new(), priority: 2 }).unwrap();
+        let answer = who_does_what(&conn, Lang::Nl).unwrap();
+        let marketing = answer.lines().find(|l| l.contains("Marketing")).unwrap();
+        assert!(marketing.contains("nu bezig met \"Zomeractie plannen\""), "{answer}");
+        assert!(answer.lines().any(|l| l.contains("nu geen lopend werk")), "{answer}");
+        assert!(answer.starts_with("Zo is het werk verdeeld"));
+        // In het gesprek: antwoord zonder AI (geen AI-dienst nodig; een dode Ollama mag geen fout geven)
+        let settings = Settings { ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let v = ask(&conn, &p, &settings, &Endpoints::default(), None, "Wie doet wat?").unwrap();
+        assert!(v.messages.last().unwrap().content.contains("Zomeractie plannen"), "{:?}", v.messages.last());
     }
 
     #[test]

@@ -15,11 +15,11 @@ founder of een native test het bevestigt (zie `BLOCKERS.md`).
 | Task Execution | 15% | 6/7: statussen bewaard ✔, ongeldige overgangen geweigerd ✔ (B230), externe write idempotent ✔ (B230), stoppen ✔, pauzeren/hervatten ✔, pogingenteller ✔; ✗ kosten en tijd per opdracht | 12,9 | TESTED |
 | Verification & Recovery | 15% | 7/7: geen klaar zonder controle ✔ (B230), controle per soort actie ✔, aangevraagd/gestart/geslaagd/gecontroleerd apart ✔, vervanger binnen budget ✔, foutsoorten herkend ✔, herstel na herstart ✔, oplopende wachttijd tussen pogingen ✔ (B230) | 15,0 | TESTED |
 | Persistent Memory | 10% | 6/6: bronnen ✔, goedkeuren/wijzigen/wissen ✔, geheimen geweigerd ✔, werk hervat na herstart ✔, reden modelkeuze bewaard ✔ (B230), tegenstrijdig/verouderd gemarkeerd ✔ (B233) | 10,0 | TESTED |
-| Multi-Agent | 10% | 5/6: delegeren met grenzen ✔, rechten ontvanger ✔, niet dubbel ✔, gecontroleerde overdracht ✔, belasting ✔; ✗ ARIA legt uit wie wat doet (niet getest) | 8,3 | TESTED |
+| Multi-Agent | 10% | 6/6: delegeren met grenzen ✔, rechten ontvanger ✔, niet dubbel ✔, gecontroleerde overdracht ✔, belasting ✔, ARIA legt uit wie wat doet ✔ (B235, uit de echte gegevens) | 10,0 | TESTED |
 | Security & Permissions | 5% | 6/6: noodstop ✔, goedkeuring/limieten ✔, keyring ✔, injectie ✔, SSRF ✔, profielen Aanbevolen/Aangepast(=Uitgebreid)/Ontwikkelaar ✔ (B234) | 5,0 | TESTED |
 | UI, Monitoring & Latency | 5% | 5/5: live venster ✔, echte dashboardcijfers ✔, kosten zichtbaar ✔, P50/P95 per gereedschap ✔ (B230), spoor per opdracht met model ✔ (B233). Nog niet: latency van de spraakketen in de kern bewaren | 5,0 | TESTED |
 | End-to-End Acceptance | 5% | 20/20 getest tegen nagebootste diensten (`ACCEPTANCE.md`) | 5,0 | TESTED |
-| **Totaal** | 100% | | **±90% getest** | |
+| **Totaal** | 100% | | **±92% getest** | |
 
 **Geverifieerd in de echte app: nog niet gemeten (0%).** De founder meldde eerder echte problemen
 (ARIA-lus, Marketing-agent faalde op een niet-gekoppelde AI); die zijn opgelost in B208–B211, maar
@@ -42,7 +42,6 @@ alleen met tests bewezen.
 ## Eerstvolgende taken (in deze volgorde)
 1. Eén ingang voor intentie (nu `assistent`, `opdracht`, `commander::propose` en `ariaActies.ts`).
 2. Centrale, afgedwongen time-outs per gereedschap (nu hebben netwerk- en testgereedschap eigen grenzen in hun module).
-3. Multi-agent: test dat ARIA uitlegt welke agent waarvoor verantwoordelijk is.
 4. Verificatie in de echte app (founder, na een release).
 
 ## Hervatten in een nieuwe sessie
