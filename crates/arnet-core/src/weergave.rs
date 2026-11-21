@@ -223,6 +223,19 @@ impl Weergave {
         if self.chat_language.is_empty() { &self.ui_language } else { &self.chat_language }
     }
 
+    /// Taal voor de spraakherkenning (B239). "auto" liet Whisper per stukje gokken, waardoor Nederlands en Engels
+    /// door elkaar kwamen; nu: de eigen keuze, anders de gesprekstaal, anders Nederlands.
+    pub fn stt_lang(&self) -> &str {
+        let ok = |l: &str| ["nl", "en", "ar"].contains(&l);
+        if ok(&self.voice_lang) {
+            &self.voice_lang
+        } else if ok(self.chat_lang()) {
+            self.chat_lang()
+        } else {
+            "nl"
+        }
+    }
+
     /// Taal voor zakelijke content: de eigen keuze, anders de interfacetaal.
     pub fn content_lang(&self) -> &str {
         if self.content_language.is_empty() { &self.ui_language } else { &self.content_language }
@@ -399,6 +412,11 @@ mod tests {
         // Oud bestand zonder deze velden: blijft werken.
         std::fs::write(p.global_config_dir().join("weergave.json"), r#"{"theme":"licht"}"#).unwrap();
         assert_eq!(load(&p).ui_language, "");
+        // B239: spraakherkenning nooit meer op "auto" (gaf Nederlands en Engels door elkaar)
+        let d = Weergave::default();
+        assert_eq!(d.stt_lang(), "nl", "niets gekozen: Nederlands");
+        assert_eq!(Weergave { ui_language: "en".into(), ..d.clone() }.stt_lang(), "en", "volgt de taal van ARNET");
+        assert_eq!(Weergave { ui_language: "en".into(), voice_lang: "nl".into(), ..d.clone() }.stt_lang(), "nl", "eigen keuze gaat voor");
     }
 
     #[test]

@@ -218,7 +218,7 @@ export function VoiceStudio() {
           <label className="field">
             <span>Taal van wat je zegt</span>
             <select value={weergave.voice_lang} onChange={(e) => setWeergave({ voice_lang: e.target.value as Weergave["voice_lang"] })}>
-              <option value="auto">Automatisch herkennen</option>
+              <option value="auto">Automatisch (taal van ARNET, anders Nederlands)</option>
               <option value="nl">Nederlands</option>
               <option value="en">Engels</option>
               <option value="ar">Arabisch</option>
