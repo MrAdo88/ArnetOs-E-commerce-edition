@@ -38,7 +38,16 @@ jobs:
             crates/arnet-core -> target
             runtime -> target
             apps/command-center/src-tauri -> target
+          cache-targets: false
           save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      # De workflow verwijdert target-mappen later bewust om schijfruimte vrij te maken.
+      # Cache daarom de cargo-audit executable apart; cargo registry blijft via rust-cache.
+      - name: Cache cargo-audit binary
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-audit
+          key: cargo-audit-${{ runner.os }}-${{ runner.arch }}-v1
 
       # Gedownloade pakketten bewaren: de Azure-spiegel van Ubuntu leverde soms maar ±40 kB/s
       - name: Pakketcache terughalen
