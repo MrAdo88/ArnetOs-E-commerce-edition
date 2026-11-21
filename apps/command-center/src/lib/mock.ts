@@ -4126,6 +4126,14 @@ export function createMockBackend(
       // De demo heeft geen echte agents die samenwerken: het bord blijft leeg (zie arnet-core/teambord.rs).
       return (workBoards.get(rootId) ?? []).map((x) => ({ ...x }));
     },
+    async toolRegistry() {
+      // Demo: een kleine greep uit het echte register (zelfde velden en regels als capabilities.rs).
+      return [
+        { id: "web.lezen", source: "agents", name: "web.lezen", description: "Een openbare webpagina lezen", risk: "laag", external_write: false, permission: 'per agent: recht "web lezen"', available: true, verification: "De gelezen uitkomst is het resultaat; de eindcontrole toetst die aan de criteria" },
+        { id: "winkel.prijs", source: "agents", name: "winkel.prijs", description: "De prijs van een product aanpassen", risk: "hoog", external_write: true, permission: 'per agent: recht "winkel schrijven"', available: true, verification: "Na de wijziging opnieuw ophalen uit Shopify, bol.com of WooCommerce en vergelijken" },
+        { id: "mcp:arnet_get_tasks", source: "ai_koppeling", name: "arnet_get_tasks", description: "Recente taken van de agents met status en resultaat.", risk: "laag", external_write: false, permission: 'AI-koppeling aan met recht "lezen"', available: false, verification: "De uitkomst is het resultaat" },
+      ];
+    },
     async toolLatency() {
       // Demo: er draait geen echt gereedschap, dus er is niets gemeten (geen verzonnen tijden).
       return [];

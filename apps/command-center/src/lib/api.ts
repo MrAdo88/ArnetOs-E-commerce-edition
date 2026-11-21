@@ -37,6 +37,7 @@ import type {
   WorkItem,
   WorkStep,
   ToolLatency,
+  ToolEntry,
   DevActivity,
   CodeerHulp,
   ShellLine,
@@ -521,6 +522,8 @@ export interface Backend {
   workSteps(id: number): Promise<WorkStep[]>;
   /** B230: echte duur per gereedschap (P50/P95). */
   toolLatency(): Promise<ToolLatency[]>;
+  /** B234: één register van al het gereedschap. */
+  toolRegistry(): Promise<ToolEntry[]>;
   /** Ontwikkelactiviteit (B167): echte stappen, werkkopieën, downloads en vaardigheden. */
   devActivity(): Promise<DevActivity>;
   /** AI-codeerhulp (B180): overzicht en installeren (alleen na klik + bevestiging van de gebruiker). */
@@ -1165,6 +1168,7 @@ export const tauriBackend: Backend = {
   workList: () => invoke("work_list"),
   workSteps: (id) => invoke("work_steps", { id }),
   toolLatency: () => invoke("tool_latency"),
+  toolRegistry: () => invoke("tool_registry"),
   devActivity: () => invoke("dev_activity"),
   codeerhulpOverzicht: () => invoke("codeerhulp_overzicht"),
   codeerhulpInstalleren: (id) => invoke("codeerhulp_installeren", { id }),

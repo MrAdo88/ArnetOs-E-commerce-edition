@@ -1050,6 +1050,20 @@ describe("Command Center", () => {
     expect(document.body.textContent).not.toContain("demo-sleutel");
   });
 
+  it("Al het gereedschap (B234): één register met bron, risico, recht en stand", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const reg = within(await screen.findByRole("region", { name: "Register van al het gereedschap" }));
+    expect(reg.getByText(/3 gereedschappen/)).toBeTruthy();
+    const price = (await reg.findByText("winkel.prijs")).closest("tr") as HTMLElement;
+    expect(price.textContent).toContain("verandert iets buiten ARNET");
+    expect(price.textContent).toContain("hoog");
+    const mcp = reg.getByText("arnet_get_tasks").closest("tr") as HTMLElement;
+    expect(mcp.textContent).toContain("AI-koppeling");
+    expect(mcp.textContent).toContain("uit");
+  });
+
   it("Snelheid van gereedschap (B230): echte metingen met P50/P95, leeg is eerlijk leeg", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");
