@@ -116,6 +116,10 @@ jobs:
         run: |
           python3 tools/check_sqlite_security_floor.py
           python3 tools/check-pdf-reader.py
+          # De bouwmappen zijn hierna niet meer nodig (ze worden niet bewaard). Zonder opruimen raakte de schijf
+          # van de runner vol tijdens het bouwen van cargo-audit ("No space left on device", run 44913303098).
+          rm -rf crates/arnet-core/target runtime/target apps/command-center/src-tauri/target
+          df -h / | tail -1
           cargo install cargo-audit --locked --quiet
           for lock in crates/arnet-core/Cargo.lock runtime/Cargo.lock apps/command-center/src-tauri/Cargo.lock; do
             cargo audit --file "$lock"
