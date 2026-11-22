@@ -207,10 +207,21 @@ Schrijf in het Nederlands.";
 
 /// Vraagt de AI om een plan. Lukt dat niet (geen AI, ongeldig antwoord), dan een eerlijke fout: de
 /// gebruiker stelt het plan dan zelf samen.
-pub fn propose(conn: &Connection, settings: &Settings, endpoints: &Endpoints, text: &str) -> Result<Plan, String> {
+pub fn propose(conn: &Connection, paths: &crate::store::Paths, settings: &Settings, endpoints: &Endpoints, text: &str) -> Result<Plan, String> {
     let text = text.trim();
     if text.is_empty() || too_long(text, MAX_TEXT) {
         return Err("Beschrijf wat er moet gebeuren (max. 2.000 tekens)".into());
+    }
+    // B246 (één ingang, stap 2): dezelfde wegwijzer als de ARIA-chat en de opdrachtbalk. Een vraag is
+    // geen plan: dan geen AI-plan dat taken bedenkt, maar meteen het antwoord uit ARNET zelf.
+    let answer = match crate::intentie::route(text) {
+        crate::intentie::Route::WieDoetWat => Some(crate::assistent::who_does_what_nl(conn)?),
+        crate::intentie::Route::DataVraag { onderwerp, periode } => Some(crate::opdracht::answer_question(conn, paths, settings, onderwerp, periode)?),
+        crate::intentie::Route::WinkelStatus => Some(crate::assistent::shop_status(conn, settings)),
+        crate::intentie::Route::Overig => None,
+    };
+    if let Some(a) = answer {
+        return Err(format!("{QUESTION_NOT_PLAN}{a}"));
     }
     let avail = available_agents(conn)?;
     let list = avail.iter().map(|a| format!("- {} ({}): {}", a.id, a.name, a.role)).collect::<Vec<_>>().join("\n");
@@ -219,6 +230,9 @@ pub fn propose(conn: &Connection, settings: &Settings, endpoints: &Endpoints, te
     let ids: Vec<String> = avail.iter().map(|a| a.id.clone()).collect();
     plan_from_answer(&answer, text, &ids)
 }
+
+/// B246: begin van de melding als de opdracht eigenlijk een vraag is (het antwoord volgt erachter).
+pub const QUESTION_NOT_PLAN: &str = "Dit is een vraag, geen plan. Het antwoord (uit ARNET zelf, zonder AI): ";
 
 /// Leest het AI-antwoord (robuust, B154) en controleert het. Geen reparaties die iets verzinnen.
 fn plan_from_answer(answer: &str, text: &str, avail: &[String]) -> Result<Plan, String> {
@@ -496,6 +510,19 @@ pub fn start_workflow(conn: &Connection, paths: &Paths, id: &str, values: &BTree
 mod tests {
     use super::*;
     use crate::db;
+
+    #[test]
+    fn b246_task_commander_beantwoordt_een_vraag_in_plaats_van_een_plan() {
+        let (_d, p, conn) = setup();
+        let dead = Settings { ai_provider: "ollama".into(), ollama_url: "http://127.0.0.1:9".into(), ..Settings::default() };
+        let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Hoeveel goedkeuringen wachten er?").unwrap_err();
+        assert!(e.starts_with(QUESTION_NOT_PLAN) && e.contains("goedkeuring"), "{e}");
+        let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Wie doet wat?").unwrap_err();
+        assert!(e.contains("Zo is het werk verdeeld"), "{e}");
+        // Een echte opdracht gaat nog steeds naar de AI (die er hier niet is: eerlijke fout, geen vraag-antwoord)
+        let e = propose(&conn, &p, &dead, &crate::ai::Endpoints::default(), "Maak een marketingcampagne voor de zomer").unwrap_err();
+        assert!(!e.starts_with(QUESTION_NOT_PLAN) && e.contains("De AI kon geen plan maken"), "{e}");
+    }
 
     fn setup() -> (tempfile::TempDir, Paths, Connection) {
         let dir = tempfile::tempdir().unwrap();
