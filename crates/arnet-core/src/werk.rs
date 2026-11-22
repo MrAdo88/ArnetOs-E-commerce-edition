@@ -123,7 +123,7 @@ pub fn tool_profiles() -> Vec<ToolProfile> {
     TOOLS.iter().map(profile).collect()
 }
 
-pub const TOOLS: [Tool; 65] = [
+pub const TOOLS: [Tool; 66] = [
     Tool {
         id: "gegevens.vraag",
         category: "administratie",
@@ -226,6 +226,13 @@ pub const TOOLS: [Tool; 65] = [
         op: "lezen",
         description: "Aanvulvoorstel: welke Shopify-producten binnenkort op raken en hoeveel je ongeveer moet bijbestellen (op basis van de verkoop van 30 dagen en de levertijd). Alleen advies; ARNET bestelt en betaalt niets",
         input: r#"{}"#,
+    },
+    Tool {
+        id: "winkel.bestverkocht",
+        category: "winkel",
+        op: "lezen",
+        description: "De best verkopende producten van de Shopify-winkel met aantal stuks en omzet (echte bestelregels; periode vandaag, week of maand). Gebruik dit vóór je een groei- of marketingplan maakt",
+        input: r#"{"periode": "maand"}"#,
     },
     // Universal Software Connector (B165): MCP-tools die de gebruiker per tool heeft opengezet.
     Tool {
@@ -2381,6 +2388,7 @@ fn run_tool_inner(conn: &Connection, paths: &Paths, settings: &Settings, endpoin
             Ok(format!("Voorstel \"{}\" wacht op goedkeuring (goedkeuring #{}); er is nog niets naar Shopify gegaan", a.title, a.approval_id))
         }
         "winkel.aanvullen" => crate::aanvullen::text(conn),
+        "winkel.bestverkocht" => crate::opdracht::bestsellers_answer(conn, settings, input["periode"].as_str().unwrap_or("maand")),
         "winkel.prijs" | "winkel.voorraad" | "winkel.publiceren" => {
             let product = input["product"].as_str().map(str::to_string).or_else(|| input["product"].as_i64().map(|n| n.to_string())).unwrap_or_default();
             let bol = input["winkel"].as_str().is_some_and(|w| w.to_lowercase().contains("bol"));

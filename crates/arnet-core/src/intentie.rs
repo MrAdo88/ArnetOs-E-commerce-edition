@@ -201,6 +201,11 @@ pub fn route(text: &str) -> Route {
         return Route::Overig;
     }
     let has = |list: &[&str]| words.iter().any(|w| list.iter().any(|k| w.starts_with(k)));
+    // B248: "wat is mijn best verkopende product?" (vóór het algemene onderwerp verkoop).
+    if ["best verkop", "bestverkop", "best verkocht", "bestverkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct"].iter().any(|p| t.contains(p)) {
+        let periode = if has(&["vandaag", "today"]) { "vandaag" } else if has(&["week"]) { "week" } else { "maand" };
+        return Route::DataVraag { onderwerp: "bestverkocht", periode };
+    }
     let onderwerp = if has(&["factu", "invoice"]) {
         "facturen"
     } else if has(&["verkoop", "verkocht", "omzet", "bestelling", "sales", "revenue", "orders"]) {
@@ -262,6 +267,10 @@ mod tests {
         assert_eq!(route("Is mijn winkel gekoppeld?"), WinkelStatus);
         assert_eq!(route("Is Shopify connected?"), WinkelStatus);
         assert_eq!(route("Koppel mijn winkel"), Overig);
+        // B248: best verkopend product is een vraag; het doel "verhoog de verkoop" blijft een opdracht voor de AI
+        assert_eq!(route("Wat is mijn best verkopende product?"), DataVraag { onderwerp: "bestverkocht", periode: "maand" });
+        assert_eq!(route("What are my bestsellers this week?"), DataVraag { onderwerp: "bestverkocht", periode: "week" });
+        assert_eq!(route("Ik wil de verkoop van mijn best verkopende product verhogen"), Overig);
         // B247: uitleg per kanaal
         assert_eq!(route("Hoe koppel ik Shopify?"), KoppelHulp { kanaal: "shopify" });
         assert_eq!(route("hoe koppel ik mijn WooCommerce winkel"), KoppelHulp { kanaal: "woocommerce" });
