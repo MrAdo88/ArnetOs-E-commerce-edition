@@ -757,6 +757,14 @@ jobs:
             getest met tests en een nagebootste geluidskaart, nog niet met de echte stemmotor of een echte
             microfoon, en niet op Windows of Mac.
 
+            v0.24.30: nieuwe werkplek in de stijl van een professioneel desktopprogramma. Een strakke titelbalk met
+            eigen vensterknoppen (het venster heeft geen gewone titelbalk meer op Windows en Linux), vaste panelen
+            links en rechts, een donker werkvlak, scherpere letters (Inter en JetBrains Mono, zitten in de app) en
+            neongroene hoofdknoppen. Bij het openen verschijnt een startscherm met snelle acties, je agents, recente
+            werkruimtes en wat er echt in je bedrijf gebeurde; uit te zetten met "Niet meer tonen bij opstarten" en
+            altijd terug via de titelbalk. Alle functies zijn gebleven. Getest met tests, in de browser en in de app op
+            Linux; nog niet op Windows (scherpte bij 125%/150%) of Mac.
+
             **Let op:** de app is nog niet ondertekend. Windows toont "Onbekende uitgever"
             (kies *Meer info* → *Toch uitvoeren*); macOS zegt "onbekende ontwikkelaar"
             (klik met rechts op de app → *Open*). Linux: `.deb` (Ubuntu/Debian) of `.AppImage`.

@@ -2372,13 +2372,20 @@ fn mcp_new_token() -> Result<String, String> {
 /// Het hoofdvenster met de ARNET-webweergave als kind die de hele ruimte vult.
 /// Ingebouwde browsertabbladen worden als afzonderlijke webweergaven geplaatst.
 fn main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    let window = tauri::window::WindowBuilder::new(app, "main")
+    // Studio-venster (B256): geen standaard titelbalk; de app tekent een eigen titelbalk van 36 px met
+    // eigen knoppen (Windows, Linux). Op de Mac blijven de eigen knoppen van macOS, over de titelbalk heen.
+    // Scherpte bij 125%/150% schaal: de webweergave tekent zelf op de echte schaal van het scherm (DPI-bewust).
+    let builder = tauri::window::WindowBuilder::new(app, "main")
         .title("ARNET Command Center")
         .inner_size(1280.0, 800.0)
         .min_inner_size(960.0, 600.0)
         .maximized(true)
-        .visible(!achtergrond::start_hidden())
-        .build()?;
+        .visible(!achtergrond::start_hidden());
+    #[cfg(target_os = "macos")]
+    let builder = builder.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.decorations(false);
+    let window = builder.build()?;
     let size = window.inner_size()?.to_logical::<f64>(window.scale_factor()?);
     // Microfoon (B83): alleen deze eigen webweergave (geen websites) mag hem gebruiken, en de app
     // zet hem alleen aan zolang je de spraakknop ingedrukt houdt.

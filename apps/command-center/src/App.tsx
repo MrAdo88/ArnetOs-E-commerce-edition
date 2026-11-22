@@ -7,6 +7,7 @@ import { rememberRecent } from "./lib/recent";
 import { Sidebar } from "./components/Sidebar";
 import { PageErrorBoundary } from "./components/PageErrorBoundary";
 import { Topbar } from "./components/Topbar";
+import { StartupHub } from "./components/studio/StartupHub";
 import { CommandPalette } from "./components/CommandPalette";
 import { RightRail } from "./components/RightRail";
 import { LiveStrip } from "./components/LiveStrip";
@@ -102,6 +103,8 @@ interface AppState {
   /** Eenvoudige of professionele modus (instelling simple_view). */
   setSimple: (simple: boolean) => Promise<void>;
   openSearch: () => void;
+  /** Startscherm (Welcome Hub, B256) openen. */
+  openHub: () => void;
   /** Versie van deze app (null: onbekend). */
   appVersion: string | null;
   /** Rechterbalk op een klein scherm openen (lade) en eventueel een agent kiezen. */
@@ -124,6 +127,17 @@ export function useApp(): AppState {
   return ctx;
 }
 
+/** Startscherm (B256) maar één keer per start van de app, ook als het venster herlaadt. */
+function hubShownThisLaunch(): boolean {
+  try {
+    if (sessionStorage.getItem("arnet.hub") === "1") return true;
+    sessionStorage.setItem("arnet.hub", "1");
+  } catch {
+    // geen opslag: gewoon tonen
+  }
+  return false;
+}
+
 export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [page, setPage] = useState<Page>("dashboard");
   const [focus, setFocus] = useState<string | null>(null);
@@ -140,6 +154,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const [edition, setEdition] = useState<Edition | null>(null);
   const [weergave, setW] = useState<Weergave>(DEFAULT_WEERGAVE);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [hubOpen, setHubOpen] = useState(false);
+  const [weergaveLoaded, setWeergaveLoaded] = useState(false);
   // Kleine schermen: de rechterbalk is een lade (B82).
   const [drawerOpen, setDrawerOpen] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
@@ -176,7 +192,8 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     backend
       .weergaveGet()
       .then(setW)
-      .catch(() => setW(DEFAULT_WEERGAVE));
+      .catch(() => setW(DEFAULT_WEERGAVE))
+      .finally(() => setWeergaveLoaded(true));
   }, [backend]);
 
   // Accentkleur van de editie (styles.css, html[data-thema]); onbekende edities en Hybrid: ARNET-standaard
@@ -331,6 +348,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
     setWeergave,
     setSimple,
     openSearch: () => setSearchOpen(true),
+    openHub: () => setHubOpen(true),
     appVersion,
     openRail: (agentId?: string) => {
       if (agentId) setRailAgent(agentId);
@@ -361,6 +379,13 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const tl = (key: string, fallback: string) => (uiLang === "nl" || !hasKey(key) ? fallback : translate(uiLang, key));
   // Openingswizard (B100): voor een nieuwe gebruiker, of vrijwillig via "Mijn team personaliseren".
   const showWizard = !!settings && (!settings.welcome_done || page === "welkom");
+  // Startscherm (B256): één keer per start van de app, na de openingswizard, als de gebruiker het niet uitzette.
+  const hubChecked = useRef(false);
+  useEffect(() => {
+    if (hubChecked.current || !settings || !weergaveLoaded) return;
+    hubChecked.current = true;
+    if (settings.welcome_done && weergave.startup_hub !== false && !hubShownThisLaunch()) setHubOpen(true);
+  }, [settings, weergave.startup_hub, weergaveLoaded]);
 
   return (
     <AppContext.Provider value={state}>
@@ -392,7 +417,14 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           )}
 
           <div className="content">
-            {showWizard && settings && <Onboarding settings={settings} />}
+            {/* Openingswizard (B100) in een zwevend studiovenster (B256); dezelfde stappen en opslag als voorheen. */}
+            {showWizard && settings && (
+              <div className="studio-backdrop wizard">
+                <div className="studio-modal" role="dialog" aria-modal="true" aria-label="ARNET inrichten">
+                  <Onboarding settings={settings} />
+                </div>
+              </div>
+            )}
             {!showWizard && page !== "dashboard" && (
               <header className="page-head">
                 {group.id !== "settings" && group.id !== "projects" && (
@@ -467,6 +499,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
         </div>
       )}
       {searchOpen && <CommandPalette onClose={() => setSearchOpen(false)} />}
+      {hubOpen && !showWizard && <StartupHub onClose={() => setHubOpen(false)} />}
      </I18nProvider>
     </AppContext.Provider>
   );
