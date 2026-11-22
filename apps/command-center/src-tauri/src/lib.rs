@@ -2372,7 +2372,7 @@ fn mcp_new_token() -> Result<String, String> {
 /// Het hoofdvenster met de ARNET-webweergave als kind die de hele ruimte vult.
 /// Ingebouwde browsertabbladen worden als afzonderlijke webweergaven geplaatst.
 fn main_window(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
-    // Studio-venster (B255): geen standaard titelbalk; de app tekent een eigen titelbalk van 36 px met
+    // Studio-venster (B256): geen standaard titelbalk; de app tekent een eigen titelbalk van 36 px met
     // eigen knoppen (Windows, Linux). Op de Mac blijven de eigen knoppen van macOS, over de titelbalk heen.
     // Scherpte bij 125%/150% schaal: de webweergave tekent zelf op de echte schaal van het scherm (DPI-bewust).
     let builder = tauri::window::WindowBuilder::new(app, "main")

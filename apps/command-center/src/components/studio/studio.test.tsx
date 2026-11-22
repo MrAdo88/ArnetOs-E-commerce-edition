@@ -6,7 +6,7 @@ import { createMockBackend } from "../../lib/api";
 beforeEach(() => sessionStorage.clear());
 afterEach(cleanup);
 
-describe("Studio-werkplek (B255)", () => {
+describe("Studio-werkplek (B256)", () => {
   it("het startscherm verschijnt één keer per start, met echte activiteit en snelle acties", async () => {
     const backend = createMockBackend();
     render(<App backend={backend} />);

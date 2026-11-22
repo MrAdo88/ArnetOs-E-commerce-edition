@@ -48,7 +48,7 @@ Zonder 1.2 blijven de vier verkoopkanalen grotendeels ongetest.
 |---|---|---|
 | 4.1 | UX-001 | Stap "Account" overslaan zolang het account niet is ingesteld |
 | 4.2 | UX-002 | Bij een fout naar het veld springen en de melding erbij zetten |
-| 4.3 | WOO-002 | Eén knop "Opslaan en testen" voor adres, key en secret |
+| 4.3 | WOO-002 | **Gedaan (B255):** één knop "Opslaan en testen" voor adres, key en secret, plus één knop "Koppeling verwijderen". Getest tegen de demo-backend, niet tegen een echte winkel |
 | 4.4 | UX-011, ARIA-003 | Technische woorden vervangen ("DBus error", "/brain", voorvoegsels "Lezen:" en "Inloggen:") |
 | 4.5 | UX-008 | "Analytics" hernoemen of er verkoopcijfers achter zetten |
 | 4.6 | UX-010 | Eén ARIA in het paneel in plaats van portret plus personage |

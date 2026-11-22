@@ -1,4 +1,4 @@
-// Startscherm / Welcome Hub (B255). Verschijnt bij het openen van ARNET (eens per keer dat de app start),
+// Startscherm / Welcome Hub (B256). Verschijnt bij het openen van ARNET (eens per keer dat de app start),
 // tenzij de gebruiker "Niet meer tonen bij opstarten" koos; altijd opnieuw te openen via de titelbalk.
 // Alles komt uit bestaande, echte bronnen: de werkruimtes, de laatst geopende pagina's, de Live Shell
 // (wat ARNET echt deed) en de meldingen. Niets verzonnen: zonder gegevens staat er "nog niets".

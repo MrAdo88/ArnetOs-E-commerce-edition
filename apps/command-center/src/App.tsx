@@ -103,7 +103,7 @@ interface AppState {
   /** Eenvoudige of professionele modus (instelling simple_view). */
   setSimple: (simple: boolean) => Promise<void>;
   openSearch: () => void;
-  /** Startscherm (Welcome Hub, B255) openen. */
+  /** Startscherm (Welcome Hub, B256) openen. */
   openHub: () => void;
   /** Versie van deze app (null: onbekend). */
   appVersion: string | null;
@@ -127,7 +127,7 @@ export function useApp(): AppState {
   return ctx;
 }
 
-/** Startscherm (B255) maar één keer per start van de app, ook als het venster herlaadt. */
+/** Startscherm (B256) maar één keer per start van de app, ook als het venster herlaadt. */
 function hubShownThisLaunch(): boolean {
   try {
     if (sessionStorage.getItem("arnet.hub") === "1") return true;
@@ -379,7 +379,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
   const tl = (key: string, fallback: string) => (uiLang === "nl" || !hasKey(key) ? fallback : translate(uiLang, key));
   // Openingswizard (B100): voor een nieuwe gebruiker, of vrijwillig via "Mijn team personaliseren".
   const showWizard = !!settings && (!settings.welcome_done || page === "welkom");
-  // Startscherm (B255): één keer per start van de app, na de openingswizard, als de gebruiker het niet uitzette.
+  // Startscherm (B256): één keer per start van de app, na de openingswizard, als de gebruiker het niet uitzette.
   const hubChecked = useRef(false);
   useEffect(() => {
     if (hubChecked.current || !settings || !weergaveLoaded) return;
@@ -417,7 +417,7 @@ export function App({ backend = defaultBackend }: { backend?: Backend }) {
           )}
 
           <div className="content">
-            {/* Openingswizard (B100) in een zwevend studiovenster (B255); dezelfde stappen en opslag als voorheen. */}
+            {/* Openingswizard (B100) in een zwevend studiovenster (B256); dezelfde stappen en opslag als voorheen. */}
             {showWizard && settings && (
               <div className="studio-backdrop wizard">
                 <div className="studio-modal" role="dialog" aria-modal="true" aria-label="ARNET inrichten">

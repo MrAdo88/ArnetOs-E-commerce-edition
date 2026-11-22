@@ -1,4 +1,4 @@
-// Eigen vensterknoppen (B255): het venster heeft geen standaard titelbalk meer (Windows en Linux).
+// Eigen vensterknoppen (B256): het venster heeft geen standaard titelbalk meer (Windows en Linux).
 // Op de Mac houdt het venster de eigen knoppen van macOS (links); daar tekenen we niets.
 // Buiten de desktop-app (browser, tests) staan deze knoppen er niet.
 import { Copy, Minus, Square, X } from "lucide-react";

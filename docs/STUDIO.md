@@ -1,4 +1,4 @@
-# ARNET Studio: de werkplek (B255)
+# ARNET Studio: de werkplek (B256)
 
 ARNET ziet eruit als een professioneel desktopprogramma (in de stijl van Meshy Desktop, Linear en Blender):
 een titelbalk van 36 px, drie vaste panelen en een rustig, koolzwart kleurenschema met één felle signaalkleur.

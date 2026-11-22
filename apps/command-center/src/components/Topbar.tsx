@@ -55,7 +55,7 @@ export function Topbar() {
   const aiText = aiState === "laden" ? "AI: controleren…" : aiState === "aan" ? `AI: ${ai.data?.models.length ?? 0} lokale modellen` : "AI: Ollama niet bereikbaar";
 
   return (
-    // data-tauri-drag-region: het venster heeft geen eigen titelbalk meer (B255); hiermee sleep je het.
+    // data-tauri-drag-region: het venster heeft geen eigen titelbalk meer (B256); hiermee sleep je het.
     <header className="topbar" data-tauri-drag-region>
       <button className="brand" onClick={() => navigate("dashboard")} aria-label="ARNET OS, naar het dashboard">
         <Logo size={40} />
