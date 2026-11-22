@@ -738,7 +738,7 @@ export function useAiStatus() {
   const [secrets, setSecrets] = useState<SecretStatus[] | null>(null);
   const [keyringError, setKeyringError] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // B251 (klantsimulatie CORE-003): wat het modelregister echt weet (bijv. sleutel geweigerd).
+  // B252 (klantsimulatie CORE-003): wat het modelregister echt weet (bijv. sleutel geweigerd).
   const [register, setRegister] = useState<AiRegisterEntry[]>([]);
 
   useEffect(() => {
