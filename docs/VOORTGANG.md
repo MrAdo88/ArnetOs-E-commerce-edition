@@ -27,7 +27,7 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 
 ## Stem van ARIA bleef hangen: microfoon deed niets meer (B244) (22-11)
 
-🔄 Op de werktak `claude/arnet-os-customer-qa-d4ea0n`, nog niet samengevoegd. Gemeld door de founder in 0.24.25: na
+✅ Samengevoegd en klaargezet voor versie 0.24.26. Gemeld door de founder in 0.24.25: na
 een gesprek deed de microfoonknop niets meer en luisterde en praatte ARIA niet. Vier plekken hersteld waar de stand
 "denkt of praat nog" kon blijven hangen, plus een vangnet dat hem na 6 seconden terugzet. Getest met tests. ⏳ Open:
 - jouw test met een echte microfoon: de precieze oorzaak bij jou is niet vastgesteld (niet na te bootsen zonder geluid);
@@ -35,7 +35,7 @@ een gesprek deed de microfoonknop niets meer en luisterde en praatte ARIA niet. 
 
 ## Gesprek met ARIA volgt alleen jouw stem (B243) (22-11)
 
-🔄 Op de werktak `claude/arnet-os-customer-qa-d4ea0n`, nog niet samengevoegd. In het gesprek zonder knop past ARIA
+✅ Samengevoegd en klaargezet voor versie 0.24.26. In het gesprek zonder knop past ARIA
 haar luistergrens aan de omgeving en aan jouw stem aan: een ventilator, muziek of een tv die zachter is dan jij houdt
 je vraag niet meer open en wordt niet meegetypt. Getest met tests op nagebootste geluidsniveaus. ⏳ Open:
 - jouw test met een echte microfoon en echt achtergrondgeluid (dat kan in de bouwomgeving niet);
