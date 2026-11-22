@@ -364,3 +364,27 @@ export async function playWav(bytes: Uint8Array, onLevels: (l: Levels) => void):
     done,
   };
 }
+
+/**
+ * Wacht hooguit `ms` op `work`. Duurt het langer, dan stopt het wachten met een fout (en `onTimeout`
+ * ruimt op). Voor stappen van de stem die nooit eindeloos mogen blijven hangen: bleef het maken of
+ * afspelen van één zin hangen, dan bleef ARIA "praten" en deed de microfoon niets meer (22-11).
+ */
+export function withTimeout<T>(work: Promise<T>, ms: number, message: string, onTimeout?: () => void): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const id = setTimeout(() => {
+      onTimeout?.();
+      reject(new Error(message));
+    }, ms);
+    work.then(
+      (v) => {
+        clearTimeout(id);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(id);
+        reject(e);
+      },
+    );
+  });
+}
