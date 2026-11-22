@@ -38,7 +38,7 @@ Zonder 1.2 blijven de vier verkoopkanalen grotendeels ongetest.
 |---|---|---|---|
 | 3.1 | UX-007 | Na de wizard geen doorlopende voorbeeldvoorstellen en voorbeeldtaken meer; hooguit één duidelijk voorbeeld **(jouw besluit)** | Een nieuwe klant ziet onder Taken en Goedkeuringen alleen wat hijzelf of zijn agents echt deden |
 | 3.2 | CORE-003 | Een door de aanbieder geweigerde sleutel telt niet als "klaar" in de statusbalk | Balk toont "sleutel geweigerd" na een mislukte test |
-| 3.3 | AUTO-002 | Niet drie keer proberen als er geen AI gekoppeld is; direct eerlijk melden | "Nu uitvoeren" zonder AI geeft binnen een paar seconden de reden |
+| 3.3 | AUTO-002 | Niet drie keer proberen als er geen AI gekoppeld is; direct eerlijk melden | "Nu uitvoeren" zonder AI geeft binnen een paar seconden de reden — ✅ gedaan in de kern (B250), nog niet hertest in de echte app |
 | 3.4 | CORE-001 vervolg | In het scherm Systeem tonen wát er hapert als de agentdienst stilstaat | Bij een hangende sleutelkluis staat dat er, met wat je moet doen |
 | 3.5 | UX-004 | Na "Start mijn team" de zijbalk opnieuw laden | Naam en tellingen kloppen direct |
 
