@@ -597,6 +597,10 @@ fn facts(conn: &Connection, paths: &Paths, settings: &Settings, context: &str) -
             Err(e) => format!("- bol.com: niet beschikbaar ({e})"),
         });
     }
+    // B248: bij een doel als "verhoog de verkoop van mijn best verkopende product" krijgt ARIA de echte top 5.
+    if has_any(context, &["best verkop", "bestverkop", "best verkocht", "meest verkocht", "bestseller", "best selling", "best-selling", "top product", "topproduct"]) {
+        out.push(fact("Best verkopende producten", "bestverkocht", "maand"));
+    }
     if sales {
         out.push(fact("Verkoop vandaag", "verkoop", "vandaag"));
         out.push(fact("Verkoop deze week", "verkoop", "week"));
