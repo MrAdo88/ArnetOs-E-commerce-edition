@@ -41,23 +41,87 @@ export interface Segmenter {
 /** Zo lang stil = klaar met praten (B177: was 900 ms; een pauze na "Hey ARIA" vangt de 8 s-stand op). */
 export const WAKE_SILENCE_MS = 600;
 
-export function createSegmenter({ threshold = 0.08, silenceMs = WAKE_SILENCE_MS, minSpeechMs = 250, maxMs = 8000 } = {}): Segmenter {
+/** Instellingen van `createSegmenter`. */
+export interface SegmenterOptions {
+  threshold?: number;
+  silenceMs?: number;
+  minSpeechMs?: number;
+  maxMs?: number;
+  /**
+   * Alleen de stem van de spreker volgen, niet het achtergrondgeluid (gesprek met ARIA; founder 22-11).
+   * De grens past zich dan aan: (1) aan het constante geluid in de ruimte (ventilator, zacht gepraat op tv),
+   * (2) aan het hardste achtergrondgeluid van de laatste seconden (spreken begint pas bij iets dat duidelijk
+   * harder is), en (3) aan je eigen stem (wat veel zachter is dan jij, telt als stilte, zodat je vraag
+   * afgaat zodra jij stopt, ook als de tv doorpraat). Het is geen stemherkenning: iemand die even hard en
+   * even dichtbij praat als jij, hoort ARIA nog steeds.
+   */
+  focus?: boolean;
+}
+
+/** Venster (ms) waarover het achtergrondgeluid wordt geschat. */
+const FOCUS_WINDOW_MS = 2000;
+/** Zo lang (ms) doet een geluid er nog niet toe als "achtergrond": een stem zwelt in die tijd aan. */
+const FOCUS_ONSET_MS = 250;
+/** Achtergrondpieken tellen alleen uit de laatste seconde: wie meteen begint te praten, wordt snel gehoord. */
+const FOCUS_BACKDROP_MS = 1000;
+/** Wat zo hard is, telt altijd als de spreker (dichtbij de microfoon), wat de achtergrond ook deed. */
+const FOCUS_ALWAYS = 0.5;
+/** Eerste moment na het openen van de microfoon: de achtergrond is nog onbekend, alleen duidelijk hard geluid telt. */
+const FOCUS_LEARN_MS = 400;
+/** Tijdens praten telt alles onder dit deel van je eigen stem als stilte. */
+const FOCUS_VOICE_PART = 0.4;
+
+export function createSegmenter({ threshold = 0.08, silenceMs = WAKE_SILENCE_MS, minSpeechMs = 250, maxMs = 8000, focus = false }: SegmenterOptions = {}): Segmenter {
   let speaking = false;
   let startedAt = 0;
   let lastLoud = 0;
+  // Alleen bij `focus`: recente niveaus (tijd, niveau) en het hardste van deze vraag.
+  let recent: [number, number][] = [];
+  let voicePeak = 0;
+  let firstAt: number | null = null;
+  /** Grens waarboven geluid als "de spreker" telt. Zonder `focus`: de vaste grens. */
+  const limit = (level: number, now: number): number => {
+    if (!focus) return threshold;
+    if (firstAt === null) firstAt = now;
+    recent.push([now, level]);
+    while (recent.length > 1 && now - recent[0][0] > FOCUS_WINDOW_MS) recent.shift();
+    // Het zachtste moment van de laatste seconden = het constante geluid in de ruimte (ook tijdens praten:
+    // tussen woorden zakt het niveau terug naar de ruimte).
+    let floor = Infinity;
+    let backdrop = 0;
+    for (const [t, l] of recent) {
+      if (l < floor) floor = l;
+      // Het hardste van vóór de laatste kwart seconde = wat de achtergrond af en toe haalt.
+      if (!speaking && now - t >= FOCUS_ONSET_MS && now - t <= FOCUS_BACKDROP_MS && l > backdrop) backdrop = l;
+    }
+    if (speaking) {
+      // Tijdens praten: wat ruim onder je eigen stem blijft, is stilte.
+      return Math.max(threshold, Math.min(FOCUS_ALWAYS, floor * 1.6 + 0.03), voicePeak * FOCUS_VOICE_PART);
+    }
+    if (now - firstAt < FOCUS_LEARN_MS) return FOCUS_ALWAYS;
+    // Beginnen: duidelijk harder dan de ruimte én dan wat de achtergrond net nog haalde.
+    return Math.max(threshold, Math.min(FOCUS_ALWAYS, Math.max(floor * 2 + 0.04, backdrop * 1.4)));
+  };
   return {
     feed(level, now) {
-      const loud = Number.isFinite(level) && level >= threshold;
+      const valid = Number.isFinite(level);
+      const loud = valid && level >= limit(valid ? level : 0, now);
       if (!speaking) {
         if (loud) {
           speaking = true;
           startedAt = now;
           lastLoud = now;
+          voicePeak = level;
           return "start";
         }
         return null;
       }
-      if (loud) lastLoud = now;
+      // Eén harde uitschieter (kuch, klap) bepaalt niet de rest van de vraag: de piek zakt langzaam terug.
+      voicePeak *= 0.997;
+      if (loud) {
+        lastLoud = now;
+        if (level > voicePeak) voicePeak = level;
+      }
       const long = now - startedAt >= maxMs;
       const quiet = now - lastLoud >= silenceMs && lastLoud - startedAt >= minSpeechMs;
       if (long || quiet) {
@@ -72,6 +136,9 @@ export function createSegmenter({ threshold = 0.08, silenceMs = WAKE_SILENCE_MS,
     },
     reset() {
       speaking = false;
+      recent = [];
+      voicePeak = 0;
+      firstAt = null;
     },
   };
 }

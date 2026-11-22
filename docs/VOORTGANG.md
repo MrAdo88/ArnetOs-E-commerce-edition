@@ -25,6 +25,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Witte snelknoppen en zoekbalk in de donkere huisstijl.
 - ⏳ Founder: met een echte microfoon testen (alleen getest met een nagebootste microfoon).
 
+## Gesprek met ARIA volgt alleen jouw stem (B243) (22-11)
+
+🔄 Op de werktak `claude/arnet-os-customer-qa-d4ea0n`, nog niet samengevoegd. In het gesprek zonder knop past ARIA
+haar luistergrens aan de omgeving en aan jouw stem aan: een ventilator, muziek of een tv die zachter is dan jij houdt
+je vraag niet meer open en wordt niet meegetypt. Getest met tests op nagebootste geluidsniveaus. ⏳ Open:
+- jouw test met een echte microfoon en echt achtergrondgeluid (dat kan in de bouwomgeving niet);
+- Windows en Mac;
+- geen stemherkenning: iemand die even hard en even dichtbij praat als jij, hoort ARIA nog steeds.
+
 ## Klantsimulatie ronde 1 tot en met 3 (B236, B237) (21-11)
 
 ✅ **Gespreksvak op laptops en geen voorbeeldwerk na de wizard (B242)**, samengevoegd (PR #435); nog niet in een

@@ -264,6 +264,8 @@ export function VoicePanel({
   };
 
   // ---- Gesprek (B239): doorpraten zonder knop. Alleen na een klik; ARIA praat altijd uit. ----
+  /** Gesprek: van waar tot waar (seconden in de opname) de spreker praatte; alleen dat stuk wordt herkend. */
+  const spoke = useRef<{ from: number; to: number | null } | null>(null);
   const [gesprek, setGesprek] = useState(false);
   const gesprekRef = useRef(false);
   gesprekRef.current = gesprek;
@@ -297,8 +299,10 @@ export function VoicePanel({
     setError(null);
     setLiveText("");
     live.current = null;
-    const seg = auto ? createSegmenter({ silenceMs: GESPREK_SILENCE_MS, maxMs: MAX_SECONDS * 1000 }) : null;
+    // focus: alleen de stem van de spreker volgen; een tv of muziek op de achtergrond houdt de vraag niet open.
+    const seg = auto ? createSegmenter({ silenceMs: GESPREK_SILENCE_MS, maxMs: MAX_SECONDS * 1000, focus: true }) : null;
     let heard = false;
+    spoke.current = null;
     const opened = performance.now();
     try {
       rec.current = await startRecording((l) => {
@@ -307,7 +311,13 @@ export function VoicePanel({
         if (!seg) return;
         const now = performance.now();
         const ev = seg.feed(Math.max(l[0], l[1], l[2]), now);
-        if (ev === "start") heard = true;
+        if (ev === "start") {
+          heard = true;
+          // Alleen het stuk waarin de spreker praat gaat naar de spraakherkenning: een seconde ervoor erbij,
+          // zodat een zacht begin niet wegvalt, maar niet de tv van de seconden daarvoor.
+          spoke.current = { from: Math.max(0, (rec.current?.seconds() ?? 0) - 1), to: null };
+        }
+        if (ev === "end" && spoke.current) spoke.current.to = (rec.current?.seconds() ?? 0) - GESPREK_SILENCE_MS / 1000 + 0.4;
         if (ev === "end") void finishRef.current();
         else if (!heard && now - opened > GESPREK_IDLE_MS) quietStop();
       });
@@ -332,7 +342,11 @@ export function VoicePanel({
     if (!r) return;
     const lv = live.current;
     live.current = null;
-    const wav = r.stop();
+    const whole = r.stop();
+    // Gesprek: alleen het gesproken stuk (zie `spoke`); anders de hele opname.
+    const part = spoke.current;
+    spoke.current = null;
+    const wav = part ? r.slice(part.from, part.to !== null && part.to > part.from + 0.3 ? part.to : undefined) : whole;
     const ended = performance.now();
     // Bijna niets binnengekomen (verkeerde of gedempte microfoon): meteen zeggen welke microfoon het
     // was en wat je kunt doen, in plaats van een stille opname te versturen.
@@ -603,7 +617,7 @@ export function VoicePanel({
         sttGen.current++;
         // Het begin van wat je zei (de detector wacht ±0,2 s) hoort bij de vraag; de echo daarvoor niet.
         mine.trim(0.6);
-        seg = createSegmenter({ maxMs: MAX_SECONDS * 1000 });
+        seg = createSegmenter({ maxMs: MAX_SECONDS * 1000, focus: true });
         // Je praatte al minstens de wachttijd van de detector: dat telt als begonnen spraak.
         seg.feed(1, now - 300);
         seg.feed(1, now);
