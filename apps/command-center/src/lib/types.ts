@@ -2733,6 +2733,8 @@ export interface AiConnectOverview {
   ollama: OllamaStatus;
   hardware: CreativeHardware;
   recommendations: ModelRecommendation[];
+  /** B253: waarschuwing over de snelheid zonder videokaart (null = niets te melden). */
+  speed_note?: string | null;
 }
 export interface PullProgress {
   name: string;

@@ -30,6 +30,8 @@ pub struct AiConnectOverview {
     ollama: Status,
     hardware: Hardware,
     recommendations: Vec<Recommendation>,
+    /// B253: wat je van de snelheid mag verwachten zonder videokaart (leeg = niets te melden).
+    speed_note: Option<String>,
 }
 
 #[tauri::command]
@@ -42,7 +44,8 @@ pub async fn aiconnect_overview() -> Result<AiConnectOverview, String> {
         let hardware = studio_engine::detect(&p.data_dir);
         let names: Vec<String> = ollama.models.iter().map(|m| m.name.clone()).collect();
         let recommendations = ob::recommend(&hardware, &names);
-        Ok(AiConnectOverview { billing, ollama, hardware, recommendations })
+        let speed_note = ob::speed_note(&hardware);
+        Ok(AiConnectOverview { billing, ollama, hardware, recommendations, speed_note })
     })
     .await
 }

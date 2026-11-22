@@ -1051,6 +1051,22 @@ describe("Command Center", () => {
     expect(document.body.textContent).not.toContain("demo-sleutel");
   });
 
+  it("Computercheck waarschuwt vooraf voor trage lokale AI zonder videokaart (B253)", async () => {
+    render(<App backend={createMockBackend()} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const check = within(await screen.findByRole("region", { name: "Computercheck" }));
+    expect(check.queryByRole("note", { name: "Verwachte snelheid" })).toBeNull(); // demo heeft een videokaart
+    cleanup();
+    const base = createMockBackend();
+    const backend = { ...base, aiconnectOverview: async () => ({ ...(await base.aiconnectOverview()), speed_note: "Let op: deze computer heeft geen videokaart die kan meerekenen. Reken op één tot enkele minuten per antwoord." }) };
+    render(<App backend={backend} />);
+    await screen.findByText("Systeemstatus");
+    nav("AI Connect");
+    const note = await within(await screen.findByRole("region", { name: "Computercheck" })).findByRole("note", { name: "Verwachte snelheid" });
+    expect(note.textContent).toContain("minuten per antwoord");
+  });
+
   it("Al het gereedschap (B234): één register met bron, risico, recht en stand", async () => {
     render(<App backend={createMockBackend()} />);
     await screen.findByText("Systeemstatus");

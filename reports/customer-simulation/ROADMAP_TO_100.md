@@ -28,7 +28,7 @@ Zonder 1.2 blijven de vier verkoopkanalen grotendeels ongetest.
 |---|---|---|---|
 | 2.5 | ARIA-010, ARIA-008 | ARIA kan zelf de winkel laten ophalen, een bestand openen en een scherm tonen, en meldt de echte uitkomst (ook "dat bestand bestaat niet"). Nu laat zij de klant de opdracht herhalen **(jouw besluit: welke handelingen)** | "Haal mijn bestellingen op" start echt een ophaalactie en ARIA meldt het resultaat |
 | 2.6 | ARIA-006 | De controle "zeg niet dat je iets doet zonder dat het gebeurt" is nu op woorden. Structureel: ARIA mag alleen een handeling noemen die het systeem zelf heeft bevestigd | Een meting met 50 opdrachten geeft nul onware "ik doe het"-zinnen |
-| 2.7 | ARIA-009 | Bij lokale AI zonder videokaart vooraf eerlijk zeggen hoe traag het wordt, met de snelheidstest die al in de app zit | De klant ziet de verwachte wachttijd vóór hij kiest |
+| 2.7 | ARIA-009 | Bij lokale AI zonder videokaart vooraf eerlijk zeggen hoe traag het wordt, met de snelheidstest die al in de app zit | De klant ziet de verwachte wachttijd vóór hij kiest — ✅ gedaan (B253), getest met tests; nog niet hertest in de echte app |
 | 2.8 | FIN-001 | Prijs van nieuwe modellen (zoals gpt-6-luna) bekend maken, anders werkt een uitgavenlimiet niet | AI-gebruik toont een bedrag in plaats van "onbekend" |
 | 2.9 | TEST-001 | De test die faalt als er een Ollama op de bouwcomputer draait, los maken van de echte computer | Alle tests slagen met en zonder Ollama |
 
