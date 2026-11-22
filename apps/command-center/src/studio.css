@@ -2,7 +2,7 @@
    Deze laag ligt bovenop styles.css en verandert alleen de vorm: geen functie, geen knop en geen label verdwijnt.
    - Titelbalk 36 px over de volle breedte; links een vaste zijbalk (250 px), rechts ARIA (280 px), daartussen
      het werkvlak. Alles schermvullend, zonder losse kaarten met marges eromheen.
-   - Kleuren: koolzwart in lagen; één felle signaalkleur (cyaan) alleen voor hoofdknoppen en actieve status.
+   - Kleuren: koolzwart in lagen; één felle signaalkleur (neongroen, zoals Meshy) alleen voor hoofdknoppen en actieve status.
    - Randen van 1 px met een dun lichtrandje bovenaan in plaats van zware schaduwen.
    - Lettertypes zitten in de app zelf (werkt zonder internet): Inter voor tekst, JetBrains Mono voor cijfers.
    Licht thema: de studio-kleuren gelden alleen voor donker; licht blijft zoals het was. */
@@ -48,9 +48,10 @@ html[data-studio]:not([data-kleur="licht"])[data-thema] {
   --st-line: rgba(255, 255, 255, 0.08);
   --st-line-strong: rgba(255, 255, 255, 0.12);
   --st-hi: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
-  --st-signal: #00e5ff;
-  --st-signal-rgb: 0, 229, 255;
-  --st-on-signal: #00151a;
+  /* Neongroen zoals Meshy (founder, 22-11): Meshy Lime #C5F955 uit hun media kit, donkere tekst erop. */
+  --st-signal: #c5f955;
+  --st-signal-rgb: 197, 249, 85;
+  --st-on-signal: #101208;
 
   --bg: var(--st-canvas);
   --bg-2: var(--st-canvas);
@@ -63,10 +64,10 @@ html[data-studio]:not([data-kleur="licht"])[data-thema] {
   --muted: #8a8f98;
   --violet: var(--st-signal);
   --violet-rgb: var(--st-signal-rgb);
-  --violet-light: #7df3ff;
+  --violet-light: #d8fb8e;
   --on-violet: var(--st-on-signal);
   --accent-2: var(--st-signal);
-  --link: #7df3ff;
+  --link: #d8fb8e;
   --radius: 6px;
   --radius-lg: 8px;
   --shadow: none;
@@ -159,7 +160,7 @@ html[data-studio] .topbar .badge.demo { height: 20px; font-size: 10.5px; padding
 /* AI-status in de titelbalk */
 .ai-pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 8px; margin-right: 4px; border-radius: 4px; border: 1px solid var(--border); font-size: 10.5px; color: var(--muted); white-space: nowrap; }
 .ai-pill i { width: 6px; height: 6px; border-radius: 50%; background: #5b6170; }
-.ai-pill.aan i { background: var(--st-signal, #22d3ee); box-shadow: 0 0 6px rgba(var(--st-signal-rgb, 34, 211, 238), 0.8); }
+.ai-pill.aan i { background: var(--st-signal, #c5f955); box-shadow: 0 0 6px rgba(var(--st-signal-rgb, 197, 249, 85), 0.8); }
 .ai-pill.uit i { background: #f59e0b; }
 @media (max-width: 1279px) { .ai-pill .mono { display: none; } }
 
@@ -377,7 +378,7 @@ html[data-studio] ::-webkit-scrollbar-track { background: transparent; }
 .studio-icon-btn { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 5px; border: 0; background: transparent; color: var(--muted, #8a8f98); cursor: pointer; }
 .studio-icon-btn:hover { background: rgba(255, 255, 255, 0.06); color: var(--text); }
 .studio-btn { height: 30px; padding: 0 14px; border-radius: 5px; font: inherit; font-size: 12px; font-weight: 600; border: 1px solid rgba(255, 255, 255, 0.12); background: #181b20; color: var(--text); cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
-.studio-btn.primary { background: var(--st-signal, #00e5ff); color: var(--st-on-signal, #00151a); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+.studio-btn.primary { background: var(--st-signal, #c5f955); color: var(--st-on-signal, #101208); border-color: transparent; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
 .studio-btn.primary:hover { filter: brightness(1.08); }
 
 .hub-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px 10px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
@@ -390,8 +391,8 @@ html[data-studio] ::-webkit-scrollbar-track { background: transparent; }
 .hub-actions { display: grid; gap: 4px; }
 .hub-action { display: flex; align-items: center; gap: 9px; height: 32px; padding: 0 10px; border-radius: 5px; border: 1px solid rgba(255, 255, 255, 0.08); background: #181b20; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05); }
 .hub-action:hover { border-color: rgba(255, 255, 255, 0.18); }
-.hub-action.primary { border-color: rgba(var(--st-signal-rgb, 0, 229, 255), 0.45); color: #e9fdff; background: rgba(var(--st-signal-rgb, 0, 229, 255), 0.1); }
-.hub-action.primary svg { color: var(--st-signal, #00e5ff); }
+.hub-action.primary { border-color: rgba(var(--st-signal-rgb, 197, 249, 85), 0.45); color: #f6ffe3; background: rgba(var(--st-signal-rgb, 197, 249, 85), 0.1); }
+.hub-action.primary svg { color: var(--st-signal, #c5f955); }
 .hub-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
 .hub-list button { width: 100%; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border-radius: 5px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .hub-list button:hover { background: #181b20; }
@@ -405,7 +406,7 @@ html[data-studio] ::-webkit-scrollbar-track { background: transparent; }
 .hub-feed li.hub-empty { display: block; border: 0; }
 .hub-feed .hub-time { margin: 0; padding-top: 1px; }
 .hub-news { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 12px; color: var(--muted, #8a8f98); }
-.hub-news .hub-tag { color: var(--st-signal, #00e5ff); border-color: rgba(var(--st-signal-rgb, 0, 229, 255), 0.35); margin-right: 4px; }
+.hub-news .hub-tag { color: var(--st-signal, #c5f955); border-color: rgba(var(--st-signal-rgb, 197, 249, 85), 0.35); margin-right: 4px; }
 .hub-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
 
 /* Kleine schakelaar */
@@ -413,9 +414,9 @@ html[data-studio] ::-webkit-scrollbar-track { background: transparent; }
 .studio-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
 .studio-toggle span { width: 26px; height: 14px; border-radius: 999px; background: #2a2e36; border: 1px solid rgba(255, 255, 255, 0.1); position: relative; transition: background 0.15s; flex: none; }
 .studio-toggle span::after { content: ""; position: absolute; top: 1px; left: 1px; width: 10px; height: 10px; border-radius: 50%; background: #c9ccd3; transition: transform 0.15s; }
-.studio-toggle input:checked + span { background: var(--st-signal, #00e5ff); }
-.studio-toggle input:checked + span::after { transform: translateX(12px); background: #00151a; }
-.studio-toggle input:focus-visible + span { outline: 1px solid var(--st-signal, #00e5ff); outline-offset: 2px; }
+.studio-toggle input:checked + span { background: var(--st-signal, #c5f955); }
+.studio-toggle input:checked + span::after { transform: translateX(12px); background: #101208; }
+.studio-toggle input:focus-visible + span { outline: 1px solid var(--st-signal, #c5f955); outline-offset: 2px; }
 
 /* Openingswizard (eerste keer) in een zwevend studiovenster */
 .studio-backdrop.wizard .studio-modal { width: min(880px, 100%); }
