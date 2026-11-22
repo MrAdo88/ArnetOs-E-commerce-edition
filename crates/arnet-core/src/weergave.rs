@@ -45,6 +45,8 @@ pub struct Weergave {
     pub aria_weergave: String,
     /// Kwaliteit van de 3D-weergave (B229): "auto" (standaard), "eco", "balanced" of "ultra".
     pub visual_kwaliteit: String,
+    /// Startscherm (Welcome Hub, B255) bij het openen van de app tonen. Standaard aan.
+    pub startup_hub: bool,
     pub hidden_blocks: Vec<String>,
     pub block_order: Vec<String>,
     /// Naam in de begroeting ("Goedemiddag, Sanne"); leeg = zonder naam.
@@ -187,6 +189,7 @@ impl Default for Weergave {
             aria_avatar: String::new(),
             aria_weergave: String::new(),
             visual_kwaliteit: "auto".into(),
+            startup_hub: true,
             hidden_blocks: Vec::new(),
             block_order: BLOCKS.iter().map(|b| b.to_string()).collect(),
             display_name: String::new(),
@@ -522,6 +525,11 @@ mod tests {
         let eco = Weergave { visual_kwaliteit: "eco".into(), ..Weergave::default() };
         save(&p, &eco).unwrap();
         assert_eq!(load(&p).visual_kwaliteit, "eco");
+        // Startscherm (B255): oud bestand zonder het veld = aan; uitzetten blijft bewaard.
+        assert!(w.startup_hub);
+        let uit = Weergave { startup_hub: false, ..Weergave::default() };
+        save(&p, &uit).unwrap();
+        assert!(!load(&p).startup_hub);
     }
 
     #[test]
