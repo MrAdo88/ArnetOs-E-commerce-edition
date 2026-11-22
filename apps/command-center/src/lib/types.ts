@@ -3108,6 +3108,8 @@ export interface Weergave {
   aria_weergave?: "" | "2d" | "2.5d" | "3d";
   /** Kwaliteit van de 3D-weergave (B229); standaard automatisch. */
   visual_kwaliteit?: "auto" | "eco" | "balanced" | "ultra";
+  /** Startscherm (Welcome Hub, B256) bij het openen; standaard aan. */
+  startup_hub?: boolean;
   hidden_blocks: HomeBlock[];
   block_order: HomeBlock[];
   display_name: string;

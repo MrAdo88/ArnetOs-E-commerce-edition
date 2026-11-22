@@ -134,7 +134,7 @@ mod tests {
     }
 
     #[test]
-    fn b256_gepauzeerd_zegt_wat_je_moet_doen() {
+    fn b257_gepauzeerd_zegt_wat_je_moet_doen() {
         // Klantsimulatie ARIA-003: niet "gepauzeerd of demomodus", maar welke van de twee en wat nu.
         let dir = tempfile::tempdir().unwrap();
         let paths = Paths { config_dir: dir.path().join("config"), data_dir: dir.path().join("data") };

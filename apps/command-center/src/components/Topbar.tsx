@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { Bell, CircleQuestionMark, Search, Settings, Sparkles } from "lucide-react";
+import { useCallback, useState } from "react";
+import { Bell, CircleQuestionMark, LayoutGrid, Search, Settings, Sparkles } from "lucide-react";
+import { usePolled } from "../lib/hooks";
+import { WindowControls } from "./studio/WindowControls";
 import { useApp } from "../App";
 import { EmergencyButton } from "./EmergencyButton";
 import { ProfileMenu } from "./ProfileMenu";
@@ -44,12 +46,17 @@ function Help({ onClose }: { onClose: () => void }) {
 
 /** Bovenbalk (B92): logo en versie, Command Workspace, zoeken/opdracht, noodstop, meldingen, help, instellingen, profiel. */
 export function Topbar() {
-  const { settings, pendingApprovals, navigate, openSearch, appVersion, page } = useApp();
+  const { settings, pendingApprovals, navigate, openSearch, openHub, appVersion, page, backend } = useApp();
   const [help, setHelp] = useState(false);
   const waiting = pendingApprovals ?? 0;
+  // Status van de lokale AI (Ollama) in de titelbalk; elke minuut opnieuw, net als elders in de app.
+  const ai = usePolled(useCallback(() => backend.checkOllama(), [backend]), 60000);
+  const aiState = ai.data === null ? (ai.error ? "uit" : "laden") : ai.data.ok ? "aan" : "uit";
+  const aiText = aiState === "laden" ? "AI: controleren…" : aiState === "aan" ? `AI: ${ai.data?.models.length ?? 0} lokale modellen` : "AI: Ollama niet bereikbaar";
 
   return (
-    <header className="topbar">
+    // data-tauri-drag-region: het venster heeft geen eigen titelbalk meer (B256); hiermee sleep je het.
+    <header className="topbar" data-tauri-drag-region>
       <button className="brand" onClick={() => navigate("dashboard")} aria-label="ARNET OS, naar het dashboard">
         <Logo size={40} />
         <span className="brand-name">ARNET OS</span>
@@ -65,7 +72,11 @@ export function Topbar() {
         </span>
         <Sparkles size={18} className="search-spark" aria-hidden />
       </button>
-      <div className="topbar-right">
+      <div className="topbar-right" data-tauri-drag-region>
+        <span className={`ai-pill ${aiState}`} title={ai.data?.message ?? aiText}>
+          <i aria-hidden />
+          <span className="mono">{aiText}</span>
+        </span>
         {settings?.demo_mode && <span className="badge demo">Demo-modus</span>}
         <EmergencyButton />
         <button
@@ -87,7 +98,11 @@ export function Topbar() {
         <button className={`icon-btn hide-small${page === "settings" ? " on" : ""}`} onClick={() => navigate("settings")} aria-label="Instellingen" title="Instellingen">
           <Settings size={21} aria-hidden />
         </button>
+        <button className="icon-btn hide-small" onClick={openHub} aria-label="Startscherm openen" title="Startscherm">
+          <LayoutGrid size={21} aria-hidden />
+        </button>
         <ProfileMenu />
+        <WindowControls />
       </div>
       {help && <Help onClose={() => setHelp(false)} />}
     </header>

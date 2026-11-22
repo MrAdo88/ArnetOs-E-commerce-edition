@@ -21,3 +21,10 @@ De volledige licentieteksten staan in de map `licenses/`.
 
 Er wordt geen OpenJarvis-code als los programma of Python-pakket meegeleverd. Er zijn geen
 modellen of gegevensbestanden uit OpenJarvis overgenomen.
+
+## Lettertypes Inter en JetBrains Mono (B256)
+
+- Inter: https://github.com/rsms/inter — via `@fontsource-variable/inter` 5.3.0
+- JetBrains Mono: https://github.com/JetBrains/JetBrainsMono — via `@fontsource-variable/jetbrains-mono` 5.3.0
+- Licentie: SIL Open Font License 1.1 (`licenses/Inter-OFL.txt`, `licenses/JetBrainsMono-OFL.txt`). Ongewijzigd meegeleverd in de app, zodat de letters zonder
+  internet werken; niet los verkocht.
