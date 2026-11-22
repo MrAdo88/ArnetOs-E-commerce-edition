@@ -186,6 +186,11 @@ function Ollama({ o, reload }: { o: AiConnectOverview; reload: () => void }) {
           Werkgeheugen {hw.ram_mb ? gb(hw.ram_mb) : "onbekend"} · videokaart {gpu || "geen of onbekend"} · vrije schijf{" "}
           {hw.free_disk_mb ? gb(hw.free_disk_mb) : "onbekend"}
         </span>
+        {o.speed_note && (
+          <span className="warn-text" role="note" aria-label="Verwachte snelheid">
+            {o.speed_note}
+          </span>
+        )}
         {best ? (
           <>
             <span>

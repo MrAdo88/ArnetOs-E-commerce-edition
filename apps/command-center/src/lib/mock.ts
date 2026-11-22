@@ -3501,6 +3501,7 @@ export function createMockBackend(
       creativeTick();
       return {
         hardware: { os: "linux", arch: "x86_64", gpus: [{ name: "Demo-videokaart", vendor: "nvidia", vram_mb: 8192 }], ram_mb: 16384, free_disk_mb: 200_000, unified_memory: false },
+        speed_note: null, // B253: de demo heeft een videokaart; zonder zou hier de waarschuwing staan (ollama_beheer::speed_note)
         tier: "midden" as const,
         variant: "vulkan",
         engine: creative.engine,
