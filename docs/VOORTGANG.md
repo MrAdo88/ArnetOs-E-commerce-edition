@@ -25,6 +25,15 @@ Legenda: ✅ klaar · 🔄 bezig · ⏳ nog niet gestart · ⛔ geblokkeerd
 - ✅ Witte snelknoppen en zoekbalk in de donkere huisstijl.
 - ⏳ Founder: met een echte microfoon testen (alleen getest met een nagebootste microfoon).
 
+## Stem liep nog vast na lange gesprekken (B250) (22-11)
+
+⏳ Gebouwd op de werktak, nog niet samengevoegd of uitgebracht. Gemeld door de founder in 0.24.26: korte gesprekken
+gaan nu goed, maar na een lang gesprek loopt de stem nog vast. Vermoedelijke oorzaak: ARNET opende voor elke zin een
+nieuw geluidskanaal; na honderden keren weigert de computer er nog een. Nu gebruikt ARNET één vast kanaal voor
+praten en één voor luisteren, met een tijdslimiet van 8 seconden. Getest met tests (nagebootste geluidskaart). ⏳ Open:
+- jouw test met een echte microfoon en een lang gesprek (minstens 10 minuten); de oorzaak is een aanname;
+- de stem via ElevenLabs gebruikt nog een eigen kanaal per antwoord.
+
 ## Stem van ARIA bleef hangen: microfoon deed niets meer (B244) (22-11)
 
 ✅ Samengevoegd en klaargezet voor versie 0.24.26. Gemeld door de founder in 0.24.25: na
