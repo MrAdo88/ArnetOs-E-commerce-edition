@@ -77,18 +77,32 @@ function StatusCard(props: { icon: typeof Cpu; title: string; value: string; not
   );
 }
 
-function runtimeCard(info: RuntimeInfo | null): { value: string; note: string; tone: Tone } {
+/** B254 (klantsimulatie CORE-001 vervolg): bij een bekende oorzaak zeggen wat je moet doen. */
+export function runtimeAdvice(error: string): string {
+  if (/keyring|sleutelkluis|sleutelopslag/i.test(error)) {
+    return "De sleutelkluis van je computer antwoordt niet. Ontgrendel hem (vul je wachtwoord in als daar een venster voor openstaat); daarna werkt ARNET vanzelf weer.";
+  }
+  if (/database|schijf|disk|sqlite/i.test(error)) return "ARNET kan zijn gegevens niet goed lezen of schrijven. Controleer of de schijf niet vol is en start ARNET opnieuw.";
+  return "";
+}
+
+export function runtimeCard(info: RuntimeInfo | null): { value: string; note: string; tone: Tone } {
   if (!info) return { value: "Controleren…", note: "", tone: "off" };
   const s = info.status;
   if (!info.alive || !s) {
+    // Niet alleen "draait niet": ook de laatste fout en wat je kunt doen.
+    const why = s?.last_error ? ` Laatste fout: ${s.last_error}. ${runtimeAdvice(s.last_error)}`.trimEnd() : "";
     return {
       value: "Draait niet",
-      note: s ? `Laatst actief ${formatDateTime(s.last_tick)}` : "Nog nooit gestart",
+      note: s ? `Laatst actief ${formatDateTime(s.last_tick)}.${why} Start ARNET opnieuw als dit zo blijft.` : "Nog nooit gestart",
       tone: "warn",
     };
   }
   if (s.paused) return { value: "Gepauzeerd", note: "Door de noodstop", tone: "danger" };
-  if (s.last_error) return { value: "Draait, met fout", note: s.last_error, tone: "warn" };
+  if (s.last_error) {
+    const advice = runtimeAdvice(s.last_error);
+    return { value: "Draait, met fout", note: advice ? `${s.last_error}. ${advice}` : s.last_error, tone: "warn" };
+  }
   return { value: "Actief", note: s.demo_mode ? "Demo-modus: er wordt niets echt uitgevoerd" : "Agents werken", tone: "ok" };
 }
 
